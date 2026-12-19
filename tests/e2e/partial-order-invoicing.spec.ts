@@ -62,8 +62,12 @@ test.describe("Partial invoicing of a sales order", () => {
     const orderUrl = page.url().split("?")[0];
     const orderNumber = (await page.locator("h1.page-title").textContent())!.trim();
     await expect(paperField(page, "PO no.")).toContainText(po);
+    // The Details tab shows the flow and what is linked: no invoices yet, so no invoice section;
+    // a services order has nothing to deliver, so no delivery section.
     await openDetails(page);
-    await expect(page.locator("dt", { hasText: "Customer PO no." }).first()).toBeVisible();
+    await expect(page.getByRole("region", { name: "Invoicing", exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Related invoices", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Delivery", exact: true })).toHaveCount(0);
 
     // 1. 50% advance, posted.
     let dialog = await convert(page, "Percentage", "50", "25,000.00");
@@ -133,7 +137,7 @@ test.describe("Partial invoicing of a sales order", () => {
     await expect(page.getByRole("menuitem")).toHaveCount(3);
     await shot(page, "05b-flow-invoices-menu");
     await page.keyboard.press("Escape");
-    const invoices = page.locator("section").filter({ has: page.getByRole("heading", { name: "Related invoices" }) }).locator("tbody tr");
+    const invoices = page.getByRole("region", { name: "Related invoices", exact: true }).locator("tbody tr");
     await expect(invoices).toHaveCount(3);
     await shot(page, "05-order-completed");
 
@@ -194,6 +198,6 @@ test.describe("Partial invoicing of a sales order", () => {
     await expect(overviewRow(page.getByRole("dialog"), "This invoice")).toContainText("—");
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await openDetails(page);
-    await expect(page.getByText("No invoices linked yet.")).toBeVisible();
+    await expect(page.getByRole("region", { name: "Related invoices", exact: true })).toHaveCount(0);
   });
 });

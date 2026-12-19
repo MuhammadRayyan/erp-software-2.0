@@ -1,4 +1,5 @@
 import { PageHeader } from "@/components/page-header";
+import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import Link from "@/components/ui/link";
 import { findChequeForSettlement } from "@/modules/banking/pdc-service";
 import { notFound } from "next/navigation";
@@ -9,7 +10,12 @@ import { getReceipt } from "@/modules/receipts/receipt-service";
 import { ReceiptViewActions } from "@/modules/receipts/receipt-view-actions";
 import { getSourceBankingStatus } from "@/modules/banking/banking-report-service";
 import { Breadcrumbs } from "@/components/breadcrumbs";
-import { DocumentFlowStepper, type FlowStep } from "@/components/documents/document-flow-stepper";
+import type { FlowStep } from "@/components/documents/document-flow-stepper";
+import { DocumentDetails } from "@/components/documents/document-details";
+import { DetailsLinks, SettlementAllocations, SettlementBanking } from "@/components/documents/document-details-sections";
+import { hasActionPermission } from "@/core/permissions/permissions";
+import { LinkedProformas } from "@/modules/proformas/linked-proformas";
+import { getSalesProforma } from "@/modules/sales-proformas/proforma-service";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 import { getLatestApprovalForEntity } from "@/modules/approvals/approval-service";
@@ -35,12 +41,17 @@ export default async function ReceiptViewPage({
   const status = String(receipt.document_status) as "draft" | "pending_approval" | "posted" | "void";
   const number = String(receipt.receipt_number);
   const latestApproval = getLatestApprovalForEntity(businessId, user.id, "receipt", receiptId);
-  const primaryJournal = record.journals.find((j) => j.source_type === "receipt") ?? record.journals[0];
   const creditPanel = status === "posted" ? getCreditPanelData(businessId, user.id, "customer", "payment", receiptId) : null;
+  const canViewAccounting = hasActionPermission(businessId, user.id, "accounting", "view");
+  const canViewBanking = hasActionPermission(businessId, user.id, "banking", "view");
+  const journals = canViewAccounting ? record.journals : [];
+  const primaryJournal = journals.find((j) => j.source_type === "receipt") ?? journals[0];
+  // The pro forma this was paid against, if any: shown for reference only.
+  const proforma = receipt.sales_proforma_id ? getSalesProforma(businessId, user.id, receipt.sales_proforma_id)?.proforma : undefined;
 
   const cheque = findChequeForSettlement(businessId, user.id, "receipt", receiptId);
   const flowSteps: FlowStep[] = [
-    ...(cheque ? [{ key: "cheque", label: "Cheque", documentNumber: cheque.pdcNumber, href: `/b/${businessId}/banking/pdcs/${cheque.id}`, state: "completed" as const }] : []),
+    ...(cheque ? [{ key: "cheque", label: "Cheque", documentNumber: cheque.pdcNumber, href: canViewBanking ? `/b/${businessId}/banking/pdcs/${cheque.id}` : undefined, state: "completed" as const }] : []),
     ...(record.allocations.length > 0
       ? [{
           key: "invoices",
@@ -71,7 +82,7 @@ export default async function ReceiptViewPage({
           href: `/b/${businessId}/accounting/journal/${primaryJournal.id}`,
           state: "completed" as const,
         }]
-      : status !== "void"
+      : canViewAccounting && status !== "void"
         ? [{ key: "journal", label: "Journal", state: "pending" as const }]
         : []),
   ];
@@ -121,9 +132,6 @@ export default async function ReceiptViewPage({
       >
         <ReceiptViewActions businessId={businessId} receiptId={receiptId} receiptNumber={number} status={status} journalEntryId={primaryJournal?.id ?? null} reopensInvoices={record.allocations.map((allocation) => allocation.invoice_number)} />
       </PageHeader>
-      {(record.allocations.length > 0 || Boolean(primaryJournal)) && (
-        <DocumentFlowStepper steps={flowSteps} className="no-print" />
-      )}
       <div className="mb-5">
         <DocumentApprovalBanner
           businessId={businessId}
@@ -145,69 +153,32 @@ export default async function ReceiptViewPage({
         pdfUrl={viewBundle.pdfUrl}
         templatePicker={viewBundle.templatePicker}
         documentNumber={number}
+        extraTabs={attachmentsTab(businessId, user.id, access, "receipt", receiptId)}
       >
-        <article className="rounded-lg border border-border bg-surface-raised p-5 sm:p-7">
-          <dl className="grid gap-4 border-b border-border pb-6 text-sm sm:grid-cols-2 lg:grid-cols-4">
-            <div><dt className="text-xs text-muted-foreground">Customer</dt><dd className="mt-1"><Link href={`/b/${businessId}/customers/${String(receipt.customer_id)}`} className="font-medium text-primary hover:underline">{String(receipt.customer_name)}</Link></dd></div>
-            <div><dt className="text-xs text-muted-foreground">Bank / cash account</dt><dd className="mt-1">{receipt.bank_account_code ? `${receipt.bank_account_code} · ` : ""}{String(receipt.bank_account_name)}</dd></div>
-            <div><dt className="text-xs text-muted-foreground">Reference</dt><dd className="mt-1">{String(receipt.reference ?? "—")}</dd></div>
-            <div><dt className="text-xs text-muted-foreground">Description</dt><dd className="mt-1">{String(receipt.description ?? "—")}</dd></div>
-          </dl>
+        <DocumentDetails flow={flowSteps}>
           {!creditPanel && (
-          <section className="mt-6">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold">Allocations</h2>
-              {record.allocations.length > 0 && (
-                <span className="text-xs text-muted-foreground">
-                  {record.allocations.length} invoice{record.allocations.length === 1 ? "" : "s"} settled · Total allocated: {formatMoney(receipt.total_allocated_minor, String(receipt.currency_code))}
-                </span>
-              )}
-            </div>
-            {record.allocations.length > 0 ? (
-              <div className="mt-3 overflow-x-auto rounded-md border border-border">
-                <table className="data-table min-w-table-md">
-                  <thead>
-                    <tr>
-                      <th>Sales invoice</th>
-                      <th className="text-right!">Amount</th>
-                      <th className="text-right!">In {access.business.currency}</th>
-                      <th>Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {record.allocations.map((allocation) => (
-                      <tr key={allocation.id}>
-                        <td>
-                          <Link href={`/b/${businessId}/sales/invoices/${allocation.invoice_id}`} className="tabular font-medium text-primary hover:underline">
-                            {allocation.invoice_number}
-                          </Link>
-                        </td>
-                        <td className="money text-right">{formatMoney(allocation.amount_minor, String(receipt.currency_code))}</td>
-                        <td className="money text-right">{formatMoney(allocation.base_carrying_amount_released, access.business.currency)}</td>
-                        <td>
-                          {status === "posted"
-                            ? "Active"
-                            : status === "pending_approval"
-                              ? "Pending approval"
-                              : status === "draft"
-                                ? "Draft"
-                                : "Released by reversal"}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <div className="mt-3 rounded-md border border-dashed border-border bg-surface-muted/30 p-4 text-center text-sm text-muted-foreground">
-                Not allocated to any invoice.
-              </div>
-            )}
-          </section>
+            <SettlementAllocations
+              businessId={businessId}
+              side="sales"
+              status={status}
+              currencyCode={String(receipt.currency_code)}
+              baseCurrencyCode={access.business.currency}
+              rows={record.allocations.map((allocation) => ({ id: allocation.id, invoiceId: allocation.invoice_id, invoiceNumber: allocation.invoice_number, amountMinor: allocation.amount_minor, baseAmountMinor: allocation.base_carrying_amount_released }))}
+            />
           )}
-          <section className="mt-6 border-t border-border pt-5"><h2 className="text-sm font-semibold">Banking</h2><dl className="mt-3 grid gap-4 text-sm sm:grid-cols-3"><div><dt className="text-xs text-muted-foreground">Bank account</dt><dd className="mt-1">{banking?.bank_account_id && access.modules.includes("banking") ? <Link href={`/b/${businessId}/banking/accounts/${banking.bank_account_id}`} className="font-medium text-primary hover:underline">{banking.bank_account_name}</Link> : banking?.bank_account_name || "No bank account"}</dd></div><div><dt className="text-xs text-muted-foreground">Statement match</dt><dd className="mt-1">{banking?.statement_line_id ? `Matched ${banking.statement_date ? formatDate(banking.statement_date) : ""}` : "Not matched"}</dd></div><div><dt className="text-xs text-muted-foreground">Reconciliation</dt><dd className="mt-1">{banking?.reconciled ? "Reconciled" : "Outstanding"}</dd></div></dl></section>
-          <section className="mt-6 border-t border-border pt-5"><h2 className="text-sm font-semibold">Generated journal</h2><div className="mt-3 flex flex-wrap gap-3">{record.journals.map((journal) => <Link key={journal.id} href={`/b/${businessId}/accounting/journal/${journal.id}`} className="rounded-md border border-border bg-surface px-3 py-2 text-sm font-medium text-primary hover:underline">{journal.source_type === "receipt" ? "Original" : "Reversal"}: {journal.entry_number}</Link>)}</div></section>
-        </article>
+          {proforma && (
+            <LinkedProformas
+              businessId={businessId}
+              side="sales"
+              rows={[{ id: proforma.id, proforma_number: proforma.proformaNumber, proforma_date: proforma.proformaDate, document_status: proforma.documentStatus, request_mode: proforma.requestMode, request_value: proforma.requestValue, request_total_minor: proforma.requestTotalMinor, currency_code: proforma.currencyCode }]}
+            />
+          )}
+          <SettlementBanking businessId={businessId} status={status} banking={banking} canOpenBankAccount={canViewBanking} />
+          <DetailsLinks
+            title="Generated journal"
+            links={journals.map((journal) => ({ key: journal.id, label: journal.source_type === "receipt" ? "Original" : "Reversal", number: journal.entry_number, href: `/b/${businessId}/accounting/journal/${journal.id}` }))}
+          />
+        </DocumentDetails>
       </DocumentViewLayout>
     </div>
   );

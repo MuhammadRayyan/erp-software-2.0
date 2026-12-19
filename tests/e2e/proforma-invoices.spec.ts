@@ -100,6 +100,9 @@ test.describe("Pro forma invoices", () => {
     await expect(page.getByLabel(/^Amount received/)).toHaveValue("25200.00");
     await page.getByRole("button", { name: "Post receipt", exact: true }).click();
     await expect(page).toHaveURL(/\/sales\/receipts\/[a-f0-9-]{36}/);
+    // The receipt's Details tab names the pro forma it was paid against (reference only).
+    await openDetails(page);
+    await expect(page.locator('section[aria-label="Pro forma invoices"]')).toBeVisible();
     await page.goto(proformaUrl);
     await openDetails(page);
     await expect(page.locator('section[aria-label="Amounts"]')).toContainText("25,200.00");
@@ -115,9 +118,12 @@ test.describe("Pro forma invoices", () => {
     await expect(documentPaper(page)).toContainText("63,000.00");
     await shot(page, "03-tax-invoice");
 
+    // The invoice lists the pro forma it was copied from; the pro forma stays issued (it can be copied again) and names the invoice.
+    await openDetails(page);
+    await expect(page.locator('section[aria-label="Pro forma invoices"]')).toBeVisible();
     await page.goto(proformaUrl);
-    await expect(page.getByText("Invoiced").first()).toBeVisible();
     await expect(page.getByRole("link", { name: /^Invoice: / })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Copy to invoice" })).toBeVisible();
   });
 
   test("purchases: a supplier's pro forma on a PO, then copied to their purchase invoice", async ({ page }) => {
@@ -162,8 +168,10 @@ test.describe("Pro forma invoices", () => {
     await page.getByRole("button", { name: "Save draft", exact: true }).click();
     await expect(page).toHaveURL(/\/purchases\/invoices\/[a-f0-9-]{36}/);
 
+    await openDetails(page);
+    await expect(page.locator('section[aria-label="Supplier pro formas"]')).toBeVisible();
     await page.goto(proformaUrl);
-    await expect(page.getByText("Invoiced").first()).toBeVisible();
     await expect(page.getByRole("link", { name: /^Invoice: / })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Copy to purchase invoice" })).toBeVisible();
   });
 });

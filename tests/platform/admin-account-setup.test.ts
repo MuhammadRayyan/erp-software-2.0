@@ -41,7 +41,7 @@ function statusOf(id: string) {
 const sa = await createRootSuperAdmin({ name: "Root", email: "root@setup.test", password: "password123", setupKey: "admin-account-setup-key" });
 
 test("create: no password and no invite reads as Not invited; email normalised and unique", async () => {
-  const created = await T.createTenantAccount({ name: "Mixed Case", email: "  Mixed.Case@Setup.TEST ", plan: "trial", trialDays: 7 }, sa.userId);
+  const created = await T.createTenantAccount({ name: "Mixed Case", email: "  Mixed.Case@Setup.TEST " }, sa.userId);
   assert.equal(created.email, "mixed.case@setup.test");
   assert.equal(created.invite, undefined, "nothing is emailed");
   assert.equal(I.userHasPassword(created.id), false);
@@ -53,11 +53,11 @@ test("create: no password and no invite reads as Not invited; email normalised a
   const details = T.getTenantDetails(created.id)!;
   assert.equal(details.user.inviteSent, false);
   assert.equal(details.user.features["email.send_documents"], true, "default features");
-  // The trial plan's modules leave payroll out; nothing here belongs to payroll, so every feature is on.
   assert.ok(Object.values(details.user.features).every(Boolean));
 
   const [event] = audits("account.created", created.id);
-  assert.equal(event.metadata?.plan, "trial");
+  assert.equal(event.metadata?.plan, undefined, "no plan any more");
+  assert.equal(event.metadata?.type, "full", "Full unless Trial is chosen");
   assert.equal(event.metadata?.invite, false);
 
   await assert.rejects(T.createTenantAccount({ name: "Dup", email: "MIXED.case@setup.test" }, sa.userId), /DUPLICATE_EMAIL/);
@@ -135,8 +135,6 @@ test("features: only overrides are stored, only changed keys are audited, no-op 
   T.updateTenantModules(acct.id, [...(await import("../../src/core/permissions/module-access")).moduleKeys], sa.userId);
   assert.equal(T.getTenantDetails(acct.id)!.user.features["purchases.bill_scanning"], true);
 
-  // Editable on any plan, not just Custom.
-  T.updateAccountPlan(acct.id, { planKey: "solo" }, sa.userId);
   assert.equal(T.updateAccountFeatures(acct.id, { "pdf.print_fields": false }, sa.userId).changed, true);
 
   // Refusals: not a platform admin, a platform admin's row, a team member.
@@ -225,11 +223,14 @@ test("delete account: refused while it owns a business; removes it and its orpha
   // A user the neighbour created (never touched).
   const neighbourStaff = await M.createAndAddBusinessUser(neighbourBiz.id, neighbour.id, { name: "N Staff", email: "neighbour.staff@setup.test", password: "password123", role: "standard", modules: ["sales"] });
 
-  assert.throws(() => T.deleteAccount(owner.id, "leaving@setup.test", sa.userId), /still owns 2 businesses\. Delete them first/);
-  B.deleteBusiness(second.id, sa.userId, "Leaving Second");
+  assert.throws(() => T.deleteAccount(owner.id, "leaving@setup.test", sa.userId), /still owns 2 businesses\. Delete them permanently first/);
+  B.deleteBusiness(second.id, sa.userId);
   B.archiveBusiness(main.id, owner.id);
-  assert.throws(() => T.deleteAccount(owner.id, "leaving@setup.test", sa.userId), /still owns 1 business\. Delete it first/, "archived still counts");
-  B.deleteBusiness(main.id, sa.userId, "Leaving Main");
+  assert.throws(() => T.deleteAccount(owner.id, "leaving@setup.test", sa.userId), /still owns 2 businesses \(1 deleted, kept for restore\)/, "archived and deleted-but-kept still count");
+  T.purgeDeletedBusiness(second.id, "Leaving Second", sa.userId);
+  assert.throws(() => T.deleteAccount(owner.id, "leaving@setup.test", sa.userId), /still owns 1 business\. Delete it permanently first/, "archived still counts");
+  B.deleteBusiness(main.id, sa.userId);
+  T.purgeDeletedBusiness(main.id, "Leaving Main", sa.userId);
 
   // Confirmation and permission refusals.
   assert.throws(() => T.deleteAccount(owner.id, "someone@setup.test", sa.userId), /Type the account's email/);
@@ -270,7 +271,9 @@ test("delete account: a legacy business without an owner blocks it when the acco
   const biz = B.createBusiness(basics("Legacy Co"), owner.id);
   sql().prepare(`UPDATE businesses SET owner_user_id = NULL WHERE id = ?`).run(biz.id);
   assert.throws(() => T.deleteAccount(owner.id, "legacy@setup.test", sa.userId), /still owns 1 business/);
-  // A business already in the old trash does not block.
+  // A deleted business is kept for restore, so it still blocks until purged.
   sql().prepare(`UPDATE businesses SET status = 'trash' WHERE id = ?`).run(biz.id);
+  assert.throws(() => T.deleteAccount(owner.id, "legacy@setup.test", sa.userId), /1 deleted, kept for restore/);
+  T.purgeDeletedBusiness(biz.id, "Legacy Co", sa.userId);
   assert.equal(T.deleteAccount(owner.id, "legacy@setup.test", sa.userId).teamUsersRemoved, 0);
 });

@@ -42,7 +42,7 @@ test("SMTP guard rejects private, loopback, link-local and metadata addresses", 
   assert.deepEqual(allowed, { address: "8.8.8.8", servername: "8.8.8.8" });
 });
 
-test("only the owner can permanently delete a business", () => {
+test("only the owner can delete a business", () => {
   const owner = seedUser("owner");
   const coAdmin = seedUser("co-admin");
   const business = createBusiness({ name: "Owner Only LLC", country: "AE", currency: "AED", financialYearStartMonth: 1 }, owner);

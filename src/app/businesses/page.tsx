@@ -5,7 +5,7 @@ import { PageHeader } from "@/components/page-header";
 import { requireUser } from "@/core/auth/session";
 import { assertActiveUser } from "@/core/auth/active-user";
 import { canCreateBusinesses, getAccountUsage, listArchivedBusinessesForOwner, listBusinessesForUser } from "@/core/businesses/business-service";
-import { formatDate, formatRelativeOpened } from "@/core/format";
+import { formatDate } from "@/core/format";
 import { BusinessList } from "./business-list";
 import { ImportDialog } from "./import-dialog";
 
@@ -22,7 +22,6 @@ export default async function BusinessesPage() {
     name: business.name,
     country: business.country,
     currency: business.currency,
-    lastOpened: formatRelativeOpened(business.lastOpenedAt),
     role: membership.role,
     isOwner: business.ownerUserId === user.id || Boolean(account.isSuperAdmin),
   }));

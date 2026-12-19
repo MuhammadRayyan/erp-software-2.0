@@ -2,8 +2,9 @@ import Link from "@/components/ui/link";
 import { StatusBadge } from "@/components/status-badge";
 import { formatDate, formatMoney } from "@/core/format";
 import { proformaRequestLabel, type ProformaRequestMode } from "./proforma-math";
+import { DetailsSection, DetailsTable } from "@/components/documents/document-details";
 
-/** Pro formas made for an order or a quote: listed there for reference (they never count towards it). */
+/** Pro formas made for an order or a quote, or copied to an invoice: listed there for reference (they never count towards it). */
 export function LinkedProformas({
   businessId,
   side,
@@ -18,10 +19,8 @@ export function LinkedProformas({
   const title = supplier ? "Supplier pro formas" : "Pro forma invoices";
   const basePath = supplier ? "/purchases/proformas" : "/sales/proformas";
   return (
-    <section className="mt-8 border-t border-border pt-5" aria-label={title}>
-      <h2 className="text-sm font-semibold">{title}</h2>
-      <div className="mt-3 overflow-x-auto rounded-md border border-border">
-        <table className="data-table">
+    <DetailsSection title={title}>
+      <DetailsTable>
           <thead><tr><th>Pro forma</th><th>Date</th><th>Asked for</th><th>Status</th><th className="text-right!">Amount</th></tr></thead>
           <tbody>
             {rows.map((row) => (
@@ -34,8 +33,7 @@ export function LinkedProformas({
               </tr>
             ))}
           </tbody>
-        </table>
-      </div>
-    </section>
+      </DetailsTable>
+    </DetailsSection>
   );
 }

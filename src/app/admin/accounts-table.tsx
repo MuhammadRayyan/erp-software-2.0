@@ -6,12 +6,11 @@ import Link from "@/components/ui/link";
 import { ListToolbar, SearchInput, StatusFilterSelect } from "@/components/list-toolbar";
 import { ListTableCard } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/empty-state";
+import { Badge } from "@/components/ui/badge";
 import { moduleKeys } from "@/core/permissions/module-access";
-import { formatDate } from "@/core/format";
-import { planOf } from "@/core/admin/plans";
 import type { TenantSummaryRow } from "@/core/admin/tenant-service";
 import { AccountActionsMenu } from "./account-actions";
-import { AccountStatusBadge, accountStatusOf } from "./admin-ui";
+import { AccountStatusBadge, accountStatusOf, trialSummary } from "./admin-ui";
 
 const STATUS_OPTIONS = [
   { value: "", label: "All statuses" },
@@ -22,19 +21,12 @@ const STATUS_OPTIONS = [
   { value: "suspended", label: "Suspended" },
 ];
 
-/** "Trial · ends 23 Dec 2026", "Trial · ended 11 Dec 2026", or the plan name. */
-function planText(plan: TenantSummaryRow["plan"]) {
-  const label = planOf(plan.planKey).label;
-  if (!plan.isTrial || !plan.trialLastDay) return label;
-  const day = formatDate(plan.trialLastDay, "DD MMM YYYY");
-  return `${label} · ${plan.readOnlyReason === "trial_ended" ? "ended" : "ends"} ${day}`;
-}
-
-function usage(used: number, max: number) {
+/** "2 / 3"; a platform admin's own account has no limit, so just "2". */
+function usage(used: number, max: number | null) {
   return (
     <span className="tabular-nums">
       {used}
-      <span className="text-muted-foreground"> / {max}</span>
+      {max !== null && <span className="text-muted-foreground"> / {max}</span>}
     </span>
   );
 }
@@ -70,7 +62,6 @@ export function AccountsTable({ rows }: { rows: TenantSummaryRow[] }) {
                 <tr>
                   <th>Account</th>
                   <th>Status</th>
-                  <th>Plan</th>
                   <th className="col-numeric">Businesses</th>
                   <th className="col-numeric">Users</th>
                   <th>Modules</th>
@@ -85,20 +76,24 @@ export function AccountsTable({ rows }: { rows: TenantSummaryRow[] }) {
                       <Link href={`/admin/tenants/${row.id}`} className="font-medium text-foreground hover:underline" onClick={(e) => e.stopPropagation()}>
                         {row.name}
                       </Link>
+                      {row.isSuperAdmin && <Badge tone="info" className="ml-2">Platform admin</Badge>}
                       <p className="text-xs text-muted-foreground">{row.email}</p>
                     </td>
-                    <td>
+                    <td className="whitespace-nowrap">
                       <AccountStatusBadge status={accountStatusOf(row)} />
+                      {trialSummary(row.plan) && <span className="ml-2 text-xs text-muted-foreground">{trialSummary(row.plan)}</span>}
                     </td>
-                    <td className="whitespace-nowrap text-muted-foreground">{planText(row.plan)}</td>
-                    <td className="col-numeric">{usage(row.businessCount, row.maxBusinesses)}</td>
-                    <td className="col-numeric">{usage(row.subUsersCount, row.maxUsers)}</td>
+                    <td className="col-numeric">{usage(row.businessCount, row.isSuperAdmin ? null : row.maxBusinesses)}</td>
+                    <td className="col-numeric">{usage(row.subUsersCount, row.isSuperAdmin ? null : row.maxUsers)}</td>
                     <td className="text-muted-foreground">
                       {row.allowedModuleCount === null ? "All" : `${row.allowedModuleCount} of ${moduleKeys.length}`}
                     </td>
                     <td className="col-numeric text-muted-foreground">{row.storageFormatted}</td>
                     <td onClick={(e) => e.stopPropagation()} data-no-row-click>
-                      <AccountActionsMenu account={{ id: row.id, name: row.name, email: row.email, status: row.status, invited: row.invited, inviteSent: row.inviteSent, accountStatus: row.plan.status }} />
+                      {/* A platform admin is managed on the admins page. */}
+                      {!row.isSuperAdmin && (
+                        <AccountActionsMenu account={{ id: row.id, name: row.name, email: row.email, status: row.status, invited: row.invited, inviteSent: row.inviteSent, accountStatus: row.plan.status }} />
+                      )}
                     </td>
                   </tr>
                 ))}

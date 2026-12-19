@@ -567,6 +567,8 @@ export function standardLookFromPage(settings: TemplateSettings): TemplateSettin
     showPaymentInstructions: printsField("body.bank", false),
     showNotes: printsField("body.notes", false),
     showPaymentTerms: printsField("body.terms", false),
+    showReferences: printsField("details.references", true),
+    showForeign: printsField("totals.foreign", true),
     footerText: text ? str(text.text) : "",
     showSignatureBlock: footer !== null && (ownShown !== null || customer !== null),
     signatureLayout: ownShown && customer ? "dual" : "single",

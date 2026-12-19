@@ -120,14 +120,15 @@ test("links to quotes: the party's own, current revision, not cancelled or rejec
   assert.equal(O(fromDraft)!.q, q1);
 });
 
-test("deleting a draft order: a live pro forma keeps it, a cancelled one lets go", () => {
+test("deleting a draft order: its pro formas, live or cancelled, just let go of it", () => {
   const draft = order({}, "draft");
-  const pf = proforma({ salesOrderId: draft }, "draft");
-  assert.throws(() => so.deleteSalesOrder(b, u, draft), /linked to pro forma .* Cancel it or remove the link first/);
-  spf.cancelSalesProforma(b, u, pf);
+  const live = proforma({ salesOrderId: draft });
+  const cancelled = proforma({ salesOrderId: draft }, "draft");
+  spf.cancelSalesProforma(b, u, cancelled);
   so.deleteSalesOrder(b, u, draft);
   assert.equal(O(draft), undefined);
-  assert.equal(pfOrder(pf).o, null);
+  assert.deepEqual([pfOrder(live).o, pfOrder(cancelled).o], [null, null]);
+  assert.equal(spf.getSalesProforma(b, u, live)!.proforma.documentStatus, "sent");
 });
 
 test("deleting a draft order revision takes its quote again, or refuses when the quote was replaced", () => {

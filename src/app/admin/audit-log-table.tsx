@@ -6,10 +6,11 @@ import { ListPagination, type PaginationInfo } from "@/components/list-paginatio
 import { ListTableCard } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/empty-state";
 import { Badge } from "@/components/ui/badge";
-import { formatDateTime } from "@/core/format";
+import { formatDate, formatDateTime } from "@/core/format";
 import { AUDIT_ACTIONS, type AuditEventRow } from "@/core/admin/audit-actions";
-import { planOf } from "@/core/admin/plans";
-import { ACCOUNT_FEATURES } from "@/core/permissions/account-features";
+import { ACCOUNT_TYPE_LABELS, planOf } from "@/core/admin/plans";
+import { ACCOUNT_FEATURES, type AccountFeatureDefinition } from "@/core/permissions/account-features";
+import { getModuleDefinition } from "@/core/permissions/module-access";
 
 const ACTION_GROUPS = [
   { value: "business.", label: "Businesses" },
@@ -34,8 +35,13 @@ function text(value: unknown) {
   return typeof value === "string" || typeof value === "number" ? String(value) : null;
 }
 
+/** A feature's name; one that several modules share ("Attachments") says which module's it is. */
 function featureLabel(key: string) {
-  return ACCOUNT_FEATURES.find((feature) => feature.key === key)?.label ?? key;
+  const features = ACCOUNT_FEATURES as readonly AccountFeatureDefinition[];
+  const feature = features.find((entry) => entry.key === key);
+  if (!feature) return key;
+  const shared = features.filter((entry) => entry.label === feature.label).length > 1;
+  return shared && feature.module ? `${getModuleDefinition(feature.module)?.label ?? feature.module} ${feature.label.toLowerCase()}` : feature.label;
 }
 
 const onOff = (value: unknown) => (value === true ? "on" : value === false ? "off" : "?");
@@ -46,6 +52,13 @@ function ownerChanges(from: Record<string, unknown>, to: Record<string, unknown>
   if ("name" in to) parts.push(`Name “${text(from.name)}” → “${text(to.name)}”`);
   if ("email" in to) parts.push(`${parts.length ? "email" : "Email"} ${text(from.email)} → ${text(to.email)}`);
   return parts.join(", ") || null;
+}
+
+/** "Full" or "Trial · ends 23 Dec 2026", from an account type snapshot. */
+function accountTypeText(snapshot: Record<string, unknown>) {
+  const label = ACCOUNT_TYPE_LABELS[snapshot.type === "trial" ? "trial" : "full"];
+  const lastDay = text(snapshot.trialLastDay);
+  return lastDay ? `${label} · ends ${formatDate(lastDay, "DD MMM YYYY")}` : label;
 }
 
 /** One short line about what changed, from the event's details. */
@@ -60,8 +73,14 @@ function describe(row: AuditEventRow): string | null {
       const below = m.belowUsage ? " · below what the account uses" : "";
       return `Businesses ${text(from.maxBusinesses)} → ${text(to.maxBusinesses)}, users ${text(from.maxUsers)} → ${text(to.maxUsers)}${below}`;
     }
-    case "account.created":
-      return [row.targetName, m.plan ? planOf(text(m.plan)).label : null].filter(Boolean).join(" · ") || null;
+    case "account.created": {
+      // Since 2026-12-18 `type` (Full or Trial); older entries carry `plan`.
+      const type = m.type === "trial" ? `Trial · ${text(m.trialDays)} days` : m.type ? null : m.plan ? planOf(text(m.plan)).label : null;
+      return [row.targetName, type].filter(Boolean).join(" · ") || null;
+    }
+    case "account.type_changed":
+    case "account.trial_changed":
+      return `${accountTypeText(from)} → ${accountTypeText(to)}`;
     case "account.features_changed":
       return Object.keys(to).map((key) => `${featureLabel(key)} ${onOff(from[key])} → ${onOff(to[key])}`).join(", ") || null;
     case "account.owner_updated":
@@ -85,6 +104,10 @@ function describe(row: AuditEventRow): string | null {
       return `${text(m.deletedCount)} entries older than ${text(m.retentionDays)} days`;
     case "business.backup_imported":
       return m.originalBusinessName ? `From “${text(m.originalBusinessName)}”` : null;
+    case "business.deleted":
+      return m.recoverable ? "Kept for restore" : null;
+    case "business.backup_downloaded":
+      return m.deleted ? "Of a deleted business" : null;
     default:
       return row.targetType === "user" ? row.targetName : null;
   }

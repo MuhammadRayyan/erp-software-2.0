@@ -532,6 +532,15 @@ test("the quote page lists its orders with their invoicing, and invoices made st
   );
   assert.ok(record.linkedInvoices.some((i) => i.id === direct) && record.linkedInvoices.length === record.directInvoices.length + 2, "the flow strip still counts every invoice (direct and through orders)");
 
+  // The quote page's "Invoices": every live invoice, direct or through an order, with that order's number.
+  const all = quotes.listSalesQuoteInvoices(businessId, userId, quoteId);
+  assert.deepEqual(new Set(all.map((i) => i.id)), new Set(record.linkedInvoices.map((i) => i.id)), "the same invoices as the flow strip");
+  assert.ok(!all.some((i) => i.id === directVoid), "not the void one");
+  const phase1Invoice = all.find((i) => i.order_id === phase1)!;
+  assert.equal(phase1Invoice.order_number, order(phase1).order.orderNumber, "an order's invoice names its order");
+  assert.ok(all.filter((i) => ([direct, directDraft, directCredited] as string[]).includes(i.id)).every((i) => i.order_id === null && i.order_number === null), "direct invoices have no order");
+  assert.deepEqual(quotes.listSalesQuoteInvoices(businessId, userId, "no-such-quote"), []);
+
   // A quote with no orders and no direct invoices has neither.
   const bare = quotes.saveSalesQuote(businessId, userId, { customerId, date: today, lines: [orderLine({ description: "Bare", quantity: "1", unitPrice: "1" })] } as never, "issue");
   assert.deepEqual([quotes.getSalesQuote(businessId, userId, bare)!.linkedOrders, quotes.getSalesQuote(businessId, userId, bare)!.directInvoices], [[], []]);
@@ -587,4 +596,24 @@ test("v75 data fix: copied numbers leave the references; orders completed by a p
   assert.equal(order(draftOnly).order.documentStatus, "active", "a draft no longer completes an order");
   assert.equal(order(closedByHand).order.documentStatus, "completed", "an order with no invoice keeps its status");
   assert.equal(invoice(sent).invoice.reference, sentOrderNumber, "a submitted e-invoice is never changed");
+});
+
+test("a quote's Invoices follow every revision and leave out invoices of a cancelled order", async () => {
+  const creditNotes = await import("../../src/modules/sales-credit-notes/credit-note-service");
+  // Order → invoice credited in full → order cancelled: the order and its invoice both leave the quote.
+  const quoteA = quotes.saveSalesQuote(businessId, userId, { customerId, date: today, lines: [orderLine({ description: "A", quantity: "1", unitPrice: "100" })] } as never, "issue");
+  const orderA = newOrder([{ description: "A", quantity: "1", unitPrice: "100" }], { salesQuoteId: quoteA });
+  const invoiceA = convert(orderA, "remaining");
+  post(invoiceA);
+  creditNotes.cancelInvoiceWithCreditNote(businessId, userId, invoiceA);
+  orders.cancelSalesOrder(businessId, userId, orderA);
+  assert.deepEqual(quotes.listSalesQuoteInvoices(businessId, userId, quoteA), [], "like its cancelled order");
+
+  // A direct invoice credited in full lets the quote be revised; the revision still lists it.
+  const quoteB = quotes.saveSalesQuote(businessId, userId, { customerId, date: today, lines: [orderLine({ description: "B", quantity: "1", unitPrice: "100" })] } as never, "issue");
+  const direct = invoices.createInvoice(businessId, userId, plainInvoice({ quoteId: quoteB }, [invoiceLine("100", "B")]), "post");
+  creditNotes.cancelInvoiceWithCreditNote(businessId, userId, direct);
+  const revision = quotes.createSalesQuoteRevision(businessId, userId, quoteB);
+  assert.deepEqual(quotes.listSalesQuoteInvoices(businessId, userId, revision).map((row) => row.id), [direct], "the revision lists the earlier revision's invoice");
+  assert.deepEqual(quotes.listSalesQuoteInvoices(businessId, userId, quoteB).map((row) => row.id), [direct], "and the earlier revision still does");
 });

@@ -5,6 +5,8 @@
  * directly (tests/unit/column-chooser-model.test.ts).
  */
 
+import { moveItem } from "./reorder-list-model";
+
 /** Key of the saved column order inside a list's saved column choices. */
 export const COLUMN_ORDER_KEY = "$order";
 
@@ -145,16 +147,8 @@ function insertMissingAfterPredecessor(result: string[], sequence: readonly stri
   return result;
 }
 
-/** Moves one id to a new index (clamped), returning a new array. */
-export function moveColumn(order: readonly string[], id: string, toIndex: number): string[] {
-  const from = order.indexOf(id);
-  if (from === -1) return [...order];
-  const result = [...order];
-  result.splice(from, 1);
-  const target = Math.max(0, Math.min(result.length, toIndex));
-  result.splice(target, 0, id);
-  return result;
-}
+/** Moves one column id to a new index (clamped), returning a new array. */
+export const moveColumn = moveItem;
 
 /** Whether each listed column is shown: locked ones always, others as saved, else their default. */
 export function resolveColumnVisibility(entries: readonly ColumnChooserEntry[], saved: SavedColumnChoices | undefined): Record<string, boolean> {

@@ -202,7 +202,7 @@ export function OpeningBalancesForm({
                   <thead>
                     <tr>
                       <th>Account</th>
-                      <th>Subtype</th>
+                      <th>Group</th>
                       <th className="w-40 text-right!">Debit</th>
                       <th className="w-40 text-right!">Credit</th>
                     </tr>
@@ -228,9 +228,7 @@ export function OpeningBalancesForm({
                               )}
                             </span>
                           </td>
-                          <td className="text-xs text-muted-foreground capitalize">
-                            {acct.subtype.replace(/_/g, " ")}
-                          </td>
+                          <td className="text-xs text-muted-foreground">{acct.groupName}</td>
                           <td>
                             <Input
                               type="number"

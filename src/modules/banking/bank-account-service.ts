@@ -1,4 +1,5 @@
 import { assertSavePermission, assertMutationPermission } from "@/core/permissions/mutation-permissions";
+import { insertAccountRow } from "@/modules/accounting/services/account-group-service";
 import { cache } from "react";
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
@@ -123,10 +124,7 @@ function resolveLedgerForNewAccount(
     if (existing) return { id: existing.id, created: false };
   }
   const id = randomUUID();
-  sqlite.prepare(`
-    INSERT INTO accounts (id, name, type, subtype, is_system, is_active, created_at, updated_at)
-    VALUES (?, ?, 'asset', ?, 0, 1, ?, ?)
-  `).run(id, name, subtype, now, now);
+  insertAccountRow(sqlite, { id, name, type: "asset", subtype, isSystem: false, now });
   return { id, created: true };
 }
 

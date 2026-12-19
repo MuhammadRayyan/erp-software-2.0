@@ -56,8 +56,35 @@ function PlainChecklist(props: ChecklistProps) {
   );
 }
 
+/**
+ * One folding group of a Fields list: its heading (with an optional note on
+ * the right, "2 hidden") opens and closes what is under it.
+ */
+export function CollapsibleGroup({ title, open, onOpenChange, aside, className, children }: { title: string; open: boolean; onOpenChange: (open: boolean) => void; aside?: React.ReactNode; className?: string; children: React.ReactNode }) {
+  const regionId = useId();
+  return (
+    <section className="py-1 first:pt-0 last:pb-0">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={regionId}
+        onClick={() => onOpenChange(!open)}
+        className="flex w-full items-center gap-1.5 rounded-md py-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <ChevronRight className={cn("size-3.5 shrink-0 transition-transform duration-150", open && "rotate-90")} aria-hidden />
+        <span className="flex-1 text-left">{title}</span>
+        {aside ? <span className="font-normal tracking-normal normal-case tabular-nums">{aside}</span> : null}
+      </button>
+      {open ? (
+        <div id={regionId} role="group" aria-label={title} className={cn("erp-reveal pt-0.5 pb-2 pl-5", className)}>
+          {children}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 function CollapsibleChecklist({ changed, ...props }: ChecklistProps & { changed?: (key: string) => boolean }) {
-  const id = useId();
   const groups = fieldGroupSummaries(props.fields, props.checked, changed);
   const [open, setOpen] = useState<ReadonlySet<PrintGroup>>(() => new Set(groups.filter((entry) => entry.open).map((entry) => entry.group)));
   const toggle = (group: PrintGroup) =>
@@ -70,30 +97,11 @@ function CollapsibleChecklist({ changed, ...props }: ChecklistProps & { changed?
 
   return (
     <div className="divide-y divide-border">
-      {groups.map(({ group, fields, hidden }) => {
-        const isOpen = open.has(group);
-        const regionId = `${id}-${group}`;
-        return (
-          <section key={group} className="py-1 first:pt-0 last:pb-0">
-            <button
-              type="button"
-              aria-expanded={isOpen}
-              aria-controls={regionId}
-              onClick={() => toggle(group)}
-              className="flex w-full items-center gap-1.5 rounded-md py-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <ChevronRight className={cn("size-3.5 shrink-0 transition-transform duration-150", isOpen && "rotate-90")} aria-hidden />
-              <span className="flex-1 text-left">{groupLabel(group, props.documentType)}</span>
-              {hidden ? <span className="font-normal tracking-normal normal-case tabular-nums">{hidden} hidden</span> : null}
-            </button>
-            {isOpen ? (
-              <div id={regionId} role="group" aria-label={groupLabel(group, props.documentType)} className="erp-reveal space-y-1.5 pt-0.5 pb-2 pl-5">
-                <FieldRows {...props} fields={fields} className="text-[13px]" />
-              </div>
-            ) : null}
-          </section>
-        );
-      })}
+      {groups.map(({ group, fields, hidden }) => (
+        <CollapsibleGroup key={group} title={groupLabel(group, props.documentType)} open={open.has(group)} onOpenChange={() => toggle(group)} aside={hidden ? `${hidden} hidden` : null} className="space-y-1.5">
+          <FieldRows {...props} fields={fields} className="text-[13px]" />
+        </CollapsibleGroup>
+      ))}
     </div>
   );
 }

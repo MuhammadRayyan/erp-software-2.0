@@ -6,16 +6,19 @@ import { ArrowDown, ArrowUp, Eye, EyeOff, GripVertical, Plus, Trash2 } from "luc
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { fontFaceCss } from "./fonts";
-import { layoutCss, renderBlockHtml, type LayoutContext, type LayoutItem } from "./layout-html";
+import { SPACE_ABOVE_MAX, layoutCss, renderBlockList, spaceAboveOf, type LayoutContext, type LayoutItem } from "./layout-html";
 import { morphInnerHtml } from "./morph-dom";
 import { PageSheet } from "./page-sheet";
 import { PART_LABELS, PART_TYPES, expandItemOnPage, isHidden, isPartType, itemId, itemLabel, pagePlan, partOnPage, type PartType } from "./parts";
+import { withoutSpaceAbove } from "./spacing";
 
 /**
  * The Simple editor's A4 page: every visible top-level item drawn as it
  * prints (parts expanded into their blocks), click to select, a small bar on
  * the selected item (move, drag, hide, or delete a free block), hidden
- * items as chips under the page and an Add menu for missing parts.
+ * items as chips under the page and an Add menu for missing parts. The
+ * space above an item shows as a strip over it; the handle on the strip's
+ * lower edge drags it taller or shorter (arrow keys too).
  *
  * The page is drawn in a shadow root: the app's own CSS (image display,
  * table and heading resets, dark mode colours) cannot reach it, so it looks
@@ -58,7 +61,15 @@ const CANVAS_CSS = `
 .c-name{padding:0 6px 0 3px;font-weight:600}
 .c-drop{position:absolute;left:12px;right:12px;height:0;border-top:3px solid var(--primary,#356fd0);border-radius:2px;pointer-events:none;z-index:6}
 .c-item .l-empty{font-family:system-ui,sans-serif}
+.c-item:hover>.c-gap,.c-item.c-selected>.c-gap,.c-gap.c-gap-moving{background:repeating-linear-gradient(-45deg,transparent 0 5px,color-mix(in srgb,var(--primary,#356fd0) 12%,transparent) 5px 10px)}
+.c-gap-handle{position:absolute;left:50%;width:44px;height:8px;margin:-4px 0 0 -22px;padding:0;border:0;border-radius:4px;background:var(--primary,#356fd0);opacity:0;cursor:ns-resize;touch-action:none;z-index:4}
+.c-item:hover>.c-gap-handle,.c-item.c-selected>.c-gap-handle,.c-gap-handle:focus-visible,.c-gap-handle.c-gap-moving{opacity:.75}
+.c-gap-handle:focus-visible{outline:2px solid var(--ring,#4b7fd2);outline-offset:1px}
 `;
+
+/** Canvas pixels to points (the page is drawn at 96 dpi: 1 px = 0.75 pt). */
+const PT_PER_PX = 0.75;
+const clampGap = (value: number) => Math.min(SPACE_ABOVE_MAX, Math.max(0, Math.round(value)));
 
 type Visible = { item: LayoutItem; id: string };
 
@@ -82,6 +93,7 @@ export function SimpleCanvas({
   onShow,
   onDelete,
   onAdd,
+  onSpaceAbove,
 }: {
   content: LayoutItem[];
   context: LayoutContext;
@@ -95,6 +107,8 @@ export function SimpleCanvas({
   onShow: (id: string) => void;
   onDelete: (id: string) => void;
   onAdd: (choice: AddChoice) => void;
+  /** Sets the space above an item (pt), when a drag of its handle ends or a key moves it. */
+  onSpaceAbove: (id: string, value: number) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [shadow, setShadow] = useState<ShadowRoot | null>(null);
@@ -144,6 +158,29 @@ export function SimpleCanvas({
     setDrop(dropAt(event.clientY));
   }
 
+  // Dragging the space above an item: drawn from here while the pointer is down, set once when it is let go.
+  const [gapDrag, setGapDrag] = useState<{ id: string; startY: number; start: number; value: number } | null>(null);
+
+  function startGap(event: ReactPointerEvent<HTMLButtonElement>, id: string, value: number) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    onSelect(id);
+    setGapDrag({ id, startY: event.clientY, start: value, value });
+  }
+
+  function moveGap(event: ReactPointerEvent<HTMLButtonElement>) {
+    if (!gapDrag) return;
+    setGapDrag({ ...gapDrag, value: clampGap(gapDrag.start + (event.clientY - gapDrag.startY) * PT_PER_PX) });
+  }
+
+  function endGap(commit: boolean) {
+    if (!gapDrag) return;
+    setGapDrag(null);
+    if (commit && gapDrag.value !== gapDrag.start) onSpaceAbove(gapDrag.id, gapDrag.value);
+  }
+
   function endDrag(event: ReactPointerEvent<HTMLButtonElement>, commit: boolean) {
     if (!dragging) return;
     const id = dragging;
@@ -164,6 +201,8 @@ export function SimpleCanvas({
           {visible.map(({ item, id }, index) => {
             const label = itemLabel(item);
             const part = isPartType(item.type);
+            const moving = gapDrag?.id === id;
+            const gap = moving ? gapDrag.value : spaceAboveOf(item.props);
             return (
               <div
                 key={id}
@@ -213,7 +252,31 @@ export function SimpleCanvas({
                     </button>
                   )}
                 </div>
-                <MorphHtml html={expandItemOnPage(item, content, plan).map((block) => renderBlockHtml(block, context)).join("")} />
+                {gap > 0 ? <div className={`c-gap${moving ? " c-gap-moving" : ""}`} style={{ height: `${gap}pt` }} aria-hidden /> : null}
+                {index > 0 ? (
+                  <button
+                    type="button"
+                    className={`c-gap-handle${moving ? " c-gap-moving" : ""}`}
+                    style={{ top: `${gap}pt` }}
+                    // The handle moves with the edge it drags: down (or the down arrow) makes more space.
+                    aria-label={`Space above ${label}: ${gap} pt`}
+                    title={`Space above: ${gap} pt`}
+                    onClick={(event) => event.stopPropagation()}
+                    onPointerDown={(event) => startGap(event, id, gap)}
+                    onPointerMove={moveGap}
+                    onPointerUp={() => endGap(true)}
+                    onPointerCancel={() => endGap(false)}
+                    onKeyDown={(event) => {
+                      if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+                      event.preventDefault();
+                      event.stopPropagation();
+                      const next = clampGap(gap + (event.key === "ArrowDown" ? 1 : -1) * (event.shiftKey ? 10 : 1));
+                      if (next !== gap) onSpaceAbove(id, next);
+                    }}
+                  />
+                ) : null}
+                {/* The item's space is the strip above; its blocks draw as they print. */}
+                <MorphHtml html={renderBlockList(expandItemOnPage(withoutSpaceAbove(item), content, plan), context).join("")} />
               </div>
             );
           })}

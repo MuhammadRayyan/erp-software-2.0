@@ -21,13 +21,10 @@ const secondary = createBusiness(
   fixture.admin.id,
 );
 const secondarySqlite = getBusinessDb(secondary.id, fixture.admin.id).sqlite;
-const accountNow = new Date().toISOString();
-const insertVirtualAccount = secondarySqlite.prepare(
-  "INSERT INTO accounts (id, name, type, subtype, is_system, is_active, created_at, updated_at) VALUES (?, ?, 'income', 'other_income', 0, 1, ?, ?)",
-);
+const { insertAccountRow } = await import("../src/modules/accounting/services/account-group-service");
 for (let i = 1; i <= 40; i += 1) {
   const padded = String(i).padStart(2, "0");
-  insertVirtualAccount.run(`acct-vacct-${padded}`, `VAcct ${padded}`, accountNow, accountNow);
+  insertAccountRow(secondarySqlite, { id: `acct-vacct-${padded}`, name: `VAcct ${padded}`, type: "income", subtype: "other_income", isSystem: false });
 }
 createCustomer(secondary.id, fixture.admin.id, customerInputSchema.parse({ name: "Abu Dhabi Customer LLC" }));
 

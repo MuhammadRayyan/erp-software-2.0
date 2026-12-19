@@ -21,10 +21,10 @@
  * older Designer designs and the old Standard designs are converted once on
  * read (normalizeTemplateSettings), printing as they did.
  */
-import { COLUMN_SLOTS, MAX_NESTING, ROW_TYPES, block, hideBlock, isHidden, layoutItems, parseLayout, type LayoutData, type LayoutItem } from "./layout-html";
+import { COLUMN_SLOTS, FOOTER_START, MAX_NESTING, ROW_TYPES, block, hideBlock, isHidden, layoutItems, parseLayout, sectionGapOf, spaceAboveOf, type LayoutData, type LayoutItem } from "./layout-html";
 import { parseDesign, type Design } from "./design";
 import { PART_FIELDS } from "./part-fields";
-import { applyFieldVersion, PRINT_FIELDS_VERSION } from "../print-fields";
+import { PRINT_FIELDS, applyFieldChoices, applyFieldVersion, PRINT_FIELDS_VERSION } from "../print-fields";
 import type { TemplateSettings } from "../template-settings";
 
 export { standardLookFromPage } from "./parts-view";
@@ -361,7 +361,8 @@ function zoneBlocks(item: LayoutItem): LayoutItem[] {
   const zones = zonesOf(item);
   const shown = (zone: ZoneName) => resolveAuto(type, zone, (zones[zone] ?? []).filter((child) => !isHidden(child)));
   const layout = zoneLayout(type, zones);
-  const out: LayoutItem[] = layout.before.flatMap(shown);
+  // The footer starts here (it draws nothing; spare space "above the footer" goes there, layout-html.ts).
+  const out: LayoutItem[] = [...(type === "FooterPart" ? [block(FOOTER_START, {}, `${id}-start`)] : []), ...layout.before.flatMap(shown)];
   if (layout.row) {
     const header = type === "HeaderPart" ? partProps("HeaderPart", item.props) : null;
     const verticalAlign = type === "FooterPart" ? "bottom" : header?.verticalAlign === "center" ? "center" : "top";
@@ -388,6 +389,12 @@ export function dividerBlock(item: LayoutItem): LayoutItem | null {
 
 const tableLook = (look: TableLook) => ({ headerColor: look.headerColor, headerTextColor: look.headerTextColor, borders: look.borders, zebra: look.zebra });
 
+/** A Sections or Terms part's space between its sections, passed to its block (only when set, so it prints as before). */
+const between = (item: LayoutItem): { sectionGap?: number } => {
+  const gap = sectionGapOf(item.props);
+  return gap === null ? {} : { sectionGap: gap };
+};
+
 /**
  * The plain blocks one top-level item prints as. `page` is the whole page:
  * line items print the totals inside their table when the Totals part says so.
@@ -405,7 +412,7 @@ export function expandItem(item: LayoutItem, page: LayoutItem[]): LayoutItem[] {
       return [block("Subject", { style: partProps("SubjectPart", item.props).style }, id("subject"))];
     case "SectionsPart": {
       const s = partProps("SectionsPart", item.props);
-      return [block("Sections", { placement: s.placement, headingStyle: s.headingStyle, ...tableLook(s) }, id("sections"))];
+      return [block("Sections", { placement: s.placement, headingStyle: s.headingStyle, ...tableLook(s), ...between(item) }, id("sections"))];
     }
     case "LinesPart": {
       const l = partProps("LinesPart", item.props);
@@ -465,7 +472,7 @@ export function expandItem(item: LayoutItem, page: LayoutItem[]): LayoutItem[] {
     }
     case "TermsPart": {
       const t = partProps("TermsPart", item.props);
-      return [block("Terms", { title: t.title, headingStyle: t.headingStyle, headingColor: t.headingColor }, id("terms"))];
+      return [block("Terms", { title: t.title, headingStyle: t.headingStyle, headingColor: t.headingColor, ...between(item) }, id("terms"))];
     }
   }
 }
@@ -594,7 +601,12 @@ export function expandItemOnPage(item: LayoutItem, page: LayoutItem[], plan: Pag
     }
     return entry;
   };
-  return blocks.map((entry) => visit(entry, 0));
+  const settled = blocks.map((entry) => visit(entry, 0));
+  // Space above the item: carried by every block it prints as, so it goes on the first that prints (layout-html.ts renderBlockList).
+  const space = spaceAboveOf(item.props);
+  if (!space) return settled;
+  const group = typeof item.props.id === "string" && item.props.id ? item.props.id : `${item.type}-space`;
+  return settled.map((entry) => ({ ...entry, props: { ...entry.props, spaceAbove: space, spaceGroup: group } }));
 }
 
 /** The page as plain blocks, ready for layout-html: hidden items left out, parts expanded. */
@@ -959,8 +971,8 @@ type PresetOptions = {
 export type PagePreset = {
   key: string;
   label: string;
-  /** Page-level look the preset brings (colour, font). */
-  look: Partial<Pick<TemplateSettings, "primaryColor" | "fontName" | "fontSize">>;
+  /** Page-level look the preset brings (colour, font; page numbers on Complete). */
+  look: Partial<Pick<TemplateSettings, "primaryColor" | "fontName" | "fontSize" | "showPageNumbers">>;
   options: PresetOptions;
   /** The preset's page, in zones. */
   content: () => LayoutItem[];
@@ -1050,7 +1062,26 @@ export const PAGE_PRESETS: PagePreset[] = [
     lines: { borders: "none", zebra: true },
     totals: { showInWords: false },
   }),
+  completePreset(),
 ];
+
+/**
+ * Complete: Modern with every print field on (built from the registry, so a
+ * field added later is on here too: the bank details, your website, the
+ * project column, page numbers…) and both signatures, for checking every
+ * document type with everything showing.
+ */
+function completePreset(): PagePreset {
+  const options: PresetOptions = { footer: { arrangement: "two-signatures" } };
+  const content = () => {
+    // Read when the page is made (print-fields.ts and this module import each other).
+    const everyField = Object.fromEntries(PRINT_FIELDS.map((field) => [field.key, true]));
+    const page = toZonePage({ content: optionParts(options) });
+    const settings = { templateType: "layout", layout: page } as TemplateSettings;
+    return layoutItems(parseLayout(applyFieldChoices(settings, everyField).layout).content);
+  };
+  return { key: "complete", label: "Complete", look: { primaryColor: "#356fd0", showPageNumbers: true }, options, content };
+}
 
 export const DEFAULT_PRESET_KEY = "modern";
 

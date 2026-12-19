@@ -1,8 +1,6 @@
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { getPurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { syncPurchaseOrderOfBill } from "@/modules/purchase-orders/order-billing";
-import { isCreditedInFull, PURCHASE_ORDER_SIDE } from "@/modules/documents/engine/order-invoicing";
-import { PURCHASE_PROFORMA_SIDE, setProformasOfCreditedInvoice } from "@/modules/proformas/proforma-engine";
 import { assignLineUnits } from "@/modules/units-of-measure/line-units";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "crypto";
@@ -11,6 +9,7 @@ import { drizzle } from "drizzle-orm/better-sqlite3";
 import * as businessSchema from "@/core/db/business-schema";
 import { debitNotes, debitNoteLines } from "@/core/db/business-schema";
 import { getBusinessDb } from "@/core/db/business";
+import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { DebitNoteInput } from "./debit-note-input";
 import { allocateDocumentNumber, assignFiscalNumberAtPosting } from "@/modules/accounting/services/numbering-service";
 import { postingFingerprint, supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
@@ -399,9 +398,8 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
         `).run(randomUUID(), id, data.purchaseInvoiceId, appliedMinor, appliedBaseMinor, appliedBaseMinor);
       }
       context.sqlite.prepare("UPDATE debit_notes SET document_status = 'posted', posted_at = COALESCE(posted_at, ?) WHERE id = ?").run(now, id);
-      // A bill debited in full no longer counts towards its purchase order, and its supplier pro formas are open again (as on a void).
+      // A bill debited in full no longer counts towards its purchase order.
       syncPurchaseOrderOfBill(context.sqlite, data.purchaseInvoiceId);
-      if (data.purchaseInvoiceId) setProformasOfCreditedInvoice(context.sqlite, PURCHASE_PROFORMA_SIDE, data.purchaseInvoiceId, isCreditedInFull(context.sqlite, PURCHASE_ORDER_SIDE, data.purchaseInvoiceId));
     }
 
     try {
@@ -481,7 +479,12 @@ export function deleteDebitNote(businessId: string, userId: string, noteId: stri
   const note = context.db.select().from(debitNotes).where(eq(debitNotes.id, noteId)).get();
   if (!note) throw new Error("Debit note not found."); 
   if (note.documentStatus !== "draft") throw new Error("Only draft debit notes can be deleted.");
-  context.db.delete(debitNotes).where(eq(debitNotes.id, noteId)).run();
+  const filesToRemove = context.sqlite.transaction(() => {
+    const files = detachDocumentAttachmentsInTransaction(context.sqlite, "debit_note", noteId);
+    context.db.delete(debitNotes).where(eq(debitNotes.id, noteId)).run();
+    return files;
+  }).immediate();
+  removeStoredFiles(context.paths.attachments, filesToRemove);
 
   try {
     recordActivity(businessId, {
@@ -518,8 +521,6 @@ export function voidDebitNote(businessId: string, userId: string, noteId: string
     reverseTaxEntries(context.sqlite, { originalSourceType: "debit_note", sourceId: noteId, reversalSourceType: "debit_note_void", taxDate: getBusinessTodayIso() }); 
     context.sqlite.prepare("UPDATE debit_notes SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?").run(now, now, noteId);
     syncPurchaseOrderOfBill(context.sqlite, note.purchaseInvoiceId);
-    // No longer debited in full: its supplier pro formas are invoiced again.
-    if (note.purchaseInvoiceId && !isCreditedInFull(context.sqlite, PURCHASE_ORDER_SIDE, note.purchaseInvoiceId)) setProformasOfCreditedInvoice(context.sqlite, PURCHASE_PROFORMA_SIDE, note.purchaseInvoiceId, false);
 
     try {
       recordActivity(businessId, {

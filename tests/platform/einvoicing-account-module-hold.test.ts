@@ -21,7 +21,6 @@ const Runner = await import("../../src/core/jobs/runner");
 const Queue = await import("../../src/core/jobs/job-queue");
 const { createCustomer, updateCustomer } = await import("../../src/modules/customers/customer-service");
 const { saveBankAccount } = await import("../../src/modules/banking/bank-account-service");
-const { createAccount } = await import("../../src/modules/accounting/services/account-service");
 const { createInvoice, updateInvoice, voidInvoice, deleteInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
 const { canVoidInvoice, getReissuePlan } = await import("../../src/modules/sales-invoices/reissue-service");
 const { saveCreditNote, voidCreditNote } = await import("../../src/modules/sales-credit-notes/credit-note-service");
@@ -58,7 +57,7 @@ function prepare(businessId: string, userId: string) {
   const existingBank = sqlite.prepare("SELECT id FROM bank_accounts WHERE is_active = 1 LIMIT 1").get() as { id: string } | undefined;
   const bank = existingBank?.id ?? saveBankAccount(businessId, userId, {
     name: "Main bank", accountCode: "BANK1", bankName: "Test Bank", accountNumberMasked: "", currencyCode: "AED",
-    ledgerAccountId: createAccount(businessId, userId, { name: "Main bank ledger", type: "asset", subtype: "bank" }), isCashAccount: false, isActive: true,
+    ledgerAccountId: "", isCashAccount: false, isActive: true,
   } as never);
   sqlite.prepare("UPDATE bank_accounts SET iban = 'AE070331234567890123456' WHERE id = ?").run(bank);
   sqlite.prepare(`UPDATE business_profile SET legal_name = 'Hold Test Services LLC', company_registration_number = '112345678900003',

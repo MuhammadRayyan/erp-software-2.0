@@ -24,10 +24,10 @@ import { BLOCK_SPECS } from "./layout/part-fields";
 import { childIds, isPartType, pageIds, partProps, replaceBlockAt, slotsOf, walkBlocks, type BlockVisit, type PartType } from "./layout/parts";
 import { insertOrdered, matches, setBlockShown } from "./layout/parts-view";
 import { typesThatPrint, type DocumentCapability } from "./document-capabilities";
-import type { TemplateSettings } from "./template-settings";
+import { ROW_PADDING_DEFAULT, ROW_PADDING_MAX, type TemplateSettings } from "./template-settings";
 
 /** The registry version templates and document choices are stamped with. */
-export const PRINT_FIELDS_VERSION = 1;
+export const PRINT_FIELDS_VERSION = 2;
 
 export type PrintGroup = "header" | "details" | "customer" | "lines" | "totals" | "body" | "footer" | "page";
 
@@ -45,6 +45,8 @@ export type PrintField = {
   /** Stable, never reused: "company.address", "lines.discount". */
   key: string;
   label: string;
+  /** Its name on purchase documents, where it is called something else (the tax date). */
+  purchaseLabel?: string;
   group: PrintGroup;
   /** Document types that can print it; absent = all. */
   types?: readonly string[];
@@ -90,7 +92,9 @@ export const PRINT_FIELDS: readonly PrintField[] = [
   // Number and dates
   { key: "details.number", label: "Number", group: "details", default: true, since: 1, targets: [prop(["DocumentDetails"], "showNumber")], panel: "HeaderPart" },
   { key: "details.date", label: "Date", group: "details", default: true, since: 1, targets: [prop(["DocumentDetails"], "showDate")], panel: "HeaderPart" },
-  { key: "details.supply-date", label: "Date of supply", group: "details", types: only("supplyDate"), default: true, since: 1, targets: [prop(["DocumentDetails"], "showSupplyDate")], panel: "HeaderPart" },
+  { key: "details.supply-date", label: "Date of supply", purchaseLabel: "Tax date", group: "details", types: only("supplyDate"), default: true, since: 1, targets: [prop(["DocumentDetails"], "showSupplyDate")], panel: "HeaderPart" },
+  // Asked for by the owner: printed on templates saved before it too (an exception to new fields being off there).
+  { key: "details.supply-emirate", label: "Place of supply", group: "details", types: only("supplyEmirate"), default: true, since: 2, existing: true, targets: [prop(["DocumentDetails"], "showSupplyEmirate")], panel: "HeaderPart" },
   { key: "details.due", label: "Due or valid until", group: "details", types: only("secondDate"), default: true, since: 1, targets: [prop(["DocumentDetails"], "showDue")], panel: "HeaderPart" },
   { key: "details.revised", label: "Revised date", group: "details", types: only("revisions"), default: true, since: 1, targets: [prop(["DocumentDetails"], "showRevised")], panel: "HeaderPart" },
   { key: "details.references", label: "References", group: "details", default: true, since: 1, targets: [prop(["DocumentDetails"], "showReferences")], panel: "HeaderPart" },
@@ -130,6 +134,85 @@ export const PRINT_FIELDS: readonly PrintField[] = [
   { key: "page.numbers", label: "Page numbers", group: "page", default: false, since: 1, targets: [{ kind: "setting", key: "showPageNumbers" }], panel: "page" },
 ];
 
+// ---------------------------------------------------------------------------
+// Print options: choices beside the fields (how much room table rows have,
+// how a short document fills its page), set on the template and per
+// document. The space between the page's parts is in layout/spacing.ts.
+
+export type PrintOptionKey = "rowPadding" | "pageFill";
+
+/** A number picked on a slider (`unit` names it in the readout). */
+export type NumberPrintOption = { key: "rowPadding"; kind: "number"; label: string; min: number; max: number; unit: string; default: number };
+/** One of a few named choices. */
+export type ChoicePrintOption = { key: "pageFill"; kind: "choice"; label: string; choices: readonly { value: string; label: string }[]; default: string };
+export type PrintOption = NumberPrintOption | ChoicePrintOption;
+export type PrintOptionValue = number | string;
+
+export const PRINT_OPTIONS: readonly PrintOption[] = [
+  { key: "rowPadding", kind: "number", label: "Row height", min: 0, max: ROW_PADDING_MAX, unit: "px", default: ROW_PADDING_DEFAULT },
+  {
+    key: "pageFill",
+    kind: "choice",
+    label: "Fill the page",
+    choices: [
+      { value: "none", label: "Off" },
+      { value: "lines", label: "Stretch the line table" },
+      { value: "footer", label: "Push the footer down" },
+    ],
+    default: "none",
+  },
+];
+
+/** A document's own option choices (only those different from its template are stored). */
+export type PrintOptionChoices = { rowPadding?: number; pageFill?: string };
+
+export const printOptionByKey = (key: string) => PRINT_OPTIONS.find((option) => option.key === key);
+
+/**
+ * A value an option can take, or undefined: a number option's number
+ * rounded and kept within its range, a choice option's choice. Stored values
+ * can hold anything; never throws.
+ */
+export function cleanPrintOptionValue(option: PrintOption, value: unknown): PrintOptionValue | undefined {
+  if (option.kind === "number") return typeof value === "number" && Number.isFinite(value) ? Math.min(option.max, Math.max(option.min, Math.round(value))) : undefined;
+  return typeof value === "string" && option.choices.some((choice) => choice.value === value) ? value : undefined;
+}
+
+/** An option's value on a template (its default when unset or unusable). */
+export function printOptionValue(settings: TemplateSettings, option: PrintOption): PrintOptionValue {
+  return cleanPrintOptionValue(option, settings[option.key]) ?? option.default;
+}
+
+/** How a value reads in the activity log: a number as it is ("9"), a choice by its name ("Stretch the line table"). */
+export const printOptionValueLabel = (option: PrintOption, value: PrintOptionValue) =>
+  option.kind === "number" ? String(value) : (option.choices.find((choice) => choice.value === value)?.label ?? String(value));
+
+/** A template with one option set (the default is stored as unset, so the template prints as one saved before it). */
+export function withPrintOption(settings: TemplateSettings, key: PrintOptionKey, value: unknown): TemplateSettings {
+  const option = printOptionByKey(key);
+  const clean = option ? cleanPrintOptionValue(option, value) : undefined;
+  if (!option || clean === undefined) return settings;
+  const next: Record<string, unknown> = { ...settings };
+  if (clean === option.default) delete next[key];
+  else next[key] = clean;
+  return next as TemplateSettings;
+}
+
+/**
+ * A template with a document's option choices applied. Unknown keys and
+ * values are ignored (stored choices can hold anything); custom HTML
+ * templates have no options. Never throws.
+ */
+export function applyPrintOptions(settings: TemplateSettings, choices: unknown): TemplateSettings {
+  if (settings.templateType !== "layout" || !choices || typeof choices !== "object" || Array.isArray(choices)) return settings;
+  let next = settings;
+  for (const option of PRINT_OPTIONS) {
+    const value = (choices as Record<string, unknown>)[option.key];
+    if (cleanPrintOptionValue(option, value) !== undefined) next = withPrintOption(next, option.key, value);
+  }
+  return next;
+}
+
 /** Keys of fields that were removed: never used again for another field. */
 export const RETIRED_PRINT_FIELD_KEYS: readonly string[] = [];
 
@@ -146,9 +229,10 @@ export const PART_BLOCK: Partial<Record<PartType, string>> = {
 
 const PURCHASE_TYPES = new Set(["purchase-quote", "purchase-order", "purchase-proforma", "purchase-invoice", "debit-note", "goods-receipt"]);
 
-/** A field's name for a document type (the customer is the supplier on purchase documents). */
+/** A field's name for a document type (the customer is the supplier on purchase documents, the date of supply their tax date). */
 export function fieldLabel(field: PrintField, documentType?: string | null): string {
-  return documentType && PURCHASE_TYPES.has(documentType) ? field.label.replace(/^Customer/, "Supplier") : field.label;
+  if (!documentType || !PURCHASE_TYPES.has(documentType)) return field.label;
+  return field.purchaseLabel ?? field.label.replace(/^Customer/, "Supplier");
 }
 
 /** A group's name for a document type (the customer is the supplier on purchase documents). */

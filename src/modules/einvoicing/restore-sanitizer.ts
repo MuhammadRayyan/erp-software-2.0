@@ -3,6 +3,7 @@ import Database from "better-sqlite3";
 import { getBusinessPaths } from "@/core/db/paths";
 import { getSystemDb } from "@/core/db/system";
 import { businesses } from "@/core/db/system-schema";
+import { holdWaitingEInvoices } from "./outbox/unsent";
 
 export type RestoreSanitizeResult = {
   /** Documents that were queued or in flight in the source business and are now held. */
@@ -21,25 +22,18 @@ export type RestoreSanitizeResult = {
  * businesses with the same TRN so the user is warned.
  */
 export function sanitizeRestoredEInvoicing(sqlite: Database.Database, restoredBusinessId: string): RestoreSanitizeResult {
-  const now = new Date().toISOString();
-  let heldDocuments = 0;
-  let cancelledJobs = 0;
-  sqlite.transaction(() => {
+  const now = new Date();
+  const { heldDocuments, cancelledJobs } = sqlite.transaction(() => {
     sqlite.prepare(`
       UPDATE business_einvoice_settings
       SET enabled = 0, asp_environment = 'disabled', asp_credentials = NULL, updated_at = ?
       WHERE id = 'default'
-    `).run(now);
-    heldDocuments = sqlite.prepare(`
-      UPDATE einvoice_documents
-      SET status = 'Held', next_attempt_at = NULL, lease_until = NULL,
-        last_error = 'Restored from a backup: not sent. Review before submitting from this business.', updated_at = ?
-      WHERE status IN ('Queued', 'Submitting', 'Failed')
-    `).run(now).changes;
-    cancelledJobs = sqlite.prepare(`
-      UPDATE background_jobs SET status = 'dead', last_error = 'Cancelled: business restored from a backup', updated_at = ?, finished_at = ?
-      WHERE kind LIKE 'einvoice.%' AND status IN ('pending', 'running', 'failed')
-    `).run(now, now).changes;
+    `).run(now.toISOString());
+    return holdWaitingEInvoices(sqlite, {
+      reason: "Restored from a backup: not sent. Review before submitting from this business.",
+      jobReason: "Cancelled: business restored from a backup",
+      jobs: "all",
+    }, now);
   }).immediate();
 
   const trn = (sqlite.prepare("SELECT trn FROM business_tax_settings WHERE id = 'default'").get() as { trn: string | null } | undefined)?.trn;

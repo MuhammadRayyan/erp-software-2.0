@@ -341,7 +341,7 @@ test("Top-Down Rigorous Edge Cases & Stress Invariants Suite", async (suite) => 
 
     assert.throws(
       () => deleteAccount(businessId, adminId, customAcctId),
-      /Cannot delete this account because it has transactions or is configured/
+      /Cannot delete this account because a tax code uses it/
     );
 
     // Clean up

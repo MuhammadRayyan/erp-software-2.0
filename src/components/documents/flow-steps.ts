@@ -118,3 +118,37 @@ export function settlementFlowStep({
     state: paid && goodsDone ? "completed" : "pending",
   };
 }
+
+/**
+ * The pro formas made in a flow, as a step of its own between the order and
+ * the invoice (owner's flow: quote → order → pro forma → invoice). Only for
+ * reference: a pro forma never holds up or completes anything. Null when
+ * there are none, so flows without pro formas look as before.
+ */
+export function proformaFlowStep(
+  rows: { id: string; proforma_number: string; document_status: string; request_total_minor: number; currency_code: string }[],
+  side: "sales" | "purchases",
+  businessId: string,
+  formatAmount: (minor: number, currency: string) => string,
+): FlowStep | null {
+  if (!rows.length) return null;
+  const path = side === "purchases" ? "purchases/proformas" : "sales/proformas";
+  return linkedDocumentsFlowStep(
+    rows.map((row) => ({ id: row.id, number: row.proforma_number, status: row.document_status, amount: formatAmount(row.request_total_minor, row.currency_code) })),
+    {
+      key: "proforma",
+      label: side === "purchases" ? "Supplier pro forma" : "Pro forma invoice",
+      href: (id) => `/b/${businessId}/${path}/${id}`,
+      listHref: `/b/${businessId}/${path}`,
+      plural: "Pro formas",
+      doneStatuses: ["sent"],
+    },
+  );
+}
+
+/** `steps` with `step` placed just before the step keyed `beforeKey` (unchanged when `step` is null). */
+export function withStepBefore(steps: FlowStep[], beforeKey: string, step: FlowStep | null): FlowStep[] {
+  if (!step) return steps;
+  const at = steps.findIndex((existing) => existing.key === beforeKey);
+  return at === -1 ? [...steps, step] : [...steps.slice(0, at), step, ...steps.slice(at)];
+}

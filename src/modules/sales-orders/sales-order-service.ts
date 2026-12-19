@@ -233,6 +233,9 @@ export function createDraftInvoiceFromPart(
   part: Pick<ReturnType<typeof orderInvoiceLinesInput>, "lines" | "documentDiscountType" | "documentDiscountValue">,
   links: { salesOrderId: string; quoteId: string },
 ) {
+  // Orders and pro formas may have lines without a description; an invoice may
+  // not (UAE e-invoicing needs one on every line, PINT AE ibr-125-ae).
+  if (part.lines.some((line) => !line.description?.trim())) throw new Error("A line has no description. Add one before making the invoice.");
   const { sqlite } = getBusinessDb(businessId, userId);
   const terms = (sqlite.prepare("SELECT payment_terms_days FROM customers WHERE id = ?").get(source.customerId) as { payment_terms_days: number | null } | undefined)?.payment_terms_days;
   const today = getBusinessTodayIso();

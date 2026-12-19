@@ -88,6 +88,7 @@ const ENTITY_TYPE_OPTIONS = [
   { value: "stock_adjustment", label: "Stock adjustments", description: "Inventory & projects" },
   { value: "project", label: "Projects", description: "Inventory & projects" },
   { value: "account", label: "Chart of accounts", description: "Accounting & operations" },
+  { value: "account_group", label: "Chart of accounts groups", description: "Accounting & operations" },
   { value: "bank_rule", label: "Bank rules", description: "Accounting & operations" },
   { value: "post_dated_cheque", label: "Post-dated cheques", description: "Accounting & operations" },
   { value: "email", label: "Emails", description: "Accounting & operations" },
@@ -170,6 +171,7 @@ function getEntityLink(businessId: string, entityType: string, entityId: string 
     case "project":
       return `/b/${businessId}/projects/${entityId}`;
     case "account":
+    case "account_group":
       return `/b/${businessId}/accounting/chart-of-accounts`;
     case "business_profile":
       return `/b/${businessId}/settings/business-profile`;
@@ -230,6 +232,8 @@ function getEntityDisplayName(entityType: string) {
       return "Project";
     case "account":
       return "Chart of accounts";
+    case "account_group":
+      return "Chart of accounts group";
     case "email":
       return "Email";
     case "email_dispatch":

@@ -286,22 +286,19 @@ test("Complete Top-Down ERP Architecture, Workflow & Financial Audit", async (su
     // 1.1 Create custom expense account
     createAccount(businessId, userId, {
       name: "Cloud Hosting & Subscriptions",
-      type: "expense",
-      subtype: "operating_expense",
+      groupId: "grp-operating-expenses",
       isActive: true,
     });
     // 1.2 Create custom income account
     createAccount(businessId, userId, {
       name: "Cloud Advisory & Architecture",
-      type: "income",
-      subtype: "sales",
+      groupId: "grp-sales",
       isActive: true,
     });
     // 1.3 Create custom fixed asset account
     createAccount(businessId, userId, {
       name: "Datacenter Hardware Appliance",
-      type: "asset",
-      subtype: "fixed_asset",
+      groupId: "grp-fixed-assets",
       isActive: true,
     });
 

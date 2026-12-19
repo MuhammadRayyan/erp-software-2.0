@@ -16,6 +16,7 @@ import { isHidden, parseLayout, renderLayoutDocument, showBlock, type LayoutCont
 import { PAGE_PRESETS, expandPage, isPartType, itemId, itemLabel, newItemId, newPart, pageIds, presetPage, type PagePreset, type PartType } from "./parts";
 import { handOverHiddenParts, hidePart } from "./parts-view";
 import { applyFieldChoices } from "../print-fields";
+import { setItemGap } from "./spacing";
 import { FieldsPanel, ItemPanel, PagePanel } from "./part-panels";
 import { PAGE_HEIGHT, PAGE_WIDTH } from "./page-sheet";
 import { fetchPreviewPdf } from "./preview-pdf";
@@ -133,7 +134,8 @@ export default function PageEditor({
 
   const remember = useCallback(() => {
     const active = document.activeElement;
-    const typing = active?.matches("textarea, input:not([type]), input[type=text], input[type=number]") ? active : null;
+    // Typing in one box, or dragging one slider, is one step.
+    const typing = active?.matches("textarea, input:not([type]), input[type=text], input[type=number], input[type=range]") ? active : null;
     const now = clock();
     if (!typing || typing !== lastTyped.current || now - lastStep.current > 1500) {
       past.current = [...past.current.slice(-49), current.current];
@@ -195,6 +197,9 @@ export default function PageEditor({
   function updateItem(id: string, patch: Record<string, unknown>) {
     editContent((items) => items.map((item, index) => (itemId(item, index) === id ? { ...item, props: { ...item.props, ...patch } } : item)));
   }
+
+  /** The space above a top-level item (pt; 0 is stored as unset). */
+  const setSpaceAbove = (id: string, value: number) => editContent((items) => setItemGap(items, id, "spaceAbove", value));
 
   function step(id: string, direction: -1 | 1) {
     editContent((items) => {
@@ -407,6 +412,7 @@ export default function PageEditor({
             onShow={show}
             onDelete={remove}
             onAdd={add}
+            onSpaceAbove={setSpaceAbove}
           />
         </div>
         <aside className="sticky top-32 max-h-[calc(100vh-9rem)] space-y-4 overflow-y-auto rounded-xl border border-border bg-surface p-4 shadow-xs" aria-label="Options">
@@ -444,7 +450,7 @@ export default function PageEditor({
           ) : pageTab === "fields" ? (
             <FieldsPanel settings={settings} documentType={documentType} fieldTypes={fieldTypes} onFields={onFields} />
           ) : (
-            <PagePanel settings={settings} onSettings={onSettings} onFields={onFields} profileLogoUrl={profileLogoUrl} />
+            <PagePanel settings={settings} onSettings={onSettings} onFields={onFields} onSpaceAbove={setSpaceAbove} profileLogoUrl={profileLogoUrl} />
           )}
         </aside>
       </div>

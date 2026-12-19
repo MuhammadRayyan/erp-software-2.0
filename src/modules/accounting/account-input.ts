@@ -1,47 +1,23 @@
 import { z } from "zod";
-import { accountSubtypes, accountTypes } from "./account-types";
+import { accountSections } from "./account-types";
 
+/** An account as the chart form saves it: its type and subtype follow from the group (v82). */
 export const accountInputSchema = z.object({
   name: z.string().trim().min(2, "Enter an account name").max(100),
-  type: z.enum(accountTypes),
-  subtype: z.enum(accountSubtypes),
+  groupId: z.string().trim().min(1, "Choose a group"),
   isActive: z.boolean().default(true),
 });
 
 export type AccountInput = z.input<typeof accountInputSchema>;
 
-export const accountTypeLabels: Record<(typeof accountTypes)[number], string> = {
-  asset: "Assets",
-  liability: "Liabilities",
-  equity: "Equity",
-  income: "Income",
-  expense: "Expenses",
-};
+const groupName = z.string().trim().min(1, "Enter a group name").max(60);
 
-export const accountSubtypeLabels: Record<(typeof accountSubtypes)[number], string> = {
-  cash: "Cash",
-  bank: "Bank",
-  accounts_receivable: "Accounts Receivable",
-  accounts_payable: "Accounts Payable",
-  current_asset: "Current Asset",
-  fixed_asset: "Fixed Asset",
-  current_liability: "Current Liability",
-  tax_payable: "Tax Payable",
-  equity: "Equity",
-  sales: "Sales",
-  other_income: "Other Income",
-  cost_of_sales: "Cost of Sales",
-  operating_expense: "Operating Expense",
-  other_expense: "Other Expense",
-};
+export const accountGroupInputSchema = z.object({
+  name: groupName,
+  section: z.enum(accountSections),
+});
 
-export const accountSubtypesByType: Record<
-  (typeof accountTypes)[number],
-  readonly (typeof accountSubtypes)[number][]
-> = {
-  asset: ["cash", "bank", "accounts_receivable", "current_asset", "fixed_asset"],
-  liability: ["accounts_payable", "current_liability", "tax_payable"],
-  equity: ["equity"],
-  income: ["sales", "other_income"],
-  expense: ["cost_of_sales", "operating_expense", "other_expense"],
-};
+export type AccountGroupInput = z.input<typeof accountGroupInputSchema>;
+
+export const accountGroupRenameSchema = z.object({ name: groupName });
+

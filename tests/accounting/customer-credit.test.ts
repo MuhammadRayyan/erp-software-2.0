@@ -22,7 +22,6 @@ const { createSupplierPayment, voidSupplierPayment } = await import("../../src/m
 const { saveCreditNote } = await import("../../src/modules/sales-credit-notes/credit-note-service");
 const { setFinancialLockDate } = await import("../../src/modules/accounting/services/financial-lock-service");
 const { saveDebitNote } = await import("../../src/modules/debit-notes/debit-note-service");
-const { createAccount } = await import("../../src/modules/accounting/services/account-service");
 const { saveBankAccount } = await import("../../src/modules/banking/bank-account-service");
 const { getReceivablesAging, getPayablesAging } = await import("../../src/modules/reports/aging-service");
 const { getComparativeBalanceSheet } = await import("../../src/modules/reports/report-service");
@@ -368,9 +367,9 @@ test("credit is refunded through a bank account in its own currency, and not thr
   saveExchangeRate(businessId, adminId, { currencyCode: "USD", rateDate: "2035-12-10", rateToBase: "3.672500", source: "Manual", sourceReference: "usd bank refund" });
   saveExchangeRate(businessId, adminId, { currencyCode: "EUR", rateDate: "2035-12-10", rateToBase: "4.000000", source: "Manual", sourceReference: "eur bank refund" });
   const bank = (name: string, currencyCode: string) => {
-    const ledgerAccountId = createAccount(businessId, adminId, { name: `${name} ledger`, type: "asset", subtype: "bank" });
-    saveBankAccount(businessId, adminId, { name, accountCode: name.slice(0, 6), bankName: "Test Bank", accountNumberMasked: "", currencyCode, ledgerAccountId, isCashAccount: false, isActive: true });
-    return ledgerAccountId;
+    // A foreign-currency account gets its own new ledger (bank ledgers are not made in the chart).
+    const id = saveBankAccount(businessId, adminId, { name, accountCode: name.slice(0, 6), bankName: "Test Bank", accountNumberMasked: "", currencyCode, ledgerAccountId: "", isCashAccount: false, isActive: true });
+    return (sqlite.prepare("SELECT ledger_account_id AS id FROM bank_accounts WHERE id = ?").get(id) as { id: string }).id;
   };
   const usdBank = bank("Refund USD", "USD");
   const eurBank = bank("Refund EUR", "EUR");

@@ -1,13 +1,33 @@
 import type { TemplateSettings } from "./template-settings";
-import { applyFieldChoices, fieldLabel, fieldStates, printFieldByKey } from "./print-fields";
+import {
+  PRINT_OPTIONS,
+  applyFieldChoices,
+  applyPrintOptions,
+  cleanPrintOptionValue,
+  fieldLabel,
+  fieldStates,
+  printFieldByKey,
+  printOptionValue,
+  printOptionValueLabel,
+  type PrintOptionChoices,
+} from "./print-fields";
+import { LEGACY_ROW_HEIGHT_PADDING } from "./template-settings";
+import { applyGaps, pruneGaps, wellFormedGaps, type GapChoices } from "./layout/spacing";
 
 /**
- * A document's own choices of which PDF fields print (business schema v78,
- * `document_template_choices.overrides_json`). Only differences from the
- * template are stored:
+ * A document's own choices of which PDF fields print, of the print options
+ * (row height, filling the page; print-fields.ts PRINT_OPTIONS) and of the
+ * space between the parts of its page (layout/spacing.ts), in business
+ * schema v78 `document_template_choices.overrides_json`. Only differences
+ * from the template are stored:
  *
  *   { "v": 1, "fields": { "lines.discount": false, "party.trn": true },
+ *     "options": { "pageFill": "lines", "rowPadding": 9 },
+ *     "gaps": { "TotalsPart-x": 40, "TermsPart-y:between": 20 },
  *     "base": { "templateId": "…", "templateStamp": "…", "fieldsVersion": 1 } }
+ *
+ * `options` and `gaps` are left out when there are none (choices saved
+ * before them had none); `fields` may be empty when only they differ.
  *
  * `base` records the template and print-field registry the choices were made
  * against, so the document page can say when the template changed since.
@@ -36,6 +56,10 @@ export type FieldOverridesBase = {
 export type FieldOverrides = {
   v: 1;
   fields: FieldChoices;
+  /** Print option choices; absent when there are none. */
+  options?: PrintOptionChoices;
+  /** Spacing choices (layout/spacing.ts); absent when there are none. */
+  gaps?: GapChoices;
   /** Null when the stored base was missing or unreadable. */
   base: FieldOverridesBase | null;
 };
@@ -57,6 +81,26 @@ function wellFormedChoices(fields: Record<string, unknown>): FieldChoices {
   return clean;
 }
 
+/**
+ * Well-formed option choices only (a known option, a value it takes: a
+ * number option's number kept in its range). Row height saved as Compact /
+ * Normal / Roomy reads as its row padding (delete with the template shim,
+ * template-settings.ts LEGACY_ROW_HEIGHT_PADDING).
+ */
+function wellFormedOptions(options: unknown): PrintOptionChoices {
+  if (!isRecord(options)) return {};
+  const given = { ...options };
+  if (given.rowPadding === undefined && typeof given.rowHeight === "string" && Object.hasOwn(LEGACY_ROW_HEIGHT_PADDING, given.rowHeight)) given.rowPadding = LEGACY_ROW_HEIGHT_PADDING[given.rowHeight];
+  const clean: Record<string, unknown> = {};
+  for (const option of PRINT_OPTIONS) {
+    const value = cleanPrintOptionValue(option, given[option.key]);
+    if (value !== undefined) clean[option.key] = value;
+  }
+  return clean as PrintOptionChoices;
+}
+
+const some = (record: object | undefined) => Boolean(record && Object.keys(record).length);
+
 function parseBase(value: unknown): FieldOverridesBase | null {
   if (!isRecord(value) || typeof value.templateId !== "string" || !value.templateId) return null;
   const fieldsVersion = typeof value.fieldsVersion === "number" && Number.isInteger(value.fieldsVersion) && value.fieldsVersion > 0 ? value.fieldsVersion : 1;
@@ -76,10 +120,12 @@ export function parseFieldOverrides(json: string | null | undefined): FieldOverr
   } catch {
     return null;
   }
-  if (!isRecord(parsed) || parsed.v !== 1 || !isRecord(parsed.fields)) return null;
-  const fields = wellFormedChoices(parsed.fields);
-  if (Object.keys(fields).length === 0) return null;
-  return { v: 1, fields, base: parseBase(parsed.base) };
+  if (!isRecord(parsed) || parsed.v !== 1) return null;
+  const fields = isRecord(parsed.fields) ? wellFormedChoices(parsed.fields) : {};
+  const options = wellFormedOptions(parsed.options);
+  const gaps = wellFormedGaps(parsed.gaps);
+  if (!some(fields) && !some(options) && !some(gaps)) return null;
+  return { v: 1, fields, ...(some(options) ? { options } : {}), ...(some(gaps) ? { gaps } : {}), base: parseBase(parsed.base) };
 }
 
 /**
@@ -100,10 +146,29 @@ export function pruneFieldChoices(fields: Record<string, unknown>, context: { se
   return clean;
 }
 
+/**
+ * Option choices as they are saved: known options with one of their values,
+ * and only where the value differs from the template's. Never throws.
+ */
+export function prunePrintOptions(options: unknown, context: { settings: TemplateSettings }): PrintOptionChoices {
+  if (context.settings.templateType !== "layout") return {};
+  const given = wellFormedOptions(options) as Record<string, unknown>;
+  const clean: Record<string, unknown> = {};
+  for (const option of PRINT_OPTIONS) {
+    if (given[option.key] !== undefined && given[option.key] !== printOptionValue(context.settings, option)) clean[option.key] = given[option.key];
+  }
+  return clean as PrintOptionChoices;
+}
+
+/** Spacing choices as they are saved (layout/spacing.ts pruneGaps); none on custom HTML. Never throws. */
+export function pruneGapChoices(gaps: unknown, context: { settings: TemplateSettings }): GapChoices {
+  return context.settings.templateType === "layout" ? pruneGaps(gaps, context) : {};
+}
+
 /** The JSON stored for a document's choices; null when there are none (prints as the template). */
-export function serializeFieldOverrides(fields: FieldChoices, base: FieldOverridesBase): string | null {
-  if (Object.keys(fields).length === 0) return null;
-  const overrides: FieldOverrides = { v: 1, fields, base };
+export function serializeFieldOverrides(fields: FieldChoices, base: FieldOverridesBase, options: PrintOptionChoices = {}, gaps: GapChoices = {}): string | null {
+  if (!some(fields) && !some(options) && !some(gaps)) return null;
+  const overrides: FieldOverrides = { v: 1, fields, ...(some(options) ? { options } : {}), ...(some(gaps) ? { gaps } : {}), base };
   return JSON.stringify(overrides);
 }
 
@@ -114,16 +179,24 @@ export function serializeFieldOverrides(fields: FieldChoices, base: FieldOverrid
  */
 export function applyOverrides(settings: TemplateSettings, overrides: FieldOverrides | null): TemplateSettings {
   if (!overrides || settings.templateType === "custom-html") return settings;
-  return applyFieldChoices(settings, overrides.fields);
+  return applyGaps(applyPrintOptions(applyFieldChoices(settings, overrides.fields), overrides.options), overrides.gaps);
 }
 
 /**
- * Activity log wording for a change of choices: one phrase per field whose
- * value changed, by its name, e.g. "Discount column hidden; Customer TRN
- * shown; Page numbers as template" (a key the registry does not know reads as
- * itself). Empty when nothing changed.
+ * Activity log wording for a change of choices: one phrase per field, option
+ * or space whose value changed, by its name, e.g. "Discount column hidden;
+ * Customer TRN shown; Page numbers as template; Row height: 9; Space above
+ * Totals: 60 pt; Space above Notes as template" (a field key the registry
+ * does not know reads as itself; a space whose part is no longer on the
+ * template is left out). Empty when nothing changed.
  */
-export function describeFieldChoiceChanges(before: FieldChoices, after: FieldChoices, documentType?: string): string {
+export function describeFieldChoiceChanges(
+  before: FieldChoices,
+  after: FieldChoices,
+  documentType?: string,
+  options: { before?: PrintOptionChoices; after?: PrintOptionChoices } = {},
+  gaps: { before?: GapChoices; after?: GapChoices; labels?: Record<string, string> } = {},
+): string {
   const name = (key: string) => {
     const field = printFieldByKey(key);
     return field ? fieldLabel(field, documentType) : key;
@@ -134,6 +207,21 @@ export function describeFieldChoiceChanges(before: FieldChoices, after: FieldCho
   }
   for (const key of Object.keys(before)) {
     if (!Object.hasOwn(after, key)) phrases.push(`${name(key)} as template`);
+  }
+  const was = options.before ?? {};
+  const now = options.after ?? {};
+  for (const option of PRINT_OPTIONS) {
+    const value = now[option.key];
+    if (value !== undefined && value !== was[option.key]) phrases.push(`${option.label}: ${printOptionValueLabel(option, value)}`);
+    else if (value === undefined && was[option.key] !== undefined) phrases.push(`${option.label} as template`);
+  }
+  const gapsWas = gaps.before ?? {};
+  const gapsNow = gaps.after ?? {};
+  const labels = gaps.labels ?? {};
+  for (const key of new Set([...Object.keys(gapsNow), ...Object.keys(gapsWas)])) {
+    if (!Object.hasOwn(labels, key)) continue;
+    if (Object.hasOwn(gapsNow, key) && gapsNow[key] !== gapsWas[key]) phrases.push(`${labels[key]}: ${gapsNow[key]} pt`);
+    else if (!Object.hasOwn(gapsNow, key) && Object.hasOwn(gapsWas, key)) phrases.push(`${labels[key]} as template`);
   }
   return phrases.join("; ");
 }

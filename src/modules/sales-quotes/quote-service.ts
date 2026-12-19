@@ -97,6 +97,11 @@ export function listSalesQuotes(
   return withProjectNames(sqlite, rows);
 }
 
+/** Every invoice of the quote, made from it directly or through one of its orders, with that order (the quote page's "Invoices"). */
+export function listSalesQuoteInvoices(businessId: string, userId: string, quoteId: string) {
+  return listRelatedSalesInvoices(getBusinessDb(businessId, userId).sqlite, { quoteId });
+}
+
 export function getSalesQuote(businessId: string, userId: string, quoteId: string) {
   const context = getBusinessDb(businessId, userId);
   const header = context.db.select({ quote: salesQuotes, customer: customers }).from(salesQuotes)
@@ -128,7 +133,7 @@ export function getSalesQuote(businessId: string, userId: string, quoteId: strin
     lines: lines.map((line) => decoratePricedLine(line, lookups, { headerProjectId: header.quote.projectId, customFields })),
     linkedOrders,
     linkedInvoices,
-    /** Invoices made straight from the quote, without an order (the quote page's "Related invoices"). */
+    /** Invoices made straight from the quote, without an order. */
     directInvoices: listRelatedSalesInvoices(context.sqlite, { directFromQuoteId: quoteId }),
   };
 }

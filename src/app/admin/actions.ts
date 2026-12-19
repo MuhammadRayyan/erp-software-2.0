@@ -8,15 +8,17 @@ import { savePlatformEmail, testPlatformEmail, type PlatformEmailInput } from "@
 import {
   createTenantAccount,
   deleteAccount,
+  purgeDeletedBusiness,
+  restoreDeletedBusiness,
   resendAccountInvite,
   setBusinessSuspension,
   sendAccountPasswordReset,
   resetTenantPassword,
   setAccountReadOnly,
+  setAccountType,
   toggleTenantSuspension,
   updateAccountFeatures,
   updateAccountOwner,
-  updateAccountPlan,
   updateTenantModules,
   updateTenantQuotas,
   type CreateTenantInput,
@@ -103,18 +105,19 @@ export async function toggleBusinessSuspensionAction(
   }
 }
 
-export async function updateAccountPlanAction(
+export async function setAccountTypeAction(
   tenantUserId: string,
-  input: { planKey: string; trialLastDay?: string | null },
-): Promise<ActionResult<{ belowUsage: { businesses: number; teamMembers: number } | null; readOnly: boolean }>> {
+  input: { accountType: "full" | "trial"; trialDays?: number },
+): Promise<ActionResult<{ readOnly: boolean }>> {
   try {
     const superAdmin = await requireSuperAdminForAction();
-    const result = updateAccountPlan(tenantUserId, input, superAdmin.id);
+    const { state } = setAccountType(tenantUserId, input, superAdmin.id);
     revalidatePath("/admin");
     revalidatePath(`/admin/tenants/${tenantUserId}`);
-    return { belowUsage: result.belowUsage, readOnly: result.state.readOnly };
+    return { readOnly: state.readOnly };
   } catch (err) {
-    return { error: actionErrorMessage(err, "Could not change the plan.") };
+    if (err instanceof z.ZodError) return zodActionError(err);
+    return { error: actionErrorMessage(err, "Could not change the account type.") };
   }
 }
 
@@ -199,14 +202,39 @@ export async function unarchiveBusinessAction(businessId: string): Promise<Actio
   }
 }
 
-/** Permanently delete an archived business (typed-name confirmation). */
-export async function deleteArchivedBusinessAction(businessId: string, confirmName: string): Promise<ActionResult> {
+/** Delete an archived business: like the owner's delete, it is kept under Deleted for restore. */
+export async function deleteArchivedBusinessAction(businessId: string): Promise<ActionResult> {
   try {
     const superAdmin = await requireSuperAdminForAction();
-    deleteBusiness(businessId, superAdmin.id, confirmName);
+    deleteBusiness(businessId, superAdmin.id);
     revalidatePath("/admin");
     revalidatePath("/admin/businesses");
     revalidatePath("/businesses");
+    return {};
+  } catch (err) {
+    return { error: actionErrorMessage(err, "Could not delete the business.") };
+  }
+}
+
+/** Give a deleted business back to its owner (refused at their business or team limit). */
+export async function restoreDeletedBusinessAction(businessId: string): Promise<ActionResult<{ einvoicesHeld: number }>> {
+  try {
+    const superAdmin = await requireSuperAdminForAction();
+    const { einvoicesHeld } = restoreDeletedBusiness(businessId, superAdmin.id);
+    revalidatePath("/admin", "layout");
+    revalidatePath("/businesses");
+    return { einvoicesHeld };
+  } catch (err) {
+    return { error: actionErrorMessage(err, "Could not restore the business.") };
+  }
+}
+
+/** Remove a deleted business for good (typed-name confirmation). */
+export async function purgeDeletedBusinessAction(businessId: string, confirmName: string): Promise<ActionResult> {
+  try {
+    const superAdmin = await requireSuperAdminForAction();
+    purgeDeletedBusiness(businessId, typeof confirmName === "string" ? confirmName : "", superAdmin.id);
+    revalidatePath("/admin", "layout");
     return {};
   } catch (err) {
     return { error: actionErrorMessage(err, "Could not delete the business.") };

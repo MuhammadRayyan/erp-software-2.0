@@ -30,6 +30,29 @@ export function placeLastPageFooter(html: string, pages: number, pageHeightPt: n
   return html.replace(LAST_PAGE_FOOTER, `top:${top}pt`);
 }
 
+/**
+ * Filling the page (template setting pageFill): what a page adds so that a short
+ * document fills its one page. Its rules sit in one style element and its
+ * markup in elements of its own (`<l-fill-…>`, a `<tr class="l-fill">` of
+ * empty cells), so withoutPageFill() takes it all out again and leaves the
+ * page exactly as it prints without it. Document values are escaped, so they
+ * can never look like these.
+ */
+export const PAGE_FILL_STYLE = "<style data-l-fill>";
+
+/** Whether a printed page adds spare space (printed again without it when it takes more than a page). */
+export function hasPageFill(html: string) {
+  return html.includes(PAGE_FILL_STYLE);
+}
+
+/** The page as it prints without spare space. */
+export function withoutPageFill(html: string) {
+  return html
+    .replace(/<style data-l-fill>[^<]*<\/style>/g, "")
+    .replace(/<\/?l-fill-(?:top|grow|bottom)>|<l-fill-gap><\/l-fill-gap>/g, "")
+    .replace(/<tr class="l-fill">(?:<td><\/td>)*<\/tr>/g, "");
+}
+
 /** Whether a printed layout page needs a second print to place its last-page footer. */
 export function needsLastPagePlacement(html: string) {
   return html.includes(LAST_PAGE_FOOTER);

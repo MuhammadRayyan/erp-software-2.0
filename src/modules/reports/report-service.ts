@@ -4,6 +4,17 @@ import { getBusinessDb } from "@/core/db/business";
 import { SALES_ALLOCATED_BASE_EXPR, SALES_ALLOCATED_CTE } from "@/modules/shared/list-query-helpers";
 import { getBusinessTodayIso } from "@/core/format";
 import { validIsoDate } from "@/core/dates";
+import { sectionOfAccount } from "@/modules/accounting/chart-layout";
+import { getChartLayout } from "@/modules/accounting/services/account-group-service";
+import {
+  appendSummaryLine,
+  buildSummarySection,
+  isSummaryAccountVisible,
+  type OverviewSummary,
+  type SummaryAccountType,
+  type SummaryLink,
+  type SummaryRow,
+} from "./overview-summary";
 
 export type LedgerFilters = {
   dateFrom?: string;
@@ -932,4 +943,125 @@ export function getComparativeBalanceSheet(
     });
 
   return { accounts, retainedEarningsMinor };
+}
+
+/**
+ * The Overview's financial summary: the balance sheet as at `to` (the Balance
+ * sheet report's figures, with its customer-credit and supplier-advance lines)
+ * and the accrual profit and loss from `from` to `to`, listing accounts even at
+ * zero (see isSummaryAccountVisible). No `to` means everything posted; no
+ * `from`, since the first entry. Amounts are in the base currency.
+ */
+export function getOverviewSummary(
+  businessId: string,
+  userId: string,
+  period: { from?: string; to?: string },
+): OverviewSummary {
+  const from = validIsoDate(period.from);
+  const to = validIsoDate(period.to);
+  const { sqlite } = getBusinessDb(businessId, userId);
+  // No end date means "as of today": entries dated in the future stay out, as in the reports the figures open.
+  const asOf = to ?? getBusinessTodayIso();
+  const balanceSheet = getComparativeBalanceSheet(businessId, userId, [{ label: "Overview", throughDate: asOf }]);
+  const balances = new Map(balanceSheet.accounts.map((row) => [row.id, row.amountsMinor[0]]));
+  const movements = new Map(getProfitAndLoss(businessId, userId, from, asOf, "accrual").map((row) => [row.id, row.net_minor]));
+
+  const settings = (sqlite.prepare(`
+    SELECT accounts_receivable_account_id AS ar, accounts_payable_account_id AS ap,
+      vat_output_account_id AS vat_output, input_vat_account_id AS input_vat,
+      default_sales_account_id AS sales, default_cost_of_sales_account_id AS cost_of_sales,
+      default_purchase_expense_account_id AS purchases, default_bank_account_id AS bank,
+      default_inventory_asset_account_id AS inventory, inventory_adjustment_account_id AS inventory_adjustment,
+      pdc_receivable_account_id AS pdc_receivable, pdc_payable_account_id AS pdc_payable,
+      realized_fx_gain_account_id AS fx_gain, realized_fx_loss_account_id AS fx_loss,
+      unrealized_fx_account_id AS fx_unrealized
+    FROM business_accounting_settings WHERE id = 'default'
+  `).get() ?? {}) as Record<string, string | null>;
+  const exists = (sql: string) => Boolean(sqlite.prepare(sql).get());
+  const ids = (...values: Array<string | null | undefined>) => values.filter((value): value is string => Boolean(value));
+
+  const core = new Set(ids(settings.ar, settings.ap, settings.vat_output, settings.input_vat, settings.sales,
+    settings.cost_of_sales, settings.purchases, settings.bank));
+  // System accounts that belong to a feature, and whether that feature is set up.
+  const featureInUse = new Map<string, boolean>();
+  const tie = (accountIds: string[], inUse: boolean) => accountIds.forEach((id) => featureInUse.set(id, inUse));
+  tie(ids(settings.inventory, settings.inventory_adjustment,
+    ...(sqlite.prepare("SELECT DISTINCT inventory_asset_account_id AS id FROM inventory_items").all() as { id: string }[]).map((row) => row.id)),
+  exists("SELECT 1 FROM inventory_items LIMIT 1"));
+  tie(ids(settings.pdc_receivable, settings.pdc_payable), exists("SELECT 1 FROM post_dated_cheques LIMIT 1"));
+  // New businesses have USD, EUR and JPY switched on, so foreign currency is in
+  // use once a bank account, customer or supplier works in one.
+  tie(ids(settings.fx_gain, settings.fx_loss, settings.fx_unrealized), exists(`
+    SELECT 1 FROM currencies base WHERE base.is_base = 1 AND (
+      EXISTS (SELECT 1 FROM bank_accounts WHERE currency_code <> base.code)
+      OR EXISTS (SELECT 1 FROM customers WHERE default_currency_code <> base.code)
+      OR EXISTS (SELECT 1 FROM suppliers WHERE default_currency_code <> base.code))
+  `));
+  tie(ids("acct-payroll-payable-2200",
+    ...(sqlite.prepare("SELECT DISTINCT account_id AS id FROM payslip_items").all() as { id: string }[]).map((row) => row.id)),
+  exists("SELECT 1 FROM employees LIMIT 1"));
+  const withActivity = new Set((sqlite.prepare(`
+    SELECT DISTINCT jl.account_id AS id FROM journal_lines jl
+    INNER JOIN journal_entries je ON je.id = jl.journal_entry_id AND je.status = 'posted'
+  `).all() as { id: string }[]).map((row) => row.id));
+
+  const accounts = sqlite.prepare("SELECT id, name, type, subtype, is_system, is_active FROM accounts").all() as {
+    id: string; name: string; type: SummaryAccountType; subtype: string; is_system: number; is_active: number;
+  }[];
+  const rows: SummaryRow[] = [];
+  for (const account of accounts) {
+    const onBalanceSheet = account.type === "asset" || account.type === "liability" || account.type === "equity";
+    const amountMinor = (onBalanceSheet ? balances.get(account.id) : movements.get(account.id)) ?? 0;
+    const role = core.has(account.id) || account.subtype === "bank" || account.subtype === "cash"
+      ? "core"
+      : account.is_system ? "feature" : "user";
+    if (!isSummaryAccountVisible({
+      role,
+      isActive: Boolean(account.is_active),
+      featureInUse: featureInUse.get(account.id) ?? false,
+      hasActivity: withActivity.has(account.id),
+      amountMinor,
+    })) continue;
+    const link: SummaryLink = account.id === settings.ar ? { kind: "receivables" }
+      : account.id === settings.ap ? { kind: "payables" }
+      : account.id === settings.vat_output ? { kind: "vat" }
+      : { kind: "account", accountId: account.id, scope: onBalanceSheet ? "balance" : "period" };
+    rows.push({ key: account.id, name: account.name, type: account.type, subtype: account.subtype, amountMinor, link });
+  }
+  for (const line of balanceSheet.accounts) {
+    if (!line.reclassifiedFrom) continue;
+    rows.push({
+      key: line.id, name: line.name, type: line.type as SummaryAccountType, subtype: line.subtype,
+      amountMinor: line.amountsMinor[0],
+      link: { kind: line.reclassifiedFrom === "customer" ? "receivables" : "payables" },
+    });
+  }
+
+  const layout = getChartLayout(businessId, userId);
+  // Retained earnings (all profit to date, this period's included) closes the
+  // balance sheet on its own line after the equity groups: Assets = Liabilities + Equity.
+  const equity = appendSummaryLine(buildSummarySection("equity", "Equity", "equity", rows, layout), {
+    key: "retained-earnings", name: "Retained earnings", amountMinor: balanceSheet.retainedEarningsMinor[0], link: { kind: "retained_earnings" },
+  });
+
+  const income = buildSummarySection("income", "Income", "income", rows, layout);
+  const costOfSales = rows.some((row) => sectionOfAccount(row) === "cost_of_sales")
+    ? buildSummarySection("cost_of_sales", "Cost of sales", "cost_of_sales", rows, layout)
+    : null;
+  const expenses = buildSummarySection("expenses", "Expenses", "expense", rows, layout);
+  const grossProfitMinor = costOfSales ? addMinor([income.totalMinor, -costOfSales.totalMinor]) : null;
+
+  return {
+    from,
+    to,
+    asOf,
+    assets: buildSummarySection("assets", "Assets", "asset", rows, layout),
+    liabilities: buildSummarySection("liabilities", "Liabilities", "liability", rows, layout),
+    equity,
+    income,
+    costOfSales,
+    grossProfitMinor,
+    expenses,
+    netProfitMinor: addMinor([income.totalMinor, -(costOfSales?.totalMinor ?? 0), -expenses.totalMinor]),
+  };
 }

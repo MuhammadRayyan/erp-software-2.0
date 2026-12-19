@@ -38,6 +38,10 @@ export const ACCOUNT_FEATURES = [
   { key: "pdf.advanced_editor", label: "Advanced PDF editor and HTML templates", group: "PDFs", defaultOn: true },
   { key: "email.send_documents", label: "Email documents", group: "Email", defaultOn: true },
   { key: "purchases.bill_scanning", label: "Scan bills with AI", module: "purchases", defaultOn: true },
+  // Off hides the Attachments tab and refuses attaching and removing; the files are kept.
+  { key: "sales.attachments", label: "Attachments", module: "sales", defaultOn: true },
+  { key: "purchases.attachments", label: "Attachments", module: "purchases", defaultOn: true },
+  { key: "inventory.attachments", label: "Attachments", module: "inventory", defaultOn: true },
 ] as const satisfies readonly AccountFeatureDefinition[];
 
 export type AccountFeatureKey = (typeof ACCOUNT_FEATURES)[number]["key"];
@@ -112,4 +116,4 @@ export function accountFeatureOverridesJson(features: Partial<Record<string, boo
 }
 
 /** Message of the error a server check throws when a feature is off. */
-export const ACCOUNT_FEATURE_OFF_MESSAGE = "This isn't included in your plan. Contact your platform administrator.";
+export const ACCOUNT_FEATURE_OFF_MESSAGE = "This isn't turned on for your account. Contact your platform administrator.";

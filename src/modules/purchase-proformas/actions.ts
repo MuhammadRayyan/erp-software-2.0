@@ -18,10 +18,8 @@ import {
   deletePurchaseProforma,
   getPurchaseProforma,
   issuePurchaseProforma,
-  markPurchaseProformaInvoiced,
   previewBillFromPurchaseProforma,
   purchaseProformaBillInput,
-  reopenPurchaseProforma,
   savePurchaseProforma,
   type PurchaseProformaIntent,
 } from "./proforma-service";
@@ -55,12 +53,10 @@ export async function savePurchaseProformaAction(
   redirect(`${proformasPath(businessId)}/${id}?notice=${encodeURIComponent(notice)}`);
 }
 
-async function runStatusAction(businessId: string, proformaId: string, action: "invoiced" | "reopen" | "cancel" | "delete") {
+async function runStatusAction(businessId: string, proformaId: string, action: "cancel" | "delete") {
   try {
-    const { user } = await requirePermission(businessId, "purchases", action === "invoiced" || action === "reopen" ? "edit" : "delete");
-    if (action === "invoiced") markPurchaseProformaInvoiced(businessId, user.id, proformaId);
-    else if (action === "reopen") reopenPurchaseProforma(businessId, user.id, proformaId);
-    else if (action === "cancel") cancelPurchaseProforma(businessId, user.id, proformaId);
+    const { user } = await requirePermission(businessId, "purchases", "delete");
+    if (action === "cancel") cancelPurchaseProforma(businessId, user.id, proformaId);
     else deletePurchaseProforma(businessId, user.id, proformaId);
     revalidateDocumentPaths(proformasPath(businessId), proformaId);
     return {};
@@ -78,14 +74,6 @@ export async function issuePurchaseProformaAction(businessId: string, proformaId
   } catch (error) {
     return { error: actionErrorMessage(error, "The supplier pro forma could not be issued.") };
   }
-}
-
-export async function markPurchaseProformaInvoicedAction(businessId: string, proformaId: string) {
-  return runStatusAction(businessId, proformaId, "invoiced");
-}
-
-export async function reopenPurchaseProformaAction(businessId: string, proformaId: string) {
-  return runStatusAction(businessId, proformaId, "reopen");
 }
 
 export async function cancelPurchaseProformaAction(businessId: string, proformaId: string) {
@@ -108,8 +96,8 @@ export async function previewPurchaseProformaInvoiceAction(businessId: string, p
 
 /**
  * Opens the purchase invoice form filled in from the supplier pro forma (the
- * supplier's invoice number is entered there before saving; saving it marks
- * the pro forma invoiced). Checks the choice first.
+ * supplier's invoice number is entered there before saving; the pro forma then
+ * shows it as "copied to"). Checks the choice first.
  */
 export async function copyPurchaseProformaToInvoiceAction(businessId: string, proformaId: string, choice: OrderInvoiceChoice) {
   try {

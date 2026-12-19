@@ -28,7 +28,7 @@ import { useDocumentFormExtras } from "@/modules/documents/use-document-form-ext
 import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import { applyServerFieldErrors, fieldErrorId, fieldErrorProps, focusFirstInvalidField } from "@/lib/form-errors";
-import { documentDiscountError } from "@/components/documents/document-calculations";
+import { documentDiscountError, newLineTaxCodeId } from "@/components/documents/document-calculations";
 import { formatMoney, getCurrencyMinorUnit } from "@/core/format";
 import { sectionFormError, sectionServerError, useDocumentSectionSlots } from "@/modules/document-sections/components/document-section-slots";
 import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
@@ -155,6 +155,7 @@ export function NoteDocumentForm({
     setProjectList(projects);
   }, [projects]);
   const [serverError, setServerError] = useState("");
+  // The code last chosen in "Default tax": a new line takes it only when no line has a code.
   const [globalTaxCodeId, setGlobalTaxCodeId] = useState(
     () =>
       initial.lines[0]?.taxCodeId ||
@@ -470,7 +471,8 @@ export function NoteDocumentForm({
               discountType: "none",
               discountValue: "0",
               [config.account.field]: defaultAccount,
-              taxCodeId: globalTaxCodeId,
+              // The last line's code: what "Default tax" shows when the lines agree.
+              taxCodeId: newLineTaxCodeId(getValues("lines"), globalTaxCodeId),
               projectId: "",
               customFields: {},
               ...custom,

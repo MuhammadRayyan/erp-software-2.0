@@ -9,6 +9,7 @@ import { buildCanonicalDocument, type EInvoiceSourceType } from "@/modules/einvo
 import { CURRENT_PINT_AE_VERSION, generateXml } from "@/modules/einvoicing/pint-ae/registry";
 import { documentIssues, hasBlockingIssues, type ReadinessIssue } from "@/modules/einvoicing/readiness/rules";
 import { eInvoicingActive, readEInvoiceSettings } from "@/modules/einvoicing/settings-service";
+import { JOB_POLL, JOB_SUBMIT, JOB_VALIDATE } from "./job-kinds";
 import { pendingSchematron, type SchematronRecord } from "./validation";
 
 export type EInvoiceStatus = "NotApplicable" | "NeedsData" | "Ready" | "Queued" | "Submitting" | "Submitted" | "Accepted" | "Rejected" | "Failed" | "Held";
@@ -53,9 +54,7 @@ export type ValidationRecord = {
   buildError?: string;
 };
 
-export const JOB_VALIDATE = "einvoice.validate";
-export const JOB_SUBMIT = "einvoice.submit";
-export const JOB_POLL = "einvoice.poll";
+export { JOB_POLL, JOB_SUBMIT, JOB_VALIDATE };
 const EINVOICE_JOB_KINDS = [JOB_VALIDATE, JOB_SUBMIT, JOB_POLL];
 
 /** The background actor recorded in the activity log for queue work. */

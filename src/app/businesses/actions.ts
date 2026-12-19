@@ -11,6 +11,8 @@ import {
   archiveBusiness,
   createBusiness,
   deleteBusiness,
+  getUnsentEInvoiceCount,
+  moveBusinessInList,
   renameBusiness,
   unarchiveBusiness,
 } from "@/core/businesses/business-service";
@@ -88,11 +90,33 @@ export async function unarchiveBusinessAction(businessId: string): Promise<Actio
   }
 }
 
-/** Permanent: the typed name must match the business name. */
-export async function deleteBusinessAction(businessId: string, confirmName: string): Promise<ActionResult> {
+/** Moves a business one place up or down in the caller's own list. */
+export async function moveBusinessAction(businessId: string, direction: "up" | "down"): Promise<ActionResult> {
   const user = await requireUser();
   try {
-    deleteBusiness(businessId, user.id, typeof confirmName === "string" ? confirmName : "");
+    moveBusinessInList(businessId, user.id, direction);
+    revalidatePath("/businesses");
+    return {};
+  } catch (error) {
+    return { error: actionErrorMessage(error, "Could not move the business") };
+  }
+}
+
+/** For the warning before deleting a business: its e-invoices not sent yet. */
+export async function unsentEInvoiceCountAction(businessId: string): Promise<ActionResult<{ count: number }>> {
+  const user = await requireUser();
+  try {
+    return { count: getUnsentEInvoiceCount(businessId, user.id) };
+  } catch (error) {
+    return { error: actionErrorMessage(error, "Could not check the business") };
+  }
+}
+
+/** Deleted for the owner and their team; the platform admin can still restore it. */
+export async function deleteBusinessAction(businessId: string): Promise<ActionResult> {
+  const user = await requireUser();
+  try {
+    deleteBusiness(businessId, user.id);
     revalidatePath("/businesses");
     return {};
   } catch (error) {

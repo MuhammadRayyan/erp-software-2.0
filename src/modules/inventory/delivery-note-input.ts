@@ -8,6 +8,6 @@ export const deliveryNoteInputSchema = z.object({
   salesOrderId: optionalUuid, date: z.iso.date("Enter a valid delivery date"),
   locationId: z.string().min(1, "Choose a location"), reference: z.string().trim().max(100).optional().default(""),
   projectId: optionalUuid, notes: z.string().trim().max(1_000).optional().default(""),
-  lines: z.array(z.object({ itemId: z.string().uuid("Choose an inventory item"), description: z.string().trim().min(1, "Enter a description").max(LINE_DESCRIPTION_MAX, `Keep the description under ${LINE_DESCRIPTION_MAX.toLocaleString("en")} characters`), quantity, projectId: optionalUuid, salesInvoiceLineId: optionalUuid })).min(1, "Add at least one line").max(100),
+  lines: z.array(z.object({ itemId: z.string().uuid("Choose an inventory item"), description: z.string().trim().max(LINE_DESCRIPTION_MAX, `Keep the description under ${LINE_DESCRIPTION_MAX.toLocaleString("en")} characters`), quantity, projectId: optionalUuid, salesInvoiceLineId: optionalUuid })).min(1, "Add at least one line").max(100),
 });
 export type DeliveryNoteInput = z.input<typeof deliveryNoteInputSchema>;

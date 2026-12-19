@@ -12,7 +12,7 @@ import { closeBusinessConnection, getBusinessDb, openBusinessDatabase } from "@/
 import { sqliteTableExists, validateSqliteSchema } from "@/core/db/migrations/schema-validation";
 import { getBusinessPaths, makeScratchDirectory } from "@/core/db/paths";
 import { enforceReferenceSchemaObjects } from "@/core/db/schema-objects";
-import { businesses } from "@/core/db/system-schema";
+import { businesses, users } from "@/core/db/system-schema";
 import { getSystemDb } from "@/core/db/system";
 import { runInWorker } from "@/core/workers/run-in-worker";
 import { assertBusinessQuota, getBusinessForUser, insertBusinessWithQuota } from "./business-service";
@@ -149,7 +149,44 @@ export async function createBusinessBackupStream(
     ip: options?.ip,
     metadata: { businessName: access.business.name },
   });
-  const temporaryDatabase = path.join(context.paths.directory, `.backup-${randomUUID()}.sqlite`);
+  return streamBusinessBackup(access.business, context.paths, signal);
+}
+
+/**
+ * The platform admin's backup of any business it holds, including one its
+ * owner deleted or archived (neither opens through the normal routes), to hand
+ * back to the owner.
+ */
+export async function createBusinessBackupStreamForPlatformAdmin(
+  businessId: string,
+  superAdminUserId: string,
+  signal?: AbortSignal,
+  options?: { ip?: string | null },
+): Promise<{ stream: ReadableStream<Uint8Array>; filename: string }> {
+  const admin = getSystemDb().select().from(users).where(eq(users.id, superAdminUserId)).get();
+  if (!admin?.isSuperAdmin || admin.status !== "active") throw new Error("PERMISSION_DENIED: Only the platform admin can do this.");
+  const business = getSystemDb().select().from(businesses).where(eq(businesses.id, businessId)).get();
+  if (!business) throw new Error("Business not found.");
+  const context = openBusinessDatabase(business.directoryKey);
+  recordAuditEvent({
+    action: "business.backup_downloaded",
+    actorUserId: superAdminUserId,
+    actorKind: "platform_admin",
+    businessId,
+    targetType: "business",
+    targetId: businessId,
+    ip: options?.ip,
+    metadata: { businessName: business.name, ...(business.status === "trash" ? { deleted: true } : {}), ...(business.archived ? { archived: true } : {}) },
+  });
+  return streamBusinessBackup(business, context.paths, signal);
+}
+
+async function streamBusinessBackup(
+  business: { name: string; country: string; currency: string; financialYearStartMonth: number },
+  paths: { directory: string; database: string; attachments: string },
+  signal?: AbortSignal,
+): Promise<{ stream: ReadableStream<Uint8Array>; filename: string }> {
+  const temporaryDatabase = path.join(paths.directory, `.backup-${randomUUID()}.sqlite`);
 
   try {
     // The page copy and SHA-256 of a multi-megabyte database run on a worker
@@ -158,21 +195,21 @@ export async function createBusinessBackupStream(
     const snapshot = await runInWorker<DatabaseSnapshot>(
       "migration.worker",
       "backup.snapshot",
-      { databasePath: context.paths.database, targetPath: temporaryDatabase },
+      { databasePath: paths.database, targetPath: temporaryDatabase },
       { signal, timeoutMs: 10 * 60_000 },
     );
     const { databaseSha256, currencies: currencyConfiguration } = snapshot;
-    const attachmentFiles = collectAttachmentFiles(context.paths.attachments);
+    const attachmentFiles = collectAttachmentFiles(paths.attachments);
 
     const manifest = {
       formatVersion: 2 as const,
       applicationVersion: "0.1.0",
-      originalBusinessName: access.business.name,
+      originalBusinessName: business.name,
       exportedAt: new Date().toISOString(),
       databaseSha256,
-      country: access.business.country,
-      baseCurrencyCode: access.business.currency,
-      financialYearStartMonth: access.business.financialYearStartMonth,
+      country: business.country,
+      baseCurrencyCode: business.currency,
+      financialYearStartMonth: business.financialYearStartMonth,
       currencyConfiguration: currencyConfiguration.map((currency) => ({
         code: currency.code,
         name: currency.name,
@@ -183,7 +220,7 @@ export async function createBusinessBackupStream(
       })),
     };
     const manifestBuffer = Buffer.from(JSON.stringify(manifest, null, 2), "utf8");
-    const filename = `${access.business.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "business"}.erpbackup`;
+    const filename = `${business.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "business"}.erpbackup`;
 
     const cleanup = () => {
       rmSync(temporaryDatabase, { force: true });

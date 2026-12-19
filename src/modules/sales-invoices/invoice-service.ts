@@ -1,6 +1,7 @@
 import { assertQuoteLinkable } from "@/modules/documents/engine/document-sql";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
-import { releaseProformasOfInvoice, SALES_PROFORMA_SIDE } from "@/modules/proformas/proforma-engine";
+import { SALES_PROFORMA_SIDE, unlinkProformasOfInvoice } from "@/modules/proformas/proforma-engine";
+import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { syncSalesOrderInvoicing } from "@/modules/sales-orders/order-invoicing";
 import { releaseSalesQuoteIfUnused } from "@/modules/documents/engine/order-invoicing";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
@@ -1417,16 +1418,19 @@ export function deleteInvoice(businessId: string, userId: string, invoiceId: str
   if (!invoice) throw new Error("Invoice not found.");
   if (invoice.documentStatus !== "draft") throw new Error("Only draft invoices can be deleted.");
 
+  let filesToRemove: string[] = [];
   context.sqlite.transaction(() => {
     assertSourceMutable(context.sqlite, "sales_invoice", invoiceId, "delete", { businessId, userId });
-    // Pro formas copied to this draft are open again (before the row goes: they point at it).
-    releaseProformasOfInvoice(context.sqlite, SALES_PROFORMA_SIDE, invoiceId);
+    // Pro formas copied to this draft forget it (before the row goes: they point at it).
+    unlinkProformasOfInvoice(context.sqlite, SALES_PROFORMA_SIDE, invoiceId);
+    filesToRemove = detachDocumentAttachmentsInTransaction(context.sqlite, "sales_invoice", invoiceId);
     context.db.delete(salesInvoices).where(eq(salesInvoices.id, invoiceId)).run();
 
     // The order reopens when what is left no longer covers it.
     syncSalesOrderInvoicing(context.sqlite, invoice.salesOrderId);
     releaseSalesQuoteIfUnused(context.sqlite, invoice.quoteId);
   })();
+  removeStoredFiles(context.paths.attachments, filesToRemove);
 
   recordActivity(businessId, {
     userId,
@@ -1538,7 +1542,6 @@ export function voidInvoice(businessId: string, userId: string, invoiceId: strin
     recordSourceVoided(context.sqlite, { businessId, userId, sourceType: "sales_invoice", sourceId: invoiceId });
 
     // The order reopens when what is left no longer covers it.
-    releaseProformasOfInvoice(context.sqlite, SALES_PROFORMA_SIDE, invoiceId);
     syncSalesOrderInvoicing(context.sqlite, invoice.salesOrderId);
     releaseSalesQuoteIfUnused(context.sqlite, invoice.quoteId);
   }).immediate();

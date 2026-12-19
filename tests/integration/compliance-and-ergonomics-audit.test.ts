@@ -28,6 +28,7 @@ const { savePurchaseInvoice, getPurchaseInvoice, deletePurchaseInvoice, voidPurc
 const { saveCreditNote, getCreditNote, duplicateCreditNote } = await import("../../src/modules/sales-credit-notes/credit-note-service");
 const { saveDebitNote, getDebitNote, duplicateDebitNote } = await import("../../src/modules/debit-notes/debit-note-service");
 const { updateAccount, createAccount, deleteAccount } = await import("../../src/modules/accounting/services/account-service");
+const { insertAccountRow } = await import("../../src/modules/accounting/services/account-group-service");
 const { buildDocumentTemplateData } = await import("../../src/modules/document-templates/document-data-extractor");
 const { saveFormDefaults, getFormDefaults } = await import("../../src/modules/form-defaults/form-defaults-service");
 const { formatZodFieldErrors } = await import("../../src/lib/zod-errors");
@@ -332,8 +333,7 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
   await suite.test("7. Chart of Accounts Protection: Cannot alter account type/subtype when journal lines exist", () => {
     const customAccountId = createAccount(businessId, adminId, {
       name: "Custom Consulting Income",
-      type: "income",
-      subtype: "sales",
+      groupId: "grp-sales",
     });
 
     const testCustomer = createCustomer(businessId, adminId, {
@@ -358,18 +358,16 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
       () => {
         updateAccount(businessId, adminId, customAccountId, {
           name: "Custom Consulting Income",
-          type: "expense",
-          subtype: "operating_expense",
+          groupId: "grp-operating-expenses",
         });
       },
-      /Cannot change account type or subtype because journal entries exist for this account/
+      /has transactions, so it stays in Income/
     );
 
     // Modifying only the name should succeed cleanly
     updateAccount(businessId, adminId, customAccountId, {
       name: "Custom Consulting Income (Renamed)",
-      type: "income",
-      subtype: "sales",
+      groupId: "grp-sales",
     });
     const renamed = context.sqlite.prepare("SELECT name FROM accounts WHERE id = ?").get(customAccountId) as any;
     assert.equal(renamed.name, "Custom Consulting Income (Renamed)");
@@ -868,12 +866,13 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
   });
 
   await suite.test("16. Chart of Accounts Protection for Bank Accounts, Settings & Debit Notes, plus Supplier Terms", () => {
-    // 1. Bank ledger account cannot change type/subtype
-    const bankCustomAccId = createAccount(businessId, adminId, {
-      name: "Corporate Current Account Ledger",
-      type: "asset",
-      subtype: "bank",
-    });
+    // 1. Bank ledger account cannot change type/subtype (bank ledgers are made in Banking, not the chart)
+    assert.throws(
+      () => createAccount(businessId, adminId, { name: "Corporate Current Account Ledger", groupId: "grp-bank-cash" }),
+      /Bank and cash accounts are added in Banking › Accounts/,
+    );
+    const bankCustomAccId = "acct-corporate-current-ledger";
+    insertAccountRow(context.sqlite, { id: bankCustomAccId, name: "Corporate Current Account Ledger", type: "asset", subtype: "bank", isSystem: false });
 
     context.sqlite.prepare(`
       INSERT INTO bank_accounts (id, name, currency_code, ledger_account_id, is_active, created_at, updated_at)
@@ -884,11 +883,10 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
       () => {
         updateAccount(businessId, adminId, bankCustomAccId, {
           name: "Corporate Current Account Ledger",
-          type: "income",
-          subtype: "sales",
+          groupId: "grp-sales",
         });
       },
-      /Cannot change account type or subtype for a bank ledger account/
+      /is a bank or cash ledger, so it stays in Assets/
     );
 
     // 2. Account referenced in debit note line cannot be deleted
@@ -900,8 +898,7 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
 
     const dnExpAccId = createAccount(businessId, adminId, {
       name: "Special Maintenance Expense",
-      type: "expense",
-      subtype: "operating_expense",
+      groupId: "grp-operating-expenses",
     });
 
     const billForDn = savePurchaseInvoice(businessId, adminId, {
@@ -925,7 +922,7 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
       () => {
         deleteAccount(businessId, adminId, dnExpAccId);
       },
-      /Cannot delete this account because it has transactions or is configured for accounting/
+      /Cannot delete this account because it has transactions/
     );
 
     // 3. Supplier paymentTermsDays populated on listSuppliers

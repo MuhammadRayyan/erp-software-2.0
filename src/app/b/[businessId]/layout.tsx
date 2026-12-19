@@ -1,8 +1,9 @@
 import { notFound, redirect } from "next/navigation";
 import { cookies, headers } from "next/headers";
 import Link from "@/components/ui/link";
-import { AlertTriangle, ArrowLeft, Eye, Lock } from "lucide-react";
-import { accountBannerText, accountReadOnlyMessage } from "@/core/admin/plans";
+import { AlertTriangle, ArrowLeft, Eye } from "lucide-react";
+import { accountReadOnlyMessage } from "@/core/admin/plans";
+import { AccountBanner } from "@/components/account-banner";
 import { eq } from "drizzle-orm";
 import { getSystemDb } from "@/core/db/system";
 import { users } from "@/core/db/system-schema";
@@ -81,9 +82,6 @@ export default async function BusinessLayout({ children, params }: { children: R
     ? { ownerId: owner?.id ?? access.business.ownerUserId ?? null, ownerName: owner?.name ?? null }
     : null;
 
-  // Trial or read-only account: one slim line under the header (the platform admin sees it too).
-  const accountBanner = isSuspended ? null : accountBannerText(access.account);
-
   const unreadNotificationsCount = getUnreadNotificationCount(businessId, user.id);
   const pendingApprovalsCount = getPendingApprovalCount(businessId, user.id);
   const hiddenNavPaths = getHiddenNavPaths(businessId, user.id);
@@ -137,18 +135,8 @@ export default async function BusinessLayout({ children, params }: { children: R
           </Link>
         </div>
       )}
-      {accountBanner && (
-        <div
-          role="status"
-          className={cn(
-            "flex items-center gap-2 border-b px-4 py-1.5 text-xs",
-            access.account.readOnly ? "border-warning/30 bg-warning/10 text-warning" : "border-info/25 bg-info/8 text-foreground",
-          )}
-        >
-          {access.account.readOnly && <Lock className="size-3.5 shrink-0" />}
-          <span className="truncate">{accountBanner}</span>
-        </div>
-      )}
+      {/* Trial or read-only account: one slim line under the header (the platform admin sees it too). */}
+      {!isSuspended && <AccountBanner account={access.account} />}
       <PermissionsProvider
         capabilities={access.capabilities}
         isAdministrator={access.membership.role === "administrator"}

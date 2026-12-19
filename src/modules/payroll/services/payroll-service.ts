@@ -1,4 +1,5 @@
 import { assertSavePermission, assertMutationPermission } from "@/core/permissions/mutation-permissions";
+import { insertAccountRow } from "@/modules/accounting/services/account-group-service";
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
 import { allocateNumber } from "@/modules/accounting/services/numbering-service";
@@ -800,11 +801,9 @@ function resolvePayrollPayableAccountId(sqlite: any): string {
 
   // Never fall back to an arbitrary liability (it could be VAT Payable or
   // AP). Create the dedicated Payroll Payable account instead.
-  const now = new Date().toISOString();
-  sqlite.prepare(`
-    INSERT OR IGNORE INTO accounts (id, name, type, subtype, is_system, is_active, created_at, updated_at)
-    VALUES ('acct-payroll-payable-2200', 'Payroll Payable', 'liability', 'current_liability', 1, 1, ?, ?)
-  `).run(now, now);
+  insertAccountRow(sqlite, {
+    id: "acct-payroll-payable-2200", name: "Payroll Payable", type: "liability", subtype: "current_liability", isSystem: true, orIgnore: true,
+  });
   return "acct-payroll-payable-2200";
 }
 

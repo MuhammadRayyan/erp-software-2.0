@@ -1,7 +1,8 @@
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, notInArray } from "drizzle-orm";
 import { getSystemDb } from "@/core/db/system";
 import { userBusinessPreferences } from "@/core/db/system-schema";
 import { getBusinessAccess } from "@/core/permissions/permissions";
+import { BUSINESS_LIST_PREFERENCE_KEYS } from "@/core/businesses/business-list-preferences";
 
 /**
  * Per-account, per-business UI preferences (column visibility, KPI card
@@ -109,7 +110,7 @@ export function clearPreferences(businessId: string, userId: string): number {
       and(
         eq(userBusinessPreferences.userId, userId),
         eq(userBusinessPreferences.businessId, businessId),
-        ne(userBusinessPreferences.key, "business.pinned"),
+        notInArray(userBusinessPreferences.key, [...BUSINESS_LIST_PREFERENCE_KEYS]),
       ),
     )
     .run();

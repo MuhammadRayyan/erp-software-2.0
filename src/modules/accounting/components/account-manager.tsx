@@ -1,8 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import Link from "@/components/ui/link";
-import { BookOpenText, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, BookOpenText, FolderPlus, Pencil, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
 import { Badge } from "@/components/ui/badge";
@@ -10,66 +10,128 @@ import { Button } from "@/components/ui/button";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { StatusBadge } from "@/components/status-badge";
 import { DensityToggle } from "@/components/density-toggle";
-import { useColumns, type PlainColumn } from "@/components/columns-dropdown";
+import { ListToolbar } from "@/components/list-toolbar";
+import { ListRowActions } from "@/components/list-row-actions";
+import { RowActiveMenuItem } from "@/components/batch/row-active-menu-item";
 import { useTableDensity } from "@/components/use-table-density";
-import { DialogContent, DialogDescription, DialogRoot, DialogTitle } from "@/components/ui/dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DialogContent, DialogRoot, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { isRowOpenClick } from "@/components/ui/data-table";
 import { Label } from "@/components/ui/label";
+import { moveBesideShown } from "@/components/reorder-list-model";
 import { formatMoney } from "@/core/format";
-import { accountTypes } from "../account-types";
-import { accountSubtypeLabels, accountSubtypesByType, accountTypeLabels, type AccountInput } from "../account-input";
-import { deleteAccountAction, saveAccountAction } from "../actions";
+import type { BatchActionResult } from "@/modules/shared/batch";
+import { addMinor } from "../calculations/money";
+import type { AccountInput } from "../account-input";
+import {
+  accountSectionLabels,
+  accountSections,
+  arrangeByGroups,
+  BANK_CASH_GROUP_ID,
+  sectionOfAccount,
+  type AccountSection,
+  type AccountSubtype,
+  type AccountType,
+  type ArrangedGroup,
+  type ChartGroup,
+} from "../chart-layout";
+import { deleteAccountAction, deleteAccountGroupAction, reorderChartAction, saveAccountAction, saveAccountGroupAction } from "../actions";
+import { ChartArrangeDialog, type ArrangeGroup, type ChartReorder } from "./chart-arrange-dialog";
 import { FormError } from "@/components/form-error";
 import { Select } from "@/components/ui/select";
 import { useActionPermission } from "@/components/permissions-provider";
 import { fieldErrorProps } from "@/lib/form-errors";
 
-const ACCOUNT_TYPE_OPTIONS = accountTypes.map((type) => ({ value: type, label: accountTypeLabels[type] }));
-
-type AccountRow = AccountInput & {
+type AccountRow = {
   id: string;
+  name: string;
+  type: AccountType;
+  subtype: AccountSubtype;
+  groupId: string | null;
+  sortOrder: number;
   isSystem: boolean;
   isActive: boolean;
   balanceMinor?: number;
 };
 
+type GroupDraft = { id: string | null; name: string; section: AccountSection };
 
-const emptyAccount: AccountInput = {
-  name: "",
-  type: "expense",
-  subtype: "operating_expense",
-  isActive: true,
-};
+const ACCOUNT_NOUN = { one: "account", many: "accounts" };
+
+/** The chart's two panes, as in Manager: balance sheet sections, then profit and loss sections. */
+const PANES: { title: string; sections: AccountSection[] }[] = [
+  { title: "Balance sheet", sections: ["asset", "liability", "equity"] },
+  { title: "Profit and loss", sections: ["income", "cost_of_sales", "expense"] },
+];
+
+const SECTION_OPTIONS = accountSections.map((section) => ({ value: section, label: accountSectionLabels[section] }));
+
+const balanceOf = (account: AccountRow) => account.balanceMinor ?? 0;
 
 export function AccountManager({
   businessId,
   accounts,
+  groups,
   currency = "AED",
 }: {
   businessId: string;
   accounts: AccountRow[];
+  groups: ChartGroup[];
   currency?: string;
 }) {
+  const emptyAccount: AccountInput = {
+    name: "",
+    groupId: (groups.find((group) => group.id === "grp-operating-expenses") ?? groups.find((group) => group.id !== BANK_CASH_GROUP_ID))?.id ?? "",
+    isActive: true,
+  };
   const router = useRouter();
   const { density } = useTableDensity();
   const canEdit = useActionPermission("edit");
   const canViewReports = useActionPermission("view", "reports");
-  const canDelete = useActionPermission("delete");
+  const hasAccountMenu = canEdit || canViewReports;
+  const { ask, dialog: confirmDialog } = useConfirmDialog();
   const [editing, setEditing] = useState<AccountRow | null | undefined>(undefined);
   const [values, setValues] = useState<AccountInput>(emptyAccount);
   const [errors, setErrors] = useState<Record<string, string[]>>({});
   const [serverError, setServerError] = useState("");
   const [pending, setPending] = useState(false);
-  const [deleting, setDeleting] = useState<AccountRow | null>(null);
+  const [groupDraft, setGroupDraft] = useState<GroupDraft | null>(null);
+  const [groupErrors, setGroupErrors] = useState<Record<string, string[]>>({});
+  const [groupError, setGroupError] = useState("");
+  const [arranging, setArranging] = useState(false);
+  const [hideZero, setHideZero] = useState(false);
+
+  const arranged = useMemo(() => arrangeByGroups(accounts, groups), [accounts, groups]);
+
+  /**
+   * Every account of a group in its order, as the server checks it: the
+   * group's listed rows, then any that sit in it but show under "Other".
+   */
+  const accountOrderOf = useMemo(() => {
+    const orders = new Map<string, string[]>();
+    for (const group of arranged) if (group.id) orders.set(group.id, group.rows.map((row) => row.id));
+    for (const account of accounts) {
+      if (!account.groupId) continue;
+      const order = orders.get(account.groupId);
+      if (order && !order.includes(account.id)) order.push(account.id);
+    }
+    return (groupId: string) => orders.get(groupId) ?? [];
+  }, [arranged, accounts]);
+
+  const shownAccounts = useMemo(
+    () => new Set(accounts.filter((account) => !hideZero || balanceOf(account) !== 0).map((account) => account.id)),
+    [accounts, hideZero],
+  );
+  const isGroupShown = (group: ArrangedGroup<AccountRow>) => !hideZero || group.rows.some((row) => shownAccounts.has(row.id));
+  const shownGroups = new Set(arranged.filter((group) => group.id && isGroupShown(group)).map((group) => group.id as string));
 
   function openEditor(account?: AccountRow) {
     setEditing(account ?? null);
     setValues(account ? {
       name: account.name,
-      type: account.type,
-      subtype: account.subtype,
+      groupId: account.groupId ?? "",
       isActive: account.isActive,
     } : emptyAccount);
     setErrors({});
@@ -88,107 +150,255 @@ export function AccountManager({
     router.refresh();
   }
 
-  async function remove() {
-    if (!deleting) return;
+  /** The row menu's Activate / Deactivate: the dialog's save with only "Active" changed. */
+  async function setActive(account: AccountRow, active: boolean): Promise<BatchActionResult> {
+    const result = await saveAccountAction(businessId, account.id, { name: account.name, groupId: account.groupId ?? "", isActive: active });
+    return result.error
+      ? { successCount: 0, failedCount: 1, errors: [{ id: account.id, number: account.name, error: result.error }] }
+      : { successCount: 1, failedCount: 0, errors: [] };
+  }
+
+  function confirmDeleteAccount(account: AccountRow) {
+    ask({
+      title: `Delete ${account.name}?`,
+      description: "An account can only be deleted if no transaction or setting uses it.",
+      confirmLabel: "Delete account",
+      tone: "danger",
+      onConfirm: async () => {
+        const result = await deleteAccountAction(businessId, account.id);
+        if (result.error) throw new Error(result.error);
+        toast.success("Account deleted");
+        router.refresh();
+      },
+    });
+  }
+
+  function openGroupEditor(group?: { id: string; name: string; section: AccountSection }) {
+    setGroupDraft(group ? { id: group.id, name: group.name, section: group.section } : { id: null, name: "", section: "expense" });
+    setGroupErrors({});
+    setGroupError("");
+  }
+
+  async function saveGroup() {
+    if (!groupDraft) return;
     setPending(true);
-    const result = await deleteAccountAction(businessId, deleting.id);
+    setGroupError("");
+    const input = groupDraft.id ? { name: groupDraft.name } : { name: groupDraft.name, section: groupDraft.section };
+    const result = await saveAccountGroupAction(businessId, groupDraft.id, input);
     setPending(false);
-    if (result.error) return setServerError(result.error);
-    setDeleting(null);
-    toast.success("Account deleted");
+    setGroupErrors(result.fieldErrors ?? {});
+    if (result.error) return setGroupError(result.error);
+    toast.success(groupDraft.id ? "Group renamed" : "Group created");
+    setGroupDraft(null);
     router.refresh();
   }
 
-  const columns = useMemo<PlainColumn<AccountRow>[]>(
-    () => [
-      {
-        id: "name",
-        header: "Account",
-        enableHiding: false,
-        cell: (account) => (
-          <>
-            <span className={canEdit ? "font-medium text-primary hover:underline" : "font-medium"}>{account.name}</span>
-            {account.isSystem && <Badge className="ml-2">System</Badge>}
-          </>
-        ),
+  function confirmDeleteGroup(group: { id: string; name: string }) {
+    ask({
+      title: `Delete ${group.name}?`,
+      confirmLabel: "Delete group",
+      tone: "danger",
+      onConfirm: async () => {
+        const result = await deleteAccountGroupAction(businessId, group.id);
+        if (result.error) throw new Error(result.error);
+        toast.success("Group deleted");
+        router.refresh();
       },
-      { id: "subtype", header: "Subtype", className: "text-muted-foreground", cell: (account) => accountSubtypeLabels[account.subtype] },
-      { id: "status", header: "Status", cell: (account) => <StatusBadge status={account.isActive ? "active" : "inactive"} /> },
-      {
-        id: "balance",
-        header: "Balance",
-        headerClassName: "text-right!",
-        className: "money text-right",
-        cell: (account) => (
-          <Link
-            href={`/b/${businessId}/reports/general-ledger?accountId=${account.id}`}
-            className="tabular font-medium text-primary hover:underline"
-            title={`Open the ledger for ${account.name}`}
+    });
+  }
+
+  /** Saves new orders one list at a time; a refusal (the chart changed meanwhile) shows and reloads the chart. */
+  async function saveOrders(changes: ChartReorder[]) {
+    setPending(true);
+    for (const change of changes) {
+      const result = await reorderChartAction(businessId, change);
+      if (result.error) {
+        setPending(false);
+        setArranging(false);
+        toast.error(result.error);
+        router.refresh();
+        return false;
+      }
+    }
+    setPending(false);
+    if (changes.length) router.refresh();
+    return true;
+  }
+
+  async function saveArrangement(changes: ChartReorder[]) {
+    if (!(await saveOrders(changes))) return;
+    setArranging(false);
+    if (changes.length) toast.success("Chart arranged");
+  }
+
+  function moveGroup(group: { id: string; section: AccountSection }, direction: "up" | "down") {
+    const order = arranged.filter((entry) => entry.section === group.section && entry.id).map((entry) => entry.id as string);
+    const next = moveBesideShown(order, group.id, direction, shownGroups);
+    if (next) void saveOrders([{ groups: next }]);
+  }
+
+  function moveAccount(account: AccountRow, direction: "up" | "down") {
+    if (!account.groupId) return;
+    const next = moveBesideShown(accountOrderOf(account.groupId), account.id, direction, shownAccounts);
+    if (next) void saveOrders([{ accounts: { groupId: account.groupId, ids: next } }]);
+  }
+
+  const accountNames = new Map(accounts.map((account) => [account.id, account.name]));
+  const arrangeGroups: ArrangeGroup[] = arranged
+    .filter((group): group is ArrangedGroup<AccountRow> & { id: string } => Boolean(group.id))
+    .map((group) => ({
+      id: group.id,
+      name: group.name,
+      section: group.section,
+      accounts: accountOrderOf(group.id).map((id) => ({ id, name: accountNames.get(id) ?? id })),
+    }));
+
+  function moveItems(canUp: boolean, canDown: boolean, onMove: (direction: "up" | "down") => void) {
+    return (
+      <>
+        <DropdownMenuItem permission="edit" disabled={!canUp || pending} onSelect={() => onMove("up")}>
+          <ArrowUp className="size-4 text-muted-foreground" /> Move up
+        </DropdownMenuItem>
+        <DropdownMenuItem permission="edit" disabled={!canDown || pending} onSelect={() => onMove("down")}>
+          <ArrowDown className="size-4 text-muted-foreground" /> Move down
+        </DropdownMenuItem>
+      </>
+    );
+  }
+
+  function renderGroup(group: ArrangedGroup<AccountRow>, sectionGroups: ArrangedGroup<AccountRow>[]) {
+    const rows = group.rows.filter((row) => shownAccounts.has(row.id));
+    const subtotal = addMinor(group.rows.map(balanceOf));
+    const realGroups = sectionGroups.filter((entry) => entry.id);
+    const position = realGroups.indexOf(group);
+    const groupId = group.id;
+    return (
+      <Fragment key={groupId ?? `other-${group.section}`}>
+        <tr data-group-row={group.name}>
+          <th scope="row">{group.name}</th>
+          <td className="money text-right font-semibold">{formatMoney(subtotal, currency)}</td>
+          <td className="text-right">
+            {groupId ? (
+              <ListRowActions
+                className="row-actions"
+                name={group.name}
+                onDelete={() => confirmDeleteGroup({ id: groupId, name: group.name })}
+                deletePermission="delete"
+                canDelete={!accounts.some((account) => account.groupId === groupId)}
+                reserveMenuSpace={canEdit}
+                menu={canEdit ? (
+                  <>
+                    <DropdownMenuItem permission="edit" onSelect={() => openGroupEditor({ id: groupId, name: group.name, section: group.section })}>
+                      <Pencil className="size-4 text-muted-foreground" /> Rename
+                    </DropdownMenuItem>
+                    {moveItems(
+                      realGroups.slice(0, position).some((entry) => shownGroups.has(entry.id as string)),
+                      realGroups.slice(position + 1).some((entry) => shownGroups.has(entry.id as string)),
+                      (direction) => moveGroup({ id: groupId, section: group.section }, direction),
+                    )}
+                  </>
+                ) : null}
+              />
+            ) : null}
+          </td>
+        </tr>
+        {rows.map((account, index) => (
+          <tr
+            key={account.id}
+            data-account-row={account.name}
+            className={canEdit ? "cursor-pointer" : undefined}
+            onClick={canEdit ? (event) => { if (isRowOpenClick(event)) openEditor(account); } : undefined}
           >
-            {formatMoney(account.balanceMinor ?? 0, currency)}
-          </Link>
-        ),
-      },
-    ],
-    [businessId, canEdit, currency],
-  );
-  const { dropdown, shownColumns } = useColumns({ storageKey: "chart-of-accounts", businessId, columns });
+            <td>
+              <span className="flex items-center gap-2 pl-5">
+                <span className={canEdit ? "font-medium text-primary hover:underline" : "font-medium"}>{account.name}</span>
+                {account.isSystem && <Badge>System</Badge>}
+                {!account.isActive && <StatusBadge status="inactive" />}
+              </span>
+            </td>
+            <td className="money text-right">
+              <Link
+                href={`/b/${businessId}/reports/general-ledger?accountId=${account.id}`}
+                className="tabular font-medium text-primary hover:underline"
+                title={`Open the ledger for ${account.name}`}
+              >
+                {formatMoney(balanceOf(account), currency)}
+              </Link>
+            </td>
+            <td className="text-right">
+              <ListRowActions
+                className="row-actions"
+                name={account.name}
+                onEdit={() => openEditor(account)}
+                onDelete={account.isSystem ? undefined : () => confirmDeleteAccount(account)}
+                deletePermission="delete"
+                reserveMenuSpace={hasAccountMenu}
+                menu={hasAccountMenu ? (
+                  <>
+                    <DropdownMenuItem permission="view" permissionModule="reports" asChild>
+                      <Link href={`/b/${businessId}/reports/general-ledger?accountId=${account.id}`}>
+                        <BookOpenText className="size-4 text-muted-foreground" /> General ledger
+                      </Link>
+                    </DropdownMenuItem>
+                    {groupId && moveItems(index > 0, index < rows.length - 1, (direction) => moveAccount(account, direction))}
+                    {!account.isSystem && groupId ? (
+                      <RowActiveMenuItem id={account.id} active={account.isActive} noun={ACCOUNT_NOUN} setActive={(_ids, active) => setActive(account, active)} />
+                    ) : null}
+                  </>
+                ) : null}
+              />
+            </td>
+          </tr>
+        ))}
+      </Fragment>
+    );
+  }
 
   return (
     <>
-      <div className="mb-4 flex items-center justify-end gap-2">
-        <DensityToggle />
-        {dropdown}
-        <Button permission="create" onClick={() => openEditor()}><Plus className="size-4" /> New account</Button>
-      </div>
-      <div className="space-y-5">
-        {accountTypes.map((type) => {
-          const rows = accounts.filter((account) => account.type === type);
-          if (!rows.length) return null;
-          return (
-            <section key={type} className="data-panel">
-              <div className="flex h-11 items-center border-b border-border bg-surface px-4">
-                <h2 className="text-sm font-semibold">{accountTypeLabels[type]}</h2>
-                <span className="ml-2 text-xs text-muted-foreground">{rows.length}</span>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="data-table min-w-table-md" data-density={density}>
-                  <thead><tr>{shownColumns.map((column) => <th key={column.id} className={column.headerClassName}>{column.header}</th>)}<th className="w-12"><span className="sr-only">Actions</span></th></tr></thead>
-                  <tbody>
-                    {rows.map((account) => (
-                      <tr key={account.id} className={canEdit ? "cursor-pointer" : undefined} onClick={canEdit ? (event) => { if (isRowOpenClick(event)) openEditor(account); } : undefined}>
-                        {shownColumns.map((column) => (
-                          <td key={column.id} className={column.className}>{column.cell(account)}</td>
-                        ))}
-                        <td className="text-right">
-                          {(canEdit || canViewReports || (!account.isSystem && canDelete)) ? (
-                            <DropdownMenu>
-                              <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-foreground" aria-label={`Actions for ${account.name}`}><MoreHorizontal className="size-4" /></Button></DropdownMenuTrigger>
-                              <DropdownMenuContent align="end">
-                                <DropdownMenuItem permission="edit" onSelect={() => openEditor(account)}><Pencil className="size-4" /> Edit</DropdownMenuItem>
-                                <DropdownMenuItem permission="view" permissionModule="reports" asChild>
-                                  <Link href={`/b/${businessId}/reports/general-ledger?accountId=${account.id}`}>
-                                    <BookOpenText className="size-4" /> General ledger
-                                  </Link>
-                                </DropdownMenuItem>
-                                {!account.isSystem && canDelete && (
-                                  <>
-                                    {(canEdit || canViewReports) && <DropdownMenuSeparator />}
-                                    <DropdownMenuItem permission="delete" className="text-danger focus:text-danger" onSelect={() => { setServerError(""); setDeleting(account); }}><Trash2 className="size-4" /> Delete</DropdownMenuItem>
-                                  </>
-                                )}
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          ) : null}
-                        </td>
-                      </tr>
-                    ))}
+      <ListToolbar>
+        <CheckboxField className="text-xs" checked={hideZero} onCheckedChange={(checked) => setHideZero(checked === true)} label="Hide zero balances" />
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <DensityToggle />
+          <Button permission="edit" variant="secondary" onClick={() => setArranging(true)}><ArrowUpDown className="size-4" /> Arrange</Button>
+          <Button permission="create" variant="secondary" press onClick={() => openGroupEditor()}><FolderPlus className="size-4" /> New group</Button>
+          <Button permission="create" onClick={() => openEditor()}><Plus className="size-4" /> New account</Button>
+        </div>
+      </ListToolbar>
+      <div className="grid items-start gap-5 lg:grid-cols-2">
+        {PANES.map((pane) => (
+          <section key={pane.title} className="data-panel" aria-labelledby={`chart-pane-${pane.sections[0]}`}>
+            <div className="flex h-11 items-center border-b border-border bg-surface px-4">
+              <h2 id={`chart-pane-${pane.sections[0]}`} className="text-sm font-semibold">{pane.title}</h2>
+            </div>
+            <table className="data-table" data-density={density}>
+              <thead>
+                <tr>
+                  <th scope="col">Account</th>
+                  <th scope="col" className="text-right!">Balance</th>
+                  <th scope="col" className="w-24"><span className="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              {pane.sections.map((section) => {
+                const sectionGroups = arranged.filter((group) => group.section === section);
+                const total = addMinor(sectionGroups.flatMap((group) => group.rows.map(balanceOf)));
+                return (
+                  <tbody key={section} data-section={section}>
+                    <tr>
+                      <th scope="rowgroup" colSpan={3}>{accountSectionLabels[section]}</th>
+                    </tr>
+                    {sectionGroups.filter(isGroupShown).map((group) => renderGroup(group, sectionGroups))}
+                    <tr data-section-total={section}>
+                      <th scope="row">Total {accountSectionLabels[section].toLowerCase()}</th>
+                      <td className="money text-right font-semibold">{formatMoney(total, currency)}</td>
+                      <td />
+                    </tr>
                   </tbody>
-                </table>
-              </div>
-            </section>
-          );
-        })}
+                );
+              })}
+            </table>
+          </section>
+        ))}
       </div>
 
       <DialogRoot open={editing !== undefined} onOpenChange={(open) => !open && setEditing(undefined)}>
@@ -196,8 +406,7 @@ export function AccountManager({
           <DialogTitle>{editing ? "Edit account" : "New account"}</DialogTitle>
           <div className="mt-5 grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="account-name" required>Name</Label><Input id="account-name" value={values.name} onChange={(event) => setValues((current) => ({ ...current, name: event.target.value }))} {...fieldErrorProps("name", errors.name)} />{errors.name && <p className="field-error">{errors.name[0]}</p>}</div>
-            <div className="space-y-1.5"><Label htmlFor="account-type" required>Type</Label><Select id="account-type" ariaLabel="Type" value={values.type} disabled={!!editing?.isSystem} onValueChange={(value) => { const type = value as AccountInput["type"]; setValues((current) => ({ ...current, type, subtype: accountSubtypesByType[type][0] })); }} options={ACCOUNT_TYPE_OPTIONS} /></div>
-            <div className="space-y-1.5"><Label htmlFor="account-subtype" required>Subtype</Label><Select id="account-subtype" ariaLabel="Subtype" value={values.subtype} disabled={!!editing?.isSystem} onValueChange={(value) => setValues((current) => ({ ...current, subtype: value as AccountInput["subtype"] }))} options={accountSubtypesByType[values.type].map((subtype) => ({ value: subtype, label: accountSubtypeLabels[subtype] }))} /></div>
+            <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="account-group" required>Group</Label><Select id="account-group" ariaLabel="Group" value={values.groupId} onValueChange={(value) => setValues((current) => ({ ...current, groupId: value }))} options={groupOptions(groups, editing ?? null)} {...fieldErrorProps("groupId", errors.groupId)} />{errors.groupId && <p className="field-error">{errors.groupId[0]}</p>}</div>
             <CheckboxField
               className="min-h-9 items-center sm:col-span-2"
               checked={values.isActive}
@@ -213,14 +422,43 @@ export function AccountManager({
         </DialogContent>
       </DialogRoot>
 
-      <DialogRoot open={!!deleting} onOpenChange={(open) => { if (!open) setDeleting(null); }}>
-        <DialogContent>
-          <DialogTitle>Delete {deleting?.name}?</DialogTitle>
-          <DialogDescription>An account can only be deleted if no transaction or setting uses it.</DialogDescription>
-          {serverError && <FormError message={serverError} />}
-          <div className="mt-5 flex justify-end gap-2"><Button press variant="secondary" onClick={() => setDeleting(null)}>Cancel</Button><Button permission={"delete"} variant="danger" onClick={remove} disabled={pending}>Delete account</Button></div>
+      <DialogRoot open={groupDraft !== null} onOpenChange={(open) => !open && setGroupDraft(null)}>
+        <DialogContent aria-describedby={undefined}>
+          <DialogTitle>{groupDraft?.id ? "Rename group" : "New group"}</DialogTitle>
+          {groupDraft ? (
+            <form className="mt-5 space-y-4" onSubmit={(event) => { event.preventDefault(); void saveGroup(); }}>
+              <div className="space-y-1.5"><Label htmlFor="group-name" required>Name</Label><Input id="group-name" value={groupDraft.name} onChange={(event) => setGroupDraft((current) => current && { ...current, name: event.target.value })} {...fieldErrorProps("name", groupErrors.name)} />{groupErrors.name && <p className="field-error">{groupErrors.name[0]}</p>}</div>
+              {!groupDraft.id && (
+                <div className="space-y-1.5"><Label htmlFor="group-section" required>Section</Label><Select id="group-section" ariaLabel="Section" value={groupDraft.section} onValueChange={(value) => setGroupDraft((current) => current && { ...current, section: value as AccountSection })} options={SECTION_OPTIONS} /></div>
+              )}
+              {groupError && <FormError message={groupError} />}
+              <div className="flex justify-end gap-2"><Button type="button" press variant="ghost" onClick={() => setGroupDraft(null)}>Cancel</Button><Button type="submit" permission={groupDraft.id ? "edit" : "create"} disabled={pending}>{groupDraft.id ? "Save changes" : "Create group"}</Button></div>
+            </form>
+          ) : null}
         </DialogContent>
       </DialogRoot>
+
+      <ChartArrangeDialog
+        open={arranging}
+        onOpenChange={setArranging}
+        sections={accountSections}
+        groups={arrangeGroups}
+        pending={pending}
+        onSave={(changes) => void saveArrangement(changes)}
+      />
+      {confirmDialog}
     </>
   );
+}
+
+/**
+ * The groups an account can be put in, under their section. A system account
+ * stays in its section; only bank and cash ledgers go in Bank & cash.
+ */
+function groupOptions(groups: ChartGroup[], account: AccountRow | null) {
+  const section = account?.isSystem ? sectionOfAccount(account) : null;
+  const bankOrCash = account?.subtype === "bank" || account?.subtype === "cash";
+  return groups
+    .filter((group) => (!section || group.section === section) && (group.id !== BANK_CASH_GROUP_ID || bankOrCash))
+    .map((group) => ({ value: group.id, label: group.name, group: accountSectionLabels[group.section] }));
 }

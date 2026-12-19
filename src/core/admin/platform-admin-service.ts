@@ -78,10 +78,19 @@ export async function addPlatformAdmin(raw: z.input<typeof addAdminSchema>, admi
         actorKind: "platform_admin",
         targetType: "user",
         targetId: existing.id,
-        metadata: { targetEmail: existing.email, promotedExistingUser: true, by: caller.email },
+        metadata: {
+          targetEmail: existing.email,
+          promotedExistingUser: true,
+          by: caller.email,
+          ...(existing.planKey === "trial" ? { trialEnded: existing.trialEndsAt } : {}),
+        },
       },
       () => {
-        db.update(users).set({ isSuperAdmin: true, updatedAt: new Date() }).where(eq(users.id, existing.id)).run();
+        // A platform admin's own account is never a trial: one being promoted becomes Full.
+        const endTrial = existing.planKey === "trial"
+          ? { planKey: "custom" as const, trialEndsAt: null, accountStatus: existing.accountStatus === "read_only" ? ("read_only" as const) : ("active" as const) }
+          : {};
+        db.update(users).set({ isSuperAdmin: true, ...endTrial, updatedAt: new Date() }).where(eq(users.id, existing.id)).run();
       },
     );
     // Any link issued before the promotion (e.g. a business invite) must not open an admin account.

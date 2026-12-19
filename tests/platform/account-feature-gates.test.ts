@@ -154,12 +154,12 @@ test("the plan page names a feature that is off, and does not claim one that is 
     as(staff.userId, () => ForbiddenPage({ params: Promise.resolve({ businessId }), searchParams: Promise.resolve({ feature }) }));
   off("email.send_documents");
   const text = textOf(await page("email.send_documents"));
-  assert.match(text, /Not in your plan/);
-  assert.match(text, /Email documents isn't included in your plan\./);
+  assert.match(text, /Not turned on for your account/);
+  assert.match(text, /Email documents isn't turned on for your account\./);
   assert.doesNotMatch(text, /Your role/);
   // A feature that is on, or a made-up one, is not called "not in your plan".
-  assert.doesNotMatch(textOf(await page("pdf.print_fields")), /Not in your plan/);
-  assert.doesNotMatch(textOf(await page("made.up")), /Not in your plan/);
+  assert.doesNotMatch(textOf(await page("pdf.print_fields")), /Not turned on for your account/);
+  assert.doesNotMatch(textOf(await page("made.up")), /Not turned on for your account/);
 });
 
 // ---------------------------------------------------------------- page guard

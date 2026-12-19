@@ -40,7 +40,7 @@ export default async function NewSupplierPaymentPage({
   );
   const selected = outstanding.find((invoice) => invoice.id === query.invoiceId);
   const proforma = !selected && query.proformaId ? getPurchaseProforma(businessId, user.id, query.proformaId)?.proforma : undefined;
-  const asked = proforma && (proforma.documentStatus === "sent" || proforma.documentStatus === "invoiced") ? proforma : undefined;
+  const asked = proforma && proforma.documentStatus === "sent" ? proforma : undefined;
   const bankAccounts = getBankAccountOptions(businessId, user.id);
   const settings = getCurrencySettings(businessId, user.id);
   const minorUnits = new Map(settings.currencies.map((currency) => [currency.code, currency.minor_unit]));

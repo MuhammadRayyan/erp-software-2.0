@@ -8,7 +8,6 @@ import { documentCurrencyMinorUnit } from "@/modules/documents/engine/document-i
 import { documentInvoiceLinesInput, type OrderInvoiceChoice } from "@/modules/documents/engine/order-invoicing";
 import {
   cancelTradeDocument,
-  closeTradeDocument,
   deleteTradeDocument,
   issueTradeDocument,
   saveTradeDocument,
@@ -16,15 +15,15 @@ import {
 } from "@/modules/documents/engine/trade-document-engine";
 import {
   assertProformaLinks,
+  forgetInvoiceOfAnotherParty,
   currentProformaLinks,
   isLiveOrderStatus,
+  linkProformaToInvoice,
   listProformasFor,
-  markProformasInvoiced,
   proformaLinks,
   proformaDeleteRules,
   proformaOwnAmounts,
   proformaRequestHeader,
-  reopenProforma,
   SALES_PROFORMA_SIDE,
   storeProformaRequest,
 } from "@/modules/proformas/proforma-engine";
@@ -38,6 +37,7 @@ import { salesProformaInputSchema, type SalesProformaInput } from "./proforma-in
  * tax invoice and never posted; see proforma-engine.ts for the shared rules.
  */
 
+/** "invoiced" is no longer reached (v80 turned the old ones back to "sent"); kept for the shared status type. */
 export type SalesProformaStatus = "draft" | "sent" | "invoiced" | "cancelled";
 export type SalesProformaIntent = "draft" | "issue";
 
@@ -62,13 +62,14 @@ export const salesProformaDocument: TradeDocumentConfig = {
     calculation: { accountTypeFilter: "income", taxDirection: "sales" },
     customFieldEntity: "sales_proforma_line",
   },
+  // Never closed: a pro forma stays issued until cancelled (the engine needs a closed status; nothing sets it).
   statuses: { open: "sent", closed: "invoiced" },
   messages: {
-    lockedStatuses: ["invoiced", "cancelled"],
-    notEditable: "An invoiced or cancelled pro forma invoice cannot be edited.",
+    lockedStatuses: ["cancelled"],
+    notEditable: "A cancelled pro forma invoice cannot be edited.",
     issueOnlyDraft: "Only a draft pro forma invoice can be issued.",
-    closeOnlyOpen: "Only an issued pro forma invoice can be marked as invoiced.",
-    cancelClosed: "An invoiced pro forma invoice cannot be cancelled.",
+    closeOnlyOpen: "A pro forma invoice is not closed.",
+    cancelClosed: "A pro forma invoice is not closed.",
   },
   activity: { saveIssueVerb: "Issued", issueVerb: "Issued", closeVerb: "Marked as invoiced", revisionSource: "pro forma invoice", revisionSourceIdKey: "sourceQuoteId" },
   revision: { headerTable: "sales_proformas", lineTable: "sales_proforma_lines", headerIdColumn: "id", lineHeaderIdColumn: "proforma_id", documentNumberColumn: "proforma_number" },
@@ -132,16 +133,13 @@ export function saveSalesProforma(businessId: string, userId: string, input: Sal
   const data = salesProformaInputSchema.parse(input);
   const { sqlite } = getBusinessDb(businessId, userId);
   assertProformaLinks(sqlite, SALES_PROFORMA_SIDE, { partyId: data.customerId, orderId: data.salesOrderId, quoteId: data.salesQuoteId, currencyCode: data.currencyCode }, currentProformaLinks(sqlite, SALES_PROFORMA_SIDE, proformaId));
-  return saveTradeDocument(salesProformaDocument, businessId, userId, input, intent, proformaId);
+  const savedId = saveTradeDocument(salesProformaDocument, businessId, userId, input, intent, proformaId);
+  forgetInvoiceOfAnotherParty(sqlite, SALES_PROFORMA_SIDE, savedId);
+  return savedId;
 }
 
 export function issueSalesProforma(businessId: string, userId: string, proformaId: string) {
   issueTradeDocument(salesProformaDocument, businessId, userId, proformaId);
-}
-
-/** Marked as invoiced by hand (e.g. the tax invoice was made another way). */
-export function markSalesProformaInvoiced(businessId: string, userId: string, proformaId: string) {
-  closeTradeDocument(salesProformaDocument, businessId, userId, proformaId);
 }
 
 export function cancelSalesProforma(businessId: string, userId: string, proformaId: string) {
@@ -150,11 +148,6 @@ export function cancelSalesProforma(businessId: string, userId: string, proforma
 
 export function deleteSalesProforma(businessId: string, userId: string, proformaId: string) {
   deleteTradeDocument(salesProformaDocument, businessId, userId, proformaId);
-}
-
-/** An invoiced pro forma without a live invoice (marked by hand, or its invoice voided) is open again. */
-export function reopenSalesProforma(businessId: string, userId: string, proformaId: string) {
-  reopenProforma(businessId, userId, SALES_PROFORMA_SIDE, proformaId);
 }
 
 /** The pro forma's choice as the invoice dialog's starting point: what it asked for. */
@@ -201,9 +194,9 @@ export function previewInvoiceFromSalesProforma(businessId: string, userId: stri
 }
 
 /**
- * Copies an issued pro forma to a draft tax invoice and marks it invoiced. An
- * invoice for the rest of its order covers the order's other open pro formas
- * too. Returns the invoice's id.
+ * Copies an issued pro forma's values to a draft tax invoice (the order's when
+ * it names a live one). The pro forma only remembers the invoice ("copied
+ * to"); it stays issued and can be copied again. Returns the invoice's id.
  */
 export function createInvoiceFromSalesProforma(businessId: string, userId: string, proformaId: string, choice: OrderInvoiceChoice) {
   assertMutationPermission(businessId, userId, "sales", "create");
@@ -214,12 +207,12 @@ export function createInvoiceFromSalesProforma(businessId: string, userId: strin
   const { proforma } = record;
   const { orderId, part } = invoiceLinesFromProforma(businessId, userId, record, choice);
   const invoiceId = createDraftInvoiceFromPart(businessId, userId, proforma, part, { salesOrderId: orderId ?? "", quoteId: orderId ? "" : proforma.salesQuoteId ?? "" });
-  sqlite.transaction(() => markProformasInvoiced(sqlite, SALES_PROFORMA_SIDE, proformaId, invoiceId, choice.mode === "remaining" && Boolean(orderId)))();
+  linkProformaToInvoice(sqlite, SALES_PROFORMA_SIDE, proformaId, invoiceId);
   logDocumentActivity(businessId, "convert", { userId, action: "updated", entityType: "sales_proforma", entityId: proformaId, entityNumber: proforma.proformaNumber, summary: `Copied pro forma invoice ${proforma.proformaNumber} to an invoice`, details: { invoiceId }, sqlite });
   return invoiceId;
 }
 
-/** Pro formas made for a sales order or quote (shown there). */
-export function listSalesProformasFor(businessId: string, userId: string, link: "order" | "quote", documentId: string) {
+/** Pro formas made for a sales order or quote, or copied to an invoice (shown there). */
+export function listSalesProformasFor(businessId: string, userId: string, link: "order" | "quote" | "invoice", documentId: string) {
   return listProformasFor(getBusinessDb(businessId, userId).sqlite, SALES_PROFORMA_SIDE, link, documentId);
 }

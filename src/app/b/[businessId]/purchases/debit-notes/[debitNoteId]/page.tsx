@@ -1,18 +1,18 @@
 import { PageHeader } from "@/components/page-header";
-import { SubtotalRows } from "@/components/documents/subtotal-rows";
-import { documentDiscountSummary, lineDocumentDiscountGross } from "@/modules/accounting/calculations/document-pricing";
+import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { NoticeToast } from "@/components/notice-toast";
 import { requireModule } from "@/core/permissions/require-module";
+import { hasActionPermission } from "@/core/permissions/permissions";
 import { formatDate, formatMoney, getCurrencyMinorUnit } from "@/core/format";
-import { quantityMicrosToInput, rateBasisPointsToPercent } from "@/modules/accounting/calculations/money";
 import { getDebitNote } from "@/modules/debit-notes/debit-note-service";
 import { StatusBadge } from "@/components/status-badge";
 import { DebitNoteViewActions } from "@/modules/debit-notes/debit-note-view-actions";
 import { buildDocumentEmailContext, buildDocumentEmailDefaults } from "@/modules/email/email-defaults";
 import { Breadcrumbs } from "@/components/breadcrumbs";
-import { DocumentFlowStepper, type FlowStep } from "@/components/documents/document-flow-stepper";
+import type { FlowStep } from "@/components/documents/document-flow-stepper";
+import { DocumentDetails } from "@/components/documents/document-details";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 import { getNoteCreditPanelData } from "@/modules/settlement/party-credit-service";
@@ -31,10 +31,11 @@ export default async function DebitNoteViewPage({
   const { user, access } = await requireModule(businessId, "purchases");
   const record = getDebitNote(businessId, user.id, debitNoteId);
   if (!record) notFound();
-  const { note, lines, journal } = record;
+  const { note, journal } = record;
   const currency = note.currencyCode;
   const currencyMinorUnit = getCurrencyMinorUnit(currency);
   const creditPanel = getNoteCreditPanelData(businessId, user.id, "supplier", debitNoteId);
+  const canViewAccounting = hasActionPermission(businessId, user.id, "accounting", "view");
 
   const flowSteps: FlowStep[] = [
     ...(note.purchaseInvoiceId
@@ -58,7 +59,7 @@ export default async function DebitNoteViewPage({
           key: "journal",
           label: "Journal",
           documentNumber: journal.entryNumber,
-          href: `/b/${businessId}/accounting/journal/${journal.id}`,
+          href: canViewAccounting ? `/b/${businessId}/accounting/journal/${journal.id}` : undefined,
           state: "completed" as const,
         }]
       : note.documentStatus !== "void"
@@ -130,9 +131,6 @@ export default async function DebitNoteViewPage({
           emailDefaults={emailDefaults}
         />
       </PageHeader>
-      {(Boolean(note.purchaseInvoiceId) || Boolean(journal)) && (
-        <DocumentFlowStepper steps={flowSteps} className="no-print" />
-      )}
       {creditPanel && (
         <div className="no-print">
           <PartyCreditPanel businessId={businessId} side="supplier" baseCurrencyCode={access.business.currency} today={getBusinessTodayIso()} {...creditPanel} />
@@ -146,90 +144,10 @@ export default async function DebitNoteViewPage({
         pdfUrl={viewBundle.pdfUrl}
         templatePicker={viewBundle.templatePicker}
         documentNumber={note.debitNoteNumber}
+        extraTabs={attachmentsTab(businessId, user.id, access, "debit_note", debitNoteId)}
       >
-        {currency !== access.business.currency && (
-          <section aria-label="Currency snapshot" className="mb-5 rounded-lg border border-border bg-surface-raised p-4">
-            <dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
-              <div>
-                <dt className="text-xs text-muted-foreground">Exchange rate</dt>
-                <dd className="money mt-1">1 {currency} = {note.exchangeRateToBase} {access.business.currency}</dd>
-              </div>
-              <div>
-                <dt className="text-xs text-muted-foreground">Rate date</dt>
-                <dd className="mt-1">{formatDate(note.exchangeRateDate)}</dd>
-              </div>
-              <div>
-                <dt className="text-xs text-muted-foreground">Rate source</dt>
-                <dd className="mt-1">{note.exchangeRateSource}</dd>
-              </div>
-              <div>
-                <dt className="text-xs text-muted-foreground">Total in {access.business.currency}</dt>
-                <dd className="money mt-1 font-semibold">{formatMoney(note.baseTotalMinor, access.business.currency)}</dd>
-              </div>
-            </dl>
-          </section>
-        )}
-
-        <article className="rounded-xl border border-border bg-surface-raised shadow-sm p-5 sm:p-7 dark:shadow-none">
-          <div className="grid gap-6 border-b border-border pb-6 sm:grid-cols-2 -mx-5 -mt-5 bg-surface-muted/30 p-5 sm:-mx-7 sm:-mt-7 sm:p-7 rounded-t-xl">
-            <div>
-              <p className="text-xs font-semibold tracking-[0.08em] text-muted-foreground uppercase">Supplier</p>
-              <p className="mt-2 font-semibold">
-                <Link href={`/b/${businessId}/suppliers/${note.supplierId}`} className="hover:text-primary hover:underline transition-colors">
-                  {note.supplierName}
-                </Link>
-              </p>
-            </div>
-            <dl className="grid grid-cols-2 gap-x-5 gap-y-3 text-sm sm:justify-self-end">
-              <dt className="text-muted-foreground">Debit note date</dt>
-              <dd className="text-right">{formatDate(note.debitNoteDate)}</dd>
-              <dt className="text-muted-foreground">Tax date</dt>
-              <dd className="text-right">{formatDate(note.taxDate)}</dd>
-              <dt className="text-muted-foreground">Reference</dt>
-              <dd className="text-right">{note.reference || "-"}</dd>
-            </dl>
-          </div>
-          <div className="mt-6 overflow-x-auto">
-            <table className="data-table min-w-table-lg">
-              <thead>
-                <tr>
-                  <th>Description</th>
-                  <th className="text-right!">Qty</th>
-                  <th className="text-right!">Unit price</th>
-                  <th>VAT</th>
-                  <th className="text-right!">Amount</th>
-                </tr>
-              </thead>
-              <tbody>
-                {lines.map((line) => (
-                  <tr key={line.id}>
-                    <td>
-                      <span className="font-medium whitespace-pre-line">{line.description}</span>
-                      <span className="mt-0.5 block text-xs text-muted-foreground">
-                        {line.expenseAccountName}
-                      </span>
-                    </td>
-                    <td className="money text-right">{quantityMicrosToInput(line.quantityMicros)}</td>
-                    <td className="money text-right">{formatMoney(line.unitPriceMinor, currency, currencyMinorUnit)}</td>
-                    <td>{line.taxCodeName ? `${line.taxCodeName} (${rateBasisPointsToPercent(line.taxCodeRate)}%)` : "-"}</td>
-                    <td className="money text-right">{formatMoney(line.grossAmountMinor + lineDocumentDiscountGross(line), currency, currencyMinorUnit)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <dl className="mt-6 ml-auto w-full max-w-xs space-y-2 text-sm">
-            <SubtotalRows subtotalMinor={note.subtotalMinor} discount={documentDiscountSummary(note, lines)} currency={currency} minorUnit={currencyMinorUnit} />
-            <div className="flex justify-between">
-              <dt className="text-muted-foreground">VAT</dt>
-              <dd className="money">{formatMoney(note.taxMinor, currency, currencyMinorUnit)}</dd>
-            </div>
-            <div className="flex justify-between border-t border-border pt-2 text-base font-semibold">
-              <dt>Total</dt>
-              <dd className="money">{formatMoney(note.totalMinor, currency, currencyMinorUnit)}</dd>
-            </div>
-          </dl>
-        </article>
+        {/* The invoice and journal are steps of the flow bar; nothing else links to a note. */}
+        <DocumentDetails flow={flowSteps} />
       </DocumentViewLayout>
     </div>
   );

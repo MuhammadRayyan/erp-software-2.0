@@ -24,6 +24,36 @@ export interface DocumentLineTaxOption {
   vatCategory?: string | null;
 }
 
+type TaxCodedLine = { taxCodeId?: string | null } | null | undefined;
+
+/**
+ * The different tax codes on the lines, in line order. A line without a code
+ * counts as "": it cannot be saved, so it must not hide behind the others.
+ */
+export function lineTaxCodeIds(lines: readonly TaxCodedLine[] | null | undefined): string[] {
+  return [...new Set((lines ?? []).map((line) => line?.taxCodeId ?? ""))];
+}
+
+/** The tax code every line has; null when the lines differ, a line has none, or there are no lines. */
+export function commonTaxCodeId(lines: readonly TaxCodedLine[] | null | undefined): string | null {
+  const ids = lineTaxCodeIds(lines);
+  return ids.length === 1 && ids[0] ? ids[0] : null;
+}
+
+/**
+ * The tax code a new line takes: the last line's code (the shared one when the
+ * lines agree, so it matches "Default tax"), else `fallback` (the last code
+ * chosen in "Default tax") when no line has one.
+ */
+export function newLineTaxCodeId(lines: readonly TaxCodedLine[] | null | undefined, fallback: string): string {
+  const list = lines ?? [];
+  for (let index = list.length - 1; index >= 0; index -= 1) {
+    const id = list[index]?.taxCodeId;
+    if (id) return id;
+  }
+  return fallback;
+}
+
 export interface DocumentLinePreview {
   netMinor: number;
   taxMinor: number;

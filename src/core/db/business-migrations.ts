@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { MIGRATION_TABLE, createHistoryTable, runMigrations, type SqliteMigration } from "./migrations/runner";
 import { BUSINESS_BASELINE_HISTORY, BUSINESS_BASELINE_SQL, BUSINESS_BASELINE_VERSION } from "./business-baseline.generated";
+import { accountSubtypesByType, defaultSubtypeByType, fallbackGroupIdByType, seededAccountGroups } from "./account-types";
 
 /**
  * Business database migrations.
@@ -412,8 +413,145 @@ export const businessMigrations = [
     name: "customer_tin_and_einvoice_delivery",
     up: migrateCustomerTinAndEInvoiceDelivery,
   },
+  {
+    version: 80,
+    name: "proformas_never_invoiced",
+    // A pro forma is a document in between, never closed by its invoice (owner
+    // decision 2026-12-18): the "invoiced" ones are issued again. Their invoice
+    // link stays ("copied to"). Pro formas only: no invoice or credit note row
+    // is touched, so the e-invoice locks do not apply. The CHECK constraint
+    // still allows "invoiced"; nothing sets it any more.
+    up: (sqlite: Database.Database) => {
+      for (const table of ["sales_proformas", "purchase_proformas"]) {
+        sqlite.prepare(`UPDATE ${table} SET document_status = 'sent' WHERE document_status = 'invoiced'`).run();
+      }
+    },
+  },
+  {
+    version: 81,
+    name: "attachments_shared_by_revisions",
+    up: migrateAttachmentsToRevisionFamilies,
+  },
+  {
+    version: 82,
+    name: "chart_of_accounts_groups",
+    up: migrateAccountGroups,
+  },
   // New migrations go here.
 ] satisfies readonly SqliteMigration[];
+
+/**
+ * v81: a quote's or order's files belong to all its revisions (owner decision
+ * 2026-12-18), kept under the family's first revision. Files attached to a
+ * later revision move there; the stored files stay where they are (only the
+ * row's document id changes), so nothing is copied or lost. Attachments only:
+ * no invoice or credit note row is touched, so the e-invoice locks do not apply.
+ */
+export function migrateAttachmentsToRevisionFamilies(sqlite: Database.Database) {
+  const families = [
+    ["sales_quote", "sales_quotes", "root_quote_id"],
+    ["sales_order", "sales_orders", "root_order_id"],
+    ["purchase_quote", "purchase_quotes", "root_quote_id"],
+    ["purchase_order", "purchase_orders", "root_order_id"],
+  ] as const;
+  for (const [documentType, table, rootColumn] of families) {
+    sqlite.prepare(`
+      UPDATE document_attachments
+      SET document_id = (SELECT ${rootColumn} FROM ${table} WHERE ${table}.id = document_attachments.document_id)
+      WHERE document_type = ?
+        AND document_id IN (SELECT id FROM ${table} WHERE ${rootColumn} IS NOT NULL AND ${rootColumn} <> id)
+    `).run(documentType);
+  }
+}
+
+/** Seeded accounts whose names carried a number code before v82: [id, old name, new name]. */
+const V82_UNCODED_NAMES: readonly (readonly [string, string, string])[] = [
+  ["acct-salaries-expense-6100", "6100 - Salaries & Wages Expense", "Salaries & Wages Expense"],
+  ["acct-payroll-payable-2200", "2200 - Payroll Payable", "Payroll Payable"],
+  ["acct-employee-advances-1220", "1220 - Employee Advances & Loans", "Employee Advances & Loans"],
+  ["acct-payroll-deductions-4200", "4200 - Payroll Deductions Recovery", "Payroll Deductions Recovery"],
+  ["acct-gratuity-expense-6150", "6150 - End of Service Gratuity Expense", "End of Service Gratuity Expense"],
+  ["acct-eosb-provision-2250", "2250 - End of Service Benefits Provision", "End of Service Benefits Provision"],
+];
+
+/** Subtypes some imports stored that are not in the list, and what they mean. */
+const V82_SUBTYPE_ALIASES: Record<string, string> = { operating_revenue: "sales", equity_capital: "equity" };
+
+/**
+ * v82: groups in the chart of accounts (owner request 2026-12-18), and no
+ * number codes in account names.
+ *  - account_groups, seeded with one group per subtype (seededAccountGroups);
+ *    accounts get group_id (by subtype) and sort_order (alphabetical within
+ *    the group, only where the group has no order yet).
+ *  - Subtypes outside the list (Manager imports stored operating_revenue and
+ *    equity_capital) become a valid subtype of the account's type, so the
+ *    account can be edited and grouped; logged in data_migration_log.
+ *  - The six seeded payroll and gratuity accounts lose their "6100 - " codes,
+ *    only where the id and the exact old name still match (a name the user
+ *    changed is theirs).
+ * Accounts and groups only: no invoice or credit note row is touched, so the
+ * e-invoice locks do not apply. Ledger totals are unchanged (types are kept).
+ */
+export function migrateAccountGroups(sqlite: Database.Database) {
+  sqlite.exec(`CREATE TABLE IF NOT EXISTS "account_groups" (
+    "id" TEXT PRIMARY KEY NOT NULL,
+    "name" TEXT NOT NULL,
+    "section" TEXT NOT NULL CONSTRAINT "account_groups_section_check" CHECK ("section" IN ('asset', 'liability', 'equity', 'income', 'cost_of_sales', 'expense')),
+    "sort_order" INTEGER NOT NULL DEFAULT 0,
+    "created_at" TEXT NOT NULL,
+    "updated_at" TEXT NOT NULL
+  )`);
+  addColumnIfMissing(sqlite, "accounts", "group_id", 'TEXT REFERENCES "account_groups"("id")');
+  addColumnIfMissing(sqlite, "accounts", "sort_order", "INTEGER NOT NULL DEFAULT 0");
+  sqlite.exec('CREATE INDEX IF NOT EXISTS "accounts_group_idx" ON "accounts" ("group_id")');
+
+  const now = new Date().toISOString();
+  const insertGroup = sqlite.prepare(`
+    INSERT OR IGNORE INTO account_groups (id, name, section, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+  `);
+  for (const group of seededAccountGroups) insertGroup.run(group.id, group.name, group.section, group.sortOrder, now, now);
+  const log = sqlite.prepare(`
+    INSERT INTO data_migration_log (migration_version, entity_type, entity_id, field, kept_value, dropped_value, note, created_at)
+    VALUES (82, 'account', ?, ?, ?, ?, ?, ?)
+  `);
+
+  // Number codes out of the seeded names (first, so the order below is by the new names).
+  const rename = sqlite.prepare("UPDATE accounts SET name = ?, updated_at = ? WHERE id = ? AND name = ?");
+  for (const [id, oldName, newName] of V82_UNCODED_NAMES) rename.run(newName, now, id, oldName);
+
+  // Subtypes outside the list, or not of the account's type.
+  const accounts = sqlite.prepare("SELECT id, type, subtype FROM accounts").all() as { id: string; type: keyof typeof accountSubtypesByType; subtype: string }[];
+  const setSubtype = sqlite.prepare("UPDATE accounts SET subtype = ?, updated_at = ? WHERE id = ?");
+  for (const account of accounts) {
+    const allowed = accountSubtypesByType[account.type] as readonly string[] | undefined;
+    if (!allowed || allowed.includes(account.subtype)) continue;
+    const alias = V82_SUBTYPE_ALIASES[account.subtype];
+    const next = alias && allowed.includes(alias) ? alias : defaultSubtypeByType[account.type];
+    setSubtype.run(next, now, account.id);
+    log.run(account.id, "subtype", next, account.subtype, "Subtype outside the list replaced so the account can be edited and grouped.", now);
+  }
+
+  // Group by subtype, where not grouped yet (and the group exists).
+  const groupOfSubtype = new Map<string, string>(seededAccountGroups.flatMap((group) => group.subtypes.map((subtype) => [subtype, group.id] as const)));
+  const groupExists = sqlite.prepare("SELECT 1 FROM account_groups WHERE id = ?");
+  const setGroup = sqlite.prepare("UPDATE accounts SET group_id = ? WHERE id = ? AND group_id IS NULL");
+  const ungrouped = sqlite.prepare("SELECT id, type, subtype FROM accounts WHERE group_id IS NULL").all() as { id: string; type: keyof typeof fallbackGroupIdByType; subtype: string }[];
+  for (const account of ungrouped) {
+    const groupId = groupOfSubtype.get(account.subtype) ?? fallbackGroupIdByType[account.type];
+    if (groupId && groupExists.get(groupId)) setGroup.run(groupId, account.id);
+  }
+
+  // Alphabetical order within each group that has none yet.
+  const groups = sqlite.prepare(`
+    SELECT group_id FROM accounts WHERE group_id IS NOT NULL GROUP BY group_id HAVING MAX(sort_order) = 0 AND MIN(sort_order) = 0
+  `).all() as { group_id: string }[];
+  const members = sqlite.prepare("SELECT id FROM accounts WHERE group_id = ? ORDER BY name COLLATE NOCASE, id");
+  const setOrder = sqlite.prepare("UPDATE accounts SET sort_order = ? WHERE id = ?");
+  for (const { group_id } of groups) {
+    (members.all(group_id) as { id: string }[]).forEach((member, index) => setOrder.run(index + 1, member.id));
+  }
+
+}
 
 function addColumnIfMissing(sqlite: Database.Database, table: string, column: string, definition: string) {
   const columns = sqlite.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];

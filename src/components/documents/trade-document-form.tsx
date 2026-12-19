@@ -27,7 +27,7 @@ import { useDocumentFormExtras } from "@/modules/documents/use-document-form-ext
 import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
 import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
 import { applyServerFieldErrors, fieldErrorId, fieldErrorProps, focusFirstInvalidField } from "@/lib/form-errors";
-import { documentDiscountError } from "@/components/documents/document-calculations";
+import { documentDiscountError, newLineTaxCodeId } from "@/components/documents/document-calculations";
 import type { ActionResult } from "@/lib/action-result";
 import { itemPriceInput } from "@/modules/currency/conversion";
 import { DocumentCurrencyFields, type DocumentCurrencyOption, type DocumentRateOption } from "@/modules/currency/document-currency-fields";
@@ -163,6 +163,7 @@ export function TradeDocumentForm({
   useEffect(() => { setProjectList(projects); }, [projects]);
   useEffect(() => { setItemList(items); }, [items]);
 
+  // The code last chosen in "Default tax": a new line takes it only when no line has a code.
   const [globalTaxCodeId, setGlobalTaxCodeId] = useState<string>(
     () => initial.lines[0]?.taxCodeId || taxCodes.find((taxCode) => taxCode.rateBasisPoints === 500)?.id || taxCodes[0]?.id || "",
   );
@@ -448,7 +449,8 @@ export function TradeDocumentForm({
               unitPrice: "0.00",
               discountType: "none",
               discountValue: "0",
-              taxCodeId: globalTaxCodeId,
+              // The last line's code: what "Default tax" shows when the lines agree.
+              taxCodeId: newLineTaxCodeId(getValues("lines"), globalTaxCodeId),
               projectId: "",
               customFields: {},
               ...custom,

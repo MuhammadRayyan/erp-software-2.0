@@ -7,6 +7,8 @@ import { requireModule } from "@/core/permissions/require-module";
 import { formatMoney, getBusinessTodayIso } from "@/core/format";
 import { getTrialBalance } from "@/modules/reports/report-service";
 import { listSavedReports } from "@/modules/reports/saved-report-service";
+import { sortByChart } from "@/modules/accounting/chart-layout";
+import { getChartLayout } from "@/modules/accounting/services/account-group-service";
 import { BackLink } from "@/components/back-link";
 import { ReportDrilldownButton } from "@/components/reports/report-drilldown-button";
 import { SavedReportToolbar } from "@/components/reports/saved-report-toolbar";
@@ -24,6 +26,8 @@ export default async function TrialBalancePage({
   const { user, access } = await requireModule(businessId, "reports");
   const throughDate = query.throughDate ?? getBusinessTodayIso();
   const report = getTrialBalance(businessId, user.id, throughDate);
+  const layout = getChartLayout(businessId, user.id);
+  const accounts = sortByChart(report.accounts, layout.groups, layout.membership);
   const savedViews = listSavedReports(businessId, user.id, "trial_balance");
   const balanced = report.debitMinor === report.creditMinor;
 
@@ -66,7 +70,7 @@ export default async function TrialBalancePage({
             </tr>
           </thead>
           <tbody>
-            {report.accounts.map((account) => (
+            {accounts.map((account) => (
               <tr key={account.id}>
                 <td>
                   <Link

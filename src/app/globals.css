@@ -304,6 +304,20 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .data-table tbody tr:hover td { background: var(--surface-muted); }
 .data-table tbody tr:active td { background: color-mix(in srgb, var(--surface-muted) 80%, var(--border)); }
 
+/* Headings inside a table body (the chart of accounts' section, group and
+   total rows) read as rows of the table, not as sticky column headers. */
+.data-table tbody th {
+  position: static;
+  background: var(--surface-raised);
+  color: var(--foreground);
+  font-size: 13px;
+  letter-spacing: normal;
+  border-top: 1px solid var(--border);
+  border-bottom: 0;
+}
+.data-table tbody th[scope="rowgroup"] { background: var(--surface-muted); }
+.data-table tbody tr:hover th[scope="row"] { background: var(--surface-muted); }
+
 /* Hover reveal for row actions */
 .data-table tbody tr .row-actions { opacity: 0; transition: opacity 120ms ease; }
 .data-table tbody tr:hover .row-actions,

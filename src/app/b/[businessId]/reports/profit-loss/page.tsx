@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { formatMoney, minorToDecimalString, getBusinessTodayIso } from "@/core/format";
@@ -8,7 +9,9 @@ import {
   resolveComparativePnlPeriods,
   type ComparativePnlRow,
 } from "@/modules/reports/report-service";
+import { arrangeProfitAndLoss, groupNameByRow, type ReportGroup } from "@/modules/reports/report-groups";
 import { listSavedReports } from "@/modules/reports/saved-report-service";
+import { getChartLayout } from "@/modules/accounting/services/account-group-service";
 import { BackLink } from "@/components/back-link";
 import { ExportCsvButton } from "@/components/export-csv-button";
 import { ProfitLossFilterForm } from "@/components/reports/comparative-report-filters";
@@ -51,37 +54,17 @@ export default async function ProfitAndLossReportPage({
   const showVariance = periods.length === 2;
   const totalCols = 1 + periods.length + (showVariance ? 2 : 0);
 
-  // Every income/expense account lands in exactly one group: anything not
-  // marked other income / cost of sales / other expense is sales or operating.
-  const otherIncome = rows.filter((r) => r.type === "income" && r.subtype === "other_income");
-  const sales = rows.filter((r) => r.type === "income" && r.subtype !== "other_income");
-  const costOfSales = rows.filter((r) => r.type === "expense" && r.subtype === "cost_of_sales");
-  const otherExpenses = rows.filter((r) => r.type === "expense" && r.subtype === "other_expense");
-  const operatingExpenses = rows.filter((r) => r.type === "expense" && r.subtype !== "cost_of_sales" && r.subtype !== "other_expense");
+  // The chart's groups (presentation only): every income and expense account
+  // falls in exactly one section, so the totals are those of the rows.
+  const pnl = arrangeProfitAndLoss(rows, getChartLayout(businessId, user.id), periods.length);
+  const listed = [...pnl.income, ...pnl.costOfSales, ...pnl.expenses];
+  const groupOf = groupNameByRow(listed);
 
-  const sumPeriods = (arr: ComparativePnlRow[]) =>
-    periods.map((_, idx) => arr.reduce((acc, r) => acc + r.amountsMinor[idx], 0));
-
-  const totalSales = sumPeriods(sales);
-  const totalOtherIncome = sumPeriods(otherIncome);
-  const totalIncome = periods.map((_, i) => totalSales[i] + totalOtherIncome[i]);
-
-  const totalCostOfSales = sumPeriods(costOfSales);
-  const grossProfit = periods.map((_, i) => totalIncome[i] - totalCostOfSales[i]);
-
-  const totalOperating = sumPeriods(operatingExpenses);
-  const totalOtherExpenses = sumPeriods(otherExpenses);
-  const totalExpenses = periods.map(
-    (_, i) => totalCostOfSales[i] + totalOperating[i] + totalOtherExpenses[i],
-  );
-
-  const netProfit = periods.map((_, i) => totalIncome[i] - totalExpenses[i]);
-
-  const csvData = rows.map((r) => {
+  const csvData = listed.flatMap((group) => group.rows).map((r) => {
     const obj: Record<string, string> = {
       name: r.name,
       type: r.type,
-      subtype: r.subtype,
+      group: groupOf.get(r.id) ?? "",
     };
     periods.forEach((p, idx) => {
       obj[`period_${idx}`] = minorToDecimalString(r.amountsMinor[idx], access.business.currency);
@@ -96,7 +79,7 @@ export default async function ProfitAndLossReportPage({
   const csvColumns = [
     { header: "Account", accessorKey: "name" },
     { header: "Type", accessorKey: "type" },
-    { header: "Subtype", accessorKey: "subtype" },
+    { header: "Group", accessorKey: "group" },
     ...periods.map((p, idx) => ({ header: p.label, accessorKey: `period_${idx}` })),
     ...(showVariance
       ? [
@@ -125,10 +108,10 @@ export default async function ProfitAndLossReportPage({
     );
   }
 
-  function renderGroup(title: string, data: ComparativePnlRow[], totals: number[]) {
-    if (data.length === 0) return null;
+  function renderGroup(group: ReportGroup<ComparativePnlRow>) {
+    const { name: title, rows: data, totalsMinor: totals } = group;
     return (
-      <>
+      <Fragment key={group.id ?? `other-${group.section}`}>
         <tr>
           <td colSpan={totalCols} className="bg-surface-muted py-2 px-3 font-semibold text-foreground">
             {title}
@@ -179,12 +162,15 @@ export default async function ProfitAndLossReportPage({
         <tr>
           <td colSpan={totalCols} className="h-3"></td>
         </tr>
-      </>
+      </Fragment>
     );
   }
 
+  const totalIncome = pnl.totalIncomeMinor;
+  const grossProfit = pnl.grossProfitMinor;
+  const netProfit = pnl.netProfitMinor;
   const hasIncome = totalIncome.some((v) => v !== 0);
-  const hasCogs = totalCostOfSales.some((v) => v !== 0);
+  const hasCogs = pnl.costOfSales.length > 0;
 
   return (
     <div className="page-container max-w-6xl">
@@ -244,8 +230,7 @@ export default async function ProfitAndLossReportPage({
             </tr>
           </thead>
           <tbody>
-            {renderGroup("Sales", sales, totalSales)}
-            {renderGroup("Other income", otherIncome, totalOtherIncome)}
+            {pnl.income.map(renderGroup)}
 
             {hasIncome && (
               <tr>
@@ -259,7 +244,7 @@ export default async function ProfitAndLossReportPage({
               </tr>
             )}
 
-            {renderGroup("Cost of sales", costOfSales, totalCostOfSales)}
+            {pnl.costOfSales.map(renderGroup)}
 
             {hasCogs && (
               <tr>
@@ -273,8 +258,7 @@ export default async function ProfitAndLossReportPage({
               </tr>
             )}
 
-            {renderGroup("Operating expenses", operatingExpenses, totalOperating)}
-            {renderGroup("Other expenses", otherExpenses, totalOtherExpenses)}
+            {pnl.expenses.map(renderGroup)}
 
             <tr>
               <td className="pt-6 text-lg font-bold">Net profit / (loss)</td>

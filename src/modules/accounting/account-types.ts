@@ -1,1 +1,1 @@
-export { accountTypes, accountSubtypes } from "@/core/db/account-types";
+export { accountTypes, accountSubtypes, accountSections } from "@/core/db/account-types";

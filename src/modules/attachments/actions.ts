@@ -1,17 +1,30 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/core/permissions/require-module";
 import { actionErrorMessage } from "@/lib/action-result";
-import { removePurchaseInvoiceAttachment } from "./document-attachment-service";
+import { attachmentDocument, isAttachmentDocumentType } from "./attachment-documents";
+import { removeDocumentAttachment, renameDocumentAttachment } from "./document-attachment-service";
 
-export async function removePurchaseInvoiceAttachmentAction(businessId: string, invoiceId: string, attachmentId: string): Promise<{ error?: string }> {
+/** Removes a file from a document; the panel refreshes the page itself. */
+export async function removeDocumentAttachmentAction(businessId: string, documentType: string, documentId: string, attachmentId: string): Promise<{ error?: string }> {
+  if (!isAttachmentDocumentType(documentType)) return { error: "Attachment not found." };
   try {
-    const { user } = await requirePermission(businessId, "purchases", "edit");
-    removePurchaseInvoiceAttachment(businessId, user.id, invoiceId, attachmentId);
+    const { user } = await requirePermission(businessId, attachmentDocument(documentType).module, "edit");
+    removeDocumentAttachment(businessId, user.id, documentType, documentId, attachmentId);
   } catch (error) {
     return { error: actionErrorMessage(error, "The attachment couldn't be removed.") };
   }
-  revalidatePath(`/b/${businessId}/purchases/invoices/${invoiceId}`);
+  return {};
+}
+
+/** Renames a file of a document (the name only); the panel refreshes the page itself. */
+export async function renameDocumentAttachmentAction(businessId: string, documentType: string, documentId: string, attachmentId: string, name: string): Promise<{ error?: string }> {
+  if (!isAttachmentDocumentType(documentType)) return { error: "Attachment not found." };
+  try {
+    const { user } = await requirePermission(businessId, attachmentDocument(documentType).module, "edit");
+    renameDocumentAttachment(businessId, user.id, documentType, documentId, attachmentId, typeof name === "string" ? name : "");
+  } catch (error) {
+    return { error: actionErrorMessage(error, "The attachment couldn't be renamed.") };
+  }
   return {};
 }

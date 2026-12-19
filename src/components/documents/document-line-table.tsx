@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState, useMemo, useCallback } from "react";
-import { Controller, type UseFormRegister, type FieldErrors } from "react-hook-form";
+import React, { useState, useMemo, useCallback, useEffect } from "react";
+import { Controller, useWatch, type UseFormRegister, type FieldErrors } from "react-hook-form";
 import { ArrowDown, ArrowUp, Copy, MoreHorizontal, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -18,7 +18,7 @@ import {
 import { formatMoney } from "@/core/format";
 import { currencyDecimalsError, currencyInputStep, itemPriceInput, minorToCurrencyInput } from "@/modules/currency/conversion";
 import { cn } from "@/lib/cn";
-import type { DocumentLinePreview, DocumentLineTaxOption } from "./document-calculations";
+import { lineTaxCodeIds, type DocumentLinePreview, type DocumentLineTaxOption } from "./document-calculations";
 import { SearchableItemSelect } from "./searchable-item-select";
 import { DocumentGrid } from "./grid/document-grid";
 import { AutoGrowTextarea } from "@/components/ui/auto-grow-textarea";
@@ -203,6 +203,50 @@ export function resolvePastedTSVRow({
   };
 }
 
+/** The optional columns the lines need shown: a line discount, a line project, or lines with different tax codes. */
+export function columnsTheLinesNeed(lines: any[] | null | undefined) {
+  return {
+    discounts: (lines ?? []).some((l) => l?.discountType && l?.discountType !== "none"),
+    projects: (lines ?? []).some((l) => Boolean(l?.projectId)),
+    lineTaxCodes: lineTaxCodeIds(lines).length > 1,
+  };
+}
+
+/**
+ * Shows a column once the lines come to need it (a restored draft, a pasted
+ * discount, lines whose tax codes differ). Only on that change: a column the
+ * user hides afterwards stays hidden.
+ */
+function LineColumnsAutoReveal({
+  control,
+  onShowDiscountsChange,
+  onShowLineProjectsChange,
+  onShowLineTaxCodesChange,
+}: {
+  control: any;
+  onShowDiscountsChange?: (show: boolean) => void;
+  onShowLineProjectsChange?: (show: boolean) => void;
+  onShowLineTaxCodesChange?: (show: boolean) => void;
+}) {
+  const lines = useWatch({ control, name: "lines" }) as any[] | undefined;
+  const needs = columnsTheLinesNeed(lines);
+  useEffect(() => {
+    if (needs.discounts) onShowDiscountsChange?.(true);
+  }, [needs.discounts, onShowDiscountsChange]);
+  useEffect(() => {
+    if (needs.projects) onShowLineProjectsChange?.(true);
+  }, [needs.projects, onShowLineProjectsChange]);
+  useEffect(() => {
+    if (needs.lineTaxCodes) onShowLineTaxCodesChange?.(true);
+  }, [needs.lineTaxCodes, onShowLineTaxCodesChange]);
+  return null;
+}
+
+/**
+ * Which optional columns the line table shows. Discount and Project start shown
+ * when a line uses them; Tax code starts as `lineTaxCodes` (default shown), and
+ * shown anyway when the lines' tax codes differ.
+ */
 export function useDocumentColumnVisibility(initial?: {
   lineNumber?: boolean;
   description?: boolean;
@@ -213,17 +257,10 @@ export function useDocumentColumnVisibility(initial?: {
 }) {
   const [showLineNumber, setShowLineNumber] = useState(initial?.lineNumber ?? true);
   const [showDescription, setShowDescription] = useState(initial?.description ?? true);
-  const [showDiscounts, setShowDiscounts] = useState(
-    () =>
-      initial?.discounts ??
-      (initial?.lines?.some((l) => l?.discountType && l?.discountType !== "none") ?? false),
-  );
-  const [showLineProjects, setShowLineProjects] = useState(
-    () => initial?.projects ?? (initial?.lines?.some((l) => Boolean(l?.projectId)) ?? false),
-  );
-  const [showLineTaxCodes, setShowLineTaxCodes] = useState(
-    () => initial?.lineTaxCodes ?? true,
-  );
+  const [initialNeeds] = useState(() => columnsTheLinesNeed(initial?.lines));
+  const [showDiscounts, setShowDiscounts] = useState(() => initial?.discounts ?? initialNeeds.discounts);
+  const [showLineProjects, setShowLineProjects] = useState(() => initial?.projects ?? initialNeeds.projects);
+  const [showLineTaxCodes, setShowLineTaxCodes] = useState(() => (initial?.lineTaxCodes ?? true) || initialNeeds.lineTaxCodes);
 
   return {
     showLineNumber,
@@ -355,7 +392,9 @@ export function DocumentLineTable({
   showLineNumber: controlledShowLineNumber,
   showDescription: controlledShowDescription,
   showDiscounts: controlledShowDiscounts,
+  onShowDiscountsChange,
   showLineProjects: controlledShowLineProjects,
+  onShowLineProjectsChange,
   initialShowLineNumber = true,
   initialShowDescription = true,
   initialShowDiscounts,
@@ -1079,6 +1118,15 @@ export function DocumentLineTable({
       {typeof errors?.lines?.message === "string" && (
         <p className="field-error mb-2">{errors.lines.message}</p>
       )}
+
+      {control ? (
+        <LineColumnsAutoReveal
+          control={control}
+          onShowDiscountsChange={onShowDiscountsChange}
+          onShowLineProjectsChange={onShowLineProjectsChange}
+          onShowLineTaxCodesChange={onShowLineTaxCodesChange}
+        />
+      ) : null}
 
       <DocumentGrid
         columns={columns}

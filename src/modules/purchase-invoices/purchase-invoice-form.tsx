@@ -45,7 +45,7 @@ import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
-import { documentDiscountError } from "@/components/documents/document-calculations";
+import { documentDiscountError, newLineTaxCodeId } from "@/components/documents/document-calculations";
 import { addDaysIso, isDateOnly } from "@/core/dates";
 
 type AccountOption = { id: string; name: string };
@@ -113,6 +113,7 @@ export function PurchaseInvoiceForm({
   useEffect(() => { setProjectList(projects); }, [projects]);
   useEffect(() => { setItemList(items); }, [items]);
 
+  // The code last chosen in "Default tax": a new line takes it only when no line has a code.
   const [globalTaxCodeId, setGlobalTaxCodeId] = useState(
     () =>
       initial.lines[0]?.taxCodeId ||
@@ -467,7 +468,8 @@ export function PurchaseInvoiceForm({
               discountType: "none",
               discountValue: "0",
               expenseAccountId: defaultExpense,
-              taxCodeId: globalTaxCodeId,
+              // The last line's code: what "Default tax" shows when the lines agree.
+              taxCodeId: newLineTaxCodeId(getValues("lines"), globalTaxCodeId),
               projectId: "",
               ...custom,
             })

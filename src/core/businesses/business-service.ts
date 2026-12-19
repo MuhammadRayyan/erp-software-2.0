@@ -2,7 +2,7 @@ import { assertActiveUser } from "@/core/auth/active-user";
 import { cache } from "react";
 import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
-import { and, desc, eq, ne } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
 import { z } from "zod";
 import { closeBusinessConnection, getBusinessDb, openBusinessDatabase } from "@/core/db/business";
 import { getBusinessPaths } from "@/core/db/paths";
@@ -13,6 +13,7 @@ import { accountReadOnlyError, assertBusinessWritable, requireBusinessAdministra
 import { accountStateForUser } from "@/core/permissions/account-state";
 import { recordAuditEvent, withAuditEvent } from "@/core/admin/audit-service";
 import { businessInputSchema, type BusinessInput } from "./business-input";
+import { BUSINESS_LIST_PREFERENCE_KEYS, BUSINESS_POSITION_PREFERENCE } from "./business-list-preferences";
 import { synchronizeBusinessBaseCurrency } from "@/modules/currency/exchange-rate";
 import {
   SALES_ALLOCATED_BASE_EXPR,
@@ -20,6 +21,9 @@ import {
   SALES_ALLOCATED_FOREIGN_EXPR,
 } from "@/modules/shared/list-query-helpers";
 import { getBusinessTodayIso } from "@/core/format";
+import { logger } from "@/core/logger";
+import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { countUnsentEInvoices } from "@/modules/einvoicing/outbox/unsent";
 
 export function listBusinessesForUser(
   userId: string,
@@ -30,12 +34,13 @@ export function listBusinessesForUser(
   const isSuper = Boolean(user?.isSuperAdmin);
 
   if (isSuper && !options?.isolateForSuperAdmin) {
-    const businessConditions = includeArchived ? [] : [eq(businesses.archived, false)];
+    const businessConditions = [ne(businesses.status, "trash")];
+    if (!includeArchived) businessConditions.push(eq(businesses.archived, false));
     const allBusinesses = getSystemDb()
       .select()
       .from(businesses)
-      .where(businessConditions.length > 0 ? and(...businessConditions) : undefined)
-      .orderBy(desc(businesses.lastOpenedAt), businesses.name)
+      .where(and(...businessConditions))
+      .orderBy(asc(businesses.createdAt), businesses.name)
       .all();
 
     const existingMemberships = getSystemDb()
@@ -64,15 +69,74 @@ export function listBusinessesForUser(
   }
 
   // A membership a business admin suspended opens nothing, so it is not listed.
-  const conditions = [eq(memberships.userId, userId), ne(memberships.status, "suspended")];
+  const conditions = [eq(memberships.userId, userId), ne(memberships.status, "suspended"), ne(businesses.status, "trash")];
   if (!includeArchived) conditions.push(eq(businesses.archived, false));
-  return getSystemDb()
+  const rows = getSystemDb()
     .select({ business: businesses, membership: memberships })
     .from(businesses)
     .innerJoin(memberships, eq(memberships.businessId, businesses.id))
     .where(and(...conditions))
-    .orderBy(desc(businesses.lastOpenedAt), businesses.name)
+    .orderBy(asc(businesses.createdAt), businesses.name)
     .all();
+  return applySavedBusinessOrder(userId, rows);
+}
+
+function savedBusinessPositions(userId: string) {
+  const rows = getSystemDb()
+    .select({ businessId: userBusinessPreferences.businessId, value: userBusinessPreferences.value })
+    .from(userBusinessPreferences)
+    .where(and(eq(userBusinessPreferences.userId, userId), eq(userBusinessPreferences.key, BUSINESS_POSITION_PREFERENCE)))
+    .all();
+  const positions = new Map<string, number>();
+  for (const row of rows) {
+    const position = Number(row.value);
+    if (Number.isInteger(position) && position >= 0) positions.set(row.businessId, position);
+  }
+  return positions;
+}
+
+/**
+ * Creation order (oldest first), then the person's own arrangement from
+ * Move up / Move down. A business they have not placed yet (created or shared
+ * after their last move) goes to the end, still in creation order.
+ */
+function applySavedBusinessOrder<T extends { business: { id: string } }>(userId: string, rows: T[]): T[] {
+  const positions = savedBusinessPositions(userId);
+  if (positions.size === 0) return rows;
+  return rows
+    .map((row, creationIndex) => ({ row, creationIndex, position: positions.get(row.business.id) ?? Number.POSITIVE_INFINITY }))
+    .sort((a, b) => (a.position === b.position ? a.creationIndex - b.creationIndex : a.position - b.position))
+    .map(({ row }) => row);
+}
+
+/**
+ * Moves a business one place up or down in the caller's own My businesses
+ * list and saves the whole order, so later additions keep their place at the end.
+ * Only the caller's list changes; other people keep theirs.
+ */
+export function moveBusinessInList(businessId: string, userId: string, direction: "up" | "down") {
+  assertActiveUser(userId);
+  if (direction !== "up" && direction !== "down") throw new Error("Choose up or down.");
+  const sqlite = getSystemSqlite();
+  const db = getSystemDb();
+  sqlite.transaction(() => {
+    const ordered = listBusinessesForUser(userId, false, { isolateForSuperAdmin: true }).map((row) => row.business.id);
+    const from = ordered.indexOf(businessId);
+    if (from === -1) throw new Error("BUSINESS_ACCESS_DENIED: This business was not found.");
+    const to = direction === "up" ? from - 1 : from + 1;
+    if (to < 0 || to >= ordered.length) return;
+    [ordered[from], ordered[to]] = [ordered[to], ordered[from]];
+    const now = new Date();
+    ordered.forEach((id, position) => {
+      db.insert(userBusinessPreferences)
+        .values({ userId, businessId: id, key: BUSINESS_POSITION_PREFERENCE, value: String(position), updatedAt: now })
+        .onConflictDoUpdate({
+          target: [userBusinessPreferences.userId, userBusinessPreferences.businessId, userBusinessPreferences.key],
+          set: { value: String(position), updatedAt: now },
+        })
+        .run();
+    });
+  }).immediate();
 }
 
 /**
@@ -98,7 +162,7 @@ export const getBusinessForUser = cache((businessId: string, userId: string) => 
     )
     // Include archived = false to be consistent with getBusinessAccess and getBusinessDb.
     // Without this, touchBusiness (and any other caller) could interact with an archived business.
-    .where(and(eq(businesses.id, businessId), eq(businesses.archived, false)))
+    .where(and(eq(businesses.id, businessId), eq(businesses.archived, false), ne(businesses.status, "trash")))
     .get();
 
   const user = getSystemDb().select().from(users).where(eq(users.id, userId)).get();
@@ -122,7 +186,7 @@ export const getBusinessForUser = cache((businessId: string, userId: string) => 
     const business = getSystemDb()
       .select()
       .from(businesses)
-      .where(and(eq(businesses.id, businessId), eq(businesses.archived, false)))
+      .where(and(eq(businesses.id, businessId), eq(businesses.archived, false), ne(businesses.status, "trash")))
       .get();
 
     if (business) {
@@ -418,31 +482,70 @@ export function archiveBusiness(businessId: string, userId: string) {
 }
 
 /**
- * Permanently deletes a business (active or archived): its row, memberships and
- * files. Only its owner or the platform admin. `confirmName`, when given (the
- * UI always sends it), must equal the business name.
+ * Deletes a business for its owner (active or archived). To them it is gone:
+ * off their list, closed to the whole team and no longer counted against the
+ * business limit. Nothing is removed: the row is marked deleted (status
+ * 'trash') with its database, files and memberships kept, so the platform admin
+ * can restore it or download a backup (see tenant-service). Only its owner or
+ * the platform admin.
  */
-export function deleteBusiness(businessId: string, userId: string, confirmName?: string) {
-  const { business } = requireOwnerOrPlatformAdmin(businessId, userId, "permanently delete");
-  if (confirmName !== undefined && confirmName.trim() !== business.name.trim()) {
-    throw new Error("Type the business name exactly to delete it.");
+/**
+ * E-invoices of a business not sent yet, for the warning before deleting it
+ * (the delete goes ahead either way). Its owner or the platform admin; 0 when
+ * the count cannot be read, since the warning must never get in the way.
+ */
+export function getUnsentEInvoiceCount(businessId: string, userId: string): number {
+  const { business } = requireOwnerOrPlatformAdmin(businessId, userId, "delete");
+  try {
+    return countUnsentEInvoices(openBusinessDatabase(business.directoryKey).sqlite);
+  } catch (error) {
+    logger.warn("[getUnsentEInvoiceCount] could not count unsent e-invoices", { businessId, userId, error });
+    return 0;
   }
-  const paths = getBusinessPaths(business.directoryKey);
-  closeBusinessConnection(business.directoryKey);
-  withAuditEvent(
-    {
+}
+
+export function deleteBusiness(businessId: string, userId: string) {
+  const { business, isSuperAdmin } = requireOwnerOrPlatformAdmin(businessId, userId, "delete");
+  // A restore brings a business back active, so a suspension must be lifted first, not lost.
+  if (business.status === "suspended") throw new Error("BUSINESS_SUSPENDED: Reactivate this business before deleting it.");
+  const now = new Date().toISOString();
+  // Its own activity log says who deleted it, for whoever opens it after a restore.
+  try {
+    recordActivity(businessId, {
+      userId,
+      action: "deleted",
+      entityType: "business",
+      entityId: businessId,
+      summary: isSuperAdmin ? "Platform admin deleted this business" : "Business deleted",
+      sqlite: openBusinessDatabase(business.directoryKey).sqlite,
+      createdAt: now,
+    });
+  } catch (error) {
+    logger.error("[deleteBusiness] activity log entry not written", { businessId, userId, error });
+  }
+  const db = getSystemDb();
+  getSystemSqlite().transaction(() => {
+    const marked = db.update(businesses)
+      .set({ status: "trash", deletedAt: now, deletedByUserId: userId, updatedAt: now })
+      .where(and(eq(businesses.id, businessId), eq(businesses.status, business.status)))
+      .run();
+    if (marked.changes !== 1) throw new Error("This business changed meanwhile. Reload and try again.");
+    // Pins and list positions belong to a list it is no longer in.
+    db.delete(userBusinessPreferences)
+      .where(and(eq(userBusinessPreferences.businessId, businessId), inArray(userBusinessPreferences.key, [...BUSINESS_LIST_PREFERENCE_KEYS])))
+      .run();
+    recordAuditEvent({
       action: "business.deleted",
       actorUserId: userId,
+      ...(isSuperAdmin ? { actorKind: "platform_admin" as const } : {}),
       businessId,
       targetType: "business",
       targetId: businessId,
-      metadata: { businessName: business.name, ownerUserId: business.ownerUserId, wasArchived: business.archived },
-    },
-    () => {
-      getSystemDb().delete(businesses).where(eq(businesses.id, businessId)).run();
-    },
-  );
-  rmSync(paths.directory, { recursive: true, force: true });
+      at: now,
+      metadata: { businessName: business.name, ownerUserId: business.ownerUserId, wasArchived: business.archived, recoverable: true },
+    });
+  }).immediate();
+  closeBusinessConnection(business.directoryKey);
 }
 
 

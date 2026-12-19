@@ -22,17 +22,15 @@ const CONFIG: TradeDocumentTableConfig = {
   statusOptions: [
     { value: "draft", label: "Draft" },
     { value: "sent", label: "Sent" },
-    { value: "invoiced", label: "Invoiced" },
     { value: "cancelled", label: "Cancelled" },
   ],
-  lockedStatuses: ["invoiced", "cancelled"],
+  lockedStatuses: ["cancelled"],
   rowLinksStatus: "sent",
   rowLinks: [],
   excludedFromTotal: ["cancelled"],
   totalLabel: "Amount asked",
   totalOf: (row) => extra(row).asked,
   expectedDateHidden: true,
-  countMetric: { label: "Invoiced", statuses: ["invoiced"], tone: "success" },
   extraColumns: [
     {
       id: "asked",

@@ -9,7 +9,7 @@ import ts from "typescript";
 // Verification fixes after the SaaS groundwork: server actions return { error }
 // instead of crashing on a refusal (read-only account), taking access away on
 // a read-only account, suspension reaching archived businesses, cheque
-// clearing under the trial cap, route error codes, the plan's forbidden page,
+// clearing under a document cap, route error codes, the plan's forbidden page,
 // archive/delete on a read-only account, e-invoicing jobs on a read-only account.
 
 // Server actions read the session through next/headers: run them inside a
@@ -215,14 +215,21 @@ test("1c. no server action that returns { error } calls a refusing guard outside
   assert.deepEqual(problems, []);
 });
 
-// ---------------------------------------------------------------- 2. cheque clearing under the trial cap
+// ---------------------------------------------------------------- 2. cheque clearing under a document cap
 
-test("2. clearing a cheque creates a receipt that counts toward the trial cap", async () => {
+test("2. clearing a cheque creates a receipt that counts toward a document cap", async (t) => {
   const seeded = await seedDemoData();
   const owner = { id: seeded.admin.id };
   const business = seeded.business;
   const { sqlite } = DB.getBusinessDb(business.id, owner.id);
-  T.updateAccountPlan(owner.id, { planKey: "trial", trialLastDay: addDaysIso(Plans.trialLastDayForLength(1), 10) }, superAdmin.id);
+  // No plan caps documents any more (2026-12-18): the dormant cap is switched on for this test.
+  const trialPlan = Plans.PLANS.trial;
+  trialPlan.documentCapPerType = 50;
+  t.after(() => {
+    trialPlan.documentCapPerType = null;
+  });
+  const trialEndsAt = new Date(`${addDaysIso(getBusinessTodayIso(), 11)}T00:00:00.000+04:00`).toISOString();
+  getSystemSqlite().prepare(`UPDATE "user" SET plan_key = 'trial', account_status = 'trialing', trial_ends_at = ? WHERE id = ?`).run(trialEndsAt, owner.id);
   const cap = Plans.PLANS.trial.documentCapPerType!;
   const customerId = customers.createCustomer(business.id, owner.id, { name: "Cheque Customer", isActive: true });
   const bank = sqlite.prepare("SELECT id, ledger_account_id FROM bank_accounts WHERE currency_code = 'AED' OR currency_code IS NULL LIMIT 1").get() as { id: string; ledger_account_id: string };
@@ -242,13 +249,13 @@ test("2. clearing a cheque creates a receipt that counts toward the trial cap", 
 
   pdcs.clearPdc(business.id, owner.id, fiftieth, today);
   assert.equal(count(), cap, "the 50th receipt comes from a cleared cheque");
-  assert.throws(() => pdcs.clearPdc(business.id, owner.id, fiftyFirst, today), /DOCUMENT_LIMIT: The trial includes up to 50 receipts\./);
+  assert.throws(() => pdcs.clearPdc(business.id, owner.id, fiftyFirst, today), /DOCUMENT_LIMIT: This account includes up to 50 receipts\./);
   assert.equal(count(), cap, "nothing half-written");
   const status = sqlite.prepare("SELECT status, receipt_id FROM post_dated_cheques WHERE id = ?").get(fiftyFirst) as { status: string; receipt_id: string | null };
   assert.deepEqual(status, { status: "deposited", receipt_id: null }, "the refused cheque stays deposited");
 
   // Off the trial, the cheque clears.
-  T.updateAccountPlan(owner.id, { planKey: "custom" }, superAdmin.id);
+  getSystemSqlite().prepare(`UPDATE "user" SET plan_key = 'custom', account_status = 'active', trial_ends_at = NULL WHERE id = ?`).run(owner.id);
   pdcs.clearPdc(business.id, owner.id, fiftyFirst, today);
   assert.equal(count(), cap + 1);
 });
@@ -320,20 +327,20 @@ function textOf(node: unknown): string {
   return textOf(element.props?.children);
 }
 
-test("6. the forbidden page names the plan when the plan leaves the module out, the role otherwise", async () => {
+test("6. the forbidden page names the plan when the account's modules leave the module out, the role otherwise", async () => {
   const owner = seedUser("plan-owner", { owner: true });
   const business = B.createBusiness(basics("Plan Modules LLC"), owner.id);
   const staff = await M.createAndAddBusinessUser(business.id, owner.id, { name: "Staff", email: `plan-${randomUUID().slice(0, 6)}@readonly.test`, password: "password123", modules: ["sales"] });
-  T.updateAccountPlan(owner.id, { planKey: "solo" }, superAdmin.id);
+  T.updateTenantModules(owner.id, ["sales", "purchases", "banking", "accounting", "reports"], superAdmin.id);
   assert.equal(P.getBusinessAccess(business.id, owner.id)!.allowedModules.includes("payroll"), false);
 
   const page = (userId: string, module: string) =>
     as(userId, () => ForbiddenPage({ params: Promise.resolve({ businessId: business.id }), searchParams: Promise.resolve({ module }) }));
   const planText = textOf(await page(owner.id, "payroll"));
-  assert.match(planText, /Not in your plan/);
-  assert.match(planText, /Your plan does not include payroll\./);
+  assert.match(planText, /Not turned on for your account/);
+  assert.match(planText, /Payroll isn't turned on for your account\./);
   assert.doesNotMatch(planText, /Your role/);
-  assert.match(textOf(await page(owner.id, "einvoicing")), /does not include e-invoicing\./);
+  assert.match(textOf(await page(owner.id, "einvoicing")), /E-invoicing isn't turned on for your account\./);
 
   // Allowed by the plan, missing from the person's role: the role message.
   const roleText = textOf(await page(staff.userId, "banking"));
@@ -343,7 +350,6 @@ test("6. the forbidden page names the plan when the plan leaves the module out, 
   assert.equal(P.isExcludedByPlan("payroll,sales", P.getBusinessAccess(business.id, owner.id)!.allowedModules), false);
   assert.equal(P.isExcludedByPlan(undefined, []), false);
   assert.equal(P.isExcludedByPlan("not-a-module", []), false);
-  T.updateAccountPlan(owner.id, { planKey: "custom" }, superAdmin.id);
 });
 
 // ---------------------------------------------------------------- 7a. archive / delete on a read-only account
@@ -360,12 +366,12 @@ test("7a. a read-only account's owner archives, restores and deletes; rename sta
   assert.deepEqual(await run(() => BusinessActions.unarchiveBusinessAction(kept.id)), {});
   const rename = await run(() => BusinessActions.renameBusinessAction(kept.id, "Renamed LLC"));
   assert.match(String(rename.error), READ_ONLY_TEXT, "rename stays refused");
-  assert.deepEqual(await run(() => BusinessActions.deleteBusinessAction(gone.id, "Gone LLC")), {});
-  assert.equal(getSystemSqlite().prepare("SELECT 1 FROM businesses WHERE id = ?").get(gone.id), undefined);
+  assert.deepEqual(await run(() => BusinessActions.deleteBusinessAction(gone.id)), {});
+  assert.equal((getSystemSqlite().prepare("SELECT status FROM businesses WHERE id = ?").get(gone.id) as { status: string }).status, "trash");
 
   // Only the owner: a co-administrator is refused.
   assert.throws(() => B.archiveBusiness(kept.id, coAdmin.userId), /Only the business owner can archive/);
-  assert.throws(() => B.deleteBusiness(kept.id, coAdmin.userId, "Kept LLC"), /Only the business owner/);
+  assert.throws(() => B.deleteBusiness(kept.id, coAdmin.userId), /Only the business owner/);
   // The platform admin can.
   B.archiveBusiness(kept.id, superAdmin.id);
   B.unarchiveBusiness(kept.id, superAdmin.id);
@@ -373,10 +379,10 @@ test("7a. a read-only account's owner archives, restores and deletes; rename sta
   // A suspended business (or a suspended owner) still refuses.
   T.setBusinessSuspension(kept.id, "suspended", superAdmin.id);
   assert.throws(() => B.archiveBusiness(kept.id, owner.id), /suspended/);
-  assert.throws(() => B.deleteBusiness(kept.id, owner.id, "Kept LLC"), /BUSINESS_SUSPENDED/);
+  assert.throws(() => B.deleteBusiness(kept.id, owner.id), /BUSINESS_SUSPENDED/);
   T.setBusinessSuspension(kept.id, "active", superAdmin.id);
   T.toggleTenantSuspension(owner.id, "suspended", superAdmin.id);
-  assert.throws(() => B.deleteBusiness(kept.id, owner.id, "Kept LLC"));
+  assert.throws(() => B.deleteBusiness(kept.id, owner.id));
   assert.throws(() => B.archiveBusiness(kept.id, owner.id));
   T.toggleTenantSuspension(owner.id, "active", superAdmin.id);
   assert.ok(getSystemSqlite().prepare("SELECT 1 FROM businesses WHERE id = ?").get(kept.id), "still there");

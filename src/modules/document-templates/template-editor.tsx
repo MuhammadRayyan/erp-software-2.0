@@ -33,6 +33,8 @@ const HTML_VARIABLES = [
   "{{invoiceNumber}}",
   "{{invoiceDate}}",
   "{{supplyDate}}",
+  "{{supplyDateLabel}}",
+  "{{supplyEmirate}}",
   "{{dueLabel}}",
   "{{dueDate}}",
   "{{revisedDate}}",
@@ -100,7 +102,7 @@ const STARTER_HTML = `<!DOCTYPE html>
   <h1>{{invoiceTitle}} {{invoiceNumber}}</h1>
   <p>{{companyName}}<br />{{companyAddress}}{{#if sellerTrn}}<br />TRN: {{sellerTrn}}{{/if}}</p>
   <p><strong>{{customerLabel}}</strong><br />{{customerName}}<br />{{customerAddress}}{{#if customerTrn}}<br />TRN: {{customerTrn}}{{/if}}</p>
-  <p>Date: {{invoiceDate}}{{#if supplyDate}}<br />Date of supply: {{supplyDate}}{{/if}}{{#if dueDate}}<br />{{dueLabel}}: {{dueDate}}{{/if}}{{#each references}}<br />{{this.label}}: {{this.value}}{{/each}}</p>
+  <p>Date: {{invoiceDate}}{{#if supplyDate}}<br />{{supplyDateLabel}}: {{supplyDate}}{{/if}}{{#if supplyEmirate}}<br />Place of supply: {{supplyEmirate}}{{/if}}{{#if dueDate}}<br />{{dueLabel}}: {{dueDate}}{{/if}}{{#each references}}<br />{{this.label}}: {{this.value}}{{/each}}</p>
   {{#if subject}}<p><strong>{{subjectLabel}}:</strong> {{subject}}</p>{{/if}}
   <table>
     <thead><tr><th>Description</th><th class="right">Qty</th><th class="right">Price</th><th class="right">VAT</th><th class="right">Amount</th></tr></thead>

@@ -1,4 +1,5 @@
 import { LINE_TABLES } from "@/modules/units-of-measure/line-units";
+import { insertAccountRow } from "@/modules/accounting/services/account-group-service";
 import { resolveUnitId } from "@/modules/units-of-measure/uom-service";
 import { rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -565,12 +566,10 @@ export function importManagerBackupToNewBusiness(
       }
 
       // 4.2 Insert Chart of Accounts
-      const insertAccount = context.sqlite.prepare(`
-        INSERT OR IGNORE INTO accounts (id, name, type, subtype, is_system, is_active, created_at, updated_at)
-        VALUES (?, ?, ?, ?, 0, 1, ?, ?)
-      `);
+      const insertAccount = (id: string, name: string, type: string, subtype: string) =>
+        insertAccountRow(context.sqlite, { id, name, type, subtype, isSystem: false, now, orIgnore: true });
       for (const acc of extracted.accounts) {
-        insertAccount.run(acc.id, acc.name, acc.type, acc.subtype, now, now);
+        insertAccount(acc.id, acc.name, acc.type, acc.subtype);
       }
 
       // 4.3 Insert Bank & Cash Accounts
@@ -580,7 +579,7 @@ export function importManagerBackupToNewBusiness(
         ) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, 1, ?, ?)
       `);
       for (const b of extracted.bankAccounts) {
-        insertAccount.run(b.id, b.name, "asset", "bank", now, now);
+        insertAccount(b.id, b.name, "asset", "bank");
         accountMap.set(b.id, b as any);
         insertBankAccount.run(
           b.id,

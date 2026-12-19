@@ -36,8 +36,12 @@ export interface DocumentTemplateData {
   invoiceTitle: string;
   invoiceNumber: string;
   invoiceDate: string;
-  /** The date of supply, only when it is not the issue date (a UAE tax invoice must show it, Art. 59(1)(f)). */
+  /** The date of supply (sales) or tax date (purchases), only when it is not the issue date (a UAE tax invoice must show it, Art. 59(1)(f)). */
   supplyDate?: string;
+  /** What `supplyDate` is: "Date of supply" on sales documents, "Tax date" on purchase documents. */
+  supplyDateLabel?: string;
+  /** Sales invoices and credit notes: the emirate of supply ("Dubai"), printed as the place of supply. */
+  supplyEmirate?: string;
   /** The second date line's value alone ("21 Dec 2026", "INV-0040 (24 Aug 2026)"); its label is `dueLabel`. */
   dueDate?: string;
   /** What `dueDate` is, in sentence case: "Due date", "Valid until", "Delivery date", "Invoice"… (see due-date.ts). */

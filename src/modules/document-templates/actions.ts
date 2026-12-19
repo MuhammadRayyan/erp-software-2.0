@@ -17,6 +17,8 @@ import {
   setTemplateDocumentTypes,
 } from "./template-service";
 import { FIELD_KEY_PATTERN, FIELD_OVERRIDES_MAX_KEYS } from "./field-overrides";
+import { PRINT_OPTIONS, type PrintOption, type PrintOptionChoices } from "./print-fields";
+import { GAP_CHOICES_MAX_KEYS, GAP_KEY_PATTERN, SECTION_GAP_MAX, SPACE_ABOVE_MAX, type GapChoices } from "./layout/spacing";
 
 export type SettingsResult = { error?: string };
 
@@ -26,6 +28,22 @@ const fieldChoicesSchema = z
   .record(z.string().regex(FIELD_KEY_PATTERN), z.boolean())
   .refine((fields) => Object.keys(fields).length <= FIELD_OVERRIDES_MAX_KEYS, `A document can change up to ${FIELD_OVERRIDES_MAX_KEYS} fields.`)
   .nullable();
+/** One print option's values: a whole number in its range, or one of its choices. */
+const optionValueSchema = (option: PrintOption) =>
+  option.kind === "number" ? z.number().int().min(option.min).max(option.max) : z.enum(option.choices.map((choice) => choice.value) as [string, ...string[]]);
+/** A document's print option choices: the options print-fields.ts knows, each one of its values (null: back to the template's). */
+const optionChoicesSchema = z
+  .object(Object.fromEntries(PRINT_OPTIONS.map((option) => [option.key, optionValueSchema(option).optional()])))
+  .strict()
+  .nullable()
+  .optional();
+/** A document's spacing: part id (or "<id>:between") → whole points in range (null: back to the template's). */
+const gapChoicesSchema = z
+  .record(z.string().regex(GAP_KEY_PATTERN), z.number().int().min(0).max(SPACE_ABOVE_MAX))
+  .refine((gaps) => Object.keys(gaps).length <= GAP_CHOICES_MAX_KEYS, `A document can change the space of up to ${GAP_CHOICES_MAX_KEYS} parts.`)
+  .refine((gaps) => Object.entries(gaps).every(([key, value]) => !key.endsWith(":between") || value <= SECTION_GAP_MAX), `The space between sections is at most ${SECTION_GAP_MAX} pt.`)
+  .nullable()
+  .optional();
 const createTemplateSchema = z.object({
   name: z.string().max(60),
   copyFromId: idSchema.nullable().optional(),
@@ -136,18 +154,24 @@ export async function changeDocumentTemplateAction(
   }
 }
 
-/** Which PDF fields one document prints differently from its template (null: back to the template). */
+/**
+ * Which PDF fields one document prints differently from its template, its
+ * print options and its spacing (null fields and no options or gaps: back to
+ * the template).
+ */
 export async function setDocumentFieldOverridesAction(
   businessId: string,
   documentType: string,
   documentId: string,
   fields: Record<string, boolean> | null,
+  options?: PrintOptionChoices | null,
+  gaps?: GapChoices | null,
 ): Promise<SettingsResult> {
   try {
     const documentModule = getDocumentPdfModule(documentType);
     if (!documentModule) throw new Error("This document type has no templates.");
     const { user } = await requirePermission(businessId, documentModule, "edit");
-    setDocumentFieldOverrides(businessId, user.id, documentType, idSchema.parse(documentId), fieldChoicesSchema.parse(fields));
+    setDocumentFieldOverrides(businessId, user.id, documentType, idSchema.parse(documentId), fieldChoicesSchema.parse(fields), optionChoicesSchema.parse(options), gapChoicesSchema.parse(gaps));
     revalidatePath(`/b/${businessId}`, "layout");
     return {};
   } catch (error) {

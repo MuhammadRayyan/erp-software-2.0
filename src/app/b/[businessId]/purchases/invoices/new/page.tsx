@@ -262,8 +262,6 @@ export default async function NewPurchaseInvoicePage({
                 ...documentSectionsInputOf(fromProforma.record.proforma),
                 lines: withLineAccount(fromProforma.part.lines, "expenseAccountId", defaultExpenseAccount),
                 purchaseProformaId: fromProforma.record.proforma.id,
-                // A bill for the rest of the order covers the order's other open pro formas too.
-                proformaCoversOrder: billChoice.mode === "remaining" && Boolean(fromProforma.orderId),
               }
             : {}),
           ...(bill && scan

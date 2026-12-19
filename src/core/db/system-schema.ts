@@ -23,7 +23,7 @@ export const users = sqliteTable("user", {
   isTenantAdmin: integer("is_tenant_admin", { mode: "boolean" }).notNull().default(false),
   createdByUserId: text("created_by_user_id"),
   allowedModulesJson: text("allowed_modules_json"),
-  /** System v12: plan (see core/admin/plans.ts); every account before v12 is 'custom'. */
+  /** System v12: plan (see core/admin/plans.ts). Every account is 'custom' since v15 (no plan to choose). */
   planKey: text("plan_key", { enum: ["trial", "solo", "business", "plus", "custom"] }).notNull().default("custom"),
   /** ISO instant the trial ends (midnight after its last day, Asia/Dubai); null when not on a trial. */
   trialEndsAt: text("trial_ends_at"),
@@ -111,6 +111,9 @@ export const businesses = sqliteTable("businesses", {
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
   lastOpenedAt: text("last_opened_at"),
+  /** Set when the owner (or the platform admin) deleted it: status is then 'trash'. */
+  deletedAt: text("deleted_at"),
+  deletedByUserId: text("deleted_by_user_id"),
 }, (table) => [index("businesses_owner_user_idx").on(table.ownerUserId)]);
 
 export const memberships = sqliteTable(

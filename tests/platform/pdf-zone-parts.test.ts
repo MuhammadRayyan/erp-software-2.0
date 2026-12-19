@@ -287,7 +287,7 @@ test("positions: read and move each element; number and dates also with the cust
 });
 
 test("header arrangements: presets read back, extra blocks stay put, Custom when nothing matches", () => {
-  const expected: Record<string, string | null> = { modern: "logo-left", classic: "side-by-side", "two-boxes": "logo-left", "logo-top": "logo-top", "totals-in-table": "side-by-side", minimal: null, compact: "logo-left" };
+  const expected: Record<string, string | null> = { modern: "logo-left", classic: "side-by-side", "two-boxes": "logo-left", "logo-top": "logo-top", "totals-in-table": "side-by-side", minimal: null, compact: "logo-left", complete: "logo-left" };
   for (const preset of parts.PAGE_PRESETS) assert.equal(view.headerArrangementOf(page(preset.key) as never), expected[preset.key], preset.key);
   for (const preset of parts.PAGE_PRESETS) {
     for (const option of view.HEADER_ARRANGEMENTS) {
@@ -307,7 +307,7 @@ test("header arrangements: presets read back, extra blocks stay put, Custom when
 });
 
 test("customer: beside pictures, side swap, hiding hands number and dates to the header", () => {
-  const expected: Record<string, string | null> = { modern: "fields", classic: "details", "two-boxes": "company", "logo-top": "details", "totals-in-table": "details", minimal: "fields", compact: "fields" };
+  const expected: Record<string, string | null> = { modern: "fields", classic: "details", "two-boxes": "company", "logo-top": "details", "totals-in-table": "details", minimal: "fields", compact: "fields", complete: "fields" };
   for (const preset of parts.PAGE_PRESETS) {
     const parties = page(preset.key).find((item) => item.type === "PartiesPart")!;
     assert.equal(view.besideOf(parties as never), expected[preset.key], preset.key);

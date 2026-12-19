@@ -62,8 +62,12 @@ test.describe("Billing a purchase order in parts", () => {
     const orderUrl = page.url().split("?")[0];
     const orderNumber = (await page.locator("h1.page-title").textContent())!.trim();
     await expect(paperField(page, "Your ref.")).toContainText(ref);
+    // The Details tab shows the flow and what is linked: no bills yet, so no invoice section;
+    // a services order has nothing to receive, so no receiving section.
     await openDetails(page);
-    await expect(page.locator("dt", { hasText: "Supplier reference" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Invoicing", exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Related purchase invoices", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Receiving", exact: true })).toHaveCount(0);
 
     // 1. 50%: the bill form opens with half of the order; our PO number is the link, not the reference.
     await billPart(page, "Percentage", "50", "20,000.00");
@@ -90,6 +94,7 @@ test.describe("Billing a purchase order in parts", () => {
     await page.getByRole("button", { name: /2 Invoices/ }).click();
     await expect(page.getByRole("menuitem")).toHaveCount(2);
     await page.keyboard.press("Escape");
+    await expect(page.getByRole("region", { name: "Related purchase invoices", exact: true }).locator("tbody tr")).toHaveCount(2);
     await shot(page, "02-order-closed");
 
     // 3. A closed order can be edited: a variation reopens it and the rest is the variation's own line.

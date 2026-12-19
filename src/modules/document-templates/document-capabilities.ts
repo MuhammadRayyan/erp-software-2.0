@@ -16,8 +16,10 @@ export type DocumentCapability =
   | "buyerTrn"
   /** The bank account from Banking → Accounts. */
   | "bankAccount"
-  /** The date of supply when it differs from the date. */
+  /** The date of supply (sales) or tax date (purchases) when it differs from the date. */
   | "supplyDate"
+  /** The emirate of supply (what the VAT return reports it under). */
+  | "supplyEmirate"
   /** A revision's revised date. */
   | "revisions"
   /** The reverse-charge statement. */
@@ -36,14 +38,14 @@ export const DOCUMENT_CAPABILITIES: Record<string, ReadonlySet<DocumentCapabilit
   "sales-quote": new Set([...PRICED, ...SALES_TAX, "bankAccount", "revisions"]),
   "sales-order": new Set([...PRICED, ...SALES_TAX, "bankAccount", "revisions"]),
   "sales-proforma": new Set([...PRICED, ...SALES_TAX, "bankAccount"]),
-  "sales-invoice": new Set([...PRICED, ...SALES_TAX, "bankAccount", "supplyDate", "reverseCharge"]),
-  "sales-credit-note": new Set([...PRICED, ...SALES_TAX, "supplyDate", "reverseCharge"]),
+  "sales-invoice": new Set([...PRICED, ...SALES_TAX, "bankAccount", "supplyDate", "supplyEmirate", "reverseCharge"]),
+  "sales-credit-note": new Set([...PRICED, ...SALES_TAX, "supplyDate", "supplyEmirate", "reverseCharge"]),
   "delivery-note": new Set([]),
   "purchase-quote": new Set([...PRICED, "foreign", "revisions"]),
   "purchase-order": new Set([...PRICED, "foreign", "revisions"]),
   "purchase-proforma": new Set([...PRICED, "foreign"]),
-  "purchase-invoice": new Set([...PRICED, "foreign"]),
-  "debit-note": new Set([...PRICED]),
+  "purchase-invoice": new Set([...PRICED, "foreign", "supplyDate"]),
+  "debit-note": new Set([...PRICED, "foreign", "supplyDate"]),
   "goods-receipt": new Set([]),
 };
 

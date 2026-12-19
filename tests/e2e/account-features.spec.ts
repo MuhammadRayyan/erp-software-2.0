@@ -31,7 +31,7 @@ async function accountWithInvoice() {
   const { createInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
   const stamp = Date.now();
   const owner = await createTenantAccount(
-    { name: `Feature Owner ${stamp}`, email: `feature-owner-${stamp}@example.invalid`, plan: "custom", maxBusinesses: 2, maxUsers: 2 },
+    { name: `Feature Owner ${stamp}`, email: `feature-owner-${stamp}@example.invalid`, maxBusinesses: 2, maxUsers: 2 },
     await superAdminId(),
   );
   const business = createBusiness({ name: `Feature Gate Trading ${stamp}`, country: "United Arab Emirates", currency: "AED", financialYearStartMonth: 1 }, owner.id);
@@ -76,7 +76,7 @@ test.describe("Platform admin: accounts and features", () => {
     const email = `new-account-${stamp}@example.invalid`;
     const name = `New Account ${stamp}`;
 
-    // The New account dialog: owner, plan, trial days on Trial, limits on Custom; nothing else.
+    // The New account dialog: owner, account type (Full or Trial, with its length) and limits; nothing else.
     await page.goto("/admin");
     await expect(page.getByRole("heading", { name: "Accounts", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "New account" }).click();
@@ -84,23 +84,20 @@ test.describe("Platform admin: accounts and features", () => {
     await expect(dialog).toBeVisible();
     await expect(dialog.getByLabel("Owner name")).toBeVisible();
     await expect(dialog.getByLabel("Email")).toBeVisible();
-    await expect(dialog.getByLabel("Plan")).toBeVisible();
-    // Custom is the default plan: its limits show, trial days do not.
+    await expect(dialog.getByLabel("Plan")).toHaveCount(0);
     await expect(dialog.getByLabel("Businesses")).toBeVisible();
     await expect(dialog.getByLabel("Users")).toBeVisible();
     await expect(dialog.getByLabel("Trial days")).toHaveCount(0);
+    await expect(dialog.getByLabel("Account type")).toContainText("Full");
+    await expect(dialog.getByLabel("Trial length")).toHaveCount(0);
+    await selectComboboxOption(page, dialog.getByLabel("Account type"), "Trial");
+    await expect(dialog.getByLabel("Trial length")).toContainText("15 days");
+    await selectComboboxOption(page, dialog.getByLabel("Account type"), "Full");
+    await expect(dialog.getByLabel("Trial length")).toHaveCount(0);
     await expect(dialog.getByRole("checkbox")).toHaveCount(0);
     await expect(dialog.getByText(/password/i)).toHaveCount(0);
     await expect(dialog.getByText(/modules/i)).toHaveCount(0);
     await expect(dialog.getByText(/invite/i)).toHaveCount(0);
-
-    await selectComboboxOption(page, dialog.getByLabel("Plan"), "Trial");
-    await expect(dialog.getByLabel("Trial days")).toHaveValue("14");
-    await expect(dialog.getByLabel("Businesses")).toHaveCount(0);
-    await expect(dialog.getByLabel("Users")).toHaveCount(0);
-
-    await selectComboboxOption(page, dialog.getByLabel("Plan"), "Custom");
-    await expect(dialog.getByLabel("Trial days")).toHaveCount(0);
 
     // Validation before anything is sent.
     await dialog.getByRole("button", { name: "Create account" }).click();
@@ -122,12 +119,13 @@ test.describe("Platform admin: accounts and features", () => {
 
     // Tabs.
     const tabs = page.getByRole("tablist", { name: "Account sections" });
-    await expect(tabs.getByRole("tab", { name: "Plan and limits" })).toBeVisible();
+    await expect(tabs.getByRole("tab", { name: "Limits" })).toBeVisible();
     await expect(tabs.getByRole("tab", { name: "Features" })).toBeVisible();
     await expect(tabs.getByRole("tab", { name: /^Businesses/ })).toBeVisible();
     await expect(tabs.getByRole("tab", { name: /^Team/ })).toBeVisible();
     await expect(page.getByRole("spinbutton", { name: "Businesses" })).toHaveValue("2");
     await expect(page.getByRole("spinbutton", { name: "Users" })).toHaveValue("4");
+    await expect(page.getByLabel("Account type")).toContainText("Full");
 
     // Actions menu.
     const actions = page.getByRole("button", { name: "Actions" });

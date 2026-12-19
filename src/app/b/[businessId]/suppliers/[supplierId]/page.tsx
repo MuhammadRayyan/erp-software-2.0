@@ -19,7 +19,7 @@ import { listPurchaseInvoices } from "@/modules/purchase-invoices/purchase-invoi
 import { listPurchaseOrders } from "@/modules/purchase-orders/purchase-order-service";
 import { listPurchaseQuotes } from "@/modules/purchase-quotes/purchase-quote-service";
 import { getSupplierAccountingSummary } from "@/modules/reports/supplier-statement-service";
-import { PartyAgingSummary, PartyStatementPanel } from "@/modules/reports/party-statement-panel";
+import { PartyStatementPanel } from "@/modules/reports/party-statement-panel";
 import { listSupplierPayments } from "@/modules/supplier-payments/supplier-payment-service";
 import { getSupplier } from "@/modules/suppliers/supplier-service";
 import { DocumentNumberLink, PartyDetailsCard, PartyDocumentList, PartyFigures, PartySubNav } from "@/modules/shared/party-page";
@@ -109,7 +109,6 @@ function SupplierOverview({ businessId, userId, supplier }: { businessId: string
       />
     )}
     </div>
-    <PartyAgingSummary businessId={businessId} userId={userId} side="supplier" partyId={supplier.id} statementHref={`/b/${businessId}/suppliers/${supplier.id}?tab=statement`} />
   </div>;
 }
 

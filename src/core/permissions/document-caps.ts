@@ -2,9 +2,11 @@ import type Database from "better-sqlite3";
 import { accountStateForBusiness } from "./account-state";
 
 /**
- * Document types a plan can cap (Trial: 50 of each), by their header table.
- * Every insert into one of these tables calls `assertDocumentCapacity` right
- * before it (tests/platform/saas-plans-and-trials.test.ts checks the source).
+ * Document types a plan can cap, by their header table. No plan caps documents
+ * today (trials have none since 2026-12-18, owner decision): the check stays as
+ * groundwork. Every insert into one of these tables calls
+ * `assertDocumentCapacity` right before it (tests/platform/saas-plans-and-trials.test.ts
+ * checks the source).
  */
 export const CAPPED_DOCUMENT_TABLES = {
   sales_quotes: "sales quotes",
@@ -49,6 +51,6 @@ export function assertDocumentCapacity(businessId: string, sqlite: Database.Data
   if (cap === null) return;
   const { n } = sqlite.prepare(`SELECT COUNT(*) AS n FROM "${table}"`).get() as { n: number };
   if (n >= cap) {
-    throw new Error(`DOCUMENT_LIMIT: The trial includes up to ${cap} ${CAPPED_DOCUMENT_TABLES[table]}.`);
+    throw new Error(`DOCUMENT_LIMIT: This account includes up to ${cap} ${CAPPED_DOCUMENT_TABLES[table]}.`);
   }
 }

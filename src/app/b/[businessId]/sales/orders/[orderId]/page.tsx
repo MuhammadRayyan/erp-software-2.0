@@ -1,20 +1,19 @@
 import { PageHeader } from "@/components/page-header";
-import { SubtotalRows } from "@/components/documents/subtotal-rows";
-import { documentDiscountSummary, lineDocumentDiscountGross, lineDocumentDiscountTax } from "@/modules/accounting/calculations/document-pricing";
+import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { NoticeToast } from "@/components/notice-toast";
 import { requireModule } from "@/core/permissions/require-module";
 import { formatDate, formatMoney } from "@/core/format";
-import { quantityMicrosToInput, rateBasisPointsToPercent } from "@/modules/accounting/calculations/money";
+import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
 import { getSalesOrder, listSalesOrderRevisions } from "@/modules/sales-orders/sales-order-service";
 import { StatusBadge } from "@/components/status-badge";
 import { SalesOrderViewActions } from "@/modules/sales-orders/sales-order-view-actions";
 import { DocumentRevisionSwitcher } from "@/components/documents/document-revision-switcher";
 import { toRevisionItems } from "@/components/documents/revision-items";
-import { ProjectLinks } from "@/modules/projects/project-links";
 import { buildDocumentEmailContext, buildDocumentEmailDefaults } from "@/modules/email/email-defaults";
-import { DocumentFlowStepper, type FlowStep } from "@/components/documents/document-flow-stepper";
+import type { FlowStep } from "@/components/documents/document-flow-stepper";
+import { DetailsSection, DetailsTable, DocumentDetails } from "@/components/documents/document-details";
 import { DONE_INVOICE_STATUSES, fulfillmentFlowStep, linkedDocumentsFlowStep } from "@/components/documents/flow-steps";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { OlderRevisionBanner } from "@/components/documents/older-revision-banner";
@@ -43,10 +42,9 @@ export default async function OrderViewPage({ params, searchParams }: { params: 
       }
     : undefined;
   const currency = order.currencyCode;
-  const linkedProjects = Array.from(new Map(lines.flatMap((line) => line.project ? [[line.project.id, line.project] as const] : [])).values());
-  const showLineProjects = linkedProjects.length > 1;
-  // Delivery columns only for stock lines; a services order has nothing to deliver.
-  const showDelivery = lines.some((line) => line.item);
+  // Delivery is tracked for stock lines only; a services order has nothing to deliver.
+  const stockLines = lines.filter((line) => line.item);
+  const proformas = listSalesProformasFor(businessId, user.id, "order", orderId);
 
   const viewBundle = getDocumentViewData(
     businessId,
@@ -145,15 +143,30 @@ export default async function OrderViewPage({ params, searchParams }: { params: 
         pdfUrl={viewBundle.pdfUrl}
         templatePicker={viewBundle.templatePicker}
         documentNumber={order.orderNumber}
+        extraTabs={attachmentsTab(businessId, user.id, access, "sales_order", orderId)}
       >
-        <DocumentFlowStepper steps={flowSteps} />
-        {currency !== access.business.currency && <section aria-label="Currency snapshot" className="mb-5 rounded-lg border border-border bg-surface-raised p-4"><dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4"><div><dt className="text-xs text-muted-foreground">Exchange rate</dt><dd className="money mt-1">1 {currency} = {order.exchangeRateToBase} {access.business.currency}</dd></div><div><dt className="text-xs text-muted-foreground">Rate date</dt><dd className="mt-1">{formatDate(order.exchangeRateDate)}</dd></div><div><dt className="text-xs text-muted-foreground">Rate source</dt><dd className="mt-1">{order.exchangeRateSource}</dd></div><div><dt className="text-xs text-muted-foreground">Total in {access.business.currency}</dt><dd className="money mt-1 font-semibold">{formatMoney(order.baseTotalMinor, access.business.currency)}</dd></div></dl><p className="mt-3 text-xs text-muted-foreground">VAT {formatMoney(order.baseTaxMinor, access.business.currency)}</p></section>}
-        <article className="rounded-xl border border-border bg-surface-raised shadow-sm p-5 sm:p-7 dark:shadow-none">
-          <div className="grid gap-6 border-b border-border pb-6 sm:grid-cols-2 -mx-5 -mt-5 bg-surface-muted/30 p-5 sm:-mx-7 sm:-mt-7 sm:p-7 rounded-t-xl"><div><p className="text-xs font-semibold tracking-[0.08em] text-muted-foreground uppercase">Bill to</p><p className="mt-2 font-semibold"><Link href={`/b/${businessId}/customers/${customer.id}`} className="hover:text-primary hover:underline transition-colors">{customer.name}</Link></p>{customer.email && <p className="mt-1 text-sm text-muted-foreground">{customer.email}</p>}{customer.phone && <p className="text-sm text-muted-foreground">{customer.phone}</p>}</div><dl className="grid grid-cols-2 gap-x-5 gap-y-3 text-sm sm:justify-self-end"><dt className="text-muted-foreground">Order date</dt><dd className="text-right">{formatDate(order.orderDate)}</dd>{order.deliveryDate && <><dt className="text-muted-foreground">Delivery date</dt><dd className="text-right">{formatDate(order.deliveryDate)}</dd></>}{record.linkedQuote && <><dt className="text-muted-foreground">Sales quote</dt><dd className="text-right"><Link href={`/b/${businessId}/sales/quotes/${record.linkedQuote.id}`} className="font-medium text-primary hover:underline">{record.linkedQuote.quote_number}</Link></dd></>}<dt className="text-muted-foreground">Customer PO no.</dt><dd className="text-right">{order.reference || "—"}</dd>{order.subject && <><dt className="text-muted-foreground">Subject</dt><dd className="max-w-xs text-right">{order.subject}</dd></>}<dt className="text-muted-foreground">Project</dt><dd className="text-right"><ProjectLinks businessId={businessId} projects={linkedProjects} /></dd></dl></div>
-          <div className="mt-6 overflow-x-auto"><table className={`data-table ${showLineProjects ? "min-w-table-2xl" : "min-w-table-xl"}`}><thead><tr><th>Item / description</th><th className="text-right!">Qty</th>{showDelivery && <><th className="text-right!">Delivered</th><th className="text-right!">To deliver</th></>}<th className="text-right!">Unit price</th><th>Tax code</th><th className="text-right!">VAT</th>{showLineProjects && <th>Project</th>}<th className="text-right!">Amount</th></tr></thead><tbody>{lines.map((line) => <tr key={line.id}><td><span className="font-medium whitespace-pre-line">{line.item ? `${line.item.sku ? `${line.item.sku} — ` : ""}${line.item.name}` : line.description}</span>{line.item && <span className="mt-0.5 block whitespace-pre-line text-xs text-muted-foreground">{line.description}</span>}</td><td className="money text-right">{quantityMicrosToInput(line.quantityMicros)}</td>{showDelivery && <><td className="money text-right">{line.item ? quantityMicrosToInput(line.receivedMicros) : "—"}</td><td className="money text-right">{line.item ? quantityMicrosToInput(line.remainingMicros) : "—"}</td></>}<td className="money text-right">{formatMoney(line.unitPriceMinor, currency)}</td><td>{line.taxCode ? `${line.taxCode.name} (${rateBasisPointsToPercent(line.taxCode.rate_basis_points)}%)` : "—"}</td><td className="money text-right">{formatMoney(line.taxAmountMinor + lineDocumentDiscountTax(line), currency)}</td>{showLineProjects && <td><ProjectLinks businessId={businessId} projects={line.project ? [line.project] : []} empty="—" /></td>}<td className="money text-right">{formatMoney(line.grossAmountMinor + lineDocumentDiscountGross(line), currency)}</td></tr>)}</tbody></table></div>
-          <dl className="mt-6 ml-auto w-full max-w-xs space-y-2 text-sm"><SubtotalRows subtotalMinor={order.subtotalMinor} discount={documentDiscountSummary(order, lines)} currency={currency} /><div className="flex justify-between"><dt className="text-muted-foreground">VAT</dt><dd className="money">{formatMoney(order.taxMinor, currency)}</dd></div><div className="flex justify-between border-t border-border pt-2 text-base font-semibold"><dt>Total</dt><dd className="money">{formatMoney(order.totalMinor, currency)}</dd></div></dl>
-          {(order.documentStatus === "active" || order.documentStatus === "completed" || invoicing.invoiceCount > 0) && <section className="mt-8 border-t border-border pt-5"><h2 className="mb-3 text-sm font-semibold">Invoicing</h2><div className="max-w-2xl"><InvoicingOverview currencyCode={currency} minorUnit={record.currencyMinorUnit} amounts={invoicing.amounts} payments={payments} /></div></section>}<RelatedSalesInvoices businessId={businessId} rows={record.relatedInvoices} emptyText="No invoices linked yet." /><LinkedProformas businessId={businessId} side="sales" rows={listSalesProformasFor(businessId, user.id, "order", orderId)} />
-        </article>
+        <DocumentDetails flow={flowSteps}>
+          <DetailsSection title="Delivery" hidden={!stockLines.length}>
+            <DetailsTable>
+              <thead><tr><th>Item / description</th><th className="text-right!">Ordered</th><th className="text-right!">Delivered</th><th className="text-right!">To deliver</th></tr></thead>
+              <tbody>
+                {stockLines.map((line) => (
+                  <tr key={line.id}>
+                    <td><span className="font-medium">{line.item?.sku ? `${line.item.sku} — ` : ""}{line.item?.name}</span>{line.description && <span className="mt-0.5 block whitespace-pre-line text-xs text-muted-foreground">{line.description}</span>}</td>
+                    <td className="money text-right">{quantityMicrosToInput(line.quantityMicros)}</td>
+                    <td className="money text-right">{quantityMicrosToInput(line.receivedMicros)}</td>
+                    <td className="money text-right">{quantityMicrosToInput(line.remainingMicros)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </DetailsTable>
+          </DetailsSection>
+          <DetailsSection title="Invoicing" hidden={!(order.documentStatus === "active" || order.documentStatus === "completed" || invoicing.invoiceCount > 0)}>
+            <div className="max-w-2xl"><InvoicingOverview currencyCode={currency} minorUnit={record.currencyMinorUnit} amounts={invoicing.amounts} payments={payments} /></div>
+          </DetailsSection>
+          <RelatedSalesInvoices businessId={businessId} rows={record.relatedInvoices} />
+          <LinkedProformas businessId={businessId} side="sales" rows={proformas} />
+        </DocumentDetails>
       </DocumentViewLayout>
     </div>
   );

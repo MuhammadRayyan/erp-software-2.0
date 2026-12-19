@@ -372,3 +372,225 @@ test("a custom HTML template has no fields: setting choices is refused and keeps
   templates.setDocumentFieldOverrides(businessId, adminId, "sales-quote", quoteId, null);
   assert.equal(choice("sales-quote", quoteId)!.overrides_json, null);
 });
+
+// ---------------------------------------------------------------- print options (row height, filling the page)
+
+test("print options per document: stored alone, pruned against the template, logged, kept when fields change, copied with copies only", async () => {
+  const optionsOf = (type: string, id: string) => templates.getDocumentFieldOverrides(businessId, adminId, type, id).overrides?.options ?? null;
+  const quoteId = newQuote("issue");
+  // The template's own values, for the popover.
+  assert.deepEqual(templates.getDocumentFieldOverrides(businessId, adminId, "sales-quote", quoteId).templateOptions, { rowPadding: 5, pageFill: "none" });
+  templates.setDocumentFieldOverrides(businessId, adminId, "sales-quote", quoteId, null, { rowPadding: 9, pageFill: "lines" });
+  assert.deepEqual(optionsOf("sales-quote", quoteId), { rowPadding: 9, pageFill: "lines" });
+  assert.deepEqual(fieldsOf("sales-quote", quoteId), {}, "options alone: no fields");
+  const printing = templates.getDocumentTemplateSettings(businessId, adminId, "sales-quote", quoteId);
+  assert.deepEqual([printing.rowPadding, printing.pageFill], [9, "lines"]);
+  assert.equal(activity(quoteId).at(-1), "PDF fields changed: Row height: 9; Fill the page: Stretch the line table");
+
+  // Fields changed without options (older callers): the stored options stay.
+  templates.setDocumentFieldOverrides(businessId, adminId, "sales-quote", quoteId, { "party.phone": false });
+  assert.deepEqual([fieldsOf("sales-quote", quoteId), optionsOf("sales-quote", quoteId)], [{ "party.phone": false }, { rowPadding: 9, pageFill: "lines" }]);
+  // Values equal to the template's are not stored; unknown options and values are dropped (never thrown).
+  templates.setDocumentFieldOverrides(businessId, adminId, "sales-quote", quoteId, { "party.phone": false }, { rowPadding: 5, pageFill: "footer", giant: "yes" } as never);
+  assert.deepEqual(optionsOf("sales-quote", quoteId), { pageFill: "footer" });
+  assert.equal(activity(quoteId).at(-1), "PDF fields changed: Row height as template; Fill the page: Push the footer down");
+  templates.setDocumentFieldOverrides(businessId, adminId, "sales-quote", quoteId, { "party.phone": false }, { rowPadding: "giant", pageFill: 3 } as never);
+  assert.equal(optionsOf("sales-quote", quoteId), null, "a bad value is no choice");
+  // Out of range: kept within it by the service (the action refuses it).
+  templates.setDocumentFieldOverrides(businessId, adminId, "sales-quote", quoteId, { "party.phone": false }, { rowPadding: 99.6 } as never);
+  assert.deepEqual(optionsOf("sales-quote", quoteId), { rowPadding: 24 });
+  templates.setDocumentFieldOverrides(businessId, adminId, "sales-quote", quoteId, { "party.phone": false }, { rowPadding: -3 } as never);
+  assert.deepEqual(optionsOf("sales-quote", quoteId), { rowPadding: 0 }, "0: no padding at all is a choice");
+  // The action refuses what the form cannot send.
+  for (const bad of [{ rowPadding: 25 }, { rowPadding: 2.5 }, { rowPadding: "9" }, { rowHeight: "roomy" }, { pageFill: "giant" }, { margin: "10" }]) {
+    assert.match(String((await as(adminId, () => setDocumentFieldOverridesAction(businessId, "sales-quote", quoteId, null, bad as never))).error), /./, JSON.stringify(bad));
+  }
+  assert.equal((await as(adminId, () => setDocumentFieldOverridesAction(businessId, "sales-quote", quoteId, null, { pageFill: "lines" }))).error, undefined);
+  assert.deepEqual([fieldsOf("sales-quote", quoteId), optionsOf("sales-quote", quoteId)], [{}, { pageFill: "lines" }], "the action sends the whole state");
+
+  // A template with roomy rows: a document's 5 is a difference and is stored.
+  const roomy = templates.createDocumentTemplate(businessId, adminId, { name: "Roomy rows" });
+  const roomySettings = templates.getDocumentTemplate(businessId, adminId, roomy)!.settings;
+  templates.saveDocumentTemplateSettings(businessId, adminId, roomy, { ...roomySettings, rowPadding: 14 });
+  const other = newQuote("issue");
+  templates.changeDocumentTemplate(businessId, adminId, "sales-quote", other, roomy);
+  assert.deepEqual(templates.getDocumentFieldOverrides(businessId, adminId, "sales-quote", other).templateOptions, { rowPadding: 14, pageFill: "none" });
+  templates.setDocumentFieldOverrides(businessId, adminId, "sales-quote", other, null, { rowPadding: 5 });
+  assert.deepEqual(optionsOf("sales-quote", other), { rowPadding: 5 });
+  assert.equal(templates.getDocumentTemplateSettings(businessId, adminId, "sales-quote", other).rowPadding, undefined, "5 prints as unset");
+
+  // A revision copies them; an order made from the quote does not.
+  const revisionId = quotes.createSalesQuoteRevision(businessId, adminId, quoteId);
+  assert.deepEqual(optionsOf("sales-quote", revisionId), { pageFill: "lines" });
+  const orderId = newOrder({ salesQuoteId: revisionId });
+  assert.equal(choice("sales-order", orderId)!.overrides_json, null);
+  // Duplicate of an invoice copies them too.
+  const invoiceId = invoices.createInvoice(businessId, adminId, plainInvoice(), "draft");
+  templates.setDocumentFieldOverrides(businessId, adminId, "sales-invoice", invoiceId, null, { rowPadding: 2 });
+  const duplicateId = invoices.duplicateInvoice(businessId, adminId, invoiceId);
+  templates.copyDocumentTemplate(businessId, adminId, "sales-invoice", invoiceId, duplicateId);
+  assert.deepEqual(optionsOf("sales-invoice", duplicateId), { rowPadding: 2 });
+
+  // Reset clears fields and options.
+  templates.setDocumentFieldOverrides(businessId, adminId, "sales-quote", quoteId, null, null);
+  assert.equal(choice("sales-quote", quoteId)!.overrides_json, null);
+  assert.equal(activity(quoteId).at(-1), "PDF fields reset to template");
+
+  // Custom HTML: no options either.
+  const html = templates.createDocumentTemplate(businessId, adminId, { name: "Option-less HTML", preset: "custom-html" });
+  templates.changeDocumentTemplate(businessId, adminId, "sales-quote", quoteId, html);
+  assert.throws(() => templates.setDocumentFieldOverrides(businessId, adminId, "sales-quote", quoteId, null, { pageFill: "lines" }), /custom HTML/);
+  assert.deepEqual(templates.getDocumentFieldOverrides(businessId, adminId, "sales-quote", quoteId).templateOptions, {});
+});
+
+// ---------------------------------------------------------------- spacing (space above parts, between sections)
+
+test("spacing per document: stored by part id, pruned against the template, logged, kept when fields change, copied with copies only, reset", async () => {
+  const gapsOf = (type: string, id: string) => templates.getDocumentFieldOverrides(businessId, adminId, type, id).overrides?.gaps ?? null;
+  const pageOf = (type: string, id: string) => (templates.getDocumentTemplateSettings(businessId, adminId, type, id).layout as { content: { type: string; props: Record<string, unknown> }[] }).content;
+  const quoteId = newQuote("issue");
+  const idOf = (type: string) => String(pageOf("sales-quote", quoteId).find((item) => item.type === type)!.props.id);
+  const totals = idOf("TotalsPart");
+  const notes = idOf("NotesPart");
+  const terms = idOf("TermsPart");
+  const bank = idOf("BankPart"); // hidden on the starting design
+  const state = templates.getDocumentFieldOverrides(businessId, adminId, "sales-quote", quoteId);
+  assert.equal(state.templateGaps[totals], 0);
+  assert.equal(state.templateGaps[`${terms}:between`], 8, "between sections reads as the default");
+  assert.ok(!Object.hasOwn(state.templateGaps, bank), "a hidden part has no space to set");
+
+  templates.setDocumentFieldOverrides(businessId, adminId, "sales-quote", quoteId, null, null, { [totals]: 60, [notes]: 40, [`${terms}:between`]: 20, [bank]: 30, "no-such-part": 30, [`${totals}:between`]: 10 });
+  assert.deepEqual(gapsOf("sales-quote", quoteId), { [totals]: 60, [notes]: 40, [`${terms}:between`]: 20 }, "unknown, hidden and sectionless keys dropped");
+  assert.equal(activity(quoteId).at(-1), "PDF fields changed: Space above Totals: 60 pt; Space above Notes: 40 pt; Between terms: 20 pt");
+  const printing = pageOf("sales-quote", quoteId);
+  assert.equal(printing.find((item) => item.type === "TotalsPart")!.props.spaceAbove, 60);
+  assert.equal(printing.find((item) => item.type === "TermsPart")!.props.sectionGap, 20);
+
+  // Fields changed without gaps (older callers): the stored gaps stay.
+  templates.setDocumentFieldOverrides(businessId, adminId, "sales-quote", quoteId, { "party.phone": false });
+  assert.deepEqual(gapsOf("sales-quote", quoteId), { [totals]: 60, [notes]: 40, [`${terms}:between`]: 20 });
+  // Back to the template's value: not stored, logged as template.
+  templates.setDocumentFieldOverrides(businessId, adminId, "sales-quote", quoteId, { "party.phone": false }, null, { [totals]: 60, [notes]: 0, [`${terms}:between`]: 8 });
+  assert.deepEqual(gapsOf("sales-quote", quoteId), { [totals]: 60 });
+  assert.equal(activity(quoteId).at(-1), "PDF fields changed: Space above Notes as template; Between terms as template");
+  // Out of range values are kept within range by the service; anything else is no choice.
+  templates.setDocumentFieldOverrides(businessId, adminId, "sales-quote", quoteId, null, null, { [totals]: 1e9, [notes]: -4, [`${terms}:between`]: 500, x: "40" } as never);
+  assert.deepEqual(gapsOf("sales-quote", quoteId), { [totals]: 300, [`${terms}:between`]: 100 });
+  // The action refuses what the form cannot send.
+  for (const bad of [{ [totals]: 301 }, { [`${terms}:between`]: 101 }, { [totals]: 1.5 }, { [totals]: "40" }, { "bad key!": 4 }]) {
+    assert.match(String((await as(adminId, () => setDocumentFieldOverridesAction(businessId, "sales-quote", quoteId, null, null, bad as never))).error), /./, JSON.stringify(bad));
+  }
+  assert.equal((await as(adminId, () => setDocumentFieldOverridesAction(businessId, "sales-quote", quoteId, null, null, { [totals]: 40, [notes]: 24 }))).error, undefined);
+  assert.deepEqual(gapsOf("sales-quote", quoteId), { [totals]: 40, [notes]: 24 }, "the action sends the whole state");
+
+  // Stored keys for parts no longer on the template are ignored when printing and dropped on the next save.
+  const stored = JSON.parse(choice("sales-quote", quoteId)!.overrides_json!);
+  sqlite.prepare("UPDATE document_template_choices SET overrides_json = ? WHERE document_type = 'sales-quote' AND document_id = ?").run(JSON.stringify({ ...stored, gaps: { ...stored.gaps, "gone-part": 50 } }), quoteId);
+  assert.deepEqual(gapsOf("sales-quote", quoteId), { [totals]: 40, [notes]: 24, "gone-part": 50 });
+  assert.ok(!JSON.stringify(pageOf("sales-quote", quoteId)).includes('"spaceAbove":50'));
+  templates.setDocumentFieldOverrides(businessId, adminId, "sales-quote", quoteId, { "party.phone": false });
+  assert.deepEqual(gapsOf("sales-quote", quoteId), { [totals]: 40, [notes]: 24 });
+
+  // A template with its own space: 0 on the document takes it away.
+  const spaced = templates.createDocumentTemplate(businessId, adminId, { name: "Spaced totals" });
+  const spacedSettings = templates.getDocumentTemplate(businessId, adminId, spaced)!.settings;
+  const layout = spacedSettings.layout as { content: { type: string; props: Record<string, unknown> }[] };
+  templates.saveDocumentTemplateSettings(businessId, adminId, spaced, { ...spacedSettings, layout: { ...layout, content: layout.content.map((item) => (item.type === "TotalsPart" ? { ...item, props: { ...item.props, spaceAbove: 30 } } : item)) } });
+  const other = newQuote("issue");
+  templates.changeDocumentTemplate(businessId, adminId, "sales-quote", other, spaced);
+  const spacedTotals = String(pageOf("sales-quote", other).find((item) => item.type === "TotalsPart")!.props.id);
+  assert.equal(templates.getDocumentFieldOverrides(businessId, adminId, "sales-quote", other).templateGaps[spacedTotals], 30);
+  assert.equal(pageOf("sales-quote", other).find((item) => item.type === "TotalsPart")!.props.spaceAbove, 30);
+  templates.setDocumentFieldOverrides(businessId, adminId, "sales-quote", other, null, null, { [spacedTotals]: 0 });
+  assert.deepEqual(gapsOf("sales-quote", other), { [spacedTotals]: 0 });
+  assert.ok(!("spaceAbove" in pageOf("sales-quote", other).find((item) => item.type === "TotalsPart")!.props), "0 prints as unset");
+  assert.equal(activity(other).at(-1), "PDF fields changed: Space above Totals: 0 pt");
+
+  // A revision copies them; an order made from the quote does not.
+  const revisionId = quotes.createSalesQuoteRevision(businessId, adminId, quoteId);
+  assert.deepEqual(gapsOf("sales-quote", revisionId), { [totals]: 40, [notes]: 24 });
+  const orderId = newOrder({ salesQuoteId: revisionId });
+  assert.equal(choice("sales-order", orderId)!.overrides_json, null);
+  // Reset clears fields, options and gaps.
+  templates.setDocumentFieldOverrides(businessId, adminId, "sales-quote", quoteId, null, null);
+  assert.equal(choice("sales-quote", quoteId)!.overrides_json, null);
+  assert.equal(activity(quoteId).at(-1), "PDF fields reset to template");
+  // Custom HTML: no spacing.
+  const html = templates.createDocumentTemplate(businessId, adminId, { name: "Spaceless HTML", preset: "custom-html" });
+  templates.changeDocumentTemplate(businessId, adminId, "sales-quote", quoteId, html);
+  assert.throws(() => templates.setDocumentFieldOverrides(businessId, adminId, "sales-quote", quoteId, null, null, { [totals]: 40 }), /custom HTML/);
+  assert.deepEqual(templates.getDocumentFieldOverrides(businessId, adminId, "sales-quote", quoteId).templateGaps, {});
+});
+
+test("spacing on a posted invoice with a submitted e-invoice: saved and copied to a duplicate; the invoice, its e-invoice and its ledger do not change", () => {
+  const invoiceId = invoices.createInvoice(businessId, adminId, plainInvoice(), "post");
+  sqlite
+    .prepare(`INSERT INTO einvoice_documents (id, source_type, source_id, document_type, uuid, specification_version, status, canonical_json, created_at, updated_at)
+      VALUES (?, 'sales_invoice', ?, 'invoice', ?, 'PINT AE 1.0.5', 'Submitted', '{"canonical":true}', ?, ?)`)
+    .run(randomUUID(), invoiceId, randomUUID(), today, today);
+  const hash = (rows: unknown) => createHash("sha1").update(JSON.stringify(rows)).digest("hex");
+  const snapshot = () => [
+    hash(sqlite.prepare("SELECT * FROM sales_invoices WHERE id = ?").get(invoiceId)),
+    hash(sqlite.prepare("SELECT * FROM einvoice_documents WHERE source_id = ?").all(invoiceId)),
+    hash(sqlite.prepare("SELECT * FROM journal_lines ORDER BY rowid").all()),
+  ];
+  const before = snapshot();
+  const content = (templates.getDocumentTemplateSettings(businessId, adminId, "sales-invoice", invoiceId).layout as { content: { type: string; props: Record<string, unknown> }[] }).content;
+  const totals = String(content.find((item) => item.type === "TotalsPart")!.props.id);
+  templates.setDocumentFieldOverrides(businessId, adminId, "sales-invoice", invoiceId, null, { rowPadding: 12 }, { [totals]: 48 });
+  assert.deepEqual(templates.getDocumentFieldOverrides(businessId, adminId, "sales-invoice", invoiceId).overrides?.gaps, { [totals]: 48 });
+  assert.equal(activity(invoiceId).at(-1), "PDF fields changed: Row height: 12; Space above Totals: 48 pt");
+  const duplicateId = invoices.duplicateInvoice(businessId, adminId, invoiceId);
+  templates.copyDocumentTemplate(businessId, adminId, "sales-invoice", invoiceId, duplicateId);
+  assert.deepEqual(templates.getDocumentFieldOverrides(businessId, adminId, "sales-invoice", duplicateId).overrides?.gaps, { [totals]: 48 });
+  assert.deepEqual(snapshot(), before);
+  // The document page passes the template's spacing to the Fields list.
+  const view = getDocumentViewData(businessId, adminId, "Overrides", "AED", "sales-invoice", invoiceId);
+  assert.equal(view.templatePicker.templateGaps?.[totals], 0);
+  assert.deepEqual(view.templatePicker.fieldOverrides?.gaps, { [totals]: 48 });
+});
+
+test("row height saved as Compact / Normal / Roomy reads as its row padding, on templates and on documents", () => {
+  const legacy = templates.createDocumentTemplate(businessId, adminId, { name: "Legacy rows" });
+  const write = (rowHeight: unknown, extra: Record<string, unknown> = {}) => {
+    const json = JSON.parse((sqlite.prepare("SELECT settings_json FROM document_templates WHERE id = ?").get(legacy) as { settings_json: string }).settings_json);
+    delete json.rowPadding;
+    sqlite.prepare("UPDATE document_templates SET settings_json = ? WHERE id = ?").run(JSON.stringify({ ...json, rowHeight, ...extra }), legacy);
+    return templates.getDocumentTemplate(businessId, adminId, legacy)!.settings;
+  };
+  assert.equal(write("compact").rowPadding, 2);
+  assert.equal(write("roomy").rowPadding, 9);
+  assert.equal(write("normal").rowPadding, undefined);
+  assert.equal(write("giant").rowPadding, undefined);
+  assert.equal(write("roomy", { rowPadding: 3 }).rowPadding, 3, "a row padding saved beside it wins");
+  assert.ok(!("rowHeight" in write("roomy")), "not kept");
+  // A document's own choice.
+  assert.deepEqual(overrides.parseFieldOverrides(JSON.stringify({ v: 1, options: { rowHeight: "roomy" } }))?.options, { rowPadding: 9 });
+  assert.deepEqual(overrides.parseFieldOverrides(JSON.stringify({ v: 1, options: { rowHeight: "normal", pageFill: "lines" } }))?.options, { rowPadding: 5, pageFill: "lines" });
+  assert.equal(overrides.parseFieldOverrides(JSON.stringify({ v: 1, options: { rowHeight: "giant" } })), null);
+});
+
+test("the Complete template: created for all documents with every field on, refreshed on a second run, logged", async () => {
+  const { upsertCompleteTemplate } = await import("../../scripts/create-complete-template");
+  const F = await import("../../src/modules/document-templates/print-fields");
+  const first = upsertCompleteTemplate(businessId, adminId);
+  assert.equal(first.created, true);
+  const made = templates.getDocumentTemplate(businessId, adminId, first.id)!;
+  assert.deepEqual([made.name, made.documentTypes], ["Complete", []]);
+  for (const type of ["sales-invoice", "sales-quote", "sales-order", "sales-credit-note", "delivery-note", "purchase-order", "debit-note"]) {
+    const states = F.fieldStates(made.settings, type);
+    for (const [key, entry] of Object.entries(states)) if (entry.available) assert.ok(entry.on, `${type}: ${key}`);
+  }
+  // Someone edits it and limits it to invoices; the script puts it back.
+  templates.saveDocumentTemplateSettings(businessId, adminId, first.id, F.applyFieldChoices(made.settings, { "lines.project": false, "page.numbers": false }));
+  templates.setTemplateDocumentTypes(businessId, adminId, first.id, ["sales-invoice"]);
+  const second = upsertCompleteTemplate(businessId, adminId);
+  assert.deepEqual(second, { id: first.id, created: false });
+  const refreshed = templates.getDocumentTemplate(businessId, adminId, first.id)!;
+  assert.deepEqual(refreshed.documentTypes, []);
+  assert.equal(F.fieldStates(refreshed.settings, "sales-invoice")["lines.project"].on, true);
+  assert.equal(refreshed.settings.showPageNumbers, true);
+  assert.equal(templates.listTemplates(businessId, adminId).filter((template) => template.name === "Complete").length, 1);
+  const logged = (sqlite.prepare("SELECT summary FROM activity_logs WHERE entity_id = ? ORDER BY rowid").all(first.id) as { summary: string }[]).map((r) => r.summary);
+  assert.ok(logged.includes('PDF template "Complete" created') && logged.includes('PDF template "Complete" saved'), logged.join(" | "));
+});

@@ -116,7 +116,7 @@ export function ModernDocumentTemplate({ data, settings, variant }: { data: Docu
             {variant.showDueDate && data.dueDate && data.dueDate !== "-" && (
               <Text style={{ fontSize: fontScale.subtext, color: colors.muted, marginTop: 1 }}>{standardDueText(data)}</Text>
             )}
-            {data.references?.map((entry) => (
+            {settings.showReferences !== false && data.references?.map((entry) => (
               <Text key={entry.label} style={{ fontSize: fontScale.subtext, color: colors.muted, marginTop: 1 }}>{entry.label}: {entry.value}</Text>
             ))}
           </View>
@@ -220,7 +220,7 @@ export function ModernDocumentTemplate({ data, settings, variant }: { data: Docu
               <Text style={row.strong ? { fontWeight: "heavy", fontSize: 11, color: primaryColor } : { fontSize: 9 }}>{row.value}</Text>
             </View>
           ))}
-          {data.foreignDetail && (
+          {settings.showForeign !== false && data.foreignDetail && (
             <Text style={{ fontSize: 7.5, color: colors.muted, marginTop: 6, textAlign: "right" }}>
               {data.foreignDetail}
             </Text>

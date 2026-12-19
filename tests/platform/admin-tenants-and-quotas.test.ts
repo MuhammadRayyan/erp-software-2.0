@@ -341,9 +341,11 @@ test("Admin Control Panel, Tenant Lifecycle, Quotas & Safety Safeguards Suite", 
   });
 
   await suite.test("9. Tenant Drill-Down & Stats Verification (getTenantDetails & listTenantsWithStats)", () => {
-    const list = listTenantsWithStats();
-    // Only client accounts are listed: not the platform admin, and not sub-user Alice
-    assert.equal(list.length, 1, "List must contain exactly the client tenant (platform admin is not an account)");
+    const all = listTenantsWithStats();
+    // The platform admin's own account comes first, flagged; then the client accounts (not sub-user Alice).
+    assert.ok(all.length >= 2 && all[0].isSuperAdmin, "the platform admin's own account is listed first");
+    const list = all.filter((t) => !t.isSuperAdmin);
+    assert.equal(list.length, 1, "List must contain exactly the client tenant");
 
     const aliceInTenants = list.find((t) => t.email === "alice@acme.com");
     assert.equal(aliceInTenants, undefined, "Sub-user Alice must NOT be listed in the Account Holders directory");

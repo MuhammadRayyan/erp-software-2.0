@@ -103,6 +103,8 @@ export function getSampleData(
     "delivery-note": [{ label: "Order no.", value: "SO-2026-0012" }],
   };
   const [dueLabel, dueDate] = second[documentType] ?? [undefined, undefined];
+  // The date of supply / tax date (shown when it differs from the date) and the emirate of supply, where the type prints them.
+  const supplyDate = canPrint(documentType, "supplyDate") ? "20 Aug 2026" : undefined;
   const reason = documentType === "sales-credit-note" || documentType === "debit-note";
 
   return {
@@ -118,6 +120,9 @@ export function getSampleData(
     customerLabel: partyLabel,
     invoiceNumber: "DOC-2026-0042",
     invoiceDate: "24 Aug 2026",
+    supplyDate,
+    supplyDateLabel: supplyDate ? (taxDocument ? "Date of supply" : "Tax date") : undefined,
+    supplyEmirate: canPrint(documentType, "supplyEmirate") ? "Dubai" : undefined,
     dueDate,
     dueLabel,
     references: referenceMap[documentType],
