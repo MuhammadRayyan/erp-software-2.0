@@ -1,5 +1,4 @@
 import { type SettlementConfig } from "@/modules/settlement/settlement-service";
-import { PURCHASE_PROFORMA_SIDE, tagPaymentWithProforma } from "@/modules/proformas/proforma-engine";
 import {
   applySettlementDocumentCredit,
   createSettlementDocument,
@@ -57,7 +56,6 @@ export const supplierPaymentConfig: SettlementConfig = {
 /** Supplier payments on the shared settlement commands: purchases permissions, payment approvals and activity wording. */
 const supplierPaymentDocument: SettlementDocumentDefinition<SupplierPaymentInput, ApplySupplierPaymentCreditInput> = {
   settlement: supplierPaymentConfig,
-  afterCreate: (sqlite, id, data) => tagPaymentWithProforma(sqlite, PURCHASE_PROFORMA_SIDE, id, data.purchaseProformaId),
   module: "purchases",
   entityType: "supplier_payment",
   partyKey: "supplierId",
@@ -185,8 +183,6 @@ type SupplierPaymentDetailRecord = {
   realized_fx_amount_minor: number;
   reference: string | null;
   description: string | null;
-  /** The pro forma it was paid against, if any (for reference). */
-  purchase_proforma_id: string | null;
   document_status: "draft" | "pending_approval" | "posted" | "void";
   created_by: string;
   created_at: string;

@@ -10,7 +10,6 @@ import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { NoticeToast } from "@/components/notice-toast";
 import { getBusinessTodayIso } from "@/core/format";
-import { getSalesProforma } from "@/modules/sales-proformas/proforma-service";
 
 export default async function NewReceiptPage({
   params,
@@ -20,8 +19,6 @@ export default async function NewReceiptPage({
   searchParams: Promise<{
     invoiceId?: string;
     customerId?: string;
-    /** An advance asked for with a pro forma invoice: the receipt names it. */
-    proformaId?: string;
     bankAccountId?: string;
     amount?: string;
     date?: string;
@@ -39,21 +36,19 @@ export default async function NewReceiptPage({
     (invoice) => invoice.documentStatus === "posted" && invoice.balanceMinor > 0,
   );
   const selected = outstanding.find((invoice) => invoice.id === query.invoiceId);
-  const proforma = !selected && query.proformaId ? getSalesProforma(businessId, user.id, query.proformaId)?.proforma : undefined;
-  const asked = proforma && proforma.documentStatus === "sent" ? proforma : undefined;
   const bankAccounts = getBankAccountOptions(businessId, user.id);
   const currencySettings = getCurrencySettings(businessId, user.id);
   const currencyMinorUnits = new Map(currencySettings.currencies.map((currency) => [currency.code, currency.minor_unit]));
-  const customerId = selected?.customerId ?? asked?.customerId ?? query.customerId ?? "";
-  const currencyCode = selected?.currencyCode ?? asked?.currencyCode ?? access.business.currency;
+  const customerId = selected?.customerId ?? query.customerId ?? "";
+  const currencyCode = selected?.currencyCode ?? access.business.currency;
   const foreign = currencyCode !== access.business.currency;
   const invoiceId = selected?.id ?? "";
   const today = getBusinessTodayIso();
 
   return (
     <div className="page-container">
-      <Link href={invoiceId ? `/b/${businessId}/sales/invoices/${invoiceId}` : asked ? `/b/${businessId}/sales/proformas/${asked.id}` : `/b/${businessId}/sales/receipts`} className="mb-5 inline-flex items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground">
-        <ArrowLeft className="size-4" /> {selected?.invoiceNumber ?? asked?.proformaNumber ?? "Receipts"}
+      <Link href={invoiceId ? `/b/${businessId}/sales/invoices/${invoiceId}` : `/b/${businessId}/sales/receipts`} className="mb-5 inline-flex items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground">
+        <ArrowLeft className="size-4" /> {selected?.invoiceNumber ?? "Receipts"}
       </Link>
       <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
       <PageHeader title="Record receipt" />
@@ -89,9 +84,8 @@ export default async function NewReceiptPage({
           exchangeRateToBase: foreign ? "" : "1",
           exchangeRateDate: foreign ? "" : (query.date || today),
           exchangeRateSource: foreign ? "" : "Base",
-          reference: query.reference || asked?.reference || "",
-          description: query.description || (asked ? `Advance – ${asked.proformaNumber}` : ""),
-          salesProformaId: asked?.id ?? "",
+          reference: query.reference || "",
+          description: query.description || "",
         }}
       />
     </div>

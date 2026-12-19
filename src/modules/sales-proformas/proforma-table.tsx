@@ -7,7 +7,7 @@ import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { formatMoney, minorToDecimalString } from "@/core/format";
 import type { SalesProformaStatus } from "./proforma-service";
 
-type Extra = { asked: number; paid: number; orderId: string | null; orderNumber: string | null; invoiceId: string | null; invoiceNumber: string | null };
+type Extra = { asked: number; orderId: string | null; orderNumber: string | null; invoiceId: string | null; invoiceNumber: string | null };
 const extra = (row: { extra?: Record<string, unknown> }) => row.extra as unknown as Extra;
 
 const CONFIG: TradeDocumentTableConfig = {
@@ -38,13 +38,6 @@ const CONFIG: TradeDocumentTableConfig = {
       numeric: true,
       cell: (row) => <span className="money">{formatMoney(extra(row).asked, row.currencyCode, row.currencyMinorUnit)}</span>,
       csv: (row) => minorToDecimalString(extra(row).asked, row.currencyCode, row.currencyMinorUnit),
-    },
-    {
-      id: "paid",
-      header: "Received",
-      numeric: true,
-      cell: (row) => (extra(row).paid ? <span className="money">{formatMoney(extra(row).paid, row.currencyCode, row.currencyMinorUnit)}</span> : "—"),
-      csv: (row) => minorToDecimalString(extra(row).paid, row.currencyCode, row.currencyMinorUnit),
     },
     {
       id: "order",
@@ -78,7 +71,6 @@ export function SalesProformaTable({
     expected_date: string | null;
     total_minor: number;
     request_total_minor: number;
-    paid_minor: number;
     currency_code: string;
     currency_minor_unit: number;
     documentStatus: SalesProformaStatus;
@@ -108,7 +100,6 @@ export function SalesProformaTable({
         projectNames: proforma.projectNames,
         extra: {
           asked: proforma.request_total_minor,
-          paid: proforma.paid_minor,
           orderId: proforma.sales_order_id,
           orderNumber: proforma.order_number,
           invoiceId: proforma.sales_invoice_id,

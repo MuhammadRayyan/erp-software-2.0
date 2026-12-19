@@ -28,7 +28,6 @@ export type ProjectSummaryFigures = {
   toInvoiceMinor: number;
   outstandingMinor: number;
   collectedMinor: number;
-  advancesMinor: number;
   committedMinor: number;
   toPayMinor: number;
   paidMinor: number;
@@ -51,7 +50,6 @@ export function buildProjectSummaryCards(
     { id: "to-invoice", label: "To invoice", valueMinor: figures.toInvoiceMinor, note: null, hidden: false, area: "sales" },
     { id: "outstanding", label: "Outstanding", valueMinor: figures.outstandingMinor, note: "incl. VAT", hidden: false, area: "sales" },
     { id: "collected", label: "Collected", valueMinor: figures.collectedMinor, note: "incl. VAT", hidden: true, area: "sales" },
-    { id: "advances", label: "Advances received", valueMinor: figures.advancesMinor, note: "incl. VAT", hidden: true, area: "sales" },
     { id: "committed", label: "Committed", valueMinor: figures.committedMinor, note: null, hidden: false, area: "purchases" },
     { id: "to-pay", label: "To pay", valueMinor: figures.toPayMinor, note: "incl. VAT", hidden: true, area: "purchases" },
     { id: "paid", label: "Paid", valueMinor: figures.paidMinor, note: "incl. VAT", hidden: true, area: "purchases" },

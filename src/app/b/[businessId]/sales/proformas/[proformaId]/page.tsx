@@ -6,19 +6,15 @@ import { NoticeToast } from "@/components/notice-toast";
 import { StatusBadge } from "@/components/status-badge";
 import { requireModule } from "@/core/permissions/require-module";
 import { formatDate, formatMoney } from "@/core/format";
-import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { buildDocumentEmailContext, buildDocumentEmailDefaults } from "@/modules/email/email-defaults";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 import { proformaRequestLabel } from "@/modules/proformas/proforma-math";
 import { getSalesProforma, proformaInvoiceChoice, salesProformaInvoicingBasis } from "@/modules/sales-proformas/proforma-service";
 import { SalesProformaViewActions } from "@/modules/sales-proformas/proforma-view-actions";
-import { proformaFlowSteps, proformaSettlementLabel } from "@/modules/proformas/proforma-flow";
-import { getInvoice } from "@/modules/sales-invoices/invoice-service";
+import { proformaFlowSteps } from "@/modules/proformas/proforma-flow";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import { DetailsSection, DocumentDetails } from "@/components/documents/document-details";
-import { RelatedDocuments } from "@/components/documents/related-documents";
-import { settlementFlowStep } from "@/components/documents/flow-steps";
 
 export default async function SalesProformaViewPage({
   params,
@@ -39,27 +35,11 @@ export default async function SalesProformaViewPage({
   const basis = salesProformaInvoicingBasis(businessId, user.id, record);
   const choice = proformaInvoiceChoice(proforma);
   const askedLabel = proformaRequestLabel({ mode: proforma.requestMode, value: proforma.requestValue });
-  const stillToReceive = Math.max(0, proforma.requestTotalMinor - links.paidMinor);
-  const advanceHref = `${b}/sales/receipts/new?customerId=${customer.id}&proformaId=${proforma.id}${stillToReceive > 0 ? `&amount=${minorToCurrencyInput(stillToReceive, record.currencyMinorUnit)}` : ""}`;
-  const invoice = links.invoice ? getInvoice(businessId, user.id, links.invoice.id) : null;
   const flowSteps = proformaFlowSteps({
     businessId,
     side: "sales",
     proforma: { number: proforma.proformaNumber, status: proforma.documentStatus },
     links,
-    settlement: invoice
-      ? settlementFlowStep({
-          key: "settlement",
-          label: proformaSettlementLabel("sales"),
-          documentStatus: invoice.invoice.documentStatus,
-          paymentStatus: invoice.paymentStatus,
-          totalMinor: invoice.invoice.totalMinor,
-          balanceMinor: invoice.balanceMinor,
-          goods: access.modules.includes("inventory") && invoice.lines.some((line) => line.itemId)
-            ? { done: invoice.lines.every((line) => !line.itemId || line.remainingToDeliverMicros === 0), doneLabel: "Delivered" }
-            : null,
-        })
-      : null,
   });
   const emailContext = buildDocumentEmailContext(
     access.business.name,
@@ -86,12 +66,8 @@ export default async function SalesProformaViewPage({
             Date: {formatDate(proforma.proformaDate)}{proforma.expiryDate ? ` · Valid until: ${formatDate(proforma.expiryDate)}` : ""} · Not a tax invoice
           </p>
           <p className="money mt-3 text-xl font-semibold">{formatMoney(proforma.requestTotalMinor, currency)}</p>
-          {(proforma.requestMode !== "full" || links.paidMinor > 0) && (
-            <p className="mt-1 text-sm text-muted-foreground">
-              {proforma.requestMode !== "full" && <>{askedLabel} of <span className="money">{formatMoney(proforma.totalMinor, currency)}</span></>}
-              {proforma.requestMode !== "full" && links.paidMinor > 0 && " · "}
-              {links.paidMinor > 0 && <>Received <span className="money">{formatMoney(links.paidMinor, currency)}</span></>}
-            </p>
+          {proforma.requestMode !== "full" && (
+            <p className="mt-1 text-sm text-muted-foreground">{askedLabel} of <span className="money">{formatMoney(proforma.totalMinor, currency)}</span></p>
           )}
         </>}
       >
@@ -103,7 +79,6 @@ export default async function SalesProformaViewPage({
           emailDefaults={emailDefaults}
           autoOpenEmail={composeEmail === "1"}
           linkedInvoice={links.invoice ? { id: links.invoice.id, number: links.invoice.number } : undefined}
-          advanceHref={advanceHref}
           invoicing={{
             noun: basis.noun,
             currencyCode: currency,
@@ -126,21 +101,11 @@ export default async function SalesProformaViewPage({
       >
         <DocumentDetails flow={flowSteps}>
           <DetailsSection title="Amounts">
-            <dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
+            <dl className="grid gap-4 text-sm sm:grid-cols-2">
               <div><dt className="text-xs text-muted-foreground">Full value</dt><dd className="money mt-1">{formatMoney(proforma.totalMinor, currency)}</dd></div>
               <div><dt className="text-xs text-muted-foreground">Amount asked for{proforma.requestMode !== "full" ? ` (${askedLabel})` : ""}</dt><dd className="money mt-1 font-semibold">{formatMoney(proforma.requestTotalMinor, currency)}</dd><dd className="text-xs text-muted-foreground">VAT <span className="money">{formatMoney(proforma.requestTaxMinor, currency)}</span></dd></div>
-              <div><dt className="text-xs text-muted-foreground">Received</dt><dd className="money mt-1">{formatMoney(links.paidMinor, currency)}</dd></div>
-              <div><dt className="text-xs text-muted-foreground">Still to receive</dt><dd className="money mt-1">{formatMoney(stillToReceive, currency)}</dd></div>
             </dl>
           </DetailsSection>
-          <RelatedDocuments
-            title="Receipts"
-            numberLabel="Receipt"
-            basePath={`${b}/sales/receipts`}
-            rows={links.payments.map((payment) => ({ id: payment.id, number: payment.number, date: payment.date, status: payment.status, amountMinor: payment.amountMinor }))}
-            columns={["status", "amount"]}
-            currency={currency}
-          />
         </DocumentDetails>
       </DocumentViewLayout>
     </div>

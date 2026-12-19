@@ -437,6 +437,11 @@ export const businessMigrations = [
     name: "chart_of_accounts_groups",
     up: migrateAccountGroups,
   },
+  {
+    version: 83,
+    name: "proformas_unlinked_from_payments",
+    up: migrateProformasUnlinkedFromPayments,
+  },
   // New migrations go here.
 ] satisfies readonly SqliteMigration[];
 
@@ -462,6 +467,19 @@ export function migrateAttachmentsToRevisionFamilies(sqlite: Database.Database) 
         AND document_id IN (SELECT id FROM ${table} WHERE ${rootColumn} IS NOT NULL AND ${rootColumn} <> id)
     `).run(documentType);
   }
+}
+
+/**
+ * v83: a pro forma is just a document, linked to nothing that counts (owner
+ * rule 2026-12-19). Receipts and supplier payments that were recorded against
+ * one let go of it; they stay as they are otherwise (amount, allocations,
+ * postings), so no ledger figure changes. The columns stay, unused. Receipts
+ * and supplier payments only: no invoice or credit note row is touched, so the
+ * e-invoice locks do not apply. Runs again harmlessly.
+ */
+export function migrateProformasUnlinkedFromPayments(sqlite: Database.Database) {
+  sqlite.prepare("UPDATE receipts SET sales_proforma_id = NULL WHERE sales_proforma_id IS NOT NULL").run();
+  sqlite.prepare("UPDATE supplier_payments SET purchase_proforma_id = NULL WHERE purchase_proforma_id IS NOT NULL").run();
 }
 
 /** Seeded accounts whose names carried a number code before v82: [id, old name, new name]. */

@@ -14,8 +14,6 @@ import type { FlowStep } from "@/components/documents/document-flow-stepper";
 import { DocumentDetails } from "@/components/documents/document-details";
 import { DetailsLinks, SettlementAllocations, SettlementBanking } from "@/components/documents/document-details-sections";
 import { hasActionPermission } from "@/core/permissions/permissions";
-import { LinkedProformas } from "@/modules/proformas/linked-proformas";
-import { getPurchaseProforma } from "@/modules/purchase-proformas/proforma-service";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 import { getLatestApprovalForEntity } from "@/modules/approvals/approval-service";
@@ -47,7 +45,6 @@ export default async function SupplierPaymentViewPage({
   const journals = canViewAccounting ? record.journals : [];
   const primaryJournal = journals.find((j) => j.source_type === "supplier_payment") ?? journals[0];
   // The pro forma this was paid against, if any: shown for reference only.
-  const proforma = payment.purchase_proforma_id ? getPurchaseProforma(businessId, user.id, payment.purchase_proforma_id)?.proforma : undefined;
 
   const cheque = findChequeForSettlement(businessId, user.id, "supplier_payment", paymentId);
   const flowSteps: FlowStep[] = [
@@ -164,13 +161,6 @@ export default async function SupplierPaymentViewPage({
               currencyCode={String(payment.currency_code)}
               baseCurrencyCode={access.business.currency}
               rows={record.allocations.map((allocation) => ({ id: allocation.id, invoiceId: allocation.invoice_id, invoiceNumber: allocation.internal_number, amountMinor: allocation.amount_minor, baseAmountMinor: allocation.base_carrying_amount_released }))}
-            />
-          )}
-          {proforma && (
-            <LinkedProformas
-              businessId={businessId}
-              side="purchases"
-              rows={[{ id: proforma.id, proforma_number: proforma.proformaNumber, proforma_date: proforma.proformaDate, document_status: proforma.documentStatus, request_mode: proforma.requestMode, request_value: proforma.requestValue, request_total_minor: proforma.requestTotalMinor, currency_code: proforma.currencyCode }]}
             />
           )}
           <SettlementBanking businessId={businessId} status={status} banking={banking} canOpenBankAccount={canViewBanking} />

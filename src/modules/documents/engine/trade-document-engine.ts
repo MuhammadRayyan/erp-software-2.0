@@ -168,8 +168,6 @@ export type TradeDocumentConfig = {
    * every revision in the family, inside the delete transaction.
    */
   referencedBy?: (sqlite: Sqlite, documentId: string) => string | null;
-  /** Detaches references that don't keep a cancelled document (pro formas: void receipts). */
-  detachOnDelete?: (sqlite: Sqlite, documentId: string) => void;
   /** A document closed by hand can be reopened (orders). */
   reopenable?: boolean;
 };
@@ -716,10 +714,7 @@ export function deleteTradeDocument(config: TradeDocumentConfig, businessId: str
         const reference = config.referencedBy?.(sqlite, id);
         if (reference) throw new Error(`${label(config)} ${number} is referred to by ${reference}, so it can't be deleted.`);
       }
-      for (const id of ids) {
-        releaseFollowers(sqlite, config, id);
-        config.detachOnDelete?.(sqlite, id);
-      }
+      for (const id of ids) releaseFollowers(sqlite, config, id);
       for (const id of ids) filesToRemove.push(...removeDocumentRow(sqlite, config, id));
     } else if (status !== "draft") {
       throw new Error(`Only a draft or cancelled ${config.label} can be deleted.`);
@@ -727,7 +722,6 @@ export function deleteTradeDocument(config: TradeDocumentConfig, businessId: str
       const reference = config.referencedBy?.(sqlite, documentId);
       if (reference) throw new Error(`${label(config)} ${number} is referred to by ${reference}, so it can't be deleted.`);
       releaseFollowers(sqlite, config, documentId);
-      config.detachOnDelete?.(sqlite, documentId);
       filesToRemove.push(...removeDocumentRow(sqlite, config, documentId));
     } else {
       const restoredId = deleteDraftRevision(sqlite, config.revision, documentId, (restoredId) => {

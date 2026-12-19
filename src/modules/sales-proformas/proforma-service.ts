@@ -21,7 +21,6 @@ import {
   linkProformaToInvoice,
   listProformasFor,
   proformaLinks,
-  proformaDeleteRules,
   proformaOwnAmounts,
   proformaRequestHeader,
   SALES_PROFORMA_SIDE,
@@ -74,7 +73,6 @@ export const salesProformaDocument: TradeDocumentConfig = {
   activity: { saveIssueVerb: "Issued", issueVerb: "Issued", closeVerb: "Marked as invoiced", revisionSource: "pro forma invoice", revisionSourceIdKey: "sourceQuoteId" },
   revision: { headerTable: "sales_proformas", lineTable: "sales_proforma_lines", headerIdColumn: "id", lineHeaderIdColumn: "proforma_id", documentNumberColumn: "proforma_number" },
   withoutRevisions: true,
-  ...proformaDeleteRules(SALES_PROFORMA_SIDE),
   extraHeader: (data) => ({
     subject: text(data.subject),
     sales_order_id: text(data.salesOrderId),
@@ -92,7 +90,6 @@ export function listSalesProformas(businessId: string, userId: string, filters?:
       p.proforma_date AS date, p.expiry_date AS expected_date, p.document_status AS documentStatus,
       so.order_number, si.invoice_number,
       (SELECT GROUP_CONCAT(DISTINCT COALESCE(l.project_id, p.project_id)) FROM sales_proforma_lines l WHERE l.proforma_id = p.id) AS project_ids,
-      COALESCE((SELECT SUM(r.amount_minor) FROM receipts r WHERE r.sales_proforma_id = p.id AND r.document_status = 'posted' AND r.currency_code = p.currency_code), 0) AS paid_minor,
       cur.minor_unit AS currency_minor_unit
     FROM sales_proformas p INNER JOIN customers c ON c.id = p.customer_id
     INNER JOIN currencies cur ON cur.code = p.currency_code
@@ -102,7 +99,7 @@ export function listSalesProformas(businessId: string, userId: string, filters?:
     ORDER BY p.proforma_date DESC, p.created_at DESC`).all(...params) as {
       id: string; proforma_number: string; customer_id: string; customer_name: string; date: string; expected_date: string | null;
       reference: string | null; documentStatus: SalesProformaStatus; request_mode: string; request_value: string;
-      request_total_minor: number; subtotal_minor: number; tax_minor: number; total_minor: number; paid_minor: number;
+      request_total_minor: number; subtotal_minor: number; tax_minor: number; total_minor: number;
       currency_code: string; currency_minor_unit: number; order_number: string | null; invoice_number: string | null;
       sales_order_id: string | null; sales_invoice_id: string | null; project_id: string | null; project_ids: string | null;
     }[];
@@ -123,7 +120,7 @@ export function getSalesProforma(businessId: string, userId: string, proformaId:
     project: proforma.projectId ? lookups.projectById.get(proforma.projectId) ?? null : null,
     lines: lines.map((line) => decoratePricedLine(line, lookups, { headerProjectId: proforma.projectId, customFields })),
     links: proformaLinks(context.sqlite, SALES_PROFORMA_SIDE, {
-      id: proforma.id, orderId: proforma.salesOrderId, quoteId: proforma.salesQuoteId, invoiceId: proforma.salesInvoiceId, currencyCode: proforma.currencyCode,
+      orderId: proforma.salesOrderId, quoteId: proforma.salesQuoteId, invoiceId: proforma.salesInvoiceId,
     }),
     currencyMinorUnit: documentCurrencyMinorUnit(context.sqlite, proforma.currencyCode),
   };

@@ -18,8 +18,6 @@ export const receiptInputSchema = z
     reference: z.string().trim().max(100).optional().default(""),
     description: z.string().trim().max(300).optional().default(""),
     allocations: z.array(receiptAllocationInputSchema).optional().default([]),
-    /** The pro forma invoice this money was asked for with (an advance; for finding it). */
-    salesProformaId: z.union([z.literal(""), z.string().uuid()]).optional().default(""),
   })
   .transform((data) => {
     let allocations = data.allocations ? [...data.allocations] : [];

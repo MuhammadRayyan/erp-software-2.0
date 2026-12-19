@@ -69,7 +69,7 @@ export function SupplierPaymentForm({
         const { singleDocumentId, ...fields } = settlementPayloadFields(payload);
         const result = await createSupplierPaymentAction(
           businessId,
-          { ...fields, supplierId: payload.counterpartyId, purchaseInvoiceId: singleDocumentId, invoiceId: singleDocumentId, purchaseProformaId: initial.purchaseProformaId ?? "" },
+          { ...fields, supplierId: payload.counterpartyId, purchaseInvoiceId: singleDocumentId, invoiceId: singleDocumentId },
           afterSave,
         );
         return result ?? {};
