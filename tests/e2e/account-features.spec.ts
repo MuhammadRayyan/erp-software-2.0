@@ -250,9 +250,10 @@ test.describe("Platform admin: accounts and features", () => {
       await expect(page.locator("iframe[title='Document']")).toBeVisible();
       await expect(page.getByRole("dialog")).toHaveCount(0);
 
-      await page.goto(`/b/${businessId}/settings`);
-      await expect(page.getByRole("link", { name: "Business profile", exact: true })).toBeVisible();
-      await expect(emailSetting).toHaveCount(0);
+      // Email stays in Settings for its Sent emails history: the page shows only that (no tab bar).
+      await page.goto(`/b/${businessId}/settings/email`);
+      await expect(page.getByText("No sent emails yet")).toBeVisible();
+      for (const name of ["Connection", "Style & signature", "Templates", "Sent emails"]) await expect(page.getByRole("tab", { name })).toHaveCount(0);
     } finally {
       await openFeaturesTab(page, ownerId);
       await setFeatures(page, { "Email documents": true, "Print fields on each document": true });
