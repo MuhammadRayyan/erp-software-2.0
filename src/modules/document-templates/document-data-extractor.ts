@@ -914,14 +914,14 @@ export function buildDocumentTemplateData(
     resolvedCompanyAddress = snapshotSellerAddress;
     resolvedSellerTrn = snapshotSellerTrn;
   }
-  // A tax invoice that advances were applied to (money received on or before its date, or
-  // against a pro forma): they are deducted under the total and the balance is shown.
+  // A tax invoice that advances were applied to (money received on or before its date): they
+  // are deducted under the total and the balance is shown.
   if (documentType === "sales-invoice") {
     const advance = getBusinessDb(businessId, userId).sqlite.prepare(`SELECT COALESCE(SUM(ra.amount_minor), 0) AS amount
       FROM receipt_allocations ra
       INNER JOIN receipts r ON r.id = ra.receipt_id AND r.document_status = 'posted'
       INNER JOIN sales_invoices si ON si.id = ra.sales_invoice_id
-      WHERE ra.sales_invoice_id = ? AND (r.date <= si.invoice_date OR r.sales_proforma_id IS NOT NULL)`).get(documentId) as { amount: number };
+      WHERE ra.sales_invoice_id = ? AND r.date <= si.invoice_date`).get(documentId) as { amount: number };
     if (advance.amount > 0) {
       extraTotals = [
         { label: "Less: advance received", value: `-${formatMoney(advance.amount, currency)}` },

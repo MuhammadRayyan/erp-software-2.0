@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback } from "react";
-import { CheckCircle2, FileClock, ReceiptText, Truck } from "lucide-react";
+import { CheckCircle2, FileClock, Truck } from "lucide-react";
 import Link from "@/components/ui/link";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
@@ -25,7 +25,7 @@ import { ConvertOrderDialog } from "@/components/documents/convert-order-dialog"
 import type { AmountBreakdown } from "@/modules/documents/engine/order-invoicing-math";
 
 export function SalesOrderViewActions({
-  businessId, orderId, orderNumber, documentStatus, closedByHand, inventoryEnabled, hasDeliverableItems, emailDefaults, linkedInvoice, invoicing,
+  businessId, orderId, orderNumber, documentStatus, closedByHand, inventoryEnabled, hasDeliverableItems, emailDefaults, invoicing,
 }: {
   businessId: string;
   orderId: string;
@@ -37,7 +37,6 @@ export function SalesOrderViewActions({
   hasDeliverableItems: boolean;
   emailDefaults: DocumentEmailDefaults;
   /** Shown only when the order has exactly one invoice; with more, the page lists them. */
-  linkedInvoice?: { id: string; invoice_number: string };
   /** Net of VAT, in the order's currency. */
   invoicing: { currencyCode: string; minorUnit: number; amountsIncludeTax: boolean; amounts: { ordered: AmountBreakdown; invoiced: AmountBreakdown; inDraft: AmountBreakdown; remaining: AmountBreakdown }; hasInvoices: boolean };
 }) {
@@ -124,7 +123,6 @@ export function SalesOrderViewActions({
           {(status === "active" || status === "completed") && canCreate && <ConvertOrderDialog currencyCode={invoicing.currencyCode} minorUnit={invoicing.minorUnit} amountsIncludeTax={invoicing.amountsIncludeTax} amounts={invoicing.amounts} preview={previewInvoice} create={createInvoice} successMessage="Sales invoice created" />}
         </>
       ) : undefined}
-      linked={linkedInvoice ? { href: `${b}/sales/invoices/${linkedInvoice.id}`, label: `Invoice: ${linkedInvoice.invoice_number}`, icon: ReceiptText } : undefined}
     />
   );
 }

@@ -6,7 +6,6 @@ import {
   FileText,
   FolderKanban,
   LayoutDashboard,
-  Mail,
   ReceiptText,
   Scale,
   Settings,
@@ -68,7 +67,6 @@ export const primaryNav: { label?: string; items: NavItem[] }[] = [
       { label: "Sales credit notes", path: "/sales/credit-notes", icon: ReceiptText, module: "sales" },
       { label: "E-invoicing", path: "/einvoicing", icon: FileCode2, module: "einvoicing" },
       { label: "Delivery notes", path: "/sales/delivery-notes", icon: Truck, module: "inventory" },
-      { label: "Sent emails", path: "/emails", icon: Mail, modules: ["sales", "purchases"] as const },
     ],
   },
   {

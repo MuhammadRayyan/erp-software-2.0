@@ -27,7 +27,6 @@ import {
 const CUSTOMER_DOCUMENTS = [
   { table: "sales_quotes", lines: "sales_quote_lines", parent: "quote_id" },
   { table: "sales_orders", lines: "sales_order_lines", parent: "order_id" },
-  { table: "sales_proformas", lines: "sales_proforma_lines", parent: "proforma_id" },
   { table: "sales_invoices", lines: "sales_invoice_lines", parent: "invoice_id" },
   { table: "sales_credit_notes", lines: "sales_credit_note_lines", parent: "credit_note_id" },
   { table: "delivery_notes", lines: "delivery_note_lines", parent: "delivery_note_id" },
@@ -40,19 +39,29 @@ const PROJECT_CUSTOMER_DOCUMENTS_SQL = CUSTOMER_DOCUMENTS.map(({ table, lines, p
 ).join("\n  UNION ALL");
 
 /**
- * Every table that refers to a project, other than its client list (deleted
- * with it). A project used by any of them, or with notes or files, is kept.
+ * Pro formas (and their lines) name a project only as a label: they count for
+ * nothing on it and never keep it from being deleted. Deleting the project
+ * clears their project instead (owner rule 2026-12-19: a pro forma is linked
+ * to nothing).
+ */
+export const PROJECT_LABEL_TABLES = [
+  "sales_proformas", "sales_proforma_lines",
+  "purchase_proformas", "purchase_proforma_lines",
+] as const;
+
+/**
+ * Every other table that refers to a project, apart from its client list
+ * (deleted with it). A project used by any of them, or with notes or files,
+ * is kept.
  */
 export const PROJECT_REFERENCE_TABLES = [
   "sales_quotes", "sales_quote_lines",
   "sales_orders", "sales_order_lines",
-  "sales_proformas", "sales_proforma_lines",
   "sales_invoices", "sales_invoice_lines",
   "sales_credit_notes", "sales_credit_note_lines",
   "delivery_notes", "delivery_note_lines",
   "purchase_quotes", "purchase_quote_lines",
   "purchase_orders", "purchase_order_lines",
-  "purchase_proformas", "purchase_proforma_lines",
   "purchase_invoices", "purchase_invoice_lines",
   "debit_notes", "debit_note_lines",
   "goods_receipts", "goods_receipt_lines",
@@ -563,7 +572,10 @@ export function deleteProject(businessId: string, userId: string, projectId: str
     ) LIMIT 1
   `).get({ projectId });
   if (linked) throw new Error("Cannot delete this project because it has related documents or activity.");
-  sqlite.prepare("DELETE FROM projects WHERE id = ?").run(projectId);
+  sqlite.transaction(() => {
+    for (const table of PROJECT_LABEL_TABLES) sqlite.prepare(`UPDATE ${table} SET project_id = NULL WHERE project_id = ?`).run(projectId);
+    sqlite.prepare("DELETE FROM projects WHERE id = ?").run(projectId);
+  }).immediate();
 
   try {
     recordActivity(businessId, {

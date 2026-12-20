@@ -763,7 +763,7 @@ export const receipts = sqliteTable(
     documentStatus: text("document_status", { enum: ["draft", "pending_approval", "posted", "void"] })
       .notNull()
       .default("posted"),
-    /** The pro forma invoice this money was asked for with (an advance; for finding it, no effect on the accounts). */
+    /** Unused since v83 (always null): a receipt is never linked to a pro forma. The column and its index stay. */
     salesProformaId: text("sales_proforma_id").references((): AnySQLiteColumn => salesProformas.id),
     createdBy: text("created_by").notNull(),
     createdAt: text("created_at").notNull(),
@@ -1066,7 +1066,7 @@ export const supplierPayments = sqliteTable(
   
     /** Draft reference held before posting (D1). */
     draftNumber: text("draft_number"),
-    /** The supplier's pro forma invoice this payment was made against (an advance; for finding it, no effect on the accounts). */
+    /** Unused since v83 (always null): a supplier payment is never linked to a pro forma. The column and its index stay. */
     purchaseProformaId: text("purchase_proforma_id").references((): AnySQLiteColumn => purchaseProformas.id),
   },
   (table) => [

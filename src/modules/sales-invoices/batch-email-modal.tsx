@@ -58,7 +58,7 @@ export function BatchEmailModal({
     const toastId = toast.loading(`Sending ${count} ${plural(count)}…`);
     batchSendDocumentEmailsAction(businessId, "sales-invoice", ids, { customNote: note, attachPdf })
       .then((result) => {
-        const sentEmails = { label: "Sent emails", onClick: () => router.push(`/b/${businessId}/emails`) };
+        const sentEmails = { label: "Sent emails", onClick: () => router.push(`/b/${businessId}/settings/email?tab=sent-emails`) };
         if (result.failedCount === 0 && result.skippedCount === 0) {
           toast.success(`${result.sentCount} ${plural(result.sentCount)} sent`, { id: toastId, action: sentEmails });
         } else if (result.sentCount > 0) {

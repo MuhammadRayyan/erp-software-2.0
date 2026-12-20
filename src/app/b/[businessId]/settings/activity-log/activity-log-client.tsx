@@ -167,7 +167,7 @@ function getEntityLink(businessId: string, entityType: string, entityId: string 
       return `/b/${businessId}/banking/pdcs`;
     case "email":
     case "email_dispatch":
-      return `/b/${businessId}/emails`;
+      return `/b/${businessId}/settings/email?tab=sent-emails`;
     case "project":
       return `/b/${businessId}/projects/${entityId}`;
     case "account":

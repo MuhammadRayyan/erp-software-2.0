@@ -7,19 +7,20 @@ import { proformaRequestAmounts, type ProformaRequestMode } from "./proforma-mat
 /**
  * Rules shared by sales pro forma invoices and supplier pro formas (v77).
  *
- * A pro forma asks for money before the tax invoice. It is never posted and
- * changes nothing in the accounts. It is a document in between, never locked
- * or tied to what comes after it (owner decision 2026-12-18): issued, it stays
- * "sent" until cancelled. Its links are for reference only:
+ * A pro forma is just a document (owner rule 2026-12-19): it asks for money
+ * before the tax invoice but is never posted and is linked to nothing that
+ * counts. No receipt or supplier payment is ever recorded against it (an
+ * advance gets a real tax invoice, and the receipt is against that invoice;
+ * v83 untagged the receipts and payments that named one), and no project
+ * figure, ledger total or report reads it. It is never locked or tied to what
+ * comes after it: issued, it stays "sent" until cancelled. Its links are
+ * related information only:
  *  - an order or quote it was made for (never counted towards the order's
  *    invoicing, never changes the order's or quote's status; deleting that
  *    draft order or quote just clears the link);
  *  - the invoice it was last copied to ("copied to", shown on both pages; the
  *    invoice itself belongs to the order, never to the pro forma; voiding or
- *    crediting it changes nothing here, deleting it clears the link);
- *  - the receipts (supplier payments) that name it: ordinary advances, applied
- *    to the invoice later like any other credit (deleting the pro forma just
- *    untags them).
+ *    crediting it changes nothing here, deleting it clears the link).
  */
 
 type Sqlite = Database.Database;
@@ -37,7 +38,6 @@ export type ProformaSide = {
   order: { table: "sales_orders" | "purchase_orders"; column: "sales_order_id" | "purchase_order_id"; statusColumn: "document_status" | "status"; label: string; live: readonly string[] };
   quote: { table: "sales_quotes" | "purchase_quotes"; column: "sales_quote_id" | "purchase_quote_id"; label: string };
   invoice: { table: "sales_invoices" | "purchase_invoices"; column: "sales_invoice_id" | "purchase_invoice_id"; numberColumn: "invoice_number" | "internal_number"; label: string };
-  payment: { table: "receipts" | "supplier_payments"; column: "sales_proforma_id" | "purchase_proforma_id"; numberColumn: "receipt_number" | "payment_number" };
   /** Purchases: reverse-charge lines are self-assessed. */
   selfAssessable: boolean;
 };
@@ -53,7 +53,6 @@ export const SALES_PROFORMA_SIDE: ProformaSide = {
   order: { table: "sales_orders", column: "sales_order_id", statusColumn: "document_status", label: "sales order", live: ["active", "completed"] },
   quote: { table: "sales_quotes", column: "sales_quote_id", label: "sales quote" },
   invoice: { table: "sales_invoices", column: "sales_invoice_id", numberColumn: "invoice_number", label: "invoice" },
-  payment: { table: "receipts", column: "sales_proforma_id", numberColumn: "receipt_number" },
   selfAssessable: false,
 };
 
@@ -68,21 +67,10 @@ export const PURCHASE_PROFORMA_SIDE: ProformaSide = {
   order: { table: "purchase_orders", column: "purchase_order_id", statusColumn: "status", label: "purchase order", live: ["issued", "closed"] },
   quote: { table: "purchase_quotes", column: "purchase_quote_id", label: "purchase quote" },
   invoice: { table: "purchase_invoices", column: "purchase_invoice_id", numberColumn: "internal_number", label: "purchase invoice" },
-  payment: { table: "supplier_payments", column: "purchase_proforma_id", numberColumn: "payment_number" },
   selfAssessable: true,
 };
 
 const DEAD = ["cancelled", "superseded"];
-
-/** Deleting a pro forma (draft or cancelled): the receipts (supplier payments) that name it just let go of it. */
-export function proformaDeleteRules(side: ProformaSide) {
-  const { table, column } = side.payment;
-  return {
-    detachOnDelete(sqlite: Sqlite, proformaId: string) {
-      sqlite.prepare(`UPDATE ${table} SET ${column} = NULL WHERE ${column} = ?`).run(proformaId);
-    },
-  };
-}
 
 /**
  * The order and quote a pro forma names must be the same customer's
@@ -160,13 +148,9 @@ export type ProformaLinks = {
   order: { id: string; number: string; status: string } | null;
   quote: { id: string; number: string; status: string } | null;
   invoice: { id: string; number: string; status: string } | null;
-  /** Receipts (supplier payments) that name the pro forma, oldest first. */
-  payments: { id: string; number: string; date: string; status: string; amountMinor: number; currencyCode: string }[];
-  /** Posted payments in the pro forma's currency. */
-  paidMinor: number;
 };
 
-export function proformaLinks(sqlite: Sqlite, side: ProformaSide, header: { id: string; orderId: string | null; quoteId: string | null; invoiceId: string | null; currencyCode: string }): ProformaLinks {
+export function proformaLinks(sqlite: Sqlite, side: ProformaSide, header: { orderId: string | null; quoteId: string | null; invoiceId: string | null }): ProformaLinks {
   const order = header.orderId
     ? (sqlite.prepare(`SELECT id, order_number AS number, ${side.order.statusColumn} AS status FROM ${side.order.table} WHERE id = ?`).get(header.orderId) as ProformaLinks["order"] | undefined) ?? null
     : null;
@@ -176,10 +160,7 @@ export function proformaLinks(sqlite: Sqlite, side: ProformaSide, header: { id: 
   const invoice = header.invoiceId
     ? (sqlite.prepare(`SELECT id, ${side.invoice.numberColumn} AS number, document_status AS status FROM ${side.invoice.table} WHERE id = ?`).get(header.invoiceId) as ProformaLinks["invoice"] | undefined) ?? null
     : null;
-  const payments = (sqlite.prepare(`SELECT id, ${side.payment.numberColumn} AS number, date, document_status AS status, amount_minor AS amountMinor, currency_code AS currencyCode
-      FROM ${side.payment.table} WHERE ${side.payment.column} = ? AND document_status <> 'void' ORDER BY date, created_at`).all(header.id)) as ProformaLinks["payments"];
-  const paidMinor = payments.filter((payment) => payment.status === "posted" && payment.currencyCode === header.currencyCode).reduce((sum, payment) => sum + payment.amountMinor, 0);
-  return { order, quote, invoice, payments, paidMinor };
+  return { order, quote, invoice };
 }
 
 /** Pro formas made for an order or a quote, or copied to an invoice (shown there for reference), oldest first. */
@@ -214,18 +195,6 @@ export function linkProformaToInvoice(sqlite: Sqlite, side: ProformaSide, profor
 export function unlinkProformasOfInvoice(sqlite: Sqlite, side: ProformaSide, invoiceId: string) {
   sqlite.prepare(`UPDATE ${side.table} SET ${side.invoice.column} = NULL, updated_at = ? WHERE ${side.invoice.column} = ?`)
     .run(new Date().toISOString(), invoiceId);
-}
-
-/**
- * A receipt (supplier payment) recorded against a pro forma names it, when it
- * is the same party's and in the same currency; otherwise it is left plain.
- */
-export function tagPaymentWithProforma(sqlite: Sqlite, side: ProformaSide, paymentId: string, proformaId: unknown) {
-  if (typeof proformaId !== "string" || !proformaId) return;
-  const ok = sqlite.prepare(`SELECT 1 FROM ${side.table} p INNER JOIN ${side.payment.table} pay ON pay.id = ?
-      WHERE p.id = ? AND p.${side.party.column} = pay.${side.party.column} AND p.currency_code = pay.currency_code AND p.document_status = 'sent'`).get(paymentId, proformaId);
-  if (!ok) throw new Error("That pro forma is not this party's, is in another currency, or is not issued.");
-  sqlite.prepare(`UPDATE ${side.payment.table} SET ${side.payment.column} = ? WHERE id = ?`).run(proformaId, paymentId);
 }
 
 function capitalize(text: string) {

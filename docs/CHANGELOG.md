@@ -4,6 +4,15 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## 2026-12-19 (Pro formas are not linked to receipts, payments or projects; business schema v83)
+
+- **A pro forma is just a document** (sales and supplier; owner rule 2026-12-19). No receipt or supplier payment is recorded against it: when an advance is received, issue a tax invoice for it (also for e-invoicing) and record the receipt against that invoice. Copy from and to a pro forma, and the links to its order, quote and the invoice it was copied to, stay as related information; it has no effect on the ledger, projects or reports.
+- **Pro forma page**: *Record receipt* / *Record payment* are gone from the menu; the header and the *Amounts* card no longer show *Received* / *Paid* or *Still to receive* / *Still to pay*; the receipts (payments) list and the flow bar's *Payment & delivery* step are gone (the flow ends at the invoice it was copied to). The list's *Received* / *Paid* column and its CSV column are gone. Cancelling no longer mentions receipts.
+- **Receipts and supplier payments** no longer show a *Pro forma invoices* card, and *Record receipt* / *Record supplier payment* no longer take a pro forma from the link.
+- **Projects**: the *Advances received* summary card is gone (it counted receipts recorded against the project's pro formas). A receipt applied to a project's invoice is *Collected* as before.
+- **Invoice PDF**: *Less: advance received* counts receipts allocated to the invoice and dated on or before it (no longer also any receipt that named a pro forma).
+- **Business schema v83** clears the pro forma on every receipt and supplier payment that named one; nothing else about them changes (amounts, allocations, postings, ageing). Receipts and payments only: no invoice or credit note is touched, so the e-invoice locks do not apply.
+
 ## 2026-12-18 (Pro forma invoices are a document in between; business schema v80)
 
 - **A pro forma is never locked or closed by its invoice** (sales and supplier pro formas; owner decision 2026-12-18). Statuses are *Draft*, *Sent* (*Recorded* for a supplier's) and *Cancelled*; only a cancelled one is read-only. *Mark as invoiced* and *Reopen* are gone, and so are the list's *Invoiced* filter and count.

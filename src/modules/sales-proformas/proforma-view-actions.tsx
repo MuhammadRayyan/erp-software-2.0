@@ -1,9 +1,7 @@
 "use client";
 
 import { useCallback } from "react";
-import { Banknote, ReceiptText, Send } from "lucide-react";
-import Link from "@/components/ui/link";
-import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { Send } from "lucide-react";
 import { useActionPermission } from "@/components/permissions-provider";
 import { deleteAction, TradeDocumentViewActions } from "@/components/documents/trade-document-view-actions";
 import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
@@ -20,7 +18,7 @@ import {
 import type { SalesProformaStatus } from "./proforma-service";
 
 export function SalesProformaViewActions({
-  businessId, proformaId, proformaNumber, documentStatus, emailDefaults, autoOpenEmail, linkedInvoice, advanceHref, invoicing,
+  businessId, proformaId, proformaNumber, documentStatus, emailDefaults, autoOpenEmail, invoicing,
 }: {
   businessId: string;
   proformaId: string;
@@ -28,9 +26,6 @@ export function SalesProformaViewActions({
   documentStatus: SalesProformaStatus;
   emailDefaults: DocumentEmailDefaults;
   autoOpenEmail?: boolean;
-  linkedInvoice?: { id: string; number: string };
-  /** Record receipt, filled in with what is still to be received. */
-  advanceHref: string;
   invoicing: {
     noun: string;
     currencyCode: string;
@@ -65,16 +60,9 @@ export function SalesProformaViewActions({
       emailDefaults={emailDefaults}
       autoOpenEmail={autoOpenEmail}
       duplicate={() => duplicateSalesProformaAction(businessId, proformaId)}
-      menuItems={status === "sent" && canCreate ? (
-        <DropdownMenuItem permission="create" asChild>
-          <Link href={advanceHref}>
-            <Banknote className="size-4" /> Record receipt
-          </Link>
-        </DropdownMenuItem>
-      ) : undefined}
       cancel={status === "draft" || status === "sent" ? {
         label: "Cancel pro forma",
-        description: "The pro forma invoice will be kept as cancelled. Receipts recorded against it are not changed.",
+        description: "The pro forma invoice will be kept as cancelled.",
         run: () => cancelSalesProformaAction(businessId, proformaId),
         success: "Pro forma invoice cancelled",
       } : undefined}
@@ -100,7 +88,6 @@ export function SalesProformaViewActions({
           successMessage="Sales invoice created"
         />
       ) : undefined}
-      linked={linkedInvoice ? { href: `${b}/sales/invoices/${linkedInvoice.id}`, label: `Invoice: ${linkedInvoice.number}`, icon: ReceiptText } : undefined}
     />
   );
 }

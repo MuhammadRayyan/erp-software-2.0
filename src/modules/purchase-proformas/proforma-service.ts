@@ -19,7 +19,6 @@ import {
   isLiveOrderStatus,
   listProformasFor,
   proformaLinks,
-  proformaDeleteRules,
   proformaOwnAmounts,
   proformaRequestHeader,
   PURCHASE_PROFORMA_SIDE,
@@ -72,7 +71,6 @@ export const purchaseProformaDocument: TradeDocumentConfig = {
   activity: { saveIssueVerb: "Recorded", issueVerb: "Recorded", closeVerb: "Marked as invoiced", revisionSource: "supplier pro forma", revisionSourceIdKey: "sourceQuoteId" },
   revision: { headerTable: "purchase_proformas", lineTable: "purchase_proforma_lines", headerIdColumn: "id", lineHeaderIdColumn: "proforma_id", documentNumberColumn: "proforma_number" },
   withoutRevisions: true,
-  ...proformaDeleteRules(PURCHASE_PROFORMA_SIDE),
   extraHeader: (data) => ({
     subject: text(data.subject),
     purchase_order_id: text(data.purchaseOrderId),
@@ -90,7 +88,6 @@ export function listPurchaseProformas(businessId: string, userId: string, filter
       p.proforma_date AS date, p.expiry_date AS expected_date, p.document_status AS documentStatus,
       po.order_number, pi.internal_number AS invoice_number,
       (SELECT GROUP_CONCAT(DISTINCT COALESCE(l.project_id, p.project_id)) FROM purchase_proforma_lines l WHERE l.proforma_id = p.id) AS project_ids,
-      COALESCE((SELECT SUM(sp.amount_minor) FROM supplier_payments sp WHERE sp.purchase_proforma_id = p.id AND sp.document_status = 'posted' AND sp.currency_code = p.currency_code), 0) AS paid_minor,
       cur.minor_unit AS currency_minor_unit
     FROM purchase_proformas p INNER JOIN suppliers s ON s.id = p.supplier_id
     INNER JOIN currencies cur ON cur.code = p.currency_code
@@ -100,7 +97,7 @@ export function listPurchaseProformas(businessId: string, userId: string, filter
     ORDER BY p.proforma_date DESC, p.created_at DESC`).all(...params) as {
       id: string; proforma_number: string; supplier_id: string; supplier_name: string; date: string; expected_date: string | null;
       reference: string | null; documentStatus: PurchaseProformaStatus; request_mode: string; request_value: string;
-      request_total_minor: number; subtotal_minor: number; tax_minor: number; total_minor: number; paid_minor: number;
+      request_total_minor: number; subtotal_minor: number; tax_minor: number; total_minor: number;
       currency_code: string; currency_minor_unit: number; order_number: string | null; invoice_number: string | null;
       purchase_order_id: string | null; purchase_invoice_id: string | null; project_id: string | null; project_ids: string | null;
     }[];
@@ -121,7 +118,7 @@ export function getPurchaseProforma(businessId: string, userId: string, proforma
     project: proforma.projectId ? lookups.projectById.get(proforma.projectId) ?? null : null,
     lines: lines.map((line) => decoratePricedLine(line, lookups, { headerProjectId: proforma.projectId, customFields })),
     links: proformaLinks(context.sqlite, PURCHASE_PROFORMA_SIDE, {
-      id: proforma.id, orderId: proforma.purchaseOrderId, quoteId: proforma.purchaseQuoteId, invoiceId: proforma.purchaseInvoiceId, currencyCode: proforma.currencyCode,
+      orderId: proforma.purchaseOrderId, quoteId: proforma.purchaseQuoteId, invoiceId: proforma.purchaseInvoiceId,
     }),
     currencyMinorUnit: documentCurrencyMinorUnit(context.sqlite, proforma.currencyCode),
   };

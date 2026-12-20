@@ -437,6 +437,11 @@ export const businessMigrations = [
     name: "chart_of_accounts_groups",
     up: migrateAccountGroups,
   },
+  {
+    version: 83,
+    name: "proformas_unlinked_from_payments",
+    up: migrateProformasUnlinkedFromPayments,
+  },
   // New migrations go here.
 ] satisfies readonly SqliteMigration[];
 
@@ -461,6 +466,32 @@ export function migrateAttachmentsToRevisionFamilies(sqlite: Database.Database) 
       WHERE document_type = ?
         AND document_id IN (SELECT id FROM ${table} WHERE ${rootColumn} IS NOT NULL AND ${rootColumn} <> id)
     `).run(documentType);
+  }
+}
+
+/**
+ * v83: a pro forma is just a document, linked to nothing that counts (owner
+ * rule 2026-12-19). Receipts and supplier payments that were recorded against
+ * one let go of it; they stay as they are otherwise (amount, allocations,
+ * postings), so no ledger figure changes. The columns stay, unused. Receipts
+ * and supplier payments only: no invoice or credit note row is touched, so the
+ * e-invoice locks do not apply. Each dropped link is logged in
+ * data_migration_log. Runs again harmlessly.
+ */
+export function migrateProformasUnlinkedFromPayments(sqlite: Database.Database) {
+  const now = new Date().toISOString();
+  // Each dropped link is kept in data_migration_log, as earlier data fixes do.
+  const log = sqlite.prepare(`
+    INSERT INTO data_migration_log (migration_version, entity_type, entity_id, field, kept_value, dropped_value, note, created_at)
+    VALUES (83, ?, ?, ?, NULL, ?, 'Pro formas are linked to nothing (owner rule 2026-12-19)', ?)
+  `);
+  for (const [table, column, entityType] of [
+    ["receipts", "sales_proforma_id", "receipt"],
+    ["supplier_payments", "purchase_proforma_id", "supplier_payment"],
+  ] as const) {
+    const rows = sqlite.prepare(`SELECT id, ${column} AS proforma FROM ${table} WHERE ${column} IS NOT NULL`).all() as { id: string; proforma: string }[];
+    for (const row of rows) log.run(entityType, row.id, column, row.proforma, now);
+    sqlite.prepare(`UPDATE ${table} SET ${column} = NULL WHERE ${column} IS NOT NULL`).run();
   }
 }
 

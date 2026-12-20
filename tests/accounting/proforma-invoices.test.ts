@@ -4,10 +4,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-// Pro forma invoices (business schema v77, decoupled in v80): sales and
-// supplier pro formas ask for money before the tax invoice. They never post,
-// never count towards an order, are never closed by an invoice, and their links
-// (order, quote, the invoice they were last copied to, receipts) are for reference.
+// Pro forma invoices (business schema v77, decoupled in v80, unlinked from
+// payments in v83): sales and supplier pro formas ask for money before the tax
+// invoice. They never post, never count towards an order, are never closed by
+// an invoice, no receipt or payment is recorded against them, and their links
+// (order, quote, the invoice they were last copied to) are for reference.
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-proformas-")),
   BETTER_AUTH_SECRET: "e2e-secret-proformas",
@@ -47,6 +48,11 @@ const today = getBusinessTodayIso();
 const id = (value: unknown) => (typeof value === "string" ? value : (value as { id: string }).id);
 const journalCount = () => (sqlite.prepare("SELECT COUNT(*) AS c FROM journal_entries").get() as { c: number }).c;
 const ledgerTotal = () => (sqlite.prepare("SELECT COALESCE(SUM(debit_minor - credit_minor), 0) AS t FROM journal_lines").get() as { t: number }).t;
+/** A settlement's journal lines as (account, debit, credit, party), in a fixed order. */
+const journalOf = (sourceType: string, sourceId: string) => sqlite.prepare(`SELECT jl.account_id, jl.debit_minor, jl.credit_minor, jl.customer_id, jl.supplier_id
+    FROM journal_lines jl INNER JOIN journal_entries je ON je.id = jl.journal_entry_id WHERE je.source_type = ? AND je.source_id = ? ORDER BY jl.account_id, jl.debit_minor`).all(sourceType, sourceId);
+const taggedPayments = () => (sqlite.prepare(`SELECT (SELECT COUNT(*) FROM receipts WHERE sales_proforma_id IS NOT NULL)
+    + (SELECT COUNT(*) FROM supplier_payments WHERE purchase_proforma_id IS NOT NULL) AS c`).get() as { c: number }).c;
 
 const sLine = (description: string, unitPrice: string, quantity = "1") => ({ description, quantity, unitPrice, discountType: "none", discountValue: "0", taxCodeId: vat5 });
 const pLine = (description: string, unitPrice: string, quantity = "1") => ({ description, quantity, unitPrice, discountType: "none", discountValue: "0", taxCodeId: PVAT5 });
@@ -109,14 +115,20 @@ test("60%, 40% and 10% pro formas on an order, advances received, then one tax i
   assert.equal(sO(orderId).order.documentStatus, "active");
   assert.deepEqual(spf.listSalesProformasFor(b, u, "order", orderId).map((row) => row.id), [first, second, third]);
 
-  // Advances: 37,800 (60% with VAT) and 12,600 (most of the 40%), tagged with their pro formas.
+  // Advances: 37,800 (60% with VAT) and 12,600 (most of the 40%), received before the tax invoice.
+  // A receipt is never against a pro forma: a pro forma id sent by an old form is ignored, and the
+  // receipt posts exactly like a plain one (bank debited, the customer's receivable credited).
   const before = ledgerTotal();
-  rc.createReceipt(b, u, { customerId, date: today, bankAccountId: bank, amount: "37800", salesProformaId: first } as never);
-  rc.createReceipt(b, u, { customerId, date: today, bankAccountId: bank, amount: "12600", salesProformaId: second } as never);
+  const advance = id(rc.createReceipt(b, u, { customerId, date: today, bankAccountId: bank, amount: "37800", salesProformaId: first } as never));
+  const plain = id(rc.createReceipt(b, u, { customerId, date: today, bankAccountId: bank, amount: "37800" } as never));
   assert.equal(ledgerTotal(), before, "balanced");
-  assert.equal(sP(first).links.paidMinor, 3_780_000);
-  assert.equal(sP(second).links.payments.length, 1);
-  assert.equal(spf.listSalesProformas(b, u).find((row) => row.id === first)?.paid_minor, 3_780_000);
+  assert.equal(taggedPayments(), 0, "saved untagged");
+  assert.deepEqual(journalOf("receipt", advance), journalOf("receipt", plain), "posts as a plain unallocated receipt");
+  rc.voidReceipt(b, u, plain);
+  rc.createReceipt(b, u, { customerId, date: today, bankAccountId: bank, amount: "12600" });
+  assert.equal(taggedPayments(), 0);
+  assert.equal(Object.hasOwn(sP(first).links, "payments"), false, "a pro forma lists no receipts");
+  assert.equal(Object.hasOwn(spf.listSalesProformas(b, u).find((row) => row.id === first)!, "paid_minor"), false);
   // Advances sit as the customer's credit (Accounts Receivable in credit).
   const ar = (sqlite.prepare(`SELECT COALESCE(SUM(l.debit_minor - l.credit_minor), 0) AS v FROM journal_lines l INNER JOIN accounts a ON a.id = l.account_id
     WHERE l.customer_id = ? AND a.name LIKE '%Receivable%'`).get(customerId) as { v: number }).v;
@@ -204,24 +216,32 @@ test("what is refused and what is allowed", () => {
   so.cancelSalesOrder(b, u, orderId);
   salesProforma({ salesOrderId: orderId, reference: "edited" }, undefined, "issue", linked);
   assert.equal(sP(linked).proforma.reference, "edited");
-  // Only drafts and cancelled ones are deleted; a receipt for another customer's pro forma is refused.
+  // Only drafts and cancelled ones are deleted.
   assert.throws(() => spf.deleteSalesProforma(b, u, forQuote), /Only a draft or cancelled/);
   const draft = salesProforma({}, undefined, "draft");
   spf.deleteSalesProforma(b, u, draft);
   assert.equal(sP(draft), null);
-  assert.throws(() => rc.createReceipt(b, u, { customerId: otherCustomer, date: today, bankAccountId: bank, amount: "10", salesProformaId: forQuote } as never), /not this party/);
-  // Cancelling a pro forma leaves its receipts as they are.
+  // A pro forma id in a receipt's input (another customer's, or a cancelled one) is ignored, never refused or stored.
+  const strayOther = id(rc.createReceipt(b, u, { customerId: otherCustomer, date: today, bankAccountId: bank, amount: "10", salesProformaId: forQuote } as never));
+  // Cancelling or deleting a pro forma changes no receipt and no ledger figure.
   const withReceipt = salesProforma({});
-  const receipt = rc.createReceipt(b, u, { customerId, date: today, bankAccountId: bank, amount: "100", salesProformaId: withReceipt } as never);
+  const receipt = id(rc.createReceipt(b, u, { customerId, date: today, bankAccountId: bank, amount: "100", salesProformaId: withReceipt } as never));
+  const receiptRow = () => sqlite.prepare("SELECT * FROM receipts WHERE id = ?").get(receipt);
+  const snapshot = () => ({ receipt: receiptRow(), ledger: ledgerTotal(), journals: journalCount(), lines: journalOf("receipt", receipt) });
+  const beforeCancel = snapshot();
   spf.cancelSalesProforma(b, u, withReceipt);
-  assert.equal((sqlite.prepare("SELECT sales_proforma_id AS p, document_status AS s FROM receipts WHERE id = ?").get(id(receipt)) as { p: string; s: string }).s, "posted");
-  // A cancelled pro forma is not edited, and no new receipt names it.
+  assert.deepEqual(snapshot(), beforeCancel, "cancelling changes nothing else");
+  // A cancelled pro forma is not edited.
   assert.throws(() => salesProforma({}, undefined, "issue", withReceipt), /cannot be edited/);
-  assert.throws(() => rc.createReceipt(b, u, { customerId, date: today, bankAccountId: bank, amount: "10", salesProformaId: withReceipt } as never), /not issued/);
-  // Deleting it keeps its live receipt, which just lets go of it.
+  const stray = id(rc.createReceipt(b, u, { customerId, date: today, bankAccountId: bank, amount: "10", salesProformaId: withReceipt } as never));
+  assert.equal(taggedPayments(), 0, "no receipt names a pro forma");
+  rc.voidReceipt(b, u, stray);
+  rc.voidReceipt(b, u, strayOther);
+  const beforeDelete = snapshot();
   spf.deleteSalesProforma(b, u, withReceipt);
   assert.equal(sP(withReceipt), null);
-  assert.deepEqual(sqlite.prepare("SELECT sales_proforma_id AS p, document_status AS s FROM receipts WHERE id = ?").get(id(receipt)), { p: null, s: "posted" });
+  assert.deepEqual(snapshot(), beforeDelete, "deleting changes nothing else");
+  assert.equal((receiptRow() as { document_status: string }).document_status, "posted");
   // The cancelled pro forma for the cancelled order goes too; the order's other links stay.
   spf.cancelSalesProforma(b, u, linked);
   spf.deleteSalesProforma(b, u, linked);
@@ -244,7 +264,7 @@ test("deleting a draft order or quote a live pro forma names: allowed, the pro f
   assert.deepEqual([ppf.getPurchaseProforma(b, u, supplierProforma)!.proforma.documentStatus, ppf.getPurchaseProforma(b, u, supplierProforma)!.proforma.purchaseOrderId], ["sent", null]);
 });
 
-test("supplier pro forma: advance paid, then the supplier's invoice through the purchase order", () => {
+test("supplier pro forma: advance paid as a plain payment, then the supplier's invoice through the purchase order", () => {
   const orderId = id(po.savePurchaseOrder(b, u, { supplierId, date: today, reference: "J26-S227", lines: [pLine("US mil spec zinc anode", "190", "320")] } as never, "issue"));
   const journals = journalCount();
   const proformaId = id(ppf.savePurchaseProforma(b, u, {
@@ -256,9 +276,20 @@ test("supplier pro forma: advance paid, then the supplier's invoice through the 
   assert.deepEqual([record.proforma.totalMinor, record.proforma.requestTotalMinor], [6_384_000, 1_596_000]);
   assert.equal(journalCount(), journals, "nothing is posted");
   assert.equal(po.getPurchaseOrder(b, u, orderId)!.invoicing.status, "not_invoiced");
-  // The advance: a supplier payment naming the pro forma.
-  sp.createSupplierPayment(b, u, { supplierId, date: today, bankAccountId: bank, amount: "15960", currencyCode: "AED", purchaseProformaId: proformaId } as never);
-  assert.equal(ppf.getPurchaseProforma(b, u, proformaId)!.links.paidMinor, 1_596_000);
+  // The advance: a plain supplier payment (a pro forma id from an old form is ignored), posted like any other.
+  const payment = id(sp.createSupplierPayment(b, u, { supplierId, date: today, bankAccountId: bank, amount: "15960", currencyCode: "AED", purchaseProformaId: proformaId } as never));
+  const plainPayment = id(sp.createSupplierPayment(b, u, { supplierId, date: today, bankAccountId: bank, amount: "15960", currencyCode: "AED" }));
+  assert.equal(taggedPayments(), 0);
+  assert.deepEqual(journalOf("supplier_payment", payment), journalOf("supplier_payment", plainPayment), "posts as a plain unallocated payment");
+  sp.voidSupplierPayment(b, u, plainPayment);
+  assert.equal(Object.hasOwn(ppf.getPurchaseProforma(b, u, proformaId)!.links, "payments"), false);
+  // Cancelling and deleting a supplier pro forma changes no payment.
+  const throwaway = id(ppf.savePurchaseProforma(b, u, { supplierId, date: today, lines: [pLine("Deposit", "100")] } as never, "issue"));
+  const paymentRow = () => sqlite.prepare("SELECT * FROM supplier_payments WHERE id = ?").get(payment);
+  const paymentBefore = [paymentRow(), ledgerTotal(), journalCount()];
+  ppf.cancelPurchaseProforma(b, u, throwaway);
+  ppf.deletePurchaseProforma(b, u, throwaway);
+  assert.deepEqual([paymentRow(), ledgerTotal(), journalCount()], paymentBefore);
   // Copy to the supplier's invoice for the rest of the order: the bill form's input, then saved with their number.
   const { part, orderId: billOrder } = ppf.purchaseProformaBillInput(b, u, proformaId, { mode: "remaining" });
   assert.equal(billOrder, orderId);

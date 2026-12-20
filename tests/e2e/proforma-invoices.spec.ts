@@ -29,7 +29,7 @@ test.describe("Pro forma invoices", () => {
     await openDemoBusiness(page);
   });
 
-  test("sales: a 40% pro forma on an order, an advance received, then copied to the tax invoice", async ({ page }) => {
+  test("sales: a 40% pro forma on an order, no receipt against it, then copied to the tax invoice", async ({ page }) => {
     test.setTimeout(180_000);
     const businessId = demoBusinessId();
     const po = `LPO-PF-${Date.now()}`;
@@ -93,20 +93,16 @@ test.describe("Pro forma invoices", () => {
     await openDetails(page);
     await expect(page.getByRole("region", { name: "Pro forma invoices" }).or(page.locator('section[aria-label="Pro forma invoices"]')).first()).toContainText("40% advance");
 
-    // An advance received against it.
+    // A pro forma is just a document: no receipt is recorded against it (an advance gets a tax invoice).
     await page.goto(proformaUrl);
-    await menuItem(page, "Record receipt");
-    await expect(page).toHaveURL(/\/sales\/receipts\/new\?.*proformaId=/);
-    await expect(page.getByLabel(/^Amount received/)).toHaveValue("25200.00");
-    await page.getByRole("button", { name: "Post receipt", exact: true }).click();
-    await expect(page).toHaveURL(/\/sales\/receipts\/[a-f0-9-]{36}/);
-    // The receipt's Details tab names the pro forma it was paid against (reference only).
-    await openDetails(page);
-    await expect(page.locator('section[aria-label="Pro forma invoices"]')).toBeVisible();
-    await page.goto(proformaUrl);
+    await page.getByRole("button", { name: "More actions" }).click();
+    await expect(page.getByRole("menuitem", { name: "Duplicate" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: /Record receipt/ })).toHaveCount(0);
+    await page.keyboard.press("Escape");
     await openDetails(page);
     await expect(page.locator('section[aria-label="Amounts"]')).toContainText("25,200.00");
-    await expect(page.locator('section[aria-label="Receipts"]')).toContainText(/REC-|RCT-|R-/);
+    await expect(page.locator('section[aria-label="Amounts"]')).not.toContainText("Received");
+    await expect(page.locator('section[aria-label="Receipts"]')).toHaveCount(0);
 
     // Copy to the tax invoice: the dialog opens on what the pro forma asked for.
     await page.getByRole("button", { name: "Copy to invoice" }).click();
@@ -122,8 +118,11 @@ test.describe("Pro forma invoices", () => {
     await openDetails(page);
     await expect(page.locator('section[aria-label="Pro forma invoices"]')).toBeVisible();
     await page.goto(proformaUrl);
-    await expect(page.getByRole("link", { name: /^Invoice: / })).toBeVisible();
+    // The invoice is named on the Details tab only, not as a button beside Edit.
+    await expect(page.getByRole("link", { name: /^Invoice: / })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Copy to invoice" })).toBeVisible();
+    await openDetails(page);
+    await expect(page.locator('a[href*="/sales/invoices/"]').first()).toBeVisible();
   });
 
   test("purchases: a supplier's pro forma on a PO, then copied to their purchase invoice", async ({ page }) => {
@@ -171,7 +170,9 @@ test.describe("Pro forma invoices", () => {
     await openDetails(page);
     await expect(page.locator('section[aria-label="Supplier pro formas"]')).toBeVisible();
     await page.goto(proformaUrl);
-    await expect(page.getByRole("link", { name: /^Invoice: / })).toBeVisible();
+    await expect(page.getByRole("link", { name: /^Invoice: / })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Copy to purchase invoice" })).toBeVisible();
+    await openDetails(page);
+    await expect(page.locator('a[href*="/purchases/invoices/"]').first()).toBeVisible();
   });
 });

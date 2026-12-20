@@ -34,7 +34,7 @@ export function SpacingSlider({
   const id = useId();
   return (
     <FormField label={label} htmlFor={id}>
-      <Slider id={id} value={value} max={max} unit={unit} disabled={disabled} onValueChange={(next) => onChange(next, false)} onValueCommit={(next) => onChange(next, true)} />
+      <Slider id={id} aria-label={label} value={value} max={max} unit={unit} disabled={disabled} onValueChange={(next) => onChange(next, false)} onValueCommit={(next) => onChange(next, true)} />
     </FormField>
   );
 }

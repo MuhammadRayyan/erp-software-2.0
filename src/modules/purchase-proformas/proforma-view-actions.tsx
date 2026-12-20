@@ -1,9 +1,7 @@
 "use client";
 
 import { useCallback } from "react";
-import { Banknote, ReceiptText, Send } from "lucide-react";
-import Link from "@/components/ui/link";
-import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { Send } from "lucide-react";
 import { useActionPermission } from "@/components/permissions-provider";
 import { deleteAction, TradeDocumentViewActions } from "@/components/documents/trade-document-view-actions";
 import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
@@ -20,7 +18,7 @@ import {
 import type { PurchaseProformaStatus } from "./proforma-service";
 
 export function PurchaseProformaViewActions({
-  businessId, proformaId, proformaNumber, documentStatus, emailDefaults, autoOpenEmail, linkedInvoice, advanceHref, invoicing,
+  businessId, proformaId, proformaNumber, documentStatus, emailDefaults, autoOpenEmail, invoicing,
 }: {
   businessId: string;
   proformaId: string;
@@ -28,9 +26,6 @@ export function PurchaseProformaViewActions({
   documentStatus: PurchaseProformaStatus;
   emailDefaults: DocumentEmailDefaults;
   autoOpenEmail?: boolean;
-  linkedInvoice?: { id: string; number: string };
-  /** Record payment, filled in with what is still to be paid. */
-  advanceHref: string;
   invoicing: {
     noun: string;
     currencyCode: string;
@@ -43,7 +38,6 @@ export function PurchaseProformaViewActions({
   const canCreate = useActionPermission("create");
   const canApprove = useActionPermission("approve");
   const status = documentStatus;
-  const b = `/b/${businessId}`;
   const preview = useCallback(
     (choice: Parameters<typeof previewPurchaseProformaInvoiceAction>[2]) => previewPurchaseProformaInvoiceAction(businessId, proformaId, choice),
     [businessId, proformaId],
@@ -65,16 +59,9 @@ export function PurchaseProformaViewActions({
       emailDefaults={emailDefaults}
       autoOpenEmail={autoOpenEmail}
       duplicate={() => duplicatePurchaseProformaAction(businessId, proformaId)}
-      menuItems={status === "sent" && canCreate ? (
-        <DropdownMenuItem permission="create" asChild>
-          <Link href={advanceHref}>
-            <Banknote className="size-4" /> Record payment
-          </Link>
-        </DropdownMenuItem>
-      ) : undefined}
       cancel={status === "draft" || status === "sent" ? {
         label: "Cancel pro forma",
-        description: "The supplier pro forma will be kept as cancelled. Payments made against it are not changed.",
+        description: "The supplier pro forma will be kept as cancelled.",
         run: () => cancelPurchaseProformaAction(businessId, proformaId),
         success: "Supplier pro forma cancelled",
       } : undefined}
@@ -100,7 +87,6 @@ export function PurchaseProformaViewActions({
           submitLabel="Continue"
         />
       ) : undefined}
-      linked={linkedInvoice ? { href: `${b}/purchases/invoices/${linkedInvoice.id}`, label: `Invoice: ${linkedInvoice.number}`, icon: ReceiptText } : undefined}
     />
   );
 }

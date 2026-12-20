@@ -16,8 +16,6 @@ export const supplierPaymentInputSchema = z.object({
   bankAccountId: z.string().min(1, "Choose a Bank or Cash account"),
   amount: positiveMoneySchema,
   reference: z.string().trim().max(100).optional().default(""),
-  /** The supplier pro forma this payment was made against (an advance; for finding it). */
-  purchaseProformaId: z.union([z.literal(""), z.string().uuid()]).optional().default(""),
   description: z.string().trim().max(300).optional().default(""),
   allocations: z.array(supplierPaymentAllocationInputSchema).optional(),
 });

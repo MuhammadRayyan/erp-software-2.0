@@ -1,5 +1,4 @@
 import { type SettlementConfig } from "@/modules/settlement/settlement-service";
-import { SALES_PROFORMA_SIDE, tagPaymentWithProforma } from "@/modules/proformas/proforma-engine";
 import {
   applySettlementDocumentCredit,
   createSettlementDocument,
@@ -64,7 +63,6 @@ export const receiptConfig: SettlementConfig = {
 /** Receipts on the shared settlement commands: sales permissions, receipt approvals and activity wording. */
 const receiptDocument: SettlementDocumentDefinition<ReceiptInput, ApplyReceiptCreditInput> = {
   settlement: receiptConfig,
-  afterCreate: (sqlite, id, data) => tagPaymentWithProforma(sqlite, SALES_PROFORMA_SIDE, id, data.salesProformaId),
   module: "sales",
   entityType: "receipt",
   partyKey: "customerId",
@@ -185,8 +183,6 @@ type ReceiptDetailRecord = {
   realized_fx_amount_minor: number;
   reference: string | null;
   description: string | null;
-  /** The pro forma it was paid against, if any (for reference). */
-  sales_proforma_id: string | null;
   document_status: "draft" | "pending_approval" | "posted" | "void";
   created_by: string;
   created_at: string;

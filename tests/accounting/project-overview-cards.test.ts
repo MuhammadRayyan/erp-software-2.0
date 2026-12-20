@@ -5,9 +5,9 @@ import path from "node:path";
 import test from "node:test";
 
 // The project overview's summary cards: To invoice (what is left on the sales
-// orders), Committed (what is not billed yet on issued purchase orders),
-// Advances received (unallocated receipts on the project's pro formas), the
-// Clients tab adding up, and which cards each user may see.
+// orders), Committed (what is not billed yet on issued purchase orders), pro
+// formas counting in no figure, the Clients tab adding up, and which cards each
+// user may see.
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-project-cards-")),
   BETTER_AUTH_SECRET: "project-cards-test-key",
@@ -133,24 +133,28 @@ test("Committed: issued purchase orders less what is billed (drafts held back); 
   assert.equal(metrics(p3).committedMinor, 0, "billed in full");
 });
 
-test("Advances received: unallocated receipts on the project's pro formas, shared by the pro forma's lines", () => {
-  const p1 = newProject("Advance one");
-  const p2 = newProject("Advance two");
+test("a pro forma counts in no project figure: a receipt carrying its id is a plain receipt; cancelling or deleting it changes nothing", () => {
+  const p1 = newProject("Pro forma one");
+  const p2 = newProject("Pro forma two");
+  const before = [metrics(p1), metrics(p2)];
   const proformaId = id(spf.saveSalesProforma(b, u, { customerId, date: "2034-07-01", lines: [docLine("600.00", p1), docLine("400.00", p2)] } as never, "issue"));
-  assert.equal(metrics(p1).advancesMinor, 0);
+  assert.deepEqual([metrics(p1), metrics(p2)], before, "issuing it changes nothing");
+  // An old form or request may still send a pro forma id: it is ignored, and the money is the customer's unallocated credit.
   const receipt = id(rc.createReceipt(b, u, { customerId, date: "2034-07-02", bankAccountId: settings.bank, amount: "525.00", salesProformaId: proformaId } as never));
-  assert.deepEqual([metrics(p1).advancesMinor, metrics(p2).advancesMinor], [31_500, 21_000], "VAT included, by the lines' gross");
+  assert.equal((sqlite.prepare("SELECT sales_proforma_id AS p FROM receipts WHERE id = ?").get(receipt) as { p: string | null }).p, null);
+  assert.deepEqual([metrics(p1), metrics(p2)], before, "an unallocated receipt is in no project figure");
 
-  // Part of it applied to an invoice: only the rest is still an advance.
+  // Applied to a tax invoice on the project, it is collected there like any receipt.
   const invoiceId = si.createInvoice(b, u, { customerId, invoiceDate: "2034-07-10", dueDate: "2034-08-10", lines: [saleLine("200.00", p1)] }, "post");
   rc.applyReceiptCredit(b, u, { receiptId: receipt, invoiceId, amount: "210.00" });
-  assert.deepEqual([metrics(p1).advancesMinor, metrics(p2).advancesMinor], [18_900, 12_600]);
-  assert.equal(metrics(p1).collectedMinor, 21_000, "the applied part is collected on the invoice");
+  const applied = [metrics(p1), metrics(p2)];
+  assert.equal(applied[0]!.collectedMinor, before[0]!.collectedMinor + 21_000);
+  assert.deepEqual(applied[1], before[1]);
 
-  // A void receipt is no advance.
-  const other = id(rc.createReceipt(b, u, { customerId, date: "2034-07-03", bankAccountId: settings.bank, amount: "100.00", salesProformaId: proformaId } as never));
-  rc.voidReceipt(b, u, other);
-  assert.deepEqual([metrics(p1).advancesMinor, metrics(p2).advancesMinor], [18_900, 12_600]);
+  spf.cancelSalesProforma(b, u, proformaId);
+  assert.deepEqual([metrics(p1), metrics(p2)], applied, "cancelling it changes nothing");
+  spf.deleteSalesProforma(b, u, proformaId);
+  assert.deepEqual([metrics(p1), metrics(p2)], applied, "deleting it changes nothing");
 });
 
 test("Clients tab: Invoiced is net of credit notes, so Invoiced − Collected = Outstanding on every row", () => {
@@ -183,21 +187,21 @@ test("receipts shared over two projects with odd cents still add up: a paid invo
 test("summary cards: six by default, the rest hidden; sales and purchase cards follow the user's access", () => {
   const figures = {
     incomeMinor: 100_000, expensesMinor: 60_000, marginPercent: 40, quotedMinor: 1, orderedMinor: 2, toInvoiceMinor: 3, outstandingMinor: 4,
-    collectedMinor: 5, advancesMinor: 6, committedMinor: 25_000, toPayMinor: 7, paidMinor: 8,
+    collectedMinor: 5, committedMinor: 25_000, toPayMinor: 7, paidMinor: 8,
   };
   const all = buildProjectSummaryCards(figures, { canViewSales: true, canViewPurchases: true });
   assert.deepEqual(all.filter((card) => !card.hidden).map((card) => card.id), ["income", "expenses", "profit", "to-invoice", "outstanding", "committed"]);
-  assert.deepEqual(all.filter((card) => card.hidden).map((card) => card.id), ["revised-profit", "quoted", "ordered", "collected", "advances", "to-pay", "paid"]);
+  assert.deepEqual(all.filter((card) => card.hidden).map((card) => card.id), ["revised-profit", "quoted", "ordered", "collected", "to-pay", "paid"]);
   const byId = Object.fromEntries(all.map((card) => [card.id, card]));
   assert.equal(byId.profit!.valueMinor, 40_000);
   assert.equal(byId.profit!.note, "40.0% margin");
   assert.equal(byId["revised-profit"]!.valueMinor, 15_000, "profit less committed");
-  assert.deepEqual(all.filter((card) => card.note === "incl. VAT").map((card) => card.id), ["outstanding", "collected", "advances", "to-pay", "paid"]);
+  assert.deepEqual(all.filter((card) => card.note === "incl. VAT").map((card) => card.id), ["outstanding", "collected", "to-pay", "paid"]);
   assert.equal(buildProjectSummaryCards({ ...figures, incomeMinor: 0, marginPercent: null }, { canViewSales: true, canViewPurchases: true })[2]!.note, null, "no margin without income");
 
   const noSales = buildProjectSummaryCards(figures, { canViewSales: false, canViewPurchases: true }).map((card) => card.id);
   assert.deepEqual(noSales, ["income", "expenses", "profit", "revised-profit", "committed", "to-pay", "paid"]);
   const noPurchases = buildProjectSummaryCards(figures, { canViewSales: true, canViewPurchases: false }).map((card) => card.id);
-  assert.deepEqual(noPurchases, ["income", "expenses", "profit", "quoted", "ordered", "to-invoice", "outstanding", "collected", "advances"]);
+  assert.deepEqual(noPurchases, ["income", "expenses", "profit", "quoted", "ordered", "to-invoice", "outstanding", "collected"]);
   assert.deepEqual(buildProjectSummaryCards(figures, { canViewSales: false, canViewPurchases: false }).map((card) => card.id), ["income", "expenses", "profit"]);
 });

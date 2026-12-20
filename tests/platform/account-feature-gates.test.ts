@@ -119,11 +119,13 @@ test("settings and menus leave out what a feature that is off covers; unknown or
     assert.ok(ids(features).includes("email") && ids(features).includes("email-templates") && ids(features).includes("bill-reading"));
   }
   const without = ids(resolveAccountFeatures(JSON.stringify({ "email.send_documents": false, "purchases.bill_scanning": false })));
-  for (const id of ["email", "email-connection", "email-signature", "email-templates", "bill-reading"]) assert.ok(!without.includes(id), id);
+  for (const id of ["email-connection", "email-signature", "email-templates", "bill-reading"]) assert.ok(!without.includes(id), id);
+  assert.ok(without.includes("email") && without.includes("sent-emails"), "Email stays for its Sent emails tab");
   // The rest of those pages stays: Document defaults keeps its other tabs.
   for (const id of ["form-defaults", "numbering", "document-templates", "profile"]) assert.ok(without.includes(id), id);
+  // With emailing off, Email stays in Settings for its Sent emails history; the other email tabs go.
   const documents = getVisibleSettingsGroups({ businessId: "b", features: { "email.send_documents": false } }).find((group) => group.id === "documents")!;
-  assert.ok(!documents.items.some((item) => item.id === "email"));
+  assert.ok(documents.items.some((item) => item.id === "email"), "Email stays listed");
   // An account without purchases has bill scanning off through its modules.
   assert.ok(!ids(resolveAccountFeatures(null, ["sales", "settings"])).includes("bill-reading"));
 
@@ -133,9 +135,8 @@ test("settings and menus leave out what a feature that is off covers; unknown or
   assert.equal(isNavItemAllowed(item, ["purchases"], undefined), true);
   assert.equal(isNavItemAllowed(item, ["purchases"], { "purchases.bill_scanning": false }), false);
   assert.equal(isNavItemAllowed(item, ["sales"], allAccountFeatures()), false, "the module still counts");
-  // Sent emails stays in the menu (history is kept) and the landing page is unchanged.
-  const sent = primaryNav.flatMap((group) => group.items).find((entry) => entry.path === "/emails")!;
-  assert.equal(isNavItemAllowed(sent, ["sales"], { "email.send_documents": false }), true);
+  // Sent emails moved out of the menu into Settings › Email; the landing page is unchanged.
+  assert.ok(!primaryNav.flatMap((group) => group.items).some((entry) => entry.path === "/emails"));
   assert.equal(resolveDefaultLandingPath([], new Set(["sales"]), { "email.send_documents": false }), "/overview");
 });
 

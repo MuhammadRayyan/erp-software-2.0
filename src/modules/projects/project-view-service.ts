@@ -3,7 +3,7 @@ import { validIsoDate } from "@/core/dates";
 import type { ProjectStatus } from "./project-input";
 import { convertToBase } from "@/modules/currency/conversion";
 import { listProjectCustomers } from "./project-service";
-import { projectAdvancesMinor, projectInvoiceFigures, projectOrderBacklogMinor, sumProjectInvoiceShares } from "./project-figures";
+import { projectInvoiceFigures, projectOrderBacklogMinor, sumProjectInvoiceShares } from "./project-figures";
 
 export type ProjectDocumentRow = {
   id: string;
@@ -179,7 +179,6 @@ export function getProjectOperationalView(businessId: string, userId: string, pr
       toInvoiceMinor: projectOrderBacklogMinor(sqlite, projectId, "sales", baseMinorUnit),
       collectedMinor: salesTotals.settledMinor,
       outstandingMinor: salesTotals.openMinor,
-      advancesMinor: projectAdvancesMinor(sqlite, projectId, baseMinorUnit),
       // Committed = what is not billed yet on issued purchase orders, net.
       committedMinor: projectOrderBacklogMinor(sqlite, projectId, "purchases", baseMinorUnit),
       toPayMinor: purchaseTotals.openMinor,

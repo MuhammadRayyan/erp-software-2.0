@@ -18,8 +18,7 @@ import { getOrderInvoicing, PURCHASE_ORDER_SIDE, SALES_ORDER_SIDE } from "@/modu
  * Everything is in base currency (the invoice's base total and the base
  * carrying amounts the settlements released), as AR/AP ageing uses.
  *
- * Also here: what is left to invoice (bill) on a project's orders, and the
- * advances received against its pro formas.
+ * Also here: what is left to invoice (bill) on a project's orders.
  */
 
 type Sqlite = Database.Database;
@@ -196,7 +195,7 @@ export function projectInvoiceFigures(sqlite: Sqlite, projectId: string, side: P
   return { invoices: result, settlements };
 }
 
-/** Documents shared out by line, for the order and pro forma figures below. Code constants. */
+/** Documents shared out by line, for the order figures below. Code constants. */
 const SHARED_DOCUMENTS = {
   salesOrders: {
     table: "sales_orders", lines: "sales_order_lines", parent: "order_id", weight: "net_amount_minor",
@@ -205,10 +204,6 @@ const SHARED_DOCUMENTS = {
   purchaseOrders: {
     table: "purchase_orders", lines: "purchase_order_lines", parent: "purchase_order_id", weight: "net_amount_minor",
     where: "d.is_latest_revision = 1 AND d.status = 'issued'",
-  },
-  salesProformas: {
-    table: "sales_proformas", lines: "sales_proforma_lines", parent: "proforma_id", weight: "gross_amount_minor",
-    where: "1 = 1",
   },
 } as const;
 
@@ -268,39 +263,6 @@ export function projectOrderBacklogMinor(sqlite: Sqlite, projectId: string, side
   for (const order of projectSharedDocuments(sqlite, projectId, side === "sales" ? "salesOrders" : "purchaseOrders")) {
     const remaining = getOrderInvoicing(sqlite, orderSide, order.id)?.remainingMinor ?? 0;
     total += documentShareInBase(order, remaining, baseMinorUnit);
-  }
-  return total;
-}
-
-/**
- * Advances received: the part of posted receipts recorded against the
- * project's pro formas that is not yet allocated to an invoice or refunded
- * (customer credit), VAT included, in base currency at the receipt's rate. A
- * pro forma on several projects gives each the share of its lines' gross.
- */
-export function projectAdvancesMinor(sqlite: Sqlite, projectId: string, baseMinorUnit: number) {
-  const proformas = projectSharedDocuments(sqlite, projectId, "salesProformas");
-  if (!proformas.length) return 0;
-  const byId = new Map(proformas.map((proforma) => [proforma.id, proforma]));
-  // Unallocated as the customer's credit list works it out (allocations and refunds, in the receipt's currency).
-  const receipts = sqlite.prepare(`
-    SELECT r.sales_proforma_id AS proforma_id, ccy.minor_unit, r.exchange_rate_to_base,
-      r.amount_minor
-        - COALESCE((SELECT SUM(ra.foreign_amount_allocated) FROM receipt_allocations ra WHERE ra.receipt_id = r.id), 0)
-        - COALESCE((SELECT SUM(cr.amount_minor) FROM customer_refunds cr WHERE cr.receipt_id = r.id AND cr.document_status = 'posted'), 0)
-        AS unallocated_minor
-    FROM receipts r
-    INNER JOIN currencies ccy ON ccy.code = r.currency_code
-    WHERE r.document_status = 'posted' AND r.sales_proforma_id IN (${proformas.map(() => "?").join(", ")})
-    ORDER BY r.id
-  `).all(...proformas.map((proforma) => proforma.id)) as { proforma_id: string; minor_unit: number; exchange_rate_to_base: string; unallocated_minor: number }[];
-  let total = 0;
-  for (const receipt of receipts) {
-    const proforma = byId.get(receipt.proforma_id);
-    const unallocated = Number(receipt.unallocated_minor);
-    if (!proforma || unallocated <= 0) continue;
-    // The share is taken in the receipt's currency and converted at the receipt's rate.
-    total += documentShareInBase({ ...proforma, minorUnit: Number(receipt.minor_unit), rateToBase: String(receipt.exchange_rate_to_base) }, unallocated, baseMinorUnit);
   }
   return total;
 }
