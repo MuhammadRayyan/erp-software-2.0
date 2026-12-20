@@ -232,7 +232,7 @@ function DocumentEmailCompose({
           id: toastId,
           description: "The connection was interrupted. Check Sent emails before trying again.",
           duration: 15_000,
-          action: { label: "Sent emails", onClick: () => router.push(`/b/${businessId}/emails`) },
+          action: { label: "Sent emails", onClick: () => router.push(`/b/${businessId}/settings/email?tab=sent-emails`) },
         });
       })
       .finally(releaseGuard);

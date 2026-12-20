@@ -82,7 +82,7 @@ export default async function OverviewPage({
   // VAT pages are part of the Reports module.
   const canViewTax = canViewReports;
   const hiddenNavPaths = getHiddenNavPaths(businessId, user.id);
-  const showEmailsWidget = canViewSales && isNavPathVisible("/emails", hiddenNavPaths);
+  const showEmailsWidget = canViewSales;
   const showPdcsNav = canViewBanking && isNavPathVisible("/banking/pdcs", hiddenNavPaths);
   const isChartView = initialView === "charts";
 
@@ -358,7 +358,7 @@ export default async function OverviewPage({
                     <h2 className="flex items-center gap-2 font-semibold">
                       <Mail className="size-4 text-muted-foreground" /> Recent emails
                     </h2>
-                    <Link href={`/b/${businessId}/emails`} className="flex items-center gap-1 text-xs font-medium text-primary hover:underline">
+                    <Link href={`/b/${businessId}/settings/email?tab=sent-emails`} className="flex items-center gap-1 text-xs font-medium text-primary hover:underline">
                       View all <ArrowRight className="size-3.5" />
                     </Link>
                   </div>

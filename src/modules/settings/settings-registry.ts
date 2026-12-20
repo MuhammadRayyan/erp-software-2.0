@@ -226,8 +226,8 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
         title: "Email",
         path: "/settings/email",
         icon: Mail,
-        keywords: "email mail send",
-        feature: "email.send_documents",
+        keywords: "email mail send sent emails log history",
+        // Listed even while emailing is off for the account: Sent emails keeps the history readable.
         tabs: [
           {
             id: "email-connection",
@@ -235,14 +235,17 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
             tab: "connection",
             keywords: "smtp hostinger gmail google outlook microsoft zoho ses server password connect test",
             requiresAdmin: true,
+            feature: "email.send_documents",
           },
-          { id: "email-signature", title: "Email style & signature", tab: "signature", keywords: "signature style footer" },
+          { id: "email-signature", title: "Email style & signature", tab: "signature", keywords: "signature style footer", feature: "email.send_documents" },
           {
             id: "email-templates",
             title: "Email templates",
             tab: "templates",
             keywords: "templates tokens customer invoice quote message subject body",
+            feature: "email.send_documents",
           },
+          { id: "sent-emails", title: "Sent emails", tab: "sent-emails", keywords: "sent emails log history delivery failed bounced" },
         ],
       },
     ],

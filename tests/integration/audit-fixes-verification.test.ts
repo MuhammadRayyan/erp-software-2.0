@@ -184,20 +184,8 @@ test("Audited Architectural & Functional Fixes Verification Suite", async (suite
   });
 
   await suite.test("4. P1: Sent Emails navigation and multi-document linking helper", () => {
-    // Test navigation entries
-    const salesGroup = primaryNav.find((g) => g.label === "Sales");
-    assert.ok(salesGroup, "Sales nav group must exist");
-    assert.ok(
-      salesGroup.items.some((i) => i.path === "/emails" && (i.module === "sales" || i.modules?.includes("purchases"))),
-      "Sales nav group must have Sent Emails accessible to sales and purchases users"
-    );
-
-    const purchasesGroup = primaryNav.find((g) => g.label === "Purchases");
-    assert.ok(purchasesGroup, "Purchases nav group must exist");
-    assert.ok(
-      !purchasesGroup.items.some((i) => i.path === "/emails"),
-      "Purchases nav group must not duplicate Sent Emails"
-    );
+    // Sent emails lives in Settings › Email now, not in the menu.
+    assert.ok(!primaryNav.some((g) => g.items.some((i) => i.path === "/emails")), "no Sent emails menu entry");
 
     // Test getRelatedDocumentPath for all 6 document types + purchases invoice
     const bId = "test-biz";
