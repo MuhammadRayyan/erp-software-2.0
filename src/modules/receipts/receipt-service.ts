@@ -8,12 +8,14 @@ import {
   postPendingSettlementDocument,
   revertSettlementDocumentToDraft,
   submitOrPostDraftSettlementDocument,
+  updateSettlementDocument,
   voidSettlementDocument,
   type PaginatedSettlementList,
   type SettlementDocumentDefinition,
   type SettlementListFilters,
 } from "@/modules/settlement/settlement-document-service";
 import { getBusinessDb } from "@/core/db/business";
+import { listAmendmentHistory } from "@/modules/accounting/services/posting-amendment-service";
 import { postReceipt } from "@/modules/accounting/services/receipt-posting-service";
 import {
   receiptInputSchema,
@@ -87,6 +89,10 @@ const receiptDocument: SettlementDocumentDefinition<ReceiptInput, ApplyReceiptCr
 
 export function createReceipt(businessId: string, userId: string, input: ReceiptInput) {
   return createSettlementDocument(businessId, userId, receiptDocument, input);
+}
+
+export function updateReceipt(businessId: string, userId: string, receiptId: string, input: ReceiptInput) {
+  return updateSettlementDocument(businessId, userId, receiptDocument, receiptId, input);
 }
 
 export function postPendingReceipt(businessId: string, userId: string, receiptId: string) {
@@ -247,7 +253,7 @@ export function getReceipt(businessId: string, userId: string, receiptId: string
     unallocated_amount_minor: unallocatedAmountMinor,
   };
 
-  return { receipt, allocations, journals };
+  return { receipt, allocations, journals, amendmentJournals: listAmendmentHistory(sqlite, "receipt", receiptId) };
 }
 
 export type CustomerUnallocatedCredit = {

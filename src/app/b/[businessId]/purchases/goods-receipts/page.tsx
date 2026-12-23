@@ -3,9 +3,10 @@ import { Plus } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
+import { loadDocumentListParams } from "@/lib/list-query-params";
 import { requireModule } from "@/core/permissions/require-module";
-import { listGoodsReceipts } from "@/modules/inventory/goods-receipt-service";
-import { GoodsReceiptTable, type GoodsReceiptRow } from "@/modules/inventory/goods-receipt-table";
+import { listDocuments } from "@/modules/documents/lists/document-list-sources";
+import { GoodsReceiptTable } from "@/modules/inventory/goods-receipt-table";
 import { usesInventoryLocations } from "@/modules/inventory/inventory-location-service";
 import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
@@ -15,13 +16,15 @@ export const metadata = { title: "Goods receipts" };
 
 export default async function GoodsReceiptsPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ businessId: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { businessId } = await params;
   const { user } = await requireModule(businessId, "goods-receipts");
 
-  const rows = listGoodsReceipts(businessId, user.id) as unknown as GoodsReceiptRow[];
+  const list = listDocuments("goods-receipt", businessId, user.id, await loadDocumentListParams(searchParams));
   const columnSnapshots = decodeColumnSnapshots(listPreferences(businessId, user.id));
 
   return (
@@ -37,10 +40,10 @@ export default async function GoodsReceiptsPage({
         </Button>
       </PageHeader>
 
-      {rows.length ? (
+      {list.unfilteredTotal ? (
         <GoodsReceiptTable
           businessId={businessId}
-          rows={rows}
+          list={list}
           usesLocations={usesInventoryLocations(businessId, user.id)}
           serverSnapshot={columnSnapshots["goods-receipts"]}
         />

@@ -1,45 +1,6 @@
 import type Database from "better-sqlite3";
 import { getBusinessDb } from "@/core/db/business";
 import { hasActionPermission } from "@/core/permissions/permissions";
-import type { ManualJournalStatus } from "../manual-journal-input";
-
-/** Every posted entry, and the drafts of entries made by hand. */
-export function listJournalEntries(businessId: string, userId: string) {
-  const { sqlite } = getBusinessDb(businessId, userId);
-  return sqlite
-    .prepare(`
-      SELECT je.id, je.entry_number, je.date, je.source_type, je.source_id,
-             je.description, SUM(jl.debit_minor) AS debit_minor,
-             SUM(jl.credit_minor) AS credit_minor,
-             COALESCE(mj.document_status, 'posted') AS status, mj.id AS manual_journal_id
-      FROM journal_entries je
-      INNER JOIN journal_lines jl ON jl.journal_entry_id = je.id
-      LEFT JOIN manual_journals mj ON je.source_type = 'manual_journal' AND mj.id = je.source_id
-      WHERE je.status = 'posted'
-      GROUP BY je.id
-      UNION ALL
-      SELECT mj.id, mj.journal_number, mj.date, 'manual_journal', mj.id,
-             COALESCE(mj.narration, ''), COALESCE(SUM(l.debit_minor), 0),
-             COALESCE(SUM(l.credit_minor), 0), 'draft', mj.id
-      FROM manual_journals mj
-      LEFT JOIN manual_journal_lines l ON l.manual_journal_id = mj.id
-      WHERE mj.document_status = 'draft'
-      GROUP BY mj.id
-      ORDER BY date DESC, entry_number DESC
-    `)
-    .all() as {
-      id: string;
-      entry_number: string;
-      date: string;
-      source_type: string;
-      source_id: string;
-      description: string;
-      debit_minor: number;
-      credit_minor: number;
-      status: ManualJournalStatus;
-      manual_journal_id: string | null;
-    }[];
-}
 
 function journalLines(sqlite: Database.Database, entryId: string) {
   return sqlite

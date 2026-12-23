@@ -4,7 +4,7 @@ import { asc, eq } from "drizzle-orm";
 import { getBusinessDb } from "@/core/db/business";
 import { customers, salesProformaLines, salesProformas } from "@/core/db/business-schema";
 import { getCustomFieldValuesForEntities } from "@/modules/custom-fields/custom-field-service";
-import { buildDocumentListWhere, decoratePricedLine, loadLineLookups, withProjectNames } from "@/modules/documents/engine/document-sql";
+import { decoratePricedLine, loadLineLookups } from "@/modules/documents/engine/document-sql";
 import { documentCurrencyMinorUnit } from "@/modules/documents/engine/document-input-helpers";
 import { documentInvoiceLinesInput, type OrderInvoiceChoice } from "@/modules/documents/engine/order-invoicing";
 import {
@@ -82,30 +82,6 @@ export const salesProformaDocument: TradeDocumentConfig = {
   }),
   afterSave: (sqlite, id) => storeProformaRequest(sqlite, SALES_PROFORMA_SIDE, id),
 };
-
-export function listSalesProformas(businessId: string, userId: string, filters?: { customerId?: string; from?: string; to?: string }) {
-  const { sqlite } = getBusinessDb(businessId, userId);
-  const { whereClause, params } = buildDocumentListWhere("p", { ...filters, partyId: filters?.customerId }, { party: "customer_id", date: "proforma_date" });
-  const rows = sqlite.prepare(`SELECT p.id, p.proforma_number, p.customer_id, p.reference, p.request_mode, p.request_value, p.request_total_minor,
-      p.subtotal_minor, p.tax_minor, p.total_minor, p.currency_code, p.sales_order_id, p.sales_invoice_id, p.project_id, c.name AS customer_name,
-      p.proforma_date AS date, p.expiry_date AS expected_date, p.document_status AS documentStatus,
-      so.order_number, si.invoice_number,
-      (SELECT GROUP_CONCAT(DISTINCT COALESCE(l.project_id, p.project_id)) FROM sales_proforma_lines l WHERE l.proforma_id = p.id) AS project_ids,
-      cur.minor_unit AS currency_minor_unit
-    FROM sales_proformas p INNER JOIN customers c ON c.id = p.customer_id
-    INNER JOIN currencies cur ON cur.code = p.currency_code
-    LEFT JOIN sales_orders so ON so.id = p.sales_order_id
-    LEFT JOIN sales_invoices si ON si.id = p.sales_invoice_id
-    ${whereClause}
-    ORDER BY p.proforma_date DESC, p.created_at DESC`).all(...params) as {
-      id: string; proforma_number: string; customer_id: string; customer_name: string; date: string; expected_date: string | null;
-      reference: string | null; documentStatus: SalesProformaStatus; request_mode: string; request_value: string;
-      request_total_minor: number; subtotal_minor: number; tax_minor: number; total_minor: number;
-      currency_code: string; currency_minor_unit: number; order_number: string | null; invoice_number: string | null;
-      sales_order_id: string | null; sales_invoice_id: string | null; project_id: string | null; project_ids: string | null;
-    }[];
-  return withProjectNames(sqlite, rows);
-}
 
 export function getSalesProforma(businessId: string, userId: string, proformaId: string) {
   const context = getBusinessDb(businessId, userId);

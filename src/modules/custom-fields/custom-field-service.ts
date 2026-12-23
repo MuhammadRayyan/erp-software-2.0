@@ -9,17 +9,15 @@ import {
   type CustomFieldDefinitionData,
   type CustomFieldEntityType,
 } from "./custom-field-input";
-import { formatCustomFieldValue } from "./custom-field-display";
+import { formatCustomFieldValue, type CustomFieldColumn } from "./custom-field-display";
 
 function assertCustomFieldWritePermission(businessId: string, userId: string, entityType: CustomFieldEntityType) {
-  assertMutationPermission(
-    businessId,
-    userId,
-    entityType === "supplier" || entityType.startsWith("purchase_") || entityType.startsWith("debit_note")
-      ? "purchases"
-      : "sales",
-    "edit",
-  );
+  const scope = entityType.startsWith("delivery_note")
+    ? "delivery-notes"
+    : entityType.startsWith("goods_receipt")
+      ? "goods-receipts"
+      : /^(supplier|purchase_|debit_note)/.test(entityType) ? "purchases" : "sales";
+  assertMutationPermission(businessId, userId, scope, "edit");
 }
 
 export type CustomFieldDefinitionRow = {
@@ -96,6 +94,13 @@ export function listCustomFieldDefinitions(
 ): CustomFieldDefinitionRow[] {
   const { sqlite } = getBusinessDb(businessId, userId);
   return listDefinitionRows(sqlite, entityType);
+}
+
+/** The columns a record type's list gets: its fields marked "Shows in list". */
+export function listedCustomFields(businessId: string, userId: string, entityType: CustomFieldEntityType): CustomFieldColumn[] {
+  return listCustomFieldDefinitions(businessId, userId, entityType)
+    .filter((definition) => definition.showInList)
+    .map(({ id, name, fieldType, selectOptions }) => ({ id, name, fieldType, selectOptions }));
 }
 
 export function getCustomFieldDefinition(

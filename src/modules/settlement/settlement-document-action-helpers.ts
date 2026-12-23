@@ -34,7 +34,9 @@ export type SettlementActionTarget = {
     invalidInput: string;
     submittedNotice: string;
     postedNotice: string;
+    updatedNotice: string;
     createFailed: string;
+    updateFailed: string;
     voidFailed: string;
     submitFailed: string;
     deleteFailed: string;
@@ -83,6 +85,28 @@ export async function createSettlementDocumentAction<Data>(
     redirect(documentUrl(`${basePath}/new`, { notice, fresh: Date.now() }));
   }
   redirect(documentUrl(`${basePath}/${result.id}`, { notice }));
+}
+
+export async function updateSettlementDocumentAction<Data>(
+  target: SettlementActionTarget & { schema: z.ZodType<Data> },
+  businessId: string,
+  documentId: string,
+  input: unknown,
+  update: (userId: string, data: Data) => void,
+): Promise<SettlementActionResult> {
+  const { user } = await requirePermission(businessId, target.module, "edit");
+  const parsed = target.schema.safeParse(input);
+  if (!parsed.success) {
+    return { error: target.messages.invalidInput, fieldErrors: z.flattenError(parsed.error).fieldErrors as Record<string, string[]> };
+  }
+  try {
+    update(user.id, parsed.data);
+  } catch (error) {
+    return { error: actionErrorMessage(error, target.messages.updateFailed) };
+  }
+  // The invoices it settled before and settles now, and the statement line it may have been matched to.
+  revalidateBusinessDocument(businessId, target.section, [documentId], [{ layout: target.invoices }, { layout: "banking" }, ...APPROVALS_AND_OVERVIEW]);
+  redirect(documentUrl(`${businessPath(businessId, target.section)}/${documentId}`, { notice: target.messages.updatedNotice }));
 }
 
 export async function voidSettlementDocumentAction(

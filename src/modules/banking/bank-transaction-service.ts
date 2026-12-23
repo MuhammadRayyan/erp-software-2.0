@@ -16,6 +16,7 @@ import { replaceTaxEntries, reverseTaxEntries } from "@/modules/tax/tax-entry-se
 import { assertVatDateUnlocked, assertVatSourceUnlocked } from "@/modules/tax/tax-lock-service";
 import { recordMatchItems, releaseStatementMatchesForSource } from "./matching-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 
 type Sqlite = ReturnType<typeof getBusinessDb>["sqlite"];
 type StoredLine = {
@@ -304,15 +305,17 @@ export function voidBankTransaction(businessId: string, userId: string, transact
   }).immediate();
 }
 
-/** Deletes a draft. A statement line it was made from can be used again. */
+/** Deletes a draft and its attachments. A statement line it was made from can be used again. */
 export function deleteDraftBankTransaction(businessId: string, userId: string, transactionId: string) {
   assertMutationPermission(businessId, userId, "banking", "delete");
-  const { sqlite } = getBusinessDb(businessId, userId);
+  const { sqlite, paths } = getBusinessDb(businessId, userId);
+  let files: string[] = [];
   sqlite.transaction(() => {
     const transaction = sqlite.prepare("SELECT transaction_number, document_status FROM bank_transactions WHERE id = ?")
       .get(transactionId) as { transaction_number: string; document_status: string } | undefined;
     if (!transaction) throw new Error("Bank transaction not found.");
     if (transaction.document_status !== "draft") throw new Error("Only a draft bank transaction can be deleted.");
+    files = detachDocumentAttachmentsInTransaction(sqlite, "bank_transaction", transactionId);
     sqlite.prepare("DELETE FROM bank_transactions WHERE id = ?").run(transactionId);
     recordActivity(businessId, {
       userId,
@@ -324,4 +327,5 @@ export function deleteDraftBankTransaction(businessId: string, userId: string, t
       sqlite,
     });
   }).immediate();
+  removeStoredFiles(paths.attachments, files);
 }

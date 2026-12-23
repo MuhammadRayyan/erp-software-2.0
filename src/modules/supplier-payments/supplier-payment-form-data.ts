@@ -1,0 +1,54 @@
+import "server-only";
+import { minorToCurrencyInput } from "@/modules/currency/conversion";
+import { getDocumentFormExtras } from "@/modules/documents/document-form-extras";
+import { listPurchaseInvoices } from "@/modules/purchase-invoices/purchase-invoice-service";
+import { getSettlementFormOptions, keeping, ownShares, settleableDocuments, settlementEditing } from "@/modules/settlement/settlement-form-data";
+import { listActiveSuppliers } from "@/modules/suppliers/supplier-service";
+import { supplierPaymentConfig, type getSupplierPayment } from "./supplier-payment-service";
+
+type PaymentRecord = NonNullable<ReturnType<typeof getSupplierPayment>>;
+
+/** Everything the payment form chooses from; `record` when one is edited. */
+export function getSupplierPaymentFormData(businessId: string, userId: string, baseCurrency: string, record?: PaymentRecord) {
+  const payment = record?.payment;
+  const { minorUnitOf, ...options } = getSettlementFormOptions(businessId, userId, baseCurrency, payment);
+  const open = listPurchaseInvoices(businessId, userId, { status: "payment:open" }).filter((invoice) => invoice.document_status === "posted" && invoice.balanceMinor > 0);
+  const own = payment ? ownShares(payment.document_status, record.allocations) : new Map<string, number>();
+  const invoices = settleableDocuments(open, () => listPurchaseInvoices(businessId, userId, { supplierId: payment!.supplier_id }), own);
+  return {
+    ...options,
+    minorUnitOf,
+    editing: payment && settlementEditing(businessId, userId, supplierPaymentConfig, payment),
+    suppliers: keeping(listActiveSuppliers(businessId, userId).map(({ id, name }) => ({ id, name })), payment && { id: payment.supplier_id, name: payment.supplier_name }),
+    invoices: invoices.map((invoice) => ({
+      id: invoice.id,
+      internalNumber: invoice.internal_number,
+      supplierId: invoice.supplier_id,
+      invoiceDate: invoice.invoice_date,
+      dueDate: invoice.due_date,
+      totalMinor: invoice.total_minor,
+      balanceMinor: invoice.balanceMinor,
+      currencyCode: invoice.currency_code,
+      minorUnit: minorUnitOf(invoice.currency_code),
+      note: [invoice.supplier_invoice_number ? `Supplier inv. ${invoice.supplier_invoice_number}` : "", invoice.order_number ?? ""].filter(Boolean).join(" · ") || undefined,
+    })),
+    formExtras: getDocumentFormExtras(businessId, userId, "supplier-payment", payment?.id),
+  };
+}
+
+/** A payment as the form's starting values. */
+export function supplierPaymentToInput({ payment, allocations }: PaymentRecord, minorUnit: number) {
+  return {
+    supplierId: payment.supplier_id,
+    date: payment.date,
+    bankAccountId: payment.bank_account_id,
+    amount: minorToCurrencyInput(payment.amount_minor, minorUnit),
+    currencyCode: payment.currency_code,
+    exchangeRateToBase: payment.exchange_rate_to_base,
+    exchangeRateDate: payment.exchange_rate_date,
+    exchangeRateSource: payment.exchange_rate_source as "Base" | "Manual" | "CBUAE",
+    reference: payment.reference ?? "",
+    description: payment.description ?? "",
+    allocations: allocations.map((row) => ({ invoiceId: row.invoice_id, amount: minorToCurrencyInput(row.amount_minor, minorUnit) })),
+  };
+}

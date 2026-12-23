@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { parseCsvDate, parseCsvRecords } from "@/lib/csv-utils";
 import { parseMoneyToMinor } from "@/modules/accounting/calculations/money";
 import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 
@@ -22,64 +23,27 @@ export const csvMappingSchema = z.object({
 });
 
 export type CsvMapping = z.infer<typeof csvMappingSchema>;
-export type CsvTable = { headers: string[]; rows: string[][]; delimiter: string };
-
-function delimiterFor(firstLine: string) {
-  const candidates = [",", ";", "\t"];
-  return candidates.map((delimiter) => ({ delimiter, count: firstLine.split(delimiter).length }))
-    .sort((a, b) => b.count - a.count)[0].delimiter;
-}
+export type CsvTable = { headers: string[]; rows: string[][] };
 
 export function parseCsv(text: string): CsvTable {
   if (!text.trim()) throw new Error("The CSV file is empty.");
   if (Buffer.byteLength(text, "utf8") > MAX_STATEMENT_FILE_BYTES) {
     throw new Error("CSV files can be up to 2 MB.");
   }
-  const normalized = text.replace(/^\uFEFF/, "");
-  const delimiter = delimiterFor(normalized.split(/\r?\n/, 1)[0]);
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let field = "";
-  let quoted = false;
-  for (let index = 0; index < normalized.length; index += 1) {
-    const char = normalized[index];
-    if (char === '"') {
-      if (quoted && normalized[index + 1] === '"') { field += '"'; index += 1; }
-      else quoted = !quoted;
-    } else if (char === delimiter && !quoted) {
-      row.push(field); field = "";
-    } else if ((char === "\n" || char === "\r") && !quoted) {
-      if (char === "\r" && normalized[index + 1] === "\n") index += 1;
-      row.push(field); field = "";
-      if (row.some((value) => value.trim())) rows.push(row);
-      row = [];
-    } else field += char;
-  }
-  if (quoted) throw new Error("The CSV contains an unterminated quoted value.");
-  row.push(field);
-  if (row.some((value) => value.trim())) rows.push(row);
-  if (rows.length < 2) throw new Error("The CSV needs a header row and at least one transaction row.");
-  if (rows.length - 1 > MAX_STATEMENT_ROWS) throw new Error(`CSV imports are limited to ${MAX_STATEMENT_ROWS} rows.`);
-  const headers = rows[0].map((value) => value.trim());
+  const [headers, ...rows] = parseCsvRecords(text).map((record) => record.cells);
+  if (!rows.length) throw new Error("The CSV needs a header row and at least one transaction row.");
+  if (rows.length > MAX_STATEMENT_ROWS) throw new Error(`CSV imports are limited to ${MAX_STATEMENT_ROWS} rows.`);
   if (headers.some((header) => !header)) throw new Error("Every mapped CSV column needs a header.");
   if (new Set(headers.map((header) => header.toLowerCase())).size !== headers.length) {
     throw new Error("CSV column headers must be unique.");
   }
-  return { headers, rows: rows.slice(1).map((values) => headers.map((_, index) => values[index]?.trim() ?? "")), delimiter };
+  return { headers, rows: rows.map((values) => headers.map((_, index) => values[index] ?? "")) };
 }
 
 function parseDate(value: string) {
-  const trimmed = value.trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed) && !Number.isNaN(Date.parse(`${trimmed}T00:00:00Z`))) return trimmed;
-  const match = /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/.exec(trimmed);
-  if (!match) throw new Error(`Invalid statement date: ${trimmed || "blank"}. Use YYYY-MM-DD or DD/MM/YYYY.`);
-  const [, day, month, year] = match;
-  const iso = `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
-  const date = new Date(`${iso}T00:00:00Z`);
-  if (date.getUTCFullYear() !== Number(year) || date.getUTCMonth() + 1 !== Number(month) || date.getUTCDate() !== Number(day)) {
-    throw new Error(`Invalid statement date: ${trimmed}.`);
-  }
-  return iso;
+  const date = parseCsvDate(value);
+  if (!date) throw new Error(`Invalid statement date: ${value.trim() || "blank"}. Use YYYY-MM-DD or DD/MM/YYYY.`);
+  return date;
 }
 
 function parseStatementAmount(value: string, label: string, minorUnit = 2) {

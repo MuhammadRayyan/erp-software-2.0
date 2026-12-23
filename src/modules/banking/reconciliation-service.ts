@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
 import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { reconciliationInputSchema, type ReconciliationInput } from "./reconciliation-input";
-import { BANK_AMOUNT_SQL, bankAccountCurrency } from "./bank-currency";
+import { BANK_AMOUNT_SQL, bankAccountCurrency, CURRENT_ENTRIES_SQL } from "./bank-currency";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 
 /** Statement balances are entered in the bank account's own currency. */
@@ -109,7 +109,7 @@ export function getReconciliationSnapshot(
       je.source_id, je.description, SUM(${BANK_AMOUNT_SQL}) AS amount_minor
     FROM journal_entries je
     INNER JOIN journal_lines jl ON jl.journal_entry_id = je.id
-    WHERE je.status = 'posted' AND je.date <= ? AND jl.account_id = ?
+    WHERE je.status = 'posted' AND je.date <= ? AND jl.account_id = ? AND ${CURRENT_ENTRIES_SQL}
       AND NOT EXISTS (
         SELECT 1 FROM bank_statement_match_items mi
         WHERE mi.bank_account_id = ? AND mi.source_type = je.source_type AND mi.source_id = je.source_id

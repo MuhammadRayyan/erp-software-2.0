@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import Link from "@/components/ui/link";
 import { useTable } from "@tanstack/react-table";
-import { clientListTableFeatures } from "@/components/ui/table-features";
+import { serverListTableFeatures } from "@/components/ui/table-features";
 import { useColumns } from "@/components/columns-dropdown";
 import { DensityToggle } from "@/components/density-toggle";
 import { ClientListPagination } from "@/components/list-pagination";
@@ -16,33 +16,37 @@ import { DataTable, ListTableCard } from "@/components/ui/data-table";
 import { useTableDensity } from "@/components/use-table-density";
 import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { formatDate, getBusinessTodayIso } from "@/core/format";
+import { customFieldColumns } from "@/modules/custom-fields/custom-field-display";
+import { exportDocumentListAction } from "@/modules/documents/lists/document-list-actions";
+import type { DocumentListPage } from "@/modules/documents/lists/document-list-query";
 import { formatQuantityMicros } from "./inventory-format";
 import { StockDocumentRowActions } from "./stock-document-actions-ui";
 
-/** Common shape of a delivery-note / goods-receipt list row. */
+/** A delivery-note / goods-receipt list row. */
 export type StockDocumentRow = {
   id: string;
+  number: string;
+  partyName: string;
   date: string;
-  location_code: string | null;
-  quantity_micros: number;
+  locationCode: string | null;
+  quantityMicros: number;
   /** Numbers of the quote, order and invoice it is linked to. */
-  linked_to: string;
-  document_status: string;
+  linkedTo: string;
+  status: string;
 };
 
 /** What differs between the delivery-note and goods-receipt lists. */
-export type StockDocumentTableConfig<Row extends StockDocumentRow> = {
-  /** URL segment under /b/<businessId>, e.g. "sales/delivery-notes"; also the CSV / column storage key's last part. */
+export type StockDocumentTableConfig = {
+  /** Also the API document type of the PDF route. */
+  kind: "delivery-note" | "goods-receipt";
+  /** URL segment under /b/<businessId>, e.g. "sales/delivery-notes". */
   path: string;
+  /** Column-choice and CSV file name. */
   storageKey: string;
-  /** API document type for the PDF route, e.g. "delivery-note". */
-  pdfType: string;
-  number: (row: Row) => string;
-  numberKey: keyof Row & string;
+  /** Column ids, kept from before so saved column choices and sort links still apply. */
+  columnIds: { number: string; party: string };
   numberHeader: string;
   csvNumberHeader: string;
-  partyName: (row: Row) => string;
-  partyKey: keyof Row & string;
   /** "Customer" / "Supplier", and the URL filter parameter that carries the party name. */
   partyLabel: string;
   partyParam: "customerId" | "supplierId";
@@ -53,108 +57,88 @@ export type StockDocumentTableConfig<Row extends StockDocumentRow> = {
   editLabel: string;
 };
 
-export function StockDocumentTable<Row extends StockDocumentRow>({
-  config,
-  businessId,
-  rows: rawRows,
-  usesLocations,
-  serverSnapshot,
-}: {
-  config: StockDocumentTableConfig<Row>;
+export type StockDocumentTableProps = {
   businessId: string;
-  rows: Row[];
+  list: DocumentListPage<StockDocumentRow>;
   /** More than one location: name each document's. */
   usesLocations: boolean;
   serverSnapshot?: ColumnVisibility;
-}) {
+};
+
+export function StockDocumentTable({ config, businessId, list, usesLocations, serverSnapshot }: StockDocumentTableProps & { config: StockDocumentTableConfig }) {
   const { density } = useTableDensity();
-  const listState = useUrlListState();
-  const { query, status, fromDate, toDate, sorting, setFilter, setPage, setPageSize, onSortingChange, resetFilters, buildPagination } = listState;
+  const listState = useUrlListState({ server: true });
+  const { state, query, status, fromDate, toDate, sorting, setFilter, setPage, setPageSize, onSortingChange, resetFilters: clearFilters } = listState;
+  const { rows, total } = list;
   const partyName = listState[config.partyParam];
   const basePath = `/b/${businessId}/${config.path}`;
-
-  const partyOptions = useMemo(
-    () => Array.from(new Set(rawRows.map((r) => config.partyName(r)).filter(Boolean))).sort((a, b) => a.localeCompare(b)),
-    [rawRows, config],
-  );
-
-  const rows = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return rawRows.filter((row) => (
-      (!status || row.document_status === status) &&
-      (!partyName || config.partyName(row) === partyName) &&
-      (!fromDate || row.date >= fromDate) &&
-      (!toDate || row.date <= toDate) &&
-      (!q || `${config.number(row)} ${config.partyName(row)} ${row.linked_to} ${row.location_code ?? ""}`.toLowerCase().includes(q))
-    ));
-  }, [rawRows, status, partyName, fromDate, toDate, query, config]);
 
   const columns: any[] = useMemo(
     () => [
       {
-        accessorKey: config.numberKey,
+        id: config.columnIds.number,
+        accessorKey: "number",
         header: config.numberHeader,
         enableHiding: false,
-        cell: ({ row }: { row: { original: Row } }) => (
+        cell: ({ row }: { row: { original: StockDocumentRow } }) => (
           <Link href={`${basePath}/${row.original.id}`} className="tabular font-medium text-primary hover:underline">
-            {config.number(row.original)}
+            {row.original.number}
           </Link>
         ),
       },
-      { accessorKey: config.partyKey, header: config.partyLabel },
+      { id: config.columnIds.party, accessorKey: "partyName", header: config.partyLabel },
       {
         accessorKey: "date",
         header: "Date",
-        cell: ({ row }: { row: { original: Row } }) => formatDate(row.original.date),
+        cell: ({ row }: { row: { original: StockDocumentRow } }) => formatDate(row.original.date),
       },
-      { accessorKey: "linked_to", header: "Linked to", meta: { className: "tabular" } },
-      ...(usesLocations ? [{ accessorKey: "location_code", header: "Location", meta: { className: "tabular" } }] : []),
+      { id: "linked_to", accessorKey: "linkedTo", header: "Linked to", meta: { className: "tabular" } },
+      ...(usesLocations ? [{ id: "location_code", accessorKey: "locationCode", header: "Location", meta: { className: "tabular" } }] : []),
       {
-        accessorKey: "quantity_micros",
+        id: "quantity_micros",
+        accessorKey: "quantityMicros",
         header: "Quantity",
         meta: { numeric: true },
-        cell: ({ row }: { row: { original: Row } }) => (
-          <span className="money">{formatQuantityMicros(Number(row.original.quantity_micros))}</span>
-        ),
+        cell: ({ row }: { row: { original: StockDocumentRow } }) => <span className="money">{formatQuantityMicros(row.original.quantityMicros)}</span>,
       },
       {
-        accessorKey: "document_status",
+        id: "document_status",
+        accessorKey: "status",
         header: "Status",
-        cell: ({ row }: { row: { original: Row } }) => <StatusBadge status={row.original.document_status} />,
+        cell: ({ row }: { row: { original: StockDocumentRow } }) => <StatusBadge status={row.original.status} />,
       },
+      ...customFieldColumns(list.customFields),
       {
         id: "actions",
         header: () => <span className="sr-only">Actions</span>,
         enableSorting: false,
         enableHiding: false,
         meta: { className: "w-16 text-right" },
-        cell: ({ row }: { row: { original: Row } }) => (
+        cell: ({ row }: { row: { original: StockDocumentRow } }) => (
           <StockDocumentRowActions
-            number={config.number(row.original)}
-            documentStatus={row.original.document_status}
+            number={row.original.number}
+            documentStatus={row.original.status}
             editHref={`${basePath}/${row.original.id}/edit`}
             editLabel={config.editLabel}
-            pdfHref={`/api/businesses/${businessId}/documents/${config.pdfType}/${row.original.id}/pdf`}
+            pdfHref={`/api/businesses/${businessId}/documents/${config.kind}/${row.original.id}/pdf`}
           />
         ),
       },
     ],
-    [businessId, basePath, config, usesLocations],
+    [businessId, basePath, config, list.customFields, usesLocations],
   );
-
-  const { pagination, paginationInfo } = buildPagination(rows.length);
 
   const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: config.storageKey, businessId, serverSnapshot, columns });
 
   const table = useTable({
-    features: clientListTableFeatures,
+    features: serverListTableFeatures,
     data: rows,
     columns,
-    state: { sorting, pagination, columnVisibility, columnOrder },
+    manualSorting: true,
+    state: { sorting, columnVisibility, columnOrder },
     onSortingChange,
   });
 
-  const clearFilters = resetFilters;
   const hasActiveFilter = Boolean(query || partyName || status || fromDate || toDate);
 
   const partyLower = config.partyLabel.toLowerCase();
@@ -168,7 +152,7 @@ export function StockDocumentTable<Row extends StockDocumentRow>({
           onChange={(val) => setFilter(config.partyParam, val)}
           ariaLabel={`Filter by ${partyLower}`}
           className="min-w-36 max-w-52"
-          options={[{ value: "", label: `All ${partyLower}s` }, ...partyOptions.map((name) => ({ value: name, label: name }))]}
+          options={[{ value: "", label: `All ${partyLower}s` }, ...list.options.parties]}
         />
         <DateRangeFilter
           fromDate={fromDate}
@@ -194,14 +178,16 @@ export function StockDocumentTable<Row extends StockDocumentRow>({
             size="sm"
             filename={`${config.storageKey}-${getBusinessTodayIso()}.csv`}
             data={rows}
+            totalCount={total}
+            loadAll={() => exportDocumentListAction(businessId, config.kind, state) as Promise<{ rows?: StockDocumentRow[]; error?: string }>}
             columns={[
-              { header: config.csvNumberHeader, accessorKey: config.numberKey },
-              { header: config.partyLabel, accessorKey: config.partyKey },
+              { header: config.csvNumberHeader, accessorKey: "number" },
+              { header: config.partyLabel, accessorKey: "partyName" },
               { header: "Date", accessorKey: "date" },
-              { header: "Linked to", accessorKey: "linked_to" },
-              ...(usesLocations ? [{ header: "Location", accessorKey: "location_code" as const }] : []),
-              { header: "Quantity", accessorFn: (r: Row) => formatQuantityMicros(Number(r.quantity_micros)) },
-              { header: "Status", accessorKey: "document_status" },
+              { header: "Linked to", accessorKey: "linkedTo" },
+              ...(usesLocations ? [{ header: "Location", accessorKey: "locationCode" }] : []),
+              { header: "Quantity", accessorFn: (r: StockDocumentRow) => formatQuantityMicros(r.quantityMicros) },
+              { header: "Status", accessorKey: "status" },
             ]}
           />
           <DensityToggle />
@@ -225,17 +211,17 @@ export function StockDocumentTable<Row extends StockDocumentRow>({
           minWidth="min-w-table-lg"
           noResultsMessage={`No ${config.plural} match`}
           onClearFilters={clearFilters}
-          getRowHref={(row: Row) => `${basePath}/${row.id}`}
+          getRowHref={(row: StockDocumentRow) => `${basePath}/${row.id}`}
         />
-        {rows.length > 0 && (
+        {total > 0 && (
           <TableTotalsBar
-            filteredCount={rows.length}
-            totalCount={rawRows.length}
+            filteredCount={total}
+            totalCount={list.unfilteredTotal}
             itemLabel={config.plural}
             metrics={[]}
           />
         )}
-        <ClientListPagination info={paginationInfo} onPageChange={setPage} onPageSizeChange={setPageSize} />
+        <ClientListPagination info={list} onPageChange={setPage} onPageSizeChange={setPageSize} />
       </ListTableCard>
     </>
   );

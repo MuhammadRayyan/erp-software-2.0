@@ -409,6 +409,8 @@ export function InvoiceListTable({
     features: serverListTableFeatures,
     data: rows,
     columns,
+    // By invoice, not by place: a page change or a new invoice must not move the selection to another one.
+    getRowId: (row: InvoiceListRow) => row.id,
     manualSorting: true,
     state: {
       sorting,

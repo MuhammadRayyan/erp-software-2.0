@@ -1,0 +1,36 @@
+import { notFound } from "next/navigation";
+import { Breadcrumbs } from "@/components/breadcrumbs";
+import { PageHeader } from "@/components/page-header";
+import { requirePermission } from "@/core/permissions/require-module";
+import { ReceiptForm } from "@/modules/receipts/receipt-form";
+import { getReceiptFormData, receiptToInput } from "@/modules/receipts/receipt-form-data";
+import { getReceipt } from "@/modules/receipts/receipt-service";
+
+export const metadata = { title: "Edit receipt" };
+
+export default async function EditReceiptPage({ params }: { params: Promise<{ businessId: string; receiptId: string }> }) {
+  const { businessId, receiptId } = await params;
+  const { user, access } = await requirePermission(businessId, "sales", "edit");
+  const record = getReceipt(businessId, user.id, receiptId);
+  if (!record || !["draft", "posted"].includes(record.receipt.document_status)) notFound();
+  const { minorUnitOf, ...form } = getReceiptFormData(businessId, user.id, access.business.currency, record);
+  const number = record.receipt.receipt_number;
+  return (
+    <div className="page-container">
+      <Breadcrumbs
+        businessId={businessId}
+        items={[
+          { label: "Receipts", href: `/b/${businessId}/sales/receipts` },
+          { label: number, href: `/b/${businessId}/sales/receipts/${receiptId}` },
+          { label: "Edit" },
+        ]}
+      />
+      <PageHeader title={`Edit receipt ${number}`} />
+      <ReceiptForm
+        businessId={businessId}
+        {...form}
+        initial={receiptToInput(record, minorUnitOf(record.receipt.currency_code))}
+      />
+    </div>
+  );
+}

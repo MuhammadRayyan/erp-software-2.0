@@ -34,8 +34,7 @@ export const businessProfileInputSchema = z.object({
 export type BusinessProfileInput = z.input<typeof businessProfileInputSchema>;
 
 export const localizationInputSchema = z.object({
-  dateFormat: z.enum(["DD/MM/YYYY", "YYYY-MM-DD", "MM/DD/YYYY", "DD MMM YYYY"]).default("DD/MM/YYYY"),
-  timeFormat: z.enum(["12h", "24h"]).default("12h"),
+  dateFormat: z.enum(["DD/MM/YYYY", "YYYY-MM-DD", "MM/DD/YYYY", "DD MMM YYYY"]).default("DD MMM YYYY"),
   financialYearStartMonth: z.coerce.number().int().min(1).max(12).default(1),
 });
 

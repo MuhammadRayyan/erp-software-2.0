@@ -1,11 +1,8 @@
 "use client";
 
-import { useMemo } from "react";
 import Link from "@/components/ui/link";
-import { TradeDocumentTable, type TradeDocumentTableConfig } from "@/components/documents/trade-document-table";
-import type { ColumnVisibility } from "@/components/use-column-visibility";
+import { TradeDocumentTable, type TradeDocumentTableConfig, type TradeDocumentTableProps } from "@/components/documents/trade-document-table";
 import { formatMoney, minorToDecimalString } from "@/core/format";
-import type { SalesProformaStatus } from "./proforma-service";
 
 type Extra = { asked: number; orderId: string | null; orderNumber: string | null; invoiceId: string | null; invoiceNumber: string | null };
 const extra = (row: { extra?: Record<string, unknown> }) => row.extra as unknown as Extra;
@@ -27,9 +24,7 @@ const CONFIG: TradeDocumentTableConfig = {
   lockedStatuses: ["cancelled"],
   rowLinksStatus: "sent",
   rowLinks: [],
-  excludedFromTotal: ["cancelled"],
   totalLabel: "Amount asked",
-  totalOf: (row) => extra(row).asked,
   expectedDateHidden: true,
   extraColumns: [
     {
@@ -42,71 +37,18 @@ const CONFIG: TradeDocumentTableConfig = {
     {
       id: "order",
       header: "Order",
-      sortValue: (row) => extra(row).orderNumber ?? "",
       cell: (row, businessId) => (extra(row).orderId ? <Link href={`/b/${businessId}/sales/orders/${extra(row).orderId}`} className="tabular text-primary hover:underline">{extra(row).orderNumber}</Link> : "—"),
       csv: (row) => extra(row).orderNumber ?? "",
     },
     {
       id: "invoice",
       header: "Invoice",
-      sortValue: (row) => extra(row).invoiceNumber ?? "",
       cell: (row, businessId) => (extra(row).invoiceId ? <Link href={`/b/${businessId}/sales/invoices/${extra(row).invoiceId}`} className="tabular text-primary hover:underline">{extra(row).invoiceNumber}</Link> : "—"),
       csv: (row) => extra(row).invoiceNumber ?? "",
     },
   ],
 };
 
-export function SalesProformaTable({
-  businessId,
-  proformas,
-  serverSnapshot,
-}: {
-  businessId: string;
-  proformas: {
-    id: string;
-    proforma_number: string;
-    customer_id: string;
-    customer_name: string;
-    date: string;
-    expected_date: string | null;
-    total_minor: number;
-    request_total_minor: number;
-    currency_code: string;
-    currency_minor_unit: number;
-    documentStatus: SalesProformaStatus;
-    sales_order_id: string | null;
-    order_number: string | null;
-    sales_invoice_id: string | null;
-    invoice_number: string | null;
-    projectIds: string[];
-    projectNames: string[];
-  }[];
-  serverSnapshot?: ColumnVisibility;
-}) {
-  const rows = useMemo(
-    () =>
-      proformas.map((proforma) => ({
-        id: proforma.id,
-        number: proforma.proforma_number,
-        partyId: proforma.customer_id,
-        partyName: proforma.customer_name,
-        date: proforma.date,
-        expectedDate: proforma.expected_date,
-        totalMinor: proforma.total_minor,
-        currencyCode: proforma.currency_code,
-        currencyMinorUnit: proforma.currency_minor_unit,
-        status: proforma.documentStatus,
-        projectIds: proforma.projectIds,
-        projectNames: proforma.projectNames,
-        extra: {
-          asked: proforma.request_total_minor,
-          orderId: proforma.sales_order_id,
-          orderNumber: proforma.order_number,
-          invoiceId: proforma.sales_invoice_id,
-          invoiceNumber: proforma.invoice_number,
-        } satisfies Extra,
-      })),
-    [proformas],
-  );
-  return <TradeDocumentTable businessId={businessId} rows={rows} config={CONFIG} serverSnapshot={serverSnapshot} />;
+export function SalesProformaTable(props: TradeDocumentTableProps) {
+  return <TradeDocumentTable config={CONFIG} {...props} />;
 }

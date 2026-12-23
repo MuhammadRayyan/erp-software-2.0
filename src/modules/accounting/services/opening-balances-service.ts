@@ -26,6 +26,23 @@ export type OpeningBalancesData = {
   differenceMinor: number;
 };
 
+/**
+ * The posted opening balances, one net amount per account. An account can have
+ * two lines: Opening Balance Equity entered by hand, and the difference.
+ */
+export function readOpeningBalances(sqlite: ReturnType<typeof getBusinessDb>["sqlite"]) {
+  const entry = sqlite
+    .prepare("SELECT id, date FROM journal_entries WHERE source_type = 'opening_balance' AND source_id = 'default'")
+    .get() as { id: string; date: string } | undefined;
+  const nets = entry
+    ? sqlite.prepare("SELECT account_id AS accountId, SUM(debit_minor - credit_minor) AS net FROM journal_lines WHERE journal_entry_id = ? GROUP BY account_id").all(entry.id) as { accountId: string; net: number }[]
+    : [];
+  return {
+    entryDate: entry?.date ?? null,
+    balances: new Map(nets.filter(({ net }) => net !== 0).map(({ accountId, net }) => [accountId, { debitMinor: Math.max(net, 0), creditMinor: Math.max(-net, 0) }])),
+  };
+}
+
 export function getOpeningBalances(businessId: string, userId: string): OpeningBalancesData {
   const { sqlite } = getBusinessDb(businessId, userId);
   const settings = sqlite
@@ -34,23 +51,7 @@ export function getOpeningBalances(businessId: string, userId: string): OpeningB
 
   const openingDate = settings?.opening_balances_date ?? null;
 
-  // Find existing opening balance journal entry
-  const entry = sqlite
-    .prepare("SELECT id, date FROM journal_entries WHERE source_type = 'opening_balance' AND source_id = 'default'")
-    .get() as { id: string; date: string } | undefined;
-
-  const existingLines = new Map<string, { debitMinor: number; creditMinor: number }>();
-  if (entry) {
-    const lines = sqlite
-      .prepare("SELECT account_id, debit_minor, credit_minor FROM journal_lines WHERE journal_entry_id = ?")
-      .all(entry.id) as { account_id: string; debit_minor: number; credit_minor: number }[];
-    for (const l of lines) {
-      existingLines.set(l.account_id, {
-        debitMinor: l.debit_minor,
-        creditMinor: l.credit_minor,
-      });
-    }
-  }
+  const { entryDate, balances: existingLines } = readOpeningBalances(sqlite);
 
   const allAccounts = listAccounts(businessId, userId).filter((a) => a.isActive);
   const groupNames = new Map(readAccountGroups(sqlite).map((group) => [group.id, group.name]));
@@ -73,7 +74,7 @@ export function getOpeningBalances(businessId: string, userId: string): OpeningB
   });
 
   return {
-    openingDate: openingDate ?? entry?.date ?? null,
+    openingDate: openingDate ?? entryDate,
     accounts: accountRows,
     totalDebitsMinor: totalDebits,
     totalCreditsMinor: totalCredits,

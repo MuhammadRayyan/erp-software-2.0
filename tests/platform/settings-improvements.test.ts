@@ -112,12 +112,10 @@ test("business profile service retrieves and updates organization details", () =
 test("localization settings update date format, time format and fiscal year", () => {
   const updated = updateLocalization(businessId, adminId, {
     dateFormat: "YYYY-MM-DD",
-    timeFormat: "24h",
     financialYearStartMonth: 4,
   });
 
   assert.equal(updated.dateFormat, "YYYY-MM-DD");
-  assert.equal(updated.timeFormat, "24h");
   assert.equal(updated.financialYearStartMonth, 4);
 
   // Verify synchronization with system businesses table

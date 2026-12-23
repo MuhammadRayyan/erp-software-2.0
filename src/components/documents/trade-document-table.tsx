@@ -4,7 +4,7 @@ import { useMemo, useState, type ComponentType, type ReactNode } from "react";
 import Link from "@/components/ui/link";
 import { Download, FileEdit, MoreHorizontal } from "lucide-react";
 import { useTable, type RowSelectionState } from "@tanstack/react-table";
-import { clientListTableFeatures } from "@/components/ui/table-features";
+import { serverListTableFeatures } from "@/components/ui/table-features";
 import { useActionPermission } from "@/components/permissions-provider";
 import { StatusBadge, statusLabel } from "@/components/status-badge";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -23,6 +23,11 @@ import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { useUrlListState } from "@/hooks/use-url-list-state";
 import { formatDate, formatMoney, getBusinessTodayIso, minorToDecimalString } from "@/core/format";
 import { exportCsv } from "@/lib/export-csv";
+import { DOCUMENT_LIST_FILTERS } from "@/lib/list-query-params";
+import { toast } from "@/lib/toast";
+import { customFieldColumns } from "@/modules/custom-fields/custom-field-display";
+import { exportDocumentListAction } from "@/modules/documents/lists/document-list-actions";
+import type { DocumentListPage } from "@/modules/documents/lists/document-list-query";
 import { INVOICING_STATUSES, showsOrderInvoicing } from "@/modules/documents/engine/order-invoicing-math";
 
 /** One list row of a sales/purchase quote or order, whatever its module calls the fields. */
@@ -30,7 +35,6 @@ export type TradeDocumentRow = {
   id: string;
   number: string;
   revisionNumber?: number;
-  partyId: string;
   partyName: string;
   date: string;
   expectedDate: string | null;
@@ -38,8 +42,6 @@ export type TradeDocumentRow = {
   currencyCode: string;
   currencyMinorUnit: number;
   status: string;
-  projectIds: string[];
-  projectNames: string[];
   /** Sales and purchase orders: not_invoiced / partly_invoiced / invoiced. */
   invoicingStatus?: string;
   /** Sales and purchase orders: posted invoices with VAT, in the order's currency. */
@@ -48,14 +50,12 @@ export type TradeDocumentRow = {
   extra?: Record<string, unknown>;
 };
 
-/** A column of the document's own, after the total (pro formas: amount asked for, received, order, invoice). */
+/** A column of the document's own, after the total (pro formas: amount asked for, order, invoice); sorted by its id in the list's source. */
 export type TradeDocumentExtraColumn = {
   id: string;
   header: string;
   numeric?: boolean;
   cell: (row: TradeDocumentRow, businessId: string) => ReactNode;
-  /** Sort value (default: the extra value itself). */
-  sortValue?: (row: TradeDocumentRow) => string | number;
   csv: (row: TradeDocumentRow) => string;
 };
 
@@ -86,15 +86,11 @@ export type TradeDocumentTableConfig = {
   /** Row menu links, shown while a row is in `rowLinksStatus`. */
   rowLinks: TradeDocumentRowLink[];
   rowLinksStatus: string;
-  /** Totals bar: rows left out of the total value unless filtered to explicitly. */
-  excludedFromTotal: readonly string[];
   totalLabel: string;
-  /** What the totals bar adds up for a row (default: its total). Pro formas: the amount asked for. */
-  totalOf?: (row: TradeDocumentRow) => number;
   /** Hide the expected-date column until chosen under Columns. */
   expectedDateHidden?: boolean;
-  /** Second metric: count of rows in these statuses (none for pro formas). */
-  countMetric?: { label: string; statuses: readonly string[]; tone?: "success" };
+  /** Second metric: the list source's count of accepted quotes or active orders (none for pro formas). */
+  countMetric?: { label: string; tone?: "success" };
   /** Column id of the status column (kept from before, so saved column choices and sort links still apply). */
   statusColumnId: "documentStatus" | "status";
   /**
@@ -110,26 +106,29 @@ const cap = (value: string) => value[0].toUpperCase() + value.slice(1);
 
 const invoicingShown = (row: TradeDocumentRow) => Boolean(row.invoicingStatus) && showsOrderInvoicing(row.status);
 
-export function TradeDocumentTable({
-  businessId,
-  rows: allRows,
-  config,
-  serverSnapshot,
-}: {
-  businessId: string;
-  rows: TradeDocumentRow[];
-  config: TradeDocumentTableConfig;
-  serverSnapshot?: ColumnVisibility;
-}) {
+export type TradeDocumentTableProps = { businessId: string; list: DocumentListPage<TradeDocumentRow>; serverSnapshot?: ColumnVisibility };
+
+export function TradeDocumentTable({ businessId, list, config, serverSnapshot }: TradeDocumentTableProps & { config: TradeDocumentTableConfig }) {
   const { density } = useTableDensity();
   const canEditPerm = useActionPermission("edit");
   const canExportPerm = useActionPermission("export");
   const canCreatePerm = useActionPermission("create");
   const canCreateDelivery = useActionPermission("create", "delivery-notes");
   const canCreateReceipt = useActionPermission("create", "goods-receipts");
-  const { query, status, customerId, supplierId, projectId, fromDate, toDate, invoicing: invoicingParam, sorting, setFilter, setPage, setPageSize, onSortingChange, resetFilters, buildPagination } =
-    useUrlListState();
+  const { state, query, status, customerId, supplierId, projectId, fromDate, toDate, invoicing: invoicingParam, sorting, setFilter, setPage, setPageSize, onSortingChange, resetFilters } =
+    useUrlListState({ server: true });
+  const { rows, total } = list;
+  const loadAll = () => exportDocumentListAction(businessId, config.kind, state) as Promise<{ rows?: TradeDocumentRow[]; error?: string }>;
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
+  // Selected rows of other pages, which the page itself no longer holds.
+  const [seenRows, setSeenRows] = useState<Record<string, TradeDocumentRow>>({});
+  const seeRows = (more: TradeDocumentRow[]) => setSeenRows((seen) => ({ ...seen, ...Object.fromEntries(more.map((row) => [row.id, row])) }));
+  const filterKey = DOCUMENT_LIST_FILTERS.map((key) => state[key]).join("|") + state.q;
+  const [selectionFor, setSelectionFor] = useState(filterKey);
+  if (selectionFor !== filterKey) {
+    setSelectionFor(filterKey);
+    setRowSelection({});
+  }
 
   const partyParam = config.party === "customer" ? "customerId" : "supplierId";
   const partyFilter = config.party === "customer" ? customerId : supplierId;
@@ -137,35 +136,11 @@ export function TradeDocumentTable({
   const Noun = cap(config.noun);
   const listHref = `/b/${businessId}${config.basePath}`;
 
-  const partyOptions = useMemo(
-    () => Array.from(new Map(allRows.map((row) => [row.partyId, row.partyName])).entries()).sort((a, b) => a[1].localeCompare(b[1])),
-    [allRows],
-  );
-  const projectOptions = useMemo(
-    () =>
-      Array.from(new Map(allRows.flatMap((row) => row.projectIds.map((id, index) => [id, row.projectNames[index] ?? id] as const))).entries()).sort((a, b) =>
-        a[1].localeCompare(b[1]),
-      ),
-    [allRows],
-  );
+  const { parties: partyOptions, projects: projectOptions } = list.options;
+  const nameOf = (options: { value: string; label: string }[], value: string) => options.find((option) => option.value === value)?.label ?? value;
 
   const statusColumnId = config.statusColumnId;
   const invoicingFilter = config.invoicingColumn && (INVOICING_STATUSES as readonly string[]).includes(invoicingParam) ? invoicingParam : "";
-
-  const rows = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return allRows.filter(
-      (row) =>
-        // Replaced revisions show only when asked for (the current revision stands for the document).
-        (status ? row.status === status : row.status !== "superseded") &&
-        (!invoicingFilter || (invoicingShown(row) && row.invoicingStatus === invoicingFilter)) &&
-        (!partyFilter || row.partyId === partyFilter) &&
-        (!projectId || row.projectIds.includes(projectId)) &&
-        (!fromDate || row.date >= fromDate) &&
-        (!toDate || row.date <= toDate) &&
-        `${row.number} ${row.partyName}`.toLowerCase().includes(needle),
-    );
-  }, [allRows, status, invoicingFilter, partyFilter, projectId, fromDate, toDate, query]);
 
   const csvColumns = useMemo(
     () => [
@@ -252,7 +227,7 @@ export function TradeDocumentTable({
         : []),
       ...(config.extraColumns ?? []).map((column) => ({
         id: column.id,
-        accessorFn: (row: TradeDocumentRow) => (column.sortValue ? column.sortValue(row) : (row.extra?.[column.id] as string | number | undefined) ?? ""),
+        accessorFn: (row: TradeDocumentRow) => row.extra?.[column.id] ?? "",
         header: column.header,
         meta: column.numeric ? { numeric: true } : undefined,
         cell: ({ row }: any) => column.cell(row.original, businessId),
@@ -266,6 +241,7 @@ export function TradeDocumentTable({
             cell: ({ row }: any) => (invoicingShown(row.original) ? <StatusBadge status={row.original.invoicingStatus} /> : "—"),
           }]
         : []),
+      ...customFieldColumns(list.customFields),
       {
         id: "actions",
         header: () => <span className="sr-only">Actions</span>,
@@ -315,36 +291,30 @@ export function TradeDocumentTable({
         },
       },
     ],
-    [Noun, PartyLabel, businessId, canCreateDelivery, canCreateReceipt, canCreatePerm, canEditPerm, canExportPerm, config, listHref, statusColumnId],
+    [Noun, PartyLabel, businessId, canCreateDelivery, canCreateReceipt, canCreatePerm, canEditPerm, canExportPerm, config, list.customFields, listHref, statusColumnId],
   );
 
   const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: config.storageKey, businessId, serverSnapshot, columns });
 
-  const { pagination, paginationInfo } = buildPagination(rows.length);
   const table = useTable({
-    features: clientListTableFeatures,
+    features: serverListTableFeatures,
     data: rows,
     columns,
     getRowId: (row: TradeDocumentRow) => row.id,
-    state: { sorting, pagination, columnVisibility, columnOrder, rowSelection },
+    manualSorting: true,
+    state: { sorting, columnVisibility, columnOrder, rowSelection },
     enableRowSelection: true,
-    onRowSelectionChange: setRowSelection,
+    onRowSelectionChange: (updater) => {
+      seeRows(rows);
+      setRowSelection(updater);
+    },
     onSortingChange,
   });
 
   const hasActiveFilter = Boolean(partyFilter || projectId || fromDate || toDate || status || invoicingFilter || query);
-  const { totalValue, invoicedValue } = useMemo(() => {
-    // Filtering to an excluded status (e.g. cancelled) totals exactly those rows.
-    const counted = config.excludedFromTotal.includes(status) ? rows : rows.filter((row) => !config.excludedFromTotal.includes(row.status));
-    return {
-      totalValue: renderMultiCurrencyString(counted.map((row) => ({ amount: config.totalOf ? config.totalOf(row) : row.totalMinor, currency: row.currencyCode, minorUnit: row.currencyMinorUnit }))),
-      invoicedValue: config.invoicingColumn
-        ? renderMultiCurrencyString(counted.map((row) => ({ amount: invoicingShown(row) ? (row.invoicedMinor ?? 0) : 0, currency: row.currencyCode, minorUnit: row.currencyMinorUnit })))
-        : "",
-    };
-  }, [config, rows, status]);
-  const countStatuses = config.countMetric?.statuses;
-  const countValue = useMemo(() => (countStatuses ? rows.filter((row) => countStatuses.includes(row.status)).length : 0), [countStatuses, rows]);
+  const amountOf = (name: string) => renderMultiCurrencyString(list.currencies.map((entry) => ({ amount: entry.amounts[name], currency: entry.currencyCode, minorUnit: entry.currencyMinorUnit })));
+  const countValue = list.counts.highlighted ?? 0;
+  const selected = Object.keys(rowSelection).filter((id) => rowSelection[id]);
   const fileBase = config.storageKey;
 
   return (
@@ -356,14 +326,14 @@ export function TradeDocumentTable({
           onChange={(value) => setFilter(partyParam, value)}
           ariaLabel={`Filter by ${config.party}`}
           className="min-w-36 max-w-52"
-          options={[{ value: "", label: `All ${config.party}s` }, ...partyOptions.map(([id, name]) => ({ value: id, label: name }))]}
+          options={[{ value: "", label: `All ${config.party}s` }, ...partyOptions]}
         />
         <ToolbarSelect
           value={projectId}
           onChange={(value) => setFilter("projectId", value)}
           ariaLabel="Filter by project"
           className="min-w-36 max-w-52"
-          options={[{ value: "", label: "All projects" }, ...projectOptions.map(([id, name]) => ({ value: id, label: name }))]}
+          options={[{ value: "", label: "All projects" }, ...projectOptions]}
         />
         <DateRangeFilter
           fromDate={fromDate}
@@ -388,7 +358,7 @@ export function TradeDocumentTable({
           />
         )}
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
-          <ExportCsvButton size="sm" filename={`${fileBase}-${getBusinessTodayIso()}.csv`} data={rows} columns={csvColumns} />
+          <ExportCsvButton size="sm" filename={`${fileBase}-${getBusinessTodayIso()}.csv`} data={rows} totalCount={total} loadAll={loadAll} columns={csvColumns} />
           <DensityToggle />
           {dropdown}
         </div>
@@ -397,10 +367,10 @@ export function TradeDocumentTable({
         <ActiveFiltersRow onClearAll={resetFilters}>
           {partyFilter && (
             <FilterChip onRemove={() => setFilter(partyParam, "")}>
-              {PartyLabel}: {partyOptions.find(([id]) => id === partyFilter)?.[1]}
+              {PartyLabel}: {nameOf(partyOptions, partyFilter)}
             </FilterChip>
           )}
-          {projectId && <FilterChip onRemove={() => setFilter("projectId", "")}>Project: {projectOptions.find(([id]) => id === projectId)?.[1]}</FilterChip>}
+          {projectId && <FilterChip onRemove={() => setFilter("projectId", "")}>Project: {nameOf(projectOptions, projectId)}</FilterChip>}
           {fromDate && <FilterChip onRemove={() => setFilter("from", "")}>From: {formatDate(fromDate)}</FilterChip>}
           {toDate && <FilterChip onRemove={() => setFilter("to", "")}>To: {formatDate(toDate)}</FilterChip>}
           {status && <FilterChip onRemove={() => setFilter("status", "")}>Status: {statusLabel(status)}</FilterChip>}
@@ -419,31 +389,36 @@ export function TradeDocumentTable({
           onClearFilters={resetFilters}
           getRowHref={(row: TradeDocumentRow) => `${listHref}/${row.id}`}
         />
-        {rows.length > 0 && (
+        {total > 0 && (
           <TableTotalsBar
-            filteredCount={rows.length}
-            totalCount={allRows.length}
+            filteredCount={total}
+            totalCount={list.unfilteredTotal}
             itemLabel={`${config.noun}s`}
             metrics={[
-              { label: config.totalLabel, value: totalValue, tone: "primary" },
-              ...(config.invoicingColumn ? [{ label: "Invoiced", value: invoicedValue }] : []),
+              { label: config.totalLabel, value: amountOf("total"), tone: "primary" },
+              ...(config.invoicingColumn ? [{ label: "Invoiced", value: amountOf("invoiced") }] : []),
               ...(config.countMetric && (countValue > 0 || !config.countMetric.tone)
                 ? [{ label: config.countMetric.label, value: `${countValue} ${config.noun}s`, tone: config.countMetric.tone }]
                 : []),
             ]}
           />
         )}
-        <ClientListPagination info={paginationInfo} onPageChange={setPage} onPageSizeChange={setPageSize} />
+        <ClientListPagination info={list} onPageChange={setPage} onPageSizeChange={setPageSize} />
       </ListTableCard>
 
       <BatchActionBar
-        selectedCount={Object.keys(rowSelection).filter((key) => rowSelection[key]).length}
-        totalCount={rows.length}
+        selectedCount={selected.length}
+        totalCount={total}
         onClearSelection={() => setRowSelection({})}
-        onSelectAll={() => table.toggleAllRowsSelected(true)}
+        onSelectAll={async () => {
+          const all = total > rows.length ? await loadAll().catch(() => null) : { rows };
+          if (!all?.rows) return void toast.error(all?.error ?? "The list couldn't be loaded. Try again.");
+          seeRows(all.rows);
+          setRowSelection(Object.fromEntries(all.rows.map((row) => [row.id, true])));
+        }}
         onExportSelected={() => {
-          const selected = table.getSelectedRowModel().rows.map((row: any) => row.original as TradeDocumentRow);
-          exportCsv(`${fileBase}-selected-${getBusinessTodayIso()}.csv`, csvColumns, selected);
+          const held = { ...seenRows, ...Object.fromEntries(rows.map((row) => [row.id, row])) };
+          exportCsv(`${fileBase}-selected-${getBusinessTodayIso()}.csv`, csvColumns, selected.flatMap((id) => held[id] ?? []));
         }}
       />
     </>

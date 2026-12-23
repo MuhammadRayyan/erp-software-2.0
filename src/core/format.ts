@@ -102,10 +102,7 @@ export function formatDate(value?: string | null, options?: Intl.DateTimeFormatO
   }
 
   if (typeof options === "string") {
-    const day = String(date.getUTCDate()).padStart(2, "0");
-    const month = String(date.getUTCMonth() + 1).padStart(2, "0");
-    const year = String(date.getUTCFullYear());
-    const monthShort = date.toLocaleDateString("en-AE", { month: "short", timeZone: "UTC" });
+    const [year, month, day] = getBusinessDateIso(date).split("-");
 
     switch (options) {
       case "YYYY-MM-DD":
@@ -113,7 +110,7 @@ export function formatDate(value?: string | null, options?: Intl.DateTimeFormatO
       case "MM/DD/YYYY":
         return `${month}/${day}/${year}`;
       case "DD MMM YYYY":
-        return `${day} ${monthShort} ${year}`;
+        return formatDate(value);
       case "DD/MM/YYYY":
       default:
         return `${day}/${month}/${year}`;

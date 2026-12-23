@@ -59,6 +59,7 @@ export function settlementPayloadFields(payload: SettlementSubmitPayload) {
     exchangeRateDate: payload.exchangeRateDate,
     exchangeRateSource: payload.exchangeRateSource,
     allocations: payload.allocations,
+    ...(payload.customFields ? { customFields: payload.customFields } : {}),
     /** The one settled document when there is exactly one allocation. */
     singleDocumentId: payload.allocations.length === 1 ? payload.allocations[0]?.invoiceId : undefined,
   };

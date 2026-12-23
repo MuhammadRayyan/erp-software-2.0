@@ -22,6 +22,9 @@ import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { applyServerFieldErrors, fieldErrorId, fieldErrorProps, focusFirstInvalidField } from "@/lib/form-errors";
 import { itemPriceInput } from "@/modules/currency/conversion";
 import { sectionFormError, sectionServerError, useDocumentSectionSlots } from "@/modules/document-sections/components/document-section-slots";
+import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
+import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
+import { useDocumentFormExtras } from "@/modules/documents/use-document-form-extras";
 import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
 import { saveDeliveryNoteAction } from "./delivery-note-actions";
 import { deliveryNoteInputSchema, type DeliveryNoteInput } from "./delivery-note-input";
@@ -88,6 +91,8 @@ export type StockDocumentFormProps = {
   stockAvailable: boolean;
   currencies: { code: string; minorUnit: number }[];
   baseCurrency: string;
+  formExtras?: DocumentFormExtras;
+  lineCustomFields?: CustomFieldInputDefinition[];
   initial: DeliveryNoteInput | GoodsReceiptInput;
 };
 
@@ -121,6 +126,8 @@ export function StockDocumentForm({
   stockAvailable,
   currencies,
   baseCurrency,
+  formExtras,
+  lineCustomFields = [],
   initial,
 }: StockDocumentFormProps) {
   const config = CONFIG[kind];
@@ -129,7 +136,8 @@ export function StockDocumentForm({
   const form = useForm<any>({ resolver: zodResolver(config.schema as never), mode: "onSubmit", reValidateMode: "onChange", defaultValues: { ...initial, locationId: initial.locationId || locations[0]?.id || "" } });
   const { register, control, handleSubmit, reset, watch, setError, setValue, getValues, formState: { errors, isSubmitting, isDirty, isSubmitSuccessful } } = form;
   const keepsDraft = !documentId && !isPrefilled;
-  useUnsavedChanges(isDirty && !isSubmitSuccessful, { draftKept: keepsDraft });
+  const extras = useDocumentFormExtras(formExtras);
+  useUnsavedChanges((isDirty || extras.dirty) && !isSubmitSuccessful, { draftKept: keepsDraft });
   const draftRecovery = useFormDraftRecovery({ storageKey: `erp-draft:${businessId}:${kind}:new`, enabled: keepsDraft, watch, reset, isDirty, isSubmitSuccessful });
   const { fields, append, remove, insert, move } = useFieldArray({ control, name: "lines" });
   const sectionSlots = useDocumentSectionSlots({ control, setValue, termsOptions });
@@ -161,8 +169,10 @@ export function StockDocumentForm({
 
   async function save(values: any, intent: "draft" | "post") {
     setServerError("");
+    const missing = extras.missingRequired();
+    if (missing) return setServerError(`"${missing}" is required.`);
     draftRecovery.clearDraft();
-    const result = await config.save(businessId, documentId ?? null, usesLocations && values.updatesStock ? values : { ...values, locationId: "" }, intent);
+    const result = await config.save(businessId, documentId ?? null, { ...values, ...extras.payload(), ...(usesLocations && values.updatesStock ? {} : { locationId: "" }) }, intent);
     if (!result) return;
     draftRecovery.preserveDraft(values);
     if (result.fieldErrors) applyServerFieldErrors(setError, result.fieldErrors);
@@ -299,6 +309,7 @@ export function StockDocumentForm({
           <FormRevealField className="md:col-span-3" control={control} setValue={setValue} names={["notes"]} label="Notes" contentClassName={FIELD_WIDTH.lg}>
             <Textarea id="notes" aria-label="Notes" rows={2} {...register("notes")} />
           </FormRevealField>
+          {extras.headerFields}
         </div>
       }
       beforeLines={sectionSlots.beforeLines}
@@ -322,7 +333,7 @@ export function StockDocumentForm({
           setValue={setValue}
           errors={errors}
           fields={fields}
-          onAppend={(custom) => append({ ...config.blankLine, ...custom })}
+          onAppend={(custom) => append({ ...config.blankLine, customFields: {}, ...custom })}
           onRemove={remove}
           onDuplicate={(index) => insert(index + 1, { ...getValues(`lines.${index}`) })}
           onMove={move}
@@ -332,6 +343,7 @@ export function StockDocumentForm({
           currencyCode={currencyCode}
           minorUnit={minorUnit}
           plainPrice={plainPrice}
+          lineCustomFields={lineCustomFields}
           showLineNumber={columns.showLineNumber}
           showDescription={columns.showDescription}
           showDiscounts={false}

@@ -10,6 +10,7 @@ import { listCustomers } from "@/modules/customers/customer-service";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import { capToOrder, getOrderFulfilment, SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
+import { getDocumentFormExtras, getLineCustomFieldsForForm } from "@/modules/documents/document-form-extras";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
 import { listActiveSuppliers } from "@/modules/suppliers/supplier-service";
@@ -41,7 +42,7 @@ const SOURCES: Record<StockDocumentKind, { party: string; quote: SourceTable; or
 };
 
 /** Lists the form of either document picks from. `linked`: documents already linked, offered whatever their status. */
-export function getStockDocumentFormOptions(kind: StockDocumentKind, businessId: string, userId: string, linked: { quoteId?: string; orderId?: string; invoiceId?: string } = {}) {
+export function getStockDocumentFormOptions(kind: StockDocumentKind, businessId: string, userId: string, linked: { quoteId?: string; orderId?: string; invoiceId?: string } = {}, documentId?: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const { party, quote, order, invoice } = SOURCES[kind];
   const links = (source: SourceTable, linkedId?: string) =>
@@ -64,6 +65,8 @@ export function getStockDocumentFormOptions(kind: StockDocumentKind, businessId:
     stockAvailable: hasActionPermission(businessId, userId, "inventory", "post"),
     currencies: sqlite.prepare("SELECT code, minor_unit AS minorUnit FROM currencies").all() as { code: string; minorUnit: number }[],
     baseCurrency: getBaseCurrency(sqlite).code,
+    formExtras: getDocumentFormExtras(businessId, userId, kind, documentId),
+    lineCustomFields: getLineCustomFieldsForForm(businessId, userId, kind === "delivery-note" ? "delivery_note_line" : "goods_receipt_line").definitions,
   };
 }
 

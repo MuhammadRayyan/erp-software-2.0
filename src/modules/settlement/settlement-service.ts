@@ -1,15 +1,16 @@
 import type Database from "better-sqlite3";
 import { recordDocumentTemplateInTransaction } from "@/modules/document-templates/template-service";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { allocateDocumentNumber, assignFiscalNumberAtPosting } from "@/modules/accounting/services/numbering-service";
 import { postTransaction, reverseTransaction } from "@/modules/accounting/services/posting-service";
+import { supersedePosting, type AmendableSourceType } from "@/modules/accounting/services/posting-amendment-service";
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
 import { parseCurrencyAmountToMinor, convertToBase, proportionalCarryingRelease } from "@/modules/currency/conversion";
 import { calculateSettlementAllocation } from "@/modules/currency/settlement";
-import { resolveRateSnapshot } from "@/modules/currency/validation";
-import { getBaseCurrency } from "@/modules/currency/currency";
-import { releaseStatementMatchesForSource } from "@/modules/banking/matching-service";
+import { resolveRateSnapshot, type RateSnapshot } from "@/modules/currency/validation";
+import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
+import { assertSourceNotReconciled, releaseStatementMatchesForSource } from "@/modules/banking/matching-service";
 import { assertBankAcceptsCurrency, ledgerBankCurrency } from "@/modules/banking/bank-currency";
 import { getBusinessTodayIso } from "@/core/format";
 
@@ -47,6 +48,209 @@ export function getOpenState(sqlite: any, config: SettlementConfig, invoiceId: s
   };
 }
 
+/** Input after the document's schema: a party, a date, a bank, an amount and what it settles. */
+type SettlementData = {
+  customerId?: string;
+  supplierId?: string;
+  date: string;
+  bankAccountId: string;
+  amount: string;
+  currencyCode?: string;
+  exchangeRateToBase?: string;
+  exchangeRateDate?: string;
+  exchangeRateSource?: string;
+  invoiceId?: string;
+  purchaseInvoiceId?: string;
+  allocations?: Array<{ invoiceId: string; amount: string }>;
+  reference?: string;
+  description?: string;
+  /** Of an edit: the {@link settlementVersion} the form was opened with. */
+  version?: string;
+};
+
+type PlannedAllocation = {
+  id: string;
+  /** The document's date when it is later than the payment's (see `deferred`). */
+  deferredTo: string | null;
+  documentNumber: string;
+  documentId: string;
+  amountMinor: number;
+  foreignAmountAllocated: number;
+  baseCarryingAmountReleased: number;
+  settlementBaseAmount: number;
+  realizedFxAmount: number;
+};
+
+const nounOf = (config: Pick<SettlementConfig, "partyType">) => (config.partyType === "customer" ? "receipt" : "payment");
+const ledgerTypeOf = (config: Pick<SettlementConfig, "partyType">) => (config.partyType === "customer" ? "receipt" as const : "supplier_payment" as const);
+
+/** Who, in which currency, how much and for which documents, as entered. `fixedRate`: the rate a posted one keeps. */
+function readSettlementTerms(sqlite: any, config: SettlementConfig, data: any, fixedRate?: RateSnapshot) {
+  const partyId = data.customerId || data.supplierId;
+
+  const party = sqlite.prepare(`SELECT * FROM ${config.partyTable} WHERE id = ?`).get(partyId) as any;
+  if (!party) throw new Error("Invalid party ID.");
+
+  // Support both multi-allocation array and single invoiceId
+  const rawAllocations: Array<{ invoiceId: string; amount: string }> =
+    Array.isArray(data.allocations) && data.allocations.length > 0
+      ? data.allocations
+      : (data.invoiceId || data.purchaseInvoiceId)
+      ? [{ invoiceId: data.invoiceId || data.purchaseInvoiceId, amount: data.amount }]
+      : [];
+
+  const baseCur = getBaseCurrency(sqlite);
+
+  // Determine settlement currency
+  let currencyCode = data.currencyCode ? String(data.currencyCode).toUpperCase() : "";
+  if (!currencyCode && rawAllocations.length > 0) {
+    const firstDoc = sqlite.prepare(
+      `SELECT currency_code FROM ${config.documentTable} WHERE id = ?`
+    ).get(rawAllocations[0].invoiceId) as { currency_code: string } | undefined;
+    currencyCode = firstDoc ? firstDoc.currency_code : baseCur.code;
+  } else if (!currencyCode) {
+    const bankCurrency = ledgerBankCurrency(sqlite, data.bankAccountId);
+    currencyCode = bankCurrency.isBase ? party.default_currency_code || baseCur.code : bankCurrency.code;
+  }
+  // A foreign-currency bank only moves its own currency (the settlement amount
+  // is then also the bank amount); a base bank may still settle any currency.
+  assertBankAcceptsCurrency(sqlite, data.bankAccountId, currencyCode,
+    config.partyType === "customer" ? "receive payments" : "make payments");
+
+  const rate = fixedRate ?? resolveRateSnapshot(sqlite, {
+    currencyCode,
+    exchangeRateToBase: data.exchangeRateToBase,
+    exchangeRateDate: data.exchangeRateDate,
+    exchangeRateSource: data.exchangeRateSource,
+    relevantDate: data.date,
+    enforceVatPolicy: false,
+  });
+
+  const totalAmountMinor = parseCurrencyAmountToMinor(data.amount, rate.currencyMinorUnit);
+  if (totalAmountMinor <= 0) {
+    throw new Error("Settlement amount must be greater than zero.");
+  }
+  return { partyId: partyId as string, rawAllocations, baseCur, rate, totalAmountMinor };
+}
+
+/** What the settlement does to the open documents and the ledger, from their balances now. */
+function planSettlement(sqlite: any, config: SettlementConfig, data: SettlementData, terms: ReturnType<typeof readSettlementTerms>) {
+  const { partyId, rawAllocations, baseCur, rate, totalAmountMinor } = terms;
+  let sumAllocatedForeign = 0;
+  let sumBaseCarryingReleased = 0;
+  let sumSettlementBase = 0;
+  let sumRealizedFx = 0;
+
+  const allocations: PlannedAllocation[] = [];
+
+  for (const alloc of rawAllocations) {
+    const docId = alloc.invoiceId;
+    const invoice = sqlite.prepare(`
+      SELECT id, currency_code, invoice_date, ${config.documentNumberColumn} AS doc_number
+      FROM ${config.documentTable}
+      WHERE id = ? AND ${config.partyIdColumn} = ? AND document_status = 'posted'
+    `).get(docId, partyId) as any;
+    if (!invoice) throw new Error("Invoice not found or not posted.");
+
+    if (invoice.currency_code !== rate.currencyCode) {
+      const typeLabel = config.partyType === "customer" ? "Receipt" : "Payment";
+      throw new Error(`This ${rate.currencyCode} ${typeLabel} can only allocate ${rate.currencyCode} invoices.`);
+    }
+
+    const open = getOpenState(sqlite, config, invoice.id);
+    if (!open || open.foreign_open_minor <= 0) {
+      throw new Error(
+        config.partyType === "customer"
+          ? `Invoice ${invoice.doc_number} is already fully settled.`
+          : `Payable ${invoice.doc_number} is already fully settled.`
+      );
+    }
+
+    const allocAmountMinor = parseCurrencyAmountToMinor(alloc.amount, rate.currencyMinorUnit);
+    if (allocAmountMinor <= 0) {
+      throw new Error("Allocation amount must be greater than zero.");
+    }
+
+    if (allocAmountMinor > open.foreign_open_minor) {
+      throw new Error(
+        config.partyType === "customer"
+          ? `Receipt allocation cannot exceed the invoice balance.`
+          : `Payment amount exceeds the selected payable.`
+      );
+    }
+
+    const allocationCalc = calculateSettlementAllocation({
+      foreignAmountAllocated: allocAmountMinor,
+      foreignOpenBefore: open.foreign_open_minor,
+      baseCarryingBefore: open.base_carrying_minor,
+      rate,
+    });
+
+    // Paid before the invoice's date: until then the money is credit, so the
+    // payment journal books it at its own rate and the settlement (with its
+    // realized FX) happens on the invoice date, as a later application does.
+    const deferred = String(invoice.invoice_date) > String(data.date);
+    sumAllocatedForeign += allocAmountMinor;
+    sumBaseCarryingReleased += deferred ? allocationCalc.settlementBaseAmount : allocationCalc.baseCarryingAmountReleased;
+    sumSettlementBase += allocationCalc.settlementBaseAmount;
+    sumRealizedFx += deferred ? 0 : allocationCalc.realizedFxAmount;
+
+    allocations.push({
+      id: randomUUID(),
+      deferredTo: deferred ? String(invoice.invoice_date) : null,
+      documentNumber: String(invoice.doc_number),
+      documentId: invoice.id,
+      amountMinor: allocAmountMinor,
+      foreignAmountAllocated: allocationCalc.foreignAmountAllocated,
+      baseCarryingAmountReleased: allocationCalc.baseCarryingAmountReleased,
+      settlementBaseAmount: allocationCalc.settlementBaseAmount,
+      realizedFxAmount: allocationCalc.realizedFxAmount,
+    });
+  }
+
+  if (sumAllocatedForeign > totalAmountMinor) {
+    throw new Error(
+      config.partyType === "customer"
+        ? "Total allocated to invoices exceeds the receipt amount."
+        : "Total allocated to payables exceeds the payment amount."
+    );
+  }
+
+  const unallocatedForeign = totalAmountMinor - sumAllocatedForeign;
+  if (unallocatedForeign > 0) {
+    const unallocatedBase = convertToBase(
+      unallocatedForeign,
+      rate.currencyMinorUnit,
+      baseCur.minor_unit,
+      rate.exchangeRateToBase,
+    );
+    sumSettlementBase += unallocatedBase;
+    sumBaseCarryingReleased += unallocatedBase;
+  }
+  return {
+    allocations,
+    unallocatedMinor: unallocatedForeign,
+    baseAmountMinor: sumSettlementBase,
+    releasedMinor: sumBaseCarryingReleased,
+    realizedFxMinor: sumRealizedFx,
+  };
+}
+
+function insertAllocations(sqlite: any, config: SettlementConfig, paymentId: string, allocations: readonly PlannedAllocation[]) {
+  const insert = sqlite.prepare(`
+    INSERT INTO ${config.allocationTable} (
+      id, ${config.allocationPaymentIdColumn}, ${config.documentIdColumn}, amount_minor, foreign_amount_allocated,
+      base_carrying_amount_released, settlement_base_amount, realized_fx_amount
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  for (const item of allocations) {
+    insert.run(
+      item.id, paymentId, item.documentId, item.amountMinor, item.foreignAmountAllocated,
+      item.baseCarryingAmountReleased, item.settlementBaseAmount, item.realizedFxAmount,
+    );
+  }
+}
+
 export function createSettlement(
   sqlite: any,
   config: SettlementConfig,
@@ -64,156 +268,12 @@ export function createSettlement(
 
     assertDateNotLocked(sqlite, data.date, config.partyType === "customer" ? "Receipt" : "Payment");
 
-    const partyId = data.customerId || data.supplierId;
-
-    const party = sqlite.prepare(`SELECT * FROM ${config.partyTable} WHERE id = ?`).get(partyId) as any;
-    if (!party) throw new Error("Invalid party ID.");
-
-    // Support both multi-allocation array and single invoiceId
-    const rawAllocations: Array<{ invoiceId: string; amount: string }> =
-      Array.isArray(data.allocations) && data.allocations.length > 0
-        ? data.allocations
-        : (data.invoiceId || data.purchaseInvoiceId)
-        ? [{ invoiceId: data.invoiceId || data.purchaseInvoiceId, amount: data.amount }]
-        : [];
-
-    const baseCur = getBaseCurrency(sqlite);
-
-    // Determine settlement currency
-    let currencyCode = data.currencyCode ? String(data.currencyCode).toUpperCase() : "";
-    if (!currencyCode && rawAllocations.length > 0) {
-      const firstDoc = sqlite.prepare(
-        `SELECT currency_code FROM ${config.documentTable} WHERE id = ?`
-      ).get(rawAllocations[0].invoiceId) as { currency_code: string } | undefined;
-      currencyCode = firstDoc ? firstDoc.currency_code : baseCur.code;
-    } else if (!currencyCode) {
-      const bankCurrency = ledgerBankCurrency(sqlite, data.bankAccountId);
-      currencyCode = bankCurrency.isBase ? party.default_currency_code || baseCur.code : bankCurrency.code;
-    }
-    // A foreign-currency bank only moves its own currency (the settlement amount
-    // is then also the bank amount); a base bank may still settle any currency.
-    assertBankAcceptsCurrency(sqlite, data.bankAccountId, currencyCode,
-      config.partyType === "customer" ? "receive payments" : "make payments");
-
-    const rate = resolveRateSnapshot(sqlite, {
-      currencyCode,
-      exchangeRateToBase: data.exchangeRateToBase,
-      exchangeRateDate: data.exchangeRateDate,
-      exchangeRateSource: data.exchangeRateSource,
-      relevantDate: data.date,
-      enforceVatPolicy: false,
-    });
-
-    const totalAmountMinor = parseCurrencyAmountToMinor(data.amount, rate.currencyMinorUnit);
-    if (totalAmountMinor <= 0) {
-      throw new Error("Settlement amount must be greater than zero.");
-    }
-
-    let sumAllocatedForeign = 0;
-    let sumBaseCarryingReleased = 0;
-    let sumSettlementBase = 0;
-    let sumRealizedFx = 0;
-
-    const allocationsToInsert: Array<{
-      id: string;
-      /** The document's date when it is later than the payment's (see `deferred`). */
-      deferredTo: string | null;
-      documentNumber: string;
-      documentId: string;
-      amountMinor: number;
-      foreignAmountAllocated: number;
-      baseCarryingAmountReleased: number;
-      settlementBaseAmount: number;
-      realizedFxAmount: number;
-    }> = [];
-
-    for (const alloc of rawAllocations) {
-      const docId = alloc.invoiceId;
-      const invoice = sqlite.prepare(`
-        SELECT id, currency_code, invoice_date, ${config.documentNumberColumn} AS doc_number
-        FROM ${config.documentTable}
-        WHERE id = ? AND ${config.partyIdColumn} = ? AND document_status = 'posted'
-      `).get(docId, partyId) as any;
-      if (!invoice) throw new Error("Invoice not found or not posted.");
-
-      if (invoice.currency_code !== rate.currencyCode) {
-        const typeLabel = config.partyType === "customer" ? "Receipt" : "Payment";
-        throw new Error(`This ${rate.currencyCode} ${typeLabel} can only allocate ${rate.currencyCode} invoices.`);
-      }
-
-      const open = getOpenState(sqlite, config, invoice.id);
-      if (!open || open.foreign_open_minor <= 0) {
-        throw new Error(
-          config.partyType === "customer"
-            ? `Invoice ${invoice.doc_number} is already fully settled.`
-            : `Payable ${invoice.doc_number} is already fully settled.`
-        );
-      }
-
-      const allocAmountMinor = parseCurrencyAmountToMinor(alloc.amount, rate.currencyMinorUnit);
-      if (allocAmountMinor <= 0) {
-        throw new Error("Allocation amount must be greater than zero.");
-      }
-
-      if (allocAmountMinor > open.foreign_open_minor) {
-        throw new Error(
-          config.partyType === "customer"
-            ? `Receipt allocation cannot exceed the invoice balance.`
-            : `Payment amount exceeds the selected payable.`
-        );
-      }
-
-      const allocationCalc = calculateSettlementAllocation({
-        foreignAmountAllocated: allocAmountMinor,
-        foreignOpenBefore: open.foreign_open_minor,
-        baseCarryingBefore: open.base_carrying_minor,
-        rate,
-      });
-
-      // Paid before the invoice's date: until then the money is credit, so the
-      // payment journal books it at its own rate and the settlement (with its
-      // realized FX) happens on the invoice date, as a later application does.
-      const deferred = String(invoice.invoice_date) > String(data.date);
-      sumAllocatedForeign += allocAmountMinor;
-      sumBaseCarryingReleased += deferred ? allocationCalc.settlementBaseAmount : allocationCalc.baseCarryingAmountReleased;
-      sumSettlementBase += allocationCalc.settlementBaseAmount;
-      sumRealizedFx += deferred ? 0 : allocationCalc.realizedFxAmount;
-
-      allocationsToInsert.push({
-        id: randomUUID(),
-        deferredTo: deferred ? String(invoice.invoice_date) : null,
-        documentNumber: String(invoice.doc_number),
-        documentId: invoice.id,
-        amountMinor: allocAmountMinor,
-        foreignAmountAllocated: allocationCalc.foreignAmountAllocated,
-        baseCarryingAmountReleased: allocationCalc.baseCarryingAmountReleased,
-        settlementBaseAmount: allocationCalc.settlementBaseAmount,
-        realizedFxAmount: allocationCalc.realizedFxAmount,
-      });
-    }
-
-    if (sumAllocatedForeign > totalAmountMinor) {
-      throw new Error(
-        config.partyType === "customer"
-          ? "Total allocated to invoices exceeds the receipt amount."
-          : "Total allocated to payables exceeds the payment amount."
-      );
-    }
-
-    const unallocatedForeign = totalAmountMinor - sumAllocatedForeign;
-    if (unallocatedForeign > 0) {
-      const unallocatedBase = convertToBase(
-        unallocatedForeign,
-        rate.currencyMinorUnit,
-        baseCur.minor_unit,
-        rate.exchangeRateToBase,
-      );
-      sumSettlementBase += unallocatedBase;
-      sumBaseCarryingReleased += unallocatedBase;
-    }
+    const terms = readSettlementTerms(sqlite, config, data);
+    const { partyId, rate, totalAmountMinor } = terms;
+    const plan = planSettlement(sqlite, config, data, terms);
 
     const targetStatus: "posted" | "pending_approval" = options?.resolveStatus
-      ? options.resolveStatus(sumSettlementBase)
+      ? options.resolveStatus(plan.baseAmountMinor)
       : "posted";
 
     // D1: a receipt or payment gets its number when posted; one awaiting approval carries a draft reference.
@@ -232,7 +292,7 @@ export function createSettlement(
     `).run(
       id, paymentNumber, partyId, data.date, data.bankAccountId, totalAmountMinor,
       rate.currencyCode, rate.exchangeRateToBase, rate.exchangeRateDate, rate.exchangeRateSource,
-      sumSettlementBase, sumBaseCarryingReleased, sumRealizedFx,
+      plan.baseAmountMinor, plan.releasedMinor, plan.realizedFxMinor,
       data.reference || null, data.description || null, targetStatus, userId, now,
       targetStatus === "posted" ? now : null
     );
@@ -241,17 +301,7 @@ export function createSettlement(
     }
     recordDocumentTemplateInTransaction(sqlite, config.partyType === "customer" ? "sales-receipt" : "supplier-payment", id);
 
-    for (const item of allocationsToInsert) {
-      sqlite.prepare(`
-        INSERT INTO ${config.allocationTable} (
-          id, ${config.allocationPaymentIdColumn}, ${config.documentIdColumn}, amount_minor, foreign_amount_allocated,
-          base_carrying_amount_released, settlement_base_amount, realized_fx_amount
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(
-        item.id, id, item.documentId, item.amountMinor, item.foreignAmountAllocated,
-        item.baseCarryingAmountReleased, item.settlementBaseAmount, item.realizedFxAmount
-      );
-    }
+    insertAllocations(sqlite, config, id, plan.allocations);
 
     if (targetStatus === "posted") {
       config.postSettlement(sqlite, {
@@ -260,21 +310,21 @@ export function createSettlement(
         partyId,
         date: data.date,
         bankAccountId: data.bankAccountId,
-        baseAmountMinor: sumSettlementBase,
-        releasedCarryingAmountMinor: sumBaseCarryingReleased,
-        realizedFxAmountMinor: sumRealizedFx,
+        baseAmountMinor: plan.baseAmountMinor,
+        releasedCarryingAmountMinor: plan.releasedMinor,
+        realizedFxAmountMinor: plan.realizedFxMinor,
       });
-      postDeferredAllocationFx(sqlite, config, { paymentNumber, partyId }, allocationsToInsert);
+      postDeferredAllocationFx(sqlite, config, { paymentNumber, partyId }, plan.allocations);
     }
 
-    const firstInvoiceId = allocationsToInsert[0]?.documentId || data.invoiceId || data.purchaseInvoiceId;
+    const firstInvoiceId = plan.allocations[0]?.documentId || data.invoiceId || data.purchaseInvoiceId;
     return {
       id,
       invoiceId: firstInvoiceId,
       partyId,
-      unallocatedMinor: unallocatedForeign,
+      unallocatedMinor: plan.unallocatedMinor,
       amountMinor: totalAmountMinor,
-      baseAmountMinor: sumSettlementBase,
+      baseAmountMinor: plan.baseAmountMinor,
       currencyCode: rate.currencyCode,
       documentStatus: targetStatus,
       paymentNumber,
@@ -515,6 +565,165 @@ export function submitOrPostDraftSettlement(
     return execute();
   }
   return sqlite.transaction(execute)();
+}
+
+/** The documents a settlement settles, for its activity entry and its version. */
+function settledDocuments(sqlite: any, config: SettlementConfig, paymentId: string) {
+  return sqlite.prepare(`
+    SELECT d.${config.documentNumberColumn} AS number, a.foreign_amount_allocated AS amountMinor
+    FROM ${config.allocationTable} a INNER JOIN ${config.documentTable} d ON d.id = a.${config.documentIdColumn}
+    WHERE a.${config.allocationPaymentIdColumn} = ? ORDER BY 1, 2
+  `).all(paymentId) as { number: string; amountMinor: number }[];
+}
+
+/**
+ * Changes whenever the settlement or what it settles does. An edit form sends
+ * back the one it was opened with: saving replaces every allocation, so an
+ * older form would undo credit applied since.
+ */
+export function settlementVersion(sqlite: any, config: SettlementConfig, paymentId: string) {
+  const row = sqlite.prepare(`SELECT * FROM ${config.paymentTable} WHERE id = ?`).get(paymentId);
+  return createHash("sha256").update(JSON.stringify([row, settledDocuments(sqlite, config, paymentId)])).digest("hex").slice(0, 32);
+}
+
+/**
+ * Changes a draft or posted settlement. A posted one keeps its number,
+ * currency and exchange rate (a trigger protects those, as on invoices): its
+ * ledger entries are reversed on their own dates and the new version is posted
+ * (posting-amendment-service.ts), unless the entry would come out the same,
+ * as when only the wording, or in one currency what it settles, changes.
+ *
+ * Refused while part of it is refunded, for what a cleared cheque fixes, and
+ * for what a completed bank reconciliation counted.
+ */
+export function updateSettlement(
+  sqlite: any,
+  config: SettlementConfig,
+  paymentId: string,
+  data: SettlementData,
+  options?: {
+    /** Throws when the change to a posted one needs an approver; gets the larger of the two base amounts. */
+    assertMayChangePosted?: (baseAmountMinor: number) => void;
+  },
+) {
+  if (!sqlite.inTransaction) throw new Error("Editing a settlement must run inside a database transaction.");
+  const noun = nounOf(config);
+  const label = config.partyType === "customer" ? "Receipt" : "Payment";
+  const sourceType = ledgerTypeOf(config);
+  const current = sqlite.prepare(`
+    SELECT ${config.paymentNumberColumn} AS number, ${config.partyIdColumn} AS party_id, date, bank_account_id, amount_minor,
+      currency_code, exchange_rate_to_base, exchange_rate_date, exchange_rate_source,
+      base_amount_minor, released_carrying_amount_minor, realized_fx_amount_minor, document_status
+    FROM ${config.paymentTable} WHERE id = ?
+  `).get(paymentId) as {
+    number: string; party_id: string; date: string; bank_account_id: string; amount_minor: number;
+    currency_code: string; exchange_rate_to_base: string; exchange_rate_date: string; exchange_rate_source: RateSnapshot["exchangeRateSource"];
+    base_amount_minor: number; released_carrying_amount_minor: number; realized_fx_amount_minor: number;
+    document_status: string;
+  } | undefined;
+  if (!current) throw new Error(`${label} not found.`);
+  if (current.document_status === "void") throw new Error(`A void ${noun} cannot be edited.`);
+  if (current.document_status === "pending_approval") throw new Error(`This ${noun} is waiting for approval. Withdraw or reject it to draft before editing.`);
+  if (data.version && data.version !== settlementVersion(sqlite, config, paymentId)) throw new Error(`This ${noun} was changed after you opened it. Reload the page and try again.`);
+  const posted = current.document_status === "posted";
+  if (posted) assertDateNotLocked(sqlite, current.date, label);
+  assertDateNotLocked(sqlite, data.date, label);
+
+  const base = getBaseCurrency(sqlite);
+  const enteredRate = Number(data.exchangeRateToBase || current.exchange_rate_to_base);
+  if (posted && ((data.currencyCode || base.code).toUpperCase() !== current.currency_code || (current.currency_code !== base.code && enteredRate !== Number(current.exchange_rate_to_base)))) {
+    throw new Error(`The currency and exchange rate of a posted ${noun} can't be changed. Void it and record it again.`);
+  }
+  const terms = readSettlementTerms(sqlite, config, posted ? { ...data, currencyCode: current.currency_code } : data, posted ? {
+    currencyCode: current.currency_code,
+    exchangeRateToBase: current.exchange_rate_to_base,
+    exchangeRateDate: current.exchange_rate_date,
+    exchangeRateSource: current.exchange_rate_source,
+    currencyMinorUnit: getCurrency(sqlite, current.currency_code).minor_unit,
+    baseCurrencyCode: base.code,
+    baseMinorUnit: base.minor_unit,
+  } : undefined);
+  const { partyId, rate, totalAmountMinor } = terms;
+  const before = sqlite.prepare(`
+    SELECT id, ${config.documentIdColumn} AS document_id, foreign_amount_allocated AS amount
+    FROM ${config.allocationTable} WHERE ${config.allocationPaymentIdColumn} = ?
+  `).all(paymentId) as { id: string; document_id: string; amount: number }[];
+
+  const partyChanged = partyId !== current.party_id;
+  const bankChanged = data.bankAccountId !== current.bank_account_id || totalAmountMinor !== current.amount_minor || rate.currencyCode !== current.currency_code;
+  const moneyChanged = partyChanged || bankChanged || data.date !== current.date || Number(rate.exchangeRateToBase) !== Number(current.exchange_rate_to_base);
+  const entered = new Map(terms.rawAllocations.map((row) => [row.invoiceId, parseCurrencyAmountToMinor(row.amount, rate.currencyMinorUnit)]));
+  const allocationsChanged = entered.size !== before.length || terms.rawAllocations.length !== entered.size || before.some((row) => entered.get(row.document_id) !== row.amount);
+
+  sqlite.prepare(`UPDATE ${config.paymentTable} SET reference = ?, description = ? WHERE id = ?`).run(data.reference || null, data.description || null, paymentId);
+  const result = { id: paymentId, paymentNumber: current.number, partyId, documentStatus: current.document_status, currencyCode: rate.currencyCode, amountMinor: totalAmountMinor, before: current };
+  if (!moneyChanged && !allocationsChanged) return { ...result, changed: false, amendment: null, settled: null };
+  const settledBefore = settledDocuments(sqlite, config, paymentId);
+
+  const refunds = refundSql(config);
+  if (posted && sqlite.prepare(`SELECT 1 FROM ${refunds.table} WHERE ${refunds.paymentColumn} = ? AND document_status = 'posted' LIMIT 1`).get(paymentId)) {
+    throw new Error(`Part of this ${noun} was refunded. Void the refund first.`);
+  }
+  if (moneyChanged) {
+    const chequeColumn = config.partyType === "customer" ? "receipt_id" : "supplier_payment_id";
+    const cheque = sqlite.prepare(`SELECT pdc_number AS number FROM post_dated_cheques WHERE ${chequeColumn} = ? AND status = 'cleared'`).get(paymentId) as { number: string } | undefined;
+    if (cheque) throw new Error(`This ${noun} was made when cheque ${cheque.number} cleared, which fixes its ${config.partyType}, date, account and amount. Void it to clear the cheque again.`);
+  }
+
+  const reconciled = `This ${noun} is in a completed bank reconciliation, so its ${config.partyType}, date, account and amount can't be changed.`;
+  if (posted && bankChanged) releaseStatementMatchesForSource(sqlite, sourceType, paymentId, reconciled);
+  // Moved past the statement line it is matched to, it would keep that statement from ever agreeing with the books.
+  else if (posted && data.date > current.date) releaseStatementMatchesForSource(sqlite, sourceType, paymentId, reconciled, { datedBefore: data.date });
+  else if (posted && moneyChanged) assertSourceNotReconciled(sqlite, sourceType, paymentId, reconciled);
+
+  sqlite.prepare(`DELETE FROM ${config.allocationTable} WHERE ${config.allocationPaymentIdColumn} = ?`).run(paymentId);
+  const plan = planSettlement(sqlite, config, data, terms);
+  if (posted && moneyChanged) options?.assertMayChangePosted?.(Math.max(plan.baseAmountMinor, current.base_amount_minor));
+
+  const sideEntries = posted ? settlementFxEntries(sqlite, config, paymentId, before.map((row) => row.id)) : [];
+  const sameLedger = !moneyChanged && sideEntries.length === 0
+    && plan.baseAmountMinor === current.base_amount_minor && plan.releasedMinor === current.released_carrying_amount_minor
+    && plan.realizedFxMinor === current.realized_fx_amount_minor && plan.allocations.every((row) => !row.deferredTo || row.realizedFxAmount === 0);
+  let amendment: ReturnType<typeof supersedePosting> | null = null;
+  if (posted && !sameLedger) {
+    if (!moneyChanged) assertSourceNotReconciled(sqlite, sourceType, paymentId, `This ${noun} is in a completed bank reconciliation, so what it settles can't be changed here.`);
+    const documentLabel = label.toLowerCase();
+    amendment = supersedePosting(sqlite, { sourceType, documentId: paymentId, documentLabel, documentNumber: current.number, taxDate: current.date });
+    for (const entry of sideEntries) supersedePosting(sqlite, { ...entry, documentLabel: `${documentLabel} exchange difference`, documentNumber: current.number, taxDate: current.date });
+  }
+
+  sqlite.prepare(`
+    UPDATE ${config.paymentTable}
+    SET ${config.partyIdColumn} = ?, date = ?, bank_account_id = ?, amount_minor = ?,
+      currency_code = ?, exchange_rate_to_base = ?, exchange_rate_date = ?, exchange_rate_source = ?,
+      base_amount_minor = ?, released_carrying_amount_minor = ?, realized_fx_amount_minor = ?
+    WHERE id = ?
+  `).run(
+    partyId, data.date, data.bankAccountId, totalAmountMinor,
+    rate.currencyCode, rate.exchangeRateToBase, rate.exchangeRateDate, rate.exchangeRateSource,
+    plan.baseAmountMinor, plan.releasedMinor, plan.realizedFxMinor, paymentId,
+  );
+  insertAllocations(sqlite, config, paymentId, plan.allocations);
+  if (amendment) {
+    config.postSettlement(sqlite, {
+      id: paymentId, number: current.number, partyId, date: data.date, bankAccountId: data.bankAccountId,
+      baseAmountMinor: plan.baseAmountMinor, releasedCarryingAmountMinor: plan.releasedMinor, realizedFxAmountMinor: plan.realizedFxMinor,
+    });
+    postDeferredAllocationFx(sqlite, config, { paymentNumber: current.number, partyId }, plan.allocations);
+  }
+  return { ...result, changed: true, amendment, settled: allocationsChanged ? { before: settledBefore, after: settledDocuments(sqlite, config, paymentId) } : null };
+}
+
+/** Live exchange-difference entries beside the settlement's own: of credit applied later, and of allocations taken off again. */
+function settlementFxEntries(sqlite: any, config: SettlementConfig, paymentId: string, allocationIds: string[]) {
+  const applied = creditAllocationSourceType(config);
+  const removed = refundSql(config).removalSourceType;
+  const live = sqlite.prepare("SELECT 1 FROM journal_entries WHERE source_type = ? AND source_id = ?");
+  const removals = sqlite.prepare("SELECT id FROM credit_allocation_removals WHERE side = ? AND source_kind = 'payment' AND source_id = ?").all(config.partyType, paymentId) as { id: string }[];
+  return [
+    ...allocationIds.map((documentId) => ({ sourceType: applied as AmendableSourceType, documentId })),
+    ...removals.map((row) => ({ sourceType: removed as AmendableSourceType, documentId: row.id })),
+  ].filter((entry) => live.get(entry.sourceType, entry.documentId));
 }
 
 export function deleteDraftSettlement(

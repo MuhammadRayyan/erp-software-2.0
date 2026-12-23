@@ -8,12 +8,14 @@ import {
   postPendingSettlementDocument,
   revertSettlementDocumentToDraft,
   submitOrPostDraftSettlementDocument,
+  updateSettlementDocument,
   voidSettlementDocument,
   type PaginatedSettlementList,
   type SettlementDocumentDefinition,
   type SettlementListFilters,
 } from "@/modules/settlement/settlement-document-service";
 import { getBusinessDb } from "@/core/db/business";
+import { listAmendmentHistory } from "@/modules/accounting/services/posting-amendment-service";
 import { postSupplierPayment } from "@/modules/accounting/services/supplier-payment-posting-service";
 import { supplierPaymentInputSchema, type SupplierPaymentInput, type ApplySupplierPaymentCreditInput } from "./supplier-payment-input";
 
@@ -88,6 +90,10 @@ const supplierPaymentDocument: SettlementDocumentDefinition<SupplierPaymentInput
 
 export function createSupplierPayment(businessId: string, userId: string, input: SupplierPaymentInput) {
   return createSettlementDocument(businessId, userId, supplierPaymentDocument, input);
+}
+
+export function updateSupplierPayment(businessId: string, userId: string, paymentId: string, input: SupplierPaymentInput) {
+  return updateSettlementDocument(businessId, userId, supplierPaymentDocument, paymentId, input);
 }
 
 export function postPendingSupplierPayment(businessId: string, userId: string, paymentId: string) {
@@ -250,7 +256,7 @@ export function getSupplierPayment(
     unallocated_amount_minor: unallocatedAmountMinor,
   };
 
-  return { payment: detailRecord, allocations, journals };
+  return { payment: detailRecord, allocations, journals, amendmentJournals: listAmendmentHistory(sqlite, "supplier_payment", paymentId) };
 }
 
 export type SupplierUnallocatedPrepayment = {

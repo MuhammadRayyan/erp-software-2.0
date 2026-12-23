@@ -40,7 +40,7 @@ export default async function ReceiptsPage({
   const sort = sp.sort || undefined;
   const dir = sp.dir;
 
-  const { rows: receipts, summary, ...pagination } = listReceiptsPaginated(businessId, user.id, {
+  const { rows: receipts, customFields, summary, ...pagination } = listReceiptsPaginated(businessId, user.id, {
     q,
     status,
     from,
@@ -80,6 +80,7 @@ export default async function ReceiptsPage({
           businessId={businessId}
           baseCurrency={access.business.currency}
           receipts={receipts}
+          customFields={customFields}
           summary={summary}
           serverSnapshot={columnSnapshots["sales-receipts"]}
           footer={

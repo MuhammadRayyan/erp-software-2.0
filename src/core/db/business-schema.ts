@@ -425,7 +425,9 @@ export const businessProfile = sqliteTable("business_profile", {
   country: text("country").notNull().default("United Arab Emirates"),
   countryCode: text("country_code").notNull().default("AE"),
   logoUrl: text("logo_url"),
+  /** How documents, statements, report PDFs and emails write a date (document-dates.ts); screens always write "23 Dec 2026". */
   dateFormat: text("date_format").notNull().default("DD/MM/YYYY"),
+  /** Not used since v90. */
   timeFormat: text("time_format").notNull().default("12h"),
   financialYearStartMonth: integer("financial_year_start_month").notNull().default(1),
   molEstablishmentId: text("mol_establishment_id"),
@@ -1023,7 +1025,7 @@ export const documentAttachments = sqliteTable(
       enum: [
         "sales_quote", "sales_order", "sales_proforma", "sales_invoice", "sales_credit_note", "receipt",
         "purchase_quote", "purchase_order", "purchase_proforma", "purchase_invoice", "debit_note", "supplier_payment",
-        "delivery_note", "goods_receipt", "manual_journal",
+        "delivery_note", "goods_receipt", "manual_journal", "bank_transaction", "bank_transfer",
       ],
     }).notNull(),
     documentId: text("document_id").notNull(),
@@ -3032,7 +3034,7 @@ export const savedReports = sqliteTable(
     id: text("id").primaryKey(),
     name: text("name").notNull(),
     reportType: text("report_type", {
-      enum: ["profit_loss", "balance_sheet", "trial_balance", "general_ledger", "vat_transactions", "project_profitability"],
+      enum: ["profit_loss", "balance_sheet", "trial_balance", "general_ledger", "vat_transactions", "project_profitability", "cash_flow_statement", "sales_by_customer", "sales_by_item", "purchases_by_supplier"],
     }).notNull(),
     description: text("description"),
     configJson: text("config_json").notNull(),

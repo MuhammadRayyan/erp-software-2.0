@@ -1,7 +1,8 @@
-import { formatAmount, formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
+import { formatAmount, formatMoney, getBusinessTodayIso } from "@/core/format";
 import { isTrialBusiness } from "@/core/permissions/account-state";
 import { validIsoDate } from "@/core/dates";
 import { getBusinessDb } from "@/core/db/business";
+import { documentDates } from "@/modules/business-profile/document-dates";
 import { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
 import { getCustomer } from "@/modules/customers/customer-service";
 import { getCustomerAging, getCustomerStatement } from "@/modules/reports/customer-statement-service";
@@ -46,7 +47,7 @@ function transactionName(description: string) {
   return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
-function periodLabel({ fromDate, toDate }: StatementOptions, asOf: string) {
+function periodLabel({ fromDate, toDate }: StatementOptions, asOf: string, formatDate: (value: string) => string) {
   if (fromDate) return `${formatDate(fromDate)} – ${formatDate(asOf)}`;
   return `${toDate ? "Up" : "All transactions"} to ${formatDate(asOf)}`;
 }
@@ -57,6 +58,7 @@ export function buildStatementData(businessId: string, userId: string, businessN
   const party = customer ? getCustomer(businessId, userId, partyId) : getSupplier(businessId, userId, partyId);
   if (!party) throw new Error(customer ? "Customer not found" : "Supplier not found");
 
+  const formatDate = documentDates(getBusinessDb(businessId, userId).sqlite);
   const asOf = statementAsOf(options);
   const rows = (customer ? getCustomerStatement : getSupplierStatement)(businessId, userId, partyId, { ...options, toDate: asOf });
   const agingFor = (currencyCode?: string): AgingBuckets => (customer ? getCustomerAging : getSupplierAging)(businessId, userId, partyId, asOf, currencyCode);
@@ -99,7 +101,7 @@ export function buildStatementData(businessId: string, userId: string, businessN
     invoiceNumber: "",
     invoiceDate: formatDate(asOf),
     references: [
-      { label: "Period", value: periodLabel(options, asOf) },
+      { label: "Period", value: periodLabel(options, asOf, formatDate) },
       { label: inCredit ? "Credit balance" : customer ? "Total due" : "Total payable", value: balance },
     ],
     customerLabel: customer ? "CUSTOMER" : "SUPPLIER",

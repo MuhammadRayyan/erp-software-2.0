@@ -19,7 +19,7 @@ export function getDocumentFormExtras(businessId: string, userId: string, docume
 export function getLineCustomFieldsForForm(
   businessId: string,
   userId: string,
-  entity: "sales_credit_note_line" | "debit_note_line",
+  entity: "sales_credit_note_line" | "debit_note_line" | "delivery_note_line" | "goods_receipt_line",
   lineIds: string[] = [],
 ) {
   const definitions = listCustomFieldDefinitions(businessId, userId, entity).map(({ id, name, fieldType, selectOptions, isRequired }) => ({

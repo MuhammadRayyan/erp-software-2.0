@@ -13,7 +13,7 @@ import {
   effectiveProjectId,
   validateProjectReferences,
 } from "@/modules/projects/project-validation";
-import { buildDocumentListWhere } from "@/modules/documents/engine/document-sql";
+import { customFieldValuesForEntitiesInDb } from "@/modules/custom-fields/custom-field-service";
 import {
   deleteStockDocument,
   saveStockDocument,
@@ -256,33 +256,6 @@ const deliveryNoteDocument: StockDocumentConfig<DeliveryNoteData, StoredLine> = 
   },
 };
 
-export function listDeliveryNotes(
-  businessId: string, 
-  userId: string, 
-  filters?: { customerId?: string; from?: string; to?: string }
-) {
-  const { sqlite } = getBusinessDb(businessId, userId);
-  const { whereClause, params } = buildDocumentListWhere("dn", { partyId: filters?.customerId, from: filters?.from, to: filters?.to }, { party: "customer_id", date: "date" });
-
-  return sqlite.prepare(`
-    SELECT dn.*, c.name AS customer_name, l.code AS location_code,
-      COALESCE((
-        SELECT SUM(dnl.quantity_micros)
-        FROM delivery_note_lines dnl
-        WHERE dnl.delivery_note_id = dn.id
-      ), 0) AS quantity_micros,
-      CONCAT_WS(', ', sq.quote_number, so.order_number, si.invoice_number) AS linked_to
-    FROM delivery_notes dn
-    LEFT JOIN sales_quotes sq ON sq.id = dn.sales_quote_id
-    LEFT JOIN sales_orders so ON so.id = dn.sales_order_id
-    LEFT JOIN sales_invoices si ON si.id = dn.sales_invoice_id
-    INNER JOIN customers c ON c.id = dn.customer_id
-    LEFT JOIN inventory_locations l ON l.id = dn.location_id AND ${USES_LOCATIONS_SQL}
-    ${whereClause}
-    ORDER BY dn.date DESC, dn.created_at DESC
-  `).all(...params) as Record<string, unknown>[];
-}
-
 export function getDeliveryNote(businessId: string, userId: string, deliveryId: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const delivery = sqlite.prepare(`
@@ -309,6 +282,8 @@ export function getDeliveryNote(businessId: string, userId: string, deliveryId: 
     WHERE dnl.delivery_note_id = ?
     ORDER BY dnl.position
   `).all(deliveryId) as Record<string, unknown>[];
+  const customFields = customFieldValuesForEntitiesInDb(sqlite, "delivery_note_line", lines.map((line) => String(line.id)));
+  for (const line of lines) line.customFields = customFields.get(String(line.id)) ?? {};
   const journal = sqlite.prepare(`
     SELECT id, entry_number
     FROM journal_entries
@@ -360,6 +335,7 @@ export function deliveryNoteToInput(
       unitPrice: line.unit_price_minor == null ? "" : minorToCurrencyInput(Number(line.unit_price_minor), record.currencyMinorUnit),
       projectId: String(line.project_id ?? ""),
       salesInvoiceLineId: String(line.sales_invoice_line_id ?? ""),
+      customFields: line.customFields as Record<string, string>,
     })),
   };
 }

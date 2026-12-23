@@ -29,7 +29,7 @@ export default async function EditGoodsReceiptPage({ params }: { params: Promise
         businessId={businessId}
         documentId={receiptId}
         status={record.receipt.document_status as "draft" | "posted"}
-        {...getStockDocumentFormOptions("goods-receipt", businessId, user.id, { quoteId: initial.purchaseQuoteId, orderId: initial.purchaseOrderId, invoiceId: initial.purchaseInvoiceId })}
+        {...getStockDocumentFormOptions("goods-receipt", businessId, user.id, { quoteId: initial.purchaseQuoteId, orderId: initial.purchaseOrderId, invoiceId: initial.purchaseInvoiceId }, receiptId)}
         initial={initial}
       />
     </div>

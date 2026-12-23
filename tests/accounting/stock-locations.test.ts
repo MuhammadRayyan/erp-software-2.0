@@ -21,6 +21,7 @@ const adjustments = await import("../../src/modules/inventory/stock-adjustment-s
 const formData = await import("../../src/modules/inventory/stock-document-form-data");
 const { createStockTransfer } = await import("../../src/modules/inventory/stock-transfer-service");
 const { REPORT_PRINTS } = await import("../../src/modules/reports/report-prints");
+const { listDocuments } = await import("../../src/modules/documents/lists/document-list-sources");
 
 // The tests run in order: the business has one location until "a second location" adds one.
 const seeded = await seedDemoData();
@@ -45,7 +46,7 @@ const adjustment = (itemId: string, extra: Record<string, unknown> = {}) => ({ d
 const movementsOf = (sourceId: string) => sqlite.prepare("SELECT location_id, quantity_delta_micros AS quantity, value_delta_minor AS value, date FROM inventory_movements WHERE source_id = ?").all(sourceId) as { location_id: string; quantity: number; value: number; date: string }[];
 const references = (type: string, id: string) => getDocumentViewData(businessId, userId, "Demo", "AED", type, id).data.references?.map((entry) => entry.label) ?? [];
 const columns = (report: "stock-on-hand" | "inventory-movement", query: Record<string, string> = {}) => {
-  const print = REPORT_PRINTS[report].build({ businessId, userId, currency: "AED", query } as never);
+  const print = REPORT_PRINTS[report].build({ businessId, userId, currency: "AED", query, day: (iso: string) => iso } as never);
   const [table] = print.tables;
   for (const row of table.rows as { cells: unknown[] }[]) assert.equal(row.cells.length, table.columns.length, `${report}: every row fills its columns`);
   return { headers: table.columns.map((column) => column.label), details: print.details.filter((detail) => detail.value).map((detail) => detail.label) };
@@ -73,8 +74,8 @@ test("with one location a blank location is the default one, and nothing names i
   assert.equal(deliveries.getDeliveryNote(businessId, userId, early.note)!.delivery.location_name, null);
   assert.equal(receipts.getGoodsReceipt(businessId, userId, early.receipt)!.receipt.location_name, null);
   assert.equal(adjustments.getStockAdjustment(businessId, userId, early.adjustment)!.adjustment.location_name, null);
-  assert.ok(deliveries.listDeliveryNotes(businessId, userId).every((row) => row.location_code === null));
-  assert.ok(receipts.listGoodsReceipts(businessId, userId).every((row) => row.location_code === null));
+  assert.ok(listDocuments("delivery-note", businessId, userId).rows.every((row) => row.locationCode === null));
+  assert.ok(listDocuments("goods-receipt", businessId, userId).rows.every((row) => row.locationCode === null));
   const listed = adjustments.listStockAdjustments(businessId, userId);
   assert.equal(listed.length, count("stock_adjustments"), "no adjustment drops out of the list");
   assert.ok(listed.every((row) => row.location_code === null));

@@ -12,7 +12,7 @@ import {
   sanitizePageSize,
 } from "@/lib/list-query-params";
 import { DATE_PATTERN } from "@/lib/params";
-import { getCustomFieldValuesForEntities, listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
+import { getCustomFieldValuesForEntities, listedCustomFields } from "@/modules/custom-fields/custom-field-service";
 import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 import { InvoiceTable } from "@/modules/sales-invoices/invoice-table";
@@ -57,11 +57,7 @@ export default async function InvoiceListPage({
     pageSize,
   });
   const filterOptions = summary.unfilteredTotal > 0 ? listInvoiceFilterOptions(businessId, user.id) : { customers: [], projects: [] };
-  const customFieldColumns = invoices.length
-    ? listCustomFieldDefinitions(businessId, user.id, "sales_invoice")
-        .filter((definition) => definition.showInList)
-        .map(({ id, name, fieldType, selectOptions }) => ({ id, name, fieldType, selectOptions }))
-    : [];
+  const customFieldColumns = invoices.length ? listedCustomFields(businessId, user.id, "sales_invoice") : [];
   const customValues = invoices.length && customFieldColumns.length
     ? Object.fromEntries(getCustomFieldValuesForEntities(businessId, user.id, "sales_invoice", invoices.map((invoice) => invoice.id)))
     : {};

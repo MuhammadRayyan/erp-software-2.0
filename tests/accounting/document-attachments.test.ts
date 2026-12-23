@@ -57,6 +57,9 @@ const { migrateAttachmentsToRevisionFamilies } = await import("../../src/core/db
 const UploadRoute = await import("../../src/app/api/businesses/[businessId]/documents/[documentType]/[documentId]/attachments/route");
 const FileRoute = await import("../../src/app/api/businesses/[businessId]/documents/[documentType]/[documentId]/attachments/[attachmentId]/route");
 const { deleteManualJournal, saveManualJournal } = await import("../../src/modules/accounting/services/manual-journal-service");
+const { deleteDraftBankTransaction, saveBankTransaction } = await import("../../src/modules/banking/bank-transaction-service");
+const { createBankTransfer } = await import("../../src/modules/banking/bank-transfer-service");
+const { saveBankAccount } = await import("../../src/modules/banking/bank-account-service");
 const { getBusinessTodayIso } = await import("../../src/core/format");
 
 type DocType = keyof typeof ATTACHMENT_DOCUMENTS;
@@ -75,7 +78,7 @@ const superAdmin = `root-${randomUUID().slice(0, 8)}`;
 }
 const viewer = await M.createAndAddBusinessUser(b, owner, {
   name: "Viewer", email: "viewer@attachments.test", password: "password123", role: "standard",
-  capabilities: { sales: ["view"], purchases: ["view"], inventory: ["view"], accounting: ["view"] },
+  capabilities: { sales: ["view"], purchases: ["view"], inventory: ["view"], accounting: ["view"], banking: ["view"] },
 });
 const salesOnly = await M.createAndAddBusinessUser(b, owner, {
   name: "Sales clerk", email: "sales@attachments.test", password: "password123", role: "standard",
@@ -99,6 +102,7 @@ const PVAT5 = "tax-uae-vat-5-purchases";
 const income = (sqlite.prepare("SELECT id FROM accounts WHERE type = 'income' LIMIT 1").get() as { id: string }).id;
 const expense = (sqlite.prepare("SELECT id FROM accounts WHERE type = 'expense' AND is_active = 1 LIMIT 1").get() as { id: string }).id;
 const bank = (sqlite.prepare("SELECT ledger_account_id AS id FROM bank_accounts WHERE is_active = 1 LIMIT 1").get() as { id: string }).id;
+const banks = [0, 1].map((n) => saveBankAccount(b, owner, { name: `Attachments bank ${n}`, currencyCode: "AED" }));
 const location = (sqlite.prepare("SELECT id FROM inventory_locations WHERE is_default = 1 LIMIT 1").get() as { id: string }).id;
 const item = sqlite.prepare("SELECT id, name FROM inventory_items WHERE is_active = 1 AND sku IS NOT NULL LIMIT 1").get() as { id: string; name: string };
 const customerId = createCustomer(b, owner, { name: "Attachments Customer LLC", isActive: true }) as unknown as string;
@@ -127,6 +131,8 @@ const make = {
     lines: [{ itemId: item.id, description: item.name, quantity: "1", projectId: "", salesInvoiceLineId: "" }],
   } as never, "draft")),
   manual_journal: () => saveManualJournal(b, owner, { date: today, lines: [{ accountId: expense, debit: "10" }, { accountId: "acct-equity-3000", credit: "10" }] }, "draft"),
+  bank_transaction: () => saveBankTransaction(b, owner, { bankAccountId: banks[0]!, date: today, type: "money_out", description: "Bank charges", lines: [{ accountId: expense, taxCodeId: "tax-out-of-scope", description: "Charges", amount: "10" }] }, "draft"),
+  bank_transfer: () => createBankTransfer(b, owner, { fromBankAccountId: banks[0]!, toBankAccountId: banks[1]!, date: today, amount: "10" }),
   goods_receipt: () => id(saveGoodsReceipt(b, owner, {
     supplierId, purchaseOrderId: "", purchaseInvoiceId: "", date: today, locationId: location, reference: "", projectId: "", notes: "",
     lines: [{ itemId: item.id, description: item.name, quantity: "1", unitCost: "2.00", projectId: "", purchaseOrderLineId: "", purchaseInvoiceLineId: "" }],
@@ -164,8 +170,8 @@ test("every attachable type is in the schema's list, and the URL form maps back"
     const target = ATTACHMENT_DOCUMENTS[type];
     // The table and number column exist.
     assert.doesNotThrow(() => sqlite.prepare(`SELECT ${target.numberColumn} FROM ${target.table} LIMIT 0`).all(), type);
-    // Delivery notes and goods receipts work without the inventory module, and so do their files.
-    const featureModule = { delivery_note: "sales", goods_receipt: "purchases" }[type as string] ?? target.module;
+    // Delivery notes and goods receipts work without the inventory module, and so do their files; banking shares accounting's switch.
+    const featureModule = { delivery_note: "sales", goods_receipt: "purchases", bank_transaction: "accounting", bank_transfer: "accounting" }[type as string] ?? target.module;
     assert.equal(target.feature, `${featureModule}.attachments`);
   }
   assert.equal(attachmentDocumentTypeFromUrl("payslip"), null);
@@ -194,6 +200,8 @@ test("each document type takes, lists, serves and removes its own files, and log
     ["delivery_note", make.delivery_note()],
     ["goods_receipt", make.goods_receipt()],
     ["manual_journal", make.manual_journal()],
+    ["bank_transaction", make.bank_transaction()],
+    ["bank_transfer", make.bank_transfer()],
   ];
   assert.equal(new Set(documents.map(([type]) => type)).size, attachmentDocumentTypes.length);
 
@@ -364,6 +372,7 @@ test("deleting a document deletes its files after the delete commits; a refused 
   add("delivery_note", make.delivery_note(), (x) => deleteDeliveryNote(b, owner, x));
   add("goods_receipt", make.goods_receipt(), (x) => deleteGoodsReceipt(b, owner, x));
   add("manual_journal", make.manual_journal(), (x) => deleteManualJournal(b, owner, x));
+  add("bank_transaction", make.bank_transaction(), (x) => deleteDraftBankTransaction(b, owner, x));
   add("receipt", draftReceipt(), (x) => rc.deleteDraftReceipt(b, owner, x));
   add("supplier_payment", draftSupplierPayment(), (x) => sp.deleteDraftSupplierPayment(b, owner, x));
 

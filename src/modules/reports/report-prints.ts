@@ -25,6 +25,7 @@ import { emirateLabels, taxDirectionLabels, vatCategoryLabels, vatReportBuckets,
 import { getVatDetailFilterOptions, getVatTransactionDetail, getVatWorkingPaper } from "@/modules/tax/vat-report-service";
 import { agingBucketOrder, getPayablesAging, getReceivablesAging, type AgingReport, type AgingRow } from "./aging-service";
 import { getCashFlowForecast } from "./cash-flow-forecast-service";
+import { getCashFlowStatement, type CashFlowLine } from "./cash-flow-statement-service";
 import { arrangeBalanceSheet, arrangeProfitAndLoss, type ReportGroup } from "./report-groups";
 import {
   computeVariance,
@@ -36,11 +37,14 @@ import {
   resolveComparativeBalanceDates,
   resolveComparativePnlPeriods,
 } from "./report-service";
+import { getSalesByItem, getTradeByParty, ITEM_COLUMNS, PARTY_REPORTS, type ItemTradeRow, type PartyTradeRow, type ProfitLossCheck } from "./trade-report-service";
 
 type Query = Record<string, string | undefined>;
 type Column = PrintedReport["tables"][number]["columns"][number];
 type Row = PrintedReport["tables"][number]["rows"][number];
-type Context = { businessId: string; userId: string; currency: string; query: Query };
+/** `day` writes a date the way the business prints dates; one never breaks across lines. */
+type Context = { businessId: string; userId: string; currency: string; query: Query; day: Day };
+type Day = (iso: string) => string;
 
 export type ReportPrint = PrintedReport & {
   title: string;
@@ -59,15 +63,13 @@ const blank = (columns: number) => Array.from({ length: columns }, () => "");
 /** A zero is a dash, as on the page. */
 const amounts = (currency: string, minorUnit?: number) => (minor: number | null | undefined) => (minor ? formatAmount(minor, currency, minorUnit) : NONE);
 
-/** A date never breaks across lines. */
-const day = (iso: string) => formatDate(iso).replaceAll(" ", "\u00a0");
 /** A period's own label ("2026-01-01 – 2026-03-31", "2026-01..2026-03") with readable dates. */
-const readable = (label: string) =>
+const readable = (label: string, day: Day) =>
   label
     .replace(/^(\d{4}-\d\d)\.\.(\d{4}-\d\d)$/, (_whole, from: string, to: string) => `${formatDate(`${from}-01`).slice(3)} – ${formatDate(`${to}-01`).slice(3)}`)
     .replace(/\d{4}-\d\d-\d\d/g, day);
 
-function period(query: Query) {
+function period({ query, day }: Pick<Context, "query" | "day">) {
   const from = validIsoDate(query.dateFrom);
   const to = validIsoDate(query.dateTo);
   if (from && to) return `${day(from)} – ${day(to)}`;
@@ -80,7 +82,7 @@ const minorUnits = ({ businessId, userId }: Context) => new Map(getCurrencySetti
 const percent = (value: number | null) => (value === null ? NONE : `${value > 0 ? "+" : ""}${value}%`);
 
 /** Lines, subtotals and changes shared by the profit and loss and the balance sheet. */
-function comparative(currency: string, columns: number) {
+function comparative(currency: string, columns: number, day: Day) {
   const amount = amounts(currency);
   const changes = columns === 2;
   const cells = (label: string, values: readonly number[]) => {
@@ -88,7 +90,7 @@ function comparative(currency: string, columns: number) {
     return [label, ...values.map(amount), ...(changes ? [amount(varianceMinor), percent(variancePercent)] : [])];
   };
   return {
-    columns: (labels: string[]): Column[] => [text("Account"), ...labels.map((label) => number(readable(label), columns > 2 ? "15%" : "20%")), ...(changes ? [number("Change", "16%"), number("Change %", "11%")] : [])],
+    columns: (labels: string[]): Column[] => [text("Account"), ...labels.map((label) => number(readable(label, day), columns > 2 ? "15%" : "20%")), ...(changes ? [number("Change", "16%"), number("Change %", "11%")] : [])],
     heading: (label: string, indent?: number): Row => ({ kind: "heading", indent, cells: [label, ...blank(columns + (changes ? 2 : 0))] }),
     line: (label: string, values: readonly number[], indent = 1): Row => ({ indent, cells: cells(label, values) }),
     total: (label: string, values: readonly number[], indent?: number): Row => ({ kind: "total", indent, cells: cells(label, values) }),
@@ -96,12 +98,12 @@ function comparative(currency: string, columns: number) {
   };
 }
 
-function profitAndLoss({ businessId, userId, currency, query }: Context): ReportPrint {
+function profitAndLoss({ businessId, userId, currency, query, day }: Context): ReportPrint {
   const basis = query.basis === "cash" ? "cash" : "accrual";
   const periods = resolveComparativePnlPeriods(query);
   const rows = getComparativeProfitAndLoss(businessId, userId, periods, basis);
   const pnl = arrangeProfitAndLoss(rows, getChartLayout(businessId, userId), periods.length);
-  const print = comparative(currency, periods.length);
+  const print = comparative(currency, periods.length, day);
   const group = (entry: ReportGroup<(typeof rows)[number]>): Row[] => [
     print.heading(entry.name),
     ...entry.rows.map((row) => print.line(row.name, row.amountsMinor)),
@@ -110,7 +112,7 @@ function profitAndLoss({ businessId, userId, currency, query }: Context): Report
   return {
     title: "PROFIT & LOSS",
     details: [
-      ...(periods.length === 1 ? [{ label: "Period", value: period(query) }] : []),
+      ...(periods.length === 1 ? [{ label: "Period", value: period({ query, day }) }] : []),
       { label: "Basis", value: basis === "cash" ? "Cash" : "Accrual" },
       { label: "Currency", value: currency },
     ],
@@ -128,11 +130,11 @@ function profitAndLoss({ businessId, userId, currency, query }: Context): Report
   };
 }
 
-function balanceSheet({ businessId, userId, currency, query }: Context): ReportPrint {
+function balanceSheet({ businessId, userId, currency, query, day }: Context): ReportPrint {
   const dates = resolveComparativeBalanceDates(query);
   const { accounts, retainedEarningsMinor } = getComparativeBalanceSheet(businessId, userId, dates);
   const sheet = arrangeBalanceSheet(accounts, retainedEarningsMinor, getChartLayout(businessId, userId), dates.length);
-  const print = comparative(currency, dates.length);
+  const print = comparative(currency, dates.length, day);
   const section = (title: string, groups: ReportGroup<(typeof accounts)[number]>[], totals: number[]): Row[] => {
     if (groups.length === 0 && title !== "Equity") return [];
     const flat = groups.length <= 1;
@@ -164,7 +166,7 @@ function balanceSheet({ businessId, userId, currency, query }: Context): ReportP
   };
 }
 
-function trialBalance({ businessId, userId, currency, query }: Context): ReportPrint {
+function trialBalance({ businessId, userId, currency, query, day }: Context): ReportPrint {
   const throughDate = validIsoDate(query.throughDate) ?? getBusinessTodayIso();
   const report = getTrialBalance(businessId, userId, throughDate);
   const layout = getChartLayout(businessId, userId);
@@ -183,7 +185,7 @@ function trialBalance({ businessId, userId, currency, query }: Context): ReportP
 }
 
 /** The ledger by account: what was brought forward, its entries, and the balance they leave; also accounts that only carry a balance. */
-function generalLedger({ businessId, userId, currency, query }: Context): ReportPrint {
+function generalLedger({ businessId, userId, currency, query, day }: Context): ReportPrint {
   const amount = amounts(currency);
   const rows = getGeneralLedger(businessId, userId, query);
   const accounts = listAccounts(businessId, userId);
@@ -194,7 +196,7 @@ function generalLedger({ businessId, userId, currency, query }: Context): Report
   return {
     title: "GENERAL LEDGER",
     details: [
-      { label: "Period", value: period(query) },
+      { label: "Period", value: period({ query, day }) },
       { label: "Account", value: accounts.find((account) => account.id === query.accountId)?.name },
       { label: "Customer", value: query.customerId ? getCustomer(businessId, userId, query.customerId)?.name : null },
       { label: "Currency", value: currency },
@@ -218,7 +220,7 @@ function generalLedger({ businessId, userId, currency, query }: Context): Report
 const UNAPPLIED: Record<Exclude<AgingRow["document_kind"], "invoice">, string> = { receipt: "Unapplied receipt", credit_note: "Unapplied credit note", payment: "Unapplied payment", debit_note: "Unapplied debit note" };
 
 function aging(side: "receivable" | "payable", report: AgingReport, context: Context): ReportPrint {
-  const { currency } = context;
+  const { currency, day } = context;
   const units = minorUnits(context);
   const { tieOut } = report;
   const amount = amounts(currency);
@@ -264,7 +266,7 @@ function aging(side: "receivable" | "payable", report: AgingReport, context: Con
   };
 }
 
-function cashFlowForecast({ businessId, userId, currency, query }: Context): ReportPrint {
+function cashFlowForecast({ businessId, userId, currency, query, day }: Context): ReportPrint {
   const horizonDays = query.horizon === "60" ? 60 : query.horizon === "90" ? 90 : 30;
   const forecast = getCashFlowForecast(businessId, userId, { horizonDays, asOfDate: query.asOfDate });
   const { summary, dailyLedger } = forecast;
@@ -301,14 +303,100 @@ function cashFlowForecast({ businessId, userId, currency, query }: Context): Rep
   };
 }
 
-function projectProfitability({ businessId, userId, currency, query }: Context): ReportPrint {
+function cashFlowStatement({ businessId, userId, currency, query, day }: Context): ReportPrint {
+  const statement = getCashFlowStatement(businessId, userId, query);
+  const amount = (minor: number) => formatAmount(minor, currency);
+  const line = (indent?: number) => ({ name, amountMinor }: CashFlowLine): Row => ({ indent, cells: [name, amount(amountMinor)] });
+  return {
+    title: "CASH FLOW STATEMENT",
+    details: [{ label: "Period", value: period({ query, day }) }, { label: "Currency", value: currency }],
+    tables: [
+      {
+        columns: [text("Cash flow"), number("Amount", "25%")],
+        rows: [
+          { kind: "total", cells: ["Opening balance", amount(statement.openingMinor)] },
+          ...statement.sections.flatMap((section): Row[] => [
+            { kind: "heading", cells: [section.title, ""] },
+            ...section.lines.map(line(1)),
+            { kind: "total", cells: [`Net cash from ${section.title.toLowerCase()}`, amount(section.totalMinor)] },
+          ]),
+          ...statement.otherLines.map(line()),
+          { kind: "grand", cells: ["Closing balance", amount(statement.closingMinor)] },
+        ],
+      },
+      {
+        title: "Bank and cash accounts",
+        columns: [text("Account"), number("Opening balance", "25%"), number("Closing balance", "25%")],
+        rows: [
+          ...statement.accounts.map((account): Row => ({ cells: [account.name, amount(account.openingMinor), amount(account.closingMinor)] })),
+          { kind: "total", cells: ["Total", amount(statement.openingMinor), amount(statement.closingMinor)] },
+        ],
+      },
+    ],
+  };
+}
+
+function profitLossCheck(check: ProfitLossCheck | null, currency: string): ReportPrint["tables"] {
+  if (!check) return [];
+  const cells = (row: { label: string; amountMinor: number }) => [row.label, formatAmount(row.amountMinor, currency)];
+  return [{ title: "Check against the profit and loss", columns: [text(""), number("Amount", "20%")], rows: [...check.rows.map((row): Row => ({ cells: cells(row) })), { kind: "total", cells: cells(check.total) }] }];
+}
+
+const tradeDetails = ({ businessId, userId, currency, query, day }: Context) => [
+  { label: "Period", value: period({ query, day }) },
+  { label: "Project", value: query.projectId ? projectName(businessId, userId, query.projectId) : null },
+  { label: "Currency", value: currency },
+];
+
+function partyTrade(report: keyof typeof PARTY_REPORTS, context: Context): ReportPrint {
+  const { businessId, userId, currency, query } = context;
+  const { side, title, party, columns } = PARTY_REPORTS[report];
+  const { rows, totals, check } = getTradeByParty(businessId, userId, side, query);
+  const amount = amounts(currency);
+  const cells = (row: PartyTradeRow) => [row.name, row.invoices ? String(row.invoices) : NONE, ...columns.slice(1).map(([key]) => amount(Number(row[key])))];
+  return {
+    title: title.toUpperCase(),
+    details: tradeDetails(context),
+    tables: [
+      { columns: [text(party), ...columns.map(([key, label]) => number(label, key === "invoices" ? "9%" : "14%"))], rows: [...rows.map((row): Row => ({ cells: cells(row) })), { kind: "grand", cells: cells(totals) }] },
+      ...profitLossCheck(check, currency),
+    ],
+  };
+}
+
+function salesByItem(context: Context): ReportPrint {
+  const { businessId, userId, currency, query } = context;
+  const { items, freeText, totals, check } = getSalesByItem(businessId, userId, { ...query, partyId: query.customerId });
+  const amount = amounts(currency);
+  const cells = (name: string, row: Pick<ItemTradeRow, "netMinor" | "creditMinor" | "afterMinor"> & Partial<ItemTradeRow>) =>
+    [name, row.quantityMicros ? `${formatQuantityMicros(row.quantityMicros)} ${row.unitName ?? ""}`.trim() : NONE, amount(row.averageMinor), amount(row.netMinor), amount(row.creditMinor), amount(row.afterMinor)];
+  const nested = items.length > 0;
+  return {
+    title: "SALES BY ITEM",
+    details: [{ label: "Customer", value: query.customerId ? getCustomer(businessId, userId, query.customerId)?.name : null }, ...tradeDetails(context)],
+    tables: [
+      {
+        columns: [text(nested ? "Item" : "Description"), ...ITEM_COLUMNS.map(([, label]) => number(label, "14%"))],
+        rows: [
+          ...items.map((row): Row => ({ cells: cells(row.sku ? `${row.name} · ${row.sku}` : row.name, row) })),
+          ...(nested && freeText.rows.length ? [{ kind: "heading" as const, cells: cells("No item", freeText) }] : []),
+          ...freeText.rows.map((row): Row => ({ indent: nested ? 1 : undefined, cells: cells(row.name, row) })),
+          { kind: "grand", cells: cells("Total", totals) },
+        ],
+      },
+      ...profitLossCheck(check, currency),
+    ],
+  };
+}
+
+function projectProfitability({ businessId, userId, currency, query, day }: Context): ReportPrint {
   const rows = getProjectProfitability(businessId, userId, query);
   const amount = amounts(currency);
   const cells = (revenue: number, cost: number) => [amount(revenue), amount(cost), amount(revenue - cost), revenue ? `${(((revenue - cost) / revenue) * 100).toFixed(1)}%` : NONE];
   return {
     title: "PROJECT PROFITABILITY",
     details: [
-      { label: "Period", value: period(query) },
+      { label: "Period", value: period({ query, day }) },
       { label: "Status", value: query.status ? capital(query.status) : null },
       { label: "Customer", value: query.customerId ? getCustomer(businessId, userId, query.customerId)?.name : null },
       { label: "Project", value: query.projectId ? projectName(businessId, userId, query.projectId) : null },
@@ -324,7 +412,7 @@ function projectProfitability({ businessId, userId, currency, query }: Context):
   };
 }
 
-function stockOnHand({ businessId, userId, currency, query }: Context): ReportPrint {
+function stockOnHand({ businessId, userId, currency, query, day }: Context): ReportPrint {
   const rows = getStockOnHandReport(businessId, userId, { itemId: query.itemId, locationId: query.locationId, activeOnly: query.active === "1" });
   const several = usesInventoryLocations(businessId, userId);
   return {
@@ -340,14 +428,14 @@ function stockOnHand({ businessId, userId, currency, query }: Context): ReportPr
   };
 }
 
-function inventoryMovement({ businessId, userId, currency, query }: Context): ReportPrint {
+function inventoryMovement({ businessId, userId, currency, query, day }: Context): ReportPrint {
   const rows = getInventoryMovementReport(businessId, userId, query);
   const several = usesInventoryLocations(businessId, userId);
   const quantity = (micros: number) => (micros > 0 ? formatQuantityMicros(micros) : NONE);
   return {
     title: "INVENTORY MOVEMENT",
     details: [
-      { label: "Period", value: period(query) },
+      { label: "Period", value: period({ query, day }) },
       ...stockFilters(businessId, userId, query),
       { label: "Type", value: query.movementType ? MOVEMENT_TYPE_LABELS[query.movementType] : null },
       { label: "Project", value: query.projectId ? projectName(businessId, userId, query.projectId) : null },
@@ -363,7 +451,7 @@ function inventoryMovement({ businessId, userId, currency, query }: Context): Re
   };
 }
 
-function outstandingItems(title: string, party: string, done: string, rows: ItemsOutstandingRow[]): ReportPrint {
+function outstandingItems(title: string, party: string, done: string, rows: ItemsOutstandingRow[], day: Day): ReportPrint {
   return {
     title,
     details: [{ label: "As at", value: day(getBusinessTodayIso()) }],
@@ -378,14 +466,14 @@ const BANK_SOURCES: Record<string, string> = { receipt: "Receipts", supplier_pay
 
 /** Bank movements by account, oldest first, each account in its own currency. */
 function bankTransactions(context: Context): ReportPrint {
-  const { businessId, userId, query } = context;
+  const { businessId, userId, query, day } = context;
   const units = minorUnits(context);
   const rows = getAllBankTransactionsReport(businessId, userId, { ...query, reconciled: query.reconciled === "yes" || query.reconciled === "no" ? query.reconciled : undefined });
   const byAccount = [...Map.groupBy(rows, (row) => row.bank_account_id).values()].sort((a, b) => a[0].bank_account_name.localeCompare(b[0].bank_account_name));
   return {
     title: "BANK TRANSACTIONS",
     details: [
-      { label: "Period", value: period(query) },
+      { label: "Period", value: period({ query, day }) },
       { label: "Account", value: query.bankAccountId ? listBankAccounts(businessId, userId).find((account) => account.id === query.bankAccountId)?.name : null },
       { label: "Source", value: query.sourceType ? BANK_SOURCES[query.sourceType] : null },
       { label: "Reconciled", value: query.reconciled ? capital(query.reconciled) : null },
@@ -406,7 +494,7 @@ function bankTransactions(context: Context): ReportPrint {
 }
 
 function reconciliationSummary(context: Context): ReportPrint {
-  const { businessId, userId } = context;
+  const { businessId, userId, day } = context;
   const units = minorUnits(context);
   const money = (minor: number, currency: string) => formatMoney(minor, currency, units.get(currency));
   return {
@@ -428,7 +516,7 @@ function reconciliationSummary(context: Context): ReportPrint {
   };
 }
 
-function vatTransactions({ businessId, userId, currency, query }: Context): ReportPrint {
+function vatTransactions({ businessId, userId, currency, query, day }: Context): ReportPrint {
   const rows = getVatTransactionDetail(businessId, userId, query);
   const options = getVatDetailFilterOptions(businessId, userId);
   const vatPeriod = options.periods.find((entry) => entry.id === query.periodId);
@@ -436,7 +524,7 @@ function vatTransactions({ businessId, userId, currency, query }: Context): Repo
   return {
     title: "VAT TRANSACTIONS",
     details: [
-      { label: "Period", value: vatPeriod ? `${vatPeriod.period_reference} (${day(vatPeriod.start_date)} – ${day(vatPeriod.end_date)})` : period(query) },
+      { label: "Period", value: vatPeriod ? `${vatPeriod.period_reference} (${day(vatPeriod.start_date)} – ${day(vatPeriod.end_date)})` : period({ query, day }) },
       { label: "Tax code", value: options.taxCodes.find((code) => code.id === query.taxCodeId)?.name },
       { label: "Category", value: query.category ? vatCategoryLabels[query.category as VatCategory] : null },
       { label: "Type", value: query.direction ? taxDirectionLabels[query.direction as "sales" | "purchases"] : null },
@@ -457,7 +545,7 @@ function vatTransactions({ businessId, userId, currency, query }: Context): Repo
 
 const PERIOD_STATUS: Record<string, string> = { open: "Open", prepared: "Prepared", finalized: "Finalized", filed_externally: "Filed externally", reopened: "Reopened" };
 
-function vatReturn({ businessId, userId, currency, query }: Context): ReportPrint {
+function vatReturn({ businessId, userId, currency, query, day }: Context): ReportPrint {
   if (!query.periodId) throw new Error("VAT period not found.");
   const report = getVatWorkingPaper(businessId, userId, query.periodId);
   const { vat201 } = report;
@@ -520,11 +608,15 @@ export const REPORT_PRINTS = {
   "accounts-receivable": { build: (context) => aging("receivable", getReceivablesAging(context.businessId, context.userId, context.query.asOf), context) },
   "accounts-payable": { build: (context) => aging("payable", getPayablesAging(context.businessId, context.userId, context.query.asOf), context) },
   "cash-flow-forecast": { build: cashFlowForecast },
+  "cash-flow-statement": { build: cashFlowStatement },
+  "sales-by-customer": { build: (context) => partyTrade("sales-by-customer", context) },
+  "sales-by-item": { build: salesByItem },
+  "purchases-by-supplier": { build: (context) => partyTrade("purchases-by-supplier", context) },
   "project-profitability": { build: projectProfitability },
   "stock-on-hand": { build: stockOnHand, module: "inventory" },
   "inventory-movement": { build: inventoryMovement, module: "inventory" },
-  "items-to-deliver": { build: ({ businessId, userId }) => outstandingItems("ITEMS TO DELIVER", "Customer", "Delivered", getItemsToDeliverReport(businessId, userId)), module: "inventory" },
-  "items-to-receive": { build: ({ businessId, userId }) => outstandingItems("ITEMS TO RECEIVE", "Supplier", "Received", getItemsToReceiveReport(businessId, userId)), module: "inventory" },
+  "items-to-deliver": { build: ({ businessId, userId, day }) => outstandingItems("ITEMS TO DELIVER", "Customer", "Delivered", getItemsToDeliverReport(businessId, userId), day), module: "inventory" },
+  "items-to-receive": { build: ({ businessId, userId, day }) => outstandingItems("ITEMS TO RECEIVE", "Supplier", "Received", getItemsToReceiveReport(businessId, userId), day), module: "inventory" },
   "bank-transactions": { build: bankTransactions, module: "banking" },
   "reconciliation-summary": { build: reconciliationSummary, module: "banking" },
   "vat-transactions": { build: vatTransactions },

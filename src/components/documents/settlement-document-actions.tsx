@@ -77,6 +77,7 @@ export function SettlementDocumentViewActions({
     <DocumentViewActions
       documentNumber={documentNumber}
       documentType={config.documentType}
+      editHref={status === "draft" || (status === "posted" && canPost) ? `/b/${businessId}${config.basePath}/${documentId}/edit` : undefined}
       pdfHref={`/api/businesses/${businessId}/documents/${config.pdfType}/${documentId}/pdf`}
       onEmail={emailDefaults ? () => { setEmailOpen(true); } : undefined}
       extraPrimaryActions={

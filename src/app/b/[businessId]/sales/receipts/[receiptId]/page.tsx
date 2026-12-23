@@ -12,6 +12,7 @@ import { getSourceBankingStatus } from "@/modules/banking/banking-report-service
 import { DocumentJournalEntries } from "@/modules/accounting/components/document-journal-entries";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import type { FlowStep } from "@/components/documents/document-flow-stepper";
+import { AmendedBadge, PostingHistory } from "@/components/documents/posting-history";
 import { DocumentDetails } from "@/components/documents/document-details";
 import { SettlementAllocations, SettlementBanking } from "@/components/documents/document-details-sections";
 import { hasActionPermission } from "@/core/permissions/permissions";
@@ -121,6 +122,7 @@ export default async function ReceiptViewPage({
         titleClassName="tabular"
         badges={<>
           <StatusBadge status={status} />
+          <AmendedBadge journals={record.amendmentJournals} />
         </>}
         meta={<>
           <p className="mt-2 font-medium">
@@ -177,6 +179,7 @@ export default async function ReceiptViewPage({
           )}
           <SettlementBanking businessId={businessId} status={status} banking={banking} canOpenBankAccount={canViewBanking} />
           <DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "receipt", id: receiptId }]} />
+          <PostingHistory businessId={businessId} journals={record.amendmentJournals} linkJournals={canViewAccounting} />
         </DocumentDetails>
       </DocumentViewLayout>
     </div>

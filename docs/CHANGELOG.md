@@ -4,6 +4,19 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## 2026-12-24 (Editable receipts and payments, import from CSV, sales, purchase and cash flow reports; business schema v90)
+
+- **Receipts and payments can be edited**, drafts and posted ones: customer or supplier, date, account, amount, what it settles, reference, description. A posted one keeps its number; its old entry is reversed on its own date and the new version posted, as on invoices (*Amended 1×*, *Posting history* on *Details*). Nothing is posted again when only the wording, or in one currency what it settles, changes. Refused: a void one, one waiting for approval, a closed period, a change that would need approval, and, with what to do instead, one that is partly refunded, was made by a cleared cheque, or is in a completed bank reconciliation. The currency and exchange rate of a posted one stay. The bank account page and bank reconciliation list only what stands now. A form opened before something else changed the receipt is refused, so it can't undo credit applied since. The activity log says what it settles now and before.
+- **Import from CSV**: customers, suppliers, inventory items and opening balances have an Import button. Choose a file (or download the template), match the columns, check the rows, import. All rows go in or none; names already in use are skipped and nothing existing is changed. Bank statement import uses the same CSV reader.
+- **Reports: Sales by customer, Sales by item and Purchases by supplier**, with credit and debit notes, VAT, project filter, sorting, CSV, PDF and saved views. Each shows how its total agrees with the profit and loss.
+- **Report: Cash flow statement**, with money in and out of all bank and cash accounts by operating, investing and financing activities, tied to the ledger balances.
+- **Custom fields on receipts, payments, delivery notes and goods receipts**: on the form, the list and the PDF; on delivery notes and goods receipts for the lines too.
+- **Files can be attached** to money in, money out and bank transfers.
+- **Quotes, orders, pro formas, credit and debit notes, delivery notes, goods receipts and the journal load page by page.** Search, totals and CSV still cover every page. Fields marked "Shows in list" now show on these lists too.
+- **Dates on documents** (*Settings → Business profile → Regional formats*): the date format, which did nothing until now, applies to documents, statements, report PDFs and emails. They look as before until another format is chosen. The time format is gone.
+- Fixed: ticked invoices no longer change when the page changes or a new invoice arrives.
+- Fixed: the opening balances screen names the right account for a difference (Opening Balance Equity), and shows that account's full amount.
+
 ## 2026-12-23 (Tester changes, restore points, statements, e-invoices for more cases, optional stock locations; business schema v89, system schema v17)
 
 - **Delivery notes and goods receipts are ordinary documents.** Make one from a quote, order or invoice (*More → New delivery note* / *New goods receipt*) or from nothing. Lines take free text, with or without an item; subject, sections, notes and terms work as on the other documents. The documents they are linked to print on the PDF. Prices, amounts and totals are off until you tick them under *Fields*. They need no inventory module: only lines with an item move stock, and only while *Update stock* is on. People with sales (or purchases) rights can use them.

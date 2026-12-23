@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { requireApiAuth } from "@/core/auth/api-auth";
-import { getBusinessTodayIso } from "@/core/format";
+import { getBusinessDb } from "@/core/db/business";
+import { formatDate, getBusinessTodayIso } from "@/core/format";
 import { actionErrorMessage } from "@/lib/action-result";
 import { formatCsv } from "@/lib/csv-utils";
+import { documentDates } from "@/modules/business-profile/document-dates";
 import { isReportPrint, REPORT_PRINTS, type ReportPrint } from "./report-prints";
 
 type RouteParams = { params: Promise<{ businessId: string; report: string }> };
@@ -22,7 +24,10 @@ export async function reportFile(request: Request, { params }: RouteParams, file
   if ("module" in entry && !access.modules.includes(entry.module)) return reportRefusal("You can't open this report.", 403);
   try {
     const query = Object.fromEntries(new URL(request.url).searchParams);
-    const report = entry.build({ businessId, userId: session.user.id, currency: access.business.currency, query });
+    // A spreadsheet could read 05/01/2026 as May, so only the PDF follows the business's date format.
+    const written = file.extension === "pdf" ? documentDates(getBusinessDb(businessId, session.user.id).sqlite) : formatDate;
+    const day = (iso: string) => written(iso).replaceAll(" ", "\u00a0");
+    const report = entry.build({ businessId, userId: session.user.id, currency: access.business.currency, query, day });
     const body = await file.make({ businessId, userId: session.user.id, businessName: access.business.name, report });
     if (body instanceof NextResponse) return body;
     return new NextResponse(body, {

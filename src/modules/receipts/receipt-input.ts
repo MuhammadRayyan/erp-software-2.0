@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { exchangeRateInputShape } from "@/modules/currency/currency-input";
 import { positiveMoneySchema } from "@/core/validation/document-schemas";
+import { documentHeaderCustomFieldsShape } from "@/modules/documents/document-extras-input";
 
 const receiptAllocationInputSchema = z.object({
   invoiceId: z.string().uuid("Choose an invoice"),
@@ -18,6 +19,9 @@ export const receiptInputSchema = z
     reference: z.string().trim().max(100).optional().default(""),
     description: z.string().trim().max(300).optional().default(""),
     allocations: z.array(receiptAllocationInputSchema).optional().default([]),
+    /** Of an edit: what the form was opened with (settlement-service.ts, `settlementVersion`). */
+    version: z.string().max(64).optional(),
+    ...documentHeaderCustomFieldsShape,
   })
   .transform((data) => {
     let allocations = data.allocations ? [...data.allocations] : [];

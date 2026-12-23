@@ -40,7 +40,7 @@ export default async function SupplierPaymentsPage({
   const sort = sp.sort || undefined;
   const dir = sp.dir;
 
-  const { rows: payments, summary, ...pagination } = listSupplierPaymentsPaginated(
+  const { rows: payments, customFields, summary, ...pagination } = listSupplierPaymentsPaginated(
     businessId,
     user.id,
     {
@@ -86,6 +86,7 @@ export default async function SupplierPaymentsPage({
           businessId={businessId}
           baseCurrency={access.business.currency}
           payments={payments}
+          customFields={customFields}
           summary={summary}
           serverSnapshot={columnSnapshots["purchase-payments"]}
           footer={

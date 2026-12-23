@@ -1,22 +1,21 @@
-export function journalSourceLabel(sourceType: string) {
+/** An edited document's earlier posting and its reversal: `<type>_superseded` / `<type>_amendment`, with `<documentId>:<revision>` as source id. */
+const AMENDMENT_SUFFIX = /_(superseded|amendment)$/;
+
+export function journalSourceLabel(sourceType: string): string {
+  const amended = AMENDMENT_SUFFIX.exec(sourceType);
+  if (amended) return `${journalSourceLabel(sourceType.slice(0, amended.index))}${amended[1] === "superseded" ? " (superseded version)" : " amendment reversal"}`;
   const labels: Record<string, string> = {
     manual_journal: "Journal entry",
     manual_journal_void: "Journal entry void",
     general: "Imported journal entry",
     sales_invoice: "Sales invoice",
     sales_invoice_void: "Sales invoice void",
-    sales_invoice_superseded: "Sales invoice (superseded version)",
-    sales_invoice_amendment: "Sales invoice amendment reversal",
     receipt: "Receipt",
     receipt_void: "Receipt reversal",
     sales_credit_note: "Sales credit note",
     sales_credit_note_void: "Sales credit note void",
-    sales_credit_note_superseded: "Sales credit note (superseded version)",
-    sales_credit_note_amendment: "Sales credit note amendment reversal",
     purchase_invoice: "Purchase invoice",
     purchase_invoice_void: "Purchase invoice void",
-    purchase_invoice_superseded: "Purchase invoice (superseded version)",
-    purchase_invoice_amendment: "Purchase invoice amendment reversal",
     sales_credit_note_allocation: "Credit note applied",
     sales_credit_note_allocation_void: "Credit note application removed",
     debit_note_allocation: "Debit note applied",
@@ -39,8 +38,6 @@ export function journalSourceLabel(sourceType: string) {
     delivery_note_void: "Delivery note void",
     debit_note: "Debit note",
     debit_note_void: "Debit note void",
-    debit_note_superseded: "Debit note (superseded version)",
-    debit_note_amendment: "Debit note amendment reversal",
     stock_adjustment: "Stock adjustment",
     stock_adjustment_void: "Stock adjustment void",
     bank_transaction: "Bank transaction",
@@ -68,25 +65,17 @@ export function journalSourceLabel(sourceType: string) {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-export function journalSourceHref(businessId: string, sourceType: string, sourceId: string) {
+export function journalSourceHref(businessId: string, sourceType: string, sourceId: string): string | null {
+  if (AMENDMENT_SUFFIX.test(sourceType)) {
+    const href = journalSourceHref(businessId, sourceType.replace(AMENDMENT_SUFFIX, ""), sourceId.split(":")[0]);
+    // An exchange difference of an edited receipt or payment: the allocation it belonged to is gone.
+    return href?.includes("/sources/") ? null : href;
+  }
   if (sourceType === "manual_journal" || sourceType === "manual_journal_void") {
     return `/b/${businessId}/accounting/journal/${sourceId}`;
   }
   if (sourceType === "sales_invoice" || sourceType === "sales_invoice_void") {
     return `/b/${businessId}/sales/invoices/${sourceId}`;
-  }
-  // Amendment entries use `<documentId>:<revision>` as their source id.
-  if (sourceType === "sales_invoice_superseded" || sourceType === "sales_invoice_amendment") {
-    return `/b/${businessId}/sales/invoices/${sourceId.split(":")[0]}`;
-  }
-  if (sourceType === "sales_credit_note_superseded" || sourceType === "sales_credit_note_amendment") {
-    return `/b/${businessId}/sales/credit-notes/${sourceId.split(":")[0]}`;
-  }
-  if (sourceType === "debit_note_superseded" || sourceType === "debit_note_amendment") {
-    return `/b/${businessId}/purchases/debit-notes/${sourceId.split(":")[0]}`;
-  }
-  if (sourceType === "purchase_invoice_superseded" || sourceType === "purchase_invoice_amendment") {
-    return `/b/${businessId}/purchases/invoices/${sourceId.split(":")[0]}`;
   }
   if (sourceType === "receipt" || sourceType === "receipt_void") {
     return `/b/${businessId}/sales/receipts/${sourceId}`;

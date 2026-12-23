@@ -11,6 +11,10 @@ const savedReportTypes = [
   "general_ledger",
   "vat_transactions",
   "project_profitability",
+  "cash_flow_statement",
+  "sales_by_customer",
+  "sales_by_item",
+  "purchases_by_supplier",
 ] as const;
 
 export type SavedReportType = (typeof savedReportTypes)[number];
@@ -44,6 +48,10 @@ const REPORT_TYPE_PATHS: Record<SavedReportType, string> = {
   general_ledger: "/reports/general-ledger",
   vat_transactions: "/reports/vat-transactions",
   project_profitability: "/reports/project-profitability",
+  cash_flow_statement: "/reports/cash-flow-statement",
+  sales_by_customer: "/reports/sales-by-customer",
+  sales_by_item: "/reports/sales-by-item",
+  purchases_by_supplier: "/reports/purchases-by-supplier",
 };
 
 export function buildSavedReportHref(businessId: string, report: SavedReportRecord): string {

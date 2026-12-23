@@ -20,6 +20,18 @@ export function formatCustomFieldValue(fieldType: CustomFieldFieldType, value: s
   return raw === "" ? "—" : raw;
 }
 
+/** List columns of the fields marked "Shows in list"; rows carry `customValues`. */
+export function customFieldColumns(fields: readonly CustomFieldColumn[]) {
+  return fields.map((field) => ({
+    id: field.id,
+    accessorFn: (row: { customValues?: Record<string, string> }) => row.customValues?.[field.id],
+    header: field.name,
+    enableSorting: false,
+    meta: { className: "text-muted-foreground" },
+    cell: ({ row }: { row: { original: { customValues?: Record<string, string> } } }) => formatCustomFieldValue(field.fieldType, row.original.customValues?.[field.id]),
+  }));
+}
+
 // Returns the name of the first required definition without a value, or null
 // when every required custom field is filled. Used for client-side submit
 // blocking (the service re-validates server-side).

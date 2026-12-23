@@ -22,7 +22,7 @@ const { auth } = await import("../../src/core/auth/auth");
 const { getTrustedOrigins } = await import("../../src/core/config/app-url");
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
-const { formatAmount, getBusinessTodayIso } = await import("../../src/core/format");
+const { formatAmount, formatDate, getBusinessTodayIso } = await import("../../src/core/format");
 const M = await import("../../src/core/permissions/membership-service");
 const { createCustomer } = await import("../../src/modules/customers/customer-service");
 const { createInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
@@ -37,6 +37,7 @@ const { getVatTransactionDetail, getVatWorkingPaper } = await import("../../src/
 const { renderReportPdf } = await import("../../src/modules/document-templates/template-registry");
 const { renderLayoutDocument } = await import("../../src/modules/document-templates/layout/layout-html");
 const parts = await import("../../src/modules/document-templates/layout/parts");
+const { updateLocalization } = await import("../../src/modules/business-profile/business-profile-service");
 const Route = await import("../../src/app/api/businesses/[businessId]/reports/[report]/pdf/route");
 const CsvRoute = await import("../../src/app/api/businesses/[businessId]/reports/[report]/csv/route");
 const SearchRoute = await import("../../src/app/api/businesses/[businessId]/search/route");
@@ -60,7 +61,7 @@ function as<T>(userId: string, fn: () => Promise<T>): Promise<T> {
   return workAsyncStorage.run(workStore as never, () => workUnitAsyncStorage.run({ type: "request", phase: "action", headers: new Headers({ origin }) } as never, fn));
 }
 
-const build = (key: keyof typeof REPORT_PRINTS, query: Record<string, string> = {}) => REPORT_PRINTS[key].build({ businessId: b, userId: owner, currency: "AED", query });
+const build = (key: keyof typeof REPORT_PRINTS, query: Record<string, string> = {}) => REPORT_PRINTS[key].build({ businessId: b, userId: owner, currency: "AED", query, day: (iso) => formatDate(iso).replaceAll(" ", "\u00a0") });
 const odd = id(createCustomer(b, owner, { name: "50%_Off \\ Traders", email: "deal@odd.example", isActive: true } as never));
 
 // ---------------------------------------------------------------- search
@@ -237,6 +238,12 @@ test("the PDF address: filters, who may use it, unknown reports, and reports too
   assert.equal((await pdf(exporter, "bank-transactions"))!.status, 403, "needs Banking too");
 
   const original = REPORT_PRINTS["trial-balance"].build;
+  const written: string[] = [];
+  REPORT_PRINTS["trial-balance"].build = (context) => { written.push(context.day("2026-01-05")); return original(context); };
+  updateLocalization(b, owner, { dateFormat: "DD/MM/YYYY", financialYearStartMonth: 1 });
+  await pdf(owner, "trial-balance");
+  await as(owner, () => CsvRoute.GET(new Request(`${origin}/api/businesses/${b}/reports/trial-balance/csv`), { params: Promise.resolve({ businessId: b, report: "trial-balance" }) }));
+  assert.deepEqual(written, ["05/01/2026", "05\u00a0Jan\u00a02026"], "the PDF in the business's format, the CSV in one no spreadsheet misreads");
   REPORT_PRINTS["trial-balance"].build = () => ({ title: "X", details: [], tables: [{ columns: [{ label: "A" }], rows: Array.from({ length: REPORT_PDF_MAX_ROWS + 1 }, () => ({ cells: ["x"] })) }] });
   const long = (await pdf(owner, "trial-balance"))!;
   REPORT_PRINTS["trial-balance"].build = original;

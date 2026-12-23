@@ -50,6 +50,12 @@ const entityTypeLabels: Record<CustomFieldEntityType, string> = {
   purchase_proforma: "Supplier pro formas",
   sales_proforma_line: "Pro forma invoice lines",
   purchase_proforma_line: "Supplier pro forma lines",
+  delivery_note: "Delivery notes",
+  goods_receipt: "Goods receipts",
+  delivery_note_line: "Delivery note lines",
+  goods_receipt_line: "Goods receipt lines",
+  receipt: "Receipts",
+  supplier_payment: "Payments",
 };
 
 const fieldTypeLabels: Record<CustomFieldFieldType, string> = {
@@ -88,11 +94,15 @@ const headerGroups: CustomFieldEntityType[] = [
   "sales_order",
   "sales_proforma",
   "sales_credit_note",
+  "delivery_note",
+  "receipt",
   "purchase_invoice",
   "purchase_quote",
   "purchase_order",
   "purchase_proforma",
   "debit_note",
+  "goods_receipt",
+  "supplier_payment",
 ];
 
 const lineGroups: CustomFieldEntityType[] = [
@@ -101,11 +111,13 @@ const lineGroups: CustomFieldEntityType[] = [
   "sales_order_line",
   "sales_proforma_line",
   "sales_credit_note_line",
+  "delivery_note_line",
   "purchase_invoice_line",
   "purchase_quote_line",
   "purchase_order_line",
   "purchase_proforma_line",
   "debit_note_line",
+  "goods_receipt_line",
 ];
 
 const ENTITY_TYPE_OPTIONS = [

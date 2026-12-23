@@ -235,11 +235,9 @@ test("Complete Top-Down ERP Architecture, Workflow & Financial Audit", async (su
     // 0.5.2 Localization Preferences Customization
     const localized = updateLocalization(businessId, userId, {
       dateFormat: "DD MMM YYYY",
-      timeFormat: "24h",
       financialYearStartMonth: 1,
     });
     assert.equal(localized.dateFormat, "DD MMM YYYY");
-    assert.equal(localized.timeFormat, "24h");
 
     // 0.5.3 User Display Preferences & Density Settings
     upsertPreferences(businessId, userId, {

@@ -47,6 +47,8 @@ export const ATTACHMENT_DOCUMENTS = {
   delivery_note: { table: "delivery_notes", numberColumn: "delivery_number", module: "delivery-notes", feature: "sales.attachments", label: "delivery note", folder: "delivery-notes" },
   goods_receipt: { table: "goods_receipts", numberColumn: "receipt_number", module: "goods-receipts", feature: "purchases.attachments", label: "goods receipt", folder: "goods-receipts" },
   manual_journal: { table: "manual_journals", numberColumn: "journal_number", module: "accounting", feature: "accounting.attachments", label: "journal entry", folder: "manual-journals" },
+  bank_transaction: { table: "bank_transactions", numberColumn: "transaction_number", module: "banking", feature: "accounting.attachments", label: "bank transaction", folder: "bank-transactions" },
+  bank_transfer: { table: "bank_transfers", numberColumn: "transfer_number", module: "banking", feature: "accounting.attachments", label: "bank transfer", folder: "bank-transfers" },
 } as const satisfies Record<string, AttachmentDocumentDefinition>;
 
 export type AttachmentDocumentType = keyof typeof ATTACHMENT_DOCUMENTS;

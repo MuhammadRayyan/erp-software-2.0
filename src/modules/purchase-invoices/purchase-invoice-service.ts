@@ -19,7 +19,7 @@ import { allocateDocumentNumber, assignFiscalNumberAtPosting } from "@/modules/a
 import { postPurchaseInvoice } from "@/modules/accounting/services/purchase-invoice-posting-service";
 import {
   describeAmendment,
-  listAmendmentJournals,
+  listAmendmentHistory,
   postingFingerprint,
   supersedePosting,
   type DocumentSnapshot,
@@ -483,9 +483,7 @@ export function getPurchaseInvoice(businessId: string, userId: string, invoiceId
     journal: journal ? { id: journal.id, entryNumber: journal.entry_number } : null,
     reversalJournal: reversalJournal ? { id: reversalJournal.id, entryNumber: reversalJournal.entry_number } : null,
     /** Superseded versions and their reversals, oldest first (posted-invoice amendments). */
-    amendmentJournals: listAmendmentJournals(context.sqlite, "purchase_invoice", invoiceId).map((row) => ({
-      id: row.id, entryNumber: row.entry_number, kind: row.source_type.endsWith("_superseded") ? "superseded" as const : "reversal" as const, postedAt: row.posted_at,
-    })),
+    amendmentJournals: listAmendmentHistory(context.sqlite, "purchase_invoice", invoiceId),
     order: order ? { id: order.id, orderNumber: order.order_number, status: order.status } : null,
     /** null when the bill has no stock lines. */
     goodsReceived,

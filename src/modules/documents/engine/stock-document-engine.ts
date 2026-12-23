@@ -22,6 +22,7 @@ import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/mod
 import { insertLineRows, insertRow, updateRow, type ColumnValues } from "./document-sql";
 import { saveDocumentExtrasInTransaction } from "@/modules/documents/document-extras";
 import type { DocumentExtras } from "@/modules/documents/document-extras-input";
+import { saveLineCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 
 /**
@@ -54,8 +55,8 @@ export type StockDocumentHeader = {
   createdAt: string;
 };
 
-type StockInputLine = { itemId: string; description: string; quantity: string; projectId: string };
-type StockInput = { date: string; locationId: string; updatesStock: boolean; projectId: string; lines: StockInputLine[] };
+type StockInputLine = { itemId: string; description: string; quantity: string; projectId: string; customFields?: Record<string, string> };
+type StockInput = { date: string; locationId: string; updatesStock: boolean; projectId: string; lines: StockInputLine[] } & DocumentExtras;
 export type StockLineBase = { id: string; itemId: string | null; quantityMicros: number; lineIndex: number };
 
 export type StockDocumentConfig<Data extends StockInput, Line extends StockLineBase, State = void> = {
@@ -205,6 +206,7 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
       config.afterMovementsRemoved?.(sqlite, postedState as State, stockLines, data);
     }
 
+    const oldLineIds = (sqlite.prepare(`SELECT id FROM ${config.lines.table} WHERE ${config.lines.parentColumn} = ?`).all(id) as { id: string }[]).map((row) => row.id);
     if (documentId) {
       updateRow(sqlite, config.table, documentId, { ...config.headerColumns(data), updated_at: now });
       sqlite.prepare(`DELETE FROM ${config.lines.table} WHERE ${config.lines.parentColumn} = ?`).run(documentId);
@@ -229,7 +231,8 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
       ...config.lines.columns,
     });
     assignLineUnitsSql(sqlite as never, config.lines.table as LineTable, id);
-    saveDocumentExtrasInTransaction(sqlite, { documentType: config.sourceType.replace(/_/g, "-"), documentId: id }, data as DocumentExtras);
+    saveLineCustomFieldValuesInTransaction(sqlite, `${config.sourceType}_line`, lines.map((line, index) => ({ lineId: line.id, customFields: data.lines[index].customFields })), oldLineIds);
+    saveDocumentExtrasInTransaction(sqlite, { documentType: config.sourceType.replace(/_/g, "-"), documentId: id, customFieldEntity: config.sourceType }, data);
     if (shouldPost) {
       config.post(sqlite, { id, number, date: data.date, locationId: data.locationId, projectId: data.projectId || null, createdAt: now }, stockLines, wasPosted);
       sqlite.prepare(`UPDATE ${config.table} SET document_status = 'posted', posted_at = COALESCE(posted_at, ?) WHERE id = ?`).run(now, id);
@@ -331,6 +334,7 @@ export function deleteStockDocument<Data extends StockInput, Line extends StockL
   if (row.document_status !== "draft") throw new Error(`Only draft ${config.pluralLabel} can be deleted.`);
   const filesToRemove = sqlite.transaction(() => {
     const files = detachDocumentAttachmentsInTransaction(sqlite, config.sourceType, documentId);
+    sqlite.prepare(`DELETE FROM custom_field_values WHERE entity_id = ? OR entity_id IN (SELECT id FROM ${config.lines.table} WHERE ${config.lines.parentColumn} = ?)`).run(documentId, documentId);
     sqlite.prepare(`DELETE FROM ${config.table} WHERE id = ?`).run(documentId);
     logStockDocument(config, businessId, userId, sqlite, documentId, row.number, "deleted", "Deleted draft");
     return files;

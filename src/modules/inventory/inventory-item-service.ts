@@ -1,8 +1,9 @@
 import { assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { cache } from "react";
-import { resolveUnitId } from "@/modules/units-of-measure/uom-service";
+import { listActiveUnitOptions, resolveUnitId } from "@/modules/units-of-measure/uom-service";
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
+import { getAccountingSettings } from "@/modules/accounting/services/accounting-settings-service";
 import { minorToInput, parseMoneyToMinor } from "@/modules/accounting/calculations/money";
 import { inventoryItemInputSchema, type InventoryItemInput } from "./inventory-item-input";
 import { averageUnitCostMicros } from "./inventory-valuation";
@@ -150,6 +151,19 @@ export function openingStockDate(businessId: string, userId: string) {
   const { opening, locked } = sqlite.prepare("SELECT opening_balances_date AS opening, financial_lock_date AS locked FROM business_accounting_settings WHERE id = 'default'")
     .get() as { opening: string | null; locked: string | null };
   return opening && (!locked || opening > locked) ? opening : getBusinessTodayIso();
+}
+
+/** What a new item starts with, on the form and in an import: the default unit and accounts. */
+export function newInventoryItemInput(businessId: string, userId: string) {
+  const units = listActiveUnitOptions(businessId, userId);
+  const settings = getAccountingSettings(businessId, userId);
+  return {
+    openingQuantity: "", openingUnitCost: "", openingDate: openingStockDate(businessId, userId),
+    sku: "", name: "", description: "", unitId: (units.find((unit) => unit.code === "pcs") ?? units.find((unit) => unit.isDefault) ?? units[0])?.id ?? "",
+    itemType: "G", hsCode: "", serviceAccountingCode: "", salesPrice: "", purchasePrice: "",
+    salesAccountId: settings.defaultSalesAccountId, inventoryAssetAccountId: settings.defaultInventoryAssetAccountId, costOfSalesAccountId: settings.defaultCostOfSalesAccountId,
+    isActive: true,
+  } satisfies InventoryItemInput;
 }
 
 /** Creates or updates an item. A new one can come with opening stock, posted in the same transaction (needs `post` as well). */

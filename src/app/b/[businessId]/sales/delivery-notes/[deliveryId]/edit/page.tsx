@@ -29,7 +29,7 @@ export default async function EditDeliveryNotePage({ params }: { params: Promise
         businessId={businessId}
         documentId={deliveryId}
         status={record.delivery.document_status as "draft" | "posted"}
-        {...getStockDocumentFormOptions("delivery-note", businessId, user.id, { quoteId: initial.salesQuoteId, orderId: initial.salesOrderId, invoiceId: initial.salesInvoiceId })}
+        {...getStockDocumentFormOptions("delivery-note", businessId, user.id, { quoteId: initial.salesQuoteId, orderId: initial.salesOrderId, invoiceId: initial.salesInvoiceId }, deliveryId)}
         initial={initial}
       />
     </div>

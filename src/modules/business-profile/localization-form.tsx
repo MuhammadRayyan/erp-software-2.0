@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Calendar, Clock, DollarSign } from "lucide-react";
+import { Calendar, DollarSign } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { ChoiceCard, ChoiceCardGroup } from "@/components/ui/choice-card";
+import { InfoTip } from "@/components/ui/info-tip";
 import { SaveBar } from "@/components/ui/save-bar";
 import { Combobox } from "@/components/ui/combobox";
 import { Label } from "@/components/ui/label";
@@ -20,20 +21,11 @@ const MONTH_NAMES = [
 ];
 
 const DATE_FORMAT_OPTIONS = [
-  { id: "DD/MM/YYYY", label: "DD/MM/YYYY", example: "31/12/2026", description: "Standard UAE & international" },
-  { id: "YYYY-MM-DD", label: "YYYY-MM-DD", example: "2026-12-31", description: "ISO 8601 standard" },
-  { id: "MM/DD/YYYY", label: "MM/DD/YYYY", example: "12/31/2026", description: "US standard" },
-  { id: "DD MMM YYYY", label: "DD MMM YYYY", example: "31 Dec 2026", description: "Long format with month name" },
+  { id: "DD MMM YYYY", label: "31 Dec 2026" },
+  { id: "DD/MM/YYYY", label: "31/12/2026" },
+  { id: "YYYY-MM-DD", label: "2026-12-31" },
+  { id: "MM/DD/YYYY", label: "12/31/2026" },
 ] as const;
-
-function FormatTitle({ label, example }: { label: string; example: string }) {
-  return (
-    <span className="flex items-center gap-2">
-      {label}
-      <span className="rounded bg-surface-muted px-1.5 py-0.5 font-mono text-xs font-normal text-muted-foreground">{example}</span>
-    </span>
-  );
-}
 
 export function LocalizationForm({
   businessId,
@@ -47,10 +39,9 @@ export function LocalizationForm({
   const baseline = useMemo<LocalizationInput>(
     () => ({
       dateFormat: initial.dateFormat,
-      timeFormat: initial.timeFormat,
       financialYearStartMonth: initial.financialYearStartMonth,
     }),
-    [initial.dateFormat, initial.timeFormat, initial.financialYearStartMonth],
+    [initial.dateFormat, initial.financialYearStartMonth],
   );
   const [values, setValues] = useState<LocalizationInput>(baseline);
   const [saved, setSaved] = useState<LocalizationInput>(baseline);
@@ -65,7 +56,6 @@ export function LocalizationForm({
 
   const isDirty =
     values.dateFormat !== saved.dateFormat ||
-    values.timeFormat !== saved.timeFormat ||
     values.financialYearStartMonth !== saved.financialYearStartMonth;
   useUnsavedChanges(isDirty && isAdmin);
 
@@ -99,40 +89,17 @@ export function LocalizationForm({
       <section className="rounded-lg border border-border bg-surface-raised p-6 shadow-xs space-y-4">
         <div className="flex items-center gap-2 border-b border-border pb-3">
           <Calendar className="size-4 text-primary" />
-          <h2 className="text-base font-semibold text-foreground">Date format</h2>
+          <h2 className="text-base font-semibold text-foreground">Dates on documents</h2>
+          <InfoTip label="About dates on documents">For documents, statements, report PDFs and emails. The app itself always shows 31 Dec 2026.</InfoTip>
         </div>
-        <ChoiceCardGroup ariaLabel="Date format" className="sm:grid-cols-2">
+        <ChoiceCardGroup ariaLabel="Dates on documents" className="sm:grid-cols-4">
           {DATE_FORMAT_OPTIONS.map((opt) => (
             <ChoiceCard
               key={opt.id}
               selected={values.dateFormat === opt.id}
               onSelect={() => setValues({ ...values, dateFormat: opt.id })}
               disabled={!isAdmin}
-              title={<FormatTitle label={opt.label} example={opt.example} />}
-              description={opt.description}
-            />
-          ))}
-        </ChoiceCardGroup>
-      </section>
-
-      {/* Time Format */}
-      <section className="rounded-lg border border-border bg-surface-raised p-6 shadow-xs space-y-4">
-        <div className="flex items-center gap-2 border-b border-border pb-3">
-          <Clock className="size-4 text-primary" />
-          <h2 className="text-base font-semibold text-foreground">Time format</h2>
-        </div>
-        <ChoiceCardGroup ariaLabel="Time format" className="sm:grid-cols-2">
-          {[
-            { id: "12h" as const, label: "12-hour clock", example: "02:30 PM", desc: "Standard am/pm time" },
-            { id: "24h" as const, label: "24-hour clock", example: "14:30", desc: "Military / ISO 24h time" },
-          ].map((t) => (
-            <ChoiceCard
-              key={t.id}
-              selected={values.timeFormat === t.id}
-              onSelect={() => setValues({ ...values, timeFormat: t.id })}
-              disabled={!isAdmin}
-              title={<FormatTitle label={t.label} example={t.example} />}
-              description={t.desc}
+              title={opt.label}
             />
           ))}
         </ChoiceCardGroup>

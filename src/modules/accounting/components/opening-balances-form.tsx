@@ -268,7 +268,7 @@ export function OpeningBalancesForm({
         <div className="flex items-center gap-3 text-xs text-muted-foreground">
           {!isBalanced && (
             <span>
-              Any difference goes to <strong>Retained earnings</strong> when you save.
+              Any difference goes to <strong>Opening Balance Equity</strong> when you save.
             </span>
           )}
         </div>

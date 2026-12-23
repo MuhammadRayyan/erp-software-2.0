@@ -5,7 +5,7 @@ import { companyDetails } from "./company-details";
 import { parseContentSections, parseDocumentTermsSections, printableContentSections, printableTermsSections, termsSectionsToPlainText, type ContentSection, type DocumentTermsSection } from "@/modules/document-sections/sections";
 import { documentDiscountSummary, lineDocumentDiscountGross } from "@/modules/accounting/calculations/document-pricing";
 import { getBusinessDb } from "@/core/db/business";
-import { formatDate, formatMajorMoney, formatMoney, getCurrencyMinorUnit } from "@/core/format";
+import { formatMajorMoney, formatMoney, getCurrencyMinorUnit } from "@/core/format";
 import { amountInWords } from "@/lib/amount-in-words";
 import { multiplyMoneyByQuantity, quantityMicrosToInput, rateBasisPointsToPercent } from "@/modules/accounting/calculations/money";
 import { formatPartyAddress } from "@/modules/shared/party-identity";
@@ -34,6 +34,7 @@ import { getPayslipWithLines } from "@/modules/payroll/services/payroll-service"
 import { getCustomFieldPairsForEntity, getLineCustomFieldPairsByLineId } from "@/modules/custom-fields/custom-field-service";
 import { HEADER_CUSTOM_FIELD_ENTITY } from "@/modules/documents/document-extras-input";
 import { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
+import { documentDates } from "@/modules/business-profile/document-dates";
 import { getDocumentFieldOverrides, getDocumentTemplateOptions, getDocumentTemplateSettings } from "./template-service";
 import type { DocumentTemplatePickerData } from "./components/document-template-picker";
 import { getDocumentPdfModule } from "@/core/permissions/document-pdf-access";
@@ -87,6 +88,7 @@ function settlementRows(input: {
   creditLabel: string;
   emptyLabel: string;
   currency: string;
+  formatDate: (value: string) => string;
 }) {
   const line = (description: string, amountMinor: number, note?: string) => ({
     description, note, quantity: "1", unitPrice: formatMoney(amountMinor, input.currency), amount: formatMoney(amountMinor, input.currency),
@@ -96,7 +98,7 @@ function settlementRows(input: {
   const creditMinor = input.totalMinor - input.allocatedMinor - refundedMinor;
   return [
     ...input.allocations.map((a) => line(a.description, a.amountMinor, a.note)),
-    ...input.refunds.map((r) => line(`Refunded ${r.refund_number} (${formatDate(r.date)})`, Number(r.amount_minor))),
+    ...input.refunds.map((r) => line(`Refunded ${r.refund_number} (${input.formatDate(r.date)})`, Number(r.amount_minor))),
     ...(creditMinor > 0 ? [line(input.creditLabel, creditMinor)] : []),
   ];
 }
@@ -163,6 +165,7 @@ export function buildDocumentTemplateData(
 ): ExtractedDocumentData {
   const documentType = canonicalDocumentType(requestedType);
   if (isStatementType(documentType)) return buildStatementData(businessId, userId, businessName, documentType, documentId, options);
+  const formatDate = documentDates(getBusinessDb(businessId, userId).sqlite);
   let currency = baseCurrency;
   let title = "";
   let number = "";
@@ -721,6 +724,7 @@ export function buildDocumentTemplateData(
     docTerms = (header.terms as string | null) || undefined;
     ({ contentSections, termsSections } = printableDocumentSections({ contentSections: header.content_sections, termsSections: header.terms_sections }));
     taxMinor = 0;
+    const lineFields = getLineCustomFieldPairsByLineId(businessId, userId, sales ? "delivery_note_line" : "goods_receipt_line", lines.map((line) => String(line.id)), { forPdf: true });
     // Prices as typed on the lines (off on the PDF until ticked); never what the stock cost.
     rows = lines.map((line) => {
       const price = sales ? line.unit_price_minor : line.unit_cost_minor;
@@ -734,6 +738,7 @@ export function buildDocumentTemplateData(
         unitPrice: priceMinor == null ? "" : formatMoney(priceMinor, currency),
         amount: priceMinor == null ? "" : formatMoney(amountMinor, currency),
         project: (line.project_name as string | null) || undefined,
+        customFields: lineFields.get(String(line.id)),
       };
     });
     subtotalMinor = totalMinor;
@@ -765,6 +770,7 @@ export function buildDocumentTemplateData(
       "SELECT refund_number, date, amount_minor FROM customer_refunds WHERE receipt_id = ? AND document_status = 'posted' ORDER BY date, refund_number",
     ).all(documentId) as { refund_number: string; date: string; amount_minor: number }[];
     rows = settlementRows({
+      formatDate,
       allocations: record.allocations.map((alloc) => ({
         description: `Invoice ${alloc.invoice_number}`,
         note: alloc.invoice_subject || undefined,
@@ -807,6 +813,7 @@ export function buildDocumentTemplateData(
       "SELECT refund_number, date, amount_minor FROM supplier_refunds WHERE supplier_payment_id = ? AND document_status = 'posted' ORDER BY date, refund_number",
     ).all(documentId) as { refund_number: string; date: string; amount_minor: number }[];
     rows = settlementRows({
+      formatDate,
       allocations: record.allocations.map((alloc) => ({
         // The number on the supplier's own invoice, which they know it by; ours under it.
         description: `Invoice ${alloc.supplier_invoice_number || alloc.internal_number}`,

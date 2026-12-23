@@ -20,7 +20,7 @@ import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
 import { postSalesInvoice } from "@/modules/accounting/services/invoice-posting-service";
 import {
   describeAmendment,
-  listAmendmentJournals,
+  listAmendmentHistory,
   postingFingerprint,
   supersedePosting,
   type DocumentSnapshot,
@@ -744,9 +744,7 @@ export function getInvoice(businessId: string, userId: string, invoiceId: string
     journal: journal ? { id: journal.id, entryNumber: journal.entry_number } : null,
     reversalJournal: reversalJournal ? { id: reversalJournal.id, entryNumber: reversalJournal.entry_number } : null,
     /** Superseded versions and their reversals, oldest first (posted-invoice amendments). */
-    amendmentJournals: listAmendmentJournals(context.sqlite, "sales_invoice", invoiceId).map((row) => ({
-      id: row.id, entryNumber: row.entry_number, kind: row.source_type.endsWith("_superseded") ? "superseded" as const : "reversal" as const, postedAt: row.posted_at,
-    })),
+    amendmentJournals: listAmendmentHistory(context.sqlite, "sales_invoice", invoiceId),
     deliveryNotes: context.sqlite.prepare("SELECT id, delivery_number, date, document_status FROM delivery_notes WHERE sales_invoice_id = ? ORDER BY date DESC, created_at DESC").all(invoiceId) as { id: string; delivery_number: string; date: string; document_status: string }[],
     /** Why a delivery note stops the invoice from being edited, or null. */
     deliveryLock: deliveryEditLock(context.sqlite, SALES_FULFILMENT, invoiceId),

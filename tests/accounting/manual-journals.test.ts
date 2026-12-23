@@ -28,7 +28,7 @@ const { getBusinessTodayIso } = await import("../../src/core/format");
 const { addDaysIso } = await import("../../src/core/dates");
 const J = await import("../../src/modules/accounting/services/manual-journal-service");
 const { manualJournalInputSchema } = await import("../../src/modules/accounting/manual-journal-input");
-const { listDocumentJournals, listJournalEntries, getJournalEntry } = await import("../../src/modules/accounting/services/journal-query-service");
+const { listDocumentJournals, getJournalEntry } = await import("../../src/modules/accounting/services/journal-query-service");
 const { createAccount, deleteAccount } = await import("../../src/modules/accounting/services/account-service");
 const { setFinancialLockDate } = await import("../../src/modules/accounting/services/financial-lock-service");
 const { findRecodableLines, recodeSelectedLines } = await import("../../src/modules/accounting/services/find-and-recode-service");
@@ -38,6 +38,7 @@ const { createProject, deleteProject, getProject } = await import("../../src/mod
 const { createCustomer } = await import("../../src/modules/customers/customer-service");
 const { createInvoice, voidInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
 const { createReceipt } = await import("../../src/modules/receipts/receipt-service");
+const { listDocuments } = await import("../../src/modules/documents/lists/document-list-sources");
 
 const seeded = await seedDemoData();
 const owner = seeded.admin.id;
@@ -104,7 +105,7 @@ test("a draft may be out of balance and stays out of the ledger; posting it need
   const id = save([{ accountId: depreciation, debit: "10" }, { accountId: accumulated, credit: "9.99" }], "draft");
   assert.equal(ledger(id), undefined);
   assert.equal(balance(depreciation), before);
-  const row = listJournalEntries(b, owner).find((line) => line.manual_journal_id === id)!;
+  const row = listDocuments("journal", b, owner, {}, { all: true }).rows.find((line) => line.manual_journal_id === id)!;
   assert.deepEqual([row.status, row.debit_minor, row.credit_minor], ["draft", 1000, 999]);
   assert.throws(() => J.postManualJournal(b, owner, id), /difference is AED\s0\.01/);
   assert.equal(status(id), "draft");
@@ -114,7 +115,7 @@ test("a draft may be out of balance and stays out of the ledger; posting it need
   assert.equal(status(id), "posted");
   assert.throws(() => J.postManualJournal(b, owner, id), /Only a draft/);
   // One row in the list once posted, not a draft and an entry.
-  assert.equal(listJournalEntries(b, owner).filter((line) => line.manual_journal_id === id).length, 1);
+  assert.equal(listDocuments("journal", b, owner, {}, { all: true }).rows.filter((line) => line.manual_journal_id === id).length, 1);
 
   const single = save([{ accountId: depreciation, debit: "10" }], "draft");
   assert.throws(() => J.postManualJournal(b, owner, single), /at least two lines/);

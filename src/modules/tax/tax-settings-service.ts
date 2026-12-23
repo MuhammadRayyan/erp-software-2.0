@@ -93,7 +93,7 @@ export function updateTaxSettings(
             id, legal_name, trading_name, state_or_emirate,
             country, country_code, date_format, time_format, financial_year_start_month,
             created_at, updated_at
-          ) VALUES ('default', ?, ?, ?, ?, 'AE', 'DD/MM/YYYY', '12h', ?, ?, ?)
+          ) VALUES ('default', ?, ?, ?, ?, 'AE', 'DD MMM YYYY', '12h', ?, ?, ?)
         `)
         .run(
           business.name || null,

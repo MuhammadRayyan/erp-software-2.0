@@ -1,7 +1,7 @@
 "use server";
 
 import { receiptInputSchema } from "./receipt-input";
-import { createReceipt, voidReceipt, submitOrPostDraftReceipt, deleteDraftReceipt } from "./receipt-service";
+import { createReceipt, updateReceipt, voidReceipt, submitOrPostDraftReceipt, deleteDraftReceipt } from "./receipt-service";
 import type { BatchActionResult } from "@/modules/shared/batch";
 import type { ActionResult } from "@/lib/action-result";
 import {
@@ -9,6 +9,7 @@ import {
   createSettlementDocumentAction,
   deleteDraftSettlementDocumentAction,
   submitOrPostDraftSettlementDocumentAction,
+  updateSettlementDocumentAction,
   voidSettlementDocumentAction,
   type SettlementActionResult,
   type SettlementActionTarget,
@@ -28,6 +29,8 @@ const RECEIPTS = {
     invalidInput: "Check the receipt fields.",
     submittedNotice: "Receipt submitted for approval",
     postedNotice: "Receipt posted",
+    updatedNotice: "Receipt updated",
+    updateFailed: "The receipt could not be updated.",
     createFailed: "The receipt could not be posted.",
     voidFailed: "The receipt could not be voided.",
     submitFailed: "The Receipt could not be submitted.",
@@ -41,6 +44,10 @@ export async function createReceiptAction(
   afterSave: "view" | "new" | "stay" = "view",
 ): Promise<ReceiptActionResult> {
   return createSettlementDocumentAction(RECEIPTS, businessId, input, afterSave, (userId, data) => createReceipt(businessId, userId, data));
+}
+
+export async function updateReceiptAction(businessId: string, receiptId: string, input: unknown): Promise<ReceiptActionResult> {
+  return updateSettlementDocumentAction(RECEIPTS, businessId, receiptId, input, (userId, data) => updateReceipt(businessId, userId, receiptId, data));
 }
 
 export async function voidReceiptAction(businessId: string, receiptId: string): Promise<ActionResult> {

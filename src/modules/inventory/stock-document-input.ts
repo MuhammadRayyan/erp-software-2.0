@@ -1,6 +1,7 @@
 import { z } from "zod";
-import { itemIdField, projectIdField, quantitySchema } from "@/core/validation/document-schemas";
+import { itemIdField, lineCustomFieldsSchema, projectIdField, quantitySchema } from "@/core/validation/document-schemas";
 import { DOCUMENT_TERMS_MAX, documentSectionsShape } from "@/modules/document-sections/sections";
+import { documentHeaderCustomFieldsShape } from "@/modules/documents/document-extras-input";
 import { LINE_DESCRIPTION_MAX } from "@/modules/documents/line-limits";
 
 /** What delivery notes and goods receipts share: any line a quote or invoice can have, an item only where stock is tracked. */
@@ -17,6 +18,7 @@ export const stockDocumentHeaderShape = {
   notes: z.string().trim().max(1_000).optional().default(""),
   terms: z.string().trim().max(DOCUMENT_TERMS_MAX).optional().default(""),
   ...documentSectionsShape,
+  ...documentHeaderCustomFieldsShape,
 };
 
 export const stockDocumentLineShape = {
@@ -24,6 +26,7 @@ export const stockDocumentLineShape = {
   description: z.string().trim().max(LINE_DESCRIPTION_MAX, `Keep the description under ${LINE_DESCRIPTION_MAX.toLocaleString("en")} characters`),
   quantity: quantitySchema,
   projectId: projectIdField,
+  customFields: lineCustomFieldsSchema,
 };
 
 /** A line says what it is: an item, or a description. */

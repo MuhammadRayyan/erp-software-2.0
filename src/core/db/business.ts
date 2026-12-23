@@ -8,6 +8,7 @@ import { drizzle } from "drizzle-orm/better-sqlite3";
 import { businesses, memberships, users } from "./system-schema";
 import { getBusinessPaths } from "./paths";
 import { getSystemDb } from "./system";
+import { memoLookup } from "./lookup-memo";
 import { migrateBusinessDatabase } from "./business-migrations";
 import { applyStandardSqlitePragmas, checkpointAndOptimizeSqlite } from "./pragmas";
 import { moduleKeys } from "@/core/permissions/module-access";
@@ -136,7 +137,7 @@ export function openBusinessDatabase(directoryKey: string, options: { create?: b
  * is not suspended (or the platform admin), of an active, non-archived business
  * whose owner's account is not suspended.
  */
-const resolveBusinessDbAccess = cache((businessId: string, userId: string) => {
+const resolveBusinessDbAccess = memoLookup("business-db", cache((businessId: string, userId: string) => {
   if (!userId) throw new Error("BUSINESS_ACCESS_DENIED");
   const row = getSystemDb()
     .select({ business: businesses, membership: memberships })
@@ -202,7 +203,7 @@ const resolveBusinessDbAccess = cache((businessId: string, userId: string) => {
         }
       : row.membership,
   };
-});
+}));
 
 /**
  * The business database for a signed-in person, after checking that they may

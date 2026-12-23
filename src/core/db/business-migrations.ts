@@ -479,6 +479,15 @@ export const businessMigrations = [
       sqlite.exec("DELETE FROM document_template_choices WHERE document_type IN ('customer-statement', 'supplier-statement')");
     },
   },
+  {
+    // The date format now applies to what is printed and emailed. Until here it
+    // did nothing and everyone had the default, so the look they know is kept.
+    version: 90,
+    name: "date_format_of_documents",
+    up: (sqlite) => {
+      sqlite.exec("UPDATE business_profile SET date_format = 'DD MMM YYYY' WHERE date_format = 'DD/MM/YYYY'");
+    },
+  },
   // New migrations go here.
 ] satisfies readonly SqliteMigration[];
 

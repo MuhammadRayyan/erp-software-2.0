@@ -2,6 +2,7 @@ import { cache } from "react";
 import { and, eq, ne } from "drizzle-orm";
 import { businesses, memberships, users } from "@/core/db/system-schema";
 import { getSystemDb } from "@/core/db/system";
+import { memoLookup } from "@/core/db/lookup-memo";
 import { accountReadOnlyMessage, READ_ONLY_ACTIONS, type AccountState } from "@/core/admin/plans";
 import { accountStateForOwnerId, accountStateForUser } from "./account-state";
 import { ACCOUNT_FEATURE_OFF_MESSAGE, allAccountFeatures, resolveAccountFeatures, type AccountFeatureKey } from "./account-features";
@@ -90,7 +91,7 @@ function resolveBusinessAccount(business: typeof businesses.$inferSelect) {
   };
 }
 
-export const getBusinessAccess = cache((businessId: string, userId: string) => {
+export const getBusinessAccess = memoLookup("access", cache((businessId: string, userId: string) => {
   const row = getSystemDb()
     .select({ business: businesses, membership: memberships })
     .from(businesses)
@@ -186,7 +187,7 @@ export const getBusinessAccess = cache((businessId: string, userId: string) => {
   }
 
   return null;
-});
+}));
 
 /** The error thrown for any change to a read-only account's businesses. */
 export function accountReadOnlyError(account: Pick<AccountState, "readOnlyReason" | "trialLastDay">) {

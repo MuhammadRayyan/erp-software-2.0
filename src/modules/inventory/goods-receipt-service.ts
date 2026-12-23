@@ -9,7 +9,7 @@ import {
   effectiveProjectId,
   validateProjectReferences,
 } from "@/modules/projects/project-validation";
-import { buildDocumentListWhere } from "@/modules/documents/engine/document-sql";
+import { customFieldValuesForEntitiesInDb } from "@/modules/custom-fields/custom-field-service";
 import { capToOrder, getOrderFulfilment, PURCHASE_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import {
   deleteStockDocument,
@@ -228,33 +228,6 @@ const goodsReceiptDocument: StockDocumentConfig<GoodsReceiptData, StoredLine, { 
   },
 };
 
-export function listGoodsReceipts(
-  businessId: string,
-  userId: string,
-  filters?: { supplierId?: string; from?: string; to?: string }
-) {
-  const { sqlite } = getBusinessDb(businessId, userId);
-  const { whereClause, params } = buildDocumentListWhere("gr", { partyId: filters?.supplierId, from: filters?.from, to: filters?.to }, { party: "supplier_id", date: "date" });
-
-  return sqlite.prepare(`
-    SELECT gr.*, s.name AS supplier_name, l.code AS location_code,
-      COALESCE((
-        SELECT SUM(grl.quantity_micros)
-        FROM goods_receipt_lines grl
-        WHERE grl.goods_receipt_id = gr.id
-      ), 0) AS quantity_micros,
-      CONCAT_WS(', ', pq.quote_number, po.order_number, pi.internal_number) AS linked_to
-    FROM goods_receipts gr
-    LEFT JOIN purchase_quotes pq ON pq.id = gr.purchase_quote_id
-    LEFT JOIN purchase_orders po ON po.id = gr.purchase_order_id
-    LEFT JOIN purchase_invoices pi ON pi.id = gr.purchase_invoice_id
-    INNER JOIN suppliers s ON s.id = gr.supplier_id
-    LEFT JOIN inventory_locations l ON l.id = gr.location_id AND ${USES_LOCATIONS_SQL}
-    ${whereClause}
-    ORDER BY gr.date DESC, gr.created_at DESC
-  `).all(...params) as Record<string, unknown>[];
-}
-
 export function getGoodsReceipt(businessId: string, userId: string, receiptId: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const receipt = sqlite.prepare(`
@@ -281,6 +254,8 @@ export function getGoodsReceipt(businessId: string, userId: string, receiptId: s
     WHERE grl.goods_receipt_id = ?
     ORDER BY grl.position
   `).all(receiptId) as Record<string, unknown>[];
+  const customFields = customFieldValuesForEntitiesInDb(sqlite, "goods_receipt_line", lines.map((line) => String(line.id)));
+  for (const line of lines) line.customFields = customFields.get(String(line.id)) ?? {};
   return { receipt, lines };
 }
 
@@ -327,6 +302,7 @@ export function goodsReceiptToInput(
       projectId: String(line.project_id ?? ""),
       purchaseOrderLineId: String(line.purchase_order_line_id ?? ""),
       purchaseInvoiceLineId: String(line.purchase_invoice_line_id ?? ""),
+      customFields: line.customFields as Record<string, string>,
     })),
   };
 }

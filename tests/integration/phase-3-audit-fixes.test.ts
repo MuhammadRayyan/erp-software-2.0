@@ -300,7 +300,7 @@ test("Phase 3 Audit Fixes Integration Suite", async (suite) => {
       /ADMINISTRATOR|DENIED|PERMISSION/i,
     );
     assert.throws(
-      () => updateLocalization(businessId, standardId, { dateFormat: "YYYY-MM-DD", timeFormat: "24h", financialYearStartMonth: 1 }),
+      () => updateLocalization(businessId, standardId, { dateFormat: "YYYY-MM-DD", financialYearStartMonth: 1 }),
       /ADMINISTRATOR|DENIED|PERMISSION/i,
     );
 

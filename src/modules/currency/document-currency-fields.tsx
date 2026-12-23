@@ -165,7 +165,7 @@ export function DocumentCurrencyFields({
           {picker}
         </>
       )}
-      {foreign && !matchedRate && (
+      {foreign && !matchedRate && !disabled && (
         <p className="text-xs text-danger">
           No stored FX rate for {currencyCode}. Configure in Settings → Currencies.
         </p>

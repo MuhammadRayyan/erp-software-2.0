@@ -4,10 +4,10 @@ import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { requireModule } from "@/core/permissions/require-module";
-import { DATE_PATTERN } from "@/lib/params";
+import { loadDocumentListParams } from "@/lib/list-query-params";
 import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
-import { listPurchaseQuotes } from "@/modules/purchase-quotes/purchase-quote-service";
+import { listDocuments } from "@/modules/documents/lists/document-list-sources";
 import { PurchaseQuoteTable } from "@/modules/purchase-quotes/purchase-quote-table";
 import { LiveRefresh } from "@/components/live-refresh";
 
@@ -19,14 +19,11 @@ export default async function PurchaseQuotesPage({
   searchParams,
 }: {
   params: Promise<{ businessId: string }>;
-  searchParams: Promise<{ from?: string; to?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { businessId } = await params;
   const { user } = await requireModule(businessId, "purchases");
-  const sp = await searchParams;
-  const from = DATE_PATTERN.test(sp.from ?? "") ? sp.from : undefined;
-  const to = DATE_PATTERN.test(sp.to ?? "") ? sp.to : undefined;
-  const quotes = listPurchaseQuotes(businessId, user.id, { from, to });
+  const list = listDocuments("purchase-quote", businessId, user.id, await loadDocumentListParams(searchParams));
   const preferences = listPreferences(businessId, user.id);
   const columnSnapshots = decodeColumnSnapshots(preferences);
 
@@ -42,10 +39,10 @@ export default async function PurchaseQuotesPage({
           </Link>
         </Button>
       </PageHeader>
-      {quotes.length ? (
+      {list.unfilteredTotal ? (
         <PurchaseQuoteTable
           businessId={businessId}
-          quotes={quotes}
+          list={list}
           serverSnapshot={columnSnapshots["purchase-quotes"]}
         />
       ) : (

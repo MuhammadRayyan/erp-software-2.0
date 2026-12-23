@@ -217,8 +217,17 @@ export function recordMatchItems(sqlite: Sqlite, statementLineId: string, bankAc
  * Called when a matched book document is voided: blocks if any statement line
  * it clears is in a completed reconciliation, otherwise returns those lines to
  * unmatched (a split line releases all of its other entries too).
+ * `datedBefore`: only the lines dated before it, for a document moved to that date.
  */
-export function releaseStatementMatchesForSource(sqlite: Sqlite, sourceType: MatchSourceType, sourceId: string, reconciledMessage: string) {
+export function releaseStatementMatchesForSource(sqlite: Sqlite, sourceType: MatchSourceType, sourceId: string, reconciledMessage: string, options: { datedBefore?: string } = {}) {
+  const dateOf = sqlite.prepare("SELECT transaction_date FROM bank_statement_lines WHERE id = ?").pluck();
+  for (const line of assertSourceNotReconciled(sqlite, sourceType, sourceId, reconciledMessage)) {
+    if (!options.datedBefore || String(dateOf.get(line.id)) < options.datedBefore) unmatchLine(sqlite, line.id);
+  }
+}
+
+/** Refuses when the source is in a completed reconciliation; returns the statement lines matched to it. */
+export function assertSourceNotReconciled(sqlite: Sqlite, sourceType: MatchSourceType, sourceId: string, reconciledMessage: string) {
   // Match items are the source of truth; the legacy columns are also read so
   // rows written outside the services (imports, manual fixes) are still found.
   const lines = sqlite.prepare(`
@@ -230,7 +239,7 @@ export function releaseStatementMatchesForSource(sqlite: Sqlite, sourceType: Mat
   for (const line of lines) {
     if (isReconciled(sqlite, line.id)) throw new Error(reconciledMessage);
   }
-  for (const line of lines) unmatchLine(sqlite, line.id);
+  return lines;
 }
 
 function isReconciled(sqlite: Sqlite, statementLineId: string) {

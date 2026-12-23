@@ -14,7 +14,7 @@ test.beforeEach(async ({ page }) => {
 
 test("every report has a PDF and a CSV of what is on screen", async ({ page }) => {
   const base = `/b/${demoBusinessId()}/reports`;
-  const reports = ["profit-loss?basis=cash", "balance-sheet", "trial-balance", "general-ledger?dateFrom=2026-01-01", "accounts-receivable", "accounts-payable", "cash-flow-forecast?horizon=60", "project-profitability", "stock-on-hand", "inventory-movement", "items-to-deliver", "items-to-receive", "bank-transactions", "reconciliation-summary", "vat-transactions"];
+  const reports = ["profit-loss?basis=cash", "balance-sheet", "trial-balance", "general-ledger?dateFrom=2026-01-01", "accounts-receivable", "accounts-payable", "cash-flow-forecast?horizon=60", "cash-flow-statement?dateFrom=2026-01-01", "sales-by-customer?dateFrom=2026-01-01", "sales-by-item?sort=quantityMicros&dir=asc", "purchases-by-supplier", "project-profitability", "stock-on-hand", "inventory-movement", "items-to-deliver", "items-to-receive", "bank-transactions", "reconciliation-summary", "vat-transactions"];
   for (const report of reports) {
     const [name, query] = report.split("?");
     await page.goto(`${base}/${report}`);
@@ -29,6 +29,18 @@ test("every report has a PDF and a CSV of what is on screen", async ({ page }) =
     await expect(page.getByRole("link", { name: /CSV$/ }).or(page.getByRole("button", { name: /^Export/ })).first(), name).toBeVisible();
     if (["profit-loss", "general-ledger", "stock-on-hand"].includes(name)) await shot(page, `report-${name}`);
   }
+});
+
+test("sales by customer sorts from its headings and opens the documents of a row", async ({ page }) => {
+  await page.goto(`/b/${demoBusinessId()}/reports/sales-by-customer`);
+  await page.getByRole("link", { name: "Customer", exact: true }).click();
+  await page.waitForURL(/sort=name&dir=asc/);
+  await expect(page.getByRole("columnheader", { name: "Customer" })).toHaveAttribute("aria-sort", "ascending");
+  await page.getByRole("button", { name: /^AED/ }).first().click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("columnheader", { name: "VAT" })).toBeVisible();
+  await expect(dialog.getByRole("link", { name: "Open invoices" })).toBeVisible();
+  await shot(page, "report-sales-by-customer");
 });
 
 test("Ctrl+K finds a customer, a document by its number, and opens it", async ({ page }) => {

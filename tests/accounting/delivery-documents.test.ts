@@ -4,6 +4,7 @@ import Database from "better-sqlite3";
 
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
+const { getBusinessTodayIso } = await import("../../src/core/format");
 const { createCustomer } = await import("../../src/modules/customers/customer-service");
 const quotes = await import("../../src/modules/sales-quotes/quote-service");
 const orders = await import("../../src/modules/sales-orders/sales-order-service");
@@ -25,7 +26,7 @@ const supplier = one<{ id: string }>("SELECT id FROM suppliers WHERE is_active =
 const stocked = one<{ id: string; quantity: number }>("SELECT item_id AS id, SUM(quantity_delta_micros) AS quantity FROM inventory_movements WHERE location_id = ? GROUP BY item_id HAVING quantity > 20000 LIMIT 1", location);
 const customer = createCustomer(businessId, userId, { name: "Site Customer", isActive: true });
 const other = createCustomer(businessId, userId, { name: "Someone Else", isActive: true });
-const today = new Date().toISOString().slice(0, 10);
+const today = getBusinessTodayIso();
 
 const note = (extra: Record<string, unknown> = {}) => ({ customerId: customer, date: today, lines: [{ description: "Gate valve, installed on site", quantity: "2" }], ...extra }) as never;
 const stockOf = (itemId: string) => one<{ q: number }>("SELECT COALESCE(SUM(quantity_delta_micros), 0) AS q FROM inventory_movements WHERE item_id = ?", itemId).q;

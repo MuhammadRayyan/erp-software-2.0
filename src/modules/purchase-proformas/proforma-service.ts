@@ -2,7 +2,7 @@ import { asc, eq } from "drizzle-orm";
 import { getBusinessDb } from "@/core/db/business";
 import { purchaseProformaLines, purchaseProformas, suppliers } from "@/core/db/business-schema";
 import { getCustomFieldValuesForEntities } from "@/modules/custom-fields/custom-field-service";
-import { buildDocumentListWhere, decoratePricedLine, loadLineLookups, withProjectNames } from "@/modules/documents/engine/document-sql";
+import { decoratePricedLine, loadLineLookups } from "@/modules/documents/engine/document-sql";
 import { documentCurrencyMinorUnit } from "@/modules/documents/engine/document-input-helpers";
 import { documentInvoiceLinesInput, type OrderInvoiceChoice } from "@/modules/documents/engine/order-invoicing";
 import {
@@ -79,30 +79,6 @@ export const purchaseProformaDocument: TradeDocumentConfig = {
   }),
   afterSave: (sqlite, id) => storeProformaRequest(sqlite, PURCHASE_PROFORMA_SIDE, id),
 };
-
-export function listPurchaseProformas(businessId: string, userId: string, filters?: { supplierId?: string; from?: string; to?: string }) {
-  const { sqlite } = getBusinessDb(businessId, userId);
-  const { whereClause, params } = buildDocumentListWhere("p", { ...filters, partyId: filters?.supplierId }, { party: "supplier_id", date: "proforma_date" });
-  const rows = sqlite.prepare(`SELECT p.id, p.proforma_number, p.supplier_id, p.reference, p.request_mode, p.request_value, p.request_total_minor,
-      p.subtotal_minor, p.tax_minor, p.total_minor, p.currency_code, p.purchase_order_id, p.purchase_invoice_id, p.project_id, s.name AS supplier_name,
-      p.proforma_date AS date, p.expiry_date AS expected_date, p.document_status AS documentStatus,
-      po.order_number, pi.internal_number AS invoice_number,
-      (SELECT GROUP_CONCAT(DISTINCT COALESCE(l.project_id, p.project_id)) FROM purchase_proforma_lines l WHERE l.proforma_id = p.id) AS project_ids,
-      cur.minor_unit AS currency_minor_unit
-    FROM purchase_proformas p INNER JOIN suppliers s ON s.id = p.supplier_id
-    INNER JOIN currencies cur ON cur.code = p.currency_code
-    LEFT JOIN purchase_orders po ON po.id = p.purchase_order_id
-    LEFT JOIN purchase_invoices pi ON pi.id = p.purchase_invoice_id
-    ${whereClause}
-    ORDER BY p.proforma_date DESC, p.created_at DESC`).all(...params) as {
-      id: string; proforma_number: string; supplier_id: string; supplier_name: string; date: string; expected_date: string | null;
-      reference: string | null; documentStatus: PurchaseProformaStatus; request_mode: string; request_value: string;
-      request_total_minor: number; subtotal_minor: number; tax_minor: number; total_minor: number;
-      currency_code: string; currency_minor_unit: number; order_number: string | null; invoice_number: string | null;
-      purchase_order_id: string | null; purchase_invoice_id: string | null; project_id: string | null; project_ids: string | null;
-    }[];
-  return withProjectNames(sqlite, rows);
-}
 
 export function getPurchaseProforma(businessId: string, userId: string, proformaId: string) {
   const context = getBusinessDb(businessId, userId);

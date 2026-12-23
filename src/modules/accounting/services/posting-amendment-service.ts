@@ -3,7 +3,7 @@ import { reverseTransaction } from "./posting-service";
 import { supersedeTaxEntries } from "@/modules/tax/tax-entry-service";
 
 /**
- * Editing a posted invoice/bill never rewrites its ledger history. The live
+ * Editing a posted document never rewrites its ledger history. The live
  * journal entry is re-labelled `<type>_superseded`, an equal-and-opposite
  * `<type>_amendment` entry is posted on the original date, and the caller then
  * posts the new version under the live source type with a new entry number.
@@ -12,7 +12,12 @@ import { supersedeTaxEntries } from "@/modules/tax/tax-entry-service";
  * Superseded and amendment entries share the source id `<documentId>:<revision>`
  * because journal entries are unique per (source_type, source_id).
  */
-export type AmendableSourceType = "sales_invoice" | "purchase_invoice" | "sales_credit_note" | "debit_note";
+export type AmendableSourceType =
+  | "sales_invoice" | "purchase_invoice" | "sales_credit_note" | "debit_note"
+  | "receipt" | "supplier_payment"
+  /** Exchange differences a receipt or payment booked beside its own entry; the id is the allocation's (or its removal's). */
+  | "receipt_credit_allocation" | "supplier_payment_credit_allocation"
+  | "receipt_allocation_removal" | "supplier_payment_allocation_removal";
 
 function revisionSourceId(documentId: string, revision: number) {
   return `${documentId}:${revision}`;
@@ -26,7 +31,7 @@ function countAmendments(sqlite: Database.Database, sourceType: AmendableSourceT
   return row.count;
 }
 
-export function listAmendmentJournals(sqlite: Database.Database, sourceType: AmendableSourceType, documentId: string) {
+function listAmendmentJournals(sqlite: Database.Database, sourceType: AmendableSourceType, documentId: string) {
   return sqlite.prepare(`
     SELECT id, entry_number, date, source_type, source_id, description, posted_at
     FROM journal_entries
@@ -42,6 +47,15 @@ export function listAmendmentJournals(sqlite: Database.Database, sourceType: Ame
     posted_at: string;
   }[];
 }
+
+/** An edited document's earlier postings and their reversals, oldest first, for its "Posting history". */
+export const listAmendmentHistory = (sqlite: Database.Database, sourceType: AmendableSourceType, documentId: string) =>
+  listAmendmentJournals(sqlite, sourceType, documentId).map((row) => ({
+    id: row.id,
+    entryNumber: row.entry_number,
+    kind: row.source_type.endsWith("_superseded") ? "superseded" as const : "reversal" as const,
+    postedAt: row.posted_at,
+  }));
 
 /**
  * Stable description of everything that drives a document's journal and VAT

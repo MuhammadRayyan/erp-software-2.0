@@ -1,5 +1,5 @@
 import { getBusinessDb } from "@/core/db/business";
-import { BANK_AMOUNT_SQL } from "./bank-currency";
+import { BANK_AMOUNT_SQL, CURRENT_ENTRIES_SQL } from "./bank-currency";
 import { validIsoDate } from "@/core/dates";
 
 export type BankHistoryFilters = {
@@ -18,7 +18,7 @@ export function getBankTransactionHistory(
   // Register amounts are in the account's own currency; base_amount_minor is the
   // GL (base-currency) movement, which differs for a foreign-currency account.
   if (!bank) throw new Error("Bank account not found.");
-  const conditions = ["je.status = 'posted'", "jl.account_id = ?"];
+  const conditions = ["je.status = 'posted'", "jl.account_id = ?", CURRENT_ENTRIES_SQL];
   const values: (string | number)[] = [bank.ledger_account_id];
   const dateFrom = validIsoDate(filters.dateFrom);
   const dateTo = validIsoDate(filters.dateTo);
