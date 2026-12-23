@@ -81,16 +81,19 @@ test("registry: unique stable keys, known groups and types, retired keys never r
   assert.deepEqual(F.fieldsAddedSince(2), []);
 });
 
-test("registry: every target names a block, prop, part or zone that exists, and every prop switch changes what prints", () => {
+test("registry: every target names a block, prop, part or zone that exists, and every prop switch changes what prints", async () => {
+  const { getSampleData } = await import("../../src/modules/document-templates/sample-data");
   for (const field of F.PRINT_FIELDS) {
+    // A statement's own fields change a statement's table.
+    const context = () => (field.types?.every((type) => type.endsWith("-statement")) ? { ...richContext(), data: getSampleData("customer-statement", "Golden", null as never) } : richContext());
     for (const target of field.targets) {
       if (target.kind === "prop") {
         for (const block of target.blocks) {
           const type = block === "Signature:customer" ? "Signature" : block;
           assert.ok(Object.hasOwn(LAYOUT_BLOCKS, type), `${field.key}: ${block} draws`);
           assert.ok(Object.hasOwn(BLOCK_SPECS[type].defaults, target.prop), `${field.key}: ${block}.${target.prop} is a block option (BLOCK_SPECS)`);
-          const on = renderBlockHtml({ type, props: { ...BLOCK_SPECS[type].defaults, [target.prop]: true } } as never, richContext());
-          const off = renderBlockHtml({ type, props: { ...BLOCK_SPECS[type].defaults, [target.prop]: false } } as never, richContext());
+          const on = renderBlockHtml({ type, props: { ...BLOCK_SPECS[type].defaults, [target.prop]: true } } as never, context());
+          const off = renderBlockHtml({ type, props: { ...BLOCK_SPECS[type].defaults, [target.prop]: false } } as never, context());
           assert.notEqual(on, off, `${field.key}: ${block}.${target.prop} changes the block`);
           // The part standing for the block carries the switch too (its own props print as the block's).
           const part = (Object.entries(F.PART_BLOCK).find(([, stands]) => stands === type) ?? [])[0];
@@ -402,7 +405,7 @@ test("render paths agree: paper view, single PDF (and the email attachment, whic
     const html = (settings: Settings) => renderLayoutDocument(pageLayoutOf(settings)!, { data, variant: resolveDocumentVariant("sales-quote", settings, data), settings });
     const stored = templates.getDocumentTemplateSettings(businessId, userId, "sales-quote", id);
     return {
-      // template-registry.tsx renderDocumentPdf (single PDF, email attachment).
+      // template-registry.ts renderDocumentPdf (single PDF, email attachment).
       single: html(parts.normalizeTemplateSettings(templateSettingsSchema.parse({ ...defaultSettings, ...stored }))),
       // document-pdf.worker.ts (batch).
       batch: html(templateSettingsSchema.parse(stored)),
@@ -502,7 +505,7 @@ test("bank details: offered and printed only on documents a customer pays from",
   const { typesThatPrint } = await import("../../src/modules/document-templates/document-capabilities");
   const field = F.printFieldByKey("body.bank")!;
   assert.deepEqual([...field.types!].sort(), [...typesThatPrint("bankAccount")].sort());
-  assert.deepEqual([...field.types!].sort(), ["sales-invoice", "sales-order", "sales-proforma", "sales-quote"]);
+  assert.deepEqual([...field.types!].sort(), ["customer-statement", "sales-invoice", "sales-order", "sales-proforma", "sales-quote"]);
   // The template's Fields list for all documents lists it; a template for delivery notes only does not.
   assert.equal(F.fieldForTypes(field, null), true);
   assert.equal(F.fieldForTypes(field, ["delivery-note", "goods-receipt"]), false);
@@ -552,7 +555,7 @@ test("each field is offered exactly where it changes what prints, for every docu
       references: sample.references ?? [{ label: "Ref.", value: "R-1" }],
       lines: sample.lines.map((line, index) =>
         index === 0 ? { ...line, note: canPrint(type, "lineNotes") ? "Phase one" : undefined, customFields: canPrint(type, "lineDetails") ? [{ name: "Colour", value: "Teal" }] : undefined } : line),
-      notes: "Note",
+      notes: canPrint(type, "document") ? "Note" : undefined,
       contentSections: !canPrint(type, "content") ? undefined : [
         { id: "a", kind: "text", placement: "above", title: "Scope", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Above" }] }] }, showAsTable: false, numberRows: false, showOnPdf: true },
         { id: "b", kind: "text", placement: "below", title: "Exclusions", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Below" }] }] }, showAsTable: false, numberRows: false, showOnPdf: true },
@@ -609,7 +612,7 @@ test("Complete: every field each document type can print is on (from the registr
   assert.equal(complete.key, "complete");
   const settings = { ...preset("complete"), ...complete.look } as Settings;
   const types = Object.keys(TYPE_LABELS);
-  assert.equal(types.length, 15);
+  assert.equal(types.length, 17);
   for (const type of types) {
     const states = F.fieldStates(settings, type);
     for (const field of F.PRINT_FIELDS.filter((entry) => F.fieldForType(entry, type))) {
@@ -672,6 +675,31 @@ test("delivery notes and goods receipts leave out unit price, amount and totals 
   assert.equal(F.typeFieldOfPart("TotalsPart", "delivery-note"), "totals.totals");
   assert.equal(F.typeFieldOfPart("TotalsPart", "sales-invoice"), null);
   assert.equal(F.typeFieldOfPart("NotesPart", "delivery-note"), null);
+});
+
+test("a statement has only its own fields, goes out unsigned, and always prints its table", async () => {
+  const { getSampleData } = await import("../../src/modules/document-templates/sample-data");
+  const offered = (type: string) => F.PRINT_FIELDS.filter((field) => F.fieldForType(field, type)).map((field) => field.key);
+  for (const type of ["customer-statement", "supplier-statement"]) {
+    for (const key of ["details.number", "party.subject", "party.custom-fields", "lines.quantity", "lines.amount", "lines.number", "totals.totals", "body.notes", "body.terms", "body.sections-above"]) assert.ok(!offered(type).includes(key), `${type}: ${key} not offered`);
+    for (const key of ["header.logo", "company.trn", "party.trn", "details.references", "statement.reference", "statement.aging", "footer.signature", "page.numbers"]) assert.ok(offered(type).includes(key), `${type}: ${key} offered`);
+    for (const key of ["statement.reference", "statement.aging"]) assert.ok(!offered("sales-invoice").includes(key), `${key} is for statements`);
+    const data = getSampleData(type, "Golden", null as never);
+    for (const { key } of parts.PAGE_PRESETS) {
+      const html = printed(F.applyTypeFields(preset(key), type), data, type);
+      assert.ok(!html.includes("Authorized Signatory") && html.includes("Closing balance") && html.includes("Aging"), `${key} / ${type}`);
+      assert.equal(count(html, "Closing balance"), 1, `${key} / ${type}: printed once`);
+    }
+    const signed = F.setTemplateFields(preset("modern"), type, { "footer.signature": true });
+    assert.ok(printed(F.applyTypeFields(signed, type), data, type).includes("Authorized Signatory"));
+    const plain = printed(F.applyFieldChoices(preset("modern"), { "statement.reference": false, "statement.aging": false }), data, type);
+    assert.ok(!headers(plain).includes("Reference") && !plain.includes("Aging"));
+    // A template that hides the lines and the totals (a lump-sum quote's), or titles its documents, still prints the statement.
+    const hidden = layoutSettings(contentOf(preset("modern")).filter((item) => !["LinesPart", "TotalsPart"].includes(item.type)));
+    assert.ok(printed(hidden, data, type).includes("Closing balance"));
+  }
+  const customer = printed(preset("modern"), getSampleData("customer-statement", "Golden", null as never), "customer-statement");
+  assert.ok(customer.includes("STATEMENT OF ACCOUNT") && customer.includes("CUSTOMER") && customer.includes("Total due"));
 });
 
 test("field names follow the document: account, pay period, supplier and employee", () => {

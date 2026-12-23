@@ -88,6 +88,11 @@ export function formatMoney(minor?: number | null, currency = "AED", minorUnit =
   return fmt.format(new Decimal(minor).div(new Decimal(10).pow(minorUnit)).toNumber());
 }
 
+/** An amount without its currency ("1,250.00", "-12.500"), where a heading names the currency. */
+export function formatAmount(minor: number, currency = "AED"): string {
+  return formatMoney(minor, currency).replace(currency.toUpperCase(), "").replace(/[\s\u00a0]+/g, "");
+}
+
 // Cache Intl.DateTimeFormat instances — same reason as NumberFormat above.
 // Keyed by JSON-serialized options so variable option sets get their own formatter.
 const dateFormatterCache = new Map<string, Intl.DateTimeFormat>();

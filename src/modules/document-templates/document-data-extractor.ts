@@ -40,6 +40,8 @@ import { getDocumentPdfModule } from "@/core/permissions/document-pdf-access";
 import { type TemplateSettings } from "./template-settings";
 import type { DocumentTemplateData, DocumentTemplateVariant } from "./types";
 import { resolveDocumentVariant } from "./document-variant";
+import { buildStatementData, isStatementType, statementQuery } from "./statement-data";
+import type { StatementOptions } from "@/modules/reports/party-statement-service";
 import { foreignCurrencyDetail } from "./foreign-detail";
 import { emirateLabels, emirates, type Emirate } from "@/modules/tax/uae-vat-config";
 export { resolveDocumentVariant };
@@ -52,6 +54,8 @@ export interface ExtractedDocumentData {
   title: string;
   status?: string;
   totalMinor: number;
+  /** A statement's balance in every currency, in one line. */
+  balanceText?: string;
 }
 
 export interface DocumentViewBundle extends ExtractedDocumentData {
@@ -153,9 +157,12 @@ export function buildDocumentTemplateData(
   businessName: string,
   baseCurrency: string,
   requestedType: string,
-  documentId: string
+  documentId: string,
+  /** Statements only: the period and currency. */
+  options?: StatementOptions,
 ): ExtractedDocumentData {
   const documentType = canonicalDocumentType(requestedType);
+  if (isStatementType(documentType)) return buildStatementData(businessId, userId, businessName, documentType, documentId, options);
   let currency = baseCurrency;
   let title = "";
   let number = "";
@@ -1007,7 +1014,9 @@ export function getDocumentViewData(
   businessName: string,
   baseCurrency: string,
   requestedType: string,
-  documentId: string
+  documentId: string,
+  /** Statements only: the period and currency. */
+  options?: StatementOptions,
 ): DocumentViewBundle {
   const documentType = canonicalDocumentType(requestedType);
   const extracted = buildDocumentTemplateData(
@@ -1016,12 +1025,13 @@ export function getDocumentViewData(
     businessName,
     baseCurrency,
     documentType,
-    documentId
+    documentId,
+    options,
   );
 
   const settings = getDocumentTemplateSettings(businessId, userId, documentType, documentId);
   const variant = resolveDocumentVariant(documentType, settings, extracted.data);
-  const pdfUrl = `/api/businesses/${businessId}/documents/${documentType}/${documentId}/pdf`;
+  const pdfUrl = `/api/businesses/${businessId}/documents/${documentType}/${documentId}/pdf${options ? statementQuery(options) : ""}`;
   const fieldState = getDocumentFieldOverrides(businessId, userId, documentType, documentId);
 
   return {

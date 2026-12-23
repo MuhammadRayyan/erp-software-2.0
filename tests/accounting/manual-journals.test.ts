@@ -164,8 +164,6 @@ test("accounts kept by another part of the app, and inactive ones, are refused",
     ["acct-bank-1010", /bank transaction/],
     ["acct-cash-1000", /bank transaction/],
     [s.default_inventory_asset_account_id, /stock adjustment/],
-    [s.vat_output_account_id, /VAT return/],
-    [s.input_vat_account_id, /VAT return/],
     ["acct-eosb-provision-2250", /gratuity/],
   ] as [string, RegExp][]) {
     assert.equal(options.has(id), false, `${id} is not offered`);
@@ -183,6 +181,74 @@ test("accounts kept by another part of the app, and inactive ones, are refused",
   assert.throws(() => J.postManualJournal(b, owner, draft), /inactive/);
   sqlite.prepare("UPDATE accounts SET is_active = 1 WHERE id = ?").run(accumulated);
   J.deleteManualJournal(b, owner, draft);
+});
+
+test("the VAT accounts can be cleared to assets and liabilities, never against income or expenses", async () => {
+  const s = getAccountingSettingsRow();
+  const output = s.vat_output_account_id, input = s.input_vat_account_id;
+  const options = J.listJournalAccountOptions(b, owner).map((account) => account.id);
+  assert.ok(options.includes(output) && options.includes(input), "offered");
+  const { createVatPeriod, finalizeVatPeriod, listVatPeriods } = await import("../../src/modules/tax/vat-period-service");
+  const { getVatWorkingPaper } = await import("../../src/modules/tax/vat-report-service");
+  const { savePurchaseInvoice } = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
+  const { createSupplier } = await import("../../src/modules/suppliers/supplier-service");
+  const id = (value: unknown) => (typeof value === "string" ? value : (value as { id: string }).id);
+  sqlite.prepare("UPDATE business_tax_settings SET vat_registered = 1, default_supply_emirate = 'dubai' WHERE id = 'default'").run();
+  const customerId = id(createCustomer(b, owner, { name: "VAT customer", isActive: true } as never));
+  const supplierId = id(createSupplier(b, owner, { name: "VAT supplier" } as never));
+  createInvoice(b, owner, { customerId, invoiceDate: "2026-02-10", dueDate: "2026-02-10", supplyEmirate: "dubai", lines: [{ description: "Work", quantity: "1", unitPrice: "1000", salesAccountId: s.default_sales_account_id, taxCodeId: "tax-uae-vat-5" }] } as never, "post");
+  savePurchaseInvoice(b, owner, { supplierId, supplierInvoiceNumber: "V-1", invoiceDate: "2026-02-12", dueDate: "2026-02-12", lines: [{ description: "Goods", quantity: "1", unitPrice: "400", expenseAccountId: s.default_purchase_expense_account_id, taxCodeId: "tax-uae-vat-5-purchases" }] } as never, "post");
+  const periodId = createVatPeriod(b, owner, { periodReference: "2026-Q1", startDate: "2026-01-01", endDate: "2026-03-31", filingDueDate: "2026-04-28", notes: "" });
+  const before = getVatWorkingPaper(b, owner, periodId);
+  assert.deepEqual([before.reconciliation.outputGlMinor, before.reconciliation.inputGlMinor], [5000, 2000]);
+
+  // The entry offered for the period: both balances out, and the difference waiting for its account.
+  const offered = J.vatClearingEntry(b, owner, periodId)!;
+  assert.deepEqual([offered.date, offered.reference, offered.lines.map((line) => [line.accountId, line.debit, line.credit])], ["2026-03-31", "2026-Q1", [[output, "50.00", ""], [input, "", "20.00"], ["", "", "30.00"]]]);
+  assert.equal(J.vatClearingEntry(b, owner, "missing"), null);
+
+  // An adjustment on the return is not in the ledger: the entry says it is left out.
+  const { addVatAdjustment } = await import("../../src/modules/tax/vat-period-service");
+  addVatAdjustment(b, owner, periodId, { reportBucket: "output_vat_adjustment", amount: "0", vatAmount: "10.00", reason: "Bad debt", reference: "" } as never);
+  const adjusted = J.vatClearingEntry(b, owner, periodId)!;
+  assert.deepEqual(adjusted.lines, offered.lines);
+  assert.match(String(adjusted.narration).replace(/\u00a0/g, " "), /^VAT for 2026-Q1, without the return's adjustments of AED 10\.00$/);
+  sqlite.prepare("DELETE FROM vat_adjustments").run();
+
+  // The VAT lock does not stop it; the return and its check against the books stay as filed.
+  finalizeVatPeriod(b, owner, periodId);
+  const balances = [balance(output), balance(input)];
+  const cleared = J.saveManualJournal(b, owner, { ...offered, lines: offered.lines.map((line) => ({ ...line, accountId: line.accountId || corporateTax })) } as never, "post");
+  assert.deepEqual([balance(output) - balances[0], balance(input) - balances[1]], [5000, -2000]);
+  const after = getVatWorkingPaper(b, owner, periodId);
+  assert.deepEqual([after.vat201, after.reconciliation, after.netVatMinor], [before.vat201, before.reconciliation, before.netVatMinor]);
+  assert.equal(listVatPeriods(b, owner).find((period) => period.id === periodId)!.net_vat_minor, 3000);
+
+  // VAT on a sale or purchase needs a document: refused with income, an expense or equity, drafts and recoding too.
+  for (const intent of ["draft", "post"] as const) {
+    assert.throws(() => save([{ accountId: depreciation, debit: "5" }, { accountId: input, credit: "5" }], intent), /only be cleared to an asset or liability account.*not to Depreciation/);
+    assert.throws(() => save([{ accountId: output, debit: "5" }, { accountId: s.default_sales_account_id, credit: "5" }], intent), /use an invoice/);
+  }
+  assert.throws(() => recodeSelectedLines(b, owner, { lines: [{ lineId: J.getManualJournal(b, owner, cleared)!.lines[2].id, sourceType: "manual_journal", sourceId: cleared }], action: { type: "account", targetAccountId: depreciation } }), /only be cleared/);
+  // Once per period: not offered again, and a second entry is refused (drafts too) until the first is void.
+  const again = (intent: "draft" | "post") => J.saveManualJournal(b, owner, { ...offered, lines: offered.lines.map((line) => ({ ...line, accountId: line.accountId || corporateTax })) } as never, intent);
+  assert.equal(J.getVatClearingJournal(b, owner, periodId)!.id, cleared);
+  assert.equal(J.vatClearingEntry(b, owner, periodId), null);
+  for (const intent of ["draft", "post"] as const) assert.throws(() => again(intent), /already cleared by MJ-/);
+  const copy = J.manualJournalToInput(J.getManualJournal(b, owner, cleared)!);
+  assert.equal(copy.vatPeriodId, undefined, "a duplicate clears nothing");
+  save(copy.lines as Line[], "post", { ...copy, updatedAt: undefined, narration: "Edited" }, cleared);
+  assert.equal(J.getVatClearingJournal(b, owner, periodId)!.id, cleared, "still after an edit");
+  J.voidManualJournal(b, owner, cleared);
+  assert.deepEqual([balance(output), balance(input)], balances);
+  assert.equal(J.vatClearingEntry(b, owner, periodId)!.lines.length, 3);
+  const draft = again("draft");
+  assert.equal(J.vatClearingEntry(b, owner, periodId), null);
+  J.deleteManualJournal(b, owner, draft);
+  assert.ok(J.vatClearingEntry(b, owner, periodId));
+  assert.throws(() => J.saveManualJournal(b, owner, { ...offered, vatPeriodId: "missing", lines: pair() } as never, "draft"), /VAT period not found/);
+  trialBalanced();
+  assert.doesNotThrow(() => reconcileBusinessDatabase(sqlite));
 });
 
 test("editing a posted entry replaces its ledger lines, keeps its number, and logs both versions", () => {
@@ -293,7 +359,7 @@ test("find & recode moves a line in the entry and in the ledger, and keeps refus
   assert.deepEqual(lines.map((line) => [line.accountId, line.grossAmountMinor]).sort(), [[accumulated, 5500], [depreciation, 5500]].sort());
   const line = lines.find((row) => row.accountId === depreciation)!;
   const recode = (target: string) => recodeSelectedLines(b, owner, { lines: [{ lineId: line.lineId, sourceType: "manual_journal", sourceId: id }], action: { type: "account", targetAccountId: target } });
-  assert.throws(() => recode(getAccountingSettingsRow().vat_output_account_id), /can't be used in a journal entry/);
+  assert.doesNotThrow(() => recode(getAccountingSettingsRow().vat_output_account_id), "an entry between balance sheet accounts");
   assert.throws(() => recode("acct-bank-1010"), /can't be used in a journal entry/);
   assert.equal(recode(corporateTax).updatedLines, 1);
   assert.deepEqual(J.getManualJournal(b, owner, id)!.lines.map((row) => row.account_id), [corporateTax, accumulated]);
@@ -362,6 +428,29 @@ test("base currency decimals apply: three in KWD, none in JPY", () => {
     assert.equal(J.manualJournalToInput(J.getManualJournal(other, owner, id)!).lines[0].debit, good, currency);
     assert.throws(() => J.saveManualJournal(other, owner, lines(bad) as never, "post"), /decimal|whole number/, currency);
   }
+});
+
+test("v87 on a v86 database: the period column, and statements start on the invoice's own template", async () => {
+  const { businessMigrations, migrateVatClearingAndStatementTemplates } = await import("../../src/core/db/business-migrations");
+  assert.ok(businessMigrations.some((migration) => migration.version === 87));
+  const db = new Database(":memory:");
+  migrateBusinessDatabase(db, "fresh");
+  const now = new Date().toISOString();
+  db.exec("DROP INDEX manual_journal_vat_period_idx; ALTER TABLE manual_journals DROP COLUMN vat_period_id;");
+  const template = db.prepare("INSERT INTO document_templates (id, name, is_builtin, document_types, settings_json, created_at, updated_at) VALUES (?, ?, 0, ?, '{}', ?, ?)");
+  template.run("all", "Brand", "[]", now, now);
+  template.run("invoices", "Invoices only", '["sales-invoice"]', now, now);
+  const setDefault = (id: string) => db.prepare("INSERT INTO document_template_defaults (document_type, template_id, updated_at) VALUES ('sales-invoice', ?, ?) ON CONFLICT(document_type) DO UPDATE SET template_id = excluded.template_id").run(id, now);
+  const statements = () => db.prepare("SELECT document_type, template_id FROM document_template_defaults WHERE document_type LIKE '%-statement' ORDER BY 1").raw().all();
+  setDefault("invoices");
+  migrateVatClearingAndStatementTemplates(db);
+  assert.deepEqual(statements(), [], "a template for invoices only is not offered on statements");
+  setDefault("all");
+  migrateVatClearingAndStatementTemplates(db);
+  migrateVatClearingAndStatementTemplates(db);
+  assert.deepEqual(statements(), [["customer-statement", "all"], ["supplier-statement", "all"]]);
+  assert.ok(db.prepare("SELECT 1 FROM pragma_table_info('manual_journals') WHERE name = 'vat_period_id'").get());
+  db.close();
 });
 
 test("v85 on a v84 database: adds the tables, and another prefix when MJ- is taken", () => {

@@ -34,6 +34,8 @@ export const manualJournalInputSchema = z.object({
   lines: z.array(manualJournalLineSchema).min(1, "Add at least one line").max(200),
   /** When editing: the version the form was opened on, so a change made meanwhile is not overwritten. */
   updatedAt: z.string().optional(),
+  /** A new entry that clears a VAT period. */
+  vatPeriodId: z.string().max(100).optional(),
 });
 
 export type ManualJournalInput = z.input<typeof manualJournalInputSchema>;

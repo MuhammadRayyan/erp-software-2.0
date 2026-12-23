@@ -63,6 +63,8 @@ export const TEMPLATE_DOCUMENT_TYPES = [
   "supplier-payment",
   "goods-receipt",
   "payslip",
+  "customer-statement",
+  "supplier-statement",
 ] as const;
 type TemplateDocumentType = (typeof TEMPLATE_DOCUMENT_TYPES)[number];
 
@@ -353,6 +355,9 @@ const DOCUMENT_TABLES: Record<TemplateDocumentType, { table: string; number: str
   "sales-receipt": { table: "receipts", number: "receipt_number", entity: "receipt" },
   "supplier-payment": { table: "supplier_payments", number: "payment_number", entity: "supplier_payment" },
   payslip: { table: "payslips", number: "payslip_number", entity: "payslip" },
+  // A statement is its party's: the template and fields chosen for it are kept per customer or supplier.
+  "customer-statement": { table: "customers", number: "name", entity: "customer" },
+  "supplier-statement": { table: "suppliers", number: "name", entity: "supplier" },
 };
 
 /**

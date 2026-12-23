@@ -126,6 +126,8 @@ export async function* generateDocumentPdfsInWorker(
 
   try {
     while (true) {
+      // Cancelled: the pages already built are not printed either.
+      if (controller.signal.aborted) break;
       const event = queue.shift();
       if (event) {
         if (!event.ok) {

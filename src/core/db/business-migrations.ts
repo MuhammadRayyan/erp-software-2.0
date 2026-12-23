@@ -459,8 +459,33 @@ export const businessMigrations = [
     name: "einvoice_start_date",
     up: (sqlite) => addColumnIfMissing(sqlite, "business_einvoice_settings", "start_date", "TEXT"),
   },
+  {
+    version: 87,
+    name: "vat_clearing_journals_and_statement_templates",
+    up: migrateVatClearingAndStatementTemplates,
+  },
   // New migrations go here.
 ] satisfies readonly SqliteMigration[];
+
+/**
+ * v87: a journal entry remembers the VAT period it clears, one live entry per
+ * period. Statements of account have templates of their own: they start on the
+ * one they printed with, the sales invoice's default, where that template is
+ * offered for all documents. No invoice or credit note row is touched, so the
+ * e-invoice locks do not apply.
+ */
+export function migrateVatClearingAndStatementTemplates(sqlite: Database.Database) {
+  addColumnIfMissing(sqlite, "manual_journals", "vat_period_id", 'TEXT REFERENCES "vat_periods"("id")');
+  sqlite.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS "manual_journal_vat_period_idx" ON "manual_journals" ("vat_period_id") WHERE vat_period_id IS NOT NULL AND document_status <> 'void';
+    INSERT OR IGNORE INTO "document_template_defaults" ("document_type", "template_id", "updated_at")
+      SELECT statement."type", d."template_id", d."updated_at"
+      FROM "document_template_defaults" d
+      INNER JOIN "document_templates" t ON t."id" = d."template_id" AND t."document_types" = '[]'
+      CROSS JOIN (SELECT 'customer-statement' AS "type" UNION ALL SELECT 'supplier-statement') statement
+      WHERE d."document_type" = 'sales-invoice';
+  `);
+}
 
 /**
  * v85: journal entries made by hand (draft, posted, void), numbered in their

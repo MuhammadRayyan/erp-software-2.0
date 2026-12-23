@@ -4,9 +4,13 @@
  * details (bank-details.ts), the document data (document-data-extractor.ts)
  * and the print-field registry (print-fields.ts) all read it, so a field is
  * offered exactly where it can print. Everything not listed here prints on
- * every type (the amount column and totals included).
+ * every type.
  */
 export type DocumentCapability =
+  /** A number, lines with an amount, totals, notes and a signature: every type but a statement of account. */
+  | "document"
+  /** The transactions, balances and aging of a statement of account. */
+  | "statement"
   /** The second date line: due date, valid until, delivery date, the invoice a note corrects. */
   | "secondDate"
   /** VAT per line and in the totals. */
@@ -36,9 +40,9 @@ export type DocumentCapability =
   /** A second line under a line's description. */
   | "lineNotes";
 
-const ITEMS = ["content", "lineDetails", "lineNotes"] as const;
+const ITEMS = ["document", "content", "lineDetails", "lineNotes"] as const;
 const PRICED = [...ITEMS, "secondDate", "tax", "discount", "amountInWords"] as const;
-const SETTLEMENT = ["lineNotes", "secondDate", "foreign", "amountInWords"] as const;
+const SETTLEMENT = ["document", "lineNotes", "secondDate", "foreign", "amountInWords"] as const;
 const SALES_TAX = ["buyerTrn", "foreign"] as const;
 
 export const DOCUMENT_CAPABILITIES: Record<string, ReadonlySet<DocumentCapability>> = {
@@ -56,7 +60,9 @@ export const DOCUMENT_CAPABILITIES: Record<string, ReadonlySet<DocumentCapabilit
   "debit-note": new Set([...PRICED, "foreign", "supplyDate"]),
   "goods-receipt": new Set(ITEMS),
   "supplier-payment": new Set(SETTLEMENT),
-  payslip: new Set(["secondDate", "amountInWords"]),
+  payslip: new Set(["document", "secondDate", "amountInWords"]),
+  "customer-statement": new Set(["statement", "buyerTrn", "bankAccount"]),
+  "supplier-statement": new Set(["statement", "buyerTrn"]),
 };
 
 /** Older names of a type in PDF links (/documents/receipt/…): the type everything is stored and printed under. */

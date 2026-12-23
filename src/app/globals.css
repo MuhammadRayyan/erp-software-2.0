@@ -634,7 +634,6 @@ input[aria-invalid="true"]:focus, select[aria-invalid="true"]:focus, button[role
     width: 100% !important;
     max-width: 100% !important;
   }
-  #printable-document-sheet,
   .print-document-paper {
     border: none !important;
     box-shadow: none !important;

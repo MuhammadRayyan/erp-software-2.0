@@ -23,7 +23,7 @@ import { GAP_CHOICES_MAX_KEYS, GAP_KEY_PATTERN, SECTION_GAP_MAX, SPACE_ABOVE_MAX
 export type SettingsResult = { error?: string };
 
 const idSchema = z.string().trim().min(1).max(100);
-const typesSchema = z.array(z.string().max(40)).max(20);
+const typesSchema = z.array(z.string().max(40)).max(40);
 const fieldChoicesSchema = z
   .record(z.string().regex(FIELD_KEY_PATTERN), z.boolean())
   .refine((fields) => Object.keys(fields).length <= FIELD_OVERRIDES_MAX_KEYS, `A document can change up to ${FIELD_OVERRIDES_MAX_KEYS} fields.`)

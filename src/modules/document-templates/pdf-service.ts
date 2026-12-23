@@ -3,6 +3,7 @@ import { buildDocumentTemplateData } from "@/modules/document-templates/document
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { getDocumentPdfModule } from "@/core/permissions/document-pdf-access";
 import { canonicalDocumentType } from "@/modules/document-templates/document-capabilities";
+import type { StatementOptions } from "@/modules/reports/party-statement-service";
 import { getDocumentTemplateSettings } from "@/modules/document-templates/template-service";
 
 export async function generateDocumentPdf(
@@ -11,7 +12,9 @@ export async function generateDocumentPdf(
   businessName: string,
   baseCurrency: string,
   requestedType: string,
-  documentId: string
+  documentId: string,
+  /** Statements only: the period and currency. */
+  options?: StatementOptions,
 ): Promise<{ pdf: Buffer; filename: string }> {
   const documentType = canonicalDocumentType(requestedType);
   const requiredModule = getDocumentPdfModule(documentType);
@@ -23,7 +26,8 @@ export async function generateDocumentPdf(
     businessName,
     baseCurrency,
     documentType,
-    documentId
+    documentId,
+    options,
   );
 
   // The document's chosen template, else its type's default.

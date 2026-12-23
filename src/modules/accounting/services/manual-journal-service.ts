@@ -10,6 +10,7 @@ import { getBaseCurrency } from "@/modules/currency/currency";
 import { minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { GRATUITY_PROVISION_ACCOUNT_ID } from "@/modules/payroll/services/gratuity-accrual-service";
 import { validateProjectReferences } from "@/modules/projects/project-validation";
+import { getVatWorkingPaper } from "@/modules/tax/vat-report-service";
 import { addMinor } from "../calculations/money";
 import {
   isBlankJournalLine,
@@ -30,9 +31,12 @@ import { postTransaction, reverseTransaction } from "./posting-service";
  * voiding posts a reversal.
  *
  * Accounts whose balance must equal a list kept elsewhere (open invoices, bank
- * register, stock value, VAT return, gratuity per employee) are refused, as an
- * entry here would leave that list behind. So an entry never reaches the VAT
- * return, and only the financial lock date applies to it, not the VAT lock.
+ * register, stock value, gratuity per employee) are refused, as an entry here
+ * would leave that list behind. The VAT accounts can be used to clear them at
+ * the end of a VAT period: against each other and other assets and liabilities
+ * only, so VAT on a sale or purchase always goes through a document that
+ * reaches the VAT return. An entry itself never reaches the return, and only
+ * the financial lock date applies to it, not the VAT lock.
  */
 
 type Sqlite = Database.Database;
@@ -63,13 +67,14 @@ const CONTROL_ACCOUNT_HINTS = {
   payable: "Use a purchase invoice, debit note or payment.",
   bank: "Use a bank transaction or a transfer.",
   inventory: "Use a stock adjustment.",
-  vat: "Use an invoice, or an adjustment on the VAT return.",
   gratuity: "Use the gratuity page in Payroll.",
 };
 
+type JournalAccount = { id: string; name: string; type: string; is_active: number; control: keyof typeof CONTROL_ACCOUNT_HINTS | "vat" | null };
+
 function journalAccounts(sqlite: Sqlite) {
   const rows = sqlite.prepare(`
-    SELECT a.id, a.name, a.is_active,
+    SELECT a.id, a.name, a.type, a.is_active,
       CASE
         WHEN a.subtype = 'accounts_receivable' OR a.id = s.accounts_receivable_account_id THEN 'receivable'
         WHEN a.subtype = 'accounts_payable' OR a.id = s.accounts_payable_account_id THEN 'payable'
@@ -80,18 +85,24 @@ function journalAccounts(sqlite: Sqlite) {
         WHEN a.id = ? THEN 'gratuity'
       END AS control
     FROM accounts a LEFT JOIN business_accounting_settings s ON s.id = 'default'
-  `).all(GRATUITY_PROVISION_ACCOUNT_ID) as { id: string; name: string; is_active: number; control: keyof typeof CONTROL_ACCOUNT_HINTS | null }[];
+  `).all(GRATUITY_PROVISION_ACCOUNT_ID) as JournalAccount[];
   return new Map(rows.map((row) => [row.id, row]));
 }
 
-/** Refuses accounts a journal entry cannot post to: missing, inactive, or kept by another part of the app. */
+/** Refuses accounts an entry (all its lines) cannot post to: missing, inactive, kept by another part of the app, or VAT with anything but assets and liabilities. */
 function assertJournalAccounts(sqlite: Sqlite, accountIds: string[]) {
   const accounts = journalAccounts(sqlite);
-  for (const accountId of new Set(accountIds)) {
+  const used = [...new Set(accountIds)].map((accountId) => {
     const account = accounts.get(accountId);
     if (!account) throw new Error("An account on a line could not be found.");
     if (!account.is_active) throw new Error(`${account.name} is inactive.`);
-    if (account.control) throw new Error(`${account.name} can't be used in a journal entry. ${CONTROL_ACCOUNT_HINTS[account.control]}`);
+    if (account.control && account.control !== "vat") throw new Error(`${account.name} can't be used in a journal entry. ${CONTROL_ACCOUNT_HINTS[account.control]}`);
+    return account;
+  });
+  const vat = used.find((account) => account.control === "vat");
+  const other = used.find((account) => account.type !== "asset" && account.type !== "liability");
+  if (vat && other) {
+    throw new Error(`${vat.name} can only be cleared to an asset or liability account in a journal entry, not to ${other.name}. For VAT on a sale or purchase, use an invoice or a bank transaction.`);
   }
 }
 
@@ -99,8 +110,47 @@ function assertJournalAccounts(sqlite: Sqlite, accountIds: string[]) {
 export function listJournalAccountOptions(businessId: string, userId: string) {
   const accounts = journalAccounts(getBusinessDb(businessId, userId).sqlite);
   return listAccounts(businessId, userId)
-    .filter((account) => account.isActive && !accounts.get(account.id)?.control)
+    .filter((account) => account.isActive && [undefined, null, "vat"].includes(accounts.get(account.id)?.control))
     .map((account) => ({ id: account.id, name: account.name }));
+}
+
+/** The entry that clears a VAT period, if there is one that is not void. */
+export function getVatClearingJournal(businessId: string, userId: string, periodId: string) {
+  return clearingJournalOf(getBusinessDb(businessId, userId).sqlite, periodId);
+}
+
+const clearingJournalOf = (sqlite: Sqlite, periodId: string) =>
+  sqlite.prepare("SELECT id, journal_number AS number FROM manual_journals WHERE vat_period_id = ? AND document_status <> 'void'").get(periodId) as { id: string; number: string } | undefined;
+
+/**
+ * A new entry that clears a VAT period: what its documents left on the output
+ * and input VAT accounts, with the difference on a line still to be given its
+ * account. Adjustments made on the return are not in the ledger, so they are
+ * not in the entry either: its narration says so. Null when the period is
+ * unknown, already cleared, or left nothing.
+ */
+export function vatClearingEntry(businessId: string, userId: string, periodId: string): ManualJournalInput | null {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  if (!sqlite.prepare("SELECT 1 FROM vat_periods WHERE id = ?").get(periodId) || clearingJournalOf(sqlite, periodId)) return null;
+  const { period, reconciliation, outputAdjustmentMinor, inputAdjustmentMinor } = getVatWorkingPaper(businessId, userId, periodId);
+  const settings = sqlite.prepare("SELECT vat_output_account_id AS output, input_vat_account_id AS input FROM business_accounting_settings WHERE id = 'default'").get() as { output: string; input: string };
+  const { minor_unit: minorUnit, code } = getBaseCurrency(sqlite);
+  const adjustments = outputAdjustmentMinor - inputAdjustmentMinor;
+  // Positive: a debit; negative: a credit (a period of credit notes can leave either account the other way round).
+  const line = (accountId: string, minor: number) => ({
+    accountId, description: "", projectId: "",
+    debit: minor > 0 ? minorToCurrencyInput(minor, minorUnit) : "",
+    credit: minor < 0 ? minorToCurrencyInput(-minor, minorUnit) : "",
+  });
+  const { outputGlMinor: output, inputGlMinor: input } = reconciliation;
+  const lines = [line(settings.output, output), line(settings.input, -input), line("", input - output)].filter((entry) => entry.debit || entry.credit);
+  return lines.length === 0 ? null : {
+    date: period.end_date,
+    reference: period.period_reference,
+    narration: `VAT for ${period.period_reference}${adjustments ? `, without the return's adjustments of ${formatMoney(adjustments, code)}` : ""}`,
+    vatPeriodId: periodId,
+    lines,
+  };
 }
 
 function readJournal(sqlite: Sqlite, journalId: string) {
@@ -217,10 +267,14 @@ export function saveManualJournal(
       sqlite.prepare("DELETE FROM manual_journal_lines WHERE manual_journal_id = ?").run(id);
     } else {
       assertDocumentCapacity(businessId, sqlite, "manual_journals");
+      const vatPeriodId = data.vatPeriodId || null;
+      const clearing = vatPeriodId ? clearingJournalOf(sqlite, vatPeriodId) : undefined;
+      if (clearing) throw new Error(`This VAT period is already cleared by ${clearing.number}. Edit or void that entry instead.`);
+      if (vatPeriodId && !sqlite.prepare("SELECT 1 FROM vat_periods WHERE id = ?").get(vatPeriodId)) throw new Error("VAT period not found.");
       sqlite.prepare(`
-        INSERT INTO manual_journals (id, journal_number, date, reference, narration, document_status, created_by, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, 'draft', ?, ?, ?)
-      `).run(id, number, data.date, data.reference || null, data.narration || null, userId, now, now);
+        INSERT INTO manual_journals (id, journal_number, date, reference, narration, document_status, created_by, created_at, updated_at, vat_period_id)
+        VALUES (?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?)
+      `).run(id, number, data.date, data.reference || null, data.narration || null, userId, now, now, vatPeriodId);
     }
     const insertLine = sqlite.prepare(`
       INSERT INTO manual_journal_lines (id, manual_journal_id, account_id, description, debit_minor, credit_minor, project_id, position)

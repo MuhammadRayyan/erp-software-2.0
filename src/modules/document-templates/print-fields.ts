@@ -54,7 +54,7 @@ export type PrintField = {
   types?: readonly string[];
   /**
    * Document types it is off on whatever the page shows (a delivery note's
-   * amounts), until the template turns it on for that type (typeFields) or
+   * amounts, a statement's signature), until the template turns it on for that type (typeFields) or
    * the document does: see applyTypeFields.
    */
   offByDefault?: readonly string[];
@@ -86,6 +86,8 @@ const only = (capability: DocumentCapability): readonly string[] => typesThatPri
 const prop = (blocks: readonly string[], name: string): PrintTarget => ({ kind: "prop", blocks, prop: name });
 /** Stock documents say what moved, not what it is worth. */
 const STOCK_DOCUMENTS = ["delivery-note", "goods-receipt"] as const;
+/** Statements of account go out unsigned. */
+const STATEMENTS = ["customer-statement", "supplier-statement"] as const;
 /** Your details box first: where a template has one beside the customer, it is where your details print. */
 const COMPANY = ["CompanyBox", "CompanyDetails"];
 
@@ -100,14 +102,14 @@ export const PRINT_FIELDS: readonly PrintField[] = [
   { key: "company.trn", label: "Your TRN", group: "header", default: true, since: 1, targets: [prop(COMPANY, "showTrn"), prop(["DocumentDetails"], "showSellerTrn")], panel: "HeaderPart" },
   { key: "header.title", label: "Title", group: "header", default: true, since: 1, targets: [{ kind: "block", block: "DocumentTitle", home: { part: "HeaderPart", zone: "center", slug: "title" } }] },
   // Number and dates
-  { key: "details.number", label: "Number", group: "details", default: true, since: 1, targets: [prop(["DocumentDetails"], "showNumber")], panel: "HeaderPart" },
+  { key: "details.number", label: "Number", group: "details", types: only("document"), default: true, since: 1, targets: [prop(["DocumentDetails"], "showNumber")], panel: "HeaderPart" },
   { key: "details.date", label: "Date", group: "details", default: true, since: 1, targets: [prop(["DocumentDetails"], "showDate")], panel: "HeaderPart" },
   { key: "details.supply-date", label: "Date of supply", purchaseLabel: "Tax date", group: "details", types: only("supplyDate"), default: true, since: 1, targets: [prop(["DocumentDetails"], "showSupplyDate")], panel: "HeaderPart" },
   // Asked for by the owner: printed on templates saved before it too (an exception to new fields being off there).
   { key: "details.supply-emirate", label: "Place of supply", group: "details", types: only("supplyEmirate"), default: true, since: 2, existing: true, targets: [prop(["DocumentDetails"], "showSupplyEmirate")], panel: "HeaderPart" },
   { key: "details.due", label: "Due or valid until", typeLabels: { "sales-receipt": "Account", "supplier-payment": "Account", payslip: "Pay period" }, group: "details", types: only("secondDate"), default: true, since: 1, targets: [prop(["DocumentDetails"], "showDue")], panel: "HeaderPart" },
   { key: "details.revised", label: "Revised date", group: "details", types: only("revisions"), default: true, since: 1, targets: [prop(["DocumentDetails"], "showRevised")], panel: "HeaderPart" },
-  { key: "details.references", label: "References", group: "details", default: true, since: 1, targets: [prop(["DocumentDetails"], "showReferences")], panel: "HeaderPart" },
+  { key: "details.references", label: "References", typeLabels: { "customer-statement": "Period and total due", "supplier-statement": "Period and total due" }, group: "details", default: true, since: 1, targets: [prop(["DocumentDetails"], "showReferences")], panel: "HeaderPart" },
   // Customer
   { key: "party.address", label: "Customer address", group: "customer", default: true, since: 1, targets: [prop(["Party"], "showAddress")], panel: "PartiesPart" },
   { key: "party.email", label: "Customer email", group: "customer", default: true, since: 1, targets: [prop(["Party"], "showEmail")], panel: "PartiesPart" },
@@ -116,18 +118,20 @@ export const PRINT_FIELDS: readonly PrintField[] = [
   { key: "party.custom-fields", label: "Custom fields", group: "customer", types: only("content"), default: true, since: 1, targets: [{ kind: "block", block: "CustomFields", home: { part: "PartiesPart", zone: "right", slug: "fields" } }], panel: "PartiesPart" },
   { key: "party.subject", label: "Subject", group: "customer", types: only("content"), default: true, since: 1, targets: [{ kind: "part", part: "SubjectPart" }] },
   // Lines (quantity, unit price and amount can be hidden for a lump-sum quote)
-  { key: "lines.number", label: "Line numbers", group: "lines", default: true, since: 1, targets: [prop(["LineItems"], "numbered")], panel: "LinesPart" },
+  { key: "lines.number", label: "Line numbers", group: "lines", types: only("document"), default: true, since: 1, targets: [prop(["LineItems"], "numbered")], panel: "LinesPart" },
   { key: "lines.quantity", label: "Quantity column", group: "lines", types: only("lineDetails"), default: true, since: 1, targets: [prop(["LineItems"], "showQuantity")], panel: "LinesPart" },
   { key: "lines.unit", label: "Unit column", group: "lines", types: only("lineDetails"), default: true, since: 1, targets: [prop(["LineItems"], "showUnit")], panel: "LinesPart" },
   { key: "lines.unit-price", label: "Unit price column", group: "lines", types: only("lineDetails"), offByDefault: STOCK_DOCUMENTS, default: true, since: 1, targets: [prop(["LineItems"], "showUnitPrice")], panel: "LinesPart" },
   { key: "lines.discount", label: "Discount column", group: "lines", types: only("discount"), default: true, since: 1, targets: [prop(["LineItems"], "showDiscount")], panel: "LinesPart" },
   { key: "lines.vat", label: "VAT column", group: "lines", types: only("tax"), default: true, since: 1, targets: [prop(["LineItems"], "showTax")], panel: "LinesPart" },
   { key: "lines.project", label: "Project column", group: "lines", types: only("lineDetails"), default: false, since: 1, targets: [prop(["LineItems"], "showProject")], panel: "LinesPart" },
-  { key: "lines.amount", label: "Amount column", group: "lines", offByDefault: STOCK_DOCUMENTS, default: true, since: 1, targets: [prop(["LineItems"], "showAmount")], panel: "LinesPart" },
+  { key: "lines.amount", label: "Amount column", group: "lines", types: only("document"), offByDefault: STOCK_DOCUMENTS, default: true, since: 1, targets: [prop(["LineItems"], "showAmount")], panel: "LinesPart" },
   { key: "lines.notes", label: "Line notes", group: "lines", types: only("lineNotes"), default: true, since: 1, targets: [prop(["LineItems"], "showLineNotes")], panel: "LinesPart" },
   { key: "lines.custom-fields", label: "Line custom fields", group: "lines", types: only("lineDetails"), default: true, since: 1, targets: [prop(["LineItems"], "showLineCustomFields")], panel: "LinesPart" },
+  { key: "statement.reference", label: "Reference column", group: "lines", types: only("statement"), default: true, since: 1, targets: [prop(["LineItems"], "showReference")], panel: "LinesPart" },
+  { key: "statement.aging", label: "Aging", group: "lines", types: only("statement"), default: true, since: 1, targets: [prop(["LineItems"], "showAging")], panel: "LinesPart" },
   // Totals
-  { key: "totals.totals", label: "Totals", group: "totals", offByDefault: STOCK_DOCUMENTS, default: true, since: 1, targets: [{ kind: "part", part: "TotalsPart" }] },
+  { key: "totals.totals", label: "Totals", group: "totals", types: only("document"), offByDefault: STOCK_DOCUMENTS, default: true, since: 1, targets: [{ kind: "part", part: "TotalsPart" }] },
   { key: "totals.words", label: "Amount in words", group: "totals", types: only("amountInWords"), default: true, since: 1, targets: [prop(["Totals"], "showInWords")], panel: "TotalsPart" },
   { key: "totals.foreign", label: "Exchange rate and AED amounts", group: "totals", types: only("foreign"), default: true, since: 1, targets: [prop(["Totals"], "showForeign")], panel: "TotalsPart" },
   { key: "totals.reverse-charge", label: "Reverse charge statement", group: "totals", types: only("reverseCharge"), default: true, since: 1, targets: [prop(["Totals"], "showReverseCharge")], panel: "TotalsPart" },
@@ -135,10 +139,10 @@ export const PRINT_FIELDS: readonly PrintField[] = [
   { key: "body.sections-above", label: "Sections above the lines", group: "body", types: only("content"), default: true, since: 1, targets: [{ kind: "part", part: "SectionsPart", placement: "above" }] },
   { key: "body.sections-below", label: "Sections below the lines", group: "body", types: only("content"), default: true, since: 1, targets: [{ kind: "part", part: "SectionsPart", placement: "below" }] },
   { key: "body.bank", label: "Bank details", group: "body", types: only("bankAccount"), default: false, since: 1, targets: [{ kind: "part", part: "BankPart" }] },
-  { key: "body.notes", label: "Notes", group: "body", default: true, since: 1, targets: [{ kind: "part", part: "NotesPart" }] },
+  { key: "body.notes", label: "Notes", group: "body", types: only("document"), default: true, since: 1, targets: [{ kind: "part", part: "NotesPart" }] },
   { key: "body.terms", label: "Terms and conditions", group: "body", types: only("content"), default: true, since: 1, targets: [{ kind: "part", part: "TermsPart" }] },
   // Footer
-  { key: "footer.signature", label: "Signature", group: "footer", default: true, since: 1, targets: [{ kind: "block", block: "Signature", home: { part: "FooterPart", zone: "right", slug: "signature" } }] },
+  { key: "footer.signature", label: "Signature", group: "footer", offByDefault: STATEMENTS, default: true, since: 1, targets: [{ kind: "block", block: "Signature", home: { part: "FooterPart", zone: "right", slug: "signature" } }] },
   { key: "footer.signature-image", label: "Signature image", group: "footer", default: true, since: 1, targets: [prop(["Signature"], "showImage")], panel: "FooterPart" },
   // Page
   { key: "page.numbers", label: "Page numbers", group: "page", default: false, since: 1, targets: [{ kind: "setting", key: "showPageNumbers" }], panel: "page" },
@@ -237,7 +241,7 @@ export const PART_BLOCK: Partial<Record<PartType, string>> = {
   TermsPart: "Terms",
 };
 
-const PURCHASE_TYPES = new Set(["purchase-quote", "purchase-order", "purchase-proforma", "purchase-invoice", "debit-note", "goods-receipt", "supplier-payment"]);
+const PURCHASE_TYPES = new Set(["purchase-quote", "purchase-order", "purchase-proforma", "purchase-invoice", "debit-note", "goods-receipt", "supplier-payment", "supplier-statement"]);
 
 /** Who a document type is addressed to. */
 const partyWord = (documentType?: string | null) => (documentType === "payslip" ? "Employee" : documentType && PURCHASE_TYPES.has(documentType) ? "Supplier" : "Customer");

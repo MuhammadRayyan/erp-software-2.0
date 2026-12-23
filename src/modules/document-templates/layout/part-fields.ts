@@ -198,6 +198,8 @@ export const BLOCK_SPECS: Record<string, BlockSpec> = {
       show("showAmount", "Amount"),
       show("showLineNotes", "Line notes"),
       show("showLineCustomFields", "Line custom fields"),
+      show("showReference", "Reference (statements)"),
+      show("showAging", "Aging (statements)"),
     ],
     defaults: {
       headerColor: "",
@@ -214,6 +216,8 @@ export const BLOCK_SPECS: Record<string, BlockSpec> = {
       showAmount: true,
       showLineNotes: true,
       showLineCustomFields: true,
+      showReference: true,
+      showAging: true,
     },
   },
   Totals: {

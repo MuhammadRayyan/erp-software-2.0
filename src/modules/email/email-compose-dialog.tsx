@@ -34,6 +34,8 @@ type DocumentEmailDialogProps = {
   defaults: DocumentEmailDefaults;
   /** Whether the PDF can be attached. Defaults to true. */
   pdfAvailable?: boolean;
+  /** A statement's period and currency. */
+  statement?: { from?: string; to?: string; currency?: string };
 };
 
 /**
@@ -56,6 +58,7 @@ function DocumentEmailCompose({
   documentNumber,
   defaults,
   pdfAvailable,
+  statement,
 }: DocumentEmailDialogProps) {
   const router = useRouter();
   const [to, setTo] = useState(defaults.to);
@@ -78,7 +81,7 @@ function DocumentEmailCompose({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
   const withPdf = pdfAvailable !== false;
   const fileName = `${documentNumber}.pdf`;
-  const pdfUrl = `/api/businesses/${businessId}/documents/${documentType}/${documentId}/pdf`;
+  const pdfUrl = `/api/businesses/${businessId}/documents/${documentType}/${documentId}/pdf${statement ? `?${new URLSearchParams(Object.entries(statement).filter(([, value]) => value) as [string, string][])}` : ""}`;
 
   // Reset when the page hands over defaults for another document.
   const [defaultsKey, setDefaultsKey] = useState(defaults);
@@ -184,7 +187,7 @@ function DocumentEmailCompose({
 
     const toastId = toast.loading(`Sending ${documentNumber}…`);
     const releaseGuard = holdPageWhileSending();
-    const payload = { to, cc, bcc, sendCopyToMe, subject, messageHtml, attachPdf: withPdf ? attachPdf : false };
+    const payload = { to, cc, bcc, sendCopyToMe, subject, messageHtml, attachPdf: withPdf ? attachPdf : false, statement };
     // Added files go as an upload (too large for an action); otherwise the action.
     const sending: Promise<SendDocumentEmailResult> = files.length
       ? (() => {

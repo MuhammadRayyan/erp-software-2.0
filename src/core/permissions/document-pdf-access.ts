@@ -20,6 +20,8 @@ const documentModules = {
   "supplier-payment": "purchases",
   "payment": "purchases",
   "payslip": "payroll",
+  "customer-statement": "sales",
+  "supplier-statement": "purchases",
 } as const satisfies Record<string, PermissionScope>;
 
 type PdfDocumentType = keyof typeof documentModules;

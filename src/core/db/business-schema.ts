@@ -756,10 +756,13 @@ export const manualJournals = sqliteTable(
     updatedAt: text("updated_at").notNull(),
     postedAt: text("posted_at"),
     voidedAt: text("voided_at"),
+    /** The VAT period this entry clears (Clear VAT): one that is not void per period. */
+    vatPeriodId: text("vat_period_id").references((): AnySQLiteColumn => vatPeriods.id),
   },
   (table) => [
     unique().on(table.journalNumber),
     index("manual_journal_status_date_idx").on(table.documentStatus, table.date),
+    uniqueIndex("manual_journal_vat_period_idx").on(table.vatPeriodId).where(sql`vat_period_id IS NOT NULL AND document_status <> 'void'`),
   ],
 );
 
@@ -2258,7 +2261,9 @@ export const sentEmailRelatedEntityTypes = [
   "sales_order",
   "purchase_quote",
   "sales_proforma",
-  "purchase_proforma"
+  "purchase_proforma",
+  "customer_statement",
+  "supplier_statement",
 ] as const;
 export type SentEmailRelatedEntityType = (typeof sentEmailRelatedEntityTypes)[number];
 

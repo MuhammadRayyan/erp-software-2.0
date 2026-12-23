@@ -40,7 +40,7 @@ const KNOWN: Record<string, (html: string) => string> = {
 };
 
 /** As captured: the bank details block drew on every type (which types print it is tested in print-fields.test.ts). */
-const { renderStatementHtml } = await import("../../src/modules/document-templates/layout/statement-page");
+const { getSampleData } = await import("../../src/modules/document-templates/sample-data");
 const asCaptured = <T extends { variant: object }>(ctx: T): T => ({ ...ctx, variant: { ...ctx.variant, showBank: true } });
 
 /** The hashes were captured before sections and terms carried their (print-neutral) data-section / data-terms markers. */
@@ -200,7 +200,7 @@ test("hostile stored JSON: zones of the wrong shape, parts inside zones, deep ne
       assert.equal(parts.normalizeTemplateSettings(normal), normal);
       const printed = parts.printedPage(normal)!;
       html = renderLayoutDocument(printed, ctx);
-      renderStatementHtml({ companyName: "Hostile", partyName: "Hostile", statementDate: "1 Jan 2026", lines: [], totalOutstanding: ["0"] }, normal);
+      renderLayoutDocument(printed, { ...ctx, data: getSampleData("customer-statement", "Hostile", null as never) });
       const content = parseLayout(normal.layout).content as Page;
       for (const key of ["logo", "company", "title", "details"] as const) {
         for (const position of ["left", "center", "right", "below", "parties", "none"] as const) view.moveElement(content as never, key, position);

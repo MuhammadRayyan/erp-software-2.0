@@ -65,6 +65,11 @@ export const SUPPORTED_TEMPLATE_TYPES: { type: string; name: string; description
     description: "Periodic account balance and transaction statement.",
   },
   {
+    type: "supplier-statement",
+    name: "Supplier Statement",
+    description: "Sent to a supplier with their account as recorded in your books.",
+  },
+  {
     type: "receipt",
     name: "Receipt",
     description: "Confirmation of received payment sent to customers.",
@@ -172,6 +177,16 @@ Please find attached your statement of account from {{business_name}} as of {{do
 Current outstanding balance: {{balance_due}}
 
 Thank you for your continued partnership.`,
+  },
+  "supplier-statement": {
+    subject: "Account Statement from {{business_name}}",
+    body: `Hello {{customer_name}},
+
+Please find attached your account in our books as of {{document_date}}.
+
+Balance: {{balance_due}}
+
+Please let us know if it differs from yours.`,
   },
   receipt: {
     subject: "Receipt {{document_number}} from {{business_name}}",

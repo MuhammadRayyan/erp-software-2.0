@@ -44,6 +44,10 @@ export interface DocumentViewLayoutProps {
   extraTabs?: DocumentViewTab[];
   /** The document's PDF template choice. */
   templatePicker?: DocumentTemplatePickerData;
+  /** The query parameter that holds the open tab ("tab" unless the page has tabs of its own). */
+  tabParam?: string;
+  /** What the tab of `children` is called ("Details" unless set). */
+  childrenLabel?: string;
 }
 
 /** The Fields list sits beside the paper from this width of the document area (the A4 paper with its desk, plus the panel). */
@@ -103,16 +107,18 @@ export function DocumentViewLayout({
   defaultView = "document",
   extraTabs = [],
   templatePicker,
+  tabParam = DOCUMENT_TAB_PARAM,
+  childrenLabel = "Details",
 }: DocumentViewLayoutProps) {
   // The open tab lives in the URL (?tab=…): header badges link straight to a tab and a reload keeps it.
   const searchParams = useSearchParams();
-  const requested = searchParams.get(DOCUMENT_TAB_PARAM);
+  const requested = searchParams.get(tabParam);
   const tabValues = ["document", ...(children ? ["operations"] : []), ...extraTabs.map((tab) => tab.value)];
   const activeTab = requested && tabValues.includes(requested) ? requested : defaultView;
   const setActiveTab = (next: string) => {
     const params = new URLSearchParams(window.location.search);
-    if (next === defaultView) params.delete(DOCUMENT_TAB_PARAM);
-    else params.set(DOCUMENT_TAB_PARAM, next);
+    if (next === defaultView) params.delete(tabParam);
+    else params.set(tabParam, next);
     const query = params.toString();
     window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
   };
@@ -155,7 +161,7 @@ export function DocumentViewLayout({
             {children && (
               <TabsTrigger value="operations" className="gap-2">
                 <Layers className="size-3.5" />
-                <span>Details</span>
+                <span>{childrenLabel}</span>
               </TabsTrigger>
             )}
             {extraTabs.map((tab) => (

@@ -1,4 +1,4 @@
-import { formatMajorMoney } from "@/core/format";
+import { formatAmount, formatMajorMoney, getCurrencyMinorUnit } from "@/core/format";
 import type { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
 import type { DocumentTemplateData, PrintedBankDetails } from "./types";
 import { canPrint } from "./document-capabilities";
@@ -29,6 +29,8 @@ export function getSampleData(
     "sales-receipt": "RECEIPT",
     "supplier-payment": "PAYMENT",
     payslip: "PAYSLIP",
+    "customer-statement": "STATEMENT OF ACCOUNT",
+    "supplier-statement": "SUPPLIER STATEMENT",
   };
 
   // Party labels as the documents print them (document-data-extractor.ts).
@@ -48,6 +50,8 @@ export function getSampleData(
     "sales-receipt": "RECEIVED FROM",
     "supplier-payment": "PAID TO",
     payslip: "EMPLOYEE",
+    "customer-statement": "CUSTOMER",
+    "supplier-statement": "SUPPLIER",
   };
 
   const partyLabel = partyLabelMap[documentType] || "BILL TO";
@@ -104,6 +108,8 @@ export function getSampleData(
     "supplier-payment": [amountLine("Invoice SI-5521", "17500", "", "Our no. BILL-2026-0031"), amountLine("Supplier credit", "4450")],
     payslip: [amountLine("Basic salary", "17500"), amountLine("Housing allowance", "4950"), amountLine("Salary advance", "500", "-")],
   };
+  if (canPrint(documentType, "statement")) return sampleStatement(documentType, { ...company, bank, invoiceTitle: title, customerLabel: partyLabel }, currency);
+
   const payslip = documentType === "payslip";
   const content = canPrint(documentType, "content");
 
@@ -168,5 +174,48 @@ export function getSampleData(
     ],
     notes: payslip ? undefined : "Thank you for your business. Prompt settlement is highly valued.",
     terms: !content ? undefined : "Payment is due within 30 days. Wire transfers should quote DOC-2026-0042 as reference.",
+  };
+}
+
+/** A month's statement of account, for template previews. */
+function sampleStatement(documentType: string, base: Pick<DocumentTemplateData, "companyName" | "bank" | "invoiceTitle"> & { customerLabel: string }, currency: string) {
+  const supplier = documentType === "supplier-statement";
+  const amount = (major: number) => (major ? formatAmount(major * 10 ** getCurrencyMinorUnit(currency), currency) : "");
+  let balance = 0;
+  const row = (date: string, transaction: string, reference: string | undefined, raises: number, lowers = 0) => {
+    balance += raises - lowers;
+    return { date, transaction, reference, debit: amount(supplier ? lowers : raises), credit: amount(supplier ? raises : lowers), balance: formatAmount(balance * 10 ** getCurrencyMinorUnit(currency), currency) };
+  };
+  const opening = { ...row("01 Aug 2026", "Balance brought forward", undefined, 4200), debit: "", credit: "" };
+  const rows = [
+    opening,
+    row("05 Aug 2026", supplier ? "Invoice PI-0040" : "Invoice INV-2026-0040", supplier ? "SI-5521" : "PO-88213", 17500),
+    row("12 Aug 2026", supplier ? "Payment PAY-0018" : "Receipt REC-0018", "TT-88213", 0, 4200),
+    row("20 Aug 2026", supplier ? "Invoice PI-0042" : "Invoice INV-2026-0042", supplier ? "SI-5560" : "PO-88240", 4450),
+  ];
+  const total = formatMajorMoney("21950", currency);
+  return {
+    ...base,
+    invoiceNumber: "",
+    invoiceDate: "31 Aug 2026",
+    references: [{ label: "Period", value: "01 Aug 2026 – 31 Aug 2026" }, { label: supplier ? "Total payable" : "Total due", value: total }],
+    customerName: "Apex Global Technologies LLC",
+    customerAddress: "Office 12, Tech Park, Media City, Dubai",
+    customerTrn: "100987654300003",
+    customerEmail: "accounts@apexglobal.example",
+    lines: [],
+    subtotal: "",
+    tax: "",
+    total,
+    statement: {
+      currencies: [{
+        currencyCode: currency,
+        rows,
+        debit: amount(supplier ? 4200 : 21950),
+        credit: amount(supplier ? 21950 : 4200),
+        balance: rows[rows.length - 1].balance,
+        aging: [21950, 0, 0, 0, 0, 21950].map((major) => formatAmount(major * 10 ** getCurrencyMinorUnit(currency), currency)),
+      }],
+    },
   };
 }

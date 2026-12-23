@@ -67,7 +67,6 @@ export const PART_SLOTS = {
 } as const;
 export type ZonePartType = keyof typeof PART_SLOTS;
 export type ZoneName = (typeof PART_SLOTS)[ZonePartType][number];
-export const ZONE_PART_TYPES = Object.keys(PART_SLOTS) as ZonePartType[];
 export const isZonePart = (type: string): type is ZonePartType => Object.hasOwn(PART_SLOTS, type);
 
 /**
@@ -112,6 +111,9 @@ export type LinesProps = TableLook & {
   showAmount: boolean;
   showLineNotes: boolean;
   showLineCustomFields: boolean;
+  /** Statements of account: the reference column, and the aging under the table. */
+  showReference: boolean;
+  showAging: boolean;
 };
 export type TotalsProps = {
   placement: "box" | "in-table";
@@ -149,7 +151,7 @@ export const PART_DEFAULTS: PartProps = {
   PartiesPart: {},
   SubjectPart: { style: "plain" },
   SectionsPart: { ...TABLE, borders: "grid", placement: "above", headingStyle: "plain" },
-  LinesPart: { ...TABLE, numbered: true, showQuantity: true, showUnit: true, showUnitPrice: true, showTax: true, showDiscount: true, showProject: false, showAmount: true, showLineNotes: true, showLineCustomFields: true },
+  LinesPart: { ...TABLE, numbered: true, showQuantity: true, showUnit: true, showUnitPrice: true, showTax: true, showDiscount: true, showProject: false, showAmount: true, showLineNotes: true, showLineCustomFields: true, showReference: true, showAging: true },
   TotalsPart: { placement: "box", width: "half", title: "", subtotalLabel: "", taxLabel: "", showInWords: true, wordsStyle: "light", showForeign: true, showReverseCharge: true },
   BankPart: { title: "", headingStyle: "underline", box: "none", labelStyle: "table", color: "" },
   NotesPart: { title: "Notes", headingStyle: "plain" },
@@ -430,6 +432,8 @@ export function expandItem(item: LayoutItem, page: LayoutItem[]): LayoutItem[] {
             showAmount: l.showAmount,
             showLineNotes: l.showLineNotes,
             showLineCustomFields: l.showLineCustomFields,
+            showReference: l.showReference,
+            showAging: l.showAging,
             totalsInTable: t?.placement === "in-table",
             subtotalLabel: t?.subtotalLabel ?? "",
             taxLabel: t?.taxLabel ?? "",

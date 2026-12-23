@@ -25,6 +25,20 @@ export interface PrintedBankDetails {
   swiftBic?: string;
 }
 
+/** A statement of account, printed where a document has its lines: amounts without their currency, which the headings name. */
+export interface PrintedStatement {
+  /** One per currency: amounts in different currencies are never added. */
+  currencies: {
+    currencyCode: string;
+    rows: { date: string; transaction: string; reference?: string; debit: string; credit: string; balance: string }[];
+    debit: string;
+    credit: string;
+    balance: string;
+    /** Not due, 1–30, 31–60, 61–90 and over 90 days, then the total. */
+    aging: string[];
+  }[];
+}
+
 export interface DocumentTemplateData {
   companyName: string;
   companyAddress?: string;
@@ -99,6 +113,8 @@ export interface DocumentTemplateData {
   /** The business is on a trial plan: its PDFs print a TRIAL watermark. */
   trial?: boolean;
   bank?: PrintedBankDetails;
+  /** Customer and supplier statements: printed in place of the lines and totals. */
+  statement?: PrintedStatement;
 }
 
 export interface DocumentTemplateVariant {

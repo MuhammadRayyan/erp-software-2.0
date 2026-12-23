@@ -3,6 +3,7 @@ import { actionErrorMessage } from "@/lib/action-result";
 import { requireApiAuth } from "@/core/auth/api-auth";
 import { getDocumentPdfModule } from "@/core/permissions/document-pdf-access";
 import { generateDocumentPdf } from "@/modules/document-templates/pdf-service";
+import { statementOptions } from "@/modules/document-templates/statement-data";
 
 export const runtime = "nodejs";
 
@@ -23,13 +24,16 @@ export async function GET(
   }
 
   try {
+    // A statement's period and currency; other documents have none.
+    const { from, to, currency } = Object.fromEntries(new URL(request.url).searchParams);
     const { pdf, filename } = await generateDocumentPdf(
       businessId,
       session.user.id,
       access.business.name,
       access.business.currency,
       documentType,
-      documentId
+      documentId,
+      statementOptions({ from, to, currency }),
     );
     
     return new NextResponse(new Uint8Array(pdf), {

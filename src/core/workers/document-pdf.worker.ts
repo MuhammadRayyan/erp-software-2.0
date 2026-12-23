@@ -32,7 +32,7 @@ serveWorkerTask({
         // Same resolution as generateDocumentPdf(): the document's chosen template, else its type's default.
         const template = templateSettingsSchema.parse(getDocumentTemplateSettings(businessId, userId, documentType, documentId));
         const { data, filename } = buildDocumentTemplateData(businessId, userId, businessName, baseCurrency, documentType, documentId);
-        if (template.templateType === "custom-html" && template.customHtml.trim()) {
+        if (template.templateType === "custom-html" && template.customHtml.trim() && !data.statement) {
           event = { ok: true, kind: "html", documentId, filename, template: template.customHtml, data, settings: template };
         } else {
           // Empty custom HTML prints the default page (renderDocumentPdf), as a single PDF does.

@@ -62,7 +62,6 @@ const { renderLayoutDocument, STARTING_LAYOUT } = await import("../../src/module
 const { expandPage, presetPage } = await import("../../src/modules/document-templates/layout/parts");
 const { composeHtmlTemplate } = await import("../../src/modules/document-templates/html-templates/render");
 const { documentWatermark } = await import("../../src/modules/document-templates/document-watermark");
-const { renderStatementHtml } = await import("../../src/modules/document-templates/layout/statement-page");
 
 const sys = getSystemSqlite();
 
@@ -538,7 +537,9 @@ test("TRIAL watermark on every renderer for trial accounts, absent otherwise", (
     assert.equal(custom.includes("data-watermark") && has(custom), trial, `${label}: custom html`);
     assert.ok(!trial || custom.indexOf("data-watermark") < custom.indexOf("</body>"), "inside the body");
     // Statements.
-    const statement = renderStatementHtml({ companyName: "Northstar", partyName: "Customer", statementDate: today, totalOutstanding: ["0"], lines: [], trial: data.trial }, settingsFor("layout"));
+    const customerId = one<{ customer_id: string }>("SELECT customer_id FROM sales_invoices LIMIT 1").customer_id;
+    const statementData = Extractor.buildDocumentTemplateData(businessId, owner, "Northstar", "AED", "customer-statement", customerId).data;
+    const statement = renderLayoutDocument(expandPage(presetPage("two-boxes")), { data: statementData, variant: Extractor.resolveDocumentVariant("customer-statement", settingsFor("layout"), statementData), settings: settingsFor("layout") });
     assert.equal(statement.includes("data-watermark") && has(statement), trial, `${label}: statement`);
 
     // A draft keeps saying DRAFT, with TRIAL under it on a trial.

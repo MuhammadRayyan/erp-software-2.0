@@ -1,4 +1,3 @@
-import { formatMoney } from "@/core/format";
 import type { AgingBuckets } from "./party-statement-service";
 
 /** One currency's line in a statement's totals: a party can owe in several currencies. */
@@ -39,27 +38,4 @@ export function statementAgings(
 ): AgingBuckets[] {
   if (totals.length === 0) return [agingFor(chosenCurrency)];
   return totals.map((total) => agingFor(total.currencyCode));
-}
-
-/** The statement PDF's "Total due" lines and aging boxes, one per currency. */
-export function statementPdfFigures(totals: StatementCurrencyTotal[], agings: AgingBuckets[]) {
-  return {
-    totalOutstanding: totals.length
-      ? totals.map((total) => formatMoney(total.balanceMinor, total.currencyCode))
-      : agings.map((aging) => formatMoney(0, aging.currencyCode)),
-    aging: agings.map((aging) => ({
-      currencyCode: aging.currencyCode,
-      current: formatMoney(aging.currentMinor, aging.currencyCode),
-      days30: formatMoney(aging.days30Minor, aging.currencyCode),
-      days60: formatMoney(aging.days60Minor, aging.currencyCode),
-      days90: formatMoney(aging.days90Minor, aging.currencyCode),
-      days90Plus: formatMoney(aging.days90PlusMinor, aging.currencyCode),
-      total: formatMoney(aging.totalMinor, aging.currencyCode),
-    })),
-  };
-}
-
-/** The name printed at the top of a statement: the trading name, else the legal name. */
-export function statementCompanyName(profile: { tradingName?: string | null; legalName?: string | null }, fallback: string): string {
-  return profile.tradingName || profile.legalName || fallback;
 }

@@ -38,6 +38,10 @@ export function getRelatedDocumentPath(
     case "purchase_payment":
     case "payment":
       return `/b/${businessId}/purchases/payments/${entityId}`;
+    case "customer_statement":
+      return `/b/${businessId}/customers/${entityId}?tab=statement`;
+    case "supplier_statement":
+      return `/b/${businessId}/suppliers/${entityId}?tab=statement`;
     default:
       return null;
   }

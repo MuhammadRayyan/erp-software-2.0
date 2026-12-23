@@ -29,7 +29,9 @@ test("Customer & Supplier Statements, Accounting Parity & PDF Export", async (t)
   const { saveDebitNote } = await import("../../src/modules/debit-notes/debit-note-service");
   const { getCustomerStatement, getCustomerAccountingSummary, getCustomerAging } = await import("../../src/modules/reports/customer-statement-service");
   const { getSupplierStatement, getSupplierAccountingSummary, getSupplierAging } = await import("../../src/modules/reports/supplier-statement-service");
-  const { renderStatementPdf, renderDocumentPdf } = await import("../../src/modules/document-templates/template-registry");
+  const { renderDocumentPdf } = await import("../../src/modules/document-templates/template-registry");
+  const { generateDocumentPdf } = await import("../../src/modules/document-templates/pdf-service");
+  const { buildDocumentTemplateData } = await import("../../src/modules/document-templates/document-data-extractor");
 
   const incomeAccount = sqlite.prepare("SELECT id FROM accounts WHERE type = 'income' LIMIT 1").get() as { id: string };
   const expenseAccount = sqlite.prepare("SELECT id FROM accounts WHERE type = 'expense' LIMIT 1").get() as { id: string };
@@ -159,31 +161,16 @@ test("Customer & Supplier Statements, Accounting Parity & PDF Export", async (t)
     );
 
     // 6. Generate Customer Statement PDF with Period & Aging Analysis
-    const customerPdf = await renderStatementPdf(businessId, userId, {
-      companyName: "Acme Corp",
-      partyName: "Statement Customer LLC",
-      statementDate: "10 Sep 2026",
-      periodLabel: "06 Sep 2026 – 10 Sep 2026",
-      lines: rangeStmt.map((r) => ({
-        date: r.date,
-        type: r.source_type,
-        reference: r.reference || r.entry_number,
-        description: r.description,
-        debit: r.debit_minor ? (r.debit_minor / 100).toFixed(2) : "",
-        credit: r.credit_minor ? (r.credit_minor / 100).toFixed(2) : "",
-        balance: (r.balanceMinor / 100).toFixed(2),
-      })),
-      totalOutstanding: ["AED 2,500.00"],
-      aging: [{
-        currencyCode: "AED",
-        current: "AED 0.00",
-        days30: "AED 2,500.00",
-        days60: "AED 0.00",
-        days90: "AED 0.00",
-        days90Plus: "AED 0.00",
-        total: "AED 2,500.00",
-      }],
-    });
+    const period = { fromDate: "2026-09-06", toDate: "2026-10-15" };
+    const printed = buildDocumentTemplateData(businessId, userId, "Acme Corp", "AED", "customer-statement", customerId, period);
+    assert.deepEqual(printed.data.statement!.currencies.map((entry) => entry.rows.map((row) => [row.transaction.replace(/ [A-Z].*/, ""), row.debit, row.credit, row.balance])), [
+      [["Balance brought forward", "", "", "3,000.00"], ["Credit note", "", "500.00", "2,500.00"]],
+    ]);
+    const [entry] = printed.data.statement!.currencies;
+    assert.deepEqual([entry.debit, entry.credit, entry.balance, entry.aging], ["0.00", "500.00", "2,500.00", ["0.00", "2,500.00", "0.00", "0.00", "0.00", "2,500.00"]]);
+    assert.deepEqual(printed.data.references?.map((row) => [row.label, row.value.replace(/\u00a0/g, " ")]), [["Period", "06 Sept 2026 – 15 Oct 2026"], ["Total due", "AED 2,500.00"]].map(([label, value]) => [label, value.replace("Sept", printed.data.references![0].value.includes("Sept") ? "Sept" : "Sep")]));
+    assert.equal(printed.filename, "Statement-Statement-Customer-LLC-2026-10-15.pdf");
+    const { pdf: customerPdf } = await generateDocumentPdf(businessId, userId, "Acme Corp", "AED", "customer-statement", customerId, period);
     assert.ok(customerPdf.length > 500);
     assert.equal(customerPdf.subarray(0, 4).toString(), "%PDF");
   });
@@ -311,34 +298,12 @@ test("Customer & Supplier Statements, Accounting Parity & PDF Export", async (t)
     );
 
     // 6. Generate Supplier Statement PDF with Period & Aging Analysis
-    const supplierPdf = await renderStatementPdf(businessId, userId, {
-      companyName: "Acme Corp",
-      partyName: "Statement Vendor FZE",
-      partyLabel: "Supplier",
-      title: "SUPPLIER STATEMENT OF ACCOUNT",
-      balanceLabel: "Payable balance",
-      statementDate: "10 Sep 2026",
-      periodLabel: "05 Sep 2026 – 10 Sep 2026",
-      lines: rangeStmt.map((r) => ({
-        date: r.date,
-        type: r.source_type,
-        reference: r.reference || r.entry_number,
-        description: r.description,
-        debit: r.debit_minor ? (r.debit_minor / 100).toFixed(2) : "",
-        credit: r.credit_minor ? (r.credit_minor / 100).toFixed(2) : "",
-        balance: (r.balanceMinor / 100).toFixed(2),
-      })),
-      totalOutstanding: ["AED 5,000.00"],
-      aging: [{
-        currencyCode: "AED",
-        current: "AED 0.00",
-        days30: "AED 0.00",
-        days60: "AED 5,000.00",
-        days90: "AED 0.00",
-        days90Plus: "AED 0.00",
-        total: "AED 5,000.00",
-      }],
-    });
+    const supplierStatement = buildDocumentTemplateData(businessId, userId, "Acme Corp", "AED", "supplier-statement", supplierId, { toDate: "2026-11-15" }).data;
+    assert.equal(supplierStatement.invoiceTitle, "SUPPLIER STATEMENT");
+    assert.equal(supplierStatement.references?.[1].label, "Total payable");
+    assert.deepEqual(supplierStatement.statement!.currencies.map((entry) => [entry.balance, entry.aging[2]]), [["5,000.00", "5,000.00"]]);
+    assert.equal(supplierStatement.bank, undefined, "we pay them");
+    const { pdf: supplierPdf } = await generateDocumentPdf(businessId, userId, "Acme Corp", "AED", "supplier-statement", supplierId);
     assert.ok(supplierPdf.length > 500);
     assert.equal(supplierPdf.subarray(0, 4).toString(), "%PDF");
   });

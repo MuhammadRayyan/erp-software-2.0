@@ -80,7 +80,7 @@ export default async function CustomerPage({ params, searchParams }: {
     {tab === "overview" && <CustomerOverview businessId={businessId} userId={user.id} customer={customer} currency={currency} />}
     {tab === "transactions" && <CustomerTransactions businessId={businessId} userId={user.id} customerId={customerId} customerName={customer.name} pageHref={pageHref} view={query.view} />}
     {tab === "statement" && (
-      <PartyStatementPanel businessId={businessId} userId={user.id} side="customer" partyId={customerId} pageHref={tabHref("statement")} filters={query} />
+      <PartyStatementPanel business={access.business} userId={user.id} side="customer" partyId={customerId} pageHref={tabHref("statement")} filters={query} />
     )}
     {tab === "credit" && (
       <PartyCreditOverview businessId={businessId} side="customer" baseCurrencyCode={currency} today={getBusinessTodayIso()} totalBaseMinor={credit.totalBaseMinor} sources={credit.sources.map((source) => ({ kind: source.kind, sourceId: source.sourceId, number: source.number, date: source.date, currencyCode: source.currencyCode, minorUnit: source.minorUnit, totalMinor: source.totalMinor, allocatedMinor: source.allocatedMinor, refundedMinor: source.refundedMinor, unallocatedMinor: source.unallocatedMinor, openDocuments: source.openDocuments, bankAccounts: source.bankAccounts }))} />

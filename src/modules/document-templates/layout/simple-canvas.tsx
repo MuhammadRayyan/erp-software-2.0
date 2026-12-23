@@ -6,7 +6,7 @@ import { ArrowDown, ArrowUp, Eye, EyeOff, GripVertical, Plus, Trash2 } from "luc
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { fontFaceCss } from "./fonts";
-import { SPACE_ABOVE_MAX, layoutCss, renderBlockList, spaceAboveOf, type LayoutContext, type LayoutItem } from "./layout-html";
+import { SPACE_ABOVE_MAX, belongsOn, layoutCss, renderBlockList, spaceAboveOf, type LayoutContext, type LayoutItem } from "./layout-html";
 import { morphInnerHtml } from "./morph-dom";
 import { PageSheet } from "./page-sheet";
 import { PART_LABELS, PART_TYPES, expandItemOnPage, isHidden, isPartType, itemId, itemLabel, pagePlan, partOnPage, type PartType } from "./parts";
@@ -120,8 +120,8 @@ export function SimpleCanvas({
   const all = content.map((item, index) => ({ item, id: itemId(item, index) }));
   // Where the totals print is decided for the whole page, as in print.
   const plan = pagePlan(content);
-  const visible: Visible[] = all.filter(({ item }) => !isHidden(item));
-  const hidden = all.filter(({ item }) => isHidden(item));
+  const visible: Visible[] = all.filter(({ item }) => !isHidden(item) && belongsOn(item, context));
+  const hidden = all.filter(({ item }) => isHidden(item) && belongsOn(item, context));
 
   // Dragging an item by its handle: the drop line shows where it lands.
   const wrap = useRef<HTMLDivElement>(null);

@@ -28,13 +28,10 @@ const { saveExchangeRate } = await import("../../src/modules/currency/exchange-r
 const payroll = await import("../../src/modules/payroll/services/payroll-service");
 const { getDocumentViewData } = await import("../../src/modules/document-templates/document-data-extractor");
 const { generateDocumentPdf } = await import("../../src/modules/document-templates/pdf-service");
-const { renderStatementPdf } = await import("../../src/modules/document-templates/template-registry");
-const { renderStatementHtml } = await import("../../src/modules/document-templates/layout/statement-page");
+const { renderDocumentPdf } = await import("../../src/modules/document-templates/template-registry");
 const { renderLayoutDocument } = await import("../../src/modules/document-templates/layout/layout-html");
 const { onPage, pageLayoutOf } = await import("../../src/modules/document-templates/layout/page-layout");
 const { composeHtmlTemplate, pdfPageCount } = await import("../../src/modules/document-templates/html-templates/render");
-const { applyFieldChoices } = await import("../../src/modules/document-templates/print-fields");
-const { defaultSettings } = await import("../../src/modules/document-templates/template-settings");
 const templates = await import("../../src/modules/document-templates/template-service");
 
 const seeded = await seedDemoData();
@@ -58,7 +55,7 @@ const receipt = (input: object) => id(createReceipt(businessId, userId, { custom
 const employeeId = payroll.saveEmployee(businessId, userId, { name: "Sara <b>Ahmed</b>", code: "EMP-014", designation: "Site engineer", basicSalaryMinor: 500_000, isActive: true } as never);
 const payslip = (lines: object[]) => payroll.savePayslip(businessId, userId, { employeeId, date: DATE, periodDescription: "May 2036", lines } as never);
 
-const view = (type: string, documentId: string) => getDocumentViewData(businessId, userId, "Biz", "AED", type, documentId);
+const view = (type: string, documentId: string) => getDocumentViewData(businessId, userId, "Biz", "AED", type, documentId, { toDate: "2036-12-31" });
 /** The HTML a document prints, as the paper view and Chromium get it. */
 const page = (type: string, documentId: string) => {
   const { data, settings, variant } = view(type, documentId);
@@ -201,39 +198,43 @@ test("each records its template, offers the ones used for it, and keeps its own 
   assert.ok(text(page("sales-receipt", settled)).includes("Total received"));
 });
 
-const statementLines = Array.from({ length: 60 }, (_, index) => ({
-  date: "10 May 2036", type: "Sales invoice", reference: `INV-${index + 1}`, description: index % 7 ? "Works" : "Supply and installation of the second floor partitions, doors and ironmongery", debit: "AED 1,000.00", credit: "", balance: `AED ${(index + 1).toLocaleString("en")},000.00`,
+const statementRows = Array.from({ length: 60 }, (_, index) => ({
+  date: "10 May 2036", transaction: `Invoice INV-${index + 1}`, reference: index % 7 ? undefined : "Second floor partitions, doors and ironmongery", debit: "1,000.00", credit: "", balance: `${index + 1},000.00`,
 }));
-const aging = (currencyCode: string) => ({ currencyCode, current: `${currencyCode} 0.00`, days30: `${currencyCode} 60,000.00`, days60: `${currencyCode} 0.00`, days90: `${currencyCode} 0.00`, days90Plus: `${currencyCode} 0.00`, total: `${currencyCode} 60,000.00` });
-const statement = { companyName: "Biz", partyName: HOSTILE, partyTrn: "100000000000003", statementDate: "31 May 2036", periodLabel: "1 May 2036 – 31 May 2036", lines: statementLines, totalOutstanding: ["AED 60,000.00", "USD 60,000.00"], aging: [aging("AED"), aging("USD")] };
+const currencyStatement = (currencyCode: string) => ({ currencyCode, rows: statementRows, debit: "60,000.00", credit: "0.00", balance: "60,000.00", aging: ["0.00", "60,000.00", "0.00", "0.00", "0.00", "60,000.00"] });
 
-test("a statement prints on the template's look, its table repeating its header on every page", async () => {
-  const pdf = keep("statement", await renderStatementPdf(businessId, userId, statement));
-  const pages = pdfPageCount(pdf);
-  assert.ok(pages >= 2, `${pages} pages`);
+test("a long statement repeats its table header on every page and prints every line", async () => {
+  const { data } = view("customer-statement", customerId);
+  const pdf = keep("statement", await renderDocumentPdf(businessId, userId, "customer-statement", { ...data, statement: { currencies: [currencyStatement("AED"), currencyStatement("USD")] } }));
+  assert.ok(pdfPageCount(pdf) >= 3);
   if (!existsSync("/usr/bin/pdftotext")) return;
   const file = path.join(process.env.ERP_DATA_DIR!, "statement.pdf");
   writeFileSync(file, pdf);
   const printed = execFileSync("pdftotext", ["-layout", file, "-"]).toString();
-  assert.equal(printed.match(/Date\s+Type\s+Reference\s+Description/g)?.length, printed.split("\f").filter((sheet) => /INV-\d/.test(sheet)).length, "the header repeats");
-  assert.equal(new Set(printed.match(/INV-\d+/g)).size, 60, "every line");
-  assert.match(printed, /Aging analysis \(USD\)/);
+  assert.ok(printed.split("\f").filter((sheet) => /INV-\d/.test(sheet)).every((sheet) => /Date\s+Transaction\s+Reference/.test(sheet)), "the header repeats");
+  assert.equal(printed.match(/INV-\d+/g)?.length, 120, "every line");
+  assert.equal(printed.match(/Closing balance/g)?.length, 2);
 });
 
-test("a statement says whose it is and what is due whatever the template hides, and leaves out what belongs to a document", () => {
-  const modern = templates.getTemplateSettings(businessId, userId, "sales-invoice");
-  const everything = { ...modern, paymentInstructions: "Quote the number.", watermarkText: "COPY" };
-  const printed = text(renderStatementHtml(statement, everything));
-  for (const expected of ["STATEMENT OF ACCOUNT", "Customer", "TRN", "Date : 31 May 2036", "Period : 1 May 2036", "Total due : AED 60,000.00 USD 60,000.00", "Aging analysis (AED)"]) assert.ok(printed.includes(expected), expected);
-  for (const absent of ["Subtotal", "Authorized Signatory", "Quote the number", "COPY"]) assert.ok(!printed.includes(absent), absent);
-  assert.ok(!renderStatementHtml(statement, modern).includes("<script"));
+test("a statement is the customer's: real figures, escaped names, its own template and fields, the page's look on any template", async () => {
+  const { data } = view("customer-statement", customerId);
+  const printed = text(page("customer-statement", customerId));
+  for (const expected of ["STATEMENT OF ACCOUNT", "CUSTOMER", "Total due", "Closing balance", "Aging", "&amp; Sons"]) assert.ok(printed.includes(expected), expected);
+  for (const absent of ["Subtotal", "Authorized Signatory", "Number"]) assert.ok(!printed.includes(absent), absent);
+  assert.ok(!page("customer-statement", customerId).includes("<script"));
+  assert.ok(data.statement!.currencies.length >= 1 && data.statement!.currencies.every((entry) => entry.rows.length));
 
-  const bare = applyFieldChoices(modern, { "header.title": false, "details.references": false, "details.date": false });
-  const noParts = { ...modern, layout: { ...modern.layout!, content: [] } };
-  for (const template of [bare, noParts, { ...defaultSettings, templateType: "custom-html" as const, customHtml: "<p>x</p>" }]) {
-    const html = text(renderStatementHtml(statement, template));
-    for (const expected of ["STATEMENT OF ACCOUNT", "Total due", "&amp; Sons", "INV-60", "Aging analysis (USD)"]) assert.ok(html.includes(expected), expected);
-  }
-  assert.match(renderStatementHtml({ ...statement, trial: true }, modern), /data-watermark[^>]*>.*TRIAL/s);
-  assert.doesNotMatch(renderStatementHtml(statement, modern), /data-watermark/);
+  // Fields and template chosen for one customer; another customer's statement is untouched.
+  const other = id(createCustomer(businessId, userId, { name: "Other", isActive: true } as never));
+  templates.setDocumentFieldOverrides(businessId, userId, "customer-statement", customerId, { "statement.aging": false });
+  assert.ok(!text(page("customer-statement", customerId)).includes("Aging"));
+  assert.ok(text(page("customer-statement", other)).includes("Aging"));
+  const logged = sqlite.prepare("SELECT entity_type, summary FROM activity_logs WHERE entity_id = ? ORDER BY rowid DESC LIMIT 1").get(customerId) as { entity_type: string; summary: string };
+  assert.deepEqual([logged.entity_type, /PDF fields changed/.test(logged.summary)], ["customer", true]);
+
+  // Custom HTML cannot loop over a statement: it prints on the default page.
+  const custom = templates.createDocumentTemplate(businessId, userId, { name: "Statement HTML", preset: "custom-html" });
+  templates.changeDocumentTemplate(businessId, userId, "customer-statement", other, id(custom));
+  const pdf = keep("statement-custom-html", (await generateDocumentPdf(businessId, userId, "Biz", "AED", "customer-statement", other)).pdf);
+  assert.ok(pdf.length > 1000);
 });
