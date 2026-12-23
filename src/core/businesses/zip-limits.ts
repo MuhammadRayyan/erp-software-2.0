@@ -2,8 +2,8 @@ import { crc32 } from "node:zlib";
 import type JSZip from "jszip";
 
 /**
- * Decompression limits for uploaded backup archives. A 50 MB upload can
- * inflate to ~50 GB with deflate, so declared sizes are pre-checked and every
+ * Decompression limits for uploaded backup archives. A small upload can
+ * inflate a thousandfold with deflate, so declared sizes are pre-checked and every
  * entry is inflated through a counting stream that stops at its limit.
  */
 export const BACKUP_ZIP_LIMITS = {

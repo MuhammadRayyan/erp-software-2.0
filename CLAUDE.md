@@ -1,41 +1,33 @@
 @AGENTS.md
 
-## How work is routed in this project
+## What this is
 
-The main session runs on the strongest model and keeps the plan and the conversation with the owner. It hands pieces to the project agents in `.claude/agents/`:
+An ERP for businesses in the UAE. Manager.io is the main inspiration (simple screens, very editable), with the better automation of Odoo, Zoho Books, TallyPrime and similar products, and better than all of them where they are clumsy. It is UAE-only today and is meant to become a SaaS product later, so avoid choices that would block that, without building for it early.
 
-| Stage | Agent | Model | Effort |
-| --- | --- | --- | --- |
-| Research, impact analysis, planning | `erp-researcher` | Fable | medium |
-| Implementing one agreed plan step | `erp-implementer` | Opus | high |
-| Final independent verification | `erp-verifier` | Fable | medium |
-| Small mechanical tasks | `erp-chore` | Sonnet | high |
+Nothing is live yet. All data is test data, and the "production" server (erp-portal.rapidtss.com) is a link where friends and key users try the app. What matters most now is speed: quick previews, quick deploys to that server, and quick feedback.
 
-Run `erp-researcher` or `erp-verifier` at high effort instead of medium when the work is very complex: it touches ledger postings, tax or e-invoicing across several modules, or an earlier pass at medium came back with errors or missed things. Do not go above high unless the owner asks.
+## How to work here
 
-The product is UAE-specific and takes Manager.io as its main inspiration (simple, very editable), while borrowing the better automation of Odoo, Zoho Books, TallyPrime and similar products, and doing better than all of them where they are clumsy. Research looks at how those products handle a feature, and at whether the change affects UAE e-invoicing; if it does, that gets proper research before any code.
+This is guidance, not a rulebook. Read the situation, decide what the task needs, and change course when something you learn calls for it. Match the effort to the risk: a label change needs an edit and a look, while a change to postings, tax or migrations needs care and proof.
 
-These rules and the agents' own instructions describe the usual ground, not its limits. Follow whatever a change actually leads to.
+- Small and medium work is done directly in the main session. Research first when a change is unclear or reaches across modules; how much is your judgement.
+- Raise anything that changes behaviour, the data model or something the owner already agreed to, with options and a recommendation. Settle routine choices yourself and mention them.
+- When only the owner can answer a question, ask it and carry on with whatever does not depend on the answer.
+- Run the narrowest checks that cover the change. The full suite belongs to PR CI.
 
-Every change is also checked against four areas that are easy to forget: accounting (accounts posted to, ledger, financial reports), users and permissions (roles, permission settings, server-side checks), the super admin platform (`src/app/super-admin`, `src/app/admin`), and logging (business activity log, admin audit log, error log), along with the business settings screens. Where one of them needs updating, that is part of the change, not a follow-up.
+Some areas are easy to forget. Think about whether the change touches them: accounting (accounts posted to, ledger, reports), users and permissions (including server-side checks), the super admin platform (`src/app/super-admin`, `src/app/admin`), activity and error logging, business settings, and linked documents.
 
-For any feature, removal or change that could reach more than one module:
+## Agents and models
 
-1. **Research first.** Run `erp-researcher` (several in parallel for independent areas, for example one on the codebase and one on other products and e-invoicing) before any code is written. When it returns a question that changes direction, ask the owner and send it back in with the answer. Put the options and plan to the owner and wait for agreement when it changes behaviour.
-2. **Implement in steps.** Each step is small enough to test on its own. Hand self-contained steps to `erp-implementer` with the files, the expected behaviour and the plan; keep tightly coupled cross-module edits in the main session, where the context already is. Two implementers never edit the same files at once.
-3. **Test during, not after.** Typecheck, lint and the narrowest covering test suite after each step, with self-designed edge-case data.
-4. **Verify at the end.** Run `erp-verifier` on the full diff before reporting the work as ready. Fix what it finds and run it again if the fixes were not trivial.
+The agents in `.claude/agents/` are there when they help; none of them is a required step. An agent has to rebuild context, so use one when a piece of work is large and independent enough to repay that.
 
-One-file fixes and questions skip this and are done directly.
+- `erp-researcher`: wide investigation across modules, other products or UAE rules.
+- `erp-implementer`: a self-contained step of an agreed plan.
+- `erp-verifier`: a fresh pair of eyes on risky work such as postings, tax, e-invoicing, migrations or permissions.
+- `erp-chore`: mechanical edits.
 
-### The plan is not fixed
+They run on Opus or Sonnet. Use Fable (a `model` override on the agent call) only when the problem needs it: a hard design or accounting question that Opus has not settled, or a final check on a change where a mistake would be costly and hard to spot. Say so when you use it.
 
-Research does not end when implementation starts. At any stage, including during coding and testing:
+## UAE rules
 
-- When something learned along the way shows a better approach, or shows the plan was wrong, stop and think again instead of finishing the plan as written. Re-run `erp-researcher` on the new question if it needs it. Small improvements are made and mentioned; anything that changes behaviour, the data model or what the owner agreed to goes back to the owner with the options and a recommendation.
-- When a question comes up that only the owner can answer, ask it then, and carry on with whatever does not depend on the answer. Agents cannot ask the owner themselves; they report back and the main session asks.
-- Look things up whenever unsure: the codebase, how Manager.io and the other products behave, library documentation.
-
-### UAE rules are checked fresh
-
-VAT, corporate tax, FTA guidance and e-invoicing (Peppol, PINT AE, accredited service providers, the rollout timetable) are still changing. Never rely on memory or on an earlier plan for them. Whenever work depends on such a rule, check it against a current official source (FTA, Ministry of Finance) and give the date and link. If the rule has changed since `docs/EINVOICING_PLAN.md` or the code was written, tell the owner.
+VAT, corporate tax, FTA guidance and e-invoicing (Peppol, PINT AE, accredited service providers, the rollout timetable) are still changing, so memory and earlier plans go stale. When work depends on such a rule, check a current official source (FTA, Ministry of Finance) and give the date and link. If it has changed since `docs/EINVOICING_PLAN.md` or the code was written, tell the owner.

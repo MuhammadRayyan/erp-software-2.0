@@ -4,6 +4,22 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## 2026-12-23 (Tester changes, restore points, simpler e-invoicing; business schema v86, system schema v17)
+
+- **Delivery notes and goods receipts are ordinary documents.** Make one from a quote, order or invoice (*More → New delivery note* / *New goods receipt*) or from nothing. Lines take free text, with or without an item; subject, sections, notes and terms work as on the other documents. The documents they are linked to print on the PDF. Prices, amounts and totals are off until you tick them under *Fields*. They need no inventory module: only lines with an item move stock, and only while *Update stock* is on. People with sales (or purchases) rights can use them.
+- **Payments** is the new name of *Supplier payments*, everywhere.
+- **Journal entries**: *New journal entry* in the journal (draft, post, edit, void, duplicate, attachments; own `MJ-` numbers). Receivables, payables, bank, cash, inventory, VAT and gratuity accounts are refused, with what to use instead. Every document that posts shows its journal entry under *Details*.
+- **Customize menu**: move items and groups, make your own groups. Bigger arrows with *Expand* / *Collapse*.
+- **Cheques**: *Register cheque* asks *Issue* or *Receive* and shows only the fields that fit. The receipt or payment of a cleared cheque says "Cheque 000123 from …".
+- **PDF templates and Fields** work on receipts, payments and payslips too; statements print through the same engine. React-PDF is gone.
+- **Stock**: transfer stock between locations, and adjust it from a location. The *System* tag is gone from the chart of accounts.
+- **Backups** (*Settings → Backups*): a restore point is made every day after a change, or with *Back up now*. *Restore* puts the business back as it was, after making a backup of the present. Administrators, people given *Back up and restore*, and the platform admin (*Businesses → ⋯ → Backups*) can use it. Refused when a real e-invoice was sent since. A business with a damaged data file is closed on its own instead of stopping the server.
+- **Platform admin** opens and edits the permissions of an account's team members from the account's *Team* tab, within the account's modules and features.
+- **E-invoicing setup in three steps**: your details, connect (practice mode until a provider is connected), start. New *Start date*: earlier documents need no e-invoice, and those already posted from that date on are listed, never sent by themselves. Saving a customer, item, tax code, unit, bank account or business detail checks the waiting e-invoices again. The sidebar shows how many need something. An individual who is not VAT registered needs none ([Ministerial Decision 269 of 2026](https://mof.gov.ae/wp-content/uploads/2026/12/Ministerial-Decision-No.-269-of-2026-amending-MD-No.-243-of-2025-En.pdf)). *Send* and *Check again* act only on the e-invoices shown, and checking never sends.
+- **VAT on cash purchases**: a warning on the bill, the VAT period and the VAT data review when more than AED 100,000 was paid in cash for one purchase, or more than AED 1,000,000 in 12 months, for supplies from 1 January 2027 ([Ministerial Decision 256 of 2026](https://mof.gov.ae/wp-content/uploads/2026/12/Ministerial-Decision-No.-256-of-2026-On-the-Financial-Threshold-and-Controls-Relating-to-Disallowance-of-Input-Tax-Recovery-Where-the-Consideration-is-Paid-or-Intended-to-be-Paid-in-Cash-en.pdf)). The return itself is not changed.
+- **Fixed**: editing a posted invoice kept today's tax date instead of its own; the rate of a tax code in use could be changed; a cancelling credit note carried our invoice number as the customer's PO; the cash forecast ignored debit notes and, for an earlier date, later receipts and payments; a payment's PDF named our bill number instead of the supplier's.
+- **Business schema v84–v86, system schema v16–v17**: see [ARCHITECTURE.md](ARCHITECTURE.md). Existing delivery notes and goods receipts keep their stock and postings.
+
 ## 2026-12-19 (Pro formas are not linked to receipts, payments or projects; business schema v83)
 
 - **A pro forma is just a document** (sales and supplier; owner rule 2026-12-19). No receipt or supplier payment is recorded against it: when an advance is received, issue a tax invoice for it (also for e-invoicing) and record the receipt against that invoice. Copy from and to a pro forma, and the links to its order, quote and the invoice it was copied to, stay as related information; it has no effect on the ledger, projects or reports.
@@ -121,7 +137,7 @@ Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.
 - **Deliveries and goods receipts, sales and purchases alike (as in Manager):** no quantity limits — more than ordered or invoiced can be delivered or received, also items not on the order (stock on hand still limits a delivery); the order's flow strip marks it *Over-delivered* / *Over-received* and lists the delivery notes or goods receipts (the purchase order's separate *Goods receipts* section is gone). One rule for what counts on an order: posted documents made from the order or its invoices (bills), by item, so a receipt made from a purchase order's bill now counts as received on the order. A received item can be removed from a purchase order. An item's *To deliver* / *To receive* (list and page alike) is open orders' remaining quantity plus invoices (bills) without an order less their own deliveries (receipts): delivering from an order and then invoicing it no longer counts the goods twice.
 - The *Items to receive* and *Items to deliver* reports follow the same rule and list the lines behind those figures, so an item's rows add up to its *To receive* / *To deliver*: open orders' lines with something left (a receipt made from the order's bill counts; *Items to deliver* now lists sales orders, not only invoices) and invoices (bills) without an order, not credited in full. The first column, *Document*, links to the order or invoice.
 - Not done (noted in `reports/Pro forma invoices.md`): no reminder yet to issue a tax invoice within 14 days of an advance received; the tax invoice for an advance is raised by hand (part invoicing from the order does it).
-- **Business schema v77:** see [DEPLOYMENT.md](DEPLOYMENT.md#pro-forma-invoices-business-schema-v77).
+- **Business schema v77:** see [RELEASE_DATA_NOTES.md](history/RELEASE_DATA_NOTES.md#pro-forma-invoices-business-schema-v77).
 
 ## 2026-12-13 (Billing purchase orders in parts; supplier references — business schema v76)
 
@@ -139,7 +155,7 @@ Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.
 - Sales and purchases: *New invoice* from an order with nothing left starts with one empty line (work above the order) instead of the whole order again, and says so. A sales order completed by invoicing can still ship its goods (*Ship goods* while something is left to deliver). Saving changes to an issued purchase order says "Changes saved".
 - Fix: the purchase order edit page refused closed orders; a back-to-back purchase order put "SO-SO-…" (our sales order number) in its reference.
 - **Edit columns on every list.** The *Columns* button on each list (sales, purchases, customers, suppliers, banking, inventory, accounting, payroll, projects, approvals, e-invoicing, sent emails, chart of accounts, tax codes, bank rules, users) lists every column, taken from the table itself, so new columns such as *Invoicing* on sales and purchase orders appear on their own. Show or hide any column (the number or name column always stays), reorder them by dragging or with the arrow buttons / Alt+↑↓, and *Reset* to the defaults. Choices are saved per user and business and follow you to other devices; column choices saved before keep working. *Settings → Saved preferences* shows lists with a changed column order. The line-item *Line columns* menu uses the same icon.
-- **Business schema v76:** see [DEPLOYMENT.md](DEPLOYMENT.md#billing-purchase-orders-in-parts-business-schema-v76) for the data it changes.
+- **Business schema v76:** see [RELEASE_DATA_NOTES.md](history/RELEASE_DATA_NOTES.md#billing-purchase-orders-in-parts-business-schema-v76) for the data it changes.
 
 ## 2026-12-12 (Partial invoicing of sales orders; customer references — business schema v75)
 
@@ -164,7 +180,7 @@ Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.
   - Delivery notes made from an order are linked to it (they were matched by the order number in their reference).
 - **E-invoicing notices:** the orange "E-invoice data missing for this customer" box under the customer on invoice and credit note forms, and the "The e-invoice is missing information / on hold" box on the invoice and credit note pages, are gone; the E-invoice tab and its badge show it. A rejected, unsent or overdue e-invoice still shows a red notice.
 - **Fix:** Duplicate (and other actions that open the new document) could flash "Something went wrong" just before opening it; the redirect is no longer shown as an error.
-- **Business schema v75:** see [DEPLOYMENT.md](DEPLOYMENT.md#partial-invoicing-of-sales-orders-business-schema-v75) for the data it changes.
+- **Business schema v75:** see [RELEASE_DATA_NOTES.md](history/RELEASE_DATA_NOTES.md#partial-invoicing-of-sales-orders-business-schema-v75) for the data it changes.
 
 ## 2026-12-11 (Manager-style forms and line items; "Leave this page?" fix — business schema v74)
 

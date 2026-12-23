@@ -27,6 +27,7 @@ export interface ChequeFormInvoice {
 
 export interface ChequeFormValues {
   chequeType: ChequeType;
+  /** Chosen on the "Register cheque" button; a cheque keeps it. */
   direction: PdcDirection;
   partyId: string;
   bankAccountId?: string;
@@ -60,7 +61,6 @@ export function ChequeForm({
   const router = useRouter();
   const today = getBusinessTodayIso();
   const [chequeType, setChequeType] = useState<ChequeType>(initial.chequeType);
-  const [direction, setDirection] = useState<PdcDirection>(initial.direction);
   const [partyId, setPartyId] = useState(initial.partyId);
   const [bankAccountId, setBankAccountId] = useState(initial.bankAccountId ?? bankAccounts[0]?.id ?? "");
   const [invoiceId, setInvoiceId] = useState(initial.invoiceId ?? "");
@@ -78,6 +78,7 @@ export function ChequeForm({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[] | undefined>>({});
   const fieldError = (name: string) => <FieldError name={name} message={fieldErrors[name]?.[0]} />;
 
+  const { direction } = initial;
   const bankCurrency = bankAccounts.find((a) => a.id === bankAccountId)?.currencyCode ?? "";
   const isReceivable = direction === "receivable";
   const parties = isReceivable ? customers : suppliers;
@@ -85,12 +86,6 @@ export function ChequeForm({
     () => invoices.filter((i) => i.direction === direction && i.partyId === partyId && i.currencyCode === bankCurrency),
     [invoices, direction, partyId, bankCurrency],
   );
-
-  function changeDirection(next: PdcDirection) {
-    setDirection(next);
-    setPartyId("");
-    setInvoiceId("");
-  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -101,7 +96,7 @@ export function ChequeForm({
       chequeType,
       direction,
       chequeNumber,
-      chequeBankName,
+      chequeBankName: isReceivable ? chequeBankName : "",
       issueDate,
       maturityDate: chequeType === "current" ? issueDate : maturityDate,
       customerId: isReceivable ? partyId : "",
@@ -140,23 +135,9 @@ export function ChequeForm({
           />
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor="pdc-direction" required>Received or issued</Label>
-          <Select
-            id="pdc-direction"
-            ariaLabel="Received or issued"
-            value={direction}
-            onValueChange={(v) => changeDirection(v as PdcDirection)}
-            options={[
-              { value: "receivable", label: "Received from customer" },
-              { value: "payable", label: "Issued to supplier" },
-            ]}
-          />
-        </div>
-        <div className="space-y-1.5">
           <Label htmlFor="pdc-party" required>{isReceivable ? "Customer" : "Supplier"}</Label>
           <Select
             searchable
-            key={direction}
             id="pdc-party"
             ariaLabel={isReceivable ? "Customer" : "Supplier"}
             value={partyId}
@@ -227,19 +208,21 @@ export function ChequeForm({
             ]}
           />
         </RevealField>
-        <RevealField
-          label="Drawn on bank"
-          checked={showChequeBank}
-          onCheckedChange={(checked) => {
-            setShowChequeBank(checked);
-            if (!checked) setChequeBankName("");
-          }}
-          className="sm:col-span-2 lg:col-span-3"
-          contentClassName={FIELD_WIDTH.md}
-        >
-          <Input id="pdc-issuing-bank" aria-label="Drawn on bank" value={chequeBankName} onChange={(e) => setChequeBankName(e.target.value)} aria-invalid={Boolean(fieldErrors.chequeBankName)} />
-          {fieldError("chequeBankName")}
-        </RevealField>
+        {isReceivable && (
+          <RevealField
+            label="Drawn on bank"
+            checked={showChequeBank}
+            onCheckedChange={(checked) => {
+              setShowChequeBank(checked);
+              if (!checked) setChequeBankName("");
+            }}
+            className="sm:col-span-2 lg:col-span-3"
+            contentClassName={FIELD_WIDTH.md}
+          >
+            <Input id="pdc-issuing-bank" aria-label="Drawn on bank" value={chequeBankName} onChange={(e) => setChequeBankName(e.target.value)} aria-invalid={Boolean(fieldErrors.chequeBankName)} />
+            {fieldError("chequeBankName")}
+          </RevealField>
+        )}
         <RevealField
           label="Notes"
           checked={showNotes}

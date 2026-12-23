@@ -35,7 +35,8 @@ const { getSupplierStatement, getSupplierAging } = await import("../../src/modul
 const summary = await import("../../src/modules/reports/statement-summary");
 const { getReceivablesAging } = await import("../../src/modules/reports/aging-service");
 const { getBusinessProfile } = await import("../../src/modules/business-profile/business-profile-service");
-const { ClassicStatementDocument } = await import("../../src/modules/document-templates/react-pdf/statement-template");
+const { renderStatementHtml } = await import("../../src/modules/document-templates/layout/statement-page");
+const { defaultSettings } = await import("../../src/modules/document-templates/template-settings");
 const CustomerStatementPdf = await import("../../src/app/api/businesses/[businessId]/customers/[customerId]/statement/pdf/route");
 const SupplierStatementPdf = await import("../../src/app/api/businesses/[businessId]/suppliers/[supplierId]/statement/pdf/route");
 const EInvoiceXml = await import("../../src/app/api/businesses/[businessId]/einvoicing/[documentId]/xml/route");
@@ -65,16 +66,6 @@ function asAdmin<T>(fn: () => Promise<T>): Promise<T> {
   const workStore = { route: "/test", incrementalCache: {}, forceStatic: false, dynamicShouldError: false };
   const requestStore = { type: "request", phase: "action", headers: new Headers({ origin }) };
   return workAsyncStorage.run(workStore as never, () => workUnitAsyncStorage.run(requestStore as never, fn));
-}
-
-/** The text of a react-pdf element tree (function components rendered). */
-function printedText(node: unknown, out: string[] = []): string[] {
-  if (node === null || node === undefined || typeof node === "boolean") return out;
-  if (typeof node === "string" || typeof node === "number") { out.push(String(node)); return out; }
-  if (Array.isArray(node)) { for (const child of node) printedText(child, out); return out; }
-  const element = node as { type?: unknown; props?: Record<string, unknown> };
-  if (typeof element.type === "function") return printedText((element.type as (props: unknown) => unknown)(element.props ?? {}), out);
-  return printedText(element.props?.children, out);
 }
 
 saveCurrency(businessId, userId, { code: "BHD", name: "Bahraini Dinar", symbol: "BD", minorUnit: 3, isActive: true });
@@ -120,14 +111,12 @@ test("statement with AED and BHD balances: one total and one aging per currency,
   assert.equal(summary.statementCompanyName({ tradingName: "", legalName: "Northstar Studio FZ-LLC" }, "x"), "Northstar Studio FZ-LLC");
   assert.equal(summary.statementCompanyName({ tradingName: "", legalName: "" }, "Business"), "Business");
 
-  const printed = printedText(ClassicStatementDocument({
-    data: { companyName: "Northstar Studio", statementDate: today, lines: [], ...figures },
-    settings: { fontName: "Helvetica" } as never,
-  })).join(" | ").replace(/\u00a0/g, " ");
+  const printed = renderStatementHtml({ companyName: "Northstar Studio", partyName: "Two Currency Customer LLC", statementDate: today, lines: [], ...figures }, defaultSettings).replace(/<br>/g, " | ").replace(/<[^>]+>/g, " ").replace(/[\s\u00a0]+/g, " ");
   assert.match(printed, /AED 1,050\.00 \| BHD 105\.000/);
   assert.match(printed, /Aging analysis \(AED\)/);
   assert.match(printed, /Aging analysis \(BHD\)/);
-  assert.match(printed, /Total due:/);
+  assert.match(printed, /Total due :/);
+  assert.match(printed, /No posted activity/);
 
   // The routes render (trading name from the profile, figures per currency).
   sqlite.prepare("UPDATE business_profile SET trading_name = 'Round C Trading' WHERE id = 'default'").run();
@@ -187,7 +176,7 @@ test("status words, source labels, counts and unit costs read as plain sentence-
   assert.equal(statusLabel("on_hold"), "On hold", "unknown slugs read as words");
   assert.equal(statusLabel("Complete"), "Complete", "a label stays as it is");
   assert.equal(journalSourceLabel("sales_invoice"), "Sales invoice");
-  assert.equal(journalSourceLabel("supplier_payment"), "Supplier payment");
+  assert.equal(journalSourceLabel("supplier_payment"), "Payment");
   assert.equal(journalSourceLabel("pdc_clear"), "PDC cleared");
   assert.equal(journalSourceLabel("fx_revaluation"), "FX revaluation");
   assert.equal(journalSourceLabel("something_new"), "Something new");

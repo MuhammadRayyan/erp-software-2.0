@@ -159,6 +159,7 @@ const resolveBusinessDbAccess = cache((businessId: string, userId: string) => {
         .from(businesses)
         .where(and(eq(businesses.id, businessId), eq(businesses.archived, false), ne(businesses.status, "trash")))
         .get();
+      if (b?.maintenanceReason) throw new Error(`BUSINESS_MAINTENANCE: ${b.maintenanceReason}`);
       if (b) {
         return {
           directoryKey: b.directoryKey,
@@ -177,6 +178,8 @@ const resolveBusinessDbAccess = cache((businessId: string, userId: string) => {
     throw new Error("BUSINESS_ACCESS_DENIED");
   }
 
+  // Being restored, or its database is damaged: closed to everyone, the platform admin included.
+  if (row.business.maintenanceReason) throw new Error(`BUSINESS_MAINTENANCE: ${row.business.maintenanceReason}`);
   // Suspended from this business by one of its administrators.
   if (row.membership.status === "suspended" && !isSuper) throw new Error("BUSINESS_ACCESS_DENIED");
   if (row.business.status === "suspended" && !isSuper) {
@@ -227,6 +230,7 @@ export function getBusinessDbForSystem(businessId: string) {
     .where(and(eq(businesses.id, businessId), eq(businesses.archived, false), ne(businesses.status, "trash")))
     .get();
   if (!b || b.status === "trash") throw new Error("BUSINESS_NOT_FOUND");
+  if (b.maintenanceReason) throw new Error(`BUSINESS_MAINTENANCE: ${b.maintenanceReason}`);
   return { ...openBusinessDatabase(b.directoryKey), business: b };
 }
 
@@ -245,10 +249,10 @@ export const READ_ONLY_ACCOUNT_JOB_KINDS: readonly string[] = ["einvoice.validat
  * writable again); otherwise "all".
  */
 export function businessJobMode(
-  business: { archived: boolean; status: string; ownerUserId: string | null },
+  business: { archived: boolean; status: string; ownerUserId: string | null; maintenanceReason?: string | null },
   now: number = Date.now(),
 ): "all" | "read_only" | "none" {
-  if (business.archived || business.status !== "active") return "none";
+  if (business.archived || business.status !== "active" || business.maintenanceReason) return "none";
   if (!business.ownerUserId) return "all";
   const owner = getSystemDb()
     .select({ status: users.status, isSuperAdmin: users.isSuperAdmin, planKey: users.planKey, accountStatus: users.accountStatus, trialEndsAt: users.trialEndsAt })

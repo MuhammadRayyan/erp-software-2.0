@@ -1,3 +1,4 @@
+import { getBusinessTodayIso } from "@/core/format";
 import { listPaymentBankAccounts } from "@/modules/banking/bank-account-service";
 import { getEInvoiceSettingsOverview } from "@/modules/einvoicing/einvoice-service";
 import { EInvoiceSettingsForm } from "@/modules/einvoicing/ui/settings-form";
@@ -20,6 +21,7 @@ export function EInvoicingSettingsSection({ businessId, userId }: { businessId: 
         enabled: settings.enabled,
         aspEnvironment: settings.aspEnvironment === "mock" ? "mock" : "disabled",
         submissionMode: settings.submissionMode,
+        startDate: settings.startDate ?? (settings.enabled ? "" : getBusinessTodayIso()),
         mockScenario: typeof settings.aspConfig.mockScenario === "string" ? settings.aspConfig.mockScenario : "accepted",
         legalRegistrationType: settings.legalRegistrationType ?? "",
         legalRegistrationAuthority: settings.legalRegistrationAuthority ?? "",

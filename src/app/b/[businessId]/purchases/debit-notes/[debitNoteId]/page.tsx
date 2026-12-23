@@ -10,6 +10,7 @@ import { getDebitNote } from "@/modules/debit-notes/debit-note-service";
 import { StatusBadge } from "@/components/status-badge";
 import { DebitNoteViewActions } from "@/modules/debit-notes/debit-note-view-actions";
 import { buildDocumentEmailContext, buildDocumentEmailDefaults } from "@/modules/email/email-defaults";
+import { DocumentJournalEntries } from "@/modules/accounting/components/document-journal-entries";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import type { FlowStep } from "@/components/documents/document-flow-stepper";
 import { DocumentDetails } from "@/components/documents/document-details";
@@ -146,8 +147,9 @@ export default async function DebitNoteViewPage({
         documentNumber={note.debitNoteNumber}
         extraTabs={attachmentsTab(businessId, user.id, access, "debit_note", debitNoteId)}
       >
-        {/* The invoice and journal are steps of the flow bar; nothing else links to a note. */}
-        <DocumentDetails flow={flowSteps} />
+        <DocumentDetails flow={flowSteps}>
+          <DocumentJournalEntries businessId={businessId} userId={user.id} currency={access.business.currency} sources={[{ type: "debit_note", id: debitNoteId }]} />
+        </DocumentDetails>
       </DocumentViewLayout>
     </div>
   );

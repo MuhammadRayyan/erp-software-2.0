@@ -263,7 +263,7 @@ export function getReportDrilldown(
           date: first.date,
           documentNumber: first.payment_number,
           sourceType: "supplier_payment",
-          sourceLabel: "Supplier payment",
+          sourceLabel: "Payment",
           sourceHref: `/b/${businessId}/purchases/payments/${first.payment_id}`,
           journalHref: null,
           partyOrAccount: first.supplier_name,

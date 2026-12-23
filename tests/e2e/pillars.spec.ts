@@ -196,8 +196,9 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export, 
   async function registerCheque(chequeNumber: string, amount: string) {
     await page.goto(`/b/${f.businessId}/banking/pdcs`);
     await expect(page.getByRole("heading", { name: "Cheques", exact: true })).toBeVisible();
-    await page.getByRole("link", { name: "Register cheque", exact: true }).first().click();
-    await expect(page).toHaveURL(/\/banking\/pdcs\/new/);
+    await page.getByRole("button", { name: "Register cheque", exact: true }).first().click();
+    await page.getByRole("menuitem", { name: "Receive", exact: true }).click();
+    await expect(page).toHaveURL(/\/banking\/pdcs\/new\?direction=receivable/);
     await selectComboboxByIndex(page, page.getByLabel(/^Bank account/), 1);
     await selectComboboxOption(page, page.getByRole("combobox", { name: "Customer", exact: true }), f.customerId);
     await page.getByLabel(/^Amount/).fill(amount);

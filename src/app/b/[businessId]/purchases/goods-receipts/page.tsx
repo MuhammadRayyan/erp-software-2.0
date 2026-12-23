@@ -18,7 +18,7 @@ export default async function GoodsReceiptsPage({
   params: Promise<{ businessId: string }>;
 }) {
   const { businessId } = await params;
-  const { user, access } = await requireModule(businessId, "inventory");
+  const { user } = await requireModule(businessId, "goods-receipts");
 
   const rows = listGoodsReceipts(businessId, user.id) as unknown as GoodsReceiptRow[];
   const columnSnapshots = decodeColumnSnapshots(listPreferences(businessId, user.id));
@@ -39,7 +39,6 @@ export default async function GoodsReceiptsPage({
       {rows.length ? (
         <GoodsReceiptTable
           businessId={businessId}
-          currency={access.business.currency}
           rows={rows}
           serverSnapshot={columnSnapshots["goods-receipts"]}
         />

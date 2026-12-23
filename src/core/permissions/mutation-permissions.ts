@@ -1,5 +1,6 @@
 import { READ_ONLY_ACTIONS } from "@/core/admin/plans";
-import { accountReadOnlyError, getBusinessAccess, hasActionPermission, type ModuleKey, type ActionKey } from "./permissions";
+import { hasPermission } from "./module-access";
+import { accountReadOnlyError, getBusinessAccess, hasActionPermission, type ActionKey, type BusinessAccess, type PermissionScope } from "./permissions";
 
 /**
  * Domain commands use the same policy as actions and HTTP routes. Never trust a client-supplied role.
@@ -9,7 +10,7 @@ import { accountReadOnlyError, getBusinessAccess, hasActionPermission, type Modu
 export function assertMutationPermission(
   businessId: string,
   userId: string,
-  module: ModuleKey,
+  module: PermissionScope,
   ...actions: ActionKey[]
 ) {
   if (!userId || actions.length === 0) throw new Error("PERMISSION_DENIED: An authorized actor is required.");
@@ -24,7 +25,7 @@ export function assertMutationPermission(
 export function assertSavePermission(
   businessId: string,
   userId: string,
-  module: ModuleKey,
+  module: PermissionScope,
   id?: string | null,
   intent: string = "draft",
 ) {
@@ -37,17 +38,15 @@ export function assertSavePermission(
   }
 }
 
-/**
- * A business administrator taking the whole business out (backup download):
- * the settings export right, so it keeps working on a read-only account.
- */
-export function assertBusinessAdministratorDownload(businessId: string, userId: string) {
-  assertMutationPermission(businessId, userId, "settings", "export");
+/** Administrators, and people with Settings › "Back up and restore". */
+export const canBackUp = (access: BusinessAccess) => access.membership.role === "administrator" || hasPermission(access.capabilities, "settings", "backup");
+
+/** Seeing and downloading backups (the whole business leaves the system). Works on a read-only account. */
+export function assertBackupDownload(businessId: string, userId: string) {
   const access = getBusinessAccess(businessId, userId);
-  if (!access || access.membership.role !== "administrator") {
-    throw new Error("PERMISSION_DENIED: Only a business Administrator can perform this action.");
-  }
-  return access;
+  // Suspended, or its owner's account is: closed to its team.
+  if (access?.business.status === "suspended" && !access.isSuperAdmin) throw new Error("PERMISSION_DENIED: This business is suspended.");
+  if (!access || !canBackUp(access)) throw new Error("PERMISSION_DENIED: You do not have permission to back up this business.");
 }
 
 export function assertBusinessAdministrator(businessId: string, userId: string) {

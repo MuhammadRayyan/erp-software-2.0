@@ -9,7 +9,7 @@ import { getBusinessProfile } from "@/modules/business-profile/business-profile-
 import { getCustomer } from "@/modules/customers/customer-service";
 import { getCustomerStatement, getCustomerAging } from "@/modules/reports/customer-statement-service";
 import { statementAgings, statementCompanyName, statementPdfFigures, statementTotalsByCurrency } from "@/modules/reports/statement-summary";
-import type { StatementTemplateData } from "@/modules/document-templates/react-pdf/statement-template";
+import type { StatementTemplateData } from "@/modules/document-templates/layout/statement-page";
 
 export const runtime = "nodejs";
 
@@ -53,12 +53,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ busi
       companyName: statementCompanyName(profile, access.business.name),
       // The business profile logo, used when the template has no logo of its own.
       logoUrl: profile.logoUrl || undefined,
-      customerName: customer.name,
-      customerAddress: formatPartyAddress(customer) || undefined,
-      customerTrn: customer.trn || undefined,
+      partyName: customer.name,
+      partyAddress: formatPartyAddress(customer) || undefined,
+      partyTrn: customer.trn || undefined,
       statementDate: formatDate(asOfDate),
-      fromDate: from ? formatDate(from) : undefined,
-      toDate: to ? formatDate(to) : undefined,
       periodLabel,
       lines: rows.map((row) => ({
         date: formatDate(row.date),

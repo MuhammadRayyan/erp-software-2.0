@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { cancelJobs, enqueueOrExpediteJob } from "@/core/jobs/job-queue";
+import { formatDate } from "@/core/format";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { parseCanonical, type CanonicalDocument } from "@/modules/einvoicing/domain/canonical";
 import { reportingDueDate } from "@/modules/einvoicing/domain/deadline";
@@ -183,7 +184,9 @@ function buildAndStore(
 
   const uuid = existing?.uuid ?? randomUUID();
   const { document, context } = buildCanonicalDocument(sqlite, { sourceType: input.sourceType, sourceId: input.sourceId, uuid, settings, now: input.now });
-  const reason = notApplicableReason(document, context);
+  const reason = settings.startDate && document.issueDate < settings.startDate
+    ? `Dated before e-invoicing started (${formatDate(settings.startDate)}).`
+    : notApplicableReason(document, context);
   const readiness = reason ? [] : documentIssues(document, context);
   let status: EInvoiceStatus;
   let xml: string | null = null;
@@ -200,7 +203,8 @@ function buildAndStore(
       : pendingSchematron(document.specificationVersion, hash);
     status = schematron.status === "failed" ? "NeedsData" : "Ready";
   }
-  const queue = status === "Ready" && settings.submissionMode === "auto_on_post";
+  // Only posting (or amending) sends by itself: checking an older document again never does.
+  const queue = status === "Ready" && settings.submissionMode === "auto_on_post" && input.reason !== "recheck";
   const documentId = store(sqlite, existing, {
     sourceType: input.sourceType,
     sourceId: input.sourceId,

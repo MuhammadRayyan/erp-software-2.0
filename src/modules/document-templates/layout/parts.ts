@@ -27,8 +27,6 @@ import { PART_FIELDS } from "./part-fields";
 import { PRINT_FIELDS, applyFieldChoices, applyFieldVersion, PRINT_FIELDS_VERSION } from "../print-fields";
 import type { TemplateSettings } from "../template-settings";
 
-export { standardLookFromPage } from "./parts-view";
-
 // ---------------------------------------------------------------------------
 // Part types and their options
 
@@ -1069,7 +1067,8 @@ export const PAGE_PRESETS: PagePreset[] = [
  * Complete: Modern with every print field on (built from the registry, so a
  * field added later is on here too: the bank details, your website, the
  * project column, page numbers…) and both signatures, for checking every
- * document type with everything showing.
+ * document type with everything showing (a delivery note's and goods
+ * receipt's amounts still wait to be ticked, print-fields.ts applyTypeFields).
  */
 function completePreset(): PagePreset {
   const options: PresetOptions = { footer: { arrangement: "two-signatures" } };

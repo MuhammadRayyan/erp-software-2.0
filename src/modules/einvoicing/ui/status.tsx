@@ -19,16 +19,16 @@ export const EINVOICE_STATUS_TONE: Record<EInvoiceStatus, EInvoiceTone> = {
 
 /** Short label for badges, lists and filters. */
 export const EINVOICE_STATUS_LABEL: Record<EInvoiceStatus, string> = {
-  NotApplicable: "Not applicable",
-  NeedsData: "Needs data",
-  Ready: "Ready",
-  Queued: "Queued",
+  NotApplicable: "Not needed",
+  NeedsData: "Needs details",
+  Ready: "Ready to send",
+  Queued: "Sending",
   Submitting: "Sending",
-  Submitted: "Submitted",
-  Accepted: "Accepted",
+  Submitted: "Sent",
+  Accepted: "Delivered",
   Rejected: "Rejected",
-  Failed: "Failed",
-  Held: "Held",
+  Failed: "Not sent yet",
+  Held: "On hold",
 };
 
 /** Headline on the e-invoice tab: what the status means for the user, in plain words. */
@@ -39,7 +39,7 @@ export const EINVOICE_STATUS_HEADLINE: Record<EInvoiceStatus, string> = {
   Queued: "Waiting to be sent",
   Submitting: "Sending…",
   Submitted: "Sent, waiting for confirmation",
-  Accepted: "Accepted",
+  Accepted: "Delivered",
   Rejected: "Rejected",
   Failed: "Could not reach the provider",
   Held: "On hold",

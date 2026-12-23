@@ -2,6 +2,7 @@ import { assertBusinessAdministrator } from "@/core/permissions/mutation-permiss
 import { getBusinessDb } from "@/core/db/business";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { taxSettingsInputSchema, type TaxSettingsInput } from "./tax-settings-input";
+import { checkEInvoicesAgain } from "@/modules/einvoicing/outbox/refresh";
 
 export function getTaxSettings(businessId: string, userId: string) {
   const row = getBusinessDb(businessId, userId).sqlite.prepare(`
@@ -119,5 +120,6 @@ export function updateTaxSettings(
       console.error("[ActivityLog] tax_settings update failed:", e);
     }
   }).immediate();
+  checkEInvoicesAgain(businessId, userId);
 }
 

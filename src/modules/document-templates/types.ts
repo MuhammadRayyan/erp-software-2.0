@@ -52,7 +52,6 @@ export interface DocumentTemplateData {
   references?: Array<{ label: string; value: string }>;
   customerLabel?: string;
   customerName: string;
-  partyHref?: string;
   customerAddress?: string;
   customerTrn?: string;
   customerEmail?: string;
@@ -64,6 +63,8 @@ export interface DocumentTemplateData {
   lines: DocumentTemplateLine[];
   /** Before the discount on the total when there is one. */
   subtotal: string;
+  /** What the subtotal is, where it is not "Subtotal" (a payslip's gross earnings). */
+  subtotalLabel?: string;
   /** Discount on the total (net), e.g. "Discount (10%)", and the taxable amount after it. */
   discountLabel?: string;
   discount?: string;
@@ -109,4 +110,6 @@ export interface DocumentTemplateVariant {
   showTax: boolean;
   /** Whether the type prints where to pay (the bank details block prints nothing elsewhere). */
   showBank: boolean;
+  /** Whether its lines have a quantity, unit and unit price (a settlement or payslip line is an amount only). */
+  showLineDetails: boolean;
 }

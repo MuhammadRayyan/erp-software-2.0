@@ -13,15 +13,15 @@
  * stored against its first revision (`rootColumn`, or the id itself on the
  * first revision), so every revision lists the same files and none is copied.
  */
-import type { ModuleKey } from "@/core/permissions/module-access";
+import type { PermissionScope } from "@/core/permissions/module-access";
 
-export type AttachmentFeatureKey = "sales.attachments" | "purchases.attachments" | "inventory.attachments";
+export type AttachmentFeatureKey = "sales.attachments" | "purchases.attachments" | "inventory.attachments" | "accounting.attachments";
 
 export type AttachmentDocumentDefinition = {
   table: string;
   numberColumn: string;
   /** Module whose view right lists and opens the files, and whose edit right attaches and removes them. */
-  module: ModuleKey;
+  module: PermissionScope;
   /** The account feature that switches the Attachments tab on and off. */
   feature: AttachmentFeatureKey;
   /** Sentence-case name in messages and the activity log ("Attached x to sales quote QT-001"). */
@@ -43,9 +43,10 @@ export const ATTACHMENT_DOCUMENTS = {
   purchase_proforma: { table: "purchase_proformas", numberColumn: "proforma_number", module: "purchases", feature: "purchases.attachments", label: "supplier pro forma", folder: "purchase-proformas" },
   purchase_invoice: { table: "purchase_invoices", numberColumn: "internal_number", module: "purchases", feature: "purchases.attachments", label: "purchase invoice", folder: "purchase-invoices" },
   debit_note: { table: "debit_notes", numberColumn: "debit_note_number", module: "purchases", feature: "purchases.attachments", label: "debit note", folder: "debit-notes" },
-  supplier_payment: { table: "supplier_payments", numberColumn: "payment_number", module: "purchases", feature: "purchases.attachments", label: "supplier payment", folder: "supplier-payments" },
-  delivery_note: { table: "delivery_notes", numberColumn: "delivery_number", module: "inventory", feature: "inventory.attachments", label: "delivery note", folder: "delivery-notes" },
-  goods_receipt: { table: "goods_receipts", numberColumn: "receipt_number", module: "inventory", feature: "inventory.attachments", label: "goods receipt", folder: "goods-receipts" },
+  supplier_payment: { table: "supplier_payments", numberColumn: "payment_number", module: "purchases", feature: "purchases.attachments", label: "payment", folder: "supplier-payments" },
+  delivery_note: { table: "delivery_notes", numberColumn: "delivery_number", module: "delivery-notes", feature: "sales.attachments", label: "delivery note", folder: "delivery-notes" },
+  goods_receipt: { table: "goods_receipts", numberColumn: "receipt_number", module: "goods-receipts", feature: "purchases.attachments", label: "goods receipt", folder: "goods-receipts" },
+  manual_journal: { table: "manual_journals", numberColumn: "journal_number", module: "accounting", feature: "accounting.attachments", label: "journal entry", folder: "manual-journals" },
 } as const satisfies Record<string, AttachmentDocumentDefinition>;
 
 export type AttachmentDocumentType = keyof typeof ATTACHMENT_DOCUMENTS;

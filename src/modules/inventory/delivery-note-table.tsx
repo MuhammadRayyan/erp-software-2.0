@@ -8,9 +8,9 @@ export type DeliveryNoteRow = {
   delivery_number: string;
   customer_name: string;
   date: string;
-  location_code: string;
+  location_code: string | null;
   quantity_micros: number;
-  value_minor: number;
+  linked_to: string;
   document_status: string;
 };
 
@@ -26,9 +26,6 @@ const deliveryNoteTable: StockDocumentTableConfig<DeliveryNoteRow> = {
   partyKey: "customer_name",
   partyLabel: "Customer",
   partyParam: "customerId",
-  valueLabel: "Cost of sales",
-  csvValueLabel: "COGS",
-  totalLabel: "Total cost of sales",
   plural: "delivery notes",
   dateLabel: "Delivery",
   editLabel: "Edit note",
@@ -36,7 +33,6 @@ const deliveryNoteTable: StockDocumentTableConfig<DeliveryNoteRow> = {
 
 export function DeliveryNoteTable(props: {
   businessId: string;
-  currency: string;
   rows: DeliveryNoteRow[];
   serverSnapshot?: ColumnVisibility;
 }) {

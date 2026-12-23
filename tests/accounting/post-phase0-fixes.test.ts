@@ -76,7 +76,7 @@ test("fixes from the production-copy release check", async (t) => {
     const payment = createSupplierPayment(businessId, adminId, { supplierId, purchaseInvoiceId: billId, date: "2026-11-16", bankAccountId: settings.defaultBankAccountId, amount: "105.00" } as never) as { id: string };
     const number = (sqlite.prepare("SELECT payment_number AS n FROM supplier_payments WHERE id = ?").get(payment.id) as { n: string }).n;
     const entry = journal("supplier_payment", payment.id);
-    assert.equal(entry.description, `Supplier Payment ${number}`);
+    assert.equal(entry.description, `Payment ${number}`);
     assert.equal(entry.lines.find((line) => line.account_id === settings.accountsPayableAccountId)!.supplier_id, supplierId);
   });
 

@@ -28,7 +28,7 @@ const { saveCreditNote } = await import("../../src/modules/sales-credit-notes/cr
 const { saveEInvoiceSettings } = await import("../../src/modules/einvoicing/settings-service");
 const { getEInvoiceDocumentBySource, parseValidation, hasLegacyBuyerIdentifier, JOB_SUBMIT, JOB_POLL, JOB_VALIDATE } = await import("../../src/modules/einvoicing/outbox/document-service");
 const { handleSubmitJob, handlePollJob, handleValidateJob } = await import("../../src/modules/einvoicing/outbox/processor");
-const { submitEInvoice, submitAllReadyEInvoices, recheckEInvoice, retryEInvoice, cancelQueuedEInvoice, releaseHeldEInvoice, listEInvoiceRegister, getEInvoicePanel } = await import("../../src/modules/einvoicing/einvoice-service");
+const { submitEInvoice, submitReadyEInvoices, recheckEInvoice, retryEInvoice, cancelQueuedEInvoice, releaseHeldEInvoice, listEInvoiceRegister, getEInvoicePanel } = await import("../../src/modules/einvoicing/einvoice-service");
 const { getSystemSqlite } = await import("../../src/core/db/system");
 const { readBuyerParty } = await import("../../src/modules/einvoicing/mapping/parties");
 const { validatePintAe, pintArtefactsAvailable } = await import("../../src/modules/einvoicing/pint-ae/validator");
@@ -48,6 +48,8 @@ test("E-invoicing: buyer TIN, delivery choice and report-by dates (v79)", async 
   const businessId = seeded.business.id;
   const adminId = seeded.admin.id;
   const { sqlite } = getBusinessDb(businessId, adminId);
+  // What the register shows as Ready: the ids its Send button passes.
+  const readyIds = () => listEInvoiceRegister(businessId, adminId, "Ready").rows.map((row) => row.id);
   const salesAccount = (sqlite.prepare("SELECT default_sales_account_id AS id FROM business_accounting_settings").get() as { id: string }).id;
   const taxCode = (category: string) => (sqlite.prepare("SELECT id FROM tax_codes WHERE vat_category = ? AND direction IN ('sales', 'both') AND is_active = 1 ORDER BY rate_basis_points DESC LIMIT 1").get(category) as { id: string }).id;
   const vat5 = taxCode("standard");
@@ -270,7 +272,7 @@ test("E-invoicing: buyer TIN, delivery choice and report-by dates (v79)", async 
       const legacy = asBuiltBeforeV79(legacyId);
       const normal = invoice(tinCustomer, [{ unitPrice: "22.00" }]);
       const normalBefore = doc(normal);
-      assert.deepEqual(submitAllReadyEInvoices(businessId, adminId), { queued: 1, skipped: 1 });
+      assert.deepEqual(submitReadyEInvoices(businessId, adminId, readyIds()), { queued: 1, skipped: 1 });
       assert.equal(doc(legacyId).status, "Ready");
       assert.match(doc(legacyId).last_error!, GUARD);
       assert.equal(doc(legacyId).payload_hash, legacy.payload_hash);
@@ -281,7 +283,7 @@ test("E-invoicing: buyer TIN, delivery choice and report-by dates (v79)", async 
       assert.equal(doc(normal).canonical_json, normalBefore.canonical_json);
       assert.equal(doc(normal).payload_hash, normalBefore.payload_hash);
       // Again: still skipped, nothing else changes.
-      assert.deepEqual(submitAllReadyEInvoices(businessId, adminId), { queued: 0, skipped: 1 });
+      assert.deepEqual(submitReadyEInvoices(businessId, adminId, readyIds()), { queued: 0, skipped: 1 });
       await drain();
       assert.equal(doc(normal).status, "Accepted");
       assert.deepEqual(sentHashes(legacy.id), []);
@@ -333,9 +335,10 @@ test("E-invoicing: buyer TIN, delivery choice and report-by dates (v79)", async 
         assert.equal(doc(id).status, "Ready");
         assert.deepEqual(sentHashes(legacy.id), []);
         assert.equal(doc(fresh).status, "Accepted");
-        // Check again in automatic mode queues it; the queue sends it with the TIN.
+        // Check again never sends, not even in automatic mode; sending it is asked for, and goes with the TIN.
         recheckEInvoice(businessId, adminId, "sales_invoice", id);
-        assert.equal(doc(id).status, "Queued");
+        assert.equal(doc(id).status, "Ready");
+        submitEInvoice(businessId, adminId, doc(id).id);
         await drain();
         assert.equal(doc(id).status, "Accepted");
         assert.ok(hasTin(doc(id).xml_payload!));
@@ -400,10 +403,7 @@ test("E-invoicing: buyer TIN, delivery choice and report-by dates (v79)", async 
       assert.deepEqual([reset.status, reset.environment, reset.attempt_count], ["Ready", "mock", 0]);
       assert.throws(() => submitEInvoice(businessId, adminId, reset.id), GUARD);
       assert.equal(getEInvoicePanel(businessId, adminId, "sales_invoice", id).document?.legacyBuyerIdentifier, true, "the tab offers Check again instead of Send");
-      const sendable = () => listEInvoiceRegister(businessId, adminId, "all").counts.sendable;
-      const before = sendable();
       recheckEInvoice(businessId, adminId, "sales_invoice", id);
-      assert.equal(sendable(), before + 1, "counted in Send N ready only once checked again");
       assert.equal(getEInvoicePanel(businessId, adminId, "sales_invoice", id).document?.legacyBuyerIdentifier, false);
       await checkAgainAndSend(id, "after the environment change and Check again");
     });
@@ -429,7 +429,7 @@ test("E-invoicing: buyer TIN, delivery choice and report-by dates (v79)", async 
       system.prepare(`UPDATE "user" SET account_status = 'read_only' WHERE id = ?`).run(adminId);
       try {
         assert.throws(() => submitEInvoice(businessId, adminId, legacy.id), /read-only/);
-        assert.throws(() => submitAllReadyEInvoices(businessId, adminId), /read-only/);
+        assert.throws(() => submitReadyEInvoices(businessId, adminId, readyIds()), /read-only/);
       } finally {
         system.prepare(`UPDATE "user" SET account_status = ? WHERE id = ?`).run(status, adminId);
       }

@@ -13,7 +13,7 @@ import { Select } from "@/components/ui/select";
 const SOURCE_OPTIONS = [
   { value: "", label: "All sources" },
   { value: "receipt", label: "Receipts" },
-  { value: "supplier_payment", label: "Supplier payments" },
+  { value: "supplier_payment", label: "Payments" },
   { value: "bank_transaction", label: "Bank transactions" },
   { value: "bank_transfer", label: "Transfers" },
 ];

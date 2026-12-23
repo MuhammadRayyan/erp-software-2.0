@@ -42,8 +42,9 @@ test.describe('Deep Inventory Testing', () => {
     // 3. Goods Receipt (without PO/Invoice)
     await page.getByRole('link', { name: 'Goods receipts', exact: true }).click();
     await page.getByRole('link', { name: 'New Goods Receipt' }).first().click();
+    await page.waitForURL(/goods-receipts\/new/);
     await selectComboboxOption(page, page.getByLabel(/supplier/i).first(), supplier);
-    await selectComboboxOption(page, page.getByLabel(/Line 1 item/i), item);
+    await selectComboboxOption(page, page.getByLabel('Line 1 inventory item'), item);
     await page.getByLabel(/Line 1 quantity/i).fill('10');
     await page.getByRole('button', { name: /post receipt/i }).click();
     await expect(page.getByText('POSTED').first()).toBeVisible();
@@ -61,7 +62,7 @@ test.describe('Deep Inventory Testing', () => {
     await page.goto(`/b/${businessId}/sales/delivery-notes/new`);
     await page.waitForTimeout(2000);
     await selectComboboxOption(page, page.getByLabel(/customer/i).first(), customer);
-    await selectComboboxOption(page, page.getByLabel(/Line 1 item/i), item);
+    await selectComboboxOption(page, page.getByLabel('Line 1 inventory item'), item);
     await page.getByLabel(/Line 1 quantity/i).fill('5');
     await page.getByRole('button', { name: /Post Delivery/i }).click();
     await expect(page.getByText('POSTED').first()).toBeVisible({ timeout: 15000 });

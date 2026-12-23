@@ -1,9 +1,9 @@
 "use client";
 
+import { StockDocumentMenuItem } from "@/modules/inventory/stock-document-menu-item";
 import { useCallback } from "react";
-import { CheckCircle2, FileClock, Truck } from "lucide-react";
+import { CheckCircle2, FileClock } from "lucide-react";
 import Link from "@/components/ui/link";
-import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useActionPermission } from "@/components/permissions-provider";
 import { deleteAction, TradeDocumentViewActions } from "@/components/documents/trade-document-view-actions";
@@ -25,7 +25,7 @@ import { ConvertOrderDialog } from "@/components/documents/convert-order-dialog"
 import type { AmountBreakdown } from "@/modules/documents/engine/order-invoicing-math";
 
 export function SalesOrderViewActions({
-  businessId, orderId, orderNumber, documentStatus, closedByHand, inventoryEnabled, hasDeliverableItems, emailDefaults, invoicing,
+  businessId, orderId, orderNumber, documentStatus, closedByHand, emailDefaults, invoicing,
 }: {
   businessId: string;
   orderId: string;
@@ -33,8 +33,6 @@ export function SalesOrderViewActions({
   documentStatus: SalesOrderStatus;
   /** Completed by hand, not by its invoices covering it: it can be reopened, or cancelled while nothing is made from it. */
   closedByHand: boolean;
-  inventoryEnabled: boolean;
-  hasDeliverableItems: boolean;
   emailDefaults: DocumentEmailDefaults;
   /** Shown only when the order has exactly one invoice; with more, the page lists them. */
   /** Net of VAT, in the order's currency. */
@@ -43,11 +41,9 @@ export function SalesOrderViewActions({
   const canCreate = useActionPermission("create");
   const canEdit = useActionPermission("edit");
   const canApprove = useActionPermission("approve");
-  const canCreateInventory = useActionPermission("create", "inventory");
   const status = documentStatus;
   const b = `/b/${businessId}`;
   // Goods can still be shipped once the order is invoiced in full (completed), while some are left to deliver.
-  const showShip = inventoryEnabled && hasDeliverableItems && (status === "active" || status === "completed") && canCreateInventory;
   const previewInvoice = useCallback(
     (choice: Parameters<typeof previewSalesOrderInvoiceAction>[2]) => previewSalesOrderInvoiceAction(businessId, orderId, choice),
     [businessId, orderId],
@@ -70,6 +66,7 @@ export function SalesOrderViewActions({
       duplicate={() => duplicateSalesOrderAction(businessId, orderId)}
       menuItems={
         <>
+          {(status === "active" || status === "completed") && <StockDocumentMenuItem kind="delivery-note" businessId={businessId} source={{ orderId }} />}
           {/* A pro forma asks for an advance on the order before the tax invoice. */}
           {(status === "draft" || status === "active" || status === "completed") && canCreate && (
             <DropdownMenuItem permission="create" asChild>
@@ -110,18 +107,9 @@ export function SalesOrderViewActions({
         success: "New order revision created",
       } : undefined}
       makeCurrent={status === "superseded" && canEdit && canApprove ? () => makeSalesOrderRevisionCurrentAction(businessId, orderId) : undefined}
-      extraButtons={showShip || ((status === "active" || status === "completed") && canCreate) ? (
-        <>
-          {showShip && (
-            <Button press permission="create" permissionModule="inventory" asChild variant="secondary">
-              <Link href={`${b}/sales/delivery-notes/new?orderId=${orderId}`}>
-                <Truck className="size-4" /> Ship goods
-              </Link>
-            </Button>
-          )}
-          {/* An order can take invoices while active and, above its amount, once completed (as in Manager). */}
-          {(status === "active" || status === "completed") && canCreate && <ConvertOrderDialog currencyCode={invoicing.currencyCode} minorUnit={invoicing.minorUnit} amountsIncludeTax={invoicing.amountsIncludeTax} amounts={invoicing.amounts} preview={previewInvoice} create={createInvoice} successMessage="Sales invoice created" />}
-        </>
+      // An order can take invoices while active and, above its amount, once completed (as in Manager).
+      extraButtons={(status === "active" || status === "completed") && canCreate ? (
+        <ConvertOrderDialog currencyCode={invoicing.currencyCode} minorUnit={invoicing.minorUnit} amountsIncludeTax={invoicing.amountsIncludeTax} amounts={invoicing.amounts} preview={previewInvoice} create={createInvoice} successMessage="Sales invoice created" />
       ) : undefined}
     />
   );

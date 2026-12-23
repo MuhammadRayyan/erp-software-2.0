@@ -166,7 +166,7 @@ test("timeouts and aborts terminate the worker", async () => {
   await assert.rejects(pending, /abort/i);
 });
 
-test("workers stub the server-only marker package (with and without the react-server condition)", async () => {
+test("workers stub the server-only marker package", async () => {
   const probe = path.resolve("tests/support/server-only-probe.worker.ts");
   for (const entry of ["migration.worker", "document-pdf.worker"] as const) {
     const { execArgv } = resolveWorkerEntry(entry);

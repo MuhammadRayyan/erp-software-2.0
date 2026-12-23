@@ -7,6 +7,7 @@ import {
   getBusinessAccess,
   hasActionPermission,
   type ModuleKey,
+  type PermissionScope,
   type ActionKey,
   type BusinessAccess,
 } from "./permissions";
@@ -15,7 +16,7 @@ import { users } from "@/core/db/system-schema";
 import { assertMutationPermission, assertSavePermission } from "./mutation-permissions";
 import type { AccountFeatureKey } from "./account-features";
 
-export async function requireModule(businessId: string, module: ModuleKey) {
+export async function requireModule(businessId: string, module: PermissionScope) {
   const user = await requireUser();
   const access = getBusinessAccess(businessId, user.id);
   if (!access) redirect("/businesses");
@@ -56,36 +57,36 @@ export async function requireAccountFeature(businessId: string, feature: Account
  */
 export async function requirePermission(
   businessId: string,
-  module: ModuleKey,
+  module: PermissionScope,
   action: ActionKey
 ): Promise<{ user: { id: string; name: string; email: string; isSuperAdmin?: boolean }; access: BusinessAccess }>;
 export async function requirePermission(
   businessId: string,
   userId: string,
-  module: ModuleKey,
+  module: PermissionScope,
   action: ActionKey
 ): Promise<{ user: { id: string; name: string; email: string; isSuperAdmin?: boolean }; access: BusinessAccess }>;
 export async function requirePermission(
   businessId: string,
-  arg2: string | ModuleKey,
-  arg3: ModuleKey | ActionKey,
+  arg2: string | PermissionScope,
+  arg3: PermissionScope | ActionKey,
   arg4?: ActionKey
 ): Promise<{ user: { id: string; name: string; email: string; isSuperAdmin?: boolean }; access: BusinessAccess }> {
   let userId: string;
-  let targetModule: ModuleKey;
+  let targetModule: PermissionScope;
   let action: ActionKey;
   let currentUser: { id: string; name: string; email: string; isSuperAdmin?: boolean } | null = null;
 
   if (typeof arg4 === "string") {
     // Signature: requirePermission(businessId, userId, module, action)
     userId = arg2 as string;
-    targetModule = arg3 as ModuleKey;
+    targetModule = arg3 as PermissionScope;
     action = arg4;
   } else {
     // Signature: requirePermission(businessId, module, action)
     currentUser = await requireUser();
     userId = currentUser.id;
-    targetModule = arg2 as ModuleKey;
+    targetModule = arg2 as PermissionScope;
     action = arg3 as ActionKey;
   }
 
@@ -119,19 +120,19 @@ export async function requirePermission(
   return { user: currentUser, access };
 }
 
-export async function requireSavePermission(businessId: string, module: ModuleKey, id?: string | null, intent = "draft") {
+export async function requireSavePermission(businessId: string, module: PermissionScope, id?: string | null, intent = "draft") {
   const user = await requireUser();
   assertSavePermission(businessId, user.id, module, id, intent);
   return { user, access: getBusinessAccess(businessId, user.id)! };
 }
 
-export async function requireMutationPermission(businessId: string, module: ModuleKey, ...actions: ActionKey[]) {
+export async function requireMutationPermission(businessId: string, module: PermissionScope, ...actions: ActionKey[]) {
   const user = await requireUser();
   assertMutationPermission(businessId, user.id, module, ...actions);
   return { user, access: getBusinessAccess(businessId, user.id)! };
 }
 
-export async function requireInputSavePermission(businessId: string, module: ModuleKey, input: unknown) {
+export async function requireInputSavePermission(businessId: string, module: PermissionScope, input: unknown) {
   const record = input && typeof input === "object" ? input as Record<string, unknown> : {};
   return requireSavePermission(businessId, module, typeof record.id === "string" ? record.id : undefined, record.autoPost === true ? "post" : "draft");
 }

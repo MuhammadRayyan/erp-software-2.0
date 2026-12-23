@@ -42,9 +42,9 @@ export function saveInventoryLocation(businessId: string, userId: string, input:
   sqlite.transaction(() => {
     if (data.isDefault) sqlite.prepare("UPDATE inventory_locations SET is_default = 0, updated_at = ?").run(now);
     if (locationId) {
-      const current = sqlite.prepare("SELECT is_default FROM inventory_locations WHERE id = ?").get(locationId) as { is_default: number } | undefined;
+      const current = sqlite.prepare("SELECT name, is_default FROM inventory_locations WHERE id = ?").get(locationId) as { name: string; is_default: number } | undefined;
       if (!current) throw new Error("Inventory location not found.");
-      if (current.is_default && (!data.isDefault || !data.isActive)) throw new Error("Choose another default location before changing Main Warehouse.");
+      if (current.is_default && (!data.isDefault || !data.isActive)) throw new Error(`${current.name} is the default location. Make another location the default first.`);
       sqlite.prepare("UPDATE inventory_locations SET code = ?, name = ?, address = ?, is_default = ?, is_active = ?, updated_at = ? WHERE id = ?")
         .run(data.code, data.name, data.address || null, data.isDefault ? 1 : 0, data.isActive ? 1 : 0, now, locationId);
     } else {

@@ -59,8 +59,8 @@ const supplierPaymentDocument: SettlementDocumentDefinition<SupplierPaymentInput
   module: "purchases",
   entityType: "supplier_payment",
   partyKey: "supplierId",
-  recordNoun: "supplier payment",
-  draftNoun: "supplier payment",
+  recordNoun: "payment",
+  draftNoun: "payment",
   fallbackNumber: "Payment",
   parseInput: (input) => {
     const data = supplierPaymentInputSchema.parse(input);
@@ -209,7 +209,7 @@ export function getSupplierPayment(
   if (!payment) return null;
   const allocations = sqlite.prepare(`
     SELECT spa.id, spa.amount_minor, spa.base_carrying_amount_released,
-      pi.id AS invoice_id, pi.internal_number,
+      pi.id AS invoice_id, pi.internal_number, pi.supplier_invoice_number,
       -- The bill's subject, else the one on the purchase order it came from (as receipts do).
       COALESCE(NULLIF(pi.subject, ''), NULLIF(po.subject, '')) AS invoice_subject
     FROM supplier_payment_allocations spa
@@ -223,6 +223,7 @@ export function getSupplierPayment(
     base_carrying_amount_released: number;
     invoice_id: string;
     internal_number: string;
+    supplier_invoice_number: string;
     invoice_subject: string | null;
   }[];
   const journals = sqlite.prepare(`

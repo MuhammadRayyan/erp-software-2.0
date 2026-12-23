@@ -6,6 +6,7 @@ import { hashPassword } from "better-auth/crypto";
 import { getBusinessPaths } from "@/core/db/paths";
 import { closeBusinessConnection, openBusinessDatabase } from "@/core/db/business";
 import { getSystemDb, getSystemSqlite } from "@/core/db/system";
+import { removeRestorePointFiles } from "@/core/businesses/restore-point-service";
 import {
   authAccounts,
   businesses,
@@ -148,6 +149,8 @@ export type AdminBusinessSummaryRow = {
   lastOpenedAt: string | null;
   /** When its owner deleted it (status 'trash'); kept for restore. */
   deletedAt: string | null;
+  /** Closed to everyone: being restored, or its data file is damaged. */
+  maintenanceReason: string | null;
   admins: { name: string; email: string }[];
   storageFormatted: string;
   storageBytes: number;
@@ -377,6 +380,7 @@ function buildBusinessSummaryRows(
       createdAt: b.createdAt,
       lastOpenedAt: b.lastOpenedAt,
       deletedAt: b.status === "trash" ? b.deletedAt : null,
+      maintenanceReason: b.maintenanceReason,
       admins,
       storageFormatted: formatBytes(storageBytes),
       storageBytes,
@@ -518,6 +522,7 @@ export type TenantDetails = {
     storageBytes: number;
   }[];
   subUsers: {
+    membershipId: string;
     userId: string;
     name: string;
     email: string;
@@ -577,6 +582,7 @@ export function getTenantDetails(tenantUserId: string): TenantDetails | null {
       const u = userMap.get(m.userId);
       if (u) {
         subUsers.push({
+          membershipId: m.id,
           userId: u.id,
           name: u.name,
           email: u.email,
@@ -1245,6 +1251,7 @@ export function purgeDeletedBusiness(businessId: string, confirmName: string, su
   }).immediate();
   closeBusinessConnection(business.directoryKey);
   rmSync(getBusinessPaths(business.directoryKey).directory, { recursive: true, force: true });
+  removeRestorePointFiles(business.directoryKey);
 }
 
 // ------------------------------------------------------------------ read-only accounts (system v12)

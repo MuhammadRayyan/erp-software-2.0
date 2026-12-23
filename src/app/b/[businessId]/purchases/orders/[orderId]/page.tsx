@@ -91,7 +91,6 @@ export default async function PurchaseOrderViewPage({
       key: "receipt",
       label: "Goods receipt",
       kind: "receipt",
-      inventoryEnabled: access.modules.includes("inventory"),
       surplusMicros: record.fulfilment.surplusMicros,
       documents: record.fulfilment.documents.map((receipt) => ({ id: receipt.id, number: receipt.number, href: `/b/${businessId}/purchases/goods-receipts/${receipt.id}`, status: receipt.status })),
     }),
@@ -153,8 +152,6 @@ export default async function PurchaseOrderViewPage({
           orderNumber={order.orderNumber}
           status={order.status}
           closedByHand={order.status === "closed" && !order.closedByInvoicing}
-          inventoryEnabled={access.modules.includes("inventory")}
-          hasReceivableItems={lines.some((line) => Boolean(line.itemId) && line.remainingMicros > 0)}
           emailDefaults={emailDefaults}
           invoicing={{ currencyCode: currency, minorUnit: record.currencyMinorUnit, amountsIncludeTax: Boolean(order.amountsIncludeTax), amounts: invoicing.amounts, hasInvoices: record.relatedInvoices.some((invoice) => invoice.payment_status !== "debited") }}
         />

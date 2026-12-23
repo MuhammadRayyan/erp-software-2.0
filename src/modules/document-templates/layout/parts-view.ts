@@ -10,11 +10,9 @@
  * user added (in Advanced) stay where they are. When no preset matches,
  * the picture reads "Custom" (null).
  */
-import { hideBlock, layoutItems, parseLayout, showBlock, type LayoutItem } from "./layout-html";
+import { hideBlock, layoutItems, showBlock, type LayoutItem } from "./layout-html";
 import { BLOCK_SPECS, targetTypes, type BlockTarget } from "./part-fields";
-import { PART_SLOTS, childIds, isHidden, isPartType, isZonePart, itemId, normalizeTemplateSettings, pageIds, partProps, replaceBlockAt, walkBlocks, zonesOf, type BlockPath, type ZoneName, type ZonePartType } from "./parts";
-import type { TemplateSettings } from "../template-settings";
-import { fieldStates } from "../print-fields";
+import { PART_SLOTS, childIds, isHidden, isPartType, isZonePart, itemId, pageIds, partProps, replaceBlockAt, walkBlocks, zonesOf, type BlockPath, type ZoneName, type ZonePartType } from "./parts";
 
 type Props = Record<string, unknown>;
 type Page = LayoutItem[];
@@ -503,79 +501,3 @@ export function handOverHiddenParts(before: Page, after: Page): Page {
 export const onPageShown = (stored: unknown) => stored === true;
 /** ...and what a choice stores (Show removes the flag instead of storing false). */
 export const onPageStored = (hide: unknown) => (hide === true ? true : undefined);
-
-// ---------------------------------------------------------------------------
-// The flat settings the fixed Standard layout reads
-
-const str = (value: unknown) => (typeof value === "string" ? value : "");
-
-/**
- * The flat settings the fixed Standard layout reads (receipts, supplier
- * payments, payslips and statements, which have no page of their own),
- * read from the template's page through this view: what the header,
- * customer, line items, bank, notes, terms and footer show, and the
- * letterhead the page prints with. Custom HTML templates are returned as
- * they are.
- */
-export function standardLookFromPage(settings: TemplateSettings): TemplateSettings {
-  const normal = normalizeTemplateSettings(settings);
-  if (normal.templateType !== "layout") return normal;
-  const content = layoutItems(parseLayout(normal.layout).content);
-  const visiblePart = (type: string) => content.find((item) => item.type === type && !isHidden(item)) ?? null;
-  const shownBlock = (part: LayoutItem | null, target: string) => {
-    const found = partBlock(part, target);
-    return found && !isHidden(found) ? found.props : null;
-  };
-  const header = visiblePart("HeaderPart");
-  const footer = visiblePart("FooterPart");
-  const logoSpot = locate(header, "Logo");
-  const logo = logoSpot && !isHidden(logoSpot.block) ? logoSpot : null;
-  const company = shownBlock(header, "CompanyDetails");
-  // What prints, as the print fields read it (your details box beside the customer included, with its own switches).
-  const fields = fieldStates(normal, null);
-  const printsField = (key: string, fallback: boolean) => (fields[key]?.available ? fields[key].on : fallback);
-  const own = partBlock(footer, "Signature")?.props ?? null;
-  const ownShown = shownBlock(footer, "Signature");
-  const customer = shownBlock(footer, "Signature:customer");
-  const text = shownBlock(footer, "Text");
-  const mode = normal.letterheadMode;
-  const logoZone = logo?.zone === "center" || logo?.zone === "right" ? logo.zone : logo?.zone === "below" ? "center" : "left";
-  const logoSize = logo?.block.props.size;
-  return {
-    ...normal,
-    templateType: "modern",
-    design: null,
-    letterheadMode: mode,
-    headerImageUrl: mode === "images" ? (normal.headerImageUrl ?? null) : null,
-    footerImageUrl: mode === "images" ? (normal.footerImageUrl ?? null) : null,
-    letterheadBackgroundUrl: mode === "background" ? (normal.letterheadBackgroundUrl ?? null) : null,
-    // A header with no logo and your details hidden is what the Standard layout's "hide header" draws.
-    hideDigitalHeader: mode === "preprinted" || header === null || (!logo && !company),
-    hideDigitalFooter: mode === "preprinted" || footer === null,
-    showPageNumbers: normal.showPageNumbers === true,
-    // The Standard layout has no "no logo", no logo below and no extra-large logo.
-    logoPosition: logoZone,
-    logoSize: logoSize === "small" || logoSize === "large" ? logoSize : logoSize === "xlarge" ? "large" : "medium",
-    showCompanyAddress: printsField("company.address", false),
-    showCompanyTrn: printsField("company.trn", false),
-    headerText: company ? str(company.tagline) : "",
-    showCustomerTrn: printsField("party.trn", false),
-    showCustomFields: printsField("party.custom-fields", false),
-    showTaxColumn: printsField("lines.vat", true),
-    showDiscountColumn: printsField("lines.discount", true),
-    showProjectColumn: printsField("lines.project", false),
-    showPaymentInstructions: printsField("body.bank", false),
-    showNotes: printsField("body.notes", false),
-    showPaymentTerms: printsField("body.terms", false),
-    showReferences: printsField("details.references", true),
-    showForeign: printsField("totals.foreign", true),
-    footerText: text ? str(text.text) : "",
-    showSignatureBlock: footer !== null && (ownShown !== null || customer !== null),
-    signatureLayout: ownShown && customer ? "dual" : "single",
-    signatureLabel: str(own?.label) || normal.signatureLabel || "Authorized Signatory",
-    // The page's second signature is the customer's: a label, never the company's image.
-    secondarySignatureLabel: str(partBlock(footer, "Signature:customer")?.props.label) || normal.secondarySignatureLabel,
-    secondarySignatureImageUrl: null,
-    signatureImageUrl: own?.showImage === false ? null : normal.signatureImageUrl,
-  };
-}

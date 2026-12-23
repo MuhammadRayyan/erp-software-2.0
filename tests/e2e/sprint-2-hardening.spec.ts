@@ -89,9 +89,9 @@ test.describe("Sprint 2 browser verification", () => {
 
     // 5. Supplier Payments DataTable toolbar, search, status & URL sync
     await page.goto(`/b/${f.businessId}/purchases/payments`);
-    await expect(page.getByRole("heading", { name: "Supplier payments", exact: true })).toBeVisible();
-    await expect(page.getByPlaceholder("Search supplier payments…")).toBeVisible();
-    await expect(page.getByLabel("Filter supplier payments")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Payments", exact: true })).toBeVisible();
+    await expect(page.getByPlaceholder("Search payments…")).toBeVisible();
+    await expect(page.getByLabel("Filter payments")).toBeVisible();
     await expect(page.getByLabel("Payment date from")).toBeVisible();
 
     expect(errors).toEqual([]);

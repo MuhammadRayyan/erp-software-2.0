@@ -4,7 +4,7 @@ import { deleteDeliveryNoteAction, voidDeliveryNoteAction } from "./delivery-not
 import type { InventoryDocumentStatus } from "./inventory-document";
 import { StockDocumentViewActions } from "./stock-document-actions-ui";
 
-export function DeliveryNoteViewActions({ businessId, deliveryId, number, status }: { businessId: string; deliveryId: string; number: string; status: InventoryDocumentStatus; journalId?: string | null }) {
+export function DeliveryNoteViewActions({ businessId, deliveryId, number, status }: { businessId: string; deliveryId: string; number: string; status: InventoryDocumentStatus }) {
   return (
     <StockDocumentViewActions
       number={number}
@@ -17,7 +17,7 @@ export function DeliveryNoteViewActions({ businessId, deliveryId, number, status
       text={{
         deleted: "Draft delivery note deleted",
         voided: "Delivery note voided",
-        voidDescription: "Stock will return and the cost of sales journal will be reversed.",
+        voidDescription: "Any stock it moved returns and its journal is reversed.",
         voidButton: "Void delivery",
       }}
     />

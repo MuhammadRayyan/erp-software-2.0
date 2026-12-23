@@ -1,5 +1,5 @@
 import { assertActiveUser } from "@/core/auth/active-user";
-import { assertBusinessAdministratorDownload } from "@/core/permissions/mutation-permissions";
+import { assertBackupDownload } from "@/core/permissions/mutation-permissions";
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -15,7 +15,7 @@ import { enforceReferenceSchemaObjects } from "@/core/db/schema-objects";
 import { businesses, users } from "@/core/db/system-schema";
 import { getSystemDb } from "@/core/db/system";
 import { runInWorker } from "@/core/workers/run-in-worker";
-import { assertBusinessQuota, getBusinessForUser, insertBusinessWithQuota } from "./business-service";
+import { assertBusinessQuota, getBusinessForUser, insertBusinessWithQuota, listBusinessesForUser } from "./business-service";
 import { findBusinessTableDrift } from "./backup-schema";
 import { recordAuditEvent } from "@/core/admin/audit-service";
 import { sanitizeRestoredEInvoicing } from "@/modules/einvoicing/restore-sanitizer";
@@ -134,9 +134,9 @@ export async function createBusinessBackupStream(
   options?: { ip?: string | null },
 ): Promise<{ stream: ReadableStream<Uint8Array>; filename: string }> {
   // A download, so a read-only account (trial ended) can still take its data out.
-  assertBusinessAdministratorDownload(businessId, userId);
+  assertBackupDownload(businessId, userId);
   const access = getBusinessForUser(businessId, userId);
-  if (!access || access.membership.role !== "administrator") throw new Error("BUSINESS_ACCESS_DENIED");
+  if (!access) throw new Error("BUSINESS_ACCESS_DENIED");
   const context = getBusinessDb(businessId, userId);
   // A backup is the whole business leaving the system: recorded before any byte
   // is produced, and no record means no download.
@@ -149,7 +149,7 @@ export async function createBusinessBackupStream(
     ip: options?.ip,
     metadata: { businessName: access.business.name },
   });
-  return streamBusinessBackup(access.business, context.paths, signal);
+  return streamBusinessCopy(access.business, context.paths, signal);
 }
 
 /**
@@ -178,10 +178,10 @@ export async function createBusinessBackupStreamForPlatformAdmin(
     ip: options?.ip,
     metadata: { businessName: business.name, ...(business.status === "trash" ? { deleted: true } : {}), ...(business.archived ? { archived: true } : {}) },
   });
-  return streamBusinessBackup(business, context.paths, signal);
+  return streamBusinessCopy(business, context.paths, signal);
 }
 
-async function streamBusinessBackup(
+export async function streamBusinessCopy(
   business: { name: string; country: string; currency: string; financialYearStartMonth: number },
   paths: { directory: string; database: string; attachments: string },
   signal?: AbortSignal,
@@ -268,10 +268,8 @@ export async function importBusinessBackup(buffer: ArrayBuffer | Buffer, userId:
   assertActiveUser(userId);
   // Fail fast; the authoritative check runs again in the insert transaction.
   assertBusinessQuota(userId);
-  const MAX_BACKUP_BYTES = 50 * 1024 * 1024;
-  if (buffer.byteLength > MAX_BACKUP_BYTES) {
-    throw new Error("Backup file exceeds maximum allowed size of 50 MB.");
-  }
+  // The same limit as what a backup may hold, so every backup that can be downloaded can be restored.
+  if (buffer.byteLength > BACKUP_ZIP_LIMITS.maxTotalBytes) throw new Error("This backup is larger than 1 GB and can't be imported here.");
 
   // Parse only the central directory; entries are inflated below through
   // size-limited, CRC-checked streams so a decompression bomb cannot exhaust
@@ -356,7 +354,7 @@ export async function importBusinessBackup(buffer: ArrayBuffer | Buffer, userId:
     // log (which filters by business id) shows what happened before the backup.
     context.sqlite.prepare("UPDATE activity_logs SET business_id = ?").run(id);
     context.sqlite.prepare("UPDATE activity_log_settings SET business_id = ?").run(id);
-    const einvoicing = sanitizeRestoredEInvoicing(context.sqlite, id);
+    const einvoicing = sanitizeRestoredEInvoicing(context.sqlite, id, new Set(listBusinessesForUser(userId, true, { isolateForSuperAdmin: true }).map((entry) => entry.business.id)));
     // A stored mail password never moves to another business: it was sealed for
     // the original one (or, if older, could be another tenant's). Email is
     // switched off until the password is entered again.

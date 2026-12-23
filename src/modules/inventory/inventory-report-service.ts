@@ -1,6 +1,7 @@
 import type Database from "better-sqlite3";
 import { getBusinessDb } from "@/core/db/business";
 import { outstandingLines, PURCHASE_FULFILMENT, SALES_FULFILMENT, type FulfilmentSide, type OutstandingLine } from "@/modules/documents/engine/order-fulfilment";
+import { STOCK_TRANSFER_SOURCE } from "./inventory-format";
 import { averageUnitCostMicros } from "./inventory-valuation";
 import { validIsoDate } from "@/core/dates";
 
@@ -43,7 +44,9 @@ export function getInventoryMovementReport(businessId: string, userId: string, f
   const outerValues: string[] = [];
   const dateFrom = validIsoDate(filters.dateFrom);
   if (dateFrom) { outerConditions.push("movement.date >= ?"); outerValues.push(dateFrom); }
-  if (filters.movementType) { outerConditions.push("movement.movement_type = ?"); outerValues.push(filters.movementType); }
+  // A transfer is stored as an adjustment out and in; it is a type of its own here.
+  if (filters.movementType === STOCK_TRANSFER_SOURCE) { outerConditions.push("movement.source_type = ?"); outerValues.push(STOCK_TRANSFER_SOURCE); }
+  else if (filters.movementType) { outerConditions.push("movement.movement_type = ? AND movement.source_type <> ?"); outerValues.push(filters.movementType, STOCK_TRANSFER_SOURCE); }
   if (filters.projectId) { outerConditions.push("movement.project_id = ?"); outerValues.push(filters.projectId); }
   return sqlite.prepare(`
     SELECT movement.* FROM (

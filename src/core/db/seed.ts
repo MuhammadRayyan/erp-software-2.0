@@ -350,8 +350,8 @@ export async function seedDemoData() {
   ensurePurchaseInvoice("DEMO-PROJECT-PI", atlasId, "post", "6500.00", vatPurchases.id, projectOrderId, dubaiProjectId);
 
   const paymentExists = (reference: string) => Boolean(context.sqlite.prepare("SELECT 1 FROM supplier_payments WHERE reference = ? LIMIT 1").get(reference));
-  if (!paymentExists("DEMO-SUPPLIER-PARTIAL")) createSupplierPayment(business.id, admin.id, { supplierId: atlasId, purchaseInvoiceId: partialPurchaseId, date: isoOffset(0), bankAccountId: settings.defaultBankAccountId, amount: "400.00", reference: "DEMO-SUPPLIER-PARTIAL", description: "Partial supplier payment" });
-  if (!paymentExists("DEMO-SUPPLIER-PAID")) createSupplierPayment(business.id, admin.id, { supplierId: gulfId, purchaseInvoiceId: paidPurchaseId, date: isoOffset(0), bankAccountId: settings.defaultBankAccountId, amount: "2000.00", reference: "DEMO-SUPPLIER-PAID", description: "Supplier payment in full" });
+  if (!paymentExists("DEMO-SUPPLIER-PARTIAL")) createSupplierPayment(business.id, admin.id, { supplierId: atlasId, purchaseInvoiceId: partialPurchaseId, date: isoOffset(0), bankAccountId: settings.defaultBankAccountId, amount: "400.00", reference: "DEMO-SUPPLIER-PARTIAL", description: "Partial payment" });
+  if (!paymentExists("DEMO-SUPPLIER-PAID")) createSupplierPayment(business.id, admin.id, { supplierId: gulfId, purchaseInvoiceId: paidPurchaseId, date: isoOffset(0), bankAccountId: settings.defaultBankAccountId, amount: "2000.00", reference: "DEMO-SUPPLIER-PAID", description: "Payment in full" });
 
   if (!listCreditNotes(business.id, admin.id).some((note) => note.reference === "DEMO-CREDIT")) {
     saveCreditNote(business.id, admin.id, { customerId: emberlineId, sourceInvoiceId: partialInvoiceId, date: isoOffset(0), reference: "DEMO-CREDIT", reason: "Service allowance", lines: [{ description: "Service allowance", quantity: "1", unitPrice: "100.00", salesAccountId: settings.defaultSalesAccountId, taxCodeId: vatSales.id }] }, "post");

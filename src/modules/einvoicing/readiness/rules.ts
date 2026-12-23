@@ -159,13 +159,8 @@ export function lineIssues(line: Pick<CanonicalLine, "id" | "unitCode" | "unitLa
   if ((type === "G" || type === "B") && blank(line.item.hsCode)) {
     found.push(issue("LINE_HS_CODE", `${at}.item.hsCode`, `${lineLabel}: goods need an HS code on the item.`, type === "G" ? ["ibr-184-ae"] : ["ibr-186-ae"], itemFix));
   }
-  // Optional since 1.0.5 (ibr-185-ae removed, ibr-186-ae no longer requires it); the code is still sent when the item has one.
-  if ((type === "S" || type === "B") && blank(line.item.serviceAccountingCode)) {
-    found.push(issue("LINE_SERVICE_CODE", `${at}.item.serviceAccountingCode`, `${lineLabel}: no service accounting code (SAC) on the item (optional).`, ["btae-17"], itemFix, "warning"));
-  }
-  if (!line.item.itemId) {
-    found.push(issue("LINE_ITEM_TYPE", `${at}.item.type`, `${lineLabel} has no item, so its type (goods or services) is not reported.`, ["btae-13"], { target: "document" }, "warning"));
-  }
+  // Not mentioned: a service without an accounting code (optional since 1.0.5) and a line without an item
+  // (its goods/services type is optional) are both complete as they are.
   if (line.vat.category === "S" && line.vat.rate !== null && !new Decimal(line.vat.rate).eq(5)) {
     found.push(issue("LINE_STANDARD_RATE", `${at}.vat.rate`, `${lineLabel}: the standard VAT rate must be 5%.`, ["ibr-190-ae"], { target: "tax-code" }));
   }

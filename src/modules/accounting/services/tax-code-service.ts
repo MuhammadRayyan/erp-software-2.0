@@ -6,6 +6,7 @@ import { getBusinessDb } from "@/core/db/business";
 import { accounts, taxCodes } from "@/core/db/business-schema";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { taxCodeInputSchema, type TaxCodeInput } from "../tax-code-input";
+import { checkEInvoicesAgain } from "@/modules/einvoicing/outbox/refresh";
 
 function rateToBasisPoints(rate: string) {
   const [whole, fraction = ""] = rate.split(".");
@@ -146,6 +147,13 @@ export function updateTaxCode(
   const context = getBusinessDb(businessId, userId);
   const current = context.db.select().from(taxCodes).where(eq(taxCodes.id, taxCodeId)).get();
   if (!current) throw new Error("Tax code not found.");
+  // Posted documents recalculate from the code when they are credited or corrected: a new rate means a new code.
+  if (
+    (current.rateBasisPoints !== rateBasisPoints || current.vatCategory !== data.vatCategory) &&
+    context.sqlite.prepare("SELECT 1 FROM tax_entries WHERE tax_code_id = ? LIMIT 1").get(taxCodeId)
+  ) {
+    throw new Error(`"${current.name}" is used on posted documents, so its rate and VAT category can't change. Add a new tax code and deactivate this one.`);
+  }
   context.db
     .update(taxCodes)
     .set({
@@ -180,6 +188,7 @@ export function updateTaxCode(
     direction: current.direction,
     isActive: current.isActive,
   });
+  checkEInvoicesAgain(businessId, userId);
 }
 
 // Push the is_active filter to SQL instead of JS to avoid a full table scan.

@@ -130,8 +130,7 @@ function acquireSlot(signal?: AbortSignal): Promise<() => void> {
 const DEFAULT_ENTRY_CONDITIONS: Record<WorkerEntryName, string[]> = {
   // Server-only code paths; `react-server` mirrors how Next resolves route handlers.
   "migration.worker": ["react-server"],
-  // @react-pdf/renderer needs the full (non react-server) React build.
-  "document-pdf.worker": [],
+  "document-pdf.worker": ["react-server"],
   "einvoice.worker": ["react-server"],
 };
 

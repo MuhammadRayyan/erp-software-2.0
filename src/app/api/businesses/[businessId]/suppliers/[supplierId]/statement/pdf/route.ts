@@ -9,7 +9,7 @@ import { getBusinessProfile } from "@/modules/business-profile/business-profile-
 import { getSupplier } from "@/modules/suppliers/supplier-service";
 import { getSupplierStatement, getSupplierAging } from "@/modules/reports/supplier-statement-service";
 import { statementAgings, statementCompanyName, statementPdfFigures, statementTotalsByCurrency } from "@/modules/reports/statement-summary";
-import type { StatementTemplateData } from "@/modules/document-templates/react-pdf/statement-template";
+import type { StatementTemplateData } from "@/modules/document-templates/layout/statement-page";
 
 export const runtime = "nodejs";
 
@@ -56,12 +56,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ busi
       partyName: supplier.name,
       partyLabel: "Supplier",
       title: "SUPPLIER STATEMENT OF ACCOUNT",
-      balanceLabel: "Payable balance:",
+      balanceLabel: "Payable balance",
       partyAddress: formatPartyAddress(supplier) || undefined,
       partyTrn: supplier.trn || undefined,
       statementDate: formatDate(asOfDate),
-      fromDate: from ? formatDate(from) : undefined,
-      toDate: to ? formatDate(to) : undefined,
       periodLabel,
       lines: rows.map((row) => ({
         date: formatDate(row.date),

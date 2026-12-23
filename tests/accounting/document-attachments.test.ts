@@ -57,6 +57,7 @@ const { migrateAttachmentsToRevisionFamilies } = await import("../../src/core/db
 const UploadRoute = await import("../../src/app/api/businesses/[businessId]/documents/[documentType]/[documentId]/attachments/route");
 const FileRoute = await import("../../src/app/api/businesses/[businessId]/documents/[documentType]/[documentId]/attachments/[attachmentId]/route");
 const OldFileRoute = await import("../../src/app/api/businesses/[businessId]/purchase-invoices/[invoiceId]/attachments/[attachmentId]/route");
+const { deleteManualJournal, saveManualJournal } = await import("../../src/modules/accounting/services/manual-journal-service");
 const { getBusinessTodayIso } = await import("../../src/core/format");
 
 type DocType = keyof typeof ATTACHMENT_DOCUMENTS;
@@ -75,7 +76,7 @@ const superAdmin = `root-${randomUUID().slice(0, 8)}`;
 }
 const viewer = await M.createAndAddBusinessUser(b, owner, {
   name: "Viewer", email: "viewer@attachments.test", password: "password123", role: "standard",
-  capabilities: { sales: ["view"], purchases: ["view"], inventory: ["view"] },
+  capabilities: { sales: ["view"], purchases: ["view"], inventory: ["view"], accounting: ["view"] },
 });
 const salesOnly = await M.createAndAddBusinessUser(b, owner, {
   name: "Sales clerk", email: "sales@attachments.test", password: "password123", role: "standard",
@@ -126,6 +127,7 @@ const make = {
     customerId, salesInvoiceId: "", salesOrderId: "", date: today, locationId: location, reference: "", projectId: "", notes: "",
     lines: [{ itemId: item.id, description: item.name, quantity: "1", projectId: "", salesInvoiceLineId: "" }],
   } as never, "draft")),
+  manual_journal: () => saveManualJournal(b, owner, { date: today, lines: [{ accountId: expense, debit: "10" }, { accountId: "acct-equity-3000", credit: "10" }] }, "draft"),
   goods_receipt: () => id(saveGoodsReceipt(b, owner, {
     supplierId, purchaseOrderId: "", purchaseInvoiceId: "", date: today, locationId: location, reference: "", projectId: "", notes: "",
     lines: [{ itemId: item.id, description: item.name, quantity: "1", unitCost: "2.00", projectId: "", purchaseOrderLineId: "", purchaseInvoiceLineId: "" }],
@@ -163,7 +165,9 @@ test("every attachable type is in the schema's list, and the URL form maps back"
     const target = ATTACHMENT_DOCUMENTS[type];
     // The table and number column exist.
     assert.doesNotThrow(() => sqlite.prepare(`SELECT ${target.numberColumn} FROM ${target.table} LIMIT 0`).all(), type);
-    assert.equal(target.feature, `${target.module}.attachments`);
+    // Delivery notes and goods receipts work without the inventory module, and so do their files.
+    const featureModule = { delivery_note: "sales", goods_receipt: "purchases" }[type as string] ?? target.module;
+    assert.equal(target.feature, `${featureModule}.attachments`);
   }
   assert.equal(attachmentDocumentTypeFromUrl("payslip"), null);
   assert.equal(attachmentDocumentTypeFromUrl("__proto__"), null);
@@ -190,6 +194,7 @@ test("each document type takes, lists, serves and removes its own files, and log
     ["supplier_payment", make.supplier_payment()],
     ["delivery_note", make.delivery_note()],
     ["goods_receipt", make.goods_receipt()],
+    ["manual_journal", make.manual_journal()],
   ];
   assert.equal(new Set(documents.map(([type]) => type)).size, attachmentDocumentTypes.length);
 
@@ -305,12 +310,12 @@ test("with a module's Attachments feature off: nothing is attached or removed, f
   assert.deepEqual(attachmentsTab(b, owner, P.getBusinessAccess(b, owner)!, "sales_quote", quoteId), [], "the tab is hidden");
   assert.equal(rows("sales_quote", quoteId).length, 1, "the row is kept");
   assert.ok(onDisk(rows("sales_quote", quoteId)[0]!.storagePath), "the file is kept");
-  // The other modules are untouched.
+  // A delivery note belongs to sales; the other modules are untouched.
+  await assert.rejects(attach("delivery_note", deliveryId), /FEATURE_NOT_ENABLED/);
   assert.ok(await attach("purchase_order", orderId));
-  assert.ok(await attach("delivery_note", deliveryId));
 
   setFeatures({ "inventory.attachments": false });
-  await assert.rejects(attach("delivery_note", deliveryId), /FEATURE_NOT_ENABLED/);
+  assert.ok(await attach("delivery_note", deliveryId));
   assert.deepEqual(A.listDocumentAttachments(b, owner, "sales_quote", quoteId).map((row) => row.id), [fileId], "back when switched on");
 
   setFeatures(null);
@@ -359,6 +364,7 @@ test("deleting a document deletes its files after the delete commits; a refused 
   add("sales_credit_note", make.sales_credit_note(), (x) => cn.deleteCreditNote(b, owner, x));
   add("delivery_note", make.delivery_note(), (x) => deleteDeliveryNote(b, owner, x));
   add("goods_receipt", make.goods_receipt(), (x) => deleteGoodsReceipt(b, owner, x));
+  add("manual_journal", make.manual_journal(), (x) => deleteManualJournal(b, owner, x));
   add("receipt", draftReceipt(), (x) => rc.deleteDraftReceipt(b, owner, x));
   add("supplier_payment", draftSupplierPayment(), (x) => sp.deleteDraftSupplierPayment(b, owner, x));
 
@@ -667,15 +673,18 @@ test("routes: upload and download by URL type, with the same refusals", async ()
   assert.equal((await post(owner, "payslip", deliveryId, pdf())).status, 404);
   assert.equal((await get(owner, "delivery-note", "not-a-uuid", attachmentId)).status, 400);
 
-  // Rights: the viewer can't upload; sales-only can't open inventory files.
+  // Rights: the viewer can't upload; sales-only opens a delivery note's files, not a goods receipt's.
   assert.equal((await post(viewer.userId, "delivery-note", deliveryId, pdf())).status, 403);
-  assert.equal((await get(salesOnly.userId, "delivery-note", deliveryId, attachmentId)).status, 403);
+  assert.equal((await get(salesOnly.userId, "delivery-note", deliveryId, attachmentId)).status, 200);
+  const receiptId = make.goods_receipt();
+  const received = await (await post(owner, "goods-receipt", receiptId, pdf())).json() as { attachmentId: string };
+  assert.equal((await get(salesOnly.userId, "goods-receipt", receiptId, received.attachmentId)).status, 403);
   T.setAccountReadOnly(owner, true, superAdmin);
   assert.equal((await post(owner, "delivery-note", deliveryId, pdf())).status, 403);
   assert.equal((await get(owner, "delivery-note", deliveryId, attachmentId)).status, 200);
   T.setAccountReadOnly(owner, false, superAdmin);
 
-  setFeatures({ "inventory.attachments": false });
+  setFeatures({ "sales.attachments": false });
   const refused = await post(owner, "delivery-note", deliveryId, pdf());
   assert.equal(refused.status, 422);
   assert.doesNotMatch(((await refused.json()) as { error: string }).error, /FEATURE_NOT_ENABLED/, "no internal code on screen");

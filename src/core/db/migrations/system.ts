@@ -396,4 +396,42 @@ export const systemMigrations = [
       `);
     },
   },
+  {
+    version: 16,
+    name: "auth_dates_as_text",
+    up(sqlite) {
+      // People added by the app had their dates stored as numbers while Better
+      // Auth stores ISO text; its session cache refused the numbers.
+      for (const table of ["user", "session", "account", "verification"]) {
+        const dates = (sqlite.prepare(`PRAGMA table_info("${table}")`).all() as { name: string }[]).map((column) => column.name).filter((name) => ["createdAt", "updatedAt", "expiresAt", "accessTokenExpiresAt", "refreshTokenExpiresAt"].includes(name));
+        for (const column of dates) {
+          sqlite.exec(`UPDATE "${table}" SET "${column}" = strftime('%Y-%m-%dT%H:%M:%fZ', "${column}" / 1000.0, 'unixepoch') WHERE typeof("${column}") IN ('integer', 'real')`);
+        }
+      }
+    },
+  },
+  {
+    version: 17,
+    name: "restore_points_and_maintenance",
+    up(sqlite) {
+      // Restore points: copies of a business's database kept beside it, listed
+      // here so they survive the restore of the business itself.
+      // `maintenance_reason` closes one business (being restored, or its
+      // database damaged) while every other one keeps working.
+      sqlite.exec(`
+        CREATE TABLE IF NOT EXISTS "business_restore_points" (
+          "id" TEXT PRIMARY KEY NOT NULL,
+          "business_id" TEXT NOT NULL REFERENCES "businesses"("id") ON DELETE CASCADE,
+          "kind" TEXT NOT NULL CHECK ("kind" IN ('manual', 'daily', 'before_restore')),
+          "schema_version" INTEGER NOT NULL,
+          "size_bytes" INTEGER NOT NULL,
+          "created_by_user_id" TEXT,
+          "created_at" TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS "business_restore_points_business_idx" ON "business_restore_points" ("business_id", "created_at");
+      `);
+      const columns = (sqlite.prepare(`PRAGMA table_info("businesses")`).all() as { name: string }[]).map((column) => column.name);
+      if (!columns.includes("maintenance_reason")) sqlite.exec(`ALTER TABLE "businesses" ADD COLUMN "maintenance_reason" TEXT;`);
+    },
+  },
 ] satisfies readonly SqliteMigration[];

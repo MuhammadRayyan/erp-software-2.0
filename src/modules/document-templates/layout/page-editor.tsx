@@ -12,10 +12,10 @@ import { toast } from "@/lib/toast";
 import { resolveDocumentVariant } from "../document-variant";
 import type { TemplateSettings } from "../template-settings";
 import type { DocumentTemplateData } from "../types";
-import { isHidden, parseLayout, renderLayoutDocument, showBlock, type LayoutContext, type LayoutData, type LayoutItem } from "./layout-html";
+import { isHidden, layoutItems, parseLayout, renderLayoutDocument, showBlock, type LayoutContext, type LayoutData, type LayoutItem } from "./layout-html";
 import { PAGE_PRESETS, expandPage, isPartType, itemId, itemLabel, newItemId, newPart, pageIds, presetPage, type PagePreset, type PartType } from "./parts";
 import { handOverHiddenParts, hidePart } from "./parts-view";
-import { applyFieldChoices } from "../print-fields";
+import { applyTypeFields, setTemplateFields, typeFieldOfPart } from "../print-fields";
 import { setItemGap } from "./spacing";
 import { FieldsPanel, ItemPanel, PagePanel } from "./part-panels";
 import { PAGE_HEIGHT, PAGE_WIDTH } from "./page-sheet";
@@ -111,7 +111,9 @@ export default function PageEditor({
 
   const layout = useMemo<LayoutData>(() => parseLayout(settings.layout), [settings.layout]);
   const content = layout.content ?? [];
-  const context = useMemo<LayoutContext>(() => ({ data: sample, variant: resolveDocumentVariant(documentType, settings, sample), settings }), [documentType, sample, settings]);
+  // The template as the previewed document type prints it (a delivery note without its amounts); edits go to `settings`.
+  const typed = useMemo(() => applyTypeFields(settings, documentType), [settings, documentType]);
+  const context = useMemo<LayoutContext>(() => ({ data: sample, variant: resolveDocumentVariant(documentType, typed, sample), settings: typed }), [documentType, sample, typed]);
 
   // Undo and redo: one step per click; typing in one box is one step.
   const past = useRef<TemplateSettings[]>([]);
@@ -190,7 +192,7 @@ export default function PageEditor({
   // Page changes
 
   const onSettings = useCallback((patch: Partial<TemplateSettings>) => change((prev) => ({ ...prev, ...patch })), [change]);
-  const onFields = useCallback((choices: Record<string, boolean>) => change((prev) => applyFieldChoices(prev, choices)), [change]);
+  const onFields = useCallback((choices: Record<string, boolean>) => change((prev) => setTemplateFields(prev, documentType, choices)), [change, documentType]);
   const editContent = (edit: (items: LayoutItem[]) => LayoutItem[]) => change((prev) => withContent(prev, edit(parseLayout(prev.layout).content ?? [])));
   const indexOf = (items: LayoutItem[], id: string) => items.findIndex((item, index) => itemId(item, index) === id);
 
@@ -235,13 +237,22 @@ export default function PageEditor({
     });
   }
 
+  /** A part whose field has a default of its own on the previewed type (a delivery note's totals) is shown or hidden for that type alone. */
+  function setForType(id: string, on: boolean): boolean {
+    const field = typeFieldOfPart(content[indexOf(content, id)]?.type ?? "", documentType);
+    if (field) onFields({ [field]: on });
+    return Boolean(field);
+  }
+
   function hide(id: string) {
+    if (setForType(id, false)) return setSelected("page");
     // The customer part holding the number and dates hands them to the header first (parts-view.ts).
     editContent((items) => hidePart(items, id));
     setSelected("page");
   }
 
   function show(id: string) {
+    if (setForType(id, true)) return setSelected(id);
     editContent((items) =>
       items.map((item, index) => (itemId(item, index) === id ? showBlock(item) : item)),
     );
@@ -402,7 +413,7 @@ export default function PageEditor({
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="overflow-x-auto rounded-xl bg-surface-muted p-4 pt-10">
           <SimpleCanvas
-            content={content}
+            content={layoutItems(parseLayout(typed.layout).content)}
             context={context}
             selected={selectedItem ? selected : "page"}
             onSelect={setSelected}
@@ -438,7 +449,7 @@ export default function PageEditor({
               item={selectedItem}
               itemKey={selected}
               page={content}
-              settings={settings}
+              settings={typed}
               documentType={documentType}
               fieldTypes={fieldTypes}
               onProps={(patch) => updateItem(selected, patch)}
@@ -448,7 +459,7 @@ export default function PageEditor({
               onAdvanced={advancedOn ? () => switchMode("advanced") : undefined}
             />
           ) : pageTab === "fields" ? (
-            <FieldsPanel settings={settings} documentType={documentType} fieldTypes={fieldTypes} onFields={onFields} />
+            <FieldsPanel settings={typed} documentType={documentType} fieldTypes={fieldTypes} onFields={onFields} />
           ) : (
             <PagePanel settings={settings} onSettings={onSettings} onFields={onFields} onSpaceAbove={setSpaceAbove} profileLogoUrl={profileLogoUrl} />
           )}
@@ -466,9 +477,9 @@ function PresetRow({ settings, sample, documentType, current, onPick }: { settin
   const thumbs = useMemo(
     () =>
       PAGE_PRESETS.map((preset) => {
-        const look = { ...settled, fontSize: "normal" as const, ...preset.look };
+        const look = applyTypeFields({ ...settled, fontSize: "normal", ...preset.look, templateType: "layout", layout: presetPage(preset.key) as TemplateSettings["layout"] }, documentType);
         const context = { data: sample, variant: resolveDocumentVariant(documentType, look, sample), settings: look };
-        return { preset, html: renderLayoutDocument(expandPage(presetPage(preset.key)), context, { pagePadding: true }) };
+        return { preset, html: renderLayoutDocument(expandPage(parseLayout(look.layout)), context, { pagePadding: true }) };
       }),
     [settled, sample, documentType],
   );

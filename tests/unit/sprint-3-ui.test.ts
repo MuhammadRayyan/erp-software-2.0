@@ -210,7 +210,7 @@ test("Settings personal vs business route mapping and approval permissions gate 
   });
   assert.deepEqual(moduleForBusinessPath("/b/demo-biz/sales/delivery-notes"), {
     businessId: "demo-biz",
-    module: "inventory",
+    module: "delivery-notes",
   });
 
   // Standard creator without approve/post permission cannot issue quotes/orders
@@ -255,7 +255,7 @@ test("scoreCommandItem prioritizes exact and prefix navigation matches over Crea
   };
   const recordSupplierPayment: CommandItem = {
     group: "Create",
-    label: "Record Supplier Payment",
+    label: "Record payment",
     hint: "Create",
     keywords: "new create add record supplier vendor payment disbursement",
     onSelect: noop,
@@ -295,9 +295,9 @@ test("scoreCommandItem prioritizes exact and prefix navigation matches over Crea
   assert.equal(scoreCommandItem(recordSupplierPayment, "rep"), 0);
   assert.ok(scoreCommandItem(reportsNav, "rep") > scoreCommandItem(recordSupplierPayment, "rep"));
 
-  // Prefix navigation match ("Suppliers") must outrank word-prefix Create items ("Record Supplier Payment", "New Supplier")
+  // Prefix navigation match ("Suppliers") must outrank Create items ("New Supplier" by word, "Record payment" by keyword)
   assert.equal(scoreCommandItem(suppliersNav, "supplier"), 800);
-  assert.equal(scoreCommandItem(recordSupplierPayment, "supplier"), 650);
+  assert.equal(scoreCommandItem(recordSupplierPayment, "supplier"), 250);
   assert.equal(scoreCommandItem(newSupplierCreate, "supplier"), 650);
   assert.ok(
     scoreCommandItem(suppliersNav, "supplier") > scoreCommandItem(recordSupplierPayment, "supplier"),
@@ -316,7 +316,7 @@ test("scoreCommandItem prioritizes exact and prefix navigation matches over Crea
   assert.equal(scoreCommandItem(findAndRecodeNav, "find"), 800);
   assert.equal(scoreCommandItem(findAndRecodeNav, "recode"), 650);
   assert.equal(scoreCommandItem(findAndRecodeNav, "code"), 500);
-  assert.equal(scoreCommandItem(recordSupplierPayment, "record payment"), 400);
+  assert.equal(scoreCommandItem(recordSupplierPayment, "payment record"), 400);
   assert.equal(scoreCommandItem(recordSupplierPayment, "disbursement"), 250);
   assert.equal(scoreCommandItem(recordSupplierPayment, "bursement"), 150);
   assert.equal(scoreCommandItem(recordSupplierPayment, "nonexistent-command"), 0);

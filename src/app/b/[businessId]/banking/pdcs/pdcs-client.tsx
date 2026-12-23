@@ -130,7 +130,7 @@ export function PdcsClient({
               </>
             ) : (
               <>
-                <ArrowUpRight className="size-3.5 text-warning-foreground" /> Issued
+                <ArrowUpRight className="size-3.5 text-warning" /> Issued
               </>
             )}
           </span>

@@ -1,4 +1,5 @@
 import { assertSavePermission, assertMutationPermission } from "@/core/permissions/mutation-permissions";
+import { recordDocumentTemplateInTransaction } from "@/modules/document-templates/template-service";
 import { insertAccountRow } from "@/modules/accounting/services/account-group-service";
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
@@ -758,6 +759,7 @@ export function savePayslip(
           now,
           now
         );
+      recordDocumentTemplateInTransaction(context.sqlite, "payslip", id);
     }
 
     const insertLine = context.sqlite.prepare(`

@@ -9,10 +9,11 @@ import { requireModule } from "@/core/permissions/require-module";
 import { getSupplierPayment } from "@/modules/supplier-payments/supplier-payment-service";
 import { SupplierPaymentViewActions } from "@/modules/supplier-payments/supplier-payment-view-actions";
 import { getSourceBankingStatus } from "@/modules/banking/banking-report-service";
+import { DocumentJournalEntries } from "@/modules/accounting/components/document-journal-entries";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import type { FlowStep } from "@/components/documents/document-flow-stepper";
 import { DocumentDetails } from "@/components/documents/document-details";
-import { DetailsLinks, SettlementAllocations, SettlementBanking } from "@/components/documents/document-details-sections";
+import { SettlementAllocations, SettlementBanking } from "@/components/documents/document-details-sections";
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
@@ -65,7 +66,7 @@ export default async function SupplierPaymentViewPage({
       : []),
     {
       key: "payment",
-      label: "Supplier payment",
+      label: "Payment",
       documentNumber: number,
       statusLabel: status,
       state: "current",
@@ -88,7 +89,7 @@ export default async function SupplierPaymentViewPage({
     user.id,
     access.business.name,
     access.business.currency,
-    "purchase-payment",
+    "supplier-payment",
     paymentId
   );
 
@@ -98,7 +99,7 @@ export default async function SupplierPaymentViewPage({
       <Breadcrumbs
         businessId={businessId}
         items={[
-          { label: "Supplier payments", href: `/b/${businessId}/purchases/payments` },
+          { label: "Payments", href: `/b/${businessId}/purchases/payments` },
           { label: number },
         ]}
       />
@@ -163,10 +164,7 @@ export default async function SupplierPaymentViewPage({
             />
           )}
           <SettlementBanking businessId={businessId} status={status} banking={banking} canOpenBankAccount={canViewBanking} />
-          <DetailsLinks
-            title="Generated journal"
-            links={journals.map((journal) => ({ key: journal.id, label: journal.source_type === "supplier_payment" ? "Original" : "Reversal", number: journal.entry_number, href: `/b/${businessId}/accounting/journal/${journal.id}` }))}
-          />
+          <DocumentJournalEntries businessId={businessId} userId={user.id} currency={access.business.currency} sources={[{ type: "supplier_payment", id: paymentId }]} />
         </DocumentDetails>
       </DocumentViewLayout>
     </div>

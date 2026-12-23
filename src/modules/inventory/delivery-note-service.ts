@@ -20,9 +20,10 @@ import {
   voidStockDocument,
   type StockDocumentConfig,
   type StockDocumentHeader,
+  type StockLine,
 } from "@/modules/documents/engine/stock-document-engine";
 import { deliveryNoteInputSchema, type DeliveryNoteInput } from "./delivery-note-input";
-import { validateDeliveryNoteSource } from "./delivery-note-validation";
+import { assertInvoiceOfOrder, assertLinkedDocument, matchSourceLines } from "./stock-document-links";
 import type { InventoryDocumentIntent } from "./inventory-document";
 import {
   averageUnitCostMicros,
@@ -31,6 +32,9 @@ import {
   issueValueMinor,
 } from "./inventory-valuation";
 import { getBusinessTodayIso } from "@/core/format";
+import { getBaseCurrency } from "@/modules/currency/currency";
+import { minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
+import { documentSectionColumns, documentSectionsInputOf } from "@/modules/document-sections/sections";
 
 export type { InventoryDocumentIntent } from "./inventory-document";
 
@@ -38,9 +42,11 @@ type Sqlite = ReturnType<typeof getBusinessDb>["sqlite"];
 
 type StoredLine = BaseStoredLine & {
   id: string;
-  itemId: string;
+  itemId: string | null;
   description: string;
   quantityMicros: number;
+  /** Per unit in the note's currency; null when the note carries no prices. */
+  pricePerUnitMinor: number | null;
   projectId: string | null;
   salesInvoiceLineId: string | null;
   lineIndex: number;
@@ -58,7 +64,7 @@ type DeliveryNoteData = ReturnType<typeof deliveryNoteInputSchema.parse>;
 function postDelivery(
   sqlite: Sqlite,
   delivery: StockDocumentHeader,
-  lines: readonly StoredLine[],
+  lines: readonly StockLine<StoredLine>[],
   replace: boolean,
 ) {
   const location = sqlite
@@ -85,7 +91,7 @@ function postDelivery(
       throw new Error(
         `Cannot deliver ${quantityMicrosToInput(line.quantityMicros)} ${item.unit_name}. `
         + `Only ${quantityMicrosToInput(balance.quantityMicros)} ${item.unit_name} are available `
-        + `at ${location?.name ?? "the selected location"}.`,
+        + `at ${location?.name ?? "the selected location"}. Untick "Update stock" to deliver without changing stock.`,
       );
     }
     const value = issueValueMinor(balance, line.quantityMicros);
@@ -142,7 +148,12 @@ function postDelivery(
     }
   }
   if (!journalLines.length) {
-    throw new Error("Delivery value is zero. Receive valued stock before delivery.");
+    // Nothing of value left the stock (no items, stock not updated, or stock without a cost): no journal, and none left from before an edit.
+    if (replace) {
+      sqlite.prepare("DELETE FROM journal_lines WHERE journal_entry_id IN (SELECT id FROM journal_entries WHERE source_type = 'delivery_note' AND source_id = ?)").run(delivery.id);
+      sqlite.prepare("DELETE FROM journal_entries WHERE source_type = 'delivery_note' AND source_id = ?").run(delivery.id);
+    }
+    return;
   }
   postTransaction(sqlite, {
     sourceType: "delivery_note",
@@ -154,6 +165,12 @@ function postDelivery(
   });
 }
 
+/** Decimals of a note's currency (the business's own when it names none). */
+function currencyMinorUnitOf(sqlite: Sqlite, code: string | null | undefined): number {
+  const row = code ? (sqlite.prepare("SELECT minor_unit FROM currencies WHERE code = ?").get(code) as { minor_unit: number } | undefined) : undefined;
+  return row?.minor_unit ?? getBaseCurrency(sqlite).minor_unit;
+}
+
 const deliveryNoteDocument: StockDocumentConfig<DeliveryNoteData, StoredLine> = {
   sourceType: "delivery_note",
   label: "Delivery Note",
@@ -163,6 +180,7 @@ const deliveryNoteDocument: StockDocumentConfig<DeliveryNoteData, StoredLine> = 
   table: "delivery_notes",
   numberColumn: "delivery_number",
   numbering: "deliveryNote",
+  scope: "delivery-notes",
   lines: {
     table: "delivery_note_lines",
     parentColumn: "delivery_note_id",
@@ -170,6 +188,7 @@ const deliveryNoteDocument: StockDocumentConfig<DeliveryNoteData, StoredLine> = 
       item_id: (line) => line.itemId,
       description: (line) => line.description,
       quantity_micros: (line) => line.quantityMicros,
+      unit_price_minor: (line) => line.pricePerUnitMinor,
       project_id: (line) => line.projectId,
       sales_invoice_line_id: (line) => line.salesInvoiceLineId,
       position: (line) => line.lineIndex,
@@ -180,27 +199,28 @@ const deliveryNoteDocument: StockDocumentConfig<DeliveryNoteData, StoredLine> = 
   missingMovementMessage: "The original Delivery movement could not be found.",
   headerColumns: (data) => ({
     customer_id: data.customerId,
+    sales_quote_id: data.salesQuoteId || null,
+    sales_order_id: data.salesOrderId || null,
     sales_invoice_id: data.salesInvoiceId || null,
-    // An invoice's delivery counts towards the order through the invoice.
-    sales_order_id: data.salesInvoiceId ? null : data.salesOrderId || null,
+    currency_code: data.currencyCode || null,
     date: data.date,
-    location_id: data.locationId,
+    location_id: data.locationId || null,
+    updates_stock: data.updatesStock ? 1 : 0,
     reference: data.reference || null,
+    subject: data.subject || null,
     project_id: data.projectId || null,
     notes: data.notes || null,
+    ...documentSectionColumns(data),
   }),
   validateHeader(sqlite, data) {
     const customer = sqlite.prepare("SELECT id FROM customers WHERE id = ?").get(data.customerId);
     if (!customer) throw new Error("Choose a customer.");
-    if (data.salesOrderId && !data.salesInvoiceId) {
-      const order = sqlite.prepare("SELECT customer_id, document_status FROM sales_orders WHERE id = ?").get(data.salesOrderId) as { customer_id: string; document_status: string } | undefined;
-      if (!order || order.customer_id !== data.customerId) throw new Error("The sales order belongs to another customer.");
-      if (order.document_status !== "active" && order.document_status !== "completed") throw new Error(`The sales order is ${order.document_status}: deliver against an active order.`);
-    }
-    const location = sqlite
-      .prepare("SELECT id FROM inventory_locations WHERE id = ? AND is_active = 1")
-      .get(data.locationId);
-    if (!location) throw new Error("Choose an active inventory location.");
+    const linked = { party: "customer_id", partyId: data.customerId, status: "document_status" } as const;
+    if (data.salesQuoteId) assertLinkedDocument(sqlite, { ...linked, id: data.salesQuoteId, table: "sales_quotes", allowed: ["draft", "sent", "accepted"], label: "sales quote" });
+    if (data.salesOrderId) assertLinkedDocument(sqlite, { ...linked, id: data.salesOrderId, table: "sales_orders", allowed: ["active", "completed"], label: "sales order" });
+    if (data.salesInvoiceId) assertLinkedDocument(sqlite, { ...linked, id: data.salesInvoiceId, table: "sales_invoices", allowed: ["posted"], label: "sales invoice" });
+    assertInvoiceOfOrder(sqlite, "sales_invoices", data.salesInvoiceId, data.salesOrderId);
+    if (data.currencyCode && !sqlite.prepare("SELECT 1 FROM currencies WHERE code = ?").get(data.currencyCode)) throw new Error("Choose a valid currency.");
     validateProjectReferences(sqlite, {
       headerProjectId: data.projectId,
       lineProjectIds: data.lines.map((line) => line.projectId),
@@ -208,8 +228,9 @@ const deliveryNoteDocument: StockDocumentConfig<DeliveryNoteData, StoredLine> = 
       customerFacing: true,
     });
   },
-  prepareLine: (line, base) => ({
+  prepareLine: (line, base, sqlite, data) => ({
     ...base,
+    pricePerUnitMinor: line.unitPrice ? parseCurrencyAmountToMinor(line.unitPrice, currencyMinorUnitOf(sqlite, data.currencyCode), "Unit price") : null,
     unitPriceMinor: 0,
     netAmountMinor: 0,
     taxCodeId: "",
@@ -218,14 +239,11 @@ const deliveryNoteDocument: StockDocumentConfig<DeliveryNoteData, StoredLine> = 
     salesInvoiceLineId: line.salesInvoiceLineId || null,
   }),
   validateSources(sqlite, data, lines) {
-    validateDeliveryNoteSource(sqlite, {
-      customerId: data.customerId,
-      salesInvoiceId: data.salesInvoiceId || null,
-      lines,
-    });
+    matchSourceLines(sqlite, { table: "sales_invoice_lines", parent: "invoice_id", id: data.salesInvoiceId }, lines, "salesInvoiceLineId");
   },
   post: (sqlite, header, lines, replace) => postDelivery(sqlite, header, lines, replace),
   afterVoidMovements(sqlite, delivery) {
+    if (!sqlite.prepare("SELECT 1 FROM journal_entries WHERE source_type = 'delivery_note' AND source_id = ?").get(delivery.id)) return;
     reverseTransaction(sqlite, {
       originalSourceType: "delivery_note",
       originalSourceId: delivery.id,
@@ -252,14 +270,13 @@ export function listDeliveryNotes(
         FROM delivery_note_lines dnl
         WHERE dnl.delivery_note_id = dn.id
       ), 0) AS quantity_micros,
-      COALESCE(-(
-        SELECT SUM(im.value_delta_minor)
-        FROM inventory_movements im
-        WHERE im.source_type = 'delivery_note' AND im.source_id = dn.id
-      ), 0) AS value_minor
+      CONCAT_WS(', ', sq.quote_number, so.order_number, si.invoice_number) AS linked_to
     FROM delivery_notes dn
+    LEFT JOIN sales_quotes sq ON sq.id = dn.sales_quote_id
+    LEFT JOIN sales_orders so ON so.id = dn.sales_order_id
+    LEFT JOIN sales_invoices si ON si.id = dn.sales_invoice_id
     INNER JOIN customers c ON c.id = dn.customer_id
-    INNER JOIN inventory_locations l ON l.id = dn.location_id
+    LEFT JOIN inventory_locations l ON l.id = dn.location_id
     ${whereClause}
     ORDER BY dn.date DESC, dn.created_at DESC
   `).all(...params) as Record<string, unknown>[];
@@ -269,24 +286,25 @@ export function getDeliveryNote(businessId: string, userId: string, deliveryId: 
   const { sqlite } = getBusinessDb(businessId, userId);
   const delivery = sqlite.prepare(`
     SELECT dn.*, c.name AS customer_name, l.code AS location_code, l.name AS location_name,
-      si.invoice_number, so.order_number
+      si.invoice_number, so.order_number, sq.quote_number
     FROM delivery_notes dn
     INNER JOIN customers c ON c.id = dn.customer_id
-    INNER JOIN inventory_locations l ON l.id = dn.location_id
+    LEFT JOIN inventory_locations l ON l.id = dn.location_id
     LEFT JOIN sales_invoices si ON si.id = dn.sales_invoice_id
     LEFT JOIN sales_orders so ON so.id = dn.sales_order_id
+    LEFT JOIN sales_quotes sq ON sq.id = dn.sales_quote_id
     WHERE dn.id = ?
   `).get(deliveryId) as (Record<string, unknown> & { notes: string | null }) | undefined;
   if (!delivery) return null;
   const lines = sqlite.prepare(`
-    SELECT dnl.*, i.sku, i.name AS item_name, (SELECT u.code FROM units_of_measure u WHERE u.id = i.unit_id) AS unit_name,
+    SELECT dnl.*, i.sku, i.name AS item_name, (SELECT p.name FROM projects p WHERE p.id = dnl.project_id) AS project_name, (SELECT u.code FROM units_of_measure u WHERE u.id = i.unit_id) AS unit_name,
       COALESCE(-(
         SELECT value_delta_minor
         FROM inventory_movements im
         WHERE im.source_type = 'delivery_note' AND im.source_line_id = dnl.id
       ), 0) AS value_minor
     FROM delivery_note_lines dnl
-    INNER JOIN inventory_items i ON i.id = dnl.item_id
+    LEFT JOIN inventory_items i ON i.id = dnl.item_id
     WHERE dnl.delivery_note_id = ?
     ORDER BY dnl.position
   `).all(deliveryId) as Record<string, unknown>[];
@@ -295,7 +313,7 @@ export function getDeliveryNote(businessId: string, userId: string, deliveryId: 
     FROM journal_entries
     WHERE source_type = 'delivery_note' AND source_id = ?
   `).get(deliveryId) as { id: string; entry_number: string } | undefined;
-  return { delivery, lines, journal: journal ?? null };
+  return { delivery, lines, journal: journal ?? null, currencyMinorUnit: currencyMinorUnitOf(sqlite, delivery.currency_code as string | null) };
 }
 
 export function saveDeliveryNote(
@@ -322,23 +340,30 @@ export function deliveryNoteToInput(
   const delivery = record.delivery;
   return {
     customerId: String(delivery.customer_id),
-    salesInvoiceId: String(delivery.sales_invoice_id ?? ""),
+    salesQuoteId: String(delivery.sales_quote_id ?? ""),
     salesOrderId: String(delivery.sales_order_id ?? ""),
+    salesInvoiceId: String(delivery.sales_invoice_id ?? ""),
+    currencyCode: String(delivery.currency_code ?? ""),
     date: String(delivery.date),
-    locationId: String(delivery.location_id),
+    locationId: String(delivery.location_id ?? ""),
+    updatesStock: Boolean(delivery.updates_stock),
     reference: String(delivery.reference ?? ""),
     projectId: String(delivery.project_id ?? ""),
     notes: String(delivery.notes ?? ""),
+    terms: String(delivery.terms ?? ""),
+    ...documentSectionsInputOf({ contentSections: delivery.content_sections, termsSections: delivery.terms_sections, subject: delivery.subject as string | null }),
     lines: record.lines.map((line) => ({
-      itemId: String(line.item_id),
+      itemId: String(line.item_id ?? ""),
       description: String(line.description),
       quantity: quantityMicrosToInput(Number(line.quantity_micros)),
+      unitPrice: line.unit_price_minor == null ? "" : minorToCurrencyInput(Number(line.unit_price_minor), record.currencyMinorUnit),
       projectId: String(line.project_id ?? ""),
       salesInvoiceLineId: String(line.sales_invoice_line_id ?? ""),
     })),
   };
 }
 
+/** An invoice's lines with what its posted delivery notes already delivered of each. */
 export function getDeliverySourceLines(
   businessId: string,
   userId: string,
@@ -346,7 +371,7 @@ export function getDeliverySourceLines(
 ) {
   const { sqlite } = getBusinessDb(businessId, userId);
   return sqlite.prepare(`
-    SELECT sil.id AS source_line_id, sil.item_id, sil.description, sil.quantity_micros,
+    SELECT sil.id AS source_line_id, sil.item_id, sil.description, sil.quantity_micros, sil.net_amount_minor,
       sil.project_id, si.customer_id, si.project_id AS header_project_id,
       COALESCE((
         SELECT SUM(dnl.quantity_micros)
@@ -357,7 +382,7 @@ export function getDeliverySourceLines(
       ), 0) AS completed_micros
     FROM sales_invoice_lines sil
     INNER JOIN sales_invoices si ON si.id = sil.invoice_id
-    WHERE si.id = ? AND si.document_status = 'posted' AND sil.item_id IS NOT NULL
+    WHERE si.id = ?
     ORDER BY sil.position
   `).all(invoiceId) as Record<string, unknown>[];
 }

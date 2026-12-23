@@ -68,7 +68,7 @@ export const PROJECT_REFERENCE_TABLES = [
   "stock_adjustments", "inventory_movements",
   "inbound_einvoice_lines",
   "bank_transaction_lines",
-  "journal_lines", "tax_entries",
+  "journal_lines", "manual_journal_lines", "tax_entries",
   "project_notes", "project_attachments",
 ] as const;
 

@@ -82,11 +82,13 @@ const ENTITY_TYPE_OPTIONS = [
   { value: "purchase_order", label: "Purchase orders", description: "Purchases" },
   { value: "purchase_proforma", label: "Supplier pro formas", description: "Purchases" },
   { value: "debit_note", label: "Debit notes", description: "Purchases" },
-  { value: "supplier_payment", label: "Supplier payments", description: "Purchases" },
+  { value: "supplier_payment", label: "Payments", description: "Purchases" },
   { value: "supplier", label: "Suppliers", description: "Purchases" },
   { value: "inventory_item", label: "Inventory items", description: "Inventory & projects" },
   { value: "stock_adjustment", label: "Stock adjustments", description: "Inventory & projects" },
+  { value: "stock_transfer", label: "Stock transfers", description: "Inventory & projects" },
   { value: "project", label: "Projects", description: "Inventory & projects" },
+  { value: "manual_journal", label: "Journal entries", description: "Accounting & operations" },
   { value: "account", label: "Chart of accounts", description: "Accounting & operations" },
   { value: "account_group", label: "Chart of accounts groups", description: "Accounting & operations" },
   { value: "bank_rule", label: "Bank rules", description: "Accounting & operations" },
@@ -161,6 +163,8 @@ function getEntityLink(businessId: string, entityType: string, entityId: string 
       return `/b/${businessId}/inventory/items/${entityId}`;
     case "stock_adjustment":
       return `/b/${businessId}/inventory/adjustments/${entityId}`;
+    case "manual_journal":
+      return `/b/${businessId}/accounting/journal/${entityId}`;
     case "bank_rule":
       return `/b/${businessId}/settings/bank-rules`;
     case "post_dated_cheque":
@@ -215,7 +219,7 @@ function getEntityDisplayName(entityType: string) {
     case "purchase_proforma":
       return "Supplier pro forma";
     case "supplier_payment":
-      return "Supplier payment";
+      return "Payment";
     case "debit_note":
       return "Debit note";
     case "customer":
@@ -226,6 +230,8 @@ function getEntityDisplayName(entityType: string) {
       return "Inventory item";
     case "stock_adjustment":
       return "Stock adjustment";
+    case "manual_journal":
+      return "Journal entry";
     case "bank_rule":
       return "Bank rule";
     case "project":

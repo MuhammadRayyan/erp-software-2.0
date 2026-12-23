@@ -322,11 +322,10 @@ test("Remediation 8: Secure Backup Import rejects invalid sizes, headers, corrup
   const businessId = seeded.business.id;
   const adminId = seeded.admin.id;
 
-  // 1. Exceeds 50MB
-  const oversizedBuffer = new ArrayBuffer(51 * 1024 * 1024);
+  // 1. Past 50 MB (the old limit) the file is read like any other: refused for what it holds, not its size
   await assert.rejects(
-    async () => importBusinessBackup(oversizedBuffer, adminId),
-    /Backup file exceeds maximum allowed size of 50 MB/
+    async () => importBusinessBackup(new ArrayBuffer(51 * 1024 * 1024), adminId),
+    (error: Error) => !/size/.test(error.message)
   );
 
   // 2. Export a valid backup to use as baseline

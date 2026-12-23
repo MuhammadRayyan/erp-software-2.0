@@ -40,7 +40,7 @@ function prepareLines(sqlite: Sqlite, data: ReturnType<typeof bankTransactionInp
       throw new Error("Use a transfer to move money between bank or cash accounts.");
     }
     if (["accounts_receivable", "accounts_payable"].includes(account.subtype)) {
-      throw new Error("Use a receipt or a supplier payment for money customers owe you or you owe suppliers.");
+      throw new Error("Use a receipt or a payment for money customers owe you or you owe suppliers.");
     }
     if (line.projectId && !projects.has(line.projectId)) throw new Error("The selected project is missing or cancelled.");
     const tax = taxById.get(line.taxCodeId);

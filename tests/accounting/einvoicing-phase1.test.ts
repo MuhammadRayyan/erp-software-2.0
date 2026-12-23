@@ -24,7 +24,7 @@ const { saveInventoryItem } = await import("../../src/modules/inventory/inventor
 const { saveEInvoiceSettings } = await import("../../src/modules/einvoicing/settings-service");
 const { getEInvoiceDocumentBySource, parseValidation, JOB_SUBMIT, JOB_POLL, JOB_VALIDATE } = await import("../../src/modules/einvoicing/outbox/document-service");
 const { handleSubmitJob, handlePollJob, handleValidateJob } = await import("../../src/modules/einvoicing/outbox/processor");
-const { submitEInvoice, retryEInvoice, recheckEInvoice, cancelQueuedEInvoice, releaseHeldEInvoice, listEInvoiceRegister, getEInvoicePanel, eInvoiceStatusesForList, getEInvoiceXml, submitAllReadyEInvoices } = await import("../../src/modules/einvoicing/einvoice-service");
+const { submitEInvoice, retryEInvoice, recheckEInvoice, cancelQueuedEInvoice, releaseHeldEInvoice, listEInvoiceRegister, getEInvoicePanel, eInvoiceStatusesForList, getEInvoiceXml, submitReadyEInvoices } = await import("../../src/modules/einvoicing/einvoice-service");
 const { validatePintAe, pintArtefactsAvailable } = await import("../../src/modules/einvoicing/pint-ae/validator");
 const { SourceLockedError } = await import("../../src/modules/documents/source-mutability");
 
@@ -231,19 +231,18 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
     assert.deepEqual(rules, ["BUYER_ADDRESS_CITY", "BUYER_ADDRESS_LINE", "BUYER_EMIRATE", "BUYER_ENDPOINT"]);
     assert.equal(row.xml_payload, null);
     updateCustomer(businessId, adminId, bare, { name: "Bare Customer LLC", countryCode: "AE", trn: "100345678900003", addressLine1: "5 Al Wasl Road", city: "Dubai", countrySubdivision: "dubai" } as never);
-    assert.equal(doc(id).status, "NeedsData", "master data changes never rebuild a snapshot by themselves");
+    assert.equal(doc(id).status, "NeedsData", "saving the customer only queues the check (outbox/refresh.ts)");
     const result = recheckEInvoice(businessId, adminId, "sales_invoice", id);
     assert.equal(result.status, "Ready");
     assert.equal(doc(id).uuid, row.uuid, "the UUID is kept across rebuilds");
   });
 
   await t.test("readiness catches item, unit, tax-code, credit-note and payment gaps", () => {
-    // PINT AE 1.0.5: a service without a service accounting code is only a warning (ibr-185-ae removed).
+    // PINT AE 1.0.5: a service without a service accounting code is complete as it is (ibr-185-ae removed).
     const bareService = item("Unclassified service", "S");
     const id = post([{ itemId: bareService, description: "Service", unitPrice: "10.00" }], { paymentMeansCode: "30", paymentBankAccountId: "" });
     const readiness = parseValidation(doc(id).validation_json).readiness;
-    assert.ok(readiness.some((i) => i.ruleId === "LINE_SERVICE_CODE" && i.severity === "warning"));
-    assert.ok(!readiness.some((i) => i.ruleId === "LINE_SERVICE_CODE" && i.severity === "error"));
+    assert.ok(!readiness.some((i) => i.ruleId === "LINE_SERVICE_CODE"));
     assert.equal(doc(id).status, "Ready");
     const bareGoods = item("Unclassified goods", "G");
     const goods = post([{ itemId: bareGoods, description: "Goods", unitPrice: "10.00" }]);
@@ -569,8 +568,9 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
     sqlite.prepare("UPDATE inventory_items SET hs_code = NULL WHERE id = ?").run(laptop);
     recheckEInvoice(businessId, adminId, "sales_invoice", needsData);
     assert.equal(doc(needsData).status, "NeedsData");
+    assert.deepEqual(submitReadyEInvoices(businessId, adminId, []), { queued: 0, skipped: 0 }, "nothing shown, nothing sent");
     const readyCount = (sqlite.prepare("SELECT COUNT(*) AS n FROM einvoice_documents WHERE status = 'Ready'").get() as { n: number }).n;
-    assert.deepEqual(submitAllReadyEInvoices(businessId, adminId), { queued: readyCount, skipped: 0 });
+    assert.deepEqual(submitReadyEInvoices(businessId, adminId, listEInvoiceRegister(businessId, adminId, "Ready").rows.map((row) => row.id)), { queued: readyCount, skipped: 0 });
     assert.equal(doc(ready).status, "Queued");
     assert.equal(doc(needsData).status, "NeedsData");
     sqlite.prepare("UPDATE inventory_items SET hs_code = '847130' WHERE id = ?").run(laptop);

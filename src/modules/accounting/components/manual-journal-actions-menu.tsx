@@ -1,0 +1,115 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { Ban, CheckCircle2, Copy, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import Link from "@/components/ui/link";
+import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { PostDocumentButton } from "@/components/documents/post-document-button";
+import { ListRowActions } from "@/components/list-row-actions";
+import { useActionPermission } from "@/components/permissions-provider";
+import { toast } from "@/lib/toast";
+import { deleteManualJournalAction, postManualJournalAction, voidManualJournalAction } from "../manual-journal-actions";
+import type { ManualJournalStatus } from "../manual-journal-input";
+
+/** Edit, post, duplicate, void and delete of a journal entry made by hand: icons in the list, buttons on its page. */
+export function ManualJournalActions({ businessId, journalId, number, status, variant }: {
+  businessId: string;
+  journalId: string;
+  number: string;
+  status: ManualJournalStatus;
+  variant: "row" | "page";
+}) {
+  const router = useRouter();
+  const [confirm, setConfirm] = useState<"void" | "delete" | null>(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const canDuplicate = useActionPermission("create");
+  const canDelete = useActionPermission("delete");
+  const canPost = useActionPermission("post");
+  const listHref = `/b/${businessId}/accounting/journal`;
+  const editPermission = status === "posted" ? (["edit", "post"] as const) : (["edit"] as const);
+
+  async function run() {
+    setPending(true);
+    setError("");
+    const result = confirm === "void" ? await voidManualJournalAction(businessId, journalId) : await deleteManualJournalAction(businessId, journalId);
+    setPending(false);
+    if (result.error) return setError(result.error);
+    toast.success(confirm === "void" ? "Journal entry voided" : "Draft deleted");
+    if (confirm === "delete" && variant === "page") router.push(listHref);
+    else router.refresh();
+    setConfirm(null);
+  }
+
+  async function post() {
+    const result = await postManualJournalAction(businessId, journalId);
+    if (result.error) return void toast.error(result.error);
+    toast.success("Journal entry posted");
+    router.refresh();
+  }
+
+  const hasMenu = canDuplicate || (canDelete && status === "posted") || (canPost && status === "draft" && variant === "row") || (canDelete && status === "draft" && variant === "page");
+  const menu = hasMenu ? (
+    <>
+      {variant === "row" && status === "draft" && (
+        <DropdownMenuItem permission="post" onSelect={() => void post()}><CheckCircle2 className="size-4" /> Post</DropdownMenuItem>
+      )}
+      <DropdownMenuItem permission="create" asChild>
+        <Link href={`${listHref}/new?from=${journalId}`}><Copy className="size-4" /> Duplicate</Link>
+      </DropdownMenuItem>
+      {status === "posted" && (
+        <DropdownMenuItem permission="delete" className="text-danger focus:text-danger" onSelect={() => setConfirm("void")}><Ban className="size-4" /> Void</DropdownMenuItem>
+      )}
+      {variant === "page" && status === "draft" && (
+        <DropdownMenuItem permission="delete" className="text-danger focus:text-danger" onSelect={() => setConfirm("delete")}><Trash2 className="size-4" /> Delete draft</DropdownMenuItem>
+      )}
+    </>
+  ) : null;
+
+  return (
+    <>
+      {variant === "row" ? (
+        <ListRowActions
+          name={number}
+          editHref={`${listHref}/${journalId}/edit`}
+          canEdit={status !== "void"}
+          editPermission={[...editPermission]}
+          onDelete={() => setConfirm("delete")}
+          canDelete={status === "draft"}
+          deletePermission="delete"
+          menu={menu}
+        />
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          {status !== "void" && (
+            <Button permission={[...editPermission]} variant={status === "draft" ? "secondary" : "primary"} asChild>
+              <Link href={`${listHref}/${journalId}/edit`}><Pencil className="size-4" /> Edit</Link>
+            </Button>
+          )}
+          {status === "draft" && <PostDocumentButton label="Post" success="Journal entry posted" action={() => postManualJournalAction(businessId, journalId)} />}
+          {menu && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="secondary" aria-label="More actions">More <MoreHorizontal className="size-4" /></Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">{menu}</DropdownMenuContent>
+            </DropdownMenu>
+          )}
+        </div>
+      )}
+      <ConfirmDialog
+        open={confirm !== null}
+        onOpenChange={(open) => { if (!open) { setConfirm(null); setError(""); } }}
+        title={confirm === "void" ? `Void ${number}?` : `Delete ${number}?`}
+        description={confirm === "void" ? "A reversing journal entry is posted today." : "The draft is deleted for good."}
+        confirmLabel={confirm === "void" ? "Void" : "Delete"}
+        pending={pending}
+        error={error}
+        onConfirm={run}
+      />
+    </>
+  );
+}

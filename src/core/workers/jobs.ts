@@ -79,7 +79,6 @@ export type BatchDocumentPdfPayload = {
 
 /** Posted by document-pdf.worker.ts once per document. */
 export type BatchDocumentPdfEvent =
-  | { ok: true; kind: "pdf"; documentId: string; filename: string; pdf: Uint8Array }
   | { ok: true; kind: "html"; documentId: string; filename: string; template: string; data: DocumentTemplateData; settings: TemplateSettings }
   | { ok: true; kind: "page"; documentId: string; filename: string; html: string; settings: TemplateSettings }
   | { ok: false; documentId: string; error: string };
@@ -89,10 +88,10 @@ export type BatchDocumentPdfItem =
   | { ok: false; documentId: string; error: string };
 
 /**
- * Yields one PDF per document id, in order. Data extraction and React-PDF
- * layout run in a worker; custom-HTML templates are printed by the shared
- * Chromium pool here (Chromium itself is a separate process). Breaking out of
- * the loop, or aborting `signal`, terminates the worker.
+ * Yields one PDF per document id, in order. Data extraction and page building
+ * run in a worker; the shared Chromium pool prints here (Chromium itself is a
+ * separate process). Breaking out of the loop, or aborting `signal`,
+ * terminates the worker.
  */
 export async function* generateDocumentPdfsInWorker(
   payload: BatchDocumentPdfPayload,
@@ -131,8 +130,6 @@ export async function* generateDocumentPdfsInWorker(
       if (event) {
         if (!event.ok) {
           yield event;
-        } else if (event.kind === "pdf") {
-          yield { ok: true, documentId: event.documentId, filename: event.filename, pdf: Buffer.from(event.pdf.buffer, event.pdf.byteOffset, event.pdf.byteLength) };
         } else {
           let item: BatchDocumentPdfItem;
           try {

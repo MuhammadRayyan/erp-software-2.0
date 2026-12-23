@@ -8,11 +8,11 @@ import { kickBackgroundRunner } from "@/core/jobs/runner";
 import {
   cancelQueuedEInvoice,
   checkEInvoiceStatus,
-  recheckAllNeedsData,
+  recheckNeedsData,
   recheckEInvoice,
   releaseHeldEInvoice,
   retryEInvoice,
-  submitAllReadyEInvoices,
+  submitReadyEInvoices,
   submitEInvoice,
 } from "./einvoice-service";
 import { eInvoiceSettingsInputSchema, saveEInvoiceSettings } from "./settings-service";
@@ -20,6 +20,8 @@ import { eInvoiceSettingsInputSchema, saveEInvoiceSettings } from "./settings-se
 /** `warning`: the action ran but the outcome still needs the user (e.g. data still missing). */
 export type EInvoiceActionResult = { error?: string; fieldErrors?: Record<string, string[]>; message?: string; warning?: string };
 
+/** The e-invoices a bulk action covers (the register shows at most 500). */
+const documentIdsSchema = z.array(z.string().max(64)).max(500);
 
 function revalidate(businessId: string) {
   revalidatePath(`/b/${businessId}/einvoicing`);
@@ -74,10 +76,10 @@ export async function recheckEInvoiceAction(businessId: string, sourceType: "sal
   }
 }
 
-export async function submitAllReadyAction(businessId: string): Promise<EInvoiceActionResult> {
+export async function submitReadyAction(businessId: string, documentIds: string[]): Promise<EInvoiceActionResult> {
   try {
     const { user } = await requirePermission(businessId, "einvoicing", "submit");
-    const { queued, skipped } = submitAllReadyEInvoices(businessId, user.id);
+    const { queued, skipped } = submitReadyEInvoices(businessId, user.id, documentIdsSchema.parse(documentIds));
     kickBackgroundRunner(businessId);
     revalidate(businessId);
     if (skipped) return { warning: `${queued} e-invoice(s) queued · ${skipped} need${skipped === 1 ? "s" : ""} attention` };
@@ -87,10 +89,10 @@ export async function submitAllReadyAction(businessId: string): Promise<EInvoice
   }
 }
 
-export async function recheckAllNeedsDataAction(businessId: string): Promise<EInvoiceActionResult> {
+export async function recheckNeedsDataAction(businessId: string, documentIds: string[]): Promise<EInvoiceActionResult> {
   try {
     const { user } = await requirePermission(businessId, "einvoicing", "submit");
-    const result = recheckAllNeedsData(businessId, user.id);
+    const result = recheckNeedsData(businessId, user.id, documentIdsSchema.parse(documentIds));
     kickBackgroundRunner(businessId);
     revalidate(businessId);
     return { message: `${result.checked} re-checked, ${result.ready} now ready.` };

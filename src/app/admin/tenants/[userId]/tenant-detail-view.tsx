@@ -29,6 +29,7 @@ import type { AdminBusinessSummaryRow, TenantDetails } from "@/core/admin/tenant
 import { AccountActionsMenu } from "../../account-actions";
 import { AccountStatusBadge, AdminSection, ChecklistCard, ModuleChecklist, TRIAL_LENGTH_OPTIONS, accountStatusOf } from "../../admin-ui";
 import { BusinessesTable } from "../../businesses-table";
+import Link from "@/components/ui/link";
 import { SettingsTabs } from "@/components/settings-tabs";
 import { setAccountTypeAction, updateAccountFeaturesAction, updateTenantModulesAction, updateTenantQuotasAction } from "../../actions";
 
@@ -299,9 +300,9 @@ function TeamSection({ details }: { details: TenantDetails }) {
           </thead>
           <tbody>
             {rows.map((u) => (
-              <tr key={`${u.userId}-${u.businessId}`}>
+              <tr key={u.membershipId}>
                 <td className="py-2">
-                  <p className="font-medium text-foreground">{u.name}</p>
+                  <Link href={`/admin/tenants/${details.user.id}/team/${u.membershipId}`} className="font-medium text-primary hover:underline">{u.name}</Link>
                   <p className="text-xs text-muted-foreground">{u.email}</p>
                 </td>
                 <td>{u.businessName}</td>

@@ -92,9 +92,9 @@ export function Slider({
           tabIndex={-1}
           onClick={() => stepBy(1)}
           aria-label={`Increase ${label}`}
-          className="flex h-3.5 w-5 items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+          className="flex h-4 w-6 items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
         >
-          <ChevronUp className="size-3" aria-hidden />
+          <ChevronUp className="size-3.5" aria-hidden />
         </button>
         <button
           type="button"
@@ -102,9 +102,9 @@ export function Slider({
           tabIndex={-1}
           onClick={() => stepBy(-1)}
           aria-label={`Decrease ${label}`}
-          className="flex h-3.5 w-5 items-center justify-center border-t border-border text-muted-foreground hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+          className="flex h-4 w-6 items-center justify-center border-t border-border text-muted-foreground hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
         >
-          <ChevronDown className="size-3" aria-hidden />
+          <ChevronDown className="size-3.5" aria-hidden />
         </button>
       </div>
       <span className="w-12 shrink-0 text-right text-xs text-muted-foreground tabular-nums" aria-hidden>

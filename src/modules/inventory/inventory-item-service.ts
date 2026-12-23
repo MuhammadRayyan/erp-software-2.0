@@ -8,6 +8,7 @@ import { inventoryItemInputSchema, type InventoryItemInput } from "./inventory-i
 import { averageUnitCostMicros } from "./inventory-valuation";
 import { itemOrderLinesFulfilment, outstandingByItem, PURCHASE_FULFILMENT, SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { checkEInvoicesAgain } from "@/modules/einvoicing/outbox/refresh";
 
 function validateAccounts(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], data: ReturnType<typeof inventoryItemInputSchema.parse>) {
   const rows = sqlite.prepare("SELECT id, type FROM accounts WHERE id IN (?, ?, ?) AND is_active = 1")
@@ -86,14 +87,14 @@ export function getInventoryItem(businessId: string, userId: string, itemId: str
   `).get(itemId) as Record<string, unknown> | undefined;
   if (!item) return null;
   const locations = sqlite.prepare(`
-    SELECT l.id, l.code, l.name,
+    SELECT l.id, l.code, l.name, l.is_active,
       COALESCE(SUM(m.quantity_delta_micros), 0) AS quantity_micros,
       COALESCE(SUM(m.value_delta_minor), 0) AS value_minor
     FROM inventory_locations l
     LEFT JOIN inventory_movements m ON m.location_id = l.id AND m.item_id = ?
     GROUP BY l.id HAVING quantity_micros <> 0 OR value_minor <> 0 OR l.is_active = 1
     ORDER BY l.is_default DESC, l.code
-  `).all(itemId) as { id: string; code: string; name: string; quantity_micros: number; value_minor: number }[];
+  `).all(itemId) as { id: string; code: string; name: string; is_active: number; quantity_micros: number; value_minor: number }[];
   const movements = sqlite.prepare(`
     SELECT m.*, l.code AS location_code, l.name AS location_name
     FROM inventory_movements m INNER JOIN inventory_locations l ON l.id = m.location_id
@@ -182,6 +183,7 @@ export function saveInventoryItem(businessId: string, userId: string, input: Inv
   } catch (e) {
     console.error("[ActivityLog] inventory_item save failed:", e);
   }
+  if (itemId) checkEInvoicesAgain(businessId, userId);
 
   return id;
 }

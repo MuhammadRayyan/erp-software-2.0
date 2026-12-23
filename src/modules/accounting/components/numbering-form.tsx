@@ -177,13 +177,13 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
           paddingKey: "purchaseQuoteDraftPadding",
         },
         {
-          label: "Supplier payments",
+          label: "Payments",
           prefixKey: "supplierPaymentPrefix",
           nextKey: "supplierPaymentNextNumber",
           paddingKey: "supplierPaymentPadding",
         },
         {
-          label: "Supplier payment drafts",
+          label: "Payment drafts",
           prefixKey: "supplierPaymentDraftPrefix",
           nextKey: "supplierPaymentDraftNextNumber",
           paddingKey: "supplierPaymentDraftPadding",
@@ -236,6 +236,12 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
           prefixKey: "pdcPrefix",
           nextKey: "pdcNextNumber",
           paddingKey: "pdcPadding",
+        },
+        {
+          label: "Manual journal entries",
+          prefixKey: "manualJournalPrefix",
+          nextKey: "manualJournalNextNumber",
+          paddingKey: "manualJournalPadding",
         },
         {
           label: "Journal entries",
@@ -337,7 +343,7 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
       <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
         Numbers are given out automatically when documents are created.
         <InfoTip label="How document numbers work">
-          Invoices, credit and debit notes, receipts and supplier payments get a draft
+          Invoices, credit and debit notes, receipts and payments get a draft
           reference first; their real number is given when they are posted, so deleted drafts leave no gaps. Their next
           number can&apos;t be set at or below a number already issued. Changing a next number never changes existing
           documents.

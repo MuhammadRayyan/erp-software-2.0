@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { unitCodes } from "@/modules/einvoicing/domain/codelists";
 import { LINE_TABLES } from "./line-units";
+import { checkEInvoicesAgain } from "@/modules/einvoicing/outbox/refresh";
 
 export type UnitOfMeasure = {
   id: string;
@@ -80,6 +81,7 @@ export function setUnitUneceCode(businessId: string, userId: string, id: string,
   const trimmed = uneceCode.trim().toUpperCase();
   assertUneceCode(trimmed);
   sqlite.prepare("UPDATE units_of_measure SET unece_code = ?, updated_at = ? WHERE id = ?").run(trimmed, new Date().toISOString(), id);
+  checkEInvoicesAgain(businessId, userId);
 }
 
 export function setDefaultUnit(businessId: string, userId: string, id: string): void {

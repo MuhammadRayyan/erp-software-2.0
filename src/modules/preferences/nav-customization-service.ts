@@ -3,38 +3,47 @@ import { eq } from "drizzle-orm";
 import { getBusinessDb } from "@/core/db/business";
 import { formDefaults } from "@/core/db/business-schema";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
+import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import {
   NAV_CUSTOMIZATION_FORM_TYPE,
   normalizeHiddenNavPaths,
-  type NavCustomizationPayload,
+  normalizeNavGroups,
+  type NavCustomization,
 } from "@/components/app-shell/nav-customization";
 
-/** Load the list of hidden sidebar module/sub-module paths for a business. */
-export function getHiddenNavPaths(businessId: string, userId: string): string[] {
+const DEFAULT_CUSTOMIZATION: NavCustomization = { hiddenPaths: [], groups: null };
+
+/** The sidebar setup of a business: hidden items, and its own order and groups if it has any. */
+export function getNavCustomization(businessId: string, userId: string): NavCustomization {
   const { db } = getBusinessDb(businessId, userId);
   const row = db
     .select()
     .from(formDefaults)
     .where(eq(formDefaults.formType, NAV_CUSTOMIZATION_FORM_TYPE))
     .get();
-  if (!row) return [];
+  if (!row) return DEFAULT_CUSTOMIZATION;
   try {
-    const parsed = JSON.parse(row.payloadJson) as Partial<NavCustomizationPayload>;
-    return normalizeHiddenNavPaths(parsed?.hiddenPaths);
+    const parsed = JSON.parse(row.payloadJson) as Partial<Record<keyof NavCustomization, unknown>> | null;
+    return { hiddenPaths: normalizeHiddenNavPaths(parsed?.hiddenPaths), groups: normalizeNavGroups(parsed?.groups) };
   } catch {
-    return [];
+    return DEFAULT_CUSTOMIZATION;
   }
 }
 
-/** Save hidden navigation paths for a business in `form_defaults` without modifying user `FORM_TYPES`. */
-export function saveHiddenNavPaths(
+/** The hidden sidebar module/sub-module paths of a business. */
+export function getHiddenNavPaths(businessId: string, userId: string): string[] {
+  return getNavCustomization(businessId, userId).hiddenPaths;
+}
+
+/** Save the sidebar setup of a business in `form_defaults` without modifying user `FORM_TYPES`. */
+export function saveNavCustomization(
   businessId: string,
   userId: string,
-  rawHiddenPaths: unknown,
-): string[] {
+  raw: { hiddenPaths?: unknown; groups?: unknown } | null | undefined,
+): NavCustomization {
   assertMutationPermission(businessId, userId, "settings", "edit");
-  const hiddenPaths = normalizeHiddenNavPaths(rawHiddenPaths);
-  const payloadJson = JSON.stringify({ hiddenPaths } satisfies NavCustomizationPayload);
+  const saved: NavCustomization = { hiddenPaths: normalizeHiddenNavPaths(raw?.hiddenPaths), groups: normalizeNavGroups(raw?.groups) };
+  const payloadJson = JSON.stringify(saved);
   if (payloadJson.length > 16_384) {
     throw new Error("Navigation customization payload exceeds size limit.");
   }
@@ -57,5 +66,6 @@ export function saveHiddenNavPaths(
       .run(randomUUID(), NAV_CUSTOMIZATION_FORM_TYPE, payloadJson, now);
   }
 
-  return hiddenPaths;
+  recordActivity(businessId, { userId, action: "updated", entityType: "settings", entityId: "nav-customization", summary: "Customized the menu", sqlite });
+  return saved;
 }

@@ -228,13 +228,13 @@ test("ibr-149-ae (Change 3): a 0235 address that is not ten digits starting 1 or
   assert.ok(buyerIssues(doc.buyer).some((issue) => issue.ruleId === "BUYER_REGISTRATION" && issue.specRules.includes("ibr-149-ae")));
 });
 
-test("ibr-185-ae removed (Change 6): services without a SAC pass and are only a readiness warning", { skip: NO_105 }, () => {
+test("ibr-185-ae removed (Change 6): services without a SAC pass, without a note", { skip: NO_105 }, () => {
   const doc = makeDoc({ lines: [{ qty: "1", price: "100.00", type: "S", hs: null, sac: null }, { qty: "1", price: "10.00", type: "B", hs: "847330", sac: null }] });
   assert.deepEqual(fatalRules(generatePintAe105Xml(doc)), []);
   if (HAS_104) assert.ok(fatalRules(generatePintAe104Xml({ ...doc, specificationVersion: "1.0.4" }), "1.0.4").includes("ibr-185-ae"));
   const issues = documentIssues(doc, { calculationVersion: 2 });
   assert.equal(hasBlockingIssues(issues), false);
-  assert.deepEqual(issues.filter((issue) => issue.ruleId === "LINE_SERVICE_CODE").map((issue) => issue.severity), ["warning", "warning"]);
+  assert.deepEqual(issues.filter((issue) => issue.ruleId === "LINE_SERVICE_CODE"), []);
   // "Both" still needs the HS code (ibr-186-ae).
   assert.ok(fatalRules(generatePintAe105Xml(makeDoc({ lines: [{ qty: "1", price: "10.00", type: "B", hs: null }] }))).includes("ibr-186-ae"));
 });

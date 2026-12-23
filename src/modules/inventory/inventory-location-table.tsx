@@ -11,6 +11,7 @@ import { ExportCsvButton } from "@/components/export-csv-button";
 import { useUrlListState } from "@/hooks/use-url-list-state";
 import { ActiveFiltersRow, FilterChip, ListToolbar, SearchInput, ToolbarSelect } from "@/components/list-toolbar";
 import { StatusBadge } from "@/components/status-badge";
+import { ListRowActions } from "@/components/list-row-actions";
 import { TableTotalsBar } from "@/components/table-totals-bar";
 import { Badge } from "@/components/ui/badge";
 import { DataTable, ListTableCard } from "@/components/ui/data-table";
@@ -18,7 +19,6 @@ import { useTableDensity } from "@/components/use-table-density";
 import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { formatMoney, minorToDecimalString, getBusinessTodayIso } from "@/core/format";
 import { formatQuantityMicros } from "./inventory-format";
-import { InventoryLocationRowActions } from "./inventory-location-row-actions";
 
 export type InventoryLocationRow = {
   id: string;
@@ -115,7 +115,7 @@ export function InventoryLocationTable({
         enableHiding: false,
         meta: { className: "w-16 text-right" },
         cell: ({ row }: { row: { original: InventoryLocationRow } }) => (
-          <InventoryLocationRowActions businessId={businessId} locationId={row.original.id} locationName={row.original.name} />
+          <ListRowActions name={row.original.name} editHref={`/b/${businessId}/inventory/locations/${row.original.id}/edit`} />
         ),
       },
     ],

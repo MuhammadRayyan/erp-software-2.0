@@ -32,9 +32,12 @@ import type { DocumentExtras } from "@/modules/documents/document-extras-input";
  * specifics (header columns, source-document validation, valuation, the
  * stock-movement / journal posting itself) are hooks on {@link StockDocumentConfig}.
  *
- * Every exported command asserts its own inventory permission: create/edit
- * (plus post) on save and `post` whenever a save actually posts; delete to
- * void or delete. Document services delegate to these commands.
+ * Lines may name an item or be free text. Only lines with an item move stock,
+ * and only while the document updates stock; then it needs a location.
+ *
+ * Every exported command asserts its own permission on the document's scope
+ * (module-access.ts): create/edit (plus post) on save, delete to void or
+ * delete. Posting that moves stock also needs Inventory's `post`.
  */
 
 type Sqlite = Database.Database;
@@ -49,8 +52,8 @@ export type StockDocumentHeader = {
 };
 
 type StockInputLine = { itemId: string; description: string; quantity: string; projectId: string };
-type StockInput = { date: string; locationId: string; projectId: string; lines: StockInputLine[] };
-export type StockLineBase = { id: string; itemId: string; quantityMicros: number; lineIndex: number };
+type StockInput = { date: string; locationId: string; updatesStock: boolean; projectId: string; lines: StockInputLine[] };
+export type StockLineBase = { id: string; itemId: string | null; quantityMicros: number; lineIndex: number };
 
 export type StockDocumentConfig<Data extends StockInput, Line extends StockLineBase, State = void> = {
   sourceType: "delivery_note" | "goods_receipt";
@@ -63,6 +66,7 @@ export type StockDocumentConfig<Data extends StockInput, Line extends StockLineB
   table: string;
   numberColumn: string;
   numbering: NumberKind;
+  scope: "delivery-notes" | "goods-receipts";
   lines: { table: string; parentColumn: string; columns: Record<string, (line: Line) => unknown> };
   /** "out" issues stock (delivery), "in" receives it (goods receipt). */
   direction: "out" | "in";
@@ -72,22 +76,25 @@ export type StockDocumentConfig<Data extends StockInput, Line extends StockLineB
   /** Document-specific header columns written on insert and update. */
   headerColumns: (data: Data) => ColumnValues;
   validateHeader: (sqlite: Sqlite, data: Data) => void;
-  /** Builds a stored line from an input line (the item is already known to be active). */
-  prepareLine: (line: Data["lines"][number], base: StockLineBase & { description: string; projectId: string | null }) => Line;
+  /** Builds a stored line from an input line (an item is already known to be active). */
+  prepareLine: (line: Data["lines"][number], base: StockLineBase & { description: string; projectId: string | null }, sqlite: Sqlite, data: Data) => Line;
   validateSources: (sqlite: Sqlite, data: Data, lines: Line[], documentId?: string) => void;
   /** Re-values lines before posting (goods receipts costed from a purchase invoice). */
   valueLines?: (sqlite: Sqlite, lines: Line[]) => Line[];
   /** Reads what a re-post needs to know about the posted version. */
   loadPostedState?: (sqlite: Sqlite, documentId: string) => State;
   /** Runs after a posted document's movements are removed, before it is re-posted. */
-  afterMovementsRemoved?: (sqlite: Sqlite, state: State, lines: Line[], data: Data) => void;
-  /** Writes stock movements (and any journal) for a posting. */
-  post: (sqlite: Sqlite, header: StockDocumentHeader, lines: readonly Line[], replace: boolean) => void;
+  afterMovementsRemoved?: (sqlite: Sqlite, state: State, lines: StockLine<Line>[], data: Data) => void;
+  /** Writes stock movements (and any journal) for a posting; `lines` are those that move stock (none: undo what a re-post had). */
+  post: (sqlite: Sqlite, header: StockDocumentHeader, lines: readonly StockLine<Line>[], replace: boolean) => void;
   /** Extra check per line before its reversing movement is written. */
-  beforeVoidLine?: (sqlite: Sqlite, line: VoidLine, header: VoidHeader) => void;
+  beforeVoidLine?: (sqlite: Sqlite, line: VoidLine, locationId: string) => void;
   /** Runs after the reversing movements (e.g. reverse the journal). */
   afterVoidMovements?: (sqlite: Sqlite, header: VoidHeader & { id: string }) => void;
 };
+
+/** A line that moves stock: it has an item. */
+export type StockLine<Line extends StockLineBase> = Line & { itemId: string };
 
 type VoidLine = {
   id: string;
@@ -100,7 +107,8 @@ type VoidLine = {
 type VoidHeader = {
   number: string;
   date: string;
-  location_id: string;
+  location_id: string | null;
+  updates_stock: number;
   project_id: string | null;
   document_status: InventoryDocumentStatus;
 };
@@ -114,21 +122,21 @@ function prepareStockLines<Data extends StockInput, Line extends StockLineBase, 
     (sqlite.prepare("SELECT id FROM inventory_items WHERE is_active = 1").all() as { id: string }[]).map((item) => item.id),
   );
   return data.lines.map((line, position): Line => {
-    if (!itemIds.has(line.itemId)) throw new Error("Choose an active inventory item.");
+    if (line.itemId && !itemIds.has(line.itemId)) throw new Error("Choose an active inventory item.");
     return config.prepareLine(line, {
       id: randomUUID(),
-      itemId: line.itemId,
+      itemId: line.itemId || null,
       description: line.description,
       quantityMicros: parseQuantityToMicros(line.quantity),
       projectId: line.projectId || null,
       lineIndex: position,
-    });
+    }, sqlite, data);
   });
 }
 
 /**
  * Creates or updates a stock document; `post` (or editing a posted document)
- * writes its stock movements. Requires inventory create/edit (plus post).
+ * writes its stock movements. Requires create/edit (plus post) on its scope.
  */
 export function saveStockDocument<Data extends StockInput, Line extends StockLineBase, State>(
   config: StockDocumentConfig<Data, Line, State>,
@@ -138,7 +146,7 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
   intent: InventoryDocumentIntent,
   documentId?: string,
 ) {
-  assertSavePermission(businessId, userId, "inventory", documentId, intent);
+  assertSavePermission(businessId, userId, config.scope, documentId, intent);
   const data = config.schema.parse(input);
   const { sqlite } = getBusinessDb(businessId, userId);
   const now = new Date().toISOString();
@@ -149,11 +157,14 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
     const enteredLines = prepareStockLines(config, sqlite, data);
     config.validateSources(sqlite, data, enteredLines, documentId);
     const lines = config.valueLines ? config.valueLines(sqlite, enteredLines) : enteredLines;
+    const stockLines = data.updatesStock ? lines.filter((line): line is StockLine<Line> => Boolean(line.itemId)) : [];
+    if (stockLines.length || data.locationId) assertActiveLocation(sqlite, data.locationId);
 
     let number: string;
     let wasPosted = false;
     let shouldPost = intent === "post";
     let postedState: State | undefined;
+    let movedStock = false;
     if (documentId) {
       const current = sqlite.prepare(`SELECT ${config.numberColumn} AS number, document_status, date FROM ${config.table} WHERE id = ?`).get(documentId) as
         | { number: string; document_status: InventoryDocumentStatus; date: string }
@@ -166,6 +177,7 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
       if (wasPosted) {
         assertDateNotLocked(sqlite, current.date, config.lockLabel);
         assertInventorySourceIsLatest(sqlite, config.sourceType, documentId, EDIT_INVENTORY_CHRONOLOGY_ERROR);
+        movedStock = Boolean(sqlite.prepare("SELECT 1 FROM inventory_movements WHERE source_type = ? AND source_id = ? LIMIT 1").get(config.sourceType, documentId));
         postedState = config.loadPostedState?.(sqlite, documentId);
       }
     } else {
@@ -173,18 +185,20 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
     }
 
     if (shouldPost) {
-      assertMutationPermission(businessId, userId, "inventory", "post");
+      assertMutationPermission(businessId, userId, config.scope, "post");
+      // Taking back what it moved needs the inventory right as much as moving it.
+      if (stockLines.length || movedStock) assertMutationPermission(businessId, userId, "inventory", "post");
       assertDateNotLocked(sqlite, data.date, config.lockLabel);
       assertInventoryPostingOrder(
         sqlite,
         data.date,
-        lines.map((line) => ({ itemId: line.itemId, locationId: data.locationId })),
+        stockLines.map((line) => ({ itemId: line.itemId, locationId: data.locationId })),
         wasPosted ? { sourceType: config.sourceType, sourceId: id } : undefined,
       );
     }
     if (wasPosted) {
       deleteSourceMovements(sqlite, config.sourceType, id);
-      config.afterMovementsRemoved?.(sqlite, postedState as State, lines, data);
+      config.afterMovementsRemoved?.(sqlite, postedState as State, stockLines, data);
     }
 
     if (documentId) {
@@ -213,7 +227,7 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
     assignLineUnitsSql(sqlite as never, config.lines.table as LineTable, id);
     saveDocumentExtrasInTransaction(sqlite, { documentType: config.sourceType.replace(/_/g, "-"), documentId: id }, data as DocumentExtras);
     if (shouldPost) {
-      config.post(sqlite, { id, number, date: data.date, locationId: data.locationId, projectId: data.projectId || null, createdAt: now }, lines, wasPosted);
+      config.post(sqlite, { id, number, date: data.date, locationId: data.locationId, projectId: data.projectId || null, createdAt: now }, stockLines, wasPosted);
       sqlite.prepare(`UPDATE ${config.table} SET document_status = 'posted', posted_at = COALESCE(posted_at, ?) WHERE id = ?`).run(now, id);
     }
   }).immediate();
@@ -221,20 +235,25 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
   return id;
 }
 
-/** Reverses a posted document's movements and marks it void. Requires inventory delete. */
+function assertActiveLocation(sqlite: Sqlite, locationId: string) {
+  const location = sqlite.prepare("SELECT id FROM inventory_locations WHERE id = ? AND is_active = 1").get(locationId);
+  if (!location) throw new Error("Choose an active inventory location.");
+}
+
+/** Reverses a posted document's movements and marks it void. Requires delete on its scope. */
 export function voidStockDocument<Data extends StockInput, Line extends StockLineBase, State>(
   config: StockDocumentConfig<Data, Line, State>,
   businessId: string,
   userId: string,
   documentId: string,
 ) {
-  assertMutationPermission(businessId, userId, "inventory", "delete");
+  assertMutationPermission(businessId, userId, config.scope, "delete");
   const { sqlite } = getBusinessDb(businessId, userId);
   const now = new Date().toISOString();
 
   sqlite.transaction(() => {
     const header = sqlite
-      .prepare(`SELECT ${config.numberColumn} AS number, date, location_id, project_id, document_status FROM ${config.table} WHERE id = ?`)
+      .prepare(`SELECT ${config.numberColumn} AS number, date, location_id, updates_stock, project_id, document_status FROM ${config.table} WHERE id = ?`)
       .get(documentId) as VoidHeader | undefined;
     if (!header) throw new Error(`${config.label} not found.`);
     if (header.document_status !== "posted") throw new Error(`Only a posted ${config.label} can be voided.`);
@@ -248,17 +267,21 @@ export function voidStockDocument<Data extends StockInput, Line extends StockLin
       FROM ${config.lines.table} l
       LEFT JOIN inventory_movements im
         ON im.source_type = '${config.sourceType}' AND im.source_line_id = l.id
-      WHERE l.${config.lines.parentColumn} = ?
+      WHERE l.${config.lines.parentColumn} = ? AND l.item_id IS NOT NULL
       ORDER BY l.position
     `).all(documentId) as VoidLine[];
+    const locationId = header.location_id;
+    // Nothing to put back when it never moved stock.
+    const moved = header.updates_stock && locationId ? lines : [];
+    if (moved.length) assertMutationPermission(businessId, userId, "inventory", "post");
 
-    for (const [position, line] of lines.entries()) {
+    for (const [position, line] of moved.entries()) {
       if (line.unit_cost_micros == null || line.value_delta_minor == null) throw new Error(config.missingMovementMessage);
-      config.beforeVoidLine?.(sqlite, line, header);
+      config.beforeVoidLine?.(sqlite, line, locationId!);
       insertInventoryMovement(sqlite, {
         date: header.date,
         itemId: line.item_id,
-        locationId: header.location_id,
+        locationId: locationId!,
         movementType: config.movementType,
         quantityDeltaMicros: config.direction === "out" ? line.quantity_micros : -line.quantity_micros,
         unitCostMicros: line.unit_cost_micros,
@@ -276,14 +299,14 @@ export function voidStockDocument<Data extends StockInput, Line extends StockLin
   }).immediate();
 }
 
-/** Deletes a draft. Requires inventory delete. */
+/** Deletes a draft. Requires delete on its scope. */
 export function deleteStockDocument<Data extends StockInput, Line extends StockLineBase, State>(
   config: StockDocumentConfig<Data, Line, State>,
   businessId: string,
   userId: string,
   documentId: string,
 ) {
-  assertMutationPermission(businessId, userId, "inventory", "delete");
+  assertMutationPermission(businessId, userId, config.scope, "delete");
   const { sqlite, paths } = getBusinessDb(businessId, userId);
   const row = sqlite.prepare(`SELECT document_status FROM ${config.table} WHERE id = ?`).get(documentId) as { document_status: string } | undefined;
   if (!row) throw new Error(`${config.label} not found.`);

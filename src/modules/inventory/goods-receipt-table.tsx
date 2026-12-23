@@ -8,9 +8,9 @@ export type GoodsReceiptRow = {
   receipt_number: string;
   supplier_name: string;
   date: string;
-  location_code: string;
+  location_code: string | null;
   quantity_micros: number;
-  value_minor: number;
+  linked_to: string;
   document_status: string;
 };
 
@@ -26,8 +26,6 @@ const goodsReceiptTable: StockDocumentTableConfig<GoodsReceiptRow> = {
   partyKey: "supplier_name",
   partyLabel: "Supplier",
   partyParam: "supplierId",
-  valueLabel: "Value",
-  totalLabel: "Total received value",
   plural: "goods receipts",
   dateLabel: "Receipt",
   editLabel: "Edit receipt",
@@ -35,7 +33,6 @@ const goodsReceiptTable: StockDocumentTableConfig<GoodsReceiptRow> = {
 
 export function GoodsReceiptTable(props: {
   businessId: string;
-  currency: string;
   rows: GoodsReceiptRow[];
   serverSnapshot?: ColumnVisibility;
 }) {

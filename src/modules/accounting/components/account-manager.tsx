@@ -5,7 +5,6 @@ import Link from "@/components/ui/link";
 import { ArrowDown, ArrowUp, ArrowUpDown, BookOpenText, FolderPlus, Pencil, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { StatusBadge } from "@/components/status-badge";
@@ -312,7 +311,6 @@ export function AccountManager({
             <td>
               <span className="flex items-center gap-2 pl-5">
                 <span className={canEdit ? "font-medium text-primary hover:underline" : "font-medium"}>{account.name}</span>
-                {account.isSystem && <Badge>System</Badge>}
                 {!account.isActive && <StatusBadge status="inactive" />}
               </span>
             </td>

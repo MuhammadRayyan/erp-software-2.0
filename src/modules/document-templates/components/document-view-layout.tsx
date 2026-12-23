@@ -7,7 +7,7 @@ import { cn } from "@/lib/cn";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useAccountFeature } from "@/components/permissions-provider";
-import { DocumentPaperSheet } from "./document-paper-sheet";
+import { LayoutPaper } from "./layout-paper";
 import { DocumentTemplatePicker, type DocumentTemplatePickerData } from "./document-template-picker";
 import { DocumentFieldsButton, DocumentFieldsPanel, useDocumentFieldOverrides } from "./document-field-overrides";
 import type { DocumentTemplateData, DocumentTemplateVariant } from "../types";
@@ -205,7 +205,7 @@ export function DocumentViewLayout({
                     : "w-full max-w-[820px]"
                 }`}
               >
-                <DocumentPaperSheet data={data} settings={shownSettings} variant={variant} />
+                <LayoutPaper data={data} settings={shownSettings} variant={variant} />
               </div>
             </div>
           </div>

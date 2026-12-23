@@ -400,7 +400,7 @@ test("delivery notes made from an order are linked to it, not matched by referen
   assert.throws(() => saveDeliveryNote(businessId, userId, {
     customerId: otherCustomer, salesInvoiceId: "", salesOrderId: orderId, date: today, locationId: location, reference: "", projectId: "", notes: "",
     lines: [{ itemId: item.id, description: item.name, quantity: "1", projectId: "", salesInvoiceLineId: "" }],
-  }, "post"), /another customer/);
+  }, "post"), /for the selected customer/);
 });
 
 test("the order list shows each order's invoicing status (posted invoices only)", () => {

@@ -18,6 +18,10 @@ export const BUSINESSES_DIRECTORY = path.join(DATA_ROOT, "businesses");
 export const SCRATCH_DIRECTORY_NAME = ".scratch";
 export const SCRATCH_DIRECTORY = path.join(DATA_ROOT, SCRATCH_DIRECTORY_NAME);
 
+/** Copies of businesses to restore them to (restore-point-service.ts). Not part of deploy snapshots, which hold the businesses themselves. */
+export const RESTORE_POINTS_DIRECTORY_NAME = "restore-points";
+export const RESTORE_POINTS_DIRECTORY = path.join(DATA_ROOT, RESTORE_POINTS_DIRECTORY_NAME);
+
 /** Creates a private, uniquely named directory under the scratch space. The caller removes it. */
 export function makeScratchDirectory(prefix: string) {
   mkdirSync(SCRATCH_DIRECTORY, { recursive: true, mode: 0o700 });

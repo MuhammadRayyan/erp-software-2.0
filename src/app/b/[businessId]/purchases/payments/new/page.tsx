@@ -54,7 +54,7 @@ export default async function NewSupplierPaymentPage({
         <ArrowLeft className="size-4" /> {selected?.internal_number ?? "Purchase invoices"}
       </Link>
       <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
-      <PageHeader title="Record supplier payment" />
+      <PageHeader title="Record payment" />
       <SupplierPaymentForm
         key={query.fresh ?? "new"}
         businessId={businessId}

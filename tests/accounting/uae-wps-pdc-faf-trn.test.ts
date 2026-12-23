@@ -20,6 +20,7 @@ const { createPdc, depositPdc, clearPdc, bouncePdc, cancelPdc, getPdc, getPdcMat
 const { getBusinessTodayIso } = await import("../../src/core/format");
 const { addDaysIso } = await import("../../src/core/dates");
 const { voidReceipt } = await import("../../src/modules/receipts/receipt-service");
+const { getBankTransactionHistory } = await import("../../src/modules/banking/banking-report-service");
 const { pdcInputSchema } = await import("../../src/modules/banking/pdc-input");
 const { validateUaeTrn, generateUaeTrnWithChecksum, passesUaeTrnLuhn } = await import("../../src/modules/tax/trn-validation");
 const { taxSettingsInputSchema } = await import("../../src/modules/tax/tax-settings-input");
@@ -166,6 +167,10 @@ test("Cheque lifecycle: deposit before clear/bounce, clearing date rules, receip
   assert.deepEqual(receipt, { date: addDaysIso(today, -1), amount_minor: 250000, customer_id: customer.id }, "receipt is dated on the actual clearing date");
   assert.equal(cleared.settlementNumber, (sqlite.prepare("SELECT receipt_number FROM receipts WHERE id = ?").get(cleared.settlementId) as { receipt_number: string }).receipt_number);
   assert.equal(bankBalance() - before, 250000);
+  const customerName = (sqlite.prepare("SELECT name FROM customers WHERE id = ?").get(customer.id) as { name: string }).name;
+  assert.deepEqual(sqlite.prepare("SELECT reference, description FROM receipts WHERE id = ?").get(cleared.settlementId),
+    { reference: `${cleared.pdcNumber} / Cheque CHQ-REC-101`, description: `Cheque CHQ-REC-101 from ${customerName}` });
+  assert.equal(getBankTransactionHistory(businessId, adminId, bankAccount.id).find((row) => row.source_id === cleared.settlementId)?.description, `Cheque CHQ-REC-101 from ${customerName}`);
 
   // Voiding the receipt undoes the clearing: the cheque is deposited again and can be re-cleared.
   voidReceipt(businessId, adminId, cleared.settlementId!);
@@ -230,6 +235,25 @@ test("Cheque lifecycle: deposit before clear/bounce, clearing date rules, receip
     supplierId: supplier.id, bankAccountId: bankAccount.id, amount: "800.00",
   });
   assert.equal(getPdcMaturitySummary(businessId, adminId, 30).heldPayableMinor, 80000);
+  const payable = { direction: "payable" as const, chequeNumber: "CHQ-PAY-202", issueDate: today, maturityDate: future, supplierId: supplier.id, bankAccountId: bankAccount.id, amount: "800.00" };
+  // The bank of an issued cheque is our own: a name sent anyway is not stored, one from before is kept.
+  const issuedId = createPdc(businessId, adminId, { ...payable, chequeBankName: "Some Bank" });
+  assert.equal(getPdc(businessId, adminId, issuedId)?.chequeBankName, null);
+  sqlite.prepare("UPDATE post_dated_cheques SET cheque_bank_name = 'Old Bank' WHERE id = ?").run(issuedId);
+  updatePdc(businessId, adminId, issuedId, { ...payable, amount: "750.00" });
+  assert.equal(getPdc(businessId, adminId, issuedId)?.chequeBankName, "Old Bank");
+  assert.equal(getPdc(businessId, adminId, issuedId)?.amountMinor, 75000);
+  assert.throws(() => updatePdc(businessId, adminId, issuedId, { ...payable, direction: "receivable", customerId: customer.id }), /was issued, which cannot be changed/);
+  deletePdc(businessId, adminId, issuedId);
+  // Clearing an issued cheque: the payment and the bank account's list name the cheque.
+  const paidId = createPdc(businessId, adminId, { ...payable, chequeNumber: "000123", maturityDate: today });
+  depositPdc(businessId, adminId, paidId, today);
+  clearPdc(businessId, adminId, paidId, today);
+  const supplierName = (sqlite.prepare("SELECT name FROM suppliers WHERE id = ?").get(supplier.id) as { name: string }).name;
+  const paid = getPdc(businessId, adminId, paidId)!;
+  assert.deepEqual(sqlite.prepare("SELECT reference, description FROM supplier_payments WHERE id = ?").get(paid.settlementId),
+    { reference: `${paid.pdcNumber} / Cheque 000123`, description: `Cheque 000123 to ${supplierName}` });
+  assert.equal(getBankTransactionHistory(businessId, adminId, bankAccount.id).find((row) => row.source_id === paid.settlementId)?.description, `Cheque 000123 to ${supplierName}`);
   cancelPdc(businessId, adminId, payId);
   assert.equal(getPdc(businessId, adminId, payId)?.status, "cancelled");
 

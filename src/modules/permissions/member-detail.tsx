@@ -56,20 +56,19 @@ function sameCaps(a: ModuleCapabilities, b: ModuleCapabilities, modules: ModuleK
   });
 }
 
-export function MemberDetail({
-  businessId,
-  member,
-  allowedModules,
-  copySources,
-  approvalTypes,
-}: {
+export type MemberDetailProps = {
   businessId: string;
   member: Member;
   allowedModules: ModuleKey[];
   copySources: CopySource[];
   approvalTypes: ApprovalType[];
-}) {
+  /** Where it was opened from, when not the business's own Users & permissions (the account's page in the platform admin). */
+  from?: { href: string; label: string; note?: string };
+};
+
+export function MemberDetail({ businessId, member, allowedModules, copySources, approvalTypes, from }: MemberDetailProps) {
   const router = useRouter();
+  const back = from ?? { href: `/b/${businessId}/settings/users`, label: "Users & permissions" };
   const modules = moduleKeys.filter((m) => allowedModules.includes(m));
   const locked = member.isOwner || member.current;
   const [role, setRole] = useState(member.role);
@@ -224,15 +223,15 @@ export function MemberDetail({
           <Badge tone={badge.tone}>{badge.label}</Badge>
         </span>
       }
-      description={member.email}
-      backHref={`/b/${businessId}/settings/users`}
-      backLabel="Users & permissions"
+      description={from?.note ? `${member.email} · ${from.note}` : member.email}
+      backHref={back.href}
+      backLabel={back.label}
       actions={
         locked ? undefined : (
           <MemberActionsMenu
             businessId={businessId}
             member={{ membershipId: member.membershipId, userId: member.userId, name: member.name, email: member.email, status: member.status }}
-            onRemoved={() => router.push(`/b/${businessId}/settings/users`)}
+            onRemoved={() => router.push(back.href)}
             trigger={
               <Button variant="secondary">
                 Actions <ChevronDown className="size-4" />

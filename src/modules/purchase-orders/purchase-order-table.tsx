@@ -27,7 +27,7 @@ const CONFIG: TradeDocumentTableConfig = {
   rowLinksStatus: "issued",
   rowLinks: [
     { label: "Bill purchase order", icon: FileText, href: (row) => `/purchases/invoices/new?orderId=${row.id}` },
-    { label: "Receive goods", icon: PackagePlus, permissionModule: "inventory", href: (row) => `/purchases/goods-receipts/new?orderId=${row.id}` },
+    { label: "New goods receipt", icon: PackagePlus, permissionModule: "goods-receipts", href: (row) => `/purchases/goods-receipts/new?orderId=${row.id}` },
   ],
   excludedFromTotal: ["cancelled", "superseded"],
   totalLabel: "Total PO value",

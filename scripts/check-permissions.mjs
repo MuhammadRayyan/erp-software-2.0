@@ -28,8 +28,8 @@ const featureGatedCommands = [
   { file: "src/modules/email/email-settings-service.ts", name: "verifyAndSendTestEmail", feature: "email.send_documents" },
   { file: "src/modules/bill-scans/bill-scan-service.ts", name: "uploadAndReadBill", feature: "purchases.bill_scanning" },
   { file: "src/modules/bill-scans/bill-scan-service.ts", name: "setBillReadingEnabled", feature: "purchases.bill_scanning" },
-  // One command for every document type: it checks the type's own feature (assertAttachmentsFeature names all three).
-  ...["sales.attachments", "purchases.attachments", "inventory.attachments"].flatMap(feature => [
+  // One command for every document type: it checks the type's own feature (assertAttachmentsFeature names them all).
+  ...["sales.attachments", "purchases.attachments", "inventory.attachments", "accounting.attachments"].flatMap(feature => [
     { file: "src/modules/attachments/document-attachment-service.ts", name: "uploadDocumentAttachment", feature },
     { file: "src/modules/attachments/document-attachment-service.ts", name: "removeDocumentAttachment", feature },
     { file: "src/modules/attachments/document-attachment-service.ts", name: "renameDocumentAttachment", feature },

@@ -3,6 +3,7 @@ import { requireApiAuth } from "@/core/auth/api-auth";
 import { renderDocumentPdf } from "@/modules/document-templates/template-registry";
 import { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
 import { templateSettingsSchema } from "@/modules/document-templates/template-settings";
+import { applyTypeFields } from "@/modules/document-templates/print-fields";
 import { sampleBankDetails } from "@/modules/document-templates/bank-details";
 import { getSampleData } from "@/modules/document-templates/sample-data";
 import { logger } from "@/core/logger";
@@ -59,7 +60,7 @@ export async function POST(
         const issue = parsed.error.issues[0];
         return previewError(400, `Check “${String(issue?.path.join(".") || "settings")}”: ${issue?.message ?? "invalid value"}.`);
       }
-      parsedSettings = parsed.data;
+      parsedSettings = applyTypeFields(parsed.data, documentType);
     }
 
     const profile = getBusinessProfile(businessId, session.user.id);

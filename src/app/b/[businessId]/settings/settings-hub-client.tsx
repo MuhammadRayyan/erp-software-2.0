@@ -57,6 +57,7 @@ export function SettingsHubClient({
   vatRegistered,
   isSuperAdmin = false,
   isAdmin = true,
+  canBackUp = false,
   features,
   initialQuery,
 }: {
@@ -64,14 +65,15 @@ export function SettingsHubClient({
   vatRegistered: boolean;
   isSuperAdmin?: boolean;
   isAdmin?: boolean;
+  canBackUp?: boolean;
   features?: AccountFeatures;
   initialQuery?: string;
 }) {
   const [query, setQuery] = useState(initialQuery ?? "");
 
   const groups = useMemo(
-    () => getVisibleSettingsGroups({ businessId, vatRegistered, isAdmin, isSuperAdmin, hasSettingsModule: true, features }),
-    [businessId, vatRegistered, isSuperAdmin, isAdmin, features],
+    () => getVisibleSettingsGroups({ businessId, vatRegistered, isAdmin, isSuperAdmin, canBackUp, hasSettingsModule: true, features }),
+    [businessId, vatRegistered, isSuperAdmin, isAdmin, canBackUp, features],
   );
 
   const searching = query.trim().length > 0;

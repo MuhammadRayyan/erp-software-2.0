@@ -2,6 +2,7 @@ import { formatMajorMoney } from "@/core/format";
 import type { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
 import type { DocumentTemplateData, PrintedBankDetails } from "./types";
 import { canPrint } from "./document-capabilities";
+import { companyDetails } from "./company-details";
 
 /** Example document data for template previews (the business's own name, address and logo). */
 export function getSampleData(
@@ -25,6 +26,9 @@ export function getSampleData(
     "debit-note": "DEBIT NOTE",
     "goods-receipt": "GOODS RECEIPT",
     "delivery-note": "DELIVERY NOTE",
+    "sales-receipt": "RECEIPT",
+    "supplier-payment": "PAYMENT",
+    payslip: "PAYSLIP",
   };
 
   // Party labels as the documents print them (document-data-extractor.ts).
@@ -41,6 +45,9 @@ export function getSampleData(
     "debit-note": "SUPPLIER",
     "goods-receipt": "SUPPLIER",
     "delivery-note": "DELIVER TO",
+    "sales-receipt": "RECEIVED FROM",
+    "supplier-payment": "PAID TO",
+    payslip: "EMPLOYEE",
   };
 
   const partyLabel = partyLabelMap[documentType] || "BILL TO";
@@ -48,36 +55,14 @@ export function getSampleData(
   // What the type prints (document-capabilities.ts): stock documents carry no tax, discounts or amount in words.
   const taxed = canPrint(documentType, "tax");
   const discounted = canPrint(documentType, "discount");
-  const stockDocument = !taxed;
+  const untaxed = !taxed;
 
-  // The business's own details exactly as a real document prints them: nothing made up when the profile lacks it.
-  let companyName = businessName;
-  let companyAddress: string | undefined = undefined;
-  let sellerTrn: string | undefined = undefined;
-  let logoUrl: string | undefined = undefined;
-  let companyEmail: string | undefined = undefined;
-  let companyPhone: string | undefined = undefined;
-  let companyWebsite: string | undefined = undefined;
-
-  if (profile) {
-    if (profile.tradingName || profile.legalName) {
-      companyName = taxDocument ? profile.legalName || profile.tradingName : profile.tradingName || profile.legalName;
-    }
-    const addr = [profile.addressLine1, profile.addressLine2, profile.city, profile.stateOrEmirate, profile.country]
-      .filter(Boolean)
-      .join(", ");
-    if (addr) companyAddress = addr;
-    if (profile.taxId) sellerTrn = profile.taxId;
-    if (profile.logoUrl) logoUrl = profile.logoUrl;
-    if (profile.email) companyEmail = profile.email;
-    if (profile.phone) companyPhone = profile.phone;
-    if (profile.website) companyWebsite = profile.website;
-  }
+  const company = companyDetails(profile, businessName, taxDocument);
 
   // UAE VAT: a supplier with a TRN issues "Tax Invoice" / "Tax Credit Note".
   let title = titleMap[documentType] || "DOCUMENT";
-  if (sellerTrn && documentType === "sales-invoice") title = "TAX INVOICE";
-  if (sellerTrn && documentType === "sales-credit-note") title = "TAX CREDIT NOTE";
+  if (company.sellerTrn && documentType === "sales-invoice") title = "TAX INVOICE";
+  if (company.sellerTrn && documentType === "sales-credit-note") title = "TAX CREDIT NOTE";
 
   // The second date line and the references each document type prints.
   const second: Record<string, [string, string]> = {
@@ -91,8 +76,9 @@ export function getSampleData(
     "purchase-order": ["Expected date", "07 Sep 2026"],
     "sales-credit-note": ["Invoice", "INV-2026-0040 (24 Aug 2026)"],
     "debit-note": ["Bill", "BILL-2026-0031"],
-    "goods-receipt": ["Location", "WH-01 - Main warehouse"],
-    "delivery-note": ["Location", "WH-01 - Main warehouse"],
+    "sales-receipt": ["Account", "Main bank account"],
+    "supplier-payment": ["Paid from", "Main bank account"],
+    payslip: ["Pay period", "August 2026"],
   };
   const referenceMap: Record<string, { label: string; value: string }[]> = {
     "sales-invoice": [{ label: "PO no.", value: "PO-88213" }],
@@ -100,21 +86,29 @@ export function getSampleData(
     "sales-order": [{ label: "PO no.", value: "PO-88213" }],
     "purchase-invoice": [{ label: "Supplier invoice no.", value: "SI-5521" }],
     "purchase-order": [{ label: "Your ref.", value: "QT-7710" }],
-    "delivery-note": [{ label: "Order no.", value: "SO-2026-0012" }],
+    "delivery-note": [{ label: "Order no.", value: "SO-2026-0012" }, { label: "Location", value: "Main warehouse" }],
+    "goods-receipt": [{ label: "PO no.", value: "PO-2026-0031" }, { label: "Location", value: "Main warehouse" }],
+    "sales-receipt": [{ label: "Reference", value: "TT-88213" }],
+    "supplier-payment": [{ label: "Reference", value: "TT-88213" }],
+    payslip: [{ label: "Employee ID", value: "EMP-014" }],
   };
   const [dueLabel, dueDate] = second[documentType] ?? [undefined, undefined];
   // The date of supply / tax date (shown when it differs from the date) and the emirate of supply, where the type prints them.
   const supplyDate = canPrint(documentType, "supplyDate") ? "20 Aug 2026" : undefined;
   const reason = documentType === "sales-credit-note" || documentType === "debit-note";
 
+  // Settlements and payslips: amounts only, adding up to the same total as an untaxed document's lines.
+  const amountLine = (description: string, major: string, sign = "", note?: string) => ({ description, note, quantity: "1", unitPrice: formatMajorMoney(major, currency), amount: `${sign}${formatMajorMoney(major, currency)}` });
+  const amountLines: Record<string, DocumentTemplateData["lines"]> = {
+    "sales-receipt": [amountLine("Invoice INV-2026-0040", "17500", "", "Cloud ERP implementation"), amountLine("Customer credit", "4450")],
+    "supplier-payment": [amountLine("Invoice SI-5521", "17500", "", "Our no. BILL-2026-0031"), amountLine("Supplier credit", "4450")],
+    payslip: [amountLine("Basic salary", "17500"), amountLine("Housing allowance", "4950"), amountLine("Salary advance", "500", "-")],
+  };
+  const payslip = documentType === "payslip";
+  const content = canPrint(documentType, "content");
+
   return {
-    companyName,
-    companyAddress,
-    companyEmail,
-    companyPhone,
-    companyWebsite,
-    sellerTrn,
-    logoUrl,
+    ...company,
     bank,
     invoiceTitle: title,
     customerLabel: partyLabel,
@@ -127,21 +121,23 @@ export function getSampleData(
     dueLabel,
     references: referenceMap[documentType],
     titleNote: documentType.endsWith("-proforma") ? "Not a tax invoice" : undefined,
-    customerName: "Apex Global Technologies LLC",
-    customerAddress: "Office 12, Tech Park, Media City, Dubai",
-    customerTrn: "100987654300003",
-    customerEmail: "accounts@apexglobal.example",
+    customerName: payslip ? "Sara Ahmed" : "Apex Global Technologies LLC",
+    customerAddress: payslip ? "Site engineer • Projects" : "Office 12, Tech Park, Media City, Dubai",
+    customerTrn: payslip ? undefined : "100987654300003",
+    customerEmail: payslip ? "sara@apexglobal.example" : "accounts@apexglobal.example",
     // Lines print the tax code's name and the line's project, as real documents do; stock documents carry no tax.
-    lines: [
+    lines: amountLines[documentType] ?? [
       { description: "Cloud ERP Implementation & Architecture Setup", quantity: "1", unit: "Lot", unitPrice: formatMajorMoney("12500", currency), amount: formatMajorMoney("12500", currency), discount: discounted ? "5%" : undefined, tax: taxed ? "VAT 5%" : undefined, project: "Downtown fit-out" },
       { description: "Financial Chart of Accounts & UAE VAT Configuration", quantity: "1", unitPrice: formatMajorMoney("4200", currency), amount: formatMajorMoney("4200", currency), tax: taxed ? "VAT 5%" : undefined },
       { description: "Dedicated Systems Engineering & Workflow Training", quantity: "15", unit: "hrs", unitPrice: formatMajorMoney("350", currency), amount: formatMajorMoney("5250", currency), tax: taxed ? "VAT 5%" : undefined },
     ],
-    subtotal: formatMajorMoney(stockDocument ? "21950" : "21325", currency),
-    tax: formatMajorMoney(stockDocument ? "0" : "1066.25", currency),
-    total: formatMajorMoney(stockDocument ? "21950" : "22391.25", currency),
+    subtotalLabel: payslip ? "Gross earnings" : undefined,
+    subtotal: formatMajorMoney(payslip ? "22450" : untaxed ? "21950" : "21325", currency),
+    ...(payslip ? { discountLabel: "Deductions", discount: formatMajorMoney("500", currency) } : {}),
+    tax: formatMajorMoney(untaxed ? "0" : "1066.25", currency),
+    total: formatMajorMoney(untaxed ? "21950" : "22391.25", currency),
     // A tax credit note shows the values it corrects (Art. 60(1)(e)), as real ones do (a business with a TRN).
-    creditNoteValues: documentType === "sales-credit-note" && sellerTrn
+    creditNoteValues: documentType === "sales-credit-note" && company.sellerTrn
       ? [
           { label: "Value on the tax invoice", value: formatMajorMoney("42650", currency) },
           { label: "Correct value", value: formatMajorMoney("21325", currency) },
@@ -149,11 +145,11 @@ export function getSampleData(
           { label: "VAT on the difference (AED)", value: formatMajorMoney("1066.25", "AED") },
         ]
       : undefined,
-    subject: reason ? "Two units returned damaged" : "Supply and installation of water leak detection system",
+    subject: !content ? undefined : reason ? "Two units returned damaged" : "Supply and installation of water leak detection system",
     subjectLabel: reason ? "Reason" : "Subject",
-    totalInWords: !canPrint(documentType, "amountInWords") ? undefined : "AED Twenty-Two Thousand Three Hundred Ninety-One and Twenty-Five Fils Only",
-    customFields: [{ name: "Project ref", value: "PRJ-0076" }],
-    termsSections: [
+    totalInWords: !canPrint(documentType, "amountInWords") ? undefined : untaxed ? "AED Twenty-One Thousand Nine Hundred Fifty Only" : "AED Twenty-Two Thousand Three Hundred Ninety-One and Twenty-Five Fils Only",
+    customFields: content ? [{ name: "Project ref", value: "PRJ-0076" }] : undefined,
+    termsSections: !content ? undefined : [
       {
         id: "sample-payment",
         sourceId: null,
@@ -170,7 +166,7 @@ export function getSampleData(
         body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "30 days from the date of this offer" }] }] },
       },
     ],
-    notes: "Thank you for your business. Prompt settlement is highly valued.",
-    terms: "Payment is due within 30 days. Wire transfers should quote DOC-2026-0042 as reference.",
+    notes: payslip ? undefined : "Thank you for your business. Prompt settlement is highly valued.",
+    terms: !content ? undefined : "Payment is due within 30 days. Wire transfers should quote DOC-2026-0042 as reference.",
   };
 }

@@ -77,25 +77,24 @@ test.describe("E-invoicing (mock provider)", () => {
     // E-invoicing settings are a tab of Tax.
     await expect(page.getByRole("heading", { name: /^Tax/ })).toBeVisible();
     await expect(page.getByRole("tab", { name: /E-invoicing/ })).toHaveAttribute("data-state", "active");
-    await page.getByLabel("Enable e-invoicing").click();
+    await page.getByLabel("Turn on e-invoicing in practice mode").click();
     await selectComboboxOption(page, page.locator("#einv-reg-type"), "TL");
     await page.locator("#einv-reg-authority").fill("Dubai Department of Economy and Tourism");
     await selectComboboxOption(page, page.locator("#einv-payment"), "10");
+    await page.getByText("Advanced", { exact: true }).click();
     await selectComboboxOption(page, page.locator("#einv-scenario"), "provider_rejected");
     await page.getByRole("button", { name: "Save changes", exact: true }).click();
     await expect(page.getByRole("tab", { name: /E-invoicing/ }).getByLabel("On")).toBeVisible();
     await shot(page, "01-settings");
 
-    // Posted before e-invoicing was enabled: the header badge opens the tab.
+    // The start date is today, so an invoice posted earlier today is listed by itself: the header badge opens the tab.
     const invoiceId = idByReference("sales_invoices", "DEMO-EINVOICE-INVOICE");
     const invoicePath = `/b/${businessId}/sales/invoices/${invoiceId}`;
+    await expect.poll(() => withDb((db) => (db.prepare("SELECT status FROM einvoice_documents WHERE source_id = ?").get(invoiceId) as { status: string } | undefined)?.status), { timeout: 30_000 }).toBe("NeedsData");
     await page.goto(invoicePath);
-    await page.getByRole("link", { name: /E-invoice: Not prepared/ }).click();
+    await page.getByRole("link", { name: /E-invoice: Needs details/ }).click();
     await expect(page).toHaveURL(/tab=einvoice/);
     await expect(tab(page)).toHaveAttribute("data-state", "active");
-    await expect(page.getByRole("heading", { name: "No e-invoice yet" })).toBeVisible();
-    await shot(page, "02-not-prepared");
-    await page.getByRole("button", { name: "Prepare e-invoice" }).click();
     await expect(page.getByRole("heading", { name: "Some information is missing" })).toBeVisible();
     // Missing data shows on the tab and its badge only, not as a notice over the invoice.
     await expect(page.getByRole("status").filter({ hasText: "missing information" })).toHaveCount(0);
@@ -114,9 +113,9 @@ test.describe("E-invoicing (mock provider)", () => {
     await page.getByRole("button", { name: /Save/ }).first().click();
     await page.waitForURL((url) => !url.pathname.endsWith("/edit"));
 
-    // A reload keeps the open tab.
+    // Saving the customer checks the e-invoice again in the background; a reload keeps the open tab.
+    await expect.poll(() => withDb((db) => (db.prepare("SELECT status FROM einvoice_documents WHERE source_id = ?").get(invoiceId) as { status: string }).status), { timeout: 30_000 }).toBe("Ready");
     await page.goto(`${invoicePath}?tab=einvoice`);
-    await page.getByRole("button", { name: "Check again" }).click();
     await expect(page.getByRole("heading", { name: "Ready to send", exact: true })).toBeVisible();
     await expect(page.getByRole("status").filter({ hasText: "missing information" })).toHaveCount(0);
     await shot(page, "04-ready");
@@ -134,8 +133,8 @@ test.describe("E-invoicing (mock provider)", () => {
     await page.getByRole("button", { name: "Check again" }).click();
     await expect(page.getByRole("heading", { name: "Ready to send", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Send e-invoice" }).click();
-    await expect(page.getByRole("heading", { name: "Accepted", exact: true })).toBeVisible({ timeout: 60_000 });
-    await expect(page.getByRole("link", { name: /E-invoice: Accepted/ })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Delivered", exact: true })).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByRole("link", { name: /E-invoice: Delivered/ })).toBeVisible();
     await expect(page.locator(`a[href$="/sales/invoices/${invoiceId}/edit"]`)).toHaveCount(0);
     await expect(page.getByText("Sending history")).toBeVisible();
     await page.getByText("Technical details").click();
@@ -151,9 +150,9 @@ test.describe("E-invoicing (mock provider)", () => {
     // Lists show the e-invoice status and link to the tab.
     await page.goto(`/b/${businessId}/sales/invoices`);
     const row = page.locator("tbody tr").filter({ has: page.locator(`a[href="${invoicePath}"]`) });
-    await expect(row.getByRole("link", { name: "Accepted" })).toBeVisible();
+    await expect(row.getByRole("link", { name: "Delivered" })).toBeVisible();
     await shot(page, "07-invoice-list");
-    await row.getByRole("link", { name: "Accepted" }).click();
+    await row.getByRole("link", { name: "Delivered" }).click();
     await expect(page).toHaveURL(/tab=einvoice/);
   });
 
@@ -165,7 +164,6 @@ test.describe("E-invoicing (mock provider)", () => {
     setMockScenario("reporting_rejected");
     const creditId = idByReference("sales_credit_notes", "DEMO-EINVOICE-CREDIT");
     await page.goto(`/b/${businessId}/sales/credit-notes/${creditId}?tab=einvoice`);
-    await page.getByRole("button", { name: "Prepare e-invoice" }).click();
     // The demo credit note has no reason code (ibr-158-ae): the fix points at the document itself.
     await expect(page.getByText("Choose a credit reason code on the credit note.")).toBeVisible();
     await expect(page.getByRole("link", { name: "Edit document" })).toHaveAttribute("href", new RegExp(`/credit-notes/${creditId}/edit$`));
@@ -184,7 +182,6 @@ test.describe("E-invoicing (mock provider)", () => {
     setMockScenario("transport_error");
     const partialId = idByReference("sales_invoices", "DEMO-PARTIAL");
     await page.goto(`/b/${businessId}/sales/invoices/${partialId}?tab=einvoice`);
-    await page.getByRole("button", { name: "Prepare e-invoice" }).click();
     await page.getByRole("button", { name: "Send e-invoice" }).click();
     await expect(page.getByRole("heading", { name: "Could not reach the provider" })).toBeVisible({ timeout: 60_000 });
     await expect(page.getByText(/Next automatic attempt/)).toBeVisible();
@@ -194,21 +191,21 @@ test.describe("E-invoicing (mock provider)", () => {
     // Register: grouped filters with counts.
     await page.goto(`/b/${businessId}/einvoicing`);
     await expect(page.getByRole("heading", { name: "E-Invoicing" })).toBeVisible();
-    await expect(page.getByText(/Test mode\./)).toBeVisible();
+    await expect(page.getByText(/Practice mode\./)).toBeVisible();
     await page.getByRole("link", { name: /Needs attention/ }).click();
     await expect(page.locator("tbody tr").filter({ hasText: "Rejected" }).first()).toBeVisible();
     await shot(page, "10-register-attention");
-    await page.getByRole("link", { name: /In progress/ }).click();
-    await expect(page.locator("tbody tr").filter({ hasText: "Failed" }).first()).toBeVisible();
+    await page.getByRole("link", { name: /^Sending/ }).click();
+    await expect(page.locator("tbody tr").filter({ hasText: "Not sent yet" }).first()).toBeVisible();
     await page.goto(`/b/${businessId}/einvoicing?status=Accepted`);
-    await expect(page.locator("tbody tr").first()).toContainText("Accepted");
+    await expect(page.locator("tbody tr").first()).toContainText("Delivered");
 
     // Dark theme and phone width, for the review screenshots.
     if (process.env.EINVOICE_SHOTS) {
       const invoiceId = idByReference("sales_invoices", "DEMO-EINVOICE-INVOICE");
       await page.emulateMedia({ colorScheme: "dark" });
       await page.goto(`/b/${businessId}/sales/invoices/${invoiceId}?tab=einvoice`);
-      await expect(page.getByRole("heading", { name: "Accepted", exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Delivered", exact: true })).toBeVisible();
       await shot(page, "11-accepted-dark");
       await page.emulateMedia({ colorScheme: "light" });
       await page.setViewportSize({ width: 390, height: 844 });
@@ -262,7 +259,7 @@ test.describe("E-invoicing (mock provider)", () => {
     await expect(page.getByRole("tab", { name: "Document", exact: true })).toBeVisible();
     await tab(page).scrollIntoViewIfNeeded();
     await tab(page).click();
-    await expect(page.getByRole("heading", { name: "Accepted", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Delivered", exact: true })).toBeVisible();
     await page.setViewportSize({ width: 1280, height: 720 });
 
     // A user with Sales "view" only: no badge, tab, notice, list column, register or XML.

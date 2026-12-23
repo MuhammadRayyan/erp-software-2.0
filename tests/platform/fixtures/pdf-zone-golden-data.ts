@@ -41,7 +41,8 @@ export function goldenDocuments(): { name: string; type: string; data: DocumentT
       { id: "s2", kind: "text", placement: "below", title: "Exclusions", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Civil works by others" }] }] }, showAsTable: false, numberRows: false, showOnPdf: true },
     ],
   } as unknown as DocumentTemplateData;
-  const delivery = sample("delivery-note", "Golden", profile, "AED");
+  // As captured (samples since list the location with the references).
+  const delivery = { ...sample("delivery-note", "Golden", profile, "AED"), dueLabel: "Location", dueDate: "WH-01 - Main warehouse", references: [{ label: "Order no.", value: "SO-2026-0012" }] };
   return [
     { name: "invoice-trn-usd", type: "sales-invoice", data: invoice },
     { name: "credit-note", type: "sales-credit-note", data: credit },

@@ -4,7 +4,7 @@ import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import { Check } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useActionPermission } from "@/components/permissions-provider";
-import type { ActionKey, ModuleKey } from "@/core/permissions/module-access";
+import type { ActionKey, PermissionScope } from "@/core/permissions/module-access";
 
 export function DropdownMenu({
   modal = false,
@@ -43,7 +43,7 @@ export function DropdownMenuItem({
 }: React.ComponentProps<typeof Dropdown.Item> & {
   inset?: boolean;
   permission?: ActionKey | ActionKey[];
-  permissionModule?: ModuleKey | ModuleKey[];
+  permissionModule?: PermissionScope | PermissionScope[];
 }) {
   const allowed = useActionPermission(permission, permissionModule);
   if (!allowed) return null;

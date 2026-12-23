@@ -1,6 +1,16 @@
 import "server-only";
 
-import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { customType, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+
+/**
+ * A date in a table Better Auth reads too: stored as ISO text, the way it
+ * writes them. Numbers here failed its session cache check on every request.
+ */
+const authTimestamp = customType<{ data: Date; driverData: string | number }>({
+  dataType: () => "integer",
+  toDriver: (value) => value.toISOString(),
+  fromDriver: (value) => new Date(value),
+});
 
 export const schemaMigrations = sqliteTable("schema_migrations", {
   version: integer("version").primaryKey(),
@@ -14,8 +24,8 @@ export const users = sqliteTable("user", {
   email: text("email").notNull().unique(),
   emailVerified: integer("emailVerified", { mode: "boolean" }).notNull().default(false),
   image: text("image"),
-  createdAt: integer("createdAt", { mode: "timestamp_ms" }).notNull(),
-  updatedAt: integer("updatedAt", { mode: "timestamp_ms" }).notNull(),
+  createdAt: authTimestamp("createdAt").notNull(),
+  updatedAt: authTimestamp("updatedAt").notNull(),
   isSuperAdmin: integer("is_super_admin", { mode: "boolean" }).notNull().default(false),
   status: text("status", { enum: ["active", "suspended"] }).notNull().default("active"),
   maxBusinesses: integer("max_businesses").notNull().default(3),
@@ -50,10 +60,10 @@ export const sessions = sqliteTable(
   "session",
   {
     id: text("id").primaryKey(),
-    expiresAt: integer("expiresAt", { mode: "timestamp_ms" }).notNull(),
+    expiresAt: authTimestamp("expiresAt").notNull(),
     token: text("token").notNull().unique(),
-    createdAt: integer("createdAt", { mode: "timestamp_ms" }).notNull(),
-    updatedAt: integer("updatedAt", { mode: "timestamp_ms" }).notNull(),
+    createdAt: authTimestamp("createdAt").notNull(),
+    updatedAt: authTimestamp("updatedAt").notNull(),
     ipAddress: text("ipAddress"),
     userAgent: text("userAgent"),
     userId: text("userId")
@@ -75,12 +85,12 @@ export const authAccounts = sqliteTable(
     accessToken: text("accessToken"),
     refreshToken: text("refreshToken"),
     idToken: text("idToken"),
-    accessTokenExpiresAt: integer("accessTokenExpiresAt", { mode: "timestamp_ms" }),
-    refreshTokenExpiresAt: integer("refreshTokenExpiresAt", { mode: "timestamp_ms" }),
+    accessTokenExpiresAt: authTimestamp("accessTokenExpiresAt"),
+    refreshTokenExpiresAt: authTimestamp("refreshTokenExpiresAt"),
     scope: text("scope"),
     password: text("password"),
-    createdAt: integer("createdAt", { mode: "timestamp_ms" }).notNull(),
-    updatedAt: integer("updatedAt", { mode: "timestamp_ms" }).notNull(),
+    createdAt: authTimestamp("createdAt").notNull(),
+    updatedAt: authTimestamp("updatedAt").notNull(),
   },
   (table) => [index("account_userId_idx").on(table.userId)],
 );
@@ -91,9 +101,9 @@ export const verifications = sqliteTable(
     id: text("id").primaryKey(),
     identifier: text("identifier").notNull(),
     value: text("value").notNull(),
-    expiresAt: integer("expiresAt", { mode: "timestamp_ms" }).notNull(),
-    createdAt: integer("createdAt", { mode: "timestamp_ms" }),
-    updatedAt: integer("updatedAt", { mode: "timestamp_ms" }),
+    expiresAt: authTimestamp("expiresAt").notNull(),
+    createdAt: authTimestamp("createdAt"),
+    updatedAt: authTimestamp("updatedAt"),
   },
   (table) => [index("verification_identifier_idx").on(table.identifier)],
 );
@@ -114,7 +124,20 @@ export const businesses = sqliteTable("businesses", {
   /** Set when the owner (or the platform admin) deleted it: status is then 'trash'. */
   deletedAt: text("deleted_at"),
   deletedByUserId: text("deleted_by_user_id"),
+  /** Why it is closed to everyone for now (being restored, or its database is damaged); null when open. */
+  maintenanceReason: text("maintenance_reason"),
 }, (table) => [index("businesses_owner_user_idx").on(table.ownerUserId)]);
+
+/** Copies of a business to put it back to (restore-point-service.ts). */
+export const businessRestorePoints = sqliteTable("business_restore_points", {
+  id: text("id").primaryKey(),
+  businessId: text("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+  kind: text("kind", { enum: ["manual", "daily", "before_restore"] }).notNull(),
+  schemaVersion: integer("schema_version").notNull(),
+  sizeBytes: integer("size_bytes").notNull(),
+  createdByUserId: text("created_by_user_id"),
+  createdAt: text("created_at").notNull(),
+}, (table) => [index("business_restore_points_business_idx").on(table.businessId, table.createdAt)]);
 
 export const memberships = sqliteTable(
   "business_memberships",
@@ -154,7 +177,7 @@ export const userBusinessPreferences = sqliteTable(
       .references(() => businesses.id, { onDelete: "cascade" }),
     key: text("key").notNull(),
     value: text("value").notNull(),
-    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: authTimestamp("updated_at").notNull(),
   },
   (table) => [
     primaryKey({ columns: [table.userId, table.businessId, table.key] }),

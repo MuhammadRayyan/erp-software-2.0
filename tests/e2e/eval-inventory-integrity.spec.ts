@@ -32,7 +32,7 @@ test.describe('Evaluation Suite A: Inventory Integrity', () => {
     await page.goto(`/b/${businessId}/sales/delivery-notes/new`);
     await page.waitForTimeout(2000);
     await selectComboboxOption(page, page.getByLabel(/customer/i).first(), customerName);
-    await selectComboboxOption(page, page.getByLabel(/Line 1 item/i), itemName);
+    await selectComboboxOption(page, page.getByLabel('Line 1 inventory item'), itemName);
     await page.getByLabel(/Line 1 quantity/i).fill('5');
     await page.locator('button', { hasText: 'Post Delivery' }).click();
 

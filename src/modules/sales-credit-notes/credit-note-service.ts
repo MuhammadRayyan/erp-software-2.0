@@ -583,7 +583,8 @@ export function cancelInvoiceWithCreditNote(businessId: string, userId: string, 
     date: today,
     taxDate: today,
     supplyEmirate: invoice.supplyEmirate ?? "",
-    reference: invoice.invoiceNumber,
+    // The customer's own PO number, as on the invoice (the e-invoice sends it as the buyer's order reference); the invoice itself is linked.
+    reference: invoice.reference ?? "",
     reason: `Cancellation of invoice ${invoice.invoiceNumber}${options.reason?.trim() ? `: ${options.reason.trim()}` : ""}`,
     einvoiceReasonCode: "DL8.61.1.A",
     lines: lines.map((line) => ({
@@ -598,6 +599,8 @@ export function cancelInvoiceWithCreditNote(businessId: string, userId: string, 
       projectId: line.projectId ?? "",
     })),
   }, "post");
+  const credited = context.sqlite.prepare("SELECT total_minor AS total FROM sales_credit_notes WHERE id = ?").get(noteId) as { total: number };
+  if (credited.total !== invoice.totalMinor) throw new Error("A tax code on this invoice has changed since it was posted, so a full credit note would not match it. Create a credit note and check its amounts.");
   // The invoice's own history says it was cancelled (the credit note logs its issue on itself).
   const noteNumber = (context.sqlite.prepare("SELECT credit_note_number AS number FROM sales_credit_notes WHERE id = ?").get(noteId) as { number: string } | undefined)?.number ?? "";
   recordActivity(businessId, {

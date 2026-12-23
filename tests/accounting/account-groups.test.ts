@@ -192,12 +192,12 @@ let bankLedger = "";
 test("system accounts stay in their section and keep their subtype; bank ledgers stay banks", () => {
   const purchases = "acct-purchases-6100";
   assert.throws(() => updateAccount(businessId, owner, purchases, { name: "General Purchases / Expenses", groupId: "grp-cost-of-sales", isActive: true }),
-    /system account, so it stays in Expenses/);
+    /is built into the app, so it stays in Expenses/);
   updateAccount(businessId, owner, purchases, { name: "General Purchases / Expenses", groupId: "grp-other-expenses", isActive: false });
   assert.deepEqual([account(purchases).subtype, account(purchases).group_id, account(purchases).is_active], ["operating_expense", "grp-other-expenses", 1],
     "moved, subtype kept, system accounts stay active");
   updateAccount(businessId, owner, purchases, { name: "General Purchases / Expenses", groupId: "grp-operating-expenses", isActive: true });
-  assert.throws(() => updateAccount(businessId, owner, "acct-ar-1100", { name: "Accounts Receivable", groupId: "grp-sales", isActive: true }), /system account/);
+  assert.throws(() => updateAccount(businessId, owner, "acct-ar-1100", { name: "Accounts Receivable", groupId: "grp-sales", isActive: true }), /built into the app/);
   updateAccount(businessId, owner, "acct-ar-1100", { name: "Accounts Receivable", groupId: "grp-current-assets", isActive: true });
   assert.equal(account("acct-ar-1100").subtype, "accounts_receivable");
   updateAccount(businessId, owner, "acct-ar-1100", { name: "Accounts Receivable", groupId: "grp-accounts-receivable", isActive: true });
@@ -236,7 +236,7 @@ test("deleting an account says what uses it", () => {
   postBill(used, "10.00");
   assert.throws(() => deleteAccount(businessId, owner, used), /Cannot delete this account because it has transactions\./);
   assert.throws(() => deleteAccount(businessId, owner, bankLedger), /a bank or cash account uses it as its ledger/);
-  assert.throws(() => deleteAccount(businessId, owner, "acct-sales-4000"), /System accounts cannot be deleted/);
+  assert.throws(() => deleteAccount(businessId, owner, "acct-sales-4000"), /is built into the app, so it cannot be deleted/);
   const spare = createAccount(businessId, owner, { name: "Spare", groupId: "grp-sales" });
   deleteAccount(businessId, owner, spare);
   assert.equal(account(spare), undefined);

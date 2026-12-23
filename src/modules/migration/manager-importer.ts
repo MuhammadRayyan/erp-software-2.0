@@ -1310,7 +1310,7 @@ export function importManagerBackupToNewBusiness(
           p.id, pNum, targetSuppId, pDate, targetBankId,
           amountMinor, ledgerCurrency, pDate,
           amountMinor, amountMinor,
-          p.description || "Supplier Payment", postable ? "posted" : "draft",
+          p.description || "Payment", postable ? "posted" : "draft",
           userId, now, postable ? pDate : null,
         );
 

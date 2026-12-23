@@ -4,8 +4,7 @@
  * details (bank-details.ts), the document data (document-data-extractor.ts)
  * and the print-field registry (print-fields.ts) all read it, so a field is
  * offered exactly where it can print. Everything not listed here prints on
- * every type (unit price, amount and totals included: delivery notes and
- * goods receipts print their value).
+ * every type (the amount column and totals included).
  */
 export type DocumentCapability =
   /** The second date line: due date, valid until, delivery date, the invoice a note corrects. */
@@ -29,9 +28,17 @@ export type DocumentCapability =
   /** Line discounts. */
   | "discount"
   /** The total in words. */
-  | "amountInWords";
+  | "amountInWords"
+  /** The subject, custom fields, sections and terms. */
+  | "content"
+  /** Quantity, unit, unit price, project and custom fields per line (a settlement or payslip line is an amount only). */
+  | "lineDetails"
+  /** A second line under a line's description. */
+  | "lineNotes";
 
-const PRICED = ["secondDate", "tax", "discount", "amountInWords"] as const;
+const ITEMS = ["content", "lineDetails", "lineNotes"] as const;
+const PRICED = [...ITEMS, "secondDate", "tax", "discount", "amountInWords"] as const;
+const SETTLEMENT = ["lineNotes", "secondDate", "foreign", "amountInWords"] as const;
 const SALES_TAX = ["buyerTrn", "foreign"] as const;
 
 export const DOCUMENT_CAPABILITIES: Record<string, ReadonlySet<DocumentCapability>> = {
@@ -40,16 +47,23 @@ export const DOCUMENT_CAPABILITIES: Record<string, ReadonlySet<DocumentCapabilit
   "sales-proforma": new Set([...PRICED, ...SALES_TAX, "bankAccount"]),
   "sales-invoice": new Set([...PRICED, ...SALES_TAX, "bankAccount", "supplyDate", "supplyEmirate", "reverseCharge"]),
   "sales-credit-note": new Set([...PRICED, ...SALES_TAX, "supplyDate", "supplyEmirate", "reverseCharge"]),
-  "delivery-note": new Set([]),
+  "delivery-note": new Set(ITEMS),
+  "sales-receipt": new Set(SETTLEMENT),
   "purchase-quote": new Set([...PRICED, "foreign", "revisions"]),
   "purchase-order": new Set([...PRICED, "foreign", "revisions"]),
   "purchase-proforma": new Set([...PRICED, "foreign"]),
   "purchase-invoice": new Set([...PRICED, "foreign", "supplyDate"]),
   "debit-note": new Set([...PRICED, "foreign", "supplyDate"]),
-  "goods-receipt": new Set([]),
+  "goods-receipt": new Set(ITEMS),
+  "supplier-payment": new Set(SETTLEMENT),
+  payslip: new Set(["secondDate", "amountInWords"]),
 };
 
-/** Whether a document type with templates can print something (types without templates: false). */
+/** Older names of a type in PDF links (/documents/receipt/…): the type everything is stored and printed under. */
+const TYPE_ALIASES: Record<string, string> = { receipt: "sales-receipt", "purchase-payment": "supplier-payment", payment: "supplier-payment" };
+export const canonicalDocumentType = (documentType: string): string => (Object.hasOwn(TYPE_ALIASES, documentType) ? TYPE_ALIASES[documentType] : documentType);
+
+/** Whether a document type with templates can print something (unknown types: false). */
 export const canPrint = (documentType: string, capability: DocumentCapability) => DOCUMENT_CAPABILITIES[documentType]?.has(capability) ?? false;
 
 /** The document types with templates that can print something. */

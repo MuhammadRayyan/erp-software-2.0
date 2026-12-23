@@ -3,7 +3,7 @@
 import { Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { exportCsv, type CsvColumn } from "@/lib/export-csv";
-import type { ModuleKey } from "@/core/permissions/module-access";
+import type { PermissionScope } from "@/core/permissions/module-access";
 
 type ExportCsvButtonProps<T extends Record<string, any> = Record<string, any>> = {
   filename: string;
@@ -11,7 +11,7 @@ type ExportCsvButtonProps<T extends Record<string, any> = Record<string, any>> =
   data: T[];
   totalCount?: number;
   label?: string;
-  permissionModule?: ModuleKey | ModuleKey[];
+  permissionModule?: PermissionScope | PermissionScope[];
   className?: string;
   variant?: "primary" | "secondary" | "ghost" | "danger";
   size?: "default" | "sm" | "lg" | "icon";

@@ -2,6 +2,7 @@ import {
   Bug,
   Building2,
   Coins,
+  DatabaseBackup,
   FileInput,
   FileText,
   History,
@@ -22,6 +23,8 @@ type SettingBadgeTone = "info" | "success" | "neutral" | "warning";
 interface SettingAccess {
   requiresAdmin?: boolean;
   requiresSuperAdmin?: boolean;
+  /** Needs Settings › "Back up and restore" (administrators have it). */
+  requiresBackup?: boolean;
   /** Open to every member, even without the settings module. */
   isPersonal?: boolean;
   /** Hidden while the platform admin has this feature off for the account (account-features.ts); its page guards itself too. */
@@ -301,6 +304,14 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
         ],
       },
       {
+        id: "backups",
+        title: "Backups",
+        path: "/settings/backups",
+        icon: DatabaseBackup,
+        keywords: "backup restore point undo download copy recover earlier version",
+        requiresBackup: true,
+      },
+      {
         id: "logs",
         title: "Error log",
         path: "/settings/logs",
@@ -358,6 +369,7 @@ interface VisibilityOptions {
   vatRegistered?: boolean;
   isAdmin?: boolean;
   isSuperAdmin?: boolean;
+  canBackUp?: boolean;
   hasSettingsModule?: boolean;
   /** The account's features; entries of a feature that is off are left out (absent: all on). */
   features?: Partial<AccountFeatures>;
@@ -368,12 +380,14 @@ export function getVisibleSettingsGroups({
   vatRegistered = false,
   isAdmin = true,
   isSuperAdmin = false,
+  canBackUp = false,
   hasSettingsModule = true,
   features,
 }: VisibilityOptions): ResolvedSettingGroup[] {
   const canSee = (entry: SettingAccess) =>
     (!entry.feature || features?.[entry.feature] !== false) &&
     (hasSettingsModule || entry.isPersonal) &&
+    (!entry.requiresBackup || canBackUp || isAdmin || isSuperAdmin) &&
     (!entry.requiresAdmin || isAdmin || isSuperAdmin) &&
     (!entry.requiresSuperAdmin || isSuperAdmin);
 

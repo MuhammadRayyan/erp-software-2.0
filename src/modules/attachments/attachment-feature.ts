@@ -11,5 +11,6 @@ import type { AttachmentFeatureKey } from "./attachment-documents";
 export function assertAttachmentsFeature(businessId: string, userId: string, feature: AttachmentFeatureKey) {
   if (feature === "sales.attachments") assertAccountFeature(businessId, userId, "sales.attachments");
   else if (feature === "purchases.attachments") assertAccountFeature(businessId, userId, "purchases.attachments");
+  else if (feature === "accounting.attachments") assertAccountFeature(businessId, userId, "accounting.attachments");
   else assertAccountFeature(businessId, userId, "inventory.attachments");
 }

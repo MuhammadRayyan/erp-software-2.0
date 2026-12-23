@@ -15,6 +15,7 @@ import type { TemplateSettings } from "../template-settings";
 import type { DocumentTemplateData, DocumentTemplateVariant } from "../types";
 import { HEX_COLOR, ROW_PADDING_DEFAULT, ROW_PADDING_MAX } from "../template-settings";
 import { documentWatermark, watermarkOverlayHtml } from "../document-watermark";
+import { taxIdLabel } from "@/modules/tax/trn-validation";
 import { fontFaceCss, fontFamilyCss } from "./fonts";
 import { imageSize } from "./image-size";
 import { A4_HEIGHT_PT, A4_WIDTH_PT, LAST_PAGE_FOOTER, MAX_FRAME_IMAGE_PT, MIN_CONTENT_PT, PAGE_FILL_STYLE, PAGE_NUMBER_STRIP_PT } from "./page-frame";
@@ -236,7 +237,7 @@ const party: BlockRenderer = (props, ctx) => {
     ["Address", on("showAddress") ? data.customerAddress : undefined],
     ["E-mail", on("showEmail") ? data.customerEmail : undefined],
     ["Phone", on("showPhone") ? data.customerPhone : undefined],
-    ["TRN", on("showTrn") && ctx.variant.showBuyerTrn ? data.customerTrn : undefined],
+    [taxIdLabel(data.customerTrn), on("showTrn") && ctx.variant.showBuyerTrn ? data.customerTrn : undefined],
   ];
   const boxed = props.box === "border";
   return `<div class="${boxed ? "l-box" : ""}">${heading(title, props.headingStyle ?? "bar", color)}<div class="${boxed ? "l-pad" : ""}"><div class="l-strong">${escapeHtml(data.customerName)}</div>${labelRows(rows, props.labelStyle)}</div></div>`;
@@ -286,7 +287,7 @@ const lineItems: BlockRenderer = (props, ctx) => {
   const showTax = variant.showTax && on("showTax") && data.lines.some((line) => line.tax);
   const showDiscount = on("showDiscount") && data.lines.some((line) => line.discount);
   const showProject = on("showProject") && data.lines.some((line) => line.project);
-  const showUnit = on("showUnit") && data.lines.some((line) => line.unit);
+  const showUnit = variant.showLineDetails && on("showUnit") && data.lines.some((line) => line.unit);
   const showNotes = on("showLineNotes");
   const showLineFields = on("showLineCustomFields");
   const cols: { label: string; align: "left" | "right" | "center"; width?: string; cell: (line: LineRow, index: number) => string }[] = [
@@ -297,10 +298,10 @@ const lineItems: BlockRenderer = (props, ctx) => {
       cell: (line) =>
         `${lines(line.description)}${showNotes && line.note ? `<div class="l-muted">${lines(line.note)}</div>` : ""}${showLineFields ? (line.customFields ?? []).map((f) => `<div class="l-muted">${escapeHtml(f.name)}: ${escapeHtml(f.value)}</div>`).join("") : ""}`,
     },
-    ...(on("showQuantity") ? [{ label: settings.customQuantityLabel || "Qty", align: "right" as const, width: "60px", cell: (line: LineRow) => escapeHtml(line.quantity) }] : []),
+    ...(variant.showLineDetails && on("showQuantity") ? [{ label: settings.customQuantityLabel || "Qty", align: "right" as const, width: "60px", cell: (line: LineRow) => escapeHtml(line.quantity) }] : []),
     ...(showProject ? [{ label: "Project", align: "left" as const, width: "90px", cell: (line: LineRow) => escapeHtml(line.project) }] : []),
     ...(showUnit ? [{ label: "Unit", align: "center" as const, width: "50px", cell: (line: LineRow) => escapeHtml(line.unit) }] : []),
-    ...(on("showUnitPrice") ? [{ label: settings.customUnitPriceLabel || "Unit price", align: "right" as const, width: "90px", cell: (line: LineRow) => escapeHtml(line.unitPrice) }] : []),
+    ...(variant.showLineDetails && on("showUnitPrice") ? [{ label: settings.customUnitPriceLabel || "Unit price", align: "right" as const, width: "90px", cell: (line: LineRow) => escapeHtml(line.unitPrice) }] : []),
     ...(showDiscount ? [{ label: settings.customDiscountLabel || "Discount", align: "right" as const, width: "70px", cell: (line: LineRow) => escapeHtml(line.discount) }] : []),
     // The tax code with its rate ("UAE VAT 5%") on one line.
     ...(showTax ? [{ label: settings.customTaxLabel || "Tax", align: "right" as const, width: "80px", cell: (line: LineRow) => `<span style="white-space:nowrap">${escapeHtml(line.tax)}</span>` }] : []),
@@ -326,9 +327,11 @@ const lineItems: BlockRenderer = (props, ctx) => {
 /** Subtotal, discount, VAT and total rows ([label, value, isGrandTotal]). */
 function totalRows(props: Record<string, unknown>, ctx: LayoutContext): [string, string, boolean][] {
   const { data, variant } = ctx;
+  // A settlement's subtotal would only repeat its total.
+  const subtotal = variant.showLineDetails || data.discount ? data.subtotal : undefined;
   const rows: [string, string | undefined, boolean][] = [
     ...(data.onlyExtraTotals ? [] : ([
-      [str(props.subtotalLabel).trim() || "Subtotal", data.subtotal, false],
+      [data.subtotalLabel || str(props.subtotalLabel).trim() || "Subtotal", subtotal, false],
       ...(data.discount ? ([[data.discountLabel || "Discount", `-${data.discount}`, false], ["Taxable amount", data.taxableAmount, false]] as [string, string, boolean][]) : []),
       ...(variant.showTax ? ([[str(props.taxLabel).trim() || "VAT", data.tax, false]] as [string, string, boolean][]) : []),
       [str(props.totalLabel).trim() || variant.totalLabel, data.total, true],

@@ -1,0 +1,181 @@
+import "server-only";
+
+import { getBusinessDb } from "@/core/db/business";
+import { getBusinessTodayIso } from "@/core/format";
+import { hasActionPermission } from "@/core/permissions/permissions";
+import { quantityMicrosToInput, roundMinorRatio } from "@/modules/accounting/calculations/money";
+import { getBaseCurrency } from "@/modules/currency/currency";
+import { minorToCurrencyInput } from "@/modules/currency/conversion";
+import { listCustomers } from "@/modules/customers/customer-service";
+import { documentSectionsInputOf } from "@/modules/document-sections/sections";
+import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
+import { getOrderFulfilment, SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
+import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
+import { listProjectOptions } from "@/modules/projects/project-service";
+import { listActiveSuppliers } from "@/modules/suppliers/supplier-service";
+import type { DeliveryNoteInput } from "./delivery-note-input";
+import { getDeliverySourceLines } from "./delivery-note-service";
+import type { GoodsReceiptInput } from "./goods-receipt-input";
+import { goodsReceiptLinesFromSource } from "./goods-receipt-service";
+import { listInventoryItemOptions } from "./inventory-item-service";
+import { getDefaultInventoryLocation, listInventoryLocations } from "./inventory-location-service";
+import type { StockDocumentKind, StockDocumentLinkOption } from "./stock-document-form";
+
+/** The document a new delivery note or goods receipt is made from. */
+export type StockDocumentSource = { quoteId?: string; orderId?: string; invoiceId?: string; itemId?: string };
+
+type SourceTable = { table: string; number: string; date: string; status: string; linkable: readonly string[] };
+const SOURCES: Record<StockDocumentKind, { party: string; quote: SourceTable; order: SourceTable; invoice: SourceTable }> = {
+  "delivery-note": {
+    party: "customer_id",
+    quote: { table: "sales_quotes", number: "quote_number", date: "quote_date", status: "document_status", linkable: ["draft", "sent", "accepted"] },
+    order: { table: "sales_orders", number: "order_number", date: "order_date", status: "document_status", linkable: ["active", "completed"] },
+    invoice: { table: "sales_invoices", number: "invoice_number", date: "invoice_date", status: "document_status", linkable: ["posted"] },
+  },
+  "goods-receipt": {
+    party: "supplier_id",
+    quote: { table: "purchase_quotes", number: "quote_number", date: "quote_date", status: "document_status", linkable: ["draft", "sent", "accepted"] },
+    order: { table: "purchase_orders", number: "order_number", date: "date", status: "status", linkable: ["issued", "closed"] },
+    invoice: { table: "purchase_invoices", number: "internal_number", date: "invoice_date", status: "document_status", linkable: ["posted"] },
+  },
+};
+
+/** Lists the form of either document picks from. `linked`: documents already linked, offered whatever their status. */
+export function getStockDocumentFormOptions(kind: StockDocumentKind, businessId: string, userId: string, linked: { quoteId?: string; orderId?: string; invoiceId?: string } = {}) {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const { party, quote, order, invoice } = SOURCES[kind];
+  const links = (source: SourceTable, linkedId?: string) =>
+    sqlite
+      .prepare(`SELECT id, ${source.number} AS number, ${source.date} AS date, ${party} AS partyId FROM ${source.table}
+        WHERE ${source.status} IN (${source.linkable.map(() => "?").join(",")}) OR id = ? ORDER BY ${source.date} DESC, created_at DESC`)
+      .all(...source.linkable, linkedId ?? "") as StockDocumentLinkOption[];
+  const parties = kind === "delivery-note" ? listCustomers(businessId, userId) : listActiveSuppliers(businessId, userId);
+  return {
+    parties: parties.map(({ id, name }) => ({ id, name })),
+    items: listInventoryItemOptions(businessId, userId).map(({ id, sku, name, salesPriceMinor, purchasePriceMinor }) => ({ id, sku, name, salesPriceMinor, purchasePriceMinor })),
+    locations: listInventoryLocations(businessId, userId, true).map(({ id, code, name }) => ({ id, code, name })),
+    projects: listProjectOptions(businessId, userId),
+    quotes: links(quote, linked.quoteId),
+    orders: links(order, linked.orderId),
+    invoices: links(invoice, linked.invoiceId),
+    termsOptions: getTermsSectionOptions(businessId, userId),
+    /** Without Inventory (switched off, or not theirs to post) the document is recorded without moving stock. */
+    stockAvailable: hasActionPermission(businessId, userId, "inventory", "post"),
+    currencies: sqlite.prepare("SELECT code, minor_unit AS minorUnit FROM currencies").all() as { code: string; minorUnit: number }[],
+    baseCurrency: getBaseCurrency(sqlite).code,
+  };
+}
+
+type SourceHeader = {
+  party_id: string;
+  project_id: string | null;
+  reference: string | null;
+  subject: string | null;
+  content_sections: string | null;
+  currency_code: string;
+};
+
+function sourceHeader(kind: StockDocumentKind, businessId: string, userId: string, source: StockDocumentSource) {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const { party, ...tables } = SOURCES[kind];
+  const [table, id] = source.invoiceId ? [tables.invoice, source.invoiceId] : source.orderId ? [tables.order, source.orderId] : source.quoteId ? [tables.quote, source.quoteId] : [null, null];
+  if (!table) return null;
+  return (sqlite.prepare(`SELECT *, ${party} AS party_id FROM ${table.table} WHERE id = ?`).get(id) as (SourceHeader & Record<string, string | null>) | undefined) ?? null;
+}
+
+function newDocument(kind: StockDocumentKind, businessId: string, userId: string) {
+  return {
+    date: getBusinessTodayIso(),
+    locationId: getDefaultInventoryLocation(businessId, userId)?.id ?? "",
+    updatesStock: hasActionPermission(businessId, userId, "inventory", "post"),
+    notes: getFormDefaults(businessId, userId, kind).defaultNotes ?? "",
+    termsSections: [],
+  };
+}
+
+/** A new delivery note: blank, or what is still to deliver of a quote, order or invoice (its free-text lines and sections too). */
+export function newDeliveryNoteInput(businessId: string, userId: string, source: StockDocumentSource): DeliveryNoteInput {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const header = sourceHeader("delivery-note", businessId, userId, source);
+  const currencyCode = header?.currency_code ?? getBaseCurrency(sqlite).code;
+  const minorUnit = (sqlite.prepare("SELECT minor_unit AS n FROM currencies WHERE code = ?").get(currencyCode) as { n: number } | undefined)?.n ?? 2;
+  const lines = header ? deliverableLines(businessId, userId, source) : [];
+  const item = source.itemId ? listInventoryItemOptions(businessId, userId).find((entry) => entry.id === source.itemId) : undefined;
+  // Prices follow for people who may see them (a storekeeper gets the quantities only).
+  const withPrices = hasActionPermission(businessId, userId, "sales", "view");
+  return {
+    ...newDocument("delivery-note", businessId, userId),
+    customerId: header?.party_id ?? "",
+    salesQuoteId: source.quoteId ?? header?.quote_id ?? header?.sales_quote_id ?? "",
+    salesOrderId: source.orderId ?? header?.sales_order_id ?? "",
+    salesInvoiceId: source.invoiceId ?? "",
+    currencyCode,
+    // On a quote the reference is the customer's enquiry number, not their PO.
+    reference: source.quoteId ? "" : (header?.reference ?? ""),
+    projectId: header?.project_id ?? "",
+    ...documentSectionsInputOf({ contentSections: header?.content_sections, subject: header?.subject }),
+    lines: lines.length
+      ? lines.map((line) => ({
+          itemId: line.itemId ?? "",
+          description: line.description,
+          quantity: quantityMicrosToInput(line.leftMicros),
+          // Per unit before VAT, after the line's discounts.
+          unitPrice: withPrices ? minorToCurrencyInput(roundMinorRatio(BigInt(line.netMinor) * BigInt(10_000), BigInt(line.quantityMicros)), minorUnit) : "",
+          projectId: line.projectId ?? "",
+          salesInvoiceLineId: line.invoiceLineId ?? "",
+        }))
+      : [{ itemId: item?.id ?? "", description: item?.name ?? "", quantity: "1", unitPrice: "", projectId: "", salesInvoiceLineId: "" }],
+  };
+}
+
+function deliverableLines(businessId: string, userId: string, source: StockDocumentSource) {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  type Row = { id: string; item_id: string | null; description: string; quantity_micros: number; net_amount_minor: number; project_id: string | null };
+  const read = (table: string, parent: string, id: string) =>
+    sqlite.prepare(`SELECT id, item_id, description, quantity_micros, net_amount_minor, project_id FROM ${table} WHERE ${parent} = ? ORDER BY position`).all(id) as Row[];
+  let rows: Row[];
+  let done = new Map<string, number>();
+  if (source.invoiceId) {
+    const invoiced = getDeliverySourceLines(businessId, userId, source.invoiceId) as (Omit<Row, "id"> & { source_line_id: string; completed_micros: number })[];
+    rows = invoiced.map((row) => ({ ...row, id: row.source_line_id }));
+    done = new Map(invoiced.map((row) => [row.source_line_id, row.completed_micros]));
+  } else if (source.orderId) {
+    rows = read("sales_order_lines", "order_id", source.orderId);
+    done = getOrderFulfilment(sqlite, SALES_FULFILMENT, source.orderId).doneByLine;
+  } else rows = read("sales_quote_lines", "quote_id", source.quoteId!);
+  return rows
+    .map((row) => ({
+      itemId: row.item_id,
+      description: row.description,
+      projectId: row.project_id,
+      netMinor: row.net_amount_minor,
+      quantityMicros: row.quantity_micros,
+      leftMicros: row.quantity_micros - (done.get(row.id) ?? 0),
+      invoiceLineId: source.invoiceId ? row.id : null,
+    }))
+    .filter((line) => line.leftMicros > 0);
+}
+
+/** A new goods receipt: blank, or what is still to receive of a purchase quote, order or bill. */
+export function newGoodsReceiptInput(businessId: string, userId: string, source: StockDocumentSource): GoodsReceiptInput {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const header = sourceHeader("goods-receipt", businessId, userId, source);
+  const lines = header ? goodsReceiptLinesFromSource(businessId, userId, source.invoiceId ? { invoiceId: source.invoiceId } : source.orderId ? { orderId: source.orderId } : { quoteId: source.quoteId }) : [];
+  const item = source.itemId ? listInventoryItemOptions(businessId, userId).find((entry) => entry.id === source.itemId) : undefined;
+  const minorUnit = getBaseCurrency(sqlite).minor_unit;
+  return {
+    ...newDocument("goods-receipt", businessId, userId),
+    supplierId: header?.party_id ?? "",
+    purchaseQuoteId: source.quoteId ?? header?.purchase_quote_id ?? "",
+    purchaseOrderId: source.orderId ?? header?.purchase_order_id ?? "",
+    purchaseInvoiceId: source.invoiceId ?? "",
+    // The supplier's delivery note number is not on our documents.
+    reference: "",
+    projectId: header?.project_id ?? "",
+    ...documentSectionsInputOf({ contentSections: header?.content_sections, subject: header?.subject }),
+    lines: lines.length
+      ? lines
+      : [{ itemId: item?.id ?? "", description: item?.name ?? "", quantity: "1", unitCost: minorToCurrencyInput(item?.purchasePriceMinor ?? 0, minorUnit), projectId: "", purchaseOrderLineId: "", purchaseInvoiceLineId: "" }],
+  };
+}
+

@@ -91,10 +91,11 @@ async function t_restore(businessId: string, userId: string) {
   const insert = copy.prepare(`INSERT INTO einvoice_documents (id, source_type, source_id, document_type, uuid, specification_version, status, created_at, updated_at) VALUES (?, 'sales_invoice', ?, 'invoice', ?, '1.0.4', ?, ?, ?)`);
   for (const [i, status] of ["Queued", "Submitting", "Failed", "Accepted", "Ready"].entries()) insert.run(`doc-${i}`, `inv-${i}`, `uuid-${i}`, status, now, now);
   enqueueJob(copy, { kind: "einvoice.submit", dedupeKey: "doc-0" });
-  const result = sanitizeRestoredEInvoicing(copy, "restored-copy-id");
+  const result = sanitizeRestoredEInvoicing(copy, "restored-copy-id", new Set([businessId]));
   assert.equal(result.heldDocuments, 3);
   assert.equal(result.cancelledJobs, 1);
   assert.ok(result.sameTrnBusinesses.length >= 1, "the original business with the same TRN is reported");
+  assert.deepEqual(sanitizeRestoredEInvoicing(copy, "restored-copy-id", new Set()).sameTrnBusinesses, [], "never one the person can't open");
   const settings = copy.prepare("SELECT enabled, asp_environment, asp_credentials FROM business_einvoice_settings").get() as Record<string, unknown>;
   assert.deepEqual(settings, { enabled: 0, asp_environment: "disabled", asp_credentials: null });
   const statuses = (copy.prepare("SELECT status FROM einvoice_documents ORDER BY id").all() as { status: string }[]).map((r) => r.status);

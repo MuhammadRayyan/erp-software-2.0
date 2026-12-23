@@ -122,8 +122,7 @@ test("HR & Payroll Tables & Rows Theming Standardization Suite", async (t) => {
       "utf-8"
     );
     assert.ok(detailSrc.includes("currency"), "PayslipDetail must dynamically read business currency");
-    assert.ok(detailSrc.includes("print-document-paper"), "PayslipDetail must have print styling classes");
-    assert.ok(detailSrc.includes("col-numeric text-right!"), "PayslipDetail must have col-numeric text-right! headers");
+    assert.ok(detailSrc.includes("DocumentViewLayout"), "PayslipDetail shows the same paper as its PDF");
   });
 
   await t.test("5. Currency formatting behaves correctly across multi-currency business profiles", () => {

@@ -24,9 +24,9 @@ const FILTERS: { value: RegisterFilter; label: string; urgent?: boolean }[] = [
   { value: "open", label: "Open" },
   { value: "attention", label: "Needs attention", urgent: true },
   { value: "Ready", label: "Ready to send" },
-  { value: "in_progress", label: "In progress" },
-  { value: "Accepted", label: "Accepted" },
-  { value: "NotApplicable", label: "Not applicable" },
+  { value: "in_progress", label: "Sending" },
+  { value: "Accepted", label: "Delivered" },
+  { value: "NotApplicable", label: "Not needed" },
   { value: "all", label: "All" },
 ];
 const ALL_FILTERS: RegisterFilter[] = ["open", "attention", "in_progress", "all", "NeedsData", "Ready", "Queued", "Submitted", "Accepted", "Rejected", "Failed", "Held", "NotApplicable", "overdue"];
@@ -55,18 +55,18 @@ export default async function EInvoiceRegisterPage({
     <div className="page-container">
       <LiveRefresh />
       <PageHeader title="E-invoicing">
-        <RegisterBulkActions businessId={businessId} canSubmit={canSubmit && active} readyCount={counts.sendable ?? 0} needsDataCount={counts.NeedsData ?? 0} />
+        <RegisterBulkActions businessId={businessId} canSubmit={canSubmit && active} readyIds={rows.filter((row) => row.status === "Ready").map((row) => row.id)} needsDataIds={rows.filter((row) => row.status === "NeedsData").map((row) => row.id)} />
         <Button asChild variant="secondary">
           <Link href={`/b/${businessId}/settings/einvoicing`}><Settings className="size-4" /> Settings</Link>
         </Button>
       </PageHeader>
       {!active && (
         <Callout tone="info" className="mb-4">
-          E-invoicing is off. <Link className="font-medium text-primary hover:underline" href={`/b/${businessId}/settings/einvoicing`}>Enable it in settings</Link> to create e-invoices when documents are posted.
+          E-invoicing is off. <Link className="font-medium text-primary hover:underline" href={`/b/${businessId}/settings/einvoicing`}>Set it up</Link>
         </Callout>
       )}
       {active && settings.aspEnvironment === "mock" && (
-        <Callout tone="warning" className="mb-4"><strong className="font-medium">Test mode.</strong> E-invoices go to a mock provider: sending is simulated and nothing reaches the FTA.</Callout>
+        <Callout tone="warning" className="mb-4"><strong className="font-medium">Practice mode.</strong> Nothing reaches your customers or the FTA.</Callout>
       )}
       <EInvoiceRegisterTable
         businessId={businessId}
@@ -105,7 +105,6 @@ export default async function EInvoiceRegisterPage({
         <EmptyState
           icon={<FileCode2 className="mx-auto mb-3 size-7 text-muted-foreground" />}
           title={filter === "open" || filter === "attention" ? "All caught up" : "No e-invoices in this view"}
-          description={active ? "Posted sales invoices and credit notes appear here with their e-invoice status." : "Enable e-invoicing to start creating e-invoices."}
         />
       )}
     </div>

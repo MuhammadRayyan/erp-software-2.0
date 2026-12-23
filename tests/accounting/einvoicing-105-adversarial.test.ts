@@ -255,7 +255,7 @@ test("PINT AE 1.0.5: upgrade of existing e-invoices, field mapping, adversarial 
     assert.equal(service.getEInvoicePanel(businessId, adminId, "sales_invoice", otherEnvironment).document?.staleSpecification, true);
     assert.equal(docs.upgradeStaleSpecification(sqlite, businessId, doc(resetAfterSwitch).id)?.specification_version, "1.0.4");
 
-    sanitizeRestoredEInvoicing(sqlite, businessId);
+    sanitizeRestoredEInvoicing(sqlite, businessId, new Set());
     assert.equal(doc(fromFailed).status, "Held");
     assert.equal(doc(fromSubmitting).status, "Held");
     enable();
@@ -736,7 +736,7 @@ test("PINT AE 1.0.5: upgrade of existing e-invoices, field mapping, adversarial 
     sqlite.prepare("UPDATE einvoice_documents SET status = 'Queued' WHERE id = ?").run(doc(stale).id);
     sqlite.prepare("UPDATE business_einvoice_settings SET asp_credentials = 'secret-token'").run();
     migratePintAe105(sqlite); // the restore migrates first (queues upgrade jobs) …
-    const result = sanitizeRestoredEInvoicing(sqlite, businessId); // … then sanitises
+    const result = sanitizeRestoredEInvoicing(sqlite, businessId, new Set()); // … then sanitises
     assert.ok(result.heldDocuments >= 2);
     assert.ok(result.cancelledJobs >= 1);
     const settings = sqlite.prepare("SELECT enabled, asp_environment, asp_credentials FROM business_einvoice_settings").get() as { enabled: number; asp_environment: string; asp_credentials: string | null };

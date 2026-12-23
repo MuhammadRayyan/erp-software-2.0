@@ -17,6 +17,7 @@ import {
   MAX_LIST_PAGE_SIZE,
 } from "@/modules/shared/list-query-helpers";
 import { runBatch } from "@/modules/shared/batch";
+import { checkEInvoicesAgain } from "@/modules/einvoicing/outbox/refresh";
 
 export function listCustomers(businessId: string, userId: string, includeInactive = false) {
   const db = getBusinessDb(businessId, userId).db;
@@ -268,6 +269,7 @@ export function updateCustomer(
     summary: `Updated customer ${data.name}`,
     details: { email: data.email, phone: data.phone },
   });
+  checkEInvoicesAgain(businessId, userId);
 }
 
 /** Activates or deactivates several customers at once (inactive customers are hidden from pickers). */

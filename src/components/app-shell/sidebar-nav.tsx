@@ -3,13 +3,13 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "@/components/ui/link";
 import { usePathname } from "next/navigation";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { cn } from "@/lib/cn";
 import type { ModuleKey } from "@/core/permissions/permissions";
 import type { AccountFeatures } from "@/core/permissions/account-features";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { isNavItemAllowed, primaryNav, settingsNav, type NavItem } from "./nav-items";
-import { isNavPathVisible } from "./nav-customization";
+import { isNavItemAllowed, settingsNav, type NavItem } from "./nav-items";
+import { isCustomNavGroup, isNavPathVisible, type NavGroup } from "./nav-customization";
 import { navItemClassName, navItemIconClassName } from "./nav-link-styles";
 
 const COLLAPSED_GROUPS_STORAGE_KEY = "uaemanager.navGroupsCollapsed";
@@ -29,21 +29,28 @@ function readCollapsedGroups(): Record<string, boolean> {
   return {};
 }
 
+function isNavItemActive(item: NavItem, businessId: string, pathname: string): boolean {
+  const href = `/b/${businessId}${item.path}`;
+  return pathname === href || (item.path !== "/overview" && pathname.startsWith(`${href}/`));
+}
+
 function NavLink({
   businessId,
   item,
+  count = 0,
   collapsed,
   onNavigate,
 }: {
   businessId: string;
   item: NavItem;
+  /** Things to do there, shown beside the name. */
+  count?: number;
   collapsed?: boolean;
   onNavigate?: () => void;
 }) {
-  const pathname = usePathname();
+  const pathname = usePathname() ?? "";
   const href = `/b/${businessId}${item.path}`;
-  const active =
-    pathname === href || (item.path !== "/overview" && pathname.startsWith(`${href}/`));
+  const active = isNavItemActive(item, businessId, pathname);
   const Icon = item.icon;
 
   const linkNode = (
@@ -55,6 +62,7 @@ function NavLink({
     >
       <Icon className={navItemIconClassName} />
       {!collapsed && <span className="truncate">{item.label}</span>}
+      {!collapsed && count > 0 && <span className="ml-auto shrink-0 rounded-full bg-primary/10 px-1.5 text-[11px] font-semibold tabular-nums text-primary">{count}</span>}
     </Link>
   );
 
@@ -62,7 +70,7 @@ function NavLink({
     return (
       <Tooltip>
         <TooltipTrigger asChild>{linkNode}</TooltipTrigger>
-        <TooltipContent side="right">{item.label}</TooltipContent>
+        <TooltipContent side="right">{item.label}{count > 0 ? ` (${count})` : ""}</TooltipContent>
       </Tooltip>
     );
   }
@@ -74,7 +82,9 @@ export function SidebarNav({
   businessId,
   modules,
   features,
+  groups,
   hiddenNavPaths = [],
+  counts,
   collapsed = false,
   onNavigate,
 }: {
@@ -82,7 +92,11 @@ export function SidebarNav({
   modules: ModuleKey[];
   /** The account's features: items of a feature that is off are left out. */
   features?: AccountFeatures;
+  /** The groups and items in the business's order (`resolveNavGroups`). */
+  groups: readonly NavGroup[];
   hiddenNavPaths?: readonly string[];
+  /** Things to do per path (e.g. e-invoices to send). */
+  counts?: Readonly<Record<string, number>>;
   collapsed?: boolean;
   onNavigate?: () => void;
 }) {
@@ -93,9 +107,9 @@ export function SidebarNav({
     setCollapsedGroups(readCollapsedGroups());
   }, []);
 
-  const toggleGroup = useCallback((label: string) => {
+  const toggleGroup = useCallback((key: string) => {
     setCollapsedGroups((prev) => {
-      const next = { ...prev, [label]: !prev[label] };
+      const next = { ...prev, [key]: !prev[key] };
       try {
         window.localStorage.setItem(COLLAPSED_GROUPS_STORAGE_KEY, JSON.stringify(next));
       } catch {
@@ -114,46 +128,48 @@ export function SidebarNav({
       )}
     >
       <div className={cn("overflow-y-auto py-3 no-scrollbar", collapsed ? "space-y-2" : "space-y-3")}>
-        {primaryNav.map((group, index) => {
+        {groups.map((group) => {
           const items = group.items.filter((item) => isNavPathVisible(item.path, hiddenNavPaths) && isNavItemAllowed(item, modules, features));
           if (!items.length) return null;
 
-          const groupKey = group.label ?? `group-${index}`;
+          // Default groups are remembered by name (as before own groups existed), own groups by key so a rename keeps them.
+          const collapseKey = isCustomNavGroup(group.key) ? group.key : group.label ?? group.key;
           const showGroupHeader = Boolean(group.label && !(items.length === 1 && group.label === items[0].label));
-          const hasActiveItem = items.some((item) => {
-            const href = `/b/${businessId}${item.path}`;
-            return pathname === href || (item.path !== "/overview" && pathname.startsWith(`${href}/`));
-          });
-          const isGroupCollapsed =
-            !collapsed && !hasActiveItem && Boolean(showGroupHeader && group.label && collapsedGroups[group.label]);
+          const isGroupCollapsed = !collapsed && showGroupHeader && Boolean(collapsedGroups[collapseKey]);
+          // A collapsed group still shows the page you are on.
+          const shownItems = isGroupCollapsed ? items.filter((item) => isNavItemActive(item, businessId, pathname)) : items;
 
           return (
-            <section key={groupKey}>
+            <section key={group.key}>
               {showGroupHeader &&
                 (collapsed ? (
                   <div className="my-1.5 border-t border-border/70" aria-hidden="true" />
                 ) : (
                   <button
                     type="button"
-                    onClick={() => toggleGroup(group.label!)}
+                    onClick={() => toggleGroup(collapseKey)}
                     aria-expanded={!isGroupCollapsed}
-                    className="mb-1 flex w-full items-center justify-between rounded px-2.5 py-0.5 text-left text-[10px] font-semibold tracking-[0.12em] text-muted-foreground/80 uppercase transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="group/heading mb-0.5 flex h-7 w-full items-center justify-between gap-2 rounded-[6px] pr-1 pl-2.5 text-left text-[10px] font-semibold tracking-[0.12em] text-muted-foreground/80 uppercase transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    <span>{group.label}</span>
-                    {isGroupCollapsed ? (
-                      <ChevronRight className="size-3 opacity-70" />
-                    ) : (
-                      <ChevronDown className="size-3 opacity-70" />
-                    )}
+                    <span className="truncate">{group.label}</span>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <span className="flex size-6 shrink-0 items-center justify-center rounded-[5px] text-muted-foreground transition-colors group-hover/heading:bg-surface-muted group-hover/heading:text-foreground">
+                          <ChevronDown className={cn("size-4 transition-transform duration-150", isGroupCollapsed && "-rotate-90")} aria-hidden />
+                        </span>
+                      </TooltipTrigger>
+                      <TooltipContent side="right">{isGroupCollapsed ? "Expand" : "Collapse"}</TooltipContent>
+                    </Tooltip>
                   </button>
                 ))}
-              {!isGroupCollapsed && (
+              {shownItems.length > 0 && (
                 <div className="space-y-0.5">
-                  {items.map((item) => (
+                  {shownItems.map((item) => (
                     <NavLink
                       key={item.path}
                       businessId={businessId}
                       item={item}
+                      count={counts?.[item.path]}
                       collapsed={collapsed}
                       onNavigate={onNavigate}
                     />

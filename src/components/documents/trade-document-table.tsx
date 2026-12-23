@@ -65,8 +65,8 @@ type TradeDocumentRowLink = {
   /** Path inside the business, e.g. `/sales/orders/new?quoteId=…`. */
   href: (row: TradeDocumentRow) => string;
   icon: ComponentType<{ className?: string }>;
-  /** Only "inventory" differs from the document's own module (stock documents). */
-  permissionModule?: "inventory";
+  /** When it differs from the document's own module (delivery notes, goods receipts). */
+  permissionModule?: "delivery-notes" | "goods-receipts";
 };
 
 export type TradeDocumentTableConfig = {
@@ -125,7 +125,8 @@ export function TradeDocumentTable({
   const canEditPerm = useActionPermission("edit");
   const canExportPerm = useActionPermission("export");
   const canCreatePerm = useActionPermission("create");
-  const canCreateInventoryPerm = useActionPermission("create", "inventory");
+  const canCreateDelivery = useActionPermission("create", "delivery-notes");
+  const canCreateReceipt = useActionPermission("create", "goods-receipts");
   const { query, status, customerId, supplierId, projectId, fromDate, toDate, invoicing: invoicingParam, sorting, setFilter, setPage, setPageSize, onSortingChange, resetFilters, buildPagination } =
     useUrlListState();
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
@@ -274,7 +275,7 @@ export function TradeDocumentTable({
           const doc: TradeDocumentRow = row.original;
           const canEdit = !config.lockedStatuses.includes(doc.status);
           const links = doc.status === config.rowLinksStatus
-            ? config.rowLinks.filter((link) => (link.permissionModule === "inventory" ? canCreateInventoryPerm : canCreatePerm))
+            ? config.rowLinks.filter((link) => (link.permissionModule === "delivery-notes" ? canCreateDelivery : link.permissionModule === "goods-receipts" ? canCreateReceipt : canCreatePerm))
             : [];
           const hasUpper = (canEdit && canEditPerm) || canExportPerm;
           if (!hasUpper && links.length === 0) return null;
@@ -314,7 +315,7 @@ export function TradeDocumentTable({
         },
       },
     ],
-    [Noun, PartyLabel, businessId, canCreateInventoryPerm, canCreatePerm, canEditPerm, canExportPerm, config, listHref, statusColumnId],
+    [Noun, PartyLabel, businessId, canCreateDelivery, canCreateReceipt, canCreatePerm, canEditPerm, canExportPerm, config, listHref, statusColumnId],
   );
 
   const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: config.storageKey, businessId, serverSnapshot, columns });

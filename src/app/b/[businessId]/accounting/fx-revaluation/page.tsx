@@ -7,6 +7,7 @@ import {
   getFxRevaluationRateDefaults,
   listFxRevaluations,
 } from "@/modules/accounting/services/fx-revaluation-service";
+import { DocumentJournalEntries } from "@/modules/accounting/components/document-journal-entries";
 import { FxRevaluationWorkspace, type FxRunSummary } from "@/modules/accounting/fx-revaluation-workspace";
 
 export const metadata = {
@@ -61,6 +62,9 @@ export default async function FxRevaluationPage({
         selectedRun={selectedRun}
         selectedRunLines={selectedRun ? getFxRevaluationLines(businessId, user.id, selectedRun.id) : []}
       />
+      {selectedRun && (
+        <DocumentJournalEntries businessId={businessId} userId={user.id} currency={access.business.currency} sources={[{ type: "fx_revaluation", id: selectedRun.id }]} />
+      )}
     </div>
   );
 }

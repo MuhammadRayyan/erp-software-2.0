@@ -5,11 +5,13 @@ import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
 import { RefreshCw, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { recheckAllNeedsDataAction, submitAllReadyAction } from "@/modules/einvoicing/actions";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { recheckNeedsDataAction, submitReadyAction } from "@/modules/einvoicing/actions";
 
-export function RegisterBulkActions({ businessId, canSubmit, readyCount, needsDataCount }: { businessId: string; canSubmit: boolean; readyCount: number; needsDataCount: number }) {
+export function RegisterBulkActions({ businessId, canSubmit, readyIds, needsDataIds }: { businessId: string; canSubmit: boolean; readyIds: string[]; needsDataIds: string[] }) {
   const router = useRouter();
   const [pending, setPending] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
   if (!canSubmit) return null;
   async function run(key: string, action: () => Promise<{ error?: string; message?: string; warning?: string }>) {
     setPending(key);
@@ -22,16 +24,25 @@ export function RegisterBulkActions({ businessId, canSubmit, readyCount, needsDa
   }
   return (
     <>
-      {needsDataCount > 0 && (
-        <Button variant="secondary" disabled={pending !== null} onClick={() => run("recheck", () => recheckAllNeedsDataAction(businessId))}>
-          <RefreshCw className="size-4" /> {pending === "recheck" ? "Checking…" : `Check ${needsDataCount} again`}
+      {needsDataIds.length > 0 && (
+        <Button variant="secondary" disabled={pending !== null} onClick={() => run("recheck", () => recheckNeedsDataAction(businessId, needsDataIds))}>
+          <RefreshCw className="size-4" /> {pending === "recheck" ? "Checking…" : `Check ${needsDataIds.length} again`}
         </Button>
       )}
-      {readyCount > 0 && (
-        <Button disabled={pending !== null} onClick={() => run("submit", () => submitAllReadyAction(businessId))}>
-          <Send className="size-4" /> {pending === "submit" ? "Queuing…" : `Send ${readyCount} ready`}
+      {readyIds.length > 0 && (
+        <Button disabled={pending !== null} onClick={() => setConfirming(true)}>
+          <Send className="size-4" /> {pending === "submit" ? "Queuing…" : `Send ${readyIds.length} ready`}
         </Button>
       )}
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        title={`Send ${readyIds.length} e-invoice${readyIds.length === 1 ? "" : "s"}?`}
+        description="Only the ones shown in this list are sent. A sent invoice can no longer be edited."
+        confirmLabel="Send"
+        tone="primary"
+        onConfirm={() => { setConfirming(false); void run("submit", () => submitReadyAction(businessId, readyIds)); }}
+      />
     </>
   );
 }

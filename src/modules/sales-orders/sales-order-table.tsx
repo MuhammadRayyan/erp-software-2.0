@@ -26,7 +26,7 @@ const CONFIG: TradeDocumentTableConfig = {
   rowLinksStatus: "active",
   rowLinks: [
     { label: "Create invoice", icon: FileText, href: (row) => `/sales/invoices/new?orderId=${row.id}` },
-    { label: "Create delivery note", icon: PackageCheck, permissionModule: "inventory", href: (row) => `/sales/delivery-notes/new?orderId=${row.id}` },
+    { label: "New delivery note", icon: PackageCheck, permissionModule: "delivery-notes", href: (row) => `/sales/delivery-notes/new?orderId=${row.id}` },
   ],
   excludedFromTotal: ["cancelled", "superseded"],
   totalLabel: "Total order value",

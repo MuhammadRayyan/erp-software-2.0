@@ -29,7 +29,7 @@ const supplierStatement: PartyStatementConfig = {
     UNION ALL
     SELECT sp.date, sp.payment_number AS entry_number,
       'supplier_payment' AS source_type, sp.id AS source_id,
-      'Supplier payment ' || sp.payment_number AS description, sp.reference,
+      'Payment ' || sp.payment_number AS description, sp.reference,
       sp.currency_code, sp.amount_minor AS debit_minor, 0 AS credit_minor,
       sp.base_amount_minor AS base_debit_minor, 0 AS base_credit_minor,
       2 AS sort_rank, sp.created_at AS sort_at

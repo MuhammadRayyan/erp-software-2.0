@@ -88,15 +88,16 @@ export function submitEInvoice(businessId: string, userId: string, documentId: s
 }
 
 /**
- * Queue every Ready document (register bulk action). A pre-v79 snapshot that
+ * Queue the Ready documents among `documentIds`: those the register shows (its
+ * view and search), never others. A pre-v79 snapshot that
  * must be checked again is skipped with the reason on the document (shown in
  * the register); anything else that fails is logged and skipped; the rest go.
  */
-export function submitAllReadyEInvoices(businessId: string, userId: string): { queued: number; skipped: number } {
+export function submitReadyEInvoices(businessId: string, userId: string, documentIds: readonly string[]): { queued: number; skipped: number } {
   assertMutationPermission(businessId, userId, "einvoicing", "submit");
   const sqlite = context(businessId, userId);
   requireActive(sqlite);
-  const ids = (sqlite.prepare("SELECT id FROM einvoice_documents WHERE status = 'Ready' AND xml_payload IS NOT NULL ORDER BY created_at").all() as { id: string }[]).map((r) => r.id);
+  const ids = (sqlite.prepare("SELECT id FROM einvoice_documents WHERE status = 'Ready' AND xml_payload IS NOT NULL AND id IN (SELECT value FROM json_each(?)) ORDER BY created_at").all(JSON.stringify(documentIds)) as { id: string }[]).map((r) => r.id);
   const markSkipped = sqlite.prepare("UPDATE einvoice_documents SET last_error = ?, updated_at = ? WHERE id = ? AND status = 'Ready' AND last_error IS NOT ?");
   let queued = 0;
   let skipped = 0;
@@ -169,12 +170,12 @@ export function recheckEInvoice(businessId: string, userId: string, sourceType: 
   return result;
 }
 
-/** Re-check every NeedsData document (register bulk action). */
-export function recheckAllNeedsData(businessId: string, userId: string) {
+/** Re-check the NeedsData documents among `documentIds` (those the register shows). Never sends. */
+export function recheckNeedsData(businessId: string, userId: string, documentIds: readonly string[]) {
   assertMutationPermission(businessId, userId, "einvoicing", "submit");
   const sqlite = context(businessId, userId);
   requireActive(sqlite);
-  const rows = sqlite.prepare("SELECT source_type, source_id FROM einvoice_documents WHERE status = 'NeedsData'").all() as { source_type: EInvoiceSourceType; source_id: string }[];
+  const rows = sqlite.prepare("SELECT source_type, source_id FROM einvoice_documents WHERE status = 'NeedsData' AND id IN (SELECT value FROM json_each(?))").all(JSON.stringify(documentIds)) as { source_type: EInvoiceSourceType; source_id: string }[];
   let ready = 0;
   for (const row of rows) {
     const result = recordEInvoiceAtPosting(sqlite, { businessId, userId, sourceType: row.source_type, sourceId: row.source_id, reason: "recheck" });
@@ -429,11 +430,8 @@ export function listEInvoiceRegister(businessId: string, userId: string, filter:
   const inProgressCount = (sqlite.prepare(`SELECT COUNT(*) AS n FROM einvoice_documents d WHERE ${IN_PROGRESS_SQL}`).get() as { n: number }).n;
   const openCount = OPEN_STATUSES.reduce((sum, status) => sum + (counts[status] ?? 0), 0);
   const allCount = Object.values(counts).reduce((sum, n) => sum + n, 0);
-  // What "Send all" would queue: Ready documents with a payload, less pre-v79 snapshots that need "Check again".
-  const sendableCount = (sqlite.prepare("SELECT * FROM einvoice_documents WHERE status = 'Ready' AND xml_payload IS NOT NULL").all() as EInvoiceDocumentRow[])
-    .filter((row) => !blocksLegacyBuyerIdentifier(sqlite, row)).length;
   return {
-    counts: { ...counts, overdue: overdueCount, attention: attentionCount, in_progress: inProgressCount, open: openCount, all: allCount, sendable: sendableCount } as Record<string, number>,
+    counts: { ...counts, overdue: overdueCount, attention: attentionCount, in_progress: inProgressCount, open: openCount, all: allCount } as Record<string, number>,
     rows: rows.map((row): RegisterRow => {
       const validation = parseValidation(row.validation_json as string | null);
       const firstIssue = validation.readiness.find((entry) => entry.severity === "error")?.message
@@ -458,6 +456,14 @@ export function listEInvoiceRegister(businessId: string, userId: string, filter:
       };
     }),
   };
+}
+
+/** E-invoices with something to do (needs attention, or ready to send), for the sidebar; 0 while e-invoicing is off or hidden. */
+export function countEInvoicesToDo(businessId: string, userId: string): number {
+  if (!hasActionPermission(businessId, userId, "einvoicing", "view")) return 0;
+  const sqlite = context(businessId, userId);
+  if (!eInvoicingActive(readEInvoiceSettings(sqlite))) return 0;
+  return (sqlite.prepare(`SELECT COUNT(*) AS n FROM einvoice_documents d WHERE d.status = 'Ready' OR ${ATTENTION_SQL}`).get({ today: getBusinessTodayIso() }) as { n: number }).n;
 }
 
 /** Data of Settings › E-invoicing: settings, the seller as e-invoices will show it, and its readiness. */

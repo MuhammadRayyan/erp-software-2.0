@@ -1,4 +1,5 @@
 import type Database from "better-sqlite3";
+import { recordDocumentTemplateInTransaction } from "@/modules/document-templates/template-service";
 import { randomUUID } from "node:crypto";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { allocateDocumentNumber, assignFiscalNumberAtPosting } from "@/modules/accounting/services/numbering-service";
@@ -238,6 +239,7 @@ export function createSettlement(
     if (targetStatus !== "posted") {
       sqlite.prepare(`UPDATE ${config.paymentTable} SET draft_number = ? WHERE id = ?`).run(paymentNumber, id);
     }
+    recordDocumentTemplateInTransaction(sqlite, config.partyType === "customer" ? "sales-receipt" : "supplier-payment", id);
 
     for (const item of allocationsToInsert) {
       sqlite.prepare(`

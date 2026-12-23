@@ -46,7 +46,15 @@ export function getBankTransactionHistory(
   `).get(bank.ledger_account_id, dateFrom) as { balance_minor: number }).balance_minor : 0;
   const rows = sqlite.prepare(`
     SELECT je.id AS journal_entry_id, je.entry_number, je.date, je.source_type,
-      je.source_id, je.description, jl.reference,
+      je.source_id, jl.reference,
+      -- What the user (or a cleared cheque) wrote on the receipt or payment says more than "Customer Receipt RCT-1".
+      COALESCE(
+        CASE je.source_type
+          WHEN 'receipt' THEN (SELECT NULLIF(TRIM(r.description), '') FROM receipts r WHERE r.id = je.source_id)
+          WHEN 'supplier_payment' THEN (SELECT NULLIF(TRIM(sp.description), '') FROM supplier_payments sp WHERE sp.id = je.source_id)
+        END,
+        je.description
+      ) AS description,
       SUM(CASE WHEN ${BANK_AMOUNT_SQL} > 0 THEN ${BANK_AMOUNT_SQL} ELSE 0 END) AS money_in_minor,
       SUM(CASE WHEN ${BANK_AMOUNT_SQL} < 0 THEN -${BANK_AMOUNT_SQL} ELSE 0 END) AS money_out_minor,
       SUM(jl.debit_minor - jl.credit_minor) AS base_amount_minor,

@@ -15,7 +15,10 @@ import { DataTable, ListTableCard } from "@/components/ui/data-table";
 import { useTableDensity } from "@/components/use-table-density";
 import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { formatDate, formatMoney, getBusinessTodayIso, minorToDecimalString } from "@/core/format";
+import { StatusBadge, statusLabel } from "@/components/status-badge";
 import { journalSourceLabel } from "../journal-source";
+import type { ManualJournalStatus } from "../manual-journal-input";
+import { ManualJournalActions } from "./manual-journal-actions-menu";
 
 export type JournalEntryRow = {
   id: string;
@@ -25,7 +28,12 @@ export type JournalEntryRow = {
   description: string;
   debit_minor: number;
   credit_minor: number;
+  status: ManualJournalStatus;
+  /** Set on entries made by hand; they open and are edited by this id. */
+  manual_journal_id: string | null;
 };
+
+const entryHref = (businessId: string, row: JournalEntryRow) => `/b/${businessId}/accounting/journal/${row.manual_journal_id ?? row.id}`;
 
 export function JournalTable({
   businessId,
@@ -78,7 +86,7 @@ export function JournalTable({
         header: "Entry",
         enableHiding: false,
         cell: ({ row }: { row: { original: JournalEntryRow } }) => (
-          <Link href={`/b/${businessId}/accounting/journal/${row.original.id}`} className="tabular font-medium text-primary hover:underline">
+          <Link href={entryHref(businessId, row.original)} className="tabular font-medium text-primary hover:underline">
             {row.original.entry_number}
           </Link>
         ),
@@ -114,6 +122,22 @@ export function JournalTable({
           <span className="money">{formatMoney(row.original.credit_minor, currency)}</span>
         ),
       },
+      {
+        accessorKey: "status",
+        header: "Status",
+        cell: ({ row }: { row: { original: JournalEntryRow } }) => <StatusBadge status={row.original.status} />,
+      },
+      {
+        id: "actions",
+        header: () => <span className="sr-only">Actions</span>,
+        enableSorting: false,
+        enableHiding: false,
+        meta: { className: "w-28 text-right" },
+        cell: ({ row }: { row: { original: JournalEntryRow } }) =>
+          row.original.manual_journal_id ? (
+            <ManualJournalActions businessId={businessId} journalId={row.original.manual_journal_id} number={row.original.entry_number} status={row.original.status} variant="row" />
+          ) : null,
+      },
     ],
     [businessId, currency],
   );
@@ -133,8 +157,10 @@ export function JournalTable({
   const clearFilters = resetFilters;
   const hasActiveFilter = Boolean(query || sourceType || fromDate || toDate);
 
-  const totalDebit = useMemo(() => rows.reduce((sum, r) => sum + Number(r.debit_minor || 0), 0), [rows]);
-  const totalCredit = useMemo(() => rows.reduce((sum, r) => sum + Number(r.credit_minor || 0), 0), [rows]);
+  // Drafts are not in the ledger.
+  const posted = useMemo(() => rows.filter((row) => row.status !== "draft"), [rows]);
+  const totalDebit = useMemo(() => posted.reduce((sum, r) => sum + Number(r.debit_minor || 0), 0), [posted]);
+  const totalCredit = useMemo(() => posted.reduce((sum, r) => sum + Number(r.credit_minor || 0), 0), [posted]);
 
   return (
     <>
@@ -165,6 +191,7 @@ export function JournalTable({
               { header: "Date", accessorKey: "date" },
               { header: "Source", accessorFn: (r: JournalEntryRow) => journalSourceLabel(r.source_type) },
               { header: "Description", accessorKey: "description" },
+              { header: "Status", accessorFn: (r: JournalEntryRow) => statusLabel(r.status) },
               { header: "Debit", accessorFn: (r: JournalEntryRow) => minorToDecimalString(Number(r.debit_minor || 0), currency) },
               { header: "Credit", accessorFn: (r: JournalEntryRow) => minorToDecimalString(Number(r.credit_minor || 0), currency) },
             ]}
@@ -189,7 +216,7 @@ export function JournalTable({
           minWidth="min-w-table-lg"
           noResultsMessage="No journal entries match"
           onClearFilters={clearFilters}
-          getRowHref={(row: JournalEntryRow) => `/b/${businessId}/accounting/journal/${row.id}`}
+          getRowHref={(row: JournalEntryRow) => entryHref(businessId, row)}
         />
         {rows.length > 0 && (
           <TableTotalsBar

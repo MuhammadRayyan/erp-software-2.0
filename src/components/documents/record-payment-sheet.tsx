@@ -52,7 +52,7 @@ const COPY = {
     dateLabel: "Payment date",
     bankLabel: "Pay from",
     party: "Supplier",
-    success: "Supplier payment posted",
+    success: "Payment posted",
     pending: "Payment submitted for approval",
     fullForm: (businessId: string, id: string) => `/b/${businessId}/purchases/payments/new?invoiceId=${id}`,
     view: (businessId: string, id: string) => `/b/${businessId}/purchases/payments/${id}`,

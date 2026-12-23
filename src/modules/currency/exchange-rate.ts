@@ -26,6 +26,7 @@ function normalizedCode(value: string) {
 function hasBaseCurrencyActivity(sqlite: Database.Database) {
   const checks = [
     "SELECT 1 FROM journal_entries LIMIT 1",
+    "SELECT 1 FROM manual_journals LIMIT 1",
     "SELECT 1 FROM tax_entries LIMIT 1",
     "SELECT 1 FROM inventory_movements LIMIT 1",
     "SELECT 1 FROM bank_transactions WHERE document_status = 'posted' LIMIT 1",

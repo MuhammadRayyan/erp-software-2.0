@@ -27,6 +27,7 @@ import {
   applyBankRule,
   batchApplyBankRules,
 } from "./bank-rule-service";
+import { checkEInvoicesAgain } from "@/modules/einvoicing/outbox/refresh";
 
 export type BankingActionResult = { error?: string; fieldErrors?: Record<string, string[]> };
 
@@ -39,6 +40,7 @@ export async function saveBankAccountAction(
     const parsed = bankAccountFormSchema.safeParse(input);
     if (!parsed.success) return { error: "Check the account fields.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
     id = saveBankAccount(businessId, user.id, parsed.data, bankAccountId ?? undefined, { requireIban: true });
+    if (bankAccountId) checkEInvoicesAgain(businessId, user.id);
   } catch (error) { return { error: actionErrorMessage(error, "The account could not be saved.") }; }
   revalidatePath(`/b/${businessId}/banking/accounts`);
   redirect(`/b/${businessId}/banking/accounts/${id}?notice=${bankAccountId ? "Account updated" : "Account created"}`);

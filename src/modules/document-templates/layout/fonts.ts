@@ -1,7 +1,6 @@
 /**
  * The four template fonts, as `@font-face` rules over the files in
- * public/fonts/pdf/ (the same files the Standard designs embed through
- * react-pdf). In the browser (editor canvas, paper view) they load from
+ * public/fonts/pdf/. In the browser (editor canvas, paper view) they load from
  * /fonts/pdf/…; for the PDF, html-templates/render.ts swaps those URLs for
  * the files' bytes, because Chromium prints with network requests blocked.
  */
@@ -28,6 +27,6 @@ export function fontFaceCss(fontName: string | undefined) {
   const font = FONT_FILES[fontName ?? ""] ?? FONT_FILES.Inter;
   const face = (file: string, weight: number) =>
     `@font-face{font-family:'${font.family}';font-style:normal;font-weight:${weight};font-display:block;src:url("${PDF_FONT_DIR}${file}") format("truetype")}`;
-  // 600 (labels, table headings) maps to the bold file, as react-pdf does.
+  // 600 (labels, table headings) maps to the bold file.
   return `${face(font.regular, 400)}\n${face(font.bold, 700)}`;
 }

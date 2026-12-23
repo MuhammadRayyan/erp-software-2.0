@@ -7,6 +7,7 @@ import { saveStockDocumentAction, stockDocumentCommandAction } from "@/modules/d
 const target = (businessId: string) => ({
   label: "delivery note",
   basePath: `/b/${businessId}/sales/delivery-notes`,
+  scope: "delivery-notes" as const,
   schema: deliveryNoteInputSchema,
 });
 

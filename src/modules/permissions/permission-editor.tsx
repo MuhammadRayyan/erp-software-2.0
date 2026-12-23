@@ -225,10 +225,10 @@ export function PermissionEditor({
 /**
  * What stays with administrators whatever the table says (checked on the server:
  * users page and membership actions, business profile, tax actions, currency
- * actions, lock date, email connection, backups, error log).
+ * actions, lock date, email connection, error log).
  */
 const ADMIN_ONLY_NOTE =
-  "Only administrators can manage users, the business profile, VAT settings and filing, currencies, the lock date, the email connection, backups and the error log.";
+  "Only administrators can manage users, the business profile, VAT settings and filing, currencies, the lock date, the email connection and the error log.";
 
 function HeaderCell({
   label,

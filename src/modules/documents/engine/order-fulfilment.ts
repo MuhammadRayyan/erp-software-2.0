@@ -125,7 +125,7 @@ function fulfilOrders(sqlite: Sqlite, side: FulfilmentSide, orderWhere: string, 
     .map((row) => ({ id: row.id, parentId: row.parent_id, itemId: row.item_id, quantityMicros: row.quantity_micros }));
   const pools = sqlite.prepare(`SELECT x.order_id AS parent_id, dl.item_id, SUM(dl.quantity_micros) AS micros
       FROM (${postedDocumentsOf(side)}) x
-      INNER JOIN ${side.documentLines} dl ON dl.${side.documentLineParent} = x.id
+      INNER JOIN ${side.documentLines} dl ON dl.${side.documentLineParent} = x.id AND dl.item_id IS NOT NULL
       WHERE x.order_id IN (SELECT o.id FROM ${o.orders} o WHERE ${orderWhere}) ${itemId ? "AND dl.item_id = ?" : ""}
       GROUP BY x.order_id, dl.item_id`).all(...params, ...(itemId ? [itemId] : [])) as { parent_id: string; item_id: string; micros: number }[];
   return { lines, ...allocateByParent(lines, pools) };
@@ -196,11 +196,11 @@ export function outstandingLines(sqlite: Sqlite, side: FulfilmentSide, itemId?: 
       WHERE ${invoiceWhere} AND il.item_id IS NOT NULL ${itemId ? "AND il.item_id = ?" : ""}
       ORDER BY il.${o.invoiceLineInvoice}, il.position`).all(...itemParams) as { id: string; parent_id: string; item_id: string; quantity_micros: number }[])
     .map((row) => ({ id: row.id, parentId: row.parent_id, itemId: row.item_id, quantityMicros: row.quantity_micros }));
-  // An invoice's own deliveries: those that belong to no order (made from the order count there).
+  // An invoice without an order: every delivery linked to it (one linked to an order too counts on both).
   const invoicePools = sqlite.prepare(`SELECT x.invoice_id AS parent_id, dl.item_id, SUM(dl.quantity_micros) AS micros
       FROM (${postedDocumentsOf(side)}) x
-      INNER JOIN ${side.documentLines} dl ON dl.${side.documentLineParent} = x.id
-      WHERE x.order_id IS NULL AND x.invoice_id IN (SELECT si.id FROM ${o.invoices} si WHERE ${invoiceWhere}) ${itemId ? "AND dl.item_id = ?" : ""}
+      INNER JOIN ${side.documentLines} dl ON dl.${side.documentLineParent} = x.id AND dl.item_id IS NOT NULL
+      WHERE x.invoice_id IN (SELECT si.id FROM ${o.invoices} si WHERE ${invoiceWhere}) ${itemId ? "AND dl.item_id = ?" : ""}
       GROUP BY x.invoice_id, dl.item_id`).all(...itemParams) as { parent_id: string; item_id: string; micros: number }[];
   add("invoice", invoiceLines, allocateByParent(invoiceLines, invoicePools).doneByLine);
   return result;

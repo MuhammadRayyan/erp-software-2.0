@@ -25,8 +25,7 @@ writeFileSync(serverOnlyStub, "// server-only marker: no-op inside worker thread
 const entries = [
   // Server-side services only: resolve like Next resolves route handlers.
   { name: "migration.worker", conditions: ["react-server", ...extraConditions] },
-  // @react-pdf/renderer needs the full (non react-server) React build.
-  { name: "document-pdf.worker", conditions: [...extraConditions] },
+  { name: "document-pdf.worker", conditions: ["react-server", ...extraConditions] },
   // PINT AE Schematron validation (saxon-js is pure JavaScript and is bundled).
   // Saxon-JS stays external: compiled stylesheets refer to its internal names,
   // which bundling renames. It is resolved from the standalone node_modules

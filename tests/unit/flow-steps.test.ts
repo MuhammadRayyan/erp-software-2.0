@@ -3,7 +3,7 @@ import test from "node:test";
 
 const { fulfillmentFlowStep } = await import("../../src/components/documents/flow-steps");
 
-const opts = { key: "fulfillment", label: "Fulfillment", kind: "delivery" as const, inventoryEnabled: true };
+const opts = { key: "fulfillment", label: "Fulfillment", kind: "delivery" as const };
 const service = { itemId: null, receivedMicros: 0, remainingMicros: 0 };
 const item = (received: number, remaining: number) => ({ itemId: "item-1", receivedMicros: received, remainingMicros: remaining });
 
@@ -13,8 +13,11 @@ test("an order with only description lines has nothing to deliver, not 'Delivere
   assert.equal(step.documentNumber, "Not required");
 });
 
-test("with inventory off the step is skipped", () => {
-  assert.equal(fulfillmentFlowStep([item(0, 1_000_000)], { ...opts, inventoryEnabled: false }).state, "skipped");
+test("an order of description lines follows its delivery notes", () => {
+  const note = (status: string) => ({ id: "d", number: "DN-1", href: "/dn", status });
+  assert.equal(fulfillmentFlowStep([service], { ...opts, documents: [note("draft")] }).state, "pending");
+  const done = fulfillmentFlowStep([service], { ...opts, documents: [note("posted")] });
+  assert.deepEqual([done.documentNumber, done.state, done.href], ["Delivered", "completed", "/dn"]);
 });
 
 test("item lines drive awaiting, partial and complete", () => {
@@ -33,7 +36,6 @@ test("more than ordered is marked over-delivered / over-received, whether or not
   assert.deepEqual([partlyOver.documentNumber, partlyOver.statusLabel, partlyOver.state], ["Partially received", "Over-received", "pending"]);
   // Goods for an item no longer on the order (only description lines left) still show.
   assert.equal(fulfillmentFlowStep([service], { ...opts, surplusMicros: 10_000 }).statusLabel, "Over-delivered");
-  assert.equal(fulfillmentFlowStep([item(1_000_000, 0)], { ...opts, surplusMicros: 10_000, inventoryEnabled: false }).state, "skipped");
 });
 
 test("the delivery notes / goods receipts: one opens directly, several open a list", () => {

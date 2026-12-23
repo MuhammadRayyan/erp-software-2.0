@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArchiveRestore, Download, ExternalLink, MoreHorizontal, PauseCircle, PlayCircle, RotateCcw, Trash2 } from "lucide-react";
+import { ArchiveRestore, DatabaseBackup, Download, ExternalLink, MoreHorizontal, PauseCircle, PlayCircle, RotateCcw, Trash2 } from "lucide-react";
 import Link from "@/components/ui/link";
 import { toast } from "@/lib/toast";
 import { ListToolbar, SearchInput, StatusFilterSelect } from "@/components/list-toolbar";
@@ -139,6 +139,13 @@ function BusinessActions({ row }: { row: Row }) {
               </Link>
             </DropdownMenuItem>
           )}
+          {(state === "active" || state === "suspended") && (
+            <DropdownMenuItem asChild>
+              <Link href={`/admin/businesses/${row.id}/backups`} prefetch={false}>
+                <DatabaseBackup className="size-4" /> Backups
+              </Link>
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem asChild>
             <a href={`/api/admin/businesses/${row.id}/backup`}>
               <Download className="size-4" /> Download backup
@@ -267,7 +274,10 @@ export function BusinessesTable({ rows, compact = false }: { rows: Row[]; compac
                           <p className="text-xs text-muted-foreground">{row.ownerEmail}</p>
                         </td>
                       )}
-                      <td><Badge tone={badge.tone}>{badge.label}</Badge></td>
+                      <td>
+                        <Badge tone={badge.tone}>{badge.label}</Badge>
+                        {row.maintenanceReason && <span className="ml-1.5" title={row.maintenanceReason}><Badge tone="danger">Closed</Badge></span>}
+                      </td>
                       <td className="col-numeric">{row.memberCount}</td>
                       <td className="col-numeric text-muted-foreground">{row.storageFormatted}</td>
                       <td className="text-muted-foreground">

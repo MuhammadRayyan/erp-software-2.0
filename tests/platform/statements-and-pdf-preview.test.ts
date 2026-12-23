@@ -161,7 +161,7 @@ test("Customer & Supplier Statements, Accounting Parity & PDF Export", async (t)
     // 6. Generate Customer Statement PDF with Period & Aging Analysis
     const customerPdf = await renderStatementPdf(businessId, userId, {
       companyName: "Acme Corp",
-      customerName: "Statement Customer LLC",
+      partyName: "Statement Customer LLC",
       statementDate: "10 Sep 2026",
       periodLabel: "06 Sep 2026 – 10 Sep 2026",
       lines: rangeStmt.map((r) => ({
@@ -316,7 +316,7 @@ test("Customer & Supplier Statements, Accounting Parity & PDF Export", async (t)
       partyName: "Statement Vendor FZE",
       partyLabel: "Supplier",
       title: "SUPPLIER STATEMENT OF ACCOUNT",
-      balanceLabel: "Payable Balance:",
+      balanceLabel: "Payable balance",
       statementDate: "10 Sep 2026",
       periodLabel: "05 Sep 2026 – 10 Sep 2026",
       lines: rangeStmt.map((r) => ({

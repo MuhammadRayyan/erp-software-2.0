@@ -17,10 +17,12 @@ import {
   voidStockDocument,
   type StockDocumentConfig,
   type StockDocumentHeader,
+  type StockLine,
 } from "@/modules/documents/engine/stock-document-engine";
 import type { InventoryDocumentIntent } from "./inventory-document";
 import { goodsReceiptInputSchema, type GoodsReceiptInput } from "./goods-receipt-input";
-import { validateGoodsReceiptSources } from "./goods-receipt-validation";
+import { assertInvoiceOfOrder, assertLinkedDocument, matchSourceLines } from "./stock-document-links";
+import { documentSectionColumns, documentSectionsInputOf } from "@/modules/document-sections/sections";
 import {
   getStockBalance,
   insertInventoryMovement,
@@ -39,7 +41,7 @@ type Sqlite = ReturnType<typeof getBusinessDb>["sqlite"];
 
 type StoredLine = BaseStoredLine & {
   purchaseInvoiceLineId: string | null;
-  itemId: string;
+  itemId: string | null;
   unitCostMinor: number;
   purchaseOrderLineId: string | null;
   /** Exact base-currency value when costed from a Purchase Invoice line. */
@@ -91,7 +93,7 @@ function applyPurchaseInvoiceCosts(sqlite: Sqlite, lines: StoredLine[]) {
 function postMovements(
   sqlite: Sqlite,
   receipt: StockDocumentHeader,
-  lines: readonly StoredLine[],
+  lines: readonly StockLine<StoredLine>[],
 ) {
   for (const line of lines) {
     const valueMinor = line.valueMinor ?? receivedValueMinor(line.quantityMicros, line.unitCostMinor);
@@ -124,6 +126,7 @@ const goodsReceiptDocument: StockDocumentConfig<GoodsReceiptData, StoredLine, { 
   table: "goods_receipts",
   numberColumn: "receipt_number",
   numbering: "goodsReceipt",
+  scope: "goods-receipts",
   lines: {
     table: "goods_receipt_lines",
     parentColumn: "goods_receipt_id",
@@ -143,25 +146,29 @@ const goodsReceiptDocument: StockDocumentConfig<GoodsReceiptData, StoredLine, { 
   missingMovementMessage: "The original Goods Receipt movement could not be found.",
   headerColumns: (data) => ({
     supplier_id: data.supplierId,
+    purchase_quote_id: data.purchaseQuoteId || null,
     purchase_order_id: data.purchaseOrderId || null,
     purchase_invoice_id: data.purchaseInvoiceId || null,
     date: data.date,
-    location_id: data.locationId,
+    location_id: data.locationId || null,
+    updates_stock: data.updatesStock ? 1 : 0,
     reference: data.reference || null,
+    subject: data.subject || null,
     project_id: data.projectId || null,
     notes: data.notes || null,
+    ...documentSectionColumns(data),
   }),
   validateHeader(sqlite, data) {
     const supplier = sqlite
       .prepare("SELECT id FROM suppliers WHERE id = ? AND is_active = 1")
       .get(data.supplierId);
     if (!supplier) throw new Error("Choose an active supplier.");
-
-    const location = sqlite
-      .prepare("SELECT id FROM inventory_locations WHERE id = ? AND is_active = 1")
-      .get(data.locationId);
-    if (!location) throw new Error("Choose an active inventory location.");
-
+    const linked = { party: "supplier_id", partyId: data.supplierId } as const;
+    if (data.purchaseQuoteId) assertLinkedDocument(sqlite, { ...linked, id: data.purchaseQuoteId, table: "purchase_quotes", status: "document_status", allowed: ["draft", "sent", "accepted"], label: "purchase quote" });
+    // A closed order still takes goods (closed when its bills cover it, before everything arrived).
+    if (data.purchaseOrderId) assertLinkedDocument(sqlite, { ...linked, id: data.purchaseOrderId, table: "purchase_orders", status: "status", allowed: ["issued", "closed"], label: "purchase order" });
+    if (data.purchaseInvoiceId) assertLinkedDocument(sqlite, { ...linked, id: data.purchaseInvoiceId, table: "purchase_invoices", status: "document_status", allowed: ["posted"], label: "purchase invoice" });
+    assertInvoiceOfOrder(sqlite, "purchase_invoices", data.purchaseInvoiceId, data.purchaseOrderId);
     validateProjectReferences(sqlite, {
       headerProjectId: data.projectId,
       lineProjectIds: data.lines.map((line) => line.projectId),
@@ -179,24 +186,8 @@ const goodsReceiptDocument: StockDocumentConfig<GoodsReceiptData, StoredLine, { 
     purchaseInvoiceLineId: line.purchaseInvoiceLineId || null,
   }),
   validateSources(sqlite, data, lines) {
-    // An order's lines get new ids when the order is edited (its receipt lines are moved with them).
-    // A receipt line naming an old line, or none (its line was removed from the order and put back,
-    // or a line added by hand), is taken as the order's line for the same item.
-    if (data.purchaseOrderId) {
-      const orderLines = sqlite.prepare("SELECT id, item_id FROM purchase_order_lines WHERE purchase_order_id = ? ORDER BY position").all(data.purchaseOrderId) as { id: string; item_id: string | null }[];
-      const onOrder = new Set(orderLines.map((line) => line.id));
-      for (const line of lines) {
-        if (line.purchaseOrderLineId && onOrder.has(line.purchaseOrderLineId)) continue;
-        const sameItem = orderLines.find((orderLine) => orderLine.item_id === line.itemId);
-        if (sameItem) line.purchaseOrderLineId = sameItem.id;
-      }
-    }
-    validateGoodsReceiptSources(sqlite, {
-      supplierId: data.supplierId,
-      purchaseOrderId: data.purchaseOrderId || null,
-      purchaseInvoiceId: data.purchaseInvoiceId || null,
-      lines,
-    });
+    matchSourceLines(sqlite, { table: "purchase_order_lines", parent: "purchase_order_id", id: data.purchaseOrderId }, lines, "purchaseOrderLineId");
+    matchSourceLines(sqlite, { table: "purchase_invoice_lines", parent: "purchase_invoice_id", id: data.purchaseInvoiceId }, lines, "purchaseInvoiceLineId");
   },
   valueLines: applyPurchaseInvoiceCosts,
   loadPostedState(sqlite, receiptId) {
@@ -205,9 +196,6 @@ const goodsReceiptDocument: StockDocumentConfig<GoodsReceiptData, StoredLine, { 
       FROM inventory_movements
       WHERE source_type = 'goods_receipt' AND source_id = ?
     `).all(receiptId) as { item_id: string; location_id: string }[];
-    if (!oldMovements.length) {
-      throw new Error("The posted goods receipt movements could not be found.");
-    }
     return oldMovements;
   },
   /** Re-posting must not leave any item/location the receipt touched with negative stock. */
@@ -231,8 +219,8 @@ const goodsReceiptDocument: StockDocumentConfig<GoodsReceiptData, StoredLine, { 
     }
   },
   post: (sqlite, header, lines) => postMovements(sqlite, header, lines),
-  beforeVoidLine(sqlite, line, receipt) {
-    const balance = getStockBalance(sqlite, line.item_id, receipt.location_id);
+  beforeVoidLine(sqlite, line, locationId) {
+    const balance = getStockBalance(sqlite, line.item_id, locationId);
     if (balance.quantityMicros < line.quantity_micros) {
       throw new Error("Cannot void this goods receipt because the stock has already been consumed.");
     }
@@ -254,14 +242,13 @@ export function listGoodsReceipts(
         FROM goods_receipt_lines grl
         WHERE grl.goods_receipt_id = gr.id
       ), 0) AS quantity_micros,
-      COALESCE((
-        SELECT SUM(im.value_delta_minor)
-        FROM inventory_movements im
-        WHERE im.source_type = 'goods_receipt' AND im.source_id = gr.id
-      ), 0) AS value_minor
+      CONCAT_WS(', ', pq.quote_number, po.order_number, pi.internal_number) AS linked_to
     FROM goods_receipts gr
+    LEFT JOIN purchase_quotes pq ON pq.id = gr.purchase_quote_id
+    LEFT JOIN purchase_orders po ON po.id = gr.purchase_order_id
+    LEFT JOIN purchase_invoices pi ON pi.id = gr.purchase_invoice_id
     INNER JOIN suppliers s ON s.id = gr.supplier_id
-    INNER JOIN inventory_locations l ON l.id = gr.location_id
+    LEFT JOIN inventory_locations l ON l.id = gr.location_id
     ${whereClause}
     ORDER BY gr.date DESC, gr.created_at DESC
   `).all(...params) as Record<string, unknown>[];
@@ -271,24 +258,25 @@ export function getGoodsReceipt(businessId: string, userId: string, receiptId: s
   const { sqlite } = getBusinessDb(businessId, userId);
   const receipt = sqlite.prepare(`
     SELECT gr.*, s.name AS supplier_name, l.code AS location_code, l.name AS location_name,
-      po.order_number, pi.internal_number
+      po.order_number, pi.internal_number, pq.quote_number
     FROM goods_receipts gr
     INNER JOIN suppliers s ON s.id = gr.supplier_id
-    INNER JOIN inventory_locations l ON l.id = gr.location_id
+    LEFT JOIN inventory_locations l ON l.id = gr.location_id
     LEFT JOIN purchase_orders po ON po.id = gr.purchase_order_id
+    LEFT JOIN purchase_quotes pq ON pq.id = gr.purchase_quote_id
     LEFT JOIN purchase_invoices pi ON pi.id = gr.purchase_invoice_id
     WHERE gr.id = ?
   `).get(receiptId) as (Record<string, unknown> & { notes: string | null }) | undefined;
   if (!receipt) return null;
   const lines = sqlite.prepare(`
-    SELECT grl.*, i.sku, i.name AS item_name, (SELECT u.code FROM units_of_measure u WHERE u.id = i.unit_id) AS unit_name,
+    SELECT grl.*, i.sku, i.name AS item_name, (SELECT p.name FROM projects p WHERE p.id = grl.project_id) AS project_name, (SELECT u.code FROM units_of_measure u WHERE u.id = i.unit_id) AS unit_name,
       COALESCE((
         SELECT value_delta_minor
         FROM inventory_movements im
         WHERE im.source_type = 'goods_receipt' AND im.source_line_id = grl.id
       ), 0) AS value_minor
     FROM goods_receipt_lines grl
-    INNER JOIN inventory_items i ON i.id = grl.item_id
+    LEFT JOIN inventory_items i ON i.id = grl.item_id
     WHERE grl.goods_receipt_id = ?
     ORDER BY grl.position
   `).all(receiptId) as Record<string, unknown>[];
@@ -319,15 +307,19 @@ export function goodsReceiptToInput(
   const receipt = record.receipt;
   return {
     supplierId: String(receipt.supplier_id),
+    purchaseQuoteId: String(receipt.purchase_quote_id ?? ""),
     purchaseOrderId: String(receipt.purchase_order_id ?? ""),
     purchaseInvoiceId: String(receipt.purchase_invoice_id ?? ""),
     date: String(receipt.date),
-    locationId: String(receipt.location_id),
+    locationId: String(receipt.location_id ?? ""),
+    updatesStock: Boolean(receipt.updates_stock),
     reference: String(receipt.reference ?? ""),
     projectId: String(receipt.project_id ?? ""),
     notes: String(receipt.notes ?? ""),
+    terms: String(receipt.terms ?? ""),
+    ...documentSectionsInputOf({ contentSections: receipt.content_sections, termsSections: receipt.terms_sections, subject: receipt.subject as string | null }),
     lines: record.lines.map((line) => ({
-      itemId: String(line.item_id),
+      itemId: String(line.item_id ?? ""),
       description: String(line.description),
       quantity: quantityMicrosToInput(Number(line.quantity_micros)),
       unitCost: minorToInput(Number(line.unit_cost_minor)),
@@ -341,9 +333,23 @@ export function goodsReceiptToInput(
 export function getReceiptSourceLines(
   businessId: string,
   userId: string,
-  source: { orderId?: string; invoiceId?: string },
+  source: { quoteId?: string; orderId?: string; invoiceId?: string },
 ) {
   const { sqlite } = getBusinessDb(businessId, userId);
+  if (source.quoteId) {
+    return sqlite.prepare(`
+      SELECT pql.id AS source_line_id, pql.item_id, pql.description, pql.quantity_micros,
+        pql.unit_price_minor, pql.net_amount_minor, pql.tax_amount_minor, pql.project_id, pq.supplier_id,
+        pq.project_id AS header_project_id, pq.currency_code, pq.exchange_rate_to_base,
+        c.minor_unit AS currency_minor_unit, COALESCE(tc.is_recoverable, 1) AS is_recoverable, 0 AS completed_micros
+      FROM purchase_quote_lines pql
+      INNER JOIN purchase_quotes pq ON pq.id = pql.quote_id
+      LEFT JOIN currencies c ON c.code = pq.currency_code
+      LEFT JOIN tax_codes tc ON tc.id = pql.tax_code_id
+      WHERE pq.id = ?
+      ORDER BY pql.position
+    `).all(source.quoteId) as Record<string, unknown>[];
+  }
   if (source.orderId) {
     // Received on the order as its page shows it (receipts made from its bills count too).
     const received = getOrderFulfilment(sqlite, PURCHASE_FULFILMENT, source.orderId).doneByLine;
@@ -356,7 +362,7 @@ export function getReceiptSourceLines(
       INNER JOIN purchase_orders po ON po.id = pol.purchase_order_id
       LEFT JOIN currencies c ON c.code = po.currency_code
       LEFT JOIN tax_codes tc ON tc.id = pol.tax_code_id
-      WHERE po.id = ? AND po.status IN ('issued', 'closed') AND pol.item_id IS NOT NULL
+      WHERE po.id = ? AND po.status IN ('issued', 'closed')
       ORDER BY pol.position
     `).all(source.orderId) as Record<string, unknown>[]).map((row): Record<string, unknown> => ({ ...row, completed_micros: received.get(String(row.source_line_id)) ?? 0 }));
   }
@@ -378,7 +384,7 @@ export function getReceiptSourceLines(
       INNER JOIN purchase_invoices pi ON pi.id = pil.purchase_invoice_id
       LEFT JOIN currencies c ON c.code = pi.currency_code
       LEFT JOIN tax_codes tc ON tc.id = pil.tax_code_id
-      WHERE pi.id = ? AND pi.document_status = 'posted' AND pil.item_id IS NOT NULL
+      WHERE pi.id = ? AND pi.document_status = 'posted'
       ORDER BY pil.position
     `).all(source.invoiceId) as Record<string, unknown>[];
   }
@@ -412,13 +418,13 @@ export function receiptSourceUnitCostMinor(row: ReceiptSourceRow, baseMinorUnit:
 }
 
 /** Form lines of a new goods receipt for what is still to receive on a purchase order or bill (unit cost in the base currency). */
-export function goodsReceiptLinesFromSource(businessId: string, userId: string, source: { orderId?: string; invoiceId?: string }) {
+export function goodsReceiptLinesFromSource(businessId: string, userId: string, source: { quoteId?: string; orderId?: string; invoiceId?: string }) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const baseMinorUnit = getBaseCurrency(sqlite).minor_unit;
   return getReceiptSourceLines(businessId, userId, source)
     .filter((row) => Number(row.quantity_micros) > Number(row.completed_micros))
     .map((row) => ({
-      itemId: String(row.item_id),
+      itemId: String(row.item_id ?? ""),
       description: String(row.description),
       quantity: quantityMicrosToInput(Number(row.quantity_micros) - Number(row.completed_micros)),
       unitCost: minorToInput(receiptSourceUnitCostMinor(row as unknown as ReceiptSourceRow, baseMinorUnit), baseMinorUnit),

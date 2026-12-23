@@ -15,7 +15,7 @@ import { TableTotalsBar } from "@/components/table-totals-bar";
 import { DataTable, ListTableCard } from "@/components/ui/data-table";
 import { useTableDensity } from "@/components/use-table-density";
 import type { ColumnVisibility } from "@/components/use-column-visibility";
-import { formatDate, formatMoney, minorToDecimalString, getBusinessTodayIso } from "@/core/format";
+import { formatDate, getBusinessTodayIso } from "@/core/format";
 import { formatQuantityMicros } from "./inventory-format";
 import { StockDocumentRowActions } from "./stock-document-actions-ui";
 
@@ -23,9 +23,10 @@ import { StockDocumentRowActions } from "./stock-document-actions-ui";
 export type StockDocumentRow = {
   id: string;
   date: string;
-  location_code: string;
+  location_code: string | null;
   quantity_micros: number;
-  value_minor: number;
+  /** Numbers of the quote, order and invoice it is linked to. */
+  linked_to: string;
   document_status: string;
 };
 
@@ -45,11 +46,6 @@ export type StockDocumentTableConfig<Row extends StockDocumentRow> = {
   /** "Customer" / "Supplier", and the URL filter parameter that carries the party name. */
   partyLabel: string;
   partyParam: "customerId" | "supplierId";
-  /** Value column header ("COGS" / "Value") and totals label. */
-  valueLabel: string;
-  /** CSV header for the value column when it differs from the on-screen label. */
-  csvValueLabel?: string;
-  totalLabel: string;
   /** Plural noun, e.g. "delivery notes". */
   plural: string;
   /** Date filter aria prefix, e.g. "Delivery". */
@@ -60,13 +56,11 @@ export type StockDocumentTableConfig<Row extends StockDocumentRow> = {
 export function StockDocumentTable<Row extends StockDocumentRow>({
   config,
   businessId,
-  currency,
   rows: rawRows,
   serverSnapshot,
 }: {
   config: StockDocumentTableConfig<Row>;
   businessId: string;
-  currency: string;
   rows: Row[];
   serverSnapshot?: ColumnVisibility;
 }) {
@@ -88,7 +82,7 @@ export function StockDocumentTable<Row extends StockDocumentRow>({
       (!partyName || config.partyName(row) === partyName) &&
       (!fromDate || row.date >= fromDate) &&
       (!toDate || row.date <= toDate) &&
-      (!q || `${config.number(row)} ${config.partyName(row)} ${row.location_code}`.toLowerCase().includes(q))
+      (!q || `${config.number(row)} ${config.partyName(row)} ${row.linked_to} ${row.location_code ?? ""}`.toLowerCase().includes(q))
     ));
   }, [rawRows, status, partyName, fromDate, toDate, query, config]);
 
@@ -110,6 +104,7 @@ export function StockDocumentTable<Row extends StockDocumentRow>({
         header: "Date",
         cell: ({ row }: { row: { original: Row } }) => formatDate(row.original.date),
       },
+      { accessorKey: "linked_to", header: "Linked to", meta: { className: "tabular" } },
       { accessorKey: "location_code", header: "Location", meta: { className: "tabular" } },
       {
         accessorKey: "quantity_micros",
@@ -117,14 +112,6 @@ export function StockDocumentTable<Row extends StockDocumentRow>({
         meta: { numeric: true },
         cell: ({ row }: { row: { original: Row } }) => (
           <span className="money">{formatQuantityMicros(Number(row.original.quantity_micros))}</span>
-        ),
-      },
-      {
-        accessorKey: "value_minor",
-        header: config.valueLabel,
-        meta: { numeric: true },
-        cell: ({ row }: { row: { original: Row } }) => (
-          <span className="money">{formatMoney(Number(row.original.value_minor), currency)}</span>
         ),
       },
       {
@@ -149,7 +136,7 @@ export function StockDocumentTable<Row extends StockDocumentRow>({
         ),
       },
     ],
-    [businessId, currency, basePath, config],
+    [businessId, basePath, config],
   );
 
   const { pagination, paginationInfo } = buildPagination(rows.length);
@@ -167,10 +154,6 @@ export function StockDocumentTable<Row extends StockDocumentRow>({
   const clearFilters = resetFilters;
   const hasActiveFilter = Boolean(query || partyName || status || fromDate || toDate);
 
-  const totalValue = useMemo(
-    () => rows.filter((r) => r.document_status !== "void").reduce((sum, r) => sum + Number(r.value_minor || 0), 0),
-    [rows],
-  );
   const partyLower = config.partyLabel.toLowerCase();
 
   return (
@@ -212,9 +195,9 @@ export function StockDocumentTable<Row extends StockDocumentRow>({
               { header: config.csvNumberHeader, accessorKey: config.numberKey },
               { header: config.partyLabel, accessorKey: config.partyKey },
               { header: "Date", accessorKey: "date" },
+              { header: "Linked to", accessorKey: "linked_to" },
               { header: "Location", accessorKey: "location_code" },
               { header: "Quantity", accessorFn: (r: Row) => formatQuantityMicros(Number(r.quantity_micros)) },
-              { header: config.csvValueLabel ?? config.valueLabel, accessorFn: (r: Row) => minorToDecimalString(Number(r.value_minor || 0), currency) },
               { header: "Status", accessorKey: "document_status" },
             ]}
           />
@@ -246,7 +229,7 @@ export function StockDocumentTable<Row extends StockDocumentRow>({
             filteredCount={rows.length}
             totalCount={rawRows.length}
             itemLabel={config.plural}
-            metrics={[{ label: config.totalLabel, value: formatMoney(totalValue, currency), tone: "primary" }]}
+            metrics={[]}
           />
         )}
         <ClientListPagination info={paginationInfo} onPageChange={setPage} onPageSizeChange={setPageSize} />

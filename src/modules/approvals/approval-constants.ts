@@ -20,7 +20,7 @@ export const APPROVAL_ENTITY_CONFIG = {
     detailUrl: (businessId: string, id: string) => `/b/${businessId}/purchases/orders/${id}`,
   },
   supplier_payment: {
-    label: "Supplier payment",
+    label: "Payment",
     module: "purchases" as ModuleKey,
     defaultAction: "post" as ActionKey,
     detailUrl: (businessId: string, id: string) => `/b/${businessId}/purchases/payments/${id}`,

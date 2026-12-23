@@ -62,7 +62,7 @@ test("the subject carries from purchase quote to order to invoice, prints, and n
 
   const payment = createSupplierPayment(businessId, userId, { supplierId, purchaseInvoiceId: invoiceId, date: today, bankAccountId: bank, amount: "105.00" } as never) as { id: string } | string;
   const paymentId = typeof payment === "string" ? payment : payment.id;
-  assert.equal(pdf("supplier-payment", paymentId).lines[0].note, subject);
+  assert.equal(pdf("supplier-payment", paymentId).lines[0].note?.split("\n").at(-1), subject);
 });
 
 test("a bill without its own subject shows its order's on the payment; clearing a subject stores nothing", () => {
@@ -72,7 +72,7 @@ test("a bill without its own subject shows its order's on the payment; clearing 
   } as never, "post");
   assert.equal(invoices.getPurchaseInvoice(businessId, userId, invoiceId)!.invoice.subject, null);
   const payment = createSupplierPayment(businessId, userId, { supplierId, purchaseInvoiceId: invoiceId, date: today, bankAccountId: bank, amount: "105.00" } as never) as { id: string } | string;
-  assert.equal(pdf("supplier-payment", typeof payment === "string" ? payment : payment.id).lines[0].note, "Annual AMC 2027");
+  assert.equal(pdf("supplier-payment", typeof payment === "string" ? payment : payment.id).lines[0].note?.split("\n").at(-1), "Annual AMC 2027");
 
   const draftId = invoices.savePurchaseInvoice(businessId, userId, { supplierId, supplierInvoiceNumber: "SUBJ-3", invoiceDate: today, dueDate: today, currencyCode: "AED", subject: "Temporary", lines: [billLine] } as never, "draft");
   invoices.savePurchaseInvoice(businessId, userId, { supplierId, supplierInvoiceNumber: "SUBJ-3", invoiceDate: today, dueDate: today, currencyCode: "AED", subject: "   ", lines: [billLine] } as never, "draft", draftId);

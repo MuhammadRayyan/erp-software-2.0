@@ -1,5 +1,5 @@
 import Link from "@/components/ui/link";
-import { BookOpen, Coins, SlidersHorizontal } from "lucide-react";
+import { BookOpen, Coins, Plus, SlidersHorizontal } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -30,6 +30,11 @@ export default async function JournalPage({ params }: { params: Promise<{ busine
         <Button asChild variant="secondary">
           <Link href={`/b/${businessId}/accounting/fx-revaluation`}>
             <Coins className="size-4" /> FX revaluation
+          </Link>
+        </Button>
+        <Button asChild permission="create">
+          <Link href={`/b/${businessId}/accounting/journal/new`}>
+            <Plus className="size-4" /> New journal entry
           </Link>
         </Button>
       </PageHeader>

@@ -4,12 +4,14 @@ import Database from "better-sqlite3";
 import { migrateBusinessDatabase } from "../../src/core/db/business-migrations";
 import { primaryNav } from "../../src/components/app-shell/nav-items";
 import {
-  filterNavGroups,
+  completeNavGroups,
   getAllConfigurableNavPaths,
-  getNavGroupOptions,
   isNavPathVisible,
+  nextCustomGroupKey,
   normalizeHiddenNavPaths,
+  normalizeNavGroups,
   resolveDefaultLandingPath,
+  resolveNavGroups,
 } from "../../src/components/app-shell/nav-customization";
 import {
   pickAutoExchangeRate,
@@ -17,12 +19,12 @@ import {
 } from "../../src/modules/currency/document-currency-fields";
 import { resolveRateSnapshot } from "../../src/modules/currency/validation";
 
-test("nav customization normalizes, filters groups/items, and resolves landing fallback safely", () => {
+test("nav customization normalizes hidden items and resolves landing fallback safely", () => {
   const allPaths = getAllConfigurableNavPaths();
   assert.ok(allPaths.has("/overview"));
   assert.ok(allPaths.has("/payroll/eosb-calculator"));
 
-  const groups = getNavGroupOptions();
+  const groups = resolveNavGroups(null);
   const hrGroup = groups.find((g) => g.label === "HR & payroll");
   assert.ok(hrGroup);
   assert.deepEqual(
@@ -39,22 +41,75 @@ test("nav customization normalizes, filters groups/items, and resolves landing f
   ]);
   assert.deepEqual(normalized, ["/overview", "/payroll/eosb-calculator"]);
 
-  // Partial hide removes sub-item while preserving remaining HR items
-  const partialNav = filterNavGroups(primaryNav, ["/payroll/eosb-calculator"]);
-  const partialHr = partialNav.find((g) => g.label === "HR & payroll");
-  assert.ok(partialHr);
-  assert.equal(partialHr.items.some((i) => i.path === "/payroll/eosb-calculator"), false);
-  assert.equal(partialHr.items.some((i) => i.path === "/payroll/employees"), true);
-
-  // Full group hide drops the entire empty group section cleanly
-  const noHrNav = filterNavGroups(primaryNav, hrGroup.items.map((i) => i.path));
-  assert.equal(noHrNav.some((g) => g.label === "HR & payroll"), false);
-
   assert.equal(isNavPathVisible("/customers", ["/payroll/eosb-calculator"]), true);
   assert.equal(isNavPathVisible("/payroll/eosb-calculator", ["/payroll/eosb-calculator"]), false);
 
   assert.equal(resolveDefaultLandingPath(["/overview"]), "/approvals");
   assert.equal(resolveDefaultLandingPath([...allPaths]), "/settings");
+});
+
+const pathsOf = (groups: { key: string; items: string[] }[], key: string) => groups.find((group) => group.key === key)?.items;
+
+test("menu layout: nothing stored, or nothing usable, is exactly the default setup", () => {
+  const expected = primaryNav.map((group) => ({ label: group.label, items: group.items.map((item) => item.path) }));
+  for (const raw of [null, undefined, "x", 7, {}, [], [null, 3, "sales", { key: 5 }, { key: "nope", items: ["/overview"] }, { key: "custom-1", label: "  ", items: ["/customers"] }]]) {
+    assert.equal(normalizeNavGroups(raw), null);
+    assert.deepEqual(resolveNavGroups(raw as never).map((group) => ({ label: group.label, items: group.items.map((item) => item.path) })), expected);
+  }
+  assert.equal(normalizeNavGroups(completeNavGroups(null)), null, "arranging back to the default stores nothing");
+});
+
+test("menu layout: own order and groups are kept, unknown and repeated entries dropped, every item placed once", () => {
+  const longName = "A very long group name that keeps going and going and going";
+  const saved = normalizeNavGroups([
+    { key: "custom-2", label: longName, items: ["/sales/invoices", "/not-a-real-path", "/sales/invoices", 9] },
+    { key: "purchases", label: "Renamed", items: ["/purchases/orders", "/suppliers", "/sales/invoices"] },
+    { key: "purchases", items: ["/customers"] },
+    { key: "custom-5", label: "Empty", items: "oops" },
+  ])!;
+  const own = saved.find((group) => group.key === "custom-2")!;
+  assert.equal(own.label, longName.slice(0, 40).trim());
+  assert.deepEqual(own.items, ["/sales/invoices"], "unknown and repeated items dropped");
+  assert.equal("label" in saved.find((group) => group.key === "purchases")!, false, "default groups keep their own name");
+  assert.deepEqual(pathsOf(saved, "purchases")!.filter((path) => ["/purchases/orders", "/suppliers"].includes(path)), ["/purchases/orders", "/suppliers"]);
+  assert.deepEqual(pathsOf(saved, "custom-5"), []);
+  const placed = saved.flatMap((group) => group.items);
+  assert.equal(new Set(placed).size, placed.length);
+  assert.deepEqual(new Set(placed), getAllConfigurableNavPaths());
+  assert.deepEqual(normalizeNavGroups(JSON.parse(JSON.stringify(saved))), saved, "saving again changes nothing");
+  assert.equal(nextCustomGroupKey(saved), "custom-6");
+});
+
+test("menu layout: an item or group added by a newer release appears in its default place", () => {
+  // Saved before Pro formas, Receipts and the whole Reports group existed, with Sales turned round.
+  const before = completeNavGroups(null)
+    .filter((group) => group.key !== "reports")
+    .map((group) => group.key === "sales"
+      ? { ...group, items: group.items.filter((path) => !["/sales/proformas", "/sales/receipts", "/customers"].includes(path)).reverse() }
+      : group)
+    .reverse();
+  const now = completeNavGroups(before);
+  const sales = pathsOf(now, "sales")!;
+  assert.equal(sales.indexOf("/sales/proformas"), sales.indexOf("/sales/quotes") + 1, "after the last of the items it follows by default");
+  assert.equal(sales[0], "/customers", "first by default, so first");
+  assert.ok(sales.includes("/sales/receipts"));
+  assert.equal(now[now.findIndex((group) => group.key === "reports") - 1].key, "general", "after the last of the groups it follows by default");
+});
+
+test("menu layout: deleting a group returns its items to their default places", () => {
+  const defaults = completeNavGroups(null);
+  const moved = [
+    ...defaults.map((group) => ({ ...group, items: group.items.filter((path) => !["/customers", "/sales/orders", "/projects"].includes(path)) })),
+    { key: "custom-1", label: "Daily", items: ["/projects", "/sales/orders", "/customers"] },
+  ];
+  assert.deepEqual(pathsOf(normalizeNavGroups(moved)!, "projects"), [], "an emptied default group stays, without items");
+  assert.equal(normalizeNavGroups(moved.filter((group) => group.key !== "custom-1")), null);
+});
+
+test("menu layout: the General group gets a heading once it is not first", () => {
+  assert.equal(resolveNavGroups(null)[0].label, undefined);
+  const turned = resolveNavGroups([...completeNavGroups(null)].reverse());
+  assert.equal(turned.at(-1)!.label, "General");
 });
 
 test("pickAutoExchangeRate selects exact/latest rate on or before relevantDate and prefers CBUAE", () => {

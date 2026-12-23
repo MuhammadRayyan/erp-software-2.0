@@ -6,9 +6,9 @@ import { createHash, randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { getBusinessDb } from "@/core/db/business";
 import { TYPE_LABELS } from "./template-labels";
-import { PAGE_MODEL, normalizeTemplateSettings, pageModelOf, presetPage, presetByKey, standardLookFromPage } from "./layout/parts";
+import { PAGE_MODEL, normalizeTemplateSettings, pageModelOf, presetPage, presetByKey } from "./layout/parts";
 import { logger } from "@/core/logger";
-import { PRINT_FIELDS_VERSION, PRINT_OPTIONS, fieldStates, printOptionValue, type PrintOptionChoices } from "./print-fields";
+import { PRINT_FIELDS_VERSION, PRINT_OPTIONS, applyTypeFields, fieldStates, printOptionValue, type PrintOptionChoices } from "./print-fields";
 import { gapLabels, templateGaps, type GapChoices } from "./layout/spacing";
 import {
   applyOverrides,
@@ -42,7 +42,8 @@ import {
  *
  * A document prints with: its recorded template → its type's default → the
  * all-documents default → Standard. Title and labels are per document type
- * inside the template (settingsForDocumentType).
+ * inside the template (settingsForDocumentType), and so are the few fields
+ * with a default of their own on a type (print-fields.ts applyTypeFields).
  */
 
 /** Document types that print with templates. */
@@ -52,13 +53,16 @@ export const TEMPLATE_DOCUMENT_TYPES = [
   "sales-proforma",
   "sales-invoice",
   "sales-credit-note",
+  "sales-receipt",
   "delivery-note",
   "purchase-quote",
   "purchase-order",
   "purchase-proforma",
   "purchase-invoice",
   "debit-note",
+  "supplier-payment",
   "goods-receipt",
+  "payslip",
 ] as const;
 type TemplateDocumentType = (typeof TEMPLATE_DOCUMENT_TYPES)[number];
 
@@ -244,11 +248,7 @@ function resolveTemplateId(sqlite: Database.Database, documentType: string, docu
 
 function settingsOf(sqlite: Database.Database, templateId: string, documentType: string): TemplateSettings {
   const found = row(sqlite, templateId) ?? row(sqlite, BUILTIN_TEMPLATE_ID);
-  const settings = settingsForDocumentType(found ? storedSettings(found) : normalizeTemplateSettings(CURRENT_DEFAULTS), documentType);
-  // Receipts, payments and payslips have no page of their own: they print
-  // with the Standard layout, showing what the template's page shows.
-  if (!isTemplateDocumentType(documentType)) return standardLookFromPage(settings);
-  return settings;
+  return applyTypeFields(settingsForDocumentType(found ? storedSettings(found) : normalizeTemplateSettings(CURRENT_DEFAULTS), documentType), documentType);
 }
 
 /**
@@ -350,6 +350,9 @@ const DOCUMENT_TABLES: Record<TemplateDocumentType, { table: string; number: str
   "purchase-invoice": { table: "purchase_invoices", number: "internal_number", entity: "purchase_invoice" },
   "debit-note": { table: "debit_notes", number: "debit_note_number", entity: "debit_note" },
   "goods-receipt": { table: "goods_receipts", number: "receipt_number", entity: "goods_receipt" },
+  "sales-receipt": { table: "receipts", number: "receipt_number", entity: "receipt" },
+  "supplier-payment": { table: "supplier_payments", number: "payment_number", entity: "supplier_payment" },
+  payslip: { table: "payslips", number: "payslip_number", entity: "payslip" },
 };
 
 /**

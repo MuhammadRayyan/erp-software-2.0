@@ -118,9 +118,6 @@ export const templateSettingsSchema = z.object({
   showCustomFields: z.boolean().default(true),
   /** Page numbers on the page model are off unless ticked (unset = off); converted Standard templates keep theirs on. */
   showPageNumbers: z.boolean().optional(),
-  /** The Standard layout (receipts, payments): references under the dates and the exchange-rate line, as the page's print fields show them (unset = shown). */
-  showReferences: z.boolean().optional(),
-  showForeign: z.boolean().optional(),
 
   // Bank details: printed from Banking → Accounts (bank-details.ts); the template only shows them and adds a note.
   showPaymentInstructions: z.boolean().default(false),
@@ -144,6 +141,9 @@ export const templateSettingsSchema = z.object({
    * one document type prints (see settingsForDocumentType).
    */
   typeWording: z.record(z.string().max(40), wordingSchema).optional().default({}),
+
+  /** Print fields set for one document type alone, where the type has a default of its own ("delivery-note" → { "lines.amount": true }; print-fields.ts applyTypeFields). */
+  typeFields: z.record(z.string().max(40), z.record(z.string().max(61), z.boolean())).optional(),
 
   /** The page (templateType "layout"): smart parts and plain blocks as Puck data (layout/parts.ts, layout/layout-html.ts). */
   layout: z

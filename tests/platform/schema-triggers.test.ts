@@ -23,6 +23,7 @@ const EXPECTED_TRIGGERS = [
   "inbound_einvoice_line_source_immutable",
   "inbound_einvoice_no_delete",
   "inbound_einvoice_original_immutable",
+  "manual_journals_posted_undeletable",
   "posted_credit_note_currency_immutable",
   "posted_debit_note_currency_immutable",
   "posted_purchase_invoice_currency_immutable",

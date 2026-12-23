@@ -276,7 +276,6 @@ test("PDF Customization & Letterhead Studio Suite", async (t) => {
     const { getDocumentViewData } = await import("../../src/modules/document-templates/document-data-extractor");
     const { renderLayoutDocument } = await import("../../src/modules/document-templates/layout/layout-html");
     const { getSampleData } = await import("../../src/modules/document-templates/sample-data");
-    const { standardDueText } = await import("../../src/modules/document-templates/due-date");
     const { saveSalesQuote } = await import("../../src/modules/sales-quotes/quote-service");
     const { saveSalesOrder } = await import("../../src/modules/sales-orders/sales-order-service");
     const { saveCreditNote } = await import("../../src/modules/sales-credit-notes/credit-note-service");
@@ -288,12 +287,11 @@ test("PDF Customization & Letterhead Studio Suite", async (t) => {
     const details = [{ type: "DocumentDetails", props: { dueLabel: "" } }];
     const plain = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
-    // Quote: "Valid until : date", never "Due date : Valid Until: date"; Standard designs keep "Valid Until: date".
+    // Quote: "Valid until : date", never "Due date : …".
     const quoteId = saveSalesQuote(businessId, userId, { customerId, currencyCode: "AED", exchangeRateToBase: "1", exchangeRateDate: "2026-10-18", exchangeRateSource: "Base", date: "2026-10-18", expectedDate: "2026-12-21", lines: [{ description: "Survey", quantity: "1", unitPrice: "100.00", taxCodeId: standardVat.id }] } as never, "draft");
     const quote = view("sales-quote", quoteId);
     assert.equal(quote.data.dueLabel, "Valid until");
     assert.equal(quote.data.dueDate, "21 Dec 2026");
-    assert.equal(standardDueText(quote.data), "Valid Until: 21 Dec 2026");
     assert.match(plain(page(quote, details)), /Valid until : 21 Dec 2026/);
     assert.doesNotMatch(page(quote, details), /Due date/);
     // A label typed on the block wins; "Due date" (the old default) defers to the document's own label.
@@ -311,7 +309,6 @@ test("PDF Customization & Letterhead Studio Suite", async (t) => {
     // Invoice: due date; posted, so the template's watermark text prints (no state watermark).
     const invoice = view("sales-invoice", invoiceId);
     assert.deepEqual([invoice.data.dueLabel, invoice.data.dueDate], ["Due date", "17 Nov 2026"]);
-    assert.equal(standardDueText(invoice.data), "Due: 17 Nov 2026");
     assert.match(page(invoice, [], { watermarkText: "COPY" }), /data-watermark[^>]*>.*COPY/s);
     assert.doesNotMatch(page(invoice, []), /data-watermark/);
 
@@ -353,7 +350,7 @@ test("PDF Customization & Letterhead Studio Suite", async (t) => {
     assert.ok(!page(rc, [{ type: "Totals", props: { showReverseCharge: false } }]).includes("Article 48"));
     assert.equal(invoice.data.reverseChargeNote, undefined, "a standard-rated invoice has no reverse-charge statement");
 
-    // Line columns: the block's own switches (print fields) decide; the template's flat column ticks (receipts' Standard layout) do not. A project column shows line projects.
+    // Line columns: the block's own switches (print fields) decide; the template's flat column ticks do not. A project column shows line projects.
     const lineData = { ...invoice, data: { ...invoice.data, lines: [{ description: "A", quantity: "1", unitPrice: "1", amount: "1", tax: "VAT 5%", discount: "5%", project: "Fit-out" }] } };
     const head = (props: Record<string, unknown>, settings: Record<string, unknown> = {}) => [...page(lineData, [{ type: "LineItems", props }], settings).matchAll(/<th[^>]*>([^<]*)<\/th>/g)].map((m) => m[1]);
     assert.ok(head({}).includes("Tax") && head({}).includes("Discount") && !head({}).includes("Project"));
@@ -386,7 +383,7 @@ test("PDF Customization & Letterhead Studio Suite", async (t) => {
     assert.equal(sample("sales-invoice").invoiceTitle, "INVOICE");
     assert.equal(sample("sales-invoice").companyName, "Bare Co LLC", "tax documents use the legal name");
     assert.equal(sample("sales-quote").companyName, "Bare Co");
-    assert.deepEqual([sample("sales-quote").dueLabel, sample("sales-order").dueLabel, sample("sales-credit-note").dueLabel, sample("delivery-note").dueLabel], ["Valid until", "Delivery date", "Invoice", "Location"]);
+    assert.deepEqual([sample("sales-quote").dueLabel, sample("sales-order").dueLabel, sample("sales-credit-note").dueLabel, sample("delivery-note").references?.at(-1)?.label], ["Valid until", "Delivery date", "Invoice", "Location"]);
     assert.equal(sample("sales-credit-note").subjectLabel, "Reason");
     assert.equal(sample("delivery-note").totalInWords, undefined);
     assert.equal(getSampleData("sales-invoice", "X", { ...(bare as object), taxId: "100000000000003" } as never).invoiceTitle, "TAX INVOICE");
@@ -421,7 +418,7 @@ test("PDF Customization & Letterhead Studio Suite", async (t) => {
     assert.ok(841.89 - 16 - (tight.top + tight.bottom + tight.header!.heightPt + tight.footer!.heightPt) >= 143.9);
 
     const line = (i: number) => ({ description: `Line ${i} with a description long enough to wrap in the column`, quantity: "1", unitPrice: "AED 100.00", amount: "AED 100.00" });
-    const variant = { title: "INVOICE", partyLabel: "BILL TO", showDueDate: true, showBuyerTrn: true, totalLabel: "Total", showTax: true, showBank: true };
+    const variant = { title: "INVOICE", partyLabel: "BILL TO", showDueDate: true, showBuyerTrn: true, totalLabel: "Total", showTax: true, showBank: true, showLineDetails: true };
     const content = [{ type: "Text", props: { text: "Start" } }, { type: "LineItems", props: {} }, { type: "Totals", props: {} }, { type: "Text", props: { text: "End" } }];
     const build = (lines: number, settings: Record<string, unknown>) => renderLayoutDocument({ content } as never, {
       data: { companyName: "Frame Co", invoiceTitle: "INVOICE", invoiceNumber: "F-1", invoiceDate: "1 Dec 2026", customerName: "C", lines: Array.from({ length: lines }, (_, i) => line(i + 1)), subtotal: "1", tax: "0", total: "1" },
@@ -566,17 +563,16 @@ test("PDF Customization & Letterhead Studio Suite", async (t) => {
     assert.doesNotMatch(sheetHtml({}, { status: "posted" }), /88px/);
   });
 
-  await t.test("7. Receipts, payments, payslips and statements print what the template's page shows", async () => {
+  await t.test("7. Receipts print what the template's page shows", async () => {
     const templates = await import("../../src/modules/document-templates/template-service");
     const { getDocumentViewData } = await import("../../src/modules/document-templates/document-data-extractor");
-    const { standardLookFromPage, partProps } = await import("../../src/modules/document-templates/layout/parts");
+    const { partProps } = await import("../../src/modules/document-templates/layout/parts");
+    const { fieldStates } = await import("../../src/modules/document-templates/print-fields");
     const view = await import("../../src/modules/document-templates/layout/parts-view");
-    const { defaultSettings } = await import("../../src/modules/document-templates/template-settings");
     const { existsSync, writeFileSync } = await import("node:fs");
     const { execFileSync } = await import("node:child_process");
     const receipt = sqlite.prepare("SELECT id FROM receipts WHERE document_status = 'posted' LIMIT 1").get() as { id: string };
     assert.ok(receipt, "the demo data has a posted receipt");
-    const pixel = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
     const id = templates.createDocumentTemplate(businessId, userId, { name: "Receipts follow the page", preset: "modern" });
     const page = templates.getDocumentTemplate(businessId, userId, id)!.settings;
@@ -593,6 +589,7 @@ test("PDF Customization & Letterhead Studio Suite", async (t) => {
     };
     templates.setTemplateDefault(businessId, userId, "*", id);
     templates.setTemplateDefault(businessId, userId, "sales-invoice", null);
+    templates.changeDocumentTemplate(businessId, userId, "sales-receipt", receipt.id, id);
     const receiptSettings = () => templates.getDocumentTemplateSettings(businessId, userId, "sales-receipt", receipt.id);
     const receiptText = async () => {
       const { pdf } = await generateDocumentPdf(businessId, userId, "Apex Group LLC", "AED", "sales-receipt", receipt.id);
@@ -606,13 +603,14 @@ test("PDF Customization & Letterhead Studio Suite", async (t) => {
     assert.ok(trn, "the demo business has a TRN");
 
     withHeader({ showTrn: true });
-    assert.equal(receiptSettings().templateType, "modern");
-    assert.equal(receiptSettings().showCompanyTrn, true);
+    const trnShown = () => fieldStates(receiptSettings(), "sales-receipt")["company.trn"].on;
+    assert.equal(receiptSettings().templateType, "layout");
+    assert.equal(trnShown(), true);
     const shown = await receiptText();
     if (shown.text) assert.ok(shown.text.includes(trn), "the receipt prints the TRN");
     // TRN switched off in the Header part: gone from the receipt.
     withHeader({ showTrn: false });
-    assert.equal(receiptSettings().showCompanyTrn, false);
+    assert.equal(trnShown(), false);
     const hidden = await receiptText();
     if (hidden.text) assert.ok(!hidden.text.includes(trn), "the receipt no longer prints the TRN");
 
@@ -621,64 +619,13 @@ test("PDF Customization & Letterhead Studio Suite", async (t) => {
     // Three different images (the PDF stores each distinct image once).
     const [backdrop, top, bottom] = [png(60, 80), png(300, 40), png(300, 30)];
     withHeader({}, { letterheadMode: "background", letterheadBackgroundUrl: backdrop, headerImageUrl: top, footerImageUrl: bottom });
-    assert.deepEqual([receiptSettings().letterheadBackgroundUrl, receiptSettings().headerImageUrl, receiptSettings().footerImageUrl], [backdrop, null, null]);
     const background = await receiptText();
     withHeader({}, { letterheadMode: "images", letterheadBackgroundUrl: backdrop, headerImageUrl: top, footerImageUrl: bottom });
-    assert.deepEqual([receiptSettings().letterheadBackgroundUrl, receiptSettings().headerImageUrl, receiptSettings().footerImageUrl], [null, top, bottom]);
     const headerFooter = await receiptText();
     // The background alone, against the header and footer: one image fewer (the logo, if any, prints in both).
     assert.equal(images(headerFooter.pdf) - images(background.pdf), 1, `background ${images(background.pdf)}, header and footer ${images(headerFooter.pdf)}`);
 
-    // The mapping, part by part (payslips and statements read the same), set as the Simple panels set them.
-    const layoutOf = (overrides: Record<string, Record<string, unknown>>) => {
-      let content = stored.content as never as PageItem[];
-      const idOf = (type: string) => String(content.find((item) => item.type === type)!.props.id);
-      const h = overrides.HeaderPart ?? {};
-      if (h.hidden) content = content.map((item) => (item.type === "HeaderPart" ? { ...item, props: { ...item.props, hidden: true } } : item));
-      if (h.logoPosition) content = view.moveElement(content as never, "logo", h.logoPosition as never) as PageItem[];
-      if (h.logoSize) content = view.patchTargets(content as never, idOf("HeaderPart"), "Logo", { size: h.logoSize }) as PageItem[];
-      if ("showAddress" in h || "tagline" in h) content = view.patchTargets(content as never, idOf("HeaderPart"), "CompanyDetails", { ...("showAddress" in h ? { showAddress: h.showAddress } : {}), ...("tagline" in h ? { tagline: h.tagline } : {}) }) as PageItem[];
-      const p = overrides.PartiesPart ?? {};
-      if ("showTrn" in p) content = view.patchTargets(content as never, idOf("PartiesPart"), "Party", { showTrn: p.showTrn }) as PageItem[];
-      if ("showCustomFields" in p) content = view.setBlockShown(content as never, idOf("PartiesPart"), "CustomFields", p.showCustomFields === true) as PageItem[];
-      const f = overrides.FooterPart ?? {};
-      if (f.hidden) content = content.map((item) => (item.type === "FooterPart" ? { ...item, props: { ...item.props, hidden: true } } : item));
-      if (f.arrangement) content = view.applyFooterArrangement(content as never, f.arrangement as never) as PageItem[];
-      if ("text" in f) content = view.setFooterText(content as never, idOf("FooterPart"), { text: f.text }) as PageItem[];
-      if ("signatureLabel" in f || "showSignatureImage" in f) content = view.patchTargets(content as never, idOf("FooterPart"), "Signature", { label: f.signatureLabel, showImage: f.showSignatureImage }) as PageItem[];
-      if ("customerLabel" in f) content = view.patchTargets(content as never, idOf("FooterPart"), "Signature:customer", { label: f.customerLabel }) as PageItem[];
-      // Option parts: their props are their options.
-      content = content.map((item) => (["LinesPart", "BankPart", "NotesPart"].includes(item.type) ? { ...item, props: { ...item.props, ...(overrides[item.type] ?? {}) } } : item));
-      return { root: { props: { model: 2 } }, content };
-    };
     assert.equal(partProps("BankPart", { color: "#123456" }).color, "#123456", "the bank heading has its own colour");
-    const look = standardLookFromPage({
-      ...defaultSettings,
-      templateType: "layout",
-      letterheadMode: "preprinted",
-      headerImageUrl: pixel,
-      showPageNumbers: undefined,
-      signatureImageUrl: pixel,
-      layout: layoutOf({
-        HeaderPart: { logoPosition: "right", logoSize: "xlarge", showAddress: false, tagline: "Since 1999" },
-        PartiesPart: { showTrn: false, showCustomFields: false },
-        LinesPart: { showTax: false, showDiscount: false, showProject: true },
-        BankPart: { hidden: false },
-        NotesPart: { hidden: true },
-        FooterPart: { arrangement: "two-signatures", text: "With thanks", signatureLabel: "Manager", customerLabel: "Received by", showSignatureImage: false },
-      }) as never,
-    });
-    assert.deepEqual(
-      [look.templateType, look.logoPosition, look.logoSize, look.showCompanyAddress, look.showCompanyTrn, look.headerText, look.showCustomerTrn, look.showCustomFields, look.showTaxColumn, look.showDiscountColumn, look.showProjectColumn, look.showPaymentInstructions, look.showNotes, look.showPaymentTerms],
-      ["modern", "right", "large", false, true, "Since 1999", false, false, false, false, true, true, false, true],
-    );
-    assert.deepEqual([look.footerText, look.showSignatureBlock, look.signatureLayout, look.signatureLabel, look.secondarySignatureLabel, look.secondarySignatureImageUrl, look.signatureImageUrl], ["With thanks", true, "dual", "Manager", "Received by", null, null]);
-    assert.deepEqual([look.hideDigitalHeader, look.hideDigitalFooter, look.headerImageUrl, look.showPageNumbers], [true, true, null, false], "pre-printed paper: nothing drawn, no stale image, page numbers explicit");
-    const hiddenParts = standardLookFromPage({ ...defaultSettings, templateType: "layout", showPageNumbers: true, layout: layoutOf({ HeaderPart: { hidden: true }, FooterPart: { hidden: true } }) as never });
-    assert.deepEqual([hiddenParts.hideDigitalHeader, hiddenParts.hideDigitalFooter, hiddenParts.showSignatureBlock, hiddenParts.footerText, hiddenParts.showPageNumbers], [true, true, false, "", true]);
-    const customHtml = { ...defaultSettings, templateType: "custom-html" as const, customHtml: "<p>x</p>" };
-    assert.equal(standardLookFromPage(customHtml), customHtml, "custom HTML is left as it is");
-    assert.equal(templates.getTemplateSettings(businessId, userId, "payslip").templateType, "modern");
 
     templates.setTemplateDefault(businessId, userId, "*", templates.BUILTIN_TEMPLATE_ID);
     templates.deleteDocumentTemplate(businessId, userId, id);

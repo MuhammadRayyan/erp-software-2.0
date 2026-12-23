@@ -1,5 +1,8 @@
 export function journalSourceLabel(sourceType: string) {
   const labels: Record<string, string> = {
+    manual_journal: "Journal entry",
+    manual_journal_void: "Journal entry void",
+    general: "Imported journal entry",
     sales_invoice: "Sales invoice",
     sales_invoice_void: "Sales invoice void",
     sales_invoice_superseded: "Sales invoice (superseded version)",
@@ -30,8 +33,8 @@ export function journalSourceLabel(sourceType: string) {
     customer_refund_void: "Customer refund void",
     supplier_refund: "Supplier refund",
     supplier_refund_void: "Supplier refund void",
-    supplier_payment: "Supplier payment",
-    supplier_payment_void: "Supplier payment reversal",
+    supplier_payment: "Payment",
+    supplier_payment_void: "Payment reversal",
     delivery_note: "Delivery note",
     delivery_note_void: "Delivery note void",
     debit_note: "Debit note",
@@ -66,6 +69,9 @@ export function journalSourceLabel(sourceType: string) {
 }
 
 export function journalSourceHref(businessId: string, sourceType: string, sourceId: string) {
+  if (sourceType === "manual_journal" || sourceType === "manual_journal_void") {
+    return `/b/${businessId}/accounting/journal/${sourceId}`;
+  }
   if (sourceType === "sales_invoice" || sourceType === "sales_invoice_void") {
     return `/b/${businessId}/sales/invoices/${sourceId}`;
   }

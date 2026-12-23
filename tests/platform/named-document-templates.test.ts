@@ -179,7 +179,7 @@ test("the per-type save keeps the old behaviour: invoice design shared, another 
     [["Standard", []], ["Delivery note design", ["delivery-note"]], ["My design", []]],
   );
   assert.throws(() => templates.createDocumentTemplate(businessId, adminId, { name: "   " }), /Enter a name/);
-  assert.throws(() => templates.createDocumentTemplate(businessId, adminId, { name: "Pay", documentTypes: ["payslip"] }), /Unknown document type/);
+  assert.throws(() => templates.createDocumentTemplate(businessId, adminId, { name: "Pay", documentTypes: ["payroll-run"] }), /Unknown document type/);
   for (const t of templates.listTemplates(businessId, adminId)) if (!t.isBuiltin) templates.deleteDocumentTemplate(businessId, adminId, t.id);
 });
 
@@ -283,10 +283,12 @@ test("pages of plain blocks print the document through Chromium, with document t
   // A stored block without props still prints.
   assert.doesNotThrow(() => renderLayoutDocument({ root: { props: {} }, content: [{ type: "Text" } as never, { type: "Columns" } as never] }, { data: view.data, variant: view.variant, settings: view.settings }));
 
-  // Receipts and other types without blocks print with the standard layout under a Blocks "all documents" default.
+  // Receipts, payments and payslips follow a Blocks "all documents" default too.
   templates.setTemplateDefault(businessId, adminId, "*", layoutTemplate);
-  assert.equal(templates.getTemplateSettings(businessId, adminId, "customer-receipt").templateType, "modern");
-  assert.equal(templates.getTemplateSettings(businessId, adminId, "sales-quote").templateType, "layout");
+  for (const type of ["sales-receipt", "supplier-payment", "payslip", "sales-quote"]) {
+    assert.equal(templates.getTemplateSettings(businessId, adminId, type).primaryColor, "#0f766e", type);
+    assert.equal(templates.getTemplateSettings(businessId, adminId, type).templateType, "layout", type);
+  }
   templates.setTemplateDefault(businessId, adminId, "*", templates.BUILTIN_TEMPLATE_ID);
 
   const { pdf } = await generateDocumentPdf(businessId, adminId, "Demo", "AED", "sales-quote", quoteId);
@@ -592,7 +594,7 @@ test("UAE tax invoice content: date of supply, the rate on each line, foreign cu
 });
 
 test("stored pages with unexpected values print without throwing", async () => {
-  const { headerOptions, partiesOptions, partProps, printedPage, standardLookFromPage } = await import("../../src/modules/document-templates/layout/parts");
+  const { headerOptions, partiesOptions, partProps, printedPage } = await import("../../src/modules/document-templates/layout/parts");
   const { renderLayoutDocument } = await import("../../src/modules/document-templates/layout/layout-html");
   const { defaultSettings, templateSettingsSchema } = await import("../../src/modules/document-templates/template-settings");
   const quoteId = newQuote();
@@ -634,7 +636,6 @@ test("stored pages with unexpected values print without throwing", async () => {
   assert.ok(!html.includes("Too deep"), "columns nest at most four deep");
   assert.doesNotThrow(() => renderLayoutDocument({ content: [null, { type: "Columns", props: { column1: [null] } }] } as never, ctx));
   assert.doesNotThrow(() => printedPage({ ...defaultSettings, templateType: "layout", layout: { content: [null, { type: "FooterPart" }] } } as never));
-  assert.doesNotThrow(() => standardLookFromPage({ ...defaultSettings, templateType: "layout", layout: { content: [null, { type: "HeaderPart", props: { companyPosition: 7 } }] } } as never));
   // A stored page is capped in size.
   const huge = { content: [{ type: "Text", props: { text: "x".repeat(600_000) } }] };
   assert.equal(templateSettingsSchema.safeParse({ templateType: "layout", layout: huge }).success, false);
@@ -659,7 +660,7 @@ test("letterhead None keeps the images; custom HTML and new templates; activity 
     assert.equal(normalizeTemplateSettings({ ...defaultSettings, templateType, letterheadMode: "digital" }).letterheadMode, "digital", `${templateType} without images`);
   }
 
-  // An override naming an old Standard design prints the page for a trade document (never the old react-pdf design).
+  // An override naming an old Standard design prints the page for a trade document.
   const quoteView = getDocumentViewData(businessId, adminId, "Demo", "AED", "sales-quote", newQuote());
   for (const templateType of ["modern", "classic", "minimal"] as const) {
     const pdf = await renderDocumentPdf(businessId, adminId, "sales-quote", quoteView.data, { templateType });
@@ -672,7 +673,7 @@ test("letterhead None keeps the images; custom HTML and new templates; activity 
   const htmlRender = await import("../../src/modules/document-templates/html-templates/render");
   const pdf = await renderDocumentPdf(businessId, adminId, "sales-quote", view.data, { ...defaultSettings, templateType: "custom-html", customHtml: "   " });
   assert.equal(pdf.subarray(0, 4).toString(), "%PDF");
-  // Chromium (the page) prints it: its PDFs name the embedded template font; react-pdf's do not use Inter.
+  // Chromium (the page) prints it: its PDFs name the embedded template font.
   assert.ok(pdf.toString("latin1").includes("+Inter-"), "printed as the default page");
   assert.ok(htmlRender.pdfPageCount(pdf) >= 1);
 
@@ -843,18 +844,7 @@ test("tax credit notes: values follow posting order, only with a TRN, in AED on 
   assert.equal(plain.data.creditNoteValues, undefined);
 });
 
-test("receipts and other Standard-layout documents: your details beside the customer count too; the VAT column on every document type", async () => {
-  const { standardLookFromPage, presetPage } = await import("../../src/modules/document-templates/layout/parts");
-  const { applyBeside } = await import("../../src/modules/document-templates/layout/parts-view");
-  const { defaultSettings } = await import("../../src/modules/document-templates/template-settings");
-  // Two boxes: the header shows neither address nor TRN, the company box beside the customer does.
-  const twoBoxes = standardLookFromPage({ ...defaultSettings, templateType: "layout", layout: presetPage("two-boxes") as never });
-  assert.deepEqual([twoBoxes.showCompanyAddress, twoBoxes.showCompanyTrn], [true, true]);
-  const noBox = presetPage("two-boxes");
-  const plainParties = { ...noBox, content: applyBeside(noBox.content, "fields") };
-  const header = standardLookFromPage({ ...defaultSettings, templateType: "layout", layout: plainParties as never });
-  assert.deepEqual([header.showCompanyAddress, header.showCompanyTrn], [false, false]);
-
+test("the VAT column on every document type", async () => {
   // Every document type's lines carry the VAT rate (the column never vanishes).
   const { saveSalesOrder } = await import("../../src/modules/sales-orders/sales-order-service");
   const { savePurchaseQuote } = await import("../../src/modules/purchase-quotes/purchase-quote-service");
@@ -886,30 +876,10 @@ test("receipts and other Standard-layout documents: your details beside the cust
   }
 });
 
-test("a hidden header stays hidden on receipts (settings are converted once), and number and dates survive hiding the header", async () => {
-  const { standardLookFromPage, presetPage, expandPage } = await import("../../src/modules/document-templates/layout/parts");
-  const { moveElement } = await import("../../src/modules/document-templates/layout/parts-view");
-  const { defaultSettings, templateSettingsSchema } = await import("../../src/modules/document-templates/template-settings");
+test("number and dates survive hiding the header", async () => {
+  const { presetPage, expandPage } = await import("../../src/modules/document-templates/layout/parts");
   const { renderLayoutDocument } = await import("../../src/modules/document-templates/layout/layout-html");
   type Item = { type: string; props: Record<string, unknown> };
-  const withHeader = (props: Record<string, unknown>, key = "modern") => {
-    const page = presetPage(key);
-    return { ...page, content: (page.content as Item[]).map((item) => (item.type === "HeaderPart" ? { ...item, props: { ...item.props, ...props } } : item)) };
-  };
-  const look = (layout: unknown) => standardLookFromPage({ ...defaultSettings, templateType: "layout", layout: layout as never });
-
-  // Header hidden, or no logo and your details hidden: the Standard layout hides its header.
-  assert.equal(look(withHeader({ hidden: true })).hideDigitalHeader, true);
-  const bare = presetPage("modern");
-  assert.equal(look({ ...bare, content: moveElement(moveElement(bare.content, "logo", "none"), "company", "none") }).hideDigitalHeader, true);
-  assert.equal(look(presetPage("modern")).hideDigitalHeader, false);
-  // What settingsOf hands to the PDF is already the Standard layout: parsed again it is unchanged
-  // (template-registry uses "modern" settings as they are instead of converting them a second time).
-  const first = look(withHeader({ hidden: true }));
-  const reparsed = templateSettingsSchema.parse({ ...defaultSettings, ...first });
-  assert.equal(reparsed.templateType, "modern");
-  assert.equal(reparsed.hideDigitalHeader, true);
-
   // Number and dates sent to the customer by the header keep printing when the header is hidden or broken.
   const quoteId = newQuote();
   const view = getDocumentViewData(businessId, adminId, "Demo", "AED", "sales-quote", quoteId);

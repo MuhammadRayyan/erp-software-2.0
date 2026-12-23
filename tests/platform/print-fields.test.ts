@@ -70,7 +70,7 @@ test("registry: unique stable keys, known groups and types, retired keys never r
     assert.ok(Object.hasOwn(F.PRINT_GROUP_LABELS, field.group), `${field.key}: group`);
     assert.ok(field.since >= 1 && field.since <= F.PRINT_FIELDS_VERSION, `${field.key}: since`);
     assert.ok(field.targets.length > 0, `${field.key}: targets`);
-    for (const type of field.types ?? []) assert.ok(Object.hasOwn(TYPE_LABELS, type), `${field.key}: ${type}`);
+    for (const type of [...(field.types ?? []), ...(field.offByDefault ?? []), ...Object.keys(field.typeLabels ?? {})]) assert.ok(Object.hasOwn(TYPE_LABELS, type), `${field.key}: ${type}`);
     assert.ok(field.label.trim() && field.label[0] === field.label[0].toUpperCase(), `${field.key}: sentence-case label`);
     if (field.panel && field.panel !== "page") assert.ok(parts.isPartType(field.panel), `${field.key}: panel`);
   }
@@ -550,8 +550,10 @@ test("each field is offered exactly where it changes what prints, for every docu
       ...sample,
       customerPhone: "+971 50 000 0000",
       references: sample.references ?? [{ label: "Ref.", value: "R-1" }],
-      lines: sample.lines.map((line, index) => (index === 0 ? { ...line, note: "Phase one", customFields: [{ name: "Colour", value: "Teal" }] } : line)),
-      contentSections: [
+      lines: sample.lines.map((line, index) =>
+        index === 0 ? { ...line, note: canPrint(type, "lineNotes") ? "Phase one" : undefined, customFields: canPrint(type, "lineDetails") ? [{ name: "Colour", value: "Teal" }] : undefined } : line),
+      notes: "Note",
+      contentSections: !canPrint(type, "content") ? undefined : [
         { id: "a", kind: "text", placement: "above", title: "Scope", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Above" }] }] }, showAsTable: false, numberRows: false, showOnPdf: true },
         { id: "b", kind: "text", placement: "below", title: "Exclusions", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Below" }] }] }, showAsTable: false, numberRows: false, showOnPdf: true },
       ],
@@ -562,7 +564,7 @@ test("each field is offered exactly where it changes what prints, for every docu
       ...(canPrint(type, "reverseCharge") ? { reverseChargeNote: "Reverse charge applies" } : {}),
     };
     const html = (settings: Settings) =>
-      withoutPlaceholders(renderLayoutDocument(parts.expandPage(parseLayout(settings.layout)), { data: data as never, variant: resolveDocumentVariant(type, settings, data as never), settings }));
+      withoutPlaceholders(renderLayoutDocument(parts.expandPage(parseLayout(settings.layout)), { data: data as never, variant: resolveDocumentVariant(type, settings, data as never), settings })).replaceAll('<div class="l-block"></div>', "");
     const all = html(look);
     for (const field of F.PRINT_FIELDS) {
       const changes = html(F.applyFieldChoices(look, { [field.key]: false })) !== all;
@@ -582,20 +584,6 @@ test("a block in a hidden part has nowhere to print: not offered, not stored as 
   }
   // The same blocks in parts that print are offered.
   for (const [, key] of cases) assert.equal(F.fieldStates(preset("modern"), "sales-invoice")[key].available, true, key);
-});
-
-test("receipts and payments read the print fields: your details box switches count", () => {
-  const look = (settings: Settings) => parts.standardLookFromPage(settings);
-  const twoBoxes = preset("two-boxes");
-  assert.deepEqual([look(twoBoxes).showCompanyTrn, look(twoBoxes).showCompanyAddress], [true, true]);
-  const off = F.applyFieldChoices(twoBoxes, { "company.trn": false, "company.address": false });
-  assert.deepEqual([look(off).showCompanyTrn, look(off).showCompanyAddress], [false, false]);
-  const noDiscount = F.applyFieldChoices(preset("modern"), { "lines.discount": false, "party.trn": false, "body.bank": true });
-  assert.deepEqual([look(noDiscount).showDiscountColumn, look(noDiscount).showCustomerTrn, look(noDiscount).showPaymentInstructions], [false, false, true]);
-  // References under the dates and the exchange-rate line: shown unless the page hides them.
-  assert.deepEqual([look(twoBoxes).showReferences, look(twoBoxes).showForeign], [true, true]);
-  const noRefs = F.applyFieldChoices(twoBoxes, { "details.references": false, "totals.foreign": false });
-  assert.deepEqual([look(noRefs).showReferences, look(noRefs).showForeign], [false, false]);
 });
 
 test("totals print once: a plain totals block beside the Totals part prints nothing (the first one prints)", () => {
@@ -621,7 +609,7 @@ test("Complete: every field each document type can print is on (from the registr
   assert.equal(complete.key, "complete");
   const settings = { ...preset("complete"), ...complete.look } as Settings;
   const types = Object.keys(TYPE_LABELS);
-  assert.equal(types.length, 12);
+  assert.equal(types.length, 15);
   for (const type of types) {
     const states = F.fieldStates(settings, type);
     for (const field of F.PRINT_FIELDS.filter((entry) => F.fieldForType(entry, type))) {
@@ -639,4 +627,61 @@ test("Complete: every field each document type can print is on (from the registr
   assert.ok(html.includes("golden.example") && headers(html).includes("Project"));
   // The other designs are unchanged by it (still their defaults).
   assert.equal(F.fieldStates(preset("modern"), "sales-invoice")["company.website"].on, false);
+});
+
+// ---------------------------------------------------------------- fields with a default of their own on a document type
+
+test("delivery notes and goods receipts leave out unit price, amount and totals until the template or the document turns them on", async () => {
+  const { getSampleData } = await import("../../src/modules/document-templates/sample-data");
+  const AMOUNTS = ["lines.unit-price", "lines.amount", "totals.totals"];
+  const on = (settings: Settings, type: string) => AMOUNTS.map((key) => F.fieldStates(settings, type)[key].on);
+  // Every starting design, totals in the line table included: off on stock documents, untouched on others.
+  for (const { key } of parts.PAGE_PRESETS) {
+    for (const type of ["delivery-note", "goods-receipt"]) {
+      const settings = F.applyTypeFields(preset(key), type);
+      assert.deepEqual(on(settings, type), [false, false, false], `${key} / ${type}`);
+      const html = printed(settings, getSampleData(type, "Golden", null as never), type);
+      assert.ok(!html.includes("AED") && !headers(html).includes("Unit price") && !headers(html).includes("Amount"), `${key} / ${type}: no money anywhere`);
+      assert.ok(headers(html).includes("Qty"), `${key} / ${type}: the quantity stays`);
+    }
+  }
+  const base = preset("modern");
+  assert.equal(F.applyTypeFields(base, "sales-invoice"), base, "a type without defaults of its own prints the template as it is");
+
+  // Ticked in the template while previewing a delivery note: set for delivery notes alone.
+  const ticked = F.setTemplateFields(base, "delivery-note", { "lines.amount": true, "lines.unit": false });
+  assert.deepEqual(ticked.typeFields, { "delivery-note": { "lines.amount": true } });
+  assert.equal(F.fieldStates(ticked, null)["lines.unit"].on, false, "a field without a default of its own is set on the page");
+  assert.deepEqual(on(F.applyTypeFields(ticked, "delivery-note"), "delivery-note"), [false, true, false]);
+  assert.deepEqual(on(F.applyTypeFields(ticked, "goods-receipt"), "goods-receipt"), [false, false, false]);
+  assert.deepEqual(on(ticked, "sales-invoice"), [true, true, true]);
+  assert.deepEqual(templateSettingsSchema.parse(JSON.parse(JSON.stringify(ticked))).typeFields, ticked.typeFields, "stored with the template");
+  // Off again, and on where the template hides it everywhere else.
+  assert.deepEqual(on(F.applyTypeFields(F.setTemplateFields(ticked, "delivery-note", { "lines.amount": false }), "delivery-note"), "delivery-note"), [false, false, false]);
+  const lumpSum = F.setTemplateFields(F.applyFieldChoices(base, { "totals.totals": false, "lines.amount": false }), "delivery-note", { "totals.totals": true });
+  assert.deepEqual(on(F.applyTypeFields(lumpSum, "delivery-note"), "delivery-note"), [false, false, true]);
+  assert.equal(F.fieldStates(lumpSum, "sales-invoice")["totals.totals"].on, false);
+  assert.equal(F.setTemplateFields(base, "sales-invoice", { "lines.amount": false }).typeFields, undefined);
+
+  // A document's own choice wins over the type's default.
+  const own = applyOverrides(F.applyTypeFields(base, "delivery-note"), { v: 1, fields: { "totals.totals": true }, base: null });
+  assert.deepEqual(on(own, "delivery-note"), [false, false, true]);
+  assert.deepEqual(pruneFieldChoices({ "totals.totals": true, "lines.amount": false }, { settings: F.applyTypeFields(base, "delivery-note"), documentType: "delivery-note" }), { "totals.totals": true });
+
+  // The canvas shows or hides the totals part for the type; other parts and types on the page.
+  assert.equal(F.typeFieldOfPart("TotalsPart", "delivery-note"), "totals.totals");
+  assert.equal(F.typeFieldOfPart("TotalsPart", "sales-invoice"), null);
+  assert.equal(F.typeFieldOfPart("NotesPart", "delivery-note"), null);
+});
+
+test("field names follow the document: account, pay period, supplier and employee", () => {
+  const label = (key: string, type: string) => F.fieldLabel(F.printFieldByKey(key)!, type);
+  assert.deepEqual([label("details.due", "sales-receipt"), label("details.due", "payslip"), label("details.due", "sales-quote")], ["Account", "Pay period", "Due or valid until"]);
+  assert.deepEqual([label("party.address", "supplier-payment"), label("party.address", "payslip"), label("party.address", "sales-receipt")], ["Supplier address", "Employee address", "Customer address"]);
+  assert.deepEqual([F.groupLabel("customer", "payslip"), F.groupLabel("customer", "supplier-payment")], ["Employee", "Supplier"]);
+  const offered = (type: string) => F.PRINT_FIELDS.filter((field) => F.fieldForType(field, type)).map((field) => field.key);
+  for (const type of ["sales-receipt", "supplier-payment", "payslip"]) {
+    for (const key of ["lines.quantity", "lines.unit-price", "lines.vat", "lines.discount", "party.trn", "party.subject", "body.bank", "body.terms"]) assert.ok(!offered(type).includes(key), `${type}: ${key} not offered`);
+    for (const key of ["header.logo", "details.references", "lines.amount", "totals.totals", "body.notes", "footer.signature"]) assert.ok(offered(type).includes(key), `${type}: ${key} offered`);
+  }
 });

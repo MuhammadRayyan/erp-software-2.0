@@ -18,7 +18,7 @@ import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 import { listSupplierPaymentsPaginated } from "@/modules/supplier-payments/supplier-payment-service";
 import { SupplierPaymentTable } from "@/modules/supplier-payments/supplier-payment-table";
 
-export const metadata = { title: "Supplier payments" };
+export const metadata = { title: "Payments" };
 export const dynamic = "force-dynamic";
 
 export default async function SupplierPaymentsPage({
@@ -73,7 +73,7 @@ export default async function SupplierPaymentsPage({
     <div className="page-container">
       <LiveRefresh />
       <PageHeader
-        title="Supplier payments"
+        title="Payments"
       >
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/purchases/payments/new`}>
@@ -98,7 +98,7 @@ export default async function SupplierPaymentsPage({
         />
       ) : (
         <EmptyState
-          title="No supplier payments yet"
+          title="No payments yet"
           description="Record a payment you made to a supplier."
           action={
             <Button permission="create" asChild>

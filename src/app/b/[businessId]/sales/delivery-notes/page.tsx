@@ -18,7 +18,7 @@ export default async function DeliveryNotesPage({
   params: Promise<{ businessId: string }>;
 }) {
   const { businessId } = await params;
-  const { user, access } = await requireModule(businessId, "inventory");
+  const { user } = await requireModule(businessId, "delivery-notes");
 
   const rows = listDeliveryNotes(businessId, user.id) as unknown as DeliveryNoteRow[];
   const columnSnapshots = decodeColumnSnapshots(listPreferences(businessId, user.id));
@@ -36,7 +36,6 @@ export default async function DeliveryNotesPage({
       {rows.length ? (
         <DeliveryNoteTable
           businessId={businessId}
-          currency={access.business.currency}
           rows={rows}
           serverSnapshot={columnSnapshots["delivery-notes"]}
         />

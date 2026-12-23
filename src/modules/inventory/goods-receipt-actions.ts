@@ -7,6 +7,7 @@ import { saveStockDocumentAction, stockDocumentCommandAction } from "@/modules/d
 const target = (businessId: string) => ({
   label: "goods receipt",
   basePath: `/b/${businessId}/purchases/goods-receipts`,
+  scope: "goods-receipts" as const,
   schema: goodsReceiptInputSchema,
 });
 

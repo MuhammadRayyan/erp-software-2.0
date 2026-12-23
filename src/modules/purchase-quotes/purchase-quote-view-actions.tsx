@@ -1,5 +1,6 @@
 "use client";
 
+import { StockDocumentMenuItem } from "@/modules/inventory/stock-document-menu-item";
 import { FileClock, Send, ShoppingCart } from "lucide-react";
 import Link from "@/components/ui/link";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
@@ -45,6 +46,7 @@ export function PurchaseQuoteViewActions({
       emailDefaults={emailDefaults}
       duplicate={() => duplicatePurchaseQuoteAction(businessId, quoteId)}
       menuItems={<>
+        {["draft", "sent", "accepted"].includes(status) && <StockDocumentMenuItem kind="goods-receipt" businessId={businessId} source={{ quoteId }} />}
         {(status === "sent" || status === "accepted") && canCreate && (
           <DropdownMenuItem permission="create" asChild>
             <Link href={`${b}/purchases/proformas/new?quoteId=${quoteId}`}>

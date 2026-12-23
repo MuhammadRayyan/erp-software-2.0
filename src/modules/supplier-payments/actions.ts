@@ -27,11 +27,11 @@ const PAYMENTS = {
   messages: {
     invalidInput: "Check the payment fields.",
     submittedNotice: "Payment submitted for approval",
-    postedNotice: "Supplier payment posted",
-    createFailed: "The supplier payment could not be posted.",
-    voidFailed: "The supplier payment could not be reversed.",
-    submitFailed: "The supplier payment could not be submitted.",
-    deleteFailed: "The draft supplier payment could not be deleted.",
+    postedNotice: "Payment posted",
+    createFailed: "The payment could not be posted.",
+    voidFailed: "The payment could not be reversed.",
+    submitFailed: "The payment could not be submitted.",
+    deleteFailed: "The draft payment could not be deleted.",
   },
 } satisfies SettlementActionTarget;
 

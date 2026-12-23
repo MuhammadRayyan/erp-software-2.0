@@ -15,6 +15,7 @@ import {
 } from "./business-profile-input";
 import { normalizeTrnInput, validateUaeTrn } from "@/modules/tax/trn-validation";
 import { emirateLabels, type Emirate } from "@/modules/tax/uae-vat-config";
+import { checkEInvoicesAgain } from "@/modules/einvoicing/outbox/refresh";
 
 const EMIRATE_TITLE_TO_SLUG: Record<string, Emirate> = Object.fromEntries(
   Object.entries(emirateLabels).map(([slug, label]) => [label.toLowerCase(), slug as Emirate]),
@@ -323,6 +324,7 @@ export function updateBusinessProfile(
         .run();
     } catch { /* ignore */ }
   }
+  checkEInvoicesAgain(businessId, userId);
 
   return getBusinessProfile(businessId, userId);
 }

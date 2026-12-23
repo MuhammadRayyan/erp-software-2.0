@@ -20,6 +20,7 @@ import {
   eInvoiceNeedsAttention,
 } from "./status";
 import { EInvoiceActions } from "./einvoice-actions";
+import { fixHref } from "./fix-href";
 
 type SourceType = "sales_invoice" | "sales_credit_note";
 type PanelDocument = NonNullable<EInvoicePanelData["document"]>;
@@ -86,21 +87,6 @@ const FIX_GROUP: Record<ReadinessFixTarget, { title: string; action: string }> =
   "bank-account": { title: "Bank account", action: "Open bank accounts" },
   document: { title: "This document", action: "Edit document" },
 };
-
-function fixHref(businessId: string, fix: ReadinessIssue["fix"], editHref: string) {
-  const base = `/b/${businessId}`;
-  switch (fix.target) {
-    case "customer": return fix.id ? `${base}/customers/${fix.id}/edit?section=einvoicing` : `${base}/customers`;
-    case "item": return fix.id ? `${base}/inventory/items/${fix.id}/edit` : `${base}/inventory/items`;
-    case "tax-code": return `${base}/settings/tax?tab=codes`;
-    case "unit": return `${base}/settings/form-defaults?tab=units`;
-    case "business-profile": return `${base}/settings/business-profile`;
-    case "tax-settings": return `${base}/settings/tax`;
-    case "einvoice-settings": return `${base}/settings/einvoicing`;
-    case "bank-account": return `${base}/banking/accounts`;
-    default: return editHref;
-  }
-}
 
 /** Groups the missing data by the record that has to change, so each record gets one "Edit" link. */
 function groupIssues(issues: ReadinessIssue[]) {
@@ -237,7 +223,7 @@ function EInvoiceTabContent({ businessId, panel, sourceType, sourceId, editHref 
               <h2 className="text-base font-semibold">{notApplicable && doc.notApplicableReason?.startsWith(NOT_SUPPORTED) ? "Not supported yet" : EINVOICE_STATUS_HEADLINE[doc.status]}</h2>
               <EInvoiceStatusBadge status={doc.status} />
               {doc.environment === "mock" && !notApplicable && (
-                <span title="Mock provider: submissions are simulated and nothing is sent to the FTA."><Badge tone="neutral">Test mode</Badge></span>
+                <span title="Nothing is sent to the customer or the FTA."><Badge tone="neutral">Practice mode</Badge></span>
               )}
             </div>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -293,7 +279,6 @@ function EInvoiceTabContent({ businessId, panel, sourceType, sourceId, editHref 
               );
             })}
           </div>
-          <p className="mt-3 text-xs text-muted-foreground">After fixing, come back and click <strong className="font-medium text-foreground">Check again</strong>.</p>
         </Card>
       )}
 
@@ -343,7 +328,7 @@ function EInvoiceTabContent({ businessId, panel, sourceType, sourceId, editHref 
             <div><dt className="text-muted-foreground">E-invoice ID (UUID)</dt><dd className="mt-0.5 font-mono break-all">{doc.uuid}</dd></div>
             <div><dt className="text-muted-foreground">Specification</dt><dd className="mt-0.5">PINT AE {doc.specificationVersion}{doc.staleSpecification ? ` (rebuilt as ${doc.currentSpecificationVersion} before sending)` : ""}</dd></div>
             {doc.legacyBuyerIdentifier && <div><dt className="text-muted-foreground">Customer identifier</dt><dd className="mt-0.5">Registration number: check again before sending</dd></div>}
-            <div><dt className="text-muted-foreground">Provider</dt><dd className="mt-0.5">{doc.environment === "mock" ? "Mock (test mode)" : doc.environment}</dd></div>
+            <div><dt className="text-muted-foreground">Provider</dt><dd className="mt-0.5">{doc.environment === "mock" ? "Practice mode" : doc.environment}</dd></div>
             <div>
               <dt className="text-muted-foreground">Official check</dt>
               <dd className="mt-0.5">

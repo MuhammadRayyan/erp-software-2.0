@@ -1058,7 +1058,9 @@ export function updateInvoice(
   if (context.sqlite.prepare("SELECT 1 FROM delivery_notes WHERE sales_invoice_id = ? LIMIT 1").get(invoiceId)) throw new Error("A Sales Invoice cannot be edited after a Delivery Note has been created from it.");
   const customer = context.db.select().from(customers).where(eq(customers.id, data.customerId)).get();
   if (!customer) throw new Error("Customer not found.");
-  const taxDate = data.taxDate || data.invoiceDate;
+  // The form has no tax date: one set apart from the invoice date (an import, a date of supply) stays when the invoice is edited.
+  const ownTaxDate = current.taxDate && current.taxDate !== current.invoiceDate ? current.taxDate : null;
+  const taxDate = data.taxDate || ownTaxDate || data.invoiceDate;
   const resolvedRate = resolveRateSnapshot(context.sqlite, {
     currencyCode: data.currencyCode,
     exchangeRateToBase: data.exchangeRateToBase,

@@ -19,7 +19,7 @@ export const CAPPED_DOCUMENT_TABLES = {
   purchase_orders: "purchase orders",
   purchase_invoices: "purchase invoices",
   debit_notes: "debit notes",
-  supplier_payments: "supplier payments",
+  supplier_payments: "payments",
   supplier_refunds: "supplier refunds",
   delivery_notes: "delivery notes",
   goods_receipts: "goods receipts",
@@ -29,6 +29,7 @@ export const CAPPED_DOCUMENT_TABLES = {
   post_dated_cheques: "cheques",
   sales_proformas: "pro forma invoices",
   purchase_proformas: "supplier pro formas",
+  manual_journals: "journal entries",
 } as const;
 
 export type CappedDocumentTable = keyof typeof CAPPED_DOCUMENT_TABLES;
