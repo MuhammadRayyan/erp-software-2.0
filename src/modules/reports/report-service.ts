@@ -157,7 +157,7 @@ export function getTrialBalance(businessId: string, userId: string, throughDate?
  */
 export function getAccountsReceivable(businessId: string, userId: string, asOfDate?: string) {
   return getReceivablesAging(businessId, userId, asOfDate, { includeFutureDated: !asOfDate }).rows
-    .filter((row) => row.document_kind === "invoice")
+    .filter((row) => row.document_kind === "invoice" && row.foreign_open_minor > 0)
     .map((row) => ({ ...row, customer_id: row.party_id, customer_name: row.party_name }));
 }
 
@@ -167,7 +167,7 @@ export function getAccountsReceivable(businessId: string, userId: string, asOfDa
  */
 export function getAccountsPayable(businessId: string, userId: string, asOfDate?: string) {
   return getPayablesAging(businessId, userId, asOfDate, { includeFutureDated: !asOfDate }).rows
-    .filter((row) => row.document_kind === "invoice")
+    .filter((row) => row.document_kind === "invoice" && row.foreign_open_minor > 0)
     .map((row) => ({ ...row, supplier_id: row.party_id, supplier_name: row.party_name }));
 }
 

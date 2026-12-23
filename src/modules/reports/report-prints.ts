@@ -217,7 +217,7 @@ function generalLedger({ businessId, userId, currency, query, day }: Context): R
   };
 }
 
-const UNAPPLIED: Record<Exclude<AgingRow["document_kind"], "invoice">, string> = { receipt: "Unapplied receipt", credit_note: "Unapplied credit note", payment: "Unapplied payment", debit_note: "Unapplied debit note" };
+const CREDIT_LABELS: Record<AgingRow["document_kind"], string> = { invoice: "Overpaid", receipt: "Unapplied receipt", credit_note: "Unapplied credit note", payment: "Unapplied payment", debit_note: "Unapplied debit note" };
 
 function aging(side: "receivable" | "payable", report: AgingReport, context: Context): ReportPrint {
   const { currency, day } = context;
@@ -241,7 +241,7 @@ function aging(side: "receivable" | "payable", report: AgingReport, context: Con
             ...rows.map((row): Row => ({
               indent: 1,
               cells: [
-                row.document_kind === "invoice" ? row.document_number : `${row.document_number} · ${UNAPPLIED[row.document_kind]}`,
+                row.age_bucket === "Credit" ? `${row.document_number} · ${CREDIT_LABELS[row.document_kind]}` : row.document_number,
                 day(row.document_date),
                 row.document_kind === "invoice" ? day(row.due_date) : NONE,
                 row.age_bucket === "Current" ? "Not due" : row.age_bucket,

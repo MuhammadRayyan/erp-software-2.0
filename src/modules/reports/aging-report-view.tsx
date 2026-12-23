@@ -16,7 +16,7 @@ const documentPaths: Record<AgingRow["document_kind"], string> = {
 };
 
 const creditLabels: Record<AgingRow["document_kind"], string> = {
-  invoice: "",
+  invoice: "Overpaid",
   receipt: "Unapplied receipt",
   credit_note: "Unapplied credit note",
   payment: "Unapplied payment",
@@ -88,7 +88,7 @@ export function AgingReportView({
                     </td>
                     <td className="tabular">
                       <Link href={`/b/${businessId}/${path}/${row.document_id}`} className="font-medium text-primary hover:underline">{row.document_number}</Link>
-                      {row.document_kind !== "invoice" && <span className="ml-2 text-xs text-muted-foreground">{creditLabels[row.document_kind]}</span>}
+                      {row.age_bucket === "Credit" && <span className="ml-2 text-xs text-muted-foreground">{creditLabels[row.document_kind]}</span>}
                     </td>
                     <td>{row.document_kind === "invoice" ? formatDate(row.due_date) : "—"}</td>
                     <td>{row.age_bucket === "Credit" ? "Credit" : row.age_bucket}</td>

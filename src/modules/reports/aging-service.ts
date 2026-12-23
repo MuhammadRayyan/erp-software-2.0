@@ -15,13 +15,17 @@ import { getBusinessTodayIso } from "@/core/format";
  * Unapplied receipts / payments / credit and debit notes (less what was
  * refunded from them) are listed as credit rows so the
  * report total is the subledger balance that should equal the control account.
+ *
+ * An invoice can be settled more than once at a past date: its receipt was voided
+ * later, and another one was entered with an earlier date. The ledger carries both
+ * until the void date, so the invoice is listed with a negative amount, as a credit.
  */
 
 export type AgingBucket = "Current" | "1–30" | "31–60" | "61–90" | "90+" | "Credit";
 export const agingBucketOrder: AgingBucket[] = ["Current", "1–30", "31–60", "61–90", "90+", "Credit"];
 
 export type AgingRow = {
-  /** "invoice" for open documents; the other kinds are unapplied credits. */
+  /** "invoice" for open documents (in the Credit bucket: overpaid at that date); the other kinds are unapplied credits. */
   document_kind: "invoice" | "receipt" | "credit_note" | "payment" | "debit_note";
   party_id: string;
   party_name: string;
@@ -30,9 +34,9 @@ export type AgingRow = {
   document_date: string;
   due_date: string;
   currency_code: string;
-  /** Open amount in document currency (negative for unapplied credits). */
+  /** Open amount in document currency (negative for credits). */
   foreign_open_minor: number;
-  /** Open carrying amount in base currency (negative for unapplied credits). */
+  /** Open carrying amount in base currency (negative for credits). */
   base_carrying_minor: number;
   age_days: number;
   age_bucket: AgingBucket;
@@ -92,6 +96,11 @@ function bucketFor(asOf: string, dueDate: string): AgingBucket {
 
 type RawRow = Omit<AgingRow, "age_days" | "age_bucket" | "unpaid_minor" | "overdue_minor" | "total_minor">;
 
+/** Every document with a balance either way: leaving one out breaks the tie-out. */
+function hasBalance(row: RawRow) {
+  return row.foreign_open_minor !== 0 || row.base_carrying_minor !== 0;
+}
+
 /** One block per customer or supplier (by name), oldest due first within it. */
 function byPartyThenDue(a: RawRow, b: RawRow): number {
   return a.party_name.localeCompare(b.party_name, undefined, { sensitivity: "base" })
@@ -103,7 +112,7 @@ function byPartyThenDue(a: RawRow, b: RawRow): number {
 function finish(asOf: string, rows: RawRow[]): Pick<AgingReport, "rows" | "bucketTotals"> {
   const bucketTotals = Object.fromEntries(agingBucketOrder.map((bucket) => [bucket, 0])) as Record<AgingBucket, number>;
   const result = rows.map((row): AgingRow => {
-    const isCredit = row.document_kind !== "invoice";
+    const isCredit = row.document_kind !== "invoice" || row.foreign_open_minor < 0;
     const dueDate = row.due_date || row.document_date;
     const age_bucket: AgingBucket = isCredit ? "Credit" : bucketFor(asOf, dueDate);
     bucketTotals[age_bucket] += row.base_carrying_minor;
@@ -221,7 +230,7 @@ export function getReceivablesAging(
   `).all({ asOf: cutoff }) as RawRow[];
 
   const open = rows
-    .filter((row) => row.document_kind === "invoice" ? row.foreign_open_minor > 0 : row.foreign_open_minor < 0 || row.base_carrying_minor !== 0)
+    .filter(hasBalance)
     .sort(byPartyThenDue);
   const finished = finish(asOf, open);
   const subledger = finished.rows.reduce((sum, row) => sum + row.base_carrying_minor, 0);
@@ -298,7 +307,7 @@ export function getPayablesAging(
   `).all({ asOf: cutoff }) as RawRow[];
 
   const open = rows
-    .filter((row) => row.document_kind === "invoice" ? row.foreign_open_minor > 0 : row.foreign_open_minor < 0 || row.base_carrying_minor !== 0)
+    .filter(hasBalance)
     .sort(byPartyThenDue);
   const finished = finish(asOf, open);
   const subledger = finished.rows.reduce((sum, row) => sum + row.base_carrying_minor, 0);

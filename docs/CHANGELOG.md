@@ -15,6 +15,7 @@ Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.
 - **Quotes, orders, pro formas, credit and debit notes, delivery notes, goods receipts and the journal load page by page.** Search, totals and CSV still cover every page. Fields marked "Shows in list" now show on these lists too.
 - **Dates on documents** (*Settings → Business profile → Regional formats*): the date format, which did nothing until now, applies to documents, statements, report PDFs and emails. They look as before until another format is chosen. The time format is gone.
 - Fixed: ticked invoices no longer change when the page changes or a new invoice arrives.
+- Fixed: accounts receivable and payable at a past date agree with the ledger when an invoice was settled again after its receipt or payment was voided. Until the void date the invoice shows as a credit, marked *Overpaid*.
 - Fixed: the opening balances screen names the right account for a difference (Opening Balance Equity), and shows that account's full amount.
 
 ## 2026-12-23 (Tester changes, restore points, statements, e-invoices for more cases, optional stock locations; business schema v89, system schema v17)
