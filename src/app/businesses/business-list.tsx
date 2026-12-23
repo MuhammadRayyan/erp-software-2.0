@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Link from "@/components/ui/link";
 import {
   Archive,
@@ -17,6 +17,10 @@ import {
 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { EmptyState } from "@/components/empty-state";
+import { DragGrip } from "@/components/drag-grip";
+import { moveItem } from "@/components/reorder-list-model";
+import { SmoothOrder } from "@/components/smooth-order";
+import { useChosenOrder, useDragReorder } from "@/components/use-drag-reorder";
 import { Button } from "@/components/ui/button";
 import { DialogContent, DialogDescription, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -110,28 +114,15 @@ function DeleteBusinessConfirm({
   );
 }
 
-function BusinessMenu({ business, canMoveUp, canMoveDown }: { business: BusinessCard; canMoveUp: boolean; canMoveDown: boolean }) {
+function BusinessMenu({ business, canMoveUp, canMoveDown, onMove }: { business: BusinessCard; canMoveUp: boolean; canMoveDown: boolean; onMove: (by: -1 | 1) => void }) {
   const [renameOpen, setRenameOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [name, setName] = useState(business.name);
-  const [pendingAction, setPendingAction] = useState<"rename" | "archive" | "move" | null>(null);
+  const [pendingAction, setPendingAction] = useState<"rename" | "archive" | null>(null);
   const admin = business.role === "administrator";
   const canMove = canMoveUp || canMoveDown;
   if (!admin && !canMove) return null;
-
-  async function move(direction: "up" | "down") {
-    if (pendingAction) return;
-    setPendingAction("move");
-    try {
-      const result = await moveBusinessAction(business.id, direction);
-      if (result.error) toast.error(result.error);
-    } catch {
-      toast.error("Could not move the business. Try again.");
-    } finally {
-      setPendingAction(null);
-    }
-  }
 
   async function rename(e?: React.FormEvent) {
     e?.preventDefault();
@@ -176,10 +167,10 @@ function BusinessMenu({ business, canMoveUp, canMoveDown }: { business: Business
         <DropdownMenuContent align="end">
           {canMove && (
             <>
-              <DropdownMenuItem disabled={!canMoveUp || pendingAction === "move"} onSelect={() => void move("up")}>
+              <DropdownMenuItem disabled={!canMoveUp} onSelect={() => onMove(-1)}>
                 <ArrowUp className="size-4" /> Move up
               </DropdownMenuItem>
-              <DropdownMenuItem disabled={!canMoveDown || pendingAction === "move"} onSelect={() => void move("down")}>
+              <DropdownMenuItem disabled={!canMoveDown} onSelect={() => onMove(1)}>
                 <ArrowDown className="size-4" /> Move down
               </DropdownMenuItem>
             </>
@@ -382,11 +373,28 @@ export function BusinessList({
 
 function ActiveBusinessList({ businesses, canCreate }: { businesses: BusinessCard[]; canCreate: boolean }) {
   const [query, setQuery] = useState("");
+  const cards = useRef<HTMLDivElement>(null);
+  const [moving, setMoving] = useState(false);
+  const { order, choose } = useChosenOrder(businesses.map((business) => business.id));
 
   const filtered = useMemo(
-    () => businesses.filter((business) => business.name.toLowerCase().includes(query.toLowerCase().trim())),
-    [businesses, query],
+    () => order.map((id) => businesses.find((business) => business.id === id)!).filter((business) => business.name.toLowerCase().includes(query.toLowerCase().trim())),
+    [businesses, order, query],
   );
+
+  async function move(next: string[], id: string) {
+    choose(next);
+    setMoving(true);
+    const result = await moveBusinessAction(id, next.indexOf(id)).catch(() => ({ error: "Could not move the business. Try again." }));
+    setMoving(false);
+    if (result.error) {
+      choose(null);
+      toast.error(result.error);
+    }
+  }
+  // A place in the whole list, so not while a search hides some of it.
+  const canArrange = !query.trim() && businesses.length > 1;
+  const { gripProps } = useDragReorder({ container: cards, disabled: !canArrange || moving, onReorder: (next, id) => void move(next, id) });
 
   return (
     <>
@@ -422,12 +430,14 @@ function ActiveBusinessList({ businesses, canCreate }: { businesses: BusinessCar
           </Button>
         </div>
       ) : (
-        <div className="grid gap-2.5">
+        <div ref={cards} className="grid gap-2.5">
+          <SmoothOrder container={cards} order={filtered.map((business) => business.id).join("|")}>
           {filtered.map((business) => {
-            const place = businesses.indexOf(business);
+            const place = order.indexOf(business.id);
             return (
             <article
               key={business.id}
+              data-reorder-id={business.id}
               className="group relative flex items-center justify-between gap-3 rounded-lg border border-border bg-surface-raised px-4 py-3 transition-colors hover:border-border-strong hover:bg-surface-muted/30"
             >
               <Link
@@ -438,6 +448,7 @@ function ActiveBusinessList({ businesses, canCreate }: { businesses: BusinessCar
               />
 
               <div className="flex items-center gap-3 min-w-0">
+                {canArrange ? <DragGrip {...gripProps(business.id)} className="relative z-[2] -mr-1.5 -ml-2.5" /> : null}
                 <div className="grid size-9 shrink-0 place-items-center rounded-md border border-border/80 bg-surface text-muted-foreground group-hover:text-primary group-hover:border-primary/40 transition-colors">
                   <Building2 className="size-4" />
                 </div>
@@ -457,12 +468,17 @@ function ActiveBusinessList({ businesses, canCreate }: { businesses: BusinessCar
                     Open <ArrowRight className="size-3.5" />
                   </Link>
                 </Button>
-                {/* Moving swaps with the neighbour in the whole list, so not while a search hides some. */}
-                <BusinessMenu business={business} canMoveUp={!query.trim() && place > 0} canMoveDown={!query.trim() && place < businesses.length - 1} />
+                <BusinessMenu
+                  business={business}
+                  canMoveUp={canArrange && !moving && place > 0}
+                  canMoveDown={canArrange && !moving && place < businesses.length - 1}
+                  onMove={(by) => void move(moveItem(order, business.id, place + by), business.id)}
+                />
               </div>
             </article>
             );
           })}
+          </SmoothOrder>
         </div>
       )}
     </>

@@ -17,7 +17,6 @@ export async function saveNavCustomizationAction(
   try {
     const saved = saveNavCustomization(businessId, session.user.id, input);
     revalidatePath(`/b/${businessId}`, "layout");
-    revalidatePath(`/b/${businessId}/modules`, "page");
     revalidatePath(`/b/${businessId}/settings/customize`, "page");
     return { saved };
   } catch (error) {

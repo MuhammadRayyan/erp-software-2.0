@@ -125,9 +125,9 @@ test("guard blocks fiscal changes only while the e-invoice is locked", () => {
   assert.equal(eInvoiceLockReason(fake("Ready"), "sales_invoice", "x", "fiscal", on), null);
   assert.equal(eInvoiceLockReason(fake("Accepted"), "sales_invoice", "x", "internal", on), null);
   assert.match(eInvoiceLockReason(fake("Accepted"), "sales_invoice", "x", "void", on)!, /credit note/);
-  assert.match(eInvoiceLockReason(fake("Queued"), "sales_credit_note", "x", "fiscal", on)!, /queued/);
+  assert.match(eInvoiceLockReason(fake("Queued"), "sales_credit_note", "x", "fiscal", on)!, /is being sent\. Cancel sending first/);
   assert.equal(eInvoiceLockReason(fake("Rejected", "provider"), "sales_invoice", "x", "fiscal", on), null);
-  assert.match(eInvoiceLockReason(fake("Rejected", "reporting"), "sales_invoice", "x", "fiscal", on)!, /after it was transmitted/);
+  assert.match(eInvoiceLockReason(fake("Rejected", "reporting"), "sales_invoice", "x", "fiscal", on)!, /rejected after it was sent/);
 });
 
 test("guard: with the account's e-invoicing module off only Queued opens up; the module is asked only for Queued", () => {
@@ -144,7 +144,7 @@ test("guard: with the account's e-invoicing module off only Queued opens up; the
     assert.notEqual(eInvoiceLockReason(fake(status), "sales_invoice", "x", "fiscal", off), null, status);
     assert.notEqual(eInvoiceLockReason(fake(status), "sales_invoice", "x", "void", off), null, status);
   }
-  assert.match(eInvoiceLockReason(fake("Rejected", "exchange"), "sales_invoice", "x", "void", off)!, /after it was transmitted/);
+  assert.match(eInvoiceLockReason(fake("Rejected", "exchange"), "sales_invoice", "x", "void", off)!, /rejected after it was sent/);
   assert.equal(asked, 0, "the account is not looked up for other statuses");
 });
 
@@ -164,6 +164,13 @@ test("UI status helpers: deadlines, attention and the list lock agree with the g
   assert.equal(eInvoiceNeedsAttention({ status: "Ready" }), false);
   assert.equal(eInvoiceNeedsAttention({ status: "Ready", overdue: true }), true);
   assert.equal(eInvoiceNeedsAttention({ status: "Accepted", overdue: true }), false);
+  // "Not needed" never asks for attention; "Can't be made here" always does (the document needs an e-invoice).
+  assert.equal(eInvoiceNeedsAttention({ status: "NotApplicable", notApplicableCode: "consumer", overdue: true }), false);
+  assert.equal(eInvoiceNeedsAttention({ status: "NotApplicable", notApplicableCode: "unsupported" }), true);
+  assert.equal(eInvoiceNeedsAttention({ status: "Unsupported" }), true);
+  assert.equal(eInvoiceLocksSource("Unsupported"), false);
+  assert.equal(eInvoiceLocksSource("Rejected"), false, "a rejection depends on its stage: left to the server");
+  assert.equal(eInvoiceLocksSource(undefined), false);
 
   // The list hides Edit exactly when the server would refuse a fiscal change (Rejected depends on its stage, left to the server).
   const Database = (await import("better-sqlite3")).default;
@@ -202,9 +209,33 @@ test("buyer identity: IBT-046 is the TIN (scheme 0235) only without a TRN, never
   assert.deepEqual(pick(row({})), { endpoint: null, identifier: null, identifierScheme: null });
   assert.deepEqual(pick(row({ einvoice_delivery: "not_on_einvoicing" })), { endpoint: { scheme: "0235", id: "9900000098" }, identifier: null, identifierScheme: null });
   assert.equal(row({}).legalRegistration?.id, "TL-12345", "the registration number stays IBT-047");
-  // Deemed supply and export use their predefined endpoints; a stored Peppol ID is ignored off the network.
-  assert.equal(row({ einvoice_delivery: "deemed_supply", trn: "100234567800003" }).endpoint?.id, "9900000097");
-  assert.equal(row({ einvoice_delivery: "export_not_on_peppol", country_code: "GB", electronic_address: "5901234123457", electronic_address_scheme: "0088" }).endpoint?.id, "9900000099");
+  // Off the network the document decides the predefined address (98, or 99 on an export); a stored Peppol ID is ignored.
+  // The values v88 retired (deemed supply, export) read as "not on the network" should one still be stored.
+  assert.equal(row({ einvoice_delivery: "deemed_supply", trn: "100234567800003" }).endpoint?.id, "9900000098");
+  assert.equal(row({ einvoice_delivery: "not_on_einvoicing", country_code: "GB", electronic_address: "5901234123457", electronic_address_scheme: "0088" }).endpoint?.id, "9900000098");
+  const exported = (values: Record<string, string | null>) => buyerFromCustomerRow({
+    id: "c", name: "Buyer Ltd", trn: null, legal_registration_identifier: null, legal_registration_type: null, legal_registration_authority: null,
+    electronic_address: null, electronic_address_scheme: null, tin: null, einvoice_delivery: "network",
+    address_line_1: "1 High St", address_line_2: null, city: "London", country_subdivision: "Greater London", postal_code: null, country_code: "GB",
+    buyer_reference: null, einvoice_party_kind: "business", ...values,
+  }, { export: true });
+  assert.equal(exported({ einvoice_delivery: "not_on_einvoicing" }).endpoint?.id, "9900000099");
+  // "On the UAE network" abroad without a Peppol ID or a UAE TRN: no address, never a silent 9900000098 / 99.
+  assert.equal(exported({}).endpoint, null);
+  assert.equal(row({ country_code: "GB", legal_registration_identifier: null }).endpoint, null);
+  assert.equal(row({ country_code: "GB", einvoice_delivery: "not_on_einvoicing" }).endpoint?.id, "9900000098", "not an export: 98");
+  // A non-resident registrant: a UAE-format TRN is a UAE TRN whatever the country, and gives the TIN address.
+  const nonResident = row({ country_code: "GB", trn: "100 2345 6780 0003" });
+  assert.deepEqual([nonResident.trn, nonResident.endpoint, nonResident.identifier], ["100234567800003", { scheme: "0235", id: "1002345678" }, null]);
+  // An export customer that joined Peppol: its own address, on an export too.
+  assert.deepEqual(exported({ electronic_address: "5901234123457", electronic_address_scheme: "0088" }).endpoint, { scheme: "0088", id: "5901234123457" });
+  // A buyer abroad: its VAT number as typed (IBT-048), its tax number as IBT-046 without a scheme; no UAE TIN is derived.
+  const french = exported({ trn: "FR 12345678901", tin: "FR-TIN-77" });
+  assert.deepEqual([french.trn, french.identifier, french.identifierScheme], ["FR 12345678901", "FR-TIN-77", null]);
+  assert.equal(exported({ trn: "100234567800003", einvoice_delivery: "not_on_einvoicing" }).endpoint?.id, "9900000099", "off the network the predefined address stands, also for a UAE TRN");
+  assert.equal(exported({ trn: "123456789012345" }).endpoint, null, "15 digits that are not a UAE TRN give no TIN");
+  // A UAE customer on the export tax code keeps its own address.
+  assert.equal(buyerFromCustomerRow({ ...({ id: "c", name: "UAE Buyer", trn: "100234567800003", legal_registration_identifier: null, legal_registration_type: null, legal_registration_authority: null, electronic_address: null, electronic_address_scheme: null, tin: null, einvoice_delivery: "network", address_line_1: "1 Road", address_line_2: null, city: "Dubai", country_subdivision: "dubai", postal_code: null, country_code: "AE", buyer_reference: null, einvoice_party_kind: "business" }) }, { export: true }).endpoint?.id, "1002345678");
   // An explicit Peppol ID overrides the TIN on the network, with its own scheme.
   assert.deepEqual(row({ trn: "100234567800003", electronic_address: "5901234123457", electronic_address_scheme: "0088" }).endpoint, { scheme: "0088", id: "5901234123457" });
 
@@ -223,6 +254,32 @@ test("buyer identity: IBT-046 is the TIN (scheme 0235) only without a TRN, never
   assert.deepEqual(otherScheme.map((i) => i.ruleId), ["BUYER_IDENTIFIER"]);
   assert.deepEqual(buyerIssues(row({ electronic_address: "1234567890", electronic_address_scheme: "0060", tin: "1987654321" })).filter((i) => i.severity === "error"), []);
   assert.deepEqual(buyerIssues(row({ electronic_address: "1234567890", electronic_address_scheme: "0235" })).filter((i) => i.severity === "error"), [], "a 0235 TIN address identifies the buyer (ibr-135-ae)");
+
+  // A buyer abroad: no UAE TRN format; without an export it needs a tax number (ibr-135-ae), on an export nothing.
+  const abroad = { country_code: "GB", country_subdivision: "Greater London", einvoice_delivery: "not_on_einvoicing", legal_registration_identifier: null, legal_registration_type: null, legal_registration_authority: null };
+  const errors = (buyer: ReturnType<typeof row>, options = {}) => buyerIssues(buyer, options).filter((i) => i.severity === "error");
+  assert.deepEqual(errors(row({ ...abroad, trn: "GB123456789" })), [], "a foreign VAT number is not held to the UAE format");
+  assert.deepEqual(errors(row({ ...abroad, tin: "UTR-12345" })), []);
+  const unidentified = errors(row(abroad));
+  assert.deepEqual(unidentified.map((i) => i.ruleId), ["BUYER_IDENTIFIER"]);
+  assert.match(unidentified[0].message, /no tax number/);
+  assert.deepEqual(errors(row(abroad), { export: true }), [], "an export needs no buyer tax identifier");
+  assert.deepEqual(errors(row({ ...abroad, country_subdivision: null }), { export: true }).map((i) => i.ruleId), ["BUYER_SUBDIVISION"], "the export delivery address needs the region (ibr-152-ae)");
+  assert.deepEqual(errors(row({ ...abroad, tin: "UTR-12345" }), { outOfScope: true }).map((i) => i.ruleId), ["BUYER_REGISTRATION"], "a commercial invoice needs the buyer's registration number (ibr-136-ae)");
+  assert.deepEqual(errors(row({ trn: "GB123456789" })).map((i) => i.ruleId), ["BUYER_TRN", "BUYER_ENDPOINT"], "in the UAE the TRN format still applies");
+  // On the network abroad with nothing to address it by: asked for, in words that fit.
+  const noAddress = errors(row({ ...abroad, einvoice_delivery: "network", trn: "GB123456789" }));
+  assert.deepEqual(noAddress.map((i) => i.ruleId), ["BUYER_ENDPOINT"]);
+  assert.match(noAddress[0].message, /no Peppol ID or UAE TRN.*Not on the network/);
+  assert.deepEqual(errors(row({ ...abroad, einvoice_delivery: "network", trn: "100234567800003" })), [], "a non-resident with a UAE TRN is addressed by its TIN");
+  // Scheme 0235 only takes a UAE TIN (or a predefined address): a foreign Peppol ID saved without its scheme is an issue.
+  for (const id of ["DE123456789", "0123456789", "2000000001", "9123456789", "12345678901"]) {
+    const found = errors(row({ trn: "100234567800003", electronic_address: id, electronic_address_scheme: null }));
+    assert.deepEqual(found.map((i) => i.ruleId), ["BUYER_ENDPOINT_FORMAT"], id);
+    assert.match(found[0].message, /is not a UAE TIN/);
+  }
+  assert.deepEqual(errors(row({ trn: "100234567800003", electronic_address: "DE123456789", electronic_address_scheme: "9930" })), [], "with its own scheme it is a Peppol ID");
+  assert.deepEqual(errors(row({ trn: "100234567800003", einvoice_delivery: "not_on_einvoicing" })), [], "a predefined address is fine on 0235");
 });
 
 test("customer input: TIN format, delivery choice, predefined endpoints and TINs typed as the electronic address", async () => {
@@ -236,18 +293,28 @@ test("customer input: TIN format, delivery choice, predefined endpoints and TINs
   };
   assert.deepEqual(ok({}), { tin: "", einvoiceDelivery: "network", electronicAddress: "", electronicAddressScheme: "" });
   assert.equal(ok({ tin: " 198 765-4321 " }).tin, "1987654321");
+  // Nothing chosen: a customer abroad is off the UAE network, unless it has a UAE TRN or a Peppol ID.
+  assert.equal(ok({ countryCode: "GB" }).einvoiceDelivery, "not_on_einvoicing");
+  assert.equal(ok({ countryCode: "GB", trn: "100234567800003" }).einvoiceDelivery, "network");
+  assert.equal(ok({ countryCode: "GB", einvoiceDelivery: "network" }).einvoiceDelivery, "network");
+  assert.deepEqual(ok({ countryCode: "GB", electronicAddress: "GB123456789", electronicAddressScheme: "9932" }), { tin: "", einvoiceDelivery: "network", electronicAddress: "GB123456789", electronicAddressScheme: "9932" });
   for (const bad of ["12345", "0987654321", "19876543210", "1987abc321"]) {
     const result = parse({ tin: bad });
     assert.equal(result.success, false, bad);
     assert.deepEqual(result.error!.issues.map((issue) => issue.path.join(".")), ["tin"], bad);
   }
-  // A customer abroad has no UAE TIN: not validated, not kept.
-  assert.equal(ok({ countryCode: "GB", tin: "GB123" }).tin, "");
+  // A customer abroad keeps its own tax number, in any format (v88).
+  assert.equal(ok({ countryCode: "GB", tin: " GB-123 456 " }).tin, "GB-123 456");
+  assert.equal(ok({ countryCode: "GB", trn: "GB999999973", tin: "1002345678" }).tin, "1002345678", "never compared with a UAE TRN");
+  assert.equal(parse({ countryCode: "GB", tin: "x".repeat(31) }).success, false);
   assert.equal(parse({ einvoiceDelivery: "fax" }).success, false);
   // Predefined endpoints typed (or sent by an older client) as the electronic address become the choice.
   assert.deepEqual(ok({ electronicAddress: " 9900000098 ", electronicAddressScheme: "0235" }), { tin: "", einvoiceDelivery: "not_on_einvoicing", electronicAddress: "", electronicAddressScheme: "" });
-  assert.equal(ok({ electronicAddress: "9900000097" }).einvoiceDelivery, "deemed_supply");
-  assert.equal(ok({ electronicAddress: "9900000099", countryCode: "GB" }).einvoiceDelivery, "export_not_on_peppol");
+  assert.equal(ok({ electronicAddress: "9900000097" }).einvoiceDelivery, "not_on_einvoicing");
+  assert.deepEqual(ok({ electronicAddress: "9900000099", countryCode: "GB" }), { tin: "", einvoiceDelivery: "not_on_einvoicing", electronicAddress: "", electronicAddressScheme: "" });
+  // The two choices v88 retired are no longer accepted.
+  assert.equal(parse({ einvoiceDelivery: "deemed_supply" }).success, false);
+  assert.equal(parse({ einvoiceDelivery: "export_not_on_peppol" }).success, false);
   // A TIN typed as the electronic address: the TRN's own TIN is dropped, another one becomes the TIN.
   assert.deepEqual(ok({ trn: "100234567800003", electronicAddress: "1002345678" }), { tin: "", einvoiceDelivery: "network", electronicAddress: "", electronicAddressScheme: "" });
   assert.deepEqual(ok({ trn: "100234567800003", electronicAddress: "1112223334" }), { tin: "1112223334", einvoiceDelivery: "network", electronicAddress: "", electronicAddressScheme: "" });
@@ -260,9 +327,18 @@ test("customer input: TIN format, delivery choice, predefined endpoints and TINs
   assert.equal(ok({ trn: "100234567800003", tin: "1002345678" }).tin, "");
   assert.equal(ok({ trn: "100234567800003", tin: "1112223334" }).tin, "1112223334");
   assert.equal(ok({ trn: "100234567800003", tin: "1002345678", electronicAddress: "1002345678" }).electronicAddress, "");
-  // The chosen delivery wins over a stale predefined endpoint left in the electronic address.
-  assert.deepEqual(ok({ einvoiceDelivery: "deemed_supply", electronicAddress: "9900000098" }), { tin: "", einvoiceDelivery: "deemed_supply", electronicAddress: "", electronicAddressScheme: "" });
+  // A stale predefined endpoint left in the electronic address is cleared off the network.
+  assert.deepEqual(ok({ einvoiceDelivery: "not_on_einvoicing", electronicAddress: "9900000099" }), { tin: "", einvoiceDelivery: "not_on_einvoicing", electronicAddress: "", electronicAddressScheme: "" });
   assert.equal(ok({ einvoiceDelivery: "network", electronicAddress: "9900000098" }).einvoiceDelivery, "not_on_einvoicing");
+  assert.equal(parse({}).data?.einvoiceSameTaxGroup, false);
+  assert.equal(parse({ einvoiceSameTaxGroup: true }).data?.einvoiceSameTaxGroup, true);
+  // Abroad a Peppol ID needs its scheme: without one it would be saved under the UAE TIN scheme (0235).
+  const noScheme = parse({ countryCode: "DE", electronicAddress: "DE123456789" });
+  assert.equal(noScheme.success, false);
+  assert.deepEqual(noScheme.error!.issues.map((issue) => [issue.path.join("."), issue.message]), [["electronicAddressScheme", "Choose the scheme of the Peppol ID"]]);
+  assert.deepEqual(ok({ countryCode: "DE", electronicAddress: "DE123456789", electronicAddressScheme: "9930" }), { tin: "", einvoiceDelivery: "network", electronicAddress: "DE123456789", electronicAddressScheme: "9930" });
+  assert.equal(parse({ countryCode: "DE", electronicAddress: "DE123456789", einvoiceDelivery: "not_on_einvoicing" }).success, true, "off the network the ID is cleared, so no scheme is asked");
+  assert.equal(ok({ countryCode: "AE", electronicAddress: "1002345678" }).electronicAddressScheme, "", "in the UAE an ID without a scheme is a TIN");
   // The Peppol ID scheme must be on the PINT AE list (checked only when an ID is entered).
   const badScheme = parse({ electronicAddress: "5901234123457", electronicAddressScheme: "9999" });
   assert.equal(badScheme.success, false);

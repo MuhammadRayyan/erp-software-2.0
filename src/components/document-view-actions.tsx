@@ -73,6 +73,8 @@ export function DocumentViewActions({
   const hasDesktopUpperItems = Boolean((xmlHref && canExport) || (onDuplicate && canCreate) || extraActions);
   const hasDesktopLowerItems = Boolean((onClose && canEdit) || (onVoid && canDelete) || (onDelete && canDelete));
   const hasAnyDesktopMoreItems = hasDesktopUpperItems || hasDesktopLowerItems;
+  // On a phone the menu also holds Email and PDF.
+  const hasMoreMenu = hasAnyDesktopMoreItems || (canExport && Boolean(onEmail || pdfHref));
 
   useEffect(() => {
     if (!autoOpenEmail || !onEmail || !canExport || autoOpenedRef.current) return;
@@ -190,67 +192,69 @@ export function DocumentViewActions({
           </Button>
         )}
 
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="secondary"
-              aria-label="More actions"
-              className={!hasAnyDesktopMoreItems ? "md:hidden" : undefined}
-            >
-              More <MoreHorizontal className="size-4" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-52">
-            {onEmail && (
-              <DropdownMenuItem permission="export" className="md:hidden" onSelect={(e) => { e.preventDefault(); onEmail(); }}>
-                <Mail className="size-4" /> Email
-              </DropdownMenuItem>
-            )}
-            {xmlHref && (
-              <DropdownMenuItem permission="export" asChild>
-                <Link href={xmlHref}><FileText className="size-4" /> View XML</Link>
-              </DropdownMenuItem>
-            )}
+        {hasMoreMenu && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="secondary"
+                aria-label="More actions"
+                className={!hasAnyDesktopMoreItems ? "md:hidden" : undefined}
+              >
+                More <MoreHorizontal className="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-52">
+              {onEmail && (
+                <DropdownMenuItem permission="export" className="md:hidden" onSelect={(e) => { e.preventDefault(); onEmail(); }}>
+                  <Mail className="size-4" /> Email
+                </DropdownMenuItem>
+              )}
+              {xmlHref && (
+                <DropdownMenuItem permission="export" asChild>
+                  <Link href={xmlHref}><FileText className="size-4" /> View XML</Link>
+                </DropdownMenuItem>
+              )}
 
-            {pdfHref && (
-              <DropdownMenuItem permission="export" asChild className="md:hidden">
-                <a href={pdfHref} target="_blank" rel="noreferrer">
-                  <Download className="size-4" /> Download PDF
-                </a>
-              </DropdownMenuItem>
-            )}
+              {pdfHref && (
+                <DropdownMenuItem permission="export" asChild className="md:hidden">
+                  <a href={pdfHref} target="_blank" rel="noreferrer">
+                    <Download className="size-4" /> Download PDF
+                  </a>
+                </DropdownMenuItem>
+              )}
 
-            {onDuplicate && (
-              <DropdownMenuItem permission="create" disabled={pending} onSelect={() => { setError(""); setConfirm("duplicate"); }}>
-                <Copy className="size-4" /> Duplicate
-              </DropdownMenuItem>
-            )}
+              {onDuplicate && (
+                <DropdownMenuItem permission="create" disabled={pending} onSelect={() => { setError(""); setConfirm("duplicate"); }}>
+                  <Copy className="size-4" /> Duplicate
+                </DropdownMenuItem>
+              )}
 
-            {extraActions}
+              {extraActions}
 
-            {hasDesktopLowerItems && (
-              <DropdownMenuSeparator className={!hasDesktopUpperItems ? "md:hidden" : undefined} />
-            )}
+              {hasDesktopLowerItems && (
+                <DropdownMenuSeparator className={!hasDesktopUpperItems ? "md:hidden" : undefined} />
+              )}
 
-            {onClose && (
-              <DropdownMenuItem permission="edit" onSelect={() => { setError(""); setConfirm("close"); }}>
-                {onClose.icon === "check" ? <CheckCircle2 className="size-4" /> : <Ban className="size-4" />} {onClose.label}
-              </DropdownMenuItem>
-            )}
+              {onClose && (
+                <DropdownMenuItem permission="edit" onSelect={() => { setError(""); setConfirm("close"); }}>
+                  {onClose.icon === "check" ? <CheckCircle2 className="size-4" /> : <Ban className="size-4" />} {onClose.label}
+                </DropdownMenuItem>
+              )}
 
-            {onVoid && (
-              <DropdownMenuItem permission="delete" className="text-danger focus:text-danger" onSelect={() => { setError(""); setConfirm("void"); }}>
-                <Ban className="size-4" /> {onVoid.label}
-              </DropdownMenuItem>
-            )}
+              {onVoid && (
+                <DropdownMenuItem permission="delete" className="text-danger focus:text-danger" onSelect={() => { setError(""); setConfirm("void"); }}>
+                  <Ban className="size-4" /> {onVoid.label}
+                </DropdownMenuItem>
+              )}
 
-            {onDelete && (
-              <DropdownMenuItem permission="delete" className="text-danger focus:text-danger" onSelect={() => { setError(""); setConfirm("delete"); }}>
-                <Trash2 className="size-4" /> {onDelete.label}
-              </DropdownMenuItem>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
+              {onDelete && (
+                <DropdownMenuItem permission="delete" className="text-danger focus:text-danger" onSelect={() => { setError(""); setConfirm("delete"); }}>
+                  <Trash2 className="size-4" /> {onDelete.label}
+                </DropdownMenuItem>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </div>
 
       <ConfirmDialog

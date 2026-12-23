@@ -298,19 +298,15 @@ export function updateBusinessProfile(
       } catch { /* ignore if schema missing */ }
     }
 
-    try {
-      recordActivity(businessId, {
-        userId,
-        action: "settings_changed",
-        entityType: "business_profile",
-        entityId: "default",
-        summary: `Updated business profile "${data.tradingName || data.legalName || "Workspace"}"`,
-        details: { legalName: data.legalName, tradingName: data.tradingName, trn: effectiveTaxId, country: data.country },
-        sqlite,
-      });
-    } catch (e) {
-      console.error("[ActivityLog] business_profile update failed:", e);
-    }
+    recordActivity(businessId, {
+      userId,
+      action: "settings_changed",
+      entityType: "business_profile",
+      entityId: "default",
+      summary: `Updated business profile "${data.tradingName || data.legalName || "Workspace"}"`,
+      details: { legalName: data.legalName, tradingName: data.tradingName, trn: effectiveTaxId, country: data.country },
+      sqlite,
+    });
   }).immediate();
 
   // 1. Sync primary business name to system DB if tradingName or legalName provided

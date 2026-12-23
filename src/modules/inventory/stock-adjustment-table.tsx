@@ -23,7 +23,8 @@ export type StockAdjustmentRow = {
   adjustment_number: string;
   date: string;
   item_name: string;
-  location_code: string;
+  /** Null while the business has only one location. */
+  location_code: string | null;
   reason: string;
   quantity_delta_micros: number;
   unit_name: string;
@@ -35,18 +36,21 @@ export function StockAdjustmentTable({
   businessId,
   currency,
   rows: rawRows,
+  usesLocations,
   serverSnapshot,
 }: {
   businessId: string;
   currency: string;
   rows: StockAdjustmentRow[];
+  /** More than one location: name each adjustment's and offer the filter. */
+  usesLocations: boolean;
   serverSnapshot?: ColumnVisibility;
 }) {
   const { density } = useTableDensity();
   const {
     query,
     status,
-    category: locationCode,
+    category,
     fromDate,
     toDate,
     sorting,
@@ -58,8 +62,9 @@ export function StockAdjustmentTable({
     buildPagination,
   } = useUrlListState();
 
+  const locationCode = usesLocations ? category : "";
   const locationOptions = useMemo(
-    () => Array.from(new Set(rawRows.map((r) => r.location_code).filter(Boolean))).sort((a, b) => a.localeCompare(b)),
+    () => Array.from(new Set(rawRows.flatMap((r) => r.location_code ?? []))).sort((a, b) => a.localeCompare(b)),
     [rawRows],
   );
 
@@ -70,7 +75,7 @@ export function StockAdjustmentTable({
       (!locationCode || row.location_code === locationCode) &&
       (!fromDate || row.date >= fromDate) &&
       (!toDate || row.date <= toDate) &&
-      (!q || `${row.adjustment_number} ${row.item_name} ${row.location_code} ${row.reason}`.toLowerCase().includes(q))
+      (!q || `${row.adjustment_number} ${row.item_name} ${row.location_code ?? ""} ${row.reason}`.toLowerCase().includes(q))
     ));
   }, [rawRows, status, locationCode, fromDate, toDate, query]);
 
@@ -92,7 +97,7 @@ export function StockAdjustmentTable({
         cell: ({ row }: { row: { original: StockAdjustmentRow } }) => formatDate(row.original.date),
       },
       { accessorKey: "item_name", header: "Item" },
-      { accessorKey: "location_code", header: "Location", meta: { className: "tabular" } },
+      ...(usesLocations ? [{ accessorKey: "location_code", header: "Location", meta: { className: "tabular" } }] : []),
       { accessorKey: "reason", header: "Reason" },
       {
         accessorKey: "quantity_delta_micros",
@@ -118,7 +123,7 @@ export function StockAdjustmentTable({
         cell: ({ row }: { row: { original: StockAdjustmentRow } }) => <StatusBadge status={row.original.document_status} />,
       },
     ],
-    [businessId, currency],
+    [businessId, currency, usesLocations],
   );
 
   const { pagination, paginationInfo } = buildPagination(rows.length);
@@ -145,13 +150,13 @@ export function StockAdjustmentTable({
     <>
       <ListToolbar>
         <SearchInput value={query} onChange={(val) => setFilter("q", val)} placeholder="Search adjustments or items…" ariaLabel="Search stock adjustments" />
-        <ToolbarSelect
+        {usesLocations && <ToolbarSelect
           value={locationCode}
           onChange={(val) => setFilter("category", val)}
           ariaLabel="Filter by location"
           className="min-w-36 max-w-48"
           options={[{ value: "", label: "All locations" }, ...locationOptions.map((code) => ({ value: code, label: code }))]}
-        />
+        />}
         <DateRangeFilter
           fromDate={fromDate}
           toDate={toDate}
@@ -180,7 +185,7 @@ export function StockAdjustmentTable({
               { header: "Adjustment", accessorKey: "adjustment_number" },
               { header: "Date", accessorKey: "date" },
               { header: "Item", accessorKey: "item_name" },
-              { header: "Location", accessorKey: "location_code" },
+              ...(usesLocations ? [{ header: "Location", accessorKey: "location_code" as const }] : []),
               { header: "Reason", accessorKey: "reason" },
               { header: "Quantity Delta", accessorFn: (r: StockAdjustmentRow) => formatQuantityMicros(Number(r.quantity_delta_micros)) },
               { header: "Value Impact", accessorFn: (r: StockAdjustmentRow) => minorToDecimalString(Number(r.value_minor || 0), currency) },

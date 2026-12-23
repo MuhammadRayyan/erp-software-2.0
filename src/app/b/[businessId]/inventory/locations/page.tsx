@@ -31,7 +31,7 @@ export default async function InventoryLocationsPage({ params }: { params: Promi
         </Button>
       </PageHeader>
 
-      {rows.length ? (
+      {rows.length > 1 ? (
         <InventoryLocationTable
           businessId={businessId}
           currency={access.business.currency}
@@ -42,12 +42,7 @@ export default async function InventoryLocationsPage({ params }: { params: Promi
         <EmptyState
           icon={<MapPin className="mx-auto mb-3 size-7 text-muted-foreground" />}
           title="No locations yet"
-          description="Create your first location to track inventory."
-          action={
-            <Button permission="create" asChild>
-              <Link href={`/b/${businessId}/inventory/locations/new`}>Create first location</Link>
-            </Button>
-          }
+          description="Stock is kept in one place until you add a location."
         />
       )}
     </div>

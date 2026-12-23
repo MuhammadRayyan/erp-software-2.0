@@ -163,6 +163,8 @@ test.describe("List columns chooser", () => {
       "suppliers",
       "accounting/journal",
       "banking/accounts",
+      "banking/transactions",
+      "einvoicing",
       "inventory/items",
       "settings/users",
       "settings/bank-rules",

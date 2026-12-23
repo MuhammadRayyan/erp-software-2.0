@@ -106,19 +106,15 @@ export function updateTaxSettings(
         );
     }
 
-    try {
-      recordActivity(businessId, {
-        userId,
-        action: "settings_changed",
-        entityType: "tax_settings",
-        entityId: "default",
-        summary: `Updated UAE VAT settings: ${data.vatRegistered ? `VAT Registered (TRN: ${normalizedTrn || "N/A"})` : "VAT Not Registered"}`,
-        details: { vatRegistered: data.vatRegistered, trn: normalizedTrn, defaultSupplyEmirate: normalizedSupplyEmirate },
-        sqlite,
-      });
-    } catch (e) {
-      console.error("[ActivityLog] tax_settings update failed:", e);
-    }
+    recordActivity(businessId, {
+      userId,
+      action: "settings_changed",
+      entityType: "tax_settings",
+      entityId: "default",
+      summary: `Updated UAE VAT settings: ${data.vatRegistered ? `VAT Registered (TRN: ${normalizedTrn || "N/A"})` : "VAT Not Registered"}`,
+      details: { vatRegistered: data.vatRegistered, trn: normalizedTrn, defaultSupplyEmirate: normalizedSupplyEmirate },
+      sqlite,
+    });
   }).immediate();
   checkEInvoicesAgain(businessId, userId);
 }

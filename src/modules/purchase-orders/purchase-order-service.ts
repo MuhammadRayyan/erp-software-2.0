@@ -54,10 +54,10 @@ export const purchaseOrderDocument: TradeDocumentConfig = {
     lockedStatuses: ["cancelled"],
     notEditable: "Cancelled purchase orders cannot be edited.",
     issueOnlyDraft: "Only a draft purchase order can be issued.",
-    closeOnlyOpen: "Only an issued purchase order can be closed.",
-    cancelClosed: "A closed purchase order cannot be cancelled.",
+    closeOnlyOpen: "Only an issued purchase order can be completed.",
+    cancelClosed: "A completed purchase order cannot be cancelled.",
   },
-  activity: { saveIssueVerb: "Issued", issueVerb: "Issued", closeVerb: "Closed", revisionSource: "purchase order", revisionSourceIdKey: "sourceOrderId" },
+  activity: { saveIssueVerb: "Issued", issueVerb: "Issued", closeVerb: "Completed", revisionSource: "purchase order", revisionSourceIdKey: "sourceOrderId" },
   revision: {
     headerTable: "purchase_orders",
     lineTable: "purchase_order_lines",

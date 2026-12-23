@@ -1,10 +1,12 @@
 import { notFound } from "next/navigation";
 import { requireModule } from "@/core/permissions/require-module";
 import { DocumentJournalEntries } from "@/modules/accounting/components/document-journal-entries";
+import { getCustomer } from "@/modules/customers/customer-service";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { getDeliveryNote } from "@/modules/inventory/delivery-note-service";
 import { DeliveryNoteViewActions } from "@/modules/inventory/delivery-note-view-actions";
+import { buildDocumentEmailContext, buildDocumentEmailDefaults } from "@/modules/email/email-defaults";
 import type { InventoryDocumentStatus } from "@/modules/inventory/inventory-document";
 import { StockDocumentView } from "@/modules/inventory/stock-document-view";
 
@@ -24,6 +26,22 @@ export default async function DeliveryNotePage({
   const number = String(document.delivery_number);
   const status = String(document.document_status) as InventoryDocumentStatus;
 
+  const view = getDocumentViewData(businessId, user.id, access.business.name, access.business.currency, "delivery-note", deliveryId);
+  const to = getCustomer(businessId, user.id, String(document.customer_id))?.email ?? "";
+  // A void note is not sent to the customer.
+  const emailDefaults = status === "void" ? null : buildDocumentEmailDefaults(
+    buildDocumentEmailContext(access.business.name, "Delivery note", {
+      currencyCode: view.currency,
+      documentNumber: number,
+      documentDate: String(document.date),
+      dueDate: "-",
+      partyName: String(document.customer_name),
+      totalMinor: view.totalMinor,
+    }, to),
+    to,
+    { businessId, userId: user.id, templateType: "delivery-note" },
+  );
+
   return (
     <StockDocumentView
       businessId={businessId}
@@ -40,10 +58,10 @@ export default async function DeliveryNotePage({
         { key: "invoice", label: "Sales invoice", id: document.sales_invoice_id, number: document.invoice_number, path: "sales/invoices" },
       ]}
       notice={notice}
-      actions={<DeliveryNoteViewActions businessId={businessId} deliveryId={deliveryId} number={number} status={status} />}
-      view={getDocumentViewData(businessId, user.id, access.business.name, access.business.currency, "delivery-note", deliveryId)}
+      actions={<DeliveryNoteViewActions businessId={businessId} deliveryId={deliveryId} number={number} status={status} emailDefaults={emailDefaults} />}
+      view={view}
       attachments={attachmentsTab(businessId, user.id, access, "delivery_note", deliveryId)}
-      journal={<DocumentJournalEntries businessId={businessId} userId={user.id} currency={access.business.currency} sources={[{ type: "delivery_note", id: deliveryId }]} />}
+      journal={<DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "delivery_note", id: deliveryId }]} />}
     />
   );
 }

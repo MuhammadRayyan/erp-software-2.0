@@ -271,23 +271,3 @@ export function removeStoredFiles(attachmentsRoot: string, storagePaths: string[
     }
   }
 }
-
-// Purchase invoices: the names the purchase invoice page, routes and tests use.
-
-export function listPurchaseInvoiceAttachments(businessId: string, userId: string, invoiceId: string): DocumentAttachment[] {
-  return listDocumentAttachments(businessId, userId, "purchase_invoice", invoiceId);
-}
-
-export function uploadPurchaseInvoiceAttachment(businessId: string, userId: string, invoiceId: string, file: File) {
-  assertMutationPermission(businessId, userId, "purchases", "edit");
-  return uploadDocumentAttachment(businessId, userId, "purchase_invoice", invoiceId, file);
-}
-
-export function readPurchaseInvoiceAttachment(businessId: string, userId: string, invoiceId: string, attachmentId: string) {
-  return readDocumentAttachment(businessId, userId, "purchase_invoice", invoiceId, attachmentId);
-}
-
-export function removePurchaseInvoiceAttachment(businessId: string, userId: string, invoiceId: string, attachmentId: string) {
-  assertMutationPermission(businessId, userId, "purchases", "edit");
-  removeDocumentAttachment(businessId, userId, "purchase_invoice", invoiceId, attachmentId);
-}

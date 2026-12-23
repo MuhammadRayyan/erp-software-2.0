@@ -271,25 +271,25 @@ test("attachments: allowed types only, 10 MB and 10 per invoice (the uploaded bi
   } as never, "draft");
   const scanFile = scans.getBillScan(businessId, userId, scanId)!.fullPath;
 
-  await assert.rejects(attachments.uploadPurchaseInvoiceAttachment(businessId, userId, invoiceId, new File(["<script>"], "page.html", { type: "text/html" })), /Attach a PDF/);
-  await assert.rejects(attachments.uploadPurchaseInvoiceAttachment(businessId, userId, invoiceId, new File(["nope"], "fake.pdf", { type: "application/pdf" })), /valid PDF/);
-  await assert.rejects(attachments.uploadPurchaseInvoiceAttachment(businessId, userId, invoiceId, new File([Buffer.alloc(11 * 1024 * 1024)], "big.png", { type: "image/png" })), /10 MB/);
+  await assert.rejects(attachments.uploadDocumentAttachment(businessId, userId, "purchase_invoice", invoiceId, new File(["<script>"], "page.html", { type: "text/html" })), /Attach a PDF/);
+  await assert.rejects(attachments.uploadDocumentAttachment(businessId, userId, "purchase_invoice", invoiceId, new File(["nope"], "fake.pdf", { type: "application/pdf" })), /valid PDF/);
+  await assert.rejects(attachments.uploadDocumentAttachment(businessId, userId, "purchase_invoice", invoiceId, new File([Buffer.alloc(11 * 1024 * 1024)], "big.png", { type: "image/png" })), /10 MB/);
   const ids: string[] = [];
-  for (let i = 1; i <= 9; i += 1) ids.push(await attachments.uploadPurchaseInvoiceAttachment(businessId, userId, invoiceId, new File([`row ${i}`], `delivery-${i}.csv`, { type: "text/csv" })));
-  await assert.rejects(attachments.uploadPurchaseInvoiceAttachment(businessId, userId, invoiceId, new File(["x"], "eleventh.txt")), /up to 10 attachments/);
-  const listed = attachments.listPurchaseInvoiceAttachments(businessId, userId, invoiceId);
+  for (let i = 1; i <= 9; i += 1) ids.push(await attachments.uploadDocumentAttachment(businessId, userId, "purchase_invoice", invoiceId, new File([`row ${i}`], `delivery-${i}.csv`, { type: "text/csv" })));
+  await assert.rejects(attachments.uploadDocumentAttachment(businessId, userId, "purchase_invoice", invoiceId, new File(["x"], "eleventh.txt")), /up to 10 attachments/);
+  const listed = attachments.listDocumentAttachments(businessId, userId, "purchase_invoice", invoiceId);
   assert.equal(listed.length, 10);
   assert.equal(listed[0]!.kind, "bill");
 
-  const csv = attachments.readPurchaseInvoiceAttachment(businessId, userId, invoiceId, ids[0]!)!;
+  const csv = attachments.readDocumentAttachment(businessId, userId, "purchase_invoice", invoiceId, ids[0]!)!;
   assert.equal(csv.inline, false, "only PDFs and images open in the browser");
-  assert.equal(attachments.readPurchaseInvoiceAttachment(businessId, userId, invoiceId, scanId)!.inline, true);
-  assert.equal(attachments.readPurchaseInvoiceAttachment(businessId, userId, otherSupplier, ids[0]!), null, "an attachment is only served with its own invoice");
+  assert.equal(attachments.readDocumentAttachment(businessId, userId, "purchase_invoice", invoiceId, scanId)!.inline, true);
+  assert.equal(attachments.readDocumentAttachment(businessId, userId, "purchase_invoice", otherSupplier, ids[0]!), null, "an attachment is only served with its own invoice");
 
-  attachments.removePurchaseInvoiceAttachment(businessId, userId, invoiceId, ids[0]!);
-  attachments.removePurchaseInvoiceAttachment(businessId, userId, invoiceId, scanId);
+  attachments.removeDocumentAttachment(businessId, userId, "purchase_invoice", invoiceId, ids[0]!);
+  attachments.removeDocumentAttachment(businessId, userId, "purchase_invoice", invoiceId, scanId);
   assert.ok(!existsSync(scanFile), "removing the uploaded bill deletes its file");
-  assert.equal(attachments.listPurchaseInvoiceAttachments(businessId, userId, invoiceId).length, 8);
+  assert.equal(attachments.listDocumentAttachments(businessId, userId, "purchase_invoice", invoiceId).length, 8);
 
   const kept = (sqlite.prepare("SELECT storage_path FROM document_attachments WHERE document_id = ?").all(invoiceId) as { storage_path: string }[]);
   purchaseInvoices.deletePurchaseInvoice(businessId, userId, invoiceId);

@@ -49,7 +49,7 @@ test("E-invoicing: buyer TIN, delivery choice and report-by dates (v79)", async 
   const adminId = seeded.admin.id;
   const { sqlite } = getBusinessDb(businessId, adminId);
   // What the register shows as Ready: the ids its Send button passes.
-  const readyIds = () => listEInvoiceRegister(businessId, adminId, "Ready").rows.map((row) => row.id);
+  const readyIds = () => listEInvoiceRegister(businessId, adminId, { status: "Ready", pageSize: 200 }).rows.map((row) => row.id);
   const salesAccount = (sqlite.prepare("SELECT default_sales_account_id AS id FROM business_accounting_settings").get() as { id: string }).id;
   const taxCode = (category: string) => (sqlite.prepare("SELECT id FROM tax_codes WHERE vat_category = ? AND direction IN ('sales', 'both') AND is_active = 1 ORDER BY rate_basis_points DESC LIMIT 1").get(category) as { id: string }).id;
   const vat5 = taxCode("standard");
@@ -156,16 +156,19 @@ test("E-invoicing: buyer TIN, delivery choice and report-by dates (v79)", async 
     assertOfficiallyValid(doc(id).xml_payload!, "government buyer");
   });
 
-  await t.test("exports and deemed supplies stay not supported yet", () => {
-    const foreign = customer("Overseas Buyer Ltd", { countryCode: "GB", addressLine1: "1 High St", city: "London", countrySubdivision: "Greater London", einvoiceDelivery: "export_not_on_peppol", tin: "1987654321" });
-    assert.equal(getCustomer(businessId, adminId, foreign)!.tin, null, "no UAE TIN kept for a customer abroad");
-    const exported = invoice(foreign, [{ unitPrice: "100.00" }]);
-    assert.equal(doc(exported).status, "NotApplicable");
-    assert.match(doc(exported).not_applicable_reason!, /Not supported yet: exports/);
-    const uae99 = invoice(customer("UAE On 99", { trn: "100234567800003", einvoiceDelivery: "export_not_on_peppol" }), [{ unitPrice: "100.00" }]);
-    assert.match(doc(uae99).not_applicable_reason!, /9900000097 and 9900000099/);
-    const deemed = invoice(customer("Deemed Supply Gifts", { trn: "100234567800003", einvoiceDelivery: "deemed_supply" }), [{ unitPrice: "100.00" }]);
-    assert.match(doc(deemed).not_applicable_reason!, /9900000097 and 9900000099/);
+  await t.test("a customer abroad is e-invoiced; export and deemed supply are no longer customer choices (v88)", () => {
+    assert.throws(() => customer("Old Export Choice", { einvoiceDelivery: "export_not_on_peppol" }), /Invalid option/);
+    assert.throws(() => customer("Old Deemed Choice", { einvoiceDelivery: "deemed_supply" }), /Invalid option/);
+    const foreign = customer("Overseas Buyer Ltd", { countryCode: "GB", addressLine1: "1 High St", city: "London", countrySubdivision: "Greater London", einvoiceDelivery: "not_on_einvoicing", tin: "UTR 12345 67890" });
+    assert.equal(getCustomer(businessId, adminId, foreign)!.tin, "UTR 12345 67890", "its own tax number is kept as typed");
+    const sold = invoice(foreign, [{ unitPrice: "100.00" }]);
+    assert.equal(doc(sold).status, "Ready", JSON.stringify(parseValidation(doc(sold).validation_json).readiness));
+    // Not an export (the tax code is not ticked Export): the "not on the network" address and the buyer's own tax number, without a scheme.
+    assert.match(doc(sold).xml_payload!, /<cbc:ProfileExecutionID>00000000</);
+    assert.match(doc(sold).xml_payload!, /<cbc:EndpointID schemeID="0235">9900000098</);
+    assert.match(doc(sold).xml_payload!, /<cac:PartyIdentification>\s*<cbc:ID>UTR 12345 67890<\/cbc:ID>/);
+    assert.doesNotMatch(doc(sold).xml_payload!, /<cac:Delivery>/);
+    assertOfficiallyValid(doc(sold).xml_payload!, "customer abroad, not an export");
   });
 
   await t.test("an explicit Peppol ID overrides the TIN, with its own scheme", () => {
@@ -211,7 +214,7 @@ test("E-invoicing: buyer TIN, delivery choice and report-by dates (v79)", async 
     sqlite.prepare("UPDATE einvoice_documents SET report_due_date = '2026-12-10' WHERE id = ?").run(sent.id);
 
     updateCustomer(businessId, adminId, buyer, { name: "Sent Buyer LLC", ...address, ...licence, trn: "", einvoiceDelivery: "not_on_einvoicing", tin: "1987654321" } as never);
-    assert.throws(() => recheckEInvoice(businessId, adminId, "sales_invoice", id), /cannot be rebuilt/);
+    assert.throws(() => recheckEInvoice(businessId, adminId, "sales_invoice", id), /can't be checked again/);
     migrateCustomerTinAndEInvoiceDelivery(sqlite);
     const after = doc(id);
     assert.equal(after.status, "Accepted");
@@ -276,7 +279,7 @@ test("E-invoicing: buyer TIN, delivery choice and report-by dates (v79)", async 
       assert.equal(doc(legacyId).status, "Ready");
       assert.match(doc(legacyId).last_error!, GUARD);
       assert.equal(doc(legacyId).payload_hash, legacy.payload_hash);
-      const listed = listEInvoiceRegister(businessId, adminId, "all").rows.find((row) => row.sourceId === legacyId)!;
+      const listed = listEInvoiceRegister(businessId, adminId, { status: "all", pageSize: 200 }).rows.find((row) => row.sourceId === legacyId)!;
       assert.match(listed.issue!, GUARD, "the register shows why it was skipped");
       // A normal document is never touched by the guard.
       assert.equal(doc(normal).status, "Queued");
@@ -494,7 +497,8 @@ test("E-invoicing: buyer TIN, delivery choice and report-by dates (v79)", async 
     // The electronic address each e-invoice carries is what it was before.
     const endpoint = (id: string) => readBuyerParty(sqlite, id)!.endpoint;
     assert.deepEqual(endpoint(on98), { scheme: "0235", id: "9900000098" });
-    assert.deepEqual(endpoint(on97), { scheme: "0235", id: "9900000097" });
+    // ... except the deemed-supply address, which is no longer issued: v88 makes such a customer "not on the network".
+    assert.deepEqual(endpoint(on97), { scheme: "0235", id: "9900000098" });
     assert.deepEqual(endpoint(sameAsTrn), { scheme: "0235", id: "1002345678" });
     assert.deepEqual(endpoint(groupMember), { scheme: "0235", id: "1112223334" });
     assert.deepEqual(endpoint(noTrn), { scheme: "0235", id: "1987654321" });

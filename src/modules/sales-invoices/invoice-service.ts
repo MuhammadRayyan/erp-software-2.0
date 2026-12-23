@@ -4,6 +4,8 @@ import { SALES_PROFORMA_SIDE, unlinkProformasOfInvoice } from "@/modules/proform
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { syncSalesOrderInvoicing } from "@/modules/sales-orders/order-invoicing";
 import { releaseSalesQuoteIfUnused } from "@/modules/documents/engine/order-invoicing";
+import { assertDeliveriesKeepParty, deliveryEditLock, holdDeliveryLines, moveDeliveriesToOrder } from "@/modules/documents/engine/invoice-deliveries";
+import { SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessAccess } from "@/core/permissions/permissions";
 import { randomUUID } from "node:crypto";
@@ -329,6 +331,7 @@ function listInvoiceRows(
   const { where, values } = buildSalesInvoiceWhere(customerId, filters, businessToday);
   const sortColumns: Record<string, string> = {
     invoiceNumber: "i.invoice_number",
+    reference: "COALESCE(i.reference, '')",
     customerName: "c.name",
     orderNumber: "COALESCE((SELECT so.order_number FROM sales_orders so WHERE so.id = i.sales_order_id), '')",
     invoiceDate: "i.invoice_date",
@@ -745,6 +748,8 @@ export function getInvoice(businessId: string, userId: string, invoiceId: string
       id: row.id, entryNumber: row.entry_number, kind: row.source_type.endsWith("_superseded") ? "superseded" as const : "reversal" as const, postedAt: row.posted_at,
     })),
     deliveryNotes: context.sqlite.prepare("SELECT id, delivery_number, date, document_status FROM delivery_notes WHERE sales_invoice_id = ? ORDER BY date DESC, created_at DESC").all(invoiceId) as { id: string; delivery_number: string; date: string; document_status: string }[],
+    /** Why a delivery note stops the invoice from being edited, or null. */
+    deliveryLock: deliveryEditLock(context.sqlite, SALES_FULFILMENT, invoiceId),
     linkedOrder: header.invoice.salesOrderId
       ? (context.sqlite.prepare("SELECT id, order_number, document_status, sales_quote_id FROM sales_orders WHERE id = ?").get(header.invoice.salesOrderId) as { id: string; order_number: string; document_status: string; sales_quote_id: string | null } | undefined)
       : undefined,
@@ -1055,7 +1060,9 @@ export function updateInvoice(
   if (current.documentStatus === "posted") {
     assertDateNotLocked(context.sqlite, current.invoiceDate, "Sales invoice");
   }
-  if (context.sqlite.prepare("SELECT 1 FROM delivery_notes WHERE sales_invoice_id = ? LIMIT 1").get(invoiceId)) throw new Error("A Sales Invoice cannot be edited after a Delivery Note has been created from it.");
+  const deliveryLock = deliveryEditLock(context.sqlite, SALES_FULFILMENT, invoiceId);
+  if (deliveryLock) throw new Error(deliveryLock);
+  assertDeliveriesKeepParty(context.sqlite, SALES_FULFILMENT, invoiceId, data.customerId);
   const customer = context.db.select().from(customers).where(eq(customers.id, data.customerId)).get();
   if (!customer) throw new Error("Customer not found.");
   // The form has no tax date: one set apart from the invoice date (an import, a date of supply) stays when the invoice is edited.
@@ -1264,10 +1271,13 @@ export function updateInvoice(
     const oldLineIds = (
       context.sqlite.prepare("SELECT id FROM sales_invoice_lines WHERE invoice_id = ?").all(invoiceId) as { id: string }[]
     ).map((r) => r.id);
+    const relinkDeliveries = holdDeliveryLines(context.sqlite, SALES_FULFILMENT, invoiceId);
     context.sqlite.prepare("DELETE FROM sales_invoice_lines WHERE invoice_id = ?").run(invoiceId);
     saveDocumentDiscountHeader(context.sqlite, "sales_invoices", invoiceId, documentDiscountOf(data), lines, Boolean(data.amountsIncludeTax));
     saveDocumentSections(context.sqlite, "sales_invoices", invoiceId, data);
     insertLines(context.db, invoiceId, lines);
+    relinkDeliveries();
+    moveDeliveriesToOrder(context.sqlite, SALES_FULFILMENT, invoiceId, current.salesOrderId, effectiveSalesOrderId);
     context.sqlite.prepare("UPDATE sales_invoices SET calculation_version = ? WHERE id = ?").run(calculationVersion, invoiceId);
     // Callers that rebuild the input without payment fields keep the stored ones.
     if ("paymentMeansCode" in input || "paymentBankAccountId" in input) savePaymentInstructions(context.sqlite, invoiceId, data);

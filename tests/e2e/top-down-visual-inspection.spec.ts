@@ -187,7 +187,7 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
     // Edit and Issue the order
     const editOrderLink = page.getByRole('link', { name: 'Edit', exact: true });
     await editOrderLink.click();
-    await saveDraftThen(page, /Activate Order|Issue Order/i);
+    await saveDraftThen(page, /Issue Order/i);
 
     // Wait for issued order paper canvas
     await expect(page.locator('h1.page-title')).toHaveText(/^SO-\d+$/, { timeout: 15000 });

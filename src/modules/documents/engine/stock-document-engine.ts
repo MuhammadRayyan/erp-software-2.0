@@ -16,11 +16,13 @@ import {
   VOID_INVENTORY_CHRONOLOGY_ERROR,
 } from "@/modules/inventory/inventory-chronology";
 import type { InventoryDocumentIntent, InventoryDocumentStatus } from "@/modules/inventory/inventory-document";
+import { blankLocationId } from "@/modules/inventory/inventory-location-service";
 import { deleteSourceMovements, insertInventoryMovement } from "@/modules/inventory/inventory-valuation";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { insertLineRows, insertRow, updateRow, type ColumnValues } from "./document-sql";
 import { saveDocumentExtrasInTransaction } from "@/modules/documents/document-extras";
 import type { DocumentExtras } from "@/modules/documents/document-extras-input";
+import { recordActivity } from "@/modules/activity-log/activity-log-service";
 
 /**
  * Config-driven engine for stock documents that move inventory at one
@@ -33,7 +35,8 @@ import type { DocumentExtras } from "@/modules/documents/document-extras-input";
  * stock-movement / journal posting itself) are hooks on {@link StockDocumentConfig}.
  *
  * Lines may name an item or be free text. Only lines with an item move stock,
- * and only while the document updates stock; then it needs a location.
+ * and only while the document updates stock; then a blank location means the
+ * default one (forms show none while the business has a single location).
  *
  * Every exported command asserts its own permission on the document's scope
  * (module-access.ts): create/edit (plus post) on save, delete to void or
@@ -63,7 +66,7 @@ export type StockDocumentConfig<Data extends StockInput, Line extends StockLineB
   /** Sentence-case name used for period-lock messages, e.g. "Delivery note". */
   lockLabel: string;
   schema: z.ZodType<Data, unknown>;
-  table: string;
+  table: "delivery_notes" | "goods_receipts";
   numberColumn: string;
   numbering: NumberKind;
   scope: "delivery-notes" | "goods-receipts";
@@ -158,6 +161,7 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
     config.validateSources(sqlite, data, enteredLines, documentId);
     const lines = config.valueLines ? config.valueLines(sqlite, enteredLines) : enteredLines;
     const stockLines = data.updatesStock ? lines.filter((line): line is StockLine<Line> => Boolean(line.itemId)) : [];
+    if (stockLines.length && !data.locationId) (data as StockInput).locationId = blankLocationId(sqlite, documentId ? { table: config.table, id: documentId } : undefined);
     if (stockLines.length || data.locationId) assertActiveLocation(sqlite, data.locationId);
 
     let number: string;
@@ -230,9 +234,22 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
       config.post(sqlite, { id, number, date: data.date, locationId: data.locationId, projectId: data.projectId || null, createdAt: now }, stockLines, wasPosted);
       sqlite.prepare(`UPDATE ${config.table} SET document_status = 'posted', posted_at = COALESCE(posted_at, ?) WHERE id = ?`).run(now, id);
     }
+    const action = shouldPost && !wasPosted ? "posted" : documentId ? "updated" : "created";
+    logStockDocument(config, businessId, userId, sqlite, id, number, action, action === "posted" ? "Posted" : wasPosted ? "Updated posted" : documentId ? "Updated draft" : "Created draft");
   }).immediate();
 
   return id;
+}
+
+function logStockDocument(
+  config: Pick<StockDocumentConfig<never, never, never>, "sourceType" | "lockLabel">,
+  businessId: string, userId: string, sqlite: Sqlite, id: string, number: string,
+  action: "created" | "updated" | "posted" | "voided" | "deleted", verb: string,
+) {
+  recordActivity(businessId, {
+    userId, action, entityType: config.sourceType, entityId: id, entityNumber: number,
+    summary: `${verb} ${config.lockLabel.toLowerCase()} ${number}`, sqlite,
+  });
 }
 
 function assertActiveLocation(sqlite: Sqlite, locationId: string) {
@@ -296,6 +313,7 @@ export function voidStockDocument<Data extends StockInput, Line extends StockLin
     }
     config.afterVoidMovements?.(sqlite, { ...header, id: documentId });
     sqlite.prepare(`UPDATE ${config.table} SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?`).run(now, now, documentId);
+    logStockDocument(config, businessId, userId, sqlite, documentId, header.number, "voided", "Voided");
   }).immediate();
 }
 
@@ -308,12 +326,13 @@ export function deleteStockDocument<Data extends StockInput, Line extends StockL
 ) {
   assertMutationPermission(businessId, userId, config.scope, "delete");
   const { sqlite, paths } = getBusinessDb(businessId, userId);
-  const row = sqlite.prepare(`SELECT document_status FROM ${config.table} WHERE id = ?`).get(documentId) as { document_status: string } | undefined;
+  const row = sqlite.prepare(`SELECT document_status, ${config.numberColumn} AS number FROM ${config.table} WHERE id = ?`).get(documentId) as { document_status: string; number: string } | undefined;
   if (!row) throw new Error(`${config.label} not found.`);
   if (row.document_status !== "draft") throw new Error(`Only draft ${config.pluralLabel} can be deleted.`);
   const filesToRemove = sqlite.transaction(() => {
     const files = detachDocumentAttachmentsInTransaction(sqlite, config.sourceType, documentId);
     sqlite.prepare(`DELETE FROM ${config.table} WHERE id = ?`).run(documentId);
+    logStockDocument(config, businessId, userId, sqlite, documentId, row.number, "deleted", "Deleted draft");
     return files;
   }).immediate();
   removeStoredFiles(paths.attachments, filesToRemove);

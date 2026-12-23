@@ -12,6 +12,13 @@ export const taxCodeInputSchema = z.object({
   isActive: z.boolean().default(true),
   /** PINT AE exemption reason (DL8.46.x); only kept for exempt codes. */
   exemptionReasonCode: z.union([z.literal(""), z.enum(EXEMPTION_REASON_CODE_VALUES)]).optional().default(""),
+  /** A zero-rated sales code for exports: a sale with it is an export on its e-invoice. Only kept for zero-rated sales codes. */
+  isExport: z.boolean().optional().default(false),
 });
+
+/** The export tick applies to a zero-rated code used for sales. */
+export function isExportTaxCode(data: { vatCategory: string; direction?: string; isExport?: boolean }) {
+  return Boolean(data.isExport) && data.vatCategory === "zero_rated" && data.direction !== "purchases";
+}
 
 export type TaxCodeInput = z.input<typeof taxCodeInputSchema>;

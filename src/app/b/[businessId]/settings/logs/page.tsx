@@ -7,7 +7,10 @@ import { requireModule } from "@/core/permissions/require-module";
 import { getBusinessPaths, SYSTEM_DB_PATH } from "@/core/db/paths";
 import { openBusinessDatabase } from "@/core/db/business";
 import { getSystemSqlite } from "@/core/db/system";
-import { listLogs, listLogUsers, type LogFilters } from "@/core/logging/log-query";
+import { errorLogFilters, listLogs, listLogUsers } from "@/core/logging/log-query";
+import { loadLogListParams } from "@/lib/list-query-params";
+import { listPreferences } from "@/modules/preferences/preference-service";
+import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 import { SystemHealthClient, type SystemHealthData } from "./system-health-client";
 
 export const metadata = { title: "Error log" };
@@ -95,19 +98,10 @@ export default async function ErrorLogPage({
   const isSuperAdmin = Boolean(user.isSuperAdmin);
   if (access.membership.role !== "administrator" && !isSuperAdmin) notFound();
 
-  const sp = await searchParams;
-  const text = (key: string) => (typeof sp[key] === "string" ? (sp[key] as string) : undefined);
-  const level = text("level");
-  const rows = listLogs({
-    businessId,
-    userId: text("user"),
-    level: level === "warn" || level === "all" ? (level as LogFilters["level"]) : "error",
-    search: text("q"),
-    redacted: true,
-  });
+  const { rows, ...pagination } = listLogs({ ...errorLogFilters(await loadLogListParams(searchParams)), businessId, redacted: true });
 
   const tabs: SettingsTab[] = [
-    { value: "log", label: "Error log", content: <ErrorLogTable rows={rows} users={listLogUsers(businessId)} /> },
+    { value: "log", label: "Error log", content: <ErrorLogTable businessId={businessId} serverSnapshot={decodeColumnSnapshots(listPreferences(businessId, user.id))["error-log"]} rows={rows} pagination={pagination} users={listLogUsers(businessId)} /> },
   ];
   if (isSuperAdmin) {
     tabs.push({
@@ -118,7 +112,7 @@ export default async function ErrorLogPage({
   }
 
   return (
-    <SettingsShell businessId={businessId} title="Error log">
+    <SettingsShell businessId={businessId} title="Error log" maxWidth="max-w-7xl">
       <SettingsTabs ariaLabel="Error log sections" tabs={tabs} />
     </SettingsShell>
   );

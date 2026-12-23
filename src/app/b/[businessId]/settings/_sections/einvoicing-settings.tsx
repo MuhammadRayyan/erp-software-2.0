@@ -28,6 +28,7 @@ export function EInvoicingSettingsSection({ businessId, userId }: { businessId: 
         defaultPaymentMeansCode: settings.defaultPaymentMeansCode ?? "",
         defaultPaymentBankAccountId: settings.defaultPaymentBankAccountId ?? "",
         endpointIdentifier: settings.endpointIdentifier ?? "",
+        sellerTin: settings.sellerTin ?? "",
       }}
       seller={overview.seller}
       vatRegistered={overview.vatRegistered}

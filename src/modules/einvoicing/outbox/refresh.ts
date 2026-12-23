@@ -5,6 +5,7 @@ import { kickBackgroundRunner } from "@/core/jobs/runner";
 import type { EInvoiceSourceType } from "@/modules/einvoicing/mapping/build-canonical";
 import { eInvoicingActive, readEInvoiceSettings } from "@/modules/einvoicing/settings-service";
 import { recordEInvoiceAtPosting, SYSTEM_ACTOR } from "./document-service";
+import { statusSql } from "@/modules/einvoicing/domain/status";
 import { queueRefresh } from "./queue-refresh";
 
 /** How long one pass may take before the rest waits for the next one (it blocks other requests). */
@@ -19,7 +20,7 @@ export function checkEInvoicesAgain(businessId: string, userId: string) {
   try {
     const { sqlite } = getBusinessDb(businessId, userId);
     if (!eInvoicingActive(readEInvoiceSettings(sqlite))) return;
-    if (!sqlite.prepare("SELECT 1 FROM einvoice_documents WHERE status = 'NeedsData' LIMIT 1").get()) return;
+    if (!sqlite.prepare(`SELECT 1 FROM einvoice_documents d WHERE d.status = 'NeedsData' OR ${statusSql("d").unsupported} LIMIT 1`).get()) return;
     queueRefresh(sqlite);
     kickBackgroundRunner(businessId);
   } catch (error) {
@@ -28,8 +29,9 @@ export function checkEInvoicesAgain(businessId: string, userId: string) {
 }
 
 /**
- * Checks the e-invoices that wait for details again, and follows the start
- * date: posted documents dated from it on that have no e-invoice are listed
+ * Checks the e-invoices that wait for details again, and those this app could
+ * not make ("Can't be made here": a later release may be able to), and follows
+ * the start date: posted documents dated from it on that have no e-invoice are listed
  * (Ready or Needs details), those dated before it need none. Never sends, and
  * leaves alone what may already be at the provider (an attempt was made).
  *
@@ -49,7 +51,8 @@ export function handleRefreshJob(sqlite: Database.Database, businessId: string, 
     WHERE key > @after AND (
       d.status = 'NeedsData'
       OR (d.id IS NULL AND @start IS NOT NULL AND s.date >= @start)
-      OR (d.status = 'NotApplicable' AND d.not_applicable_reason LIKE 'Dated before %' AND (@start IS NULL OR s.date >= @start))
+      OR ${statusSql("d").unsupported}
+      OR (d.status = 'NotApplicable' AND d.not_applicable_code = 'before_start' AND (@start IS NULL OR s.date >= @start))
       OR (d.status = 'Ready' AND s.date < @start AND d.attempt_count = 0 AND NOT EXISTS (SELECT 1 FROM einvoice_submissions e WHERE e.document_id = d.id))
     )
     ORDER BY key

@@ -173,14 +173,16 @@ body {
   font-family: var(--font-base, var(--font-inter));
   font-size: 0.875rem;
   text-rendering: optimizeLegibility;
+  /* Every digit as wide as the next, so amounts line up and do not shift while they change. Inherited by inputs. */
+  font-variant-numeric: tabular-nums;
 }
+h1, h2 { font-variant-numeric: normal; }
 
 button, input, select, textarea { font: inherit; }
 button, a { -webkit-tap-highlight-color: transparent; }
 
 ::selection { background: color-mix(in srgb, var(--primary) 25%, transparent); }
 
-.money, .tabular { font-variant-numeric: tabular-nums; }
 
 .field-error {
   margin-top: 4px;
@@ -271,7 +273,6 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .data-table th.col-numeric,
 .data-table td.col-numeric,
 .col-numeric {
-  font-variant-numeric: tabular-nums;
   text-align: right;
 }
 .data-table th.col-wrap,
@@ -404,6 +405,23 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .erp-overlay-animate[data-state="closed"] { animation: erp-fade-out 100ms ease-in forwards; }
 .erp-dialog-animate[data-state="closed"] { animation: erp-dialog-out 100ms ease-in forwards; }
 .erp-sheet-animate[data-state="closed"] { animation: erp-sheet-out 140ms ease-in forwards; }
+
+/* Dragging a row into place (useDragReorder): the row under the pointer lifts, the others
+   slide out of its way, and it settles when let go. Moving rows (SmoothOrder) are
+   opaque, so two that cross stay readable. */
+[data-reordering] > [data-reorder-id] { transition: transform 180ms cubic-bezier(0.2, 0, 0.38, 0.9); }
+[data-reordering] > [data-dragging] { transition: none; }
+[data-dragging] {
+  position: relative;
+  z-index: 5;
+  scale: 1.012;
+  border-radius: 6px;
+  background: var(--surface-raised);
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.08), 0 8px 24px rgb(15 23 42 / 0.16);
+}
+.dark [data-dragging] { box-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px rgb(0 0 0 / 0.5); }
+[data-dragging] > td, .data-table tr[data-moving] > td { background: var(--surface-raised); }
+html[data-grabbing], html[data-grabbing] * { cursor: grabbing !important; user-select: none; }
 
 /* Tooltips: quick fade-and-settle in, near-instant out. */
 @keyframes erp-tooltip-in {

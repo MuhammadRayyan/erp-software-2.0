@@ -34,6 +34,7 @@ const goodsReceiptTable: StockDocumentTableConfig<GoodsReceiptRow> = {
 export function GoodsReceiptTable(props: {
   businessId: string;
   rows: GoodsReceiptRow[];
+  usesLocations: boolean;
   serverSnapshot?: ColumnVisibility;
 }) {
   return <StockDocumentTable config={goodsReceiptTable} {...props} />;

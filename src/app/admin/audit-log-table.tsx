@@ -1,16 +1,14 @@
 "use client";
 
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { ListToolbar, ToolbarSelect } from "@/components/list-toolbar";
-import { ListPagination, type PaginationInfo } from "@/components/list-pagination";
-import { ListTableCard } from "@/components/ui/data-table";
-import { EmptyState } from "@/components/empty-state";
+import { LogList } from "@/components/log-list";
+import type { PaginationInfo } from "@/components/list-pagination";
 import { Badge } from "@/components/ui/badge";
 import { formatDate, formatDateTime } from "@/core/format";
 import { AUDIT_ACTIONS, type AuditEventRow } from "@/core/admin/audit-actions";
 import { ACCOUNT_TYPE_LABELS, planOf } from "@/core/admin/plans";
 import { ACCOUNT_FEATURES, type AccountFeatureDefinition } from "@/core/permissions/account-features";
 import { getModuleDefinition } from "@/core/permissions/module-access";
+import type { CsvColumn } from "@/lib/export-csv";
 
 const ACTION_GROUPS = [
   { value: "business.", label: "Businesses" },
@@ -22,7 +20,6 @@ const ACTION_GROUPS = [
 ];
 
 const ACTION_OPTIONS = [
-  { value: "", label: "All actions" },
   ...ACTION_GROUPS.map((group) => ({ value: group.value, label: `All: ${group.label.toLowerCase()}`, group: group.label })),
   ...Object.entries(AUDIT_ACTIONS).map(([value, label]) => ({
     value,
@@ -113,6 +110,40 @@ function describe(row: AuditEventRow): string | null {
   }
 }
 
+const byWhom = (row: AuditEventRow) => (row.actorUserId ? row.actorName ?? "Deleted user" : "System");
+
+const COLUMNS = (() => {
+  type Cell = { row: { original: AuditEventRow } };
+  return [
+    { accessorKey: "at", header: "Time", enableHiding: false, meta: { className: "whitespace-nowrap text-muted-foreground" }, cell: ({ row: { original: row } }: Cell) => formatDateTime(row.at) },
+    { accessorKey: "actionLabel", header: "Action" },
+    { id: "details", header: "Details", accessorFn: describe, enableSorting: false, meta: { wrap: true, className: "w-[32%]" }, cell: ({ row: { original: row } }: Cell) => describe(row) ?? <span className="text-muted-foreground">—</span> },
+    {
+      accessorKey: "actorName",
+      header: "By",
+      cell: ({ row: { original: row } }: Cell) => (
+        <span title={row.actorEmail ?? undefined} className="inline-flex items-center gap-1.5">
+          {byWhom(row)}
+          {row.actorKind === "platform_admin" ? <Badge tone="info">Platform admin</Badge> : null}
+        </span>
+      ),
+    },
+    { accessorKey: "actorEmail", header: "Email", meta: { defaultHidden: true, className: "text-muted-foreground" }, cell: ({ row: { original: row } }: Cell) => row.actorEmail ?? "—" },
+    { accessorKey: "businessName", header: "Business", cell: ({ row: { original: row } }: Cell) => row.businessName ?? <span className="text-muted-foreground">—</span> },
+    { accessorKey: "ip", header: "IP address", enableSorting: false, meta: { defaultHidden: true, className: "text-muted-foreground" }, cell: ({ row: { original: row } }: Cell) => row.ip ?? "—" },
+  ];
+})();
+
+const CSV: CsvColumn<AuditEventRow>[] = [
+  { header: "Time", accessorFn: (row) => formatDateTime(row.at) },
+  { header: "Action", accessorKey: "actionLabel" },
+  { header: "Details", accessorFn: (row) => describe(row) ?? "" },
+  { header: "By", accessorFn: byWhom },
+  { header: "Email", accessorFn: (row) => row.actorEmail ?? "" },
+  { header: "Business", accessorFn: (row) => row.businessName ?? "" },
+  { header: "IP address", accessorFn: (row) => row.ip ?? "" },
+];
+
 export function AuditLogTable({
   rows,
   pagination,
@@ -124,85 +155,20 @@ export function AuditLogTable({
   businesses: { id: string; name: string }[];
   actors: { id: string; name: string; email: string | null }[];
 }) {
-  const router = useRouter();
-  const pathname = usePathname() ?? "/admin/audit";
-  const searchParams = useSearchParams();
-  const business = searchParams.get("business") ?? "";
-  const actor = searchParams.get("actor") ?? "";
-  const action = searchParams.get("action") ?? "";
-  const filtered = Boolean(business || actor || action);
-
-  const setParam = (key: string, value: string) => {
-    const params = new URLSearchParams(searchParams.toString());
-    if (value) params.set(key, value);
-    else params.delete(key);
-    params.delete("page");
-    const query = params.toString();
-    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
-  };
-
   return (
-    <div>
-      <ListToolbar>
-        <ToolbarSelect
-          value={business}
-          onChange={(value) => setParam("business", value)}
-          ariaLabel="Business"
-          options={[{ value: "", label: "All businesses" }, ...businesses.map((b) => ({ value: b.id, label: b.name }))]}
-        />
-        <ToolbarSelect
-          value={actor}
-          onChange={(value) => setParam("actor", value)}
-          ariaLabel="Person"
-          options={[{ value: "", label: "Everyone" }, ...actors.map((a) => ({ value: a.id, label: a.name || a.email || a.id }))]}
-        />
-        <ToolbarSelect value={action} onChange={(value) => setParam("action", value)} ariaLabel="Action" options={ACTION_OPTIONS} />
-      </ListToolbar>
-      {rows.length === 0 ? (
-        <EmptyState title={filtered ? "No events match these filters" : "No events yet"} />
-      ) : (
-        <ListTableCard>
-          <div className="overflow-x-auto">
-            <table className="data-table min-w-table-xl">
-              <thead>
-                <tr>
-                  <th className="w-44">Time</th>
-                  <th className="w-56">Action</th>
-                  <th>Details</th>
-                  <th className="w-52">By</th>
-                  <th className="w-48">Business</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr key={row.id}>
-                    <td className="whitespace-nowrap text-muted-foreground tabular-nums">{formatDateTime(row.at)}</td>
-                    <td className="col-wrap py-2 text-foreground">{row.actionLabel}</td>
-                    <td className="col-wrap py-2 text-muted-foreground">{describe(row) ?? "—"}</td>
-                    <td className="col-wrap py-2">
-                      {row.actorUserId ? (
-                        <>
-                          <p className="flex flex-wrap items-center gap-1.5 text-foreground">
-                            {row.actorName ?? "Deleted user"}
-                            {row.actorKind === "platform_admin" ? <Badge tone="info">Platform admin</Badge> : null}
-                          </p>
-                          <p className="text-xs text-muted-foreground">{row.actorEmail}</p>
-                        </>
-                      ) : (
-                        <span className="text-muted-foreground">System</span>
-                      )}
-                    </td>
-                    <td className="col-wrap text-muted-foreground">{row.businessName ?? "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </ListTableCard>
-      )}
-      {pagination.total > 0 ? (
-        <ListPagination pathname={pathname} searchParams={new URLSearchParams(searchParams.toString())} info={pagination} className="mt-3" />
-      ) : null}
-    </div>
+    <LogList
+      storageKey="admin-audit-log"
+      rows={rows}
+      pagination={pagination}
+      columns={COLUMNS}
+      noun="events"
+      empty="No events yet"
+      filters={[
+        { key: "business", label: "Business", all: "All businesses", options: businesses.map((business) => ({ value: business.id, label: business.name })) },
+        { key: "user", label: "Person", all: "Everyone", options: actors.map((actor) => ({ value: actor.id, label: actor.name || actor.email || actor.id })) },
+        { key: "action", label: "Action", all: "All actions", options: ACTION_OPTIONS },
+      ]}
+      csv={CSV}
+    />
   );
 }

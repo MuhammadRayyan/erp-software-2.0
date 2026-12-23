@@ -9,7 +9,7 @@ import { bankAccountFormSchema } from "./bank-account-input";
 import { saveBankAccount, setBankAccountsActive } from "./bank-account-service";
 import type { BatchActionResult } from "@/modules/shared/batch";
 import { bankTransactionInputSchema } from "./bank-transaction-input";
-import { saveBankTransaction, voidBankTransaction } from "./bank-transaction-service";
+import { deleteDraftBankTransaction, saveBankTransaction, voidBankTransaction } from "./bank-transaction-service";
 import { bankTransferInputSchema } from "./bank-transfer-input";
 import { createBankTransfer, voidBankTransfer } from "./bank-transfer-service";
 import { csvMappingSchema } from "./csv-import";
@@ -73,6 +73,15 @@ export async function voidBankTransactionAction(businessId: string, transactionI
     revalidatePath(`/b/${businessId}/banking`);
     return {};
   } catch (error) { return { error: actionErrorMessage(error, "The bank transaction could not be voided.") }; }
+}
+
+export async function deleteDraftBankTransactionAction(businessId: string, transactionId: string) {
+  try {
+    const { user } = await requirePermission(businessId, "banking", "delete");
+    deleteDraftBankTransaction(businessId, user.id, transactionId);
+    revalidatePath(`/b/${businessId}/banking`, "layout");
+    return {};
+  } catch (error) { return { error: actionErrorMessage(error, "The draft could not be deleted.") }; }
 }
 
 export async function createBankTransferAction(businessId: string, input: unknown): Promise<BankingActionResult> {

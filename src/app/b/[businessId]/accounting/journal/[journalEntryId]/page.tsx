@@ -46,7 +46,7 @@ export default async function JournalEntryPage({ params, searchParams }: { param
         </PageHeader>
         <div className="space-y-5">
           {journal.document_status === "void" ? (
-            <DocumentJournalEntries businessId={businessId} userId={user.id} currency={currency} sources={[{ type: "manual_journal", id: journal.id }]} />
+            <DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "manual_journal", id: journal.id }]} />
           ) : (
             <section className="data-panel overflow-x-auto">
               <JournalLinesTable businessId={businessId} currency={currency} lines={lines.map((line) => ({ ...line, name: line.account_name }))} />

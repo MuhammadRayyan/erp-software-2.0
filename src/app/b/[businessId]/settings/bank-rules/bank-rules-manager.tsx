@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { CircleCheck, CircleSlash, Filter, Plus, Sparkles, Wand2 } from "lucide-react";
 import { toast } from "@/lib/toast";
@@ -14,8 +14,7 @@ import { CheckboxField } from "@/components/ui/checkbox-field";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { ListRowActions } from "@/components/list-row-actions";
 import { EmptyState } from "@/components/empty-state";
-import { SearchInput } from "@/components/list-toolbar";
-import { useColumns, type PlainColumn } from "@/components/columns-dropdown";
+import { SimpleList, type SimpleListFilter } from "@/components/simple-list";
 import { StatusBadge } from "@/components/status-badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -23,8 +22,6 @@ import { Select } from "@/components/ui/select";
 import type { BankRule, BankRuleDirection, BankRuleMatchField, BankRuleMatchType } from "@/modules/banking/bank-rule-service";
 import { deleteBankRuleAction, saveBankRuleAction, toggleBankRuleActiveAction } from "@/modules/banking/actions";
 import { Callout } from "@/components/ui/callout";
-import { isRowOpenClick } from "@/components/ui/data-table";
-import { cn } from "@/lib/cn";
 
 type AccountOption = { id: string; name: string; type: string };
 type TaxCodeOption = { id: string; name: string; rateBasisPoints: number };
@@ -46,6 +43,24 @@ const MATCH_TYPE_OPTIONS = [
   { value: "starts_with", label: "Starts with" },
 ];
 
+const directionLabel = (rule: BankRule) => DIRECTION_OPTIONS.find((option) => option.value === rule.direction)?.label ?? rule.direction;
+const matchLabel = (rule: BankRule) =>
+  `${MATCH_FIELD_OPTIONS.find((option) => option.value === rule.match_field)?.label ?? rule.match_field} ${(MATCH_TYPE_OPTIONS.find((option) => option.value === rule.match_type)?.label ?? rule.match_type).toLowerCase()}`;
+const ruleSearchText = (rule: BankRule) => [rule.name, rule.match_text, rule.target_account_name, rule.bank_account_name].filter(Boolean).join(" ");
+const RULE_FILTERS: SimpleListFilter<BankRule>[] = [
+  { key: "direction", label: "Type", all: "Money in and out", options: DIRECTION_OPTIONS, matches: (rule, value) => rule.direction === value },
+  { key: "status", label: "Status", all: "All statuses", options: [{ value: "active", label: "Active" }, { value: "inactive", label: "Inactive" }], matches: (rule, value) => Boolean(rule.is_active) === (value === "active") },
+];
+const RULE_CSV = [
+  { header: "Rule name", accessorKey: "name" },
+  { header: "Type", accessorFn: directionLabel },
+  { header: "Match", accessorFn: (rule: BankRule) => `${matchLabel(rule)} "${rule.match_text}"` },
+  { header: "Account", accessorFn: (rule: BankRule) => rule.target_account_name ?? "" },
+  { header: "Tax code", accessorFn: (rule: BankRule) => rule.target_tax_code_name ?? "" },
+  { header: "Bank account", accessorFn: (rule: BankRule) => rule.bank_account_name ?? "" },
+  { header: "Status", accessorFn: (rule: BankRule) => (rule.is_active ? "Active" : "Inactive") },
+];
+
 export function BankRulesManager({
   businessId,
   rules,
@@ -63,7 +78,6 @@ export function BankRulesManager({
   const searchParams = useSearchParams();
   const canEdit = useActionPermission("edit");
 
-  const [search, setSearch] = useState("");
   const [modalOpen, setModalOpen] = useState(canEdit && searchParams.get("create") === "1");
   const [editingRule, setEditingRule] = useState<BankRule | null>(null);
 
@@ -189,165 +203,90 @@ export function BankRulesManager({
     });
   }
 
-  const filteredRules = useMemo(() => {
-    if (!search.trim()) return rules;
-    const q = search.toLowerCase().trim();
-    return rules.filter(
-      (r) =>
-        r.name.toLowerCase().includes(q) ||
-        r.match_text.toLowerCase().includes(q) ||
-        (r.target_account_name && r.target_account_name.toLowerCase().includes(q)) ||
-        (r.bank_account_name && r.bank_account_name.toLowerCase().includes(q)),
-    );
-  }, [rules, search]);
-
-  const columns = useMemo<PlainColumn<BankRule>[]>(
-    () => [
-      {
-        id: "name",
-        header: "Rule name",
-        enableHiding: false,
-        className: "font-medium",
-        cell: (rule) => (
-          <>
-            <div className="flex items-center gap-1.5">
-              <Sparkles className="size-3.5 text-primary shrink-0" />
-              <span>{rule.name}</span>
-            </div>
-            {rule.auto_description && (
-              <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">
-                Description: &ldquo;{rule.auto_description}&rdquo;
-              </p>
-            )}
-          </>
-        ),
-      },
-      {
-        id: "direction",
-        header: "Type",
-        cell: (rule) => (
-          <Badge tone={rule.direction === "money_in" ? "success" : rule.direction === "money_out" ? "warning" : "neutral"}>
-            {rule.direction === "money_in" ? "Money in" : rule.direction === "money_out" ? "Money out" : "Both"}
-          </Badge>
-        ),
-      },
-      {
-        id: "match",
-        header: "Match",
-        cell: (rule) => (
-          <>
-            <span className="font-medium text-muted-foreground">
-              {MATCH_FIELD_OPTIONS.find((option) => option.value === rule.match_field)?.label ?? rule.match_field}
-            </span>{" "}
-            <span className="text-muted-foreground">
-              {(MATCH_TYPE_OPTIONS.find((option) => option.value === rule.match_type)?.label ?? rule.match_type).toLowerCase()}
-            </span>{" "}
-            <code className="rounded border border-border bg-surface-muted px-1.5 py-0.5 font-mono text-xs text-foreground">
-              &ldquo;{rule.match_text}&rdquo;
-            </code>
-          </>
-        ),
-      },
-      { id: "account", header: "Account", cell: (rule) => rule.target_account_name || "—" },
-      { id: "taxCode", header: "Tax code", className: "text-muted-foreground", cell: (rule) => rule.target_tax_code_name || "No VAT (0%)" },
-      {
-        id: "bankAccount",
-        header: "Bank account",
-        className: "text-muted-foreground",
-        cell: (rule) =>
-          rule.bank_account_name ? (
-            <span className="text-foreground">{rule.bank_account_name}</span>
-          ) : (
-            <span>All accounts</span>
-          ),
-      },
-      { id: "status", header: "Status", cell: (rule) => <StatusBadge status={rule.is_active ? "active" : "inactive"} /> },
-    ],
-    [],
-  );
-  const { dropdown, shownColumns } = useColumns({ storageKey: "bank-rules", businessId, columns });
+  // The menu's actions are the component's own functions, so the columns are made on each draw.
+  type Cell = { row: { original: BankRule } };
+  const columns = [
+    {
+      accessorKey: "name",
+      header: "Rule name",
+      enableHiding: false,
+      cell: ({ row: { original: rule } }: Cell) => (
+        <div className="py-1.5 font-medium">
+          <div className="flex items-center gap-1.5">
+            <Sparkles className="size-3.5 shrink-0 text-primary" />
+            <span>{rule.name}</span>
+          </div>
+          {rule.auto_description && <p className="mt-0.5 line-clamp-1 text-xs font-normal text-muted-foreground">Description: &ldquo;{rule.auto_description}&rdquo;</p>}
+        </div>
+      ),
+    },
+    { id: "direction", accessorFn: directionLabel, header: "Type", cell: ({ row: { original: rule } }: Cell) => <Badge tone={rule.direction === "money_in" ? "success" : rule.direction === "money_out" ? "warning" : "neutral"}>{directionLabel(rule)}</Badge> },
+    {
+      id: "match",
+      accessorFn: (rule: BankRule) => rule.match_text,
+      header: "Match",
+      cell: ({ row: { original: rule } }: Cell) => (
+        <>
+          <span className="text-muted-foreground">{matchLabel(rule)}</span>{" "}
+          <code className="rounded border border-border bg-surface-muted px-1.5 py-0.5 font-mono text-xs text-foreground">&ldquo;{rule.match_text}&rdquo;</code>
+        </>
+      ),
+    },
+    { id: "account", accessorFn: (rule: BankRule) => rule.target_account_name || "—", header: "Account" },
+    { id: "taxCode", accessorFn: (rule: BankRule) => rule.target_tax_code_name || "No VAT (0%)", header: "Tax code" },
+    { id: "bankAccount", accessorFn: (rule: BankRule) => rule.bank_account_name || "All accounts", header: "Bank account" },
+    { id: "status", accessorFn: (rule: BankRule) => (rule.is_active ? "Active" : "Inactive"), header: "Status", cell: ({ row: { original: rule } }: Cell) => <StatusBadge status={rule.is_active ? "active" : "inactive"} /> },
+    {
+      id: "actions",
+      header: () => <span className="sr-only">Actions</span>,
+      enableSorting: false,
+      enableHiding: false,
+      meta: { className: "w-24 text-right" },
+      cell: ({ row: { original: rule } }: Cell) => (
+        <ListRowActions
+          name={rule.name}
+          onEdit={() => openEditModal(rule)}
+          onDelete={() => handleDelete(rule.id)}
+          menu={
+            canEdit ? (
+              <DropdownMenuItem disabled={pending} onSelect={() => handleToggle(rule.id, rule.is_active)}>
+                {rule.is_active ? (
+                  <><CircleSlash className="size-4 text-muted-foreground" /> Deactivate</>
+                ) : (
+                  <><CircleCheck className="size-4 text-muted-foreground" /> Activate</>
+                )}
+              </DropdownMenuItem>
+            ) : null
+          }
+        />
+      ),
+    },
+  ];
+  const newRule = <Button permission="edit" onClick={openCreateModal}><Plus className="size-4" /> New bank rule</Button>;
 
   return (
     <div className="space-y-4">
-      {/* Action Header & Filter */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-        <SearchInput value={search} onChange={setSearch} placeholder="Search bank rules…" />
-
-        <div className="flex shrink-0 items-center gap-1.5">
-          {dropdown}
-          <Button permission="edit" size="sm" onClick={openCreateModal} className="shrink-0 shadow-xs">
-            <Plus className="size-4" /> New bank rule
-          </Button>
-        </div>
-      </div>
-
-      {/* Rules Table / Cards */}
-      {filteredRules.length === 0 ? (
+      {rules.length === 0 ? (
         <EmptyState
           icon={<Wand2 className="mx-auto mb-3 size-7 text-muted-foreground" />}
-          title={search ? "No bank rules match your search" : "No bank rules yet"}
-          description={
-            search
-              ? undefined
-              : "Rules put repeating bank lines, like utility bills or bank charges, in the right account."
-          }
-          action={
-            search ? undefined : (
-              <Button permission="edit" size="sm" onClick={openCreateModal}>
-                <Plus className="size-4" /> New bank rule
-              </Button>
-            )
-          }
+          title="No bank rules yet"
+          description="Rules put repeating bank lines, like utility bills or bank charges, in the right account."
+          action={newRule}
         />
       ) : (
-        <div className="data-panel">
-          <table className="data-table min-w-table-xl">
-            <thead>
-              <tr>
-                {shownColumns.map((column) => (
-                  <th key={column.id}>{column.header}</th>
-                ))}
-                <th className="w-24"><span className="sr-only">Actions</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredRules.map((rule) => {
-                return (
-                  <tr
-                    key={rule.id}
-                    className={cn(canEdit && "cursor-pointer", !rule.is_active && "opacity-60")}
-                    onClick={canEdit ? (event) => { if (isRowOpenClick(event)) openEditModal(rule); } : undefined}
-                  >
-                    {shownColumns.map((column) => (
-                      <td key={column.id} className={column.className}>
-                        {column.cell(rule)}
-                      </td>
-                    ))}
-
-                    <td className="text-right">
-                      <ListRowActions
-                        name={rule.name}
-                        onEdit={() => openEditModal(rule)}
-                        onDelete={() => handleDelete(rule.id)}
-                        menu={
-                          canEdit ? (
-                            <DropdownMenuItem disabled={pending} onSelect={() => handleToggle(rule.id, rule.is_active)}>
-                              {rule.is_active ? (
-                                <><CircleSlash className="size-4 text-muted-foreground" /> Deactivate</>
-                              ) : (
-                                <><CircleCheck className="size-4 text-muted-foreground" /> Activate</>
-                              )}
-                            </DropdownMenuItem>
-                          ) : null
-                        }
-                      />
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <SimpleList
+          storageKey="bank-rules"
+          businessId={businessId}
+          rows={rules}
+          columns={columns}
+          noun="bank rules"
+          searchText={ruleSearchText}
+          filters={RULE_FILTERS}
+          csv={RULE_CSV}
+          onRowClick={canEdit ? openEditModal : undefined}
+          minWidth="min-w-table-xl"
+          actions={newRule}
+        />
       )}
 
       {/* Create / Edit Rule Modal */}

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { requireModule } from "@/core/permissions/require-module";
 import { listGoodsReceipts } from "@/modules/inventory/goods-receipt-service";
 import { GoodsReceiptTable, type GoodsReceiptRow } from "@/modules/inventory/goods-receipt-table";
+import { usesInventoryLocations } from "@/modules/inventory/inventory-location-service";
 import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 import { LiveRefresh } from "@/components/live-refresh";
@@ -40,6 +41,7 @@ export default async function GoodsReceiptsPage({
         <GoodsReceiptTable
           businessId={businessId}
           rows={rows}
+          usesLocations={usesInventoryLocations(businessId, user.id)}
           serverSnapshot={columnSnapshots["goods-receipts"]}
         />
       ) : (
@@ -48,7 +50,7 @@ export default async function GoodsReceiptsPage({
           description="Record a supplier receipt from a purchase order or directly."
           action={
             <Button permission="create" asChild>
-              <Link href={`/b/${businessId}/purchases/goods-receipts/new`}>Create goods receipt</Link>
+              <Link href={`/b/${businessId}/purchases/goods-receipts/new`}>New goods receipt</Link>
             </Button>
           }
         />

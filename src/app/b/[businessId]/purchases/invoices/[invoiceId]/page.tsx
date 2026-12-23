@@ -127,7 +127,7 @@ export default async function PurchaseInvoiceViewPage({
             </Link>
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
-            Supplier invoice no.: {invoice.supplierInvoiceNumber} · Invoice date: {formatDate(invoice.invoiceDate)} · Due: {formatDate(invoice.dueDate)}
+            Supplier invoice no.: {invoice.supplierInvoiceNumber || "—"} · Invoice date: {formatDate(invoice.invoiceDate)} · Due: {formatDate(invoice.dueDate)}
             {sourceBill && (
               <> · <Link href={`/b/${businessId}/purchases/invoices/${invoiceId}?tab=attachments`} className="text-primary hover:underline">Uploaded bill</Link></>
             )}
@@ -167,7 +167,7 @@ export default async function PurchaseInvoiceViewPage({
           totalMinor={invoice.totalMinor}
           journalEntryId={record.journal?.id ?? null}
           reversalJournalEntryId={record.reversalJournal?.id ?? null}
-          hasGoodsReceipts={record.goodsReceipts.length > 0}
+          deliveryLocked={record.deliveryLock !== null}
         />
       </PageHeader>
       <div className="mb-5">
@@ -227,7 +227,7 @@ export default async function PurchaseInvoiceViewPage({
             currency={currency}
           />
           <LinkedProformas businessId={businessId} side="purchases" rows={proformas} />
-          <DocumentJournalEntries businessId={businessId} userId={user.id} currency={access.business.currency} sources={[{ type: "purchase_invoice", id: invoiceId }]} />
+          <DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "purchase_invoice", id: invoiceId }]} />
         </DocumentDetails>
       </DocumentViewLayout>
     </div>

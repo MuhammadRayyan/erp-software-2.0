@@ -34,6 +34,7 @@ type Item = {
 };
 
 type Location = { id: string; code: string; name: string };
+type Account = { id: string; name: string };
 type Project = { id: string; code: string; name: string };
 
 const REASON_OPTIONS = [
@@ -49,6 +50,9 @@ export function StockAdjustmentForm({
   status = "draft",
   items,
   locations,
+  usesLocations,
+  accounts,
+  defaultAccountId,
   projects,
   initial,
 }: {
@@ -57,6 +61,12 @@ export function StockAdjustmentForm({
   status?: InventoryDocumentStatus;
   items: Item[];
   locations: Location[];
+  /** False while the business has only one location: the field is not shown and the server fills it in. */
+  usesLocations: boolean;
+  /** Expense and cost of sales accounts. */
+  accounts: Account[];
+  /** The business's inventory adjustment account, used while none is chosen. */
+  defaultAccountId: string;
   projects: Project[];
   initial: StockAdjustmentInput;
 }) {
@@ -75,13 +85,14 @@ export function StockAdjustmentForm({
   } = form;
   useUnsavedChanges(isDirty && !isSubmitSuccessful);
   const reason = useWatch({ control, name: "reason" });
+  const defaultAccountName = accounts.find((account) => account.id === defaultAccountId)?.name ?? "Default account";
 
   async function save(values: StockAdjustmentInput, intent: "draft" | "post") {
     setServerError("");
     const result = await saveStockAdjustmentAction(
       businessId,
       adjustmentId ?? null,
-      values,
+      usesLocations ? values : { ...values, locationId: "" },
       intent,
     );
     if (result.fieldErrors) {
@@ -107,8 +118,8 @@ export function StockAdjustmentForm({
             <Input id="date" type="date" {...register("date")} {...fieldErrorProps("date", errors.date)} />
             <FieldError name="date" message={errors.date?.message} />
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="locationId" required>Location</Label>
+          {usesLocations && <div className="space-y-1.5">
+            <Label htmlFor="locationId">Location</Label>
             <Controller
               control={control}
               name="locationId"
@@ -129,7 +140,7 @@ export function StockAdjustmentForm({
               )}
             />
             <FieldError name="locationId" message={errors.locationId?.message} />
-          </div>
+          </div>}
           <div className="space-y-1.5">
             <Label htmlFor="itemId" required>Inventory item</Label>
             <Controller
@@ -178,9 +189,7 @@ export function StockAdjustmentForm({
               ariaDescribedBy={errors.reason ? fieldErrorId("reason") : undefined}
               options={REASON_OPTIONS}
               onValueChange={(value) => {
-                if (value !== "Opening Balance") {
-                  setValue("unitCost", "");
-                }
+                setValue(value === "Opening Balance" ? "accountId" : "unitCost", "");
               }}
             />
             <FieldError name="reason" message={errors.reason?.message} />
@@ -194,6 +203,28 @@ export function StockAdjustmentForm({
                 Required for opening balance. Normal adjustments use current average cost.
               </p>
             </div>
+          )}
+          {reason !== "Opening Balance" && (
+            <FormRevealField className="col-span-full" control={control} setValue={setValue} names={["accountId"]} label="Account" contentClassName={FIELD_WIDTH.md}>
+              <Controller
+                control={control}
+                name="accountId"
+                render={({ field }) => (
+                  <Combobox ref={field.ref}
+                    id="accountId"
+                    ariaLabel="Account"
+                    options={accounts.map((account) => ({ value: account.id, label: account.name }))}
+                    value={field.value ?? ""}
+                    onValueChange={field.onChange}
+                    allowClear
+                    clearLabel={defaultAccountName}
+                    placeholder={defaultAccountName}
+                    searchPlaceholder="Search accounts…"
+                    emptyText="No accounts found."
+                  />
+                )}
+              />
+            </FormRevealField>
           )}
           <FormRevealField className="col-span-full" control={control} setValue={setValue} names={["projectId"]} label="Project" contentClassName={FIELD_WIDTH.md}>
             <Controller

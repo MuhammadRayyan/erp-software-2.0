@@ -22,6 +22,7 @@ import { DocumentApprovalBanner } from "@/components/approvals/document-approval
 import { NoticeToast } from "@/components/notice-toast";
 import { getCreditPanelData } from "@/modules/settlement/party-credit-service";
 import { PartyCreditPanel } from "@/modules/settlement/party-credit-panel";
+import { getSettlementEmailDefaults } from "@/modules/settlement/settlement-email";
 
 export default async function ReceiptViewPage({
   params,
@@ -93,6 +94,17 @@ export default async function ReceiptViewPage({
     receiptId
   );
 
+  const emailDefaults = getSettlementEmailDefaults(businessId, user.id, access.business.name, "receipt", {
+    number,
+    date: String(receipt.date),
+    status,
+    amountMinor: Number(receipt.amount_minor),
+    currencyCode: String(receipt.currency_code),
+    partyId: String(receipt.customer_id),
+    partyName: String(receipt.customer_name),
+    partyEmail: receipt.customer_email,
+  });
+
   return (
     <div className="page-container">
       <NoticeToast message={query.notice} />
@@ -127,7 +139,7 @@ export default async function ReceiptViewPage({
           )}
         </>}
       >
-        <ReceiptViewActions businessId={businessId} receiptId={receiptId} receiptNumber={number} status={status} journalEntryId={primaryJournal?.id ?? null} reopensInvoices={record.allocations.map((allocation) => allocation.invoice_number)} />
+        <ReceiptViewActions businessId={businessId} receiptId={receiptId} receiptNumber={number} status={status} journalEntryId={primaryJournal?.id ?? null} reopensInvoices={record.allocations.map((allocation) => allocation.invoice_number)} emailDefaults={emailDefaults} />
       </PageHeader>
       <div className="mb-5">
         <DocumentApprovalBanner
@@ -164,7 +176,7 @@ export default async function ReceiptViewPage({
             />
           )}
           <SettlementBanking businessId={businessId} status={status} banking={banking} canOpenBankAccount={canViewBanking} />
-          <DocumentJournalEntries businessId={businessId} userId={user.id} currency={access.business.currency} sources={[{ type: "receipt", id: receiptId }]} />
+          <DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "receipt", id: receiptId }]} />
         </DocumentDetails>
       </DocumentViewLayout>
     </div>

@@ -1,13 +1,16 @@
 "use client";
 
 import * as React from "react";
-import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Columns3, Copy, Eye, EyeOff, MoreHorizontal, Plus, Table2, Text, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Columns3, Copy, Eye, EyeOff, GripVertical, MoreHorizontal, Plus, Table2, Text, Trash2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Badge } from "@/components/ui/badge";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { moveItem } from "@/components/reorder-list-model";
+import { SmoothOrder } from "@/components/smooth-order";
+import { useDragReorder } from "@/components/use-drag-reorder";
 import { cn } from "@/lib/cn";
 import { toast } from "@/lib/toast";
 import { isRichDocEmpty } from "../rich-text";
@@ -69,6 +72,7 @@ function SectionCard({
   isFirst,
   isLast,
   autoFocus,
+  gripProps,
   onChange,
   onMove,
   onMoveToOtherSide,
@@ -79,6 +83,7 @@ function SectionCard({
   isFirst: boolean;
   isLast: boolean;
   autoFocus: boolean;
+  gripProps: React.HTMLAttributes<HTMLElement>;
   onChange: (next: ContentSection) => void;
   onMove: (direction: -1 | 1) => void;
   onMoveToOtherSide: () => void;
@@ -90,9 +95,16 @@ function SectionCard({
   const titleId = `section-title-${section.id}`;
   const hasSetWidths = section.kind === "table" && section.columns.some((column) => column.width != null);
   return (
-    <section className={cn("form-section space-y-3", !section.showOnPdf && "border-dashed")} aria-label={section.title.trim() || `${label} section`} data-section-kind={section.kind}>
+    <section data-reorder-id={section.id} className={cn("form-section space-y-3", !section.showOnPdf && "border-dashed")} aria-label={section.title.trim() || `${label} section`} data-section-kind={section.kind}>
       <div className="flex flex-wrap items-center gap-2">
-        <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        {isFirst && isLast ? (
+          <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        ) : (
+          <span {...gripProps} title="Drag to move" className="group/grip -m-1 shrink-0 cursor-grab touch-none p-1 text-muted-foreground">
+            <Icon className="size-4 group-hover/grip:hidden" />
+            <GripVertical className="hidden size-4 group-hover/grip:block" />
+          </span>
+        )}
         <Label htmlFor={titleId} className="sr-only">
           Section title
         </Label>
@@ -196,23 +208,24 @@ export function ContentSectionCards({
   focusId?: string | null;
 }) {
   const { ask, dialog } = useConfirmDialog();
+  const cards = React.useRef<HTMLDivElement>(null);
   const sectionsRef = React.useRef(sections);
   sectionsRef.current = sections;
   const visible = sections.filter((section) => section.placement === placement);
+  /** The cards of this side in a new order; the other side's keep their places. */
+  const arrange = (ids: string[]) => {
+    const all = sectionsRef.current;
+    const inOrder = ids.map((id) => all.find((section) => section.id === id)!);
+    onChange(all.map((section) => (section.placement === placement ? inOrder.shift()! : section)));
+  };
+  const { gripProps } = useDragReorder({ container: cards, onReorder: arrange });
   if (!visible.length) return dialog ?? null;
 
   const replace = (id: string, next: ContentSection) => onChange(sectionsRef.current.map((section) => (section.id === id ? next : section)));
 
   function move(id: string, direction: -1 | 1) {
-    const all = [...sectionsRef.current];
-    const group = all.filter((section) => section.placement === placement);
-    const index = group.findIndex((section) => section.id === id);
-    const target = group[index + direction];
-    if (!target) return;
-    const a = all.findIndex((section) => section.id === id);
-    const b = all.findIndex((section) => section.id === target.id);
-    [all[a], all[b]] = [all[b], all[a]];
-    onChange(all);
+    const ids = sectionsRef.current.filter((section) => section.placement === placement).map((section) => section.id);
+    arrange(moveItem(ids, id, ids.indexOf(id) + direction));
   }
 
   function moveToOtherSide(id: string) {
@@ -260,6 +273,8 @@ export function ContentSectionCards({
 
   return (
     <>
+      <div ref={cards} className="space-y-5">
+      <SmoothOrder container={cards} order={visible.map((section) => section.id).join("|")}>
       {visible.map((section, index) => (
         <SectionCard
           key={section.id}
@@ -267,6 +282,7 @@ export function ContentSectionCards({
           isFirst={index === 0}
           isLast={index === visible.length - 1}
           autoFocus={focusId === section.id}
+          gripProps={gripProps(section.id)}
           onChange={(next) => replace(section.id, next)}
           onMove={(direction) => move(section.id, direction)}
           onMoveToOtherSide={() => moveToOtherSide(section.id)}
@@ -274,6 +290,8 @@ export function ContentSectionCards({
           onRemove={() => remove(section.id)}
         />
       ))}
+      </SmoothOrder>
+      </div>
       {dialog}
     </>
   );

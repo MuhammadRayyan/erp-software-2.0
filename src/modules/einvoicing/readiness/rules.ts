@@ -2,6 +2,8 @@ import Decimal from "decimal.js";
 import { countries, creditNoteReasons, exemptionReasons, unitCodes } from "@/modules/einvoicing/domain/codelists";
 import { EMIRATE_PINT_CODES } from "@/modules/einvoicing/domain/codelists/emirates";
 import type { CanonicalDocument, CanonicalLine, CanonicalParty } from "@/modules/einvoicing/domain/canonical";
+import { isPredefinedEndpoint } from "@/modules/einvoicing/domain/codelists/buyer-delivery";
+import { isOutOfScopeType } from "@/modules/einvoicing/domain/document-type";
 import { isBlankText } from "@/modules/einvoicing/domain/text";
 import { meetsPintAeTrnRule } from "@/modules/tax/trn-validation";
 
@@ -32,8 +34,6 @@ export type ReadinessIssue = {
 const AE_SUBDIVISIONS = new Set(Object.values(EMIRATE_PINT_CODES));
 /** BTAE-15 / BTAE-16 (ibr-173-ae, ibr-183-ae). 1.0.5 no longer accepts the buyer-only `CL`. */
 const REGISTRATION_TYPES = new Set(["TL", "EID", "PAS", "CD"]);
-/** Predefined buyer endpoints Phase 1 supports: "buyer not on UAE e-invoicing". */
-export const SUPPORTED_PREDEFINED_ENDPOINTS = new Set(["9900000098"]);
 /** Predefined buyer endpoints on which 1.0.5 waives the registration type and authority (ibr-180/183/101-ae, Change 20). */
 const REGISTRATION_TYPE_OPTIONAL_ENDPOINTS = new Set(["9900000098", "9900000099"]);
 
@@ -90,15 +90,28 @@ function registrationIssues(party: CanonicalParty, role: "seller" | "buyer", fix
   return found;
 }
 
-/** Seller (business) checks: shown on the e-invoicing settings page and applied at posting. */
-export function sellerIssues(seller: CanonicalParty): ReadinessIssue[] {
+/**
+ * Seller (business) checks: shown on the e-invoicing settings page and applied
+ * at posting. A business that is not VAT registered is identified by its TIN
+ * instead of a TRN (ibr-148-ae; MoF Guidelines V2.1 §18.1.1).
+ */
+export function sellerIssues(seller: CanonicalParty, options: { vatRegistered?: boolean } = {}): ReadinessIssue[] {
+  const vatRegistered = options.vatRegistered !== false;
   const found: ReadinessIssue[] = [];
   if (blank(seller.legalName)) found.push(issue("SELLER_NAME", "seller.legalName", "Business legal name is missing.", ["ibr-006"], { target: "business-profile" }));
   // 1.0.5: a seller tax identifier on every document, out-of-scope (480/81) ones included (ibr-177-ae, Change 19).
-  if (!meetsPintAeTrnRule(seller.trn)) {
+  if (!vatRegistered) {
+    if (!/^1\d{9}$/.test(seller.taxRegistrationId ?? "")) {
+      found.push(issue("SELLER_TIN", "seller.taxRegistrationId", "Business TIN must be 10 digits starting with 1.", ["ibr-148-ae", "ibr-177-ae"], { target: "einvoice-settings" }));
+    }
+  } else if (!meetsPintAeTrnRule(seller.trn)) {
     found.push(issue("SELLER_TRN", "seller.trn", "Business TRN must be 15 digits, start with 1 and end with 03.", ["ibr-132-ae", "ibr-134-ae", "ibr-177-ae"], { target: "tax-settings" }));
   }
-  if (!seller.endpoint) found.push(issue("SELLER_ENDPOINT", "seller.endpoint", "Business electronic address could not be derived from the TRN.", ["ibr-150-ae"], { target: "tax-settings" }));
+  // Without VAT registration the electronic address is the TIN itself: the TIN issue above covers it.
+  if (!seller.endpoint && vatRegistered) found.push(issue("SELLER_ENDPOINT", "seller.endpoint", "Business electronic address could not be derived from the TRN.", ["ibr-150-ae"], { target: "tax-settings" }));
+  else if (seller.endpoint && vatRegistered && !isUaeTin(seller.endpoint)) {
+    found.push(issue("SELLER_ENDPOINT", "seller.endpoint", "Business electronic address must be a 10-digit TIN starting with 1.", ["ibt-034"], { target: "einvoice-settings" }));
+  }
   if (!seller.legalRegistration || blank(seller.legalRegistration.id)) {
     found.push(issue("SELLER_REGISTRATION", "seller.legalRegistration.id", "Business registration (trade licence) number is missing.", ["ibr-150-ae"], { target: "business-profile" }));
   } else {
@@ -108,33 +121,44 @@ export function sellerIssues(seller: CanonicalParty): ReadinessIssue[] {
   return found;
 }
 
-const NO_TRN_OR_TIN = "Customer has no TRN or TIN. Add the TRN, or the 10-digit TIN if the customer is not VAT registered.";
+/** A UAE participant address: scheme 0235 with a TIN, ten digits starting with 1. */
+const isUaeTin = (endpoint: { scheme: string; id: string }) => endpoint.scheme === "0235" && /^1\d{9}$/.test(endpoint.id);
 
-/** Customer checks: shown on the customer form and applied at posting. */
-export function buyerIssues(buyer: CanonicalParty, options: { customerId?: string | null; outOfScope?: boolean } = {}): ReadinessIssue[] {
+const NO_TRN_OR_TIN = "Customer has no TRN or TIN. Add the TRN, or the 10-digit TIN if the customer is not VAT registered.";
+const NO_PEPPOL_ID_ABROAD = "Customer is set as on the UAE network but has no Peppol ID or UAE TRN. Add one, or choose \"Not on the network\".";
+const NO_FOREIGN_TAX_NUMBER = "Customer has no tax number. Add its VAT number or tax number.";
+
+/**
+ * Customer checks: shown on the customer form and applied at posting.
+ * `export`: the document is an export (BTAE-02 = xxxxxxx1), which needs no
+ * buyer tax identifier (ibr-135-ae).
+ */
+export function buyerIssues(buyer: CanonicalParty, options: { customerId?: string | null; outOfScope?: boolean; export?: boolean } = {}): ReadinessIssue[] {
   const fix = { target: "customer" as const, id: options.customerId ?? null };
   const found: ReadinessIssue[] = [];
+  const abroad = Boolean(buyer.address.countryCode && buyer.address.countryCode !== "AE");
   if (blank(buyer.legalName)) found.push(issue("BUYER_NAME", "buyer.legalName", "Customer name is missing.", ["ibr-007"], fix));
-  if (buyer.trn && !meetsPintAeTrnRule(buyer.trn)) {
+  // The UAE format applies to a party in the UAE; a buyer abroad gives its own VAT number (ibr-132-ae).
+  if (buyer.trn && !abroad && !meetsPintAeTrnRule(buyer.trn)) {
     found.push(issue("BUYER_TRN", "buyer.trn", "Customer TRN must be 15 digits, start with 1 and end with 03.", ["ibr-132-ae"], fix));
   }
   const hasRegistration = Boolean(buyer.legalRegistration && !blank(buyer.legalRegistration.id));
   // A UAE buyer is identified by its TRN (IBT-048) or else its TIN (IBT-046); never by its
   // registration number (MoF Guidelines V2.1 §18.2.1), so a buyer with neither waits for data.
   if (!buyer.endpoint) {
-    found.push(issue("BUYER_ENDPOINT", "buyer.endpoint", NO_TRN_OR_TIN, ["ibt-049"], fix));
-  } else if (!(buyer.endpoint.scheme === "0235" && /^1\d{9}$/.test(buyer.endpoint.id)) && !buyer.trn && blank(buyer.identifier)) {
+    found.push(issue("BUYER_ENDPOINT", "buyer.endpoint", abroad ? NO_PEPPOL_ID_ABROAD : NO_TRN_OR_TIN, ["ibt-049"], fix));
+  } else if (buyer.endpoint.scheme === "0235" && !isUaeTin(buyer.endpoint) && !isPredefinedEndpoint(buyer.endpoint.id)) {
+    // Scheme 0235 is the UAE TIN scheme: another number there is a Peppol ID saved without its own scheme, or a mistyped TIN.
+    found.push(issue("BUYER_ENDPOINT_FORMAT", "buyer.endpoint", `Customer's Peppol ID "${buyer.endpoint.id}" is not a UAE TIN (10 digits starting with 1). Choose the scheme it belongs to, or correct it.`, ["ibt-049", "ibr-149-ae"], fix));
+  } else if (!options.export && !isUaeTin(buyer.endpoint) && !buyer.trn && blank(buyer.identifier)) {
     // Only a UAE TIN address (0235 + 1XXXXXXXXX) identifies the buyer by itself; a Peppol ID of another scheme does not.
-    found.push(issue("BUYER_IDENTIFIER", "buyer.identifier", NO_TRN_OR_TIN, ["ibr-135-ae"], fix));
+    found.push(issue("BUYER_IDENTIFIER", "buyer.identifier", abroad ? NO_FOREIGN_TAX_NUMBER : NO_TRN_OR_TIN, ["ibr-135-ae"], fix));
   }
   if (!blank(buyer.identifier) && buyer.identifierScheme === "0235" && !/^1\d{9}$/.test(buyer.identifier!)) {
     found.push(issue("BUYER_TIN", "buyer.identifier", "Customer TIN must be 10 digits starting with 1.", ["ibt-046"], fix));
   }
   if (options.outOfScope && !hasRegistration) {
     found.push(issue("BUYER_REGISTRATION", "buyer.legalRegistration.id", "Out-of-scope documents need the customer's registration (trade licence) number.", ["ibr-136-ae"], fix));
-  } else if (buyer.endpoint?.scheme === "0235" && !/^[19]\d{9}$/.test(buyer.endpoint.id) && !hasRegistration) {
-    // 1.0.5 tests IBT-047 itself and only exempts ten-digit addresses (ibr-149-ae, Change 3).
-    found.push(issue("BUYER_REGISTRATION", "buyer.legalRegistration.id", "Customer's electronic address is not a UAE TIN: add the customer's registration (trade licence) number.", ["ibr-149-ae"], fix));
   }
   found.push(...registrationIssues(buyer, "buyer", fix));
   found.push(...addressIssues(buyer, "buyer", fix));
@@ -172,24 +196,56 @@ export function lineIssues(line: Pick<CanonicalLine, "id" | "unitCode" | "unitLa
   return found;
 }
 
+/** An invoice names how it is paid (ibr-191-ae): its own payment method, else the default of the e-invoicing settings. */
+export function paymentMeansIssue(): ReadinessIssue {
+  return issue("PAYMENT_MEANS", "payment.meansCode", "Choose a payment method on the invoice (or a default in e-invoicing settings).", ["ibr-191-ae"], { target: "document" });
+}
+
 /** Facts about the source that are not in the snapshot (see BuildContext). */
 type DocumentContext = { calculationVersion: number; draftNumber?: string | null; precedingEInvoiceStatus?: string | null };
 
+/** BTAE-02 position 8: the document is an export. */
+export const isExportDocument = (doc: Pick<CanonicalDocument, "transactionFlags">) => doc.transactionFlags.charAt(7) === "1";
+
+/**
+ * A zero-rated sale to a customer abroad that is not marked as an export: it
+ * would go out as an ordinary sale on 9900000098, which passes the official
+ * check but says the wrong thing if the goods or services were exported
+ * (MoF Guidelines V2.1 §10.4 no. 8, §18.3.3). The user decides, by the tax code.
+ */
+export function unmarkedExportIssue(facts: { buyerCountryCode: string | null; export: boolean; categories: readonly string[] }): ReadinessIssue | null {
+  const abroad = Boolean(facts.buyerCountryCode && facts.buyerCountryCode !== "AE");
+  if (!abroad || facts.export || !facts.categories.includes("Z")) return null;
+  return issue("EXPORT_NOT_MARKED", "transactionFlags", "Zero-rated sale to a customer abroad: if this is an export, use a tax code with Export ticked.", ["btae-02", "ibr-135-ae"], { target: "tax-code" });
+}
+
 /** Every readiness issue of a built canonical document. */
 export function documentIssues(doc: CanonicalDocument, context: DocumentContext): ReadinessIssue[] {
-  const outOfScope = doc.typeCode === "480" || doc.typeCode === "81";
+  const outOfScope = isOutOfScopeType(doc.typeCode);
+  const sellerVatRegistered = doc.sellerVatRegistered !== false;
+  const unmarkedExport = unmarkedExportIssue({ buyerCountryCode: doc.buyer.address.countryCode, export: isExportDocument(doc), categories: doc.lines.map((line) => line.vat.category) });
   const found: ReadinessIssue[] = [
-    ...sellerIssues(doc.seller),
-    ...buyerIssues(doc.buyer, { customerId: doc.buyer.customerId, outOfScope }),
+    ...sellerIssues(doc.seller, { vatRegistered: sellerVatRegistered }),
+    // While the export question is open the buyer's tax number is not asked for: an export needs none.
+    ...buyerIssues(doc.buyer, { customerId: doc.buyer.customerId, outOfScope, export: isExportDocument(doc) || Boolean(unmarkedExport) }),
+    ...(unmarkedExport ? [unmarkedExport] : []),
     ...doc.lines.flatMap((line, index) => lineIssues(line, index)),
   ];
+  // Its lines are sent as out of scope (O), which carries no VAT (ibr-122-ae).
+  if (!sellerVatRegistered && !new Decimal(doc.totals.tax).isZero()) {
+    found.push(issue("SELLER_NOT_VAT_REGISTERED", "totals.tax", "This document charges VAT, but the business was not VAT registered on its date. Check the registration dates in your VAT settings, or set an e-invoicing start date after this document.", ["ibr-134-ae", "ibr-122-ae"], { target: "tax-settings" }));
+  }
+  // BTAE-04 has at most 6 decimals (ibr-002-ae) and must be a rate (ibr-159-ae).
+  if (doc.fx && !new Decimal(doc.fx.rate || "0").gt(0)) {
+    found.push(issue("EXCHANGE_RATE", "fx.rate", `The exchange rate to AED is too small for an e-invoice (${doc.currency}).`, ["ibr-002-ae", "ibr-159-ae"], { target: "document" }));
+  }
   if (blank(doc.number) || (context.draftNumber && doc.number === context.draftNumber)) {
     found.push(issue("DOCUMENT_NUMBER", "number", "The document has no fiscal number yet (it still carries its draft reference).", ["ibr-002"], { target: "document" }));
   }
   if (doc.lines.length === 0) found.push(issue("DOCUMENT_LINES", "lines", "The document has no lines.", ["ibr-016"], { target: "document" }));
   if (doc.documentKind === "invoice") {
     if (!doc.payment) {
-      found.push(issue("PAYMENT_MEANS", "payment.meansCode", "Choose a payment method on the invoice (or a default in e-invoicing settings).", ["ibr-191-ae"], { target: "document" }));
+      found.push(paymentMeansIssue());
     } else if (doc.payment.meansCode === "30" && blank(doc.payment.accountId)) {
       found.push(issue("PAYMENT_ACCOUNT", "payment.accountId", "Credit transfer needs a bank account with an IBAN to pay into.", ["ibr-192-ae"], { target: "bank-account" }));
     }

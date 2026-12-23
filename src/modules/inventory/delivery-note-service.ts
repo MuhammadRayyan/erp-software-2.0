@@ -25,6 +25,7 @@ import {
 import { deliveryNoteInputSchema, type DeliveryNoteInput } from "./delivery-note-input";
 import { assertInvoiceOfOrder, assertLinkedDocument, matchSourceLines } from "./stock-document-links";
 import type { InventoryDocumentIntent } from "./inventory-document";
+import { USES_LOCATIONS_SQL } from "./inventory-location-service";
 import {
   averageUnitCostMicros,
   getStockBalance,
@@ -68,7 +69,7 @@ function postDelivery(
   replace: boolean,
 ) {
   const location = sqlite
-    .prepare("SELECT name FROM inventory_locations WHERE id = ?")
+    .prepare(`SELECT name FROM inventory_locations WHERE id = ? AND ${USES_LOCATIONS_SQL}`)
     .get(delivery.locationId) as { name: string } | undefined;
   const cogs = new Map<string, { accountId: string; projectId: string | null; amount: number }>();
   const assets = new Map<string, number>();
@@ -90,8 +91,8 @@ function postDelivery(
     if (line.quantityMicros > balance.quantityMicros) {
       throw new Error(
         `Cannot deliver ${quantityMicrosToInput(line.quantityMicros)} ${item.unit_name}. `
-        + `Only ${quantityMicrosToInput(balance.quantityMicros)} ${item.unit_name} are available `
-        + `at ${location?.name ?? "the selected location"}. Untick "Update stock" to deliver without changing stock.`,
+        + `Only ${quantityMicrosToInput(balance.quantityMicros)} ${item.unit_name} are available`
+        + `${location ? ` at ${location.name}` : ""}. Untick "Update stock" to deliver without changing stock.`,
       );
     }
     const value = issueValueMinor(balance, line.quantityMicros);
@@ -276,7 +277,7 @@ export function listDeliveryNotes(
     LEFT JOIN sales_orders so ON so.id = dn.sales_order_id
     LEFT JOIN sales_invoices si ON si.id = dn.sales_invoice_id
     INNER JOIN customers c ON c.id = dn.customer_id
-    LEFT JOIN inventory_locations l ON l.id = dn.location_id
+    LEFT JOIN inventory_locations l ON l.id = dn.location_id AND ${USES_LOCATIONS_SQL}
     ${whereClause}
     ORDER BY dn.date DESC, dn.created_at DESC
   `).all(...params) as Record<string, unknown>[];
@@ -289,7 +290,7 @@ export function getDeliveryNote(businessId: string, userId: string, deliveryId: 
       si.invoice_number, so.order_number, sq.quote_number
     FROM delivery_notes dn
     INNER JOIN customers c ON c.id = dn.customer_id
-    LEFT JOIN inventory_locations l ON l.id = dn.location_id
+    LEFT JOIN inventory_locations l ON l.id = dn.location_id AND ${USES_LOCATIONS_SQL}
     LEFT JOIN sales_invoices si ON si.id = dn.sales_invoice_id
     LEFT JOIN sales_orders so ON so.id = dn.sales_order_id
     LEFT JOIN sales_quotes sq ON sq.id = dn.sales_quote_id

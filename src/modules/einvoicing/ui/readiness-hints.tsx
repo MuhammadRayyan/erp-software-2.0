@@ -25,8 +25,9 @@ function ReadinessList({ issues, title = "Needed for e-invoices" }: { issues: Re
 /** Customer form: buyer checks on the current form values. */
 export function CustomerReadinessHints<T extends FieldValues>({ control }: { control: Control<T> }) {
   const values = useWatch({ control }) as Record<string, string | undefined>;
+  const sameTaxGroup = Boolean((values as Record<string, unknown>).einvoiceSameTaxGroup);
   if (values.einvoicePartyKind === "consumer") return <p className="text-xs text-muted-foreground">Consumers do not receive e-invoices.</p>;
-  if (values.countryCode && values.countryCode !== "AE") return <p className="text-xs text-muted-foreground">Customers outside the UAE (exports) are not e-invoiced yet.</p>;
+  if (sameTaxGroup) return <p className="text-xs text-muted-foreground">No e-invoice within a tax group.</p>;
   const buyer = buyerFromCustomerRow({
     id: "form", name: values.name ?? "", trn: values.trn ?? null,
     legal_registration_identifier: values.legalRegistrationIdentifier ?? null, legal_registration_type: values.legalRegistrationType ?? null,
@@ -36,7 +37,10 @@ export function CustomerReadinessHints<T extends FieldValues>({ control }: { con
     city: values.city ?? null, country_subdivision: values.countrySubdivision ?? null, postal_code: values.postalCode ?? null,
     country_code: values.countryCode ?? null, buyer_reference: values.buyerReference ?? null, einvoice_party_kind: values.einvoicePartyKind ?? "business",
   });
-  return <ReadinessList issues={buyerIssues(buyer)} />;
+  // An export needs no tax number of the buyer; any other sale abroad does, and the form cannot know which will come.
+  const abroad = Boolean(values.countryCode && values.countryCode !== "AE");
+  const issues = buyerIssues(buyer).map((issue) => (abroad && issue.ruleId === "BUYER_IDENTIFIER" ? { ...issue, message: "Add the customer's VAT number or tax number, unless you only export to this customer." } : issue));
+  return <ReadinessList issues={issues} />;
 }
 
 /** Item form: goods need an HS code, services a service accounting code. */

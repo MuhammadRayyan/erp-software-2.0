@@ -1,9 +1,10 @@
+import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { asc, eq } from "drizzle-orm";
 import { getBusinessDb } from "@/core/db/business";
 import { customers, salesProformaLines, salesProformas } from "@/core/db/business-schema";
 import { getCustomFieldValuesForEntities } from "@/modules/custom-fields/custom-field-service";
-import { buildDocumentListWhere, decoratePricedLine, loadLineLookups, logDocumentActivity, withProjectNames } from "@/modules/documents/engine/document-sql";
+import { buildDocumentListWhere, decoratePricedLine, loadLineLookups, withProjectNames } from "@/modules/documents/engine/document-sql";
 import { documentCurrencyMinorUnit } from "@/modules/documents/engine/document-input-helpers";
 import { documentInvoiceLinesInput, type OrderInvoiceChoice } from "@/modules/documents/engine/order-invoicing";
 import {
@@ -205,7 +206,7 @@ export function createInvoiceFromSalesProforma(businessId: string, userId: strin
   const { orderId, part } = invoiceLinesFromProforma(businessId, userId, record, choice);
   const invoiceId = createDraftInvoiceFromPart(businessId, userId, proforma, part, { salesOrderId: orderId ?? "", quoteId: orderId ? "" : proforma.salesQuoteId ?? "" });
   linkProformaToInvoice(sqlite, SALES_PROFORMA_SIDE, proformaId, invoiceId);
-  logDocumentActivity(businessId, "convert", { userId, action: "updated", entityType: "sales_proforma", entityId: proformaId, entityNumber: proforma.proformaNumber, summary: `Copied pro forma invoice ${proforma.proformaNumber} to an invoice`, details: { invoiceId }, sqlite });
+  recordActivity(businessId, { userId, action: "updated", entityType: "sales_proforma", entityId: proformaId, entityNumber: proforma.proformaNumber, summary: `Copied pro forma invoice ${proforma.proformaNumber} to an invoice`, details: { invoiceId }, sqlite });
   return invoiceId;
 }
 

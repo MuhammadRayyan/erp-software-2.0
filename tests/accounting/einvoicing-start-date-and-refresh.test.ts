@@ -15,7 +15,7 @@ const { getEInvoiceDocumentBySource, JOB_SUBMIT } = await import("../../src/modu
 const { JOB_REFRESH } = await import("../../src/modules/einvoicing/outbox/job-kinds");
 const { checkEInvoicesAgain, handleRefreshJob } = await import("../../src/modules/einvoicing/outbox/refresh");
 const { countEInvoicesToDo } = await import("../../src/modules/einvoicing/einvoice-service");
-const { notApplicableReason } = await import("../../src/modules/einvoicing/mapping/applicability");
+const { notApplicable } = await import("../../src/modules/einvoicing/mapping/applicability");
 
 const seeded = await seedDemoData();
 const b = seeded.business.id;
@@ -128,16 +128,16 @@ test("saving the customer checks its waiting e-invoices again, without sending t
   assert.equal(pending(JOB_REFRESH), 0, "nothing is waiting for details");
 });
 
-test("an individual who is not VAT registered needs no e-invoice; an unregistered company still waits", () => {
-  const reason = (type: string | null, vatRegistered: boolean) => notApplicableReason(
-    { buyer: { partyKind: "business", address: { countryCode: "AE" }, endpoint: null }, currency: "AED", seller: { legalRegistration: type ? { id: "1", type, authority: null } : null } } as never,
-    { sellerVatRegistered: vatRegistered, transactionFlagsJson: null, lineVatCategories: [] } as never,
+test("an individual who is not VAT registered needs no e-invoice; an unregistered company gets one", () => {
+  const why = (type: string | null, vatRegistered: boolean) => notApplicable(
+    { buyer: { partyKind: "business", address: { countryCode: "AE" }, endpoint: null }, currency: "AED", fx: null, seller: { legalRegistration: type ? { id: "1", type, authority: null } : null } } as never,
+    { sellerVatRegistered: vatRegistered, transactionFlagsJson: null, lineVatCategories: [], buyerSameTaxGroup: false } as never,
   );
-  assert.match(reason("EID", false)!, /individual who is not VAT registered/);
-  assert.match(reason("PAS", false)!, /individual who is not VAT registered/);
-  assert.match(reason("TL", false)!, /Not supported yet/);
-  assert.match(reason(null, false)!, /Not supported yet/);
-  assert.equal(reason("EID", true), null, "a registered individual is a Taxable Person");
+  assert.equal(why("EID", false)?.code, "individual");
+  assert.match(why("PAS", false)!.reason, /individual who is not VAT registered/);
+  assert.equal(why("TL", false), null, "a licensed business is e-invoiced from 1 Jul 2027, registered for VAT or not");
+  assert.equal(why(null, false), null);
+  assert.equal(why("EID", true), null, "a registered individual is a Taxable Person");
 });
 
 test("switched off: no count, and nothing is listed", () => {

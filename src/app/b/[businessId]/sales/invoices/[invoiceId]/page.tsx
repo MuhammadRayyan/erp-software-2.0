@@ -169,7 +169,7 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
           </div>
         </>}
       >
-        <InvoiceViewActions businessId={businessId} invoiceId={invoice.id} invoiceNumber={invoice.invoiceNumber} documentStatus={invoice.documentStatus} balanceMinor={record.balanceMinor} hasDeliveryNotes={record.deliveryNotes.length > 0} journalEntryId={record.journal?.id ?? null} reversalJournalEntryId={record.reversalJournal?.id ?? null} emailDefaults={emailDefaults} autoOpenEmail={composeEmail === "1"} hasCredits={record.creditNotes.some((note) => note.documentStatus === "posted")} eInvoiceLock={eInvoiceSourceLock(businessId, user.id, "sales_invoice", invoice.id)} reissuePlan={invoice.documentStatus === "posted" ? getReissuePlan(businessId, user.id, invoice.id) : null} voidable={invoice.documentStatus === "posted" && canVoidInvoice(businessId, user.id, invoice.id)} />
+        <InvoiceViewActions businessId={businessId} invoiceId={invoice.id} invoiceNumber={invoice.invoiceNumber} documentStatus={invoice.documentStatus} balanceMinor={record.balanceMinor} deliveryLocked={record.deliveryLock !== null} journalEntryId={record.journal?.id ?? null} reversalJournalEntryId={record.reversalJournal?.id ?? null} emailDefaults={emailDefaults} autoOpenEmail={composeEmail === "1"} hasCredits={record.creditNotes.some((note) => note.documentStatus === "posted")} eInvoiceLock={eInvoiceSourceLock(businessId, user.id, "sales_invoice", invoice.id)} reissuePlan={invoice.documentStatus === "posted" ? getReissuePlan(businessId, user.id, invoice.id) : null} voidable={invoice.documentStatus === "posted" && canVoidInvoice(businessId, user.id, invoice.id)} />
       </PageHeader>
       <div className="mb-5">
         <DocumentApprovalBanner
@@ -244,7 +244,7 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
             currency={currency}
           />
           <LinkedProformas businessId={businessId} side="sales" rows={proformas} />
-          <DocumentJournalEntries businessId={businessId} userId={user.id} currency={access.business.currency} sources={[{ type: "sales_invoice", id: invoiceId }]} />
+          <DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "sales_invoice", id: invoiceId }]} />
         </DocumentDetails>
       </DocumentViewLayout>
     </div>

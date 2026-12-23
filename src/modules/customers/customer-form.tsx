@@ -2,9 +2,9 @@
 import { FormError } from "@/components/form-error";
 
 import Link from "@/components/ui/link";
-import { useState, useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Controller, useForm } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Input } from "@/components/ui/input";
@@ -19,7 +19,7 @@ import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { createCustomerAction, updateCustomerAction } from "./actions";
 import { PartyAddressFields, PartyEInvoicingFields, PartyTaxFields, hasEInvoicingError } from "@/modules/shared/party-identity-fields";
 import { CustomerReadinessHints } from "@/modules/einvoicing/ui/readiness-hints";
-import { customerInputSchema, type CustomerInput } from "./customer-input";
+import { customerInputSchema, defaultDelivery, type CustomerInput } from "./customer-input";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
 
@@ -77,6 +77,7 @@ export function CustomerForm({
       countryCode: "AE",
       buyerReference: "",
       einvoicePartyKind: "business",
+      einvoiceSameTaxGroup: false,
       paymentTermsDays: 0,
       creditLimit: "",
       deliveryAddress: "",
@@ -88,8 +89,19 @@ export function CustomerForm({
     handleSubmit,
     setError,
     control,
+    setValue,
+    getValues,
     formState: { errors, isSubmitting, isDirty, isSubmitSuccessful },
   } = form;
+
+  // A new customer's e-invoice delivery follows the country and TRN until another one is chosen by hand.
+  const [countryCode, trn] = useWatch({ control, name: ["countryCode", "trn"] });
+  const suggestedDelivery = useRef<Values["einvoiceDelivery"]>("network");
+  useEffect(() => {
+    if (initial || getValues("einvoiceDelivery") !== suggestedDelivery.current) return;
+    suggestedDelivery.current = defaultDelivery({ countryCode, trn });
+    setValue("einvoiceDelivery", suggestedDelivery.current);
+  }, [initial, countryCode, trn, getValues, setValue]);
 
   // The delivery address is free text; it is shown only when it differs from the
   // structured address (empty means "deliver to the address above").
@@ -271,6 +283,17 @@ export function CustomerForm({
             </div>
           </div>
           <PartyEInvoicingFields form={form} party="customer" />
+          <Controller
+            control={control}
+            name="einvoiceSameTaxGroup"
+            render={({ field }) => (
+              <CheckboxField
+                checked={Boolean(field.value)}
+                onCheckedChange={(checked) => field.onChange(Boolean(checked))}
+                label="Same tax group (no e-invoice)"
+              />
+            )}
+          />
           {eInvoicingActive && <CustomerReadinessHints control={control} />}
         </div>
       </details>

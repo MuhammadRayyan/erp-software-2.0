@@ -71,11 +71,11 @@ export async function deleteCustomFieldAction(
 export async function moveCustomFieldAction(
   businessId: string,
   definitionId: string,
-  direction: "up" | "down",
+  to: number,
 ): Promise<CustomFieldActionResult> {
   try {
     const { user } = await requirePermission(businessId, "settings", "edit");
-    moveCustomFieldDefinition(businessId, user.id, definitionId, direction);
+    moveCustomFieldDefinition(businessId, user.id, definitionId, to);
   } catch (error) {
     return { error: actionErrorMessage(error, "The custom field could not be moved.") };
   }

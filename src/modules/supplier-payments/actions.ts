@@ -29,7 +29,7 @@ const PAYMENTS = {
     submittedNotice: "Payment submitted for approval",
     postedNotice: "Payment posted",
     createFailed: "The payment could not be posted.",
-    voidFailed: "The payment could not be reversed.",
+    voidFailed: "The payment could not be voided.",
     submitFailed: "The payment could not be submitted.",
     deleteFailed: "The draft payment could not be deleted.",
   },

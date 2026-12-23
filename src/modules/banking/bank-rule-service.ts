@@ -163,20 +163,16 @@ export function createBankRule(
     now,
   );
 
-  try {
-    recordActivity(businessId, {
-      userId,
-      action: "created",
-      entityType: "bank_rule",
-      entityId: id,
-      entityNumber: data.name,
-      summary: `Created bank rule "${data.name}" (${data.matchField} ${data.matchType} "${data.matchText}")`,
-      details: { name: data.name, direction: data.direction, matchField: data.matchField, matchType: data.matchType, matchText: data.matchText },
-      sqlite: context.sqlite,
-    });
-  } catch (e) {
-    console.error("[ActivityLog] bank_rule create failed:", e);
-  }
+  recordActivity(businessId, {
+    userId,
+    action: "created",
+    entityType: "bank_rule",
+    entityId: id,
+    entityNumber: data.name,
+    summary: `Created bank rule "${data.name}" (${data.matchField} ${data.matchType} "${data.matchText}")`,
+    details: { name: data.name, direction: data.direction, matchField: data.matchField, matchType: data.matchType, matchText: data.matchText },
+    sqlite: context.sqlite,
+  });
 
   return id;
 }
@@ -254,20 +250,16 @@ export function updateBankRule(
     ruleId,
   );
 
-  try {
-    recordActivity(businessId, {
-      userId,
-      action: "updated",
-      entityType: "bank_rule",
-      entityId: ruleId,
-      entityNumber: data.name,
-      summary: `Updated bank rule "${data.name}"`,
-      details: { name: data.name, direction: data.direction, matchField: data.matchField, matchType: data.matchType, matchText: data.matchText },
-      sqlite: context.sqlite,
-    });
-  } catch (e) {
-    console.error("[ActivityLog] bank_rule update failed:", e);
-  }
+  recordActivity(businessId, {
+    userId,
+    action: "updated",
+    entityType: "bank_rule",
+    entityId: ruleId,
+    entityNumber: data.name,
+    summary: `Updated bank rule "${data.name}"`,
+    details: { name: data.name, direction: data.direction, matchField: data.matchField, matchType: data.matchType, matchText: data.matchText },
+    sqlite: context.sqlite,
+  });
 }
 
 export function deleteBankRule(
@@ -282,19 +274,15 @@ export function deleteBankRule(
   if (result.changes === 0) throw new Error("Bank rule not found.");
 
   if (existing) {
-    try {
-      recordActivity(businessId, {
-        userId,
-        action: "deleted",
-        entityType: "bank_rule",
-        entityId: ruleId,
-        entityNumber: existing.name,
-        summary: `Deleted bank rule "${existing.name}"`,
-        sqlite,
-      });
-    } catch (e) {
-      console.error("[ActivityLog] bank_rule delete failed:", e);
-    }
+    recordActivity(businessId, {
+      userId,
+      action: "deleted",
+      entityType: "bank_rule",
+      entityId: ruleId,
+      entityNumber: existing.name,
+      summary: `Deleted bank rule "${existing.name}"`,
+      sqlite,
+    });
   }
 }
 

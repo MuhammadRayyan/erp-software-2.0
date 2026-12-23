@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { requireModule } from "@/core/permissions/require-module";
 import { listDeliveryNotes } from "@/modules/inventory/delivery-note-service";
 import { DeliveryNoteTable, type DeliveryNoteRow } from "@/modules/inventory/delivery-note-table";
+import { usesInventoryLocations } from "@/modules/inventory/inventory-location-service";
 import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 import { LiveRefresh } from "@/components/live-refresh";
@@ -37,6 +38,7 @@ export default async function DeliveryNotesPage({
         <DeliveryNoteTable
           businessId={businessId}
           rows={rows}
+          usesLocations={usesInventoryLocations(businessId, user.id)}
           serverSnapshot={columnSnapshots["delivery-notes"]}
         />
       ) : (
@@ -45,7 +47,7 @@ export default async function DeliveryNotesPage({
           description="Create a delivery from a posted sales invoice or directly."
           action={
             <Button permission="create" asChild>
-              <Link href={`/b/${businessId}/sales/delivery-notes/new`}>Create delivery note</Link>
+              <Link href={`/b/${businessId}/sales/delivery-notes/new`}>New delivery note</Link>
             </Button>
           }
         />

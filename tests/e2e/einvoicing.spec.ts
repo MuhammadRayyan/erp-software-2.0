@@ -95,7 +95,7 @@ test.describe("E-invoicing (mock provider)", () => {
     await page.getByRole("link", { name: /E-invoice: Needs details/ }).click();
     await expect(page).toHaveURL(/tab=einvoice/);
     await expect(tab(page)).toHaveAttribute("data-state", "active");
-    await expect(page.getByRole("heading", { name: "Some information is missing" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Some details are missing" })).toBeVisible();
     // Missing data shows on the tab and its badge only, not as a notice over the invoice.
     await expect(page.getByRole("status").filter({ hasText: "missing information" })).toHaveCount(0);
     await expect(page.getByText(/Customer registration type is missing/)).toBeVisible();
@@ -188,17 +188,31 @@ test.describe("E-invoicing (mock provider)", () => {
     await expect(page.getByRole("button", { name: "Retry now" })).toBeVisible();
     await shot(page, "09-transport-error");
 
-    // Register: grouped filters with counts.
+    // Register: the app's standard list, with counts beside the statuses.
     await page.goto(`/b/${businessId}/einvoicing`);
     await expect(page.getByRole("heading", { name: "E-Invoicing" })).toBeVisible();
     await expect(page.getByText(/Practice mode\./)).toBeVisible();
-    await page.getByRole("link", { name: /Needs attention/ }).click();
+    const pickStatus = async (name: RegExp) => {
+      await page.getByRole("combobox", { name: "Filter by status" }).click();
+      await page.getByRole("option", { name }).click();
+    };
+    await pickStatus(/^Needs attention \(\d+\)/);
+    await expect(page).toHaveURL(/status=attention/);
     await expect(page.locator("tbody tr").filter({ hasText: "Rejected" }).first()).toBeVisible();
+    await expect(page.getByRole("button", { name: /Status: Needs attention/ })).toBeVisible();
     await shot(page, "10-register-attention");
-    await page.getByRole("link", { name: /^Sending/ }).click();
+    await pickStatus(/^Sending/);
     await expect(page.locator("tbody tr").filter({ hasText: "Not sent yet" }).first()).toBeVisible();
     await page.goto(`/b/${businessId}/einvoicing?status=Accepted`);
     await expect(page.locator("tbody tr").first()).toContainText("Delivered");
+    // Search, sorting and the reset, as in every list.
+    await page.goto(`/b/${businessId}/einvoicing`);
+    await page.getByRole("columnheader", { name: "Document" }).getByRole("button").click();
+    await expect(page).toHaveURL(/sort=number/);
+    await page.getByRole("textbox", { name: "Search e-invoices" }).fill("nothing like this");
+    await expect(page.getByText("No e-invoices match")).toBeVisible();
+    await page.getByRole("button", { name: "Clear filters" }).click();
+    await expect(page.locator("tbody tr").first()).toBeVisible();
 
     // Dark theme and phone width, for the review screenshots.
     if (process.env.EINVOICE_SHOTS) {

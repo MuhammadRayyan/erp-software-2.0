@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { getSystemSqlite } from "@/core/db/system";
+import type { ListSortDir } from "@/lib/list-query-params";
+import { buildLikePattern, pushDayRangeConditions, resolvePage, resolveSortSql } from "@/modules/shared/list-query-helpers";
 import { AUDIT_ACTIONS, auditActionLabel, type AuditAction, type AuditActorKind, type AuditEventRow } from "./audit-actions";
 
 export { AUDIT_ACTIONS, auditActionLabel, type AuditAction, type AuditActorKind, type AuditEventRow };
@@ -123,14 +125,28 @@ export type AuditEventFilters = {
   businessId?: string;
   actorUserId?: string;
   action?: string;
+  /** Matches the person, business, action and details. */
+  search?: string;
+  /** Business days (YYYY-MM-DD), both included. */
+  from?: string;
+  to?: string;
+  sort?: string;
+  dir?: ListSortDir;
   page?: number;
   pageSize?: number;
+};
+
+const AUDIT_SORT_COLUMNS: Record<string, string> = {
+  at: `e."at"`,
+  actionLabel: `e."action"`,
+  actorName: `a."name" COLLATE NOCASE`,
+  actorEmail: `a."email" COLLATE NOCASE`,
+  businessName: `b."name" COLLATE NOCASE`,
 };
 
 /** One page of audit events, newest first, with people and business names resolved. */
 export function listAuditEvents(filters: AuditEventFilters = {}) {
   const sqlite = getSystemSqlite();
-  const pageSize = Math.min(Math.max(Math.trunc(filters.pageSize ?? 50) || 50, 1), 200);
   const conditions: string[] = [];
   const params: unknown[] = [];
   if (filters.businessId) {
@@ -151,10 +167,23 @@ export function listAuditEvents(filters: AuditEventFilters = {}) {
       params.push(filters.action);
     }
   }
-  const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
-  const total = (sqlite.prepare(`SELECT COUNT(*) AS n FROM "audit_events" e ${where}`).get(...params) as { n: number }).n;
-  const pageCount = Math.max(1, Math.ceil(total / pageSize));
-  const page = Math.min(Math.max(Math.trunc(filters.page ?? 1) || 1, 1), pageCount);
+  const like = buildLikePattern(filters.search);
+  if (like) {
+    const words = filters.search!.trim().toLowerCase();
+    const actions = Object.entries(AUDIT_ACTIONS).filter(([, label]) => label.toLowerCase().includes(words)).map(([key]) => key);
+    const columns = [`a."name"`, `a."email"`, `b."name"`, `t."email"`, `e."metadata_json"`];
+    conditions.push(`(${columns.map((column) => `lower(COALESCE(${column}, '')) LIKE ? ESCAPE '\\'`).join(" OR ")}${actions.length ? ` OR e."action" IN (${actions.map(() => "?").join(", ")})` : ""})`);
+    params.push(...columns.map(() => like), ...actions);
+  }
+  pushDayRangeConditions(`e."at"`, filters, conditions, params);
+  const from = `
+      FROM "audit_events" e
+      LEFT JOIN "user" a ON a."id" = e."actor_user_id"
+      LEFT JOIN "businesses" b ON b."id" = e."business_id"
+      LEFT JOIN "user" t ON t."id" = e."target_id"
+      ${conditions.length ? `WHERE ${conditions.join(" AND ")}` : ""}`;
+  const { n } = sqlite.prepare(`SELECT COUNT(*) AS n ${from}`).get(...params) as { n: number };
+  const { offset, ...pagination } = resolvePage(n, filters);
   const rows = sqlite
     .prepare(`
       SELECT e."id", e."at", e."action", e."actor_kind" AS actorKind, e."actor_user_id" AS actorUserId,
@@ -163,21 +192,14 @@ export function listAuditEvents(filters: AuditEventFilters = {}) {
              e."target_type" AS targetType, e."target_id" AS targetId,
              CASE WHEN e."target_type" = 'user' THEN t."email" END AS targetName,
              e."ip", e."metadata_json" AS metadataJson
-      FROM "audit_events" e
-      LEFT JOIN "user" a ON a."id" = e."actor_user_id"
-      LEFT JOIN "businesses" b ON b."id" = e."business_id"
-      LEFT JOIN "user" t ON t."id" = e."target_id"
-      ${where}
-      ORDER BY e."at" DESC, e."rowid" DESC
+      ${from}
+      ORDER BY ${resolveSortSql(filters.sort, filters.dir, AUDIT_SORT_COLUMNS, `e."at" DESC, e."rowid" DESC`)}
       LIMIT ? OFFSET ?
     `)
-    .all(...params, pageSize, (page - 1) * pageSize) as (Omit<AuditEventRow, "metadata" | "actionLabel"> & { metadataJson: string | null })[];
+    .all(...params, pagination.pageSize, offset) as (Omit<AuditEventRow, "metadata" | "actionLabel"> & { metadataJson: string | null })[];
 
   return {
-    total,
-    page,
-    pageSize,
-    pageCount,
+    ...pagination,
     rows: rows.map(({ metadataJson, ...row }): AuditEventRow => {
       let metadata: Record<string, unknown> | null = null;
       try {

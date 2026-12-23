@@ -6,7 +6,6 @@ import { ArrowRightLeft, SlidersHorizontal } from "lucide-react";
 import Link from "@/components/ui/link";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
-import { Callout } from "@/components/ui/callout";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DialogContent, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
@@ -26,6 +25,10 @@ type TransferItem = { id: string; name: string; unit: string };
 
 const TRANSFER_PERMISSIONS: ActionKey[] = ["create", "post"];
 
+/** Whether stock of the item can leave this location for another one. */
+const canLeave = (location: TransferLocation | undefined, locations: TransferLocation[]) =>
+  Boolean(location && location.quantityMicros > 0 && locations.some((other) => other.isActive && other.id !== location.id));
+
 function StockTransferDialog({
   businessId,
   item,
@@ -41,7 +44,7 @@ function StockTransferDialog({
   onClose: () => void;
 }) {
   const router = useRouter();
-  const sources = locations.filter((location) => location.quantityMicros > 0);
+  const sources = locations.filter((location) => canLeave(location, locations));
   const [from, setFrom] = useState(fromLocationId ?? sources[0]?.id ?? "");
   const [to, setTo] = useState("");
   const [quantity, setQuantity] = useState("");
@@ -71,11 +74,6 @@ function StockTransferDialog({
         <DialogTitle>Transfer {item.name}</DialogTitle>
         <form onSubmit={submit} className="mt-5 space-y-4" noValidate>
           {error && <FormError message={error} />}
-          {!targets.length && (
-            <Callout tone="warning">
-              There is no other active location. <Link href={`/b/${businessId}/inventory/locations/new`} className="font-medium text-primary hover:underline">New location</Link>
-            </Callout>
-          )}
           <div className="grid gap-4 sm:grid-cols-2">
             <FormField label="From" htmlFor="transfer-from" required error={fieldErrors.fromLocationId?.[0]}>
               <Select
@@ -106,7 +104,7 @@ function StockTransferDialog({
           </div>
           <div className="flex justify-end gap-2">
             <Button type="button" press variant="ghost" disabled={pending} onClick={onClose}>Cancel</Button>
-            <Button type="submit" permission={TRANSFER_PERMISSIONS} loading={pending} disabled={!targets.length}>Transfer stock</Button>
+            <Button type="submit" permission={TRANSFER_PERMISSIONS} loading={pending}>Transfer stock</Button>
           </div>
         </form>
       </DialogContent>
@@ -114,10 +112,10 @@ function StockTransferDialog({
   );
 }
 
-/** The item page's "Transfer stock", once some location holds the item. */
+/** The item page's "Transfer stock", once a location holds the item and there is another to send it to. */
 export function TransferStockButton({ businessId, item, locations }: { businessId: string; item: TransferItem; locations: TransferLocation[] }) {
   const [open, setOpen] = useState(false);
-  if (!locations.some((location) => location.quantityMicros > 0)) return null;
+  if (!locations.some((location) => canLeave(location, locations))) return null;
   return (
     <>
       <Button press permission={TRANSFER_PERMISSIONS} variant="secondary" onClick={() => setOpen(true)}>
@@ -135,7 +133,7 @@ export function StockAtLocationActions({ businessId, item, locations, locationId
   const canTransfer = useActionPermission(TRANSFER_PERMISSIONS);
   const location = locations.find((entry) => entry.id === locationId);
   const mayAdjust = canCreate && Boolean(location?.isActive);
-  const mayTransfer = canTransfer && (location?.quantityMicros ?? 0) > 0;
+  const mayTransfer = canTransfer && canLeave(location, locations);
   if (!mayAdjust && !mayTransfer) return null;
   return (
     <>

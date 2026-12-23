@@ -8,6 +8,7 @@ import { postTransaction, reverseTransaction } from "@/modules/accounting/servic
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
 import { addMinor } from "@/modules/accounting/calculations/money";
 import { getBusinessTodayIso } from "@/core/format";
+import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { availableGratuityProvision, isGratuityPayslipItem } from "./gratuity-accrual-service";
 
 export interface EmployeeInput {
@@ -335,6 +336,11 @@ export function saveEmployee(
         now
       );
   }
+  // Pay amounts stay in payroll, not in the log.
+  recordActivity(businessId, {
+    userId, action: existing ? "updated" : "created", entityType: "employee", entityId: id, entityNumber: input.code || input.name,
+    summary: `${existing ? "Updated" : "Created"} employee "${input.name}"`, sqlite,
+  });
 
   return id;
 }
@@ -351,6 +357,12 @@ export function toggleEmployeeActive(
   sqlite
     .prepare(`UPDATE employees SET is_active = ?, updated_at = ? WHERE id = ?`)
     .run(isActive ? 1 : 0, now, employeeId);
+  const employee = sqlite.prepare("SELECT name, code FROM employees WHERE id = ?").get(employeeId) as { name: string; code: string | null } | undefined;
+  if (!employee) return;
+  recordActivity(businessId, {
+    userId, action: "updated", entityType: "employee", entityId: employeeId, entityNumber: employee.code || employee.name,
+    summary: `${isActive ? "Activated" : "Deactivated"} employee "${employee.name}"`, sqlite,
+  });
 }
 
 // -------------------------------------------------------------
@@ -453,8 +465,22 @@ export function savePayslipItem(
         now
       );
   }
+  recordActivity(businessId, {
+    userId, action: existing ? "updated" : "created", entityType: "payslip_item", entityId: id, entityNumber: input.name,
+    summary: `${existing ? "Updated" : "Created"} payslip item "${input.name}"`, details: { type: input.type, accountId: input.accountId }, sqlite,
+  });
 
   return id;
+}
+
+/** Logs a change to a payslip. Pay amounts stay in payroll, not in the log. */
+function logPayslip(businessId: string, userId: string, sqlite: ReturnType<typeof getBusinessDb>["sqlite"], action: "created" | "updated" | "posted" | "voided" | "deleted", payslip: { id: string; number: string; employeeId: string }) {
+  const employee = sqlite.prepare("SELECT name FROM employees WHERE id = ?").get(payslip.employeeId) as { name: string } | undefined;
+  const verb = { created: "Created draft", updated: "Updated draft", posted: "Posted", voided: "Voided", deleted: "Deleted draft" }[action];
+  recordActivity(businessId, {
+    userId, action, entityType: "payslip", entityId: payslip.id, entityNumber: payslip.number,
+    summary: `${verb} payslip ${payslip.number}${employee ? ` for ${employee.name}` : ""}`, details: { employeeId: payslip.employeeId }, sqlite,
+  });
 }
 
 // -------------------------------------------------------------
@@ -784,6 +810,7 @@ export function savePayslip(
     if (input.autoPost) {
       postInternalPayslip(context.sqlite, id, userId, payslipNumber, input.employeeId, input.date, input.lines, netAmountMinor);
     }
+    logPayslip(businessId, userId, context.sqlite, input.autoPost ? "posted" : existing ? "updated" : "created", { id, number: payslipNumber, employeeId: input.employeeId });
   }).immediate();
 
   return id;
@@ -930,6 +957,7 @@ export function postPayslipToLedger(
       record.lines,
       record.payslip.netAmountMinor
     );
+    logPayslip(businessId, userId, context.sqlite, "posted", { id: payslipId, number: record.payslip.payslipNumber, employeeId: record.payslip.employeeId });
   }).immediate();
 }
 
@@ -966,6 +994,22 @@ export function voidPayslip(
     context.sqlite
       .prepare(`UPDATE payslips SET document_status = 'void', updated_at = ? WHERE id = ?`)
       .run(now, payslipId);
+    logPayslip(businessId, userId, context.sqlite, "voided", { id: payslipId, number: record.payslip.payslipNumber, employeeId: record.payslip.employeeId });
+  }).immediate();
+}
+
+/** Deletes a draft; a posted payslip is voided instead. */
+export function deleteDraftPayslip(businessId: string, userId: string, payslipId: string): void {
+  assertMutationPermission(businessId, userId, "payroll", "delete");
+  const { sqlite } = getBusinessDb(businessId, userId);
+  sqlite.transaction(() => {
+    const payslip = sqlite.prepare("SELECT payslip_number AS number, employee_id AS employeeId, document_status AS status FROM payslips WHERE id = ?")
+      .get(payslipId) as { number: string; employeeId: string; status: string } | undefined;
+    if (!payslip) throw new Error("Payslip not found.");
+    if (payslip.status !== "draft") throw new Error("Only a draft payslip can be deleted.");
+    sqlite.prepare("DELETE FROM document_template_choices WHERE document_type = 'payslip' AND document_id = ?").run(payslipId);
+    sqlite.prepare("DELETE FROM payslips WHERE id = ?").run(payslipId);
+    logPayslip(businessId, userId, sqlite, "deleted", { id: payslipId, number: payslip.number, employeeId: payslip.employeeId });
   }).immediate();
 }
 

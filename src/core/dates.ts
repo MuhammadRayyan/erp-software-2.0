@@ -24,3 +24,9 @@ export function addDaysIso(iso: string, days: number): string {
 export function validIsoDate(value?: string | null): string | undefined {
   return value && isDateOnly(value) ? value : undefined;
 }
+
+/** The moment `iso` (YYYY-MM-DD) starts in Dubai (UTC+4 all year), as an ISO timestamp. */
+export function businessDayStart(iso: string): string {
+  parseDateOnly(iso);
+  return new Date(`${iso}T00:00:00.000+04:00`).toISOString();
+}

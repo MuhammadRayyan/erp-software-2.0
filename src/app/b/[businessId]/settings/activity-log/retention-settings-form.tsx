@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { Trash2 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
@@ -28,13 +29,11 @@ const RETENTION_OPTIONS = [
 export function RetentionSettingsForm({
   businessId,
   initialSettings,
-  onPruned,
 }: {
   businessId: string;
   initialSettings: ActivityLogSettings;
-  /** Reloads the Log tab after old entries are removed. */
-  onPruned?: () => Promise<void> | void;
 }) {
+  const router = useRouter();
   const { ask, dialog: confirmDialog } = useConfirmDialog();
   const [saved, setSaved] = useState<ActivityLogSettings>(initialSettings);
   const [retentionEnabled, setRetentionEnabled] = useState(initialSettings.retentionEnabled);
@@ -86,7 +85,7 @@ export function RetentionSettingsForm({
               : `No activity older than ${days} days`,
           );
           setSaved((prev) => ({ ...prev, lastCleanupAt: result.lastCleanupAt, lastCleanupCount: result.deletedCount }));
-          await onPruned?.();
+          router.refresh();
         } finally {
           setPruning(false);
         }

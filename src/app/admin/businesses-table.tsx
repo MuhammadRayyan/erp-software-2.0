@@ -1,12 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArchiveRestore, DatabaseBackup, Download, ExternalLink, MoreHorizontal, PauseCircle, PlayCircle, RotateCcw, Trash2 } from "lucide-react";
 import Link from "@/components/ui/link";
 import { toast } from "@/lib/toast";
-import { ListToolbar, SearchInput, StatusFilterSelect } from "@/components/list-toolbar";
-import { ListTableCard } from "@/components/ui/data-table";
+import { SimpleList, type SimpleListFilter } from "@/components/simple-list";
 import { EmptyState } from "@/components/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -31,10 +30,8 @@ import { PurgeBusinessDialog } from "./purge-business-dialog";
 import { useUnsentEInvoiceWarning } from "@/app/businesses/use-unsent-einvoices";
 
 type Row = AdminBusinessSummaryRow;
-type Filter = "" | "active" | "suspended" | "archived" | "deleted";
 
 const STATUS_OPTIONS = [
-  { value: "", label: "All statuses" },
   { value: "active", label: "Active" },
   { value: "suspended", label: "Suspended" },
   { value: "archived", label: "Archived" },
@@ -215,83 +212,82 @@ function BusinessActions({ row }: { row: Row }) {
   );
 }
 
-export function BusinessesTable({ rows, compact = false }: { rows: Row[]; compact?: boolean }) {
-  const [query, setQuery] = useState("");
-  const [status, setStatus] = useState<Filter>("");
+const FILTERS: SimpleListFilter<Row>[] = [{ key: "status", label: "Status", all: "All statuses", options: STATUS_OPTIONS, matches: (row, value) => statusOf(row) === value }];
+const searchText = (row: Row) => `${row.name} ${row.ownerName ?? ""} ${row.ownerEmail ?? ""}`;
+const lastOpened = (row: Row) => (row.deletedAt ? `Deleted ${formatDate(getBusinessDateIso(new Date(row.deletedAt)))}` : formatRelativeOpened(row.lastOpenedAt));
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return rows.filter((r) => {
-      if (status && statusOf(r) !== status) return false;
-      if (!q) return true;
-      return [r.name, r.ownerName ?? "", r.ownerEmail ?? ""].some((v) => v.toLowerCase().includes(q));
-    });
-  }, [rows, query, status]);
+type Cell = { row: { original: Row } };
+const COLUMNS = [
+  {
+    accessorKey: "name",
+    header: "Business",
+    enableHiding: false,
+    cell: ({ row: { original: row } }: Cell) => (
+      <div className="py-1.5">
+        <p className="font-medium text-foreground">{row.name}</p>
+        <p className="text-xs text-muted-foreground">{row.country} · {row.currency}</p>
+      </div>
+    ),
+  },
+  {
+    id: "owner",
+    accessorFn: (row: Row) => row.ownerName ?? "",
+    header: "Owner",
+    cell: ({ row: { original: row } }: Cell) => (
+      <div className="py-1.5">
+        {row.ownerUserId ? <Link href={`/admin/tenants/${row.ownerUserId}`} className="text-primary hover:underline">{row.ownerName ?? "—"}</Link> : <span>{row.ownerName ?? "—"}</span>}
+        <p className="text-xs text-muted-foreground">{row.ownerEmail}</p>
+      </div>
+    ),
+  },
+  {
+    id: "status",
+    accessorFn: (row: Row) => STATUS_BADGE[statusOf(row)].label,
+    header: "Status",
+    cell: ({ row: { original: row } }: Cell) => (
+      <>
+        <Badge tone={STATUS_BADGE[statusOf(row)].tone}>{STATUS_BADGE[statusOf(row)].label}</Badge>
+        {row.maintenanceReason && <span className="ml-1.5" title={row.maintenanceReason}><Badge tone="danger">Closed</Badge></span>}
+      </>
+    ),
+  },
+  { accessorKey: "memberCount", header: "Members", meta: { numeric: true } },
+  { accessorKey: "storageBytes", header: "Storage", meta: { numeric: true }, cell: ({ row: { original: row } }: Cell) => <span className="text-muted-foreground">{row.storageFormatted}</span> },
+  { id: "lastOpened", accessorFn: (row: Row) => row.deletedAt ?? row.lastOpenedAt ?? "", header: "Last opened", cell: ({ row: { original: row } }: Cell) => <span className="text-muted-foreground">{lastOpened(row)}</span> },
+  {
+    id: "actions",
+    header: () => <span className="sr-only">Actions</span>,
+    enableSorting: false,
+    enableHiding: false,
+    meta: { className: "w-12 text-right" },
+    cell: ({ row: { original: row } }: Cell) => <BusinessActions row={row} />,
+  },
+];
 
+const CSV = [
+  { header: "Business", accessorKey: "name" },
+  { header: "Country", accessorKey: "country" },
+  { header: "Currency", accessorKey: "currency" },
+  { header: "Owner", accessorFn: (row: Row) => row.ownerName ?? "" },
+  { header: "Owner email", accessorFn: (row: Row) => row.ownerEmail ?? "" },
+  { header: "Status", accessorFn: (row: Row) => STATUS_BADGE[statusOf(row)].label },
+  { header: "Members", accessorKey: "memberCount" },
+  { header: "Storage", accessorKey: "storageFormatted" },
+  { header: "Last opened", accessorFn: lastOpened },
+];
+
+/** `ofAccount`: one account's businesses on its page, without the owner. */
+export function BusinessesTable({ rows, ofAccount = false }: { rows: Row[]; ofAccount?: boolean }) {
+  if (ofAccount && rows.length === 0) return <EmptyState title="No businesses yet" />;
   return (
-    <div>
-      {!compact && (
-        <ListToolbar>
-          <SearchInput value={query} onChange={setQuery} />
-          <StatusFilterSelect value={status} onChange={(v) => setStatus(v as Filter)} options={STATUS_OPTIONS} />
-        </ListToolbar>
-      )}
-      {filtered.length === 0 ? (
-        <EmptyState title={rows.length === 0 ? "No businesses yet" : "No businesses match these filters"} />
-      ) : (
-        <ListTableCard>
-          <div className="overflow-x-auto">
-            <table className="data-table min-w-table-lg">
-              <thead>
-                <tr>
-                  <th>Business</th>
-                  {!compact && <th>Owner</th>}
-                  <th>Status</th>
-                  <th className="col-numeric">Members</th>
-                  <th className="col-numeric">Storage</th>
-                  <th>Last opened</th>
-                  <th className="w-12" aria-label="Actions" />
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((row) => {
-                  const badge = STATUS_BADGE[statusOf(row)];
-                  return (
-                    <tr key={row.id}>
-                      <td className="py-2">
-                        <p className="font-medium text-foreground">{row.name}</p>
-                        <p className="text-xs text-muted-foreground">{row.country} · {row.currency}</p>
-                      </td>
-                      {!compact && (
-                        <td className="py-2">
-                          {row.ownerUserId ? (
-                            <Link href={`/admin/tenants/${row.ownerUserId}`} className="hover:underline">
-                              {row.ownerName ?? "—"}
-                            </Link>
-                          ) : (
-                            <span>{row.ownerName ?? "—"}</span>
-                          )}
-                          <p className="text-xs text-muted-foreground">{row.ownerEmail}</p>
-                        </td>
-                      )}
-                      <td>
-                        <Badge tone={badge.tone}>{badge.label}</Badge>
-                        {row.maintenanceReason && <span className="ml-1.5" title={row.maintenanceReason}><Badge tone="danger">Closed</Badge></span>}
-                      </td>
-                      <td className="col-numeric">{row.memberCount}</td>
-                      <td className="col-numeric text-muted-foreground">{row.storageFormatted}</td>
-                      <td className="text-muted-foreground">
-                        {row.deletedAt ? `Deleted ${formatDate(getBusinessDateIso(new Date(row.deletedAt)))}` : formatRelativeOpened(row.lastOpenedAt)}
-                      </td>
-                      <td><BusinessActions row={row} /></td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </ListTableCard>
-      )}
-    </div>
+    <SimpleList
+      storageKey={ofAccount ? "admin-account-businesses" : "admin-businesses"}
+      rows={rows}
+      columns={ofAccount ? COLUMNS.filter((column) => column.id !== "owner") : COLUMNS}
+      noun="businesses"
+      searchText={searchText}
+      filters={FILTERS}
+      csv={CSV}
+    />
   );
 }

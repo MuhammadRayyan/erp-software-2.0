@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { quantitySchema } from "@/core/validation/document-schemas";
 
 const optionalMoney = z.union([
   z.literal(""),
@@ -23,6 +24,20 @@ export const inventoryItemInputSchema = z.object({
   inventoryAssetAccountId: z.string().min(1, "Choose an Inventory Asset account"),
   costOfSalesAccountId: z.string().min(1, "Choose a Cost of Sales account"),
   isActive: z.boolean().default(true),
+  /** Stock a new item starts with: posted with it as an "Opening Balance" adjustment. Blank quantity: none. */
+  openingQuantity: z.union([z.literal(""), quantitySchema]).optional().default(""),
+  openingUnitCost: z.union([z.literal(""), z.string().trim().regex(/^\d{1,10}(?:\.\d{1,2})?$/, "Enter a unit cost with up to 2 decimals")]).optional().default(""),
+  /** Blank: the opening balances date while it is open, else today. */
+  openingDate: z.union([z.literal(""), z.iso.date("Enter a valid date")]).optional().default(""),
+  /** Blank: the default location. */
+  openingLocationId: z.string().optional().default(""),
+}).superRefine((value, context) => {
+  if (!value.openingQuantity) {
+    if (value.openingUnitCost) context.addIssue({ code: "custom", path: ["openingQuantity"], message: "Enter a quantity" });
+    return;
+  }
+  if (!(Number(value.openingUnitCost) > 0)) context.addIssue({ code: "custom", path: ["openingUnitCost"], message: "Enter a unit cost greater than zero" });
+  if (!value.isActive) context.addIssue({ code: "custom", path: ["openingQuantity"], message: "An inactive item can't have opening stock" });
 });
 
 export type InventoryItemInput = z.input<typeof inventoryItemInputSchema>;

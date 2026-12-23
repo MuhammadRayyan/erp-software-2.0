@@ -57,7 +57,7 @@ test.describe("Partial invoicing of a sales order", () => {
     if (await inclusive.isChecked()) await inclusive.click();
     await page.getByRole("button", { name: "Save draft" }).click();
     await expect(page.locator("h1.page-title")).toHaveText(/^DRAFT-SO-\d+$/);
-    await page.getByRole("button", { name: "Activate order" }).click();
+    await page.getByRole("button", { name: "Issue order" }).click();
     await expect(page.locator("h1.page-title")).toHaveText(/^SO-\d+$/);
     const orderUrl = page.url().split("?")[0];
     const orderNumber = (await page.locator("h1.page-title").textContent())!.trim();
@@ -188,7 +188,7 @@ test.describe("Partial invoicing of a sales order", () => {
     await page.getByLabel("Line 1 description").fill("Small job");
     await page.getByLabel("Line 1 unit price").fill("1000");
     await page.getByRole("button", { name: "Save draft" }).click();
-    await page.getByRole("button", { name: "Activate order" }).click();
+    await page.getByRole("button", { name: "Issue order" }).click();
     await expect(page.locator("h1.page-title")).toHaveText(/^SO-\d+$/);
 
     const dialog = await convert(page, "Percentage", "150");

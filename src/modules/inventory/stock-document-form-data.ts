@@ -18,7 +18,7 @@ import { getDeliverySourceLines } from "./delivery-note-service";
 import type { GoodsReceiptInput } from "./goods-receipt-input";
 import { goodsReceiptLinesFromSource } from "./goods-receipt-service";
 import { listInventoryItemOptions } from "./inventory-item-service";
-import { getDefaultInventoryLocation, listInventoryLocations } from "./inventory-location-service";
+import { getDefaultInventoryLocation, listInventoryLocations, usesInventoryLocations } from "./inventory-location-service";
 import type { StockDocumentKind, StockDocumentLinkOption } from "./stock-document-form";
 
 /** The document a new delivery note or goods receipt is made from. */
@@ -54,6 +54,7 @@ export function getStockDocumentFormOptions(kind: StockDocumentKind, businessId:
     parties: parties.map(({ id, name }) => ({ id, name })),
     items: listInventoryItemOptions(businessId, userId).map(({ id, sku, name, salesPriceMinor, purchasePriceMinor }) => ({ id, sku, name, salesPriceMinor, purchasePriceMinor })),
     locations: listInventoryLocations(businessId, userId, true).map(({ id, code, name }) => ({ id, code, name })),
+    usesLocations: usesInventoryLocations(businessId, userId),
     projects: listProjectOptions(businessId, userId),
     quotes: links(quote, linked.quoteId),
     orders: links(order, linked.orderId),

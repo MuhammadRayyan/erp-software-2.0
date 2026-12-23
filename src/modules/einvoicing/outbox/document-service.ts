@@ -5,7 +5,9 @@ import { formatDate } from "@/core/format";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { parseCanonical, type CanonicalDocument } from "@/modules/einvoicing/domain/canonical";
 import { reportingDueDate } from "@/modules/einvoicing/domain/deadline";
-import { notApplicableReason } from "@/modules/einvoicing/mapping/applicability";
+import { displayStatus, isRebuildableStatus, type EInvoiceStatus, type NotApplicableCode } from "@/modules/einvoicing/domain/status";
+import { EINVOICE_STATUS_WORDS } from "@/modules/einvoicing/domain/status-words";
+import { notApplicable, type NotApplicable } from "@/modules/einvoicing/mapping/applicability";
 import { buildCanonicalDocument, type EInvoiceSourceType } from "@/modules/einvoicing/mapping/build-canonical";
 import { CURRENT_PINT_AE_VERSION, generateXml } from "@/modules/einvoicing/pint-ae/registry";
 import { documentIssues, hasBlockingIssues, type ReadinessIssue } from "@/modules/einvoicing/readiness/rules";
@@ -13,7 +15,7 @@ import { eInvoicingActive, readEInvoiceSettings } from "@/modules/einvoicing/set
 import { JOB_POLL, JOB_SUBMIT, JOB_VALIDATE } from "./job-kinds";
 import { pendingSchematron, type SchematronRecord } from "./validation";
 
-export type EInvoiceStatus = "NotApplicable" | "NeedsData" | "Ready" | "Queued" | "Submitting" | "Submitted" | "Accepted" | "Rejected" | "Failed" | "Held";
+export type { EInvoiceStatus };
 
 export type EInvoiceDocumentRow = {
   id: string;
@@ -24,6 +26,8 @@ export type EInvoiceDocumentRow = {
   specification_version: string;
   status: EInvoiceStatus;
   not_applicable_reason: string | null;
+  /** Why there is no e-invoice (domain/status.ts); null for other statuses and for rows older than v88 with an unknown reason. */
+  not_applicable_code: NotApplicableCode | null;
   environment: "disabled" | "mock" | "sandbox" | "production";
   canonical_json: string | null;
   xml_payload: string | null;
@@ -88,9 +92,7 @@ export function getEInvoiceDocument(sqlite: Database.Database, documentId: strin
  * sent, or the provider refused it before transmission (validation rejection).
  */
 export function isRebuildable(row: Pick<EInvoiceDocumentRow, "status" | "rejection_stage"> | undefined) {
-  if (!row) return true;
-  if (row.status === "NotApplicable" || row.status === "NeedsData" || row.status === "Ready") return true;
-  return row.status === "Rejected" && row.rejection_stage === "provider";
+  return !row || isRebuildableStatus({ status: row.status, rejectionStage: row.rejection_stage });
 }
 
 export function sourceNumber(sqlite: Database.Database, sourceType: EInvoiceSourceType, sourceId: string) {
@@ -126,14 +128,15 @@ export function logEInvoiceActivity(
 
 type RecordReason = "posted" | "amended" | "recheck" | "recoded" | "released";
 
-export type RecordResult = { documentId: string; status: EInvoiceStatus; changed: boolean } | null;
+/** `unsupported`: NotApplicable because this app cannot make the e-invoice, not because none is needed. */
+export type RecordResult = { documentId: string; status: EInvoiceStatus; changed: boolean; unsupported?: boolean } | null;
 
 function store(
   sqlite: Database.Database,
   existing: EInvoiceDocumentRow | undefined,
   values: {
     sourceType: EInvoiceSourceType; sourceId: string; uuid: string; specificationVersion: string; status: EInvoiceStatus;
-    notApplicableReason: string | null; environment: string; canonical: CanonicalDocument | null; xml: string | null;
+    notApplicable: NotApplicable | null; environment: string; canonical: CanonicalDocument | null; xml: string | null;
     hash: string | null; validation: ValidationRecord; reportDueDate: string | null; now: string;
   },
 ) {
@@ -141,12 +144,12 @@ function store(
   const documentType = values.sourceType === "sales_invoice" ? "invoice" : "credit_note";
   sqlite.prepare(`
     INSERT INTO einvoice_documents (
-      id, source_type, source_id, document_type, uuid, specification_version, status, not_applicable_reason, environment,
+      id, source_type, source_id, document_type, uuid, specification_version, status, not_applicable_reason, not_applicable_code, environment,
       canonical_json, xml_payload, payload_hash, validation_json, attempt_count, last_error, created_at, updated_at,
       validated_at, report_due_date, rejection_stage
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?, ?, ?, NULL)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?, ?, ?, NULL)
     ON CONFLICT(source_type, source_id) DO UPDATE SET
-      status = excluded.status, not_applicable_reason = excluded.not_applicable_reason, environment = excluded.environment,
+      status = excluded.status, not_applicable_reason = excluded.not_applicable_reason, not_applicable_code = excluded.not_applicable_code, environment = excluded.environment,
       specification_version = excluded.specification_version, canonical_json = excluded.canonical_json,
       xml_payload = excluded.xml_payload, payload_hash = excluded.payload_hash, validation_json = excluded.validation_json,
       validated_at = excluded.validated_at, report_due_date = excluded.report_due_date, rejection_stage = NULL,
@@ -154,7 +157,7 @@ function store(
       last_error = NULL, updated_at = excluded.updated_at
   `).run(
     id, values.sourceType, values.sourceId, documentType, values.uuid, values.specificationVersion, values.status,
-    values.notApplicableReason, values.environment, values.canonical ? JSON.stringify(values.canonical) : null, values.xml,
+    values.notApplicable?.reason ?? null, values.notApplicable?.code ?? null, values.environment, values.canonical ? JSON.stringify(values.canonical) : null, values.xml,
     values.hash, JSON.stringify(values.validation), values.now, values.now,
     values.validation.schematron?.checkedAt ?? null, values.reportDueDate,
   );
@@ -170,12 +173,14 @@ function buildAndStore(
   const nowIso = input.now.toISOString();
   const source = sourceNumber(sqlite, input.sourceType, input.sourceId);
   if (!eInvoicingActive(settings) || source?.document_status !== "posted") {
+    // A voided invoice, or a voided credit note of one, changes which earlier invoices later part invoices name.
+    if (eInvoicingActive(settings) && source?.document_status === "void") rebuildLaterInvoicesOfOrder(sqlite, input, invoiceOf(sqlite, input.sourceType, input.sourceId));
     if (!existing || !isRebuildable(existing) || existing.status === "NotApplicable") return existing ? { documentId: existing.id, status: existing.status, changed: false } : null;
-    const reason = source?.document_status === "void" ? "Document voided." : "E-invoicing is turned off.";
+    const why: NotApplicable = source?.document_status === "void" ? { code: "voided", reason: "Document voided." } : { code: "off", reason: "E-invoicing is turned off." };
     sqlite.prepare(`
-      UPDATE einvoice_documents SET status = 'NotApplicable', not_applicable_reason = ?, rejection_stage = NULL, updated_at = ? WHERE id = ?
-    `).run(reason, nowIso, existing.id);
-    cancelJobs(sqlite, EINVOICE_JOB_KINDS, existing.id, `Cancelled: ${reason}`, input.now);
+      UPDATE einvoice_documents SET status = 'NotApplicable', not_applicable_reason = ?, not_applicable_code = ?, rejection_stage = NULL, updated_at = ? WHERE id = ?
+    `).run(why.reason, why.code, nowIso, existing.id);
+    cancelJobs(sqlite, EINVOICE_JOB_KINDS, existing.id, `Cancelled: ${why.reason}`, input.now);
     return { documentId: existing.id, status: "NotApplicable", changed: true };
   }
   // Queued, in flight, sent, failed-and-retrying or held: never rebuilt here (the guard
@@ -184,9 +189,10 @@ function buildAndStore(
 
   const uuid = existing?.uuid ?? randomUUID();
   const { document, context } = buildCanonicalDocument(sqlite, { sourceType: input.sourceType, sourceId: input.sourceId, uuid, settings, now: input.now });
-  const reason = settings.startDate && document.issueDate < settings.startDate
-    ? `Dated before e-invoicing started (${formatDate(settings.startDate)}).`
-    : notApplicableReason(document, context);
+  const why: NotApplicable | null = settings.startDate && document.issueDate < settings.startDate
+    ? { code: "before_start", reason: `Dated before e-invoicing started (${formatDate(settings.startDate)}).` }
+    : notApplicable(document, context);
+  const reason = why?.reason ?? null;
   const readiness = reason ? [] : documentIssues(document, context);
   let status: EInvoiceStatus;
   let xml: string | null = null;
@@ -211,7 +217,7 @@ function buildAndStore(
     uuid,
     specificationVersion: document.specificationVersion,
     status: queue ? "Queued" : status,
-    notApplicableReason: reason,
+    notApplicable: why,
     environment: settings.aspEnvironment,
     canonical: document,
     xml,
@@ -227,16 +233,55 @@ function buildAndStore(
   else cancelJobs(sqlite, [JOB_SUBMIT, JOB_POLL], documentId, "Cancelled: document rebuilt", input.now);
 
   const finalStatus: EInvoiceStatus = queue ? "Queued" : status;
-  const changed = !existing || existing.status !== finalStatus || existing.payload_hash !== hash;
+  const changed = !existing || existing.status !== finalStatus || existing.payload_hash !== hash || (existing.not_applicable_code ?? null) !== (why?.code ?? null);
   if (changed) {
     const blocking = readiness.filter((entry) => entry.severity === "error");
-    const summary = finalStatus === "NotApplicable" ? `not applicable (${reason})`
-      : finalStatus === "NeedsData" ? `needs data (${blocking.length || 1} issue${blocking.length === 1 ? "" : "s"})`
-      : finalStatus === "Queued" ? "built and queued for submission"
-      : "built and ready to submit";
-    logEInvoiceActivity(sqlite, input.businessId, { userId: input.userId }, { id: documentId, source_type: input.sourceType, source_id: input.sourceId }, input.reason === "recheck" ? "rechecked" : "built", summary, { status: finalStatus });
+    const words = EINVOICE_STATUS_WORDS[displayStatus(finalStatus, why?.code)].log;
+    const summary = finalStatus === "NotApplicable" ? `${words} (${reason})`
+      : finalStatus === "NeedsData" ? `${words} (${blocking.length || 1} issue${blocking.length === 1 ? "" : "s"})`
+      : words;
+    logEInvoiceActivity(sqlite, input.businessId, { userId: input.userId }, { id: documentId, source_type: input.sourceType, source_id: input.sourceId }, input.reason === "recheck" ? "rechecked" : "built", summary, { status: finalStatus, ...(why ? { notApplicableCode: why.code } : {}) });
   }
-  return { documentId, status: finalStatus, changed };
+  // A credit note may cancel its invoice in full: later part invoices of the order no longer name that invoice.
+  if (input.sourceType === "sales_credit_note" && input.reason !== "recheck" && document.creditNote?.precedingInvoice) {
+    rebuildLaterInvoicesOfOrder(sqlite, input, document.creditNote.precedingInvoice.id);
+  }
+  return { documentId, status: finalStatus, changed, ...(why?.code === "unsupported" ? { unsupported: true } : {}) };
+}
+
+/** The invoice a change is about: the invoice itself, or the one a credit note corrects. */
+function invoiceOf(sqlite: Database.Database, sourceType: EInvoiceSourceType, sourceId: string): string | null {
+  if (sourceType === "sales_invoice") return sourceId;
+  return (sqlite.prepare("SELECT source_invoice_id AS id FROM sales_credit_notes WHERE id = ?").get(sourceId) as { id: string | null } | undefined)?.id ?? null;
+}
+
+/**
+ * After `invoiceId` was voided or credited (or a credit note of it voided):
+ * the e-invoices of the other posted invoices of its sales order, which may
+ * name it as an earlier invoice, are built again when they wait unsent (never
+ * tried, not queued). Nothing is sent by this, and an order has few invoices.
+ */
+function rebuildLaterInvoicesOfOrder(
+  sqlite: Database.Database,
+  input: { businessId: string; userId: string; now: Date },
+  invoiceId: string | null,
+) {
+  if (!invoiceId) return;
+  const siblings = sqlite.prepare(`
+    SELECT d.source_id FROM sales_invoices changed
+    JOIN sales_invoices i ON i.sales_order_id = changed.sales_order_id AND i.id <> changed.id AND i.document_status = 'posted'
+    JOIN einvoice_documents d ON d.source_type = 'sales_invoice' AND d.source_id = i.id
+    WHERE changed.id = ? AND changed.sales_order_id IS NOT NULL AND d.status IN ('NeedsData', 'Ready') AND d.attempt_count = 0
+      AND NOT EXISTS (SELECT 1 FROM einvoice_submissions e WHERE e.document_id = d.id)
+  `).all(invoiceId) as { source_id: string }[];
+  for (const sibling of siblings) {
+    // In its own savepoint: a sibling that cannot be rebuilt keeps its snapshot and never fails this document.
+    try {
+      sqlite.transaction(() => buildAndStore(sqlite, { businessId: input.businessId, userId: input.userId, sourceType: "sales_invoice", sourceId: sibling.source_id, reason: "recheck", now: input.now }))();
+    } catch (error) {
+      console.error(`[einvoicing] could not rebuild the e-invoice of sales_invoice ${sibling.source_id}:`, error);
+    }
+  }
 }
 
 /**
@@ -264,7 +309,7 @@ export function recordEInvoiceAtPosting(
         if (existing && !isRebuildable(existing)) return { documentId: existing.id, status: existing.status, changed: false };
         const documentId = store(sqlite, existing, {
           sourceType: input.sourceType, sourceId: input.sourceId, uuid: existing?.uuid ?? randomUUID(),
-          specificationVersion: settings.specificationVersion, status: "NeedsData", notApplicableReason: null,
+          specificationVersion: settings.specificationVersion, status: "NeedsData", notApplicable: null,
           environment: settings.aspEnvironment, canonical: null, xml: null, hash: null,
           validation: {
             readiness: [{ ruleId: "BUILD_ERROR", field: "document", severity: "error", message: `The e-invoice could not be built: ${message}`, specRules: [], fix: { target: "document" } }],
@@ -320,7 +365,7 @@ export function releaseQueuedForSourceChange(
     .get(sourceType, sourceId) as Pick<EInvoiceDocumentRow, "id" | "source_type" | "source_id"> | undefined;
   if (!row) return;
   unqueueEInvoice(sqlite, actor.businessId, { userId: actor.userId }, row, {
-    summary: "submission cancelled; e-invoicing is switched off for this account",
+    summary: "sending cancelled; e-invoicing is switched off for this account",
     jobReason: "Cancelled: the document was changed while e-invoicing is switched off for this account",
   });
 }
@@ -417,7 +462,7 @@ export function upgradeStaleSpecification(sqlite: Database.Database, businessId:
     if (status === "Queued") enqueueOrExpediteJob(sqlite, { kind: JOB_SUBMIT, dedupeKey: row.id, payload: { documentId: row.id } }, now);
     logEInvoiceActivity(
       sqlite, businessId, SYSTEM_ACTOR, row, "upgraded",
-      `rebuilt from its snapshot as PINT AE ${document.specificationVersion} (was ${row.specification_version})${status === "NeedsData" ? "; needs data under the new rules" : ""}`,
+      `rebuilt from its snapshot as PINT AE ${document.specificationVersion} (was ${row.specification_version})${status === "NeedsData" ? `; ${EINVOICE_STATUS_WORDS.NeedsData.log} under the new rules` : ""}`,
       { from: row.specification_version, to: document.specificationVersion, status },
     );
     return getEInvoiceDocument(sqlite, documentId);
@@ -438,7 +483,9 @@ export function hasLegacyBuyerIdentifier(row: Pick<EInvoiceDocumentRow, "canonic
     return false;
   }
   const buyer = canonical?.buyer;
-  return Boolean(buyer && !buyer.trn && buyer.identifier && !buyer.identifierScheme);
+  // A buyer abroad gives its own tax number without a scheme (v88): that is not the old registration number.
+  const abroad = Boolean(buyer?.address.countryCode && buyer.address.countryCode !== "AE");
+  return Boolean(buyer && !abroad && !buyer.trn && buyer.identifier && !buyer.identifierScheme);
 }
 
 /** Why a pre-v79 snapshot is not sent; "Check again" rebuilds it (with the TIN, applicability re-checked). */

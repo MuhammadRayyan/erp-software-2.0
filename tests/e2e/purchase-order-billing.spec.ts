@@ -88,7 +88,7 @@ test.describe("Billing a purchase order in parts", () => {
     await billPart(page, "Remaining", undefined, "20,000.00");
     await saveAndPostBill(page, `INV-B-${Date.now()}`);
     await page.goto(orderUrl);
-    await expect(page.getByText("Closed").first()).toBeVisible();
+    await expect(page.getByText("Completed").first()).toBeVisible();
     await openDetails(page);
     await expect(overviewRow(page, "Invoiced")).toContainText("42,000.00");
     await page.getByRole("button", { name: /2 Invoices/ }).click();
@@ -112,7 +112,7 @@ test.describe("Billing a purchase order in parts", () => {
     await expect(page.getByLabel("Line 2 description")).toHaveCount(0);
     await saveAndPostBill(page, `INV-C-${Date.now()}`);
     await page.goto(orderUrl);
-    await expect(page.getByText("Closed").first()).toBeVisible();
+    await expect(page.getByText("Completed").first()).toBeVisible();
 
     // The list shows how much of each order is invoiced.
     await page.goto(`/b/${businessId}/purchases/orders`);

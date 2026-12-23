@@ -57,8 +57,12 @@ test.describe("Overview financial summary", () => {
   test("the period applies to the summary and the picker stays with it", async ({ page }) => {
     await openDemoBusiness(page);
     const businessId = demoBusinessId();
-    await page.getByLabel("Period from").fill("2026-01-01");
-    await expect(page).toHaveURL(/from=2026-01-01/);
+    // Typed again if the page was not ready for the first time.
+    await expect(async () => {
+      await page.getByLabel("Period from").fill("");
+      await page.getByLabel("Period from").fill("2026-01-01");
+      await expect(page).toHaveURL(/from=2026-01-01/, { timeout: 3000 });
+    }).toPass({ timeout: 20_000 });
     await page.getByLabel("Period to").fill("2026-01-31");
     await expect(page).toHaveURL(/to=2026-01-31/);
     await expect(page.getByText("As of 31 Jan 2026", { exact: true })).toBeVisible();

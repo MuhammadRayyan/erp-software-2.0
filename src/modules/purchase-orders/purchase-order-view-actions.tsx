@@ -80,10 +80,10 @@ export function PurchaseOrderViewActions({
         </DropdownMenuItem>}
       </>}
       close={status === "issued" ? {
-        label: "Close order",
+        label: "Mark as completed",
         description: "Nothing more is expected on this order. Bills and goods received stay.",
         run: () => closePurchaseOrderAction(businessId, orderId),
-        success: "Purchase order closed",
+        success: "Purchase order completed",
       } : undefined}
       reopen={status === "closed" && closedByHand && canEdit ? { run: () => reopenPurchaseOrderAction(businessId, orderId), success: "Purchase order reopened" } : undefined}
       cancel={status === "draft" || status === "issued" || (status === "closed" && closedByHand && !invoicing.hasInvoices) ? {

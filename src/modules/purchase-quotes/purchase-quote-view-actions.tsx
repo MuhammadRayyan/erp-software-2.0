@@ -63,7 +63,6 @@ export function PurchaseQuoteViewActions({
           </DropdownMenuItem>
         ) : null}
       </>}
-      // A supplier's quote is accepted rather than closed.
       close={status === "sent" ? {
         label: "Accept quote",
         description: "The quote is marked as accepted.",

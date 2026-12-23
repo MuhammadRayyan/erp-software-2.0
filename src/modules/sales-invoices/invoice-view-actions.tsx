@@ -27,7 +27,7 @@ export function InvoiceViewActions({
   invoiceNumber,
   documentStatus,
   balanceMinor,
-  hasDeliveryNotes,
+  deliveryLocked,
   journalEntryId,
   reversalJournalEntryId,
   emailDefaults,
@@ -42,7 +42,8 @@ export function InvoiceViewActions({
   invoiceNumber: string;
   documentStatus: DocumentStatus;
   balanceMinor: number;
-  hasDeliveryNotes?: boolean;
+  /** A delivery note moved its stock: editing is blocked. */
+  deliveryLocked?: boolean;
   journalEntryId: string | null;
   reversalJournalEntryId?: string | null;
   emailDefaults: DocumentEmailDefaults;
@@ -74,7 +75,7 @@ export function InvoiceViewActions({
   const [reissueError, setReissueError] = useState("");
   const [reissueReason, setReissueReason] = useState("");
   const canReceive = documentStatus === "posted" && balanceMinor > 0;
-  const canEdit = documentStatus !== "void" && documentStatus !== "pending_approval" && !hasDeliveryNotes && !eInvoiceLock;
+  const canEdit = documentStatus !== "void" && documentStatus !== "pending_approval" && !deliveryLocked && !eInvoiceLock;
   const canDelete = useActionPermission("delete");
   const canVoid = documentStatus === "posted" && voidable && canDelete;
   const showCreditNote = documentStatus === "posted" && canCreate;
@@ -170,7 +171,7 @@ export function InvoiceViewActions({
               {showCreditNote && (
                 <DropdownMenuItem permission="create" asChild>
                   <Link href={`/b/${businessId}/sales/credit-notes/new?invoiceId=${invoiceId}`}>
-                    <FileMinus2 className="size-4" /> Create credit note
+                    <FileMinus2 className="size-4" /> New credit note
                   </Link>
                 </DropdownMenuItem>
               )}

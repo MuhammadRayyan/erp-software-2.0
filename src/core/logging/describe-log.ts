@@ -13,7 +13,8 @@ export interface LogDescription {
 }
 
 const CAUSES: Array<[RegExp, string]> = [
-  [/no such (column|table)|has no column named|does not exist/i, "The database is missing an update. Ask the platform admin to apply the latest update."],
+  [/client reference manifest|Failed to find Server Action|ChunkLoadError|Loading chunk|dynamically imported module/i, "The app was being updated at that moment. Reloading the page usually works."],
+  [/no such (column|table)|has no column named|(column|table|relation) \S+ does not exist/i, "The database is missing an update. Ask the platform admin to apply the latest update."],
   [/SQLITE_BUSY|database is locked/i, "The database was busy. Trying again usually works."],
   [/UNIQUE constraint failed/i, "A value that must be unique was used twice (for example a number or code)."],
   [/FOREIGN KEY constraint failed/i, "A linked record is missing or still in use."],

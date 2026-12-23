@@ -55,11 +55,11 @@ export const salesOrderDocument: TradeDocumentConfig = {
   messages: {
     lockedStatuses: ["cancelled"],
     notEditable: "Cancelled sales orders cannot be edited.",
-    issueOnlyDraft: "Only a draft sales order can be activated.",
-    closeOnlyOpen: "Only an active sales order can be closed.",
+    issueOnlyDraft: "Only a draft sales order can be issued.",
+    closeOnlyOpen: "Only an active sales order can be completed.",
     cancelClosed: "A completed sales order cannot be cancelled.",
   },
-  activity: { saveIssueVerb: "Confirmed", issueVerb: "Activated", closeVerb: "Completed", revisionSource: "sales order", revisionSourceIdKey: "sourceOrderId" },
+  activity: { saveIssueVerb: "Issued", issueVerb: "Issued", closeVerb: "Completed", revisionSource: "sales order", revisionSourceIdKey: "sourceOrderId" },
   revision: { headerTable: "sales_orders", lineTable: "sales_order_lines", headerIdColumn: "id", lineHeaderIdColumn: "order_id", documentNumberColumn: "order_number" },
   source: {
     table: "sales_quotes",

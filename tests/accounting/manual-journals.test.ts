@@ -400,8 +400,9 @@ test("documents show their entries: posting, reversal, and what a receipt's refu
   const posted = invoice("post");
   const [only, ...rest] = listDocumentJournals(b, owner, [{ type: "sales_invoice", id: posted }]);
   assert.equal(rest.length, 0);
-  assert.equal(only.lines.reduce((sum, line) => sum + line.debit_minor - line.credit_minor, 0), 0);
-  assert.equal(only.lines.reduce((sum, line) => sum + line.debit_minor, 0), 10_500);
+  const { lines } = getJournalEntry(b, owner, only.id)!;
+  assert.equal(lines.reduce((sum, line) => sum + line.debit_minor - line.credit_minor, 0), 0);
+  assert.equal(lines.reduce((sum, line) => sum + line.debit_minor, 0), 10_500);
   voidInvoice(b, owner, posted);
   assert.deepEqual(listDocumentJournals(b, owner, [{ type: "sales_invoice", id: posted }]).map((row) => row.source_type), ["sales_invoice", "sales_invoice_void"]);
 

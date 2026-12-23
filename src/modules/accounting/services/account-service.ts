@@ -5,7 +5,6 @@ import { eq } from "drizzle-orm";
 import type Database from "better-sqlite3";
 import { getBusinessDb } from "@/core/db/business";
 import { accounts } from "@/core/db/business-schema";
-import { logger } from "@/core/logger";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { accountInputSchema, type AccountInput } from "../account-input";
 import {
@@ -57,20 +56,16 @@ function logAccountActivity(
   sqlite: Database.Database,
   entry: { action: string; accountId: string; name: string; summary: string; details?: Record<string, unknown> },
 ) {
-  try {
-    recordActivity(businessId, {
-      userId,
-      action: entry.action,
-      entityType: "account",
-      entityId: entry.accountId,
-      entityNumber: entry.name,
-      summary: entry.summary,
-      details: entry.details ?? null,
-      sqlite,
-    });
-  } catch (error) {
-    logger.error("Chart of accounts activity log entry failed", { error, businessId, userId, metadata: { accountId: entry.accountId, action: entry.action } });
-  }
+  recordActivity(businessId, {
+    userId,
+    action: entry.action,
+    entityType: "account",
+    entityId: entry.accountId,
+    entityNumber: entry.name,
+    summary: entry.summary,
+    details: entry.details ?? null,
+    sqlite,
+  });
 }
 
 /** A new account, last in its group; its type and subtype follow from the group. */
@@ -187,6 +182,7 @@ const ACCOUNT_USAGE: { table: string; query: string; reason: string }[] = [
     query: "SELECT 1 FROM inventory_items WHERE sales_account_id = ? OR inventory_asset_account_id = ? OR cost_of_sales_account_id = ? LIMIT 1",
     reason: "inventory items use it",
   },
+  { table: "stock_adjustments", query: "SELECT 1 FROM stock_adjustments WHERE account_id = ? LIMIT 1", reason: "stock adjustments use it" },
   { table: "payslip_items", query: "SELECT 1 FROM payslip_items WHERE account_id = ? LIMIT 1", reason: "payslip items use it" },
   { table: "payslip_lines", query: "SELECT 1 FROM payslip_lines WHERE account_id = ? LIMIT 1", reason: "payslips use it" },
 ];

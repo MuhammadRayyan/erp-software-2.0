@@ -7,6 +7,7 @@ import {
   invoiceNumberingInputSchema,
   type InvoiceNumberingInput,
 } from "../numbering-input";
+import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { highestIssuedNumber, POSTING_NUMBERED, type PostingNumberedKind } from "./numbering-service";
 
 export const getAccountingSettings = cache((businessId: string, userId: string) => {
@@ -54,6 +55,8 @@ export function updateInvoiceNumbering(
     }
   }
   assertDistinctPrefixes(data);
+  const readSettings = () => sqlite.prepare("SELECT * FROM business_accounting_settings WHERE id = 'default'").get() as Record<string, unknown>;
+  const before = readSettings();
   db
     .update(accountingSettings)
     .set({
@@ -160,6 +163,13 @@ export function updateInvoiceNumbering(
     })
     .where(eq(accountingSettings.id, "default"))
     .run();
+  const changed = Object.entries(readSettings())
+    .filter(([column, value]) => column !== "updated_at" && before[column] !== value)
+    .map(([column, value]) => [column, { from: before[column], to: value }]);
+  recordActivity(businessId, {
+    userId, action: "settings_changed", entityType: "numbering", entityId: "default",
+    summary: "Updated document numbering", details: { changed: Object.fromEntries(changed) }, sqlite,
+  });
 }
 
 const PREFIX_LABELS: Partial<Record<keyof InvoiceNumberingInput, string>> = {

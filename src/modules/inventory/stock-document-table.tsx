@@ -57,11 +57,14 @@ export function StockDocumentTable<Row extends StockDocumentRow>({
   config,
   businessId,
   rows: rawRows,
+  usesLocations,
   serverSnapshot,
 }: {
   config: StockDocumentTableConfig<Row>;
   businessId: string;
   rows: Row[];
+  /** More than one location: name each document's. */
+  usesLocations: boolean;
   serverSnapshot?: ColumnVisibility;
 }) {
   const { density } = useTableDensity();
@@ -105,7 +108,7 @@ export function StockDocumentTable<Row extends StockDocumentRow>({
         cell: ({ row }: { row: { original: Row } }) => formatDate(row.original.date),
       },
       { accessorKey: "linked_to", header: "Linked to", meta: { className: "tabular" } },
-      { accessorKey: "location_code", header: "Location", meta: { className: "tabular" } },
+      ...(usesLocations ? [{ accessorKey: "location_code", header: "Location", meta: { className: "tabular" } }] : []),
       {
         accessorKey: "quantity_micros",
         header: "Quantity",
@@ -136,7 +139,7 @@ export function StockDocumentTable<Row extends StockDocumentRow>({
         ),
       },
     ],
-    [businessId, basePath, config],
+    [businessId, basePath, config, usesLocations],
   );
 
   const { pagination, paginationInfo } = buildPagination(rows.length);
@@ -196,7 +199,7 @@ export function StockDocumentTable<Row extends StockDocumentRow>({
               { header: config.partyLabel, accessorKey: config.partyKey },
               { header: "Date", accessorKey: "date" },
               { header: "Linked to", accessorKey: "linked_to" },
-              { header: "Location", accessorKey: "location_code" },
+              ...(usesLocations ? [{ header: "Location", accessorKey: "location_code" as const }] : []),
               { header: "Quantity", accessorFn: (r: Row) => formatQuantityMicros(Number(r.quantity_micros)) },
               { header: "Status", accessorKey: "document_status" },
             ]}

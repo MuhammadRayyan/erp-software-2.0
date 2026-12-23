@@ -56,7 +56,7 @@ test("a line needs an item or a description", () => {
 test("item lines move stock only while Update stock is on", () => {
   const before = stockOf(stocked.id);
   const lines = [{ itemId: stocked.id, description: "Stock item", quantity: "1" }, { description: "Labour on site", quantity: "3" }];
-  assert.throws(() => deliveries.saveDeliveryNote(businessId, userId, note({ lines }), "post"), /active inventory location/, "stock leaves from somewhere");
+  assert.throws(() => deliveries.saveDeliveryNote(businessId, userId, note({ lines, locationId: "missing" }), "post"), /active inventory location/, "stock leaves from somewhere");
 
   const id = deliveries.saveDeliveryNote(businessId, userId, note({ lines, locationId: location }), "post");
   assert.equal(stockOf(stocked.id), before - 10_000);

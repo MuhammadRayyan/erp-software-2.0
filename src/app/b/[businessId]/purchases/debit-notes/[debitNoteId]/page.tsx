@@ -148,7 +148,7 @@ export default async function DebitNoteViewPage({
         extraTabs={attachmentsTab(businessId, user.id, access, "debit_note", debitNoteId)}
       >
         <DocumentDetails flow={flowSteps}>
-          <DocumentJournalEntries businessId={businessId} userId={user.id} currency={access.business.currency} sources={[{ type: "debit_note", id: debitNoteId }]} />
+          <DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "debit_note", id: debitNoteId }]} />
         </DocumentDetails>
       </DocumentViewLayout>
     </div>

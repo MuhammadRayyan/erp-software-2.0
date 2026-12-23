@@ -15,6 +15,7 @@ import { postBankTransaction } from "./bank-transaction-posting";
 import { replaceTaxEntries, reverseTaxEntries } from "@/modules/tax/tax-entry-service";
 import { assertVatDateUnlocked, assertVatSourceUnlocked } from "@/modules/tax/tax-lock-service";
 import { recordMatchItems, releaseStatementMatchesForSource } from "./matching-service";
+import { recordActivity } from "@/modules/activity-log/activity-log-service";
 
 type Sqlite = ReturnType<typeof getBusinessDb>["sqlite"];
 type StoredLine = {
@@ -206,6 +207,16 @@ export function saveBankTransaction(
         }
       }
     }
+    recordActivity(businessId, {
+      userId,
+      action: intent === "post" ? "posted" : transactionId ? "updated" : "created",
+      entityType: "bank_transaction",
+      entityId: id,
+      entityNumber: transactionNumber,
+      summary: `${intent === "post" ? "Posted" : transactionId ? "Updated draft" : "Created draft"} bank transaction ${transactionNumber}: ${data.type === "money_in" ? "money in" : "money out"} ${bankCurrency.code} ${minorToDecimalString(totalMinor, bankCurrency.code, bankCurrency.minorUnit)}`,
+      details: { type: data.type, totalMinor, currency: bankCurrency.code, bankAccountId: data.bankAccountId, date: data.date },
+      sqlite: context.sqlite,
+    });
   }).immediate();
   return id;
 }
@@ -281,5 +292,36 @@ export function voidBankTransaction(businessId: string, userId: string, transact
     reverseTaxEntries(context.sqlite, { originalSourceType: "bank_transaction", sourceId: transactionId, reversalSourceType: "bank_transaction_void", taxDate: getBusinessTodayIso() });
     context.sqlite.prepare("UPDATE bank_transactions SET document_status = 'void', statement_line_id = NULL, voided_at = ?, updated_at = ? WHERE id = ?")
       .run(now, now, transactionId);
+    recordActivity(businessId, {
+      userId,
+      action: "voided",
+      entityType: "bank_transaction",
+      entityId: transactionId,
+      entityNumber: transaction.transaction_number,
+      summary: `Voided bank transaction ${transaction.transaction_number}`,
+      sqlite: context.sqlite,
+    });
+  }).immediate();
+}
+
+/** Deletes a draft. A statement line it was made from can be used again. */
+export function deleteDraftBankTransaction(businessId: string, userId: string, transactionId: string) {
+  assertMutationPermission(businessId, userId, "banking", "delete");
+  const { sqlite } = getBusinessDb(businessId, userId);
+  sqlite.transaction(() => {
+    const transaction = sqlite.prepare("SELECT transaction_number, document_status FROM bank_transactions WHERE id = ?")
+      .get(transactionId) as { transaction_number: string; document_status: string } | undefined;
+    if (!transaction) throw new Error("Bank transaction not found.");
+    if (transaction.document_status !== "draft") throw new Error("Only a draft bank transaction can be deleted.");
+    sqlite.prepare("DELETE FROM bank_transactions WHERE id = ?").run(transactionId);
+    recordActivity(businessId, {
+      userId,
+      action: "deleted",
+      entityType: "bank_transaction",
+      entityId: transactionId,
+      entityNumber: transaction.transaction_number,
+      summary: `Deleted draft bank transaction ${transaction.transaction_number}`,
+      sqlite,
+    });
   }).immediate();
 }

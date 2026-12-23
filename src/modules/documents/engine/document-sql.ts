@@ -1,6 +1,5 @@
 import type Database from "better-sqlite3";
 import { effectiveProjectId } from "@/modules/projects/project-validation";
-import { recordActivity, type RecordActivityInput } from "@/modules/activity-log/activity-log-service";
 
 /**
  * Small SQL building blocks shared by the document engines. Table and column
@@ -172,22 +171,6 @@ export function firstReference(sqlite: Database.Database, documentId: string, re
     if (row) return `${reference.label} ${row.number}`;
   }
   return null;
-}
-
-/**
- * Activity logging never blocks a committed document change; failures are
- * reported as `[ActivityLog] <entity> <operation> failed:`.
- */
-export function logDocumentActivity(
-  businessId: string,
-  operation: string,
-  input: RecordActivityInput & { sqlite: Sqlite },
-) {
-  try {
-    recordActivity(businessId, input);
-  } catch (e) {
-    console.error(`[ActivityLog] ${input.entityType} ${operation} failed:`, e);
-  }
 }
 
 /** True when the text starts with one of the business's draft prefixes (e.g. "DRAFT-SQ-"). */

@@ -273,7 +273,7 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
     sqlite.prepare("UPDATE units_of_measure SET unece_code = 'C62' WHERE id = ?").run(noCodeUnit);
   });
 
-  await t.test("not applicable: consumer customers and foreign currency", () => {
+  await t.test("not applicable: consumer customers; a foreign-currency invoice is not", () => {
     const consumer = createCustomer(businessId, adminId, { name: "Walk-in", countryCode: "AE", einvoicePartyKind: "consumer" } as never);
     const b2c = createInvoice(businessId, adminId, invoiceInput([{ unitPrice: "10.00" }], { customerId: consumer }), "post");
     assert.equal(doc(b2c).status, "NotApplicable");
@@ -284,8 +284,10 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
     const fx = createInvoice(businessId, adminId, invoiceInput([{ unitPrice: "10.00", taxCodeId: zero }], {
       customerId: usd, currencyCode: "USD", exchangeRateToBase: "3.672500", exchangeRateDate: rate.rate_date, exchangeRateSource: "CBUAE", invoiceDate: rate.rate_date, dueDate: rate.rate_date,
     }), "post");
-    assert.equal(doc(fx).status, "NotApplicable");
-    assert.match(doc(fx).not_applicable_reason!, /Not supported yet/);
+    // Foreign currency is e-invoiced since v88 (tests/accounting/einvoicing-more-cases.test.ts covers it).
+    assert.notEqual(doc(fx).status, "NotApplicable");
+    assert.match(doc(fx).canonical_json!, /"currency":"USD","taxCurrency":"AED","fx":\{"rate":"3.6725",/);
+    assert.deepEqual([doc(b2c).not_applicable_code, doc(fx).not_applicable_code], ["consumer", null]);
   });
 
   await t.test("buyer not on UAE e-invoicing (9900000098) without a TRN is identified by its TIN, never its registration number", () => {
@@ -324,8 +326,8 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
     assert.deepEqual(attempts.map((a) => a.status), ["Accepted"]);
     assert.equal(attempts[0].idempotency_key, `${row.uuid}:${row.payload_hash}`);
 
-    assert.throws(() => updateInvoice(businessId, adminId, id, invoiceInput([{ unitPrice: "350.00" }]), "post"), /accepted as an e-invoice/);
-    assert.throws(() => voidInvoice(businessId, adminId, id), /accepted as an e-invoice/);
+    assert.throws(() => updateInvoice(businessId, adminId, id, invoiceInput([{ unitPrice: "350.00" }]), "post"), /delivered as an e-invoice/);
+    assert.throws(() => voidInvoice(businessId, adminId, id), /delivered as an e-invoice/);
     // Database backstop: direct writes are refused too.
     assert.throws(() => sqlite.prepare("UPDATE sales_invoices SET total_minor = 1 WHERE id = ?").run(id), /submitted as an e-invoice/);
     assert.throws(() => sqlite.prepare("UPDATE sales_invoice_lines SET unit_price_minor = 1 WHERE invoice_id = ?").run(id), /submitted as an e-invoice/);
@@ -402,7 +404,7 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
     await drain();
     assert.equal(doc(id).status, "Rejected");
     assert.equal(doc(id).rejection_stage, "reporting");
-    assert.throws(() => updateInvoice(businessId, adminId, id, invoiceInput([{ unitPrice: "96.00" }]), "post"), /rejected after it was transmitted/);
+    assert.throws(() => updateInvoice(businessId, adminId, id, invoiceInput([{ unitPrice: "96.00" }]), "post"), /rejected after it was sent/);
     // The same file cannot simply be sent again: the correction is a credit note.
     assert.throws(() => submitEInvoice(businessId, adminId, doc(id).id), /credit note/);
     assert.equal(getEInvoicePanel(businessId, adminId, "sales_invoice", id).document?.rebuildable, false);
@@ -488,8 +490,8 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
   await t.test("held documents (restored copy) are not submitted until released", async () => {
     const id = post([{ unitPrice: "33.00" }]);
     sqlite.prepare("UPDATE einvoice_documents SET status = 'Held' WHERE id = ?").run(doc(id).id);
-    assert.throws(() => submitEInvoice(businessId, adminId, doc(id).id), /cannot be submitted/);
-    assert.throws(() => updateInvoice(businessId, adminId, id, invoiceInput([{ unitPrice: "34.00" }]), "post"), /held/);
+    assert.throws(() => submitEInvoice(businessId, adminId, doc(id).id), /can't be sent/);
+    assert.throws(() => updateInvoice(businessId, adminId, id, invoiceInput([{ unitPrice: "34.00" }]), "post"), /on hold/);
     await drain();
     assert.equal(doc(id).status, "Held");
     releaseHeldEInvoice(businessId, adminId, doc(id).id);
@@ -497,15 +499,15 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
   });
 
   await t.test("register lists open work, overdue documents and counts; panel exposes the state", () => {
-    const register = listEInvoiceRegister(businessId, adminId, "all");
+    const register = listEInvoiceRegister(businessId, adminId, { status: "all", pageSize: 200 });
     assert.ok(register.rows.length > 10);
     assert.ok(register.counts.Accepted >= 1);
-    const needsData = listEInvoiceRegister(businessId, adminId, "NeedsData");
+    const needsData = listEInvoiceRegister(businessId, adminId, { status: "NeedsData", pageSize: 200 });
     assert.ok(needsData.rows.every((row) => row.status === "NeedsData" && row.issue));
     // Tax invoices dated 2026-11-20 are due 2026-12-04; overdue is relative to the
     // business's (UAE) today, which is a day ahead of UTC after 20:00 UTC.
     const today = getBusinessTodayIso();
-    const overdue = listEInvoiceRegister(businessId, adminId, "overdue");
+    const overdue = listEInvoiceRegister(businessId, adminId, { status: "overdue", pageSize: 200 });
     assert.ok(overdue.rows.every((row) => row.reportDueDate! < today));
     const any = register.rows.find((row) => row.status === "Accepted")!;
     const panel = getEInvoicePanel(businessId, adminId, any.sourceType, any.sourceId);
@@ -515,16 +517,16 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
   });
 
   await t.test("grouped register filters and list-page statuses agree with the per-status counts", () => {
-    const { counts } = listEInvoiceRegister(businessId, adminId, "all");
-    const attention = listEInvoiceRegister(businessId, adminId, "attention");
+    const { counts } = listEInvoiceRegister(businessId, adminId, { status: "all", pageSize: 200 });
+    const attention = listEInvoiceRegister(businessId, adminId, { status: "attention", pageSize: 200 });
     assert.equal(attention.rows.length, Math.min(counts.attention, 500));
     assert.ok(attention.rows.every((row) => ["NeedsData", "Rejected", "Held", "Failed"].includes(row.status) || row.overdue));
-    const inProgress = listEInvoiceRegister(businessId, adminId, "in_progress");
+    const inProgress = listEInvoiceRegister(businessId, adminId, { status: "in_progress", pageSize: 200 });
     assert.equal(inProgress.rows.length, counts.in_progress);
     assert.ok(inProgress.rows.every((row) => ["Queued", "Submitting", "Submitted", "Failed"].includes(row.status)));
     assert.equal(counts.all, Object.entries(counts).filter(([key]) => /^[A-Z]/.test(key)).reduce((sum, [, n]) => sum + n, 0));
 
-    const sample = listEInvoiceRegister(businessId, adminId, "all").rows.filter((row) => row.sourceType === "sales_invoice").slice(0, 5);
+    const sample = listEInvoiceRegister(businessId, adminId, { status: "all", pageSize: 200 }).rows.filter((row) => row.sourceType === "sales_invoice").slice(0, 5);
     const statuses = eInvoiceStatusesForList(businessId, adminId, "sales_invoice", [...sample.map((row) => row.sourceId), "missing-id"]);
     assert.ok(statuses);
     for (const row of sample) assert.equal(statuses[row.sourceId], row.status);
@@ -540,12 +542,12 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
 
     // Double-clicking Send queues once and transmits once.
     submitEInvoice(businessId, adminId, documentId);
-    assert.throws(() => submitEInvoice(businessId, adminId, documentId), /cannot be submitted/);
+    assert.throws(() => submitEInvoice(businessId, adminId, documentId), /can't be sent/);
     assert.equal((sqlite.prepare("SELECT COUNT(*) AS n FROM background_jobs WHERE kind = ? AND dedupe_key = ? AND status IN ('pending', 'running')").get(JOB_SUBMIT, documentId) as { n: number }).n, 1);
     // Cancel, then send again: still one transmission.
     cancelQueuedEInvoice(businessId, adminId, documentId);
     assert.equal(doc(id).status, "Ready");
-    assert.throws(() => cancelQueuedEInvoice(businessId, adminId, documentId), /no longer queued/);
+    assert.throws(() => cancelQueuedEInvoice(businessId, adminId, documentId), /no longer waiting to be sent/);
     submitEInvoice(businessId, adminId, documentId);
     await drain();
     assert.equal(doc(id).status, "Accepted");
@@ -554,8 +556,8 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
     // Actions that do not fit the state are refused and change nothing.
     const accepted = doc(id);
     assert.throws(() => retryEInvoice(businessId, adminId, documentId), /Only failed/);
-    assert.throws(() => recheckEInvoice(businessId, adminId, "sales_invoice", id), /cannot be rebuilt/);
-    assert.throws(() => submitEInvoice(businessId, adminId, documentId), /cannot be submitted/);
+    assert.throws(() => recheckEInvoice(businessId, adminId, "sales_invoice", id), /can't be checked again/);
+    assert.throws(() => submitEInvoice(businessId, adminId, documentId), /can't be sent/);
     assert.equal(doc(id).payload_hash, accepted.payload_hash);
     assert.equal(doc(id).status, "Accepted");
     // The XML stays downloadable for View users only.
@@ -570,7 +572,7 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
     assert.equal(doc(needsData).status, "NeedsData");
     assert.deepEqual(submitReadyEInvoices(businessId, adminId, []), { queued: 0, skipped: 0 }, "nothing shown, nothing sent");
     const readyCount = (sqlite.prepare("SELECT COUNT(*) AS n FROM einvoice_documents WHERE status = 'Ready'").get() as { n: number }).n;
-    assert.deepEqual(submitReadyEInvoices(businessId, adminId, listEInvoiceRegister(businessId, adminId, "Ready").rows.map((row) => row.id)), { queued: readyCount, skipped: 0 });
+    assert.deepEqual(submitReadyEInvoices(businessId, adminId, listEInvoiceRegister(businessId, adminId, { status: "Ready", pageSize: 200 }).rows.map((row) => row.id)), { queued: readyCount, skipped: 0 });
     assert.equal(doc(ready).status, "Queued");
     assert.equal(doc(needsData).status, "NeedsData");
     sqlite.prepare("UPDATE inventory_items SET hs_code = '847130' WHERE id = ?").run(laptop);

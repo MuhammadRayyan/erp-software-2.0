@@ -230,12 +230,6 @@ export function TradeDocumentForm({
   function duplicateLine(index: number) {
     insert(index + 1, { ...getValues(`lines.${index}`) });
   }
-  function moveLineUp(index: number) {
-    if (index > 0) move(index, index - 1);
-  }
-  function moveLineDown(index: number) {
-    if (index < fields.length - 1) move(index, index + 1);
-  }
   function updateGlobalTax(newTaxId: string) {
     if (!newTaxId) return;
     setGlobalTaxCodeId(newTaxId);
@@ -458,8 +452,7 @@ export function TradeDocumentForm({
           }
           onRemove={remove}
           onDuplicate={duplicateLine}
-          onMoveUp={moveLineUp}
-          onMoveDown={moveLineDown}
+          onMove={move}
           items={itemList}
           onItemSelect={selectItem}
           accountAriaLabel={isSales ? "sales account" : "expense account"}

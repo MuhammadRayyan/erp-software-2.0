@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { NoteDocumentTable, type NoteDocumentTableConfig } from "@/components/documents/note-document-table";
 import type { ColumnVisibility } from "@/components/use-column-visibility";
-import type { EInvoiceStatus } from "@/modules/einvoicing/outbox/document-service";
+import type { EInvoiceDisplayStatus } from "@/modules/einvoicing/domain/status";
 import type { CreditNoteStatus } from "./credit-note-service";
 
 type Row = {
@@ -48,7 +48,7 @@ export function CreditNoteTable({
   businessId: string;
   creditNotes: Row[];
   /** E-invoice status per credit note; null hides the column (e-invoicing not in use or not visible). */
-  eInvoiceStatuses?: Record<string, EInvoiceStatus> | null;
+  eInvoiceStatuses?: Record<string, EInvoiceDisplayStatus> | null;
   serverSnapshot?: ColumnVisibility;
   initialFrom?: string;
   initialTo?: string;

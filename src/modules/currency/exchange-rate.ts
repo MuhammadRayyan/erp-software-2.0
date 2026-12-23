@@ -10,6 +10,7 @@ import { getSystemDb } from "@/core/db/system";
 import { getBaseCurrency, getCurrency, listCurrencies } from "./currency";
 import { validateExchangeRate, validateMinorUnit } from "./conversion";
 import { sqliteTableExists } from "@/core/db/migrations/schema-validation";
+import { recordActivity } from "@/modules/activity-log/activity-log-service";
 
 const knownCurrencyNames: Record<string, { name: string; symbol: string | null; minorUnit: number }> = {
   AED: { name: "UAE Dirham", symbol: "د.إ", minorUnit: 2 },
@@ -194,6 +195,10 @@ export function synchronizeBusinessBaseCurrency(sqlite: Database.Database, regis
   }).immediate();
 }
 
+function logCurrency(businessId: string, userId: string, sqlite: Database.Database, code: string, summary: string, details?: Record<string, unknown>) {
+  recordActivity(businessId, { userId, action: "settings_changed", entityType: "currency", entityId: code, entityNumber: code, summary, details, sqlite });
+}
+
 export function changeBaseCurrency(businessId: string, userId: string, nextCode: string) {
   assertMutationPermission(businessId, userId, "settings", "edit");
   const context = getBusinessDb(businessId, userId);
@@ -208,6 +213,7 @@ export function changeBaseCurrency(businessId: string, userId: string, nextCode:
     .set({ currency: code, updatedAt: new Date().toISOString() })
     .where(eq(businesses.id, businessId))
     .run();
+  logCurrency(businessId, userId, context.sqlite, code, `Changed the base currency to ${code}`);
 }
 
 export const getCurrencySettings = cache((businessId: string, userId: string) => {
@@ -271,6 +277,10 @@ export function saveRealizedFxAccounts(
     SET realized_fx_gain_account_id = ?, realized_fx_loss_account_id = ?, updated_at = ?
     WHERE id = 'default'
   `).run(input.gainAccountId, input.lossAccountId, new Date().toISOString());
+  recordActivity(businessId, {
+    userId, action: "settings_changed", entityType: "currency", entityId: "fx-accounts",
+    summary: "Updated the exchange gain and loss accounts", details: { ...input }, sqlite: context.sqlite,
+  });
 }
 
 export function saveCurrency(
@@ -300,6 +310,7 @@ export function saveCurrency(
     ON CONFLICT(code) DO UPDATE SET name = excluded.name, symbol = excluded.symbol,
       minor_unit = excluded.minor_unit, is_active = excluded.is_active, updated_at = excluded.updated_at
   `).run(code, name, symbol, minorUnit, input.isActive ? 1 : 0, now, now);
+  logCurrency(businessId, userId, context.sqlite, code, `${current ? "Updated" : "Added"} currency ${code}${input.isActive ? "" : " (inactive)"}`, { name, minorUnit, isActive: input.isActive });
 }
 
 export function saveExchangeRate(
@@ -330,11 +341,15 @@ export function saveExchangeRate(
       rate_to_base = excluded.rate_to_base, source_reference = excluded.source_reference,
       created_by = excluded.created_by, created_at = excluded.created_at
   `).run(randomUUID(), currency.code, rateDate, rateToBase, source, reference, userId, new Date().toISOString());
+  logCurrency(businessId, userId, context.sqlite, currency.code, `Saved the ${currency.code} exchange rate for ${rateDate}: ${rateToBase}`, { rateDate, rateToBase, source });
 }
 
 export function deleteExchangeRate(businessId: string, userId: string, rateId: string) {
   assertMutationPermission(businessId, userId, "settings", "edit");
   const context = getBusinessDb(businessId, userId);
   if (context.membership.role !== "administrator") throw new Error("BUSINESS_ACCESS_DENIED");
+  const rate = context.sqlite.prepare("SELECT currency_code, rate_date, rate_to_base FROM exchange_rates WHERE id = ?").get(rateId) as { currency_code: string; rate_date: string; rate_to_base: string } | undefined;
+  if (!rate) return;
   context.sqlite.prepare("DELETE FROM exchange_rates WHERE id = ?").run(rateId);
+  logCurrency(businessId, userId, context.sqlite, rate.currency_code, `Deleted the ${rate.currency_code} exchange rate for ${rate.rate_date}`, { rateDate: rate.rate_date, rateToBase: rate.rate_to_base });
 }

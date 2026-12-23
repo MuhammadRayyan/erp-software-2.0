@@ -62,7 +62,7 @@ export async function issueSalesOrderAction(businessId: string, orderId: string)
     revalidateDocumentPaths(ordersPath(businessId), orderId);
     return {};
   } catch (error) {
-    return { error: actionErrorMessage(error, "The sales order could not be activated.") };
+    return { error: actionErrorMessage(error, "The sales order could not be issued.") };
   }
 }
 

@@ -96,7 +96,7 @@ export function SettingsHubClient({
         value={query}
         onChange={updateQuery}
         placeholder="Search settings"
-        className="w-full sm:w-80"
+        className="max-w-80"
       />
 
       {searching ? (

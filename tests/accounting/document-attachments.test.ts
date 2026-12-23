@@ -56,7 +56,6 @@ const { removeDocumentAttachmentAction, renameDocumentAttachmentAction } = await
 const { migrateAttachmentsToRevisionFamilies } = await import("../../src/core/db/business-migrations");
 const UploadRoute = await import("../../src/app/api/businesses/[businessId]/documents/[documentType]/[documentId]/attachments/route");
 const FileRoute = await import("../../src/app/api/businesses/[businessId]/documents/[documentType]/[documentId]/attachments/[attachmentId]/route");
-const OldFileRoute = await import("../../src/app/api/businesses/[businessId]/purchase-invoices/[invoiceId]/attachments/[attachmentId]/route");
 const { deleteManualJournal, saveManualJournal } = await import("../../src/modules/accounting/services/manual-journal-service");
 const { getBusinessTodayIso } = await import("../../src/core/format");
 
@@ -591,7 +590,7 @@ test("rename: the name only, the extension kept, empty and long names refused, t
   setFeatures({ "purchases.attachments": false });
   assert.equal(A.renameDocumentAttachment(b, owner, "purchase_invoice", invoiceId, billId, "supplier bill"), "supplier bill.pdf");
   assert.deepEqual(A.listDocumentAttachments(b, owner, "purchase_invoice", invoiceId).map((row) => [row.kind, row.name]), [["bill", "supplier bill.pdf"]]);
-  assert.equal(A.readPurchaseInvoiceAttachment(b, owner, invoiceId, billId)!.name, "supplier bill.pdf");
+  assert.equal(A.readDocumentAttachment(b, owner, "purchase_invoice", invoiceId, billId)!.name, "supplier bill.pdf");
 });
 
 // ---------------------------------------------------------------- copies never carry files
@@ -699,18 +698,16 @@ test("routes: upload and download by URL type, with the same refusals", async ()
   assert.deepEqual(await as(owner, () => removeDocumentAttachmentAction(b, "delivery_note", deliveryId, attachmentId)), {});
   assert.equal(rows("delivery_note", deliveryId).length, 0);
 
-  // The purchase invoice's own route still serves its files.
   const billId = make.purchase_invoice();
-  const fileId = await attach("purchase_invoice", billId, csv("old-route.csv"));
-  const old = await as(owner, () => OldFileRoute.GET(new Request(`${origin}/api/businesses/${b}/purchase-invoices/${billId}/attachments/${fileId}`), { params: Promise.resolve({ businessId: b, invoiceId: billId, attachmentId: fileId }) }));
-  assert.equal(old.status, 200);
-  assert.match(old.headers.get("content-disposition")!, /^attachment;/);
-  assert.equal((await get(owner, "purchase-invoice", billId, fileId)).status, 200, "and the generic one does too");
+  const fileId = await attach("purchase_invoice", billId, csv("rows of a bill.csv"));
+  const served = await get(owner, "purchase-invoice", billId, fileId);
+  assert.equal(served.status, 200);
+  assert.match(served.headers.get("content-disposition")!, /^attachment;/);
 
   // The rename action: the module's edit right, only a known type, the service's refusals as messages.
   assert.ok((await as(viewer.userId, () => renameDocumentAttachmentAction(b, "purchase_invoice", billId, fileId, "x"))).error);
   assert.deepEqual(await as(owner, () => renameDocumentAttachmentAction(b, "sales_widget", billId, fileId, "x")), { error: "Attachment not found." });
   assert.deepEqual(await as(owner, () => renameDocumentAttachmentAction(b, "purchase_invoice", billId, fileId, "  ")), { error: "Enter a name." });
   assert.deepEqual(await as(owner, () => renameDocumentAttachmentAction(b, "purchase_invoice", billId, fileId, "rows")), {});
-  assert.deepEqual(A.listPurchaseInvoiceAttachments(b, owner, billId).map((row) => row.name), ["rows.csv"]);
+  assert.deepEqual(A.listDocumentAttachments(b, owner, "purchase_invoice", billId).map((row) => row.name), ["rows.csv"]);
 });

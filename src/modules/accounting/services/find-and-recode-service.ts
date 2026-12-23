@@ -1,3 +1,4 @@
+import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessDb } from "@/core/db/business";
 import { addMinor, calculateTax, splitTaxInclusive } from "@/modules/accounting/calculations/money";
@@ -456,6 +457,14 @@ function reallocateStoredVat(
     lines[index].tax_amount_minor = line.taxAmountMinor;
     lines[index].gross_amount_minor = line.grossAmountMinor;
   });
+}
+
+/** What lines were recoded to, in words: "account Rent". */
+function recodeTarget(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], action: RecodeAction) {
+  const name = (table: string, id: string) => (sqlite.prepare(`SELECT name FROM ${table} WHERE id = ?`).get(id) as { name: string } | undefined)?.name ?? id;
+  if (action.type === "account") return `account ${name("accounts", action.targetAccountId)}`;
+  if (action.type === "taxCode") return `tax code ${name("tax_codes", action.targetTaxCodeId)}`;
+  return action.targetProjectId ? `project ${name("projects", action.targetProjectId)}` : "no project";
 }
 
 export function recodeSelectedLines(
@@ -963,6 +972,15 @@ export function recodeSelectedLines(
       if (!changed) continue;
       affectedLinesCount += changed;
       affectedDocIds.add(journalId);
+    }
+
+    if (affectedLinesCount > 0) {
+      const target = recodeTarget(sqlite, payload.action);
+      recordActivity(businessId, {
+        userId, action: "updated", entityType: "recode", entityId: "recode",
+        summary: `Recoded ${affectedLinesCount} ${affectedLinesCount === 1 ? "line" : "lines"} on ${affectedDocIds.size} ${affectedDocIds.size === 1 ? "document" : "documents"} to ${target}`,
+        details: { ...payload.action, documentIds: [...affectedDocIds] }, sqlite,
+      });
     }
 
     return {

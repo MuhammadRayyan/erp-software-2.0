@@ -1,6 +1,7 @@
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { assertAccountFeature } from "@/core/permissions/permissions";
 import { getBusinessDb, getBusinessDbForSystem } from "@/core/db/business";
+import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { createNodemailerTransporter, formatMailbox } from "./email-driver";
 import { resolvePublicSmtpHost } from "./smtp-host-guard";
 import { describeSmtpError, type SmtpTestStage } from "./smtp-errors";
@@ -212,6 +213,12 @@ export function saveEmailSettings(
       existing.createdAt,
       now,
     );
+  // Never the password, only whether one was entered.
+  recordActivity(businessId, {
+    userId, action: "settings_changed", entityType: "email_settings", entityId: "default",
+    summary: `Updated email settings${isActive ? "" : " (email off)"}`,
+    details: { senderEmail, smtpHost, smtpPort, smtpUser, isActive: Boolean(isActive), passwordChanged: Boolean(typedPass) }, sqlite,
+  });
 
   return getEmailSettings(businessId, userId);
 }

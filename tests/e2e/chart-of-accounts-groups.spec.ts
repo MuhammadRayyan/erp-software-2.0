@@ -179,7 +179,8 @@ test.describe("Chart of accounts: groups", () => {
     await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
     await page.mouse.down();
     await page.mouse.move(top.x + 10, top.y + 2, { steps: 8 });
-    expect(await printAccounts()).toEqual([print, ads]);
+    // While it is held, the other row has made room under it.
+    await expect.poll(async () => (await arrange.locator(`[data-arrange-account="${print}"]`).boundingBox())!.y < (await adsItem.boundingBox())!.y).toBe(true);
     await page.keyboard.press("Escape");
     await page.mouse.up();
     await expect(arrange).toBeVisible();

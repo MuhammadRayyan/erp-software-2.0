@@ -4,6 +4,7 @@ import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { requireModule } from "@/core/permissions/require-module";
+import { usesInventoryLocations } from "@/modules/inventory/inventory-location-service";
 import { listStockAdjustments } from "@/modules/inventory/stock-adjustment-service";
 import { StockAdjustmentTable, type StockAdjustmentRow } from "@/modules/inventory/stock-adjustment-table";
 import { listPreferences } from "@/modules/preferences/preference-service";
@@ -36,6 +37,7 @@ export default async function StockAdjustmentsPage({ params }: { params: Promise
           businessId={businessId}
           currency={access.business.currency}
           rows={rows}
+          usesLocations={usesInventoryLocations(businessId, user.id)}
           serverSnapshot={columnSnapshots["stock-adjustments"]}
         />
       ) : (

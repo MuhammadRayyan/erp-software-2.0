@@ -8,7 +8,8 @@ import { cn } from "@/lib/cn";
 import { formatDate, formatDateTime, getBusinessTodayIso } from "@/core/format";
 import type { DocumentViewTab } from "@/modules/document-templates/components/document-view-layout";
 import type { EInvoicePanelData } from "@/modules/einvoicing/einvoice-service";
-import type { ReadinessFixTarget, ReadinessIssue } from "@/modules/einvoicing/readiness/rules";
+import type { ReadinessIssue } from "@/modules/einvoicing/readiness/rules";
+import { displayStatus } from "@/modules/einvoicing/domain/status";
 import {
   DOCUMENT_TYPE_LABEL,
   EINVOICE_STATUS_HEADLINE,
@@ -20,7 +21,7 @@ import {
   eInvoiceNeedsAttention,
 } from "./status";
 import { EInvoiceActions } from "./einvoice-actions";
-import { fixHref } from "./fix-href";
+import { FIX_GROUP, fixHref } from "./fix-href";
 
 type SourceType = "sales_invoice" | "sales_credit_note";
 type PanelDocument = NonNullable<EInvoicePanelData["document"]>;
@@ -33,6 +34,8 @@ function eInvoiceVisible(panel: EInvoicePanelData) {
 }
 
 const attention = (doc: PanelDocument) => eInvoiceNeedsAttention(doc);
+/** The status as shown: "Can't be made here" apart from "Not needed". */
+const shown = (doc: PanelDocument) => displayStatus(doc.status, doc.notApplicableCode);
 
 // ---------------------------------------------------------------------------
 // Header: a status badge that opens the tab, and a one-line notice when the user has to act.
@@ -43,9 +46,9 @@ export function EInvoiceHeaderBadge({ panel }: { panel: EInvoicePanelData }) {
   const doc = panel.document;
   return (
     <Link href={`?tab=${EINVOICE_TAB}`} scroll={false} title="Open the e-invoice" className="rounded-[5px] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
-      <Badge tone={doc ? EINVOICE_STATUS_TONE[doc.status] : "neutral"} className="gap-1 hover:brightness-95">
+      <Badge tone={doc ? EINVOICE_STATUS_TONE[shown(doc)] : "neutral"} className="gap-1 hover:brightness-95">
         <FileCode2 className="size-3" aria-hidden />
-        E-invoice: {doc ? EINVOICE_STATUS_LABEL[doc.status] : "Not prepared"}
+        E-invoice: {doc ? EINVOICE_STATUS_LABEL[shown(doc)] : "Not prepared"}
       </Badge>
     </Link>
   );
@@ -58,7 +61,7 @@ export function EInvoiceHeaderBadge({ panel }: { panel: EInvoicePanelData }) {
 export function EInvoiceAttentionNotice({ panel }: { panel: EInvoicePanelData }) {
   const doc = panel.document;
   if (!eInvoiceVisible(panel) || !doc || !attention(doc)) return null;
-  if (doc.status === "NeedsData" || doc.status === "Held") return null;
+  if (doc.status === "NeedsData" || doc.status === "Held" || doc.status === "NotApplicable") return null;
   const message = doc.status === "Rejected" ? "The e-invoice was rejected."
     : doc.status === "Failed" ? "The e-invoice could not be sent."
     : `The e-invoice is overdue: it had to be reported by ${formatDate(doc.reportDueDate)}.`;
@@ -75,18 +78,6 @@ export function EInvoiceAttentionNotice({ panel }: { panel: EInvoicePanelData })
 // ---------------------------------------------------------------------------
 // The tab
 // ---------------------------------------------------------------------------
-
-const FIX_GROUP: Record<ReadinessFixTarget, { title: string; action: string }> = {
-  customer: { title: "Customer", action: "Edit customer" },
-  item: { title: "Item", action: "Edit item" },
-  "tax-code": { title: "Tax codes", action: "Open tax codes" },
-  unit: { title: "Units of measure", action: "Open units" },
-  "business-profile": { title: "Your business profile", action: "Open profile" },
-  "tax-settings": { title: "Your VAT settings", action: "Open VAT settings" },
-  "einvoice-settings": { title: "E-invoicing settings", action: "Open settings" },
-  "bank-account": { title: "Bank account", action: "Open bank accounts" },
-  document: { title: "This document", action: "Edit document" },
-};
 
 /** Groups the missing data by the record that has to change, so each record gets one "Edit" link. */
 function groupIssues(issues: ReadinessIssue[]) {
@@ -107,7 +98,7 @@ function progressSteps(doc: PanelDocument): FlowStep[] {
   const checked = sent || s === "Ready" || s === "Queued" || s === "Submitting" || s === "Failed";
   const validation = doc.schematron?.status;
   return [
-    { key: "prepare", label: "Prepare", documentNumber: s === "NeedsData" ? "Information missing" : "Done", state: s === "NeedsData" ? "current" : "completed" },
+    { key: "prepare", label: "Prepare", documentNumber: s === "NeedsData" ? EINVOICE_STATUS_LABEL.NeedsData : "Done", state: s === "NeedsData" ? "current" : "completed" },
     {
       key: "check", label: "Check",
       documentNumber: !checked ? "Waiting" : validation === "failed" ? "Failed" : validation === "pending" ? "Checking…" : "Passed",
@@ -115,12 +106,12 @@ function progressSteps(doc: PanelDocument): FlowStep[] {
     },
     {
       key: "send", label: "Send",
-      documentNumber: sent ? "Sent" : s === "Queued" || s === "Submitting" ? "Sending…" : s === "Failed" ? "Retrying" : "Not sent",
+      documentNumber: sent ? EINVOICE_STATUS_LABEL.Submitted : s === "Queued" || s === "Submitting" ? "Sending…" : s === "Failed" ? "Retrying" : "Not sent",
       state: sent ? "completed" : s === "Failed" && !doc.nextAttemptAt ? "error" : s === "Queued" || s === "Submitting" || s === "Failed" || s === "Ready" ? "current" : "pending",
     },
     {
       key: "result", label: "Result",
-      documentNumber: s === "Accepted" ? "Accepted" : s === "Rejected" ? "Rejected" : s === "Submitted" ? "Waiting" : "—",
+      documentNumber: s === "Accepted" ? EINVOICE_STATUS_LABEL.Accepted : s === "Rejected" ? EINVOICE_STATUS_LABEL.Rejected : s === "Submitted" ? "Waiting" : "—",
       state: s === "Accepted" ? "completed" : s === "Rejected" ? "error" : s === "Submitted" ? "current" : "pending",
     },
   ];
@@ -145,15 +136,6 @@ function Card({ title, children, tone }: { title?: string; children: React.React
       {children}
     </section>
   );
-}
-
-const NOT_SUPPORTED = "Not supported yet:";
-
-/** "Not supported yet: reverse-charge lines." under a "Not supported yet" headline reads twice; keep the reason only. */
-function notApplicableText(reason: string) {
-  if (!reason.startsWith(NOT_SUPPORTED)) return reason;
-  const what = reason.slice(NOT_SUPPORTED.length).trim();
-  return `${what.charAt(0).toUpperCase()}${what.slice(1)} Support is planned for a later release.`;
 }
 
 function problemText(doc: PanelDocument, sourceType: SourceType) {
@@ -220,15 +202,24 @@ function EInvoiceTabContent({ businessId, panel, sourceType, sourceId, editHref 
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0 max-w-2xl">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-base font-semibold">{notApplicable && doc.notApplicableReason?.startsWith(NOT_SUPPORTED) ? "Not supported yet" : EINVOICE_STATUS_HEADLINE[doc.status]}</h2>
-              <EInvoiceStatusBadge status={doc.status} />
+              <h2 className="text-base font-semibold">{EINVOICE_STATUS_HEADLINE[shown(doc)]}</h2>
+              <EInvoiceStatusBadge status={shown(doc)} />
               {doc.environment === "mock" && !notApplicable && (
                 <span title="Nothing is sent to the customer or the FTA."><Badge tone="neutral">Practice mode</Badge></span>
               )}
             </div>
             <p className="mt-1 text-sm text-muted-foreground">
-              {notApplicable && doc.notApplicableReason ? notApplicableText(doc.notApplicableReason) : EINVOICE_STATUS_HELP[doc.status]}
+              {notApplicable && doc.notApplicableReason ? doc.notApplicableReason : EINVOICE_STATUS_HELP[shown(doc)]}
             </p>
+            {/* MoF Guidelines V2.1 §10.2.2: a buyer that is not on the network still needs the invoice itself. */}
+            {doc.buyerOffNetwork && !notApplicable && (
+              <p className="mt-1 text-sm text-muted-foreground">
+                This customer is not on the network: also email the PDF.
+                {sourceType === "sales_invoice" && (
+                  <> <Link href="?composeEmail=1" scroll={false} className="font-medium text-primary hover:underline">Email</Link></>
+                )}
+              </p>
+            )}
           </div>
           {actions}
         </div>
@@ -245,7 +236,7 @@ function EInvoiceTabContent({ businessId, panel, sourceType, sourceId, editHref 
                   </span>
                 </Fact>
               )}
-              {doc.status === "Accepted" && doc.acceptedAt && <Fact label="Accepted on">{formatDateTime(doc.acceptedAt)}</Fact>}
+              {doc.status === "Accepted" && doc.acceptedAt && <Fact label="Delivered on">{formatDateTime(doc.acceptedAt)}</Fact>}
               {doc.providerDocumentId && <Fact label="Provider reference"><span className="font-mono text-xs">{doc.providerDocumentId}</span></Fact>}
             </dl>
             {warnings.length > 0 && (
@@ -357,7 +348,7 @@ function EInvoiceTabContent({ businessId, panel, sourceType, sourceId, editHref 
 
 function attemptLabel(status: string) {
   switch (status) {
-    case "Accepted": return "Accepted";
+    case "Accepted": return EINVOICE_STATUS_LABEL.Accepted;
     case "Submitted": return "Received by the provider";
     case "Rejected": return "Rejected";
     case "Failed": return "Could not be sent";
@@ -375,7 +366,7 @@ export function eInvoiceViewTab(props: {
 }): DocumentViewTab | null {
   if (!eInvoiceVisible(props.panel)) return null;
   const doc = props.panel.document;
-  const tone = doc ? EINVOICE_STATUS_TONE[doc.status] : "neutral";
+  const tone = doc ? EINVOICE_STATUS_TONE[shown(doc)] : "neutral";
   return {
     value: EINVOICE_TAB,
     label: "E-invoice",

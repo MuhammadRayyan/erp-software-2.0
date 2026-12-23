@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
+import { useRouter } from "next/navigation";
 import Link from "@/components/ui/link";
 import { useTable } from "@tanstack/react-table";
 import { clientListTableFeatures } from "@/components/ui/table-features";
@@ -14,10 +15,13 @@ import { StatusBadge } from "@/components/status-badge";
 import { ListRowActions } from "@/components/list-row-actions";
 import { TableTotalsBar } from "@/components/table-totals-bar";
 import { Badge } from "@/components/ui/badge";
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DataTable, ListTableCard } from "@/components/ui/data-table";
 import { useTableDensity } from "@/components/use-table-density";
 import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { formatMoney, minorToDecimalString, getBusinessTodayIso } from "@/core/format";
+import { toast } from "@/lib/toast";
+import { deleteInventoryLocationAction } from "./actions";
 import { formatQuantityMicros } from "./inventory-format";
 
 export type InventoryLocationRow = {
@@ -28,6 +32,8 @@ export type InventoryLocationRow = {
   quantity_micros: number;
   value_minor: number;
   is_active: number | boolean;
+  /** It has stock movements or documents, so it cannot be deleted. */
+  in_use: number | boolean;
 };
 
 export function InventoryLocationTable({
@@ -42,6 +48,8 @@ export function InventoryLocationTable({
   serverSnapshot?: ColumnVisibility;
 }) {
   const { density } = useTableDensity();
+  const router = useRouter();
+  const { ask, dialog } = useConfirmDialog();
   const {
     query,
     status,
@@ -113,13 +121,28 @@ export function InventoryLocationTable({
         header: () => <span className="sr-only">Actions</span>,
         enableSorting: false,
         enableHiding: false,
-        meta: { className: "w-16 text-right" },
+        meta: { className: "w-24 text-right" },
         cell: ({ row }: { row: { original: InventoryLocationRow } }) => (
-          <ListRowActions name={row.original.name} editHref={`/b/${businessId}/inventory/locations/${row.original.id}/edit`} />
+          <ListRowActions
+            name={row.original.name}
+            editHref={`/b/${businessId}/inventory/locations/${row.original.id}/edit`}
+            canDelete={!row.original.is_default && !row.original.in_use}
+            deletePermission="delete"
+            onDelete={() => ask({
+              title: `Delete ${row.original.name}?`,
+              confirmLabel: "Delete location",
+              onConfirm: async () => {
+                const result = await deleteInventoryLocationAction(businessId, row.original.id);
+                if (result.error) throw new Error(result.error);
+                toast.success("Location deleted");
+                router.refresh();
+              },
+            })}
+          />
         ),
       },
     ],
-    [businessId, currency],
+    [businessId, currency, ask, router],
   );
 
   const { pagination, paginationInfo } = buildPagination(rows.length);
@@ -196,6 +219,7 @@ export function InventoryLocationTable({
         )}
         <ClientListPagination info={paginationInfo} onPageChange={setPage} onPageSizeChange={setPageSize} />
       </ListTableCard>
+      {dialog}
     </>
   );
 }

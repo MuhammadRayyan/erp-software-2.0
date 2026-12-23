@@ -1,5 +1,6 @@
 "use client";
 
+import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 import { SettlementDocumentViewActions } from "@/components/documents/settlement-document-actions";
 import { RECEIPT_CONFIG } from "@/components/documents/settlement-document-config";
 import { deleteDraftReceiptAction, submitOrPostDraftReceiptAction, voidReceiptAction } from "./actions";
@@ -11,6 +12,7 @@ export function ReceiptViewActions({
   status,
   journalEntryId,
   reopensInvoices = [],
+  emailDefaults,
 }: {
   businessId: string;
   receiptId: string;
@@ -19,6 +21,7 @@ export function ReceiptViewActions({
   journalEntryId?: string | null;
   /** Invoices this payment settles; voiding it opens them again. */
   reopensInvoices?: string[];
+  emailDefaults?: DocumentEmailDefaults;
 }) {
   return (
     <SettlementDocumentViewActions
@@ -29,6 +32,7 @@ export function ReceiptViewActions({
       status={status}
       journalEntryId={journalEntryId}
       reopensDocuments={reopensInvoices}
+      emailDefaults={emailDefaults}
       submitOrPost={(intent) => submitOrPostDraftReceiptAction(businessId, receiptId, intent)}
       deleteDraft={() => deleteDraftReceiptAction(businessId, receiptId)}
       reverse={() => voidReceiptAction(businessId, receiptId)}

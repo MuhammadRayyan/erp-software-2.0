@@ -639,7 +639,7 @@ test("PINT AE 1.0.5: upgrade of existing e-invoices, field mapping, adversarial 
       assert.equal(transmissions(row.uuid), 0);
       const panel = service.getEInvoicePanel(businessId, adminId, "sales_invoice", id).document!;
       assert.ok(panel.fatalRules.some((rule) => rule.ruleId === "ibr-co-15"));
-      const registerRow = service.listEInvoiceRegister(businessId, adminId, "NeedsData").rows.find((entry) => entry.sourceId === id)!;
+      const registerRow = service.listEInvoiceRegister(businessId, adminId, { status: "NeedsData", pageSize: 200 }).rows.find((entry) => entry.sourceId === id)!;
       assert.match(registerRow.issue!, /Invoice total amount with Tax/);
       // Fixing the source rebuilds a valid payload.
       service.recheckEInvoice(businessId, adminId, "sales_invoice", id);
@@ -684,7 +684,7 @@ test("PINT AE 1.0.5: upgrade of existing e-invoices, field mapping, adversarial 
     const id = post([{ unitPrice: "180.00" }]);
     const row = doc(id);
     service.submitEInvoice(businessId, adminId, row.id);
-    assert.throws(() => service.submitEInvoice(businessId, adminId, row.id), /cannot be submitted/, "a double click queues once");
+    assert.throws(() => service.submitEInvoice(businessId, adminId, row.id), /can't be sent/, "a double click queues once");
     for (let minutes = 0; minutes <= 600; minutes += 61) await drain(later(minutes));
     assert.equal(doc(id).status, "Failed");
     assert.equal(doc(id).next_attempt_at, null);
@@ -778,16 +778,21 @@ test("PINT AE 1.0.5: upgrade of existing e-invoices, field mapping, adversarial 
   });
 
   await t.test("register and panel read correctly after the upgrade", () => {
-    const register = service.listEInvoiceRegister(businessId, adminId, "all");
+    const register = service.listEInvoiceRegister(businessId, adminId, { status: "all", pageSize: 200 });
     assert.ok(register.rows.length > 20);
     assert.equal(register.counts.all, Object.entries(register.counts).filter(([key]) => /^[A-Z]/.test(key)).reduce((sum, [, n]) => sum + n, 0));
-    const needsData = service.listEInvoiceRegister(businessId, adminId, "NeedsData").rows;
+    const needsData = service.listEInvoiceRegister(businessId, adminId, { status: "NeedsData", pageSize: 200 }).rows;
     assert.ok(needsData.length > 0 && needsData.every((entry) => entry.issue && entry.issue.length > 5), "every NeedsData row explains itself");
     assert.ok(!needsData.some((entry) => /service accounting code/i.test(entry.issue ?? "")), "a missing SAC is never the blocking issue");
-    const anyReady = register.rows.find((entry) => entry.status === "Ready")!;
-    const panel = service.getEInvoicePanel(businessId, adminId, anyReady.sourceType, anyReady.sourceId).document!;
-    assert.equal(panel.specificationVersion, "1.0.5");
-    assert.equal(panel.staleSpecification, false);
-    assert.equal(panel.currentSpecificationVersion, "1.0.5");
+    // Ready documents are 1.0.5, except the few left as 1.0.4 above (they may already be at the provider, or wait to be rebuilt before sending).
+    const panels = register.rows.filter((entry) => entry.status === "Ready").map((entry) => service.getEInvoicePanel(businessId, adminId, entry.sourceType, entry.sourceId).document!);
+    const current = panels.filter((panel) => panel.specificationVersion === "1.0.5");
+    assert.ok(current.length > panels.length / 2, `${current.length} of ${panels.length}`);
+    assert.ok(current.every((panel) => !panel.staleSpecification));
+    assert.ok(panels.every((panel) => panel.currentSpecificationVersion === "1.0.5"));
+    // The register pages: every row once, in a stable order.
+    const paged = [1, 2, 3].flatMap((page) => service.listEInvoiceRegister(businessId, adminId, { status: "all", pageSize: 10, page }).rows.map((entry) => entry.id));
+    assert.deepEqual(paged, register.rows.slice(0, 30).map((entry) => entry.id));
+    assert.equal(register.total, register.counts.all);
   });
 });

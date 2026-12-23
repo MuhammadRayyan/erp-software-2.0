@@ -137,7 +137,7 @@ test("Document Lifecycle & Cross-Referencing Verification", async (suite) => {
     assert.throws(() => issuePurchaseQuote(businessId, adminId, quoteId), /Only a draft purchase quote can be issued/);
   });
 
-  await suite.test("3. Sales Order draft -> Activate Order (active) with quote linkage", () => {
+  await suite.test("3. Sales Order draft -> Issue order (active) with quote linkage", () => {
     // Create quote first
     const quoteId = saveSalesQuote(
       businessId,
@@ -190,7 +190,7 @@ test("Document Lifecycle & Cross-Referencing Verification", async (suite) => {
     const active = getSalesOrder(businessId, adminId, orderId);
     assert.equal(active?.order.documentStatus, "active");
 
-    assert.throws(() => issueSalesOrder(businessId, adminId, orderId), /Only a draft sales order can be activated/);
+    assert.throws(() => issueSalesOrder(businessId, adminId, orderId), /Only a draft sales order can be issued/);
   });
 
   await suite.test("4. Purchase Order draft -> Issue Order (issued) with quote linkage", () => {

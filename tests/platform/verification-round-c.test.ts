@@ -36,6 +36,7 @@ const summary = await import("../../src/modules/reports/statement-summary");
 const { getReceivablesAging } = await import("../../src/modules/reports/aging-service");
 const { getDocumentViewData } = await import("../../src/modules/document-templates/document-data-extractor");
 const { renderLayoutDocument } = await import("../../src/modules/document-templates/layout/layout-html");
+const { applyTypeFields, setTemplateFields } = await import("../../src/modules/document-templates/print-fields");
 const { onPage, pageLayoutOf } = await import("../../src/modules/document-templates/layout/page-layout");
 const DocumentPdf = await import("../../src/app/api/businesses/[businessId]/documents/[documentType]/[documentId]/pdf/route");
 const EInvoiceXml = await import("../../src/app/api/businesses/[businessId]/einvoicing/[documentId]/xml/route");
@@ -93,9 +94,11 @@ test("statement with AED and BHD balances: one total and one aging per currency,
   assert.equal(agings[0].days90Minor, 105_000, "AED invoice due 30 Sep is 71 days overdue (61–90)");
   assert.equal(agings[1].currentMinor, 105_000, "BHD invoice is not due yet");
 
-  const print = (documentType: string, partyId: string, options = {}) => {
-    const view = getDocumentViewData(businessId, userId, "Business", "AED", documentType, partyId, options);
-    const page = renderLayoutDocument(pageLayoutOf(onPage(view.settings))!, view);
+  /** `fields`: ticked on the template for statements. */
+  const print = (documentType: string, partyId: string, options = {}, fields: Record<string, boolean> = {}) => {
+    const data = getDocumentViewData(businessId, userId, "Business", "AED", documentType, partyId, options);
+    const view = { ...data, settings: applyTypeFields(setTemplateFields(onPage(data.settings), documentType, fields), documentType) };
+    const page = renderLayoutDocument(pageLayoutOf(view.settings)!, view);
     return page.slice(page.indexOf("<body")).replace(/<br>/g, " | ").replace(/<[^>]+>/g, " ").replace(/[\s\u00a0]+/g, " ");
   };
 
@@ -110,9 +113,11 @@ test("statement with AED and BHD balances: one total and one aging per currency,
   const printed = print("customer-statement", customerId, { toDate: today });
   assert.match(printed, /Total due : AED 1,050\.00 \| BHD 105\.000/);
   assert.match(printed, /Balance \(AED\).*Closing balance 1,050\.00 0\.00 1,050\.00.*Balance \(BHD\).*Closing balance 105\.000 0\.000 105\.000/);
-  assert.match(printed, /Aging Currency .* AED 0\.00 0\.00 0\.00 1,050\.00 0\.00 1,050\.00 BHD 105\.000/);
+  assert.doesNotMatch(printed, /Aging/, "off until the template turns it on");
+  const aged = print("customer-statement", customerId, { toDate: today }, { "statement.aging": true });
+  assert.match(aged, /Aging Currency .* AED 0\.00 0\.00 0\.00 1,050\.00 0\.00 1,050\.00 BHD 105\.000/);
   assert.match(printed, /Round C Trading/);
-  const quiet = print("customer-statement", customerId, { toDate: "2020-01-01", currencyCode: "BHD" });
+  const quiet = print("customer-statement", customerId, { toDate: "2020-01-01", currencyCode: "BHD" }, { "statement.aging": true });
   assert.match(quiet, /No transactions Closing balance 0\.000 0\.000 0\.000 Aging \(BHD\)/);
 
   // Without an end date it stops today: a document dated later is neither printed nor counted, and the total is the aging's.
@@ -125,7 +130,7 @@ test("statement with AED and BHD balances: one total and one aging per currency,
   } as never, "post");
   bill(getBusinessTodayIso(), "1000.00");
   bill(addDaysIso(getBusinessTodayIso(), 20), "500.00");
-  assert.match(print("customer-statement", later), /Total due : AED 1,050\.00 .*Closing balance 1,050\.00 0\.00 1,050\.00 .* 1,050\.00/);
+  assert.match(print("customer-statement", later), /Total due : AED 1,050\.00 .*Closing balance 1,050\.00 0\.00 1,050\.00/);
   assert.match(print("customer-statement", later, { toDate: addDaysIso(getBusinessTodayIso(), 30) }), /Total due : AED 1,575\.00/);
   // Impossible dates are left out of the address.
   const { statementOptions } = await import("../../src/modules/document-templates/statement-data");

@@ -468,6 +468,12 @@ test("System Flow Hardening, Validation, Linkage & Money Flow Verification", asy
         "INSERT INTO delivery_notes (id, delivery_number, date, customer_id, sales_invoice_id, location_id, document_status, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'posted', ?, datetime('now'), datetime('now'))",
       )
       .run("dn-test-guard", "DN-9999", "2026-08-11", customerId, invoiceId, loc.id, userId);
+    // It moved stock: only then is the invoice locked.
+    sqlite
+      .prepare(
+        "INSERT INTO inventory_movements (id, date, item_id, location_id, movement_type, quantity_delta_micros, unit_cost_micros, value_delta_minor, source_type, source_id, created_at) SELECT 'mv-test-guard', '2026-08-11', id, ?, 'delivery', -10000, 0, 0, 'delivery_note', 'dn-test-guard', datetime('now') FROM inventory_items LIMIT 1",
+      )
+      .run(loc.id);
 
     assert.throws(
       () => {
@@ -493,8 +499,8 @@ test("System Flow Hardening, Validation, Linkage & Money Flow Verification", asy
           "post",
         );
       },
-      /Delivery Note has been created from it/,
-      "Must forbid editing invoice after delivery note is created",
+      /delivery note DN-9999 moved its stock/,
+      "Must forbid editing invoice after a delivery note moved its stock",
     );
   });
 

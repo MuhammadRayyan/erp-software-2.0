@@ -29,7 +29,7 @@ const RECEIPTS = {
     submittedNotice: "Receipt submitted for approval",
     postedNotice: "Receipt posted",
     createFailed: "The receipt could not be posted.",
-    voidFailed: "The Receipt could not be reversed.",
+    voidFailed: "The receipt could not be voided.",
     submitFailed: "The Receipt could not be submitted.",
     deleteFailed: "The draft receipt could not be deleted.",
   },

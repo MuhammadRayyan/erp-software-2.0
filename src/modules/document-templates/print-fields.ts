@@ -86,7 +86,7 @@ const only = (capability: DocumentCapability): readonly string[] => typesThatPri
 const prop = (blocks: readonly string[], name: string): PrintTarget => ({ kind: "prop", blocks, prop: name });
 /** Stock documents say what moved, not what it is worth. */
 const STOCK_DOCUMENTS = ["delivery-note", "goods-receipt"] as const;
-/** Statements of account go out unsigned. */
+/** Statements of account go out unsigned and without the aging. */
 const STATEMENTS = ["customer-statement", "supplier-statement"] as const;
 /** Your details box first: where a template has one beside the customer, it is where your details print. */
 const COMPANY = ["CompanyBox", "CompanyDetails"];
@@ -129,7 +129,7 @@ export const PRINT_FIELDS: readonly PrintField[] = [
   { key: "lines.notes", label: "Line notes", group: "lines", types: only("lineNotes"), default: true, since: 1, targets: [prop(["LineItems"], "showLineNotes")], panel: "LinesPart" },
   { key: "lines.custom-fields", label: "Line custom fields", group: "lines", types: only("lineDetails"), default: true, since: 1, targets: [prop(["LineItems"], "showLineCustomFields")], panel: "LinesPart" },
   { key: "statement.reference", label: "Reference column", group: "lines", types: only("statement"), default: true, since: 1, targets: [prop(["LineItems"], "showReference")], panel: "LinesPart" },
-  { key: "statement.aging", label: "Aging", group: "lines", types: only("statement"), default: true, since: 1, targets: [prop(["LineItems"], "showAging")], panel: "LinesPart" },
+  { key: "statement.aging", label: "Aging", group: "lines", types: only("statement"), offByDefault: STATEMENTS, default: true, since: 1, targets: [prop(["LineItems"], "showAging")], panel: "LinesPart" },
   // Totals
   { key: "totals.totals", label: "Totals", group: "totals", types: only("document"), offByDefault: STOCK_DOCUMENTS, default: true, since: 1, targets: [{ kind: "part", part: "TotalsPart" }] },
   { key: "totals.words", label: "Amount in words", group: "totals", types: only("amountInWords"), default: true, since: 1, targets: [prop(["Totals"], "showInWords")], panel: "TotalsPart" },

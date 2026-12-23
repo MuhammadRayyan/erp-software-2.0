@@ -16,7 +16,7 @@ import { getAllBankTransactionsReport, getReconciliationSummary } from "@/module
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import { getCustomer } from "@/modules/customers/customer-service";
 import { listInventoryItems } from "@/modules/inventory/inventory-item-service";
-import { listInventoryLocations } from "@/modules/inventory/inventory-location-service";
+import { listInventoryLocations, usesInventoryLocations } from "@/modules/inventory/inventory-location-service";
 import { formatQuantityMicros, formatUnitCostMicros, movementTypeLabel, MOVEMENT_TYPE_LABELS } from "@/modules/inventory/inventory-format";
 import { getInventoryMovementReport, getItemsToDeliverReport, getItemsToReceiveReport, getStockOnHandReport, type ItemsOutstandingRow } from "@/modules/inventory/inventory-report-service";
 import { getProject } from "@/modules/projects/project-service";
@@ -326,14 +326,15 @@ function projectProfitability({ businessId, userId, currency, query }: Context):
 
 function stockOnHand({ businessId, userId, currency, query }: Context): ReportPrint {
   const rows = getStockOnHandReport(businessId, userId, { itemId: query.itemId, locationId: query.locationId, activeOnly: query.active === "1" });
+  const several = usesInventoryLocations(businessId, userId);
   return {
     title: "STOCK ON HAND",
     details: [{ label: "As at", value: day(getBusinessTodayIso()) }, ...stockFilters(businessId, userId, query), { label: "Items", value: query.active === "1" ? "Active only" : null }, { label: "Currency", value: currency }],
     tables: [{
-      columns: [text("Item"), text("SKU", "13%"), text("Location", "20%"), number("Quantity", "14%"), number("Average cost", "14%"), number("Value", "15%")],
+      columns: [text("Item"), text("SKU", "13%"), ...(several ? [text("Location", "20%")] : []), number("Quantity", "14%"), number("Average cost", "14%"), number("Value", "15%")],
       rows: [
-        ...rows.map((row): Row => ({ cells: [row.item_name, row.sku ?? NONE, `${row.location_code} · ${row.location_name}`, `${formatQuantityMicros(row.quantity_micros)} ${row.unit_name}`, formatUnitCostMicros(row.average_unit_cost_micros, currency), formatAmount(row.value_minor, currency)] })),
-        { kind: "grand", cells: ["Total", "", "", "", "", formatAmount(sum(rows, "value_minor"), currency)] },
+        ...rows.map((row): Row => ({ cells: [row.item_name, row.sku ?? NONE, ...(several ? [`${row.location_code} · ${row.location_name}`] : []), `${formatQuantityMicros(row.quantity_micros)} ${row.unit_name}`, formatUnitCostMicros(row.average_unit_cost_micros, currency), formatAmount(row.value_minor, currency)] })),
+        { kind: "grand", cells: ["Total", ...(several ? [""] : []), "", "", "", formatAmount(sum(rows, "value_minor"), currency)] },
       ],
     }],
   };
@@ -341,6 +342,7 @@ function stockOnHand({ businessId, userId, currency, query }: Context): ReportPr
 
 function inventoryMovement({ businessId, userId, currency, query }: Context): ReportPrint {
   const rows = getInventoryMovementReport(businessId, userId, query);
+  const several = usesInventoryLocations(businessId, userId);
   const quantity = (micros: number) => (micros > 0 ? formatQuantityMicros(micros) : NONE);
   return {
     title: "INVENTORY MOVEMENT",
@@ -352,10 +354,10 @@ function inventoryMovement({ businessId, userId, currency, query }: Context): Re
       { label: "Currency", value: currency },
     ],
     tables: [{
-      columns: [text("Date", "10%"), text("Item"), text("Type", "13%"), text("Reference", "19%"), text("Location", "9%"), number("In", "8%"), number("Out", "8%"), number("Balance", "9%"), number("Value", "11%")],
+      columns: [text("Date", "10%"), text("Item"), text("Type", "13%"), text("Reference", "19%"), ...(several ? [text("Location", "9%")] : []), number("In", "8%"), number("Out", "8%"), number("Balance", "9%"), number("Value", "11%")],
       rows: rows.map((row) => {
         const moved = Number(row.quantity_delta_micros);
-        return { cells: [day(String(row.date)), `${row.item_name}${row.unit_name ? ` (${row.unit_name})` : ""}`, movementTypeLabel(String(row.movement_type), String(row.source_type)), `${String(row.description ?? NONE)}${row.project_name ? `\n${String(row.project_code)} · ${String(row.project_name)}` : ""}`, String(row.location_code), quantity(moved), quantity(-moved), formatQuantityMicros(Number(row.running_quantity_micros)), formatAmount(Number(row.value_delta_minor), currency)] };
+        return { cells: [day(String(row.date)), `${row.item_name}${row.unit_name ? ` (${row.unit_name})` : ""}`, movementTypeLabel(String(row.movement_type), String(row.source_type)), `${String(row.description ?? NONE)}${row.project_name ? `\n${String(row.project_code)} · ${String(row.project_name)}` : ""}`, ...(several ? [String(row.location_code)] : []), quantity(moved), quantity(-moved), formatQuantityMicros(Number(row.running_quantity_micros)), formatAmount(Number(row.value_delta_minor), currency)] };
       }),
     }],
   };
@@ -505,7 +507,7 @@ function projectName(businessId: string, userId: string, projectId: string) {
 function stockFilters(businessId: string, userId: string, query: Query) {
   return [
     { label: "Item", value: query.itemId ? String(listInventoryItems(businessId, userId, { withOutstanding: false }).find((item) => item.id === query.itemId)?.name ?? "") : null },
-    { label: "Location", value: query.locationId ? String(listInventoryLocations(businessId, userId).find((location) => location.id === query.locationId)?.name ?? "") : null },
+    { label: "Location", value: query.locationId && usesInventoryLocations(businessId, userId) ? String(listInventoryLocations(businessId, userId).find((location) => location.id === query.locationId)?.name ?? "") : null },
   ];
 }
 

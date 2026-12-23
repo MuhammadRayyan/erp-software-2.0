@@ -1,4 +1,17 @@
-import type { ReadinessIssue } from "@/modules/einvoicing/readiness/rules";
+import type { ReadinessFixTarget, ReadinessIssue } from "@/modules/einvoicing/readiness/rules";
+
+/** What each kind of fix is called: the record that has to change and the link that opens it. */
+export const FIX_GROUP: Record<ReadinessFixTarget, { title: string; action: string }> = {
+  customer: { title: "Customer", action: "Edit customer" },
+  item: { title: "Item", action: "Edit item" },
+  "tax-code": { title: "Tax codes", action: "Open tax codes" },
+  unit: { title: "Units of measure", action: "Open units" },
+  "business-profile": { title: "Your business profile", action: "Open profile" },
+  "tax-settings": { title: "Your VAT settings", action: "Open VAT settings" },
+  "einvoice-settings": { title: "E-invoicing settings", action: "Open settings" },
+  "bank-account": { title: "Bank account", action: "Open bank accounts" },
+  document: { title: "This document", action: "Edit document" },
+};
 
 /** The page where a missing detail is filled in (`editHref`: the document itself). */
 export function fixHref(businessId: string, fix: ReadinessIssue["fix"], editHref: string) {

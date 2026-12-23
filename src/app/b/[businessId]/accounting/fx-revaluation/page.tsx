@@ -63,7 +63,7 @@ export default async function FxRevaluationPage({
         selectedRunLines={selectedRun ? getFxRevaluationLines(businessId, user.id, selectedRun.id) : []}
       />
       {selectedRun && (
-        <DocumentJournalEntries businessId={businessId} userId={user.id} currency={access.business.currency} sources={[{ type: "fx_revaluation", id: selectedRun.id }]} />
+        <DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "fx_revaluation", id: selectedRun.id }]} />
       )}
     </div>
   );

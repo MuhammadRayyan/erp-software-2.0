@@ -76,7 +76,10 @@ export type StockDocumentFormProps = {
   status?: InventoryDocumentStatus;
   parties: { id: string; name: string }[];
   items: Item[];
+  /** Active ones, the default first. */
   locations: { id: string; code: string; name: string }[];
+  /** False while the business has only one location: the field is not shown and the server fills it in. */
+  usesLocations: boolean;
   projects: Project[];
   quotes: StockDocumentLinkOption[];
   orders: StockDocumentLinkOption[];
@@ -109,6 +112,7 @@ export function StockDocumentForm({
   parties,
   items,
   locations,
+  usesLocations,
   projects,
   quotes,
   orders,
@@ -122,7 +126,7 @@ export function StockDocumentForm({
   const config = CONFIG[kind];
   const { party, links, price } = config;
   const [serverError, setServerError] = useState("");
-  const form = useForm<any>({ resolver: zodResolver(config.schema as never), mode: "onSubmit", reValidateMode: "onChange", defaultValues: initial });
+  const form = useForm<any>({ resolver: zodResolver(config.schema as never), mode: "onSubmit", reValidateMode: "onChange", defaultValues: { ...initial, locationId: initial.locationId || locations[0]?.id || "" } });
   const { register, control, handleSubmit, reset, watch, setError, setValue, getValues, formState: { errors, isSubmitting, isDirty, isSubmitSuccessful } } = form;
   const keepsDraft = !documentId && !isPrefilled;
   useUnsavedChanges(isDirty && !isSubmitSuccessful, { draftKept: keepsDraft });
@@ -158,7 +162,7 @@ export function StockDocumentForm({
   async function save(values: any, intent: "draft" | "post") {
     setServerError("");
     draftRecovery.clearDraft();
-    const result = await config.save(businessId, documentId ?? null, values, intent);
+    const result = await config.save(businessId, documentId ?? null, usesLocations && values.updatesStock ? values : { ...values, locationId: "" }, intent);
     if (!result) return;
     draftRecovery.preserveDraft(values);
     if (result.fieldErrors) applyServerFieldErrors(setError, result.fieldErrors);
@@ -234,7 +238,7 @@ export function StockDocumentForm({
             <Input id="date" type="date" {...register("date")} {...fieldErrorProps("date", errors.date as { message?: string } | undefined)} />
             <FieldError name="date" message={errors.date?.message as string | undefined} />
           </div>
-          {updatesStock && (
+          {usesLocations && updatesStock && (
             <div className="space-y-1.5">
               <Label htmlFor="locationId">Location</Label>
               <Controller
@@ -321,8 +325,7 @@ export function StockDocumentForm({
           onAppend={(custom) => append({ ...config.blankLine, ...custom })}
           onRemove={remove}
           onDuplicate={(index) => insert(index + 1, { ...getValues(`lines.${index}`) })}
-          onMoveUp={(index) => index > 0 && move(index, index - 1)}
-          onMoveDown={(index) => index < fields.length - 1 && move(index, index + 1)}
+          onMove={move}
           items={items.length ? items : undefined}
           onItemSelect={selectItem}
           projects={availableProjects}

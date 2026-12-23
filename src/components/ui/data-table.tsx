@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { flexRender } from "@tanstack/react-table";
 import { ArrowDown, ArrowUp, ChevronsUpDown, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SmoothRows } from "@/components/smooth-order";
 import { cn } from "@/lib/cn";
 
 /** Outer bordered card wrapping `<DataTable framed={false} />`, `<TableTotalsBar />`, and `<ListPagination />`. */
@@ -32,6 +33,12 @@ export function isRowOpenClick(event: MouseEvent<HTMLElement>) {
   if (selectedText && selectedText.length > 0) return false;
   if (event.target instanceof Element && event.target.closest(INTERACTIVE_CLICK_SELECTOR)) return false;
   return true;
+}
+
+/** The records' own ids, so a row stays the same row wherever sorting puts it (the table's default is its place). */
+function rowKeys(rows: any[]): string[] {
+  const ids = rows.map((row) => String(row.original?.id ?? row.id));
+  return new Set(ids).size === ids.length ? ids : rows.map((row) => row.id);
 }
 
 interface DataTableProps {
@@ -63,6 +70,7 @@ export function DataTable({
 }: DataTableProps) {
   const router = useRouter();
   const rows = table.getRowModel().rows;
+  const keys = rowKeys(rows);
 
   if (rows.length === 0) {
     return (
@@ -169,7 +177,8 @@ export function DataTable({
                         onClick={header.column.getToggleSortingHandler()}
                         className={cn(
                           "inline-flex w-full items-center gap-1.5 rounded-sm py-1 text-left transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                          meta?.numeric && "justify-end",
+                          // The arrow on the left, so the heading ends where its numbers do.
+                          meta?.numeric && "flex-row-reverse text-right",
                         )}
                       >
                         {headerContent}
@@ -195,13 +204,13 @@ export function DataTable({
             </tr>
           ))}
         </thead>
-        <tbody>
-          {rows.map((row: any) => {
+        <SmoothRows order={keys.join("|")}>
+          {rows.map((row: any, rowIndex: number) => {
             const rowHref = getRowHref ? getRowHref(row.original) : undefined;
             const isClickable = Boolean(rowHref || onRowClick);
             return (
               <tr
-                key={row.id}
+                key={keys[rowIndex]}
                 onClick={isClickable ? (event) => handleRowActivate(event, row.original) : undefined}
                 onAuxClick={rowHref ? (event) => handleRowAuxClick(event, row.original) : undefined}
                 className={cn("group", isClickable && "cursor-pointer")}
@@ -227,7 +236,7 @@ export function DataTable({
               </tr>
             );
           })}
-        </tbody>
+        </SmoothRows>
       </table>
     </div>
   );

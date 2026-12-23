@@ -59,7 +59,7 @@ const LABELS: Record<string, string> = {
   debited: "Debited",
   settled: "Settled",
   completed: "Completed",
-  closed: "Closed",
+  closed: "Completed",
   active: "Active",
   accepted: "Accepted",
   void: "Void",

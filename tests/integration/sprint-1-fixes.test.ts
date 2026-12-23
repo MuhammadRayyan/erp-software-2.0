@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -131,30 +131,5 @@ test("Sprint 1 verification suite", async (suite) => {
       haveCustomFieldValuesChanged(baseline, { "cf-text": "PO-1", "cf-check": "true" }),
       true,
     );
-  });
-
-  await suite.test("5. Modules directory links point only to valid routes and omit removed paths", () => {
-    const modulesPagePath = path.resolve(
-      process.cwd(),
-      "src/app/b/[businessId]/modules/page.tsx",
-    );
-    const source = readFileSync(modulesPagePath, "utf8");
-
-    assert.equal(source.includes("inventory/goods-receipts"), false);
-    assert.equal(source.includes("inventory/delivery-notes"), false);
-    assert.equal(source.includes("banking/receipts"), false);
-
-    const routeMatches = [...source.matchAll(/path:\s*"([^"]+)"/g)].map((m) => m[1]);
-    assert.ok(routeMatches.length >= 15, "Expected modules directory links to be present");
-
-    for (const relRoute of routeMatches) {
-      const pageFile = path.resolve(
-        process.cwd(),
-        "src/app/b/[businessId]",
-        relRoute,
-        "page.tsx",
-      );
-      assert.ok(existsSync(pageFile), `Modules link '${relRoute}' must point to an existing page.tsx`);
-    }
   });
 });

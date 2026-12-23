@@ -135,11 +135,8 @@ function buildDateHref(
   toName: string,
   from: string,
   to: string,
-  keepParam?: string,
 ): string {
   const next = new URLSearchParams(searchParams);
-  const kept = keepParam ? new URLSearchParams(window.location.search).get(keepParam) : null;
-  if (keepParam && kept) next.set(keepParam, kept);
   // Setting a date filter resets the page to 1 — otherwise we might land on
   // a page that's now empty because the new date range excludes its rows.
   next.delete("page");
@@ -174,7 +171,6 @@ function buildDateHref(
  * @param fromLabel      Visible label for the lower-bound input.
  * @param toLabel        Visible label for the upper-bound input.
  * @param presets        Preset date-range shortcuts. Pass `[]` to disable.
- * @param keepParam      A parameter set in the browser that a date change keeps.
  * @param className      Extra classes for the wrapper.
  */
 export function ListDateFilter({
@@ -187,7 +183,6 @@ export function ListDateFilter({
   fromLabel = "From",
   toLabel = "To",
   presets = DEFAULT_DATE_PRESETS,
-  keepParam,
   className,
 }: {
   pathname: string;
@@ -199,8 +194,6 @@ export function ListDateFilter({
   fromLabel?: string;
   toLabel?: string;
   presets?: readonly DatePreset[];
-  /** A parameter the browser may have set since the page was drawn (an open tab), kept when the dates change. */
-  keepParam?: string;
   className?: string;
 }) {
   const router = useRouter();
@@ -239,21 +232,21 @@ export function ListDateFilter({
         clearTimeout(debounceRef.current);
         debounceRef.current = null;
       }
-      const href = buildDateHref(pathname, searchParams, fromName, toName, nextFrom, nextTo, keepParam);
+      const href = buildDateHref(pathname, searchParams, fromName, toName, nextFrom, nextTo);
       router.replace(href);
     },
-    [pathname, searchParams, fromName, toName, keepParam, router],
+    [pathname, searchParams, fromName, toName, router],
   );
 
   const debouncedCommit = useCallback(
     (nextFrom: string, nextTo: string) => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
       debounceRef.current = setTimeout(() => {
-        const href = buildDateHref(pathname, searchParams, fromName, toName, nextFrom, nextTo, keepParam);
+        const href = buildDateHref(pathname, searchParams, fromName, toName, nextFrom, nextTo);
         router.replace(href);
       }, DEBOUNCE_MS);
     },
-    [pathname, searchParams, fromName, toName, keepParam, router],
+    [pathname, searchParams, fromName, toName, router],
   );
 
   const onFromChange = (value: string) => {

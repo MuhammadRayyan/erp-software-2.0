@@ -50,7 +50,7 @@ export default async function PayslipDetailPage({
       <DocumentViewLayout data={bundle.data} settings={bundle.settings} variant={bundle.variant} pdfUrl={bundle.pdfUrl} templatePicker={bundle.templatePicker} documentNumber={payslip.payslipNumber}>
         {payslip.documentStatus !== "draft" && hasActionPermission(businessId, user.id, "accounting", "view") && (
           <DocumentDetails>
-            <DocumentJournalEntries businessId={businessId} userId={user.id} currency={access.business.currency} sources={[{ type: "payslip", id: payslipId }]} />
+            <DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "payslip", id: payslipId }]} />
           </DocumentDetails>
         )}
       </DocumentViewLayout>

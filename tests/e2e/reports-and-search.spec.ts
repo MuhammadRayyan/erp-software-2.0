@@ -12,7 +12,7 @@ test.beforeEach(async ({ page }) => {
   await openDemoBusiness(page);
 });
 
-test("every report has a PDF of what is on screen", async ({ page }) => {
+test("every report has a PDF and a CSV of what is on screen", async ({ page }) => {
   const base = `/b/${demoBusinessId()}/reports`;
   const reports = ["profit-loss?basis=cash", "balance-sheet", "trial-balance", "general-ledger?dateFrom=2026-01-01", "accounts-receivable", "accounts-payable", "cash-flow-forecast?horizon=60", "project-profitability", "stock-on-hand", "inventory-movement", "items-to-deliver", "items-to-receive", "bank-transactions", "reconciliation-summary", "vat-transactions"];
   for (const report of reports) {
@@ -25,6 +25,8 @@ test("every report has a PDF of what is on screen", async ({ page }) => {
     const pdf = await page.request.get(href);
     expect(pdf.status(), name).toBe(200);
     expect(pdf.headers()["content-type"]).toBe("application/pdf");
+    // CSV beside it: the page's own, or the same tables as the PDF.
+    await expect(page.getByRole("link", { name: /CSV$/ }).or(page.getByRole("button", { name: /^Export/ })).first(), name).toBeVisible();
     if (["profit-loss", "general-ledger", "stock-on-hand"].includes(name)) await shot(page, `report-${name}`);
   }
 });

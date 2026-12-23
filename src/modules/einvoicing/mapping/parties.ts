@@ -1,10 +1,11 @@
 import type Database from "better-sqlite3";
 import { emiratePintCode } from "@/modules/einvoicing/domain/codelists/emirates";
-import { endpointFromTrn, normalizeTinInput, predefinedBuyerEndpoint, tinFromTrn, UAE_ENDPOINT_SCHEME } from "@/modules/einvoicing/domain/codelists";
+import { endpointFromTrn, normalizeTinInput, offNetworkEndpoint, tinFromTrn, UAE_ENDPOINT_SCHEME } from "@/modules/einvoicing/domain/codelists";
 import type { CanonicalAddress, CanonicalBuyer, CanonicalParty } from "@/modules/einvoicing/domain/canonical";
 import type { EInvoiceSettings } from "@/modules/einvoicing/settings-service";
 import { cleanIdentifier, cleanText } from "@/modules/einvoicing/domain/text";
-import { normalizeTrnInput } from "@/modules/tax/trn-validation";
+import { meetsPintAeTrnRule, normalizeTrnInput } from "@/modules/tax/trn-validation";
+import { vatRegisteredOn } from "@/modules/tax/vat-registration";
 
 /** Single-line text as the e-invoice carries it: XML-illegal characters removed, whitespace collapsed, invisible-only values blank. */
 const clean = (value: string | null | undefined) => cleanText(value);
@@ -24,23 +25,39 @@ function address(input: {
   };
 }
 
-/** Seller identity from its single owners: business profile, tax settings, e-invoicing settings. */
-export function readSellerParty(sqlite: Database.Database, settings: EInvoiceSettings): CanonicalParty & { vatRegistered: boolean } {
+/**
+ * Seller identity from its single owners: business profile, tax settings,
+ * e-invoicing settings. A business that is not VAT registered is identified by
+ * the TIN typed in the e-invoicing settings (`seller_tin`: IBT-032, and its
+ * electronic address); it is never derived from another number (MoF
+ * Guidelines V2.1 §18.1.2: a business's tax profiles can differ), never taken
+ * from the VAT group address override, and no TRN is sent for it.
+ *
+ * `on`: the tax date of the document. The business is VAT registered or not as
+ * it was on that day (Settings → Tax: effective and deregistration dates), so
+ * a document from before registration stays a commercial one and a document
+ * from before deregistration stays a tax one. Without a date: as it is today.
+ */
+export function readSellerParty(sqlite: Database.Database, settings: EInvoiceSettings, on?: string | null): CanonicalParty & { vatRegistered: boolean } {
   const profile = sqlite.prepare(`
     SELECT legal_name, trading_name, company_registration_number, address_line_1, address_line_2, city,
       state_or_emirate, postal_code, country_code
     FROM business_profile WHERE id = 'default'
   `).get() as Record<string, string | null> | undefined;
-  const tax = sqlite.prepare("SELECT trn, vat_registered FROM business_tax_settings WHERE id = 'default'").get() as { trn: string | null; vat_registered: number } | undefined;
-  const trn = cleanIdentifier(normalizeTrnInput(tax?.trn));
+  const tax = sqlite.prepare("SELECT trn, vat_registered, vat_registration_effective_date AS effective, vat_deregistration_date AS deregistered FROM business_tax_settings WHERE id = 'default'")
+    .get() as { trn: string | null; vat_registered: number; effective: string | null; deregistered: string | null } | undefined;
+  const vatRegistered = vatRegisteredOn({ vatRegistered: Boolean(tax?.vat_registered), effectiveDate: tax?.effective, deregistrationDate: tax?.deregistered }, on);
+  const trn = vatRegistered ? cleanIdentifier(normalizeTrnInput(tax?.trn)) : null;
+  const sellerTin = cleanIdentifier(normalizeTinInput(settings.sellerTin));
   const legalName = clean(profile?.legal_name) ?? clean(profile?.trading_name) ?? "";
   const tradingName = clean(profile?.trading_name);
-  const endpointId = cleanIdentifier(settings.endpointIdentifier) ?? endpointFromTrn(trn);
+  const endpointId = vatRegistered ? cleanIdentifier(settings.endpointIdentifier) ?? endpointFromTrn(trn) : sellerTin;
   const registrationId = cleanIdentifier(profile?.company_registration_number);
   return {
     legalName,
     tradingName: tradingName && tradingName !== legalName ? tradingName : null,
     trn,
+    ...(vatRegistered ? {} : { taxRegistrationId: sellerTin }),
     endpoint: endpointId ? { scheme: UAE_ENDPOINT_SCHEME, id: endpointId } : null,
     identifier: null,
     legalRegistration: registrationId
@@ -54,7 +71,7 @@ export function readSellerParty(sqlite: Database.Database, settings: EInvoiceSet
       postalCode: profile?.postal_code ?? null,
       countryCode: profile?.country_code ?? null,
     }),
-    vatRegistered: Boolean(tax?.vat_registered),
+    vatRegistered,
   };
 }
 
@@ -64,42 +81,53 @@ type CustomerRow = {
   electronic_address: string | null; electronic_address_scheme: string | null; tin: string | null; einvoice_delivery: string | null;
   address_line_1: string | null; address_line_2: string | null; city: string | null; country_subdivision: string | null;
   postal_code: string | null; country_code: string | null; buyer_reference: string | null; einvoice_party_kind: string | null;
+  einvoice_same_tax_group?: number | null;
 };
 
-export function readBuyerParty(sqlite: Database.Database, customerId: string): (CanonicalBuyer & { buyerReference: string | null }) | null {
+type BuyerResult = CanonicalBuyer & { buyerReference: string | null; sameTaxGroup: boolean };
+
+export function readBuyerParty(sqlite: Database.Database, customerId: string, document: { export?: boolean } = {}): BuyerResult | null {
   const row = sqlite.prepare(`
     SELECT id, name, trn, legal_registration_identifier, legal_registration_type, legal_registration_authority,
       electronic_address, electronic_address_scheme, tin, einvoice_delivery, address_line_1, address_line_2, city, country_subdivision,
-      postal_code, country_code, buyer_reference, einvoice_party_kind
+      postal_code, country_code, buyer_reference, einvoice_party_kind, einvoice_same_tax_group
     FROM customers WHERE id = ?
   `).get(customerId) as CustomerRow | undefined;
   if (!row) return null;
-  return buyerFromCustomerRow(row);
+  return buyerFromCustomerRow(row, document);
 }
 
 /**
- * Buyer identity from the customer record (business schema v79):
- * - electronic address (IBT-049): the predefined endpoint of the delivery
- *   choice; on the UAE network the explicit electronic address when one is
- *   set (a foreign or other Peppol ID), else the buyer's TIN, scheme 0235;
- * - TIN: the customer's own TIN, else the first 10 digits of the TRN (a
- *   tax-group member's TIN differs from the group TRN's);
- * - buyer identifier (IBT-046): the TIN, scheme 0235, only when the buyer has
- *   no TRN (ibr-135-ae; MoF Guidelines V2.1 §18.2.1). Never the registration
- *   number, which is IBT-047 and "shall not be used interchangeably".
+ * Buyer identity from the customer record and the document (business schema
+ * v79, v88):
+ * - TRN (IBT-048): a number in the UAE format is a UAE TRN whatever the
+ *   country (a non-resident registrant), and its first 10 digits are the TIN;
+ *   any other number of a customer abroad is its own VAT number, as typed;
+ * - electronic address (IBT-049): on the UAE network, the customer's Peppol ID
+ *   when one is set, else its TIN, scheme 0235; none when it has neither (a
+ *   readiness issue, never a silent fallback). Not on the network: the
+ *   predefined address, 9900000099 when the document is an export, else
+ *   9900000098 (MoF Guidelines V2.1 §18.3.3: chosen by the transaction and the
+ *   buyer together);
+ * - buyer identifier (IBT-046): a UAE buyer's TIN, scheme 0235, only when it
+ *   has no TRN (ibr-135-ae; §18.2.1), never the registration number (IBT-047);
+ *   a buyer abroad: its own tax number without a scheme (§18.2.2).
  */
-export function buyerFromCustomerRow(row: CustomerRow): CanonicalBuyer & { buyerReference: string | null } {
-  const trn = cleanIdentifier(normalizeTrnInput(row.trn));
+export function buyerFromCustomerRow(row: CustomerRow, document: { export?: boolean } = {}): BuyerResult {
+  const countryCode = clean(row.country_code)?.toUpperCase() ?? null;
+  const abroad = Boolean(countryCode && countryCode !== "AE");
+  const uaeTrn = !abroad || meetsPintAeTrnRule(row.trn);
+  const trn = uaeTrn ? cleanIdentifier(normalizeTrnInput(row.trn)) : cleanIdentifier(row.trn?.trim());
   const legalName = clean(row.name) ?? "";
-  const ownTin = cleanIdentifier(normalizeTinInput(row.tin));
-  const tin = ownTin ?? tinFromTrn(trn);
-  const predefined = predefinedBuyerEndpoint(row.einvoice_delivery);
-  const override = predefined ? null : cleanIdentifier(row.electronic_address);
-  const endpointId = predefined ?? override ?? tin;
+  const ownTin = abroad ? cleanIdentifier(row.tin?.trim()) : cleanIdentifier(normalizeTinInput(row.tin));
+  const tin = abroad ? (uaeTrn ? tinFromTrn(trn) : null) : ownTin ?? tinFromTrn(trn);
+  const onNetwork = (row.einvoice_delivery ?? "network") === "network";
+  const override = onNetwork ? cleanIdentifier(row.electronic_address) : null;
+  const endpointId = onNetwork ? override ?? tin : offNetworkEndpoint(Boolean(document.export));
   const scheme = override ? cleanIdentifier(row.electronic_address_scheme) ?? UAE_ENDPOINT_SCHEME : UAE_ENDPOINT_SCHEME;
   const registrationId = cleanIdentifier(row.legal_registration_identifier);
   const tradingName = clean(row.name);
-  const identifier = trn ? null : ownTin;
+  const identifier = abroad ? ownTin : trn ? null : ownTin;
   return {
     customerId: row.id,
     legalName,
@@ -107,7 +135,7 @@ export function buyerFromCustomerRow(row: CustomerRow): CanonicalBuyer & { buyer
     trn,
     endpoint: endpointId ? { scheme, id: endpointId } : null,
     identifier,
-    identifierScheme: identifier ? UAE_ENDPOINT_SCHEME : null,
+    identifierScheme: identifier && !abroad ? UAE_ENDPOINT_SCHEME : null,
     legalRegistration: registrationId
       ? { id: registrationId, type: cleanIdentifier(row.legal_registration_type)?.toUpperCase() ?? null, authority: clean(row.legal_registration_authority) }
       : null,
@@ -117,5 +145,6 @@ export function buyerFromCustomerRow(row: CustomerRow): CanonicalBuyer & { buyer
     }),
     partyKind: (row.einvoice_party_kind as CanonicalBuyer["partyKind"]) ?? "business",
     buyerReference: clean(row.buyer_reference),
+    sameTaxGroup: Boolean(row.einvoice_same_tax_group),
   };
 }

@@ -8,7 +8,7 @@ import { ProviderTransportError, type AspProvider, type ProviderContext, type Pr
  * never double-send after a crash.
  */
 export const MOCK_SCENARIOS = [
-  { value: "accepted", label: "Accepted", description: "Delivered to the buyer and reported to the FTA." },
+  { value: "accepted", label: "Delivered", description: "Delivered to the buyer and reported to the FTA." },
   { value: "delayed_acceptance", label: "Delayed acceptance", description: "Received now, accepted on the second status check (exercises polling)." },
   { value: "provider_rejected", label: "Rejected by the provider", description: "Validation rejection before transmission: the document can be corrected and resent." },
   { value: "exchange_rejected", label: "Rejected in exchange", description: "The buyer's access point refused it: correct with a credit note." },

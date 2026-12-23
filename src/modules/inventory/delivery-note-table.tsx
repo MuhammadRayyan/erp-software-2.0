@@ -34,6 +34,7 @@ const deliveryNoteTable: StockDocumentTableConfig<DeliveryNoteRow> = {
 export function DeliveryNoteTable(props: {
   businessId: string;
   rows: DeliveryNoteRow[];
+  usesLocations: boolean;
   serverSnapshot?: ColumnVisibility;
 }) {
   return <StockDocumentTable config={deliveryNoteTable} {...props} />;

@@ -301,7 +301,7 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export, 
   await page.goto(`/b/${f.businessId}/payroll/payslips/new`);
   await selectComboboxOption(page, page.locator("#employeeId"), "Tariq WPS E2E");
   await page.getByLabel("Period Description").fill("E2E WPS Run");
-  await saveDraftThen(page, "Post to Ledger");
+  await saveDraftThen(page, "Post payslip");
   await expect(page).toHaveURL(/\/payroll\/payslips\/[a-f0-9-]{36}(?:\?.*)?$/);
 
   await page.goto(`/b/${f.businessId}/payroll/payslips`);

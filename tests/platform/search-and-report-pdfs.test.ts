@@ -38,6 +38,7 @@ const { renderReportPdf } = await import("../../src/modules/document-templates/t
 const { renderLayoutDocument } = await import("../../src/modules/document-templates/layout/layout-html");
 const parts = await import("../../src/modules/document-templates/layout/parts");
 const Route = await import("../../src/app/api/businesses/[businessId]/reports/[report]/pdf/route");
+const CsvRoute = await import("../../src/app/api/businesses/[businessId]/reports/[report]/csv/route");
 const SearchRoute = await import("../../src/app/api/businesses/[businessId]/search/route");
 
 const seeded = await seedDemoData();
@@ -241,4 +242,28 @@ test("the PDF address: filters, who may use it, unknown reports, and reports too
   REPORT_PRINTS["trial-balance"].build = original;
   assert.equal(long.status, 422);
   assert.match(await long.text(), /2,001 lines, too many for a PDF/);
+});
+
+test("a report's CSV has the same tables, with amounts a spreadsheet can add up", async () => {
+  const csv = async (userId: string, report: string, query = "") => as(userId, () => CsvRoute.GET(new Request(`${origin}/api/businesses/${b}/reports/${report}/csv${query}`), { params: Promise.resolve({ businessId: b, report }) }));
+  const response = (await csv(owner, "trial-balance"))!;
+  assert.match(response.headers.get("content-disposition")!, /attachment; filename="trial-balance-\d{4}-\d\d-\d\d\.csv"/);
+  // Read as bytes: text() drops the mark that tells Excel the file is UTF-8.
+  const text = Buffer.from(await response.arrayBuffer()).toString("utf8");
+  assert.ok(text.startsWith("\uFEFFTrial balance\r\n"));
+  const total = getTrialBalance(b, owner, today);
+  assert.ok(text.endsWith(`Total,,${(total.debitMinor / 100).toFixed(2)},${(total.creditMinor / 100).toFixed(2)}`), text.slice(-80));
+  assert.ok(!text.includes("–"), "a zero is an empty cell");
+  // A name that looks like a formula stays text, a negative amount a number.
+  createInvoice(b, owner, { customerId: id(createCustomer(b, owner, { name: "=1+1", isActive: true } as never)), invoiceDate: today, dueDate: today, lines: [{ description: "Work", quantity: "1", unitPrice: "1234.5", salesAccountId: "acct-sales-4000", taxCodeId: "tax-out-of-scope" }] } as never, "post");
+  const aging = Buffer.from(await (await csv(owner, "accounts-receivable"))!.arrayBuffer()).toString("utf8");
+  assert.match(aging, /'=1\+1,,,,,1234\.50/);
+  for (const key of Object.keys(REPORT_PRINTS)) assert.equal((await csv(owner, key, `?periodId=${period}`))!.status, 200, key);
+  // A currency stays in front of its number, a percentage is a number, a name is never touched.
+  const { reportCsv } = await import("../../src/modules/reports/report-export");
+  const cells = (...values: string[]) => reportCsv({ title: "X", details: [], tables: [{ columns: [{ label: "Name" }, ...values.map(() => ({ label: "N", right: true }))], rows: [{ cells: ["-1,5%", ...values] }] }] }).split("\r\n").at(-1);
+  assert.equal(cells("-USD\u00a01,234.56", "+12.5%", "-3%", "–", "1,000 pcs", "BHD 1.250"), `"'-1,5%",USD -1234.56,12.5,-3,,"1,000 pcs",BHD 1.250`);
+  const reader = await member("csvreader", { reports: ["view"] });
+  assert.equal((await csv(reader, "trial-balance"))!.status, 403);
+  assert.equal((await csv(owner, "nothing"))!.status, 404);
 });

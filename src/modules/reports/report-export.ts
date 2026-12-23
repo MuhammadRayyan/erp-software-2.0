@@ -1,0 +1,60 @@
+import { NextResponse } from "next/server";
+import { requireApiAuth } from "@/core/auth/api-auth";
+import { getBusinessTodayIso } from "@/core/format";
+import { actionErrorMessage } from "@/lib/action-result";
+import { formatCsv } from "@/lib/csv-utils";
+import { isReportPrint, REPORT_PRINTS, type ReportPrint } from "./report-prints";
+
+type RouteParams = { params: Promise<{ businessId: string; report: string }> };
+type Asked = { businessId: string; userId: string; businessName: string; report: ReportPrint };
+
+/** Opened in a tab of its own, so what went wrong is said in words. */
+export const reportRefusal = (message: string, status: number) =>
+  new NextResponse(message, { status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+
+/** A report's file, for the filters in its page's address: who may have it, its tables, and `make` for the file itself. */
+export async function reportFile(request: Request, { params }: RouteParams, file: { extension: "pdf" | "csv"; type: string; make: (asked: Asked) => Promise<BodyInit | NextResponse> | BodyInit | NextResponse }) {
+  const { businessId, report: key } = await params;
+  const { session, access, error: authError } = await requireApiAuth(request, { businessId, module: "reports", action: "export" });
+  if (authError || !session || !access) return authError ?? NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!isReportPrint(key)) return reportRefusal("This report does not exist.", 404);
+  const entry = REPORT_PRINTS[key];
+  if ("module" in entry && !access.modules.includes(entry.module)) return reportRefusal("You can't open this report.", 403);
+  try {
+    const query = Object.fromEntries(new URL(request.url).searchParams);
+    const report = entry.build({ businessId, userId: session.user.id, currency: access.business.currency, query });
+    const body = await file.make({ businessId, userId: session.user.id, businessName: access.business.name, report });
+    if (body instanceof NextResponse) return body;
+    return new NextResponse(body, {
+      headers: {
+        "Content-Type": file.type,
+        "Content-Disposition": `${file.extension === "pdf" ? "inline" : "attachment"}; filename="${key}-${getBusinessTodayIso()}.${file.extension}"`,
+        "Cache-Control": "no-store",
+      },
+    });
+  } catch (error) {
+    return reportRefusal(actionErrorMessage(error, "The file could not be created."), error instanceof Error && error.message.includes("not found") ? 404 : 500);
+  }
+}
+
+/** The report's tables as a CSV: the printed cells, with amounts as plain numbers a spreadsheet can add up. */
+export function reportCsv({ title, details, tables }: ReportPrint): string {
+  const plain = (value: string, right?: boolean) => {
+    const text = value.replaceAll("\u00a0", " ").replaceAll("\n", " · ");
+    if (text === "–") return "";
+    if (!right) return text;
+    // "1,234.50" and "+12.5%" as numbers; "-USD 1,234.50" keeps its currency in front of one.
+    const [, sign, currency, digits] = /^([-+]?)([A-Z]{3} )?([\d,]+(?:\.\d+)?)%?$/.exec(text) ?? [];
+    return digits ? `${currency ?? ""}${sign === "-" ? "-" : ""}${digits.replaceAll(",", "")}` : text;
+  };
+  return "\uFEFF" + formatCsv([
+    [title.charAt(0) + title.slice(1).toLowerCase().replace(/^at /, "AT ")],
+    ...details.filter((detail) => detail.value).map((detail) => [detail.label, plain(detail.value!)]),
+    ...tables.flatMap((table) => [
+      [],
+      ...(table.title ? [[table.title]] : []),
+      table.columns.map((column) => column.label),
+      ...table.rows.map((row) => row.cells.map((cell, index) => plain(cell, table.columns[index]?.right))),
+    ]),
+  ]);
+}

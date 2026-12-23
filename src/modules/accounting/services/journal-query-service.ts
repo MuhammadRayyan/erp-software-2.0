@@ -128,15 +128,14 @@ const RELATED_ENTRIES: Record<string, { types: string[]; ids: string }[]> = {
 };
 
 /**
- * The ledger entries of a document with their lines, oldest first: its
- * posting, the reversal when it is void, and what its refunds and credit
- * applications posted. Empty without the right to view accounting. Postings an
+ * The ledger entries of a document, oldest first: its posting, the reversal
+ * when it is void, and what its refunds and credit applications posted. Empty without the right to view accounting. Postings an
  * edit replaced are listed by PostingHistory.
  */
 export function listDocumentJournals(businessId: string, userId: string, sources: JournalSource[]) {
   if (!hasActionPermission(businessId, userId, "accounting", "view")) return [];
   const { sqlite } = getBusinessDb(businessId, userId);
-  const entries = sources.flatMap(({ type, id }) => {
+  return sources.flatMap(({ type, id }) => {
     const groups = [{ types: withVoid(type), ids: "SELECT @id" }, ...(RELATED_ENTRIES[type] ?? [])];
     return sqlite.prepare(`
       SELECT id, entry_number, date, source_type FROM journal_entries
@@ -144,5 +143,4 @@ export function listDocumentJournals(businessId: string, userId: string, sources
       ORDER BY created_at, rowid
     `).all({ id }) as { id: string; entry_number: string; date: string; source_type: string }[];
   });
-  return entries.map((entry) => ({ ...entry, lines: journalLines(sqlite, entry.id) }));
 }

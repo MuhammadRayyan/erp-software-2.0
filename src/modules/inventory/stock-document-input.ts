@@ -7,7 +7,7 @@ import { LINE_DESCRIPTION_MAX } from "@/modules/documents/line-limits";
 export const optionalUuid = z.union([z.literal(""), z.string().uuid()]).optional().default("");
 
 export const stockDocumentHeaderShape = {
-  /** Needed only when the document moves stock (checked when it is saved). */
+  /** Blank: the default location, when the document moves stock. */
   locationId: z.string().optional().default(""),
   /** Off: recorded without moving stock. */
   updatesStock: z.boolean().optional().default(true),

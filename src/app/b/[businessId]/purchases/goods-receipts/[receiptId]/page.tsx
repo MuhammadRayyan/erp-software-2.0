@@ -43,7 +43,7 @@ export default async function GoodsReceiptPage({
       actions={<GoodsReceiptViewActions businessId={businessId} receiptId={receiptId} number={number} status={status} />}
       view={getDocumentViewData(businessId, user.id, access.business.name, access.business.currency, "goods-receipt", receiptId)}
       attachments={attachmentsTab(businessId, user.id, access, "goods_receipt", receiptId)}
-      journal={<DocumentJournalEntries businessId={businessId} userId={user.id} currency={access.business.currency} sources={[{ type: "goods_receipt", id: receiptId }]} />}
+      journal={<DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "goods_receipt", id: receiptId }]} />}
     />
   );
 }

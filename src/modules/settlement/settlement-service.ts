@@ -800,7 +800,7 @@ export function voidSettlement(
     `).get(paymentId) as any;
     if (!payment) throw new Error("Payment not found.");
     if (payment.document_status !== "posted") {
-      throw new Error("Only a posted payment can be reversed.");
+      throw new Error("Only a posted payment can be voided.");
     }
     assertDateNotLocked(sqlite, payment.date, config.partyType === "customer" ? "Receipt void" : "Payment void");
     assertDateNotLocked(sqlite, getBusinessTodayIso(), config.partyType === "customer" ? "Receipt void" : "Payment void");

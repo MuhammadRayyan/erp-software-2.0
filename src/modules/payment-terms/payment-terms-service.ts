@@ -2,6 +2,8 @@ import { assertMutationPermission } from "@/core/permissions/mutation-permission
 import { addDaysIso } from "@/core/dates";
 import { getBusinessDb } from "@/core/db/business";
 import { randomUUID } from "node:crypto";
+import type Database from "better-sqlite3";
+import { recordActivity } from "@/modules/activity-log/activity-log-service";
 
 export type PaymentTerm = {
   id: string;
@@ -52,6 +54,10 @@ function getDefaultPaymentTerm(businessId: string, userId: string): PaymentTerm 
   );
 }
 
+function logPaymentTerm(businessId: string, userId: string, sqlite: Database.Database, action: "created" | "updated" | "deleted", id: string, name: string, summary: string) {
+  recordActivity(businessId, { userId, action, entityType: "payment_term", entityId: id, entityNumber: name, summary, sqlite });
+}
+
 export function createPaymentTerm(
   businessId: string, userId: string,
   input: {
@@ -85,6 +91,7 @@ export function createPaymentTerm(
       `INSERT INTO payment_terms (id, name, days, is_eom, is_default, is_active, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, 1, ?, ?)`
     ).run(id, name, days, isEom, isDefault, now, now);
+    logPaymentTerm(businessId, userId, sqlite, "created", id, name, `Created payment term "${name}"`);
   });
 
   tx();
@@ -130,6 +137,7 @@ export function updatePaymentTerm(
        SET name = ?, days = ?, is_eom = ?, is_default = ?, updated_at = ?
        WHERE id = ?`
     ).run(name, days, isEom, isDefault, now, id);
+    logPaymentTerm(businessId, userId, sqlite, "updated", id, name, `Updated payment term "${name}"`);
   });
 
   tx();
@@ -139,7 +147,10 @@ export function updatePaymentTerm(
 export function deletePaymentTerm(businessId: string, userId: string, id: string): void {
   assertMutationPermission(businessId, userId, "settings", "edit");
   const { sqlite } = getBusinessDb(businessId, userId);
+  const term = getPaymentTerm(businessId, userId, id);
+  if (!term) return;
   sqlite.prepare(`DELETE FROM payment_terms WHERE id = ?`).run(id);
+  logPaymentTerm(businessId, userId, sqlite, "deleted", id, term.name, `Deleted payment term "${term.name}"`);
 }
 
 export function setDefaultPaymentTerm(businessId: string, userId: string, id: string): void {
@@ -148,6 +159,8 @@ export function setDefaultPaymentTerm(businessId: string, userId: string, id: st
   const tx = sqlite.transaction(() => {
     sqlite.prepare(`UPDATE payment_terms SET is_default = 0`).run();
     sqlite.prepare(`UPDATE payment_terms SET is_default = 1 WHERE id = ?`).run(id);
+    const term = getPaymentTerm(businessId, userId, id);
+    if (term) logPaymentTerm(businessId, userId, sqlite, "updated", id, term.name, `Made "${term.name}" the default payment term`);
   });
   tx();
 }

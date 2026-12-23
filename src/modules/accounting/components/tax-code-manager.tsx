@@ -36,6 +36,7 @@ type TaxCodeRow = {
   isRecoverable: boolean;
   isActive: boolean;
   exemptionReasonCode?: string | null;
+  isExport?: boolean;
 };
 
 
@@ -64,6 +65,7 @@ function toInput(code: TaxCodeRow): TaxCodeInput {
     purchaseTaxAccountId: code.purchaseTaxAccountId ?? "",
     isRecoverable: code.isRecoverable,
     exemptionReasonCode: (code.exemptionReasonCode ?? "") as TaxCodeInput["exemptionReasonCode"],
+    isExport: Boolean(code.isExport),
     isActive: code.isActive,
   };
 }
@@ -83,7 +85,7 @@ export function TaxCodeManager({
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState<TaxCodeRow | null | undefined>(undefined);
-  const [values, setValues] = useState<TaxCodeInput>({ name: "", rate: "0", direction: "both", vatCategory: "out_of_scope", salesTaxAccountId: "", purchaseTaxAccountId: "", isRecoverable: false, isActive: true, exemptionReasonCode: "" });
+  const [values, setValues] = useState<TaxCodeInput>({ name: "", rate: "0", direction: "both", vatCategory: "out_of_scope", salesTaxAccountId: "", purchaseTaxAccountId: "", isRecoverable: false, isActive: true, exemptionReasonCode: "", isExport: false });
   const [errors, setErrors] = useState<Record<string, string[]>>({});
   const [serverError, setServerError] = useState("");
   const [pending, setPending] = useState(false);
@@ -92,7 +94,7 @@ export function TaxCodeManager({
 
   function open(code?: TaxCodeRow) {
     setEditing(code ?? null);
-    setValues(code ? toInput(code) : { name: "", rate: "0", direction: "both", vatCategory: "out_of_scope", salesTaxAccountId: "", purchaseTaxAccountId: "", isRecoverable: false, isActive: true, exemptionReasonCode: "" });
+    setValues(code ? toInput(code) : { name: "", rate: "0", direction: "both", vatCategory: "out_of_scope", salesTaxAccountId: "", purchaseTaxAccountId: "", isRecoverable: false, isActive: true, exemptionReasonCode: "", isExport: false });
     setErrors({});
     setServerError("");
   }
@@ -162,6 +164,14 @@ export function TaxCodeManager({
             <div className="space-y-1.5"><Label htmlFor="tax-rate" required>Rate %</Label><Input id="tax-rate" type="number" min="0" max="100" step="0.01" value={values.rate} onChange={(event) => setValues((current) => ({ ...current, rate: event.target.value }))} {...fieldErrorProps("rate", errors.rate)} />{errors.rate && <p className="field-error">{errors.rate[0]}</p>}</div>
             <div className="grid gap-4 sm:grid-cols-2"><div className="space-y-1.5"><Label htmlFor="tax-direction">Used for</Label><Select id="tax-direction" ariaLabel="Used for" value={values.direction} onValueChange={(value) => setValues((current) => ({ ...current, direction: value as TaxDirection }))} options={DIRECTION_OPTIONS} /></div><div className="space-y-1.5"><Label htmlFor="vat-category" required>VAT category</Label><Select id="vat-category" ariaLabel="VAT category" value={values.vatCategory} onValueChange={(value) => setValues((current) => ({ ...current, vatCategory: value as VatCategory, ...(value === "reverse_charge" || value === "import" ? { direction: "purchases" as TaxDirection } : {}) }))} options={VAT_CATEGORY_OPTIONS} /></div></div>
             {values.vatCategory === "exempt" && <div className="space-y-1.5"><Label htmlFor="exemption-reason">Exemption reason <span className="font-normal text-muted-foreground">(for e-invoices)</span></Label><Select id="exemption-reason" ariaLabel="Exemption reason (for e-invoices)" value={values.exemptionReasonCode ?? ""} onValueChange={(value) => setValues((current) => ({ ...current, exemptionReasonCode: value as TaxCodeInput["exemptionReasonCode"] }))} options={EXEMPTION_REASON_OPTIONS} />{!values.exemptionReasonCode && <p className="text-xs text-warning">Needed for e-invoices: sales with this code are held as “Needs data” until a reason is set.</p>}</div>}
+            {values.vatCategory === "zero_rated" && values.direction !== "purchases" && (
+              <CheckboxField
+                className="min-h-9 items-center"
+                checked={Boolean(values.isExport)}
+                onCheckedChange={(checked) => setValues((current) => ({ ...current, isExport: Boolean(checked) }))}
+                label="Export"
+              />
+            )}
             <div className="space-y-1.5"><Label htmlFor="tax-account">Sales tax account</Label><Select searchable id="tax-account" ariaLabel="Sales tax account" value={values.salesTaxAccountId} onValueChange={(value) => setValues((current) => ({ ...current, salesTaxAccountId: value }))} options={[{ value: "", label: "Not required for 0%" }, ...liabilityAccounts.map((account) => ({ value: account.id, label: account.name }))]} /></div>
             <div className="space-y-1.5"><Label htmlFor="purchase-tax-account">Purchase tax account</Label><Select searchable id="purchase-tax-account" ariaLabel="Purchase tax account" value={values.purchaseTaxAccountId} onValueChange={(value) => setValues((current) => ({ ...current, purchaseTaxAccountId: value }))} options={[{ value: "", label: "Not required for 0%" }, ...assetAccounts.map((account) => ({ value: account.id, label: account.name }))]} /></div>
             <CheckboxField

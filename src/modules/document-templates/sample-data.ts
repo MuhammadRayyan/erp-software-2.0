@@ -12,6 +12,8 @@ export function getSampleData(
   currency = "AED",
   /** The business's real bank account (bank-details.ts), so previews show what documents print. */
   bank?: PrintedBankDetails,
+  /** Off while the business has only one location: its stock documents print none. */
+  usesLocations = true,
 ): DocumentTemplateData & { invoiceTitle: string; customerLabel: string } {
   const titleMap: Record<string, string> = {
     "sales-invoice": "INVOICE",
@@ -84,14 +86,15 @@ export function getSampleData(
     "supplier-payment": ["Paid from", "Main bank account"],
     payslip: ["Pay period", "August 2026"],
   };
+  const location = usesLocations ? [{ label: "Location", value: "Main warehouse" }] : [];
   const referenceMap: Record<string, { label: string; value: string }[]> = {
     "sales-invoice": [{ label: "PO no.", value: "PO-88213" }],
     "sales-quote": [{ label: "Your ref.", value: "RFQ-2231" }],
     "sales-order": [{ label: "PO no.", value: "PO-88213" }],
     "purchase-invoice": [{ label: "Supplier invoice no.", value: "SI-5521" }],
     "purchase-order": [{ label: "Your ref.", value: "QT-7710" }],
-    "delivery-note": [{ label: "Order no.", value: "SO-2026-0012" }, { label: "Location", value: "Main warehouse" }],
-    "goods-receipt": [{ label: "PO no.", value: "PO-2026-0031" }, { label: "Location", value: "Main warehouse" }],
+    "delivery-note": [{ label: "Order no.", value: "SO-2026-0012" }, ...location],
+    "goods-receipt": [{ label: "PO no.", value: "PO-2026-0031" }, ...location],
     "sales-receipt": [{ label: "Reference", value: "TT-88213" }],
     "supplier-payment": [{ label: "Reference", value: "TT-88213" }],
     payslip: [{ label: "Employee ID", value: "EMP-014" }],

@@ -364,7 +364,7 @@ test("Deep Audit Verification: Core Math, Allocations, Invariants & Security", a
     // Closing a draft order must fail with sales order specific message
     assert.throws(
       () => closeSalesOrder(businessId, userId, draftOrderId),
-      /Only an active sales order can be closed/i
+      /Only an active sales order can be completed/i
     );
 
     // Issue it

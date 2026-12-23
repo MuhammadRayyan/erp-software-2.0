@@ -22,6 +22,7 @@ import { DocumentApprovalBanner } from "@/components/approvals/document-approval
 import { NoticeToast } from "@/components/notice-toast";
 import { getCreditPanelData } from "@/modules/settlement/party-credit-service";
 import { PartyCreditPanel } from "@/modules/settlement/party-credit-panel";
+import { getSettlementEmailDefaults } from "@/modules/settlement/settlement-email";
 
 export default async function SupplierPaymentViewPage({
   params,
@@ -93,6 +94,17 @@ export default async function SupplierPaymentViewPage({
     paymentId
   );
 
+  const emailDefaults = getSettlementEmailDefaults(businessId, user.id, access.business.name, "supplier-payment", {
+    number,
+    date: String(payment.date),
+    status,
+    amountMinor: Number(payment.amount_minor),
+    currencyCode: String(payment.currency_code),
+    partyId: String(payment.supplier_id),
+    partyName: String(payment.supplier_name),
+    partyEmail: payment.supplier_email,
+  });
+
   return (
     <div className="page-container">
       <NoticeToast message={query.notice} />
@@ -127,7 +139,7 @@ export default async function SupplierPaymentViewPage({
           )}
         </>}
       >
-        <SupplierPaymentViewActions businessId={businessId} paymentId={paymentId} paymentNumber={number} status={status} journalEntryId={primaryJournal?.id ?? null} reopensInvoices={record.allocations.map((allocation) => allocation.internal_number)} />
+        <SupplierPaymentViewActions businessId={businessId} paymentId={paymentId} paymentNumber={number} status={status} journalEntryId={primaryJournal?.id ?? null} reopensInvoices={record.allocations.map((allocation) => allocation.internal_number)} emailDefaults={emailDefaults} />
       </PageHeader>
       <div className="mb-5">
         <DocumentApprovalBanner
@@ -164,7 +176,7 @@ export default async function SupplierPaymentViewPage({
             />
           )}
           <SettlementBanking businessId={businessId} status={status} banking={banking} canOpenBankAccount={canViewBanking} />
-          <DocumentJournalEntries businessId={businessId} userId={user.id} currency={access.business.currency} sources={[{ type: "supplier_payment", id: paymentId }]} />
+          <DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "supplier_payment", id: paymentId }]} />
         </DocumentDetails>
       </DocumentViewLayout>
     </div>

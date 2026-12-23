@@ -53,7 +53,7 @@ const account = (id: string) => sqlite.prepare("SELECT id, name, type, subtype, 
 const lastOrder = (groupId: string) => (sqlite.prepare("SELECT MAX(sort_order) AS v FROM accounts WHERE group_id = ?").get(groupId) as { v: number }).v;
 const groupIds = (section: string) => (sqlite.prepare("SELECT id FROM account_groups WHERE section = ? ORDER BY sort_order, name").all(section) as { id: string }[]).map((r) => r.id);
 const accountIdsIn = (groupId: string) => (sqlite.prepare("SELECT id FROM accounts WHERE group_id = ? ORDER BY sort_order").all(groupId) as { id: string }[]).map((r) => r.id);
-const logs = (entityType: string) => listActivityLogs(businessId, owner, { entityType, limit: 100 }).logs.map((log) => log.summary);
+const logs = (entityType: string) => listActivityLogs(businessId, owner, { entityType, pageSize: 100 }).logs.map((log) => log.summary);
 
 const supplierId = createSupplier(businessId, owner, { name: "Groups Supplier LLC", isActive: true } as never) as unknown as string;
 function postBill(expenseAccountId: string, amount: string) {

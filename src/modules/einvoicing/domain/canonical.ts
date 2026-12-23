@@ -12,8 +12,12 @@
  *   up to 12, quantities as stored (10^4 scale, trailing zeros removed).
  * - Version-stamped: a change of shape bumps CANONICAL_VERSION, and readers
  *   handle every version still stored.
- * - Carries fields Phase 1 does not emit yet (FX block, transaction flags) so
- *   later phases need no schema change.
+ * - Fields added later are optional (seller TIN, delivery address, earlier
+ *   invoices, the seller's VAT registration), so older snapshots stay readable
+ *   and the version stays 1.
+ * - Amounts are in the document currency with that currency's own decimals
+ *   (2 for AED and USD, 0 for JPY, 3 for KWD), except the two AED line amounts
+ *   and the `fx` block, which are AED.
  */
 export const CANONICAL_VERSION = 1;
 
@@ -45,8 +49,14 @@ export type CanonicalParty = {
   legalName: string;
   /** IBT-028 / IBT-045: trading name, only when it differs from the legal name. */
   tradingName: string | null;
-  /** IBT-031 / IBT-048: VAT identifier (TRN). */
+  /** IBT-031 / IBT-048: VAT identifier (TRN; a foreign buyer's own VAT number). */
   trn: string | null;
+  /**
+   * IBT-032: the seller's tax registration identifier, its 10-digit TIN, sent
+   * with tax scheme TAX when the seller is not VAT registered (ibr-148-ae,
+   * ibr-177-ae; MoF Guidelines V2.1 §18.1.1). Typed by the user, never derived.
+   */
+  taxRegistrationId?: string | null;
   /** IBT-034 / IBT-049. */
   endpoint: { scheme: string; id: string } | null;
   /**
@@ -55,7 +65,7 @@ export type CanonicalParty = {
    * business schema v79 may hold the registration number here.
    */
   identifier: string | null;
-  /** IBT-046-1: ISO/IEC 6523 scheme of the identifier, 0235 for a UAE TIN. Optional; absent in older snapshots. */
+  /** IBT-046-1: ISO/IEC 6523 scheme of the identifier, 0235 for a UAE TIN; none for a foreign tax number. Absent in older snapshots. */
   identifierScheme?: string | null;
   legalRegistration: CanonicalLegalRegistration | null;
   address: CanonicalAddress;
@@ -112,7 +122,7 @@ export type CanonicalLine = {
   vat: CanonicalVat;
   /** BTAE-08: line VAT in AED (omitted from the XML for category E). */
   lineVatAed: string;
-  /** BTAE-10: line amount in AED **including** VAT. */
+  /** BTAE-10: line amount in AED **including** VAT. On foreign-currency documents the lines add up to the ledger's AED total. */
   lineAmountAed: string;
 };
 
@@ -142,14 +152,24 @@ export type CanonicalDocument = {
   vatPointDate: string | null;
   /** IBT-009 */
   dueDate: string | null;
-  /** IBT-005 (AED only in Phase 1). */
+  /** IBT-005 */
   currency: string;
   /** IBT-006 */
   taxCurrency: "AED";
-  /** BTAE-04 and the AED totals; null while documents are AED only (D5). */
+  /**
+   * Foreign-currency documents only (null for AED): BTAE-04 the rate to AED
+   * with at most 6 decimals (ibr-002-ae), IBT-111 the VAT total in AED and
+   * the AED total including VAT, both the amounts the ledger posted.
+   */
   fx: { rate: string; taxAmountAed: string; totalAmountAed: string } | null;
-  /** BTAE-02: eight 0/1 flags; "00000000" for standard transactions. */
+  /** BTAE-02: eight 0/1 flags; "00000000" for standard transactions, "00000001" for an export. */
   transactionFlags: string;
+  /** False when the seller is not VAT registered (480 / 81, category O only). Absent in older snapshots: registered. */
+  sellerVatRegistered?: boolean;
+  /** IBG-13 / IBG-15 deliver-to address: the customer's address, on exports (ibr-152-ae). */
+  delivery?: CanonicalAddress | null;
+  /** IBG-03 on an invoice: earlier posted invoices of the same sales order (MoF Guidelines V2.1 §17.1.1). */
+  precedingInvoices?: { number: string; issueDate: string; id: string }[];
   /** IBT-010 */
   buyerReference: string | null;
   /** IBT-013: the customer's PO number (sales_invoices.reference). */

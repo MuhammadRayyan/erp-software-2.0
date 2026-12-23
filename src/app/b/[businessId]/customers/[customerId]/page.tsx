@@ -104,6 +104,7 @@ function CustomerOverview({ businessId, userId, customer, currency }: { business
         { label: customer.trn ? taxIdLabel(customer.trn) : "TRN", value: customer.trn && <span className="tabular">{customer.trn}</span> },
         ...(customer.tin ? [{ label: "TIN", value: <span className="tabular">{customer.tin}</span> }] : []),
         ...(customer.einvoiceDelivery !== "network" ? [{ label: "E-invoice delivery", value: BUYER_DELIVERY_OPTIONS.find((option) => option.value === customer.einvoiceDelivery)?.label }] : []),
+        ...(customer.einvoiceSameTaxGroup ? [{ label: "E-invoice", value: "Same tax group (no e-invoice)" }] : []),
         ...(customer.electronicAddress ? [{ label: "Peppol ID", value: <span className="tabular">{customer.electronicAddressScheme ? `${customer.electronicAddressScheme}:` : ""}{customer.electronicAddress}</span> }] : []),
         { label: "Payment terms", value: customer.paymentTermsDays ? `${customer.paymentTermsDays} days` : "Immediate" },
         { label: "Credit limit", value: customer.creditLimitMinor ? <span className="money">{formatMoney(customer.creditLimitMinor, currency)}</span> : "No limit" },

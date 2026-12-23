@@ -464,8 +464,97 @@ export const businessMigrations = [
     name: "vat_clearing_journals_and_statement_templates",
     up: migrateVatClearingAndStatementTemplates,
   },
+  {
+    version: 88,
+    name: "einvoice_reason_codes_exports_and_network_delivery",
+    up: migrateEInvoiceCases,
+  },
+  {
+    // The expense account a stock adjustment posts to; null: the business's inventory adjustment account.
+    version: 89,
+    name: "stock_adjustment_account",
+    up: (sqlite) => {
+      addColumnIfMissing(sqlite, "stock_adjustments", "account_id", 'TEXT REFERENCES "accounts"("id")');
+      // Statements print with their default template: what was chosen for one customer or supplier no longer counts.
+      sqlite.exec("DELETE FROM document_template_choices WHERE document_type IN ('customer-statement', 'supplier-statement')");
+    },
+  },
   // New migrations go here.
 ] satisfies readonly SqliteMigration[];
+
+/**
+ * v88 (e-invoicing for more cases, 2026-12-23):
+ *  - einvoice_documents.not_applicable_code says why a document has no
+ *    e-invoice, filled from the reason text. `unsupported` ones still need an
+ *    e-invoice, so the check job is queued to look at them again.
+ *  - tax_codes.is_export marks a zero-rated sales code as an export (owner
+ *    decision): existing codes stay unticked. A business that has not started
+ *    yet (no customers) and still has the seeded "Zero Rated" code gets a
+ *    "Zero Rated Export" code beside it, so new businesses start with one.
+ *  - customers.einvoice_delivery keeps two choices, on the UAE network or not:
+ *    "deemed supply" and "export, buyer not on Peppol" become "not on the
+ *    network" (each change in data_migration_log). The column's CHECK still
+ *    allows the old values; nothing sets them any more.
+ *  - customers.einvoice_same_tax_group: no e-invoice between members of one
+ *    Tax Group (Ministerial Decision 269 of 2026).
+ *  - business_einvoice_settings.seller_tin: the TIN of a business that is not
+ *    VAT registered (its own field; endpoint_identifier stays the VAT group
+ *    address override).
+ * Only einvoice_documents, tax_codes and customers are touched, and of
+ * einvoice_documents only rows that are NotApplicable: no invoice or credit
+ * note row changes, so the e-invoice locks do not apply.
+ */
+export function migrateEInvoiceCases(sqlite: Database.Database) {
+  const now = new Date().toISOString();
+  addColumnIfMissing(sqlite, "einvoice_documents", "not_applicable_code",
+    "TEXT CHECK (not_applicable_code IS NULL OR not_applicable_code IN ('consumer', 'individual', 'before_start', 'voided', 'off', 'excluded', 'unsupported'))");
+  sqlite.exec(`
+    UPDATE einvoice_documents SET not_applicable_code = CASE
+      WHEN not_applicable_reason LIKE 'Consumer (B2C)%' THEN 'consumer'
+      WHEN not_applicable_reason LIKE 'No e-invoice needed: the seller is an individual%' THEN 'individual'
+      WHEN not_applicable_reason LIKE 'Dated before %' THEN 'before_start'
+      WHEN not_applicable_reason = 'Document voided.' THEN 'voided'
+      WHEN not_applicable_reason = 'E-invoicing is turned off.' THEN 'off'
+      WHEN not_applicable_reason LIKE 'Not supported yet:%' THEN 'unsupported'
+      ELSE NULL END
+    WHERE status = 'NotApplicable' AND not_applicable_code IS NULL;
+  `);
+  const unsupported = sqlite.prepare("SELECT 1 FROM einvoice_documents WHERE status = 'NotApplicable' AND not_applicable_code = 'unsupported' LIMIT 1").get();
+  const refreshWaiting = sqlite.prepare("SELECT 1 FROM background_jobs WHERE kind = 'einvoice.refresh' AND dedupe_key = 'all' AND status IN ('pending', 'running', 'failed')").get();
+  if (unsupported && !refreshWaiting) {
+    sqlite.prepare(`
+      INSERT INTO background_jobs (id, kind, payload_json, dedupe_key, status, run_at, max_attempts, created_at, updated_at)
+      VALUES (?, 'einvoice.refresh', '{}', 'all', 'pending', ?, 8, ?, ?)
+    `).run(randomUUID(), now, now, now);
+  }
+
+  addColumnIfMissing(sqlite, "tax_codes", "is_export", "INTEGER NOT NULL DEFAULT 0 CHECK (is_export IN (0, 1))");
+  const notStarted = !sqlite.prepare("SELECT 1 FROM customers LIMIT 1").get();
+  if (notStarted) {
+    sqlite.exec(`
+      INSERT OR IGNORE INTO tax_codes (id, name, rate_basis_points, sales_tax_account_id, is_active, created_at, updated_at, purchase_tax_account_id, direction, vat_category, is_recoverable, exemption_reason_code, is_export)
+      SELECT 'tax-zero-rated-export-sales', 'Zero Rated Export', 0, NULL, 1, created_at, updated_at, NULL, 'sales', 'zero_rated', 0, NULL, 1
+      FROM tax_codes
+      WHERE id = 'tax-zero-rated-sales' AND name = 'Zero Rated' AND vat_category = 'zero_rated' AND is_active = 1
+        AND NOT EXISTS (SELECT 1 FROM tax_codes WHERE LOWER(name) = 'zero rated export');
+    `);
+  }
+
+  addColumnIfMissing(sqlite, "business_einvoice_settings", "seller_tin", "TEXT");
+  addColumnIfMissing(sqlite, "customers", "einvoice_same_tax_group", "INTEGER NOT NULL DEFAULT 0 CHECK (einvoice_same_tax_group IN (0, 1))");
+  const moved = sqlite.prepare("SELECT id, einvoice_delivery AS delivery FROM customers WHERE einvoice_delivery IN ('deemed_supply', 'export_not_on_peppol')").all() as { id: string; delivery: string }[];
+  const log = sqlite.prepare(`
+    INSERT INTO data_migration_log (migration_version, entity_type, entity_id, field, kept_value, dropped_value, note, created_at)
+    VALUES (88, 'customer', ?, 'einvoice_delivery', 'not_on_einvoicing', ?, ?, ?)
+  `);
+  const setDelivery = sqlite.prepare("UPDATE customers SET einvoice_delivery = 'not_on_einvoicing', updated_at = ? WHERE id = ?");
+  for (const row of moved) {
+    setDelivery.run(now, row.id);
+    log.run(row.id, row.delivery, row.delivery === "export_not_on_peppol"
+      ? "Export is marked on the zero-rated tax code of the sale, not on the customer; the customer is not on the network."
+      : "Deemed supplies are not e-invoiced here; the customer is not on the network.", now);
+  }
+}
 
 /**
  * v87: a journal entry remembers the VAT period it clears, one live entry per

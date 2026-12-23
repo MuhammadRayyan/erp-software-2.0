@@ -26,7 +26,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 
 export default async function ChequePage({ params }: { params: Promise<{ businessId: string; pdcId: string }> }) {
   const { businessId, pdcId } = await params;
-  const { user, access } = await requireModule(businessId, "banking");
+  const { user } = await requireModule(businessId, "banking");
   const pdc = getPdc(businessId, user.id, pdcId);
   if (!pdc) notFound();
 
@@ -117,7 +117,6 @@ export default async function ChequePage({ params }: { params: Promise<{ busines
         <DocumentJournalEntries
           businessId={businessId}
           userId={user.id}
-          currency={access.business.currency}
           sources={[{ type: "pdc", id: pdcId }, ...(pdc.settlementId ? [{ type: isReceivable ? "receipt" : "supplier_payment", id: pdc.settlementId }] : [])]}
         />
       </div>

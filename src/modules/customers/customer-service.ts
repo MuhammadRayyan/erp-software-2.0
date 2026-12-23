@@ -174,6 +174,7 @@ function customerColumns(data: ReturnType<typeof customerInputSchema.parse>, bas
     einvoiceDelivery: data.einvoiceDelivery,
     buyerReference: data.buyerReference || null,
     einvoicePartyKind: data.einvoicePartyKind,
+    einvoiceSameTaxGroup: data.einvoiceSameTaxGroup,
     deliveryAddress: data.deliveryAddress || null,
     paymentTermsDays: data.paymentTermsDays,
     creditLimitMinor: data.creditLimit ? parseCurrencyAmountToMinor(data.creditLimit, baseMinorUnit, "Credit limit") : null,

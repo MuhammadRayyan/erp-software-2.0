@@ -1,4 +1,4 @@
-import { ReportPdfButton } from "@/components/reports/report-pdf-button";
+import { ReportExportButtons } from "@/components/reports/report-export-buttons";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
@@ -93,7 +93,7 @@ export default async function BankTransactionsReportPage({
       <BackLink href={`/b/${businessId}/reports`}>Reports</BackLink>
       
       <PageHeader title="Bank transactions">
-        <ReportPdfButton businessId={businessId} report="bank-transactions" />
+        <ReportExportButtons businessId={businessId} report="bank-transactions" csv={false} />
         <ExportCsvButton 
           filename={`bank-transactions-${getBusinessTodayIso()}.csv`} 
           columns={csvColumns} 

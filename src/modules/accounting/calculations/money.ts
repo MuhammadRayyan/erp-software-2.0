@@ -8,9 +8,10 @@ const BASIS_POINT_SCALE = 10_000n;
 
 function parseScaledDecimal(value: string, decimals: number, label: string) {
   const normalized = value.trim();
-  const pattern = new RegExp(`^\\d{1,12}(?:\\.\\d{1,${decimals}})?$`);
+  // A currency without decimals (JPY) takes whole numbers: "\d{1,0}" is not a valid pattern.
+  const pattern = new RegExp(`^\\d{1,12}${decimals > 0 ? `(?:\\.\\d{1,${decimals}})?` : ""}$`);
   if (!pattern.test(normalized)) {
-    throw new Error(`${label} must be a positive number with up to ${decimals} decimal places.`);
+    throw new Error(decimals > 0 ? `${label} must be a positive number with up to ${decimals} decimal places.` : `${label} must be a whole positive number.`);
   }
   const [whole, fraction = ""] = normalized.split(".");
   return BigInt(`${whole}${fraction.padEnd(decimals, "0")}`);

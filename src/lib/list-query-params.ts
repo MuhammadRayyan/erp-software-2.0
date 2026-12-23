@@ -55,6 +55,37 @@ export const cashDocumentListParsers = {
   pageSize: parseAsInteger.withDefault(50),
 };
 
+/** The e-invoice register: its own statuses, by customer. */
+export const eInvoiceListParsers = {
+  q: parseAsString.withDefault(""),
+  status: parseAsString.withDefault(""),
+  customerId: parseAsString.withDefault(""),
+  from: parseAsString.withDefault(""),
+  to: parseAsString.withDefault(""),
+  sort: parseAsString.withDefault(""),
+  dir: parseAsStringEnum<ListSortDir>([...LIST_SORT_DIRS]).withDefault("asc"),
+  page: parseAsInteger.withDefault(1),
+  pageSize: parseAsInteger.withDefault(50),
+};
+
+/** The logs (activity, audit, errors): each uses the filters it needs, newest first. */
+export const logListParsers = {
+  q: parseAsString.withDefault(""),
+  user: parseAsString.withDefault(""),
+  business: parseAsString.withDefault(""),
+  action: parseAsString.withDefault(""),
+  type: parseAsString.withDefault(""),
+  level: parseAsString.withDefault(""),
+  from: parseAsString.withDefault(""),
+  to: parseAsString.withDefault(""),
+  sort: parseAsString.withDefault(""),
+  dir: parseAsStringEnum<ListSortDir>([...LIST_SORT_DIRS]).withDefault("desc"),
+  page: parseAsInteger.withDefault(1),
+  pageSize: parseAsInteger.withDefault(50),
+};
+
+export const loadLogListParams = createLoader(logListParsers);
+export const loadEInvoiceListParams = createLoader(eInvoiceListParsers);
 export const loadInvoiceListParams = createLoader(invoiceListParsers);
 export const loadPurchaseInvoiceListParams = createLoader(purchaseInvoiceListParsers);
 export const loadDirectoryListParams = createLoader(directoryListParsers);

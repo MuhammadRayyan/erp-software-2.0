@@ -15,7 +15,7 @@ flowchart LR
   NextApp --> Proxy["Request Proxy (src/proxy.ts)"]
   NextApp --> SysDB[("System SQLite\ndata/system/system.sqlite\nSchema v17")]
   NextApp --> Pool["Business DB LRU Pool (MAX_CONNECTIONS=12)"]
-  Pool --> BizDB[("Per-Business SQLite WAL\ndata/businesses/<key>/business.sqlite\nSchema v87")]
+  Pool --> BizDB[("Per-Business SQLite WAL\ndata/businesses/<key>/business.sqlite\nSchema v89")]
   NextApp --> PdfPool["Pooled Headless Chrome\n(incognito, no-JS, offline interceptor)"]
   NextApp --> ZipStream["yazl Streaming ZIP\n(Backups & Batch PDFs)"]
 ```
@@ -97,6 +97,7 @@ flowchart LR
   - **Business v85** (`manual_journal_entries`): journal entries made by hand, `MJ-` series.
   - **Business v86** (`einvoice_start_date`): `business_einvoice_settings.start_date`.
   - **Business v87** (`vat_clearing_journals_and_statement_templates`): `manual_journals.vat_period_id`, one live entry per VAT period (partial unique index); the sales invoice's default template copied to the two statement types where it is offered for all documents.
+  - **Business v89** (`stock_adjustment_account`): `stock_adjustments.account_id`, the expense account it posts to; null means the inventory adjustment account. Drops the template choices saved per customer or supplier for statements, which print with their type's default template.
   - **System v16** (`auth_dates_as_text`), **system v17** (`restore_points_and_maintenance`): `business_restore_points` and `businesses.maintenance_reason`.
 - **Restore points** ([restore-point-service.ts](../src/core/businesses/restore-point-service.ts)): copies of one business under `<data>/restore-points/`. A restore writes into the live file through SQLite's backup API in one transaction, so open connections see the restored data. `maintenance_reason` closes a business to everyone while it is restored, or because its file is damaged ([maintenance.ts](../src/core/db/maintenance.ts), set by `migrateDatabases`).
 

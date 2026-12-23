@@ -5,7 +5,7 @@ import { asc, eq } from "drizzle-orm";
 import { getBusinessDb } from "@/core/db/business";
 import { accounts, taxCodes } from "@/core/db/business-schema";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
-import { taxCodeInputSchema, type TaxCodeInput } from "../tax-code-input";
+import { isExportTaxCode, taxCodeInputSchema, type TaxCodeInput } from "../tax-code-input";
 import { checkEInvoicesAgain } from "@/modules/einvoicing/outbox/refresh";
 
 function rateToBasisPoints(rate: string) {
@@ -83,6 +83,7 @@ export function createTaxCode(businessId: string, userId: string, input: TaxCode
       isRecoverable: data.isRecoverable,
       isActive: data.isActive,
       exemptionReasonCode: data.vatCategory === "exempt" ? data.exemptionReasonCode || null : null,
+      isExport: isExportTaxCode(data),
       createdAt: now,
       updatedAt: now,
     })
@@ -101,20 +102,16 @@ function logTaxCodeActivity(
   rateBasisPoints: number,
   previous?: Record<string, unknown>,
 ) {
-  try {
-    recordActivity(businessId, {
-      userId,
-      action,
-      entityType: "tax_code",
-      entityId: taxCodeId,
-      entityNumber: data.name,
-      summary,
-      details: { name: data.name, rateBasisPoints, vatCategory: data.vatCategory, direction: data.direction, isActive: data.isActive, ...(previous ? { previous } : {}) },
-      sqlite,
-    });
-  } catch (error) {
-    console.error("[ActivityLog] tax code change failed:", error);
-  }
+  recordActivity(businessId, {
+    userId,
+    action,
+    entityType: "tax_code",
+    entityId: taxCodeId,
+    entityNumber: data.name,
+    summary,
+    details: { name: data.name, rateBasisPoints, vatCategory: data.vatCategory, direction: data.direction, isActive: data.isActive, isExport: isExportTaxCode(data), ...(previous ? { previous } : {}) },
+    sqlite,
+  });
 }
 
 export function updateTaxCode(
@@ -166,6 +163,7 @@ export function updateTaxCode(
       isRecoverable: data.isRecoverable,
       isActive: data.isActive,
       exemptionReasonCode: data.vatCategory === "exempt" ? data.exemptionReasonCode || null : null,
+      isExport: isExportTaxCode(data),
       updatedAt: new Date().toISOString(),
     })
     .where(eq(taxCodes.id, taxCodeId))
@@ -176,6 +174,7 @@ export function updateTaxCode(
     current.direction !== data.direction ||
     current.vatCategory !== data.vatCategory ||
     current.isRecoverable !== data.isRecoverable ||
+    current.isExport !== isExportTaxCode(data) ||
     (current.salesTaxAccountId ?? null) !== salesTaxAccountId ||
     (current.purchaseTaxAccountId ?? null) !== purchaseTaxAccountId;
   const summary = current.isActive !== data.isActive && !otherChanges
@@ -187,6 +186,7 @@ export function updateTaxCode(
     vatCategory: current.vatCategory,
     direction: current.direction,
     isActive: current.isActive,
+    isExport: current.isExport,
   });
   checkEInvoicesAgain(businessId, userId);
 }

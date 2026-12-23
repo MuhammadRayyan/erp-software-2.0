@@ -9,6 +9,7 @@ import { recordAuditEvent } from "@/core/admin/audit-service";
 import { DAMAGED, isDamagedDatabase } from "@/core/db/maintenance";
 import { getBusinessPaths, makeScratchDirectory, RESTORE_POINTS_DIRECTORY } from "@/core/db/paths";
 import { businesses, businessRestorePoints, users } from "@/core/db/system-schema";
+import { formatDateTime } from "@/core/format";
 import { getSystemDb } from "@/core/db/system";
 import { businessMigrations, migrateBusinessDatabase } from "@/core/db/business-migrations";
 import { closeBusinessConnection, openBusinessDatabase } from "@/core/db/business";
@@ -298,7 +299,7 @@ export async function restoreBusinessToPoint(businessId: string, userId: string,
       action: "restored",
       entityType: "business",
       entityId: businessId,
-      summary: `Restored to the restore point of ${row.createdAt.slice(0, 16).replace("T", " ")} UTC`,
+      summary: `Restored to the restore point of ${formatDateTime(row.createdAt)}`,
       details: { restorePointId, undoPointId, eInvoicesHeld },
       sqlite: openBusinessDatabase(business.directoryKey).sqlite,
     });

@@ -3,7 +3,6 @@ import { countLabel, formatDate, formatMoney } from "@/core/format";
 import { getDocumentPdfAccess } from "@/core/permissions/document-pdf-access";
 import { journalSourceLabel } from "@/modules/accounting/journal-source";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
-import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 import { statementAsOf, statementOptions, type StatementType } from "@/modules/document-templates/statement-data";
 import { buildDocumentEmailContext, buildDocumentEmailDefaults } from "@/modules/email/email-defaults";
 import { getCustomerStatement } from "./customer-statement-service";
@@ -13,13 +12,11 @@ import { statementTotalsByCurrency } from "./statement-summary";
 
 type Side = "customer" | "supplier";
 
-/** The open tab (the page as it prints, or its transactions): the party's page has tabs of its own in `tab`. */
-const VIEW_PARAM = "view";
-
 /**
  * A customer's or supplier's statement: a period filter, every posted
- * movement with its running balance, and the statement as it prints with its
- * template, fields, PDF and email. It is the Statement tab of the party page
+ * movement with its running balance, and the statement's PDF and email, which
+ * print with the default statement template (Settings > PDF templates). It is
+ * the Statement tab of the party page
  * and the statement reports; `pageHref` is that page's address, so the period
  * filter keeps it open.
  */
@@ -93,79 +90,68 @@ export function PartyStatementPanel({
           fromLabel="Period from"
           toLabel="Period to"
           presets={STATEMENT_DATE_PRESETS}
-          keepParam={VIEW_PARAM}
         />
         {email && <StatementActions businessId={businessId} documentType={documentType} partyId={partyId} period={period} pdfHref={view.pdfUrl} emailDefaults={email} />}
       </div>
 
-      <DocumentViewLayout
-        data={view.data}
-        settings={view.settings}
-        variant={view.variant}
-        templatePicker={view.templatePicker}
-        defaultView="operations"
-        tabParam={VIEW_PARAM}
-        childrenLabel="Transactions"
-      >
-        <section aria-label="Statement" className="data-panel overflow-hidden">
-          {rows.length ? (
-            <div className="overflow-x-auto">
-              <table className="data-table min-w-table-xl">
-                <thead>
-                  <tr>
-                    <th>Date</th>
-                    <th>Type</th>
-                    <th>Reference</th>
-                    <th>Description</th>
-                    <th className="text-right!">Debit</th>
-                    <th className="text-right!">Credit</th>
-                    <th className="text-right!">{side === "customer" ? "Running balance" : "Payable balance"}</th>
-                    {foreign && <th className="text-right!">In {business.currency}</th>}
+      <section aria-label="Statement" className="data-panel overflow-hidden">
+        {rows.length ? (
+          <div className="overflow-x-auto">
+            <table className="data-table min-w-table-xl">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Type</th>
+                  <th>Reference</th>
+                  <th>Description</th>
+                  <th className="text-right!">Debit</th>
+                  <th className="text-right!">Credit</th>
+                  <th className="text-right!">{side === "customer" ? "Running balance" : "Payable balance"}</th>
+                  {foreign && <th className="text-right!">In {business.currency}</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr
+                    key={`${row.date}-${row.entry_number}-${row.source_type}-${row.currency_code}`}
+                    className={row.source_type === "opening_balance" ? "bg-surface-muted/40 font-medium italic" : undefined}
+                  >
+                    <td>{formatDate(row.date)}</td>
+                    <td>{journalSourceLabel(row.source_type)}</td>
+                    <td className="tabular">{row.source_type === "opening_balance" ? "" : row.reference || row.entry_number}</td>
+                    <td className="text-muted-foreground">{row.description}</td>
+                    <td className="money text-right">{row.debit_minor ? formatMoney(row.debit_minor, row.currency_code) : "—"}</td>
+                    <td className="money text-right">{row.credit_minor ? formatMoney(row.credit_minor, row.currency_code) : "—"}</td>
+                    <td className="money text-right font-medium">{formatMoney(row.balanceMinor, row.currency_code)}</td>
+                    {foreign && <td className="money text-right text-muted-foreground">{row.source_type === "opening_balance" ? "" : formatMoney(baseMovement(row), business.currency)}</td>}
                   </tr>
-                </thead>
-                <tbody>
-                  {rows.map((row) => (
-                    <tr
-                      key={`${row.date}-${row.entry_number}-${row.source_type}-${row.currency_code}`}
-                      className={row.source_type === "opening_balance" ? "bg-surface-muted/40 font-medium italic" : undefined}
-                    >
-                      <td>{formatDate(row.date)}</td>
-                      <td>{journalSourceLabel(row.source_type)}</td>
-                      <td className="tabular">{row.source_type === "opening_balance" ? "" : row.reference || row.entry_number}</td>
-                      <td className="text-muted-foreground">{row.description}</td>
-                      <td className="money text-right">{row.debit_minor ? formatMoney(row.debit_minor, row.currency_code) : "—"}</td>
-                      <td className="money text-right">{row.credit_minor ? formatMoney(row.credit_minor, row.currency_code) : "—"}</td>
-                      <td className="money text-right font-medium">{formatMoney(row.balanceMinor, row.currency_code)}</td>
-                      {foreign && <td className="money text-right text-muted-foreground">{row.source_type === "opening_balance" ? "" : formatMoney(baseMovement(row), business.currency)}</td>}
-                    </tr>
-                  ))}
-                </tbody>
-                <tfoot>
-                  {totals.map((total, index) => (
-                    <tr
-                      key={total.currencyCode}
-                      className={index === 0 ? "border-t-2 border-border bg-surface-muted/30 font-semibold" : "bg-surface-muted/30 font-semibold"}
-                    >
-                      <td colSpan={4} className="text-right">
-                        {totals.length > 1 ? `Total in ${total.currencyCode}` : "Period total"} ({countLabel(total.transactionCount, "transaction")})
-                      </td>
-                      <td className="money text-right">{formatMoney(total.debitMinor, total.currencyCode)}</td>
-                      <td className="money text-right">{formatMoney(total.creditMinor, total.currencyCode)}</td>
-                      <td className="money text-right font-bold text-primary">{formatMoney(total.balanceMinor, total.currencyCode)}</td>
-                      {foreign && <td />}
-                    </tr>
-                  ))}
-                </tfoot>
-              </table>
-            </div>
-          ) : (
-            <div className="px-4 py-8 text-center">
-              <p className="text-sm font-medium">No posted activity{period.from || period.to ? " in this period" : ""}</p>
-            </div>
-          )}
-          {later > 0 && <p className="border-t border-border px-4 py-2.5 text-xs text-muted-foreground">{countLabel(later, "later-dated transaction")} not shown. Set an end date to include {later === 1 ? "it" : "them"}.</p>}
-        </section>
-      </DocumentViewLayout>
+                ))}
+              </tbody>
+              <tfoot>
+                {totals.map((total, index) => (
+                  <tr
+                    key={total.currencyCode}
+                    className={index === 0 ? "border-t-2 border-border bg-surface-muted/30 font-semibold" : "bg-surface-muted/30 font-semibold"}
+                  >
+                    <td colSpan={4} className="text-right">
+                      {totals.length > 1 ? `Total in ${total.currencyCode}` : "Period total"} ({countLabel(total.transactionCount, "transaction")})
+                    </td>
+                    <td className="money text-right">{formatMoney(total.debitMinor, total.currencyCode)}</td>
+                    <td className="money text-right">{formatMoney(total.creditMinor, total.currencyCode)}</td>
+                    <td className="money text-right font-bold text-primary">{formatMoney(total.balanceMinor, total.currencyCode)}</td>
+                    {foreign && <td />}
+                  </tr>
+                ))}
+              </tfoot>
+            </table>
+          </div>
+        ) : (
+          <div className="px-4 py-8 text-center">
+            <p className="text-sm font-medium">No posted activity{period.from || period.to ? " in this period" : ""}</p>
+          </div>
+        )}
+        {later > 0 && <p className="border-t border-border px-4 py-2.5 text-xs text-muted-foreground">{countLabel(later, "later-dated transaction")} not shown. Set an end date to include {later === 1 ? "it" : "them"}.</p>}
+      </section>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { ReportPdfButton } from "@/components/reports/report-pdf-button";
+import { ReportExportButtons } from "@/components/reports/report-export-buttons";
 import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { Badge } from "@/components/ui/badge";
@@ -53,7 +53,7 @@ export default async function TrialBalancePage({
           activeViewId={query.viewId}
           basePath={`/b/${businessId}/reports/trial-balance`}
         />
-        <ReportPdfButton businessId={businessId} report="trial-balance" />
+        <ReportExportButtons businessId={businessId} report="trial-balance" />
       </PageHeader>
       <form className="mb-3 flex flex-wrap items-end gap-3">
         <Label className="space-y-1 text-xs font-normal text-muted-foreground">

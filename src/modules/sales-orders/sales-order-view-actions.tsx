@@ -92,11 +92,11 @@ export function SalesOrderViewActions({
       } : undefined}
       remove={deleteAction(status, "sales order", () => deleteSalesOrderAction(businessId, orderId))}
       issue={status === "draft" && canApprove ? {
-        label: "Activate order",
+        label: "Issue order",
         icon: CheckCircle2,
         permission: "approve",
         run: () => issueSalesOrderAction(businessId, orderId),
-        success: () => "Sales order activated",
+        success: () => "Sales order issued",
       } : undefined}
       // Only the current, issued revision can be revised, and only while nothing is made from it yet.
       revise={(status === "active" || status === "completed") && !invoicing.hasInvoices && canCreate ? {

@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo, useCallback, useEffect } from "react";
 import { Controller, useWatch, type UseFormRegister, type FieldErrors } from "react-hook-form";
-import { ArrowDown, ArrowUp, Copy, MoreHorizontal, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy, GripVertical, MoreHorizontal, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
@@ -318,8 +318,7 @@ export interface DocumentLineTableProps {
   onAppend: (initialValues?: any) => void;
   onRemove: (index: number) => void;
   onDuplicate?: (index: number) => void;
-  onMoveUp?: (index: number) => void;
-  onMoveDown?: (index: number) => void;
+  onMove?: (from: number, to: number) => void;
   onPasteTSV?: (tsvRows: string[][], startRow: number, startColId: string) => void;
 
   // Options
@@ -382,8 +381,7 @@ export function DocumentLineTable({
   onAppend,
   onRemove,
   onDuplicate,
-  onMoveUp,
-  onMoveDown,
+  onMove,
   onPasteTSV,
   items,
   onItemSelect,
@@ -535,9 +533,15 @@ export function DocumentLineTable({
       align: "center",
       isVisible: showLineNumber,
       isEditable: false,
-      renderCell: ({ index }) => (
-        <span className="text-muted-foreground text-xs font-medium py-1.5 block text-center select-none">
-          {index + 1}
+      // The number is the handle the line is dragged by: it turns into a grip under the pointer.
+      renderCell: ({ index, gripProps }) => (
+        <span
+          {...gripProps}
+          title={gripProps ? "Drag to move" : undefined}
+          className={cn("group/grip block py-1.5 text-center text-xs font-medium text-muted-foreground select-none", gripProps && "cursor-grab touch-none")}
+        >
+          <span className={gripProps && "group-hover/grip:hidden"}>{index + 1}</span>
+          {gripProps ? <GripVertical className="mx-auto hidden size-4 group-hover/grip:block" /> : null}
         </span>
       ),
     });
@@ -1167,8 +1171,7 @@ export function DocumentLineTable({
         onAppend={() => onAppend()}
         onRemove={onRemove}
         onDuplicate={onDuplicate}
-        onMoveUp={onMoveUp}
-        onMoveDown={onMoveDown}
+        onMove={onMove}
         onPasteTSV={onPasteTSV ?? defaultPasteTSV}
       />
 

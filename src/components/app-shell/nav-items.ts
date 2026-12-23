@@ -1,4 +1,5 @@
 import {
+  ArrowRightLeft,
   Banknote,
   BookOpenText,
   ContactRound,
@@ -86,6 +87,7 @@ export const primaryNav: { label?: string; items: NavItem[] }[] = [
     label: "Accounts",
     items: [
       { label: "Accounts", path: "/banking/accounts", icon: Banknote, module: "banking" },
+      { label: "Money in & out", path: "/banking/transactions", icon: ArrowRightLeft, module: "banking" },
       { label: "Cheques", path: "/banking/pdcs", icon: ReceiptText, module: "banking" },
     ],
   },

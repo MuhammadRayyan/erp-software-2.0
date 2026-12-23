@@ -74,6 +74,11 @@ export const SUPPORTED_TEMPLATE_TYPES: { type: string; name: string; description
     name: "Receipt",
     description: "Confirmation of received payment sent to customers.",
   },
+  {
+    type: "supplier-payment",
+    name: "Payment",
+    description: "Sent to a supplier when you have paid them.",
+  },
 ];
 
 export const TEMPLATE_VARIABLES: { key: string; label: string; example: string }[] = [
@@ -195,6 +200,12 @@ Please let us know if it differs from yours.`,
 We have successfully received your payment of {{total_amount}} referenced under receipt {{document_number}}.
 
 Your updated account balance is {{balance_due}}. Thank you for your prompt payment!`,
+  },
+  "supplier-payment": {
+    subject: "Payment {{document_number}} from {{business_name}}",
+    body: `Hello {{customer_name}},
+
+We have paid you {{total_amount}}. Please find the details of payment {{document_number}} attached.`,
   },
 };
 

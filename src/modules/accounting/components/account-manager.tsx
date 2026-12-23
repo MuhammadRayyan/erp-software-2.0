@@ -20,6 +20,7 @@ import { Input } from "@/components/ui/input";
 import { isRowOpenClick } from "@/components/ui/data-table";
 import { Label } from "@/components/ui/label";
 import { moveBesideShown } from "@/components/reorder-list-model";
+import { SmoothRows } from "@/components/smooth-order";
 import { formatMoney } from "@/core/format";
 import type { BatchActionResult } from "@/modules/shared/batch";
 import { addMinor } from "../calculations/money";
@@ -381,7 +382,7 @@ export function AccountManager({
                 const sectionGroups = arranged.filter((group) => group.section === section);
                 const total = addMinor(sectionGroups.flatMap((group) => group.rows.map(balanceOf)));
                 return (
-                  <tbody key={section} data-section={section}>
+                  <SmoothRows key={section} data-section={section} order={sectionGroups.filter(isGroupShown).map((group) => `${group.id}:${group.rows.filter((row) => shownAccounts.has(row.id)).map((row) => row.id)}`).join("|")}>
                     <tr>
                       <th scope="rowgroup" colSpan={3}>{accountSectionLabels[section]}</th>
                     </tr>
@@ -391,7 +392,7 @@ export function AccountManager({
                       <td className="money text-right font-semibold">{formatMoney(total, currency)}</td>
                       <td />
                     </tr>
-                  </tbody>
+                  </SmoothRows>
                 );
               })}
             </table>

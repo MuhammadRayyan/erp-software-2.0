@@ -345,12 +345,12 @@ test("module off: a queued invoice or credit note may be amended or voided; back
   for (const id of [note, voidedNote]) assert.equal(A.noteDoc(id)?.status, "Queued", JSON.stringify(A.noteDoc(id)?.validation_json));
 
   // ---- Module on: queued stays locked with today's message, everywhere.
-  assert.throws(() => A.amend(amended, "150.00"), /This invoice is queued for e-invoice submission\. Cancel the submission first, then edit it\./);
-  assert.throws(() => voidInvoice(businessA, ownerA, voided), /queued for e-invoice submission/);
-  assert.throws(() => A.credit(base, "25.00", note), /This credit note is queued for e-invoice submission/);
-  assert.throws(() => voidCreditNote(businessA, ownerA, voidedNote), /queued for e-invoice submission/);
-  assert.match(eInvoiceSourceLock(businessA, ownerA, "sales_invoice", amended)!, /queued/);
-  assert.match(eInvoiceSourceLock(businessA, ownerA, "sales_credit_note", note)!, /queued/);
+  assert.throws(() => A.amend(amended, "150.00"), /This invoice's e-invoice is being sent\. Cancel sending first, then edit it\./);
+  assert.throws(() => voidInvoice(businessA, ownerA, voided), /e-invoice is being sent/);
+  assert.throws(() => A.credit(base, "25.00", note), /This credit note's e-invoice is being sent/);
+  assert.throws(() => voidCreditNote(businessA, ownerA, voidedNote), /e-invoice is being sent/);
+  assert.match(eInvoiceSourceLock(businessA, ownerA, "sales_invoice", amended)!, /is being sent/);
+  assert.match(eInvoiceSourceLock(businessA, ownerA, "sales_credit_note", note)!, /is being sent/);
   assert.equal(getReissuePlan(businessA, ownerA, voided).method, "blocked");
   assert.equal(canVoidInvoice(businessA, ownerA, voided), false);
   assert.deepEqual(cancelled(amended), []);
@@ -364,10 +364,10 @@ test("module off: a queued invoice or credit note may be amended or voided; back
   assert.equal(A.doc(voided)?.status, "Queued", "asking changed nothing");
 
   // Failed (may have reached the provider) and accepted documents keep their locks.
-  assert.throws(() => voidInvoice(businessA, ownerA, failed), /may already have reached the provider/);
-  assert.throws(() => A.amend(failed, "130.00"), /may already have reached the provider/);
-  assert.match(eInvoiceSourceLock(businessA, ownerA, "sales_invoice", failed)!, /may already have reached/);
-  assert.match(eInvoiceSourceLock(businessA, ownerA, "sales_invoice", base)!, /accepted as an e-invoice/);
+  assert.throws(() => voidInvoice(businessA, ownerA, failed), /The provider may have it already/);
+  assert.throws(() => A.amend(failed, "130.00"), /The provider may have it already/);
+  assert.match(eInvoiceSourceLock(businessA, ownerA, "sales_invoice", failed)!, /The provider may have it already/);
+  assert.match(eInvoiceSourceLock(businessA, ownerA, "sales_invoice", base)!, /delivered as an e-invoice/);
   assert.equal(A.doc(failed)?.status, "Failed");
   // Deleting is for drafts only, which never have an e-invoice.
   assert.throws(() => deleteInvoice(businessA, ownerA, amended), /Only draft invoices can be deleted/);
@@ -405,7 +405,7 @@ test("module off: a queued invoice or credit note may be amended or voided; back
     "the old submission is cancelled, a new one waits; the pending validation is reused");
   assert.match(A.jobs(first.id).find((j) => j.status === "dead")!.last_error!, /switched off for this account/);
   assert.deepEqual(cancelled(amended).map((row) => row.user_id), [ownerA], "logged in the name of the person who changed it");
-  assert.match(cancelled(amended)[0].summary, /submission cancelled; e-invoicing is switched off for this account/);
+  assert.match(cancelled(amended)[0].summary, /sending cancelled; e-invoicing is switched off for this account/);
   // Amended again while still off: the same cycle.
   A.amend(amended, "175.00");
   const final = A.doc(amended)!;

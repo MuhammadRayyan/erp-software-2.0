@@ -53,7 +53,7 @@ test.describe('Deep Workflow Testing', () => {
 
     // Now on Sales Order edit form
     await expect(page.getByRole('heading', { name: /Edit Sales Order/i })).toBeVisible({ timeout: 15000 });
-    await saveDraftThen(page, /Issue Order|Activate Order/i);
+    await saveDraftThen(page, /Issue Order/i);
     
     // Back to Sales Order view
     await expect(page).toHaveURL(/.*\/sales\/orders\/[a-zA-Z0-9-]{10,}.*/);

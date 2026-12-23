@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { unitCodes } from "@/modules/einvoicing/domain/codelists";
 import { LINE_TABLES } from "./line-units";
+import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { checkEInvoicesAgain } from "@/modules/einvoicing/outbox/refresh";
 
 export type UnitOfMeasure = {
@@ -56,6 +57,13 @@ function assertUneceCode(uneceCode: string) {
   if (!unitCodes.has(uneceCode)) throw new Error(`"${uneceCode}" is not a UN/ECE Recommendation 20 unit code.`);
 }
 
+/** Logs a change to a unit, read before it is deleted and after any other change. */
+function logUnit(businessId: string, userId: string, sqlite: Database.Database, id: string, action: "created" | "updated" | "deleted", summary: (name: string) => string) {
+  const unit = sqlite.prepare("SELECT name, code FROM units_of_measure WHERE id = ?").get(id) as { name: string; code: string } | undefined;
+  if (!unit) return;
+  recordActivity(businessId, { userId, action, entityType: "unit_of_measure", entityId: id, entityNumber: unit.code, summary: summary(`"${unit.name}"`), sqlite });
+}
+
 export function createUnitOfMeasure(businessId: string, userId: string, code: string, name: string, uneceCode: string): void {
   assertMutationPermission(businessId, userId, "settings", "edit");
   const { sqlite } = getBusinessDb(businessId, userId);
@@ -70,9 +78,11 @@ export function createUnitOfMeasure(businessId: string, userId: string, code: st
   if (sqlite.prepare("SELECT 1 FROM units_of_measure WHERE lower(code) = ?").get(trimmedCode)) {
     throw new Error(`A unit with code "${trimmedCode}" already exists.`);
   }
+  const id = randomUUID();
   sqlite
     .prepare("INSERT INTO units_of_measure (id, code, name, unece_code, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)")
-    .run(randomUUID(), trimmedCode, trimmedName, trimmedUnece, now, now);
+    .run(id, trimmedCode, trimmedName, trimmedUnece, now, now);
+  logUnit(businessId, userId, sqlite, id, "created", (unit) => `Created unit ${unit}`);
 }
 
 export function setUnitUneceCode(businessId: string, userId: string, id: string, uneceCode: string): void {
@@ -81,6 +91,7 @@ export function setUnitUneceCode(businessId: string, userId: string, id: string,
   const trimmed = uneceCode.trim().toUpperCase();
   assertUneceCode(trimmed);
   sqlite.prepare("UPDATE units_of_measure SET unece_code = ?, updated_at = ? WHERE id = ?").run(trimmed, new Date().toISOString(), id);
+  logUnit(businessId, userId, sqlite, id, "updated", (unit) => `Changed the UN/ECE code of unit ${unit} to ${trimmed}`);
   checkEInvoicesAgain(businessId, userId);
 }
 
@@ -93,6 +104,7 @@ export function setDefaultUnit(businessId: string, userId: string, id: string): 
   sqlite.transaction(() => {
     sqlite.prepare("UPDATE units_of_measure SET is_default = 0 WHERE is_default = 1").run();
     sqlite.prepare("UPDATE units_of_measure SET is_default = 1, updated_at = ? WHERE id = ?").run(new Date().toISOString(), id);
+    logUnit(businessId, userId, sqlite, id, "updated", (unit) => `Made ${unit} the default unit`);
   }).immediate();
 }
 
@@ -110,7 +122,10 @@ export function deleteUnitOfMeasure(businessId: string, userId: string, id: stri
   if (UNIT_REFERENCES.some((query) => sqlite.prepare(`${query} LIMIT 1`).get(id))) {
     throw new Error("This unit is used by items or documents. Deactivate it instead.");
   }
-  sqlite.prepare("DELETE FROM units_of_measure WHERE id = ?").run(id);
+  sqlite.transaction(() => {
+    logUnit(businessId, userId, sqlite, id, "deleted", (name) => `Deleted unit ${name}`);
+    sqlite.prepare("DELETE FROM units_of_measure WHERE id = ?").run(id);
+  }).immediate();
 }
 
 export function toggleUnitOfMeasure(businessId: string, userId: string, id: string, isActive: boolean): void {
@@ -122,4 +137,5 @@ export function toggleUnitOfMeasure(businessId: string, userId: string, id: stri
   if (!isActive && unit.is_default) throw new Error("The default unit cannot be deactivated.");
   const now = new Date().toISOString();
   sqlite.prepare("UPDATE units_of_measure SET is_active = ?, updated_at = ? WHERE id = ?").run(isActive ? 1 : 0, now, id);
+  logUnit(businessId, userId, sqlite, id, "updated", (name) => `${isActive ? "Activated" : "Deactivated"} unit ${name}`);
 }

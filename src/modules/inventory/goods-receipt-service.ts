@@ -20,6 +20,7 @@ import {
   type StockLine,
 } from "@/modules/documents/engine/stock-document-engine";
 import type { InventoryDocumentIntent } from "./inventory-document";
+import { USES_LOCATIONS_SQL } from "./inventory-location-service";
 import { goodsReceiptInputSchema, type GoodsReceiptInput } from "./goods-receipt-input";
 import { assertInvoiceOfOrder, assertLinkedDocument, matchSourceLines } from "./stock-document-links";
 import { documentSectionColumns, documentSectionsInputOf } from "@/modules/document-sections/sections";
@@ -248,7 +249,7 @@ export function listGoodsReceipts(
     LEFT JOIN purchase_orders po ON po.id = gr.purchase_order_id
     LEFT JOIN purchase_invoices pi ON pi.id = gr.purchase_invoice_id
     INNER JOIN suppliers s ON s.id = gr.supplier_id
-    LEFT JOIN inventory_locations l ON l.id = gr.location_id
+    LEFT JOIN inventory_locations l ON l.id = gr.location_id AND ${USES_LOCATIONS_SQL}
     ${whereClause}
     ORDER BY gr.date DESC, gr.created_at DESC
   `).all(...params) as Record<string, unknown>[];
@@ -261,7 +262,7 @@ export function getGoodsReceipt(businessId: string, userId: string, receiptId: s
       po.order_number, pi.internal_number, pq.quote_number
     FROM goods_receipts gr
     INNER JOIN suppliers s ON s.id = gr.supplier_id
-    LEFT JOIN inventory_locations l ON l.id = gr.location_id
+    LEFT JOIN inventory_locations l ON l.id = gr.location_id AND ${USES_LOCATIONS_SQL}
     LEFT JOIN purchase_orders po ON po.id = gr.purchase_order_id
     LEFT JOIN purchase_quotes pq ON pq.id = gr.purchase_quote_id
     LEFT JOIN purchase_invoices pi ON pi.id = gr.purchase_invoice_id

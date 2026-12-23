@@ -1,5 +1,6 @@
 "use client";
 
+import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 import { SettlementDocumentViewActions } from "@/components/documents/settlement-document-actions";
 import { SUPPLIER_PAYMENT_CONFIG } from "@/components/documents/settlement-document-config";
 import { deleteDraftSupplierPaymentAction, submitOrPostDraftSupplierPaymentAction, voidSupplierPaymentAction } from "./actions";
@@ -11,6 +12,7 @@ export function SupplierPaymentViewActions({
   status,
   journalEntryId,
   reopensInvoices = [],
+  emailDefaults,
 }: {
   businessId: string;
   paymentId: string;
@@ -19,6 +21,7 @@ export function SupplierPaymentViewActions({
   journalEntryId?: string | null;
   /** Purchase invoices this payment settles; voiding it opens them again. */
   reopensInvoices?: string[];
+  emailDefaults?: DocumentEmailDefaults;
 }) {
   return (
     <SettlementDocumentViewActions
@@ -29,6 +32,7 @@ export function SupplierPaymentViewActions({
       status={status}
       journalEntryId={journalEntryId}
       reopensDocuments={reopensInvoices}
+      emailDefaults={emailDefaults}
       submitOrPost={(intent) => submitOrPostDraftSupplierPaymentAction(businessId, paymentId, intent)}
       deleteDraft={() => deleteDraftSupplierPaymentAction(businessId, paymentId)}
       reverse={() => voidSupplierPaymentAction(businessId, paymentId)}

@@ -20,7 +20,7 @@ import { TableTotalsBar, renderMultiCurrencyString } from "@/components/table-to
 import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { useUrlListState } from "@/hooks/use-url-list-state";
 import { formatDate, formatMoney, getBusinessTodayIso, minorToDecimalString } from "@/core/format";
-import type { EInvoiceStatus } from "@/modules/einvoicing/outbox/document-service";
+import type { EInvoiceDisplayStatus } from "@/modules/einvoicing/domain/status";
 import { EInvoiceListCell, eInvoiceLocksSource } from "@/modules/einvoicing/ui/status";
 
 /** One list row of a credit or debit note, whatever its module calls the fields. */
@@ -91,7 +91,7 @@ export function NoteDocumentTable({
   initialFrom?: string;
   initialTo?: string;
   /** E-invoice status per note; null hides the column (e-invoicing not in use or not visible). */
-  eInvoiceStatuses?: Record<string, EInvoiceStatus> | null;
+  eInvoiceStatuses?: Record<string, EInvoiceDisplayStatus> | null;
 }) {
   const { density } = useTableDensity();
   const canEditPerm = useActionPermission("edit");

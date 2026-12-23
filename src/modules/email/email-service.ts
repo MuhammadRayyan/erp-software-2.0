@@ -213,20 +213,16 @@ export async function sendEmail(
       )
       .run(result.messageId, now, id);
 
-    try {
-      recordActivity(businessId, {
-        userId,
-        action: "emailed",
-        entityType: "email",
-        entityId: id,
-        entityNumber: input.relatedDocumentNumber || input.subject,
-        summary: `Emailed "${input.subject}" to ${toCsv}${input.relatedDocumentNumber ? ` (${input.relatedDocumentNumber})` : ""}`,
-        details: { subject: input.subject, recipients: toCsv, relatedEntityType: input.relatedEntityType, relatedEntityId: input.relatedEntityId, relatedDocumentNumber: input.relatedDocumentNumber },
-        sqlite,
-      });
-    } catch (e) {
-      console.error("[ActivityLog] email record failed:", e);
-    }
+    recordActivity(businessId, {
+      userId,
+      action: "emailed",
+      entityType: "email",
+      entityId: id,
+      entityNumber: input.relatedDocumentNumber || input.subject,
+      summary: `Emailed "${input.subject}" to ${toCsv}${input.relatedDocumentNumber ? ` (${input.relatedDocumentNumber})` : ""}`,
+      details: { subject: input.subject, recipients: toCsv, relatedEntityType: input.relatedEntityType, relatedEntityId: input.relatedEntityId, relatedDocumentNumber: input.relatedDocumentNumber },
+      sqlite,
+    });
 
     return { id, messageId: result.messageId, status: "sent" };
   }

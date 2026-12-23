@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { EINVOICE_STATUS_WORDS } from "@/modules/einvoicing/domain/status-words";
 import type Database from "better-sqlite3";
 import { enqueueOrExpediteJob, JobDeferred, retryDelayMs, type ClaimedJob } from "@/core/jobs/job-queue";
 import { providerFor } from "@/modules/einvoicing/providers/registry";
@@ -126,7 +127,7 @@ function applyOutcome(sqlite: Database.Database, businessId: string, row: EInvoi
         accepted_at = ?, submitted_at = COALESCE(submitted_at, ?), lease_until = NULL, next_attempt_at = NULL, last_error = NULL, updated_at = ?
       WHERE id = ? AND status IN ('Submitting', 'Submitted')
     `).run(outcome.providerDocumentId, outcome.exchangeStatus, outcome.reportingStatus, nowIso, nowIso, nowIso, row.id).changes;
-    if (changed) logEInvoiceActivity(sqlite, businessId, SYSTEM_ACTOR, row, "accepted", `accepted by the provider (${outcome.providerDocumentId})`, { providerDocumentId: outcome.providerDocumentId });
+    if (changed) logEInvoiceActivity(sqlite, businessId, SYSTEM_ACTOR, row, "accepted", `${EINVOICE_STATUS_WORDS.Accepted.log} (${outcome.providerDocumentId})`, { providerDocumentId: outcome.providerDocumentId });
   } else if (outcome.kind === "pending") {
     const changed = sqlite.prepare(`
       UPDATE einvoice_documents SET status = 'Submitted', provider_document_id = ?, exchange_status = ?, reporting_status = ?,
@@ -135,7 +136,7 @@ function applyOutcome(sqlite: Database.Database, businessId: string, row: EInvoi
     `).run(outcome.providerDocumentId, outcome.exchangeStatus, outcome.reportingStatus, nowIso, nowIso, row.id).changes;
     if (!changed) return;
     enqueueOrExpediteJob(sqlite, { kind: JOB_POLL, dedupeKey: row.id, payload: { documentId: row.id }, runAt: new Date(now.getTime() + POLL_DELAY_MS).toISOString(), maxAttempts: 20 }, now);
-    logEInvoiceActivity(sqlite, businessId, SYSTEM_ACTOR, row, "submitted", `submitted (${outcome.providerDocumentId}); waiting for the final status`, { providerDocumentId: outcome.providerDocumentId });
+    logEInvoiceActivity(sqlite, businessId, SYSTEM_ACTOR, row, "submitted", `${EINVOICE_STATUS_WORDS.Submitted.log} (${outcome.providerDocumentId}); waiting for the final status`, { providerDocumentId: outcome.providerDocumentId });
   } else {
     const changed = sqlite.prepare(`
       UPDATE einvoice_documents SET status = 'Rejected', rejection_stage = ?, provider_document_id = COALESCE(?, provider_document_id),

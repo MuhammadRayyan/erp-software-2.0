@@ -100,10 +100,12 @@ export const customers = sqliteTable("customers", {
   countryCode: text("country_code"),
   buyerReference: text("buyer_reference"),
   einvoicePartyKind: text("einvoice_party_kind", { enum: ["business", "government", "consumer"] }).notNull().default("business"),
-  /** The buyer's 10-digit UAE TIN when it is not the first 10 digits of the TRN, or the buyer has no TRN (v79). */
+  /** A UAE buyer's 10-digit TIN when it is not the first 10 digits of the TRN, or the buyer has no TRN (v79); a buyer abroad: its own tax number (v88). */
   tin: text("tin"),
-  /** How e-invoices reach the buyer; the electronic address is derived from it (v79, buyer-delivery.ts). */
-  einvoiceDelivery: text("einvoice_delivery", { enum: ["network", "not_on_einvoicing", "deemed_supply", "export_not_on_peppol"] }).notNull().default("network"),
+  /** Whether the buyer is on the UAE e-invoicing network (v79, buyer-delivery.ts). v88 moved the two other values the column's CHECK still allows to `not_on_einvoicing`. */
+  einvoiceDelivery: text("einvoice_delivery", { enum: ["network", "not_on_einvoicing"] }).notNull().default("network"),
+  /** In the seller's own Tax Group: no e-invoice (Ministerial Decision 269 of 2026; v88). */
+  einvoiceSameTaxGroup: integer("einvoice_same_tax_group", { mode: "boolean" }).notNull().default(false),
   defaultCurrencyCode: text("default_currency_code").notNull().default("AED").references(() => currencies.code),
   paymentTermsDays: integer("payment_terms_days").notNull().default(0),
   paymentTermsId: text("payment_terms_id"),
@@ -200,6 +202,8 @@ export const taxCodes = sqliteTable("tax_codes", {
   updatedAt: text("updated_at").notNull(),
   /** PINT AE exemption reason (DL8.46.x), required for exempt codes on e-invoices. */
   exemptionReasonCode: text("exemption_reason_code"),
+  /** A zero-rated sales code for exports: a sale with it is an export on its e-invoice (BTAE-02, v88). */
+  isExport: integer("is_export", { mode: "boolean" }).notNull().default(false),
 });
 
 export const accountingSettings = sqliteTable("business_accounting_settings", {
@@ -1404,6 +1408,8 @@ export const stockAdjustments = sqliteTable(
     updatedAt: text("updated_at").notNull(),
     postedAt: text("posted_at"),
     voidedAt: text("voided_at"),
+    /** The expense account it posts to (v89); null: the inventory adjustment account. Never set for an opening balance, which posts to Opening Balance Equity. */
+    accountId: text("account_id").references(() => accounts.id),
   },
   (table) => [unique("stock_adjustment_number_idx").on(table.adjustmentNumber)],
 );
@@ -1817,6 +1823,8 @@ export const businessEInvoiceSettings = sqliteTable("business_einvoice_settings"
   enabled: integer("enabled", { mode: "boolean" }).notNull().default(false),
   /** Optional override of the endpoint derived from the TRN (tax-group edge cases). */
   endpointIdentifier: text("endpoint_identifier"),
+  /** The 10-digit TIN of a business that is not VAT registered (IBT-032 and its electronic address); typed, never derived (v88). */
+  sellerTin: text("seller_tin"),
   aspProviderKey: text("asp_provider_key"),
   aspEnvironment: text("asp_environment", {
     enum: ["disabled", "mock", "sandbox", "production"],
@@ -1867,6 +1875,8 @@ export const eInvoiceDocuments = sqliteTable(
       enum: ["NotApplicable", "NeedsData", "Ready", "Queued", "Submitting", "Submitted", "Accepted", "Rejected", "Failed", "Held"],
     }).notNull().default("NotApplicable"),
     notApplicableReason: text("not_applicable_reason"),
+    /** Why there is no e-invoice (domain/status.ts); `unsupported` documents still need one (v88). */
+    notApplicableCode: text("not_applicable_code", { enum: ["consumer", "individual", "before_start", "voided", "off", "excluded", "unsupported"] }),
     environment: text("environment", { enum: ["disabled", "mock", "sandbox", "production"] }).notNull().default("disabled"),
     canonicalJson: text("canonical_json"),
     xmlPayload: text("xml_payload"),

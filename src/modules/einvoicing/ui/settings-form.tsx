@@ -14,7 +14,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { cn } from "@/lib/cn";
 import { fixHref } from "@/modules/einvoicing/ui/fix-href";
 import { FormError } from "@/components/form-error";
-import type { EInvoiceStatus } from "@/modules/einvoicing/outbox/document-service";
+import type { EInvoiceDisplayStatus } from "@/modules/einvoicing/domain/status";
 import { EINVOICE_STATUS_LABEL } from "@/modules/einvoicing/ui/status";
 import { SaveBar } from "@/components/ui/save-bar";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
@@ -38,6 +38,7 @@ type Values = {
   defaultPaymentMeansCode: string;
   defaultPaymentBankAccountId: string;
   endpointIdentifier: string;
+  sellerTin: string;
 };
 
 const SELLER_TYPES = LEGAL_REGISTRATION_TYPES.filter((type) => (type.parties as readonly string[]).includes("seller"));
@@ -111,7 +112,9 @@ export function EInvoiceSettingsForm({
 
   const fieldError = (key: keyof Values) => fieldErrors[key]?.[0] ? <p className="text-xs text-danger">{fieldErrors[key][0]}</p> : null;
   const paymentReady = Boolean(values.defaultPaymentMeansCode) && (values.defaultPaymentMeansCode !== "30" || Boolean(bankAccounts.find((bank) => bank.id === values.defaultPaymentBankAccountId)?.iban));
-  const detailsReady = vatRegistered && sellerIssues.length === 0 && paymentReady;
+  const detailsReady = sellerIssues.length === 0 && paymentReady;
+  // Issues fixed on this page point at their own field; the others link to the page that owns the fact.
+  const ownField: Partial<Record<string, string>> = { SELLER_TIN: "einv-tin", SELLER_REGISTRATION_TYPE: "einv-reg-type", SELLER_REGISTRATION_AUTHORITY: "einv-reg-authority", SELLER_PASSPORT_COUNTRY: "einv-reg-authority" };
 
   return (
     <div className="max-w-4xl space-y-6">
@@ -120,17 +123,28 @@ export function EInvoiceSettingsForm({
       <Step number={1} title="Your details" done={detailsReady}>
         <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
           <div><dt className="text-xs text-muted-foreground">Legal name</dt><dd>{seller.legalName || "—"}</dd></div>
-          <div><dt className="text-xs text-muted-foreground">TRN</dt><dd className="tabular">{seller.trn || "—"}</dd></div>
+          {vatRegistered
+            ? <div><dt className="text-xs text-muted-foreground">TRN</dt><dd className="tabular">{seller.trn || "—"}</dd></div>
+            : <div><dt className="text-xs text-muted-foreground">VAT</dt><dd>Not registered</dd></div>}
           <div><dt className="text-xs text-muted-foreground">Address</dt><dd>{[seller.address.line1, seller.address.city, seller.address.countryCode].filter(Boolean).join(", ") || "—"}</dd></div>
           <div><dt className="text-xs text-muted-foreground">Registration number</dt><dd>{seller.legalRegistration?.id ?? "—"}</dd></div>
         </dl>
-        {(!vatRegistered || sellerIssues.length > 0) && (
+        {sellerIssues.length > 0 && (
           <ul className="divide-y divide-border rounded-md border border-border text-sm">
-            {!vatRegistered && <Missing message="The business is not VAT registered, so its invoices are not e-invoiced yet." href={`/b/${businessId}/settings/tax`} />}
-            {sellerIssues.map((issue) => <Missing key={issue.ruleId} message={issue.message} href={issue.fix.target === "einvoice-settings" ? undefined : fixHref(businessId, issue.fix, "")} />)}
+            {sellerIssues.map((issue) => <Missing key={issue.ruleId} message={issue.message} href={issue.fix.target === "einvoice-settings" ? (ownField[issue.ruleId] ? `#${ownField[issue.ruleId]}` : undefined) : fixHref(businessId, issue.fix, "")} />)}
           </ul>
         )}
         <div className="grid gap-4 md:grid-cols-2">
+          {!vatRegistered && (
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-1.5">
+                <Label htmlFor="einv-tin">TIN</Label>
+                <InfoTip label="About the TIN">Your 10-digit Tax Identification Number from the FTA (EmaraTax). A business registered for another tax has one already: the first 10 digits of that TRN. Otherwise generate one in EmaraTax.</InfoTip>
+              </div>
+              <Input id="einv-tin" inputMode="numeric" disabled={!canConfigure} maxLength={20} value={values.sellerTin} onChange={(event) => set("sellerTin", event.target.value)} />
+              {fieldError("sellerTin")}
+            </div>
+          )}
           <div className="space-y-1.5">
             <Label htmlFor="einv-reg-type">Registration type</Label>
             <Select id="einv-reg-type" ariaLabel="Registration type" disabled={!canConfigure} value={values.legalRegistrationType} onValueChange={(value) => set("legalRegistrationType", value)} options={REGISTRATION_TYPE_OPTIONS} />
@@ -161,7 +175,7 @@ export function EInvoiceSettingsForm({
         />
         {fieldError("aspEnvironment")}
         {!validatorInstalled && <Callout tone="warning">The official checker is not installed on this server, so e-invoices can’t be checked or sent.</Callout>}
-        {leavingTest && <Callout tone="warning">Practice e-invoices go back to “Ready to send”.</Callout>}
+        {leavingTest && <Callout tone="warning">Practice e-invoices go back to “{EINVOICE_STATUS_LABEL.Ready}”.</Callout>}
       </Step>
 
       <Step number={3} title="Start" done={values.enabled && Boolean(values.startDate)}>
@@ -183,17 +197,19 @@ export function EInvoiceSettingsForm({
         </div>
       </Step>
 
-      <details className="group rounded-lg border border-border bg-surface-raised p-4" open={Boolean(fieldErrors.endpointIdentifier) || undefined}>
+      <details className="group rounded-lg border border-border bg-surface-raised p-4" open={(vatRegistered && Boolean(fieldErrors.endpointIdentifier)) || undefined}>
         <summary className="cursor-pointer text-sm font-semibold select-none">Advanced</summary>
         <div className="mt-4 grid gap-4 md:grid-cols-2">
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-1.5">
-              <Label htmlFor="einv-endpoint">Electronic address</Label>
-              <InfoTip label="About the electronic address">Leave it empty: your e-invoicing address is the first 10 digits of your TRN{seller.endpoint ? ` (${seller.endpoint.id})` : ""}. Only VAT groups need a different one.</InfoTip>
+          {vatRegistered && (
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-1.5">
+                <Label htmlFor="einv-endpoint">Electronic address</Label>
+                <InfoTip label="About the electronic address">Leave it empty: your e-invoicing address is the first 10 digits of your TRN{seller.endpoint ? ` (${seller.endpoint.id})` : ""}. Only VAT groups need a different one.</InfoTip>
+              </div>
+              <Input id="einv-endpoint" disabled={!canConfigure} maxLength={20} value={values.endpointIdentifier} onChange={(event) => set("endpointIdentifier", event.target.value)} />
+              {fieldError("endpointIdentifier")}
             </div>
-            <Input id="einv-endpoint" disabled={!canConfigure} maxLength={20} value={values.endpointIdentifier} onChange={(event) => set("endpointIdentifier", event.target.value)} />
-            {fieldError("endpointIdentifier")}
-          </div>
+          )}
           {values.enabled && values.aspEnvironment === "mock" && (
             <div className="space-y-1.5">
               <Label htmlFor="einv-scenario">Practice result</Label>
@@ -207,7 +223,7 @@ export function EInvoiceSettingsForm({
 
       {Object.keys(counts).length > 0 && (
         <p className="text-sm text-muted-foreground">
-          {Object.entries(counts).map(([status, count]) => `${count} ${EINVOICE_STATUS_LABEL[status as EInvoiceStatus].toLowerCase()}`).join(" · ")} — <Link className="text-primary hover:underline" href={`/b/${businessId}/einvoicing`}>open the e-invoice register</Link>
+          {Object.entries(counts).map(([status, count]) => `${count} ${EINVOICE_STATUS_LABEL[status as EInvoiceDisplayStatus].toLowerCase()}`).join(" · ")} — <Link className="text-primary hover:underline" href={`/b/${businessId}/einvoicing`}>open the e-invoice register</Link>
         </p>
       )}
 

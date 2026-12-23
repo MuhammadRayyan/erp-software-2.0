@@ -216,25 +216,21 @@ test("a long statement repeats its table header on every page and prints every l
   assert.equal(printed.match(/Closing balance/g)?.length, 2);
 });
 
-test("a statement is the customer's: real figures, escaped names, its own template and fields, the page's look on any template", async () => {
+test("a statement is the customer's: real figures, escaped names, the default statement template, the page's look on any template", async () => {
   const { data } = view("customer-statement", customerId);
   const printed = text(page("customer-statement", customerId));
-  for (const expected of ["STATEMENT OF ACCOUNT", "CUSTOMER", "Total due", "Closing balance", "Aging", "&amp; Sons"]) assert.ok(printed.includes(expected), expected);
-  for (const absent of ["Subtotal", "Authorized Signatory", "Number"]) assert.ok(!printed.includes(absent), absent);
+  for (const expected of ["STATEMENT OF ACCOUNT", "CUSTOMER", "Total due", "Closing balance", "&amp; Sons"]) assert.ok(printed.includes(expected), expected);
+  for (const absent of ["Subtotal", "Authorized Signatory", "Number", "Aging"]) assert.ok(!printed.includes(absent), absent);
   assert.ok(!page("customer-statement", customerId).includes("<script"));
   assert.ok(data.statement!.currencies.length >= 1 && data.statement!.currencies.every((entry) => entry.rows.length));
 
-  // Fields and template chosen for one customer; another customer's statement is untouched.
-  const other = id(createCustomer(businessId, userId, { name: "Other", isActive: true } as never));
-  templates.setDocumentFieldOverrides(businessId, userId, "customer-statement", customerId, { "statement.aging": false });
-  assert.ok(!text(page("customer-statement", customerId)).includes("Aging"));
-  assert.ok(text(page("customer-statement", other)).includes("Aging"));
-  const logged = sqlite.prepare("SELECT entity_type, summary FROM activity_logs WHERE entity_id = ? ORDER BY rowid DESC LIMIT 1").get(customerId) as { entity_type: string; summary: string };
-  assert.deepEqual([logged.entity_type, /PDF fields changed/.test(logged.summary)], ["customer", true]);
+  // Its look is the default statement template's: nothing is chosen for one customer.
+  assert.throws(() => templates.setDocumentFieldOverrides(businessId, userId, "customer-statement", customerId, { "statement.aging": true }), /default template/);
+  assert.throws(() => templates.changeDocumentTemplate(businessId, userId, "customer-statement", customerId, "standard"), /default template/);
 
   // Custom HTML cannot loop over a statement: it prints on the default page.
   const custom = templates.createDocumentTemplate(businessId, userId, { name: "Statement HTML", preset: "custom-html" });
-  templates.changeDocumentTemplate(businessId, userId, "customer-statement", other, id(custom));
-  const pdf = keep("statement-custom-html", (await generateDocumentPdf(businessId, userId, "Biz", "AED", "customer-statement", other)).pdf);
+  templates.setTemplateDefault(businessId, userId, "customer-statement", id(custom));
+  const pdf = keep("statement-custom-html", (await generateDocumentPdf(businessId, userId, "Biz", "AED", "customer-statement", customerId)).pdf);
   assert.ok(pdf.length > 1000);
 });

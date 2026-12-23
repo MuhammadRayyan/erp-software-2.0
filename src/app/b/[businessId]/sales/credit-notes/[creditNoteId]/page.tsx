@@ -133,7 +133,7 @@ export default async function CreditNoteViewPage({ params, searchParams }: { par
         extraTabs={[...(eInvoiceTab ? [eInvoiceTab] : []), ...attachmentsTab(businessId, user.id, access, "sales_credit_note", creditNoteId)]}
       >
         <DocumentDetails flow={flowSteps}>
-          <DocumentJournalEntries businessId={businessId} userId={user.id} currency={access.business.currency} sources={[{ type: "sales_credit_note", id: creditNoteId }]} />
+          <DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "sales_credit_note", id: creditNoteId }]} />
         </DocumentDetails>
       </DocumentViewLayout>
     </div>

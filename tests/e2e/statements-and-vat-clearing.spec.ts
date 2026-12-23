@@ -1,12 +1,10 @@
 import { test, expect, type Page } from "@playwright/test";
 import Database from "better-sqlite3";
 import { getBusinessPaths, SYSTEM_DB_PATH } from "../../src/core/db/paths";
-import { documentPaper } from "./helpers/paper";
 import { demoBusinessId, openDemoBusiness } from "./helpers/session";
 
-// Statements of account as documents of their own (the page as it prints, its
-// fields, its PDF, the email window and its template), and clearing a VAT
-// period with a journal entry. SHOTS=<dir> saves a screenshot of each step.
+// Statements of account (one view, a period, the PDF, the email window and the
+// default template they print with), and clearing a VAT period with a journal entry. SHOTS=<dir> saves a screenshot of each step.
 
 async function shot(page: Page, name: string) {
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}.png`, fullPage: true });
@@ -40,43 +38,26 @@ test.beforeEach(async ({ page }) => {
   await openDemoBusiness(page);
 });
 
-test("a customer statement: transactions, the page as it prints, a period, its fields, PDF and email", async ({ page }) => {
+test("a customer statement: one view, a period, PDF and email", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   const customerId = await openStatement(page, "customer");
   const table = page.getByRole("region", { name: "Statement" });
   await expect(table).toContainText("Period total");
-  await shot(page, "statement-transactions");
+  // Its look is the default statement template's: no second view, template or fields here, and no aging.
+  await expect(page.getByRole("tab", { name: "Document", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Fields/ })).toHaveCount(0);
+  await expect(page.locator("main")).not.toContainText("Aging");
+  await shot(page, "statement");
 
-  await page.getByRole("tab", { name: "Document", exact: true }).click();
-  const paper = documentPaper(page);
-  await expect(paper.locator(".l-title").first()).toHaveText("STATEMENT OF ACCOUNT");
-  await expect(paper).toContainText("Closing balance");
-  await expect(paper).toContainText("Aging");
-  await expect(paper).toContainText("Total due");
-  await expect(paper).not.toContainText("Authorized Signatory");
-  await shot(page, "statement-document");
-
-  // A period keeps the open view, and starts with the balance brought forward.
   await page.getByRole("group", { name: "Quick range" }).or(page.getByRole("radiogroup", { name: "Quick range" })).getByText("This year").click();
-  await expect(page).toHaveURL(/from=.*view=document|view=document.*from=/);
-  await expect(paper).toContainText("Balance brought forward");
+  await expect(page).toHaveURL(/from=/);
+  await expect(table).toContainText("Period total");
   const pdfHref = (await page.getByRole("link", { name: "PDF", exact: true }).getAttribute("href"))!;
   expect(pdfHref).toMatch(new RegExp(`/documents/customer-statement/${customerId}/pdf\\?from=`));
   const pdf = await page.request.get(pdfHref);
   expect(pdf.status()).toBe(200);
   expect(pdf.headers()["content-type"]).toBe("application/pdf");
-
-  // Fields: only what a statement has, kept for this customer.
-  await page.getByRole("button", { name: /^Fields/ }).click();
-  await page.getByRole("button", { name: /^Lines/ }).click();
-  await expect(page.getByRole("checkbox", { name: "Unit price column" })).toHaveCount(0);
-  await page.getByRole("checkbox", { name: "Aging" }).click();
-  await expect(paper).not.toContainText("Aging");
-  await shot(page, "statement-fields");
-  await page.reload();
-  await expect(paper).toContainText("Closing balance");
-  await expect(paper).not.toContainText("Aging");
 
   await page.getByRole("button", { name: "Email", exact: true }).click();
   await expect(page.getByRole("dialog")).toContainText("Statement");
@@ -87,10 +68,7 @@ test("a customer statement: transactions, the page as it prints, a period, its f
 
 test("a supplier statement, and the statement reports show the same statement", async ({ page }) => {
   const supplierId = await openStatement(page, "supplier");
-  await page.getByRole("tab", { name: "Document", exact: true }).click();
-  await expect(documentPaper(page).locator(".l-title").first()).toHaveText("SUPPLIER STATEMENT");
-  await expect(documentPaper(page)).toContainText("Total payable");
-  await shot(page, "statement-supplier");
+  await expect(page.getByRole("region", { name: "Statement" })).toContainText("Payable balance");
   await page.goto(`/b/${demoBusinessId()}/reports/supplier-statement?supplierId=${supplierId}`);
   await expect(page.getByRole("region", { name: "Statement" })).toContainText("Period total");
   await expect(page.getByRole("link", { name: "PDF", exact: true })).toBeVisible();

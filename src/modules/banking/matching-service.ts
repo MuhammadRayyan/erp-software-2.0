@@ -1,9 +1,22 @@
 import { randomUUID } from "node:crypto";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessDb } from "@/core/db/business";
+import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import type { MatchCandidate, MatchSourceRef, MatchSourceType } from "./matching-types";
 
 type Sqlite = ReturnType<typeof getBusinessDb>["sqlite"];
+
+/** One entry per change to a statement line, linked to its bank account. */
+function logStatementLine(businessId: string, userId: string, sqlite: Sqlite, statementLineId: string, verb: string, note = "", details: Record<string, unknown> = {}) {
+  const line = sqlite.prepare(`
+    SELECT bsl.bank_account_id, bsl.transaction_date, bsl.description, ba.name FROM bank_statement_lines bsl
+    INNER JOIN bank_accounts ba ON ba.id = bsl.bank_account_id WHERE bsl.id = ?
+  `).get(statementLineId) as { bank_account_id: string; transaction_date: string; description: string; name: string };
+  recordActivity(businessId, {
+    userId, action: "updated", entityType: "bank_statement", entityId: line.bank_account_id, entityNumber: line.name,
+    summary: `${verb} statement line "${line.description.slice(0, 80)}" of ${line.transaction_date}${note}`, details: { statementLineId, ...details }, sqlite,
+  });
+}
 
 /** SQL predicate: the aliased movement is not yet matched to any statement line. */
 const MOVEMENT_UNMATCHED = `NOT EXISTS (
@@ -151,6 +164,7 @@ export function confirmStatementMatches(
     if (!line) throw new Error("Statement line not found.");
     if (line.match_status !== "unmatched") throw new Error("Statement line is no longer unmatched.");
     let total = 0;
+    const numbers: string[] = [];
     for (const source of unique) {
       const movement = getMovement(context.sqlite, source.sourceType, source.sourceId, line.bank_account_id);
       if (!movement) throw new Error("A selected transaction no longer exists, is void, or uses another bank account.");
@@ -160,6 +174,7 @@ export function confirmStatementMatches(
       `).get(line.bank_account_id, source.sourceType, source.sourceId);
       if (taken) throw new Error(`${movement.source_number} is already matched to another statement line.`);
       total += movement.amount_minor;
+      numbers.push(movement.source_number);
     }
     if (total !== line.amount_minor) {
       throw new Error(unique.length === 1
@@ -173,6 +188,7 @@ export function confirmStatementMatches(
     `).run(single ? single.sourceType : "multiple", single ? single.sourceId : statementLineId, statementLineId);
     if (result.changes !== 1) throw new Error("Statement line changed before the match could be confirmed.");
     recordMatchItems(context.sqlite, statementLineId, line.bank_account_id, unique);
+    logStatementLine(businessId, userId, context.sqlite, statementLineId, "Matched", ` to ${numbers.join(", ")}`, { sources: unique });
   }).immediate();
 }
 
@@ -247,6 +263,7 @@ export function ignoreStatementLine(businessId: string, userId: string, statemen
         matched_source_id = NULL WHERE id = ? AND match_status = 'unmatched'
     `).run(statementLineId);
     if (result.changes !== 1) throw new Error("Only an unmatched statement line can be ignored.");
+    logStatementLine(businessId, userId, sqlite, statementLineId, "Ignored");
   }).immediate();
 }
 
@@ -259,5 +276,6 @@ export function resetStatementLine(businessId: string, userId: string, statement
     if (!line) throw new Error("Statement line not found.");
     if (line.match_status === "created") throw new Error("Void the bank transaction created from this line before resetting it.");
     unmatchLine(sqlite, statementLineId);
+    if (line.match_status !== "unmatched") logStatementLine(businessId, userId, sqlite, statementLineId, "Reset");
   }).immediate();
 }

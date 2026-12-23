@@ -97,17 +97,16 @@ for (const purchase of [false, true]) {
 test("payroll draft → posted → void renders correctly and reconciles", async ({ page }) => {
   const f = fixture(); await login(page);
   await page.goto(`/b/${f.foreignBusinessId}/payroll/payslips/${f.payslipId}`);
-  await page.getByRole("button", { name: "Post to ledger", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Void / unpost", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Post payslip", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Post payslip", exact: true })).toHaveCount(0);
   expect(queryIn<{ n: number }>(f.payrollDatabasePath, "SELECT COUNT(*) n FROM journal_entries WHERE source_id=? AND source_type='payslip'", f.payslipId).n).toBe(1);
-  await expect(page.getByRole("button", { name: "Post to ledger", exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "Void / unpost", exact: true }).click();
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Void", exact: true }).click();
   const confirmDialog = page.getByRole("alertdialog");
   await expect(confirmDialog).toBeVisible();
-  await confirmDialog.getByRole("button", { name: "Void payslip", exact: true }).click();
+  await confirmDialog.getByRole("button", { name: "Void", exact: true }).click();
   await expect(confirmDialog).toHaveCount(0);
   await expect(page.getByText("Void", { exact: true }).first()).toBeVisible();
-  await expect(page.getByRole("button", { name: "Void / unpost", exact: true })).toHaveCount(0);
   await expect.poll(() => queryIn<{ document_status: string }>(f.payrollDatabasePath, "SELECT document_status FROM payslips WHERE id=?", f.payslipId).document_status).toBe("void");
   const db = new Database(f.payrollDatabasePath, { readonly: true });
   try { expect(Object.values(reconcileBusinessDatabase(db)).every(n => n === 0)).toBe(true); } finally { db.close(); }

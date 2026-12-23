@@ -20,22 +20,24 @@ test.describe('Activity & Audit Log Browser Verification Suite', () => {
     }
   });
 
-  test('1. Verify Activity Log page loads cleanly with KPI metrics ribbon and zero errors', async ({ page }) => {
+  test('1. The activity log is the standard list: columns, sorting, paging', async ({ page }) => {
     test.setTimeout(60000);
     await page.goto(`/b/${businessId}/settings/activity-log`);
-
-    // Verify main page title and description
     await expect(page.getByRole('heading', { name: /^(Activity log|My activity log)$/i })).toBeVisible();
 
-    // Verify KPI ribbon cards
-    await expect(page.locator('span.uppercase', { hasText: 'Total Events' })).toBeVisible();
-    await expect(page.locator('span.uppercase', { hasText: 'Posted' })).toBeVisible();
-    await expect(page.locator('span.uppercase', { hasText: 'Created' })).toBeVisible();
-    await expect(page.locator('span.uppercase', { hasText: 'Voided' })).toBeVisible();
-
-    // Verify filter toolbar
-    await expect(page.getByPlaceholder(/Search by document #, customer, summary/i)).toBeVisible();
+    for (const name of ['Time', 'User', 'Action', 'Type', 'Number', 'Details']) {
+      await expect(page.getByRole('columnheader', { name, exact: true })).toBeVisible();
+    }
+    await expect(page.getByRole('columnheader', { name: 'IP address' })).toHaveCount(0);
+    await expect(page.getByRole('textbox', { name: 'Search activity' })).toBeVisible();
     await expect(page.getByRole('button', { name: /Export (CSV|Page)/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Columns' })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Pagination' })).toBeVisible();
+
+    // Sorting is done by the server and kept in the address
+    await page.getByRole('columnheader', { name: 'Time' }).getByRole('button').click();
+    await expect(page).toHaveURL(/[?&]sort=createdAt/);
+    await expect(page.getByRole('columnheader', { name: 'Time' })).toHaveAttribute('aria-sort', /ascending|descending/);
   });
 
   test('2. Verify Automated Log Retention & Storage Lifecycle Policy controls', async ({ page }) => {
@@ -100,47 +102,35 @@ test.describe('Activity & Audit Log Browser Verification Suite', () => {
     await expect(page.getByText(/older than \d+ days/i).first()).toBeVisible({ timeout: 10000 });
   });
 
-  test('3. Verify Document Type and Action Filtering with Event Cards', async ({ page }) => {
+  test('3. Filters by type, action and dates show as chips and clear together', async ({ page }) => {
     test.setTimeout(60000);
     await page.goto(`/b/${businessId}/settings/activity-log`);
 
-    // Verify Document Types dropdown contains grouped options
-    const entitySelect = page.getByRole('combobox', { name: 'Document type' });
-    await expect(entitySelect).toBeVisible();
-    await entitySelect.click();
-    for (const value of ['sales_invoice', 'sales_quote', 'sales_order']) {
-      await expect(page.locator(`[cmdk-item][data-option-value="${value}"]`)).toBeAttached();
-    }
-    await page.keyboard.press('Escape');
+    // The filters offer what the log holds
+    const firstAction = (await page.locator('tbody tr').first().locator('td').nth(2).innerText()).trim();
+    await page.getByRole('combobox', { name: 'Action' }).click();
+    await page.getByRole('option', { name: firstAction, exact: true }).click();
+    await expect(page.getByRole('button', { name: `Action: ${firstAction}` })).toBeVisible();
+    await expect.poll(async () => new Set((await page.locator('tbody tr td:nth-child(3)').allInnerTexts()).map((text) => text.trim()))).toEqual(new Set([firstAction]));
 
-    // Filter by Posted actions, then back to all
-    const actionSelect = page.getByRole('combobox', { name: 'Action' });
-    await actionSelect.click();
-    await page.locator('[cmdk-item][data-option-value="posted"]').click();
-    await page.waitForTimeout(500);
-    await actionSelect.click();
-    await page.locator('[cmdk-item][data-option-value="all"]').click();
-    await page.waitForTimeout(500);
-
-    // Date range toggle
-    await page.getByRole('radio', { name: '7 days' }).click();
-    await expect(page.getByRole('radio', { name: '7 days' })).toHaveAttribute('aria-checked', 'true');
-    await page.getByRole('radio', { name: 'All time' }).click();
-
-    // Verify compact card layout without View audit details button per user preference
-    await expect(page.getByRole('button', { name: /View audit details/i })).toHaveCount(0);
+    // A range in the past has nothing
+    await page.getByLabel('Date to').fill('2001-01-31');
+    await expect(page.getByText('No matching activity')).toBeVisible();
+    await page.getByRole('button', { name: 'Reset all' }).click();
+    await expect(page.locator('tbody tr').first()).toBeVisible();
+    await expect(page).toHaveURL(/activity-log$/);
   });
 
   test('4. Verify Search functionality and Export CSV', async ({ page }) => {
     test.setTimeout(60000);
     await page.goto(`/b/${businessId}/settings/activity-log`);
 
-    const searchInput = page.getByPlaceholder(/Search by document #, customer, summary/i);
+    const searchInput = page.getByRole('textbox', { name: 'Search activity' });
     await searchInput.fill('invoice');
     await page.waitForTimeout(600);
 
     // Clear search
-    const resetBtn = page.getByRole('button', { name: 'Reset' });
+    const resetBtn = page.getByRole('button', { name: 'Reset all' });
     await resetBtn.click();
     await page.waitForTimeout(600);
     await expect(searchInput).toHaveValue('');
@@ -152,7 +142,7 @@ test.describe('Activity & Audit Log Browser Verification Suite', () => {
       await exportBtn.click();
       const download = await downloadPromise;
       if (download) {
-        expect(download.suggestedFilename()).toContain('activity-logs');
+        expect(download.suggestedFilename()).toContain('activity-log');
       }
     }
   });

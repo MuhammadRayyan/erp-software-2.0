@@ -8,7 +8,7 @@ import {
 } from "@/core/validation/party-schemas";
 import {
   BUYER_DELIVERY_VALUES,
-  deliveryForPredefinedEndpoint,
+  isPredefinedEndpoint,
   normalizeTinInput,
   tinFromTrn,
   type BuyerDelivery,
@@ -19,35 +19,37 @@ const UAE_ENDPOINT_SCHEME = "0235";
 
 const isUae = (countryCode: string | undefined) => !countryCode || countryCode === "AE";
 
+/** Until someone chooses: a customer abroad is off the UAE network, unless it has a UAE TRN or a Peppol ID. */
+export const defaultDelivery = (data: { countryCode?: string; trn?: string; electronicAddress?: string }): BuyerDelivery =>
+  isUae(data.countryCode) || tinFromTrn(data.trn) || data.electronicAddress?.trim() ? "network" : "not_on_einvoicing";
+
 /**
- * E-invoicing identity of a customer (business schema v79), applied after the
- * shared party rules:
- * - the TIN is UAE only (cleared for a customer abroad);
- * - a TIN equal to the TRN's first 10 digits is not stored (it is derived,
- *   so it follows a corrected TRN);
- * - on the network, a predefined endpoint typed as the electronic address
- *   becomes the delivery choice, and a 10-digit UAE TIN typed there becomes
- *   the TIN (or is dropped when it is the TRN's): the electronic address only
- *   holds another Peppol ID;
- * - off the network the chosen delivery wins and the electronic address is
- *   not used, so it is cleared.
+ * E-invoicing identity of a customer (business schema v79, v88), applied after
+ * the shared party rules:
+ * - a UAE customer's TIN equal to the TRN's first 10 digits is not stored (it
+ *   is derived, so it follows a corrected TRN); a customer abroad keeps its
+ *   own tax number as typed;
+ * - on the network, a predefined address (99000000xx) typed as the Peppol ID
+ *   means "not on the network", and a 10-digit UAE TIN typed there becomes the
+ *   TIN (or is dropped when it is the TRN's): the Peppol ID only holds another
+ *   Peppol ID;
+ * - off the network the Peppol ID is not used, so it is cleared.
  */
 function normaliseCustomerEInvoicing<T extends { trn?: string; countryCode?: string; tin?: string; einvoiceDelivery?: BuyerDelivery; electronicAddress?: string; electronicAddressScheme?: string }>(data: T): T {
-  let tin = isUae(data.countryCode) ? normalizeTinInput(data.tin) : "";
-  let delivery: BuyerDelivery = data.einvoiceDelivery ?? "network";
+  let tin = isUae(data.countryCode) ? normalizeTinInput(data.tin) : (data.tin ?? "").trim();
+  let delivery: BuyerDelivery = data.einvoiceDelivery ?? defaultDelivery(data);
   let electronicAddress = data.electronicAddress?.trim() ?? "";
   let electronicAddressScheme = data.electronicAddressScheme?.trim() ?? "";
   const uaeScheme = !electronicAddressScheme || electronicAddressScheme === UAE_ENDPOINT_SCHEME;
-  const predefined = uaeScheme && delivery === "network" ? deliveryForPredefinedEndpoint(electronicAddress) : null;
-  if (predefined) {
-    delivery = predefined;
+  if (uaeScheme && delivery === "network" && isPredefinedEndpoint(electronicAddress)) {
+    delivery = "not_on_einvoicing";
     electronicAddress = "";
   } else if (uaeScheme && isUae(data.countryCode) && /^1\d{9}$/.test(electronicAddress)) {
     // Moved or dropped only when the address the e-invoice carries stays the same.
     if (!tin && electronicAddress !== tinFromTrn(data.trn)) tin = electronicAddress;
     if (electronicAddress === (tin || tinFromTrn(data.trn))) electronicAddress = "";
   }
-  if (tin && tin === tinFromTrn(data.trn)) tin = "";
+  if (tin && isUae(data.countryCode) && tin === tinFromTrn(data.trn)) tin = "";
   if (delivery !== "network") electronicAddress = "";
   if (!electronicAddress) electronicAddressScheme = "";
   return { ...data, tin, einvoiceDelivery: delivery, electronicAddress, electronicAddressScheme };
@@ -58,11 +60,13 @@ export const customerInputSchema = z.object({
   email: z.union([z.email("Enter a valid email"), z.literal("")]).optional().default(""),
   phone: phoneSchema,
   ...partyIdentityShape,
-  /** The buyer's 10-digit UAE TIN; empty means the first 10 digits of the TRN. */
-  tin: z.string().trim().max(20).optional().default(""),
-  einvoiceDelivery: z.enum(BUYER_DELIVERY_VALUES).optional().default("network"),
+  /** A UAE buyer's 10-digit TIN (empty: the first 10 digits of the TRN); a buyer abroad: its own tax number, any format. */
+  tin: z.string().trim().max(30).optional().default(""),
+  einvoiceDelivery: z.enum(BUYER_DELIVERY_VALUES).optional(),
   buyerReference: z.string().trim().max(80).optional().default(""),
   einvoicePartyKind: z.enum(einvoicePartyKinds).optional().default("business"),
+  /** In the seller's own Tax Group: its invoices need no e-invoice (Ministerial Decision 269 of 2026, Art. 4(1)(f)). */
+  einvoiceSameTaxGroup: z.boolean().optional().default(false),
   deliveryAddress: z.string().trim().max(1000).optional().default(""),
   paymentTermsDays: z.coerce.number().int().min(0).max(365).optional().default(0),
   /** Amount in the base currency as typed (e.g. "50000" or "50000.50"); stored in minor units. */
@@ -71,6 +75,11 @@ export const customerInputSchema = z.object({
 }).superRefine((data, ctx) => {
   refinePartyIdentity(data, ctx);
   refineElectronicAddressScheme(data, ctx);
+  // Without a scheme a Peppol ID is saved under the UAE TIN scheme (0235), which a customer abroad's ID is not.
+  const peppolId = data.electronicAddress?.trim();
+  if (peppolId && !data.electronicAddressScheme?.trim() && !isUae(data.countryCode) && (data.einvoiceDelivery ?? "network") === "network" && !isPredefinedEndpoint(peppolId)) {
+    ctx.addIssue({ code: "custom", path: ["electronicAddressScheme"], message: "Choose the scheme of the Peppol ID" });
+  }
   if (data.tin && isUae(data.countryCode) && !/^1\d{9}$/.test(normalizeTinInput(data.tin))) {
     ctx.addIssue({ code: "custom", path: ["tin"], message: "TIN must be 10 digits starting with 1" });
   }

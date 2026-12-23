@@ -15,6 +15,9 @@ test("error log entries are described in plain words with the page they happened
 
   const action = describeLog({ level: "error", message: "Action failed: UNIQUE constraint failed: customers.code" });
   assert.equal(action.title, "An action failed");
+  const updating = describeLog({ level: "error", message: 'Unhandled error in render (/x): Invariant: The client reference manifest for route "/b/[businessId]/purchases" does not exist. This is a bug in Next.js.' });
+  assert.match(updating.cause ?? "", /being updated/);
+  assert.match(describeLog({ level: "error", message: "column total does not exist" }).cause ?? "", /missing an update/);
   assert.match(action.cause ?? "", /unique/i);
 
   assert.equal(describeLog({ level: "warn", message: "Memory usage high" }).title, "Memory usage high");

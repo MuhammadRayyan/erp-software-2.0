@@ -5,6 +5,7 @@ import { getBusinessProfile } from "@/modules/business-profile/business-profile-
 import { templateSettingsSchema } from "@/modules/document-templates/template-settings";
 import { applyTypeFields } from "@/modules/document-templates/print-fields";
 import { sampleBankDetails } from "@/modules/document-templates/bank-details";
+import { usesInventoryLocations } from "@/modules/inventory/inventory-location-service";
 import { getSampleData } from "@/modules/document-templates/sample-data";
 import { logger } from "@/core/logger";
 
@@ -22,7 +23,7 @@ export async function GET(
     const url = new URL(request.url);
     const documentType = url.searchParams.get("type") || "sales-invoice";
     const profile = getBusinessProfile(businessId, session.user.id);
-    const sampleData = getSampleData(documentType, access.business.name, profile, access.business.currency, sampleBankDetails(businessId, session.user.id, documentType, profile.legalName || access.business.name));
+    const sampleData = getSampleData(documentType, access.business.name, profile, access.business.currency, sampleBankDetails(businessId, session.user.id, documentType, profile.legalName || access.business.name), usesInventoryLocations(businessId, session.user.id));
 
     const pdfBuffer = await renderDocumentPdf(businessId, session.user.id, documentType, sampleData);
 
@@ -64,7 +65,7 @@ export async function POST(
     }
 
     const profile = getBusinessProfile(businessId, session.user.id);
-    const sampleData = getSampleData(documentType, access.business.name, profile, access.business.currency, sampleBankDetails(businessId, session.user.id, documentType, profile.legalName || access.business.name));
+    const sampleData = getSampleData(documentType, access.business.name, profile, access.business.currency, sampleBankDetails(businessId, session.user.id, documentType, profile.legalName || access.business.name), usesInventoryLocations(businessId, session.user.id));
 
     const pdfBuffer = await renderDocumentPdf(businessId, session.user.id, documentType, sampleData, parsedSettings);
 

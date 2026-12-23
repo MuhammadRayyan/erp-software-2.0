@@ -387,20 +387,16 @@ export function createProject(businessId: string, userId: string, input: Project
     }
   }).immediate();
 
-  try {
-    recordActivity(businessId, {
-      userId,
-      action: "created",
-      entityType: "project",
-      entityId: id,
-      entityNumber: data.code || id,
-      summary: `Created project "${data.name}" (${data.status})`,
-      details: { name: data.name, code: data.code, status: data.status, customerId: data.customerId },
-      sqlite,
-    });
-  } catch (e) {
-    console.error("[ActivityLog] project create failed:", e);
-  }
+  recordActivity(businessId, {
+    userId,
+    action: "created",
+    entityType: "project",
+    entityId: id,
+    entityNumber: data.code || id,
+    summary: `Created project "${data.name}" (${data.status})`,
+    details: { name: data.name, code: data.code, status: data.status, customerId: data.customerId },
+    sqlite,
+  });
 
   return id;
 }
@@ -448,20 +444,16 @@ export function updateProject(businessId: string, userId: string, projectId: str
     }
   }).immediate();
 
-  try {
-    recordActivity(businessId, {
-      userId,
-      action: "updated",
-      entityType: "project",
-      entityId: projectId,
-      entityNumber: code,
-      summary: `Updated project "${data.name}" (${data.status})`,
-      details: { name: data.name, code, status: data.status, customerId: data.customerId },
-      sqlite,
-    });
-  } catch (e) {
-    console.error("[ActivityLog] project update failed:", e);
-  }
+  recordActivity(businessId, {
+    userId,
+    action: "updated",
+    entityType: "project",
+    entityId: projectId,
+    entityNumber: code,
+    summary: `Updated project "${data.name}" (${data.status})`,
+    details: { name: data.name, code, status: data.status, customerId: data.customerId },
+    sqlite,
+  });
 }
 
 export function addProjectCustomer(
@@ -577,17 +569,13 @@ export function deleteProject(businessId: string, userId: string, projectId: str
     sqlite.prepare("DELETE FROM projects WHERE id = ?").run(projectId);
   }).immediate();
 
-  try {
-    recordActivity(businessId, {
-      userId,
-      action: "deleted",
-      entityType: "project",
-      entityId: projectId,
-      entityNumber: existing.code,
-      summary: `Deleted project "${existing.name}" (${existing.code})`,
-      sqlite,
-    });
-  } catch (e) {
-    console.error("[ActivityLog] project delete failed:", e);
-  }
+  recordActivity(businessId, {
+    userId,
+    action: "deleted",
+    entityType: "project",
+    entityId: projectId,
+    entityNumber: existing.code,
+    summary: `Deleted project "${existing.name}" (${existing.code})`,
+    sqlite,
+  });
 }

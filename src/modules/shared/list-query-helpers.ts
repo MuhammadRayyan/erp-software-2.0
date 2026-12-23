@@ -1,6 +1,6 @@
 import type Database from "better-sqlite3";
 import { normalizeInvoiceStatusToken, type ListSortDir } from "@/lib/list-query-params";
-import { validIsoDate } from "@/core/dates";
+import { addDaysIso, businessDayStart, validIsoDate } from "@/core/dates";
 
 type CurrencyBucketTotal = {
   currencyCode: string;
@@ -49,6 +49,28 @@ export function buildLikePattern(rawQuery?: string): string | undefined {
   const trimmed = rawQuery?.trim();
   if (!trimmed) return undefined;
   return `%${escapeSqlLike(trimmed.toLowerCase())}%`;
+}
+
+/** Which page of `total` rows to read; a page past the end becomes the last one. */
+export function resolvePage(total: number, query: { page?: number; pageSize?: number }) {
+  const pageSize = clampPositiveInt(query.pageSize, DEFAULT_LIST_PAGE_SIZE, MAX_LIST_PAGE_SIZE);
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(clampPositiveInt(query.page, 1, Number.MAX_SAFE_INTEGER), totalPages);
+  return { total, page, pageSize, totalPages, offset: (page - 1) * pageSize };
+}
+
+/** Limits a timestamp column to whole business days (Dubai), both ends included. */
+export function pushDayRangeConditions(column: string, range: { from?: string; to?: string }, conditions: string[], values: unknown[]) {
+  const from = validIsoDate(range.from);
+  const to = validIsoDate(range.to);
+  if (from) {
+    conditions.push(`${column} >= ?`);
+    values.push(businessDayStart(from));
+  }
+  if (to) {
+    conditions.push(`${column} < ?`);
+    values.push(businessDayStart(addDaysIso(to, 1)));
+  }
 }
 
 /**

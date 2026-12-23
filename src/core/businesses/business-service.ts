@@ -110,22 +110,22 @@ function applySavedBusinessOrder<T extends { business: { id: string } }>(userId:
 }
 
 /**
- * Moves a business one place up or down in the caller's own My businesses
- * list and saves the whole order, so later additions keep their place at the end.
+ * Moves a business one place up or down, or to a place (0 is first), in the
+ * caller's own My businesses list and saves the whole order, so later additions keep their place at the end.
  * Only the caller's list changes; other people keep theirs.
  */
-export function moveBusinessInList(businessId: string, userId: string, direction: "up" | "down") {
+export function moveBusinessInList(businessId: string, userId: string, where: "up" | "down" | number) {
   assertActiveUser(userId);
-  if (direction !== "up" && direction !== "down") throw new Error("Choose up or down.");
+  if (where !== "up" && where !== "down" && !Number.isInteger(where)) throw new Error("Choose up or down.");
   const sqlite = getSystemSqlite();
   const db = getSystemDb();
   sqlite.transaction(() => {
     const ordered = listBusinessesForUser(userId, false, { isolateForSuperAdmin: true }).map((row) => row.business.id);
     const from = ordered.indexOf(businessId);
     if (from === -1) throw new Error("BUSINESS_ACCESS_DENIED: This business was not found.");
-    const to = direction === "up" ? from - 1 : from + 1;
+    const to = where === "up" ? from - 1 : where === "down" ? from + 1 : where;
     if (to < 0 || to >= ordered.length) return;
-    [ordered[from], ordered[to]] = [ordered[to], ordered[from]];
+    ordered.splice(to, 0, ...ordered.splice(from, 1));
     const now = new Date();
     ordered.forEach((id, position) => {
       db.insert(userBusinessPreferences)

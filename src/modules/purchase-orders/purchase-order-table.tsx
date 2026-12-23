@@ -19,7 +19,7 @@ const CONFIG: TradeDocumentTableConfig = {
     { value: "draft", label: "Draft" },
     { value: "pending_approval", label: "Pending approval" },
     { value: "issued", label: "Issued" },
-    { value: "closed", label: "Closed" },
+    { value: "closed", label: "Completed" },
     { value: "superseded", label: "Superseded" },
     { value: "cancelled", label: "Cancelled" },
   ],

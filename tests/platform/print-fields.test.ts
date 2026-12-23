@@ -677,7 +677,7 @@ test("delivery notes and goods receipts leave out unit price, amount and totals 
   assert.equal(F.typeFieldOfPart("NotesPart", "delivery-note"), null);
 });
 
-test("a statement has only its own fields, goes out unsigned, and always prints its table", async () => {
+test("a statement has only its own fields, goes out unsigned and without aging, and always prints its table", async () => {
   const { getSampleData } = await import("../../src/modules/document-templates/sample-data");
   const offered = (type: string) => F.PRINT_FIELDS.filter((field) => F.fieldForType(field, type)).map((field) => field.key);
   for (const type of ["customer-statement", "supplier-statement"]) {
@@ -687,11 +687,14 @@ test("a statement has only its own fields, goes out unsigned, and always prints 
     const data = getSampleData(type, "Golden", null as never);
     for (const { key } of parts.PAGE_PRESETS) {
       const html = printed(F.applyTypeFields(preset(key), type), data, type);
-      assert.ok(!html.includes("Authorized Signatory") && html.includes("Closing balance") && html.includes("Aging"), `${key} / ${type}`);
+      assert.ok(!html.includes("Authorized Signatory") && html.includes("Closing balance") && !html.includes("Aging"), `${key} / ${type}`);
       assert.equal(count(html, "Closing balance"), 1, `${key} / ${type}: printed once`);
     }
     const signed = F.setTemplateFields(preset("modern"), type, { "footer.signature": true });
     assert.ok(printed(F.applyTypeFields(signed, type), data, type).includes("Authorized Signatory"));
+    // The aging prints once the template turns it on for this statement.
+    const aged = F.setTemplateFields(preset("modern"), type, { "statement.aging": true });
+    assert.ok(printed(F.applyTypeFields(aged, type), data, type).includes("Aging"));
     const plain = printed(F.applyFieldChoices(preset("modern"), { "statement.reference": false, "statement.aging": false }), data, type);
     assert.ok(!headers(plain).includes("Reference") && !plain.includes("Aging"));
     // A template that hides the lines and the totals (a lump-sum quote's), or titles its documents, still prints the statement.

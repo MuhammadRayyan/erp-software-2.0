@@ -75,10 +75,12 @@ export function SalesQuoteViewActions({
         ) : null}
       </>}
       close={status === "sent" ? {
-        label: "Close quote",
-        description: "The quote remains available for history.",
+        label: "Accept quote",
+        description: "The quote is marked as accepted.",
+        tone: "primary",
+        icon: "check",
         run: () => closeSalesQuoteAction(businessId, quoteId),
-        success: "Sales quote closed",
+        success: "Sales quote accepted",
       } : undefined}
       cancel={status === "draft" || status === "sent" ? {
         label: "Cancel quote",
