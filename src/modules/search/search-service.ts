@@ -1,0 +1,110 @@
+import { getBusinessDb } from "@/core/db/business";
+import { formatDate, formatMoney } from "@/core/format";
+import type { PermissionScope } from "@/core/permissions/module-access";
+import { hasActionPermission } from "@/core/permissions/permissions";
+
+/** One thing found: what it is, its name or number, and its page inside the business (employees share their list). */
+export type SearchResult = { id: string; kind: string; label: string; detail: string; path: string };
+
+type Source = {
+  kind: string;
+  scope: PermissionScope;
+  path: string;
+  /** Its records have no page of their own: opens `path` itself. */
+  listOnly?: boolean;
+  /** The columns searched, the first shown as the result's name. */
+  columns: string[];
+  table: string;
+  /** Documents: whose it is, its date and total. */
+  party?: "customers" | "suppliers" | "employees";
+  date?: string;
+  total?: string;
+  /** Another column shown beside the name (an item's SKU). */
+  detail?: string;
+  where?: string;
+};
+
+const document = (kind: string, scope: PermissionScope, path: string, table: string, number: string, party: "customers" | "suppliers", date: string, options: Partial<Source> = {}): Source =>
+  ({ kind, scope, path, table, columns: [number, "reference"], party, date, total: "total_minor", ...options });
+
+/** What Ctrl+K finds, in the order it is listed. Quotes and orders: their latest revision. */
+const SOURCES: Source[] = [
+  { kind: "Customer", scope: "sales", path: "/customers", table: "customers", columns: ["name", "email", "phone", "trn"] },
+  { kind: "Supplier", scope: "purchases", path: "/suppliers", table: "suppliers", columns: ["name", "email", "phone", "trn"] },
+  document("Sales invoice", "sales", "/sales/invoices", "sales_invoices", "invoice_number", "customers", "invoice_date"),
+  document("Sales quote", "sales", "/sales/quotes", "sales_quotes", "quote_number", "customers", "quote_date", { where: "d.is_latest_revision = 1" }),
+  document("Sales order", "sales", "/sales/orders", "sales_orders", "order_number", "customers", "order_date", { where: "d.is_latest_revision = 1" }),
+  document("Pro forma invoice", "sales", "/sales/proformas", "sales_proformas", "proforma_number", "customers", "proforma_date"),
+  document("Credit note", "sales", "/sales/credit-notes", "sales_credit_notes", "credit_note_number", "customers", "date"),
+  document("Receipt", "sales", "/sales/receipts", "receipts", "receipt_number", "customers", "date", { total: "amount_minor" }),
+  document("Delivery note", "delivery-notes", "/sales/delivery-notes", "delivery_notes", "delivery_number", "customers", "date", { total: undefined }),
+  document("Purchase invoice", "purchases", "/purchases/invoices", "purchase_invoices", "internal_number", "suppliers", "invoice_date", { columns: ["internal_number", "supplier_invoice_number", "reference"] }),
+  document("Purchase quote", "purchases", "/purchases/quotes", "purchase_quotes", "quote_number", "suppliers", "quote_date", { where: "d.is_latest_revision = 1" }),
+  document("Purchase order", "purchases", "/purchases/orders", "purchase_orders", "order_number", "suppliers", "date", { where: "d.is_latest_revision = 1" }),
+  document("Supplier pro forma", "purchases", "/purchases/proformas", "purchase_proformas", "proforma_number", "suppliers", "proforma_date"),
+  document("Debit note", "purchases", "/purchases/debit-notes", "debit_notes", "debit_note_number", "suppliers", "debit_note_date"),
+  document("Payment", "purchases", "/purchases/payments", "supplier_payments", "payment_number", "suppliers", "date", { total: "amount_minor" }),
+  document("Goods receipt", "goods-receipts", "/purchases/goods-receipts", "goods_receipts", "receipt_number", "suppliers", "date", { total: undefined }),
+  { kind: "Item", scope: "inventory", path: "/inventory/items", table: "inventory_items", columns: ["name", "sku"], detail: "sku" },
+  { kind: "Project", scope: "projects", path: "/projects", table: "projects", columns: ["name", "code"], detail: "code" },
+  { kind: "Employee", scope: "payroll", path: "/payroll/employees", listOnly: true, table: "employees", columns: ["name", "code"], detail: "code" },
+  { kind: "Cheque", scope: "banking", path: "/banking/pdcs", table: "post_dated_cheques", columns: ["cheque_number", "pdc_number", "reference"], date: "maturity_date", total: "amount_minor" },
+  { kind: "Bank transaction", scope: "banking", path: "/banking/transactions", table: "bank_transactions", columns: ["transaction_number", "reference"], date: "date" },
+  { kind: "Transfer", scope: "banking", path: "/banking/transfers", table: "bank_transfers", columns: ["transfer_number", "reference"], date: "date" },
+  { kind: "Journal entry", scope: "accounting", path: "/accounting/journal", table: "journal_entries", columns: ["entry_number"], date: "date" },
+];
+
+const PER_KIND = 5;
+const MAX_RESULTS = 25;
+const PARTY_COLUMN = { customers: "customer_id", suppliers: "supplier_id", employees: "employee_id" };
+
+/**
+ * Finds customers, suppliers, documents, items, projects, employees and
+ * journal entries by number, name or reference, among what the user may view.
+ * An exact match comes first, then what starts with the text, then the rest,
+ * newest first.
+ */
+export function searchBusiness(businessId: string, userId: string, text: string): SearchResult[] {
+  const query = text.trim().slice(0, 100);
+  if (query.length < 2) return [];
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const escaped = query.replace(/[\\%_]/g, (character) => `\\${character}`);
+  const allowed = new Map<PermissionScope, boolean>();
+  const may = (scope: PermissionScope) => {
+    if (!allowed.has(scope)) allowed.set(scope, hasActionPermission(businessId, userId, scope, "view"));
+    return allowed.get(scope)!;
+  };
+
+  const found = SOURCES.filter((source) => may(source.scope)).flatMap((source, order) => {
+    const { columns, table, party, date, total, detail, where } = source;
+    const matches = columns.map((column) => `d.${column} LIKE @any ESCAPE '\\'`).join(" OR ");
+    const rows = sqlite.prepare(`
+      SELECT d.id, d.${columns[0]} AS name,
+        ${detail ? `d.${detail}` : "NULL"} AS detail,
+        ${party ? "p.name" : "NULL"} AS party,
+        ${date ? `d.${date}` : "NULL"} AS date,
+        ${total ? `d.${total}` : "NULL"} AS total,
+        ${total ? "d.currency_code" : "NULL"} AS currency,
+        ${total ? "(SELECT c.minor_unit FROM currencies c WHERE c.code = d.currency_code)" : "NULL"} AS minorUnit,
+        CASE WHEN ${columns.map((column) => `d.${column} = @exact COLLATE NOCASE`).join(" OR ")} THEN 0
+             WHEN d.${columns[0]} LIKE @start ESCAPE '\\' THEN 1 ELSE 2 END AS rank
+      FROM ${table} d
+      ${party ? `LEFT JOIN ${party} p ON p.id = d.${PARTY_COLUMN[party]}` : ""}
+      WHERE (${matches}) ${where ? `AND ${where}` : ""}
+      ORDER BY rank, ${date ? `d.${date} DESC,` : ""} d.${columns[0]}
+      LIMIT ${PER_KIND}
+    `).all({ any: `%${escaped}%`, start: `${escaped}%`, exact: query }) as { id: string; name: string | null; detail: string | null; party: string | null; date: string | null; total: number | null; currency: string | null; minorUnit: number | null; rank: number }[];
+    return rows.map((row) => ({
+      rank: row.rank,
+      order,
+      result: {
+        id: `${source.table}/${row.id}`,
+        kind: source.kind,
+        label: row.name ?? "",
+        detail: [row.detail, row.party, row.date ? formatDate(row.date) : null, row.total !== null && row.currency ? formatMoney(row.total, row.currency, row.minorUnit ?? undefined) : null].filter(Boolean).join(" · "),
+        path: source.listOnly ? source.path : `${source.path}/${row.id}`,
+      },
+    }));
+  });
+  return found.sort((a, b) => a.rank - b.rank || a.order - b.order).slice(0, MAX_RESULTS).map((entry) => entry.result);
+}

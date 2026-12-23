@@ -1,3 +1,4 @@
+import { ReportPdfButton } from "@/components/reports/report-pdf-button";
 import { PageHeader } from "@/components/page-header";
 import { BackLink } from "@/components/back-link";
 import Link from "@/components/ui/link";
@@ -66,7 +67,8 @@ export default async function VatTransactionsPage({
           activeViewId={query.viewId}
           basePath={`/b/${businessId}/reports/vat-transactions`}
         />
-        <Button permission={"export"} asChild variant="secondary" size="sm">
+        <ReportPdfButton businessId={businessId} report="vat-transactions" />
+        <Button permission={"export"} asChild variant="secondary">
           <a href={`/api/businesses/${businessId}/tax/vat/export?type=detail&${detailQuery}`}>
             <Download className="size-4" /> Export CSV
           </a>

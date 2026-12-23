@@ -43,11 +43,15 @@ const nextConfig: NextConfig = {
   // Allows validation builds to target a separate directory (NEXT_DIST_DIR=.next-validate)
   // so they never clobber the running dev server's .next output or base tsconfig.json.
   ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
-  ...(process.env.NEXT_DIST_DIR === ".next-validate"
-    ? { typescript: { tsconfigPath: "tsconfig.validate.json" } }
-    : process.env.NEXT_DIST_DIR === ".next-preview"
-      ? { typescript: { tsconfigPath: "tsconfig.preview.json" } }
-      : {}),
+  typescript: {
+    ...(process.env.NEXT_DIST_DIR === ".next-validate"
+      ? { tsconfigPath: "tsconfig.validate.json" }
+      : process.env.NEXT_DIST_DIR === ".next-preview"
+        ? { tsconfigPath: "tsconfig.preview.json" }
+        : {}),
+    // Quick-deploy images (Dockerfile, quick-image.yml): the pull request checks types.
+    ignoreBuildErrors: process.env.ERP_SKIP_TYPECHECK === "1",
+  },
   serverExternalPackages: ["better-sqlite3", "puppeteer-core", "yazl", "saxon-js"],
   // Worker-thread bundles (scripts/build-workers.mjs, run by `npm run build`)
   // are loaded by path at runtime, so tracing cannot see them. better-sqlite3

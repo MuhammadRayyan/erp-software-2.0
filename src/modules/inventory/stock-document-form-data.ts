@@ -9,7 +9,7 @@ import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { listCustomers } from "@/modules/customers/customer-service";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
-import { getOrderFulfilment, SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
+import { capToOrder, getOrderFulfilment, SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
 import { listActiveSuppliers } from "@/modules/suppliers/supplier-service";
@@ -143,14 +143,15 @@ function deliverableLines(businessId: string, userId: string, source: StockDocum
     rows = read("sales_order_lines", "order_id", source.orderId);
     done = getOrderFulfilment(sqlite, SALES_FULFILMENT, source.orderId).doneByLine;
   } else rows = read("sales_quote_lines", "quote_id", source.quoteId!);
-  return rows
-    .map((row) => ({
+  const left = rows.map((row) => ({ row, itemId: row.item_id, left: row.quantity_micros - (done.get(row.id) ?? 0) }));
+  return (source.invoiceId ? capToOrder(sqlite, SALES_FULFILMENT, source.invoiceId, left) : left)
+    .map(({ row, left: leftMicros }) => ({
       itemId: row.item_id,
       description: row.description,
       projectId: row.project_id,
       netMinor: row.net_amount_minor,
       quantityMicros: row.quantity_micros,
-      leftMicros: row.quantity_micros - (done.get(row.id) ?? 0),
+      leftMicros,
       invoiceLineId: source.invoiceId ? row.id : null,
     }))
     .filter((line) => line.leftMicros > 0);

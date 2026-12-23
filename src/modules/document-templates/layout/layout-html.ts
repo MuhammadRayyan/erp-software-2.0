@@ -12,7 +12,7 @@
 import { BULLET_GLYPHS, bulletStyleOf, type RichBlock, type RichDoc, type RichInline } from "@/modules/document-sections/rich-text";
 import { resolveColumnWidths, tableTotalRow, type ContentSection, type DocumentTermsSection } from "@/modules/document-sections/sections";
 import type { TemplateSettings } from "../template-settings";
-import type { DocumentTemplateData, DocumentTemplateVariant, PrintedStatement } from "../types";
+import type { DocumentTemplateData, DocumentTemplateVariant, PrintedReport, PrintedStatement } from "../types";
 import { HEX_COLOR, ROW_PADDING_DEFAULT, ROW_PADDING_MAX } from "../template-settings";
 import { documentWatermark, watermarkOverlayHtml } from "../document-watermark";
 import { taxIdLabel } from "@/modules/tax/trn-validation";
@@ -202,8 +202,8 @@ const companyBox: BlockRenderer = (props, ctx) => {
 const documentTitle: BlockRenderer = (props, ctx) => {
   const size = props.size === "small" ? 16 : props.size === "large" ? 28 : 22;
   const color = props.color === "text" ? "#111827" : accent(ctx);
-  // A title typed on the template is for its documents: a statement has its own.
-  const text = (ctx.data.statement ? "" : str(props.text).trim()) || ctx.variant.title;
+  // A title typed on the template is for its documents: a statement or report has its own.
+  const text = (ctx.data.statement || ctx.data.report ? "" : str(props.text).trim()) || ctx.variant.title;
   const note = ctx.data.titleNote ? `<div style="text-align:${textAlign(props.align)};font-size:11px;color:#6b7280;margin-top:2px">${escapeHtml(ctx.data.titleNote)}</div>` : "";
   return `<div class="l-title" style="text-align:${textAlign(props.align)};font-size:${size}px;color:${color}">${escapeHtml(text)}</div>${note}`;
 };
@@ -314,8 +314,34 @@ function statementTables(statement: PrintedStatement, props: Record<string, unkn
   return `${tables.join("")}<div class="l-section" style="page-break-inside:avoid;margin-top:14px">${heading(title, "plain", "")}<table class="${tableClass(style.borders)}"><thead><tr>${agingHead}</tr></thead><tbody>${agingBody}</tbody></table></div>`;
 }
 
+/** A report's tables in place of the lines. A table of many columns prints smaller, so it fits the page. */
+function reportTables(report: PrintedReport, props: Record<string, unknown>, ctx: LayoutContext) {
+  const style = tableStyle(props, ctx);
+  const drawn = report.tables.map((table) => {
+    const size = table.columns.length > 8 ? "font-size:7.4pt" : table.columns.length > 6 ? "font-size:8.2pt" : "font-size:9.5pt";
+    const align = (index: number) => `text-align:${table.columns[index]?.right ? "right;white-space:nowrap" : "left"}`;
+    const head = table.columns
+      .map((column) => `<th style="background:${style.head};color:${style.headText};text-align:${column.right ? "right" : "left"}${column.width ? `;width:${column.width}` : ""}">${escapeHtml(column.label)}</th>`)
+      .join("");
+    const body = table.rows.map((row) => {
+      const look = row.kind === "heading" ? "background:#f3f4f6;font-weight:700;" : row.kind === "total" ? "font-weight:600;border-top:1px solid #9ca3af;" : row.kind === "grand" ? "font-weight:700;border-top:1.5px solid #111827;" : "";
+      const indent = row.indent ? `;padding-left:${6 + 14 * row.indent}px` : "";
+      // A heading stays with the first of its rows.
+      // The name of a heading or total runs over the empty cells after it.
+      const next = row.kind ? row.cells.findIndex((value, index) => index > 0 && value !== "") : 1;
+      const span = next < 0 ? row.cells.length : next;
+      const cells = row.cells.map((value, index) => (index > 0 && index < span ? "" : `<td${index === 0 && span > 1 ? ` colspan="${span}"` : ""} style="${look}${align(index)}${index === 0 ? indent : ""}">${lines(value)}</td>`));
+      return `<tr${row.kind === "heading" ? ' style="break-after:avoid"' : ""}>${cells.join("")}</tr>`;
+    }).join("");
+    const empty = `<tr><td colspan="${table.columns.length}">Nothing to show</td></tr>`;
+    return `<div class="l-section">${table.title ? heading(table.title, "plain", "") : ""}<table class="${tableClass(style.borders)}" style="${size}"><thead><tr>${head}</tr></thead><tbody>${body || empty}</tbody></table></div>`;
+  });
+  return drawn.join("") || `<div class="l-section">Nothing to show</div>`;
+}
+
 const lineItems: BlockRenderer = (props, ctx) => {
   const { data, variant, settings } = ctx;
+  if (data.report) return reportTables(data.report, props, ctx);
   if (data.statement) return statementTables(data.statement, props, ctx);
   const style = tableStyle(props, ctx);
   // Columns: the block's own switches (print fields); empty columns are left out.
@@ -568,9 +594,20 @@ export const ROW_TYPES = new Set(["Columns", "HeaderRow", "DetailsRow", "FooterR
 
 const PARTS_OF_A_DOCUMENT = new Set(["Subject", "CustomFields", "Sections", "Totals", "Notes", "Terms", "SubjectPart", "SectionsPart", "TotalsPart", "NotesPart", "TermsPart"]);
 
-/** Whether a block or part can be on the document at all: a statement of account has no subject, sections, totals, notes or terms and is not signed by the customer (nor has it a place for them in the editor). */
-export const belongsOn = (item: LayoutItem, ctx: LayoutContext) =>
-  !ctx.data.statement || !(PARTS_OF_A_DOCUMENT.has(item.type) || (item.type === "Signature" && item.props?.party === "customer"));
+/** What a report prints of a page: its header (and your details, wherever they are), then its tables. */
+const PARTS_OF_A_REPORT = new Set(["Logo", "CompanyDetails", "CompanyBox", "DocumentTitle", "DocumentDetails", "LineItems", "Spacer"]);
+
+/**
+ * Whether a block or part can be on the document at all (nor has it a place in
+ * the editor): a statement of account has no subject, sections, totals, notes
+ * or terms and is not signed by the customer; a report has only a header.
+ */
+export function belongsOn(item: LayoutItem, ctx: LayoutContext): boolean {
+  if (ctx.data.report) return PARTS_OF_A_REPORT.has(item.type) || isRow(item);
+  return !ctx.data.statement || !(PARTS_OF_A_DOCUMENT.has(item.type) || (item.type === "Signature" && item.props?.party === "customer"));
+}
+
+const isRow = (item: LayoutItem) => ROW_TYPES.has(item.type);
 
 /** Draws one block (Columns recursively, to a limited depth); unknown types, unusable and hidden items draw nothing. */
 export function renderBlockHtml(item: LayoutItem, ctx: LayoutContext, depth = 0): string {
@@ -775,20 +812,30 @@ const imageCss = "display:block;width:100%;height:100%;object-fit:contain";
  */
 export const FOOTER_START = "FooterStart";
 
-/** Whether a block is, or holds, a line items table (rows, as deep as they print). */
-function holdsLines(item: LayoutItem, depth = 0): boolean {
-  if (isHidden(item)) return false;
-  if (item.type === "LineItems") return true;
-  if (!ROW_TYPES.has(item.type) || depth >= MAX_NESTING) return false;
-  return COLUMN_SLOTS.some((slot) => layoutItems(item.props[slot]).some((child) => holdsLines(child, depth + 1)));
+/** Whether any of these blocks is, or holds, one of this type that prints (rows, as deep as they print). */
+function holdsBlock(items: LayoutItem[], type: string, depth = 0): boolean {
+  return items.some((item) => {
+    if (isHidden(item)) return false;
+    if (item.type === type) return true;
+    if (!ROW_TYPES.has(item.type) || depth >= MAX_NESTING) return false;
+    return COLUMN_SLOTS.some((slot) => holdsBlock(layoutItems(item.props[slot]), type, depth + 1));
+  });
 }
 
-/** The page a statement prints: its table is always there, above the footer when the template hides the lines. */
-function statementItems(items: LayoutItem[]): LayoutItem[] {
-  if (items.some((item) => holdsLines(item))) return items;
-  const footer = items.findIndex((item) => item.type === FOOTER_START);
-  const at = footer < 0 ? items.length : footer;
-  return [...items.slice(0, at), block("LineItems", { borders: "rows" }), ...items.slice(at)];
+/**
+ * The page a statement or report prints: its table is always there, above the
+ * footer when the template hides the lines. A report also always says what it
+ * is and for when, whatever the template hides.
+ */
+function ownItems(items: LayoutItem[], data: DocumentTemplateData): LayoutItem[] {
+  const page = holdsBlock(items, "LineItems") ? items : (() => {
+    const footer = items.findIndex((item) => item.type === FOOTER_START);
+    const at = footer < 0 ? items.length : footer;
+    return [...items.slice(0, at), block("LineItems", { borders: "rows" }), ...items.slice(at)];
+  })();
+  if (!data.report) return page;
+  const missing = ["DocumentTitle", "DocumentDetails"].filter((type) => !holdsBlock(page, type));
+  return [...missing.map((type) => block(type)), ...page];
 }
 
 /**
@@ -801,7 +848,7 @@ function statementItems(items: LayoutItem[]): LayoutItem[] {
 function pageFillPlan(items: LayoutItem[], settings: TemplateSettings): { mode: "lines" | "footer"; index: number } | null {
   if (settings.pageFill !== "lines" && settings.pageFill !== "footer") return null;
   if (settings.pageFill === "lines") {
-    const index = items.findIndex((item) => holdsLines(item));
+    const index = items.findIndex((item) => holdsBlock([item], "LineItems"));
     if (index >= 0 && items[index].type === "LineItems") return { mode: "lines", index };
   }
   const marker = items.findIndex((item) => item.type === FOOTER_START);
@@ -846,15 +893,16 @@ function pageFillCss(container: string, page: string) {
  */
 export function renderLayoutDocument(layout: LayoutData, ctx: LayoutContext, options: { forPrint?: boolean; pagePadding?: boolean } = {}): string {
   const printed = options.forPrint === false ? ctx : { ...ctx, print: true };
-  const items = ctx.data.statement ? statementItems(layoutItems(layout?.content)) : layoutItems(layout?.content);
-  // A statement's table does not stretch: its spare space goes above the footer.
-  const fill = pageFillPlan(items, ctx.data.statement && ctx.settings.pageFill === "lines" ? { ...ctx.settings, pageFill: "footer" } : ctx.settings);
+  const ownTables = Boolean(ctx.data.statement || ctx.data.report);
+  const items = ownTables ? ownItems(layoutItems(layout?.content), ctx.data) : layoutItems(layout?.content);
+  // A statement's or report's table does not stretch: its spare space goes above the footer.
+  const fill = pageFillPlan(items, ownTables && ctx.settings.pageFill === "lines" ? { ...ctx.settings, pageFill: "footer" } : ctx.settings);
   const body = fill ? filledBody(items, printed, fill) : renderBlockList(items, printed).join("");
   const frame = pageFrame(ctx.settings);
   const { header, footer } = frame;
   const pageClass = `l-page${options.forPrint === false ? "" : " l-print"}`;
   // Draft, void, superseded… or the template's own watermark text; a trial account's always says TRIAL.
-  const watermarkText = documentWatermark(ctx.data.status, ctx.data.statement ? "" : ctx.settings.watermarkText, ctx.data.trial);
+  const watermarkText = documentWatermark(ctx.data.status, ownTables ? "" : ctx.settings.watermarkText, ctx.data.trial);
   // In the template's own font (embedded in the PDF), not a system fallback.
   const watermark = watermarkText ? watermarkOverlayHtml(watermarkText, fontFamilyCss(ctx.settings.fontName)) : "";
   const head = (css: string, fillCss = "") => `<!doctype html><html><head><meta charset="utf-8"><style>${layoutCss(ctx.settings)}${css}</style>${fill ? fillCss : ""}</head>`;

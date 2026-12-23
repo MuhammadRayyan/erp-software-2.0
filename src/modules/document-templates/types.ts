@@ -39,6 +39,16 @@ export interface PrintedStatement {
   }[];
 }
 
+/** A report (profit and loss, trial balance…), printed where a document has its lines. */
+export interface PrintedReport {
+  tables: {
+    title?: string;
+    columns: { label: string; width?: string; right?: boolean }[];
+    /** `heading` names the rows under it, `total` closes them, `grand` closes the table. */
+    rows: { cells: string[]; kind?: "heading" | "total" | "grand"; indent?: number }[];
+  }[];
+}
+
 export interface DocumentTemplateData {
   companyName: string;
   companyAddress?: string;
@@ -115,6 +125,8 @@ export interface DocumentTemplateData {
   bank?: PrintedBankDetails;
   /** Customer and supplier statements: printed in place of the lines and totals. */
   statement?: PrintedStatement;
+  /** Reports: printed in place of everything but the header. */
+  report?: PrintedReport;
 }
 
 export interface DocumentTemplateVariant {

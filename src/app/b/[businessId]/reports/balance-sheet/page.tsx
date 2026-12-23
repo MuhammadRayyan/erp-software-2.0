@@ -1,3 +1,4 @@
+import { ReportPdfButton } from "@/components/reports/report-pdf-button";
 import { Fragment } from "react";
 import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
@@ -232,6 +233,7 @@ export default async function BalanceSheetReportPage({
             activeViewId={filters.viewId}
             basePath={`/b/${businessId}/reports/balance-sheet`}
           />
+          <ReportPdfButton businessId={businessId} report="balance-sheet" />
           <ExportCsvButton
             filename={`balance-sheet-${getBusinessTodayIso()}.csv`}
             columns={csvColumns}

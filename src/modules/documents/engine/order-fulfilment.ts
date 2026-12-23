@@ -147,6 +147,29 @@ export function getOrderFulfilment(sqlite: Sqlite, side: FulfilmentSide, orderId
 }
 
 /**
+ * What a delivery note (goods receipt) made from an invoice (bill) offers of
+ * its lines (`left`: their quantity less their own deliveries): never more of
+ * an item than the invoice's order still has to come, because goods delivered
+ * against the order itself are not on the invoice. An invoice without an
+ * order, and items the order does not have, keep their quantity.
+ */
+export function capToOrder<Line extends { itemId: string | null; left: number }>(sqlite: Sqlite, side: FulfilmentSide, invoiceId: string, lines: readonly Line[]): Line[] {
+  const o = side.order;
+  const orderId = (sqlite.prepare(`SELECT ${o.invoiceOrder} AS id FROM ${o.invoices} WHERE id = ?`).get(invoiceId) as { id: string | null } | undefined)?.id;
+  if (!orderId) return [...lines];
+  const order = fulfilOrders(sqlite, side, "o.id = ?", [orderId]);
+  const open = new Map<string, number>();
+  for (const line of order.lines) if (line.itemId) open.set(line.itemId, (open.get(line.itemId) ?? 0) + Math.max(0, line.quantityMicros - (order.doneByLine.get(line.id) ?? 0)));
+  return lines.map((line) => {
+    const available = line.itemId ? open.get(line.itemId) : undefined;
+    if (!line.itemId || available === undefined) return line;
+    const left = Math.min(line.left, available);
+    open.set(line.itemId, available - left);
+    return { ...line, left };
+  });
+}
+
+/**
  * Delivered (received) quantity of every line of an item's orders (not
  * replaced by a revision), for the item page. Keyed by order line id.
  */

@@ -107,6 +107,37 @@ test("made from a quote, an order or an invoice: lines, sections, project and li
   assert.equal(formData.newDeliveryNoteInput(businessId, userId, { invoiceId }).lines[0].quantity, "3");
 });
 
+test("from an order's invoice, only what the order still has to deliver is offered", async () => {
+  const item = { itemId: stocked.id, description: "Stock item", unitPrice: "10", taxCodeId: tax };
+  const orderId = orders.saveSalesOrder(businessId, userId, { customerId: customer, date: today, lines: [{ ...item, quantity: "10" }] } as never, "issue");
+  const invoice = (lines: object[], salesOrderId?: string) => invoices.createInvoice(businessId, userId, { customerId: customer, invoiceDate: today, dueDate: today, currencyCode: "AED", salesOrderId, lines: lines.map((line) => ({ ...line, salesAccountId: income })) } as never, "post");
+  const deliver = (source: object, quantity: string) => deliveries.saveDeliveryNote(businessId, userId, { ...formData.newDeliveryNoteInput(businessId, userId, source), updatesStock: false, lines: [{ itemId: stocked.id, description: "Stock item", quantity }] } as never, "post");
+  const offered = (invoiceId: string) => formData.newDeliveryNoteInput(businessId, userId, { invoiceId }).lines.map((line) => [line.itemId ? "item" : line.description, line.quantity]);
+
+  const invoiceId = invoice([{ ...item, quantity: "10" }, { description: "Installation", quantity: "1", unitPrice: "5", taxCodeId: tax }], orderId);
+  assert.deepEqual(offered(invoiceId), [["item", "10"], ["Installation", "1"]]);
+  const first = deliver({ orderId }, "7");
+  assert.deepEqual(offered(invoiceId), [["item", "3"], ["Installation", "1"]], "delivered against the order, not the invoice; the line not on the order stays");
+  deliver({ invoiceId }, "3");
+  assert.deepEqual(offered(invoiceId), [["Installation", "1"]]);
+  deliveries.voidDeliveryNote(businessId, userId, first);
+  assert.deepEqual(offered(invoiceId), [["item", "7"], ["Installation", "1"]], "a void note gives it back");
+  // Without an order the invoice's own quantity counts.
+  assert.deepEqual(offered(invoice([{ ...item, quantity: "10" }])), [["item", "10"]]);
+
+  // Goods receipts the same way.
+  const { savePurchaseOrder } = await import("../../src/modules/purchase-orders/purchase-order-service");
+  const { savePurchaseInvoice } = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
+  const id = (value: unknown) => (typeof value === "string" ? value : (value as { id: string }).id);
+  const purchase = { itemId: stocked.id, description: "Stock item", quantity: "6", unitPrice: "5", taxCodeId: "tax-uae-vat-5-purchases" };
+  const purchaseOrderId = id(savePurchaseOrder(businessId, userId, { supplierId: supplier, date: today, lines: [purchase] } as never, "issue"));
+  const billId = id(savePurchaseInvoice(businessId, userId, { supplierId: supplier, supplierInvoiceNumber: "CAP-1", invoiceDate: today, dueDate: today, purchaseOrderId, lines: [{ ...purchase, expenseAccountId: "acct-purchases-6100" }] } as never, "post"));
+  const receivable = () => receipts.goodsReceiptLinesFromSource(businessId, userId, { invoiceId: billId }).map((line) => line.quantity);
+  assert.deepEqual(receivable(), ["6"]);
+  receipts.saveGoodsReceipt(businessId, userId, { ...formData.newGoodsReceiptInput(businessId, userId, { orderId: purchaseOrderId }), updatesStock: false, lines: [{ itemId: stocked.id, description: "Stock item", quantity: "4", unitCost: "5" }] } as never, "post");
+  assert.deepEqual(receivable(), ["2"]);
+});
+
 test("a document of another customer, or one not ready, can't be linked", () => {
   const quoteId = quotes.saveSalesQuote(businessId, userId, { customerId: other, date: today, lines: [{ description: "x", quantity: "1", unitPrice: "1", discountType: "none", discountValue: "0", taxCodeId: tax }] } as never, "issue");
   assert.throws(() => deliveries.saveDeliveryNote(businessId, userId, note({ salesQuoteId: quoteId }), "draft"), /Choose a sales quote for the selected customer/);

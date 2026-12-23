@@ -10,7 +10,7 @@ import {
   validateProjectReferences,
 } from "@/modules/projects/project-validation";
 import { buildDocumentListWhere } from "@/modules/documents/engine/document-sql";
-import { getOrderFulfilment, PURCHASE_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
+import { capToOrder, getOrderFulfilment, PURCHASE_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import {
   deleteStockDocument,
   saveStockDocument,
@@ -421,12 +421,13 @@ export function receiptSourceUnitCostMinor(row: ReceiptSourceRow, baseMinorUnit:
 export function goodsReceiptLinesFromSource(businessId: string, userId: string, source: { quoteId?: string; orderId?: string; invoiceId?: string }) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const baseMinorUnit = getBaseCurrency(sqlite).minor_unit;
-  return getReceiptSourceLines(businessId, userId, source)
-    .filter((row) => Number(row.quantity_micros) > Number(row.completed_micros))
-    .map((row) => ({
+  const left = getReceiptSourceLines(businessId, userId, source).map((row) => ({ row, itemId: row.item_id ? String(row.item_id) : null, left: Number(row.quantity_micros) - Number(row.completed_micros) }));
+  return (source.invoiceId ? capToOrder(sqlite, PURCHASE_FULFILMENT, source.invoiceId, left) : left)
+    .filter((line) => line.left > 0)
+    .map(({ row, left: leftMicros }) => ({
       itemId: String(row.item_id ?? ""),
       description: String(row.description),
-      quantity: quantityMicrosToInput(Number(row.quantity_micros) - Number(row.completed_micros)),
+      quantity: quantityMicrosToInput(leftMicros),
       unitCost: minorToInput(receiptSourceUnitCostMinor(row as unknown as ReceiptSourceRow, baseMinorUnit), baseMinorUnit),
       projectId: String(row.project_id ?? ""),
       purchaseOrderLineId: source.orderId ? String(row.source_line_id) : "",

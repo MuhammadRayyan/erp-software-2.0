@@ -1,0 +1,106 @@
+name: Quick-deploy image
+
+# Builds the image of every pushed branch, so that a quick deploy only has to
+# put it on the server (about a minute instead of four). It is the production
+# build without its type check (the branch's pull request checks types), with
+# the full image smoke test, pushed as `quick-<sha>`: never a release tag, so a
+# rollback can never pick it.
+#
+# quick-deploy.yml calls this workflow too: with the image already there it
+# ends at once; while a push is still building it, the call waits its turn (the
+# job's concurrency group is the commit); with no image it builds one.
+on:
+  push:
+    branches-ignore: [main]
+  workflow_call:
+    inputs:
+      revision:
+        description: Full 40-character commit SHA to build.
+        type: string
+        required: true
+    outputs:
+      image:
+        description: Registry digest of the tested image (ghcr.io/...@sha256:...).
+        value: ${{ jobs.image.outputs.image }}
+
+permissions:
+  contents: read
+
+# A newer push of the same branch stops the build of the older one. A call from
+# quick-deploy.yml is never stopped.
+concurrency:
+  group: ${{ inputs.revision && format('quick-image-call-{0}', github.run_id) || format('quick-image-{0}', github.ref) }}
+  cancel-in-progress: ${{ !inputs.revision }}
+
+jobs:
+  image:
+    name: Build and smoke-test the image
+    # Nothing to build when a branch is deleted.
+    if: ${{ inputs.revision || !github.event.deleted }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    concurrency:
+      group: quick-image-${{ inputs.revision || github.sha }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+    env:
+      REVISION: ${{ inputs.revision || github.sha }}
+    outputs:
+      image: ${{ steps.existing.outputs.image || steps.push.outputs.image }}
+    steps:
+      - name: Look for the image of this commit
+        id: existing
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$REVISION" =~ ^[a-f0-9]{40}$ ]] || { echo "::error::revision must be a full 40-character commit SHA" >&2; exit 1; }
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          digest="$(docker buildx imagetools inspect "$image:quick-$REVISION" --format '{{json .Manifest}}' 2>/dev/null | jq -r .digest || true)"
+          if [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "Already built: $image@$digest"
+            echo "image=$image@$digest" >> "$GITHUB_OUTPUT"
+          else
+            echo "No image of $REVISION yet"
+          fi
+          docker logout ghcr.io
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ !steps.existing.outputs.image }}
+        with:
+          ref: ${{ env.REVISION }}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: ${{ !steps.existing.outputs.image }}
+      # Reads main's layer cache, never writes it.
+      - name: Build the exact revision
+        if: ${{ !steps.existing.outputs.image }}
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          provenance: false
+          tags: erp-quick:${{ env.REVISION }}
+          build-args: |
+            APP_REVISION=${{ env.REVISION }}
+            ERP_SKIP_TYPECHECK=1
+          cache-from: type=gha,scope=erp-image-arm64
+      - name: Test the image
+        if: ${{ !steps.existing.outputs.image }}
+        run: bash scripts/ci-image-smoke.sh erp-quick:"$REVISION" "$REVISION"
+      - name: Push the image under a quick-deploy tag
+        if: ${{ !steps.existing.outputs.image }}
+        id: push
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -Eeuo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag erp-quick:"$REVISION" "$image:quick-$REVISION"
+          docker push "$image:quick-$REVISION"
+          digest="$(docker image inspect "$image:quick-$REVISION" --format '{{index .RepoDigests 0}}')"
+          [[ "$digest" =~ @sha256:[a-f0-9]{64}$ ]]
+          echo "image=$digest" >> "$GITHUB_OUTPUT"
+          docker logout ghcr.io

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "@/components/ui/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
 import { CommandPalette, type CommandItem } from "@/components/command-palette";
+import type { SearchResult } from "@/modules/search/search-service";
 import { Button } from "@/components/ui/button";
 import { DialogContent, DialogDescription, DialogRoot, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -309,6 +310,19 @@ export function AppShell({
     setMobileOpen(false);
   }, [pathname]);
 
+  const searchRecords = useCallback(async (text: string, signal: AbortSignal): Promise<CommandItem[]> => {
+    const response = await fetch(`/api/businesses/${business.id}/search?q=${encodeURIComponent(text)}`, { signal });
+    if (!response.ok) throw new Error("Search failed.");
+    const { results } = (await response.json()) as { results: SearchResult[] };
+    return results.map((result) => ({
+      id: result.id,
+      group: "Found",
+      label: result.detail ? `${result.label} · ${result.detail}` : result.label,
+      hint: result.kind,
+      onSelect: () => { const path = `/b/${business.id}${result.path}`; requestGuardedNavigation(path, () => router.push(path)); },
+    }));
+  }, [business.id, router]);
+
   const commands = useMemo(
     () =>
       buildCommands(
@@ -504,7 +518,7 @@ export function AppShell({
           <main className="min-w-0 flex-1 overflow-x-clip">{children}</main>
         </div>
 
-        <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} items={commands} />
+        <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} items={commands} onSearch={searchRecords} />
 
         <DialogRoot open={helpOpen} onOpenChange={setHelpOpen}>
           <DialogContent>
