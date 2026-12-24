@@ -54,6 +54,8 @@ test.describe('Deep Banking Testing', () => {
     await page.locator('input[name="lines.0.description"]').fill('Line supplies');
     await selectComboboxByIndex(page, page.getByLabel('Line 1 account', { exact: true }), 2);
     await page.locator('input[name="lines.0.amount"]').fill('100.00');
+    // The same message again while the first one fades out would be lost.
+    await expect(page.getByText('Bank transaction posted')).toHaveCount(0);
     await page.getByRole('button', { name: /post transaction/i }).click();
     
     // Wait for this transaction's own page, not a toast left over from the step before.

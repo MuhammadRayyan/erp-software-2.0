@@ -16,6 +16,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useActionPermission } from "@/components/permissions-provider";
+import { RowDeleteMenuItem, useDeleteRecords } from "@/components/batch/use-delete-records";
 
 export function InventoryItemRowActions({
   businessId,
@@ -29,8 +30,10 @@ export function InventoryItemRowActions({
   const canEdit = useActionPermission("edit");
   const canCreate = useActionPermission("create");
   const canViewReports = useActionPermission("view", "reports");
+  const canDelete = useActionPermission("delete");
+  const { askDelete, dialog } = useDeleteRecords(businessId, "inventory_item");
   const hasLower = canCreate || canViewReports;
-  if (!canEdit && !hasLower) return null;
+  if (!canEdit && !hasLower && !canDelete) return null;
   return (
     <div className="flex items-center justify-end gap-1">
       <DropdownMenu>
@@ -61,8 +64,10 @@ export function InventoryItemRowActions({
               <BarChart3 className="size-4 text-muted-foreground" /> Stock movement report
             </Link>
           </DropdownMenuItem>
+          <RowDeleteMenuItem onSelect={() => askDelete([{ id: itemId, name: itemName }])} />
         </DropdownMenuContent>
       </DropdownMenu>
+      {dialog}
     </div>
   );
 }
