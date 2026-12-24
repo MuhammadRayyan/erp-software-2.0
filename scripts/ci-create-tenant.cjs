@@ -41,7 +41,14 @@ if (verifying) {
     .run(randomUUID(), businessId, 'ci-fixture-user', 'administrator', '[]', now);
   const directory = path.join(root, 'businesses', directoryKey);
   fs.mkdirSync(path.join(directory, 'attachments'), { recursive: true });
-  new Database(path.join(directory, 'business.sqlite')).close();
+  // A real business from the release's baseline: an empty file counts as damaged, and the migration would close it.
+  const { BUSINESS_BASELINE_SQL, BUSINESS_BASELINE_HISTORY } = require('./ci-baseline.ts');
+  const business = new Database(path.join(directory, 'business.sqlite'));
+  business.pragma('foreign_keys = OFF');
+  business.exec(BUSINESS_BASELINE_SQL);
+  business.exec('CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY NOT NULL, name TEXT NOT NULL, applied_at TEXT NOT NULL)');
+  for (const [version, name] of BUSINESS_BASELINE_HISTORY) business.prepare('INSERT INTO schema_migrations VALUES (?,?,?)').run(version, name, now);
+  business.close();
   fs.writeFileSync(path.join(directory, 'attachments/fixture.txt'), 'Synthetic backup attachment');
   sqlite.close();
 }
