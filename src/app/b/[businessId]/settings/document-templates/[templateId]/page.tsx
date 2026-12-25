@@ -3,6 +3,7 @@ import { requireModule } from "@/core/permissions/require-module";
 import { SettingsShell } from "@/components/settings-shell";
 import { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
 import { TemplateEditor } from "@/modules/document-templates/template-editor";
+import { usesInventoryLocations } from "@/modules/inventory/inventory-location-service";
 import { getSampleData } from "@/modules/document-templates/sample-data";
 import { sampleBankDetails } from "@/modules/document-templates/bank-details";
 import { TemplateUsage } from "@/modules/document-templates/components/template-usage";
@@ -26,7 +27,7 @@ export default async function EditDocumentTemplatePage({ params }: { params: Pro
   const allTypes = [...TEMPLATE_DOCUMENT_TYPES];
   const previewTypes = template.documentTypes.length ? template.documentTypes : allTypes;
   const profile = getBusinessProfile(businessId, user.id);
-  const sampleData = Object.fromEntries(previewTypes.map((type) => [type, getSampleData(type, access.business.name, profile, access.business.currency, sampleBankDetails(businessId, user.id, type, profile.legalName || access.business.name))]));
+  const sampleData = Object.fromEntries(previewTypes.map((type) => [type, getSampleData(type, access.business.name, profile, access.business.currency, sampleBankDetails(businessId, user.id, type, profile.legalName || access.business.name), usesInventoryLocations(businessId, user.id))]));
 
   return (
     <SettingsShell businessId={businessId} title={template.name} titleSlot={<TemplateTitle businessId={businessId} templateId={template.id} name={template.name} />} maxWidth="max-w-7xl" backHref={listHref} backLabel="PDF templates">

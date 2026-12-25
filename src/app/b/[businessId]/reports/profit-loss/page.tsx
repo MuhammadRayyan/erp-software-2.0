@@ -1,3 +1,4 @@
+import { ReportExportButtons } from "@/components/reports/report-export-buttons";
 import { Fragment } from "react";
 import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
@@ -193,6 +194,7 @@ export default async function ProfitAndLossReportPage({
             activeViewId={filters.viewId}
             basePath={`/b/${businessId}/reports/profit-loss`}
           />
+          <ReportExportButtons businessId={businessId} report="profit-loss" csv={false} />
           <ExportCsvButton
             filename={`profit-loss-${getBusinessTodayIso()}.csv`}
             columns={csvColumns}

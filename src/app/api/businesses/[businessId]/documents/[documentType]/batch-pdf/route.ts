@@ -36,7 +36,7 @@ export async function POST(
     const today = getBusinessTodayIso();
     const zipFilename = `${documentType}-batch-${today}.zip`;
 
-    // Document data extraction and React-PDF layout run on a worker thread;
+    // Document data extraction and page building run on a worker thread;
     // aborting the request (or cancelling the stream) terminates it.
     const cancel = new AbortController();
     const stream = createStreamingZipStream({

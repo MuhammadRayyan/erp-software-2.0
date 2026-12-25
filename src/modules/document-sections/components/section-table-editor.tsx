@@ -4,6 +4,10 @@ import * as React from "react";
 import { AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronDown, MoreHorizontal, Plus, Trash2 } from "lucide-react";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DragGrip } from "@/components/drag-grip";
+import { moveItem } from "@/components/reorder-list-model";
+import { SmoothOrder } from "@/components/smooth-order";
+import { useDragReorder } from "@/components/use-drag-reorder";
 import { cn } from "@/lib/cn";
 import { toast } from "@/lib/toast";
 import { SECTION_LIMITS, TOTAL_LABEL, parsePastedGrid, resolveColumnWidths, tableTotalRow, type ColumnAlign, type TableColumn, type TableRow, type TableSection } from "../sections";
@@ -64,12 +68,15 @@ export function SectionTableEditor({ table, onChange }: { table: TableSection; o
   const tableRef = React.useRef(table);
   tableRef.current = table;
   const update = (patch: Partial<TableSection>) => onChange({ ...tableRef.current, ...patch });
+  const rowsRef = React.useRef<HTMLDivElement>(null);
+  const arrangeRows = (ids: string[]) => update({ rows: ids.map((id) => tableRef.current.rows.find((row) => row.id === id)!) });
+  const { gripProps } = useDragReorder({ container: rowsRef, onReorder: arrangeRows });
 
   const widths = resolveColumnWidths(table);
   const template = [
     table.numberRows ? "2.25rem" : null,
     ...widths.columns.map((width) => `minmax(0, ${Math.max(width, 0.5)}fr)`),
-    "2rem",
+    "3.25rem",
   ]
     .filter(Boolean)
     .join(" ");
@@ -143,11 +150,8 @@ export function SectionTableEditor({ table, onChange }: { table: TableSection; o
   }
 
   function moveRow(index: number, direction: -1 | 1) {
-    const rows = [...tableRef.current.rows];
-    const target = index + direction;
-    if (target < 0 || target >= rows.length) return;
-    [rows[index], rows[target]] = [rows[target], rows[index]];
-    update({ rows });
+    const ids = tableRef.current.rows.map((row) => row.id);
+    arrangeRows(moveItem(ids, ids[index], index + direction));
   }
 
   /** Pasted cells fill the table from the cell pasted into, adding rows and columns as needed. */
@@ -339,8 +343,10 @@ export function SectionTableEditor({ table, onChange }: { table: TableSection; o
             </div>
           </div>
 
+          <div ref={rowsRef} role="rowgroup">
+          <SmoothOrder container={rowsRef} order={table.rows.map((row) => row.id).join("|")}>
           {table.rows.map((row, rowIndex) => (
-            <div key={row.id} role="row" className="group/row grid border-b border-border/50 last:border-b-0" style={{ gridTemplateColumns: template }}>
+            <div key={row.id} data-reorder-id={row.id} role="row" className="group/row grid border-b border-border/50 last:border-b-0" style={{ gridTemplateColumns: template }}>
               {table.numberRows ? (
                 <div role="cell" className="pt-2 text-center text-xs tabular-nums text-muted-foreground">{rowIndex + 1}</div>
               ) : null}
@@ -358,6 +364,7 @@ export function SectionTableEditor({ table, onChange }: { table: TableSection; o
                 </div>
               ))}
               <div className="flex items-start justify-center pt-1">
+                <DragGrip {...gripProps(row.id)} className="opacity-0 transition-opacity group-hover/row:opacity-100 [@media(hover:none)]:opacity-100" />
                 <DropdownMenu>
                   <DropdownMenuTrigger
                     aria-label={`Row ${rowIndex + 1} options`}
@@ -388,6 +395,8 @@ export function SectionTableEditor({ table, onChange }: { table: TableSection; o
               </div>
             </div>
           ))}
+          </SmoothOrder>
+          </div>
 
           {totals ? (
             <div role="row" aria-label="Total row" className="grid border-t border-border/80 bg-surface-muted/40 text-[13px] font-semibold" style={{ gridTemplateColumns: template }}>

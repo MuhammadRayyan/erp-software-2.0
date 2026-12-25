@@ -42,6 +42,11 @@ import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
 import { documentDiscountError, newLineTaxCodeId } from "@/components/documents/document-calculations";
 import { addDaysIso, isDateOnly } from "@/core/dates";
+import { FormSelect } from "@/components/ui/select";
+import { PAYMENT_MEANS_CODES } from "@/modules/einvoicing/domain/codelists/generated/payment-means";
+import { EInvoiceDraftHint } from "@/modules/einvoicing/ui/draft-hint";
+
+const PAYMENT_METHOD_OPTIONS = PAYMENT_MEANS_CODES.map((means) => ({ value: means.code, label: means.name }));
 
 type CustomerOption = { id: string; name: string; defaultCurrencyCode: string | null; paymentTermsDays: number; creditLimitMinor: number | null };
 type AccountOption = { id: string; name: string };
@@ -72,8 +77,11 @@ export function InvoiceForm({
   customFieldValues,
   lineCustomFields = [],
   termsOptions = [],
+  eInvoicingActive = false,
 }: {
   termsOptions?: TermsSectionOption[];
+  /** E-invoicing is on: the form shows what the invoice's e-invoice would still miss. */
+  eInvoicingActive?: boolean;
   onDefaultSave?: (values: any, customValues: Record<string, string>) => Promise<{ error?: string; fieldErrors?: any } | undefined>;
   businessId: string;
   invoiceId?: string;
@@ -140,12 +148,6 @@ export function InvoiceForm({
   function duplicateLine(index: number) {
     const currentLine = getValues(`lines.${index}`);
     insert(index + 1, { ...currentLine });
-  }
-  function moveLineUp(index: number) {
-    if (index > 0) move(index, index - 1);
-  }
-  function moveLineDown(index: number) {
-    if (index < fields.length - 1) move(index, index + 1);
   }
 
   const customerId = useWatch({ control, name: "customerId" });
@@ -448,6 +450,12 @@ export function InvoiceForm({
             <FieldError name="subject" message={errors.subject?.message} />
           </FormRevealField>
 
+          <FormRevealField control={control} setValue={setValue} names={["paymentMeansCode"]} label="Payment method" className="self-end">
+            <FormSelect control={control} name="paymentMeansCode" id="paymentMeansCode" ariaLabel="Payment method" options={PAYMENT_METHOD_OPTIONS} />
+          </FormRevealField>
+
+          <EInvoiceDraftHint businessId={businessId} control={control} active={eInvoicingActive} className="md:col-span-3" />
+
           {customFields.length > 0 && (
             <CustomFieldInputs
               definitions={customFields}
@@ -486,8 +494,7 @@ export function InvoiceForm({
           }
           onRemove={remove}
           onDuplicate={duplicateLine}
-          onMoveUp={moveLineUp}
-          onMoveDown={moveLineDown}
+          onMove={move}
           items={itemList}
           onItemSelect={selectItem}
           accounts={salesAccounts}

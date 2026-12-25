@@ -1,6 +1,8 @@
 import "server-only";
 import { getSystemSqlite } from "@/core/db/system";
 import type { LogLevel } from "@/core/logger";
+import type { ListSortDir } from "@/lib/list-query-params";
+import { pushDayRangeConditions, resolvePage, resolveSortSql } from "@/modules/shared/list-query-helpers";
 import { redactLogEntry } from "./describe-log";
 
 export interface LogRow {
@@ -30,11 +32,31 @@ export interface LogFilters {
    * server paths (redactLogEntry), and search never matches the hidden details.
    */
   redacted?: boolean;
-  limit?: number;
+  /** Business days (YYYY-MM-DD), both included. */
+  from?: string;
+  to?: string;
+  sort?: string;
+  dir?: ListSortDir;
+  page?: number;
+  pageSize?: number;
 }
 
-/** Newest first, with the person's and business's names for display and filtering. */
-export function listLogs(filters: LogFilters = {}): LogRow[] {
+/** The error log's filters from its address. */
+export function errorLogFilters(sp: { q: string; user: string; level: string; from: string; to: string; sort: string; dir: ListSortDir; page: number; pageSize: number }): LogFilters {
+  const { q, user, level, ...rest } = sp;
+  return { search: q, userId: user, level: level === "warn" || level === "all" ? level : "error", from: rest.from, to: rest.to, sort: rest.sort, dir: rest.dir, page: rest.page, pageSize: rest.pageSize };
+}
+
+const LOG_SORT_COLUMNS: Record<string, string> = {
+  createdAt: "l.created_at",
+  level: "CASE l.level WHEN 'error' THEN 3 WHEN 'warn' THEN 2 WHEN 'info' THEN 1 ELSE 0 END",
+  userName: "u.name COLLATE NOCASE",
+  userEmail: "u.email COLLATE NOCASE",
+  businessName: "b.name COLLATE NOCASE",
+};
+
+/** One page, newest first, with the person's and business's names for display and filtering. */
+export function listLogs(filters: LogFilters = {}) {
   const where: string[] = [];
   const args: unknown[] = [];
   if (filters.businessId) {
@@ -58,21 +80,25 @@ export function listLogs(filters: LogFilters = {}): LogRow[] {
       args.push(like, like, like, like, like, search, search);
     }
   }
-  const limit = Math.min(Math.max(filters.limit ?? 200, 1), 500);
+  pushDayRangeConditions("l.created_at", filters, where, args);
+  const from = `
+         FROM system_logs l
+         LEFT JOIN "user" u ON u.id = l.user_id
+         LEFT JOIN businesses b ON b.id = l.business_id
+        ${where.length ? `WHERE ${where.join(" AND ")}` : ""}`;
+  const { n } = getSystemSqlite().prepare(`SELECT COUNT(*) AS n ${from}`).get(...args) as { n: number };
+  const { offset, ...pagination } = resolvePage(n, filters);
   const rows = getSystemSqlite()
     .prepare(
       `SELECT l.id, l.level, l.message, l.trace_id AS traceId, l.business_id AS businessId, b.name AS businessName,
               l.user_id AS userId, u.name AS userName, u.email AS userEmail, l.metadata_json AS metadataJson,
               l.created_at AS createdAt
-         FROM system_logs l
-         LEFT JOIN "user" u ON u.id = l.user_id
-         LEFT JOIN businesses b ON b.id = l.business_id
-        ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
-        ORDER BY l.created_at DESC
-        LIMIT ${limit}`,
+         ${from}
+        ORDER BY ${resolveSortSql(filters.sort, filters.dir, LOG_SORT_COLUMNS, "l.created_at DESC, l.rowid DESC")}
+        LIMIT ? OFFSET ?`,
     )
-    .all(...args) as LogRow[];
-  return filters.redacted ? rows.map(redactLogEntry) : rows;
+    .all(...args, pagination.pageSize, offset) as LogRow[];
+  return { ...pagination, rows: filters.redacted ? rows.map(redactLogEntry) : rows };
 }
 
 /** People who appear in the logs (for the person filter), optionally for one business. */

@@ -6,7 +6,7 @@ export type InventoryMovementKey = {
 };
 
 const BACKDATED_INVENTORY_ERROR =
-  "This inventory transaction cannot be backdated because later stock movements already exist for this item and location.";
+  "This inventory transaction cannot be backdated because later stock movements already exist for this item.";
 
 export const EDIT_INVENTORY_CHRONOLOGY_ERROR =
   "This posted inventory transaction cannot be edited because later stock movements depend on its valuation.";

@@ -1,6 +1,7 @@
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessDb } from "@/core/db/business";
 import { randomUUID } from "node:crypto";
+import { recordActivity } from "@/modules/activity-log/activity-log-service";
 
 export * from "./email-template-types";
 import {
@@ -38,7 +39,8 @@ export function getEmailTemplate(businessId: string, userId: string, documentTyp
 export function saveEmailTemplate(
   businessId: string, userId: string,
   documentType: string,
-  input: { subject: string; body: string; name?: string }
+  input: { subject: string; body: string; name?: string },
+  verb: "Updated" | "Reset" = "Updated",
 ): EmailTemplate {
   assertMutationPermission(businessId, userId, "settings", "edit");
   const { sqlite } = getBusinessDb(businessId, userId);
@@ -46,6 +48,13 @@ export function saveEmailTemplate(
   const def = SUPPORTED_TEMPLATE_TYPES.find((t) => t.type === documentType || t.type === documentType.replace(/-/g, "_"));
   const name = input.name || def?.name || documentType;
   const now = new Date().toISOString();
+  const logged = (template: EmailTemplate) => {
+    recordActivity(businessId, {
+      userId, action: "settings_changed", entityType: "email_template", entityId: template.document_type, entityNumber: name,
+      summary: `${verb} the "${name}" email template`, sqlite,
+    });
+    return template;
+  };
 
   if (existing) {
     sqlite.prepare(
@@ -53,7 +62,7 @@ export function saveEmailTemplate(
        SET subject = ?, body = ?, name = ?, updated_at = ?
        WHERE id = ?`
     ).run(input.subject, input.body, name, now, existing.id);
-    return getEmailTemplate(businessId, userId, documentType)!;
+    return logged(getEmailTemplate(businessId, userId, documentType)!);
   } else {
     const id = randomUUID();
     const docType = documentType.replace(/-/g, "_");
@@ -61,7 +70,7 @@ export function saveEmailTemplate(
       `INSERT INTO email_templates (id, document_type, name, subject, body, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)`
     ).run(id, docType, name, input.subject, input.body, now, now);
-    return getEmailTemplate(businessId, userId, documentType)!;
+    return logged(getEmailTemplate(businessId, userId, documentType)!);
   }
 }
 
@@ -79,6 +88,6 @@ export function resetEmailTemplate(businessId: string, userId: string, documentT
     subject: defaults.subject,
     body: defaults.body,
     name: def?.name || documentType,
-  });
+  }, "Reset");
 }
 

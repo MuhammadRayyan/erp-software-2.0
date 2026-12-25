@@ -1,10 +1,10 @@
 "use client";
 
+import { StockDocumentMenuItem } from "@/modules/inventory/stock-document-menu-item";
 import { useCallback } from "react";
-import { FileClock, PackagePlus, Send } from "lucide-react";
+import { FileClock, Send } from "lucide-react";
 import Link from "@/components/ui/link";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
-import { Button } from "@/components/ui/button";
 import { useActionPermission, useApprovalPolicy } from "@/components/permissions-provider";
 import { deleteAction, TradeDocumentViewActions } from "@/components/documents/trade-document-view-actions";
 import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
@@ -24,12 +24,12 @@ import { ConvertOrderDialog } from "@/components/documents/convert-order-dialog"
 import type { AmountBreakdown } from "@/modules/documents/engine/order-invoicing-math";
 
 export function PurchaseOrderViewActions({
-  businessId, orderId, orderNumber, status, closedByHand, inventoryEnabled, hasReceivableItems, emailDefaults, invoicing,
+  businessId, orderId, orderNumber, status, closedByHand, emailDefaults, invoicing,
 }: {
   businessId: string; orderId: string; orderNumber: string; status: PurchaseOrderStatus;
   /** Closed by hand, not by its bills covering it: it can be reopened, or cancelled while nothing is made from it. */
   closedByHand: boolean;
-  inventoryEnabled: boolean; hasReceivableItems: boolean; emailDefaults: DocumentEmailDefaults;
+  emailDefaults: DocumentEmailDefaults;
   /** Shown when the order has exactly one bill; with more, the flow strip lists them. */
   invoicing: {
     currencyCode: string;
@@ -43,11 +43,9 @@ export function PurchaseOrderViewActions({
   const canApprove = useActionPermission("approve");
   const canEdit = useActionPermission("edit");
   const canCreate = useActionPermission("create");
-  const canCreateInventory = useActionPermission("create", "inventory");
   const mustSubmitForApproval = requiresApproval || !canApprove;
   const b = `/b/${businessId}`;
   // Goods can still arrive once the order is billed in full (closed), while some are left to receive.
-  const showReceive = (status === "issued" || status === "closed") && inventoryEnabled && hasReceivableItems && canCreateInventory;
   const billable = (status === "issued" || status === "closed") && canCreate;
   const previewBill = useCallback(
     (choice: Parameters<typeof previewPurchaseOrderBillAction>[2]) => previewPurchaseOrderBillAction(businessId, orderId, choice),
@@ -72,19 +70,20 @@ export function PurchaseOrderViewActions({
       editable={status === "draft" || status === "issued" || status === "closed"}
       emailDefaults={emailDefaults}
       duplicate={() => duplicatePurchaseOrderAction(businessId, orderId)}
-      menuItems={["draft", "pending_approval", "issued", "closed"].includes(status) && canCreate ? (
-        // A supplier's pro forma asking for an advance on this order.
-        <DropdownMenuItem permission="create" asChild>
+      menuItems={<>
+        {(status === "issued" || status === "closed") && <StockDocumentMenuItem kind="goods-receipt" businessId={businessId} source={{ orderId }} />}
+        {/* A supplier's pro forma asking for an advance on this order. */}
+        {["draft", "pending_approval", "issued", "closed"].includes(status) && canCreate && <DropdownMenuItem permission="create" asChild>
           <Link href={`/b/${businessId}/purchases/proformas/new?orderId=${orderId}`}>
             <FileClock className="size-4" /> New supplier pro forma
           </Link>
-        </DropdownMenuItem>
-      ) : undefined}
+        </DropdownMenuItem>}
+      </>}
       close={status === "issued" ? {
-        label: "Close order",
+        label: "Mark as completed",
         description: "Nothing more is expected on this order. Bills and goods received stay.",
         run: () => closePurchaseOrderAction(businessId, orderId),
-        success: "Purchase order closed",
+        success: "Purchase order completed",
       } : undefined}
       reopen={status === "closed" && closedByHand && canEdit ? { run: () => reopenPurchaseOrderAction(businessId, orderId), success: "Purchase order reopened" } : undefined}
       cancel={status === "draft" || status === "issued" || (status === "closed" && closedByHand && !invoicing.hasInvoices) ? {
@@ -111,18 +110,9 @@ export function PurchaseOrderViewActions({
         success: "New order revision created",
       } : undefined}
       makeCurrent={status === "superseded" && canEdit && canApprove ? () => makePurchaseOrderRevisionCurrentAction(businessId, orderId) : undefined}
-      extraButtons={showReceive || billable ? (
-        <>
-          {showReceive && (
-            <Button press permission="create" permissionModule="inventory" asChild variant="secondary">
-              <Link href={`${b}/purchases/goods-receipts/new?orderId=${orderId}`}>
-                <PackagePlus className="size-4" /> Receive goods
-              </Link>
-            </Button>
-          )}
-          {/* An order can be billed in parts while issued and, above its amount, once closed (as in Manager). */}
-          {billable && <ConvertOrderDialog currencyCode={invoicing.currencyCode} minorUnit={invoicing.minorUnit} amountsIncludeTax={invoicing.amountsIncludeTax} amounts={invoicing.amounts} preview={previewBill} create={openBill} submitLabel="Continue" />}
-        </>
+      // An order can be billed in parts while issued and, above its amount, once closed (as in Manager).
+      extraButtons={billable ? (
+        <ConvertOrderDialog currencyCode={invoicing.currencyCode} minorUnit={invoicing.minorUnit} amountsIncludeTax={invoicing.amountsIncludeTax} amounts={invoicing.amounts} preview={previewBill} create={openBill} submitLabel="Continue" />
       ) : undefined}
     />
   );

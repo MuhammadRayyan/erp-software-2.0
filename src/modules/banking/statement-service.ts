@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
 import { mapCsvRows, parseCsv, statementFingerprint, type CsvMapping } from "./csv-import";
 import { bankAccountCurrency } from "./bank-currency";
+import { recordActivity } from "@/modules/activity-log/activity-log-service";
 
 export function importBankStatement(
   businessId: string,
@@ -17,8 +18,8 @@ export function importBankStatement(
   const table = parseCsv(csvText);
   const context = getBusinessDb(businessId, userId);
   const bank = context.sqlite.prepare(`
-    SELECT id, currency_code, is_cash_account, is_active FROM bank_accounts WHERE id = ?
-  `).get(bankAccountId) as { id: string; currency_code: string; is_cash_account: number; is_active: number } | undefined;
+    SELECT id, name, currency_code, is_cash_account, is_active FROM bank_accounts WHERE id = ?
+  `).get(bankAccountId) as { id: string; name: string; currency_code: string; is_cash_account: number; is_active: number } | undefined;
   if (!bank || !bank.is_active) throw new Error("Bank account not found or inactive.");
   if (bank.is_cash_account) throw new Error("Statements can’t be imported into cash accounts.");
   // Statement amounts are in the account's own currency.
@@ -52,6 +53,16 @@ export function importBankStatement(
     context.sqlite.prepare(`
       UPDATE bank_statement_imports SET imported_count = ?, duplicate_count = ? WHERE id = ?
     `).run(importedCount, duplicateCount, importId);
+    recordActivity(businessId, {
+      userId,
+      action: "imported",
+      entityType: "bank_statement",
+      entityId: bankAccountId,
+      entityNumber: bank.name,
+      summary: `Imported statement "${fileName.slice(0, 255)}" into ${bank.name}: ${importedCount} ${importedCount === 1 ? "line" : "lines"}${duplicateCount ? `, ${duplicateCount} already there` : ""}`,
+      details: { importId, importedCount, duplicateCount },
+      sqlite: context.sqlite,
+    });
   }).immediate();
   return { importId, rowCount: mapped.rows.length, importedCount, duplicateCount };
 }

@@ -1,10 +1,7 @@
 "use client";
 
-import { useMemo } from "react";
 import { ShoppingCart } from "lucide-react";
-import { TradeDocumentTable, type TradeDocumentTableConfig } from "@/components/documents/trade-document-table";
-import type { ColumnVisibility } from "@/components/use-column-visibility";
-import type { PurchaseQuoteStatus } from "./purchase-quote-service";
+import { TradeDocumentTable, type TradeDocumentTableConfig, type TradeDocumentTableProps } from "@/components/documents/trade-document-table";
 
 const CONFIG: TradeDocumentTableConfig = {
   kind: "purchase-quote",
@@ -26,52 +23,10 @@ const CONFIG: TradeDocumentTableConfig = {
   lockedStatuses: ["accepted", "rejected", "cancelled", "superseded"],
   rowLinksStatus: "sent",
   rowLinks: [{ label: "Convert to purchase order", icon: ShoppingCart, href: (row) => `/purchases/orders/new?quoteId=${row.id}` }],
-  excludedFromTotal: ["cancelled", "superseded", "rejected"],
   totalLabel: "Total quoted value",
-  countMetric: { label: "Accepted", statuses: ["accepted"], tone: "success" },
+  countMetric: { label: "Accepted", tone: "success" },
 };
 
-export function PurchaseQuoteTable({
-  businessId,
-  quotes,
-  serverSnapshot,
-}: {
-  businessId: string;
-  quotes: {
-    id: string;
-    quote_number: string;
-    revision_number?: number;
-    supplier_id: string;
-    supplier_name: string;
-    date: string;
-    expected_date: string | null;
-    total_minor: number;
-    currency_code: string;
-    currency_minor_unit: number;
-    documentStatus: PurchaseQuoteStatus;
-    projectIds: string[];
-    projectNames: string[];
-  }[];
-  serverSnapshot?: ColumnVisibility;
-}) {
-  const rows = useMemo(
-    () =>
-      quotes.map((quote) => ({
-        id: quote.id,
-        number: quote.quote_number,
-        revisionNumber: quote.revision_number,
-        partyId: quote.supplier_id,
-        partyName: quote.supplier_name,
-        date: quote.date,
-        expectedDate: quote.expected_date,
-        totalMinor: quote.total_minor,
-        currencyCode: quote.currency_code,
-        currencyMinorUnit: quote.currency_minor_unit,
-        status: quote.documentStatus,
-        projectIds: quote.projectIds,
-        projectNames: quote.projectNames,
-      })),
-    [quotes],
-  );
-  return <TradeDocumentTable businessId={businessId} rows={rows} config={CONFIG} serverSnapshot={serverSnapshot} />;
+export function PurchaseQuoteTable(props: TradeDocumentTableProps) {
+  return <TradeDocumentTable config={CONFIG} {...props} />;
 }

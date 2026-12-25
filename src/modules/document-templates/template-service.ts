@@ -5,10 +5,11 @@ import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { createHash, randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { getBusinessDb } from "@/core/db/business";
+import { canPrint } from "./document-capabilities";
 import { TYPE_LABELS } from "./template-labels";
-import { PAGE_MODEL, normalizeTemplateSettings, pageModelOf, presetPage, presetByKey, standardLookFromPage } from "./layout/parts";
+import { PAGE_MODEL, normalizeTemplateSettings, pageModelOf, presetPage, presetByKey } from "./layout/parts";
 import { logger } from "@/core/logger";
-import { PRINT_FIELDS_VERSION, PRINT_OPTIONS, fieldStates, printOptionValue, type PrintOptionChoices } from "./print-fields";
+import { PRINT_FIELDS_VERSION, PRINT_OPTIONS, applyTypeFields, fieldStates, printOptionValue, type PrintOptionChoices } from "./print-fields";
 import { gapLabels, templateGaps, type GapChoices } from "./layout/spacing";
 import {
   applyOverrides,
@@ -42,7 +43,8 @@ import {
  *
  * A document prints with: its recorded template → its type's default → the
  * all-documents default → Standard. Title and labels are per document type
- * inside the template (settingsForDocumentType).
+ * inside the template (settingsForDocumentType), and so are the few fields
+ * with a default of their own on a type (print-fields.ts applyTypeFields).
  */
 
 /** Document types that print with templates. */
@@ -52,13 +54,18 @@ export const TEMPLATE_DOCUMENT_TYPES = [
   "sales-proforma",
   "sales-invoice",
   "sales-credit-note",
+  "sales-receipt",
   "delivery-note",
   "purchase-quote",
   "purchase-order",
   "purchase-proforma",
   "purchase-invoice",
   "debit-note",
+  "supplier-payment",
   "goods-receipt",
+  "payslip",
+  "customer-statement",
+  "supplier-statement",
 ] as const;
 type TemplateDocumentType = (typeof TEMPLATE_DOCUMENT_TYPES)[number];
 
@@ -216,7 +223,9 @@ function defaultTemplateId(sqlite: Database.Database, documentType: string): str
 
 type ChoiceRow = { template_id: string; overrides_json: string | null };
 
+/** A statement of account is not saved, so it has no choices of its own: it prints with its type's default template. */
 function choiceRowOf(sqlite: Database.Database, documentType: string, documentId: string): ChoiceRow | null {
+  if (canPrint(documentType, "statement")) return null;
   const found = sqlite
     .prepare("SELECT template_id, overrides_json FROM document_template_choices WHERE document_type = ? AND document_id = ?")
     .get(documentType, documentId) as ChoiceRow | undefined;
@@ -244,11 +253,7 @@ function resolveTemplateId(sqlite: Database.Database, documentType: string, docu
 
 function settingsOf(sqlite: Database.Database, templateId: string, documentType: string): TemplateSettings {
   const found = row(sqlite, templateId) ?? row(sqlite, BUILTIN_TEMPLATE_ID);
-  const settings = settingsForDocumentType(found ? storedSettings(found) : normalizeTemplateSettings(CURRENT_DEFAULTS), documentType);
-  // Receipts, payments and payslips have no page of their own: they print
-  // with the Standard layout, showing what the template's page shows.
-  if (!isTemplateDocumentType(documentType)) return standardLookFromPage(settings);
-  return settings;
+  return applyTypeFields(settingsForDocumentType(found ? storedSettings(found) : normalizeTemplateSettings(CURRENT_DEFAULTS), documentType), documentType);
 }
 
 /**
@@ -337,7 +342,7 @@ function setChoice(sqlite: Database.Database, documentType: string, documentId: 
     .run(documentType, documentId, templateId, new Date().toISOString());
 }
 
-const DOCUMENT_TABLES: Record<TemplateDocumentType, { table: string; number: string; entity: string }> = {
+const DOCUMENT_TABLES: Partial<Record<TemplateDocumentType, { table: string; number: string; entity: string }>> = {
   "sales-invoice": { table: "sales_invoices", number: "invoice_number", entity: "sales_invoice" },
   "sales-quote": { table: "sales_quotes", number: "quote_number", entity: "sales_quote" },
   "sales-order": { table: "sales_orders", number: "order_number", entity: "sales_order" },
@@ -350,7 +355,17 @@ const DOCUMENT_TABLES: Record<TemplateDocumentType, { table: string; number: str
   "purchase-invoice": { table: "purchase_invoices", number: "internal_number", entity: "purchase_invoice" },
   "debit-note": { table: "debit_notes", number: "debit_note_number", entity: "debit_note" },
   "goods-receipt": { table: "goods_receipts", number: "receipt_number", entity: "goods_receipt" },
+  "sales-receipt": { table: "receipts", number: "receipt_number", entity: "receipt" },
+  "supplier-payment": { table: "supplier_payments", number: "payment_number", entity: "supplier_payment" },
+  payslip: { table: "payslips", number: "payslip_number", entity: "payslip" },
 };
+
+/** Where a saved document lives. Statements are not saved: their look is their default template's. */
+function savedDocument(documentType: TemplateDocumentType) {
+  const target = DOCUMENT_TABLES[documentType];
+  if (!target) throw new Error("A statement prints with its default template. Change it in Settings > PDF templates.");
+  return target;
+}
 
 /**
  * Changes the template of an existing document, posted ones included: a
@@ -363,7 +378,7 @@ export function changeDocumentTemplate(businessId: string, userId: string, docum
   if (!documentModule) throw new Error("This document type has no templates.");
   assertMutationPermission(businessId, userId, documentModule, "edit");
   const { sqlite } = getBusinessDb(businessId, userId);
-  const target = DOCUMENT_TABLES[documentType];
+  const target = savedDocument(documentType);
   const document = sqlite.prepare(`SELECT ${target.number} AS number FROM ${target.table} WHERE id = ?`).get(documentId) as
     | { number: string | null }
     | undefined;
@@ -371,20 +386,16 @@ export function changeDocumentTemplate(businessId: string, userId: string, docum
   const template = row(sqlite, templateId);
   if (!template || !offeredFor(template, documentType)) throw new Error("That template is not available for this document.");
   sqlite.transaction(() => setChoice(sqlite, documentType, documentId, templateId)).immediate();
-  try {
-    recordActivity(businessId, {
-      userId,
-      action: "updated",
-      entityType: target.entity,
-      entityId: documentId,
-      entityNumber: document.number,
-      summary: `PDF template changed to "${template.name}"`,
-      details: { templateId },
-      sqlite,
-    });
-  } catch (error) {
-    logger.error("Document template change activity log entry failed", { error, businessId, userId, metadata: { documentType, documentId, templateId } });
-  }
+  recordActivity(businessId, {
+    userId,
+    action: "updated",
+    entityType: target.entity,
+    entityId: documentId,
+    entityNumber: document.number,
+    summary: `PDF template changed to "${template.name}"`,
+    details: { templateId },
+    sqlite,
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -464,7 +475,7 @@ export function setDocumentFieldOverrides(
   // Print fields switched off for the account: a reset back to the template (null or no choices) is still allowed.
   if (choosing) assertAccountFeature(businessId, userId, "pdf.print_fields");
   const { sqlite } = getBusinessDb(businessId, userId);
-  const target = DOCUMENT_TABLES[documentType];
+  const target = savedDocument(documentType);
   const document = sqlite.prepare(`SELECT ${target.number} AS number FROM ${target.table} WHERE id = ?`).get(documentId) as
     | { number: string | null }
     | undefined;
@@ -512,20 +523,16 @@ export function setDocumentFieldOverrides(
   const changes = describeFieldChoiceChanges(before, after, documentType, { before: optionsBefore, after: optionsAfter }, { before: gapsBefore, after: gapsAfter, labels });
   const hadChoices = [before, optionsBefore, gapsBefore].some((choices) => Object.keys(choices).length > 0);
   if (!changes && !(reset && hadChoices)) return; // saved again unchanged (the base is re-stamped), nothing to record
-  try {
-    recordActivity(businessId, {
-      userId,
-      action: "updated",
-      entityType: target.entity,
-      entityId: documentId,
-      entityNumber: document.number,
-      summary: reset ? "PDF fields reset to template" : `PDF fields changed: ${changes}`,
-      details: { fields: after, ...(Object.keys(optionsAfter).length ? { options: optionsAfter } : {}), ...(Object.keys(gapsAfter).length ? { gaps: gapsAfter } : {}) },
-      sqlite,
-    });
-  } catch (error) {
-    logger.error("Document field overrides activity log entry failed", { error, businessId, userId, metadata: { documentType, documentId } });
-  }
+  recordActivity(businessId, {
+    userId,
+    action: "updated",
+    entityType: target.entity,
+    entityId: documentId,
+    entityNumber: document.number,
+    summary: reset ? "PDF fields reset to template" : `PDF fields changed: ${changes}`,
+    details: { fields: after, ...(Object.keys(optionsAfter).length ? { options: optionsAfter } : {}), ...(Object.keys(gapsAfter).length ? { gaps: gapsAfter } : {}) },
+    sqlite,
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -578,11 +585,7 @@ export function getTemplateDefaults(businessId: string, userId: string): Record<
 
 /** Business activity log entry for a change to a PDF template (never blocks the change). */
 function logTemplate(businessId: string, userId: string, sqlite: Database.Database, action: "created" | "updated" | "deleted", templateId: string, summary: string, details?: Record<string, unknown>) {
-  try {
-    recordActivity(businessId, { userId, action, entityType: "settings", entityId: templateId, summary, details: { area: "pdf-templates", ...details }, sqlite });
-  } catch (error) {
-    logger.error("PDF template activity log entry failed", { error, businessId, userId, metadata: { templateId, action } });
-  }
+  recordActivity(businessId, { userId, action, entityType: "settings", entityId: templateId, summary, details: { area: "pdf-templates", ...details }, sqlite });
 }
 
 /** Sets the default for all documents ("*") or for one type; null removes a type's override. */

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { requireModule } from "@/core/permissions/require-module";
 import { listInventoryItems } from "@/modules/inventory/inventory-item-service";
 import { InventoryItemTable, type InventoryItemRow } from "@/modules/inventory/inventory-item-table";
+import { CsvImportButton } from "@/modules/csv-import/csv-import-button";
 import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 
@@ -28,6 +29,7 @@ export default async function InventoryItemsPage({
       <PageHeader
         title="Inventory items"
       >
+        <CsvImportButton businessId={businessId} type="inventory_items" />
         <Button press permission="create" asChild variant="secondary">
           <Link href={`/b/${businessId}/inventory/adjustments/new`}>
             <ClipboardPlus className="size-4" /> Adjust stock

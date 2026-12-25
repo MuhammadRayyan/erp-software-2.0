@@ -1,10 +1,10 @@
 "use client";
 
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useTransition } from "react";
 import type { SortingState, Updater } from "@tanstack/react-table";
-import { parseAsInteger, parseAsString, parseAsStringEnum, useQueryStates } from "nuqs";
+import { debounce, parseAsInteger, parseAsString, useQueryStates } from "nuqs";
 import {
-  LIST_SORT_DIRS,
+  documentListParsers,
   resolveNextSortFromUpdater,
   sanitizePage,
   sanitizePageSize,
@@ -14,22 +14,11 @@ import {
 import type { PaginationInfo } from "@/components/list-pagination";
 
 const clientListParsers = {
-  q: parseAsString.withDefault(""),
-  status: parseAsString.withDefault(""),
-  from: parseAsString.withDefault(""),
-  to: parseAsString.withDefault(""),
-  customerId: parseAsString.withDefault(""),
-  supplierId: parseAsString.withDefault(""),
-  projectId: parseAsString.withDefault(""),
+  ...documentListParsers,
   accountId: parseAsString.withDefault(""),
   direction: parseAsString.withDefault(""),
-  type: parseAsString.withDefault(""),
   category: parseAsString.withDefault(""),
   module: parseAsString.withDefault(""),
-  invoicing: parseAsString.withDefault(""),
-  sort: parseAsString.withDefault(""),
-  dir: parseAsStringEnum<ListSortDir>([...LIST_SORT_DIRS]).withDefault("desc"),
-  page: parseAsInteger.withDefault(1),
   pageSize: parseAsInteger,
 };
 
@@ -52,15 +41,20 @@ export function useUrlListState(options?: {
   defaultSort?: string;
   defaultDir?: ListSortDir;
   defaultPageSize?: number;
+  /** The server filters, sorts and pages: every change loads the page again (typing waits a moment). */
+  server?: boolean;
 }) {
+  const server = options?.server ?? false;
   const defaultSort = options?.defaultSort ?? "";
   const defaultDir = options?.defaultDir ?? "desc";
   const defaultPageSize = options?.defaultPageSize ?? 50;
 
+  const [, startTransition] = useTransition();
   const [state, setState] = useQueryStates(clientListParsers, {
-    shallow: true,
+    shallow: !server,
     history: "replace",
     scroll: false,
+    ...(server ? { startTransition } : {}),
   });
 
   const activeSort = state.sort || defaultSort;
@@ -75,9 +69,9 @@ export function useUrlListState(options?: {
 
   const setFilter = useCallback(
     (key: ClientListFilterKey, value: string) => {
-      void setState({ [key]: value, page: 1 });
+      void setState({ [key]: value, page: 1 }, server && key === "q" && value ? { limitUrlUpdates: debounce(250) } : undefined);
     },
-    [setState],
+    [server, setState],
   );
 
   const setFilters = useCallback(

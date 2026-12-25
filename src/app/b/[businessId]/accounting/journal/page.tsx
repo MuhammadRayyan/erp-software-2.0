@@ -1,20 +1,27 @@
 import Link from "@/components/ui/link";
-import { BookOpen, Coins, SlidersHorizontal } from "lucide-react";
+import { BookOpen, Coins, Plus, SlidersHorizontal } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
+import { loadDocumentListParams } from "@/lib/list-query-params";
 import { requireModule } from "@/core/permissions/require-module";
-import { listJournalEntries } from "@/modules/accounting/services/journal-query-service";
-import { JournalTable, type JournalEntryRow } from "@/modules/accounting/components/journal-table";
+import { listDocuments } from "@/modules/documents/lists/document-list-sources";
+import { JournalTable } from "@/modules/accounting/components/journal-table";
 import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 
 export const metadata = { title: "Journal" };
 
-export default async function JournalPage({ params }: { params: Promise<{ businessId: string }> }) {
+export default async function JournalPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ businessId: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const { businessId } = await params;
   const { user, access } = await requireModule(businessId, "accounting");
-  const entries = listJournalEntries(businessId, user.id) as unknown as JournalEntryRow[];
+  const list = listDocuments("journal", businessId, user.id, await loadDocumentListParams(searchParams));
   const columnSnapshots = decodeColumnSnapshots(listPreferences(businessId, user.id));
 
   return (
@@ -32,13 +39,18 @@ export default async function JournalPage({ params }: { params: Promise<{ busine
             <Coins className="size-4" /> FX revaluation
           </Link>
         </Button>
+        <Button asChild permission="create">
+          <Link href={`/b/${businessId}/accounting/journal/new`}>
+            <Plus className="size-4" /> New journal entry
+          </Link>
+        </Button>
       </PageHeader>
 
-      {entries.length ? (
+      {list.unfilteredTotal ? (
         <JournalTable
           businessId={businessId}
           currency={access.business.currency}
-          entries={entries}
+          list={list}
           serverSnapshot={columnSnapshots["journal-entries"]}
         />
       ) : (

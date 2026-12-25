@@ -1,6 +1,7 @@
 import type Database from "better-sqlite3";
 import Decimal from "decimal.js";
 import { exemptionReasons, pintVatCategory } from "@/modules/einvoicing/domain/codelists";
+import { documentTypeCode, isExemptOrOutOfScope } from "@/modules/einvoicing/domain/document-type";
 import { storedQuantityToDecimal } from "@/modules/einvoicing/domain/quantity";
 import { parseTransactionFlags, transactionFlagString } from "@/modules/einvoicing/domain/flags";
 import {
@@ -8,11 +9,12 @@ import {
   type CanonicalDocument,
   type CanonicalAllowance, type CanonicalLine, type CanonicalVat,
   type CanonicalVatBreakdown,
-  type DocumentTypeCode,
 } from "@/modules/einvoicing/domain/canonical";
 import { cleanIdentifier, cleanMultilineText, cleanText, truncateText } from "@/modules/einvoicing/domain/text";
 import type { EInvoiceSettings } from "@/modules/einvoicing/settings-service";
 import { printedBankDetails } from "@/modules/document-templates/bank-details";
+import { convertDocumentLinesToBase } from "@/modules/currency/conversion";
+import type { RateSnapshot } from "@/modules/currency/validation";
 import type { VatCategory } from "@/modules/tax/uae-vat-config";
 import { readBuyerParty, readSellerParty } from "./parties";
 
@@ -33,6 +35,8 @@ export type BuildContext = {
   draftNumber: string | null;
   /** Credit notes: e-invoice status of the corrected invoice (null when it has none). */
   precedingEInvoiceStatus: string | null;
+  /** The customer is in the seller's own Tax Group: no e-invoice (MD 269 of 2026). */
+  buyerSameTaxGroup: boolean;
 };
 
 type HeaderRow = {
@@ -42,6 +46,9 @@ type HeaderRow = {
   terms: string | null; einvoice_transaction_flags_json: string | null; draft_number: string | null;
   payment_means_code?: string | null; payment_bank_account_id?: string | null; subject?: string | null;
   einvoice_reason_code?: string | null; reason?: string | null; source_invoice_id?: string | null;
+  base_subtotal_minor: number; base_tax_minor: number; base_total_minor: number; sales_order_id?: string | null;
+  /** Decimals of the document currency (currencies.minor_unit) and the business's base currency. */
+  minor_unit: number | null; base_currency_code: string | null;
 };
 
 type LineRow = {
@@ -51,26 +58,36 @@ type LineRow = {
   document_discount_net_minor: number; document_discount_tax_minor: number; document_discount_gross_minor: number;
   item_id: string | null; item_name: string | null; item_sku: string | null; item_type: string | null; hs_code: string | null; service_accounting_code: string | null;
   unit_code: string | null; unit_name: string | null; unece_code: string | null;
-  vat_category: VatCategory | null; rate_basis_points: number; exemption_reason_code: string | null;
+  vat_category: VatCategory | null; rate_basis_points: number; exemption_reason_code: string | null; is_export: number | null;
 };
 
-const AED_MINOR = 100;
-const amount = (minor: number | Decimal) => new Decimal(minor).div(AED_MINOR).toFixed(2);
+const AED_DECIMALS = 2;
+/** A stored amount (minor units) as a decimal string with the currency's own decimals. */
+const amountOf = (decimals: number) => (minor: number | Decimal) => new Decimal(minor).div(new Decimal(10).pow(decimals)).toFixed(decimals);
+const aed = amountOf(AED_DECIMALS);
 const half = (value: Decimal) => value.toDecimalPlaces(0, Decimal.ROUND_HALF_UP);
+/** BTAE-04 takes at most 6 decimals (ibr-002-ae); the stored rate has up to 12. */
+const RATE_DECIMALS = 6;
 
 function readHeader(sqlite: Database.Database, sourceType: EInvoiceSourceType, sourceId: string): HeaderRow | undefined {
   if (sourceType === "sales_invoice") {
     return sqlite.prepare(`
       SELECT id, invoice_number AS number, customer_id, invoice_date AS issue_date, tax_date, due_date, reference, currency_code,
         exchange_rate_to_base, document_status, subtotal_minor, tax_minor, total_minor, amounts_include_tax, calculation_version,
-        terms, einvoice_transaction_flags_json, payment_means_code, payment_bank_account_id, subject, draft_number
+        terms, einvoice_transaction_flags_json, payment_means_code, payment_bank_account_id, subject, draft_number,
+        base_subtotal_minor, base_tax_minor, base_total_minor, sales_order_id,
+        (SELECT minor_unit FROM currencies WHERE code = sales_invoices.currency_code) AS minor_unit,
+        (SELECT base_currency_code FROM business_currency_settings WHERE id = 'default') AS base_currency_code
       FROM sales_invoices WHERE id = ?
     `).get(sourceId) as HeaderRow | undefined;
   }
   return sqlite.prepare(`
     SELECT id, credit_note_number AS number, customer_id, date AS issue_date, tax_date, NULL AS due_date, reference, currency_code,
       exchange_rate_to_base, document_status, subtotal_minor, tax_minor, total_minor, amounts_include_tax, calculation_version,
-      terms, einvoice_transaction_flags_json, einvoice_reason_code, reason, source_invoice_id, draft_number
+      terms, einvoice_transaction_flags_json, einvoice_reason_code, reason, source_invoice_id, draft_number,
+      base_subtotal_minor, base_tax_minor, base_total_minor,
+      (SELECT minor_unit FROM currencies WHERE code = sales_credit_notes.currency_code) AS minor_unit,
+      (SELECT base_currency_code FROM business_currency_settings WHERE id = 'default') AS base_currency_code
     FROM sales_credit_notes WHERE id = ?
   `).get(sourceId) as HeaderRow | undefined;
 }
@@ -82,7 +99,7 @@ function readLines(sqlite: Database.Database, sourceType: EInvoiceSourceType, so
     SELECT l.id, l.position, l.description, l.quantity_micros, l.unit_price_minor, l.net_amount_minor, l.tax_amount_minor,
       l.gross_amount_minor, l.document_discount_net_minor, l.document_discount_tax_minor, l.document_discount_gross_minor, l.item_id, i.name AS item_name, i.sku AS item_sku, i.item_type, i.hs_code, i.service_accounting_code,
       u.code AS unit_code, u.name AS unit_name, u.unece_code,
-      t.vat_category, t.rate_basis_points, t.exemption_reason_code
+      t.vat_category, t.rate_basis_points, t.exemption_reason_code, t.is_export
     FROM ${table} l
     LEFT JOIN inventory_items i ON i.id = l.item_id
     LEFT JOIN units_of_measure u ON u.id = COALESCE(l.unit_id, (SELECT id FROM units_of_measure WHERE is_default = 1))
@@ -99,7 +116,13 @@ function readLines(sqlite: Database.Database, sourceType: EInvoiceSourceType, so
  * the line's rate and the net price is derived with 12 decimals. Both rules
  * passed the official Schematron in the Phase 0 spike (250 invoices).
  */
-export function linePricing(line: Pick<LineRow, "quantity_micros" | "unit_price_minor" | "net_amount_minor" | "gross_amount_minor" | "rate_basis_points">, amountsIncludeTax: boolean) {
+export function linePricing(
+  line: Pick<LineRow, "quantity_micros" | "unit_price_minor" | "net_amount_minor" | "gross_amount_minor" | "rate_basis_points">,
+  amountsIncludeTax: boolean,
+  /** Decimals of the document currency (2 for AED). */
+  decimals = AED_DECIMALS,
+) {
+  const amount = amountOf(decimals);
   const quantity = new Decimal(line.quantity_micros).div(10_000);
   const listTotal = half(new Decimal(line.unit_price_minor).mul(quantity));
   const undiscounted = amountsIncludeTax ? line.gross_amount_minor : line.net_amount_minor;
@@ -110,26 +133,108 @@ export function linePricing(line: Pick<LineRow, "quantity_micros" | "unit_price_
   let netPrice: string;
   if (!amountsIncludeTax) netPrice = amount(line.unit_price_minor);
   else if (quantity.isZero()) netPrice = "0";
-  else netPrice = new Decimal(line.net_amount_minor).plus(allowanceMinor).div(AED_MINOR).div(quantity).toDecimalPlaces(12, Decimal.ROUND_HALF_UP).toString();
+  else netPrice = new Decimal(line.net_amount_minor).plus(allowanceMinor).div(new Decimal(10).pow(decimals)).div(quantity).toDecimalPlaces(12, Decimal.ROUND_HALF_UP).toString();
   return { netPrice, allowanceMinor: allowanceMinor.toNumber() };
 }
 
 /** IBT-153: the item's name, else the first non-blank line of the description (at most 200 characters). */
-function itemName(line: LineRow) {
+function itemName(line: Pick<LineRow, "description" | "item_name">) {
   const firstLine = (line.description ?? "").split(/\r?\n/).map((part) => cleanText(part)).find(Boolean);
   return truncateText(cleanText(line.item_name) ?? firstLine ?? "", 200);
 }
 
-function vatOf(line: LineRow) {
-  const category = pintVatCategory(line.vat_category);
-  const rated = category === "S" || category === "Z" || category === "AE";
+/**
+ * A seller that is not VAT registered charges no VAT: its lines are out of
+ * scope (O), or exempt where the tax code says so (ibr-122-ae; MoF Guidelines
+ * V2.1 §18.1.1), whatever rate the tax code carries.
+ */
+function vatOf(line: Pick<LineRow, "vat_category" | "rate_basis_points" | "exemption_reason_code">, sellerVatRegistered: boolean) {
+  const own = pintVatCategory(line.vat_category);
+  const category = (sellerVatRegistered || own === "E" ? own : "O") ?? "O";
+  const rated = !isExemptOrOutOfScope(category);
   const exemptionReasonCode = category === "E" ? cleanIdentifier(line.exemption_reason_code) : null;
   return {
-    category: category ?? "O",
+    category,
     rate: rated ? new Decimal(line.rate_basis_points ?? 0).div(100).toFixed(2) : null,
     exemptionReasonCode,
     exemptionReason: exemptionReasonCode ? exemptionReasons.name(exemptionReasonCode) : null,
   } as const;
+}
+
+type LineFactsRow = Pick<LineRow, "description" | "item_id" | "item_name" | "item_sku" | "item_type" | "hs_code" | "service_accounting_code" | "unit_code" | "unit_name" | "unece_code" | "vat_category" | "rate_basis_points" | "exemption_reason_code">;
+
+/** The unit, item and VAT facts of a line: what the readiness rules read (lineIssues). */
+function lineFacts(row: LineFactsRow, sellerVatRegistered: boolean): Pick<CanonicalLine, "unitCode" | "unitLabel" | "item" | "vat"> {
+  const itemType = row.item_id && (row.item_type === "G" || row.item_type === "S" || row.item_type === "B") ? row.item_type : null;
+  return {
+    unitCode: cleanIdentifier(row.unece_code),
+    unitLabel: cleanText(row.unit_code) ?? cleanText(row.unit_name),
+    item: {
+      name: itemName(row),
+      description: cleanMultilineText(row.description) ?? "",
+      sellerItemId: cleanText(row.item_sku),
+      type: itemType,
+      hsCode: itemType === "G" || itemType === "B" ? cleanIdentifier(row.hs_code) : null,
+      serviceAccountingCode: itemType === "S" || itemType === "B" ? cleanIdentifier(row.service_accounting_code) : null,
+      itemId: row.item_id,
+    },
+    vat: vatOf(row, sellerVatRegistered),
+  };
+}
+
+/**
+ * The same facts for the lines of an invoice that is still being typed (not
+ * stored yet), read from the item and tax code each line names. The unit is
+ * the default unit, as for a stored line without one. Used by the draft hint.
+ */
+export function draftLineFacts(
+  sqlite: Database.Database,
+  lines: readonly { itemId?: string | null; taxCodeId?: string | null; description?: string | null }[],
+  sellerVatRegistered: boolean,
+) {
+  const item = sqlite.prepare("SELECT id AS item_id, name AS item_name, sku AS item_sku, item_type, hs_code, service_accounting_code FROM inventory_items WHERE id = ?");
+  const taxCode = sqlite.prepare("SELECT vat_category, rate_basis_points, exemption_reason_code, is_export FROM tax_codes WHERE id = ?");
+  const unit = sqlite.prepare("SELECT code AS unit_code, name AS unit_name, unece_code FROM units_of_measure WHERE is_default = 1").get() as Pick<LineRow, "unit_code" | "unit_name" | "unece_code"> | undefined;
+  return lines.map((line, index) => {
+    const itemRow = line.itemId ? item.get(line.itemId) as Partial<LineFactsRow> | undefined : undefined;
+    const taxRow = line.taxCodeId ? taxCode.get(line.taxCodeId) as (Partial<LineFactsRow> & { is_export: number | null }) | undefined : undefined;
+    const row: LineFactsRow = {
+      description: line.description ?? "", item_id: null, item_name: null, item_sku: null, item_type: null, hs_code: null, service_accounting_code: null,
+      unit_code: unit?.unit_code ?? null, unit_name: unit?.unit_name ?? null, unece_code: unit?.unece_code ?? null,
+      vat_category: null, rate_basis_points: 0, exemption_reason_code: null, ...itemRow, ...taxRow,
+    };
+    return { id: String(index + 1), ...lineFacts(row, sellerVatRegistered), isExport: Boolean(taxRow?.is_export), vatCategory: row.vat_category };
+  });
+}
+
+/**
+ * AED amounts of a foreign-currency document, from the ledger: each line is
+ * converted the way posting converted it (convertDocumentLinesToBase), so the
+ * lines add up to the posted base amounts; any difference left (a document
+ * posted under older rounding) goes to the last line. `discount*` is what the
+ * discount on the total took off the line, converted the same way, because the
+ * e-invoice shows lines before that discount.
+ */
+function aedLineAmounts(header: HeaderRow, rows: LineRow[], decimals: number) {
+  const rate: RateSnapshot = {
+    currencyCode: header.currency_code, currencyMinorUnit: decimals, baseCurrencyCode: "AED", baseMinorUnit: AED_DECIMALS,
+    exchangeRateToBase: header.exchange_rate_to_base, exchangeRateDate: "", exchangeRateSource: "Manual",
+  };
+  const convert = (lines: { netAmountMinor: number; taxAmountMinor: number; grossAmountMinor: number }[]) => convertDocumentLinesToBase(lines, rate).lines;
+  const posted = convert(rows.map((row) => ({ netAmountMinor: row.net_amount_minor, taxAmountMinor: row.tax_amount_minor, grossAmountMinor: row.gross_amount_minor })));
+  const discount = convert(rows.map((row) => ({ netAmountMinor: row.document_discount_net_minor ?? 0, taxAmountMinor: row.document_discount_tax_minor ?? 0, grossAmountMinor: row.document_discount_gross_minor ?? 0 })));
+  const lines = posted.map((line, index) => ({
+    net: line.baseNetAmountMinor + discount[index].baseNetAmountMinor,
+    tax: line.baseTaxAmountMinor + discount[index].baseTaxAmountMinor,
+  }));
+  const last = lines.at(-1);
+  if (last) {
+    const netGap = header.base_subtotal_minor - posted.reduce((sum, line) => sum + line.baseNetAmountMinor, 0);
+    const taxGap = header.base_tax_minor - posted.reduce((sum, line) => sum + line.baseTaxAmountMinor, 0);
+    if (last.net + netGap >= 0) last.net += netGap;
+    if (last.tax + taxGap >= 0) last.tax += taxGap;
+  }
+  return lines;
 }
 
 /**
@@ -144,12 +249,28 @@ export function buildCanonicalDocument(
   const header = readHeader(sqlite, input.sourceType, input.sourceId);
   if (!header) throw new Error("Source document not found.");
   const rows = readLines(sqlite, input.sourceType, input.sourceId);
-  const { vatRegistered, ...seller } = readSellerParty(sqlite, input.settings);
-  const buyerWithReference = readBuyerParty(sqlite, header.customer_id);
+  const taxDate = header.tax_date || header.issue_date;
+  // The seller is VAT registered or not as on the date of the supply: the document's tax date, and for
+  // a credit note that of the invoice it corrects (it adjusts the VAT of that supply, registered or not).
+  const corrected = input.sourceType === "sales_credit_note" && header.source_invoice_id
+    ? sqlite.prepare("SELECT COALESCE(NULLIF(tax_date, ''), invoice_date) AS date FROM sales_invoices WHERE id = ?").get(header.source_invoice_id) as { date: string } | undefined
+    : undefined;
+  const { vatRegistered, ...seller } = readSellerParty(sqlite, input.settings, corrected?.date ?? taxDate);
+  // BTAE-02: the document is an export when one of its lines carries a tax code ticked "Export"
+  // (MoF Guidelines V2.1 §18.2.2: the supply decides, never the buyer's country alone). The flags are
+  // independent indicators, so one export line is enough (§18.3.2).
+  const flags = parseTransactionFlags(header.einvoice_transaction_flags_json);
+  if (rows.some((row) => Boolean(row.is_export))) flags.export = true;
+  const buyerWithReference = readBuyerParty(sqlite, header.customer_id, { export: flags.export });
   if (!buyerWithReference) throw new Error("Customer not found.");
-  const { buyerReference, ...buyer } = buyerWithReference;
+  const { buyerReference, sameTaxGroup, ...buyer } = buyerWithReference;
   const amountsIncludeTax = Boolean(header.amounts_include_tax);
   const isInvoice = input.sourceType === "sales_invoice";
+  const decimals = header.minor_unit ?? AED_DECIMALS;
+  const amount = amountOf(decimals);
+  const foreign = header.currency_code !== "AED";
+  // AED amounts exist only where the books are kept in AED.
+  const booksInAed = (header.base_currency_code ?? "AED") === "AED";
 
   // Lines are emitted before the discount on the total, which becomes one
   // document level allowance per VAT category (IBG-20), so that line nets −
@@ -159,34 +280,27 @@ export function buildCanonicalDocument(
     tax: row.tax_amount_minor + (row.document_discount_tax_minor ?? 0),
     gross: row.gross_amount_minor + (row.document_discount_gross_minor ?? 0),
   });
+  const aedLines = foreign && booksInAed ? aedLineAmounts(header, rows, decimals) : null;
   const lines: CanonicalLine[] = rows.map((row, index) => {
-    const vat = vatOf(row);
+    const facts = lineFacts(row, vatRegistered);
     const before = beforeDiscount(row);
-    const { netPrice, allowanceMinor } = linePricing({ ...row, net_amount_minor: before.net, gross_amount_minor: before.gross }, amountsIncludeTax);
-    const itemType = row.item_id && (row.item_type === "G" || row.item_type === "S" || row.item_type === "B") ? row.item_type : null;
+    const { netPrice, allowanceMinor } = linePricing({ ...row, net_amount_minor: before.net, gross_amount_minor: before.gross }, amountsIncludeTax, decimals);
+    const inAed = aedLines?.[index] ?? (foreign ? { net: 0, tax: 0 } : before);
     return {
       id: String(index + 1),
       sourceLineId: row.id,
       quantity: storedQuantityToDecimal(row.quantity_micros),
-      unitCode: cleanIdentifier(row.unece_code),
-      unitLabel: cleanText(row.unit_code) ?? cleanText(row.unit_name),
+      unitCode: facts.unitCode,
+      unitLabel: facts.unitLabel,
       netAmount: amount(before.net),
       netPrice,
       grossPrice: netPrice,
       baseQuantity: "1",
       allowance: allowanceMinor > 0 ? { amount: amount(allowanceMinor), reasonCode: "95", reason: "Discount" } : null,
-      item: {
-        name: itemName(row),
-        description: cleanMultilineText(row.description) ?? "",
-        sellerItemId: cleanText(row.item_sku),
-        type: itemType,
-        hsCode: itemType === "G" || itemType === "B" ? cleanIdentifier(row.hs_code) : null,
-        serviceAccountingCode: itemType === "S" || itemType === "B" ? cleanIdentifier(row.service_accounting_code) : null,
-        itemId: row.item_id,
-      },
-      vat,
-      lineVatAed: amount(before.tax),
-      lineAmountAed: amount(before.net + before.tax),
+      item: facts.item,
+      vat: facts.vat,
+      lineVatAed: aed(inAed.tax),
+      lineAmountAed: aed(inAed.net + inAed.tax),
     };
   });
 
@@ -225,9 +339,7 @@ export function buildCanonicalDocument(
 
   const netMinor = rows.reduce((sum, row) => sum + row.net_amount_minor, 0);
   const taxMinor = rows.reduce((sum, row) => sum + row.tax_amount_minor, 0);
-  const onlyExemptOrOutOfScope = lines.length > 0 && lines.every((line) => line.vat.category === "E" || line.vat.category === "O");
-  // A tax invoice/credit note may not consist of E/O lines only (ibr-151-ae).
-  const typeCode: DocumentTypeCode = isInvoice ? (onlyExemptOrOutOfScope ? "480" : "380") : (onlyExemptOrOutOfScope ? "81" : "381");
+  const typeCode = documentTypeCode(isInvoice ? "invoice" : "credit_note", lines.map((line) => line.vat.category));
 
   let payment: CanonicalDocument["payment"] = null;
   if (isInvoice) {
@@ -262,6 +374,31 @@ export function buildCanonicalDocument(
     };
   }
 
+  // A later part invoice of a sales order names the posted invoices issued before it for the same
+  // order (MoF Guidelines V2.1 §12.2 note 9 and §17.1: the final invoice references the earlier ones),
+  // except those voided or credited in full.
+  const precedingInvoices = isInvoice && header.sales_order_id
+    ? (sqlite.prepare(`
+        SELECT id, invoice_number AS number, invoice_date AS issueDate FROM sales_invoices
+        WHERE sales_order_id = ? AND id <> ? AND document_status = 'posted'
+          -- An invoice cancelled in full by its credit notes is no longer part of what the order was billed.
+          AND NOT (total_minor > 0 AND total_minor <= COALESCE((SELECT SUM(n.total_minor) FROM sales_credit_notes n WHERE n.source_invoice_id = sales_invoices.id AND n.document_status = 'posted'), 0))
+          AND (invoice_date < ? OR (invoice_date = ? AND COALESCE(posted_at, created_at) < (SELECT COALESCE(posted_at, created_at) FROM sales_invoices WHERE id = ?)))
+        ORDER BY invoice_date, COALESCE(posted_at, created_at), invoice_number
+      `).all(header.sales_order_id, header.id, header.issue_date, header.issue_date, header.id) as { id: string; number: string; issueDate: string }[])
+        .map((row) => ({ id: row.id, number: cleanIdentifier(row.number) ?? "", issueDate: row.issueDate }))
+        .filter((row) => row.number)
+    : [];
+
+  // BTAE-04, IBT-111 and the AED total: the rate rounded to 6 decimals (ibr-002-ae) and the amounts the ledger posted.
+  const fx: CanonicalDocument["fx"] = foreign && booksInAed
+    ? {
+        rate: new Decimal(header.exchange_rate_to_base || "0").toDecimalPlaces(RATE_DECIMALS, Decimal.ROUND_HALF_UP).toString(),
+        taxAmountAed: aed(header.base_tax_minor),
+        totalAmountAed: aed(header.base_total_minor),
+      }
+    : null;
+
   const document: CanonicalDocument = {
     canonicalVersion: CANONICAL_VERSION,
     specificationVersion: input.settings.specificationVersion,
@@ -274,8 +411,12 @@ export function buildCanonicalDocument(
     dueDate: isInvoice ? header.due_date : null,
     currency: header.currency_code,
     taxCurrency: "AED",
-    fx: null,
-    transactionFlags: transactionFlagString(parseTransactionFlags(header.einvoice_transaction_flags_json)),
+    fx,
+    transactionFlags: transactionFlagString(flags),
+    ...(vatRegistered ? {} : { sellerVatRegistered: false }),
+    // IBG-15: where an export is delivered, the customer's address (ibr-152-ae).
+    ...(flags.export ? { delivery: buyer.address } : {}),
+    ...(precedingInvoices.length ? { precedingInvoices } : {}),
     buyerReference,
     orderReference: cleanText(header.reference),
     // IBT-022 (at most one note, ibr-sr-51): the invoice subject, or the credit note's reason text.
@@ -310,14 +451,15 @@ export function buildCanonicalDocument(
       sellerVatRegistered: vatRegistered,
       lineVatCategories: rows.map((row) => row.vat_category),
       documentStatus: header.document_status,
-      taxDate: header.tax_date || header.issue_date,
+      taxDate,
       calculationVersion: header.calculation_version,
       storedTotals: { subtotalMinor: header.subtotal_minor, taxMinor: header.tax_minor, totalMinor: header.total_minor },
-      transactionFlagsJson: header.einvoice_transaction_flags_json,
+      transactionFlagsJson: JSON.stringify(flags),
       draftNumber: cleanIdentifier(header.draft_number),
       precedingEInvoiceStatus: !isInvoice && header.source_invoice_id
         ? (sqlite.prepare("SELECT status FROM einvoice_documents WHERE source_type = 'sales_invoice' AND source_id = ?").get(header.source_invoice_id) as { status: string } | undefined)?.status ?? null
         : null,
+      buyerSameTaxGroup: sameTaxGroup,
     },
   };
 }

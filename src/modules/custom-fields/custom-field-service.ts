@@ -9,17 +9,15 @@ import {
   type CustomFieldDefinitionData,
   type CustomFieldEntityType,
 } from "./custom-field-input";
-import { formatCustomFieldValue } from "./custom-field-display";
+import { formatCustomFieldValue, type CustomFieldColumn } from "./custom-field-display";
 
 function assertCustomFieldWritePermission(businessId: string, userId: string, entityType: CustomFieldEntityType) {
-  assertMutationPermission(
-    businessId,
-    userId,
-    entityType === "supplier" || entityType.startsWith("purchase_") || entityType.startsWith("debit_note")
-      ? "purchases"
-      : "sales",
-    "edit",
-  );
+  const scope = entityType.startsWith("delivery_note")
+    ? "delivery-notes"
+    : entityType.startsWith("goods_receipt")
+      ? "goods-receipts"
+      : /^(supplier|purchase_|debit_note)/.test(entityType) ? "purchases" : "sales";
+  assertMutationPermission(businessId, userId, scope, "edit");
 }
 
 export type CustomFieldDefinitionRow = {
@@ -98,6 +96,13 @@ export function listCustomFieldDefinitions(
   return listDefinitionRows(sqlite, entityType);
 }
 
+/** The columns a record type's list gets: its fields marked "Shows in list". */
+export function listedCustomFields(businessId: string, userId: string, entityType: CustomFieldEntityType): CustomFieldColumn[] {
+  return listCustomFieldDefinitions(businessId, userId, entityType)
+    .filter((definition) => definition.showInList)
+    .map(({ id, name, fieldType, selectOptions }) => ({ id, name, fieldType, selectOptions }));
+}
+
 export function getCustomFieldDefinition(
   businessId: string,
   userId: string,
@@ -149,18 +154,14 @@ export function createCustomFieldDefinition(
       now,
     );
 
-  try {
-    recordActivity(businessId, {
-      userId,
-      action: "created",
-      entityType: "custom_field",
-      entityId: id,
-      summary: `Created custom field "${data.name}" for ${data.entityType}`,
-      details: { name: data.name, entityType: data.entityType, fieldType: data.fieldType },
-    });
-  } catch (logErr) {
-    console.error("Failed to record custom field creation activity:", logErr);
-  }
+  recordActivity(businessId, {
+    userId,
+    action: "created",
+    entityType: "custom_field",
+    entityId: id,
+    summary: `Created custom field "${data.name}" for ${data.entityType}`,
+    details: { name: data.name, entityType: data.entityType, fieldType: data.fieldType },
+  });
 
   return id;
 }
@@ -199,18 +200,14 @@ export function updateCustomFieldDefinition(
       definitionId,
     );
 
-  try {
-    recordActivity(businessId, {
-      userId,
-      action: "updated",
-      entityType: "custom_field",
-      entityId: definitionId,
-      summary: `Updated custom field "${data.name}" for ${data.entityType}`,
-      details: { name: data.name, entityType: data.entityType, fieldType: data.fieldType },
-    });
-  } catch (logErr) {
-    console.error("Failed to record custom field update activity:", logErr);
-  }
+  recordActivity(businessId, {
+    userId,
+    action: "updated",
+    entityType: "custom_field",
+    entityId: definitionId,
+    summary: `Updated custom field "${data.name}" for ${data.entityType}`,
+    details: { name: data.name, entityType: data.entityType, fieldType: data.fieldType },
+  });
 }
 
 // Deleting a definition cascades to its stored values (ON DELETE CASCADE).
@@ -229,18 +226,14 @@ export function deleteCustomFieldDefinition(
     .run(definitionId);
   if (result.changes === 0) throw new Error("Custom field not found.");
 
-  try {
-    recordActivity(businessId, {
-      userId,
-      action: "deleted",
-      entityType: "custom_field",
-      entityId: definitionId,
-      summary: `Deleted custom field ${current ? `"${current.name}"` : definitionId}`,
-      details: current ? { name: current.name, entityType: current.entity_type } : null,
-    });
-  } catch (logErr) {
-    console.error("Failed to record custom field deletion activity:", logErr);
-  }
+  recordActivity(businessId, {
+    userId,
+    action: "deleted",
+    entityType: "custom_field",
+    entityId: definitionId,
+    summary: `Deleted custom field ${current ? `"${current.name}"` : definitionId}`,
+    details: current ? { name: current.name, entityType: current.entity_type } : null,
+  });
 }
 
 // Swap positions with the adjacent definition in the same entity-type group.
@@ -249,7 +242,8 @@ export function moveCustomFieldDefinition(
   businessId: string,
   userId: string,
   definitionId: string,
-  direction: "up" | "down",
+  /** One place up or down, or the place in its group (0 is first). */
+  to: "up" | "down" | number,
 ): void {
   assertMutationPermission(businessId, userId, "settings", "edit");
   const { sqlite } = getBusinessDb(businessId, userId);
@@ -260,9 +254,9 @@ export function moveCustomFieldDefinition(
   const group = listDefinitionRows(sqlite, row.entity_type as CustomFieldEntityType);
   const index = group.findIndex((definition) => definition.id === definitionId);
   if (index === -1) throw new Error("Custom field not found.");
-  const target = direction === "up" ? index - 1 : index + 1;
-  if (target < 0 || target >= group.length) return;
-  [group[index], group[target]] = [group[target], group[index]];
+  const target = to === "up" ? index - 1 : to === "down" ? index + 1 : to;
+  if (!Number.isInteger(target) || target < 0 || target >= group.length) return;
+  group.splice(target, 0, ...group.splice(index, 1));
   sqlite.transaction(() => {
     const update = sqlite.prepare("UPDATE custom_field_definitions SET position = ? WHERE id = ?");
     group.forEach((definition, position) => update.run(position, definition.id));

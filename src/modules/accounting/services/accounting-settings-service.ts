@@ -7,6 +7,7 @@ import {
   invoiceNumberingInputSchema,
   type InvoiceNumberingInput,
 } from "../numbering-input";
+import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { highestIssuedNumber, POSTING_NUMBERED, type PostingNumberedKind } from "./numbering-service";
 
 export const getAccountingSettings = cache((businessId: string, userId: string) => {
@@ -54,6 +55,8 @@ export function updateInvoiceNumbering(
     }
   }
   assertDistinctPrefixes(data);
+  const readSettings = () => sqlite.prepare("SELECT * FROM business_accounting_settings WHERE id = 'default'").get() as Record<string, unknown>;
+  const before = readSettings();
   db
     .update(accountingSettings)
     .set({
@@ -147,6 +150,9 @@ export function updateInvoiceNumbering(
       bankTransferPrefix: data.bankTransferPrefix,
       bankTransferNextNumber: data.bankTransferNextNumber,
       bankTransferPadding: data.bankTransferPadding,
+      manualJournalPrefix: data.manualJournalPrefix,
+      manualJournalNextNumber: data.manualJournalNextNumber,
+      manualJournalPadding: data.manualJournalPadding,
       journalPrefix: data.journalPrefix,
       journalNextNumber: data.journalNextNumber,
       journalPadding: data.journalPadding,
@@ -157,6 +163,13 @@ export function updateInvoiceNumbering(
     })
     .where(eq(accountingSettings.id, "default"))
     .run();
+  const changed = Object.entries(readSettings())
+    .filter(([column, value]) => column !== "updated_at" && before[column] !== value)
+    .map(([column, value]) => [column, { from: before[column], to: value }]);
+  recordActivity(businessId, {
+    userId, action: "settings_changed", entityType: "numbering", entityId: "default",
+    summary: "Updated document numbering", details: { changed: Object.fromEntries(changed) }, sqlite,
+  });
 }
 
 const PREFIX_LABELS: Partial<Record<keyof InvoiceNumberingInput, string>> = {
@@ -180,8 +193,8 @@ const PREFIX_LABELS: Partial<Record<keyof InvoiceNumberingInput, string>> = {
   purchaseProformaDraftPrefix: "Supplier pro forma draft",
   purchaseInvoicePrefix: "Purchase Invoice",
   purchaseInvoiceDraftPrefix: "Purchase Invoice draft",
-  supplierPaymentPrefix: "Supplier Payment",
-  supplierPaymentDraftPrefix: "Supplier Payment draft",
+  supplierPaymentPrefix: "Payment",
+  supplierPaymentDraftPrefix: "Payment draft",
   debitNotePrefix: "Supplier Debit Note",
   debitNoteDraftPrefix: "Supplier Debit Note draft",
   projectPrefix: "Project",
@@ -190,6 +203,7 @@ const PREFIX_LABELS: Partial<Record<keyof InvoiceNumberingInput, string>> = {
   stockAdjustmentPrefix: "Stock Adjustment",
   bankTransactionPrefix: "Bank Transaction",
   bankTransferPrefix: "Bank Transfer",
+  manualJournalPrefix: "Manual Journal Entry",
   journalPrefix: "Journal Entry",
   pdcPrefix: "Post-dated Cheque",
 };

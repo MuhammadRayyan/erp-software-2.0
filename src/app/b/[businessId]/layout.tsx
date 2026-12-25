@@ -14,7 +14,7 @@ import { touchBusiness } from "@/core/businesses/business-service";
 import { recordSuperAdminBusinessVisit } from "@/core/admin/tenant-service";
 import { clientIpFromHeaders } from "@/core/auth/client-ip";
 import { getBusinessAccess } from "@/core/permissions/permissions";
-import { moduleForBusinessPath } from "@/core/permissions/module-access";
+import { moduleForBusinessPath, scopeModules } from "@/core/permissions/module-access";
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { PermissionsProvider } from "@/components/permissions-provider";
 import { PermissionDenied } from "@/components/permission-denied";
@@ -22,7 +22,8 @@ import { OptionalFieldsProvider } from "@/components/ui/reveal-field";
 import { getOptionalFieldsAsTickBoxes } from "@/modules/form-defaults/optional-fields-service";
 import { getUnreadNotificationCount } from "@/modules/notifications/notification-service";
 import { getPendingApprovalCount } from "@/modules/approvals/approval-service";
-import { getHiddenNavPaths } from "@/modules/preferences/nav-customization-service";
+import { countEInvoicesToDo } from "@/modules/einvoicing/einvoice-service";
+import { getNavCustomization } from "@/modules/preferences/nav-customization-service";
 
 export default async function BusinessLayout({ children, params }: { children: React.ReactNode; params: Promise<{ businessId: string }> }) {
   const { businessId } = await params;
@@ -35,8 +36,10 @@ export default async function BusinessLayout({ children, params }: { children: R
   const isSuspendedRoute = pathname.includes(`/b/${businessId}/suspended`);
   const isSuper = Boolean(user.isSuperAdmin);
   const isSuspended = access.business.status === "suspended";
+  // Being restored, or its data file is damaged: closed to the platform admin too.
+  const isClosed = Boolean(access.business.maintenanceReason);
 
-  if (isSuspended && !isSuper) {
+  if (isClosed || (isSuspended && !isSuper)) {
     if (!isSuspendedRoute) {
       redirect(`/b/${businessId}/suspended`);
     }
@@ -53,7 +56,7 @@ export default async function BusinessLayout({ children, params }: { children: R
 
   const requirement = moduleForBusinessPath(pathname);
   
-  if (requirement && !access.modules.includes(requirement.module)) {
+  if (requirement && !scopeModules(requirement.module).some((entry) => access.modules.includes(entry))) {
     redirect(`/b/${businessId}/forbidden?module=${requirement.module}`);
   }
 
@@ -84,7 +87,8 @@ export default async function BusinessLayout({ children, params }: { children: R
 
   const unreadNotificationsCount = getUnreadNotificationCount(businessId, user.id);
   const pendingApprovalsCount = getPendingApprovalCount(businessId, user.id);
-  const hiddenNavPaths = getHiddenNavPaths(businessId, user.id);
+  const navCounts = { "/einvoicing": countEInvoicesToDo(businessId, user.id) };
+  const navCustomization = getNavCustomization(businessId, user.id);
   const cookieStore = await cookies();
   const initialSidebarCollapsed = cookieStore.get("ui-sidebar-collapsed")?.value === "1";
 
@@ -95,7 +99,9 @@ export default async function BusinessLayout({ children, params }: { children: R
       modules={access.modules}
       features={access.features}
       capabilities={access.capabilities}
-      hiddenNavPaths={hiddenNavPaths}
+      hiddenNavPaths={navCustomization.hiddenPaths}
+      navCounts={navCounts}
+      navLayout={navCustomization.groups}
       user={{
         name: user.name,
         email: user.email,

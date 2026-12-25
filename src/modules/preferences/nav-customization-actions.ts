@@ -3,23 +3,23 @@
 import { revalidatePath } from "next/cache";
 import { getCurrentSession } from "@/core/auth/session";
 import { actionErrorMessage, type ActionResult } from "@/lib/action-result";
-import { saveHiddenNavPaths } from "@/modules/preferences/nav-customization-service";
+import type { NavCustomization } from "@/components/app-shell/nav-customization";
+import { saveNavCustomization } from "@/modules/preferences/nav-customization-service";
 
-/** Persist visible/hidden sidebar modules for a business and revalidate the workspace layout. */
+/** Persist a business's sidebar setup (hidden items, order, own groups) and revalidate the workspace layout. */
 export async function saveNavCustomizationAction(
   businessId: string,
-  hiddenPaths: string[],
-): Promise<ActionResult<{ hiddenPaths: string[] }>> {
+  input: NavCustomization,
+): Promise<ActionResult<{ saved: NavCustomization }>> {
   const session = await getCurrentSession();
   if (!session) return { error: "Unauthorized" };
 
   try {
-    const saved = saveHiddenNavPaths(businessId, session.user.id, hiddenPaths);
+    const saved = saveNavCustomization(businessId, session.user.id, input);
     revalidatePath(`/b/${businessId}`, "layout");
-    revalidatePath(`/b/${businessId}/modules`, "page");
     revalidatePath(`/b/${businessId}/settings/customize`, "page");
-    return { hiddenPaths: saved };
+    return { saved };
   } catch (error) {
-    return { error: actionErrorMessage(error, "Failed to save module visibility.") };
+    return { error: actionErrorMessage(error, "The menu could not be saved.") };
   }
 }

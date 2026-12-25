@@ -19,12 +19,15 @@ import { Textarea } from "@/components/ui/textarea";
 import { FormSelect } from "@/components/ui/select";
 import { saveInventoryItemAction } from "./actions";
 import { inventoryItemInputSchema, type InventoryItemInput } from "./inventory-item-input";
+import { useActionPermission } from "@/components/permissions-provider";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
 import { ItemReadinessHints } from "@/modules/einvoicing/ui/readiness-hints";
 
 type AccountOption = { id: string; name: string };
+
+type LocationOption = { id: string; code: string; name: string };
 
 type UnitOption = { id: string; code: string; name: string };
 
@@ -34,7 +37,7 @@ const ITEM_TYPE_OPTIONS = [
   { value: "B", label: "Goods and services" },
 ];
 
-export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAccounts, expenseAccounts, units, initial }: { businessId: string; itemId?: string; salesAccounts: AccountOption[]; assetAccounts: AccountOption[]; expenseAccounts: AccountOption[]; units: UnitOption[]; initial: InventoryItemInput }) {
+export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAccounts, expenseAccounts, units, openingLocations, initial }: { businessId: string; itemId?: string; salesAccounts: AccountOption[]; assetAccounts: AccountOption[]; expenseAccounts: AccountOption[]; units: UnitOption[]; /** The active locations, default first; empty while the business has only one. */ openingLocations?: LocationOption[]; initial: InventoryItemInput }) {
   const [serverError, setServerError] = useState("");
   const form = useForm<InventoryItemInput>({
     resolver: zodResolver(inventoryItemInputSchema),
@@ -48,6 +51,8 @@ export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAcco
   useUnsavedChanges(isDirty && !isSubmitSuccessful);
   // HS code applies to goods, the service accounting code to services; both show for mixed items.
   const itemType = useWatch({ control, name: "itemType" });
+  // Opening stock is posted with the new item; an existing item takes a stock adjustment.
+  const canPost = useActionPermission("post");
   async function save(values: InventoryItemInput) {
     setServerError("");
     const result = await saveInventoryItemAction(businessId, itemId ?? null, values);
@@ -68,6 +73,12 @@ export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAcco
       <FormRevealField control={control} setValue={setValue} names={["purchasePrice"]} label="Purchase price" contentClassName={FIELD_WIDTH.sm}>
         <Input id="purchasePrice" aria-label="Purchase price" inputMode="decimal" {...register("purchasePrice")} {...fieldErrorProps("purchasePrice", errors.purchasePrice)} /><FieldError name="purchasePrice" message={errors.purchasePrice?.message} />
       </FormRevealField>
+      {!itemId && canPost && <FormRevealField control={control} setValue={setValue} names={["openingQuantity", "openingUnitCost", "openingDate", "openingLocationId"]} emptyValues={{ openingDate: initial.openingDate, openingLocationId: initial.openingLocationId }} label="Opening stock" contentClassName="flex flex-wrap gap-5">
+        <div className={cn("space-y-1.5", FIELD_WIDTH.sm)}><Label htmlFor="openingQuantity">Quantity</Label><Input id="openingQuantity" inputMode="decimal" {...register("openingQuantity")} {...fieldErrorProps("openingQuantity", errors.openingQuantity)} /><FieldError name="openingQuantity" message={errors.openingQuantity?.message} /></div>
+        <div className={cn("space-y-1.5", FIELD_WIDTH.sm)}><Label htmlFor="openingUnitCost">Unit cost</Label><Input id="openingUnitCost" inputMode="decimal" {...register("openingUnitCost")} {...fieldErrorProps("openingUnitCost", errors.openingUnitCost)} /><FieldError name="openingUnitCost" message={errors.openingUnitCost?.message} /></div>
+        <div className={cn("space-y-1.5", FIELD_WIDTH.sm)}><Label htmlFor="openingDate">Date</Label><Input id="openingDate" type="date" {...register("openingDate")} {...fieldErrorProps("openingDate", errors.openingDate)} /><FieldError name="openingDate" message={errors.openingDate?.message} /></div>
+        {Boolean(openingLocations?.length) && <div className={cn("space-y-1.5", FIELD_WIDTH.md)}><Label htmlFor="openingLocationId">Location</Label><FormSelect searchable control={control} name="openingLocationId" id="openingLocationId" ariaLabel="Location" options={openingLocations!.map((location) => ({ value: location.id, label: `${location.code} — ${location.name}` }))} /></div>}
+      </FormRevealField>}
       <FormRevealField control={control} setValue={setValue} names={["description"]} label="Description" contentClassName={FIELD_WIDTH.lg}>
         <Textarea id="description" aria-label="Description" rows={3} {...register("description")} {...fieldErrorProps("description", errors.description)} /><FieldError name="description" message={errors.description?.message} />
       </FormRevealField>

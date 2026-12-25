@@ -18,7 +18,6 @@ export function GoodsReceiptViewActions({ businessId, receiptId, number, status 
         deleted: "Draft goods receipt deleted",
         voided: "Goods receipt voided",
         voidDescription: "The receipt stays in history and stock is reversed. This is blocked if the stock has already been consumed.",
-        voidButton: "Void receipt",
       }}
     />
   );

@@ -64,6 +64,7 @@ function WizardProgress({
 export function Wizard({
   steps,
   current,
+  progressLabel,
   title,
   description,
   children,
@@ -79,6 +80,8 @@ export function Wizard({
 }: {
   steps: WizardStep[];
   current: number;
+  /** Names the steps for screen readers ("Setup progress" when left out). */
+  progressLabel?: string;
   title: React.ReactNode;
   description?: React.ReactNode;
   children: React.ReactNode;
@@ -108,7 +111,7 @@ export function Wizard({
   return (
     <section className={cn("rounded-lg border border-border bg-surface-raised shadow-xs", className)}>
       <div className="border-b border-border px-5 py-4 sm:px-6">
-        <WizardProgress steps={steps} current={current} />
+        <WizardProgress steps={steps} current={current} ariaLabel={progressLabel} />
       </div>
       <div className="px-5 py-6 sm:px-6">
         <h2 ref={headingRef} tabIndex={-1} className="text-base font-semibold text-foreground outline-none">

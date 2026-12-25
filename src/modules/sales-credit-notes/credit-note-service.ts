@@ -396,20 +396,16 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
       syncSalesOrderOfInvoice(context.sqlite, data.sourceInvoiceId);
     }
 
-    try {
-      recordActivity(businessId, {
-        userId,
-        action: shouldPost ? "posted" : (noteId ? "updated" : "created"),
-        entityType: "sales_credit_note",
-        entityId: id,
-        entityNumber: number,
-        summary: `${shouldPost ? "Issued" : (noteId ? "Updated" : "Created")} sales credit note ${number}`,
-        details: { creditNoteNumber: number, totalMinor: amounts.totalMinor, currency: rate.currencyCode, customerId: data.customerId, sourceInvoiceId: data.sourceInvoiceId, ...(shouldPost ? { appliedToInvoiceMinor: appliedMinor, unallocatedCreditMinor: excessMinor } : {}) },
-        sqlite: context.sqlite,
-      });
-    } catch (e) {
-      console.error("[ActivityLog] sales_credit_note save failed:", e);
-    }
+    recordActivity(businessId, {
+      userId,
+      action: shouldPost ? "posted" : (noteId ? "updated" : "created"),
+      entityType: "sales_credit_note",
+      entityId: id,
+      entityNumber: number,
+      summary: `${shouldPost ? "Issued" : (noteId ? "Updated" : "Created")} sales credit note ${number}`,
+      details: { creditNoteNumber: number, totalMinor: amounts.totalMinor, currency: rate.currencyCode, customerId: data.customerId, sourceInvoiceId: data.sourceInvoiceId, ...(shouldPost ? { appliedToInvoiceMinor: appliedMinor, unallocatedCreditMinor: excessMinor } : {}) },
+      sqlite: context.sqlite,
+    });
   }).immediate();
   return id;
 }
@@ -485,19 +481,15 @@ export function deleteCreditNote(businessId: string, userId: string, noteId: str
   }).immediate();
   removeStoredFiles(context.paths.attachments, filesToRemove);
 
-  try {
-    recordActivity(businessId, {
-      userId,
-      action: "deleted",
-      entityType: "sales_credit_note",
-      entityId: noteId,
-      entityNumber: note.creditNoteNumber,
-      summary: `Deleted draft sales credit note ${note.creditNoteNumber}`,
-      sqlite: context.sqlite,
-    });
-  } catch (e) {
-    console.error("[ActivityLog] sales_credit_note delete failed:", e);
-  }
+  recordActivity(businessId, {
+    userId,
+    action: "deleted",
+    entityType: "sales_credit_note",
+    entityId: noteId,
+    entityNumber: note.creditNoteNumber,
+    summary: `Deleted draft sales credit note ${note.creditNoteNumber}`,
+    sqlite: context.sqlite,
+  });
 }
 
 export function voidCreditNote(businessId: string, userId: string, noteId: string) {
@@ -519,33 +511,29 @@ export function voidCreditNote(businessId: string, userId: string, noteId: strin
     recordSourceVoided(context.sqlite, { businessId, userId, sourceType: "sales_credit_note", sourceId: noteId });
     syncSalesOrderOfInvoice(context.sqlite, note.sourceInvoiceId);
 
-    try {
+    recordActivity(businessId, {
+      userId,
+      action: "voided",
+      entityType: "sales_credit_note",
+      entityId: noteId,
+      entityNumber: note.creditNoteNumber,
+      summary: `Voided sales credit note ${note.creditNoteNumber}`,
+      details: { creditNoteNumber: note.creditNoteNumber, totalMinor: note.totalMinor, customerId: note.customerId },
+      sqlite: context.sqlite,
+    });
+    // The invoice's own history shows its credit is gone (it may be open again).
+    const invoiceNumber = (context.sqlite.prepare("SELECT invoice_number AS number FROM sales_invoices WHERE id = ?").get(note.sourceInvoiceId) as { number: string } | undefined)?.number;
+    if (invoiceNumber) {
       recordActivity(businessId, {
         userId,
-        action: "voided",
-        entityType: "sales_credit_note",
-        entityId: noteId,
-        entityNumber: note.creditNoteNumber,
-        summary: `Voided sales credit note ${note.creditNoteNumber}`,
-        details: { creditNoteNumber: note.creditNoteNumber, totalMinor: note.totalMinor, customerId: note.customerId },
+        action: "updated",
+        entityType: "sales_invoice",
+        entityId: note.sourceInvoiceId,
+        entityNumber: invoiceNumber,
+        summary: `Credit note ${note.creditNoteNumber} on sales invoice ${invoiceNumber} voided`,
+        details: { creditNoteId: noteId, creditNoteNumber: note.creditNoteNumber },
         sqlite: context.sqlite,
       });
-      // The invoice's own history shows its credit is gone (it may be open again).
-      const invoiceNumber = (context.sqlite.prepare("SELECT invoice_number AS number FROM sales_invoices WHERE id = ?").get(note.sourceInvoiceId) as { number: string } | undefined)?.number;
-      if (invoiceNumber) {
-        recordActivity(businessId, {
-          userId,
-          action: "updated",
-          entityType: "sales_invoice",
-          entityId: note.sourceInvoiceId,
-          entityNumber: invoiceNumber,
-          summary: `Credit note ${note.creditNoteNumber} on sales invoice ${invoiceNumber} voided`,
-          details: { creditNoteId: noteId, creditNoteNumber: note.creditNoteNumber },
-          sqlite: context.sqlite,
-        });
-      }
-    } catch (e) {
-      console.error("[ActivityLog] sales_credit_note void failed:", e);
     }
   }).immediate();
 }
@@ -583,7 +571,8 @@ export function cancelInvoiceWithCreditNote(businessId: string, userId: string, 
     date: today,
     taxDate: today,
     supplyEmirate: invoice.supplyEmirate ?? "",
-    reference: invoice.invoiceNumber,
+    // The customer's own PO number, as on the invoice (the e-invoice sends it as the buyer's order reference); the invoice itself is linked.
+    reference: invoice.reference ?? "",
     reason: `Cancellation of invoice ${invoice.invoiceNumber}${options.reason?.trim() ? `: ${options.reason.trim()}` : ""}`,
     einvoiceReasonCode: "DL8.61.1.A",
     lines: lines.map((line) => ({
@@ -598,6 +587,8 @@ export function cancelInvoiceWithCreditNote(businessId: string, userId: string, 
       projectId: line.projectId ?? "",
     })),
   }, "post");
+  const credited = context.sqlite.prepare("SELECT total_minor AS total FROM sales_credit_notes WHERE id = ?").get(noteId) as { total: number };
+  if (credited.total !== invoice.totalMinor) throw new Error("A tax code on this invoice has changed since it was posted, so a full credit note would not match it. Create a credit note and check its amounts.");
   // The invoice's own history says it was cancelled (the credit note logs its issue on itself).
   const noteNumber = (context.sqlite.prepare("SELECT credit_note_number AS number FROM sales_credit_notes WHERE id = ?").get(noteId) as { number: string } | undefined)?.number ?? "";
   recordActivity(businessId, {

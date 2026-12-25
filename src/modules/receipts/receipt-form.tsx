@@ -4,7 +4,8 @@ import { useMemo } from "react";
 import { SettlementAllocationForm } from "@/components/documents/settlement-allocation-form";
 import { settlementFormInitial, settlementPayloadFields } from "@/components/documents/settlement-form-initial";
 import type { DocumentCurrencyOption, DocumentRateOption } from "@/modules/currency/document-currency-fields";
-import { createReceiptAction } from "./actions";
+import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
+import { createReceiptAction, updateReceiptAction } from "./actions";
 import type { ReceiptInput } from "./receipt-input";
 
 type Option = { id: string; name: string };
@@ -32,6 +33,8 @@ export function ReceiptForm({
   currencies,
   rates,
   initial,
+  editing,
+  formExtras,
 }: {
   businessId: string;
   currency: string;
@@ -41,6 +44,8 @@ export function ReceiptForm({
   currencies: DocumentCurrencyOption[];
   rates: DocumentRateOption[];
   initial: ReceiptInput;
+  editing?: { id: string; posted: boolean; version: string };
+  formExtras?: DocumentFormExtras;
 }) {
   const documents = useMemo(
     () => invoices.map((invoice) => ({ ...invoice, documentNumber: invoice.invoiceNumber, counterpartyId: invoice.customerId })),
@@ -61,13 +66,16 @@ export function ReceiptForm({
       bankAccounts={bankAccounts}
       currencies={currencies}
       rates={rates}
-      cancelHref={`/b/${businessId}/sales/receipts`}
+      cancelHref={`/b/${businessId}/sales/receipts${editing ? `/${editing.id}` : ""}`}
       initial={formInitial}
+      editing={editing}
+      formExtras={formExtras}
       // Only an empty new form keeps a recoverable draft; one opened from an invoice starts fresh.
-      draftStorageKey={initial.customerId || initial.invoiceId ? null : `erp-draft:${businessId}:receipt:new`}
+      draftStorageKey={editing || initial.customerId || initial.invoiceId ? null : `erp-draft:${businessId}:receipt:new`}
       onSubmitAction={async (payload, afterSave = "view") => {
         const { singleDocumentId, ...fields } = settlementPayloadFields(payload);
-        const result = await createReceiptAction(businessId, { ...fields, customerId: payload.counterpartyId, invoiceId: singleDocumentId }, afterSave);
+        const input = { ...fields, customerId: payload.counterpartyId, invoiceId: singleDocumentId };
+        const result = editing ? await updateReceiptAction(businessId, editing.id, { ...input, version: editing.version }) : await createReceiptAction(businessId, input, afterSave);
         return result ?? {};
       }}
     />

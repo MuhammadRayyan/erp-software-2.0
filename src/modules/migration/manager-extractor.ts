@@ -771,7 +771,7 @@ export function extractManagerData(sqliteDb: Database.Database): ManagerExtracte
     const paymentNumber = payNumberFromDoc || `PAY-${String(paySeq++).padStart(5, "0")}`;
     const accountId = extractGuid(isModern ? d["7"] : d["4"]) || undefined;
     let supplierId = extractGuid(isModern ? undefined : d["5"]) || undefined;
-    const description = String((isModern ? d["10"] : d["2"]) || "Supplier Payment").trim();
+    const description = String((isModern ? d["10"] : d["2"]) || "Payment").trim();
 
     const allocations: ManagerExtractedData["payments"][0]["allocations"] = [];
     let totalAmount = 0;

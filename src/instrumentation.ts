@@ -27,11 +27,14 @@ export async function register() {
       Sentry.captureMessage(message, { level: "warning", extra: metadata });
     });
 
+    const { finishInterruptedRestores, startDailyRestorePoints } = await import("@/core/businesses/restore-point-service");
+    finishInterruptedRestores();
     // Durable background jobs (e-invoice submission, retries). Disabled with ERP_BACKGROUND_JOBS=off.
     const { startBackgroundRunner } = await import("@/core/jobs/runner");
     const { registerEInvoiceJobHandlers } = await import("@/modules/einvoicing/outbox/jobs");
     registerEInvoiceJobHandlers();
     startBackgroundRunner();
+    startDailyRestorePoints();
 
     // Loading puppeteer-core blocks the event loop for ~0.5 s. Do it once shortly
     // after startup instead of during the first custom-template PDF request.

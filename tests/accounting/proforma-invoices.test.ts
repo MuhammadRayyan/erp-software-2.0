@@ -32,6 +32,7 @@ const { proformaRequestAmounts } = await import("../../src/modules/proformas/pro
 const { buildDocumentTemplateData } = await import("../../src/modules/document-templates/document-data-extractor");
 const { getBusinessTodayIso } = await import("../../src/core/format");
 const { businessMigrations } = await import("../../src/core/db/business-migrations");
+const { listDocuments } = await import("../../src/modules/documents/lists/document-list-sources");
 
 const seeded = await seedDemoData();
 const b = seeded.business.id;
@@ -128,7 +129,7 @@ test("60%, 40% and 10% pro formas on an order, advances received, then one tax i
   rc.createReceipt(b, u, { customerId, date: today, bankAccountId: bank, amount: "12600" });
   assert.equal(taggedPayments(), 0);
   assert.equal(Object.hasOwn(sP(first).links, "payments"), false, "a pro forma lists no receipts");
-  assert.equal(Object.hasOwn(spf.listSalesProformas(b, u).find((row) => row.id === first)!, "paid_minor"), false);
+  assert.equal(Object.hasOwn(listDocuments("sales-proforma", b, u, {}, { all: true }).rows.find((row) => row.id === first)!, "paid_minor"), false);
   // Advances sit as the customer's credit (Accounts Receivable in credit).
   const ar = (sqlite.prepare(`SELECT COALESCE(SUM(l.debit_minor - l.credit_minor), 0) AS v FROM journal_lines l INNER JOIN accounts a ON a.id = l.account_id
     WHERE l.customer_id = ? AND a.name LIKE '%Receivable%'`).get(customerId) as { v: number }).v;

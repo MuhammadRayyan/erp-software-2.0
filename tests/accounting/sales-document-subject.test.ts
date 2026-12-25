@@ -64,7 +64,7 @@ test("the subject carries from quote to order to invoice, prints under the party
   const receiptId = typeof receipt === "string" ? receipt : receipt.id;
   const receiptPdf = pdf("sales-receipt", receiptId);
   assert.equal(receiptPdf.invoiceTitle, "RECEIPT");
-  assert.match(receiptPdf.lines[0].description, /^Settlement toward Invoice /);
+  assert.match(receiptPdf.lines[0].description, /^Invoice /);
   assert.equal(receiptPdf.lines[0].note, subject);
 });
 

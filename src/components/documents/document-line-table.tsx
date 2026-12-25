@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo, useCallback, useEffect } from "react";
 import { Controller, useWatch, type UseFormRegister, type FieldErrors } from "react-hook-form";
-import { ArrowDown, ArrowUp, Copy, MoreHorizontal, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy, GripVertical, MoreHorizontal, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
@@ -16,6 +16,7 @@ import {
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { formatMoney } from "@/core/format";
+import Decimal from "decimal.js";
 import { currencyDecimalsError, currencyInputStep, itemPriceInput, minorToCurrencyInput } from "@/modules/currency/conversion";
 import { cn } from "@/lib/cn";
 import { lineTaxCodeIds, type DocumentLinePreview, type DocumentLineTaxOption } from "./document-calculations";
@@ -203,6 +204,12 @@ export function resolvePastedTSVRow({
   };
 }
 
+/** Quantity × price of a line without VAT or discount, in minor units (0 while either is not a number). */
+export function plainAmountMinor(quantity: unknown, price: unknown, minorUnit: number): number {
+  const amount = Number(quantity) * Number(price);
+  return Number.isFinite(amount) ? new Decimal(String(quantity || 0)).times(String(price || 0)).times(10 ** minorUnit).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toNumber() : 0;
+}
+
 /** The optional columns the lines need shown: a line discount, a line project, or lines with different tax codes. */
 export function columnsTheLinesNeed(lines: any[] | null | undefined) {
   return {
@@ -311,8 +318,7 @@ export interface DocumentLineTableProps {
   onAppend: (initialValues?: any) => void;
   onRemove: (index: number) => void;
   onDuplicate?: (index: number) => void;
-  onMoveUp?: (index: number) => void;
-  onMoveDown?: (index: number) => void;
+  onMove?: (from: number, to: number) => void;
   onPasteTSV?: (tsvRows: string[][], startRow: number, startColId: string) => void;
 
   // Options
@@ -335,6 +341,13 @@ export interface DocumentLineTableProps {
   previews?: DocumentLinePreview[];
   amountsIncludeTax?: boolean;
   lineCustomFields?: CustomFieldInputDefinition[];
+
+  /**
+   * Documents without VAT and discounts (delivery notes, goods receipts): one
+   * price per line in `field`, and quantity × price as the amount. Their
+   * price columns show only while `shown`.
+   */
+  plainPrice?: { field: "unitPrice" | "unitCost"; label: string; shown: boolean };
 
   // Column toggles (controlled optional)
   showLineNumber?: boolean;
@@ -368,8 +381,7 @@ export function DocumentLineTable({
   onAppend,
   onRemove,
   onDuplicate,
-  onMoveUp,
-  onMoveDown,
+  onMove,
   onPasteTSV,
   items,
   onItemSelect,
@@ -389,6 +401,7 @@ export function DocumentLineTable({
   previews = [],
   amountsIncludeTax = false,
   lineCustomFields = [],
+  plainPrice,
   showLineNumber: controlledShowLineNumber,
   showDescription: controlledShowDescription,
   showDiscounts: controlledShowDiscounts,
@@ -508,6 +521,7 @@ export function DocumentLineTable({
   // Column widths are minimums: nothing is ever clipped. Description (or Item when
   // Description is off) takes the space left over; when the columns don't fit, the
   // grid scrolls sideways. Most columns can be widened by dragging the header edge.
+  const priceField = plainPrice?.field ?? "unitPrice";
   const columns = useMemo((): DocumentGridColumnDef<any>[] => {
     const cols: DocumentGridColumnDef<any>[] = [];
 
@@ -519,9 +533,15 @@ export function DocumentLineTable({
       align: "center",
       isVisible: showLineNumber,
       isEditable: false,
-      renderCell: ({ index }) => (
-        <span className="text-muted-foreground text-xs font-medium py-1.5 block text-center select-none">
-          {index + 1}
+      // The number is the handle the line is dragged by: it turns into a grip under the pointer.
+      renderCell: ({ index, gripProps }) => (
+        <span
+          {...gripProps}
+          title={gripProps ? "Drag to move" : undefined}
+          className={cn("group/grip block py-1.5 text-center text-xs font-medium text-muted-foreground select-none", gripProps && "cursor-grab touch-none")}
+        >
+          <span className={gripProps && "group-hover/grip:hidden"}>{index + 1}</span>
+          {gripProps ? <GripVertical className="mx-auto hidden size-4 group-hover/grip:block" /> : null}
         </span>
       ),
     });
@@ -634,7 +654,8 @@ export function DocumentLineTable({
     // 5. Rate / Unit Price
     cols.push({
       id: "unitPrice",
-      header: "Unit price",
+      header: plainPrice?.label ?? "Unit price",
+      isVisible: plainPrice?.shown ?? true,
       width: 104,
       resizable: true,
       align: "right",
@@ -642,7 +663,7 @@ export function DocumentLineTable({
       renderCell: ({ index, line, errors: rowErrors, handleKeyDown, minorUnit: cellMinorUnit, currencyCode: cellCurrencyCode }) => {
         const lineError = (rowErrors?.lines as any)?.[index];
         // The schema takes up to 4 decimals; the currency decides (AED 2, BHD 3, JPY 0).
-        const priceError: string | undefined = lineError?.unitPrice?.message ?? currencyDecimalsError(line?.unitPrice, cellMinorUnit, cellCurrencyCode) ?? undefined;
+        const priceError: string | undefined = lineError?.[priceField]?.message ?? currencyDecimalsError(line?.[priceField], cellMinorUnit, cellCurrencyCode) ?? undefined;
         return (
           <div className="min-w-0">
             <Input
@@ -656,8 +677,8 @@ export function DocumentLineTable({
               type="number"
               step={currencyInputStep(cellMinorUnit)}
               min="0"
-              aria-label={`Line ${index + 1} unit price`}
-              {...register(`lines.${index}.unitPrice`)}
+              aria-label={`Line ${index + 1} ${(plainPrice?.label ?? "Unit price").toLowerCase()}`}
+              {...register(`lines.${index}.${priceField}`)}
               onKeyDown={(e) => handleKeyDown(e, "unitPrice")}
             />
             {priceError && (
@@ -974,6 +995,7 @@ export function DocumentLineTable({
     cols.push({
       id: "vatAmount",
       header: "VAT",
+      isVisible: !plainPrice,
       width: 88,
       resizable: true,
       align: "right",
@@ -993,21 +1015,25 @@ export function DocumentLineTable({
     // 11. Amount / Total
     cols.push({
       id: "total",
-      header: "Total",
+      header: plainPrice ? "Amount" : "Total",
+      isVisible: plainPrice?.shown ?? true,
       width: 112,
       resizable: true,
       align: "right",
       isEditable: false,
-      renderCell: ({ preview }) => (
+      renderCell: ({ preview, line }) => {
+        const amount = formatMoney(plainPrice ? plainAmountMinor(line?.quantity, line?.[priceField], minorUnit) : (preview?.grossMinor ?? 0), currencyCode, minorUnit);
+        return (
         <div className="text-right pt-1.5 min-w-0">
           <span
             className="money block text-xs font-semibold text-foreground whitespace-nowrap tabular-nums"
-            title={formatMoney(preview?.grossMinor ?? 0, currencyCode, minorUnit)}
+            title={amount}
           >
-            {formatMoney(preview?.grossMinor ?? 0, currencyCode, minorUnit)}
+            {amount}
           </span>
         </div>
-      ),
+        );
+      },
     });
 
     // 12. Actions
@@ -1092,6 +1118,7 @@ export function DocumentLineTable({
   }, [
     showLineNumber,
     items,
+    plainPrice,
     showDescription,
     showDiscounts,
     accountColumnLabel,
@@ -1111,6 +1138,7 @@ export function DocumentLineTable({
     setValue,
     onItemSelect,
     lineCustomFields,
+    priceField,
   ]);
 
   return (
@@ -1143,8 +1171,7 @@ export function DocumentLineTable({
         onAppend={() => onAppend()}
         onRemove={onRemove}
         onDuplicate={onDuplicate}
-        onMoveUp={onMoveUp}
-        onMoveDown={onMoveDown}
+        onMove={onMove}
         onPasteTSV={onPasteTSV ?? defaultPasteTSV}
       />
 

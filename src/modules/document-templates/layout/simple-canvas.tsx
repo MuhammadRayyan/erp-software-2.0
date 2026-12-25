@@ -3,10 +3,12 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { ArrowDown, ArrowUp, Eye, EyeOff, GripVertical, Plus, Trash2 } from "lucide-react";
+import { SmoothOrder } from "@/components/smooth-order";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { useDragReorder } from "@/components/use-drag-reorder";
 import { fontFaceCss } from "./fonts";
-import { SPACE_ABOVE_MAX, layoutCss, renderBlockList, spaceAboveOf, type LayoutContext, type LayoutItem } from "./layout-html";
+import { SPACE_ABOVE_MAX, belongsOn, layoutCss, renderBlockList, spaceAboveOf, type LayoutContext, type LayoutItem } from "./layout-html";
 import { morphInnerHtml } from "./morph-dom";
 import { PageSheet } from "./page-sheet";
 import { PART_LABELS, PART_TYPES, expandItemOnPage, isHidden, isPartType, itemId, itemLabel, pagePlan, partOnPage, type PartType } from "./parts";
@@ -50,7 +52,11 @@ const CANVAS_CSS = `
 .c-item{position:relative;cursor:pointer;outline:1px dashed transparent;outline-offset:3px;border-radius:2px}
 .c-item:hover{outline-color:color-mix(in srgb,var(--primary,#356fd0) 45%,transparent)}
 .c-item.c-selected{outline:2px solid var(--primary,#356fd0)}
-.c-item.c-dragging{opacity:.35}
+[data-reordering]>.c-item{transition:transform 180ms cubic-bezier(0.2,0,0.38,0.9)}
+[data-reordering],[data-reordering] *{cursor:grabbing!important}
+[data-reordering]>.c-item[data-dragging]{transition:none;scale:1.006}
+@media (prefers-reduced-motion:reduce){[data-reordering]>.c-item{transition:none}}
+.c-item[data-dragging]{z-index:4;background:#fff;box-shadow:0 8px 24px rgba(15,23,42,.18);outline:2px solid var(--primary,#356fd0)}
 .c-tools{position:absolute;top:-33px;right:-6px;display:none;align-items:center;gap:1px;background:#fff;border:1px solid #d1d5db;border-radius:6px;padding:2px 4px;z-index:5;font:12px/1 system-ui,-apple-system,"Segoe UI",sans-serif;color:#374151;box-shadow:0 1px 3px rgba(0,0,0,.12);white-space:nowrap}
 .c-item:hover>.c-tools,.c-item.c-selected>.c-tools,.c-item:focus-within>.c-tools{display:flex}
 .c-tools button{display:grid;place-items:center;width:24px;height:24px;border:0;background:none;border-radius:4px;cursor:pointer;color:inherit;padding:0}
@@ -59,7 +65,6 @@ const CANVAS_CSS = `
 .c-tools button:focus-visible{outline:2px solid var(--ring,#4b7fd2);outline-offset:0}
 .c-tools .c-grip{cursor:grab;touch-action:none}
 .c-name{padding:0 6px 0 3px;font-weight:600}
-.c-drop{position:absolute;left:12px;right:12px;height:0;border-top:3px solid var(--primary,#356fd0);border-radius:2px;pointer-events:none;z-index:6}
 .c-item .l-empty{font-family:system-ui,sans-serif}
 .c-item:hover>.c-gap,.c-item.c-selected>.c-gap,.c-gap.c-gap-moving{background:repeating-linear-gradient(-45deg,transparent 0 5px,color-mix(in srgb,var(--primary,#356fd0) 12%,transparent) 5px 10px)}
 .c-gap-handle{position:absolute;left:50%;width:44px;height:8px;margin:-4px 0 0 -22px;padding:0;border:0;border-radius:4px;background:var(--primary,#356fd0);opacity:0;cursor:ns-resize;touch-action:none;z-index:4}
@@ -120,43 +125,15 @@ export function SimpleCanvas({
   const all = content.map((item, index) => ({ item, id: itemId(item, index) }));
   // Where the totals print is decided for the whole page, as in print.
   const plan = pagePlan(content);
-  const visible: Visible[] = all.filter(({ item }) => !isHidden(item));
-  const hidden = all.filter(({ item }) => isHidden(item));
+  const visible: Visible[] = all.filter(({ item }) => !isHidden(item) && belongsOn(item, context));
+  const hidden = all.filter(({ item }) => isHidden(item) && belongsOn(item, context));
 
-  // Dragging an item by its handle: the drop line shows where it lands.
-  const wrap = useRef<HTMLDivElement>(null);
-  const elements = useRef(new Map<string, HTMLDivElement>());
-  const [dragging, setDragging] = useState<string | null>(null);
-  const [drop, setDrop] = useState<{ index: number; top: number } | null>(null);
-
-  function dropAt(clientY: number) {
-    const box = wrap.current?.getBoundingClientRect();
-    if (!box) return null;
-    const rects = visible.map(({ id }) => elements.current.get(id)?.getBoundingClientRect()).filter((rect): rect is DOMRect => Boolean(rect));
-    if (!rects.length) return null;
-    let index = rects.findIndex((rect) => clientY < rect.top + rect.height / 2);
-    if (index === -1) index = rects.length;
-    const top = index < rects.length ? rects[index].top - 6 : rects[rects.length - 1].bottom + 4;
-    return { index, top: top - box.top };
-  }
-
-  function startDrag(event: ReactPointerEvent<HTMLButtonElement>, id: string) {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    event.stopPropagation();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    setDragging(id);
-    onSelect(id);
-    setDrop(dropAt(event.clientY));
-  }
-
-  function moveDrag(event: ReactPointerEvent<HTMLButtonElement>) {
-    if (!dragging) return;
-    // Near the window's edges the page scrolls, so a long page can be crossed.
-    if (event.clientY < 70) window.scrollBy(0, -14);
-    else if (event.clientY > window.innerHeight - 50) window.scrollBy(0, 14);
-    setDrop(dropAt(event.clientY));
-  }
+  // An item is dragged by its handle, like the rows of a list.
+  const page = useRef<HTMLElement | null>(null);
+  const { gripProps } = useDragReorder({
+    container: page,
+    onReorder: (order, id) => onReorder(id, order[order.indexOf(id) + 1] ?? null),
+  });
 
   // Dragging the space above an item: drawn from here while the pointer is down, set once when it is let go.
   const [gapDrag, setGapDrag] = useState<{ id: string; startY: number; start: number; value: number } | null>(null);
@@ -181,23 +158,12 @@ export function SimpleCanvas({
     if (commit && gapDrag.value !== gapDrag.start) onSpaceAbove(gapDrag.id, gapDrag.value);
   }
 
-  function endDrag(event: ReactPointerEvent<HTMLButtonElement>, commit: boolean) {
-    if (!dragging) return;
-    const id = dragging;
-    const target = commit ? dropAt(event.clientY) : null;
-    setDragging(null);
-    setDrop(null);
-    if (!target) return;
-    const from = visible.findIndex((entry) => entry.id === id);
-    if (target.index === from || target.index === from + 1) return;
-    onReorder(id, visible[target.index]?.id ?? null);
-  }
-
-  const page = (
+  const sheet = (
     <>
       <style>{layoutCss(context.settings)}{CANVAS_CSS}</style>
-      <div className="c-wrap" ref={wrap}>
+      <div className="c-wrap" ref={(element) => { page.current = element?.querySelector<HTMLElement>(".l-page") ?? null; }}>
         <PageSheet settings={context.settings} data={context.data} onClick={() => onSelect("page")}>
+          <SmoothOrder container={page} order={visible.map(({ id }) => id).join("|")}>
           {visible.map(({ item, id }, index) => {
             const label = itemLabel(item);
             const part = isPartType(item.type);
@@ -206,12 +172,9 @@ export function SimpleCanvas({
             return (
               <div
                 key={id}
-                ref={(element) => {
-                  if (element) elements.current.set(id, element);
-                  else elements.current.delete(id);
-                }}
+                data-reorder-id={id}
                 data-item={label}
-                className={`c-item${selected === id ? " c-selected" : ""}${dragging === id ? " c-dragging" : ""}`}
+                className={`c-item${selected === id ? " c-selected" : ""}`}
                 onClick={(event) => {
                   event.stopPropagation();
                   onSelect(id);
@@ -223,10 +186,10 @@ export function SimpleCanvas({
                     className="c-grip"
                     aria-label={`Drag ${label}`}
                     title="Drag to move"
-                    onPointerDown={(event) => startDrag(event, id)}
-                    onPointerMove={moveDrag}
-                    onPointerUp={(event) => endDrag(event, true)}
-                    onPointerCancel={(event) => endDrag(event, false)}
+                    onPointerDown={(event) => {
+                      onSelect(id);
+                      gripProps(id).onPointerDown(event);
+                    }}
                     onKeyDown={(event) => {
                       if (event.key === "ArrowUp" || event.key === "ArrowDown") {
                         event.preventDefault();
@@ -280,8 +243,8 @@ export function SimpleCanvas({
               </div>
             );
           })}
+          </SmoothOrder>
         </PageSheet>
-        {drop ? <div className="c-drop" style={{ top: drop.top }} /> : null}
       </div>
     </>
   );
@@ -292,7 +255,7 @@ export function SimpleCanvas({
       {/* Fonts are declared in the document: @font-face inside a shadow root is ignored. */}
       <style>{fontFaceCss(context.settings.fontName)}</style>
       <div ref={host} className="min-h-[1123px]" data-testid="template-page">
-        {shadow ? createPortal(page, shadow) : null}
+        {shadow ? createPortal(sheet, shadow) : null}
       </div>
       <div className="mx-auto flex max-w-[794px] flex-wrap items-center gap-2">
         <DropdownMenu>

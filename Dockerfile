@@ -25,6 +25,9 @@ RUN npm ci --include=dev
 # cached npm ci layer.
 ARG APP_REVISION=development
 ENV APP_REVISION=${APP_REVISION}
+# Quick-deploy images only (quick-image.yml): the pull request checks types.
+ARG ERP_SKIP_TYPECHECK=0
+ENV ERP_SKIP_TYPECHECK=${ERP_SKIP_TYPECHECK}
 COPY . .
 
 ENV NODE_ENV=production

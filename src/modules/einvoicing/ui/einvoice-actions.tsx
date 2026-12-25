@@ -60,7 +60,7 @@ export function EInvoiceActions({
     <div className="flex flex-wrap items-center gap-2">
       {canSubmit && active && documentId && !checkAgainFirst && (status === "Ready" || (status === "Rejected" && rebuildable)) && (
         <Button size="sm" disabled={busy} onClick={() => run("submit", () => submitEInvoiceAction(businessId, documentId))}>
-          <Send className="size-3.5" /> {pending === "submit" ? "Queuing…" : status === "Rejected" ? "Send again" : "Send e-invoice"}
+          <Send className="size-3.5" /> {pending === "submit" ? "Sending…" : status === "Rejected" ? "Send again" : "Send e-invoice"}
         </Button>
       )}
       {canSubmit && active && documentId && status === "Failed" && (

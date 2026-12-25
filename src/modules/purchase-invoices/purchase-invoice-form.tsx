@@ -171,12 +171,6 @@ export function PurchaseInvoiceForm({
     const currentLine = getValues(`lines.${index}`);
     insert(index + 1, { ...currentLine });
   }
-  function moveLineUp(index: number) {
-    if (index > 0) move(index, index - 1);
-  }
-  function moveLineDown(index: number) {
-    if (index < fields.length - 1) move(index, index + 1);
-  }
 
   const supplierId = useWatch({ control, name: "supplierId" });
   const currencyCode = useWatch({ control, name: "currencyCode" }) || currency;
@@ -476,8 +470,7 @@ export function PurchaseInvoiceForm({
           }
           onRemove={remove}
           onDuplicate={duplicateLine}
-          onMoveUp={moveLineUp}
-          onMoveDown={moveLineDown}
+          onMove={move}
           items={itemList}
           onItemSelect={selectItem}
           accounts={expenseAccounts}

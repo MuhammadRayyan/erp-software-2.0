@@ -10,6 +10,13 @@ import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
  */
 export const BANK_AMOUNT_SQL = "COALESCE(jl.currency_amount_minor, jl.debit_minor - jl.credit_minor)";
 
+/**
+ * Leaves out what an edited receipt or payment posted before: the earlier entry
+ * and its reversal share a date and cancel out, so a list of bank movements
+ * shows only what stands now (posting-amendment-service.ts).
+ */
+export const CURRENT_ENTRIES_SQL = "je.source_type NOT GLOB '*_superseded' AND je.source_type NOT GLOB '*_amendment'";
+
 export type BankCurrency = {
   code: string;
   minorUnit: number;

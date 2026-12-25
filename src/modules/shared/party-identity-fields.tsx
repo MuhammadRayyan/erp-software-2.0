@@ -184,8 +184,9 @@ export function PartyEInvoicingFields<T extends FieldValues>({ form: typedForm, 
 }
 
 /**
- * Customer only: the buyer's TIN (UAE customers) and how its e-invoices reach
- * it. The electronic address is derived from these; a Peppol ID entered here
+ * Customer only: the buyer's TIN (UAE customers) or its own tax number (a
+ * customer abroad), and whether it is on the UAE e-invoicing network. The
+ * electronic address is derived from these; a Peppol ID entered here
  * overrides it on the UAE network (a foreign buyer, or another scheme).
  */
 function CustomerTinAndDelivery({ form }: { form: PartyForm }) {
@@ -195,7 +196,7 @@ function CustomerTinAndDelivery({ form }: { form: PartyForm }) {
   const isUae = !countryCode || countryCode === "AE";
   return (
     <>
-      {isUae && (
+      {isUae ? (
         <TextField
           form={form}
           name="tin"
@@ -204,12 +205,14 @@ function CustomerTinAndDelivery({ form }: { form: PartyForm }) {
           maxLength={20}
           info={<InfoTip label="About TIN">Leave empty to use the first 10 digits of the TRN.</InfoTip>}
         />
+      ) : (
+        <TextField form={form} name="tin" label="Tax number" maxLength={30} />
       )}
       <div className="space-y-1.5">
         <div className="flex items-center gap-1.5">
           <Label htmlFor="einvoiceDelivery">E-invoice delivery</Label>
           <InfoTip label="About e-invoice delivery">
-            Deemed supply: VAT is due although nothing was sold, such as gifts, samples or private use of business goods. Off the UAE network, the e-invoice is only reported to the FTA, so send the PDF as well.
+            Not on the network: the e-invoice is only reported to the FTA, so send the PDF as well.
           </InfoTip>
         </div>
         <FormSelect control={form.control} name="einvoiceDelivery" id="einvoiceDelivery" ariaLabel="E-invoice delivery" options={DELIVERY_SELECT_OPTIONS} />

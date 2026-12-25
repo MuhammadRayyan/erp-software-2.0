@@ -65,6 +65,7 @@ const { saveCreditNote } = await import("../../src/modules/sales-credit-notes/cr
 const { saveDebitNote } = await import("../../src/modules/debit-notes/debit-note-service");
 const { getSystemDb } = await import("../../src/core/db/system");
 const { saveExchangeRate } = await import("../../src/modules/currency/exchange-rate");
+const { listDocuments } = await import("../../src/modules/documents/lists/document-list-sources");
 const { users, memberships } = await import("../../src/core/db/system-schema");
 
 const seeded = await seedDemoData();
@@ -498,8 +499,8 @@ function runScenario() {
   step("DN delete draft", () => dn.deleteDeliveryNote(businessId, adminId, dn3));
   step("DN delete missing rejected", () => dn.deleteDeliveryNote(businessId, adminId, dn3));
   step("DN void latest posted", () => dn.voidDeliveryNote(businessId, adminId, dn1));
-  step("DN list", () => dn.listDeliveryNotes(businessId, adminId));
-  step("DN list filtered", () => dn.listDeliveryNotes(businessId, adminId, { customerId, from: D(9), to: D(9) }));
+  step("DN list", () => listDocuments("delivery-note", businessId, adminId).rows);
+  step("DN list filtered", () => listDocuments("delivery-note", businessId, adminId, { from: D(9), to: D(9) }).rows);
   step("GR void latest", () => {
     const latest = sqlite.prepare("SELECT id FROM goods_receipts WHERE reference = 'Manual'").get() as { id: string };
     return gr.voidGoodsReceipt(businessId, adminId, latest.id);
@@ -520,8 +521,8 @@ function runScenario() {
   step("GR get void", () => gr.getGoodsReceipt(businessId, adminId, gr4));
   step("GR get", () => gr.getGoodsReceipt(businessId, adminId, gr1));
   step("GR to input", () => gr.goodsReceiptToInput(gr.getGoodsReceipt(businessId, adminId, gr1)!));
-  step("GR list", () => gr.listGoodsReceipts(businessId, adminId));
-  step("GR list filtered", () => gr.listGoodsReceipts(businessId, adminId, { supplierId, from: D(6), to: D(6) }));
+  step("GR list", () => listDocuments("goods-receipt", businessId, adminId).rows);
+  step("GR list filtered", () => listDocuments("goods-receipt", businessId, adminId, { from: D(6), to: D(6) }).rows);
 
   runSettlementScenario();
   runStatementScenario();

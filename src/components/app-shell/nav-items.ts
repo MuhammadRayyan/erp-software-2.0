@@ -1,4 +1,5 @@
 import {
+  ArrowRightLeft,
   Banknote,
   BookOpenText,
   ContactRound,
@@ -66,7 +67,7 @@ export const primaryNav: { label?: string; items: NavItem[] }[] = [
       { label: "Receipts", path: "/sales/receipts", icon: Receipt, module: "sales" },
       { label: "Sales credit notes", path: "/sales/credit-notes", icon: ReceiptText, module: "sales" },
       { label: "E-invoicing", path: "/einvoicing", icon: FileCode2, module: "einvoicing" },
-      { label: "Delivery notes", path: "/sales/delivery-notes", icon: Truck, module: "inventory" },
+      { label: "Delivery notes", path: "/sales/delivery-notes", icon: Truck, modules: ["sales", "inventory"] },
     ],
   },
   {
@@ -77,15 +78,16 @@ export const primaryNav: { label?: string; items: NavItem[] }[] = [
       { label: "Purchase orders", path: "/purchases/orders", icon: ShoppingCart, module: "purchases" },
       { label: "Supplier pro formas", path: "/purchases/proformas", icon: FileClock, module: "purchases" },
       { label: "Purchase invoices", path: "/purchases/invoices", icon: FileInput, module: "purchases" },
-      { label: "Supplier payments", path: "/purchases/payments", icon: HandCoins, module: "purchases" },
+      { label: "Payments", path: "/purchases/payments", icon: HandCoins, module: "purchases" },
       { label: "Debit notes", path: "/purchases/debit-notes", icon: ReceiptText, module: "purchases" },
-      { label: "Goods receipts", path: "/purchases/goods-receipts", icon: PackageCheck, module: "inventory" },
+      { label: "Goods receipts", path: "/purchases/goods-receipts", icon: PackageCheck, modules: ["purchases", "inventory"] },
     ],
   },
   {
     label: "Accounts",
     items: [
       { label: "Accounts", path: "/banking/accounts", icon: Banknote, module: "banking" },
+      { label: "Money in & out", path: "/banking/transactions", icon: ArrowRightLeft, module: "banking" },
       { label: "Cheques", path: "/banking/pdcs", icon: ReceiptText, module: "banking" },
     ],
   },

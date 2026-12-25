@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
 import { ArrowDown, ArrowUp, EyeOff, Plus, Printer, Trash2, X } from "lucide-react";
@@ -12,6 +12,10 @@ import { DialogContent, DialogDescription, DialogRoot, DialogTitle } from "@/com
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { ListRowActions } from "@/components/list-row-actions";
 import { isRowOpenClick } from "@/components/ui/data-table";
+import { DragGrip } from "@/components/drag-grip";
+import { moveItem } from "@/components/reorder-list-model";
+import { SmoothOrder } from "@/components/smooth-order";
+import { useChosenOrder, useDragReorder } from "@/components/use-drag-reorder";
 import { useActionPermission } from "@/components/permissions-provider";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -46,6 +50,12 @@ const entityTypeLabels: Record<CustomFieldEntityType, string> = {
   purchase_proforma: "Supplier pro formas",
   sales_proforma_line: "Pro forma invoice lines",
   purchase_proforma_line: "Supplier pro forma lines",
+  delivery_note: "Delivery notes",
+  goods_receipt: "Goods receipts",
+  delivery_note_line: "Delivery note lines",
+  goods_receipt_line: "Goods receipt lines",
+  receipt: "Receipts",
+  supplier_payment: "Payments",
 };
 
 const fieldTypeLabels: Record<CustomFieldFieldType, string> = {
@@ -84,11 +94,15 @@ const headerGroups: CustomFieldEntityType[] = [
   "sales_order",
   "sales_proforma",
   "sales_credit_note",
+  "delivery_note",
+  "receipt",
   "purchase_invoice",
   "purchase_quote",
   "purchase_order",
   "purchase_proforma",
   "debit_note",
+  "goods_receipt",
+  "supplier_payment",
 ];
 
 const lineGroups: CustomFieldEntityType[] = [
@@ -97,11 +111,13 @@ const lineGroups: CustomFieldEntityType[] = [
   "sales_order_line",
   "sales_proforma_line",
   "sales_credit_note_line",
+  "delivery_note_line",
   "purchase_invoice_line",
   "purchase_quote_line",
   "purchase_order_line",
   "purchase_proforma_line",
   "debit_note_line",
+  "goods_receipt_line",
 ];
 
 const ENTITY_TYPE_OPTIONS = [
@@ -132,7 +148,6 @@ export function CustomFieldsManager({
   const [errors, setErrors] = useState<Record<string, string[]>>({});
   const [serverError, setServerError] = useState("");
   const [pending, setPending] = useState(false);
-  const [movingId, setMovingId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<CustomFieldDefinitionRow | null>(null);
   const [deletePending, setDeletePending] = useState(false);
 
@@ -173,14 +188,6 @@ export function CustomFieldsManager({
     if (result.error) return setServerError(result.error);
     setEditing(undefined);
     toast.success(editing ? "Custom field updated" : "Custom field created");
-    router.refresh();
-  }
-
-  async function move(definition: CustomFieldDefinitionRow, direction: "up" | "down") {
-    setMovingId(definition.id);
-    const result = await moveCustomFieldAction(businessId, definition.id, direction);
-    setMovingId(null);
-    if (result.error) return toast.error(result.error);
     router.refresh();
   }
 
@@ -240,74 +247,13 @@ export function CustomFieldsManager({
                   </Button>
                 </div>
               ) : (
-                <div className="data-panel overflow-x-auto">
-                  <table className="data-table min-w-table-lg">
-                    <thead>
-                      <tr>
-                        <th>Name</th>
-                        <th>Type</th>
-                        <th>Required</th>
-                        <th>Shows in list</th>
-                        <th>Printed PDF</th>
-                        <th className="w-24"><span className="sr-only">Actions</span></th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {group.map((definition, index) => (
-                        <tr key={definition.id} className={canEdit ? "cursor-pointer" : undefined} onClick={canEdit ? (event) => { if (isRowOpenClick(event)) open(definition); } : undefined}>
-                          <td className="font-medium">
-                            {definition.name}
-                            {definition.fieldType === "select" && definition.selectOptions.length > 0 && (
-                              <span className="block text-xs text-muted-foreground">{definition.selectOptions.join(" · ")}</span>
-                            )}
-                          </td>
-                          <td>{fieldTypeLabels[definition.fieldType]}</td>
-                          <td>
-                            {definition.isRequired
-                              ? <Badge tone="warning">Required</Badge>
-                              : <Badge tone="neutral">Optional</Badge>}
-                          </td>
-                          <td>
-                            {definition.showInList
-                              ? <Badge tone="info">In list</Badge>
-                              : <Badge tone="neutral">Form only</Badge>}
-                          </td>
-                          <td>
-                            {definition.showOnPdf ? (
-                              <Badge tone="success" className="gap-1">
-                                <Printer className="size-3" /> Print on PDF
-                              </Badge>
-                            ) : (
-                              <Badge tone="neutral" className="gap-1">
-                                <EyeOff className="size-3" /> Internal only
-                              </Badge>
-                            )}
-                          </td>
-                          <td className="text-right">
-                            <ListRowActions
-                              name={definition.name}
-                              onEdit={() => open(definition)}
-                              onDelete={() => setDeleting(definition)}
-                              deletePermission="delete"
-                              menu={
-                                canEdit ? (
-                                  <>
-                                    <DropdownMenuItem disabled={index === 0 || movingId === definition.id} onSelect={() => void move(definition, "up")}>
-                                      <ArrowUp className="size-4 text-muted-foreground" /> Move up
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem disabled={index === group.length - 1 || movingId === definition.id} onSelect={() => void move(definition, "down")}>
-                                      <ArrowDown className="size-4 text-muted-foreground" /> Move down
-                                    </DropdownMenuItem>
-                                  </>
-                                ) : null
-                              }
-                            />
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <CustomFieldTable
+                  businessId={businessId}
+                  definitions={group}
+                  canEdit={canEdit}
+                  onOpen={open}
+                  onDelete={setDeleting}
+                />
               )}
             </section>
           );
@@ -387,5 +333,103 @@ export function CustomFieldsManager({
         </DialogContent>
       </DialogRoot>
     </>
+  );
+}
+
+/** The fields of one record type, in the order they show on its form. */
+function CustomFieldTable({ businessId, definitions, canEdit, onOpen, onDelete }: {
+  businessId: string;
+  definitions: CustomFieldDefinitionRow[];
+  canEdit: boolean;
+  onOpen: (definition: CustomFieldDefinitionRow) => void;
+  onDelete: (definition: CustomFieldDefinitionRow) => void;
+}) {
+  const router = useRouter();
+  const rows = useRef<HTMLTableSectionElement>(null);
+  const [moving, setMoving] = useState(false);
+  const { order, choose } = useChosenOrder(definitions.map((definition) => definition.id));
+  const shown = order.map((id) => definitions.find((definition) => definition.id === id)!);
+
+  async function save(next: string[], id: string) {
+    choose(next);
+    setMoving(true);
+    const result = await moveCustomFieldAction(businessId, id, next.indexOf(id)).catch(() => ({ error: "The custom field could not be moved." }));
+    setMoving(false);
+    if (result.error) {
+      choose(null);
+      toast.error(result.error);
+    } else router.refresh();
+  }
+  const { gripProps } = useDragReorder({ container: rows, disabled: moving, onReorder: (next, id) => void save(next, id) });
+  const step = (index: number, by: -1 | 1) => void save(moveItem(order, order[index], index + by), order[index]);
+
+  return (
+    <div className="data-panel overflow-x-auto">
+      <table className="data-table min-w-table-lg">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Type</th>
+            <th>Required</th>
+            <th>Shows in list</th>
+            <th>Printed PDF</th>
+            <th className="w-24"><span className="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody ref={rows}>
+          <SmoothOrder container={rows} order={order.join("|")}>
+          {shown.map((definition, index) => (
+            <tr key={definition.id} data-reorder-id={definition.id} className={canEdit ? "group cursor-pointer" : undefined} onClick={canEdit ? (event) => { if (isRowOpenClick(event)) onOpen(definition); } : undefined}>
+              <td className="font-medium">
+                <span className="flex items-center gap-1.5">
+                  {canEdit && shown.length > 1 ? <DragGrip {...gripProps(definition.id)} className="-ml-1.5" /> : null}
+                  <span>
+                    {definition.name}
+                    {definition.fieldType === "select" && definition.selectOptions.length > 0 && (
+                      <span className="block text-xs text-muted-foreground">{definition.selectOptions.join(" · ")}</span>
+                    )}
+                  </span>
+                </span>
+              </td>
+              <td>{fieldTypeLabels[definition.fieldType]}</td>
+              <td>{definition.isRequired ? <Badge tone="warning">Required</Badge> : <Badge tone="neutral">Optional</Badge>}</td>
+              <td>{definition.showInList ? <Badge tone="info">In list</Badge> : <Badge tone="neutral">Form only</Badge>}</td>
+              <td>
+                {definition.showOnPdf ? (
+                  <Badge tone="success" className="gap-1">
+                    <Printer className="size-3" /> Print on PDF
+                  </Badge>
+                ) : (
+                  <Badge tone="neutral" className="gap-1">
+                    <EyeOff className="size-3" /> Internal only
+                  </Badge>
+                )}
+              </td>
+              <td className="text-right">
+                <ListRowActions
+                  name={definition.name}
+                  onEdit={() => onOpen(definition)}
+                  onDelete={() => onDelete(definition)}
+                  deletePermission="delete"
+                  menu={
+                    canEdit ? (
+                      <>
+                        <DropdownMenuItem disabled={index === 0 || moving} onSelect={() => step(index, -1)}>
+                          <ArrowUp className="size-4 text-muted-foreground" /> Move up
+                        </DropdownMenuItem>
+                        <DropdownMenuItem disabled={index === shown.length - 1 || moving} onSelect={() => step(index, 1)}>
+                          <ArrowDown className="size-4 text-muted-foreground" /> Move down
+                        </DropdownMenuItem>
+                      </>
+                    ) : null
+                  }
+                />
+              </td>
+            </tr>
+          ))}
+          </SmoothOrder>
+        </tbody>
+      </table>
+    </div>
   );
 }

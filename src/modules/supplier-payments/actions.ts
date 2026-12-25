@@ -1,7 +1,7 @@
 "use server";
 
 import { supplierPaymentInputSchema } from "./supplier-payment-input";
-import { createSupplierPayment, voidSupplierPayment, submitOrPostDraftSupplierPayment, deleteDraftSupplierPayment } from "./supplier-payment-service";
+import { createSupplierPayment, updateSupplierPayment, voidSupplierPayment, submitOrPostDraftSupplierPayment, deleteDraftSupplierPayment } from "./supplier-payment-service";
 import type { BatchActionResult } from "@/modules/shared/batch";
 import type { ActionResult } from "@/lib/action-result";
 import {
@@ -9,6 +9,7 @@ import {
   createSettlementDocumentAction,
   deleteDraftSettlementDocumentAction,
   submitOrPostDraftSettlementDocumentAction,
+  updateSettlementDocumentAction,
   voidSettlementDocumentAction,
   type SettlementActionResult,
   type SettlementActionTarget,
@@ -27,11 +28,13 @@ const PAYMENTS = {
   messages: {
     invalidInput: "Check the payment fields.",
     submittedNotice: "Payment submitted for approval",
-    postedNotice: "Supplier payment posted",
-    createFailed: "The supplier payment could not be posted.",
-    voidFailed: "The supplier payment could not be reversed.",
-    submitFailed: "The supplier payment could not be submitted.",
-    deleteFailed: "The draft supplier payment could not be deleted.",
+    postedNotice: "Payment posted",
+    updatedNotice: "Payment updated",
+    updateFailed: "The payment could not be updated.",
+    createFailed: "The payment could not be posted.",
+    voidFailed: "The payment could not be voided.",
+    submitFailed: "The payment could not be submitted.",
+    deleteFailed: "The draft payment could not be deleted.",
   },
 } satisfies SettlementActionTarget;
 
@@ -41,6 +44,10 @@ export async function createSupplierPaymentAction(
   afterSave: "view" | "new" | "stay" = "view",
 ): Promise<SupplierPaymentActionResult> {
   return createSettlementDocumentAction(PAYMENTS, businessId, input, afterSave, (userId, data) => createSupplierPayment(businessId, userId, data));
+}
+
+export async function updateSupplierPaymentAction(businessId: string, paymentId: string, input: unknown): Promise<SupplierPaymentActionResult> {
+  return updateSettlementDocumentAction(PAYMENTS, businessId, paymentId, input, (userId, data) => updateSupplierPayment(businessId, userId, paymentId, data));
 }
 
 export async function voidSupplierPaymentAction(businessId: string, paymentId: string): Promise<ActionResult> {

@@ -383,7 +383,7 @@ export function Combobox({
             <span className={cn(wrapLabel ? "min-w-0 break-words leading-snug" : "truncate", !selectedOption && "text-muted-foreground")}>
               {selectedOption ? selectedOption.label : placeholder}
             </span>
-            <ChevronDown className="size-3.5 shrink-0 text-muted-foreground opacity-75" />
+            <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
           </button>
         </PopoverTrigger>
 

@@ -2,8 +2,13 @@ import { getBusinessDb } from "@/core/db/business";
 import { validIsoDate } from "@/core/dates";
 import { getBaseCurrency } from "@/modules/currency/currency";
 import { getBusinessTodayIso } from "@/core/format";
+import { getPayablesAging, getReceivablesAging, type AgingRow } from "./aging-service";
 
 export type CashFlowHorizon = 30 | 60 | 90;
+
+type ForecastBucket = "Overdue" | "1–7 Days" | "8–30 Days" | "31–60 Days" | "61–90 Days" | "Beyond 90 Days";
+const forecastBucket = (days: number): ForecastBucket =>
+  days < 0 ? "Overdue" : days <= 7 ? "1–7 Days" : days <= 30 ? "8–30 Days" : days <= 60 ? "31–60 Days" : days <= 90 ? "61–90 Days" : "Beyond 90 Days";
 
 type ForecastLiquidAccount = {
   id: string;
@@ -27,7 +32,7 @@ type ForecastInflowItem = {
   baseCarryingMinor: number;
   daysFromAsOf: number;
   isOverdue: boolean;
-  ageBucket: "Overdue" | "1–7 Days" | "8–30 Days" | "31–60 Days" | "61–90 Days" | "Beyond 90 Days";
+  ageBucket: ForecastBucket;
 };
 
 type ForecastOutflowItem = {
@@ -43,7 +48,7 @@ type ForecastOutflowItem = {
   baseCarryingMinor: number;
   daysFromAsOf: number;
   isOverdue: boolean;
-  ageBucket: "Overdue" | "1–7 Days" | "8–30 Days" | "31–60 Days" | "61–90 Days" | "Beyond 90 Days";
+  ageBucket: ForecastBucket;
 };
 
 type ForecastDayLedger = {
@@ -148,142 +153,43 @@ export function getCashFlowForecast(
 
   const startingCashMinor = accounts.reduce((sum, a) => sum + a.balance_minor, 0);
 
-  // 2. Fetch posted open sales invoices (Inflows)
-  const rawInflows = sqlite
-    .prepare(`
-      SELECT 
-        i.id AS document_id,
-        i.invoice_number AS document_number,
-        i.invoice_date,
-        i.due_date,
-        i.customer_id,
-        c.name AS customer_name,
-        i.currency_code,
-        i.total_minor 
-          - COALESCE((SELECT SUM(ra.foreign_amount_allocated) FROM receipt_allocations ra INNER JOIN receipts r ON r.id = ra.receipt_id AND r.document_status = 'posted' WHERE ra.sales_invoice_id = i.id), 0)
-          - COALESCE((SELECT SUM(scna.foreign_amount_allocated) FROM sales_credit_note_allocations scna INNER JOIN sales_credit_notes scn ON scn.id = scna.credit_note_id AND scn.document_status = 'posted' WHERE scna.sales_invoice_id = i.id), 0) AS foreign_open_minor,
-        i.base_total_minor
-          - COALESCE((SELECT SUM(ra.base_carrying_amount_released) FROM receipt_allocations ra INNER JOIN receipts r ON r.id = ra.receipt_id AND r.document_status = 'posted' WHERE ra.sales_invoice_id = i.id), 0)
-          - COALESCE((SELECT SUM(scna.base_carrying_amount_released) FROM sales_credit_note_allocations scna INNER JOIN sales_credit_notes scn ON scn.id = scna.credit_note_id AND scn.document_status = 'posted' WHERE scna.sales_invoice_id = i.id), 0) AS base_carrying_minor
-      FROM sales_invoices i
-      INNER JOIN customers c ON c.id = i.customer_id
-      WHERE i.document_status = 'posted'
-      ORDER BY i.due_date, i.invoice_number
-    `)
-    .all() as Array<{
-    document_id: string;
-    document_number: string;
-    invoice_date: string;
-    due_date: string;
-    customer_id: string;
-    customer_name: string;
-    currency_code: string;
-    foreign_open_minor: number;
-    base_carrying_minor: number;
-  }>;
-
+  // 2. Open invoices and bills, from the aging reports: receipts, payments, credit and debit notes up to the
+  // as-of date are off. From today on, a document dated ahead is money still to come or go, so it counts.
   const asOfTs = Date.parse(`${asOfDate}T00:00:00Z`);
+  const aging = { includeFutureDated: asOfDate >= getBusinessTodayIso() };
+  const openItems = (rows: AgingRow[]) =>
+    rows
+      .filter((row) => row.document_kind === "invoice" && row.foreign_open_minor > 0 && row.base_carrying_minor > 0)
+      .map((row) => {
+        const daysFromAsOf = Math.floor((Date.parse(`${row.due_date}T00:00:00Z`) - asOfTs) / 86_400_000);
+        return {
+          row,
+          item: {
+            documentId: row.document_id,
+            documentNumber: row.document_number,
+            invoiceDate: row.document_date,
+            dueDate: row.due_date,
+            currencyCode: row.currency_code,
+            foreignOpenMinor: row.foreign_open_minor,
+            baseCarryingMinor: row.base_carrying_minor,
+            daysFromAsOf,
+            isOverdue: daysFromAsOf < 0,
+            ageBucket: forecastBucket(daysFromAsOf),
+          },
+        };
+      })
+      .sort((a, b) => a.item.dueDate.localeCompare(b.item.dueDate) || a.item.documentNumber.localeCompare(b.item.documentNumber));
 
-  const inflows: ForecastInflowItem[] = rawInflows
-    .filter((row) => row.foreign_open_minor > 0 && row.base_carrying_minor > 0)
-    .map((row) => {
-      const dueTs = Date.parse(`${row.due_date}T00:00:00Z`);
-      const daysFromAsOf = Math.floor((dueTs - asOfTs) / 86_400_000);
-      const isOverdue = daysFromAsOf < 0;
-      let ageBucket: ForecastInflowItem["ageBucket"];
-      if (isOverdue) ageBucket = "Overdue";
-      else if (daysFromAsOf <= 7) ageBucket = "1–7 Days";
-      else if (daysFromAsOf <= 30) ageBucket = "8–30 Days";
-      else if (daysFromAsOf <= 60) ageBucket = "31–60 Days";
-      else if (daysFromAsOf <= 90) ageBucket = "61–90 Days";
-      else ageBucket = "Beyond 90 Days";
+  const inflows: ForecastInflowItem[] = openItems(getReceivablesAging(businessId, userId, asOfDate, aging).rows)
+    .map(({ row, item }) => ({ ...item, customerId: row.party_id, customerName: row.party_name }));
 
-      return {
-        documentId: row.document_id,
-        documentNumber: row.document_number,
-        customerId: row.customer_id,
-        customerName: row.customer_name,
-        invoiceDate: row.invoice_date,
-        dueDate: row.due_date,
-        currencyCode: row.currency_code,
-        foreignOpenMinor: Number(row.foreign_open_minor),
-        baseCarryingMinor: Number(row.base_carrying_minor),
-        daysFromAsOf,
-        isOverdue,
-        ageBucket,
-      };
-    });
+  const supplierNumbers = new Map(
+    (sqlite.prepare("SELECT id, supplier_invoice_number AS number FROM purchase_invoices").all() as { id: string; number: string }[]).map((bill) => [bill.id, bill.number]),
+  );
+  const outflows: ForecastOutflowItem[] = openItems(getPayablesAging(businessId, userId, asOfDate, aging).rows)
+    .map(({ row, item }) => ({ ...item, supplierId: row.party_id, supplierName: row.party_name, supplierInvoiceNumber: supplierNumbers.get(row.document_id) ?? "" }));
 
-  // 3. Fetch posted open purchase invoices (Outflows)
-  const rawOutflows = sqlite
-    .prepare(`
-      SELECT 
-        pi.id AS document_id,
-        pi.internal_number AS document_number,
-        pi.supplier_invoice_number,
-        pi.invoice_date,
-        pi.due_date,
-        pi.supplier_id,
-        s.name AS supplier_name,
-        pi.currency_code,
-        pi.total_minor - COALESCE((SELECT SUM(spa.foreign_amount_allocated)
-          FROM supplier_payment_allocations spa
-          INNER JOIN supplier_payments sp ON sp.id = spa.payment_id AND sp.document_status = 'posted'
-          WHERE spa.purchase_invoice_id = pi.id), 0) AS foreign_open_minor,
-        pi.base_total_minor - COALESCE((SELECT SUM(spa.base_carrying_amount_released)
-          FROM supplier_payment_allocations spa
-          INNER JOIN supplier_payments sp ON sp.id = spa.payment_id AND sp.document_status = 'posted'
-          WHERE spa.purchase_invoice_id = pi.id), 0) AS base_carrying_minor
-      FROM purchase_invoices pi
-      INNER JOIN suppliers s ON s.id = pi.supplier_id
-      WHERE pi.document_status = 'posted'
-      ORDER BY pi.due_date, pi.internal_number
-    `)
-    .all() as Array<{
-    document_id: string;
-    document_number: string;
-    supplier_invoice_number: string;
-    invoice_date: string;
-    due_date: string;
-    supplier_id: string;
-    supplier_name: string;
-    currency_code: string;
-    foreign_open_minor: number;
-    base_carrying_minor: number;
-  }>;
-
-  const outflows: ForecastOutflowItem[] = rawOutflows
-    .filter((row) => row.foreign_open_minor > 0 && row.base_carrying_minor > 0)
-    .map((row) => {
-      const dueTs = Date.parse(`${row.due_date}T00:00:00Z`);
-      const daysFromAsOf = Math.floor((dueTs - asOfTs) / 86_400_000);
-      const isOverdue = daysFromAsOf < 0;
-      let ageBucket: ForecastOutflowItem["ageBucket"];
-      if (isOverdue) ageBucket = "Overdue";
-      else if (daysFromAsOf <= 7) ageBucket = "1–7 Days";
-      else if (daysFromAsOf <= 30) ageBucket = "8–30 Days";
-      else if (daysFromAsOf <= 60) ageBucket = "31–60 Days";
-      else if (daysFromAsOf <= 90) ageBucket = "61–90 Days";
-      else ageBucket = "Beyond 90 Days";
-
-      return {
-        documentId: row.document_id,
-        documentNumber: row.document_number,
-        supplierInvoiceNumber: row.supplier_invoice_number,
-        supplierId: row.supplier_id,
-        supplierName: row.supplier_name,
-        invoiceDate: row.invoice_date,
-        dueDate: row.due_date,
-        currencyCode: row.currency_code,
-        foreignOpenMinor: Number(row.foreign_open_minor),
-        baseCarryingMinor: Number(row.base_carrying_minor),
-        daysFromAsOf,
-        isOverdue,
-        ageBucket,
-      };
-    });
-
-  // 4. Construct Day-by-Day Timeline Ledger for the horizon
+  // 3. Construct Day-by-Day Timeline Ledger for the horizon
   // Day 0 captures overdue items + items due on asOfDate
   const dailyLedger: ForecastDayLedger[] = [];
   let runningCash = startingCashMinor;

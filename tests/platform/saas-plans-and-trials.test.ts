@@ -62,8 +62,6 @@ const { renderLayoutDocument, STARTING_LAYOUT } = await import("../../src/module
 const { expandPage, presetPage } = await import("../../src/modules/document-templates/layout/parts");
 const { composeHtmlTemplate } = await import("../../src/modules/document-templates/html-templates/render");
 const { documentWatermark } = await import("../../src/modules/document-templates/document-watermark");
-const { ModernDocumentTemplate } = await import("../../src/modules/document-templates/react-pdf/modern-document-template");
-const { ClassicStatementDocument } = await import("../../src/modules/document-templates/react-pdf/statement-template");
 
 const sys = getSystemSqlite();
 
@@ -445,6 +443,7 @@ test("every insert into a capped document table checks the cap first (source sca
     "src/core/versioning/revision-engine.ts#config.lineTable": "revision lines",
     "src/core/versioning/revision-engine.ts#config.headerTable": "revision header; createDocumentRevision's caller is checked below",
     "src/core/db/business-migrations.ts#MIGRATION_TABLE": "migration history",
+    "src/core/db/business-migrations.ts#table": "v84 copies existing rows into the rebuilt tables",
     "src/core/db/migrations/runner.ts#MIGRATION_TABLE": "migration history",
   };
   // Owned by another change in flight; see the report for the call to add.
@@ -514,28 +513,6 @@ test("receipts, supplier payments and refunds check the cap", () => {
 
 // ------------------------------------------------------------------ watermark
 
-/** Every string a react-pdf element tree prints (function components expanded). */
-function printedText(node: unknown, out: string[] = []): string[] {
-  if (node === null || node === undefined || typeof node === "boolean") return out;
-  if (typeof node === "string" || typeof node === "number") {
-    out.push(String(node));
-    return out;
-  }
-  if (Array.isArray(node)) {
-    for (const child of node) printedText(child, out);
-    return out;
-  }
-  const element = node as { type?: unknown; props?: Record<string, unknown> };
-  if (typeof element.type === "function") {
-    try {
-      return printedText((element.type as (props: unknown) => unknown)(element.props ?? {}), out);
-    } catch {
-      return out;
-    }
-  }
-  return printedText(element.props?.children, out);
-}
-
 test("TRIAL watermark on every renderer for trial accounts, absent otherwise", () => {
   const invoiceId = one<{ id: string }>("SELECT id FROM sales_invoices WHERE document_status = 'posted' LIMIT 1").id;
   const draftId = one<{ id: string }>("SELECT id FROM sales_invoices WHERE document_status = 'draft' LIMIT 1").id;
@@ -547,14 +524,9 @@ test("TRIAL watermark on every renderer for trial accounts, absent otherwise", (
     const label = trial ? "trial" : "custom";
     const { data } = Extractor.buildDocumentTemplateData(businessId, owner, "Northstar", "AED", "sales-invoice", invoiceId);
     assert.equal(Boolean(data.trial), trial, `${label}: data flag`);
-    const variant = Extractor.resolveDocumentVariant("sales-invoice", settingsFor("modern"), data);
+    const variant = Extractor.resolveDocumentVariant("sales-invoice", settingsFor("layout"), data);
     const has = (text: string) => /\bTRIAL\b/.test(text);
 
-    // The Standard layout (react-pdf; receipts, payments, payslips).
-    for (const [name, Component] of [["modern", ModernDocumentTemplate]] as const) {
-      const tree = (Component as (p: unknown) => unknown)({ data, settings: settingsFor(name), variant });
-      assert.equal(has(printedText(tree).join(" ")), trial, `${label}: ${name}`);
-    }
     // Pages of blocks and of parts (HTML printed by Chromium).
     const blocks = renderLayoutDocument(STARTING_LAYOUT, { data, variant, settings: settingsFor("layout") });
     assert.equal(blocks.includes("data-watermark") && has(blocks), trial, `${label}: blocks`);
@@ -565,8 +537,10 @@ test("TRIAL watermark on every renderer for trial accounts, absent otherwise", (
     assert.equal(custom.includes("data-watermark") && has(custom), trial, `${label}: custom html`);
     assert.ok(!trial || custom.indexOf("data-watermark") < custom.indexOf("</body>"), "inside the body");
     // Statements.
-    const statement = ClassicStatementDocument({ data: { companyName: "Northstar", statementDate: today, totalOutstanding: ["0"], lines: [], trial: data.trial }, settings: settingsFor("classic") } as never);
-    assert.equal(has(printedText(statement).join(" ")), trial, `${label}: statement`);
+    const customerId = one<{ customer_id: string }>("SELECT customer_id FROM sales_invoices LIMIT 1").customer_id;
+    const statementData = Extractor.buildDocumentTemplateData(businessId, owner, "Northstar", "AED", "customer-statement", customerId).data;
+    const statement = renderLayoutDocument(expandPage(presetPage("two-boxes")), { data: statementData, variant: Extractor.resolveDocumentVariant("customer-statement", settingsFor("layout"), statementData), settings: settingsFor("layout") });
+    assert.equal(statement.includes("data-watermark") && has(statement), trial, `${label}: statement`);
 
     // A draft keeps saying DRAFT, with TRIAL under it on a trial.
     const draft = Extractor.buildDocumentTemplateData(businessId, owner, "Northstar", "AED", "sales-invoice", draftId).data;
@@ -577,7 +551,7 @@ test("TRIAL watermark on every renderer for trial accounts, absent otherwise", (
   assert.equal(documentWatermark("void", undefined, true), "VOID\nTRIAL");
 });
 
-test("trial PDFs render through the real pipeline (React-PDF and the template preview)", async () => {
+test("trial PDFs render through the real pipeline (Chromium)", async () => {
   putOnTrial(dubaiDayOffset(5));
   const invoiceId = one<{ id: string }>("SELECT id FROM sales_invoices WHERE document_status = 'posted' LIMIT 1").id;
   const pdf = await generateDocumentPdf(businessId, owner, "Northstar", "AED", "sales-invoice", invoiceId);

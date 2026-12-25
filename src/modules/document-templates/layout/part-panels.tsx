@@ -14,6 +14,7 @@ import { toast } from "@/lib/toast";
 import { ChoiceCard, ChoiceCardGroup } from "@/components/ui/choice-card";
 import { OptionGroupHeading, PrintFieldChecklist } from "../components/print-field-checklist";
 import { HEX_COLOR, templateSettingsSchema, type TemplateSettings } from "../template-settings";
+import { canPrint } from "../document-capabilities";
 import { TYPE_LABELS } from "../template-labels";
 import { PRINT_FIELDS, PRINT_OPTIONS, fieldForTypes, fieldLabel, fieldStates, printOptionValue, withPrintOption, type FieldState, type PrintField, type PrintGroup, type PrintOptionChoices } from "../print-fields";
 import { SpacingControls, SpacingSlider } from "../components/print-spacing";
@@ -410,7 +411,10 @@ export function ItemPanel({
   if (isPartType(item.type)) {
     const type: PartType = item.type;
     const props = partProps(type, item.props) as unknown as Props;
-    const fields = PART_FIELDS[type];
+    // A statement's table has its own columns: only the transaction's name can be changed.
+    const fields = canPrint(documentType, "statement") && type === "LinesPart"
+      ? PART_FIELDS[type].filter((field) => field.kind !== "setting" || field.key === "customDescriptionLabel").map((field) => (field.kind === "setting" ? { ...field, label: "Transaction" } : field))
+      : PART_FIELDS[type];
     const zone = isZonePart(type) ? { page, item, id: itemKey, onPage } : undefined;
     return (
       <div className="space-y-4">

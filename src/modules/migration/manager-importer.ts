@@ -293,6 +293,7 @@ type BusinessTaxCodeRow = {
   vat_category: string | null;
   is_recoverable: number;
   is_active: number;
+  is_export: number;
 };
 
 /** Picks the business tax code for a Manager rate: 5% -> standard, 0% -> zero-rated (sales) / out-of-scope. */
@@ -317,6 +318,8 @@ function pickBusinessTaxCode(
       && categoryRank(code.vat_category) < 99)
     .sort((a, b) =>
       categoryRank(a.vat_category) - categoryRank(b.vat_category)
+      // Manager does not say which zero-rated sales are exports.
+      || a.is_export - b.is_export
       || (direction === "purchases" ? b.is_recoverable - a.is_recoverable : 0)
       || Number(a.direction === "both") - Number(b.direction === "both")
       || a.id.localeCompare(b.id));
@@ -768,7 +771,7 @@ export function importManagerBackupToNewBusiness(
       });
 
       const businessTaxCodes = sqlite
-        .prepare("SELECT id, rate_basis_points, direction, vat_category, is_recoverable, is_active FROM tax_codes")
+        .prepare("SELECT id, rate_basis_points, direction, vat_category, is_recoverable, is_active, is_export FROM tax_codes")
         .all() as BusinessTaxCodeRow[];
       const requireTaxCode = (direction: "sales" | "purchases", rateBasisPoints: number, preferNoVat = false) => {
         const code = pickBusinessTaxCode(businessTaxCodes, direction, rateBasisPoints, preferNoVat);
@@ -1310,7 +1313,7 @@ export function importManagerBackupToNewBusiness(
           p.id, pNum, targetSuppId, pDate, targetBankId,
           amountMinor, ledgerCurrency, pDate,
           amountMinor, amountMinor,
-          p.description || "Supplier Payment", postable ? "posted" : "draft",
+          p.description || "Payment", postable ? "posted" : "draft",
           userId, now, postable ? pDate : null,
         );
 

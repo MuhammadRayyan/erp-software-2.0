@@ -15,6 +15,7 @@ import {
 } from "./business-profile-input";
 import { normalizeTrnInput, validateUaeTrn } from "@/modules/tax/trn-validation";
 import { emirateLabels, type Emirate } from "@/modules/tax/uae-vat-config";
+import { checkEInvoicesAgain } from "@/modules/einvoicing/outbox/refresh";
 
 const EMIRATE_TITLE_TO_SLUG: Record<string, Emirate> = Object.fromEntries(
   Object.entries(emirateLabels).map(([slug, label]) => [label.toLowerCase(), slug as Emirate]),
@@ -57,7 +58,6 @@ export type ResolvedBusinessProfile = {
   molEstablishmentId: string;
   wpsBankRoutingCode: string;
   dateFormat: "DD/MM/YYYY" | "YYYY-MM-DD" | "MM/DD/YYYY" | "DD MMM YYYY";
-  timeFormat: "12h" | "24h";
   financialYearStartMonth: number;
   baseCurrency: string;
   createdAt: string;
@@ -101,8 +101,7 @@ export const getBusinessProfile = cache((businessId: string, userId: string): Re
       logoUrl: "",
       molEstablishmentId: "",
       wpsBankRoutingCode: "",
-      dateFormat: "DD/MM/YYYY",
-      timeFormat: "12h",
+      dateFormat: "DD MMM YYYY",
       financialYearStartMonth: sysFiscalMonth,
       baseCurrency,
       createdAt: new Date().toISOString(),
@@ -113,7 +112,7 @@ export const getBusinessProfile = cache((businessId: string, userId: string): Re
   const validDateFormats = ["DD/MM/YYYY", "YYYY-MM-DD", "MM/DD/YYYY", "DD MMM YYYY"] as const;
   const dateFormat = (validDateFormats as readonly string[]).includes(row.dateFormat)
     ? (row.dateFormat as ResolvedBusinessProfile["dateFormat"])
-    : "DD/MM/YYYY";
+    : "DD MMM YYYY";
 
   return {
     id: row.id,
@@ -136,7 +135,6 @@ export const getBusinessProfile = cache((businessId: string, userId: string): Re
     molEstablishmentId: row.molEstablishmentId || "",
     wpsBankRoutingCode: row.wpsBankRoutingCode || "",
     dateFormat,
-    timeFormat: row.timeFormat === "24h" ? "24h" : "12h",
     financialYearStartMonth: row.financialYearStartMonth || sysFiscalMonth,
     baseCurrency,
     createdAt: row.createdAt,
@@ -247,7 +245,7 @@ export function updateBusinessProfile(
             ?, ?, ?, ?, ?,
             ?, ?, ?, ?, ?,
             ?, ?, ?,
-            'DD/MM/YYYY', '12h', 1,
+            'DD MMM YYYY', '12h', 1,
             ?, ?
           )
         `)
@@ -297,19 +295,15 @@ export function updateBusinessProfile(
       } catch { /* ignore if schema missing */ }
     }
 
-    try {
-      recordActivity(businessId, {
-        userId,
-        action: "settings_changed",
-        entityType: "business_profile",
-        entityId: "default",
-        summary: `Updated business profile "${data.tradingName || data.legalName || "Workspace"}"`,
-        details: { legalName: data.legalName, tradingName: data.tradingName, trn: effectiveTaxId, country: data.country },
-        sqlite,
-      });
-    } catch (e) {
-      console.error("[ActivityLog] business_profile update failed:", e);
-    }
+    recordActivity(businessId, {
+      userId,
+      action: "settings_changed",
+      entityType: "business_profile",
+      entityId: "default",
+      summary: `Updated business profile "${data.tradingName || data.legalName || "Workspace"}"`,
+      details: { legalName: data.legalName, tradingName: data.tradingName, trn: effectiveTaxId, country: data.country },
+      sqlite,
+    });
   }).immediate();
 
   // 1. Sync primary business name to system DB if tradingName or legalName provided
@@ -323,6 +317,7 @@ export function updateBusinessProfile(
         .run();
     } catch { /* ignore */ }
   }
+  checkEInvoicesAgain(businessId, userId);
 
   return getBusinessProfile(businessId, userId);
 }
@@ -343,21 +338,20 @@ export function updateLocalization(
       .prepare(`
         UPDATE business_profile SET
           date_format = ?,
-          time_format = ?,
           financial_year_start_month = ?,
           updated_at = ?
         WHERE id = 'default'
       `)
-      .run(data.dateFormat, data.timeFormat, data.financialYearStartMonth, now);
+      .run(data.dateFormat, data.financialYearStartMonth, now);
   } else {
     const current = getBusinessProfile(businessId, userId);
     sqlite
       .prepare(`
         INSERT INTO business_profile (
           id, legal_name, trading_name, state_or_emirate, country, country_code,
-          date_format, time_format, financial_year_start_month,
+          date_format, financial_year_start_month,
           created_at, updated_at
-        ) VALUES ('default', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES ('default', ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
       .run(
         current.legalName || null,
@@ -366,7 +360,6 @@ export function updateLocalization(
         current.country,
         current.countryCode,
         data.dateFormat,
-        data.timeFormat,
         data.financialYearStartMonth,
         now,
         now,

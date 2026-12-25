@@ -12,6 +12,7 @@ import {
   postTransaction,
   reverseTransaction,
 } from "@/modules/accounting/services/posting-service";
+import { ensureOpeningBalanceEquityAccount, hasOpeningBalance } from "@/modules/accounting/services/opening-balances-service";
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
 import { validateProjectReferences } from "@/modules/projects/project-validation";
 import {
@@ -24,6 +25,7 @@ import type {
   InventoryDocumentIntent,
   InventoryDocumentStatus,
 } from "./inventory-document";
+import { blankLocationId, USES_LOCATIONS_SQL } from "./inventory-location-service";
 import { stockAdjustmentInputSchema, type StockAdjustmentInput } from "./stock-adjustment-input";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import {
@@ -41,6 +43,8 @@ import { getBusinessTodayIso } from "@/core/format";
 export type { InventoryDocumentIntent } from "./inventory-document";
 
 type Sqlite = ReturnType<typeof getBusinessDb>["sqlite"];
+
+const isOpeningBalance = (reason: string) => reason.toLowerCase() === "opening balance";
 
 function parseSignedQuantity(value: string) {
   const sign = value.startsWith("-") ? -1 : 1;
@@ -61,7 +65,7 @@ export function listStockAdjustments(businessId: string, userId: string) {
       ), 0) AS value_minor
     FROM stock_adjustments sa
     INNER JOIN inventory_items i ON i.id = sa.item_id
-    INNER JOIN inventory_locations l ON l.id = sa.location_id
+    LEFT JOIN inventory_locations l ON l.id = sa.location_id AND ${USES_LOCATIONS_SQL}
     ORDER BY sa.date DESC, sa.created_at DESC
   `).all() as Record<string, unknown>[];
 }
@@ -82,7 +86,7 @@ export function getStockAdjustment(
       ), 0) AS value_minor
     FROM stock_adjustments sa
     INNER JOIN inventory_items i ON i.id = sa.item_id
-    INNER JOIN inventory_locations l ON l.id = sa.location_id
+    LEFT JOIN inventory_locations l ON l.id = sa.location_id AND ${USES_LOCATIONS_SQL}
     WHERE sa.id = ?
   `).get(adjustmentId) as Record<string, unknown> | undefined;
   if (!adjustment) return null;
@@ -105,6 +109,8 @@ function postAdjustment(
     quantityDelta: number;
     reason: string;
     projectId: string | null;
+    /** The expense account chosen on it; null: the inventory adjustment account. */
+    accountId: string | null;
     unitCostMinor: number | null;
     createdAt: string;
   },
@@ -122,17 +128,19 @@ function postAdjustment(
   if (!item?.inventory_asset_account_id) {
     throw new Error("Inventory asset account is not configured.");
   }
-  const settings = sqlite.prepare(`
-    SELECT inventory_adjustment_account_id
+  // Stock the business starts with is neither income nor a saving: it goes against equity, like the other opening balances.
+  const opening = isOpeningBalance(adjustment.reason);
+  if (opening && hasOpeningBalance(sqlite, item.inventory_asset_account_id)) {
+    throw new Error("The opening balances already have an amount for this item's inventory account, so its opening stock would count twice. Clear that amount in Settings > Opening balances first.");
+  }
+  const contraAccountId = opening ? ensureOpeningBalanceEquityAccount(sqlite) : adjustment.accountId ?? (sqlite.prepare(`
+    SELECT inventory_adjustment_account_id AS id
     FROM business_accounting_settings
     WHERE id = 'default'
-  `).get() as { inventory_adjustment_account_id: string } | undefined;
-  if (!settings?.inventory_adjustment_account_id) {
-    throw new Error("Inventory adjustment account is not configured.");
-  }
+  `).get() as { id: string | null } | undefined)?.id;
+  if (!contraAccountId) throw new Error("Inventory adjustment account is not configured.");
 
   const balance = getStockBalance(sqlite, adjustment.itemId, adjustment.locationId);
-  const opening = adjustment.reason.toLowerCase() === "opening balance";
   let value: number;
   let unitCostMicros: number;
   if (adjustment.quantityDelta > 0) {
@@ -186,7 +194,7 @@ function postAdjustment(
           reference: adjustment.number,
         },
         {
-          accountId: settings.inventory_adjustment_account_id,
+          accountId: contraAccountId,
           description: adjustment.reason,
           creditMinor: value,
           projectId: adjustment.projectId,
@@ -195,7 +203,7 @@ function postAdjustment(
       ]
     : [
         {
-          accountId: settings.inventory_adjustment_account_id,
+          accountId: contraAccountId,
           description: adjustment.reason,
           debitMinor: value,
           projectId: adjustment.projectId,
@@ -240,6 +248,11 @@ export function saveStockAdjustment(
       .prepare("SELECT id FROM inventory_items WHERE id = ? AND is_active = 1")
       .get(data.itemId);
     if (!item) throw new Error("Choose an active inventory item.");
+    const accountId = isOpeningBalance(data.reason) ? null : data.accountId || null;
+    if (accountId && !context.sqlite.prepare("SELECT 1 FROM accounts WHERE id = ? AND is_active = 1 AND type = 'expense'").get(accountId)) {
+      throw new Error("Choose an active expense account.");
+    }
+    if (!data.locationId) data.locationId = blankLocationId(context.sqlite, adjustmentId ? { table: "stock_adjustments", id: adjustmentId } : undefined);
     const location = context.sqlite
       .prepare("SELECT id FROM inventory_locations WHERE id = ? AND is_active = 1")
       .get(data.locationId);
@@ -322,7 +335,7 @@ export function saveStockAdjustment(
       context.sqlite.prepare(`
         UPDATE stock_adjustments
         SET date = ?, location_id = ?, item_id = ?, quantity_delta_micros = ?,
-          unit_cost_minor = ?, reason = ?, project_id = ?, notes = ?, updated_at = ?
+          unit_cost_minor = ?, reason = ?, account_id = ?, project_id = ?, notes = ?, updated_at = ?
         WHERE id = ?
       `).run(
         data.date,
@@ -331,6 +344,7 @@ export function saveStockAdjustment(
         quantityDelta,
         unitCostMinor,
         data.reason,
+        accountId,
         data.projectId || null,
         data.notes || null,
         now,
@@ -341,9 +355,9 @@ export function saveStockAdjustment(
       context.sqlite.prepare(`
         INSERT INTO stock_adjustments (
           id, adjustment_number, date, location_id, item_id, quantity_delta_micros,
-          unit_cost_minor, reason, project_id, notes, document_status, created_by,
+          unit_cost_minor, reason, account_id, project_id, notes, document_status, created_by,
           created_at, updated_at, posted_at, voided_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, NULL, NULL)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, NULL, NULL)
       `).run(
         id,
         number,
@@ -353,6 +367,7 @@ export function saveStockAdjustment(
         quantityDelta,
         unitCostMinor,
         data.reason,
+        accountId,
         data.projectId || null,
         data.notes || null,
         userId,
@@ -371,6 +386,7 @@ export function saveStockAdjustment(
         quantityDelta,
         reason: data.reason,
         projectId: data.projectId || null,
+        accountId,
         unitCostMinor,
         createdAt: now,
       }, wasPosted);
@@ -381,20 +397,16 @@ export function saveStockAdjustment(
       `).run(now, id);
     }
 
-    try {
-      recordActivity(businessId, {
-        userId,
-        action: shouldPost ? "posted" : (adjustmentId ? "updated" : "created"),
-        entityType: "stock_adjustment",
-        entityId: id,
-        entityNumber: number,
-        summary: `${shouldPost ? "Posted" : (adjustmentId ? "Updated" : "Created")} stock adjustment ${number} (${data.reason})`,
-        details: { adjustmentNumber: number, itemId: data.itemId, reason: data.reason, locationId: data.locationId },
-        sqlite: context.sqlite,
-      });
-    } catch (e) {
-      console.error("[ActivityLog] stock_adjustment save failed:", e);
-    }
+    recordActivity(businessId, {
+      userId,
+      action: shouldPost ? "posted" : (adjustmentId ? "updated" : "created"),
+      entityType: "stock_adjustment",
+      entityId: id,
+      entityNumber: number,
+      summary: `${shouldPost ? "Posted" : (adjustmentId ? "Updated" : "Created")} stock adjustment ${number} (${data.reason})`,
+      details: { adjustmentNumber: number, itemId: data.itemId, reason: data.reason, locationId: data.locationId, accountId },
+      sqlite: context.sqlite,
+    });
   }).immediate();
 
   return id;
@@ -482,20 +494,16 @@ export function voidStockAdjustment(
       WHERE id = ?
     `).run(now, now, adjustmentId);
 
-    try {
-      recordActivity(businessId, {
-        userId,
-        action: "voided",
-        entityType: "stock_adjustment",
-        entityId: adjustmentId,
-        entityNumber: adjustment.adjustment_number,
-        summary: `Voided stock adjustment ${adjustment.adjustment_number}`,
-        details: { adjustmentNumber: adjustment.adjustment_number, itemId: adjustment.item_id },
-        sqlite: context.sqlite,
-      });
-    } catch (e) {
-      console.error("[ActivityLog] stock_adjustment void failed:", e);
-    }
+    recordActivity(businessId, {
+      userId,
+      action: "voided",
+      entityType: "stock_adjustment",
+      entityId: adjustmentId,
+      entityNumber: adjustment.adjustment_number,
+      summary: `Voided stock adjustment ${adjustment.adjustment_number}`,
+      details: { adjustmentNumber: adjustment.adjustment_number, itemId: adjustment.item_id },
+      sqlite: context.sqlite,
+    });
   }).immediate();
 }
 
@@ -516,19 +524,15 @@ export function deleteStockAdjustment(
   assertDateNotLocked(sqlite, adjustment.date, "Stock adjustment");
   sqlite.prepare("DELETE FROM stock_adjustments WHERE id = ?").run(adjustmentId);
 
-  try {
-    recordActivity(businessId, {
-      userId,
-      action: "deleted",
-      entityType: "stock_adjustment",
-      entityId: adjustmentId,
-      entityNumber: adjustment.adjustment_number,
-      summary: `Deleted draft stock adjustment ${adjustment.adjustment_number}`,
-      sqlite,
-    });
-  } catch (e) {
-    console.error("[ActivityLog] stock_adjustment delete failed:", e);
-  }
+  recordActivity(businessId, {
+    userId,
+    action: "deleted",
+    entityType: "stock_adjustment",
+    entityId: adjustmentId,
+    entityNumber: adjustment.adjustment_number,
+    summary: `Deleted draft stock adjustment ${adjustment.adjustment_number}`,
+    sqlite,
+  });
 }
 
 export function stockAdjustmentToInput(
@@ -544,6 +548,7 @@ export function stockAdjustmentToInput(
       ? ""
       : minorToInput(Number(adjustment.unit_cost_minor)),
     reason: String(adjustment.reason),
+    accountId: String(adjustment.account_id ?? ""),
     projectId: String(adjustment.project_id ?? ""),
     notes: String(adjustment.notes ?? ""),
   };

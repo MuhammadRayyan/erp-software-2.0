@@ -176,7 +176,6 @@ test("Top-Down Verification: Settings Changes Trigger Downstream Business Logic 
 
   updateLocalization(businessId, adminId, {
     dateFormat: "DD/MM/YYYY",
-    timeFormat: "24h",
     financialYearStartMonth: 1,
   });
   const formattedCustomDate = formatDate("2026-10-14", "DD/MM/YYYY");

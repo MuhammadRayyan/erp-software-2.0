@@ -8,6 +8,8 @@ import { users } from "@/core/db/system-schema";
 import { getBusinessAccess } from "@/core/permissions/permissions";
 import { listBusinessUsers } from "@/core/permissions/membership-service";
 import { recordAuditEvent, reportAuditWriteFailure } from "@/core/admin/audit-service";
+import type { ListSortDir } from "@/lib/list-query-params";
+import { buildLikePattern, pushDayRangeConditions, resolvePage, resolveSortSql } from "@/modules/shared/list-query-helpers";
 
 type ActivityAction =
   | "created"
@@ -56,31 +58,32 @@ export interface ActivityLogFilters {
   action?: string;
   entityType?: string;
   search?: string;
-  dateRange?: "all" | "today" | "7d" | "30d" | "custom";
-  startDate?: string;
-  endDate?: string;
-  limit?: number;
-  offset?: number;
-}
-
-interface ActivityLogMetrics {
-  totalCount: number;
-  createdCount: number;
-  postedCount: number;
-  voidedCount: number;
-  updatedCount: number;
-  settingsCount: number;
-  uniqueUsersCount: number;
+  /** Business days (YYYY-MM-DD), both included. */
+  from?: string;
+  to?: string;
+  sort?: string;
+  dir?: ListSortDir;
+  page?: number;
+  pageSize?: number;
 }
 
 export interface ListActivityLogsResult {
   logs: ActivityLogItem[];
-  total: number;
   isAdmin: boolean;
-  metrics: ActivityLogMetrics;
-  limit: number;
-  offset: number;
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
 }
+
+const ACTIVITY_SORT_COLUMNS: Record<string, string> = {
+  createdAt: "created_at",
+  userName: "user_name COLLATE NOCASE",
+  userEmail: "user_email COLLATE NOCASE",
+  action: "action",
+  entityType: "entity_type",
+  entityNumber: "entity_number COLLATE NOCASE",
+};
 
 /**
  * Resolves user metadata (name, email) from system DB if not provided.
@@ -207,60 +210,29 @@ export function listActivityLogs(
     params.push(effectiveUserId);
   }
 
-  if (filters.action && filters.action !== "all") {
+  if (filters.action) {
     conditions.push("action = ?");
     params.push(filters.action);
   }
 
-  if (filters.entityType && filters.entityType !== "all") {
+  if (filters.entityType) {
     conditions.push("entity_type = ?");
     params.push(filters.entityType);
   }
 
-  if (filters.search && filters.search.trim()) {
-    const q = `%${filters.search.trim()}%`;
-    conditions.push("(summary LIKE ? OR entity_number LIKE ? OR user_name LIKE ? OR user_email LIKE ?)");
-    params.push(q, q, q, q);
+  const like = buildLikePattern(filters.search);
+  if (like) {
+    const columns = ["summary", "COALESCE(entity_number, '')", "user_name", "user_email"];
+    conditions.push(`(${columns.map((column) => `lower(${column}) LIKE ? ESCAPE '\\'`).join(" OR ")})`);
+    params.push(...columns.map(() => like));
   }
 
-  // Handle date filters
-  const now = new Date();
-  if (filters.dateRange === "today") {
-    const todayStr = now.toISOString().slice(0, 10);
-    conditions.push("created_at >= ?");
-    params.push(`${todayStr}T00:00:00.000Z`);
-  } else if (filters.dateRange === "7d") {
-    const d7 = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
-    conditions.push("created_at >= ?");
-    params.push(d7);
-  } else if (filters.dateRange === "30d") {
-    const d30 = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString();
-    conditions.push("created_at >= ?");
-    params.push(d30);
-  } else if (filters.dateRange === "custom" || filters.startDate || filters.endDate) {
-    if (filters.startDate) {
-      conditions.push("created_at >= ?");
-      params.push(filters.startDate.includes("T") ? filters.startDate : `${filters.startDate}T00:00:00.000Z`);
-    }
-    if (filters.endDate) {
-      conditions.push("created_at <= ?");
-      params.push(filters.endDate.includes("T") ? filters.endDate : `${filters.endDate}T23:59:59.999Z`);
-    }
-  }
+  pushDayRangeConditions("created_at", filters, conditions, params);
 
   const whereClause = conditions.join(" AND ");
+  const { n } = sqlite.prepare(`SELECT COUNT(*) AS n FROM activity_logs WHERE ${whereClause}`).get(...params) as { n: number };
+  const { offset, ...pagination } = resolvePage(n, filters);
 
-  // Count total matching
-  const totalRow = sqlite
-    .prepare(`SELECT COUNT(*) as count FROM activity_logs WHERE ${whereClause}`)
-    .get(...params) as { count: number };
-  const total = totalRow?.count ?? 0;
-
-  // Pagination
-  const limit = Math.min(Math.max(Number(filters.limit) || 50, 1), 200);
-  const offset = Math.max(Number(filters.offset) || 0, 0);
-
-  // Fetch page rows
   const rows = sqlite
     .prepare(`
       SELECT id, business_id, user_id, user_name, user_email,
@@ -268,10 +240,10 @@ export function listActivityLogs(
              summary, details_json, ip_address, created_at
       FROM activity_logs
       WHERE ${whereClause}
-      ORDER BY created_at DESC
+      ORDER BY ${resolveSortSql(filters.sort, filters.dir, ACTIVITY_SORT_COLUMNS, "created_at DESC, rowid DESC")}
       LIMIT ? OFFSET ?
     `)
-    .all(...params, limit, offset) as {
+    .all(...params, pagination.pageSize, offset) as {
       id: string;
       business_id: string;
       user_id: string;
@@ -313,57 +285,21 @@ export function listActivityLogs(
     };
   });
 
-  // Calculate metrics
-  // For base metrics, calculate within the user scope
-  const baseConditions = ["business_id = ?"];
-  const baseParams: unknown[] = [businessId];
-  if (effectiveUserId) {
-    baseConditions.push("user_id = ?");
-    baseParams.push(effectiveUserId);
-  }
-  const baseWhere = baseConditions.join(" AND ");
+  return { logs, isAdmin, ...pagination };
+}
 
-  const metricsRow = sqlite
-    .prepare(`
-      SELECT
-        COUNT(*) as total_count,
-        SUM(CASE WHEN action = 'created' THEN 1 ELSE 0 END) as created_count,
-        SUM(CASE WHEN action = 'posted' THEN 1 ELSE 0 END) as posted_count,
-        SUM(CASE WHEN action = 'voided' THEN 1 ELSE 0 END) as voided_count,
-        SUM(CASE WHEN action = 'updated' THEN 1 ELSE 0 END) as updated_count,
-        SUM(CASE WHEN action = 'settings_changed' THEN 1 ELSE 0 END) as settings_count,
-        COUNT(DISTINCT user_id) as unique_users_count
-      FROM activity_logs
-      WHERE ${baseWhere}
-    `)
-    .get(...baseParams) as {
-      total_count: number;
-      created_count: number | null;
-      posted_count: number | null;
-      voided_count: number | null;
-      updated_count: number | null;
-      settings_count: number | null;
-      unique_users_count: number | null;
-    };
-
-  const metrics: ActivityLogMetrics = {
-    totalCount: metricsRow?.total_count ?? 0,
-    createdCount: metricsRow?.created_count ?? 0,
-    postedCount: metricsRow?.posted_count ?? 0,
-    voidedCount: metricsRow?.voided_count ?? 0,
-    updatedCount: metricsRow?.updated_count ?? 0,
-    settingsCount: metricsRow?.settings_count ?? 0,
-    uniqueUsersCount: metricsRow?.unique_users_count ?? 0,
-  };
-
-  return {
-    logs,
-    total,
-    isAdmin,
-    metrics,
-    limit,
-    offset,
-  };
+/** The types and actions found in the log someone may see (an administrator everyone's, others their own), for its filters. */
+export function listActivityLogValues(businessId: string, requestingUserId: string): { types: string[]; actions: string[] } {
+  const access = getBusinessAccess(businessId, requestingUserId);
+  if (!access) throw new Error("BUSINESS_ACCESS_DENIED");
+  const isAdmin = access.membership.role === "administrator";
+  const sqlite = getBusinessDb(businessId, requestingUserId).sqlite;
+  const distinct = (column: "entity_type" | "action") =>
+    sqlite
+      .prepare(`SELECT DISTINCT ${column} FROM activity_logs WHERE business_id = ?${isAdmin ? "" : " AND user_id = ?"}`)
+      .pluck()
+      .all(...(isAdmin ? [businessId] : [businessId, requestingUserId])) as string[];
+  return { types: distinct("entity_type"), actions: distinct("action") };
 }
 
 /**

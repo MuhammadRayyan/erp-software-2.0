@@ -17,6 +17,7 @@ import {
   MAX_LIST_PAGE_SIZE,
 } from "@/modules/shared/list-query-helpers";
 import { runBatch } from "@/modules/shared/batch";
+import { checkEInvoicesAgain } from "@/modules/einvoicing/outbox/refresh";
 
 export function listCustomers(businessId: string, userId: string, includeInactive = false) {
   const db = getBusinessDb(businessId, userId).db;
@@ -173,6 +174,7 @@ function customerColumns(data: ReturnType<typeof customerInputSchema.parse>, bas
     einvoiceDelivery: data.einvoiceDelivery,
     buyerReference: data.buyerReference || null,
     einvoicePartyKind: data.einvoicePartyKind,
+    einvoiceSameTaxGroup: data.einvoiceSameTaxGroup,
     deliveryAddress: data.deliveryAddress || null,
     paymentTermsDays: data.paymentTermsDays,
     creditLimitMinor: data.creditLimit ? parseCurrencyAmountToMinor(data.creditLimit, baseMinorUnit, "Credit limit") : null,
@@ -268,6 +270,7 @@ export function updateCustomer(
     summary: `Updated customer ${data.name}`,
     details: { email: data.email, phone: data.phone },
   });
+  checkEInvoicesAgain(businessId, userId);
 }
 
 /** Activates or deactivates several customers at once (inactive customers are hidden from pickers). */

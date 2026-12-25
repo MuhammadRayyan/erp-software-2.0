@@ -2,24 +2,10 @@ import Decimal from "decimal.js";
 
 const BUSINESS_TIME_ZONE = "Asia/Dubai";
 
+/** ISO 4217 currencies without two decimals; every other one has two. */
 const knownMinorUnits: Record<string, number> = {
-  AED: 2,
-  USD: 2,
-  EUR: 2,
-  JPY: 0,
-  KRW: 0,
-  KWD: 3,
-  BHD: 3,
-  OMR: 3,
-  JOD: 3,
-  IQD: 3,
-  LYD: 3,
-  TND: 3,
-  GBP: 2,
-  CAD: 2,
-  AUD: 2,
-  SAR: 2,
-  QAR: 2,
+  ...Object.fromEntries(["BIF", "CLP", "DJF", "GNF", "ISK", "JPY", "KMF", "KRW", "PYG", "RWF", "UGX", "UYI", "VND", "VUV", "XAF", "XOF", "XPF"].map((code) => [code, 0])),
+  ...Object.fromEntries(["BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND"].map((code) => [code, 3])),
 };
 
 export function getBusinessDateIso(value: string | Date = new Date()): string {
@@ -88,6 +74,11 @@ export function formatMoney(minor?: number | null, currency = "AED", minorUnit =
   return fmt.format(new Decimal(minor).div(new Decimal(10).pow(minorUnit)).toNumber());
 }
 
+/** An amount without its currency ("1,250.00", "-12.500"), where a heading names the currency. */
+export function formatAmount(minor: number, currency = "AED", minorUnit?: number): string {
+  return formatMoney(minor, currency, minorUnit).replace(currency.toUpperCase(), "").replace(/[\s\u00a0]+/g, "");
+}
+
 // Cache Intl.DateTimeFormat instances — same reason as NumberFormat above.
 // Keyed by JSON-serialized options so variable option sets get their own formatter.
 const dateFormatterCache = new Map<string, Intl.DateTimeFormat>();
@@ -111,10 +102,7 @@ export function formatDate(value?: string | null, options?: Intl.DateTimeFormatO
   }
 
   if (typeof options === "string") {
-    const day = String(date.getUTCDate()).padStart(2, "0");
-    const month = String(date.getUTCMonth() + 1).padStart(2, "0");
-    const year = String(date.getUTCFullYear());
-    const monthShort = date.toLocaleDateString("en-AE", { month: "short", timeZone: "UTC" });
+    const [year, month, day] = getBusinessDateIso(date).split("-");
 
     switch (options) {
       case "YYYY-MM-DD":
@@ -122,7 +110,7 @@ export function formatDate(value?: string | null, options?: Intl.DateTimeFormatO
       case "MM/DD/YYYY":
         return `${month}/${day}/${year}`;
       case "DD MMM YYYY":
-        return `${day} ${monthShort} ${year}`;
+        return formatDate(value);
       case "DD/MM/YYYY":
       default:
         return `${day}/${month}/${year}`;

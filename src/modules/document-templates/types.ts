@@ -25,6 +25,30 @@ export interface PrintedBankDetails {
   swiftBic?: string;
 }
 
+/** A statement of account, printed where a document has its lines: amounts without their currency, which the headings name. */
+export interface PrintedStatement {
+  /** One per currency: amounts in different currencies are never added. */
+  currencies: {
+    currencyCode: string;
+    rows: { date: string; transaction: string; reference?: string; debit: string; credit: string; balance: string }[];
+    debit: string;
+    credit: string;
+    balance: string;
+    /** Not due, 1–30, 31–60, 61–90 and over 90 days, then the total. */
+    aging: string[];
+  }[];
+}
+
+/** A report (profit and loss, trial balance…), printed where a document has its lines. */
+export interface PrintedReport {
+  tables: {
+    title?: string;
+    columns: { label: string; width?: string; right?: boolean }[];
+    /** `heading` names the rows under it, `total` closes them, `grand` closes the table. */
+    rows: { cells: string[]; kind?: "heading" | "total" | "grand"; indent?: number }[];
+  }[];
+}
+
 export interface DocumentTemplateData {
   companyName: string;
   companyAddress?: string;
@@ -52,7 +76,6 @@ export interface DocumentTemplateData {
   references?: Array<{ label: string; value: string }>;
   customerLabel?: string;
   customerName: string;
-  partyHref?: string;
   customerAddress?: string;
   customerTrn?: string;
   customerEmail?: string;
@@ -64,6 +87,8 @@ export interface DocumentTemplateData {
   lines: DocumentTemplateLine[];
   /** Before the discount on the total when there is one. */
   subtotal: string;
+  /** What the subtotal is, where it is not "Subtotal" (a payslip's gross earnings). */
+  subtotalLabel?: string;
   /** Discount on the total (net), e.g. "Discount (10%)", and the taxable amount after it. */
   discountLabel?: string;
   discount?: string;
@@ -98,6 +123,10 @@ export interface DocumentTemplateData {
   /** The business is on a trial plan: its PDFs print a TRIAL watermark. */
   trial?: boolean;
   bank?: PrintedBankDetails;
+  /** Customer and supplier statements: printed in place of the lines and totals. */
+  statement?: PrintedStatement;
+  /** Reports: printed in place of everything but the header. */
+  report?: PrintedReport;
 }
 
 export interface DocumentTemplateVariant {
@@ -109,4 +138,6 @@ export interface DocumentTemplateVariant {
   showTax: boolean;
   /** Whether the type prints where to pay (the bank details block prints nothing elsewhere). */
   showBank: boolean;
+  /** Whether its lines have a quantity, unit and unit price (a settlement or payslip line is an amount only). */
+  showLineDetails: boolean;
 }

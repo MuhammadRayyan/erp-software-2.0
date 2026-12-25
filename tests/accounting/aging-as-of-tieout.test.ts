@@ -17,9 +17,13 @@ const { createInvoice } = await import("../../src/modules/sales-invoices/invoice
 const { createReceipt, applyReceiptCredit, voidReceipt } = await import("../../src/modules/receipts/receipt-service");
 const { saveCreditNote } = await import("../../src/modules/sales-credit-notes/credit-note-service");
 const { savePurchaseInvoice } = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
-const { createSupplierPayment } = await import("../../src/modules/supplier-payments/supplier-payment-service");
+const { createSupplierPayment, voidSupplierPayment } = await import("../../src/modules/supplier-payments/supplier-payment-service");
 const { saveDebitNote } = await import("../../src/modules/debit-notes/debit-note-service");
 const { getReceivablesAging, getPayablesAging } = await import("../../src/modules/reports/aging-service");
+const { getAccountsReceivable, getAccountsPayable } = await import("../../src/modules/reports/report-service");
+const { getCashFlowForecast } = await import("../../src/modules/reports/cash-flow-forecast-service");
+const { REPORT_PRINTS } = await import("../../src/modules/reports/report-prints");
+const { reportCsv } = await import("../../src/modules/reports/report-export");
 const { getBusinessTodayIso } = await import("../../src/core/format");
 
 const seeded = await seedDemoData();
@@ -173,6 +177,105 @@ test("a void counts from its reversal date: earlier as-of dates still see the do
   const now = assertTiesOut(today).ar;
   assert.equal(now.rows.find((row) => row.document_id === invoiceId)!.base_carrying_minor, 30_000);
 });
+
+/**
+ * A receipt or payment is voided and the invoice is settled again with an earlier date. Until the void date
+ * both count in the ledger, so the invoice is settled twice at the dates in between.
+ */
+const today = getBusinessTodayIso();
+const daysAgo = (days: number) => new Date(Date.parse(`${today}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
+const spot = (rate: string, date: string) => ({ currencyCode: "USD", exchangeRateToBase: rate, exchangeRateDate: date, exchangeRateSource: "Manual" as const });
+
+for (const [days, rateToBase] of [[50, "3.600000"], [30, "3.700000"], [25, "3.650000"], [20, "3.650000"]] as const) {
+  saveExchangeRate(businessId, adminId, { currencyCode: "USD", rateDate: daysAgo(days), rateToBase, source: "Manual", sourceReference: `aging ${days} days ago` });
+}
+
+function assertTiesOutEveryDay(from: number) {
+  for (let days = from; days >= 0; days--) assertTiesOut(daysAgo(days));
+}
+
+/** The PDF and the CSV print the same tables: the row says "Overpaid", and the difference is nil. */
+function assertPrintsOverpaid(report: "accounts-receivable" | "accounts-payable", days: number, number: string) {
+  const print = REPORT_PRINTS[report].build({ businessId, userId: adminId, currency: "AED", query: { asOf: daysAgo(days) }, day: (iso) => iso });
+  const row = print.tables[1].rows.find((entry) => entry.cells[0].startsWith(number))!;
+  assert.equal(row.cells[0], `${number} · Overpaid`);
+  assert.equal(row.cells[3], "Credit");
+  assert.match(print.tables[2].rows.at(-1)!.cells[0], /\(matches\)/);
+  assert.match(reportCsv(print), new RegExp(`${number} · Overpaid,.*,Credit,.*-`));
+}
+
+for (const currency of ["AED", "USD"] as const) {
+  const foreign = currency === "USD";
+  // Settled at 3.60 (carrying rate of the invoice); the receipts themselves came in at 3.70 and 3.65.
+  const rate = (value: string, date: string) => foreign ? spot(value, date) : {};
+  const base = (minor: number) => foreign ? Math.round(minor * 3.6) : minor;
+
+  test(`receivables: an invoice settled again after a voided receipt ties out at every date (${currency})`, () => {
+    const customerId = foreign ? usdCustomer.id : aedCustomer.id;
+    const invoiceId = createInvoice(businessId, adminId, {
+      ...rate("3.600000", daysAgo(50)),
+      customerId, invoiceDate: daysAgo(50), taxDate: daysAgo(50), dueDate: daysAgo(35), reference: `OVER-${currency}`,
+      lines: [{ description: "Settled twice", quantity: "1", unitPrice: "333.33", salesAccountId: accounting.sales, taxCodeId: noVat }],
+    }, "post");
+    const receive = (days: number, amount: string, value: string) => createReceipt(businessId, adminId, {
+      ...rate(value, daysAgo(days)), customerId, invoiceId, date: daysAgo(days), bankAccountId: accounting.bank, amount, reference: `OVER-R-${currency}`,
+    });
+    const at = (days: number) => getReceivablesAging(businessId, adminId, daysAgo(days)).rows.find((row) => row.document_id === invoiceId);
+
+    const first = receive(30, "333.33", "3.700000");
+    voidReceipt(businessId, adminId, first.id);
+    receive(20, "100.00", "3.650000");
+    assertTiesOutEveryDay(55);
+    receive(25, "233.33", "3.650000");
+    assertTiesOutEveryDay(55);
+
+    assert.equal(at(31)!.age_bucket, "1–30");
+    assert.equal(at(30), undefined, "settled once: nothing open");
+    const partly = at(25)!;
+    assert.equal(partly.foreign_open_minor, -23_333);
+    assert.equal(partly.age_bucket, "Credit", "settled twice: a credit, not a negative overdue amount");
+    assert.equal(partly.age_days, 0);
+    assert.equal(partly.overdue_minor, 0);
+    const twice = at(1)!;
+    assert.equal(twice.foreign_open_minor, -33_333);
+    assert.equal(twice.base_carrying_minor, -base(33_333));
+    assertPrintsOverpaid("accounts-receivable", 1, twice.document_number);
+    assert.equal(at(0), undefined, "from the void date the invoice is settled once");
+    assert.equal(getAccountsReceivable(businessId, adminId, daysAgo(1)).some((row) => row.document_id === invoiceId), false, "not an open invoice");
+    assert.equal(getCashFlowForecast(businessId, adminId, { asOfDate: daysAgo(1) }).inflows.some((row) => row.documentId === invoiceId), false, "no money to come");
+  });
+
+  test(`payables: a bill settled again after a voided payment ties out at every date (${currency})`, () => {
+    const supplierId = foreign ? usdSupplier.id : aedSupplier.id;
+    const billId = savePurchaseInvoice(businessId, adminId, {
+      ...rate("3.600000", daysAgo(50)),
+      supplierId, supplierInvoiceNumber: `OVER-BILL-${currency}`, invoiceDate: daysAgo(50), taxDate: daysAgo(50), dueDate: daysAgo(35), reference: `OVER-BILL-${currency}`,
+      lines: [{ description: "Settled twice", quantity: "1", unitPrice: "333.33", expenseAccountId: accounting.expense, taxCodeId: noVat }],
+    }, "post");
+    const pay = (days: number, amount: string, value: string) => createSupplierPayment(businessId, adminId, {
+      ...rate(value, daysAgo(days)), supplierId, purchaseInvoiceId: billId, date: daysAgo(days), bankAccountId: accounting.bank, amount, reference: `OVER-P-${currency}`,
+    });
+    const at = (days: number) => getPayablesAging(businessId, adminId, daysAgo(days)).rows.find((row) => row.document_id === billId);
+
+    const first = pay(30, "333.33", "3.700000");
+    voidSupplierPayment(businessId, adminId, first.id);
+    pay(20, "100.00", "3.650000");
+    assertTiesOutEveryDay(55);
+    pay(25, "233.33", "3.650000");
+    assertTiesOutEveryDay(55);
+
+    assert.equal(at(30), undefined, "settled once: nothing open");
+    assert.equal(at(25)!.foreign_open_minor, -23_333);
+    const twice = at(1)!;
+    assert.equal(twice.foreign_open_minor, -33_333);
+    assert.equal(twice.base_carrying_minor, -base(33_333));
+    assert.equal(twice.age_bucket, "Credit");
+    assertPrintsOverpaid("accounts-payable", 1, twice.document_number);
+    assert.equal(at(0), undefined, "from the void date the bill is settled once");
+    assert.equal(getAccountsPayable(businessId, adminId, daysAgo(1)).some((row) => row.document_id === billId), false, "not an open bill");
+    assert.equal(getCashFlowForecast(businessId, adminId, { asOfDate: daysAgo(1) }).outflows.some((row) => row.documentId === billId), false, "no money to go");
+  });
+}
 
 test("a difference between the subledger and the control account is reported", () => {
   const asOf = "2035-06-30";

@@ -1,3 +1,4 @@
+import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessDb } from "@/core/db/business";
 import { addMinor, calculateTax, splitTaxInclusive } from "@/modules/accounting/calculations/money";
@@ -8,6 +9,7 @@ import { assertSourceMutable } from "@/modules/documents/source-mutability";
 import { recordEInvoiceAtPosting } from "@/modules/einvoicing/outbox/document-service";
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
 import { foreignBankLedgers } from "@/modules/accounting/services/posting-service";
+import { recodeManualJournalLines } from "@/modules/accounting/services/manual-journal-service";
 import { postSalesInvoice } from "@/modules/accounting/services/invoice-posting-service";
 import { postPurchaseInvoice } from "@/modules/accounting/services/purchase-invoice-posting-service";
 import { postBankTransaction } from "@/modules/banking/bank-transaction-posting";
@@ -285,67 +287,59 @@ export function findRecodableLines(
     params.push(...qParams);
   }
 
-  // 4. Manual Journals
-  if (sourceType === "all" || sourceType === "manual_journal") {
-    let where = "je.status = 'posted' AND je.source_type IN ('manual', 'journal_entry')";
+  // 4. Journal entries made by hand (no tax codes)
+  if ((sourceType === "all" || sourceType === "manual_journal") && !filters.taxCodeId) {
+    let where = "mj.document_status = 'posted'";
     const qParams: unknown[] = [];
 
     if (filters.dateFrom) {
-      where += " AND je.date >= ?";
+      where += " AND mj.date >= ?";
       qParams.push(filters.dateFrom);
     }
     if (filters.dateTo) {
-      where += " AND je.date <= ?";
+      where += " AND mj.date <= ?";
       qParams.push(filters.dateTo);
     }
     if (filters.accountId) {
-      where += " AND jl.account_id = ?";
+      where += " AND mjl.account_id = ?";
       qParams.push(filters.accountId);
     }
-    if (filters.taxCodeId) {
-      // Manual journals do not have tax codes directly on lines
-      where += " AND 1=0";
-    }
-    if (filters.projectId) {
-      if (filters.projectId === "none") {
-        where += " AND jl.project_id IS NULL";
-      } else {
-        where += " AND jl.project_id = ?";
-        qParams.push(filters.projectId);
-      }
+    if (filters.projectId === "none") {
+      where += " AND mjl.project_id IS NULL";
+    } else if (filters.projectId) {
+      where += " AND mjl.project_id = ?";
+      qParams.push(filters.projectId);
     }
     if (filters.query) {
       const term = `%${filters.query.trim()}%`;
-      where += " AND (jl.description LIKE ? OR je.entry_number LIKE ? OR je.description LIKE ?)";
+      where += " AND (mjl.description LIKE ? OR mj.journal_number LIKE ? OR mj.narration LIKE ?)";
       qParams.push(term, term, term);
     }
 
     queries.push(`
-      SELECT 
+      SELECT
         'manual_journal' AS source_type,
-        jl.id AS line_id,
-        je.id AS source_id,
-        je.entry_number AS source_number,
-        je.date AS date,
-        COALESCE(c.name, s.name, je.description) AS party_name,
-        jl.description,
-        jl.account_id,
+        mjl.id AS line_id,
+        mj.id AS source_id,
+        mj.journal_number AS source_number,
+        mj.date AS date,
+        COALESCE(mj.narration, '') AS party_name,
+        COALESCE(mjl.description, '') AS description,
+        mjl.account_id,
         a.name AS account_name,
         a.type AS account_type,
         NULL AS tax_code_id,
         NULL AS tax_code_name,
-        jl.project_id,
+        mjl.project_id,
         p.name AS project_name,
-        CASE WHEN jl.debit_minor > 0 THEN jl.debit_minor ELSE jl.credit_minor END AS net_amount_minor,
+        mjl.debit_minor + mjl.credit_minor AS net_amount_minor,
         0 AS tax_amount_minor,
-        CASE WHEN jl.debit_minor > 0 THEN jl.debit_minor ELSE jl.credit_minor END AS gross_amount_minor,
+        mjl.debit_minor + mjl.credit_minor AS gross_amount_minor,
         ? AS currency_code
-      FROM journal_lines jl
-      INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
-      INNER JOIN accounts a ON a.id = jl.account_id
-      LEFT JOIN projects p ON p.id = jl.project_id
-      LEFT JOIN customers c ON c.id = jl.customer_id
-      LEFT JOIN suppliers s ON s.id = jl.supplier_id
+      FROM manual_journal_lines mjl
+      INNER JOIN manual_journals mj ON mj.id = mjl.manual_journal_id
+      INNER JOIN accounts a ON a.id = mjl.account_id
+      LEFT JOIN projects p ON p.id = mjl.project_id
       WHERE ${where}
     `);
     params.push(business.currency, ...qParams);
@@ -463,6 +457,14 @@ function reallocateStoredVat(
     lines[index].tax_amount_minor = line.taxAmountMinor;
     lines[index].gross_amount_minor = line.grossAmountMinor;
   });
+}
+
+/** What lines were recoded to, in words: "account Rent". */
+function recodeTarget(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], action: RecodeAction) {
+  const name = (table: string, id: string) => (sqlite.prepare(`SELECT name FROM ${table} WHERE id = ?`).get(id) as { name: string } | undefined)?.name ?? id;
+  if (action.type === "account") return `account ${name("accounts", action.targetAccountId)}`;
+  if (action.type === "taxCode") return `tax code ${name("tax_codes", action.targetTaxCodeId)}`;
+  return action.targetProjectId ? `project ${name("projects", action.targetProjectId)}` : "no project";
 }
 
 export function recodeSelectedLines(
@@ -962,33 +964,23 @@ export function recodeSelectedLines(
     }
 
     // 4. Process Manual Journals
-    for (const [jeId, lineIds] of manualJournals) {
-      const je = sqlite
-        .prepare("SELECT * FROM journal_entries WHERE id = ?")
-        .get(jeId) as any;
-      if (!je || je.status !== "posted") continue;
+    for (const [journalId, lineIds] of manualJournals) {
+      if (payload.action.type === "taxCode") continue;
+      const changed = recodeManualJournalLines(sqlite, journalId, lineIds, payload.action.type === "account"
+        ? { accountId: payload.action.targetAccountId }
+        : { projectId: payload.action.targetProjectId });
+      if (!changed) continue;
+      affectedLinesCount += changed;
+      affectedDocIds.add(journalId);
+    }
 
-      assertDateNotLocked(sqlite, je.date, "Recode Transactions");
-
-      for (const lineId of lineIds) {
-        if (payload.action.type === "account") {
-          const current = sqlite.prepare("SELECT currency_amount_minor FROM journal_lines WHERE id = ?")
-            .get(lineId) as { currency_amount_minor: number | null } | undefined;
-          if (current && current.currency_amount_minor !== null) {
-            throw new Error("Lines on a foreign-currency bank account cannot be recoded.");
-          }
-          sqlite
-            .prepare("UPDATE journal_lines SET account_id = ? WHERE id = ? AND journal_entry_id = ?")
-            .run(payload.action.targetAccountId, lineId, jeId);
-        } else if (payload.action.type === "project") {
-          sqlite
-            .prepare("UPDATE journal_lines SET project_id = ? WHERE id = ? AND journal_entry_id = ?")
-            .run(payload.action.targetProjectId, lineId, jeId);
-        }
-        affectedLinesCount += 1;
-      }
-
-      affectedDocIds.add(jeId);
+    if (affectedLinesCount > 0) {
+      const target = recodeTarget(sqlite, payload.action);
+      recordActivity(businessId, {
+        userId, action: "updated", entityType: "recode", entityId: "recode",
+        summary: `Recoded ${affectedLinesCount} ${affectedLinesCount === 1 ? "line" : "lines"} on ${affectedDocIds.size} ${affectedDocIds.size === 1 ? "document" : "documents"} to ${target}`,
+        details: { ...payload.action, documentIds: [...affectedDocIds] }, sqlite,
+      });
     }
 
     return {

@@ -4,7 +4,7 @@ import { useId, useState, useTransition } from "react";
 import { LayoutTemplate, LoaderCircle } from "lucide-react";
 import { Select, type SelectOption } from "@/components/ui/select";
 import { useActionPermission } from "@/components/permissions-provider";
-import type { ModuleKey } from "@/core/permissions/module-access";
+import type { PermissionScope } from "@/core/permissions/module-access";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/cn";
 import { changeDocumentTemplateAction } from "../actions";
@@ -19,7 +19,7 @@ export type DocumentTemplatePickerData = {
   businessId: string;
   documentType: string;
   documentId: string;
-  module: ModuleKey | null;
+  module: PermissionScope | null;
   templates: TemplateOption[];
   selectedId: string | null;
   /** The document's own PDF field choices (null: prints as the template). */

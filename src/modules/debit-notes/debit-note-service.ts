@@ -402,20 +402,16 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
       syncPurchaseOrderOfBill(context.sqlite, data.purchaseInvoiceId);
     }
 
-    try {
-      recordActivity(businessId, {
-        userId,
-        action: shouldPost ? "posted" : (noteId ? "updated" : "created"),
-        entityType: "debit_note",
-        entityId: id,
-        entityNumber: number,
-        summary: `${shouldPost ? "Issued" : (noteId ? "Updated" : "Created")} debit note ${number}`,
-        details: { debitNoteNumber: number, totalMinor: amounts.totalMinor, currency: rate.currencyCode, supplierId: data.supplierId, purchaseInvoiceId: data.purchaseInvoiceId, ...(shouldPost ? { appliedToInvoiceMinor: appliedMinor, unallocatedCreditMinor: amounts.totalMinor - appliedMinor } : {}) },
-        sqlite: context.sqlite,
-      });
-    } catch (e) {
-      console.error("[ActivityLog] debit_note save failed:", e);
-    }
+    recordActivity(businessId, {
+      userId,
+      action: shouldPost ? "posted" : (noteId ? "updated" : "created"),
+      entityType: "debit_note",
+      entityId: id,
+      entityNumber: number,
+      summary: `${shouldPost ? "Issued" : (noteId ? "Updated" : "Created")} debit note ${number}`,
+      details: { debitNoteNumber: number, totalMinor: amounts.totalMinor, currency: rate.currencyCode, supplierId: data.supplierId, purchaseInvoiceId: data.purchaseInvoiceId, ...(shouldPost ? { appliedToInvoiceMinor: appliedMinor, unallocatedCreditMinor: amounts.totalMinor - appliedMinor } : {}) },
+      sqlite: context.sqlite,
+    });
   }).immediate();
   
   return id;
@@ -486,19 +482,15 @@ export function deleteDebitNote(businessId: string, userId: string, noteId: stri
   }).immediate();
   removeStoredFiles(context.paths.attachments, filesToRemove);
 
-  try {
-    recordActivity(businessId, {
-      userId,
-      action: "deleted",
-      entityType: "debit_note",
-      entityId: noteId,
-      entityNumber: note.debitNoteNumber,
-      summary: `Deleted draft debit note ${note.debitNoteNumber}`,
-      sqlite: context.sqlite,
-    });
-  } catch (e) {
-    console.error("[ActivityLog] debit_note delete failed:", e);
-  }
+  recordActivity(businessId, {
+    userId,
+    action: "deleted",
+    entityType: "debit_note",
+    entityId: noteId,
+    entityNumber: note.debitNoteNumber,
+    summary: `Deleted draft debit note ${note.debitNoteNumber}`,
+    sqlite: context.sqlite,
+  });
 }
 
 export function voidDebitNote(businessId: string, userId: string, noteId: string) {
@@ -522,20 +514,16 @@ export function voidDebitNote(businessId: string, userId: string, noteId: string
     context.sqlite.prepare("UPDATE debit_notes SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?").run(now, now, noteId);
     syncPurchaseOrderOfBill(context.sqlite, note.purchaseInvoiceId);
 
-    try {
-      recordActivity(businessId, {
-        userId,
-        action: "voided",
-        entityType: "debit_note",
-        entityId: noteId,
-        entityNumber: note.debitNoteNumber,
-        summary: `Voided debit note ${note.debitNoteNumber}`,
-        details: { debitNoteNumber: note.debitNoteNumber, totalMinor: note.totalMinor, supplierId: note.supplierId },
-        sqlite: context.sqlite,
-      });
-    } catch (e) {
-      console.error("[ActivityLog] debit_note void failed:", e);
-    }
+    recordActivity(businessId, {
+      userId,
+      action: "voided",
+      entityType: "debit_note",
+      entityId: noteId,
+      entityNumber: note.debitNoteNumber,
+      summary: `Voided debit note ${note.debitNoteNumber}`,
+      details: { debitNoteNumber: note.debitNoteNumber, totalMinor: note.totalMinor, supplierId: note.supplierId },
+      sqlite: context.sqlite,
+    });
   }).immediate();
 }
 

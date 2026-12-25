@@ -32,6 +32,7 @@ export type NumberKind =
   | "bankTransaction"
   | "bankTransfer"
   | "journal"
+  | "manualJournal"
   | "payslip"
   | "pdc";
 
@@ -66,9 +67,15 @@ const columns: Record<NumberKind, { prefix: string; next: string; padding?: stri
   stockAdjustment: { prefix: "stock_adjustment_prefix", next: "stock_adjustment_next_number", padding: "stock_adjustment_padding" },
   bankTransaction: { prefix: "bank_transaction_prefix", next: "bank_transaction_next_number", padding: "bank_transaction_padding" },
   bankTransfer: { prefix: "bank_transfer_prefix", next: "bank_transfer_next_number", padding: "bank_transfer_padding" },
+  manualJournal: { prefix: "manual_journal_prefix", next: "manual_journal_next_number", padding: "manual_journal_padding" },
   journal: { prefix: "journal_prefix", next: "journal_next_number", padding: "journal_padding" },
   payslip: { prefix: "payslip_prefix", next: "payslip_next_number", padding: "payslip_padding" },
   pdc: { prefix: "pdc_prefix", next: "pdc_next_number", padding: "pdc_padding" },
+};
+
+const LEDGER_ENTRY_NUMBERS = {
+  table: "(SELECT entry_number AS number FROM journal_entries UNION ALL SELECT journal_number FROM manual_journals)",
+  column: "number",
 };
 
 export function allocateNumber(sqlite: Database.Database, kind: NumberKind) {
@@ -123,7 +130,9 @@ export function allocateNumber(sqlite: Database.Database, kind: NumberKind) {
       stockAdjustment: { table: "stock_adjustments", column: "adjustment_number" },
       bankTransaction: { table: "bank_transactions", column: "transaction_number" },
       bankTransfer: { table: "bank_transfers", column: "transfer_number" },
-      journal: { table: "journal_entries", column: "entry_number" },
+      // One number space: a journal entry made by hand posts to the ledger under its own number.
+      journal: LEDGER_ENTRY_NUMBERS,
+      manualJournal: LEDGER_ENTRY_NUMBERS,
       payslip: { table: "payslips", column: "payslip_number" },
       pdc: { table: "post_dated_cheques", column: "pdc_number" },
     }[kind];
@@ -167,7 +176,7 @@ export const POSTING_NUMBERED = {
   purchaseInvoice: { draftKind: "purchaseInvoiceDraft", table: "purchase_invoices", column: "internal_number", label: "purchase invoice" },
   debitNote: { draftKind: "debitNoteDraft", table: "debit_notes", column: "debit_note_number", label: "debit note" },
   receipt: { draftKind: "receiptDraft", table: "receipts", column: "receipt_number", label: "receipt" },
-  supplierPayment: { draftKind: "supplierPaymentDraft", table: "supplier_payments", column: "payment_number", label: "supplier payment" },
+  supplierPayment: { draftKind: "supplierPaymentDraft", table: "supplier_payments", column: "payment_number", label: "payment" },
   salesQuote: { draftKind: "salesQuoteDraft", table: "sales_quotes", column: "quote_number", label: "sales quote" },
   salesOrder: { draftKind: "salesOrderDraft", table: "sales_orders", column: "order_number", label: "sales order" },
   purchaseQuote: { draftKind: "purchaseQuoteDraft", table: "purchase_quotes", column: "quote_number", label: "purchase quote" },

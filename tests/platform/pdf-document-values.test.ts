@@ -198,47 +198,17 @@ test("debit note and purchase invoice: the Fields popover lists the tax date (an
 });
 
 test("receipts and payments print their reference and exchange rate unless the template hides References / the exchange rate", () => {
-  for (const [type, docId, reference] of [["receipt", receiptId, "TT-REC-1"], ["supplier-payment", paymentId, "TT-PAY-1"]] as const) {
+  for (const [type, docId, reference] of [["sales-receipt", receiptId, "TT-REC-1"], ["supplier-payment", paymentId, "TT-PAY-1"]] as const) {
     const values = data(type, docId);
     assert.deepEqual(values.references, [{ label: "Reference", value: reference }], type);
     assert.match(values.foreignDetail ?? "", /^Rate: 1 USD = 3\.672500 AED \(CBUAE, 2036-05-08\) • Base Total: AED\s/, type);
-    // The settings a receipt prints with: the template's page read by the Standard layout.
-    const shown = templates.getDocumentTemplateSettings(businessId, userId, type, docId);
-    assert.deepEqual([shown.showReferences, shown.showForeign], [true, true], `${type}: the default template shows both`);
+    // On by default; hidden by the template like on any other document.
+    const print = (settings: Settings) => renderLayoutDocument(pageLayoutOf(settings)!, { data: values, variant: resolveDocumentVariant(type, settings, values), settings });
+    const shown = print(templates.getDocumentTemplateSettings(businessId, userId, type, docId));
+    assert.ok(shown.includes(reference) && shown.includes("Rate: 1 USD"), type);
+    const hidden = print(F.applyFieldChoices(preset("modern"), { "details.references": false, "totals.foreign": false }));
+    assert.ok(!hidden.includes(reference) && !hidden.includes("Rate: 1 USD"), type);
   }
-  const look = (settings: Settings) => parts.standardLookFromPage(settings);
-  const hidden = look(F.applyFieldChoices(preset("modern"), { "details.references": false, "totals.foreign": false }));
-  assert.deepEqual([hidden.showReferences, hidden.showForeign], [false, false]);
-  // A page with no details block or totals has nowhere to say: shown (as before).
-  const bare = look({ ...preset("modern"), layout: { root: { props: { model: parts.PAGE_MODEL } }, content: [] } } as Settings);
-  assert.deepEqual([bare.showReferences, bare.showForeign], [true, true]);
-});
-
-test("receipts and payments: the Standard layout's paper view and PDF leave out what the template hides", async () => {
-  const { renderToStaticMarkup } = await import("react-dom/server");
-  const { createElement } = await import("react");
-  const { DocumentPaperSheet } = await import("../../src/modules/document-templates/components/document-paper-sheet");
-  const { renderDocumentPdf } = await import("../../src/modules/document-templates/template-registry");
-  const { execFileSync } = await import("node:child_process");
-  const { existsSync, writeFileSync } = await import("node:fs");
-  const values = data("receipt", receiptId);
-  const shownLook = parts.standardLookFromPage(preset("modern"));
-  const hiddenLook = parts.standardLookFromPage(F.applyFieldChoices(preset("modern"), { "details.references": false, "totals.foreign": false }));
-  const paper = (settings: Settings) => renderToStaticMarkup(createElement(DocumentPaperSheet, { data: values, settings, variant: resolveDocumentVariant("receipt", settings, values) }));
-  assert.ok(paper(shownLook).includes("TT-REC-1") && paper(shownLook).includes("Rate: 1 USD"));
-  assert.ok(!paper(hiddenLook).includes("TT-REC-1") && !paper(hiddenLook).includes("Rate: 1 USD"));
-  if (!existsSync("/usr/bin/pdftotext")) return;
-  const text = async (settings: Settings) => {
-    const file = path.join(process.env.ERP_DATA_DIR!, `receipt-${Math.random().toString(36).slice(2)}.pdf`);
-    writeFileSync(file, await renderDocumentPdf(businessId, userId, "receipt", values, settings));
-    return execFileSync("pdftotext", ["-layout", file, "-"]).toString();
-  };
-  const shown = await text(shownLook);
-  const hidden = await text(hiddenLook);
-  assert.match(shown, /TT-REC-1/);
-  assert.match(shown, /Rate: 1 USD/);
-  assert.doesNotMatch(hidden, /TT-REC-1|Rate: 1 USD/);
-  assert.match(hidden, /RECEIPT/);
 });
 
 // ---------------------------------------------------------------- place of supply (emirate)

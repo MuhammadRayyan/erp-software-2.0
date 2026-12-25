@@ -2,15 +2,14 @@ import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/core/auth/session";
 import { getBusinessAccess, hasActionPermission, type ActionKey } from "@/core/permissions/permissions";
 import { accountReadOnlyMessage, READ_ONLY_ACTIONS } from "@/core/admin/plans";
-import type { ModuleKey } from "@/core/permissions/permissions";
+import type { PermissionScope } from "@/core/permissions/permissions";
 import { getTrustedOrigins } from "@/core/config/app-url";
 import { assertActiveUser } from "./active-user";
 
 type ApiAuthOptions = {
   businessId?: string;
-  module?: ModuleKey;
+  module?: PermissionScope;
   action?: ActionKey;
-  requireAdmin?: boolean;
   /** The route changes the business (or sends something out) even though its action is view/export. */
   write?: boolean;
 };
@@ -81,12 +80,12 @@ async function authorize(options?: ApiAuthOptions) {
       return { error: NextResponse.json({ error: "This business is suspended." }, { status: 403 }) };
     }
 
+    if (access.business.maintenanceReason) {
+      return { error: NextResponse.json({ error: access.business.maintenanceReason }, { status: 503 }) };
+    }
+
     const readOnly = readOnlyRefusal(access, options);
     if (readOnly) return { error: NextResponse.json({ error: readOnly }, { status: 403 }) };
-
-    if (options.requireAdmin && access.membership.role !== "administrator") {
-      return { error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
-    }
 
     if (options.module && !hasActionPermission(options.businessId, session.user.id, options.module, options.action ?? "view")) {
       return { error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };

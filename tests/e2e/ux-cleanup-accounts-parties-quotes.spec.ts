@@ -72,7 +72,7 @@ test.describe("UX clean-up: overview, parties, quotes, accounts", () => {
     await expect(page.getByRole("button", { name: "About TIN" })).toBeVisible();
     await expect(page.getByLabel("TIN No.", { exact: true })).toHaveCount(0);
     // How e-invoices reach the customer is one select; a Peppol ID sits behind its tick box.
-    await expect(page.locator("#einvoiceDelivery")).toContainText("UAE e-invoicing network");
+    await expect(page.locator("#einvoiceDelivery")).toContainText("On the UAE network");
     await expect(page.getByRole("button", { name: "Deemed supply" })).toHaveCount(0);
     await expect(page.getByRole("checkbox", { name: "Peppol ID" })).not.toBeChecked();
     // Issuing authority is the app's searchable dropdown: starts collapsed, lists

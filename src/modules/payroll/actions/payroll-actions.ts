@@ -11,6 +11,7 @@ import {
   savePayslip,
   postPayslipToLedger,
   voidPayslip,
+  deleteDraftPayslip,
   generateBatchPayslips,
 } from "../services/payroll-service";
 import { runBatch, type BatchActionResult } from "@/modules/shared/batch";
@@ -195,6 +196,17 @@ export async function voidPayslipAction(
   } catch (err: unknown) {
     const message = actionErrorMessage(err, "Failed to void payslip.");
     return { error: message };
+  }
+}
+
+export async function deleteDraftPayslipAction(businessId: string, payslipId: string): Promise<ActionResult> {
+  try {
+    const { user } = await requirePermission(businessId, "payroll", "delete");
+    deleteDraftPayslip(businessId, user.id, payslipId);
+    revalidatePath(`/b/${businessId}/payroll/payslips`);
+    return {};
+  } catch (err: unknown) {
+    return { error: actionErrorMessage(err, "Failed to delete the draft.") };
   }
 }
 

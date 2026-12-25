@@ -8,12 +8,14 @@ import {
   postPendingSettlementDocument,
   revertSettlementDocumentToDraft,
   submitOrPostDraftSettlementDocument,
+  updateSettlementDocument,
   voidSettlementDocument,
   type PaginatedSettlementList,
   type SettlementDocumentDefinition,
   type SettlementListFilters,
 } from "@/modules/settlement/settlement-document-service";
 import { getBusinessDb } from "@/core/db/business";
+import { listAmendmentHistory } from "@/modules/accounting/services/posting-amendment-service";
 import { postSupplierPayment } from "@/modules/accounting/services/supplier-payment-posting-service";
 import { supplierPaymentInputSchema, type SupplierPaymentInput, type ApplySupplierPaymentCreditInput } from "./supplier-payment-input";
 
@@ -59,8 +61,8 @@ const supplierPaymentDocument: SettlementDocumentDefinition<SupplierPaymentInput
   module: "purchases",
   entityType: "supplier_payment",
   partyKey: "supplierId",
-  recordNoun: "supplier payment",
-  draftNoun: "supplier payment",
+  recordNoun: "payment",
+  draftNoun: "payment",
   fallbackNumber: "Payment",
   parseInput: (input) => {
     const data = supplierPaymentInputSchema.parse(input);
@@ -88,6 +90,10 @@ const supplierPaymentDocument: SettlementDocumentDefinition<SupplierPaymentInput
 
 export function createSupplierPayment(businessId: string, userId: string, input: SupplierPaymentInput) {
   return createSettlementDocument(businessId, userId, supplierPaymentDocument, input);
+}
+
+export function updateSupplierPayment(businessId: string, userId: string, paymentId: string, input: SupplierPaymentInput) {
+  return updateSettlementDocument(businessId, userId, supplierPaymentDocument, paymentId, input);
 }
 
 export function postPendingSupplierPayment(businessId: string, userId: string, paymentId: string) {
@@ -209,7 +215,7 @@ export function getSupplierPayment(
   if (!payment) return null;
   const allocations = sqlite.prepare(`
     SELECT spa.id, spa.amount_minor, spa.base_carrying_amount_released,
-      pi.id AS invoice_id, pi.internal_number,
+      pi.id AS invoice_id, pi.internal_number, pi.supplier_invoice_number,
       -- The bill's subject, else the one on the purchase order it came from (as receipts do).
       COALESCE(NULLIF(pi.subject, ''), NULLIF(po.subject, '')) AS invoice_subject
     FROM supplier_payment_allocations spa
@@ -223,6 +229,7 @@ export function getSupplierPayment(
     base_carrying_amount_released: number;
     invoice_id: string;
     internal_number: string;
+    supplier_invoice_number: string;
     invoice_subject: string | null;
   }[];
   const journals = sqlite.prepare(`
@@ -249,7 +256,7 @@ export function getSupplierPayment(
     unallocated_amount_minor: unallocatedAmountMinor,
   };
 
-  return { payment: detailRecord, allocations, journals };
+  return { payment: detailRecord, allocations, journals, amendmentJournals: listAmendmentHistory(sqlite, "supplier_payment", paymentId) };
 }
 
 export type SupplierUnallocatedPrepayment = {

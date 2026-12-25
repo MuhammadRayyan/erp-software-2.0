@@ -16,6 +16,7 @@ The following dated milestone, review, and superseded planning documents are pre
 - [ARCHITECTURE_OPERATIONAL_REVIEW_2026-10-25.md](ARCHITECTURE_OPERATIONAL_REVIEW_2026-10-25.md): Point-in-time architecture and operational audit from 25 October 2026.
 - [BRANCH_CHANGES.md](BRANCH_CHANGES.md): Earlier branch implementation narratives.
 - [UX_IMPROVEMENT_PLAN.md](UX_IMPROVEMENT_PLAN.md): UX plan, phases 0–7, completed by 6 December 2026. Its open follow-ups are tracked in the 8 December 2026 audit.
+- [RELEASE_DATA_NOTES.md](RELEASE_DATA_NOTES.md): what each release up to business schema v77 changed in the data (from DEPLOYMENT.md).
 - [WORKLOG.md](WORKLOG.md): Original task and review history, including documentation handoffs.
 
 ## Active Documents

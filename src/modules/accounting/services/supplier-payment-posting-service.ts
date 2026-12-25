@@ -68,7 +68,7 @@ export function postSupplierPayment(
     sourceType: "supplier_payment",
     sourceId: payment.id,
     date: payment.date,
-    description: `Supplier Payment ${payment.paymentNumber}`,
+    description: `Payment ${payment.paymentNumber}`,
     lines,
   });
 }

@@ -11,18 +11,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { formatDate, formatMoney } from "@/core/format";
-import type { DrilldownResult } from "@/modules/reports/drilldown-service";
+import type { DrilldownParams, DrilldownResult } from "@/modules/reports/drilldown-service";
 import { Callout } from "@/components/ui/callout";
-
-export type DrilldownQuery = {
-  kind: "account" | "cash_pnl" | "retained_earnings" | "vat_bucket";
-  accountId?: string;
-  dateFrom?: string;
-  dateTo?: string;
-  periodId?: string;
-  bucket?: string;
-  emirate?: string;
-};
 
 export function ReportDrilldownButton({
   businessId,
@@ -35,7 +25,7 @@ export function ReportDrilldownButton({
   businessId: string;
   currency: string;
   label: string;
-  query: DrilldownQuery;
+  query: DrilldownParams;
   className?: string;
   title?: string;
 }) {
@@ -49,14 +39,7 @@ export function ReportDrilldownButton({
     setLoading(true);
     setError("");
     try {
-      const qs = new URLSearchParams();
-      qs.set("kind", query.kind);
-      if (query.accountId) qs.set("accountId", query.accountId);
-      if (query.dateFrom) qs.set("dateFrom", query.dateFrom);
-      if (query.dateTo) qs.set("dateTo", query.dateTo);
-      if (query.periodId) qs.set("periodId", query.periodId);
-      if (query.bucket) qs.set("bucket", query.bucket);
-      if (query.emirate) qs.set("emirate", query.emirate);
+      const qs = new URLSearchParams(Object.entries(query).filter((entry): entry is [string, string] => Boolean(entry[1])));
       const res = await fetch(`/api/businesses/${businessId}/reports/drilldown?${qs.toString()}`);
       const payload = (await res.json()) as { data?: DrilldownResult; error?: string };
       if (!res.ok || payload.error || !payload.data) {
@@ -71,7 +54,9 @@ export function ReportDrilldownButton({
     }
   }
 
-  const isVat = query.kind === "vat_bucket";
+  const [firstColumn, secondColumn, lastColumn] = result?.amountColumns ?? (query.kind === "vat_bucket" ? ["Net", "VAT", "Net"] : ["Debit", "Credit", "Net"]);
+
+  const showContact = Boolean(result?.rows.some((row) => row.partyOrAccount));
 
   return (
     <>
@@ -109,11 +94,11 @@ export function ReportDrilldownButton({
                       <th>Date</th>
                       <th>Document</th>
                       <th>Type</th>
-                      <th>Contact / reference</th>
+                      {showContact ? <th>Contact / reference</th> : null}
                       <th>Description</th>
-                      <th className="text-right!">{isVat ? "Net" : "Debit"}</th>
-                      <th className="text-right!">{isVat ? "VAT" : "Credit"}</th>
-                      <th className="text-right!">Net</th>
+                      <th className="text-right!">{firstColumn}</th>
+                      <th className="text-right!">{secondColumn}</th>
+                      <th className="text-right!">{lastColumn}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -143,7 +128,7 @@ export function ReportDrilldownButton({
                           )}
                         </td>
                         <td className="text-xs text-muted-foreground whitespace-nowrap">{row.sourceLabel}</td>
-                        <td className="max-w-[140px] truncate text-xs">{row.partyOrAccount}</td>
+                        {showContact ? <td className="max-w-[140px] truncate text-xs">{row.partyOrAccount}</td> : null}
                         <td className="max-w-[200px] truncate text-xs text-muted-foreground">{row.description}</td>
                         <td className="money text-right">
                           {row.debitMinor ? formatMoney(row.debitMinor, currency) : "—"}
@@ -159,7 +144,12 @@ export function ReportDrilldownButton({
                   </tbody>
                   <tfoot>
                     <tr className="border-t border-border-strong bg-surface font-semibold">
-                      <td colSpan={7} className="px-3 py-2 text-right">Total</td>
+                      <td colSpan={(result.amountColumns ? 4 : 6) + (showContact ? 1 : 0)} className="px-3 py-2 text-right">Total</td>
+                      {result.amountColumns ? [firstColumn, secondColumn].map((column, index) => (
+                        <td key={column} className="money px-3 py-2 text-right">
+                          {formatMoney(result.rows.reduce((sum, row) => sum + (index ? row.creditMinor : row.debitMinor), 0), currency)}
+                        </td>
+                      )) : null}
                       <td className="money px-3 py-2 text-right">
                         {formatMoney(result.totalNetMinor, currency)}
                       </td>

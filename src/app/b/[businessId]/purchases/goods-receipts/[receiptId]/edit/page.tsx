@@ -1,4 +1,37 @@
-import { PageHeader } from "@/components/page-header";
-import { notFound } from "next/navigation"; import { requireModule } from "@/core/permissions/require-module"; import { getCurrencySettings } from "@/modules/currency/exchange-rate"; import { GoodsReceiptForm } from "@/modules/inventory/goods-receipt-form"; import { getGoodsReceipt, goodsReceiptToInput } from "@/modules/inventory/goods-receipt-service"; import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-service"; import { listInventoryLocations } from "@/modules/inventory/inventory-location-service"; import { listProjectOptions } from "@/modules/projects/project-service"; import { listPurchaseInvoices } from "@/modules/purchase-invoices/purchase-invoice-service"; import { listPurchaseOrders } from "@/modules/purchase-orders/purchase-order-service"; import { listActiveSuppliers } from "@/modules/suppliers/supplier-service";
+import { notFound } from "next/navigation";
 import { Breadcrumbs } from "@/components/breadcrumbs";
-export default async function EditGoodsReceiptPage({ params }: { params: Promise<{ businessId: string; receiptId: string }> }) { const { businessId, receiptId } = await params; const { user } = await requireModule(businessId, "inventory"); const baseMinorUnit = getCurrencySettings(businessId, user.id).base.minor_unit; const record = getGoodsReceipt(businessId, user.id, receiptId); if (!record || record.receipt.document_status === "void") notFound(); const orders = listPurchaseOrders(businessId, user.id, { withInvoicing: false }).filter((row) => row.status === "issued" || row.status === "closed" || row.id === record.receipt.purchase_order_id); const invoices = listPurchaseInvoices(businessId, user.id); return <div className="page-container"><Breadcrumbs businessId={businessId} items={[{ label: "Goods receipts", href: `/b/${businessId}/purchases/goods-receipts` }, { label: String(record.receipt.receipt_number), href: `/b/${businessId}/purchases/goods-receipts/${receiptId}` }, { label: "Edit" }]} /><PageHeader title="Edit goods receipt" /><GoodsReceiptForm businessId={businessId} receiptId={receiptId} status={record.receipt.document_status as "draft" | "posted"} baseMinorUnit={baseMinorUnit} suppliers={listActiveSuppliers(businessId, user.id).map(({ id, name }) => ({ id, name }))} locations={listInventoryLocations(businessId, user.id, true).map((row) => ({ id: row.id, code: row.code, name: row.name }))} items={listInventoryItemOptions(businessId, user.id)} orders={orders.map((row) => ({ id: row.id, number: row.order_number, supplierId: row.supplier_id }))} invoices={invoices.map((row) => ({ id: row.id, number: row.internal_number, supplierId: row.supplier_id }))} projects={listProjectOptions(businessId, user.id)} initial={goodsReceiptToInput(record)} /></div>; }
+import { PageHeader } from "@/components/page-header";
+import { requireModule } from "@/core/permissions/require-module";
+import { getGoodsReceipt, goodsReceiptToInput } from "@/modules/inventory/goods-receipt-service";
+import { StockDocumentForm } from "@/modules/inventory/stock-document-form";
+import { getStockDocumentFormOptions } from "@/modules/inventory/stock-document-form-data";
+
+export default async function EditGoodsReceiptPage({ params }: { params: Promise<{ businessId: string; receiptId: string }> }) {
+  const { businessId, receiptId } = await params;
+  const { user } = await requireModule(businessId, "goods-receipts");
+  const record = getGoodsReceipt(businessId, user.id, receiptId);
+  if (!record || record.receipt.document_status === "void") notFound();
+  const initial = goodsReceiptToInput(record);
+  const number = String(record.receipt.receipt_number);
+  return (
+    <div className="page-container">
+      <Breadcrumbs
+        businessId={businessId}
+        items={[
+          { label: "Goods receipts", href: `/b/${businessId}/purchases/goods-receipts` },
+          { label: number, href: `/b/${businessId}/purchases/goods-receipts/${receiptId}` },
+          { label: "Edit" },
+        ]}
+      />
+      <PageHeader title="Edit goods receipt" />
+      <StockDocumentForm
+        kind="goods-receipt"
+        businessId={businessId}
+        documentId={receiptId}
+        status={record.receipt.document_status as "draft" | "posted"}
+        {...getStockDocumentFormOptions("goods-receipt", businessId, user.id, { quoteId: initial.purchaseQuoteId, orderId: initial.purchaseOrderId, invoiceId: initial.purchaseInvoiceId }, receiptId)}
+        initial={initial}
+      />
+    </div>
+  );
+}

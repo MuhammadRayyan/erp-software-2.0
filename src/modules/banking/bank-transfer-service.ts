@@ -3,7 +3,7 @@ import { assertMutationPermission } from "@/core/permissions/mutation-permission
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
 import Decimal from "decimal.js";
-import { getBusinessTodayIso } from "@/core/format";
+import { getBusinessTodayIso, minorToDecimalString } from "@/core/format";
 import { convertToBase, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { resolveRateSnapshot } from "@/modules/currency/validation";
 import { bankAccountCurrency, type BankCurrency } from "./bank-currency";
@@ -12,6 +12,7 @@ import { postTransaction, reverseTransaction, type JournalLineInput } from "@/mo
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
 import { bankTransferInputSchema, type BankTransferInput } from "./bank-transfer-input";
 import { releaseStatementMatchesForSource } from "./matching-service";
+import { recordActivity } from "@/modules/activity-log/activity-log-service";
 
 type Sqlite = ReturnType<typeof getBusinessDb>["sqlite"];
 
@@ -135,6 +136,16 @@ export function createBankTransfer(businessId: string, userId: string, input: Ba
       description: `Bank Transfer ${transferNumber}`,
       lines,
     });
+    recordActivity(businessId, {
+      userId,
+      action: "posted",
+      entityType: "bank_transfer",
+      entityId: id,
+      entityNumber: transferNumber,
+      summary: `Posted bank transfer ${transferNumber} for ${fromCurrency.code} ${minorToDecimalString(amountMinor, fromCurrency.code, fromCurrency.minorUnit)}`,
+      details: { fromBankAccountId: source.id, toBankAccountId: destination.id, amountMinor, toAmountMinor, date: data.date },
+      sqlite: context.sqlite,
+    });
   }).immediate();
   return id;
 }
@@ -179,5 +190,14 @@ export function voidBankTransfer(businessId: string, userId: string, transferId:
     });
     context.sqlite.prepare("UPDATE bank_transfers SET document_status = 'void', voided_at = ? WHERE id = ?")
       .run(now, transferId);
+    recordActivity(businessId, {
+      userId,
+      action: "voided",
+      entityType: "bank_transfer",
+      entityId: transferId,
+      entityNumber: transfer.transfer_number,
+      summary: `Voided bank transfer ${transfer.transfer_number}`,
+      sqlite: context.sqlite,
+    });
   }).immediate();
 }

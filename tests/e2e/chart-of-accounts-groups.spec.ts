@@ -174,12 +174,16 @@ test.describe("Chart of accounts: groups", () => {
     // Escape during a drag cancels the drag, not the dialog.
     const printAccounts = () => arrange.locator(`[aria-label="${renamed} accounts"] > li`).evaluateAll((items) => items.map((item) => item.getAttribute("data-arrange-account")));
     expect(await printAccounts()).toEqual([ads, print]);
-    const grip = (await arrange.locator(`[data-arrange-account="${print}"] [data-drag-handle]`).boundingBox())!;
+    // The rows slide to their new places: hover waits until they stand still, so they are measured where they end up.
+    const handle = arrange.locator(`[data-arrange-account="${print}"] [data-drag-handle]`);
+    await handle.hover();
+    const grip = (await handle.boundingBox())!;
     const top = (await adsItem.boundingBox())!;
     await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
     await page.mouse.down();
     await page.mouse.move(top.x + 10, top.y + 2, { steps: 8 });
-    expect(await printAccounts()).toEqual([print, ads]);
+    // While it is held, the other row has made room under it.
+    await expect.poll(async () => (await arrange.locator(`[data-arrange-account="${print}"]`).boundingBox())!.y < (await adsItem.boundingBox())!.y).toBe(true);
     await page.keyboard.press("Escape");
     await page.mouse.up();
     await expect(arrange).toBeVisible();

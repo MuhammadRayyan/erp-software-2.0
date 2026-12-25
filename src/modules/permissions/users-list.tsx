@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "@/components/ui/link";
 import { Check, Copy, Plus, Send } from "lucide-react";
@@ -8,14 +8,12 @@ import { toast } from "@/lib/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CheckboxField } from "@/components/ui/checkbox-field";
-import { ListTableCard } from "@/components/ui/data-table";
-import { useColumns, type PlainColumn } from "@/components/columns-dropdown";
+import { SimpleList, type SimpleListFilter } from "@/components/simple-list";
 import { DialogContent, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { FormError } from "@/components/form-error";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import { ListToolbar, SearchInput } from "@/components/list-toolbar";
 import { copyToClipboard } from "@/lib/clipboard";
 import { moduleKeys, type ModuleCapabilities, type ModuleKey } from "@/core/permissions/module-access";
 import { capabilitiesForPreset } from "@/core/permissions/permission-presets";
@@ -261,6 +259,14 @@ function AddUserDialog({
   );
 }
 
+type UserRow = MemberRow & { id: string };
+const roleOf = (row: UserRow) => (row.isOwner ? "Owner" : row.role === "administrator" ? "Administrator" : "Standard user");
+const approvalOf = (row: UserRow) => (row.role === "administrator" ? "Not needed" : row.requiresApproval ? "Always" : "By rules");
+const userSearchText = (row: UserRow) => `${row.name} ${row.email}`;
+const USER_FILTERS: SimpleListFilter<UserRow>[] = [
+  { key: "status", label: "Status", all: "All statuses", options: Object.entries(STATUS_BADGE).map(([value, { label }]) => ({ value, label })), matches: (row, value) => row.status === value },
+];
+
 export function UsersList({
   businessId,
   rows,
@@ -272,110 +278,71 @@ export function UsersList({
   allowedModules: ModuleKey[];
   accountBusinesses: { id: string; name: string }[];
 }) {
-  const router = useRouter();
-  const [query, setQuery] = useState("");
   const modules = useMemo(() => moduleKeys.filter((m) => allowedModules.includes(m)), [allowedModules]);
+  const users = useMemo(() => rows.map((row): UserRow => ({ ...row, id: row.membershipId })), [rows]);
   const copySources: CopySource[] = rows
     .filter((r) => r.role === "standard")
     .map((r) => ({ id: r.userId, name: r.name, capabilities: r.capabilities }));
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return rows.filter((r) => !q || r.name.toLowerCase().includes(q) || r.email.toLowerCase().includes(q));
-  }, [rows, query]);
+  const accessOf = useCallback((row: UserRow) => (row.role === "administrator" ? "Everything" : `${countEnabledModules(row.capabilities, modules)} of ${modules.length} modules`), [modules]);
+  const hrefOf = useCallback((row: UserRow) => `/b/${businessId}/settings/users/${row.membershipId}`, [businessId]);
 
-  const columns = useMemo<PlainColumn<MemberRow>[]>(() => [
-    {
-      id: "name",
-      header: "Name",
-      enableHiding: false,
-      className: "py-2",
-      cell: (row) => {
-        const href = `/b/${businessId}/settings/users/${row.membershipId}`;
-        return (
-          <>
+  const columns = useMemo(() => {
+    type Cell = { row: { original: UserRow } };
+    const muted = (text: (row: UserRow) => string) => ({ accessorFn: text, cell: ({ row: { original: row } }: Cell) => <span className="text-muted-foreground">{text(row)}</span> });
+    return [
+      {
+        accessorKey: "name",
+        header: "Name",
+        enableHiding: false,
+        cell: ({ row: { original: row } }: Cell) => (
+          <div className="py-1.5">
             <p className="font-medium text-foreground">
-              <Link href={href} className="hover:underline" onClick={(e) => e.stopPropagation()}>
-                {row.name}
-              </Link>
+              <Link href={hrefOf(row)} className="text-primary hover:underline">{row.name}</Link>
               {row.current && <span className="ml-1.5 text-xs font-normal text-muted-foreground">(you)</span>}
             </p>
             <p className="text-xs text-muted-foreground">{row.email}</p>
-          </>
-        );
+          </div>
+        ),
       },
-    },
-    { id: "role", header: "Role", cell: (row) => (row.isOwner ? "Owner" : row.role === "administrator" ? "Administrator" : "Standard user") },
-    {
-      id: "access",
-      header: "Access",
-      className: "text-muted-foreground",
-      cell: (row) => (row.role === "administrator" ? "Everything" : `${countEnabledModules(row.capabilities, modules)} of ${modules.length} modules`),
-    },
-    {
-      id: "approval",
-      header: "Approval",
-      className: "text-muted-foreground",
-      cell: (row) => (row.role === "administrator" ? "Not needed" : row.requiresApproval ? "Always" : "By rules"),
-    },
-    { id: "status", header: "Status", cell: (row) => <Badge tone={STATUS_BADGE[row.status].tone}>{STATUS_BADGE[row.status].label}</Badge> },
-  ], [businessId, modules]);
-  const { dropdown, shownColumns } = useColumns({ storageKey: "users", businessId, columns });
+      { id: "role", accessorFn: roleOf, header: "Role" },
+      { id: "access", header: "Access", ...muted(accessOf) },
+      { id: "approval", header: "Approval", ...muted(approvalOf) },
+      { id: "status", accessorFn: (row: UserRow) => STATUS_BADGE[row.status].label, header: "Status", cell: ({ row: { original: row } }: Cell) => <Badge tone={STATUS_BADGE[row.status].tone}>{STATUS_BADGE[row.status].label}</Badge> },
+      {
+        id: "actions",
+        header: () => <span className="sr-only">Actions</span>,
+        enableSorting: false,
+        enableHiding: false,
+        meta: { className: "w-24 text-right" },
+        cell: ({ row: { original: row } }: Cell) => row.current || row.isOwner ? null : (
+          <div className="flex items-center justify-end gap-0.5">
+            <ListRowActions name={row.name} editHref={hrefOf(row)} />
+            <MemberActionsMenu businessId={businessId} member={{ membershipId: row.membershipId, userId: row.userId, name: row.name, email: row.email, status: row.status }} />
+          </div>
+        ),
+      },
+    ];
+  }, [businessId, accessOf, hrefOf]);
 
   return (
-    <div>
-      <ListToolbar className="justify-between">
-        <SearchInput value={query} onChange={setQuery} placeholder="Search users…" />
-        <div className="flex items-center gap-1.5">
-          {dropdown}
-          <AddUserDialog
-            businessId={businessId}
-            allowedModules={allowedModules}
-            accountBusinesses={accountBusinesses}
-            copySources={copySources}
-          />
-        </div>
-      </ListToolbar>
-      <ListTableCard>
-        <div className="overflow-x-auto">
-          <table className="data-table min-w-table-lg">
-            <thead>
-              <tr>
-                {shownColumns.map((column) => (
-                  <th key={column.id}>{column.header}</th>
-                ))}
-                <th className="w-24" aria-label="Actions" />
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((row) => {
-                const editable = !row.current && !row.isOwner;
-                const href = `/b/${businessId}/settings/users/${row.membershipId}`;
-                return (
-                  <tr key={row.membershipId} className="cursor-pointer" onClick={() => router.push(href)}>
-                    {shownColumns.map((column) => (
-                      <td key={column.id} className={column.className}>
-                        {column.cell(row)}
-                      </td>
-                    ))}
-                    <td onClick={(e) => e.stopPropagation()} data-no-row-click>
-                      {editable && (
-                        <div className="flex items-center justify-end gap-0.5">
-                          <ListRowActions name={row.name} editHref={href} />
-                          <MemberActionsMenu
-                            businessId={businessId}
-                            member={{ membershipId: row.membershipId, userId: row.userId, name: row.name, email: row.email, status: row.status }}
-                          />
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </ListTableCard>
-    </div>
+    <SimpleList
+      storageKey="users"
+      businessId={businessId}
+      rows={users}
+      columns={columns}
+      noun="users"
+      searchText={userSearchText}
+      filters={USER_FILTERS}
+      csv={[
+        { header: "Name", accessorKey: "name" },
+        { header: "Email", accessorKey: "email" },
+        { header: "Role", accessorFn: roleOf },
+        { header: "Access", accessorFn: accessOf },
+        { header: "Approval", accessorFn: approvalOf },
+        { header: "Status", accessorFn: (row) => STATUS_BADGE[row.status].label },
+      ]}
+      rowHref={hrefOf}
+      actions={<AddUserDialog businessId={businessId} allowedModules={allowedModules} accountBusinesses={accountBusinesses} copySources={copySources} />}
+    />
   );
 }
-

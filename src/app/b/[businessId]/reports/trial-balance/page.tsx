@@ -1,8 +1,10 @@
+import { ReportExportButtons } from "@/components/reports/report-export-buttons";
 import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { validIsoDate } from "@/core/dates";
 import { requireModule } from "@/core/permissions/require-module";
 import { formatMoney, getBusinessTodayIso } from "@/core/format";
 import { getTrialBalance } from "@/modules/reports/report-service";
@@ -24,7 +26,7 @@ export default async function TrialBalancePage({
   const { businessId } = await params;
   const query = await searchParams;
   const { user, access } = await requireModule(businessId, "reports");
-  const throughDate = query.throughDate ?? getBusinessTodayIso();
+  const throughDate = validIsoDate(query.throughDate) ?? getBusinessTodayIso();
   const report = getTrialBalance(businessId, user.id, throughDate);
   const layout = getChartLayout(businessId, user.id);
   const accounts = sortByChart(report.accounts, layout.groups, layout.membership);
@@ -51,6 +53,7 @@ export default async function TrialBalancePage({
           activeViewId={query.viewId}
           basePath={`/b/${businessId}/reports/trial-balance`}
         />
+        <ReportExportButtons businessId={businessId} report="trial-balance" />
       </PageHeader>
       <form className="mb-3 flex flex-wrap items-end gap-3">
         <Label className="space-y-1 text-xs font-normal text-muted-foreground">

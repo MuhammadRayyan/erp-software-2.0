@@ -1,10 +1,7 @@
 import type { Page } from "@playwright/test";
 
 /**
- * The paper view of a trade document (quote, order, pro forma, invoice, credit or
- * debit note, delivery note, goods receipt): the PDF's own HTML in a sandboxed frame.
- * Receipts, supplier payments and payslips still draw the React sheet
- * (#printable-document-sheet).
+ * The paper view of a document: the PDF's own HTML in a sandboxed frame.
  */
 export const documentPaper = (page: Page) => page.frameLocator("iframe[title='Document']").locator("body");
 

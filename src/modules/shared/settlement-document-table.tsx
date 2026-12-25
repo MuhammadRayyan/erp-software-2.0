@@ -7,6 +7,7 @@ import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { SettlementRowActions } from "@/components/documents/settlement-document-actions";
 import type { SettlementDocumentConfig } from "@/components/documents/settlement-document-config";
 import { formatDate, formatMoney, minorToDecimalString } from "@/core/format";
+import { customFieldColumns, type CustomFieldColumn } from "@/modules/custom-fields/custom-field-display";
 import type { BatchActionResult } from "./batch";
 import { CashDocumentTable } from "./cash-document-table";
 import type { CashDocumentListSummary } from "./list-query-helpers";
@@ -35,6 +36,7 @@ export function SettlementDocumentTable<TRow extends SettlementListRowBase>({
   businessId,
   baseCurrency,
   rows,
+  customFields,
   summary,
   serverSnapshot,
   footer,
@@ -48,6 +50,7 @@ export function SettlementDocumentTable<TRow extends SettlementListRowBase>({
   businessId: string;
   baseCurrency: string;
   rows: TRow[];
+  customFields: CustomFieldColumn[];
   summary: CashDocumentListSummary;
   serverSnapshot?: ColumnVisibility;
   footer?: ReactNode;
@@ -101,6 +104,7 @@ export function SettlementDocumentTable<TRow extends SettlementListRowBase>({
         header: "Status",
         cell: ({ row }: { row: { original: TRow } }) => <StatusBadge status={row.original.document_status} />,
       },
+      ...customFieldColumns(customFields),
       {
         id: "actions",
         header: () => <span className="sr-only">Actions</span>,
@@ -117,7 +121,7 @@ export function SettlementDocumentTable<TRow extends SettlementListRowBase>({
         ),
       },
     ],
-    [Party, baseCurrency, businessId, config, listHref, numberKey, partyIdKey, partyNameKey],
+    [Party, baseCurrency, businessId, config, customFields, listHref, numberKey, partyIdKey, partyNameKey],
   );
 
   return (

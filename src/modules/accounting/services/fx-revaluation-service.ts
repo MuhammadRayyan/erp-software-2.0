@@ -1,3 +1,4 @@
+import { formatMoney } from "@/core/format";
 import { randomUUID } from "node:crypto";
 import { insertAccountRow } from "./account-group-service";
 import { addDaysIso } from "@/core/dates";
@@ -406,7 +407,7 @@ export function postFxRevaluation(businessId: string, userId: string, input: FxR
     entityType: "fx_revaluation",
     entityId: id,
     entityNumber: revaluationNumber,
-    summary: `Posted FX revaluation ${revaluationNumber} at ${preview.date} (net ${preview.netAdjustmentMinor >= 0 ? "gain" : "loss"} ${Math.abs(preview.netAdjustmentMinor)} minor ${preview.baseCurrencyCode}), reversing ${preview.reversalDate}`,
+    summary: `Posted FX revaluation ${revaluationNumber} at ${preview.date} (net ${preview.netAdjustmentMinor >= 0 ? "gain" : "loss"} ${formatMoney(Math.abs(preview.netAdjustmentMinor), preview.baseCurrencyCode)}), reversing ${preview.reversalDate}`,
     details: { date: preview.date, reversalDate: preview.reversalDate, rates: preview.rates, netAdjustmentMinor: preview.netAdjustmentMinor, lines: preview.lines.length },
   });
   return { id, revaluationNumber, netAdjustmentMinor: preview.netAdjustmentMinor };

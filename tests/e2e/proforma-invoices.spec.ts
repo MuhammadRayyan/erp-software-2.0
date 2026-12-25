@@ -42,7 +42,7 @@ test.describe("Pro forma invoices", () => {
     await page.getByLabel("Line 1 unit price").fill("60000");
     await untickInclusive(page);
     await page.getByRole("button", { name: "Save draft" }).click();
-    await page.getByRole("button", { name: "Activate order" }).click();
+    await page.getByRole("button", { name: "Issue order" }).click();
     await expect(page.locator("h1.page-title")).toHaveText(/^SO-\d+$/);
     const orderUrl = page.url().split("?")[0];
 

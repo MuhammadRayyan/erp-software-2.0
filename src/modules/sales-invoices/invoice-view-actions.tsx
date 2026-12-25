@@ -1,8 +1,9 @@
 "use client";
 
+import { StockDocumentMenuItem } from "@/modules/inventory/stock-document-menu-item";
 import { useState } from "react";
 import Link from "@/components/ui/link";
-import { BookOpenText, CheckCircle2, CircleDollarSign, FileMinus2, FileX2, PackageCheck, RotateCcw } from "lucide-react";
+import { BookOpenText, CheckCircle2, CircleDollarSign, FileMinus2, FileX2, RotateCcw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
@@ -26,11 +27,9 @@ export function InvoiceViewActions({
   invoiceNumber,
   documentStatus,
   balanceMinor,
-  hasDeliveryNotes,
+  deliveryLocked,
   journalEntryId,
   reversalJournalEntryId,
-  inventoryEnabled,
-  hasDeliverableItems,
   emailDefaults,
   autoOpenEmail,
   hasCredits = false,
@@ -43,11 +42,10 @@ export function InvoiceViewActions({
   invoiceNumber: string;
   documentStatus: DocumentStatus;
   balanceMinor: number;
-  hasDeliveryNotes?: boolean;
+  /** A delivery note moved its stock: editing is blocked. */
+  deliveryLocked?: boolean;
   journalEntryId: string | null;
   reversalJournalEntryId?: string | null;
-  inventoryEnabled: boolean;
-  hasDeliverableItems: boolean;
   emailDefaults: DocumentEmailDefaults;
   autoOpenEmail?: boolean;
   /** True when a posted credit note already references this invoice. */
@@ -64,7 +62,6 @@ export function InvoiceViewActions({
   const canPost = useActionPermission("post");
   const canCreate = useActionPermission("create");
   const canEditPerm = useActionPermission("edit");
-  const canCreateInventory = useActionPermission("create", "inventory");
   const canViewAccounting = useActionPermission("view", "accounting");
   const mustSubmitForApproval = requiresApproval || !canPost;
   const [emailOpen, setEmailOpen] = useState(false);
@@ -78,7 +75,7 @@ export function InvoiceViewActions({
   const [reissueError, setReissueError] = useState("");
   const [reissueReason, setReissueReason] = useState("");
   const canReceive = documentStatus === "posted" && balanceMinor > 0;
-  const canEdit = documentStatus !== "void" && documentStatus !== "pending_approval" && !hasDeliveryNotes && !eInvoiceLock;
+  const canEdit = documentStatus !== "void" && documentStatus !== "pending_approval" && !deliveryLocked && !eInvoiceLock;
   const canDelete = useActionPermission("delete");
   const canVoid = documentStatus === "posted" && voidable && canDelete;
   const showCreditNote = documentStatus === "posted" && canCreate;
@@ -90,10 +87,9 @@ export function InvoiceViewActions({
   // Re-issue: rare (e.g. rejected on the customer's portal), so it lives in More.
   const showReissue = documentStatus === "posted" && canCreate && reissuePlan !== null && reissuePlan.method !== "blocked";
   const showPost = documentStatus === "draft" && (mustSubmitForApproval ? canEditPerm : canPost);
-  const showDelivery = inventoryEnabled && hasDeliverableItems && documentStatus === "posted" && canCreateInventory;
   const showReceive = canReceive && canCreate;
-  const hasExtraPrimary = showPost || showDelivery || showReceive;
-  const hasExtraActions = Boolean(showCreditNote || showCancel || showReissue || (canViewAccounting && (journalEntryId || reversalJournalEntryId)));
+  const hasExtraPrimary = showPost || showReceive;
+  const hasExtraActions = Boolean(documentStatus === "posted" || showCreditNote || showCancel || showReissue || (canViewAccounting && (journalEntryId || reversalJournalEntryId)));
 
   const handlePost = async () => {
     setPosting(true);
@@ -160,11 +156,6 @@ export function InvoiceViewActions({
                   {mustSubmitForApproval ? "Submit for approval" : "Post invoice"}
                 </Button>
               )}
-              {inventoryEnabled && hasDeliverableItems && documentStatus === "posted" && (
-                <Button press permission="create" permissionModule="inventory" asChild variant="secondary">
-                  <Link href={`/b/${businessId}/sales/delivery-notes/new?invoiceId=${invoiceId}`}><PackageCheck className="mr-1.5 size-3.5" /> Create delivery note</Link>
-                </Button>
-              )}
               {canReceive && (
                 <Button press permission="create" variant="secondary" onClick={() => setPaymentOpen(true)}>
                   <CircleDollarSign className="mr-1.5 size-3.5" /> Record receipt
@@ -176,10 +167,11 @@ export function InvoiceViewActions({
         extraActions={
           hasExtraActions ? (
             <>
+              {documentStatus === "posted" && <StockDocumentMenuItem kind="delivery-note" businessId={businessId} source={{ invoiceId }} />}
               {showCreditNote && (
                 <DropdownMenuItem permission="create" asChild>
                   <Link href={`/b/${businessId}/sales/credit-notes/new?invoiceId=${invoiceId}`}>
-                    <FileMinus2 className="size-4" /> Create credit note
+                    <FileMinus2 className="size-4" /> New credit note
                   </Link>
                 </DropdownMenuItem>
               )}

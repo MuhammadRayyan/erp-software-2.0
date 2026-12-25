@@ -18,6 +18,8 @@ const LABELS: Record<string, string> = {
   "purchase-payment": "Payment",
   payment: "Payment",
   payslip: "Payslip",
+  "customer-statement": "Statement of account",
+  "supplier-statement": "Statement of account",
 };
 
 export function documentEmailLabel(documentType: string): string {

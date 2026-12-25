@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useActionPermission } from "@/components/permissions-provider";
 import { RowActiveMenuItem } from "@/components/batch/row-active-menu-item";
+import { RowDeleteMenuItem, useDeleteRecords } from "@/components/batch/use-delete-records";
 import { batchSetBankAccountsActiveAction } from "./actions";
 
 export function BankAccountRowActions({
@@ -30,7 +31,9 @@ export function BankAccountRowActions({
   const canEdit = useActionPermission("edit");
   const canCreate = useActionPermission("create");
   const showBankTools = !isCashAccount && canCreate;
-  if (!canEdit && !showBankTools) return null;
+  const canDelete = useActionPermission("delete");
+  const { askDelete, dialog } = useDeleteRecords(businessId, "bank_account");
+  if (!canEdit && !showBankTools && !canDelete) return null;
 
   return (
     <div className="flex items-center justify-end gap-1">
@@ -77,8 +80,10 @@ export function BankAccountRowActions({
               />
             </>
           )}
+          <RowDeleteMenuItem onSelect={() => askDelete([{ id: accountId, name: accountName }])} />
         </DropdownMenuContent>
       </DropdownMenu>
+      {dialog}
     </div>
   );
 }

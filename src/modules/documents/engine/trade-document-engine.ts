@@ -1,3 +1,4 @@
+import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { documentSectionColumns } from "@/modules/document-sections/sections";
 import { addDaysIso } from "@/core/dates";
@@ -21,7 +22,7 @@ import { recordDocumentTemplateInTransaction } from "@/modules/document-template
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import type { CustomFieldEntityType } from "@/modules/custom-fields/custom-field-input";
 import { validateProjectReferences } from "@/modules/projects/project-validation";
-import { assertQuoteLinkable, type DocumentReference, findDocumentByReference, UNLINKABLE_QUOTE_STATUSES, insertLineRows, insertRow, logDocumentActivity, updateRow, type ColumnValues } from "./document-sql";
+import { assertQuoteLinkable, type DocumentReference, findDocumentByReference, UNLINKABLE_QUOTE_STATUSES, insertLineRows, insertRow, updateRow, type ColumnValues } from "./document-sql";
 
 /**
  * Config-driven engine for priced, revisable trade documents: sales quotes,
@@ -104,9 +105,9 @@ export type TradeDocumentConfig = {
   activity: {
     /** Verb for an issuing save, e.g. "Issued" / "Confirmed". */
     saveIssueVerb: string;
-    /** Summary verb for {@link issueTradeDocument}, e.g. "Issued" / "Activated". */
+    /** Summary verb for {@link issueTradeDocument}, e.g. "Issued". */
     issueVerb: string;
-    /** Summary verb for close, e.g. "Accepted / closed" / "Completed" / "Closed". */
+    /** Summary verb for close, e.g. "Accepted" / "Completed". */
     closeVerb: string;
     /** Suffix for revision summaries: "Created revision N (X) from <revisionSource>". */
     revisionSource: string;
@@ -527,7 +528,7 @@ export function saveTradeDocument(
     action = intent === "issue" ? "posted" : documentId ? "updated" : "created";
     verb = intent === "issue" ? config.activity.saveIssueVerb : documentId ? "Updated" : "Created";
   }
-  logDocumentActivity(businessId, "save", {
+  recordActivity(businessId, {
     userId,
     action,
     entityType: config.entityType,
@@ -547,7 +548,7 @@ function applyStatusChange(
   sqlite: Sqlite,
   userId: string,
   header: Row,
-  change: { status: string; timestampColumn?: string; operation: string; action: string; verb: string },
+  change: { status: string; timestampColumn?: string; action: string; verb: string },
 ) {
   const documentId = header.id as string;
   const now = new Date().toISOString();
@@ -556,7 +557,7 @@ function applyStatusChange(
   values.updated_at = now;
   updateRow(sqlite, config.table, documentId, values);
   const number = header[config.numberColumn] as string;
-  logDocumentActivity(businessId, change.operation, {
+  recordActivity(businessId, {
     userId,
     action: change.action,
     entityType: config.entityType,
@@ -617,7 +618,6 @@ export function issueTradeDocument(
     applyStatusChange(config, businessId, sqlite, userId, { ...header, [config.numberColumn]: number }, {
       status: config.statuses.open,
       timestampColumn: config.timestamps?.issued,
-      operation: "issue",
       action: "posted",
       verb: config.activity.issueVerb,
     });
@@ -635,7 +635,6 @@ export function closeTradeDocument(config: TradeDocumentConfig, businessId: stri
   applyStatusChange(config, businessId, sqlite, userId, header, {
     status: config.statuses.closed,
     timestampColumn: config.timestamps?.closed,
-    operation: "close",
     action: "posted",
     verb: config.activity.closeVerb,
   });
@@ -655,7 +654,7 @@ export function reopenTradeDocument(config: TradeDocumentConfig, businessId: str
   assertCurrentRevision(config, header);
   if (!closedByHand(config, header)) throw new Error(`Only a ${config.label} closed by hand can be reopened.`);
   runImmediateTransaction(sqlite, () => {
-    applyStatusChange(config, businessId, sqlite, userId, header, { status: config.statuses.open, operation: "reopen", action: "updated", verb: "Reopened" });
+    applyStatusChange(config, businessId, sqlite, userId, header, { status: config.statuses.open, action: "updated", verb: "Reopened" });
     if (config.timestamps) sqlite.prepare(`UPDATE ${config.table} SET ${config.timestamps.closed} = NULL WHERE id = ?`).run(documentId);
     // Its invoices may already cover it: then it stays closed (now marked as closed by its invoices).
     config.afterSave?.(sqlite, documentId);
@@ -679,7 +678,6 @@ export function cancelTradeDocument(config: TradeDocumentConfig, businessId: str
     applyStatusChange(config, businessId, sqlite, userId, header, {
       status: "cancelled",
       timestampColumn: config.timestamps?.cancelled,
-      operation: "cancel",
       action: "voided",
       verb: "Cancelled",
     });
@@ -739,7 +737,7 @@ export function deleteTradeDocument(config: TradeDocumentConfig, businessId: str
   });
   removeStoredFiles(paths.attachments, filesToRemove);
 
-  logDocumentActivity(businessId, "delete", {
+  recordActivity(businessId, {
     userId,
     action: "deleted",
     entityType: config.entityType,
@@ -787,7 +785,7 @@ export function createTradeDocumentRevision(config: TradeDocumentConfig, busines
     .prepare(`SELECT ${config.numberColumn} AS number, revision_number FROM ${config.table} WHERE id = ?`)
     .get(newId) as { number: string; revision_number: number } | undefined;
   if (revision) {
-    logDocumentActivity(businessId, "revision", {
+    recordActivity(businessId, {
       userId,
       action: "created",
       entityType: config.entityType,
@@ -909,7 +907,7 @@ export function makeTradeDocumentRevisionCurrent(config: TradeDocumentConfig, bu
     return target;
   });
   const number = target[config.numberColumn] as string;
-  logDocumentActivity(businessId, "revision", {
+  recordActivity(businessId, {
     userId,
     action: "updated",
     entityType: config.entityType,

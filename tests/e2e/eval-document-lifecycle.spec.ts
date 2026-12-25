@@ -47,7 +47,8 @@ test.describe('Evaluation Suite D: Document Lifecycle Transitions', () => {
     await expect(page.getByText('POSTED').first()).toBeVisible({ timeout: 15000 });
     
     // Create Delivery Note from Invoice
-    await page.getByRole('link', { name: 'Create Delivery Note' }).click();
+    await page.getByRole('button', { name: /^More/ }).first().click();
+    await page.getByRole('menuitem', { name: 'New delivery note' }).click();
     await expect(page.getByRole('heading', { name: /New Delivery Note/i })).toBeVisible({ timeout: 15000 });
     await page.waitForTimeout(2000);
     await page.getByRole('button', { name: /Post Delivery/i }).click();
@@ -63,6 +64,6 @@ test.describe('Evaluation Suite D: Document Lifecycle Transitions', () => {
     await expect(page.getByRole('link', { name: 'Edit', exact: true })).toHaveCount(0);
     await page.goto(`${invoicePath}/edit`);
     await expect(page.getByRole('heading', { name: /Locked invoice/i })).toBeVisible({ timeout: 15000 });
-    await expect(page.getByText(/A Sales Invoice cannot be edited after a Delivery Note has been created from it/i)).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(/This sales invoice can't be edited: delivery note .* moved its stock/i)).toBeVisible({ timeout: 15000 });
   });
 });

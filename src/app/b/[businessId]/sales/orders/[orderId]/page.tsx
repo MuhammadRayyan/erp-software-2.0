@@ -83,7 +83,6 @@ export default async function OrderViewPage({ params, searchParams }: { params: 
       key: "fulfillment",
       label: "Fulfillment",
       kind: "delivery",
-      inventoryEnabled: access.modules.includes("inventory"),
       surplusMicros: record.fulfilment.surplusMicros,
       documents: record.fulfilment.documents.map((note) => ({ id: note.id, number: note.number, href: `/b/${businessId}/sales/delivery-notes/${note.id}`, status: note.status })),
     }),
@@ -128,8 +127,6 @@ export default async function OrderViewPage({ params, searchParams }: { params: 
           orderNumber={order.orderNumber}
           documentStatus={order.documentStatus}
           closedByHand={order.documentStatus === "completed" && !order.completedByInvoicing}
-          inventoryEnabled={access.modules.includes("inventory")}
-          hasDeliverableItems={lines.some((line) => Boolean(line.itemId) && line.remainingMicros > 0)}
           emailDefaults={emailDefaults}
           invoicing={{ currencyCode: currency, minorUnit: record.currencyMinorUnit, amountsIncludeTax: Boolean(order.amountsIncludeTax), amounts: invoicing.amounts, hasInvoices: record.relatedInvoices.some((invoice) => invoice.payment_status !== "credited") }}
         />

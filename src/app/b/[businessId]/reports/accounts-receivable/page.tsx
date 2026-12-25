@@ -1,3 +1,4 @@
+import { ReportExportButtons } from "@/components/reports/report-export-buttons";
 import { PageHeader } from "@/components/page-header";
 import { requireModule } from "@/core/permissions/require-module";
 import { formatDate } from "@/core/format";
@@ -21,7 +22,7 @@ export default async function AccountsReceivablePage({
   const minorUnits = new Map(settings.currencies.map((currency) => [currency.code, currency.minor_unit]));
   return <div className="page-container">
     <BackLink href={`/b/${businessId}/reports`}>Reports</BackLink>
-    <PageHeader title="Accounts receivable" description={<>As of {formatDate(report.asOfDate)}. Totals in {access.business.currency}.</>} />
+    <PageHeader title="Accounts receivable" description={<>As of {formatDate(report.asOfDate)}. Totals in {access.business.currency}.</>}><ReportExportButtons businessId={businessId} report="accounts-receivable" /></PageHeader>
     <AgingReportView businessId={businessId} side="receivable" report={report} baseCurrency={access.business.currency} minorUnits={minorUnits} />
   </div>;
 }

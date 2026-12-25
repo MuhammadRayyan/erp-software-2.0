@@ -2,6 +2,7 @@ import { assertBusinessAdministrator } from "@/core/permissions/mutation-permiss
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
 import { parseSignedMoneyToMinor } from "@/modules/accounting/calculations/money";
+import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { buildVatSnapshot, getVatWorkingPaper } from "./vat-report-service";
 import {
   filedExternallyInputSchema,
@@ -35,11 +36,27 @@ type VatPeriodRow = {
   updated_at: string;
 };
 
-function audit(sqlite: Sqlite, periodId: string, action: string, userId: string, reason?: string | null) {
+const AUDIT_WORDS = {
+  created: { action: "created", verb: "Created VAT period" },
+  prepared: { action: "updated", verb: "Marked as prepared: VAT period" },
+  adjustment_added: { action: "updated", verb: "Added an adjustment to VAT period" },
+  finalized: { action: "posted", verb: "Finalized VAT period" },
+  reopened: { action: "updated", verb: "Reopened VAT period" },
+  filed_externally: { action: "updated", verb: "Marked as filed: VAT period" },
+} as const;
+
+/** The period's own history, and the same step in the business's activity log. */
+function audit(businessId: string, sqlite: Sqlite, periodId: string, action: keyof typeof AUDIT_WORDS, userId: string, reason?: string | null) {
   sqlite.prepare(`
     INSERT INTO vat_period_audit (id, period_id, action, reason_or_reference, created_by, created_at)
     VALUES (?, ?, ?, ?, ?, ?)
   `).run(randomUUID(), periodId, action, reason ?? null, userId, new Date().toISOString());
+  const { period_reference: reference } = sqlite.prepare("SELECT period_reference FROM vat_periods WHERE id = ?").get(periodId) as { period_reference: string };
+  const words = AUDIT_WORDS[action];
+  recordActivity(businessId, {
+    userId, action: words.action, entityType: "vat_period", entityId: periodId, entityNumber: reference,
+    summary: `${words.verb} ${reference}`, details: reason ? { note: reason } : null, sqlite,
+  });
 }
 
 function recalculateLock(sqlite: Sqlite) {
@@ -85,7 +102,7 @@ export function createVatPeriod(businessId: string, userId: string, input: VatPe
         id, period_reference, start_date, end_date, filing_due_date, status, notes, created_at, updated_at
       ) VALUES (?, ?, ?, ?, ?, 'open', ?, ?, ?)
     `).run(id, data.periodReference, data.startDate, data.endDate, data.filingDueDate, data.notes || null, now, now);
-    audit(sqlite, id, "created", userId, data.notes || null);
+    audit(businessId, sqlite, id, "created", userId, data.notes || null);
   }).immediate();
   return id;
 }
@@ -97,7 +114,7 @@ export function markVatPeriodPrepared(businessId: string, userId: string, period
     const period = sqlite.prepare("SELECT status FROM vat_periods WHERE id = ?").get(periodId) as { status: string } | undefined;
     if (!period || !["open", "reopened", "prepared"].includes(period.status)) throw new Error("Only an Open or Reopened VAT period can be prepared.");
     sqlite.prepare("UPDATE vat_periods SET status = 'prepared', updated_at = ? WHERE id = ?").run(new Date().toISOString(), periodId);
-    audit(sqlite, periodId, "prepared", userId);
+    audit(businessId, sqlite, periodId, "prepared", userId);
   }).immediate();
 }
 
@@ -115,7 +132,7 @@ export function addVatAdjustment(businessId: string, userId: string, periodId: s
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(randomUUID(), periodId, data.reportBucket, parseSignedMoneyToMinor(data.amount, "Adjustment amount"),
       parseSignedMoneyToMinor(data.vatAmount, "Adjustment VAT"), data.reason, data.reference || null, userId, now);
-    audit(sqlite, periodId, "adjustment_added", userId, `${data.reason}${data.reference ? ` (${data.reference})` : ""}`);
+    audit(businessId, sqlite, periodId, "adjustment_added", userId, `${data.reason}${data.reference ? ` (${data.reference})` : ""}`);
   }).immediate();
 }
 
@@ -135,7 +152,7 @@ export function finalizeVatPeriod(businessId: string, userId: string, periodId: 
     sqlite.prepare(`
       UPDATE vat_periods SET status = 'finalized', finalized_at = ?, finalized_by = ?, updated_at = ? WHERE id = ?
     `).run(now, userId, now, periodId);
-    audit(sqlite, periodId, "finalized", userId);
+    audit(businessId, sqlite, periodId, "finalized", userId);
     recalculateLock(sqlite);
   }).immediate();
 }
@@ -151,7 +168,7 @@ export function reopenVatPeriod(businessId: string, userId: string, periodId: st
     sqlite.prepare(`
       UPDATE vat_periods SET status = 'reopened', reopened_at = ?, reopened_by = ?, reopen_reason = ?, updated_at = ? WHERE id = ?
     `).run(now, userId, data.reason, now, periodId);
-    audit(sqlite, periodId, "reopened", userId, data.reason);
+    audit(businessId, sqlite, periodId, "reopened", userId, data.reason);
     recalculateLock(sqlite);
   }).immediate();
 }
@@ -187,7 +204,7 @@ export function markVatPeriodFiledExternally(businessId: string, userId: string,
       UPDATE vat_periods SET status = 'filed_externally', filed_at = ?, filed_by = ?,
         filing_reference = ?, updated_at = ? WHERE id = ?
     `).run(data.filedAt, userId, data.filingReference || null, now, periodId);
-    audit(sqlite, periodId, "filed_externally", userId, data.filingReference || "Filed outside the ERP");
+    audit(businessId, sqlite, periodId, "filed_externally", userId, data.filingReference || "Filed outside the ERP");
     recalculateLock(sqlite);
   }).immediate();
 }

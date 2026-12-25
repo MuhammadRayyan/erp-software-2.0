@@ -125,7 +125,7 @@ function fulfilOrders(sqlite: Sqlite, side: FulfilmentSide, orderWhere: string, 
     .map((row) => ({ id: row.id, parentId: row.parent_id, itemId: row.item_id, quantityMicros: row.quantity_micros }));
   const pools = sqlite.prepare(`SELECT x.order_id AS parent_id, dl.item_id, SUM(dl.quantity_micros) AS micros
       FROM (${postedDocumentsOf(side)}) x
-      INNER JOIN ${side.documentLines} dl ON dl.${side.documentLineParent} = x.id
+      INNER JOIN ${side.documentLines} dl ON dl.${side.documentLineParent} = x.id AND dl.item_id IS NOT NULL
       WHERE x.order_id IN (SELECT o.id FROM ${o.orders} o WHERE ${orderWhere}) ${itemId ? "AND dl.item_id = ?" : ""}
       GROUP BY x.order_id, dl.item_id`).all(...params, ...(itemId ? [itemId] : [])) as { parent_id: string; item_id: string; micros: number }[];
   return { lines, ...allocateByParent(lines, pools) };
@@ -144,6 +144,29 @@ export function getOrderFulfilment(sqlite: Sqlite, side: FulfilmentSide, orderId
       WHERE d.document_status <> 'void' AND COALESCE(d.${side.documentOrder}, inv.${side.order.invoiceOrder}) = ?
       ORDER BY d.date, d.created_at`).all(orderId) as { id: string; number: string; date: string; status: string }[];
   return { doneByLine, surplusMicros: surplusByParent.get(orderId) ?? 0, documents };
+}
+
+/**
+ * What a delivery note (goods receipt) made from an invoice (bill) offers of
+ * its lines (`left`: their quantity less their own deliveries): never more of
+ * an item than the invoice's order still has to come, because goods delivered
+ * against the order itself are not on the invoice. An invoice without an
+ * order, and items the order does not have, keep their quantity.
+ */
+export function capToOrder<Line extends { itemId: string | null; left: number }>(sqlite: Sqlite, side: FulfilmentSide, invoiceId: string, lines: readonly Line[]): Line[] {
+  const o = side.order;
+  const orderId = (sqlite.prepare(`SELECT ${o.invoiceOrder} AS id FROM ${o.invoices} WHERE id = ?`).get(invoiceId) as { id: string | null } | undefined)?.id;
+  if (!orderId) return [...lines];
+  const order = fulfilOrders(sqlite, side, "o.id = ?", [orderId]);
+  const open = new Map<string, number>();
+  for (const line of order.lines) if (line.itemId) open.set(line.itemId, (open.get(line.itemId) ?? 0) + Math.max(0, line.quantityMicros - (order.doneByLine.get(line.id) ?? 0)));
+  return lines.map((line) => {
+    const available = line.itemId ? open.get(line.itemId) : undefined;
+    if (!line.itemId || available === undefined) return line;
+    const left = Math.min(line.left, available);
+    open.set(line.itemId, available - left);
+    return { ...line, left };
+  });
 }
 
 /**
@@ -196,11 +219,11 @@ export function outstandingLines(sqlite: Sqlite, side: FulfilmentSide, itemId?: 
       WHERE ${invoiceWhere} AND il.item_id IS NOT NULL ${itemId ? "AND il.item_id = ?" : ""}
       ORDER BY il.${o.invoiceLineInvoice}, il.position`).all(...itemParams) as { id: string; parent_id: string; item_id: string; quantity_micros: number }[])
     .map((row) => ({ id: row.id, parentId: row.parent_id, itemId: row.item_id, quantityMicros: row.quantity_micros }));
-  // An invoice's own deliveries: those that belong to no order (made from the order count there).
+  // An invoice without an order: every delivery linked to it (one linked to an order too counts on both).
   const invoicePools = sqlite.prepare(`SELECT x.invoice_id AS parent_id, dl.item_id, SUM(dl.quantity_micros) AS micros
       FROM (${postedDocumentsOf(side)}) x
-      INNER JOIN ${side.documentLines} dl ON dl.${side.documentLineParent} = x.id
-      WHERE x.order_id IS NULL AND x.invoice_id IN (SELECT si.id FROM ${o.invoices} si WHERE ${invoiceWhere}) ${itemId ? "AND dl.item_id = ?" : ""}
+      INNER JOIN ${side.documentLines} dl ON dl.${side.documentLineParent} = x.id AND dl.item_id IS NOT NULL
+      WHERE x.invoice_id IN (SELECT si.id FROM ${o.invoices} si WHERE ${invoiceWhere}) ${itemId ? "AND dl.item_id = ?" : ""}
       GROUP BY x.invoice_id, dl.item_id`).all(...itemParams) as { parent_id: string; item_id: string; micros: number }[];
   add("invoice", invoiceLines, allocateByParent(invoiceLines, invoicePools).doneByLine);
   return result;

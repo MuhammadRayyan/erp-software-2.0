@@ -59,7 +59,7 @@ export function DocumentRevisionSwitcher({
             Current
           </span>
         ) : null}
-        <ChevronDown className="size-3 text-muted-foreground" />
+        <ChevronDown className="size-4 text-muted-foreground" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-80 p-1.5">
         <DropdownMenuLabel className="flex items-center justify-between text-xs font-semibold text-muted-foreground">

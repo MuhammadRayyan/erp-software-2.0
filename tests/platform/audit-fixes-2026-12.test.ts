@@ -242,7 +242,7 @@ test("2b. security-relevant actions are recorded, filterable and paged; labels a
   const page1 = Audit.listAuditEvents({ businessId: business.id, pageSize: 4, page: 1 });
   const page2 = Audit.listAuditEvents({ businessId: business.id, pageSize: 4, page: 2 });
   assert.equal(page1.total, 9);
-  assert.equal(page1.pageCount, 3);
+  assert.equal(page1.totalPages, 3);
   assert.equal(page1.rows.length, 4);
   assert.ok(page2.rows.every((r) => !page1.rows.some((p) => p.id === r.id)));
   assert.equal(Audit.listAuditEvents({ businessId: business.id, pageSize: 4, page: 99 }).page, 3, "an out-of-range page clamps");

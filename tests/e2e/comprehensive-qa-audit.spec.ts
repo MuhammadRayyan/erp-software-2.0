@@ -287,11 +287,11 @@ test.describe('Full End-to-End QA & Architecture Verification Audit', () => {
     expect(apJournalSum.total_debit_minor).toBe(apJournalSum.total_credit_minor);
     expect(apJournalSum.total_debit_minor).toBe(42000);
 
-    // 3. Record Supplier Payment
+    // 3. Record payment
     // "Record Payment" opens the quick side sheet; continue on the full form.
     await page.getByRole('button', { name: 'Record Payment' }).click();
     await page.getByRole('link', { name: 'Open full form' }).click();
-    await expect(page.getByRole('heading', { name: 'Record Supplier Payment' })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('heading', { name: 'Record payment' })).toBeVisible({ timeout: 15000 });
     await page.getByRole('button', { name: /post payment/i }).click();
     await page.waitForURL((url) => !url.pathname.includes('/payments/new'), { timeout: 15000 });
     await expect(page.getByRole('heading', { name: /PAY-\d+|PI-\d+/ })).toBeVisible({ timeout: 15000 });
@@ -342,7 +342,7 @@ test.describe('Full End-to-End QA & Architecture Verification Audit', () => {
 
     // Should redirect to bank transfer view page
     await page.waitForURL((url) => /\/banking\/transfers\/(?!new)[^/]+$/.test(url.pathname), { timeout: 15000 });
-    await expect(page.getByRole('heading', { name: 'Generated journal' })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('heading', { name: 'Journal entry', exact: true })).toBeVisible({ timeout: 15000 });
     const transferId = page.url().split('/').pop()!.split('?')[0];
 
     // Verify Bank Transfer in SQLite DB creates balanced journal

@@ -5,7 +5,6 @@ import Link from "@/components/ui/link";
 import { ArrowDown, ArrowUp, ArrowUpDown, BookOpenText, FolderPlus, Pencil, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { StatusBadge } from "@/components/status-badge";
@@ -21,6 +20,7 @@ import { Input } from "@/components/ui/input";
 import { isRowOpenClick } from "@/components/ui/data-table";
 import { Label } from "@/components/ui/label";
 import { moveBesideShown } from "@/components/reorder-list-model";
+import { SmoothRows } from "@/components/smooth-order";
 import { formatMoney } from "@/core/format";
 import type { BatchActionResult } from "@/modules/shared/batch";
 import { addMinor } from "../calculations/money";
@@ -312,7 +312,6 @@ export function AccountManager({
             <td>
               <span className="flex items-center gap-2 pl-5">
                 <span className={canEdit ? "font-medium text-primary hover:underline" : "font-medium"}>{account.name}</span>
-                {account.isSystem && <Badge>System</Badge>}
                 {!account.isActive && <StatusBadge status="inactive" />}
               </span>
             </td>
@@ -383,7 +382,7 @@ export function AccountManager({
                 const sectionGroups = arranged.filter((group) => group.section === section);
                 const total = addMinor(sectionGroups.flatMap((group) => group.rows.map(balanceOf)));
                 return (
-                  <tbody key={section} data-section={section}>
+                  <SmoothRows key={section} data-section={section} order={sectionGroups.filter(isGroupShown).map((group) => `${group.id}:${group.rows.filter((row) => shownAccounts.has(row.id)).map((row) => row.id)}`).join("|")}>
                     <tr>
                       <th scope="rowgroup" colSpan={3}>{accountSectionLabels[section]}</th>
                     </tr>
@@ -393,7 +392,7 @@ export function AccountManager({
                       <td className="money text-right font-semibold">{formatMoney(total, currency)}</td>
                       <td />
                     </tr>
-                  </tbody>
+                  </SmoothRows>
                 );
               })}
             </table>

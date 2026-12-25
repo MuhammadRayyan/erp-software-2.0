@@ -6,7 +6,8 @@ import path from "node:path";
 import Database from "better-sqlite3";
 import { migrateDatabases } from "../src/core/db/migrate";
 import { checkDatabases } from "../src/core/db/check";
-import { DATA_ROOT, SCRATCH_DIRECTORY_NAME, SYSTEM_DB_PATH } from "../src/core/db/paths";
+import { isDamagedDatabase, isDamagedDatabaseError } from "../src/core/db/maintenance";
+import { DATA_ROOT, RESTORE_POINTS_DIRECTORY_NAME, SCRATCH_DIRECTORY_NAME, SYSTEM_DB_PATH } from "../src/core/db/paths";
 import { closeAllBusinessConnections } from "../src/core/db/business";
 import { resolveBetterAuthSecret } from "../src/core/auth/auth-config";
 import { getTrustedOrigins } from "../src/core/config/app-url";
@@ -14,11 +15,13 @@ import { businessMigrations } from "../src/core/db/business-migrations";
 import { systemMigrations } from "../src/core/db/migrations/system";
 import { version } from "../package.json";
 
+const NOT_IN_SNAPSHOTS = [SCRATCH_DIRECTORY_NAME, RESTORE_POINTS_DIRECTORY_NAME];
+
 function files(root: string): string[] {
   return readdirSync(root, { withFileTypes: true }).flatMap(entry => {
     const file = path.join(root, entry.name);
-    // Scratch space holds only transient upload/import files; never snapshot it.
-    if (root === DATA_ROOT && entry.name === SCRATCH_DIRECTORY_NAME) return [];
+    // Scratch space holds only transient files, and restore points only copies of what is already here.
+    if (root === DATA_ROOT && NOT_IN_SNAPSHOTS.includes(entry.name)) return [];
     if (entry.isSymbolicLink()) throw new Error("Backup symlinks are not supported.");
     return entry.isDirectory() ? files(file) : [file];
   });
@@ -48,6 +51,10 @@ async function main() {
       const schemas = files(DATA_ROOT).filter(file => file.endsWith(".sqlite")).sort().map(file => {
         const sqlite = new Database(file, { readonly: true, fileMustExist: true });
         try { return [path.relative(DATA_ROOT, file), sqlite.prepare("SELECT version, name FROM schema_migrations ORDER BY version").all()]; }
+        catch (error) {
+          if (file === SYSTEM_DB_PATH || !isDamagedDatabaseError(error)) throw error;
+          return [path.relative(DATA_ROOT, file), "damaged"];
+        }
         finally { sqlite.close(); }
       });
       console.log(createHash("sha256").update(JSON.stringify(schemas)).digest("hex"));
@@ -84,11 +91,20 @@ async function main() {
       const staging = mkdtempSync(path.join(tmpdir(), "erp-snapshot-"));
       if (staging.startsWith(DATA_ROOT + path.sep)) throw new Error("Use a dedicated data directory outside the temporary directory root.");
       try {
-        cpSync(DATA_ROOT, staging, { recursive: true, filter: source => source !== path.join(DATA_ROOT, SCRATCH_DIRECTORY_NAME) });
+        cpSync(DATA_ROOT, staging, { recursive: true, filter: source => !NOT_IN_SNAPSHOTS.some(name => source === path.join(DATA_ROOT, name)) });
         for (const source of sourceFiles.filter(file => !/\.sqlite-(wal|shm|journal)$/.test(file) && path.relative(DATA_ROOT, file) !== "manifest.json")) {
           const relative = path.relative(DATA_ROOT, source), target = path.join(destination, relative);
           mkdirSync(path.dirname(target), { recursive: true });
-          if (source.endsWith(".sqlite")) {
+          if (source !== SYSTEM_DB_PATH && source.endsWith(".sqlite") && isDamagedDatabase(path.join(staging, relative))) {
+            // One damaged business (closed by the migration) must not stop the backup of the others: its files are kept as they are.
+            cpSync(source, target);
+            for (const suffix of ["-wal", "-shm"].filter(end => existsSync(source + end))) {
+              cpSync(source + suffix, target + suffix);
+              const bytes = readFileSync(target + suffix);
+              entries.push({ file: relative + suffix, bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") });
+            }
+            console.warn(`Damaged database copied as it is: ${relative}`);
+          } else if (source.endsWith(".sqlite")) {
             const sqlite = new Database(path.join(staging, relative), { fileMustExist: true });
             try {
               if (sqlite.pragma("integrity_check", { simple: true }) !== "ok" || (sqlite.pragma("foreign_key_check") as unknown[]).length) throw new Error("Source database integrity failed.");

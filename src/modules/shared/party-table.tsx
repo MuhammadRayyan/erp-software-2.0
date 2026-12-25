@@ -4,11 +4,12 @@ import { useMemo, useState, useTransition, type ReactNode } from "react";
 import { useTable, type RowSelectionState } from "@tanstack/react-table";
 import { serverListTableFeatures } from "@/components/ui/table-features";
 import { debounce, useQueryStates } from "nuqs";
-import { MoreHorizontal, FileEdit, BookOpenText } from "lucide-react";
+import { MoreHorizontal, FileEdit, BookOpenText, Trash2 } from "lucide-react";
 import Link from "@/components/ui/link";
 import { BatchDocumentActions } from "@/components/batch/batch-document-actions";
 import { BatchActiveButtons } from "@/components/batch/batch-active-buttons";
 import { RowActiveMenuItem } from "@/components/batch/row-active-menu-item";
+import { RowDeleteMenuItem, useDeleteRecords } from "@/components/batch/use-delete-records";
 import { selectionColumn } from "@/components/batch/selection-column";
 import { useActionPermission } from "@/components/permissions-provider";
 import { Badge } from "@/components/ui/badge";
@@ -116,6 +117,7 @@ export function PartyTable<T extends PartyTableRow>({
     { header: "Status", accessorFn: (r) => (r.isActive ? "Active" : "Inactive") },
   ], [extraColumns]);
 
+  const { askDelete, dialog } = useDeleteRecords(businessId, noun);
   const setActive = (ids: string[], value: boolean) => config.setActive(businessId, ids, value);
 
   const columns: any[] = useMemo(
@@ -187,6 +189,7 @@ export function PartyTable<T extends PartyTableRow>({
                   </DropdownMenuItem>
                   {canEditPerm && <DropdownMenuSeparator />}
                   <RowActiveMenuItem id={party.id} active={party.isActive} noun={nouns} setActive={(ids, value) => config.setActive(businessId, ids, value)} />
+                  <RowDeleteMenuItem onSelect={() => askDelete([party])} />
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
@@ -194,7 +197,7 @@ export function PartyTable<T extends PartyTableRow>({
         },
       },
     ],
-    [basePath, businessId, canEditPerm, config, customFields, extraColumns, noun, nouns],
+    [askDelete, basePath, businessId, canEditPerm, config, customFields, extraColumns, noun, nouns],
   );
 
   const tableColumns = useMemo(() => [selectionColumn<T>((row) => row.name), ...columns], [columns]);
@@ -310,7 +313,12 @@ export function PartyTable<T extends PartyTableRow>({
           setActive={setActive}
           onDone={() => setRowSelection({})}
         />
+        <Button press permission="delete" type="button" variant="secondary" size="sm" className="h-8 gap-1.5 text-xs text-danger hover:bg-danger/10"
+          onClick={() => askDelete(selected, () => setRowSelection({}))}>
+          <Trash2 className="size-3.5" /> Delete ({selected.length})
+        </Button>
       </BatchDocumentActions>
+      {dialog}
     </>
   );
 }

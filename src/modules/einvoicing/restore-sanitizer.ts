@@ -21,7 +21,7 @@ export type RestoreSanitizeResult = {
  * that were waiting to be sent, cancels their jobs, and reports other
  * businesses with the same TRN so the user is warned.
  */
-export function sanitizeRestoredEInvoicing(sqlite: Database.Database, restoredBusinessId: string): RestoreSanitizeResult {
+export function sanitizeRestoredEInvoicing(sqlite: Database.Database, restoredBusinessId: string, visibleBusinessIds: ReadonlySet<string>): RestoreSanitizeResult {
   const now = new Date();
   const { heldDocuments, cancelledJobs } = sqlite.transaction(() => {
     sqlite.prepare(`
@@ -37,14 +37,14 @@ export function sanitizeRestoredEInvoicing(sqlite: Database.Database, restoredBu
   }).immediate();
 
   const trn = (sqlite.prepare("SELECT trn FROM business_tax_settings WHERE id = 'default'").get() as { trn: string | null } | undefined)?.trn;
-  return { heldDocuments, cancelledJobs, sameTrnBusinesses: trn ? businessesUsingTrn(trn, restoredBusinessId) : [] };
+  return { heldDocuments, cancelledJobs, sameTrnBusinesses: trn ? businessesUsingTrn(trn, restoredBusinessId, visibleBusinessIds) : [] };
 }
 
-/** Names of other active businesses whose tax settings carry `trn` (read-only, no migration). */
-function businessesUsingTrn(trn: string, excludeBusinessId: string) {
+/** Names of the businesses the person can open whose tax settings carry `trn` (another account's are never named). Read-only, no migration. */
+function businessesUsingTrn(trn: string, excludeBusinessId: string, visibleBusinessIds: ReadonlySet<string>) {
   const matches: string[] = [];
   for (const business of getSystemDb().select().from(businesses).all()) {
-    if (business.id === excludeBusinessId || business.status === "trash") continue;
+    if (business.id === excludeBusinessId || !visibleBusinessIds.has(business.id) || business.status === "trash") continue;
     const file = getBusinessPaths(business.directoryKey).database;
     if (!existsSync(file)) continue;
     let other: Database.Database | null = null;

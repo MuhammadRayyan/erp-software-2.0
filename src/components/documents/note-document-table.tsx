@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import Link from "@/components/ui/link";
 import { Download, FileEdit, FileText, MoreHorizontal } from "lucide-react";
 import { useTable } from "@tanstack/react-table";
-import { clientListTableFeatures } from "@/components/ui/table-features";
+import { serverListTableFeatures } from "@/components/ui/table-features";
 import { useActionPermission } from "@/components/permissions-provider";
 import { StatusBadge, statusLabel } from "@/components/status-badge";
 import { ActiveFiltersRow, DateRangeFilter, FilterChip, ListToolbar, SearchInput, ToolbarSelect } from "@/components/list-toolbar";
@@ -20,19 +20,18 @@ import { TableTotalsBar, renderMultiCurrencyString } from "@/components/table-to
 import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { useUrlListState } from "@/hooks/use-url-list-state";
 import { formatDate, formatMoney, getBusinessTodayIso, minorToDecimalString } from "@/core/format";
-import type { EInvoiceStatus } from "@/modules/einvoicing/outbox/document-service";
+import { customFieldColumns } from "@/modules/custom-fields/custom-field-display";
+import { exportDocumentListAction } from "@/modules/documents/lists/document-list-actions";
+import type { DocumentListPage } from "@/modules/documents/lists/document-list-query";
+import type { EInvoiceDisplayStatus } from "@/modules/einvoicing/domain/status";
 import { EInvoiceListCell, eInvoiceLocksSource } from "@/modules/einvoicing/ui/status";
 
 /** One list row of a credit or debit note, whatever its module calls the fields. */
 export type NoteDocumentRow = {
   id: string;
   number: string;
-  /** Value of the party filter (credit notes filter by customer name, debit notes by supplier id). */
-  partyId: string;
   partyName: string;
   date: string;
-  /** Text the search box matches. */
-  searchText: string;
   invoiceId?: string;
   invoiceNumber?: string;
   reference?: string | null;
@@ -40,8 +39,8 @@ export type NoteDocumentRow = {
   currencyCode: string;
   currencyMinorUnit: number;
   status: string;
-  projectIds: string[];
-  projectNames: string[];
+  /** Credit notes: the projects of its lines. */
+  projects?: { id: string; name: string }[];
 };
 
 /**
@@ -62,8 +61,7 @@ export type NoteDocumentTableConfig = {
   listName: string;
   /** "Credit note": date filter aria names. */
   noun: string;
-  /** `byName`: the filter value is the party name (credit notes), not its id. */
-  party: { param: "customerId" | "supplierId"; label: string; plural: string; byName?: boolean };
+  party: { param: "customerId" | "supplierId"; label: string; plural: string };
   columnIds: { number: string; party: string; date: string; total: string; status: string };
   /** Credit notes show a project column. */
   projectColumn: boolean;
@@ -75,61 +73,27 @@ export type NoteDocumentTableConfig = {
   totalLabel: string;
 };
 
-export function NoteDocumentTable({
-  businessId,
-  rows: allRows,
-  config,
-  serverSnapshot,
-  initialFrom = "",
-  initialTo = "",
-  eInvoiceStatuses = null,
-}: {
+export type NoteDocumentTableProps = {
   businessId: string;
-  rows: NoteDocumentRow[];
-  config: NoteDocumentTableConfig;
+  list: DocumentListPage<NoteDocumentRow>;
   serverSnapshot?: ColumnVisibility;
-  initialFrom?: string;
-  initialTo?: string;
   /** E-invoice status per note; null hides the column (e-invoicing not in use or not visible). */
-  eInvoiceStatuses?: Record<string, EInvoiceStatus> | null;
-}) {
+  eInvoiceStatuses?: Record<string, EInvoiceDisplayStatus> | null;
+};
+
+export function NoteDocumentTable({ businessId, list, config, serverSnapshot, eInvoiceStatuses = null }: NoteDocumentTableProps & { config: NoteDocumentTableConfig }) {
   const { density } = useTableDensity();
   const canEditPerm = useActionPermission("edit");
   const canExportPerm = useActionPermission("export");
-  const listState = useUrlListState();
-  const { query, status, projectId, fromDate: urlFromDate, toDate: urlToDate, sorting, setFilter, setPage, setPageSize, onSortingChange, resetFilters, buildPagination } = listState;
+  const listState = useUrlListState({ server: true });
+  const { state, query, status, projectId, fromDate, toDate, sorting, setFilter, setPage, setPageSize, onSortingChange, resetFilters } = listState;
+  const { rows, total } = list;
   const partyFilter = listState[config.party.param];
-  const fromDate = urlFromDate || initialFrom;
-  const toDate = urlToDate || initialTo;
   const listHref = `/b/${businessId}${config.basePath}`;
   const ids = config.columnIds;
 
-  const partyOptions = useMemo(
-    () =>
-      Array.from(new Map(allRows.filter((row) => row.partyId).map((row) => [row.partyId, row.partyName])).entries()).sort((a, b) =>
-        a[1].localeCompare(b[1]),
-      ),
-    [allRows],
-  );
-
-  const projects = useMemo(() => {
-    const choices = new Map<string, string>();
-    allRows.forEach((row) => row.projectIds.forEach((id, index) => choices.set(id, row.projectNames[index] ?? id)));
-    return Array.from(choices, ([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
-  }, [allRows]);
-
-  const rows = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return allRows.filter(
-      (row) =>
-        (!status || row.status === status) &&
-        (!partyFilter || row.partyId === partyFilter) &&
-        (!projectId || row.projectIds.includes(projectId)) &&
-        (!fromDate || row.date >= fromDate) &&
-        (!toDate || row.date <= toDate) &&
-        row.searchText.toLowerCase().includes(needle),
-    );
-  }, [allRows, partyFilter, projectId, fromDate, toDate, query, status]);
+  const { parties: partyOptions, projects: projectOptions } = list.options;
+  const nameOf = (options: { value: string; label: string }[], value: string) => options.find((option) => option.value === value)?.label ?? value;
 
   const columns: any[] = useMemo(
     () => [
@@ -149,12 +113,12 @@ export function NoteDocumentTable({
         id: "projectIds",
         header: "Project",
         cell: ({ row }: any) => (
-          row.original.projectIds.length ? (
-            row.original.projectIds.map((id: string, index: number) => (
-              <span key={id}>
+          row.original.projects?.length ? (
+            row.original.projects.map((project: { id: string; name: string }, index: number) => (
+              <span key={project.id}>
                 {index > 0 && ", "}
-                <Link href={`/b/${businessId}/projects/${id}`} className="text-primary hover:underline">
-                  {row.original.projectNames[index] ?? id}
+                <Link href={`/b/${businessId}/projects/${project.id}`} className="text-primary hover:underline">
+                  {project.name}
                 </Link>
               </span>
             ))
@@ -165,7 +129,7 @@ export function NoteDocumentTable({
       }] : []),
       ...(config.invoice ? [{
         id: config.invoice.columnId,
-        accessorKey: "invoiceId",
+        accessorKey: "invoiceNumber",
         header: config.invoice.label,
         cell: ({ row }: any) => (
           row.original.invoiceId ? (
@@ -202,6 +166,7 @@ export function NoteDocumentTable({
           <EInvoiceListCell status={eInvoiceStatuses[row.original.id]} documentHref={`${listHref}/${row.original.id}`} />
         ),
       }] : []),
+      ...customFieldColumns(list.customFields),
       {
         id: "actions",
         header: () => <span className="sr-only">Actions</span>,
@@ -253,7 +218,7 @@ export function NoteDocumentTable({
         },
       },
     ],
-    [businessId, canEditPerm, canExportPerm, config, eInvoiceStatuses, ids, listHref],
+    [businessId, canEditPerm, canExportPerm, config, eInvoiceStatuses, ids, list.customFields, listHref],
   );
 
   const csvColumns = useMemo(
@@ -270,17 +235,15 @@ export function NoteDocumentTable({
     [config],
   );
 
-  const { pagination, paginationInfo } = buildPagination(rows.length);
-
   const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: config.storageKey, businessId, serverSnapshot, columns });
 
   const table = useTable({
-    features: clientListTableFeatures,
+    features: serverListTableFeatures,
     data: rows,
     columns,
+    manualSorting: true,
     state: {
       sorting,
-      pagination,
       columnVisibility,
       columnOrder,
     },
@@ -289,15 +252,7 @@ export function NoteDocumentTable({
 
   const hasActiveFilter = Boolean(partyFilter || projectId || fromDate || toDate || status || query);
 
-  const totalStr = useMemo(
-    () =>
-      renderMultiCurrencyString(
-        rows
-          .filter((row) => row.status !== "void")
-          .map((row) => ({ amount: row.totalMinor, currency: row.currencyCode, minorUnit: row.currencyMinorUnit })),
-      ),
-    [rows],
-  );
+  const totalStr = renderMultiCurrencyString(list.currencies.map((entry) => ({ amount: entry.amounts.total, currency: entry.currencyCode, minorUnit: entry.currencyMinorUnit })));
 
   return (
     <>
@@ -308,14 +263,14 @@ export function NoteDocumentTable({
           onChange={(val) => setFilter(config.party.param, val)}
           ariaLabel={`Filter by ${config.party.label.toLowerCase()}`}
           className="min-w-36 max-w-52"
-          options={[{ value: "", label: `All ${config.party.plural}` }, ...partyOptions.map(([id, name]) => ({ value: id, label: name }))]}
+          options={[{ value: "", label: `All ${config.party.plural}` }, ...partyOptions]}
         />
         <ToolbarSelect
           value={projectId}
           onChange={(val) => setFilter("projectId", val)}
           ariaLabel="Filter by project"
           className="min-w-36 max-w-52"
-          options={[{ value: "", label: "All projects" }, ...projects.map((project) => ({ value: project.id, label: project.name }))]}
+          options={[{ value: "", label: "All projects" }, ...projectOptions]}
         />
         <DateRangeFilter
           fromDate={fromDate}
@@ -341,6 +296,8 @@ export function NoteDocumentTable({
             size="sm"
             filename={`${config.listName.replace(/ /g, "-")}-${getBusinessTodayIso()}.csv`}
             data={rows}
+            totalCount={total}
+            loadAll={() => exportDocumentListAction(businessId, config.kind, state) as Promise<{ rows?: NoteDocumentRow[]; error?: string }>}
             columns={csvColumns}
           />
           <DensityToggle />
@@ -351,12 +308,12 @@ export function NoteDocumentTable({
         <ActiveFiltersRow onClearAll={resetFilters}>
           {partyFilter && (
             <FilterChip onRemove={() => setFilter(config.party.param, "")}>
-              {config.party.label}: {config.party.byName ? partyFilter : partyOptions.find(([id]) => id === partyFilter)?.[1]}
+              {config.party.label}: {nameOf(partyOptions, partyFilter)}
             </FilterChip>
           )}
           {projectId && (
             <FilterChip onRemove={() => setFilter("projectId", "")}>
-              Project: {projects.find((p) => p.id === projectId)?.name}
+              Project: {nameOf(projectOptions, projectId)}
             </FilterChip>
           )}
           {fromDate && <FilterChip onRemove={() => setFilter("from", "")}>From: {formatDate(fromDate)}</FilterChip>}
@@ -376,16 +333,16 @@ export function NoteDocumentTable({
           onClearFilters={resetFilters}
           getRowHref={(row: NoteDocumentRow) => `${listHref}/${row.id}`}
         />
-        {rows.length > 0 && (
+        {total > 0 && (
           <TableTotalsBar
-            filteredCount={rows.length}
-            totalCount={allRows.length}
+            filteredCount={total}
+            totalCount={list.unfilteredTotal}
             itemLabel={config.listName}
             metrics={[{ label: config.totalLabel, value: totalStr, tone: "primary" }]}
           />
         )}
         <ClientListPagination
-          info={paginationInfo}
+          info={list}
           onPageChange={setPage}
           onPageSizeChange={setPageSize}
         />

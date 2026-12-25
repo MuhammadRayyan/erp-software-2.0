@@ -100,10 +100,12 @@ export const customers = sqliteTable("customers", {
   countryCode: text("country_code"),
   buyerReference: text("buyer_reference"),
   einvoicePartyKind: text("einvoice_party_kind", { enum: ["business", "government", "consumer"] }).notNull().default("business"),
-  /** The buyer's 10-digit UAE TIN when it is not the first 10 digits of the TRN, or the buyer has no TRN (v79). */
+  /** A UAE buyer's 10-digit TIN when it is not the first 10 digits of the TRN, or the buyer has no TRN (v79); a buyer abroad: its own tax number (v88). */
   tin: text("tin"),
-  /** How e-invoices reach the buyer; the electronic address is derived from it (v79, buyer-delivery.ts). */
-  einvoiceDelivery: text("einvoice_delivery", { enum: ["network", "not_on_einvoicing", "deemed_supply", "export_not_on_peppol"] }).notNull().default("network"),
+  /** Whether the buyer is on the UAE e-invoicing network (v79, buyer-delivery.ts). v88 moved the two other values the column's CHECK still allows to `not_on_einvoicing`. */
+  einvoiceDelivery: text("einvoice_delivery", { enum: ["network", "not_on_einvoicing"] }).notNull().default("network"),
+  /** In the seller's own Tax Group: no e-invoice (Ministerial Decision 269 of 2026; v88). */
+  einvoiceSameTaxGroup: integer("einvoice_same_tax_group", { mode: "boolean" }).notNull().default(false),
   defaultCurrencyCode: text("default_currency_code").notNull().default("AED").references(() => currencies.code),
   paymentTermsDays: integer("payment_terms_days").notNull().default(0),
   paymentTermsId: text("payment_terms_id"),
@@ -200,6 +202,8 @@ export const taxCodes = sqliteTable("tax_codes", {
   updatedAt: text("updated_at").notNull(),
   /** PINT AE exemption reason (DL8.46.x), required for exempt codes on e-invoices. */
   exemptionReasonCode: text("exemption_reason_code"),
+  /** A zero-rated sales code for exports: a sale with it is an export on its e-invoice (BTAE-02, v88). */
+  isExport: integer("is_export", { mode: "boolean" }).notNull().default(false),
 });
 
 export const accountingSettings = sqliteTable("business_accounting_settings", {
@@ -331,6 +335,10 @@ export const accountingSettings = sqliteTable("business_accounting_settings", {
   realizedFxGainAccountId: text("realized_fx_gain_account_id").references(() => accounts.id),
   realizedFxLossAccountId: text("realized_fx_loss_account_id").references(() => accounts.id),
   unrealizedFxAccountId: text("unrealized_fx_account_id").references(() => accounts.id),
+  /** Journal entries made by hand; journal_* numbers the entries documents post. */
+  manualJournalPrefix: text("manual_journal_prefix").notNull().default("MJ-"),
+  manualJournalNextNumber: integer("manual_journal_next_number").notNull().default(1),
+  manualJournalPadding: integer("manual_journal_padding").notNull().default(4),
   journalPrefix: text("journal_prefix").notNull(),
   journalNextNumber: integer("journal_next_number").notNull(),
   journalPadding: integer("journal_padding").notNull().default(4),
@@ -417,7 +425,9 @@ export const businessProfile = sqliteTable("business_profile", {
   country: text("country").notNull().default("United Arab Emirates"),
   countryCode: text("country_code").notNull().default("AE"),
   logoUrl: text("logo_url"),
+  /** How documents, statements, report PDFs and emails write a date (document-dates.ts); screens always write "23 Dec 2026". */
   dateFormat: text("date_format").notNull().default("DD/MM/YYYY"),
+  /** Not used since v90. */
   timeFormat: text("time_format").notNull().default("12h"),
   financialYearStartMonth: integer("financial_year_start_month").notNull().default(1),
   molEstablishmentId: text("mol_establishment_id"),
@@ -737,6 +747,54 @@ export const journalLines = sqliteTable(
   ],
 );
 
+/** A journal entry made by hand. Posting copies it to the ledger (source type "manual_journal") under the same number. */
+export const manualJournals = sqliteTable(
+  "manual_journals",
+  {
+    id: text("id").primaryKey(),
+    journalNumber: text("journal_number").notNull(),
+    date: text("date").notNull(),
+    reference: text("reference"),
+    narration: text("narration"),
+    documentStatus: text("document_status", { enum: ["draft", "posted", "void"] }).notNull().default("draft"),
+    createdBy: text("created_by").notNull(),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+    postedAt: text("posted_at"),
+    voidedAt: text("voided_at"),
+    /** The VAT period this entry clears (Clear VAT): one that is not void per period. */
+    vatPeriodId: text("vat_period_id").references((): AnySQLiteColumn => vatPeriods.id),
+  },
+  (table) => [
+    unique().on(table.journalNumber),
+    index("manual_journal_status_date_idx").on(table.documentStatus, table.date),
+    uniqueIndex("manual_journal_vat_period_idx").on(table.vatPeriodId).where(sql`vat_period_id IS NOT NULL AND document_status <> 'void'`),
+  ],
+);
+
+export const manualJournalLines = sqliteTable(
+  "manual_journal_lines",
+  {
+    id: text("id").primaryKey(),
+    manualJournalId: text("manual_journal_id").notNull().references(() => manualJournals.id, { onDelete: "cascade" }),
+    accountId: text("account_id").notNull().references(() => accounts.id),
+    description: text("description"),
+    debitMinor: integer("debit_minor").notNull().default(0),
+    creditMinor: integer("credit_minor").notNull().default(0),
+    projectId: text("project_id").references(() => projects.id),
+    position: integer("position").notNull(),
+  },
+  (table) => [
+    index("manual_journal_lines_journal_idx").on(table.manualJournalId),
+    index("manual_journal_lines_account_idx").on(table.accountId),
+    index("manual_journal_lines_project_idx").on(table.projectId),
+    check(
+      "manual_journal_line_one_side",
+      sql`(${table.debitMinor} > 0 AND ${table.creditMinor} = 0) OR (${table.creditMinor} > 0 AND ${table.debitMinor} = 0)`,
+    ),
+  ],
+);
+
 
 export const receipts = sqliteTable(
   "receipts",
@@ -967,7 +1025,7 @@ export const documentAttachments = sqliteTable(
       enum: [
         "sales_quote", "sales_order", "sales_proforma", "sales_invoice", "sales_credit_note", "receipt",
         "purchase_quote", "purchase_order", "purchase_proforma", "purchase_invoice", "debit_note", "supplier_payment",
-        "delivery_note", "goods_receipt",
+        "delivery_note", "goods_receipt", "manual_journal", "bank_transaction", "bank_transfer",
       ],
     }).notNull(),
     documentId: text("document_id").notNull(),
@@ -1216,13 +1274,20 @@ export const goodsReceipts = sqliteTable(
     id: text("id").primaryKey(),
     receiptNumber: text("receipt_number").notNull(),
     supplierId: text("supplier_id").notNull().references(() => suppliers.id),
+    purchaseQuoteId: text("purchase_quote_id").references(() => purchaseQuotes.id, { onDelete: "set null" }),
     purchaseOrderId: text("purchase_order_id").references(() => purchaseOrders.id),
     purchaseInvoiceId: text("purchase_invoice_id").references(() => purchaseInvoices.id),
     date: text("date").notNull(),
-    locationId: text("location_id").notNull().references(() => inventoryLocations.id),
+    locationId: text("location_id").references(() => inventoryLocations.id),
+    /** False: recorded without moving stock. */
+    updatesStock: integer("updates_stock", { mode: "boolean" }).notNull().default(true),
     reference: text("reference"),
+    subject: text("subject"),
     projectId: text("project_id").references(() => projects.id),
     notes: text("notes"),
+    terms: text("terms"),
+    contentSections: text("content_sections"),
+    termsSections: text("terms_sections"),
     documentStatus: text("document_status", { enum: ["draft", "posted", "void"] }).notNull().default("draft"),
     createdBy: text("created_by").notNull(),
     createdAt: text("created_at").notNull(),
@@ -1233,6 +1298,7 @@ export const goodsReceipts = sqliteTable(
   (table) => [
     unique("goods_receipt_number_idx").on(table.receiptNumber),
     index("goods_receipt_supplier_idx").on(table.supplierId),
+    index("goods_receipt_quote_idx").on(table.purchaseQuoteId).where(sql`${table.purchaseQuoteId} IS NOT NULL`),
     index("goods_receipt_order_idx").on(table.purchaseOrderId),
     index("goods_receipt_invoice_idx").on(table.purchaseInvoiceId),
     index("goods_receipt_status_date_idx").on(table.documentStatus, table.date),
@@ -1244,7 +1310,7 @@ export const goodsReceiptLines = sqliteTable(
   {
     id: text("id").primaryKey(),
     goodsReceiptId: text("goods_receipt_id").notNull().references(() => goodsReceipts.id, { onDelete: "cascade" }),
-    itemId: text("item_id").notNull().references(() => inventoryItems.id),
+    itemId: text("item_id").references(() => inventoryItems.id),
     description: text("description").notNull(),
     quantityMicros: integer("quantity_micros").notNull(),
     unitCostMinor: integer("unit_cost_minor").notNull(),
@@ -1268,14 +1334,23 @@ export const deliveryNotes = sqliteTable(
     id: text("id").primaryKey(),
     deliveryNumber: text("delivery_number").notNull(),
     customerId: text("customer_id").notNull().references(() => customers.id),
-    salesInvoiceId: text("sales_invoice_id").references(() => salesInvoices.id),
-    /** The sales order the goods were shipped against, when made from the order itself. */
+    salesQuoteId: text("sales_quote_id").references(() => salesQuotes.id, { onDelete: "set null" }),
+    /** The sales order the goods were shipped against. */
     salesOrderId: text("sales_order_id"),
+    salesInvoiceId: text("sales_invoice_id").references(() => salesInvoices.id),
+    /** Currency of the line prices. */
+    currencyCode: text("currency_code"),
     date: text("date").notNull(),
-    locationId: text("location_id").notNull().references(() => inventoryLocations.id),
+    locationId: text("location_id").references(() => inventoryLocations.id),
+    /** False: recorded without moving stock. */
+    updatesStock: integer("updates_stock", { mode: "boolean" }).notNull().default(true),
     reference: text("reference"),
+    subject: text("subject"),
     projectId: text("project_id").references(() => projects.id),
     notes: text("notes"),
+    terms: text("terms"),
+    contentSections: text("content_sections"),
+    termsSections: text("terms_sections"),
     documentStatus: text("document_status", { enum: ["draft", "posted", "void"] }).notNull().default("draft"),
     createdBy: text("created_by").notNull(),
     createdAt: text("created_at").notNull(),
@@ -1286,6 +1361,7 @@ export const deliveryNotes = sqliteTable(
   (table) => [
     unique("delivery_note_number_idx").on(table.deliveryNumber),
     index("delivery_note_customer_idx").on(table.customerId),
+    index("delivery_note_quote_idx").on(table.salesQuoteId).where(sql`${table.salesQuoteId} IS NOT NULL`),
     index("delivery_note_invoice_idx").on(table.salesInvoiceId),
     index("delivery_note_sales_order_idx").on(table.salesOrderId).where(sql`${table.salesOrderId} IS NOT NULL`),
     index("delivery_note_status_date_idx").on(table.documentStatus, table.date),
@@ -1297,9 +1373,11 @@ export const deliveryNoteLines = sqliteTable(
   {
     id: text("id").primaryKey(),
     deliveryNoteId: text("delivery_note_id").notNull().references(() => deliveryNotes.id, { onDelete: "cascade" }),
-    itemId: text("item_id").notNull().references(() => inventoryItems.id),
+    itemId: text("item_id").references(() => inventoryItems.id),
     description: text("description").notNull(),
     quantityMicros: integer("quantity_micros").notNull(),
+    /** Per unit, before VAT; printed only when the document shows amounts. */
+    unitPriceMinor: integer("unit_price_minor"),
     projectId: text("project_id").references(() => projects.id),
     salesInvoiceLineId: text("sales_invoice_line_id").references(() => salesInvoiceLines.id),
     position: integer("position").notNull(),
@@ -1332,6 +1410,8 @@ export const stockAdjustments = sqliteTable(
     updatedAt: text("updated_at").notNull(),
     postedAt: text("posted_at"),
     voidedAt: text("voided_at"),
+    /** The expense account it posts to (v89); null: the inventory adjustment account. Never set for an opening balance, which posts to Opening Balance Equity. */
+    accountId: text("account_id").references(() => accounts.id),
   },
   (table) => [unique("stock_adjustment_number_idx").on(table.adjustmentNumber)],
 );
@@ -1745,6 +1825,8 @@ export const businessEInvoiceSettings = sqliteTable("business_einvoice_settings"
   enabled: integer("enabled", { mode: "boolean" }).notNull().default(false),
   /** Optional override of the endpoint derived from the TRN (tax-group edge cases). */
   endpointIdentifier: text("endpoint_identifier"),
+  /** The 10-digit TIN of a business that is not VAT registered (IBT-032 and its electronic address); typed, never derived (v88). */
+  sellerTin: text("seller_tin"),
   aspProviderKey: text("asp_provider_key"),
   aspEnvironment: text("asp_environment", {
     enum: ["disabled", "mock", "sandbox", "production"],
@@ -1761,6 +1843,8 @@ export const businessEInvoiceSettings = sqliteTable("business_einvoice_settings"
   submissionMode: text("submission_mode", { enum: ["manual", "auto_on_post"] }).notNull().default("manual"),
   /** Non-secret provider options as JSON (the mock scenario in Phase 1). */
   aspConfigJson: text("asp_config_json"),
+  /** Documents dated before it need no e-invoice; earlier posted ones from it on are listed, never sent by themselves. */
+  startDate: text("start_date"),
 });
 
 /** Values discarded by data migrations (kept for audit and the before/after report). */
@@ -1793,6 +1877,8 @@ export const eInvoiceDocuments = sqliteTable(
       enum: ["NotApplicable", "NeedsData", "Ready", "Queued", "Submitting", "Submitted", "Accepted", "Rejected", "Failed", "Held"],
     }).notNull().default("NotApplicable"),
     notApplicableReason: text("not_applicable_reason"),
+    /** Why there is no e-invoice (domain/status.ts); `unsupported` documents still need one (v88). */
+    notApplicableCode: text("not_applicable_code", { enum: ["consumer", "individual", "before_start", "voided", "off", "excluded", "unsupported"] }),
     environment: text("environment", { enum: ["disabled", "mock", "sandbox", "production"] }).notNull().default("disabled"),
     canonicalJson: text("canonical_json"),
     xmlPayload: text("xml_payload"),
@@ -2187,7 +2273,9 @@ export const sentEmailRelatedEntityTypes = [
   "sales_order",
   "purchase_quote",
   "sales_proforma",
-  "purchase_proforma"
+  "purchase_proforma",
+  "customer_statement",
+  "supplier_statement",
 ] as const;
 export type SentEmailRelatedEntityType = (typeof sentEmailRelatedEntityTypes)[number];
 
@@ -2946,7 +3034,7 @@ export const savedReports = sqliteTable(
     id: text("id").primaryKey(),
     name: text("name").notNull(),
     reportType: text("report_type", {
-      enum: ["profit_loss", "balance_sheet", "trial_balance", "general_ledger", "vat_transactions", "project_profitability"],
+      enum: ["profit_loss", "balance_sheet", "trial_balance", "general_ledger", "vat_transactions", "project_profitability", "cash_flow_statement", "sales_by_customer", "sales_by_item", "purchases_by_supplier"],
     }).notNull(),
     description: text("description"),
     configJson: text("config_json").notNull(),

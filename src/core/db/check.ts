@@ -57,8 +57,9 @@ export function checkDatabases(options: { deep?: boolean } = { deep: true }) {
         throw new Error(`system database: database triggers differ from the application schema (${drift.slice(0, 5).join("; ")}${drift.length > 5 ? `; and ${drift.length - 5} more` : ""}).`);
       }
     }
+    // A closed business (damaged file, being restored) must not take the others down.
     registry = systemSqlite
-      .prepare("SELECT id, directory_key FROM businesses WHERE (status IS NULL OR status != 'trash') ORDER BY id")
+      .prepare("SELECT id, directory_key FROM businesses WHERE (status IS NULL OR status != 'trash') AND maintenance_reason IS NULL ORDER BY id")
       .all() as RegistryBusiness[];
   } finally {
     systemSqlite.close();

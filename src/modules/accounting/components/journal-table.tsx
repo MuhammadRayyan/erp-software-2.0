@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import Link from "@/components/ui/link";
 import { useTable } from "@tanstack/react-table";
-import { clientListTableFeatures } from "@/components/ui/table-features";
+import { serverListTableFeatures } from "@/components/ui/table-features";
 import { useColumns } from "@/components/columns-dropdown";
 import { DensityToggle } from "@/components/density-toggle";
 import { ClientListPagination } from "@/components/list-pagination";
@@ -15,7 +15,12 @@ import { DataTable, ListTableCard } from "@/components/ui/data-table";
 import { useTableDensity } from "@/components/use-table-density";
 import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { formatDate, formatMoney, getBusinessTodayIso, minorToDecimalString } from "@/core/format";
+import { StatusBadge, statusLabel } from "@/components/status-badge";
+import { exportDocumentListAction } from "@/modules/documents/lists/document-list-actions";
+import type { DocumentListPage } from "@/modules/documents/lists/document-list-query";
 import { journalSourceLabel } from "../journal-source";
+import type { ManualJournalStatus } from "../manual-journal-input";
+import { ManualJournalActions } from "./manual-journal-actions-menu";
 
 export type JournalEntryRow = {
   id: string;
@@ -25,21 +30,28 @@ export type JournalEntryRow = {
   description: string;
   debit_minor: number;
   credit_minor: number;
+  status: ManualJournalStatus;
+  /** Set on entries made by hand; they open and are edited by this id. */
+  manual_journal_id: string | null;
 };
+
+const entryHref = (businessId: string, row: JournalEntryRow) => `/b/${businessId}/accounting/journal/${row.manual_journal_id ?? row.id}`;
 
 export function JournalTable({
   businessId,
   currency,
-  entries,
+  list,
   serverSnapshot,
 }: {
   businessId: string;
   currency: string;
-  entries: JournalEntryRow[];
+  list: DocumentListPage<JournalEntryRow>;
   serverSnapshot?: ColumnVisibility;
 }) {
   const { density } = useTableDensity();
+  const { rows, total } = list;
   const {
+    state,
     query,
     type: sourceType,
     fromDate,
@@ -49,27 +61,8 @@ export function JournalTable({
     setPage,
     setPageSize,
     onSortingChange,
-    resetFilters,
-    buildPagination,
-  } = useUrlListState();
-
-  const sourceOptions = useMemo(
-    () =>
-      Array.from(new Set(entries.map((e) => e.source_type).filter(Boolean)))
-        .map((type) => [type, journalSourceLabel(type)] as const)
-        .sort((a, b) => a[1].localeCompare(b[1])),
-    [entries],
-  );
-
-  const rows = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return entries.filter((entry) => (
-      (!sourceType || entry.source_type === sourceType) &&
-      (!fromDate || entry.date >= fromDate) &&
-      (!toDate || entry.date <= toDate) &&
-      (!q || `${entry.entry_number} ${entry.description} ${journalSourceLabel(entry.source_type)}`.toLowerCase().includes(q))
-    ));
-  }, [entries, sourceType, fromDate, toDate, query]);
+    resetFilters: clearFilters,
+  } = useUrlListState({ server: true });
 
   const columns: any[] = useMemo(
     () => [
@@ -78,7 +71,7 @@ export function JournalTable({
         header: "Entry",
         enableHiding: false,
         cell: ({ row }: { row: { original: JournalEntryRow } }) => (
-          <Link href={`/b/${businessId}/accounting/journal/${row.original.id}`} className="tabular font-medium text-primary hover:underline">
+          <Link href={entryHref(businessId, row.original)} className="tabular font-medium text-primary hover:underline">
             {row.original.entry_number}
           </Link>
         ),
@@ -114,27 +107,41 @@ export function JournalTable({
           <span className="money">{formatMoney(row.original.credit_minor, currency)}</span>
         ),
       },
+      {
+        accessorKey: "status",
+        header: "Status",
+        cell: ({ row }: { row: { original: JournalEntryRow } }) => <StatusBadge status={row.original.status} />,
+      },
+      {
+        id: "actions",
+        header: () => <span className="sr-only">Actions</span>,
+        enableSorting: false,
+        enableHiding: false,
+        meta: { className: "w-28 text-right" },
+        cell: ({ row }: { row: { original: JournalEntryRow } }) =>
+          row.original.manual_journal_id ? (
+            <ManualJournalActions businessId={businessId} journalId={row.original.manual_journal_id} number={row.original.entry_number} status={row.original.status} variant="row" />
+          ) : null,
+      },
     ],
     [businessId, currency],
   );
 
-  const { pagination, paginationInfo } = buildPagination(rows.length);
-
   const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: "journal-entries", businessId, serverSnapshot, columns });
 
   const table = useTable({
-    features: clientListTableFeatures,
+    features: serverListTableFeatures,
     data: rows,
     columns,
-    state: { sorting, pagination, columnVisibility, columnOrder },
+    manualSorting: true,
+    state: { sorting, columnVisibility, columnOrder },
     onSortingChange,
   });
 
-  const clearFilters = resetFilters;
   const hasActiveFilter = Boolean(query || sourceType || fromDate || toDate);
 
-  const totalDebit = useMemo(() => rows.reduce((sum, r) => sum + Number(r.debit_minor || 0), 0), [rows]);
-  const totalCredit = useMemo(() => rows.reduce((sum, r) => sum + Number(r.credit_minor || 0), 0), [rows]);
+  // Drafts are not in the ledger, so not in the totals.
+  const totals = list.currencies[0]?.amounts;
 
   return (
     <>
@@ -145,7 +152,7 @@ export function JournalTable({
           onChange={(val) => setFilter("type", val)}
           ariaLabel="Filter by source"
           className="min-w-36 max-w-52"
-          options={[{ value: "", label: "All sources" }, ...sourceOptions.map(([value, label]) => ({ value, label }))]}
+          options={[{ value: "", label: "All sources" }, ...list.options.sources]}
         />
         <DateRangeFilter
           fromDate={fromDate}
@@ -160,11 +167,14 @@ export function JournalTable({
             size="sm"
             filename={`journal-entries-${getBusinessTodayIso()}.csv`}
             data={rows}
+            totalCount={total}
+            loadAll={() => exportDocumentListAction(businessId, "journal", state) as Promise<{ rows?: JournalEntryRow[]; error?: string }>}
             columns={[
               { header: "Entry", accessorKey: "entry_number" },
               { header: "Date", accessorKey: "date" },
               { header: "Source", accessorFn: (r: JournalEntryRow) => journalSourceLabel(r.source_type) },
               { header: "Description", accessorKey: "description" },
+              { header: "Status", accessorFn: (r: JournalEntryRow) => statusLabel(r.status) },
               { header: "Debit", accessorFn: (r: JournalEntryRow) => minorToDecimalString(Number(r.debit_minor || 0), currency) },
               { header: "Credit", accessorFn: (r: JournalEntryRow) => minorToDecimalString(Number(r.credit_minor || 0), currency) },
             ]}
@@ -189,20 +199,20 @@ export function JournalTable({
           minWidth="min-w-table-lg"
           noResultsMessage="No journal entries match"
           onClearFilters={clearFilters}
-          getRowHref={(row: JournalEntryRow) => `/b/${businessId}/accounting/journal/${row.id}`}
+          getRowHref={(row: JournalEntryRow) => entryHref(businessId, row)}
         />
-        {rows.length > 0 && (
+        {total > 0 && (
           <TableTotalsBar
-            filteredCount={rows.length}
-            totalCount={entries.length}
+            filteredCount={total}
+            totalCount={list.unfilteredTotal}
             itemLabel="entries"
             metrics={[
-              { label: "Total debit", value: formatMoney(totalDebit, currency) },
-              { label: "Total credit", value: formatMoney(totalCredit, currency), tone: "primary" },
+              { label: "Total debit", value: formatMoney(totals?.debit ?? 0, currency) },
+              { label: "Total credit", value: formatMoney(totals?.credit ?? 0, currency), tone: "primary" },
             ]}
           />
         )}
-        <ClientListPagination info={paginationInfo} onPageChange={setPage} onPageSizeChange={setPageSize} />
+        <ClientListPagination info={list} onPageChange={setPage} onPageSizeChange={setPageSize} />
       </ListTableCard>
     </>
   );

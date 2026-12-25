@@ -13,7 +13,7 @@ export function ListToolbar({ children, className }: { children?: ReactNode; cla
   return <div className={cn("mb-3 flex flex-wrap items-center gap-2", className)}>{children}</div>;
 }
 
-/** Standard search bar with instant clear button and consistent responsive width. */
+/** Standard search bar with instant clear button. It takes the room its toolbar has left and gives way first, so the buttons stay on the same line. */
 export function SearchInput({
   value,
   onChange,
@@ -28,7 +28,7 @@ export function SearchInput({
   className?: string;
 }) {
   return (
-    <div className={cn("relative w-56 sm:w-64 md:w-72 shrink-0", className)}>
+    <div className={cn("relative min-w-40 max-w-72 grow basis-44", className)}>
       <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
       <Input
         className="pl-9 pr-8"

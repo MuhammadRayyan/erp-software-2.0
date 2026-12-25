@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { ArrowLeft, ArrowRight, CheckCircle2, FileUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { parseCsvRecords } from "@/lib/csv-utils";
 import { importStatementAction } from "./actions";
 import type { CsvMapping } from "./csv-import";
 import { FormError } from "@/components/form-error";
@@ -13,21 +14,9 @@ import { Select } from "@/components/ui/select";
 type Parsed = { headers: string[]; rows: string[][] };
 
 function previewCsv(text: string): Parsed {
-  const normalized = text.replace(/^\uFEFF/, "");
-  const first = normalized.split(/\r?\n/, 1)[0];
-  const delimiter = [",", ";", "\t"].map((value) => ({ value, count: first.split(value).length })).sort((a, b) => b.count - a.count)[0].value;
-  const rows: string[][] = []; let row: string[] = []; let field = ""; let quoted = false;
-  for (let i = 0; i < normalized.length; i += 1) {
-    const char = normalized[i];
-    if (char === '"') { if (quoted && normalized[i + 1] === '"') { field += '"'; i += 1; } else quoted = !quoted; }
-    else if (char === delimiter && !quoted) { row.push(field); field = ""; }
-    else if ((char === "\n" || char === "\r") && !quoted) { if (char === "\r" && normalized[i + 1] === "\n") i += 1; row.push(field); field = ""; if (row.some((value) => value.trim())) rows.push(row); row = []; }
-    else field += char;
-  }
-  row.push(field); if (row.some((value) => value.trim())) rows.push(row);
-  if (quoted || rows.length < 2) throw new Error("The CSV needs a valid header and at least one data row.");
-  const headers = rows[0].map((value) => value.trim());
-  return { headers, rows: rows.slice(1).map((values) => headers.map((_, index) => values[index]?.trim() ?? "")) };
+  const [headers, ...rows] = parseCsvRecords(text).map((record) => record.cells);
+  if (!rows.length) throw new Error("The CSV needs a valid header and at least one data row.");
+  return { headers, rows: rows.map((values) => headers.map((_, index) => values[index] ?? "")) };
 }
 
 function guess(headers: string[], patterns: RegExp[]) {

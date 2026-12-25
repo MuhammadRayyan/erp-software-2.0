@@ -218,4 +218,16 @@ test("Cash Flow & Liquidity Forecast Engine", async (t) => {
     assert.ok(day45);
     assert.equal(day45.inflowsMinor, 1500000);
   });
+
+  await t.test("3. debit notes reduce what is owed, and later documents do not change an earlier date", async () => {
+    const { saveDebitNote } = await import("../../src/modules/debit-notes/debit-note-service");
+    const bill = sqlite.prepare("SELECT id FROM purchase_invoices WHERE supplier_invoice_number = 'APEX-INV-9901'").get() as { id: string };
+    saveDebitNote(businessId, userId, {
+      supplierId, purchaseInvoiceId: bill.id, date: "2026-11-02", taxDate: "2026-11-02", reason: "Short delivery",
+      lines: [{ description: "Credit", quantity: "1", unitPrice: "1000.00", expenseAccountId: expenseAccount.id, taxCodeId: zeroTax.id, discountType: "none", discountValue: "0" }],
+    } as never, "post");
+    const on = (asOfDate: string) => getCashFlowForecast(businessId, userId, { horizonDays: 30, asOfDate }).summary.totalOutflowsMinor;
+    assert.equal(on("2026-11-01"), 850000, "the debit note did not exist yet");
+    assert.equal(on("2026-11-02"), 750000);
+  });
 });

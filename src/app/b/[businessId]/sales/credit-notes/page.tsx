@@ -6,9 +6,9 @@ import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { requireModule } from "@/core/permissions/require-module";
-import { DATE_PATTERN } from "@/lib/params";
+import { loadDocumentListParams } from "@/lib/list-query-params";
 import { CreditNoteTable } from "@/modules/sales-credit-notes/credit-note-table";
-import { listCreditNotes } from "@/modules/sales-credit-notes/credit-note-service";
+import { listDocuments } from "@/modules/documents/lists/document-list-sources";
 import { eInvoiceStatusesForList } from "@/modules/einvoicing/einvoice-service";
 import { LiveRefresh } from "@/components/live-refresh";
 
@@ -19,15 +19,11 @@ export default async function CreditNotesPage({
   searchParams,
 }: {
   params: Promise<{ businessId: string }>;
-  searchParams: Promise<{ from?: string; to?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { businessId } = await params;
   const { user } = await requireModule(businessId, "sales");
-  const sp = await searchParams;
-  const from = DATE_PATTERN.test(sp.from ?? "") ? sp.from : undefined;
-  const to = DATE_PATTERN.test(sp.to ?? "") ? sp.to : undefined;
-  
-  const notes = listCreditNotes(businessId, user.id, { from, to });
+  const list = listDocuments("sales-credit-note", businessId, user.id, await loadDocumentListParams(searchParams));
   const columnSnapshots = decodeColumnSnapshots(listPreferences(businessId, user.id));
 
   return (
@@ -40,8 +36,8 @@ export default async function CreditNotesPage({
           </Link>
         </Button>
       </PageHeader>
-      {notes.length ? (
-        <CreditNoteTable businessId={businessId} serverSnapshot={columnSnapshots["sales-credit-notes"]} creditNotes={notes} initialFrom={from} initialTo={to} eInvoiceStatuses={eInvoiceStatusesForList(businessId, user.id, "sales_credit_note", notes.map((note) => note.id))} />
+      {list.unfilteredTotal ? (
+        <CreditNoteTable businessId={businessId} serverSnapshot={columnSnapshots["sales-credit-notes"]} list={list} eInvoiceStatuses={eInvoiceStatusesForList(businessId, user.id, "sales_credit_note", list.rows.map((note) => note.id))} />
       ) : (
         <EmptyState
           icon={<FileMinus2 className="mx-auto mb-3 size-7 text-muted-foreground" />}

@@ -1,10 +1,12 @@
 import { getBusinessDb } from "@/core/db/business";
 import { journalSourceHref, journalSourceLabel } from "@/modules/accounting/journal-source";
-import { sumMinorRatios } from "@/modules/accounting/calculations/money";
 import { getGeneralLedger } from "./report-service";
 import { getVatTransactionDetail } from "@/modules/tax/vat-report-service";
 import { emirateLabels, vatReportBuckets, type Emirate } from "@/modules/tax/uae-vat-config";
 import { validIsoDate } from "@/core/dates";
+import { addMinor, sumMinorRatios } from "@/modules/accounting/calculations/money";
+import { listCashFlowEntries } from "./cash-flow-statement-service";
+import { listTradeLines } from "./trade-report-service";
 
 type DrilldownRow = {
   id: string;
@@ -29,21 +31,34 @@ export type DrilldownResult = {
   fullReportLabel: string;
   openingBalanceMinor?: number;
   totalNetMinor: number;
+  /** Titles of the three amount columns, where they are not a debit, a credit and their net; each is then totalled. */
+  amountColumns?: [string, string, string];
   rows: DrilldownRow[];
+};
+
+export const DRILLDOWN_KINDS = ["account", "cash_pnl", "retained_earnings", "vat_bucket", "sales", "purchases", "cash_flow"] as const;
+
+export type DrilldownParams = {
+  kind: (typeof DRILLDOWN_KINDS)[number];
+  accountId?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  periodId?: string;
+  bucket?: string;
+  emirate?: string;
+  /** The row of a sales or purchases report: its customer or supplier, item, or free text; and the report's project. */
+  partyId?: string;
+  itemId?: string;
+  text?: string;
+  projectId?: string;
+  /** The line of the cash flow statement. */
+  lineKey?: string;
 };
 
 export function getReportDrilldown(
   businessId: string,
   userId: string,
-  params: {
-    kind: "account" | "cash_pnl" | "retained_earnings" | "vat_bucket";
-    accountId?: string;
-    dateFrom?: string;
-    dateTo?: string;
-    periodId?: string;
-    bucket?: string;
-    emirate?: string;
-  },
+  params: DrilldownParams,
 ): DrilldownResult {
   const { sqlite } = getBusinessDb(businessId, userId);
   const dateFrom = validIsoDate(params.dateFrom);
@@ -263,7 +278,7 @@ export function getReportDrilldown(
           date: first.date,
           documentNumber: first.payment_number,
           sourceType: "supplier_payment",
-          sourceLabel: "Supplier payment",
+          sourceLabel: "Payment",
           sourceHref: `/b/${businessId}/purchases/payments/${first.payment_id}`,
           journalHref: null,
           partyOrAccount: first.supplier_name,
@@ -393,6 +408,70 @@ export function getReportDrilldown(
       fullReportLabel: "Open VAT transaction detail",
       totalNetMinor: rows.reduce((sum, r) => sum + r.netMinor, 0),
       rows,
+    };
+  }
+
+  if (params.kind === "sales" || params.kind === "purchases") {
+    const { kind, partyId, itemId, text, projectId } = params;
+    const lines = listTradeLines(businessId, userId, kind, { partyId, itemId, text, projectId, dateFrom, dateTo });
+    const rows: DrilldownRow[] = [...Map.groupBy(lines, (line) => line.entryId).values()].map((own) => {
+      const [first] = own;
+      const netMinor = addMinor(own.map((line) => line.netMinor));
+      const vatMinor = addMinor(own.map((line) => line.vatMinor));
+      return {
+        id: first.entryId,
+        date: first.date,
+        documentNumber: first.number,
+        sourceType: first.sourceType,
+        sourceLabel: journalSourceLabel(first.sourceType),
+        sourceHref: journalSourceHref(businessId, first.sourceType, first.documentId),
+        journalHref: `/b/${businessId}/accounting/journal/${first.entryId}`,
+        partyOrAccount: first.partyName,
+        description: own.map((line) => line.title).join(", "),
+        debitMinor: netMinor,
+        creditMinor: vatMinor,
+        netMinor: addMinor([netMinor, vatMinor]),
+      };
+    }).sort((a, b) => a.date.localeCompare(b.date) || a.documentNumber.localeCompare(b.documentNumber));
+    const qs = new URLSearchParams({ [kind === "sales" ? "customerId" : "supplierId"]: partyId ?? "" });
+    if (projectId) qs.set("projectId", projectId);
+    if (dateFrom) qs.set("from", dateFrom);
+    if (dateTo) qs.set("to", dateTo);
+    const [first] = lines;
+    return {
+      title: (itemId ? first?.itemName : text ? first?.title : first?.partyName) ?? "Documents",
+      subtitle: `${dateFrom || "Start"} to ${dateTo || "today"}`,
+      fullReportHref: partyId && !itemId && !text ? `/b/${businessId}/${kind}/invoices?${qs.toString()}` : "",
+      fullReportLabel: "Open invoices",
+      totalNetMinor: addMinor(rows.map((row) => row.netMinor)),
+      amountColumns: ["Net", "VAT", "Total"],
+      rows,
+    };
+  }
+
+  if (params.kind === "cash_flow" && params.lineKey) {
+    const { name, entries } = listCashFlowEntries(businessId, userId, params.lineKey, { dateFrom, dateTo });
+    return {
+      title: name,
+      subtitle: `${dateFrom || "Start"} to ${dateTo || "today"}`,
+      fullReportHref: "",
+      fullReportLabel: "",
+      totalNetMinor: addMinor(entries.map((entry) => entry.amountMinor)),
+      amountColumns: ["Money in", "Money out", "Net"],
+      rows: entries.map((entry) => ({
+        id: `${entry.entryId}-${entry.lineKey}`,
+        date: entry.date,
+        documentNumber: entry.entryNumber,
+        sourceType: entry.sourceType,
+        sourceLabel: journalSourceLabel(entry.sourceType),
+        sourceHref: journalSourceHref(businessId, entry.sourceType, entry.sourceId),
+        journalHref: `/b/${businessId}/accounting/journal/${entry.entryId}`,
+        partyOrAccount: "",
+        description: entry.description,
+        debitMinor: Math.max(entry.amountMinor, 0),
+        creditMinor: Math.max(-entry.amountMinor, 0),
+        netMinor: entry.amountMinor,
+      })),
     };
   }
 

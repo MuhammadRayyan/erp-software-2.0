@@ -35,10 +35,10 @@ export default async function EditPurchaseInvoicePage({ params }: { params: Prom
       </div>
     );
   }
-  if (record.goodsReceipts && record.goodsReceipts.length > 0) {
+  if (record.deliveryLock) {
     return (
       <div className="page-container">
-        <PageHeader title="Locked bill" description="A purchase invoice cannot be edited after a goods receipt has been created from it." />
+        <PageHeader title="Locked bill" description={record.deliveryLock} />
         <Button asChild><Link href={`/b/${businessId}/purchases/invoices/${invoiceId}`}>Return to bill</Link></Button>
       </div>
     );

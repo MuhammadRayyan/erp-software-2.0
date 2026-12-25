@@ -1,8 +1,9 @@
 "use client";
 
+import { StockDocumentMenuItem } from "@/modules/inventory/stock-document-menu-item";
 import { useState } from "react";
 import Link from "@/components/ui/link";
-import { BookOpenText, CheckCircle2, CircleDollarSign, PackagePlus } from "lucide-react";
+import { BookOpenText, CheckCircle2, CircleDollarSign } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
@@ -16,30 +17,28 @@ import { RecordPaymentSheet } from "@/components/documents/record-payment-sheet"
 import { actionErrorMessage } from "@/lib/action-result";
 
 export function PurchaseInvoiceViewActions({
-  businessId, invoiceId, internalNumber, documentStatus, balanceMinor, totalMinor, journalEntryId, reversalJournalEntryId, inventoryEnabled, hasInventoryLines, hasGoodsReceipts = false
+  businessId, invoiceId, internalNumber, documentStatus, balanceMinor, totalMinor, journalEntryId, reversalJournalEntryId, deliveryLocked = false
 }: {
-  businessId: string; invoiceId: string; internalNumber: string; documentStatus: PurchaseInvoiceStatus; balanceMinor: number; totalMinor?: number; journalEntryId: string | null; reversalJournalEntryId?: string | null; inventoryEnabled: boolean; hasInventoryLines: boolean; hasGoodsReceipts?: boolean;
+  businessId: string; invoiceId: string; internalNumber: string; documentStatus: PurchaseInvoiceStatus; balanceMinor: number; totalMinor?: number; journalEntryId: string | null; reversalJournalEntryId?: string | null; deliveryLocked?: boolean;
 }) {
   const router = useRouter();
   const { requiresApproval } = useApprovalPolicy();
   const canPost = useActionPermission("post");
   const canCreate = useActionPermission("create");
   const canEditPerm = useActionPermission("edit");
-  const canCreateInventory = useActionPermission("create", "inventory");
   const canViewAccounting = useActionPermission("view", "accounting");
   const mustSubmitForApproval = requiresApproval || !canPost;
   const [posting, setPosting] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
 
   // A paid bill can still be corrected (as a sales invoice can); the service refuses lowering it below what was paid.
-  const canEdit = documentStatus !== "void" && documentStatus !== "pending_approval" && !hasGoodsReceipts;
+  const canEdit = documentStatus !== "void" && documentStatus !== "pending_approval" && !deliveryLocked;
   const canVoid = documentStatus === "posted" && (totalMinor === undefined || balanceMinor === totalMinor);
   const showDebitNote = documentStatus === "posted" && canCreate;
   const showPost = documentStatus === "draft" && (mustSubmitForApproval ? canEditPerm : canPost);
-  const showReceiveGoods = inventoryEnabled && hasInventoryLines && documentStatus === "posted" && canCreateInventory;
   const showRecordPayment = documentStatus === "posted" && balanceMinor > 0 && canCreate;
-  const hasExtraPrimary = showPost || showReceiveGoods || showRecordPayment;
-  const hasExtraActions = Boolean(showDebitNote || (canViewAccounting && (journalEntryId || reversalJournalEntryId)));
+  const hasExtraPrimary = showPost || showRecordPayment;
+  const hasExtraActions = Boolean(documentStatus === "posted" || showDebitNote || (canViewAccounting && (journalEntryId || reversalJournalEntryId)));
 
   const handlePost = async () => {
     setPosting(true);
@@ -104,11 +103,6 @@ export function PurchaseInvoiceViewActions({
                 {mustSubmitForApproval ? "Submit for approval" : "Post bill"}
               </Button>
             )}
-            {inventoryEnabled && hasInventoryLines && documentStatus === "posted" && (
-              <Button press permission="create" permissionModule="inventory" asChild variant="secondary">
-                <Link href={`/b/${businessId}/purchases/goods-receipts/new?invoiceId=${invoiceId}`}><PackagePlus className="size-4" /> Receive goods</Link>
-              </Button>
-            )}
             {documentStatus === "posted" && balanceMinor > 0 && (
               <Button press permission="create" variant="secondary" onClick={() => setPaymentOpen(true)}>
                 <CircleDollarSign className="size-4" /> Record payment
@@ -120,10 +114,11 @@ export function PurchaseInvoiceViewActions({
       extraActions={
         hasExtraActions ? (
           <>
+            {documentStatus === "posted" && <StockDocumentMenuItem kind="goods-receipt" businessId={businessId} source={{ invoiceId }} />}
             {showDebitNote && (
               <DropdownMenuItem permission="create" asChild>
                 <Link href={`/b/${businessId}/purchases/debit-notes/new?invoiceId=${invoiceId}`}>
-                  <BookOpenText className="size-4" /> Request refund / debit note
+                  <BookOpenText className="size-4" /> New debit note
                 </Link>
               </DropdownMenuItem>
             )}

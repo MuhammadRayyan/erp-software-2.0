@@ -4,8 +4,8 @@ import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { requireModule } from "@/core/permissions/require-module";
-import { DATE_PATTERN } from "@/lib/params";
-import { listPurchaseOrders } from "@/modules/purchase-orders/purchase-order-service";
+import { loadDocumentListParams } from "@/lib/list-query-params";
+import { listDocuments } from "@/modules/documents/lists/document-list-sources";
 import { PurchaseOrderTable } from "@/modules/purchase-orders/purchase-order-table";
 import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
@@ -19,15 +19,11 @@ export default async function PurchaseOrdersPage({
   searchParams,
 }: {
   params: Promise<{ businessId: string }>;
-  searchParams: Promise<{ from?: string; to?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { businessId } = await params;
   const { user } = await requireModule(businessId, "purchases");
-  const sp = await searchParams;
-  const from = DATE_PATTERN.test(sp.from ?? "") ? sp.from : undefined;
-  const to = DATE_PATTERN.test(sp.to ?? "") ? sp.to : undefined;
-  
-  const orders = listPurchaseOrders(businessId, user.id, { from, to });
+  const list = listDocuments("purchase-order", businessId, user.id, await loadDocumentListParams(searchParams));
   // Saved column choices, so the list renders with them on any device.
   const columnSnapshots = decodeColumnSnapshots(listPreferences(businessId, user.id));
 
@@ -44,8 +40,8 @@ export default async function PurchaseOrdersPage({
         </Button>
       </PageHeader>
       
-      {orders.length ? (
-        <PurchaseOrderTable businessId={businessId} orders={orders} serverSnapshot={columnSnapshots["purchase-orders"]} />
+      {list.unfilteredTotal ? (
+        <PurchaseOrderTable businessId={businessId} list={list} serverSnapshot={columnSnapshots["purchase-orders"]} />
       ) : (
         <EmptyState
           icon={<ShoppingCart className="mx-auto mb-3 size-7 text-muted-foreground" />}

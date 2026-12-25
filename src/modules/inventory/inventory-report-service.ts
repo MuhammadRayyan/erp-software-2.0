@@ -1,6 +1,8 @@
 import type Database from "better-sqlite3";
 import { getBusinessDb } from "@/core/db/business";
 import { outstandingLines, PURCHASE_FULFILMENT, SALES_FULFILMENT, type FulfilmentSide, type OutstandingLine } from "@/modules/documents/engine/order-fulfilment";
+import { STOCK_TRANSFER_SOURCE } from "./inventory-format";
+import { hasSeveralLocations } from "./inventory-location-service";
 import { averageUnitCostMicros } from "./inventory-valuation";
 import { validIsoDate } from "@/core/dates";
 
@@ -11,7 +13,7 @@ export function getStockOnHandReport(businessId: string, userId: string, filters
   const conditions = ["1 = 1"];
   const values: Array<string | number> = [];
   if (filters.itemId) { conditions.push("i.id = ?"); values.push(filters.itemId); }
-  if (filters.locationId) { conditions.push("l.id = ?"); values.push(filters.locationId); }
+  if (filters.locationId && hasSeveralLocations(sqlite)) { conditions.push("l.id = ?"); values.push(filters.locationId); }
   if (filters.activeOnly) { conditions.push("i.is_active = 1"); }
   const rows = sqlite.prepare(`
     SELECT i.id AS item_id, i.sku, i.name AS item_name, (SELECT u.code FROM units_of_measure u WHERE u.id = i.unit_id) AS unit_name, i.is_active,
@@ -38,12 +40,14 @@ export function getInventoryMovementReport(businessId: string, userId: string, f
   const dateTo = validIsoDate(filters.dateTo);
   if (dateTo) { innerConditions.push("m.date <= ?"); innerValues.push(dateTo); }
   if (filters.itemId) { innerConditions.push("m.item_id = ?"); innerValues.push(filters.itemId); }
-  if (filters.locationId) { innerConditions.push("m.location_id = ?"); innerValues.push(filters.locationId); }
+  if (filters.locationId && hasSeveralLocations(sqlite)) { innerConditions.push("m.location_id = ?"); innerValues.push(filters.locationId); }
   const outerConditions = ["1 = 1"];
   const outerValues: string[] = [];
   const dateFrom = validIsoDate(filters.dateFrom);
   if (dateFrom) { outerConditions.push("movement.date >= ?"); outerValues.push(dateFrom); }
-  if (filters.movementType) { outerConditions.push("movement.movement_type = ?"); outerValues.push(filters.movementType); }
+  // A transfer is stored as an adjustment out and in; it is a type of its own here.
+  if (filters.movementType === STOCK_TRANSFER_SOURCE) { outerConditions.push("movement.source_type = ?"); outerValues.push(STOCK_TRANSFER_SOURCE); }
+  else if (filters.movementType) { outerConditions.push("movement.movement_type = ? AND movement.source_type <> ?"); outerValues.push(filters.movementType, STOCK_TRANSFER_SOURCE); }
   if (filters.projectId) { outerConditions.push("movement.project_id = ?"); outerValues.push(filters.projectId); }
   return sqlite.prepare(`
     SELECT movement.* FROM (

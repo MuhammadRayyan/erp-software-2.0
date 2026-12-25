@@ -20,6 +20,8 @@ import { FormError } from "@/components/form-error";
 import { useActionPermission, useApprovalPolicy } from "@/components/permissions-provider";
 import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
+import type { DocumentExtras, DocumentFormExtras } from "@/modules/documents/document-extras-input";
+import { useDocumentFormExtras } from "@/modules/documents/use-document-form-extras";
 import { minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import {
   DocumentCurrencyFields,
@@ -69,7 +71,7 @@ export type SettlementSubmitPayload = {
   exchangeRateDate: string;
   exchangeRateSource: string;
   allocations: { invoiceId: string; amount: string }[];
-};
+} & DocumentExtras;
 
 export interface SettlementAllocationFormProps {
   direction: "receipt" | "payment";
@@ -81,6 +83,9 @@ export interface SettlementAllocationFormProps {
   currencies: DocumentCurrencyOption[];
   rates: DocumentRateOption[];
   initial: SettlementFormValues;
+  /** Set when a recorded one is edited: a posted one keeps its currency and exchange rate. */
+  editing?: { posted: boolean };
+  formExtras?: DocumentFormExtras;
   cancelHref: string;
   /** Session draft key for a new, empty form; null/undefined turns draft recovery off. */
   draftStorageKey?: string | null;
@@ -159,6 +164,8 @@ export function SettlementAllocationForm({
   currencies,
   rates,
   initial,
+  editing,
+  formExtras,
   cancelHref,
   draftStorageKey,
   onSubmitAction,
@@ -255,7 +262,8 @@ export function SettlementAllocationForm({
     setValue,
     formState: { errors, isSubmitting, isDirty, isSubmitSuccessful },
   } = form;
-  useUnsavedChanges(isDirty && !isSubmitSuccessful, { draftKept: Boolean(draftStorageKey) });
+  const extras = useDocumentFormExtras(formExtras);
+  useUnsavedChanges((isDirty || extras.dirty) && !isSubmitSuccessful, { draftKept: Boolean(draftStorageKey) });
   const draftRecovery = useFormDraftRecovery({
     storageKey: draftStorageKey ?? "erp-draft:disabled",
     enabled: Boolean(draftStorageKey),
@@ -317,7 +325,7 @@ export function SettlementAllocationForm({
     setValue("allocations", {}, { shouldDirty: true });
 
     const openForCounterparty = documents.filter((doc) => doc.counterpartyId === newId);
-    if (openForCounterparty.length > 0 && openForCounterparty[0]?.currencyCode) {
+    if (!editing?.posted && openForCounterparty.length > 0 && openForCounterparty[0]?.currencyCode) {
       const targetCode = openForCounterparty[0].currencyCode;
       setValue("currencyCode", targetCode);
       setValue("exchangeRateToBase", targetCode === currency ? "1" : "");
@@ -367,6 +375,11 @@ export function SettlementAllocationForm({
 
   async function submit(values: SettlementFormValues, afterSave: "view" | "new" = "view") {
     setServerError("");
+    const missing = extras.missingRequired();
+    if (missing) {
+      setServerError(`"${missing}" is required.`);
+      return;
+    }
 
     const finalAllocations: { invoiceId: string; amount: string }[] = [];
     for (const [docId, amtStr] of Object.entries(values.allocations ?? {})) {
@@ -411,6 +424,7 @@ export function SettlementAllocationForm({
       exchangeRateDate: values.exchangeRateDate,
       exchangeRateSource: values.exchangeRateSource,
       allocations: finalAllocations,
+      ...extras.payload(),
     }, afterSave);
 
     if (result.fieldErrors) {
@@ -496,7 +510,7 @@ export function SettlementAllocationForm({
             exchangeRateDate={exchangeRateDate}
             exchangeRateSource={exchangeRateSource}
             relevantDate={settlementDate}
-            lockCurrency={false}
+            disabled={editing?.posted}
             onChange={(field, val) => {
               if (field === "currencyCode" && val !== currencyCode) {
                 setValue("allocations", {}, { shouldDirty: true });
@@ -539,6 +553,8 @@ export function SettlementAllocationForm({
             </div>
             <Input id="reference" {...register("reference")} />
           </div>
+
+          {extras.headerFields}
 
           <FormRevealField control={form.control} setValue={form.setValue} names={["description"]} label="Description" className="md:col-span-2" contentClassName={FIELD_WIDTH.lg}>
             <Input id="description" aria-label="Description" {...register("description")} />
@@ -762,7 +778,11 @@ export function SettlementAllocationForm({
       </section>
 
       <DocumentFormFooter onCancel={() => router.push(cancelHref)}>
-        {mustSubmitForApproval ? (
+        {editing ? (
+          <Button permission={editing.posted ? ["edit", "post"] : "edit"} type="submit" disabled={isOverAllocated} loading={isSubmitting}>
+            Save changes
+          </Button>
+        ) : mustSubmitForApproval ? (
           <Button
             permission="create"
             type="submit"

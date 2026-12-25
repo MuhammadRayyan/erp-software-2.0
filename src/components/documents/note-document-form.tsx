@@ -195,12 +195,6 @@ export function NoteDocumentForm({
     const currentLine = getValues(`lines.${index}`);
     insert(index + 1, { ...currentLine });
   }
-  function moveLineUp(index: number) {
-    if (index > 0) move(index, index - 1);
-  }
-  function moveLineDown(index: number) {
-    if (index < fields.length - 1) move(index, index + 1);
-  }
 
   const partyId: string = useWatch({ control, name: partyField });
   const invoiceId: string = useWatch({ control, name: invoiceField });
@@ -480,8 +474,7 @@ export function NoteDocumentForm({
           }
           onRemove={remove}
           onDuplicate={duplicateLine}
-          onMoveUp={moveLineUp}
-          onMoveDown={moveLineDown}
+          onMove={move}
           accounts={accounts}
           accountFieldName={config.account.field}
           accountColumnLabel={config.account.columnLabel}

@@ -7,6 +7,7 @@ import Link from "@/components/ui/link";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { DocumentViewActions } from "@/components/document-view-actions";
+import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 import { useActionPermission, useApprovalPolicy } from "@/components/permissions-provider";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
 import { toast } from "@/lib/toast";
@@ -17,7 +18,7 @@ const cap = (value: string) => value[0].toUpperCase() + value.slice(1);
 
 /**
  * Header actions of a receipt or supplier payment: submit for approval or
- * post a draft, delete a draft, reverse a posted one, open its journal.
+ * post a draft, delete a draft, void a posted one, open its journal.
  */
 export function SettlementDocumentViewActions({
   config,
@@ -27,6 +28,7 @@ export function SettlementDocumentViewActions({
   status,
   journalEntryId,
   reopensDocuments = [],
+  emailDefaults,
   submitOrPost,
   deleteDraft,
   reverse,
@@ -37,8 +39,10 @@ export function SettlementDocumentViewActions({
   documentNumber: string;
   status: "draft" | "pending_approval" | "posted" | "void";
   journalEntryId?: string | null;
-  /** Documents this one settles; reversing it opens them again. */
+  /** Documents this one settles; voiding it opens them again. */
   reopensDocuments?: string[];
+  /** Without defaults (not posted) there is no email action. */
+  emailDefaults?: DocumentEmailDefaults;
   submitOrPost: (intent: "submit_approval" | "post") => Promise<{ error?: string; documentStatus?: string }>;
   deleteDraft: () => Promise<{ error?: string }>;
   reverse: () => Promise<{ error?: string }>;
@@ -51,6 +55,7 @@ export function SettlementDocumentViewActions({
   const mustSubmitForApproval = requiresApproval || !canPost;
   const showSubmitOrPost = status === "draft" && (mustSubmitForApproval ? canEdit : canPost);
   const [submitting, setSubmitting] = useState(false);
+  const [emailOpen, setEmailOpen] = useState(false);
 
   const handleSubmitOrPost = async () => {
     setSubmitting(true);
@@ -68,10 +73,13 @@ export function SettlementDocumentViewActions({
   };
 
   return (
+    <>
     <DocumentViewActions
       documentNumber={documentNumber}
       documentType={config.documentType}
+      editHref={status === "draft" || (status === "posted" && canPost) ? `/b/${businessId}${config.basePath}/${documentId}/edit` : undefined}
       pdfHref={`/api/businesses/${businessId}/documents/${config.pdfType}/${documentId}/pdf`}
+      onEmail={emailDefaults ? () => { setEmailOpen(true); } : undefined}
       extraPrimaryActions={
         showSubmitOrPost ? (
           <Button permission={mustSubmitForApproval ? "edit" : "post"} loading={submitting} onClick={handleSubmitOrPost}>
@@ -107,7 +115,7 @@ export function SettlementDocumentViewActions({
       onVoid={
         status === "posted"
           ? {
-              label: `Reverse ${config.noun}`,
+              label: "Void",
               description: reopensDocuments.length
                 ? `Records an opposite entry dated today. These ${config.settledPlural} open again: ${reopensDocuments.join(", ")}.`
                 : "Records an opposite entry dated today.",
@@ -115,13 +123,25 @@ export function SettlementDocumentViewActions({
                 const res = await reverse();
                 if (res.error) throw new Error(res.error);
                 broadcastLiveRefresh();
-                toast.success(`${cap(config.longNoun)} reversed`);
+                toast.success(`${cap(config.longNoun)} voided`);
                 router.refresh();
               },
             }
           : undefined
       }
     />
+    {emailDefaults && (
+      <DocumentEmailDialog
+        open={emailOpen}
+        onOpenChange={setEmailOpen}
+        businessId={businessId}
+        documentType={config.pdfType}
+        documentId={documentId}
+        documentNumber={documentNumber}
+        defaults={emailDefaults}
+      />
+    )}
+    </>
   );
 }
 

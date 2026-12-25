@@ -17,12 +17,14 @@ import type { InvoiceListSummary } from "@/modules/shared/list-query-helpers";
 import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { batchPostInvoicesAction, batchVoidInvoicesAction, batchDeleteInvoicesAction } from "./actions";
 import { BatchEmailModal } from "./batch-email-modal";
-import type { EInvoiceStatus } from "@/modules/einvoicing/outbox/document-service";
+import type { EInvoiceDisplayStatus } from "@/modules/einvoicing/domain/status";
 import { EInvoiceListCell, eInvoiceLocksSource } from "@/modules/einvoicing/ui/status";
 
 export type InvoiceRow = {
   id: string;
   invoiceNumber: string;
+  /** The customer's own number for it, such as their purchase order. */
+  reference?: string | null;
   customerId: string;
   customerName: string;
   customerEmail?: string | null;
@@ -67,6 +69,7 @@ const CONFIG: InvoiceListTableConfig = {
   columns: {
     number: { id: "invoiceNumber", header: "Invoice" },
     party: { id: "customerName", header: "Customer" },
+    reference: { id: "reference", header: "Reference", label: "Reference", csvHeader: "Reference", hidden: true },
     order: { id: "orderNumber", header: "Order", label: "Order", csvHeader: "Sales Order", basePath: "/sales/orders" },
     date: { id: "invoiceDate", header: "Invoice date" },
     due: { id: "dueDate", header: "Due date", label: "Due date" },
@@ -112,7 +115,7 @@ export function InvoiceTable({
   businessId: string;
   invoices: InvoiceRow[];
   /** E-invoice status per invoice; null hides the column (e-invoicing not in use or not visible). */
-  eInvoiceStatuses?: Record<string, EInvoiceStatus> | null;
+  eInvoiceStatuses?: Record<string, EInvoiceDisplayStatus> | null;
   summary: InvoiceListSummary;
   customerOptions?: Array<[string, string]>;
   projectOptions?: Array<[string, string]>;
@@ -130,6 +133,7 @@ export function InvoiceTable({
       invoices.map((invoice) => ({
         id: invoice.id,
         number: invoice.invoiceNumber,
+        reference: invoice.reference ?? undefined,
         partyName: invoice.customerName,
         partyEmail: invoice.customerEmail,
         date: invoice.invoiceDate,

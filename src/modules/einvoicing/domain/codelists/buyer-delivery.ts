@@ -1,33 +1,40 @@
 /**
- * How a customer's e-invoices reach them (customers.einvoice_delivery, business
- * schema v79). The buyer electronic address (IBT-049) is derived from it:
+ * Whether a customer receives e-invoices on the UAE network
+ * (customers.einvoice_delivery, business schema v79; two choices since v88).
+ * The buyer electronic address (IBT-049) follows from it and from the document:
  *
- * - `network`: the buyer is on the UAE e-invoicing network; the address is
- *   0235 + the buyer's TIN (or an explicit Peppol ID kept as an override).
- * - the other choices are the predefined endpoints of PINT AE that route the
- *   document to FTA reporting only (MoF E-Invoicing Guidelines V2.1, 25 Nov
- *   2026, §10.2.2, §10.4 scenario 2 and §18.3.3).
+ * - `network`: the address is 0235 + the buyer's TIN, or the Peppol ID kept on
+ *   the customer (a foreign buyer, or another scheme).
+ * - `not_on_einvoicing`: a predefined address that routes the document to FTA
+ *   reporting only: 9900000099 on an export, else 9900000098 (MoF E-Invoicing
+ *   Guidelines V2.1, 25 Nov 2026, §10.2.2 and §18.3.3). Export and deemed
+ *   supply are facts of a sale, not of a customer, so they are no longer
+ *   choices here; v88 moved those customers to `not_on_einvoicing`.
  */
 export const BUYER_DELIVERY_OPTIONS = [
-  { value: "network", label: "UAE e-invoicing network", endpoint: null },
-  { value: "not_on_einvoicing", label: "Buyer not on UAE e-invoicing", endpoint: "9900000098" },
-  { value: "deemed_supply", label: "Deemed supply", endpoint: "9900000097" },
-  { value: "export_not_on_peppol", label: "Export, buyer not on Peppol", endpoint: "9900000099" },
+  { value: "network", label: "On the UAE network" },
+  { value: "not_on_einvoicing", label: "Not on the network" },
 ] as const;
 
 export type BuyerDelivery = (typeof BUYER_DELIVERY_OPTIONS)[number]["value"];
 
 export const BUYER_DELIVERY_VALUES = BUYER_DELIVERY_OPTIONS.map((option) => option.value) as [BuyerDelivery, ...BuyerDelivery[]];
 
-/** The predefined endpoint (IBT-049) of a delivery choice; null for `network`. */
-export function predefinedBuyerEndpoint(delivery: string | null | undefined): string | null {
-  return BUYER_DELIVERY_OPTIONS.find((option) => option.value === delivery)?.endpoint ?? null;
+/** Buyer not on UAE e-invoicing. */
+export const NOT_ON_NETWORK_ENDPOINT = "9900000098";
+/** Export, buyer not on Peppol. */
+export const EXPORT_ENDPOINT = "9900000099";
+/** Predefined addresses of PINT AE (9900000097 is the deemed supply one, which this app never issues). */
+const PREDEFINED_ENDPOINT = /^99000000\d\d$/;
+
+/** The predefined address (IBT-049) of a buyer that is not on the network. */
+export function offNetworkEndpoint(isExport: boolean): string {
+  return isExport ? EXPORT_ENDPOINT : NOT_ON_NETWORK_ENDPOINT;
 }
 
-/** The delivery choice a stored predefined endpoint stands for (9900000097/98/99), else null. */
-export function deliveryForPredefinedEndpoint(endpoint: string | null | undefined): BuyerDelivery | null {
-  const id = (endpoint ?? "").trim();
-  return id ? BUYER_DELIVERY_OPTIONS.find((option) => option.endpoint === id)?.value ?? null : null;
+/** True for a predefined address: such a buyer is not on the network. */
+export function isPredefinedEndpoint(endpoint: string | null | undefined): boolean {
+  return PREDEFINED_ENDPOINT.test((endpoint ?? "").trim());
 }
 
 /** The 10-digit TIN: digits only, spaces and dashes removed. Not validated here. */

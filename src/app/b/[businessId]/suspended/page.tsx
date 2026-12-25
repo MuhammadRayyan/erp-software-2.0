@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { requireUser } from "@/core/auth/session";
 import { getBusinessAccess } from "@/core/permissions/permissions";
 
-export const metadata = { title: "Business suspended" };
+export const metadata = { title: "Business not available" };
 
 export default async function SuspendedBusinessPage({
   params,
@@ -16,8 +16,8 @@ export default async function SuspendedBusinessPage({
   const user = await requireUser();
   const access = getBusinessAccess(businessId, user.id);
 
-  // If business is not suspended, redirect back to standard overview
-  if (!access || access.business.status !== "suspended") {
+  const closed = access?.business.maintenanceReason;
+  if (!access || (!closed && access.business.status !== "suspended")) {
     redirect(`/b/${businessId}/overview`);
   }
 
@@ -28,11 +28,15 @@ export default async function SuspendedBusinessPage({
           <AlertTriangle className="size-7" />
         </div>
 
-        <h1 className="page-title mt-5">Business suspended</h1>
+        <h1 className="page-title mt-5">{closed ? access.business.name : "Business suspended"}</h1>
 
         <p className="mt-3 text-sm text-muted-foreground">
-          Access to <span className="font-medium text-foreground">{access.business.name}</span> is paused by the platform
-          administrator. Your data is kept safe. Contact your administrator to restore access.
+          {closed ?? (
+            <>
+              Access to <span className="font-medium text-foreground">{access.business.name}</span> is paused by the platform
+              administrator. Your data is kept safe. Contact your administrator to restore access.
+            </>
+          )}
         </p>
 
         <div className="mt-8 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
@@ -44,8 +48,8 @@ export default async function SuspendedBusinessPage({
 
           {user.isSuperAdmin ? (
             <Button asChild variant="primary" className="gap-2">
-              <Link href="/admin">
-                <ShieldAlert className="size-4" /> Platform admin
+              <Link href={closed ? `/admin/businesses/${businessId}/backups` : "/admin"}>
+                <ShieldAlert className="size-4" /> {closed ? "Backups" : "Platform admin"}
               </Link>
             </Button>
           ) : null}

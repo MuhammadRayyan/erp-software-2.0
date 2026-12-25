@@ -34,10 +34,11 @@ const { getCustomerStatement, getCustomerAging } = await import("../../src/modul
 const { getSupplierStatement, getSupplierAging } = await import("../../src/modules/reports/supplier-statement-service");
 const summary = await import("../../src/modules/reports/statement-summary");
 const { getReceivablesAging } = await import("../../src/modules/reports/aging-service");
-const { getBusinessProfile } = await import("../../src/modules/business-profile/business-profile-service");
-const { ClassicStatementDocument } = await import("../../src/modules/document-templates/react-pdf/statement-template");
-const CustomerStatementPdf = await import("../../src/app/api/businesses/[businessId]/customers/[customerId]/statement/pdf/route");
-const SupplierStatementPdf = await import("../../src/app/api/businesses/[businessId]/suppliers/[supplierId]/statement/pdf/route");
+const { getDocumentViewData } = await import("../../src/modules/document-templates/document-data-extractor");
+const { renderLayoutDocument } = await import("../../src/modules/document-templates/layout/layout-html");
+const { applyTypeFields, setTemplateFields } = await import("../../src/modules/document-templates/print-fields");
+const { onPage, pageLayoutOf } = await import("../../src/modules/document-templates/layout/page-layout");
+const DocumentPdf = await import("../../src/app/api/businesses/[businessId]/documents/[documentType]/[documentId]/pdf/route");
 const EInvoiceXml = await import("../../src/app/api/businesses/[businessId]/einvoicing/[documentId]/xml/route");
 const { statusLabel } = await import("../../src/components/status-badge");
 const { journalSourceLabel } = await import("../../src/modules/accounting/journal-source");
@@ -67,16 +68,6 @@ function asAdmin<T>(fn: () => Promise<T>): Promise<T> {
   return workAsyncStorage.run(workStore as never, () => workUnitAsyncStorage.run(requestStore as never, fn));
 }
 
-/** The text of a react-pdf element tree (function components rendered). */
-function printedText(node: unknown, out: string[] = []): string[] {
-  if (node === null || node === undefined || typeof node === "boolean") return out;
-  if (typeof node === "string" || typeof node === "number") { out.push(String(node)); return out; }
-  if (Array.isArray(node)) { for (const child of node) printedText(child, out); return out; }
-  const element = node as { type?: unknown; props?: Record<string, unknown> };
-  if (typeof element.type === "function") return printedText((element.type as (props: unknown) => unknown)(element.props ?? {}), out);
-  return printedText(element.props?.children, out);
-}
-
 saveCurrency(businessId, userId, { code: "BHD", name: "Bahraini Dinar", symbol: "BD", minorUnit: 3, isActive: true });
 for (const date of ["2026-09-01", "2026-11-01", today]) {
   saveExchangeRate(businessId, userId, { currencyCode: "BHD", rateDate: date, rateToBase: "9.741000", source: "CBUAE", sourceReference: "round C" });
@@ -103,9 +94,13 @@ test("statement with AED and BHD balances: one total and one aging per currency,
   assert.equal(agings[0].days90Minor, 105_000, "AED invoice due 30 Sep is 71 days overdue (61–90)");
   assert.equal(agings[1].currentMinor, 105_000, "BHD invoice is not due yet");
 
-  const figures = summary.statementPdfFigures(totals, agings);
-  assert.deepEqual(plain(figures.totalOutstanding), ["AED 1,050.00", "BHD 105.000"], "never one amount in the wrong currency");
-  assert.deepEqual(plain(figures.aging.map((a) => a.total)), ["AED 1,050.00", "BHD 105.000"]);
+  /** `fields`: ticked on the template for statements. */
+  const print = (documentType: string, partyId: string, options = {}, fields: Record<string, boolean> = {}) => {
+    const data = getDocumentViewData(businessId, userId, "Business", "AED", documentType, partyId, options);
+    const view = { ...data, settings: applyTypeFields(setTemplateFields(onPage(data.settings), documentType, fields), documentType) };
+    const page = renderLayoutDocument(pageLayoutOf(view.settings)!, view);
+    return page.slice(page.indexOf("<body")).replace(/<br>/g, " | ").replace(/<[^>]+>/g, " ").replace(/[\s\u00a0]+/g, " ");
+  };
 
   // Chosen currency: only that currency.
   const bhdOnly = summary.statementTotalsByCurrency(getCustomerStatement(businessId, userId, customerId, "BHD"));
@@ -113,31 +108,49 @@ test("statement with AED and BHD balances: one total and one aging per currency,
   // No activity: one aging in the chosen (or usual) currency, a zero total.
   const empty = summary.statementAgings([], (code) => getCustomerAging(businessId, userId, customerId, today, code), "BHD");
   assert.deepEqual(empty.map((a) => a.currencyCode), ["BHD"]);
-  assert.deepEqual(plain(summary.statementPdfFigures([], empty).totalOutstanding), ["BHD 0.000"]);
-
-  // Trading name, else legal name, else the business name.
-  assert.equal(summary.statementCompanyName({ tradingName: "Northstar Studio", legalName: "Northstar Studio FZ-LLC" }, "x"), "Northstar Studio");
-  assert.equal(summary.statementCompanyName({ tradingName: "", legalName: "Northstar Studio FZ-LLC" }, "x"), "Northstar Studio FZ-LLC");
-  assert.equal(summary.statementCompanyName({ tradingName: "", legalName: "" }, "Business"), "Business");
-
-  const printed = printedText(ClassicStatementDocument({
-    data: { companyName: "Northstar Studio", statementDate: today, lines: [], ...figures },
-    settings: { fontName: "Helvetica" } as never,
-  })).join(" | ").replace(/\u00a0/g, " ");
-  assert.match(printed, /AED 1,050\.00 \| BHD 105\.000/);
-  assert.match(printed, /Aging analysis \(AED\)/);
-  assert.match(printed, /Aging analysis \(BHD\)/);
-  assert.match(printed, /Total due:/);
-
-  // The routes render (trading name from the profile, figures per currency).
+  // Printed: a table per currency, never one amount in the wrong currency, and the trading name.
   sqlite.prepare("UPDATE business_profile SET trading_name = 'Round C Trading' WHERE id = 'default'").run();
-  assert.equal(summary.statementCompanyName(getBusinessProfile(businessId, userId), "x"), "Round C Trading");
-  const customerPdf = (await asAdmin(() => CustomerStatementPdf.GET(
-    new Request(`${origin}/api/businesses/${businessId}/customers/${customerId}/statement/pdf`, { headers: { origin } }),
-    { params: Promise.resolve({ businessId, customerId }) },
-  )))!;
+  const printed = print("customer-statement", customerId, { toDate: today });
+  assert.match(printed, /Total due : AED 1,050\.00 \| BHD 105\.000/);
+  assert.match(printed, /Balance \(AED\).*Closing balance 1,050\.00 0\.00 1,050\.00.*Balance \(BHD\).*Closing balance 105\.000 0\.000 105\.000/);
+  assert.doesNotMatch(printed, /Aging/, "off until the template turns it on");
+  const aged = print("customer-statement", customerId, { toDate: today }, { "statement.aging": true });
+  assert.match(aged, /Aging Currency .* AED 0\.00 0\.00 0\.00 1,050\.00 0\.00 1,050\.00 BHD 105\.000/);
+  assert.match(printed, /Round C Trading/);
+  const quiet = print("customer-statement", customerId, { toDate: "2020-01-01", currencyCode: "BHD" }, { "statement.aging": true });
+  assert.match(quiet, /No transactions Closing balance 0\.000 0\.000 0\.000 Aging \(BHD\)/);
+
+  // Without an end date it stops today: a document dated later is neither printed nor counted, and the total is the aging's.
+  const later = createCustomer(businessId, userId, { name: "Later Customer LLC", email: "ap@later.example", isActive: true } as never) as unknown as string;
+  const { getBusinessTodayIso } = await import("../../src/core/format");
+  const { addDaysIso } = await import("../../src/core/dates");
+  const bill = (invoiceDate: string, unitPrice: string) => invoices.createInvoice(businessId, userId, {
+    customerId: later, invoiceDate, dueDate: invoiceDate, currencyCode: "AED",
+    lines: [{ description: "Work", quantity: "1", unitPrice, taxCodeId: VAT5, salesAccountId: SALES }],
+  } as never, "post");
+  bill(getBusinessTodayIso(), "1000.00");
+  bill(addDaysIso(getBusinessTodayIso(), 20), "500.00");
+  assert.match(print("customer-statement", later), /Total due : AED 1,050\.00 .*Closing balance 1,050\.00 0\.00 1,050\.00/);
+  assert.match(print("customer-statement", later, { toDate: addDaysIso(getBusinessTodayIso(), 30) }), /Total due : AED 1,575\.00/);
+  // Impossible dates are left out of the address.
+  const { statementOptions } = await import("../../src/modules/document-templates/statement-data");
+  assert.deepEqual(statementOptions({ from: "2026-13-45", to: "2026-02-30", currency: "aed" }), { fromDate: undefined, toDate: undefined, currencyCode: "AED" });
+  // An email names the balance of every currency, and a credit as one.
+  assert.equal(plain(getDocumentViewData(businessId, userId, "Business", "AED", "customer-statement", customerId, { toDate: today }).balanceText), "AED 1,050.00, BHD 105.000");
+  createReceipt(businessId, userId, { customerId: later, date: getBusinessTodayIso(), bankAccountId: "acct-bank-1010", amount: "1500.00", currencyCode: "AED" } as never);
+  const inCredit = getDocumentViewData(businessId, userId, "Business", "AED", "customer-statement", later);
+  assert.deepEqual([plain(inCredit.balanceText), plain(inCredit.data.references![1])], ["AED 450.00 in credit", { label: "Credit balance", value: "AED 450.00" }]);
+
+  // The route prints them, for the period and currency in its address (unusable ones are left out).
+  const route = (documentType: string, documentId: string, query = "") => asAdmin(() => DocumentPdf.GET(
+    new Request(`${origin}/api/businesses/${businessId}/documents/${documentType}/${documentId}/pdf${query}`, { headers: { origin } }),
+    { params: Promise.resolve({ businessId, documentType, documentId }) },
+  ));
+  const customerPdf = (await route("customer-statement", customerId, "?from=2026-09-01&to=not-a-date&currency=AED"))!;
   assert.equal(customerPdf.status, 200);
+  assert.match(customerPdf.headers.get("content-disposition")!, /Statement-Two-Currency-Customer-LLC-\d{4}-\d\d-\d\d\.pdf/);
   assert.equal(Buffer.from(await customerPdf.arrayBuffer()).subarray(0, 4).toString(), "%PDF");
+  assert.equal((await route("customer-statement", "missing"))!.status, 404);
 
   const supplierId = createSupplier(businessId, userId, { name: "Two Currency Supplier LLC" } as never) as unknown as string;
   for (const [currencyCode, price, rate] of [["AED", "200.00", "1"], ["BHD", "20.000", "9.741000"]] as const) {
@@ -150,10 +163,7 @@ test("statement with AED and BHD balances: one total and one aging per currency,
   const supplierTotals = summary.statementTotalsByCurrency(getSupplierStatement(businessId, userId, supplierId));
   assert.deepEqual(supplierTotals.map((t) => [t.currencyCode, t.balanceMinor]), [["AED", 21_000], ["BHD", 21_000]]);
   assert.deepEqual(summary.statementAgings(supplierTotals, (code) => getSupplierAging(businessId, userId, supplierId, today, code)).map((a) => a.totalMinor), [21_000, 21_000]);
-  const supplierPdf = (await asAdmin(() => SupplierStatementPdf.GET(
-    new Request(`${origin}/api/businesses/${businessId}/suppliers/${supplierId}/statement/pdf`, { headers: { origin } }),
-    { params: Promise.resolve({ businessId, supplierId }) },
-  )))!;
+  const supplierPdf = (await route("supplier-statement", supplierId))!;
   assert.equal(supplierPdf.status, 200);
 });
 
@@ -187,7 +197,7 @@ test("status words, source labels, counts and unit costs read as plain sentence-
   assert.equal(statusLabel("on_hold"), "On hold", "unknown slugs read as words");
   assert.equal(statusLabel("Complete"), "Complete", "a label stays as it is");
   assert.equal(journalSourceLabel("sales_invoice"), "Sales invoice");
-  assert.equal(journalSourceLabel("supplier_payment"), "Supplier payment");
+  assert.equal(journalSourceLabel("supplier_payment"), "Payment");
   assert.equal(journalSourceLabel("pdc_clear"), "PDC cleared");
   assert.equal(journalSourceLabel("fx_revaluation"), "FX revaluation");
   assert.equal(journalSourceLabel("something_new"), "Something new");

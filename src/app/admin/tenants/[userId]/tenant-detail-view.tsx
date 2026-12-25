@@ -10,7 +10,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { PageHeader } from "@/components/page-header";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { EmptyState } from "@/components/empty-state";
-import { ListTableCard } from "@/components/ui/data-table";
+import { SimpleList } from "@/components/simple-list";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -29,6 +29,7 @@ import type { AdminBusinessSummaryRow, TenantDetails } from "@/core/admin/tenant
 import { AccountActionsMenu } from "../../account-actions";
 import { AccountStatusBadge, AdminSection, ChecklistCard, ModuleChecklist, TRIAL_LENGTH_OPTIONS, accountStatusOf } from "../../admin-ui";
 import { BusinessesTable } from "../../businesses-table";
+import Link from "@/components/ui/link";
 import { SettingsTabs } from "@/components/settings-tabs";
 import { setAccountTypeAction, updateAccountFeaturesAction, updateTenantModulesAction, updateTenantQuotasAction } from "../../actions";
 
@@ -281,47 +282,47 @@ function FeaturesSection({ details }: { details: TenantDetails }) {
   );
 }
 
+type TeamRow = TenantDetails["subUsers"][number] & { id: string };
+const roleOf = (row: TeamRow) => (row.role === "administrator" ? "Administrator" : "Standard");
+const statusOfMember = (row: TeamRow) => (row.status === "active" ? "Active" : "Suspended");
+const modulesOf = (row: TeamRow) => (row.role === "administrator" ? "All" : row.modules.map((key) => getModuleDefinition(key)?.label.split(" ")[0] ?? key).join(", ") || "None");
+const teamSearchText = (row: TeamRow) => `${row.name} ${row.email} ${row.businessName}`;
+
 function TeamSection({ details }: { details: TenantDetails }) {
-  const rows = details.subUsers;
+  const accountId = details.user.id;
+  const rows = useMemo(() => details.subUsers.map((user): TeamRow => ({ ...user, id: user.membershipId })), [details.subUsers]);
+  const columns = useMemo(() => {
+    type Cell = { row: { original: TeamRow } };
+    return [
+      {
+        accessorKey: "name",
+        header: "Name",
+        enableHiding: false,
+        cell: ({ row: { original: row } }: Cell) => (
+          <div className="py-1.5">
+            <Link href={`/admin/tenants/${accountId}/team/${row.membershipId}`} className="font-medium text-primary hover:underline">{row.name}</Link>
+            <p className="text-xs text-muted-foreground">{row.email}</p>
+          </div>
+        ),
+      },
+      { accessorKey: "businessName", header: "Business" },
+      { id: "role", accessorFn: roleOf, header: "Role" },
+      { id: "modules", accessorFn: modulesOf, header: "Modules", meta: { wrap: true }, cell: ({ row: { original: row } }: Cell) => <span className="text-muted-foreground">{modulesOf(row)}</span> },
+      { id: "status", accessorFn: statusOfMember, header: "Status", cell: ({ row: { original: row } }: Cell) => <Badge tone={row.status === "active" ? "success" : "warning"}>{statusOfMember(row)}</Badge> },
+    ];
+  }, [accountId]);
   if (rows.length === 0) return <EmptyState title="No team members yet" />;
   return (
-    <ListTableCard>
-      <div className="overflow-x-auto">
-        <table className="data-table min-w-table-md">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Business</th>
-              <th>Role</th>
-              <th>Modules</th>
-              <th>Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((u) => (
-              <tr key={`${u.userId}-${u.businessId}`}>
-                <td className="py-2">
-                  <p className="font-medium text-foreground">{u.name}</p>
-                  <p className="text-xs text-muted-foreground">{u.email}</p>
-                </td>
-                <td>{u.businessName}</td>
-                <td>{u.role === "administrator" ? "Administrator" : "Standard"}</td>
-                <td className="col-wrap text-muted-foreground">
-                  {u.role === "administrator"
-                    ? "All"
-                    : u.modules.map((m) => getModuleDefinition(m)?.label.split(" ")[0] ?? m).join(", ") || "None"}
-                </td>
-                <td>
-                  <Badge tone={u.status === "active" ? "success" : "warning"}>
-                    {u.status === "active" ? "Active" : "Suspended"}
-                  </Badge>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </ListTableCard>
+    <SimpleList
+      storageKey="admin-account-team"
+      rows={rows}
+      columns={columns}
+      noun="team members"
+      searchText={teamSearchText}
+      csv={[{ header: "Name", accessorKey: "name" }, { header: "Email", accessorKey: "email" }, { header: "Business", accessorKey: "businessName" }, { header: "Role", accessorFn: roleOf }, { header: "Modules", accessorFn: modulesOf }, { header: "Status", accessorFn: statusOfMember }]}
+      rowHref={(row) => `/admin/tenants/${accountId}/team/${row.membershipId}`}
+      minWidth="min-w-table-md"
+    />
   );
 }
 
@@ -410,7 +411,7 @@ export function TenantDetailView({ details, businessRows }: { details: TenantDet
           {
             value: "businesses",
             label: `Businesses (${businessRows.filter((b) => b.status !== "trash").length})`,
-            content: <BusinessesTable rows={businessRows} compact />,
+            content: <BusinessesTable rows={businessRows} ofAccount />,
           },
           {
             value: "team",

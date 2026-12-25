@@ -1,6 +1,7 @@
 import { PageHeader } from "@/components/page-header";
 import { requireSuperAdmin } from "@/core/auth/session";
 import { listAuditEvents, listAuditFilterOptions } from "@/core/admin/audit-service";
+import { loadLogListParams } from "@/lib/list-query-params";
 import { AuditLogTable } from "../audit-log-table";
 
 export const metadata = { title: "Audit log | Platform admin" };
@@ -12,26 +13,23 @@ export default async function AdminAuditPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   await requireSuperAdmin();
-  const sp = await searchParams;
-  const text = (key: string) => (typeof sp[key] === "string" ? (sp[key] as string) : undefined);
-  const filters = {
-    businessId: text("business"),
-    actorUserId: text("actor"),
-    action: text("action"),
-    page: Number(text("page") ?? 1),
-    pageSize: Number(text("pageSize") ?? 50),
-  };
-  const result = listAuditEvents(filters);
-  const options = listAuditFilterOptions();
+  const sp = await loadLogListParams(searchParams);
+  const { rows, ...pagination } = listAuditEvents({
+    search: sp.q,
+    businessId: sp.business,
+    actorUserId: sp.user,
+    action: sp.action,
+    from: sp.from,
+    to: sp.to,
+    sort: sp.sort,
+    dir: sp.dir,
+    page: sp.page,
+    pageSize: sp.pageSize,
+  });
   return (
     <div className="page-container space-y-5">
       <PageHeader title="Audit log" />
-      <AuditLogTable
-        rows={result.rows}
-        pagination={{ page: result.page, pageSize: result.pageSize, total: result.total, totalPages: result.pageCount }}
-        businesses={options.businesses}
-        actors={options.actors}
-      />
+      <AuditLogTable rows={rows} pagination={pagination} {...listAuditFilterOptions()} />
     </div>
   );
 }

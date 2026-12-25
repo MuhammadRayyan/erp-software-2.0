@@ -137,7 +137,7 @@ export default async function NewPurchaseOrderPage({
           supplierId,
           projectId,
           date: today,
-          expectedDate: sourceQuote?.quote.expiryDate ?? "",
+          expectedDate: "",
           reference,
           amountsIncludeTax: sourceQuote ? Boolean(sourceQuote.quote.amountsIncludeTax) : Boolean(formDefaults.amountsIncludeTax),
           ...documentDiscountInputOf(sourceQuote?.quote),

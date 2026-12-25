@@ -104,6 +104,7 @@ type StockActionTarget<Schema extends z.ZodType> = {
   label: string;
   /** List path of the document, e.g. `/b/<id>/purchases/goods-receipts`. */
   basePath: string;
+  scope: "delivery-notes" | "goods-receipts";
   schema: Schema;
 };
 
@@ -116,7 +117,7 @@ export async function saveStockDocumentAction<Schema extends z.ZodType>(
   intent: InventoryDocumentIntent,
   save: (userId: string, data: z.output<Schema>, documentId?: string) => string,
 ) {
-  const { user } = await requireSavePermission(businessId, "inventory", documentId, intent);
+  const { user } = await requireSavePermission(businessId, target.scope, documentId, intent);
   const parsed = target.schema.safeParse(input);
   if (!parsed.success) {
     return { error: `Check the ${target.label} fields and lines.`, fieldErrors: z.flattenError(parsed.error).fieldErrors };
@@ -131,15 +132,15 @@ export async function saveStockDocumentAction<Schema extends z.ZodType>(
   redirect(`${target.basePath}/${id}?notice=${intent === "post" ? `${target.label.charAt(0).toUpperCase()}${target.label.slice(1)} posted` : "Draft saved"}`);
 }
 
-/** Void or delete action for a stock document; requires inventory delete. */
+/** Void or delete action for a stock document; requires delete on its scope. */
 export async function stockDocumentCommandAction(
-  target: { label: string; basePath: string },
+  target: { label: string; basePath: string; scope: "delivery-notes" | "goods-receipts" },
   businessId: string,
   documentId: string,
   command: "void" | "delete",
   run: (userId: string) => void,
 ) {
-  const { user } = await requirePermission(businessId, "inventory", "delete");
+  const { user } = await requirePermission(businessId, target.scope, "delete");
   try {
     run(user.id);
     if (command === "void") revalidateDocumentPaths(target.basePath, documentId);

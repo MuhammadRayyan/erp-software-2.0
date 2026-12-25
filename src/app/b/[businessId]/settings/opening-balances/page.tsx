@@ -4,6 +4,7 @@ import { SettingsTabs, type SettingsTab } from "@/components/settings-tabs";
 import { getOpeningBalances } from "@/modules/accounting/services/opening-balances-service";
 import { OpeningBalancesForm } from "@/modules/accounting/components/opening-balances-form";
 import { getFinancialLockDate } from "@/modules/accounting/services/financial-lock-service";
+import { CsvImportButton } from "@/modules/csv-import/csv-import-button";
 import { FinancialLockForm } from "@/modules/accounting/components/financial-lock-form";
 
 export const metadata = { title: "Books setup" };
@@ -13,16 +14,25 @@ export default async function BooksSetupPage({ params }: { params: Promise<{ bus
   const { businessId } = await params;
   const { user, access } = await requireModule(businessId, "settings");
 
+  const openingBalances = getOpeningBalances(businessId, user.id);
+
   const tabs: SettingsTab[] = [
     {
       value: "opening",
       label: "Opening balances",
       content: (
-        <OpeningBalancesForm
-          businessId={businessId}
-          initialData={getOpeningBalances(businessId, user.id)}
-          currency={access.business.currency}
-        />
+        <div className="space-y-4">
+          <div className="flex justify-end">
+            <CsvImportButton businessId={businessId} type="opening_balances" />
+          </div>
+          {/* The form keeps what is typed in it, so it starts again when an import changes the balances. */}
+          <OpeningBalancesForm
+            key={JSON.stringify([openingBalances.openingDate, openingBalances.accounts.map((account) => account.debitMinor - account.creditMinor)])}
+            businessId={businessId}
+            initialData={openingBalances}
+            currency={access.business.currency}
+          />
+        </div>
       ),
     },
   ];

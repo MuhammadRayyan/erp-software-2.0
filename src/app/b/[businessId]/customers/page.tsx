@@ -5,7 +5,8 @@ import { PageHeader } from "@/components/page-header";
 import { ListPagination } from "@/components/list-pagination";
 import { Button } from "@/components/ui/button";
 import { requireModule } from "@/core/permissions/require-module";
-import { getCustomFieldValuesForEntities, listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
+import { getCustomFieldValuesForEntities, listedCustomFields } from "@/modules/custom-fields/custom-field-service";
+import { CsvImportButton } from "@/modules/csv-import/csv-import-button";
 import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 import { listCustomersPaginated } from "@/modules/customers/customer-service";
@@ -48,9 +49,7 @@ export default async function CustomersPage({
     pageSize,
   });
 
-  const customFields = listCustomFieldDefinitions(businessId, user.id, "customer")
-    .filter((definition) => definition.showInList)
-    .map(({ id, name, fieldType, selectOptions }) => ({ id, name, fieldType, selectOptions }));
+  const customFields = listedCustomFields(businessId, user.id, "customer");
 
   const customValues = customers.length && customFields.length
     ? Object.fromEntries(getCustomFieldValuesForEntities(businessId, user.id, "customer", customers.map((customer) => customer.id)))
@@ -73,6 +72,7 @@ export default async function CustomersPage({
       <PageHeader
         title="Customers"
       >
+        <CsvImportButton businessId={businessId} type="customers" />
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/customers/new`}>
             <Plus className="size-4" /> New customer

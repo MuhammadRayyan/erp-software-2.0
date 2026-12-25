@@ -14,6 +14,7 @@ import { getCustomFieldValuesForEntities, listCustomFieldDefinitions } from "@/m
 import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
 import { InvoiceForm } from "@/modules/sales-invoices/invoice-form";
+import { eInvoiceHintsActive } from "@/modules/einvoicing/einvoice-service";
 import { getInvoice } from "@/modules/sales-invoices/invoice-service";
 import { listSalesQuotes } from "@/modules/sales-quotes/quote-service";
 import { listSalesOrders } from "@/modules/sales-orders/sales-order-service";
@@ -35,8 +36,8 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ bu
   if (record.invoice.documentStatus === "pending_approval") {
     return <div className="page-container"><PageHeader title="Pending approval" description="This sales invoice is awaiting approval. Withdraw or reject it to draft before editing." /><Button asChild><Link href={`/b/${businessId}/sales/invoices/${invoiceId}`}>Return to invoice</Link></Button></div>;
   }
-  if (record.deliveryNotes.length > 0) {
-    return <div className="page-container"><PageHeader title="Locked invoice" description="A sales invoice cannot be edited after a delivery note has been created from it." /><Button asChild><Link href={`/b/${businessId}/sales/invoices/${invoiceId}`}>Return to invoice</Link></Button></div>;
+  if (record.deliveryLock) {
+    return <div className="page-container"><PageHeader title="Locked invoice" description={record.deliveryLock} /><Button asChild><Link href={`/b/${businessId}/sales/invoices/${invoiceId}`}>Return to invoice</Link></Button></div>;
   }
   const customers = listCustomers(businessId, user.id);
   const salesAccounts = getSalesAccountOptions(businessId, user.id);
@@ -63,6 +64,7 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ bu
     />
     <PageHeader title="Edit sales invoice" />
     <InvoiceForm termsOptions={termsOptions}
+      eInvoicingActive={eInvoiceHintsActive(businessId, user.id)}
       businessId={businessId}
       invoiceId={invoiceId}
       documentStatus={record.invoice.documentStatus}

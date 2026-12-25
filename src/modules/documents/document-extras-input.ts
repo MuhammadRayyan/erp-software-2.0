@@ -27,6 +27,10 @@ export const HEADER_CUSTOM_FIELD_ENTITY = {
   "debit-note": "debit_note",
   "sales-proforma": "sales_proforma",
   "purchase-proforma": "purchase_proforma",
+  "delivery-note": "delivery_note",
+  "goods-receipt": "goods_receipt",
+  "sales-receipt": "receipt",
+  "supplier-payment": "supplier_payment",
 } as const;
 
 /** Header custom fields of a document form (from getDocumentFormExtras). */

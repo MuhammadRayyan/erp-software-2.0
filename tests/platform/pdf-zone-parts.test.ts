@@ -40,6 +40,7 @@ const KNOWN: Record<string, (html: string) => string> = {
 };
 
 /** As captured: the bank details block drew on every type (which types print it is tested in print-fields.test.ts). */
+const { getSampleData } = await import("../../src/modules/document-templates/sample-data");
 const asCaptured = <T extends { variant: object }>(ctx: T): T => ({ ...ctx, variant: { ...ctx.variant, showBank: true } });
 
 /** The hashes were captured before sections and terms carried their (print-neutral) data-section / data-terms markers. */
@@ -199,7 +200,7 @@ test("hostile stored JSON: zones of the wrong shape, parts inside zones, deep ne
       assert.equal(parts.normalizeTemplateSettings(normal), normal);
       const printed = parts.printedPage(normal)!;
       html = renderLayoutDocument(printed, ctx);
-      parts.standardLookFromPage(normal);
+      renderLayoutDocument(printed, { ...ctx, data: getSampleData("customer-statement", "Hostile", null as never) });
       const content = parseLayout(normal.layout).content as Page;
       for (const key of ["logo", "company", "title", "details"] as const) {
         for (const position of ["left", "center", "right", "below", "parties", "none"] as const) view.moveElement(content as never, key, position);
@@ -381,20 +382,6 @@ test("number and dates print once through any sequence of Simple choices", () =>
       assert.equal(printedDetails(content), 1, `${preset.key}, step ${i}`);
     }
   }
-});
-
-test("standardLookFromPage reads the zones: logo, your details, customer TRN, custom fields, footer", () => {
-  const look = (content: Page, extra: Record<string, unknown> = {}) => parts.standardLookFromPage({ ...defaultSettings, templateType: "layout", ...extra, layout: { root: { props: { model: 2 } }, content } } as never);
-  const modern = look(page("modern"));
-  assert.deepEqual([modern.logoPosition, modern.logoSize, modern.showCompanyAddress, modern.showCompanyTrn, modern.showCustomerTrn, modern.showCustomFields, modern.showSignatureBlock, modern.signatureLayout], ["left", "medium", true, true, true, true, true, "single"]);
-  let content = view.moveElement(page("modern") as never, "logo", "below") as Page;
-  assert.equal(look(content).logoPosition, "center", "a logo below reads as centred");
-  content = view.moveElement(content as never, "logo", "none") as Page;
-  content = view.moveElement(content as never, "company", "none") as Page;
-  assert.equal(look(content).hideDigitalHeader, true, "no logo and no details: the header is hidden");
-  assert.equal(look(view.applyFooterArrangement(page("modern") as never, "text-only") as Page).showSignatureBlock, false);
-  assert.equal(look(view.applyFooterArrangement(page("modern") as never, "two-signatures") as Page).signatureLayout, "dual");
-  assert.deepEqual([look(page("two-boxes")).showCompanyAddress, look(page("two-boxes")).showCompanyTrn], [true, true], "your details box beside the customer");
 });
 
 test("Simple finds an element wherever Advanced put it: no second copy, Custom outside the zones, None hides every copy", () => {

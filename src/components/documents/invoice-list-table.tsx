@@ -105,7 +105,8 @@ export type InvoiceListTableConfig = {
   columns: {
     number: ColumnText;
     party: ColumnText & { wrap?: boolean };
-    reference?: ColumnText & { csvHeader: string };
+    /** `hidden`: off until ticked under Columns. */
+    reference?: ColumnText & { csvHeader: string; hidden?: boolean };
     /** The order the invoice is part of, linked to it; `basePath` is the orders list inside the business. */
     order?: ColumnText & { csvHeader: string; basePath: string };
     date: ColumnText;
@@ -272,7 +273,7 @@ export function InvoiceListTable({
         id: reference.id,
         accessorFn: (row: InvoiceListRow) => row.reference,
         header: reference.header,
-        meta: { label: reference.label },
+        meta: { label: reference.label, defaultHidden: reference.hidden },
         cell: ({ row }: any) => <span className="tabular text-muted-foreground">{row.original.reference || "—"}</span>,
       });
     }
@@ -408,6 +409,8 @@ export function InvoiceListTable({
     features: serverListTableFeatures,
     data: rows,
     columns,
+    // By invoice, not by place: a page change or a new invoice must not move the selection to another one.
+    getRowId: (row: InvoiceListRow) => row.id,
     manualSorting: true,
     state: {
       sorting,

@@ -16,6 +16,7 @@ import { invoiceLinesFromOrder } from "@/modules/documents/engine/document-prefi
 import { getSalesQuote, listSalesQuotes } from "@/modules/sales-quotes/quote-service";
 import { getSalesOrder, listSalesOrders } from "@/modules/sales-orders/sales-order-service";
 import { InvoiceForm } from "@/modules/sales-invoices/invoice-form";
+import { eInvoiceHintsActive } from "@/modules/einvoicing/einvoice-service";
 import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-service";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 
@@ -165,6 +166,7 @@ export default async function NewInvoicePage({
       {orderInvoiceable && !orderPart && <p className="mb-4 text-sm text-warning">{sourceOrder.order.orderNumber}: fully invoiced, so this invoice is above the order.</p>}
       {ready ? (
         <InvoiceForm termsOptions={termsOptions}
+          eInvoicingActive={eInvoiceHintsActive(businessId, user.id)}
           key={query.fresh ?? "new"}
           businessId={businessId}
           isPrefilled={Boolean(query.quoteId || query.orderId || query.customerId || query.projectId)}

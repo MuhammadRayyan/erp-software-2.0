@@ -23,6 +23,23 @@ export type LedgerFilters = {
   customerId?: string;
 };
 
+/** Each account's balance before `dateFrom`, positive on the account's own side. Empty without a start date. */
+export function getLedgerOpenings(businessId: string, userId: string, filters: LedgerFilters): Map<string, number> {
+  const dateFrom = validIsoDate(filters.dateFrom);
+  if (!dateFrom) return new Map();
+  const rows = getBusinessDb(businessId, userId).sqlite.prepare(`
+    SELECT a.id, CASE WHEN a.type IN ('asset', 'expense')
+      THEN SUM(jl.debit_minor - jl.credit_minor) ELSE SUM(jl.credit_minor - jl.debit_minor) END AS balance
+    FROM journal_lines jl
+    INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
+    INNER JOIN accounts a ON a.id = jl.account_id
+    WHERE je.status = 'posted' AND je.date < @dateFrom
+      AND (@accountId = '' OR a.id = @accountId) AND (@customerId = '' OR jl.customer_id = @customerId)
+    GROUP BY a.id
+  `).all({ dateFrom, accountId: filters.accountId ?? "", customerId: filters.customerId ?? "" }) as { id: string; balance: number }[];
+  return new Map(rows.map((row) => [row.id, row.balance]));
+}
+
 export function getGeneralLedger(
   businessId: string,
   userId: string,
@@ -49,43 +66,7 @@ export function getGeneralLedger(
     conditions.push("jl.customer_id = ?");
     values.push(filters.customerId);
   }
-  const opening = new Map<string, number>();
-  if (dateFrom) {
-    const openingConditions = ["je.status = 'posted'", "je.date < ?"];
-    const openingValues = [dateFrom];
-    if (filters.accountId) {
-      openingConditions.push("a.id = ?");
-      openingValues.push(filters.accountId);
-    }
-    if (filters.customerId) {
-      openingConditions.push("jl.customer_id = ?");
-      openingValues.push(filters.customerId);
-    }
-    const openingRows = sqlite.prepare(`
-      SELECT a.id AS account_id, a.type AS account_type,
-        COALESCE(SUM(jl.debit_minor), 0) AS debit_minor,
-        COALESCE(SUM(jl.credit_minor), 0) AS credit_minor
-      FROM journal_lines jl
-      INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
-      INNER JOIN accounts a ON a.id = jl.account_id
-      WHERE ${openingConditions.join(" AND ")}
-      GROUP BY a.id
-    `).all(...openingValues) as {
-      account_id: string;
-      account_type: "asset" | "liability" | "equity" | "income" | "expense";
-      debit_minor: number;
-      credit_minor: number;
-    }[];
-    for (const row of openingRows) {
-      const naturalDebit = row.account_type === "asset" || row.account_type === "expense";
-      opening.set(
-        row.account_id,
-        naturalDebit
-          ? row.debit_minor - row.credit_minor
-          : row.credit_minor - row.debit_minor,
-      );
-    }
-  }
+  const opening = getLedgerOpenings(businessId, userId, filters);
   const rows = sqlite
     .prepare(`
       SELECT je.id AS journal_entry_id, je.entry_number, je.date, je.source_type,
@@ -176,7 +157,7 @@ export function getTrialBalance(businessId: string, userId: string, throughDate?
  */
 export function getAccountsReceivable(businessId: string, userId: string, asOfDate?: string) {
   return getReceivablesAging(businessId, userId, asOfDate, { includeFutureDated: !asOfDate }).rows
-    .filter((row) => row.document_kind === "invoice")
+    .filter((row) => row.document_kind === "invoice" && row.foreign_open_minor > 0)
     .map((row) => ({ ...row, customer_id: row.party_id, customer_name: row.party_name }));
 }
 
@@ -186,7 +167,7 @@ export function getAccountsReceivable(businessId: string, userId: string, asOfDa
  */
 export function getAccountsPayable(businessId: string, userId: string, asOfDate?: string) {
   return getPayablesAging(businessId, userId, asOfDate, { includeFutureDated: !asOfDate }).rows
-    .filter((row) => row.document_kind === "invoice")
+    .filter((row) => row.document_kind === "invoice" && row.foreign_open_minor > 0)
     .map((row) => ({ ...row, supplier_id: row.party_id, supplier_name: row.party_name }));
 }
 

@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext } from "react";
 import { usePathname } from "next/navigation";
-import { hasPermission, moduleForBusinessPath, type ModuleCapabilities, type ModuleKey, type ActionKey } from "@/core/permissions/module-access";
+import { hasPermission, moduleForBusinessPath, type ModuleCapabilities, type PermissionScope, type ActionKey } from "@/core/permissions/module-access";
 import type { AccountFeatureKey, AccountFeatures } from "@/core/permissions/account-features";
 
 const PermissionsContext = createContext<{
@@ -75,15 +75,15 @@ function usePermissionChecker() {
   const scope = moduleForBusinessPath(pathname);
 
   return useCallback(
-    (action?: ActionKey | ActionKey[], moduleOverride?: ModuleKey | ModuleKey[]) => {
+    (action?: ActionKey | ActionKey[], moduleOverride?: PermissionScope | PermissionScope[]) => {
       if (!action || !context) return true;
       const { capabilities, isAdministrator, readOnly } = context;
       const actions = Array.isArray(action) ? action : [action];
       // Read-only account: reading and downloading only, whatever the role.
       if (readOnly && actions.some((value) => !["view", "export"].includes(value))) return false;
 
-      const evalModule = (mod: ModuleKey, required: ActionKey) =>
-        hasPermission(capabilities, mod, mod === "settings" && !["view", "export"].includes(required) ? "edit" : required);
+      const evalModule = (mod: PermissionScope, required: ActionKey) =>
+        hasPermission(capabilities, mod, mod === "settings" && !["view", "export", "backup"].includes(required) ? "edit" : required);
 
       if (moduleOverride) {
         const modules = Array.isArray(moduleOverride) ? moduleOverride : [moduleOverride];
@@ -116,7 +116,7 @@ function usePermissionChecker() {
   );
 }
 
-export function useActionPermission(action?: ActionKey | ActionKey[], moduleOverride?: ModuleKey | ModuleKey[]) {
+export function useActionPermission(action?: ActionKey | ActionKey[], moduleOverride?: PermissionScope | PermissionScope[]) {
   const check = usePermissionChecker();
   return check(action, moduleOverride);
 }

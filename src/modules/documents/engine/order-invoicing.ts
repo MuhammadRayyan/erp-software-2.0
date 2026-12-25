@@ -102,8 +102,8 @@ function loadOrder(sqlite: Sqlite, side: OrderSide, orderId: string) {
  * amount, like a void. A partial note (a discount, a return) does not change
  * what is invoiced: the order shows it as credited.
  */
-function countedInvoiceWhere(side: OrderSide) {
-  return `si.${side.invoiceOrder} = ? AND si.document_status <> 'void'
+function countedInvoiceWhere(side: OrderSide, ordersSql = "= ?") {
+  return `si.${side.invoiceOrder} ${ordersSql} AND si.document_status <> 'void'
       ${side.replaces ? `AND NOT EXISTS (SELECT 1 FROM ${side.invoices} r WHERE r.${side.replaces} = si.id AND r.document_status <> 'void' AND r.${side.invoiceOrder} = si.${side.invoiceOrder})` : ""}
       AND ${notFullyCredited(side)}`;
 }
@@ -142,11 +142,16 @@ export function firstLiveInvoice(sqlite: Sqlite, side: OrderSide, column: string
 }
 
 function orderInvoices(sqlite: Sqlite, side: OrderSide, order: OrderHeaderRow): InvoiceForOrder[] {
-  // VAT is what the invoice adds to its net (total - net): a bill's self-assessed reverse-charge VAT is not owed to the supplier.
-  const rows = sqlite.prepare(`SELECT si.id, si.document_status, si.currency_code, si.subtotal_minor, si.total_minor - si.subtotal_minor AS tax_minor,
-      si.base_subtotal_minor, si.base_total_minor - si.base_subtotal_minor AS base_tax_minor
-    FROM ${side.invoices} si WHERE ${countedInvoiceWhere(side)}`)
-    .all(order.id) as { id: string; document_status: string; currency_code: string; subtotal_minor: number; tax_minor: number; base_subtotal_minor: number; base_tax_minor: number }[];
+  const rows = sqlite.prepare(`SELECT ${invoiceColumns(side)} FROM ${side.invoices} si WHERE ${countedInvoiceWhere(side)}`).all(order.id) as CountedInvoiceRow[];
+  return invoicesForOrder(order, rows);
+}
+
+type CountedInvoiceRow = { id: string; order_id: string; document_status: string; currency_code: string; subtotal_minor: number; tax_minor: number; base_subtotal_minor: number; base_tax_minor: number };
+// VAT is what the invoice adds to its net (total - net): a bill's self-assessed reverse-charge VAT is not owed to the supplier.
+const invoiceColumns = (side: OrderSide) => `si.id, si.${side.invoiceOrder} AS order_id, si.document_status, si.currency_code, si.subtotal_minor, si.total_minor - si.subtotal_minor AS tax_minor,
+  si.base_subtotal_minor, si.base_total_minor - si.base_subtotal_minor AS base_tax_minor`;
+
+function invoicesForOrder(order: Pick<OrderHeaderRow, "currency_code" | "subtotal_minor" | "base_subtotal_minor">, rows: readonly CountedInvoiceRow[]): InvoiceForOrder[] {
   const toOrderCurrency = (amount: number, baseAmount: number, currency: string) => currency === order.currency_code
     ? amount
     : order.base_subtotal_minor !== 0 ? Math.round((baseAmount * order.subtotal_minor) / order.base_subtotal_minor) : 0;
@@ -200,12 +205,24 @@ export type OrderInvoicingSummary = {
   invoicedTotalMinor: number;
 };
 
-/** Invoicing of each listed order (orders left out, those without invoices, are not invoiced: nothing invoiced). */
+/**
+ * Invoicing of each listed order (orders left out, those without invoices, are
+ * not invoiced: nothing invoiced). Reads all their invoices at once: the order
+ * lists work this out for every order they total.
+ */
 export function listOrderInvoicing(sqlite: Sqlite, side: OrderSide, orderIds: readonly string[]) {
   const summaries = new Map<string, OrderInvoicingSummary>();
-  for (const orderId of orderIds) {
-    const invoicing = getOrderInvoicing(sqlite, side, orderId);
-    if (invoicing) summaries.set(orderId, { status: invoicing.status, invoicedTotalMinor: invoicing.amounts.invoiced.total });
+  if (!orderIds.length) return summaries;
+  const ids = JSON.stringify(orderIds);
+  const listed = "IN (SELECT value FROM json_each(?))";
+  const invoices = Map.groupBy(
+    sqlite.prepare(`SELECT ${invoiceColumns(side)} FROM ${side.invoices} si WHERE ${countedInvoiceWhere(side, listed)}`).all(ids) as CountedInvoiceRow[],
+    (row) => row.order_id,
+  );
+  const orders = sqlite.prepare(`SELECT id, currency_code, subtotal_minor, base_subtotal_minor FROM ${side.orders} WHERE id ${listed}`).all(ids) as Pick<OrderHeaderRow, "id" | "currency_code" | "subtotal_minor" | "base_subtotal_minor">[];
+  for (const order of orders) {
+    const invoicing = computeOrderInvoicing({ subtotalMinor: order.subtotal_minor }, invoicesForOrder(order, invoices.get(order.id) ?? []));
+    summaries.set(order.id, { status: invoicing.status, invoicedTotalMinor: invoicing.amounts.invoiced.total });
   }
   return summaries;
 }

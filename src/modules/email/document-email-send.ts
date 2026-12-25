@@ -7,6 +7,7 @@ import { z } from "zod";
 import { parseRecipientList, sendEmail } from "./email-service";
 import { defaultSender } from "./email-template";
 import { generateDocumentPdf } from "@/modules/document-templates/pdf-service";
+import { statementOptions } from "@/modules/document-templates/statement-data";
 import { EmailImageLimitError, emailHtmlToText, extractInlineImages, isEmptyEmailHtml, sanitizeEmailHtml } from "./email-html";
 import { EMBEDDED_IMAGE_LIMITS } from "./email-image-limits";
 import { renderEmail } from "./email-layout";
@@ -52,6 +53,8 @@ const sendDocumentEmailSchema = z.object({
   /** The message (and signature) as written in the compose editor. */
   messageHtml: z.string().max(950_000, "The message is too long. Use fewer or smaller images."),
   attachPdf: z.boolean().default(true),
+  /** A statement's period and currency, as in its PDF link. */
+  statement: z.object({ from: z.string().optional(), to: z.string().optional(), currency: z.string().optional() }).optional(),
 });
 
 /**
@@ -126,7 +129,8 @@ export async function sendDocumentEmail(
         context.businessName,
         context.businessCurrency,
         documentType,
-        documentId
+        documentId,
+        parsed.data.statement && statementOptions(parsed.data.statement),
       );
       attachment = {
         filename,

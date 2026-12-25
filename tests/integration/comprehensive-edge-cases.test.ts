@@ -323,7 +323,7 @@ test("Top-Down Rigorous Edge Cases & Stress Invariants Suite", async (suite) => 
     const systemAcct = sqlite.prepare("SELECT id FROM accounts WHERE is_system = 1 LIMIT 1").get() as { id: string };
     assert.throws(
       () => deleteAccount(businessId, adminId, systemAcct.id),
-      /System accounts cannot be deleted/
+      /is built into the app, so it cannot be deleted/
     );
 
     // 2. Custom non-system account configured in a tax code cannot be deleted

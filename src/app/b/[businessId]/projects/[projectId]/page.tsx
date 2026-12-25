@@ -239,7 +239,7 @@ export default async function ProjectViewPage({ params, searchParams }: { params
           <Panel title="Purchase orders"><DocumentTable businessId={businessId} rows={operational.purchaseOrders} kind="purchases/orders" partyLabel="Supplier" /></Panel>
           <Panel title="Purchase invoices"><DocumentTable businessId={businessId} rows={operational.purchaseInvoices} kind="purchases/invoices" partyLabel="Supplier" /></Panel>
           {operational.payments.length > 0 && (
-            <Panel title="Supplier payments"><SettlementTable businessId={businessId} rows={operational.payments} kind="payments" currency={currency} /></Panel>
+            <Panel title="Payments"><SettlementTable businessId={businessId} rows={operational.payments} kind="payments" currency={currency} /></Panel>
           )}
         </section>
       )}

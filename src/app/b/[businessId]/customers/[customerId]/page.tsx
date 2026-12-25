@@ -80,7 +80,7 @@ export default async function CustomerPage({ params, searchParams }: {
     {tab === "overview" && <CustomerOverview businessId={businessId} userId={user.id} customer={customer} currency={currency} />}
     {tab === "transactions" && <CustomerTransactions businessId={businessId} userId={user.id} customerId={customerId} customerName={customer.name} pageHref={pageHref} view={query.view} />}
     {tab === "statement" && (
-      <PartyStatementPanel businessId={businessId} userId={user.id} side="customer" partyId={customerId} pageHref={tabHref("statement")} filters={query} />
+      <PartyStatementPanel business={access.business} userId={user.id} side="customer" partyId={customerId} pageHref={tabHref("statement")} filters={query} />
     )}
     {tab === "credit" && (
       <PartyCreditOverview businessId={businessId} side="customer" baseCurrencyCode={currency} today={getBusinessTodayIso()} totalBaseMinor={credit.totalBaseMinor} sources={credit.sources.map((source) => ({ kind: source.kind, sourceId: source.sourceId, number: source.number, date: source.date, currencyCode: source.currencyCode, minorUnit: source.minorUnit, totalMinor: source.totalMinor, allocatedMinor: source.allocatedMinor, refundedMinor: source.refundedMinor, unallocatedMinor: source.unallocatedMinor, openDocuments: source.openDocuments, bankAccounts: source.bankAccounts }))} />
@@ -104,6 +104,7 @@ function CustomerOverview({ businessId, userId, customer, currency }: { business
         { label: customer.trn ? taxIdLabel(customer.trn) : "TRN", value: customer.trn && <span className="tabular">{customer.trn}</span> },
         ...(customer.tin ? [{ label: "TIN", value: <span className="tabular">{customer.tin}</span> }] : []),
         ...(customer.einvoiceDelivery !== "network" ? [{ label: "E-invoice delivery", value: BUYER_DELIVERY_OPTIONS.find((option) => option.value === customer.einvoiceDelivery)?.label }] : []),
+        ...(customer.einvoiceSameTaxGroup ? [{ label: "E-invoice", value: "Same tax group (no e-invoice)" }] : []),
         ...(customer.electronicAddress ? [{ label: "Peppol ID", value: <span className="tabular">{customer.electronicAddressScheme ? `${customer.electronicAddressScheme}:` : ""}{customer.electronicAddress}</span> }] : []),
         { label: "Payment terms", value: customer.paymentTermsDays ? `${customer.paymentTermsDays} days` : "Immediate" },
         { label: "Credit limit", value: customer.creditLimitMinor ? <span className="money">{formatMoney(customer.creditLimitMinor, currency)}</span> : "No limit" },

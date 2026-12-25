@@ -1,13 +1,18 @@
 import { assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { cache } from "react";
-import { resolveUnitId } from "@/modules/units-of-measure/uom-service";
+import { listActiveUnitOptions, resolveUnitId } from "@/modules/units-of-measure/uom-service";
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
+import { getAccountingSettings } from "@/modules/accounting/services/accounting-settings-service";
 import { minorToInput, parseMoneyToMinor } from "@/modules/accounting/calculations/money";
 import { inventoryItemInputSchema, type InventoryItemInput } from "./inventory-item-input";
 import { averageUnitCostMicros } from "./inventory-valuation";
+import { hasSeveralLocations } from "./inventory-location-service";
+import { saveStockAdjustment } from "./stock-adjustment-service";
+import { getBusinessTodayIso } from "@/core/format";
 import { itemOrderLinesFulfilment, outstandingByItem, PURCHASE_FULFILMENT, SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { checkEInvoicesAgain } from "@/modules/einvoicing/outbox/refresh";
 
 function validateAccounts(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], data: ReturnType<typeof inventoryItemInputSchema.parse>) {
   const rows = sqlite.prepare("SELECT id, type FROM accounts WHERE id IN (?, ?, ?) AND is_active = 1")
@@ -86,14 +91,14 @@ export function getInventoryItem(businessId: string, userId: string, itemId: str
   `).get(itemId) as Record<string, unknown> | undefined;
   if (!item) return null;
   const locations = sqlite.prepare(`
-    SELECT l.id, l.code, l.name,
+    SELECT l.id, l.code, l.name, l.is_active,
       COALESCE(SUM(m.quantity_delta_micros), 0) AS quantity_micros,
       COALESCE(SUM(m.value_delta_minor), 0) AS value_minor
     FROM inventory_locations l
     LEFT JOIN inventory_movements m ON m.location_id = l.id AND m.item_id = ?
     GROUP BY l.id HAVING quantity_micros <> 0 OR value_minor <> 0 OR l.is_active = 1
     ORDER BY l.is_default DESC, l.code
-  `).all(itemId) as { id: string; code: string; name: string; quantity_micros: number; value_minor: number }[];
+  `).all(itemId) as { id: string; code: string; name: string; is_active: number; quantity_micros: number; value_minor: number }[];
   const movements = sqlite.prepare(`
     SELECT m.*, l.code AS location_code, l.name AS location_name
     FROM inventory_movements m INNER JOIN inventory_locations l ON l.id = m.location_id
@@ -126,6 +131,8 @@ export function getInventoryItem(businessId: string, userId: string, itemId: str
   return {
     item,
     locations: locations.map((row) => ({ ...row, average_unit_cost_micros: averageUnitCostMicros(row.value_minor, row.quantity_micros) })),
+    /** Whether the business has more than one location, so they are worth naming. */
+    usesLocations: hasSeveralLocations(sqlite),
     movements,
     quantityMicros: totalQuantity,
     valueMinor: totalValue,
@@ -138,9 +145,32 @@ export function getInventoryItem(businessId: string, userId: string, itemId: str
   };
 }
 
+/** The date a new item's opening stock is offered on: that of the opening balances while its period is open, else today. */
+export function openingStockDate(businessId: string, userId: string) {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const { opening, locked } = sqlite.prepare("SELECT opening_balances_date AS opening, financial_lock_date AS locked FROM business_accounting_settings WHERE id = 'default'")
+    .get() as { opening: string | null; locked: string | null };
+  return opening && (!locked || opening > locked) ? opening : getBusinessTodayIso();
+}
+
+/** What a new item starts with, on the form and in an import: the default unit and accounts. */
+export function newInventoryItemInput(businessId: string, userId: string) {
+  const units = listActiveUnitOptions(businessId, userId);
+  const settings = getAccountingSettings(businessId, userId);
+  return {
+    openingQuantity: "", openingUnitCost: "", openingDate: openingStockDate(businessId, userId),
+    sku: "", name: "", description: "", unitId: (units.find((unit) => unit.code === "pcs") ?? units.find((unit) => unit.isDefault) ?? units[0])?.id ?? "",
+    itemType: "G", hsCode: "", serviceAccountingCode: "", salesPrice: "", purchasePrice: "",
+    salesAccountId: settings.defaultSalesAccountId, inventoryAssetAccountId: settings.defaultInventoryAssetAccountId, costOfSalesAccountId: settings.defaultCostOfSalesAccountId,
+    isActive: true,
+  } satisfies InventoryItemInput;
+}
+
+/** Creates or updates an item. A new one can come with opening stock, posted in the same transaction (needs `post` as well). */
 export function saveInventoryItem(businessId: string, userId: string, input: InventoryItemInput, itemId?: string) {
   assertSavePermission(businessId, userId, "inventory", itemId, "draft");
   const data = inventoryItemInputSchema.parse(input);
+  if (itemId && data.openingQuantity) throw new Error("Opening stock is for a new item. Use a stock adjustment instead.");
   const { sqlite } = getBusinessDb(businessId, userId);
   validateAccounts(sqlite, data);
   const duplicate = sqlite.prepare("SELECT id FROM inventory_items WHERE sku = ? COLLATE NOCASE AND id <> ?")
@@ -150,25 +180,25 @@ export function saveInventoryItem(businessId: string, userId: string, input: Inv
   if (!unitId) throw new Error(`Unknown unit "${data.unitId}". Add it in Settings > Units of Measure.`);
   const now = new Date().toISOString();
   const id = itemId ?? randomUUID();
-  if (itemId) {
-    const current = sqlite.prepare("SELECT id FROM inventory_items WHERE id = ?").get(itemId);
-    if (!current) throw new Error("Inventory item not found.");
-    sqlite.prepare(`UPDATE inventory_items SET sku = ?, name = ?, description = ?, unit_id = ?, item_type = ?, hs_code = ?,
-      service_accounting_code = ?, sales_price_minor = ?, purchase_price_minor = ?, sales_account_id = ?, inventory_asset_account_id = ?,
-      cost_of_sales_account_id = ?, is_active = ?, updated_at = ? WHERE id = ?`)
-      .run(data.sku || null, data.name, data.description || null, unitId, data.itemType, data.hsCode || null, data.serviceAccountingCode || null, price(data.salesPrice, "Sales price"),
-        price(data.purchasePrice, "Purchase price"), data.salesAccountId, data.inventoryAssetAccountId,
-        data.costOfSalesAccountId, data.isActive ? 1 : 0, now, itemId);
-  } else {
-    sqlite.prepare(`INSERT INTO inventory_items (id, sku, name, description, unit_id, item_type, hs_code, service_accounting_code, sales_price_minor,
-      purchase_price_minor, sales_account_id, inventory_asset_account_id, cost_of_sales_account_id,
-      is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(id, data.sku || null, data.name, data.description || null, unitId, data.itemType, data.hsCode || null, data.serviceAccountingCode || null, price(data.salesPrice, "Sales price"),
-        price(data.purchasePrice, "Purchase price"), data.salesAccountId, data.inventoryAssetAccountId,
-        data.costOfSalesAccountId, data.isActive ? 1 : 0, now, now);
-  }
+  sqlite.transaction(() => {
+    if (itemId) {
+      const current = sqlite.prepare("SELECT id FROM inventory_items WHERE id = ?").get(itemId);
+      if (!current) throw new Error("Inventory item not found.");
+      sqlite.prepare(`UPDATE inventory_items SET sku = ?, name = ?, description = ?, unit_id = ?, item_type = ?, hs_code = ?,
+        service_accounting_code = ?, sales_price_minor = ?, purchase_price_minor = ?, sales_account_id = ?, inventory_asset_account_id = ?,
+        cost_of_sales_account_id = ?, is_active = ?, updated_at = ? WHERE id = ?`)
+        .run(data.sku || null, data.name, data.description || null, unitId, data.itemType, data.hsCode || null, data.serviceAccountingCode || null, price(data.salesPrice, "Sales price"),
+          price(data.purchasePrice, "Purchase price"), data.salesAccountId, data.inventoryAssetAccountId,
+          data.costOfSalesAccountId, data.isActive ? 1 : 0, now, itemId);
+    } else {
+      sqlite.prepare(`INSERT INTO inventory_items (id, sku, name, description, unit_id, item_type, hs_code, service_accounting_code, sales_price_minor,
+        purchase_price_minor, sales_account_id, inventory_asset_account_id, cost_of_sales_account_id,
+        is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(id, data.sku || null, data.name, data.description || null, unitId, data.itemType, data.hsCode || null, data.serviceAccountingCode || null, price(data.salesPrice, "Sales price"),
+          price(data.purchasePrice, "Purchase price"), data.salesAccountId, data.inventoryAssetAccountId,
+          data.costOfSalesAccountId, data.isActive ? 1 : 0, now, now);
+    }
 
-  try {
     recordActivity(businessId, {
       userId,
       action: itemId ? "updated" : "created",
@@ -179,9 +209,19 @@ export function saveInventoryItem(businessId: string, userId: string, input: Inv
       details: { name: data.name, sku: data.sku || null, unitId, salesPrice: data.salesPrice, purchasePrice: data.purchasePrice },
       sqlite,
     });
-  } catch (e) {
-    console.error("[ActivityLog] inventory_item save failed:", e);
-  }
+
+    if (data.openingQuantity) {
+      saveStockAdjustment(businessId, userId, {
+        date: data.openingDate || openingStockDate(businessId, userId),
+        itemId: id,
+        locationId: data.openingLocationId,
+        quantityChange: data.openingQuantity,
+        unitCost: data.openingUnitCost,
+        reason: "Opening Balance",
+      }, "post");
+    }
+  }).immediate();
+  if (itemId) checkEInvoicesAgain(businessId, userId);
 
   return id;
 }

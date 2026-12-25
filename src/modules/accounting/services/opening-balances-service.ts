@@ -5,6 +5,7 @@ import { listAccounts } from "./account-service";
 import { insertAccountRow, readAccountGroups } from "./account-group-service";
 import { assertDateNotLocked } from "./financial-lock-service";
 import { foreignBankLedgers } from "./posting-service";
+import { recordActivity } from "@/modules/activity-log/activity-log-service";
 
 type OpeningBalanceLine = {
   accountId: string;
@@ -25,6 +26,23 @@ export type OpeningBalancesData = {
   differenceMinor: number;
 };
 
+/**
+ * The posted opening balances, one net amount per account. An account can have
+ * two lines: Opening Balance Equity entered by hand, and the difference.
+ */
+export function readOpeningBalances(sqlite: ReturnType<typeof getBusinessDb>["sqlite"]) {
+  const entry = sqlite
+    .prepare("SELECT id, date FROM journal_entries WHERE source_type = 'opening_balance' AND source_id = 'default'")
+    .get() as { id: string; date: string } | undefined;
+  const nets = entry
+    ? sqlite.prepare("SELECT account_id AS accountId, SUM(debit_minor - credit_minor) AS net FROM journal_lines WHERE journal_entry_id = ? GROUP BY account_id").all(entry.id) as { accountId: string; net: number }[]
+    : [];
+  return {
+    entryDate: entry?.date ?? null,
+    balances: new Map(nets.filter(({ net }) => net !== 0).map(({ accountId, net }) => [accountId, { debitMinor: Math.max(net, 0), creditMinor: Math.max(-net, 0) }])),
+  };
+}
+
 export function getOpeningBalances(businessId: string, userId: string): OpeningBalancesData {
   const { sqlite } = getBusinessDb(businessId, userId);
   const settings = sqlite
@@ -33,23 +51,7 @@ export function getOpeningBalances(businessId: string, userId: string): OpeningB
 
   const openingDate = settings?.opening_balances_date ?? null;
 
-  // Find existing opening balance journal entry
-  const entry = sqlite
-    .prepare("SELECT id, date FROM journal_entries WHERE source_type = 'opening_balance' AND source_id = 'default'")
-    .get() as { id: string; date: string } | undefined;
-
-  const existingLines = new Map<string, { debitMinor: number; creditMinor: number }>();
-  if (entry) {
-    const lines = sqlite
-      .prepare("SELECT account_id, debit_minor, credit_minor FROM journal_lines WHERE journal_entry_id = ?")
-      .all(entry.id) as { account_id: string; debit_minor: number; credit_minor: number }[];
-    for (const l of lines) {
-      existingLines.set(l.account_id, {
-        debitMinor: l.debit_minor,
-        creditMinor: l.credit_minor,
-      });
-    }
-  }
+  const { entryDate, balances: existingLines } = readOpeningBalances(sqlite);
 
   const allAccounts = listAccounts(businessId, userId).filter((a) => a.isActive);
   const groupNames = new Map(readAccountGroups(sqlite).map((group) => [group.id, group.name]));
@@ -72,7 +74,7 @@ export function getOpeningBalances(businessId: string, userId: string): OpeningB
   });
 
   return {
-    openingDate: openingDate ?? entry?.date ?? null,
+    openingDate: openingDate ?? entryDate,
     accounts: accountRows,
     totalDebitsMinor: totalDebits,
     totalCreditsMinor: totalCredits,
@@ -128,6 +130,7 @@ export function saveOpeningBalances(
     }
     const activeLines = balances.filter((b) => (b.debitMinor ?? 0) > 0 || (b.creditMinor ?? 0) > 0);
     assertNoControlAccountBalances(sqlite, activeLines.map((line) => line.accountId));
+    assertNoItemOpeningStock(sqlite, activeLines.map((line) => line.accountId));
 
     // Calculate totals
     const totalDebit = activeLines.reduce((sum, l) => sum + (l.debitMinor || 0), 0);
@@ -147,6 +150,12 @@ export function saveOpeningBalances(
         finalLines.push({ accountId: equityAccountId, debitMinor: -diff, creditMinor: 0 });
       }
     }
+
+    recordActivity(businessId, {
+      userId, action: "settings_changed", entityType: "opening_balances", entityId: "default",
+      summary: `${finalLines.length ? "Saved" : "Cleared"} opening balances as of ${date}`,
+      details: { date, accounts: activeLines.length, totalDebitMinor: totalDebit, totalCreditMinor: totalCredit }, sqlite,
+    });
 
     if (finalLines.length === 0) {
       if (existing) {
@@ -221,9 +230,34 @@ function assertNoControlAccountBalances(sqlite: ReturnType<typeof getBusinessDb>
   }
 }
 
+/** Opening stock is entered once: on the items, or as one amount on the opening balances page. */
+function assertNoItemOpeningStock(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], accountIds: string[]) {
+  const find = sqlite.prepare(`
+    SELECT a.name FROM stock_adjustments sa
+    INNER JOIN journal_entries je ON je.source_type = 'stock_adjustment' AND je.source_id = sa.id AND je.status = 'posted'
+    INNER JOIN journal_lines jl ON jl.journal_entry_id = je.id
+    INNER JOIN accounts a ON a.id = jl.account_id
+    WHERE jl.account_id = ? AND a.type = 'asset' AND sa.document_status = 'posted' AND lower(sa.reason) = 'opening balance'
+    LIMIT 1
+  `);
+  for (const accountId of accountIds) {
+    const account = find.get(accountId) as { name: string } | undefined;
+    if (account) throw new Error(`${account.name} already has opening stock, entered on the items. Leave it empty here, or it would count twice.`);
+  }
+}
+
+/** The other way round: whether the opening balances page has an amount on this account. */
+export function hasOpeningBalance(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], accountId: string) {
+  return Boolean(sqlite.prepare(`
+    SELECT 1 FROM journal_entries je INNER JOIN journal_lines jl ON jl.journal_entry_id = je.id
+    WHERE je.source_type = 'opening_balance' AND je.source_id = 'default' AND je.status = 'posted' AND jl.account_id = ? LIMIT 1
+  `).get(accountId));
+}
+
 export const OPENING_BALANCE_EQUITY_ACCOUNT_ID = "acct-opening-balance-equity";
 
-function ensureOpeningBalanceEquityAccount(sqlite: ReturnType<typeof getBusinessDb>["sqlite"]) {
+/** Finds or makes the account the other side of opening balances goes to: the opening balances page's difference, and opening stock. */
+export function ensureOpeningBalanceEquityAccount(sqlite: ReturnType<typeof getBusinessDb>["sqlite"]) {
   insertAccountRow(sqlite, {
     id: OPENING_BALANCE_EQUITY_ACCOUNT_ID, name: "Opening Balance Equity", type: "equity", subtype: "equity", isSystem: true, orIgnore: true,
   });

@@ -29,7 +29,7 @@ export default async function NewChequePage({
       <Link href={`/b/${businessId}/banking/pdcs`} className="mb-5 inline-flex items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground">
         <ArrowLeft className="size-4" /> Cheques
       </Link>
-      <PageHeader title="Register cheque" />
+      <PageHeader title={direction === "payable" ? "Issue cheque" : "Receive cheque"} />
       <ChequeForm
         businessId={businessId}
         {...options}

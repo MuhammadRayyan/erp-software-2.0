@@ -3,9 +3,11 @@ import { Plus } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
+import { loadDocumentListParams } from "@/lib/list-query-params";
 import { requireModule } from "@/core/permissions/require-module";
-import { listDeliveryNotes } from "@/modules/inventory/delivery-note-service";
-import { DeliveryNoteTable, type DeliveryNoteRow } from "@/modules/inventory/delivery-note-table";
+import { listDocuments } from "@/modules/documents/lists/document-list-sources";
+import { DeliveryNoteTable } from "@/modules/inventory/delivery-note-table";
+import { usesInventoryLocations } from "@/modules/inventory/inventory-location-service";
 import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 import { LiveRefresh } from "@/components/live-refresh";
@@ -14,13 +16,15 @@ export const metadata = { title: "Delivery notes" };
 
 export default async function DeliveryNotesPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ businessId: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { businessId } = await params;
-  const { user, access } = await requireModule(businessId, "inventory");
+  const { user } = await requireModule(businessId, "delivery-notes");
 
-  const rows = listDeliveryNotes(businessId, user.id) as unknown as DeliveryNoteRow[];
+  const list = listDocuments("delivery-note", businessId, user.id, await loadDocumentListParams(searchParams));
   const columnSnapshots = decodeColumnSnapshots(listPreferences(businessId, user.id));
 
   return (
@@ -33,11 +37,11 @@ export default async function DeliveryNotesPage({
           </Link>
         </Button>
       </PageHeader>
-      {rows.length ? (
+      {list.unfilteredTotal ? (
         <DeliveryNoteTable
           businessId={businessId}
-          currency={access.business.currency}
-          rows={rows}
+          list={list}
+          usesLocations={usesInventoryLocations(businessId, user.id)}
           serverSnapshot={columnSnapshots["delivery-notes"]}
         />
       ) : (
@@ -46,7 +50,7 @@ export default async function DeliveryNotesPage({
           description="Create a delivery from a posted sales invoice or directly."
           action={
             <Button permission="create" asChild>
-              <Link href={`/b/${businessId}/sales/delivery-notes/new`}>Create delivery note</Link>
+              <Link href={`/b/${businessId}/sales/delivery-notes/new`}>New delivery note</Link>
             </Button>
           }
         />

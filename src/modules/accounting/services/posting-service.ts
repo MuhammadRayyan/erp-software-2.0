@@ -28,6 +28,8 @@ type PostTransactionInput = {
   description: string;
   lines: JournalLineInput[];
   replace?: boolean;
+  /** A number already given out (a journal entry made by hand); otherwise the next automatic one. */
+  entryNumber?: string;
 };
 
 function validateLines(sqlite: Database.Database, lines: JournalLineInput[]) {
@@ -91,7 +93,7 @@ function validateForeignBankLines(sqlite: Database.Database, lines: JournalLineI
     if (!currency) continue;
     const amount = line.currencyAmountMinor;
     if (amount === undefined || amount === null) {
-      throw new Error(`This ${currency} bank account can only be used through banking, receipts or supplier payments in ${currency}.`);
+      throw new Error(`This ${currency} bank account can only be used through banking, receipts or payments in ${currency}.`);
     }
     if (!Number.isSafeInteger(amount)) throw new Error("Bank currency amount is invalid.");
     const direction = (line.debitMinor ?? 0) > 0 ? 1 : -1;
@@ -137,7 +139,7 @@ export function postTransaction(sqlite: Database.Database, input: PostTransactio
 
     const now = new Date().toISOString();
     const journalEntryId = existing?.id ?? randomUUID();
-    const entryNumber = existing?.entry_number ?? allocateNumber(sqlite, "journal");
+    const entryNumber = existing?.entry_number ?? input.entryNumber ?? allocateNumber(sqlite, "journal");
     if (existing) {
       sqlite.prepare("DELETE FROM journal_lines WHERE journal_entry_id = ?").run(journalEntryId);
       sqlite

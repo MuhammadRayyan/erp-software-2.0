@@ -196,8 +196,9 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export, 
   async function registerCheque(chequeNumber: string, amount: string) {
     await page.goto(`/b/${f.businessId}/banking/pdcs`);
     await expect(page.getByRole("heading", { name: "Cheques", exact: true })).toBeVisible();
-    await page.getByRole("link", { name: "Register cheque", exact: true }).first().click();
-    await expect(page).toHaveURL(/\/banking\/pdcs\/new/);
+    await page.getByRole("button", { name: "Register cheque", exact: true }).first().click();
+    await page.getByRole("menuitem", { name: "Receive", exact: true }).click();
+    await expect(page).toHaveURL(/\/banking\/pdcs\/new\?direction=receivable/);
     await selectComboboxByIndex(page, page.getByLabel(/^Bank account/), 1);
     await selectComboboxOption(page, page.getByRole("combobox", { name: "Customer", exact: true }), f.customerId);
     await page.getByLabel(/^Amount/).fill(amount);
@@ -300,7 +301,7 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export, 
   await page.goto(`/b/${f.businessId}/payroll/payslips/new`);
   await selectComboboxOption(page, page.locator("#employeeId"), "Tariq WPS E2E");
   await page.getByLabel("Period Description").fill("E2E WPS Run");
-  await saveDraftThen(page, "Post to Ledger");
+  await saveDraftThen(page, "Post payslip");
   await expect(page).toHaveURL(/\/payroll\/payslips\/[a-f0-9-]{36}(?:\?.*)?$/);
 
   await page.goto(`/b/${f.businessId}/payroll/payslips`);

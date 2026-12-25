@@ -4,7 +4,8 @@ import { useMemo } from "react";
 import { SettlementAllocationForm } from "@/components/documents/settlement-allocation-form";
 import { settlementFormInitial, settlementPayloadFields } from "@/components/documents/settlement-form-initial";
 import type { DocumentCurrencyOption, DocumentRateOption } from "@/modules/currency/document-currency-fields";
-import { createSupplierPaymentAction } from "./actions";
+import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
+import { createSupplierPaymentAction, updateSupplierPaymentAction } from "./actions";
 import type { SupplierPaymentInput } from "./supplier-payment-input";
 
 type Option = { id: string; name: string };
@@ -32,6 +33,8 @@ export function SupplierPaymentForm({
   currencies,
   rates,
   initial,
+  editing,
+  formExtras,
 }: {
   businessId: string;
   currency: string;
@@ -41,6 +44,8 @@ export function SupplierPaymentForm({
   currencies: DocumentCurrencyOption[];
   rates: DocumentRateOption[];
   initial: SupplierPaymentInput;
+  editing?: { id: string; posted: boolean; version: string };
+  formExtras?: DocumentFormExtras;
 }) {
   const documents = useMemo(
     () => invoices.map((invoice) => ({ ...invoice, documentNumber: invoice.internalNumber, counterpartyId: invoice.supplierId })),
@@ -61,17 +66,16 @@ export function SupplierPaymentForm({
       bankAccounts={bankAccounts}
       currencies={currencies}
       rates={rates}
-      cancelHref={`/b/${businessId}/purchases/payments`}
+      cancelHref={`/b/${businessId}/purchases/payments${editing ? `/${editing.id}` : ""}`}
       initial={formInitial}
+      editing={editing}
+      formExtras={formExtras}
       // Only an empty new form keeps a recoverable draft; one opened from an invoice starts fresh.
-      draftStorageKey={initial.supplierId || (initial.purchaseInvoiceId || initial.invoiceId) ? null : `erp-draft:${businessId}:supplier-payment:new`}
+      draftStorageKey={editing || initial.supplierId || (initial.purchaseInvoiceId || initial.invoiceId) ? null : `erp-draft:${businessId}:supplier-payment:new`}
       onSubmitAction={async (payload, afterSave = "view") => {
         const { singleDocumentId, ...fields } = settlementPayloadFields(payload);
-        const result = await createSupplierPaymentAction(
-          businessId,
-          { ...fields, supplierId: payload.counterpartyId, purchaseInvoiceId: singleDocumentId, invoiceId: singleDocumentId },
-          afterSave,
-        );
+        const input = { ...fields, supplierId: payload.counterpartyId, purchaseInvoiceId: singleDocumentId, invoiceId: singleDocumentId };
+        const result = editing ? await updateSupplierPaymentAction(businessId, editing.id, { ...input, version: editing.version }) : await createSupplierPaymentAction(businessId, input, afterSave);
         return result ?? {};
       }}
     />

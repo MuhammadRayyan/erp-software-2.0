@@ -1,3 +1,4 @@
+import { ReportExportButtons } from "@/components/reports/report-export-buttons";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
@@ -13,7 +14,7 @@ import { Select } from "@/components/ui/select";
 const SOURCE_OPTIONS = [
   { value: "", label: "All sources" },
   { value: "receipt", label: "Receipts" },
-  { value: "supplier_payment", label: "Supplier payments" },
+  { value: "supplier_payment", label: "Payments" },
   { value: "bank_transaction", label: "Bank transactions" },
   { value: "bank_transfer", label: "Transfers" },
 ];
@@ -92,6 +93,7 @@ export default async function BankTransactionsReportPage({
       <BackLink href={`/b/${businessId}/reports`}>Reports</BackLink>
       
       <PageHeader title="Bank transactions">
+        <ReportExportButtons businessId={businessId} report="bank-transactions" csv={false} />
         <ExportCsvButton 
           filename={`bank-transactions-${getBusinessTodayIso()}.csv`} 
           columns={csvColumns} 

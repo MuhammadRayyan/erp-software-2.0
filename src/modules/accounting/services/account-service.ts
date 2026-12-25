@@ -5,7 +5,6 @@ import { eq } from "drizzle-orm";
 import type Database from "better-sqlite3";
 import { getBusinessDb } from "@/core/db/business";
 import { accounts } from "@/core/db/business-schema";
-import { logger } from "@/core/logger";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { accountInputSchema, type AccountInput } from "../account-input";
 import {
@@ -57,20 +56,16 @@ function logAccountActivity(
   sqlite: Database.Database,
   entry: { action: string; accountId: string; name: string; summary: string; details?: Record<string, unknown> },
 ) {
-  try {
-    recordActivity(businessId, {
-      userId,
-      action: entry.action,
-      entityType: "account",
-      entityId: entry.accountId,
-      entityNumber: entry.name,
-      summary: entry.summary,
-      details: entry.details ?? null,
-      sqlite,
-    });
-  } catch (error) {
-    logger.error("Chart of accounts activity log entry failed", { error, businessId, userId, metadata: { accountId: entry.accountId, action: entry.action } });
-  }
+  recordActivity(businessId, {
+    userId,
+    action: entry.action,
+    entityType: "account",
+    entityId: entry.accountId,
+    entityNumber: entry.name,
+    summary: entry.summary,
+    details: entry.details ?? null,
+    sqlite,
+  });
 }
 
 /** A new account, last in its group; its type and subtype follow from the group. */
@@ -134,7 +129,7 @@ export function updateAccount(
       throw new Error("Bank and cash accounts are added in Banking › Accounts.");
     }
     if (!sameGroup && current.isSystem && group.section !== fromSection) {
-      throw new Error(`"${current.name}" is a system account, so it stays in ${accountSectionLabels[fromSection]}.`);
+      throw new Error(`"${current.name}" is built into the app, so it stays in ${accountSectionLabels[fromSection]}.`);
     }
     const next = sameGroup ? { type: current.type, subtype: current.subtype } : placementOfAccount(current, group);
     if (next.type !== current.type) {
@@ -177,8 +172,9 @@ const ACCOUNT_USAGE: { table: string; query: string; reason: string }[] = [
   { table: "receipts", query: "SELECT 1 FROM receipts WHERE bank_account_id = ? LIMIT 1", reason: "receipts use it" },
   { table: "purchase_invoice_lines", query: "SELECT 1 FROM purchase_invoice_lines WHERE expense_account_id = ? LIMIT 1", reason: "purchase invoices use it" },
   { table: "debit_note_lines", query: "SELECT 1 FROM debit_note_lines WHERE expense_account_id = ? LIMIT 1", reason: "debit notes use it" },
-  { table: "supplier_payments", query: "SELECT 1 FROM supplier_payments WHERE bank_account_id = ? LIMIT 1", reason: "supplier payments use it" },
+  { table: "supplier_payments", query: "SELECT 1 FROM supplier_payments WHERE bank_account_id = ? LIMIT 1", reason: "payments use it" },
   { table: "bank_transaction_lines", query: "SELECT 1 FROM bank_transaction_lines WHERE account_id = ? LIMIT 1", reason: "bank transactions use it" },
+  { table: "manual_journal_lines", query: "SELECT 1 FROM manual_journal_lines WHERE account_id = ? LIMIT 1", reason: "journal entries use it" },
   { table: "tax_codes", query: "SELECT 1 FROM tax_codes WHERE sales_tax_account_id = ? OR purchase_tax_account_id = ? LIMIT 1", reason: "a tax code uses it" },
   { table: "bank_rules", query: "SELECT 1 FROM bank_rules WHERE target_account_id = ? LIMIT 1", reason: "a bank rule uses it" },
   {
@@ -186,6 +182,7 @@ const ACCOUNT_USAGE: { table: string; query: string; reason: string }[] = [
     query: "SELECT 1 FROM inventory_items WHERE sales_account_id = ? OR inventory_asset_account_id = ? OR cost_of_sales_account_id = ? LIMIT 1",
     reason: "inventory items use it",
   },
+  { table: "stock_adjustments", query: "SELECT 1 FROM stock_adjustments WHERE account_id = ? LIMIT 1", reason: "stock adjustments use it" },
   { table: "payslip_items", query: "SELECT 1 FROM payslip_items WHERE account_id = ? LIMIT 1", reason: "payslip items use it" },
   { table: "payslip_lines", query: "SELECT 1 FROM payslip_lines WHERE account_id = ? LIMIT 1", reason: "payslips use it" },
 ];
@@ -197,7 +194,7 @@ export function deleteAccount(businessId: string, userId: string, accountId: str
   const run = context.sqlite.transaction(() => {
     const account = context.db.select().from(accounts).where(eq(accounts.id, accountId)).get();
     if (!account) throw new Error("Account not found.");
-    if (account.isSystem) throw new Error("System accounts cannot be deleted.");
+    if (account.isSystem) throw new Error(`"${account.name}" is built into the app, so it cannot be deleted.`);
     deletedAccountName = account.name;
 
     const existingTables = tableNames(context.sqlite);

@@ -1,6 +1,7 @@
 import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
+import { DocumentJournalEntries } from "@/modules/accounting/components/document-journal-entries";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { StatusBadge } from "@/components/status-badge";
 import { formatDate, formatMoney, getBusinessDateIso } from "@/core/format";
@@ -85,7 +86,7 @@ export default async function ChequePage({ params }: { params: Promise<{ busines
             {partyHref ? <Link href={partyHref} className="font-medium text-primary hover:underline">{partyName}</Link> : "—"}
           </Field>
           <Field label="Cheque number">{pdc.chequeNumber}</Field>
-          <Field label="Drawn on bank">{pdc.chequeBankName ?? "—"}</Field>
+          {(isReceivable || pdc.chequeBankName) && <Field label="Drawn on bank">{pdc.chequeBankName ?? "—"}</Field>}
           <Field label="Cheque date">{formatDate(pdc.maturityDate)}</Field>
           <Field label="Bank account">
             <Link href={`/b/${businessId}/banking/accounts/${pdc.bankAccountId}`} className="text-primary hover:underline">{pdc.bankAccountName}</Link>
@@ -112,6 +113,13 @@ export default async function ChequePage({ params }: { params: Promise<{ busines
           </ol>
         </section>
       </article>
+      <div className="mt-5">
+        <DocumentJournalEntries
+          businessId={businessId}
+          userId={user.id}
+          sources={[{ type: "pdc", id: pdcId }, ...(pdc.settlementId ? [{ type: isReceivable ? "receipt" : "supplier_payment", id: pdc.settlementId }] : [])]}
+        />
+      </div>
     </div>
   );
 }

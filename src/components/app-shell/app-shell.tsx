@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "@/components/ui/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -22,6 +22,7 @@ import {
   PanelLeftOpen,
   Receipt,
   ReceiptText,
+  Scale,
   Search,
   ShieldCheck,
   ShoppingCart,
@@ -30,6 +31,7 @@ import {
 } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
 import { CommandPalette, type CommandItem } from "@/components/command-palette";
+import type { SearchResult } from "@/modules/search/search-service";
 import { Button } from "@/components/ui/button";
 import { DialogContent, DialogDescription, DialogRoot, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -39,8 +41,8 @@ import { hasPermission } from "@/core/permissions/module-access";
 import { requestGuardedNavigation } from "@/hooks/use-unsaved-changes";
 import { AccountMenu } from "@/components/account-menu";
 import { getFlatSettingsItems } from "@/modules/settings/settings-registry";
-import { isNavItemAllowed, primaryNav, settingsNav } from "./nav-items";
-import { isNavPathVisible, resolveDefaultLandingPath } from "./nav-customization";
+import { isNavItemAllowed, settingsNav } from "./nav-items";
+import { isNavPathVisible, resolveDefaultLandingPath, resolveNavGroups, type NavGroup, type NavLayoutGroup } from "./nav-customization";
 import { SidebarNav } from "./sidebar-nav";
 import { NotificationBell } from "./notification-bell";
 import { OPEN_SETUP_CHECKLIST_EVENT, SetupChecklistButton } from "./setup-checklist-button";
@@ -61,6 +63,8 @@ type ShellProps = {
   features?: AccountFeatures;
   capabilities?: ModuleCapabilities;
   hiddenNavPaths?: readonly string[];
+  /** The business's own menu order and groups; null for the default setup. */
+  navLayout?: readonly NavLayoutGroup[] | null;
   user: {
     name: string;
     email: string;
@@ -70,6 +74,8 @@ type ShellProps = {
   };
   unreadNotificationsCount?: number;
   pendingApprovalsCount?: number;
+  /** Things to do per sidebar path. */
+  navCounts?: Readonly<Record<string, number>>;
 };
 
 function buildCommands(
@@ -77,6 +83,7 @@ function buildCommands(
   modules: ModuleKey[],
   features: AccountFeatures | undefined,
   capabilities: ModuleCapabilities | undefined,
+  navGroups: readonly NavGroup[],
   hiddenNavPaths: readonly string[],
   isSuperAdmin: boolean,
   isAdministrator: boolean,
@@ -85,7 +92,7 @@ function buildCommands(
 ): CommandItem[] {
   const go = (path: string) => () => push(`/b/${business.id}${path}`);
   const navigation: CommandItem[] = [];
-  for (const group of primaryNav) {
+  for (const group of navGroups) {
     for (const item of group.items) {
       if (!isNavPathVisible(item.path, hiddenNavPaths) || !isNavItemAllowed(item, modules, features)) continue;
       const extraKeywords =
@@ -123,6 +130,7 @@ function buildCommands(
     businessId: business.id,
     isAdmin: isAdministrator,
     isSuperAdmin,
+    canBackUp: Boolean(capabilities && hasPermission(capabilities, "settings", "backup")),
     hasSettingsModule,
     features,
   })) {
@@ -180,7 +188,7 @@ function buildCommands(
       actions.push({ group: "Create", label: "New purchase invoice", hint: "Create", icon: FileInput, keywords: "new create add purchase invoice bill purchases", onSelect: go("/purchases/invoices/new") });
     }
     if (isNavPathVisible("/purchases/payments", hiddenNavPaths) && (requiresApproval || canPost("purchases"))) {
-      actions.push({ group: "Create", label: "Record supplier payment", hint: "Create", icon: HandCoins, keywords: "new create add record supplier vendor payment disbursement", onSelect: go("/purchases/payments/new") });
+      actions.push({ group: "Create", label: "Record payment", hint: "Create", icon: HandCoins, keywords: "new create add record supplier vendor payment disbursement", onSelect: go("/purchases/payments/new") });
     }
     if (isNavPathVisible("/purchases/quotes", hiddenNavPaths)) {
       actions.push({ group: "Create", label: "New purchase quote", hint: "Create", icon: FileText, keywords: "new create add purchase quote rfq", onSelect: go("/purchases/quotes/new") });
@@ -198,13 +206,13 @@ function buildCommands(
       actions.push({ group: "Create", label: "New supplier", hint: "Create", icon: Truck, keywords: "new create add supplier vendor purchases", onSelect: go("/suppliers/new") });
     }
   }
+  if ((canCreate("sales") || canCreate("inventory")) && isNavPathVisible("/sales/delivery-notes", hiddenNavPaths)) {
+    actions.push({ group: "Create", label: "New delivery note", hint: "Create", icon: Truck, keywords: "new create add delivery note dispatch fulfillment", onSelect: go("/sales/delivery-notes/new") });
+  }
+  if ((canCreate("purchases") || canCreate("inventory")) && isNavPathVisible("/purchases/goods-receipts", hiddenNavPaths)) {
+    actions.push({ group: "Create", label: "New goods receipt", hint: "Create", icon: PackageCheck, keywords: "new create add goods receipt grn receiving", onSelect: go("/purchases/goods-receipts/new") });
+  }
   if (canCreate("inventory")) {
-    if (isNavPathVisible("/sales/delivery-notes", hiddenNavPaths)) {
-      actions.push({ group: "Create", label: "New delivery note", hint: "Create", icon: Truck, keywords: "new create add delivery note dispatch fulfillment", onSelect: go("/sales/delivery-notes/new") });
-    }
-    if (isNavPathVisible("/purchases/goods-receipts", hiddenNavPaths)) {
-      actions.push({ group: "Create", label: "New goods receipt", hint: "Create", icon: PackageCheck, keywords: "new create add goods receipt grn receiving", onSelect: go("/purchases/goods-receipts/new") });
-    }
     if (isNavPathVisible("/inventory/items", hiddenNavPaths)) {
       actions.push({ group: "Create", label: "New inventory item", hint: "Create", icon: Package, keywords: "new create add item product sku inventory", onSelect: go("/inventory/items/new") });
     }
@@ -221,6 +229,9 @@ function buildCommands(
     if (canPost("banking")) {
       actions.push({ group: "Create", label: "New transfer", hint: "Create", icon: ArrowRightLeft, keywords: "new create add bank transfer inter account", onSelect: go("/banking/transfers/new") });
     }
+  }
+  if (canCreate("accounting") && isNavPathVisible("/accounting/journal", hiddenNavPaths)) {
+    actions.push({ group: "Create", label: "New journal entry", hint: "Create", icon: Scale, keywords: "new create add manual journal entry voucher debit credit", onSelect: go("/accounting/journal/new") });
   }
   if (canCreate("projects") && isNavPathVisible("/projects", hiddenNavPaths)) {
     actions.push({ group: "Create", label: "New project", hint: "Create", icon: FolderKanban, keywords: "new create add project", onSelect: go("/projects/new") });
@@ -272,9 +283,11 @@ export function AppShell({
   features,
   capabilities,
   hiddenNavPaths = [],
+  navLayout = null,
   user,
   unreadNotificationsCount = 0,
   pendingApprovalsCount = 0,
+  navCounts,
 }: ShellProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -291,9 +304,24 @@ export function AppShell({
     [hiddenNavPaths, modules, features],
   );
 
+  const navGroups = useMemo(() => resolveNavGroups(navLayout), [navLayout]);
+
   useEffect(() => {
     setMobileOpen(false);
   }, [pathname]);
+
+  const searchRecords = useCallback(async (text: string, signal: AbortSignal): Promise<CommandItem[]> => {
+    const response = await fetch(`/api/businesses/${business.id}/search?q=${encodeURIComponent(text)}`, { signal });
+    if (!response.ok) throw new Error("Search failed.");
+    const { results } = (await response.json()) as { results: SearchResult[] };
+    return results.map((result) => ({
+      id: result.id,
+      group: "Found",
+      label: result.detail ? `${result.label} · ${result.detail}` : result.label,
+      hint: result.kind,
+      onSelect: () => { const path = `/b/${business.id}${result.path}`; requestGuardedNavigation(path, () => router.push(path)); },
+    }));
+  }, [business.id, router]);
 
   const commands = useMemo(
     () =>
@@ -302,13 +330,14 @@ export function AppShell({
         modules,
         features,
         capabilities,
+        navGroups,
         hiddenNavPaths,
         isSuperAdmin,
         isAdministrator,
         requiresApproval,
         (path) => requestGuardedNavigation(path, () => router.push(path)),
       ),
-    [business, modules, features, capabilities, hiddenNavPaths, isSuperAdmin, isAdministrator, requiresApproval, router],
+    [business, modules, features, capabilities, navGroups, hiddenNavPaths, isSuperAdmin, isAdministrator, requiresApproval, router],
   );
 
   useEffect(() => {
@@ -374,7 +403,9 @@ export function AppShell({
                     businessId={business.id}
                     modules={modules}
                     features={features}
+                    groups={navGroups}
                     hiddenNavPaths={hiddenNavPaths}
+                    counts={navCounts}
                     onNavigate={() => setMobileOpen(false)}
                   />
                 </div>
@@ -448,7 +479,9 @@ export function AppShell({
               businessId={business.id}
               modules={modules}
               features={features}
+              groups={navGroups}
               hiddenNavPaths={hiddenNavPaths}
+              counts={navCounts}
               collapsed={sidebarCollapsed}
             />
 
@@ -461,22 +494,22 @@ export function AppShell({
                     aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
                     aria-pressed={sidebarCollapsed}
                     className={cn(
-                      "flex h-8 w-full items-center rounded-[6px] text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      "flex h-9 w-full items-center rounded-[6px] text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                       sidebarCollapsed ? "mx-auto size-9 justify-center px-0" : "gap-2 px-2.5",
                     )}
                   >
                     {sidebarCollapsed ? (
-                      <PanelLeftOpen className="size-4 shrink-0" />
+                      <PanelLeftOpen className="size-[18px] shrink-0" />
                     ) : (
                       <>
-                        <PanelLeftClose className="size-4 shrink-0" />
-                        <span className="truncate">Collapse rail</span>
+                        <PanelLeftClose className="size-[18px] shrink-0" />
+                        <span className="truncate">Collapse sidebar</span>
                       </>
                     )}
                   </button>
                 </TooltipTrigger>
                 <TooltipContent side="right">
-                  {sidebarCollapsed ? "Expand sidebar" : "Collapse to icon rail"}
+                  {sidebarCollapsed ? "Expand" : "Collapse"}
                 </TooltipContent>
               </Tooltip>
             </div>
@@ -485,7 +518,7 @@ export function AppShell({
           <main className="min-w-0 flex-1 overflow-x-clip">{children}</main>
         </div>
 
-        <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} items={commands} />
+        <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} items={commands} onSearch={searchRecords} />
 
         <DialogRoot open={helpOpen} onOpenChange={setHelpOpen}>
           <DialogContent>

@@ -1,0 +1,54 @@
+import "server-only";
+import { listCustomers } from "@/modules/customers/customer-service";
+import { minorToCurrencyInput } from "@/modules/currency/conversion";
+import { getDocumentFormExtras } from "@/modules/documents/document-form-extras";
+import { listInvoices, listInvoicesForCustomer } from "@/modules/sales-invoices/invoice-service";
+import { getSettlementFormOptions, keeping, ownShares, settleableDocuments, settlementEditing } from "@/modules/settlement/settlement-form-data";
+import { receiptConfig, type getReceipt } from "./receipt-service";
+
+type ReceiptRecord = NonNullable<ReturnType<typeof getReceipt>>;
+
+/** Everything the receipt form chooses from; `record` when one is edited. */
+export function getReceiptFormData(businessId: string, userId: string, baseCurrency: string, record?: ReceiptRecord) {
+  const receipt = record?.receipt;
+  const { minorUnitOf, ...options } = getSettlementFormOptions(businessId, userId, baseCurrency, receipt);
+  const open = listInvoices(businessId, userId, { status: "payment:open" }).filter((invoice) => invoice.documentStatus === "posted" && invoice.balanceMinor > 0);
+  const own = receipt ? ownShares(receipt.document_status, record.allocations) : new Map<string, number>();
+  const invoices = settleableDocuments(open, () => listInvoicesForCustomer(businessId, userId, receipt!.customer_id), own);
+  return {
+    ...options,
+    minorUnitOf,
+    editing: receipt && settlementEditing(businessId, userId, receiptConfig, receipt),
+    customers: keeping(listCustomers(businessId, userId).map(({ id, name }) => ({ id, name })), receipt && { id: receipt.customer_id, name: receipt.customer_name }),
+    invoices: invoices.map((invoice) => ({
+      id: invoice.id,
+      invoiceNumber: invoice.invoiceNumber,
+      customerId: invoice.customerId,
+      invoiceDate: invoice.invoiceDate,
+      dueDate: invoice.dueDate,
+      totalMinor: invoice.totalMinor,
+      balanceMinor: invoice.balanceMinor,
+      currencyCode: invoice.currencyCode,
+      minorUnit: minorUnitOf(invoice.currencyCode),
+      note: [invoice.reference ? `PO ${invoice.reference}` : "", invoice.orderNumber ?? ""].filter(Boolean).join(" · ") || undefined,
+    })),
+    formExtras: getDocumentFormExtras(businessId, userId, "sales-receipt", receipt?.id),
+  };
+}
+
+/** A receipt as the form's starting values. */
+export function receiptToInput({ receipt, allocations }: ReceiptRecord, minorUnit: number) {
+  return {
+    customerId: receipt.customer_id,
+    date: receipt.date,
+    bankAccountId: receipt.bank_account_id,
+    amount: minorToCurrencyInput(receipt.amount_minor, minorUnit),
+    currencyCode: receipt.currency_code,
+    exchangeRateToBase: receipt.exchange_rate_to_base,
+    exchangeRateDate: receipt.exchange_rate_date,
+    exchangeRateSource: receipt.exchange_rate_source as "Base" | "Manual" | "CBUAE",
+    reference: receipt.reference ?? "",
+    description: receipt.description ?? "",
+    allocations: allocations.map((row) => ({ invoiceId: row.invoice_id, amount: minorToCurrencyInput(row.amount_minor, minorUnit) })),
+  };
+}

@@ -1,17 +1,30 @@
+import { Breadcrumbs } from "@/components/breadcrumbs";
 import { PageHeader } from "@/components/page-header";
-import Link from "@/components/ui/link";
-import { ArrowLeft } from "lucide-react";
 import { requireModule } from "@/core/permissions/require-module";
-import { minorToCurrencyInput } from "@/modules/currency/conversion";
-import { getCurrencySettings } from "@/modules/currency/exchange-rate";
-import { GoodsReceiptForm } from "@/modules/inventory/goods-receipt-form";
-import { getReceiptSourceLines, goodsReceiptLinesFromSource } from "@/modules/inventory/goods-receipt-service";
-import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-service";
-import { getDefaultInventoryLocation, listInventoryLocations } from "@/modules/inventory/inventory-location-service";
-import { listProjectOptions } from "@/modules/projects/project-service";
-import { listPurchaseInvoices } from "@/modules/purchase-invoices/purchase-invoice-service";
-import { listPurchaseOrders } from "@/modules/purchase-orders/purchase-order-service";
-import { listActiveSuppliers } from "@/modules/suppliers/supplier-service";
-import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
-import { getBusinessTodayIso } from "@/core/format";
-export default async function NewGoodsReceiptPage({ params, searchParams }: { params: Promise<{ businessId: string }>; searchParams: Promise<{ orderId?: string; invoiceId?: string; itemId?: string }> }) { const { businessId } = await params; const query = await searchParams; const { user } = await requireModule(businessId, "inventory"); const formDefaults = getFormDefaults(businessId, user.id, "goods-receipt"); const baseMinorUnit = getCurrencySettings(businessId, user.id).base.minor_unit; const items = listInventoryItemOptions(businessId, user.id); const locations = listInventoryLocations(businessId, user.id, true); const defaultLocation = getDefaultInventoryLocation(businessId, user.id); const suppliers = listActiveSuppliers(businessId, user.id); const orders = listPurchaseOrders(businessId, user.id, { withInvoicing: false }).filter((row) => row.status === "issued" || row.status === "closed"); const invoices = listPurchaseInvoices(businessId, user.id).filter((row) => row.document_status !== "void"); const projects = listProjectOptions(businessId, user.id); const sourceRows = getReceiptSourceLines(businessId, user.id, { orderId: query.orderId, invoiceId: query.invoiceId }); const firstSource = sourceRows[0]; const sourceLines = goodsReceiptLinesFromSource(businessId, user.id, { orderId: query.orderId, invoiceId: query.invoiceId }); const directItem = items.find((item) => item.id === query.itemId); const lines = sourceLines.length ? sourceLines : [{ itemId: directItem?.id ?? "", description: directItem?.name ?? "", quantity: "1", unitCost: minorToCurrencyInput(directItem?.purchasePriceMinor ?? 0, baseMinorUnit), projectId: "", purchaseOrderLineId: "", purchaseInvoiceLineId: "" }]; return <div className="page-container"><Link href={query.orderId ? `/b/${businessId}/purchases/orders/${query.orderId}` : query.invoiceId ? `/b/${businessId}/purchases/invoices/${query.invoiceId}` : `/b/${businessId}/purchases/goods-receipts`} className="mb-5 inline-flex items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" /> Back</Link><PageHeader title="New goods receipt" /><GoodsReceiptForm businessId={businessId} baseMinorUnit={baseMinorUnit} suppliers={suppliers.map(({ id, name }) => ({ id, name }))} locations={locations.map((row) => ({ id: row.id, code: row.code, name: row.name }))} items={items} orders={orders.map((row) => ({ id: row.id, number: row.order_number, supplierId: row.supplier_id }))} invoices={invoices.map((row) => ({ id: row.id, number: row.internal_number, supplierId: row.supplier_id }))} projects={projects} initial={{ supplierId: String(firstSource?.supplier_id ?? ""), purchaseOrderId: query.orderId ?? "", purchaseInvoiceId: query.invoiceId ?? "", date: getBusinessTodayIso(), locationId: defaultLocation?.id ?? "", reference: "", projectId: String(firstSource?.header_project_id ?? ""), notes: formDefaults.defaultNotes ?? "", lines }} /></div>; }
+import { StockDocumentForm } from "@/modules/inventory/stock-document-form";
+import { getStockDocumentFormOptions, newGoodsReceiptInput } from "@/modules/inventory/stock-document-form-data";
+
+export default async function NewGoodsReceiptPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ businessId: string }>;
+  searchParams: Promise<{ quoteId?: string; orderId?: string; invoiceId?: string; itemId?: string }>;
+}) {
+  const { businessId } = await params;
+  const { quoteId, orderId, invoiceId, itemId } = await searchParams;
+  const { user } = await requireModule(businessId, "goods-receipts");
+  return (
+    <div className="page-container">
+      <Breadcrumbs businessId={businessId} items={[{ label: "Goods receipts", href: `/b/${businessId}/purchases/goods-receipts` }, { label: "New goods receipt" }]} />
+      <PageHeader title="New goods receipt" />
+      <StockDocumentForm
+        kind="goods-receipt"
+        businessId={businessId}
+        isPrefilled={Boolean(quoteId || orderId || invoiceId || itemId)}
+        {...getStockDocumentFormOptions("goods-receipt", businessId, user.id, { quoteId, orderId, invoiceId })}
+        initial={newGoodsReceiptInput(businessId, user.id, { quoteId, orderId, invoiceId, itemId })}
+      />
+    </div>
+  );
+}

@@ -16,8 +16,12 @@ export interface LineColumnsMenuProps {
   onShowLineNumberChange: (show: boolean) => void;
   showDescription: boolean;
   onShowDescriptionChange: (show: boolean) => void;
-  showDiscounts: boolean;
-  onShowDiscountsChange: (show: boolean) => void;
+  /** Left out on documents without discounts. */
+  showDiscounts?: boolean;
+  onShowDiscountsChange?: (show: boolean) => void;
+  /** Delivery notes: prices are optional. */
+  showPrices?: boolean;
+  onShowPricesChange?: (show: boolean) => void;
   showLineProjects: boolean;
   onShowLineProjectsChange: (show: boolean) => void;
   showLineTaxCodes?: boolean;
@@ -32,6 +36,8 @@ export function LineColumnsMenu({
   onShowDescriptionChange,
   showDiscounts,
   onShowDiscountsChange,
+  showPrices,
+  onShowPricesChange,
   showLineProjects,
   onShowLineProjectsChange,
   showLineTaxCodes,
@@ -52,7 +58,8 @@ export function LineColumnsMenu({
         <div className="space-y-2 px-2 py-1.5">
           {option("Line number", showLineNumber, onShowLineNumberChange)}
           {option("Description", showDescription, onShowDescriptionChange)}
-          {option("Discount", showDiscounts, onShowDiscountsChange)}
+          {onShowPricesChange && showPrices !== undefined ? option("Prices", showPrices, onShowPricesChange) : null}
+          {onShowDiscountsChange && showDiscounts !== undefined ? option("Discount", showDiscounts, onShowDiscountsChange) : null}
           {onShowLineTaxCodesChange && showLineTaxCodes !== undefined ? option("Tax code", showLineTaxCodes, onShowLineTaxCodesChange) : null}
           {option("Project", showLineProjects, onShowLineProjectsChange)}
         </div>

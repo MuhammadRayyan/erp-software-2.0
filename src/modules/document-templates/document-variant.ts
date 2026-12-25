@@ -2,6 +2,9 @@ import type { TemplateSettings } from "./template-settings";
 import type { DocumentTemplateVariant } from "./types";
 import { canPrint } from "./document-capabilities";
 
+/** What the grand total is, where "Total" would not say it. */
+const TOTAL_LABELS: Record<string, string> = { "sales-receipt": "Total received", "supplier-payment": "Total paid", payslip: "Net pay" };
+
 /** Title, party label and which dates, TRN and tax a document type prints (browser-safe). */
 export function resolveDocumentVariant(
   documentType: string,
@@ -18,8 +21,9 @@ export function resolveDocumentVariant(
     partyLabel: settings.customPartyLabel || data.customerLabel || "PARTY",
     showDueDate,
     showBuyerTrn,
-    totalLabel: settings.customTotalLabel || (documentType === "payslip" ? "Net Pay" : "Total"),
+    totalLabel: settings.customTotalLabel || TOTAL_LABELS[documentType] || "Total",
     showTax,
     showBank: canPrint(documentType, "bankAccount"),
+    showLineDetails: canPrint(documentType, "lineDetails"),
   };
 }

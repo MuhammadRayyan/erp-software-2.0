@@ -4,8 +4,8 @@ import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { requireModule } from "@/core/permissions/require-module";
-import { DATE_PATTERN } from "@/lib/params";
-import { listDebitNotes } from "@/modules/debit-notes/debit-note-service";
+import { loadDocumentListParams } from "@/lib/list-query-params";
+import { listDocuments } from "@/modules/documents/lists/document-list-sources";
 import { DebitNoteTable } from "@/modules/debit-notes/debit-note-table";
 import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
@@ -18,14 +18,11 @@ export default async function DebitNoteListPage({
   searchParams,
 }: {
   params: Promise<{ businessId: string }>;
-  searchParams: Promise<{ from?: string; to?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { businessId } = await params;
   const { user } = await requireModule(businessId, "purchases");
-  const sp = await searchParams;
-  const from = DATE_PATTERN.test(sp.from ?? "") ? sp.from : undefined;
-  const to = DATE_PATTERN.test(sp.to ?? "") ? sp.to : undefined;
-  const debitNotes = listDebitNotes(businessId, user.id, { from, to });
+  const list = listDocuments("debit-note", businessId, user.id, await loadDocumentListParams(searchParams));
   const columnSnapshots = decodeColumnSnapshots(listPreferences(businessId, user.id));
 
   return (
@@ -40,8 +37,8 @@ export default async function DebitNoteListPage({
           </Link>
         </Button>
       </PageHeader>
-      {debitNotes.length ? (
-        <DebitNoteTable businessId={businessId} debitNotes={debitNotes} initialFrom={from} initialTo={to} serverSnapshot={columnSnapshots["debit-notes"]} />
+      {list.unfilteredTotal ? (
+        <DebitNoteTable businessId={businessId} list={list} serverSnapshot={columnSnapshots["debit-notes"]} />
       ) : (
         <EmptyState
           icon={<ReceiptText className="mx-auto mb-3 size-7 text-muted-foreground" />}

@@ -1,13 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Mail, MoreHorizontal, Plus, ShieldOff } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { ListTableCard } from "@/components/ui/data-table";
+import { SimpleList } from "@/components/simple-list";
 import { DialogContent, DialogRoot, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { FormError } from "@/components/form-error";
@@ -117,63 +117,67 @@ export function AdminsClient({ admins, currentUserId }: { admins: PlatformAdminR
     router.refresh();
   }
 
+  const columns = useMemo(() => {
+    type Cell = { row: { original: PlatformAdminRow } };
+    return [
+      {
+        accessorKey: "name",
+        header: "Name",
+        enableHiding: false,
+        cell: ({ row: { original: a } }: Cell) => (
+          <div className="py-1.5">
+            <p className="font-medium text-foreground">
+              {a.name}
+              {a.id === currentUserId && <span className="ml-2 text-xs font-normal text-muted-foreground">You</span>}
+            </p>
+            <p className="text-xs text-muted-foreground">{a.email}</p>
+          </div>
+        ),
+      },
+      { id: "status", accessorFn: (a: PlatformAdminRow) => (a.invited ? "Invited" : "Active"), header: "Status", cell: ({ row: { original: a } }: Cell) => <Badge tone={a.invited ? "info" : "success"}>{a.invited ? "Invited" : "Active"}</Badge> },
+      { accessorKey: "ownedBusinesses", header: "Own businesses", meta: { numeric: true } },
+      {
+        id: "actions",
+        header: () => <span className="sr-only">Actions</span>,
+        enableSorting: false,
+        enableHiding: false,
+        meta: { className: "w-12 text-right" },
+        cell: ({ row: { original: a } }: Cell) => a.id === currentUserId ? null : (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" className="size-8" aria-label={`Actions for ${a.name}`}>
+                <MoreHorizontal className="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-48">
+              {a.invited && (
+                <>
+                  <DropdownMenuItem onSelect={() => void resend(a)}>
+                    <Mail className="size-4" /> Resend invite
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                </>
+              )}
+              <DropdownMenuItem className="text-danger focus:text-danger" onSelect={() => setRemoving(a)}>
+                <ShieldOff className="size-4" /> Remove admin access
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ),
+      },
+    ];
+  }, [currentUserId]);
+
   return (
     <>
-      <ListTableCard>
-        <div className="overflow-x-auto">
-          <table className="data-table min-w-table-md">
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Status</th>
-                <th className="col-numeric">Own businesses</th>
-                <th className="w-12" aria-label="Actions" />
-              </tr>
-            </thead>
-            <tbody>
-              {admins.map((a) => (
-                <tr key={a.id}>
-                  <td className="py-2">
-                    <p className="font-medium text-foreground">
-                      {a.name}
-                      {a.id === currentUserId && <span className="ml-2 text-xs font-normal text-muted-foreground">You</span>}
-                    </p>
-                    <p className="text-xs text-muted-foreground">{a.email}</p>
-                  </td>
-                  <td>
-                    <Badge tone={a.invited ? "info" : "success"}>{a.invited ? "Invited" : "Active"}</Badge>
-                  </td>
-                  <td className="col-numeric">{a.ownedBusinesses}</td>
-                  <td>
-                    {a.id !== currentUserId && (
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="icon" className="size-8" aria-label={`Actions for ${a.name}`}>
-                            <MoreHorizontal className="size-4" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-48">
-                          {a.invited && (
-                            <>
-                              <DropdownMenuItem onSelect={() => resend(a)}>
-                                <Mail className="size-4" /> Resend invite
-                              </DropdownMenuItem>
-                              <DropdownMenuSeparator />
-                            </>
-                          )}
-                          <DropdownMenuItem className="text-danger focus:text-danger" onSelect={() => setRemoving(a)}>
-                            <ShieldOff className="size-4" /> Remove admin access
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </ListTableCard>
+      <SimpleList
+        storageKey="platform-admins"
+        rows={admins}
+        columns={columns}
+        noun="admins"
+        searchText={(admin) => `${admin.name} ${admin.email}`}
+        minWidth="min-w-table-md"
+      />
 
       <LinkResultDialog result={linkResult} onClose={() => setLinkResult(null)} />
       <ConfirmDialog

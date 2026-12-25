@@ -7,6 +7,7 @@ import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
 import { bankAccountInputSchema, type BankAccountInput } from "./bank-account-input";
 import { BANK_AMOUNT_SQL } from "./bank-currency";
 import { runBatch } from "@/modules/shared/batch";
+import { recordActivity } from "@/modules/activity-log/activity-log-service";
 
 export type BankAccountRow = {
   id: string;
@@ -137,6 +138,11 @@ export function setBankAccountsActive(businessId: string, userId: string, ids: r
   const now = new Date().toISOString();
   return runBatch(ids, (id) => {
     if (update.run(active ? 1 : 0, now, id).changes !== 1) throw new Error("Account not found.");
+    const accountName = (name.get(id) as { name: string }).name;
+    recordActivity(businessId, {
+      userId, action: "updated", entityType: "bank_account", entityId: id, entityNumber: accountName,
+      summary: `${active ? "Activated" : "Deactivated"} account "${accountName}"`, sqlite,
+    });
   }, (id) => (name.get(id) as { name: string } | undefined)?.name);
 }
 
@@ -233,6 +239,12 @@ export function saveBankAccount(
       data.isCashAccount ? null : data.accountNumberMasked || null, data.isCashAccount ? null : data.iban || null, data.isCashAccount ? null : data.swiftBic || null, data.currencyCode, data.ledgerAccountId,
       data.isCashAccount ? 1 : 0, data.isActive ? 1 : 0, now, now);
   }
+  recordActivity(businessId, {
+    userId, action: current ? "updated" : "created", entityType: "bank_account", entityId: id, entityNumber: data.name,
+    summary: `${current ? "Updated" : "Created"} ${data.isCashAccount ? "cash" : "bank"} account "${data.name}" (${data.currencyCode})`,
+    details: { currency: data.currencyCode, isActive: data.isActive, ...(current && current.name !== data.name ? { previousName: current.name } : {}) },
+    sqlite: context.sqlite,
+  });
   return id;
   })();
 }

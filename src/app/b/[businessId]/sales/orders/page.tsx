@@ -4,11 +4,11 @@ import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { requireModule } from "@/core/permissions/require-module";
-import { DATE_PATTERN } from "@/lib/params";
+import { loadDocumentListParams } from "@/lib/list-query-params";
 import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 import { SalesOrderTable } from "@/modules/sales-orders/sales-order-table";
-import { listSalesOrders } from "@/modules/sales-orders/sales-order-service";
+import { listDocuments } from "@/modules/documents/lists/document-list-sources";
 import { LiveRefresh } from "@/components/live-refresh";
 
 export const metadata = { title: "Sales orders" };
@@ -19,14 +19,11 @@ export default async function OrderListPage({
   searchParams,
 }: {
   params: Promise<{ businessId: string }>;
-  searchParams: Promise<{ from?: string; to?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { businessId } = await params;
   const { user } = await requireModule(businessId, "sales");
-  const sp = await searchParams;
-  const from = DATE_PATTERN.test(sp.from ?? "") ? sp.from : undefined;
-  const to = DATE_PATTERN.test(sp.to ?? "") ? sp.to : undefined;
-  const orders = listSalesOrders(businessId, user.id, { from, to });
+  const list = listDocuments("sales-order", businessId, user.id, await loadDocumentListParams(searchParams));
   const preferences = listPreferences(businessId, user.id);
   const columnSnapshots = decodeColumnSnapshots(preferences);
 
@@ -40,10 +37,10 @@ export default async function OrderListPage({
           </Link>
         </Button>
       </PageHeader>
-      {orders.length ? (
+      {list.unfilteredTotal ? (
         <SalesOrderTable
           businessId={businessId}
-          orders={orders}
+          list={list}
           serverSnapshot={columnSnapshots["sales-orders"]}
         />
       ) : (

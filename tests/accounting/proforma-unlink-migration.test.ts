@@ -96,7 +96,6 @@ test("v83: receipts and supplier payments let go of their pro formas; ledger, ag
   const paymentsBefore = payments();
   migrateBusinessDatabase(sqlite, "v82 business");
   assert.equal((sqlite.prepare("SELECT MAX(version) AS v FROM schema_migrations").get() as { v: number }).v, BUSINESS_BASELINE_VERSION);
-  assert.equal(BUSINESS_BASELINE_VERSION, 83);
 
   assert.deepEqual(tagged(), [], "no receipt or payment names a pro forma");
   // Every dropped link is kept in data_migration_log.

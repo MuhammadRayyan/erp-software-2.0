@@ -1,15 +1,21 @@
 "use client";
 
 import Link from "@/components/ui/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import { Check } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
-import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { cn } from "@/lib/cn";
+import { fixHref } from "@/modules/einvoicing/ui/fix-href";
 import { FormError } from "@/components/form-error";
+import type { EInvoiceDisplayStatus } from "@/modules/einvoicing/domain/status";
+import { EINVOICE_STATUS_LABEL } from "@/modules/einvoicing/ui/status";
 import { SaveBar } from "@/components/ui/save-bar";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { PAYMENT_MEANS_CODES } from "@/modules/einvoicing/domain/codelists";
@@ -25,27 +31,49 @@ type Values = {
   enabled: boolean;
   aspEnvironment: "disabled" | "mock";
   submissionMode: "manual" | "auto_on_post";
+  startDate: string;
   mockScenario: string;
   legalRegistrationType: string;
   legalRegistrationAuthority: string;
   defaultPaymentMeansCode: string;
   defaultPaymentBankAccountId: string;
   endpointIdentifier: string;
+  sellerTin: string;
 };
 
 const SELLER_TYPES = LEGAL_REGISTRATION_TYPES.filter((type) => (type.parties as readonly string[]).includes("seller"));
 
-const ENVIRONMENT_OPTIONS = [
-  { value: "mock", label: "Mock provider (testing, nothing leaves the server)" },
-  { value: "sandbox", label: "Provider sandbox — available with a real provider (phase 2)", disabled: true },
-  { value: "production", label: "Production — available with a real provider (phase 2)", disabled: true },
-];
-const SUBMISSION_OPTIONS = [
-  { value: "manual", label: "Manual — submit from the document or the register" },
-  { value: "auto_on_post", label: "Automatic — queue as soon as a posted document is ready" },
-];
+const SENDING_OPTIONS = [
+  { value: "auto_on_post", label: "Send when I post" },
+  { value: "manual", label: "I’ll press Send" },
+] as const;
 const REGISTRATION_TYPE_OPTIONS = [{ value: "", label: "Choose…" }, ...SELLER_TYPES.map((type) => ({ value: type.code, label: type.name }))];
 const PAYMENT_MEANS_OPTIONS = [{ value: "", label: "None" }, ...PAYMENT_MEANS_CODES.map((means) => ({ value: means.code, label: means.name }))];
+
+/** Something missing, with the page that fixes it. */
+function Missing({ message, href }: { message: string; href?: string }) {
+  return (
+    <li className="flex items-center justify-between gap-3 px-3 py-2">
+      <span className="text-warning">{message}</span>
+      {href && <Button asChild size="sm" variant="secondary"><Link href={href}>Fix</Link></Button>}
+    </li>
+  );
+}
+
+/** One numbered step of the setup, ticked once nothing in it is missing. */
+function Step({ number, title, done, children }: { number: number; title: string; done: boolean; children: ReactNode }) {
+  return (
+    <section className="space-y-4 rounded-lg border border-border bg-surface-raised p-4">
+      <h2 className="flex items-center gap-2.5 text-sm font-semibold">
+        <span className={cn("grid size-6 place-items-center rounded-full text-xs", done ? "bg-success/15 text-success" : "bg-surface-muted text-muted-foreground")}>
+          {done ? <Check className="size-3.5" aria-label="Done" /> : number}
+        </span>
+        {title}
+      </h2>
+      {children}
+    </section>
+  );
+}
 
 export function EInvoiceSettingsForm({
   businessId, canConfigure, initial, seller, vatRegistered, sellerIssues, validatorInstalled, counts, bankAccounts, mockScenarios,
@@ -83,66 +111,40 @@ export function EInvoiceSettingsForm({
   }
 
   const fieldError = (key: keyof Values) => fieldErrors[key]?.[0] ? <p className="text-xs text-danger">{fieldErrors[key][0]}</p> : null;
-  const sellerReady = sellerIssues.length === 0;
+  const paymentReady = Boolean(values.defaultPaymentMeansCode) && (values.defaultPaymentMeansCode !== "30" || Boolean(bankAccounts.find((bank) => bank.id === values.defaultPaymentBankAccountId)?.iban));
+  const detailsReady = sellerIssues.length === 0 && paymentReady;
+  // Issues fixed on this page point at their own field; the others link to the page that owns the fact.
+  const ownField: Partial<Record<string, string>> = { SELLER_TIN: "einv-tin", SELLER_REGISTRATION_TYPE: "einv-reg-type", SELLER_REGISTRATION_AUTHORITY: "einv-reg-authority", SELLER_PASSPORT_COUNTRY: "einv-reg-authority" };
 
   return (
     <div className="max-w-4xl space-y-6">
       {!canConfigure && <Callout tone="info">You can view these settings. Changing them needs the e-invoicing “Configure” permission.</Callout>}
 
-      <section className="rounded-lg border border-border bg-surface-raised p-4 space-y-4">
-        <h2 className="text-sm font-semibold">Provider</h2>
-        <CheckboxField
-          disabled={!canConfigure}
-          checked={values.enabled}
-          onCheckedChange={(checked) => setValues((current) => ({ ...current, enabled: Boolean(checked), aspEnvironment: checked ? (current.aspEnvironment === "disabled" ? "mock" : current.aspEnvironment) : current.aspEnvironment }))}
-          label="Enable e-invoicing"
-          description="Posted sales invoices and credit notes can be sent as e-invoices."
-        />
-        <div className="grid gap-4 md:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label htmlFor="einv-environment">Environment</Label>
-            <Select id="einv-environment" ariaLabel="Environment" disabled={!canConfigure || !values.enabled} value={values.aspEnvironment} onValueChange={(value) => set("aspEnvironment", value as Values["aspEnvironment"])} options={ENVIRONMENT_OPTIONS} />
-            {fieldError("aspEnvironment")}
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="einv-mode">Submission</Label>
-            <Select id="einv-mode" ariaLabel="Submission" disabled={!canConfigure} value={values.submissionMode} onValueChange={(value) => set("submissionMode", value as Values["submissionMode"])} options={SUBMISSION_OPTIONS} />
-          </div>
-          {values.enabled && values.aspEnvironment === "mock" && (
-            <div className="space-y-1.5 md:col-span-2">
-              <Label htmlFor="einv-scenario">Mock outcome</Label>
-              <Select id="einv-scenario" ariaLabel="Mock outcome" disabled={!canConfigure} value={values.mockScenario} onValueChange={(value) => set("mockScenario", value)} options={mockScenarios.map((entry) => ({ value: entry.value, label: entry.label }))} />
-              {scenario && <p className="text-xs text-muted-foreground">{scenario.description} Applies to documents submitted from now on.</p>}
-            </div>
-          )}
-        </div>
-        {leavingTest && <Callout tone="warning">Leaving the mock environment resets its test e-invoices to ready (the attempt log is kept).</Callout>}
-        <p className="text-xs text-muted-foreground">
-          Official validator: {validatorInstalled ? <Badge tone="success">installed (PINT AE {CURRENT_PINT_AE_VERSION})</Badge> : <Badge tone="warning">not installed — e-invoices can’t be checked or sent</Badge>}
-        </p>
-      </section>
-
-      <section className="rounded-lg border border-border bg-surface-raised p-4 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold">Your business on e-invoices</h2>
-          <Badge tone={sellerReady && vatRegistered ? "success" : "warning"}>{sellerReady && vatRegistered ? "Ready" : "Needs attention"}</Badge>
-        </div>
+      <Step number={1} title="Your details" done={detailsReady}>
         <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
           <div><dt className="text-xs text-muted-foreground">Legal name</dt><dd>{seller.legalName || "—"}</dd></div>
-          <div><dt className="text-xs text-muted-foreground">TRN · electronic address</dt><dd className="tabular">{seller.trn || "—"}{seller.endpoint ? ` · ${seller.endpoint.scheme}:${seller.endpoint.id}` : ""}</dd></div>
-          <div><dt className="text-xs text-muted-foreground">Address</dt><dd>{[seller.address.line1, seller.address.city, seller.address.subdivision, seller.address.countryCode].filter(Boolean).join(", ") || "—"}</dd></div>
+          {vatRegistered
+            ? <div><dt className="text-xs text-muted-foreground">TRN</dt><dd className="tabular">{seller.trn || "—"}</dd></div>
+            : <div><dt className="text-xs text-muted-foreground">VAT</dt><dd>Not registered</dd></div>}
+          <div><dt className="text-xs text-muted-foreground">Address</dt><dd>{[seller.address.line1, seller.address.city, seller.address.countryCode].filter(Boolean).join(", ") || "—"}</dd></div>
           <div><dt className="text-xs text-muted-foreground">Registration number</dt><dd>{seller.legalRegistration?.id ?? "—"}</dd></div>
         </dl>
-        <p className="text-xs text-muted-foreground">
-          Edit these in <Link className="text-primary hover:underline" href={`/b/${businessId}/settings/business-profile`}>Business profile</Link> and <Link className="text-primary hover:underline" href={`/b/${businessId}/settings/tax`}>VAT settings</Link>.
-        </p>
-        {!vatRegistered && <p className="text-sm text-warning">The business is not marked as VAT registered: its documents are not e-invoiced yet.</p>}
         {sellerIssues.length > 0 && (
-          <ul className="space-y-1 text-sm">
-            {sellerIssues.map((issue) => <li key={issue.ruleId} className="flex gap-2"><span className="text-warning" aria-hidden>●</span>{issue.message}</li>)}
+          <ul className="divide-y divide-border rounded-md border border-border text-sm">
+            {sellerIssues.map((issue) => <Missing key={issue.ruleId} message={issue.message} href={issue.fix.target === "einvoice-settings" ? (ownField[issue.ruleId] ? `#${ownField[issue.ruleId]}` : undefined) : fixHref(businessId, issue.fix, "")} />)}
           </ul>
         )}
         <div className="grid gap-4 md:grid-cols-2">
+          {!vatRegistered && (
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-1.5">
+                <Label htmlFor="einv-tin">TIN</Label>
+                <InfoTip label="About the TIN">Your 10-digit Tax Identification Number from the FTA (EmaraTax). A business registered for another tax has one already: the first 10 digits of that TRN. Otherwise generate one in EmaraTax.</InfoTip>
+              </div>
+              <Input id="einv-tin" inputMode="numeric" disabled={!canConfigure} maxLength={20} value={values.sellerTin} onChange={(event) => set("sellerTin", event.target.value)} />
+              {fieldError("sellerTin")}
+            </div>
+          )}
           <div className="space-y-1.5">
             <Label htmlFor="einv-reg-type">Registration type</Label>
             <Select id="einv-reg-type" ariaLabel="Registration type" disabled={!canConfigure} value={values.legalRegistrationType} onValueChange={(value) => set("legalRegistrationType", value)} options={REGISTRATION_TYPE_OPTIONS} />
@@ -152,37 +154,76 @@ export function EInvoiceSettingsForm({
             <Input id="einv-reg-authority" disabled={!canConfigure} maxLength={120} value={values.legalRegistrationAuthority} onChange={(event) => set("legalRegistrationAuthority", event.target.value)} />
           </div>
           <div className="space-y-1.5">
-            <div className="flex items-center gap-1.5">
-              <Label htmlFor="einv-endpoint">Electronic address override</Label>
-              <InfoTip label="About the electronic address">Leave it empty: your e-invoicing address is the first 10 digits of your TRN. Only VAT groups need a different one.</InfoTip>
-            </div>
-            <Input id="einv-endpoint" disabled={!canConfigure} maxLength={20} placeholder="Derived from the TRN" value={values.endpointIdentifier} onChange={(event) => set("endpointIdentifier", event.target.value)} />
-            {fieldError("endpointIdentifier")}
-          </div>
-        </div>
-      </section>
-
-      <section className="rounded-lg border border-border bg-surface-raised p-4 space-y-4">
-        <h2 className="text-sm font-semibold">Defaults for new invoices</h2>
-        <div className="grid gap-4 md:grid-cols-2">
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-1.5">
-              <Label htmlFor="einv-payment">Payment method</Label>
-              <InfoTip label="About payment method">Used when an invoice doesn&apos;t name its own payment method.</InfoTip>
-            </div>
+            <Label htmlFor="einv-payment">Payment method</Label>
             <Select id="einv-payment" ariaLabel="Payment method" disabled={!canConfigure} value={values.defaultPaymentMeansCode} onValueChange={(value) => set("defaultPaymentMeansCode", value)} options={PAYMENT_MEANS_OPTIONS} />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="einv-bank">Pay into</Label>
             <Select searchable id="einv-bank" ariaLabel="Pay into" disabled={!canConfigure} value={values.defaultPaymentBankAccountId} onValueChange={(value) => set("defaultPaymentBankAccountId", value)} options={[{ value: "", label: "None" }, ...bankAccounts.map((bank) => ({ value: bank.id, label: `${bank.name}${bank.iban ? ` · ${bank.iban}` : " · no IBAN"}` }))]} />
-            {values.defaultPaymentMeansCode === "30" && !bankAccounts.find((bank) => bank.id === values.defaultPaymentBankAccountId)?.iban && <p className="text-xs text-warning">Credit transfer needs a bank account with an IBAN.</p>}
+            {!paymentReady && values.defaultPaymentMeansCode === "30" && <p className="text-xs text-warning">Credit transfer needs a bank account with an IBAN.</p>}
           </div>
         </div>
-      </section>
+      </Step>
+
+      <Step number={2} title="Connect" done={values.enabled && values.aspEnvironment === "mock"}>
+        <CheckboxField
+          disabled={!canConfigure}
+          checked={values.enabled}
+          onCheckedChange={(checked) => setValues((current) => ({ ...current, enabled: Boolean(checked), aspEnvironment: checked ? "mock" : current.aspEnvironment }))}
+          label="Turn on e-invoicing in practice mode"
+          description="E-invoices are made and checked. Nothing reaches your customers or the FTA until a provider is connected."
+        />
+        {fieldError("aspEnvironment")}
+        {!validatorInstalled && <Callout tone="warning">The official checker is not installed on this server, so e-invoices can’t be checked or sent.</Callout>}
+        {leavingTest && <Callout tone="warning">Practice e-invoices go back to “{EINVOICE_STATUS_LABEL.Ready}”.</Callout>}
+      </Step>
+
+      <Step number={3} title="Start" done={values.enabled && Boolean(values.startDate)}>
+        <div className="grid gap-4 md:grid-cols-2">
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-1.5">
+              <Label htmlFor="einv-start">Start date</Label>
+              <InfoTip label="About the start date">Invoices dated before it need no e-invoice. Earlier posted ones from this date on are listed for you to send; they are never sent by themselves.</InfoTip>
+            </div>
+            <Input id="einv-start" type="date" disabled={!canConfigure} value={values.startDate} onChange={(event) => set("startDate", event.target.value)} />
+            {fieldError("startDate")}
+          </div>
+          <div className="space-y-1.5">
+            <Label>Sending</Label>
+            <div className={canConfigure ? undefined : "pointer-events-none opacity-60"}>
+              <SegmentedControl ariaLabel="Sending" size="md" value={values.submissionMode} onValueChange={(value) => canConfigure && set("submissionMode", value)} options={SENDING_OPTIONS} />
+            </div>
+          </div>
+        </div>
+      </Step>
+
+      <details className="group rounded-lg border border-border bg-surface-raised p-4" open={(vatRegistered && Boolean(fieldErrors.endpointIdentifier)) || undefined}>
+        <summary className="cursor-pointer text-sm font-semibold select-none">Advanced</summary>
+        <div className="mt-4 grid gap-4 md:grid-cols-2">
+          {vatRegistered && (
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-1.5">
+                <Label htmlFor="einv-endpoint">Electronic address</Label>
+                <InfoTip label="About the electronic address">Leave it empty: your e-invoicing address is the first 10 digits of your TRN{seller.endpoint ? ` (${seller.endpoint.id})` : ""}. Only VAT groups need a different one.</InfoTip>
+              </div>
+              <Input id="einv-endpoint" disabled={!canConfigure} maxLength={20} value={values.endpointIdentifier} onChange={(event) => set("endpointIdentifier", event.target.value)} />
+              {fieldError("endpointIdentifier")}
+            </div>
+          )}
+          {values.enabled && values.aspEnvironment === "mock" && (
+            <div className="space-y-1.5">
+              <Label htmlFor="einv-scenario">Practice result</Label>
+              <Select id="einv-scenario" ariaLabel="Practice result" disabled={!canConfigure} value={values.mockScenario} onValueChange={(value) => set("mockScenario", value)} options={mockScenarios.map((entry) => ({ value: entry.value, label: entry.label }))} />
+              {scenario && <p className="text-xs text-muted-foreground">{scenario.description}</p>}
+            </div>
+          )}
+        </div>
+        <p className="mt-4 text-xs text-muted-foreground">Format: PINT AE {CURRENT_PINT_AE_VERSION}</p>
+      </details>
 
       {Object.keys(counts).length > 0 && (
         <p className="text-sm text-muted-foreground">
-          {Object.entries(counts).map(([status, count]) => `${count} ${status}`).join(" · ")} — <Link className="text-primary hover:underline" href={`/b/${businessId}/einvoicing`}>open the e-invoice register</Link>
+          {Object.entries(counts).map(([status, count]) => `${count} ${EINVOICE_STATUS_LABEL[status as EInvoiceDisplayStatus].toLowerCase()}`).join(" · ")} — <Link className="text-primary hover:underline" href={`/b/${businessId}/einvoicing`}>open the e-invoice register</Link>
         </p>
       )}
 

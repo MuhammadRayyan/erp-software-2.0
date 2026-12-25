@@ -367,7 +367,7 @@ export function createPdc(businessId: string, userId: string, rawInput: PdcInput
         input.chequeType,
         input.direction,
         input.chequeNumber,
-        input.chequeBankName || null,
+        input.direction === "receivable" ? input.chequeBankName || null : null,
         input.issueDate,
         input.maturityDate,
         input.direction === "receivable" ? input.customerId || null : null,
@@ -693,8 +693,8 @@ export function cancelPdc(businessId: string, userId: string, pdcId: string): vo
  */
 function loadEditableCheque(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], pdcId: string) {
   const pdc = sqlite
-    .prepare("SELECT id, pdc_number, status FROM post_dated_cheques WHERE id = ?")
-    .get(pdcId) as { id: string; pdc_number: string; status: PdcStatus } | undefined;
+    .prepare("SELECT id, pdc_number, status, direction, cheque_bank_name FROM post_dated_cheques WHERE id = ?")
+    .get(pdcId) as { id: string; pdc_number: string; status: PdcStatus; direction: PdcDirection; cheque_bank_name: string | null } | undefined;
   if (!pdc) throw new Error("Cheque not found.");
   if (pdc.status !== "held") throw new Error(`Only held cheques can be changed (current status: ${pdc.status}).`);
   if (hasLegacyPdcJournal(sqlite, pdcId)) throw new Error("This cheque was posted to the ledger when received; cancel it instead.");
@@ -710,11 +710,12 @@ export function updatePdc(businessId: string, userId: string, pdcId: string, raw
 
   sqlite.transaction(() => {
     const pdc = loadEditableCheque(sqlite, pdcId);
+    if (input.direction !== pdc.direction) throw new Error(`This cheque was ${pdc.direction === "receivable" ? "received" : "issued"}, which cannot be changed. Delete it and register a new one.`);
     const { bankAccount, amountMinor, linkedInvoiceId } = resolveChequeInput(sqlite, input);
     sqlite
       .prepare(`
         UPDATE post_dated_cheques SET
-          cheque_type = ?, direction = ?, cheque_number = ?, cheque_bank_name = ?,
+          cheque_type = ?, cheque_number = ?, cheque_bank_name = ?,
           issue_date = ?, maturity_date = ?, customer_id = ?, supplier_id = ?,
           sales_invoice_id = ?, purchase_invoice_id = ?, bank_account_id = ?,
           currency_code = ?, amount_minor = ?, notes = ?, updated_at = ?
@@ -722,9 +723,9 @@ export function updatePdc(businessId: string, userId: string, pdcId: string, raw
       `)
       .run(
         input.chequeType,
-        input.direction,
         input.chequeNumber,
-        input.chequeBankName || null,
+        // Not asked for on issued cheques: one registered with a bank name before keeps it.
+        input.direction === "receivable" ? input.chequeBankName || null : pdc.cheque_bank_name,
         input.issueDate,
         input.maturityDate,
         input.direction === "receivable" ? input.customerId || null : null,
@@ -795,6 +796,7 @@ function settleClearedPdc(
   const config = isReceivable ? receiptConfig : supplierPaymentConfig;
   const partyId = isReceivable ? pdc.customer_id : pdc.supplier_id;
   if (!partyId) throw new Error(`Select the ${isReceivable ? "customer" : "supplier"} before clearing this cheque.`);
+  const partyName = (sqlite.prepare(`SELECT name FROM ${isReceivable ? "customers" : "suppliers"} WHERE id = ?`).get(partyId) as { name: string } | undefined)?.name ?? "";
   const minorUnit = (sqlite.prepare("SELECT minor_unit FROM currencies WHERE code = ?").get(pdc.currency_code) as { minor_unit: number } | undefined)?.minor_unit ?? 2;
 
   const allocations: { invoiceId: string; amount: string }[] = [];
@@ -818,7 +820,7 @@ function settleClearedPdc(
     currencyCode: pdc.currency_code,
     allocations,
     reference: `${pdc.pdc_number} / Cheque ${pdc.cheque_number}`,
-    description: `Cleared cheque ${pdc.pdc_number}`,
+    description: `Cheque ${pdc.cheque_number} ${isReceivable ? "from" : "to"} ${partyName}`,
   }, userId, {
     // The receipt / payment is a document of its own: a trial account's cap on
     // receipts and supplier payments applies to it as to one entered by hand.

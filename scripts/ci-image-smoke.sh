@@ -33,8 +33,10 @@ fi
 docker volume create "$volume" >/dev/null
 docker run --rm --env-file "$runtime" -v "$volume:/app/data" --entrypoint node "$image" tools/ops.cjs migrate
 docker run --rm --init --env-file "$runtime" -e ERP_CI_FIXTURE=1 -v "$volume:/app/data" \
-  -v "$PWD/scripts/ci-create-tenant.cjs:/app/ci-fixture.cjs:ro" --entrypoint node "$image" ci-fixture.cjs
-docker run --rm --env-file "$runtime" -v "$volume:/app/data" --entrypoint node "$image" tools/ops.cjs migrate
+  -v "$PWD/scripts/ci-create-tenant.cjs:/app/ci-fixture.cjs:ro" -v "$PWD/src/core/db/business-baseline.generated.ts:/app/ci-baseline.ts:ro" \
+  --entrypoint node "$image" ci-fixture.cjs
+# The fixture business must be open and migrated, not closed as damaged.
+docker run --rm --env-file "$runtime" -v "$volume:/app/data" --entrypoint node "$image" tools/ops.cjs migrate | tee /dev/stderr | grep '"businesses":\[{' > /dev/null
 status=0
 docker run --rm --init --env-file "$runtime" -e ERP_CI_FIXTURE=1 -v "$volume:/app/data" \
   -v "$PWD/scripts/ci-create-tenant.cjs:/app/ci-fixture.cjs:ro" --entrypoint node "$image" ci-fixture.cjs hot-wal || status=$?

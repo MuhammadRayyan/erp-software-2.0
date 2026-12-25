@@ -1,3 +1,4 @@
+import { ReportExportButtons } from "@/components/reports/report-export-buttons";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
@@ -54,6 +55,7 @@ export default async function GeneralLedgerPage({
           activeViewId={filters.viewId}
           basePath={`/b/${businessId}/reports/general-ledger`}
         />
+        <ReportExportButtons businessId={businessId} report="general-ledger" />
       </PageHeader>
       <form className="mb-3 flex flex-wrap items-end gap-3">
         <Label className="space-y-1 text-xs font-normal text-muted-foreground">

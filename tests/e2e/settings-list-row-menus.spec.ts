@@ -68,7 +68,7 @@ test.describe("Settings lists: row click and row menu", () => {
     menu = await openRowMenu(page, name);
     await expect(menu.getByRole("menuitem", { name: "Deactivate", exact: true })).toHaveCount(0);
     await menu.getByRole("menuitem", { name: "Activate", exact: true }).click();
-    await expect(page.getByText("Activated 1 tax code")).toBeVisible();
+    await expect(page.getByText("Activated 1 tax code", { exact: true })).toBeVisible();
     await expect(row.getByText("Inactive", { exact: true })).toHaveCount(0);
   });
 

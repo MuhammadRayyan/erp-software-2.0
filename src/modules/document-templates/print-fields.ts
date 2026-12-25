@@ -47,9 +47,17 @@ export type PrintField = {
   label: string;
   /** Its name on purchase documents, where it is called something else (the tax date). */
   purchaseLabel?: string;
+  /** Its name on single document types, where it is something else (the second date line of a receipt is its account). */
+  typeLabels?: Readonly<Record<string, string>>;
   group: PrintGroup;
   /** Document types that can print it; absent = all. */
   types?: readonly string[];
+  /**
+   * Document types it is off on whatever the page shows (a delivery note's
+   * amounts, a statement's signature), until the template turns it on for that type (typeFields) or
+   * the document does: see applyTypeFields.
+   */
+  offByDefault?: readonly string[];
   /** Its value on a new template (the starting designs show it so). */
   default: boolean;
   /** The registry version that added it. */
@@ -76,6 +84,10 @@ export const PRINT_GROUP_LABELS: Record<PrintGroup, string> = {
 const only = (capability: DocumentCapability): readonly string[] => typesThatPrint(capability);
 
 const prop = (blocks: readonly string[], name: string): PrintTarget => ({ kind: "prop", blocks, prop: name });
+/** Stock documents say what moved, not what it is worth. */
+const STOCK_DOCUMENTS = ["delivery-note", "goods-receipt"] as const;
+/** Statements of account go out unsigned and without the aging. */
+const STATEMENTS = ["customer-statement", "supplier-statement"] as const;
 /** Your details box first: where a template has one beside the customer, it is where your details print. */
 const COMPANY = ["CompanyBox", "CompanyDetails"];
 
@@ -90,45 +102,47 @@ export const PRINT_FIELDS: readonly PrintField[] = [
   { key: "company.trn", label: "Your TRN", group: "header", default: true, since: 1, targets: [prop(COMPANY, "showTrn"), prop(["DocumentDetails"], "showSellerTrn")], panel: "HeaderPart" },
   { key: "header.title", label: "Title", group: "header", default: true, since: 1, targets: [{ kind: "block", block: "DocumentTitle", home: { part: "HeaderPart", zone: "center", slug: "title" } }] },
   // Number and dates
-  { key: "details.number", label: "Number", group: "details", default: true, since: 1, targets: [prop(["DocumentDetails"], "showNumber")], panel: "HeaderPart" },
+  { key: "details.number", label: "Number", group: "details", types: only("document"), default: true, since: 1, targets: [prop(["DocumentDetails"], "showNumber")], panel: "HeaderPart" },
   { key: "details.date", label: "Date", group: "details", default: true, since: 1, targets: [prop(["DocumentDetails"], "showDate")], panel: "HeaderPart" },
   { key: "details.supply-date", label: "Date of supply", purchaseLabel: "Tax date", group: "details", types: only("supplyDate"), default: true, since: 1, targets: [prop(["DocumentDetails"], "showSupplyDate")], panel: "HeaderPart" },
   // Asked for by the owner: printed on templates saved before it too (an exception to new fields being off there).
   { key: "details.supply-emirate", label: "Place of supply", group: "details", types: only("supplyEmirate"), default: true, since: 2, existing: true, targets: [prop(["DocumentDetails"], "showSupplyEmirate")], panel: "HeaderPart" },
-  { key: "details.due", label: "Due or valid until", group: "details", types: only("secondDate"), default: true, since: 1, targets: [prop(["DocumentDetails"], "showDue")], panel: "HeaderPart" },
+  { key: "details.due", label: "Due or valid until", typeLabels: { "sales-receipt": "Account", "supplier-payment": "Account", payslip: "Pay period" }, group: "details", types: only("secondDate"), default: true, since: 1, targets: [prop(["DocumentDetails"], "showDue")], panel: "HeaderPart" },
   { key: "details.revised", label: "Revised date", group: "details", types: only("revisions"), default: true, since: 1, targets: [prop(["DocumentDetails"], "showRevised")], panel: "HeaderPart" },
-  { key: "details.references", label: "References", group: "details", default: true, since: 1, targets: [prop(["DocumentDetails"], "showReferences")], panel: "HeaderPart" },
+  { key: "details.references", label: "References", typeLabels: { "customer-statement": "Period and total due", "supplier-statement": "Period and total due" }, group: "details", default: true, since: 1, targets: [prop(["DocumentDetails"], "showReferences")], panel: "HeaderPart" },
   // Customer
   { key: "party.address", label: "Customer address", group: "customer", default: true, since: 1, targets: [prop(["Party"], "showAddress")], panel: "PartiesPart" },
   { key: "party.email", label: "Customer email", group: "customer", default: true, since: 1, targets: [prop(["Party"], "showEmail")], panel: "PartiesPart" },
   { key: "party.phone", label: "Customer phone", group: "customer", default: true, since: 1, targets: [prop(["Party"], "showPhone")], panel: "PartiesPart" },
   { key: "party.trn", label: "Customer TRN", group: "customer", types: only("buyerTrn"), default: true, since: 1, targets: [prop(["Party"], "showTrn")], panel: "PartiesPart" },
-  { key: "party.custom-fields", label: "Custom fields", group: "customer", default: true, since: 1, targets: [{ kind: "block", block: "CustomFields", home: { part: "PartiesPart", zone: "right", slug: "fields" } }], panel: "PartiesPart" },
-  { key: "party.subject", label: "Subject", group: "customer", default: true, since: 1, targets: [{ kind: "part", part: "SubjectPart" }] },
+  { key: "party.custom-fields", label: "Custom fields", group: "customer", types: only("content"), default: true, since: 1, targets: [{ kind: "block", block: "CustomFields", home: { part: "PartiesPart", zone: "right", slug: "fields" } }], panel: "PartiesPart" },
+  { key: "party.subject", label: "Subject", group: "customer", types: only("content"), default: true, since: 1, targets: [{ kind: "part", part: "SubjectPart" }] },
   // Lines (quantity, unit price and amount can be hidden for a lump-sum quote)
-  { key: "lines.number", label: "Line numbers", group: "lines", default: true, since: 1, targets: [prop(["LineItems"], "numbered")], panel: "LinesPart" },
-  { key: "lines.quantity", label: "Quantity column", group: "lines", default: true, since: 1, targets: [prop(["LineItems"], "showQuantity")], panel: "LinesPart" },
-  { key: "lines.unit", label: "Unit column", group: "lines", default: true, since: 1, targets: [prop(["LineItems"], "showUnit")], panel: "LinesPart" },
-  { key: "lines.unit-price", label: "Unit price column", group: "lines", default: true, since: 1, targets: [prop(["LineItems"], "showUnitPrice")], panel: "LinesPart" },
+  { key: "lines.number", label: "Line numbers", group: "lines", types: only("document"), default: true, since: 1, targets: [prop(["LineItems"], "numbered")], panel: "LinesPart" },
+  { key: "lines.quantity", label: "Quantity column", group: "lines", types: only("lineDetails"), default: true, since: 1, targets: [prop(["LineItems"], "showQuantity")], panel: "LinesPart" },
+  { key: "lines.unit", label: "Unit column", group: "lines", types: only("lineDetails"), default: true, since: 1, targets: [prop(["LineItems"], "showUnit")], panel: "LinesPart" },
+  { key: "lines.unit-price", label: "Unit price column", group: "lines", types: only("lineDetails"), offByDefault: STOCK_DOCUMENTS, default: true, since: 1, targets: [prop(["LineItems"], "showUnitPrice")], panel: "LinesPart" },
   { key: "lines.discount", label: "Discount column", group: "lines", types: only("discount"), default: true, since: 1, targets: [prop(["LineItems"], "showDiscount")], panel: "LinesPart" },
   { key: "lines.vat", label: "VAT column", group: "lines", types: only("tax"), default: true, since: 1, targets: [prop(["LineItems"], "showTax")], panel: "LinesPart" },
-  { key: "lines.project", label: "Project column", group: "lines", default: false, since: 1, targets: [prop(["LineItems"], "showProject")], panel: "LinesPart" },
-  { key: "lines.amount", label: "Amount column", group: "lines", default: true, since: 1, targets: [prop(["LineItems"], "showAmount")], panel: "LinesPart" },
-  { key: "lines.notes", label: "Line notes", group: "lines", default: true, since: 1, targets: [prop(["LineItems"], "showLineNotes")], panel: "LinesPart" },
-  { key: "lines.custom-fields", label: "Line custom fields", group: "lines", default: true, since: 1, targets: [prop(["LineItems"], "showLineCustomFields")], panel: "LinesPart" },
+  { key: "lines.project", label: "Project column", group: "lines", types: only("lineDetails"), default: false, since: 1, targets: [prop(["LineItems"], "showProject")], panel: "LinesPart" },
+  { key: "lines.amount", label: "Amount column", group: "lines", types: only("document"), offByDefault: STOCK_DOCUMENTS, default: true, since: 1, targets: [prop(["LineItems"], "showAmount")], panel: "LinesPart" },
+  { key: "lines.notes", label: "Line notes", group: "lines", types: only("lineNotes"), default: true, since: 1, targets: [prop(["LineItems"], "showLineNotes")], panel: "LinesPart" },
+  { key: "lines.custom-fields", label: "Line custom fields", group: "lines", types: only("lineDetails"), default: true, since: 1, targets: [prop(["LineItems"], "showLineCustomFields")], panel: "LinesPart" },
+  { key: "statement.reference", label: "Reference column", group: "lines", types: only("statement"), default: true, since: 1, targets: [prop(["LineItems"], "showReference")], panel: "LinesPart" },
+  { key: "statement.aging", label: "Aging", group: "lines", types: only("statement"), offByDefault: STATEMENTS, default: true, since: 1, targets: [prop(["LineItems"], "showAging")], panel: "LinesPart" },
   // Totals
-  { key: "totals.totals", label: "Totals", group: "totals", default: true, since: 1, targets: [{ kind: "part", part: "TotalsPart" }] },
+  { key: "totals.totals", label: "Totals", group: "totals", types: only("document"), offByDefault: STOCK_DOCUMENTS, default: true, since: 1, targets: [{ kind: "part", part: "TotalsPart" }] },
   { key: "totals.words", label: "Amount in words", group: "totals", types: only("amountInWords"), default: true, since: 1, targets: [prop(["Totals"], "showInWords")], panel: "TotalsPart" },
   { key: "totals.foreign", label: "Exchange rate and AED amounts", group: "totals", types: only("foreign"), default: true, since: 1, targets: [prop(["Totals"], "showForeign")], panel: "TotalsPart" },
   { key: "totals.reverse-charge", label: "Reverse charge statement", group: "totals", types: only("reverseCharge"), default: true, since: 1, targets: [prop(["Totals"], "showReverseCharge")], panel: "TotalsPart" },
   // Body
-  { key: "body.sections-above", label: "Sections above the lines", group: "body", default: true, since: 1, targets: [{ kind: "part", part: "SectionsPart", placement: "above" }] },
-  { key: "body.sections-below", label: "Sections below the lines", group: "body", default: true, since: 1, targets: [{ kind: "part", part: "SectionsPart", placement: "below" }] },
+  { key: "body.sections-above", label: "Sections above the lines", group: "body", types: only("content"), default: true, since: 1, targets: [{ kind: "part", part: "SectionsPart", placement: "above" }] },
+  { key: "body.sections-below", label: "Sections below the lines", group: "body", types: only("content"), default: true, since: 1, targets: [{ kind: "part", part: "SectionsPart", placement: "below" }] },
   { key: "body.bank", label: "Bank details", group: "body", types: only("bankAccount"), default: false, since: 1, targets: [{ kind: "part", part: "BankPart" }] },
-  { key: "body.notes", label: "Notes", group: "body", default: true, since: 1, targets: [{ kind: "part", part: "NotesPart" }] },
-  { key: "body.terms", label: "Terms and conditions", group: "body", default: true, since: 1, targets: [{ kind: "part", part: "TermsPart" }] },
+  { key: "body.notes", label: "Notes", group: "body", types: only("document"), default: true, since: 1, targets: [{ kind: "part", part: "NotesPart" }] },
+  { key: "body.terms", label: "Terms and conditions", group: "body", types: only("content"), default: true, since: 1, targets: [{ kind: "part", part: "TermsPart" }] },
   // Footer
-  { key: "footer.signature", label: "Signature", group: "footer", default: true, since: 1, targets: [{ kind: "block", block: "Signature", home: { part: "FooterPart", zone: "right", slug: "signature" } }] },
+  { key: "footer.signature", label: "Signature", group: "footer", offByDefault: STATEMENTS, default: true, since: 1, targets: [{ kind: "block", block: "Signature", home: { part: "FooterPart", zone: "right", slug: "signature" } }] },
   { key: "footer.signature-image", label: "Signature image", group: "footer", default: true, since: 1, targets: [prop(["Signature"], "showImage")], panel: "FooterPart" },
   // Page
   { key: "page.numbers", label: "Page numbers", group: "page", default: false, since: 1, targets: [{ kind: "setting", key: "showPageNumbers" }], panel: "page" },
@@ -227,17 +241,20 @@ export const PART_BLOCK: Partial<Record<PartType, string>> = {
   TermsPart: "Terms",
 };
 
-const PURCHASE_TYPES = new Set(["purchase-quote", "purchase-order", "purchase-proforma", "purchase-invoice", "debit-note", "goods-receipt"]);
+const PURCHASE_TYPES = new Set(["purchase-quote", "purchase-order", "purchase-proforma", "purchase-invoice", "debit-note", "goods-receipt", "supplier-payment", "supplier-statement"]);
+
+/** Who a document type is addressed to. */
+const partyWord = (documentType?: string | null) => (documentType === "payslip" ? "Employee" : documentType && PURCHASE_TYPES.has(documentType) ? "Supplier" : "Customer");
 
 /** A field's name for a document type (the customer is the supplier on purchase documents, the date of supply their tax date). */
 export function fieldLabel(field: PrintField, documentType?: string | null): string {
-  if (!documentType || !PURCHASE_TYPES.has(documentType)) return field.label;
-  return field.purchaseLabel ?? field.label.replace(/^Customer/, "Supplier");
+  if (!documentType) return field.label;
+  return field.typeLabels?.[documentType] ?? (PURCHASE_TYPES.has(documentType) ? field.purchaseLabel : undefined) ?? field.label.replace(/^Customer/, partyWord(documentType));
 }
 
 /** A group's name for a document type (the customer is the supplier on purchase documents). */
 export function groupLabel(group: PrintGroup, documentType?: string | null): string {
-  return group === "customer" && documentType && PURCHASE_TYPES.has(documentType) ? "Supplier" : PRINT_GROUP_LABELS[group];
+  return group === "customer" ? partyWord(documentType) : PRINT_GROUP_LABELS[group];
 }
 
 /** Fields in their groups, in registry order (the template's Fields list and a document's popover). */
@@ -456,4 +473,41 @@ export function applyFieldVersion(settings: TemplateSettings, registry: readonly
   if (from >= version) return settings;
   const choices = Object.fromEntries(registry.filter((field) => field.since > from && field.since <= version && field.existing !== undefined).map((field) => [field.key, field.existing]));
   return Object.keys(choices).length ? applyFieldChoices(settings, choices, registry) : settings;
+}
+
+// ---------------------------------------------------------------------------
+// Fields with a default of their own on some document types (offByDefault)
+
+/** The fields a document type has a default of its own for, with what the template prints of them on it. */
+function typeFieldChoices(settings: TemplateSettings, documentType: string): Record<string, boolean> {
+  const own = settings.typeFields?.[documentType] ?? {};
+  return Object.fromEntries(PRINT_FIELDS.filter((field) => field.offByDefault?.includes(documentType)).map((field) => [field.key, own[field.key] === true]));
+}
+
+/**
+ * A template as one document type prints it: the fields that are off by
+ * default on the type are hidden, unless the template turned them on for it
+ * (typeFields). Every print path starts from this (template-service.ts
+ * settingsOf); a document's own field choices apply after it.
+ */
+export function applyTypeFields(settings: TemplateSettings, documentType: string): TemplateSettings {
+  return applyFieldChoices(settings, typeFieldChoices(settings, documentType));
+}
+
+/**
+ * A template with fields ticked while it is shown as one document type (the
+ * editor): a field with a default of its own on that type is set for the
+ * type alone, any other on the page, for every document type.
+ */
+export function setTemplateFields(settings: TemplateSettings, documentType: string, choices: Record<string, boolean>): TemplateSettings {
+  const own = typeFieldChoices(settings, documentType);
+  const [forType, onPage] = [true, false].map((ofType) => Object.fromEntries(Object.entries(choices).filter(([key]) => Object.hasOwn(own, key) === ofType)));
+  const next = applyFieldChoices(settings, onPage);
+  if (!Object.keys(forType).length) return next;
+  return { ...next, typeFields: { ...next.typeFields, [documentType]: { ...next.typeFields?.[documentType], ...forType } } };
+}
+
+/** The field that shows or hides a whole part on a document type with a default of its own for it (delivery note totals), or null. */
+export function typeFieldOfPart(partType: string, documentType: string): string | null {
+  return PRINT_FIELDS.find((field) => field.offByDefault?.includes(documentType) && field.targets.some((target) => target.kind === "part" && target.part === partType))?.key ?? null;
 }

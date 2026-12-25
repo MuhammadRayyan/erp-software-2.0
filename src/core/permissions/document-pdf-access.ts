@@ -1,5 +1,5 @@
 import { getBusinessAccess, hasActionPermission } from "./permissions";
-import type { ModuleKey } from "./module-access";
+import type { PermissionScope } from "./module-access";
 
 const documentModules = {
   "sales-invoice": "sales",
@@ -8,23 +8,25 @@ const documentModules = {
   "sales-order": "sales",
   "sales-proforma": "sales",
   "purchase-proforma": "purchases",
-  "delivery-note": "inventory",
+  "delivery-note": "delivery-notes",
   "purchase-quote": "purchases",
   "purchase-order": "purchases",
   "purchase-invoice": "purchases",
   "debit-note": "purchases",
-  "goods-receipt": "inventory",
+  "goods-receipt": "goods-receipts",
   "sales-receipt": "sales",
   "receipt": "sales",
   "purchase-payment": "purchases",
   "supplier-payment": "purchases",
   "payment": "purchases",
   "payslip": "payroll",
-} as const satisfies Record<string, ModuleKey>;
+  "customer-statement": "sales",
+  "supplier-statement": "purchases",
+} as const satisfies Record<string, PermissionScope>;
 
 type PdfDocumentType = keyof typeof documentModules;
 
-export function getDocumentPdfModule(documentType: string): ModuleKey | null {
+export function getDocumentPdfModule(documentType: string): PermissionScope | null {
   return documentModules[documentType as PdfDocumentType] ?? null;
 }
 

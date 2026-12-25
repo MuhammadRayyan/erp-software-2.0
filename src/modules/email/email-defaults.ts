@@ -1,4 +1,6 @@
-import { formatDate, formatMoney } from "@/core/format";
+import { getBusinessDb } from "@/core/db/business";
+import { formatMoney } from "@/core/format";
+import { documentDates } from "@/modules/business-profile/document-dates";
 import { defaultDocumentSubject, type DocumentEmailContext } from "./email-template";
 import { DEFAULT_TEMPLATES, getEmailTemplate, interpolateEmailTemplate } from "./email-template-service";
 import { textToEmailHtml } from "./email-layout";
@@ -30,16 +32,13 @@ export function buildDocumentEmailContext(
   const totalMinor = source.totalMinor;
   const balance = source.documentStatus === "posted" ? formatMoney(source.balanceMinor ?? 0, currency) : null;
 
-  const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-
   return {
     businessName,
     documentName,
     documentNumber,
-    documentDate: documentDate ? formatDate(documentDate) : "-",
-    // Only call formatDate if the raw value looks like an ISO date (YYYY-MM-DD).
-    // If it's already a human label like "Expiry Date: 2026-08-15" just pass through.
-    dueDate: dueDate !== "-" ? (ISO_DATE_RE.test(dueDate) ? formatDate(dueDate) : dueDate) : "-",
+    // Written in the business's date format by buildDocumentEmailDefaults.
+    documentDate: documentDate || "-",
+    dueDate,
     customerName,
     total: formatMoney(totalMinor, currency),
     balance,
@@ -107,14 +106,17 @@ export function buildDocumentEmailDefaults(
     subject: defaultDocumentSubject(ctx),
     body: "Hello {{customer_name}},\n\nPlease find {{document_number}} attached.",
   };
+  const writeDate = documentDates(getBusinessDb(options.businessId, options.userId).sqlite);
+  // Anything but a plain date, such as "-", stays as it is.
+  const dateText = (value: string) => (/^\d{4}-\d{2}-\d{2}$/.test(value) ? writeDate(value) : value);
   const interpolated = interpolateEmailTemplate(source, {
     customerName: ctx.customerName,
     documentNumber: ctx.documentNumber,
     businessName: ctx.businessName,
     total: ctx.total,
     balance: ctx.balance,
-    documentDate: ctx.documentDate,
-    dueDate: ctx.dueDate,
+    documentDate: dateText(ctx.documentDate),
+    dueDate: dateText(ctx.dueDate),
     currency: ctx.currency,
   });
   let signatureHtml: string;

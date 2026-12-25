@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { HTMLAttributes, ReactNode } from "react";
 import type { UseFormRegister } from "react-hook-form";
 import type { DocumentLinePreview } from "../document-calculations";
 
@@ -23,6 +23,8 @@ export interface DocumentGridCellContext<TLine = any> {
   removeLine: (index: number) => void;
   moveLineUp?: (index: number) => void;
   moveLineDown?: (index: number) => void;
+  /** For the cell the line is dragged by; absent when it cannot be dragged. */
+  gripProps?: HTMLAttributes<HTMLElement>;
 }
 
 export interface DocumentGridColumnDef<TLine = any> {

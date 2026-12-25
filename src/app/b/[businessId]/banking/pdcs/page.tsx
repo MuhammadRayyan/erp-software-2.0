@@ -1,13 +1,12 @@
-import Link from "@/components/ui/link";
-import { Plus, ReceiptText } from "lucide-react";
+import { ReceiptText } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { LiveRefresh } from "@/components/live-refresh";
 import { PageHeader } from "@/components/page-header";
-import { Button } from "@/components/ui/button";
 import { requireModule } from "@/core/permissions/require-module";
 import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 import { getPdcMaturitySummary, listPdcs } from "@/modules/banking/pdc-service";
+import { RegisterChequeMenu } from "@/modules/banking/register-cheque-menu";
 import { PdcsClient } from "./pdcs-client";
 
 export const metadata = {
@@ -20,13 +19,7 @@ export default async function PdcsPage({ params }: { params: Promise<{ businessI
 
   const pdcs = listPdcs(businessId, user.id);
 
-  const registerCheque = (
-    <Button permission="create" asChild>
-      <Link href={`/b/${businessId}/banking/pdcs/new`}>
-        <Plus className="size-4" /> Register cheque
-      </Link>
-    </Button>
-  );
+  const registerCheque = <RegisterChequeMenu businessId={businessId} />;
 
   return (
     <div className="page-container">

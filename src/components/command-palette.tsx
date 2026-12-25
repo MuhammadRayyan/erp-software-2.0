@@ -72,12 +72,34 @@ export function CommandPalette({
   open,
   onOpenChange,
   items,
+  onSearch,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   items: CommandItem[];
+  /** Finds records (documents, customers…) for the text typed; listed first. */
+  onSearch?: (text: string, signal: AbortSignal) => Promise<CommandItem[]>;
 }) {
   const [search, setSearch] = React.useState("");
+  const [found, setFound] = React.useState<{ text: string; items: CommandItem[]; failed: boolean }>({ text: "", items: [], failed: false });
+  const text = search.trim();
+
+  // Asked once typing pauses; an answer for older text is dropped.
+  React.useEffect(() => {
+    if (!open || !onSearch || text.length < 2) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      onSearch(text, controller.signal)
+        .then((results) => setFound({ text, items: results, failed: false }))
+        .catch(() => { if (!controller.signal.aborted) setFound({ text, items: [], failed: true }); });
+    }, 180);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [open, onSearch, text]);
+  const records = text.length >= 2 && found.text === text ? found.items : [];
+  const searching = Boolean(onSearch) && text.length >= 2 && found.text !== text;
 
   React.useEffect(() => {
     if (!open) setSearch("");
@@ -137,17 +159,15 @@ export function CommandPalette({
       <CommandInput
         value={search}
         onValueChange={setSearch}
-        placeholder="Search pages, actions, or settings…"
-        aria-label="Search commands"
+        placeholder="Search documents, customers, pages…"
+        aria-label="Search"
         className="h-11 pr-8 text-base sm:text-sm"
       />
       <CommandList className="max-h-[60vh]">
         <CommandEmpty>
-          {search.trim()
-            ? `No commands match “${search.trim()}”.`
-            : "No commands available."}
+          {searching ? "Searching…" : text && found.text === text && found.failed ? "Search did not answer. Try again." : text ? `Nothing found for “${text}”.` : "No commands available."}
         </CommandEmpty>
-        {grouped.map(([groupName, groupItems], idx) => (
+        {[...(records.length ? [["Found", records] as const] : []), ...grouped].map(([groupName, groupItems], idx) => (
           <React.Fragment key={groupName}>
             {idx > 0 && <CommandSeparator />}
             <CommandGroup heading={groupName}>
@@ -156,7 +176,7 @@ export function CommandPalette({
                 return (
                   <CmdkItem
                     key={item.id ?? `${groupName}-${item.label}-${item.hint ?? ""}`}
-                    value={`${item.label} ${item.hint ?? ""} ${groupName}`}
+                    value={`${item.label} ${item.hint ?? ""} ${groupName} ${item.id ?? ""}`}
                     onSelect={() => run(item)}
                     className="min-h-10 sm:min-h-8"
                   >

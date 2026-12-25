@@ -1,10 +1,11 @@
 "use client";
 
 import React, { useRef, useMemo, useCallback, useEffect, useState } from "react";
-import { LazyMotion, MotionConfig, domMax } from "motion/react";
 import type { UseFormRegister } from "react-hook-form";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Plus } from "lucide-react";
+import { SmoothOrder } from "@/components/smooth-order";
+import { useDragReorder } from "@/components/use-drag-reorder";
 import { cn } from "@/lib/cn";
 import type { DocumentLinePreview, DocumentLineTaxOption } from "../document-calculations";
 import type { DocumentGridColumnDef } from "./document-grid-types";
@@ -118,8 +119,8 @@ export interface DocumentGridProps<TLine = any> {
   onAppend: () => void;
   onRemove: (index: number) => void;
   onDuplicate?: (index: number) => void;
-  onMoveUp?: (index: number) => void;
-  onMoveDown?: (index: number) => void;
+  /** Moves a line to another place: from the row menu, or by dragging its number. */
+  onMove?: (from: number, to: number) => void;
   onPasteTSV?: (tsvRows: string[][], startRow: number, startColId: string) => void;
   className?: string;
   emptyState?: React.ReactNode;
@@ -140,8 +141,7 @@ export function DocumentGrid<TLine = any>({
   onAppend,
   onRemove,
   onDuplicate,
-  onMoveUp,
-  onMoveDown,
+  onMove,
   onPasteTSV,
   className,
   emptyState,
@@ -150,8 +150,15 @@ export function DocumentGrid<TLine = any>({
   const containerRef = useRef<HTMLDivElement>(null);
   const VIRTUALIZATION_THRESHOLD = 25;
   const shouldVirtualize = fields.length > VIRTUALIZATION_THRESHOLD;
-  // Lines present on first render appear instantly; only lines added afterwards fade in.
-  const [initialFieldIds] = useState(() => new Set(fields.map((field) => field.id)));
+  // A long document draws only the lines on screen, so there a line moves from its menu.
+  const rowsRef = useRef<HTMLTableSectionElement>(null);
+  const { gripProps } = useDragReorder({
+    container: rowsRef,
+    disabled: !onMove || shouldVirtualize,
+    onReorder: (order, id) => onMove?.(fields.findIndex((field) => field.id === id), order.indexOf(id)),
+  });
+  const moveUp = onMove && ((index: number) => index > 0 && onMove(index, index - 1));
+  const moveDown = onMove && ((index: number) => index < fields.length - 1 && onMove(index, index + 1));
 
   // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Virtual returns imperative layout helpers; component opts out via "use no memo"
   const rowVirtualizer = useVirtualizer({
@@ -444,8 +451,6 @@ export function DocumentGrid<TLine = any>({
           shouldVirtualize && "max-h-[540px] overflow-y-auto"
         )}
       >
-        <LazyMotion features={domMax} strict>
-        <MotionConfig reducedMotion="user">
         {/* Fixed layout with real minimums: columns never shrink below their width,
             the flexible ones share what is left, and when there is not enough room
             the grid scrolls sideways instead of clipping cells. */}
@@ -487,7 +492,8 @@ export function DocumentGrid<TLine = any>({
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-border/50">
+          <tbody ref={rowsRef} className="divide-y divide-border/50">
+            <SmoothOrder container={rowsRef} order={shouldVirtualize ? "" : fields.map((field) => field.id).join("|")}>
             {fields.length === 0 ? (
               <tr>
                 <td
@@ -530,8 +536,8 @@ export function DocumentGrid<TLine = any>({
                       handleKeyDown={handleKeyDown}
                       duplicateLine={onDuplicate}
                       removeLine={onRemove}
-                      moveLineUp={onMoveUp}
-                      moveLineDown={onMoveDown}
+                      moveLineUp={moveUp}
+                      moveLineDown={moveDown}
                     />
                   );
                 })}
@@ -547,8 +553,7 @@ export function DocumentGrid<TLine = any>({
                   key={field.id}
                   index={index}
                   fieldId={field.id}
-                  animateLayout
-                  animateEnter={!initialFieldIds.has(field.id)}
+                  gripProps={onMove && gripProps}
                   isLastRow={index === fields.length - 1}
                   isFirstRow={index === 0}
                   columns={visibleColumns}
@@ -564,15 +569,14 @@ export function DocumentGrid<TLine = any>({
                   handleKeyDown={handleKeyDown}
                   duplicateLine={onDuplicate}
                   removeLine={onRemove}
-                  moveLineUp={onMoveUp}
-                  moveLineDown={onMoveDown}
+                  moveLineUp={moveUp}
+                  moveLineDown={moveDown}
                 />
               ))
             )}
+            </SmoothOrder>
           </tbody>
         </table>
-        </MotionConfig>
-        </LazyMotion>
       </div>
 
       <button

@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
 import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { reconciliationInputSchema, type ReconciliationInput } from "./reconciliation-input";
-import { BANK_AMOUNT_SQL, bankAccountCurrency } from "./bank-currency";
+import { BANK_AMOUNT_SQL, bankAccountCurrency, CURRENT_ENTRIES_SQL } from "./bank-currency";
+import { recordActivity } from "@/modules/activity-log/activity-log-service";
 
 /** Statement balances are entered in the bank account's own currency. */
 function parseSignedMoney(value: string, minorUnit: number) {
@@ -20,8 +21,8 @@ export function startReconciliation(
   assertMutationPermission(businessId, userId, "banking", "create");
   const data = reconciliationInputSchema.parse(input);
   const { sqlite } = getBusinessDb(businessId, userId);
-  const account = sqlite.prepare("SELECT id, is_cash_account FROM bank_accounts WHERE id = ? AND is_active = 1")
-    .get(bankAccountId) as { id: string; is_cash_account: number } | undefined;
+  const account = sqlite.prepare("SELECT id, name, is_cash_account FROM bank_accounts WHERE id = ? AND is_active = 1")
+    .get(bankAccountId) as { id: string; name: string; is_cash_account: number } | undefined;
   if (!account) throw new Error("Bank account not found or inactive.");
   if (account.is_cash_account) throw new Error("Cash accounts can’t be reconciled.");
   const id = randomUUID();
@@ -34,6 +35,10 @@ export function startReconciliation(
   `).run(id, bankAccountId, data.statementDate,
     parseSignedMoney(data.statementEndingBalance, bankAccountCurrency(sqlite, bankAccountId).minorUnit),
     userId, now, now);
+  recordActivity(businessId, {
+    userId, action: "created", entityType: "bank_reconciliation", entityId: bankAccountId, entityNumber: account.name,
+    summary: `Started reconciling ${account.name} to ${data.statementDate}`, details: { reconciliationId: id }, sqlite,
+  });
   return id;
 }
 
@@ -104,7 +109,7 @@ export function getReconciliationSnapshot(
       je.source_id, je.description, SUM(${BANK_AMOUNT_SQL}) AS amount_minor
     FROM journal_entries je
     INNER JOIN journal_lines jl ON jl.journal_entry_id = je.id
-    WHERE je.status = 'posted' AND je.date <= ? AND jl.account_id = ?
+    WHERE je.status = 'posted' AND je.date <= ? AND jl.account_id = ? AND ${CURRENT_ENTRIES_SQL}
       AND NOT EXISTS (
         SELECT 1 FROM bank_statement_match_items mi
         WHERE mi.bank_account_id = ? AND mi.source_type = je.source_type AND mi.source_id = je.source_id
@@ -158,6 +163,11 @@ export function completeReconciliation(
       UPDATE bank_reconciliations SET status = 'completed', completed_at = ?, updated_at = ?
       WHERE id = ? AND status = 'draft'
     `).run(now, now, reconciliationId);
+    const { bank_account_name: accountName, statement_date: statementDate } = snapshot.reconciliation;
+    recordActivity(businessId, {
+      userId, action: "reconciled", entityType: "bank_reconciliation", entityId: bankAccountId, entityNumber: accountName,
+      summary: `Reconciled ${accountName} to ${statementDate}`, details: { reconciliationId, lines: snapshot.cleared.length }, sqlite: context.sqlite,
+    });
   }).immediate();
 }
 

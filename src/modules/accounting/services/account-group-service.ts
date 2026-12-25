@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { cache } from "react";
 import { getBusinessDb } from "@/core/db/business";
-import { logger } from "@/core/logger";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { accountGroupInputSchema, accountGroupRenameSchema, type AccountGroupInput } from "../account-input";
@@ -112,20 +111,16 @@ function logGroupActivity(
   sqlite: Sqlite,
   entry: { action: string; groupId: string | null; name: string | null; summary: string; details?: Record<string, unknown> },
 ) {
-  try {
-    recordActivity(businessId, {
-      userId,
-      action: entry.action,
-      entityType: "account_group",
-      entityId: entry.groupId,
-      entityNumber: entry.name,
-      summary: entry.summary,
-      details: entry.details ?? null,
-      sqlite,
-    });
-  } catch (error) {
-    logger.error("Chart of accounts group activity log entry failed", { error, businessId, userId, metadata: { groupId: entry.groupId, action: entry.action } });
-  }
+  recordActivity(businessId, {
+    userId,
+    action: entry.action,
+    entityType: "account_group",
+    entityId: entry.groupId,
+    entityNumber: entry.name,
+    summary: entry.summary,
+    details: entry.details ?? null,
+    sqlite,
+  });
 }
 
 function assertUniqueName(sqlite: Sqlite, section: AccountSection, name: string, exceptId: string | null) {

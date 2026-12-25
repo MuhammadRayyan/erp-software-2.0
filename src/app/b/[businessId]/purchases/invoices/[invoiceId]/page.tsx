@@ -15,9 +15,12 @@ import { PurchaseInvoiceViewActions } from "@/modules/purchase-invoices/purchase
 import { getLatestApprovalForEntity } from "@/modules/approvals/approval-service";
 import { DocumentApprovalBanner } from "@/components/approvals/document-approval-banner";
 import type { FlowStep } from "@/components/documents/document-flow-stepper";
+import { Callout } from "@/components/ui/callout";
+import { listCashPurchaseWarnings } from "@/modules/tax/cash-purchase-service";
 import { DocumentDetails } from "@/components/documents/document-details";
 import { RelatedDocuments } from "@/components/documents/related-documents";
 import { proformaFlowStep, settlementFlowStep, withStepBefore } from "@/components/documents/flow-steps";
+import { DocumentJournalEntries } from "@/modules/accounting/components/document-journal-entries";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { listPartyCredits } from "@/modules/settlement/party-credit-service";
 import { PartyCreditBanner } from "@/modules/settlement/party-credit-banner";
@@ -39,8 +42,9 @@ export default async function PurchaseInvoiceViewPage({
   const proformas = listPurchaseProformasFor(businessId, user.id, "invoice", invoiceId);
   const sourceBill = record ? getBillScanForPurchaseInvoice(businessId, user.id, invoiceId) : null;
   if (!record) notFound();
-  const { invoice, supplier, lines } = record;
+  const { invoice, supplier } = record;
   const currency = invoice.currencyCode;
+  const cashWarning = listCashPurchaseWarnings(businessId, user.id).find((entry) => entry.sourceId === invoiceId)?.message;
   const canViewAccounting = hasActionPermission(businessId, user.id, "accounting", "view");
 
   const viewBundle = getDocumentViewData(
@@ -123,7 +127,7 @@ export default async function PurchaseInvoiceViewPage({
             </Link>
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
-            Supplier invoice no.: {invoice.supplierInvoiceNumber} · Invoice date: {formatDate(invoice.invoiceDate)} · Due: {formatDate(invoice.dueDate)}
+            Supplier invoice no.: {invoice.supplierInvoiceNumber || "—"} · Invoice date: {formatDate(invoice.invoiceDate)} · Due: {formatDate(invoice.dueDate)}
             {sourceBill && (
               <> · <Link href={`/b/${businessId}/purchases/invoices/${invoiceId}?tab=attachments`} className="text-primary hover:underline">Uploaded bill</Link></>
             )}
@@ -163,9 +167,7 @@ export default async function PurchaseInvoiceViewPage({
           totalMinor={invoice.totalMinor}
           journalEntryId={record.journal?.id ?? null}
           reversalJournalEntryId={record.reversalJournal?.id ?? null}
-          inventoryEnabled={access.modules.includes("inventory")}
-          hasInventoryLines={lines.some((line) => Boolean(line.itemId))}
-          hasGoodsReceipts={record.goodsReceipts.length > 0}
+          deliveryLocked={record.deliveryLock !== null}
         />
       </PageHeader>
       <div className="mb-5">
@@ -177,6 +179,7 @@ export default async function PurchaseInvoiceViewPage({
         />
       </div>
 
+      {cashWarning && <Callout tone="warning" className="mb-5">{cashWarning}</Callout>}
       {availableCredits.length > 0 && (
         <PartyCreditBanner
           businessId={businessId}
@@ -224,6 +227,7 @@ export default async function PurchaseInvoiceViewPage({
             currency={currency}
           />
           <LinkedProformas businessId={businessId} side="purchases" rows={proformas} />
+          <DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "purchase_invoice", id: invoiceId }]} />
         </DocumentDetails>
       </DocumentViewLayout>
     </div>

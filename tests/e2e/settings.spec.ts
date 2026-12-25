@@ -67,9 +67,7 @@ test.describe('Settings Module', () => {
     await expect(page.getByRole('heading', { name: 'Business profile', exact: true })).toBeVisible();
     await expect(page.getByRole('tab', { name: 'Regional formats' })).toHaveAttribute('data-state', 'active');
 
-    // Select ISO date format and 24-hour time
-    await page.getByRole('radio', { name: /^YYYY-MM-DD/ }).click();
-    await page.getByRole('radio', { name: /^24-hour clock/i }).click();
+    await page.getByRole('radio', { name: '2026-12-31' }).click();
 
     // Save
     await page.getByRole('button', { name: 'Save changes' }).click();
@@ -77,8 +75,12 @@ test.describe('Settings Module', () => {
 
     // Refresh and check persisted values
     await page.reload();
-    await expect(page.getByRole('radio', { name: /^YYYY-MM-DD/ })).toBeChecked();
-    await expect(page.getByRole('radio', { name: /^24-hour clock/i })).toBeChecked();
+    await expect(page.getByRole('radio', { name: '2026-12-31' })).toBeChecked();
+
+    // Back to the usual one: other specs read the dates on this business's documents.
+    await page.getByRole('radio', { name: '31 Dec 2026' }).click();
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.getByRole('button', { name: 'Save changes' })).toBeDisabled();
   });
 
   test('can view and update document numbering sequences', async ({ page }) => {

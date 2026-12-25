@@ -10,6 +10,7 @@ import { hasActionPermission } from "@/core/permissions/permissions";
 import { getCreditNote } from "@/modules/sales-credit-notes/credit-note-service";
 import { CreditNoteViewActions } from "@/modules/sales-credit-notes/credit-note-view-actions";
 import { buildDocumentEmailContext, buildDocumentEmailDefaults } from "@/modules/email/email-defaults";
+import { DocumentJournalEntries } from "@/modules/accounting/components/document-journal-entries";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import type { FlowStep } from "@/components/documents/document-flow-stepper";
 import { DocumentDetails } from "@/components/documents/document-details";
@@ -131,8 +132,9 @@ export default async function CreditNoteViewPage({ params, searchParams }: { par
         documentNumber={note.creditNoteNumber}
         extraTabs={[...(eInvoiceTab ? [eInvoiceTab] : []), ...attachmentsTab(businessId, user.id, access, "sales_credit_note", creditNoteId)]}
       >
-        {/* The invoice and journal are steps of the flow bar; nothing else links to a note. */}
-        <DocumentDetails flow={flowSteps} />
+        <DocumentDetails flow={flowSteps}>
+          <DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "sales_credit_note", id: creditNoteId }]} />
+        </DocumentDetails>
       </DocumentViewLayout>
     </div>
   );

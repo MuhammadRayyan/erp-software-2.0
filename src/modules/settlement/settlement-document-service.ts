@@ -6,6 +6,7 @@ import {
   postPendingSettlement,
   revertPendingSettlementToDraft,
   submitOrPostDraftSettlement,
+  updateSettlement,
   voidSettlement,
   type SettlementConfig,
 } from "./settlement-service";
@@ -13,7 +14,12 @@ import { evaluateApprovalRequirement, recordPendingApprovalInTransaction } from 
 import { getBusinessDb, runImmediateTransaction } from "@/core/db/business";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
+import { minorToDecimalString } from "@/core/format";
+import type { CustomFieldColumn } from "@/modules/custom-fields/custom-field-display";
+import { customFieldValuesForEntitiesInDb, listedCustomFields, saveCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
+import type { DocumentExtras } from "@/modules/documents/document-extras-input";
 import type { ListSortDir } from "@/lib/list-query-params";
+import { getCurrency } from "@/modules/currency/currency";
 import {
   buildCashDocumentWhere,
   clampPositiveInt,
@@ -43,7 +49,7 @@ import {
  */
 
 /** Input after the document's own schema (and normalisation), as `createSettlement` takes it. */
-type ParsedSettlementInput = Record<string, unknown> & { amount: string; currencyCode: string };
+type ParsedSettlementInput = Record<string, unknown> & DocumentExtras & { amount: string; currencyCode: string };
 
 /** Apply-credit input mapped to the settlement's terms. */
 type SettlementCreditInput = { paymentId: string; documentId: string; amount: string };
@@ -139,6 +145,7 @@ export function createSettlementDocument<Input, CreditInput>(
       capBusinessId: businessId,
     });
 
+    if (data.customFields) saveCustomFieldValuesInTransaction(context.sqlite, definition.entityType, result.id, data.customFields);
     if (result.documentStatus === "pending_approval") {
       recordPendingApproval(businessId, userId, definition, context.sqlite, result);
     }
@@ -160,6 +167,50 @@ export function createSettlementDocument<Input, CreditInput>(
   });
 
   return result;
+}
+
+/** Edits a draft or posted document (settlement-service.ts, `updateSettlement`). */
+export function updateSettlementDocument<Input, CreditInput>(
+  businessId: string,
+  userId: string,
+  definition: SettlementDocumentDefinition<Input, CreditInput>,
+  paymentId: string,
+  input: Input,
+) {
+  assertMutationPermission(businessId, userId, definition.module, "edit");
+  const data = definition.parseInput(input);
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const { settlement } = definition;
+  const updated = runImmediateTransaction(sqlite, () => {
+    const row = sqlite.prepare(`SELECT document_status FROM ${settlement.paymentTable} WHERE id = ?`).get(paymentId) as { document_status: string } | undefined;
+    if (row?.document_status === "posted") assertMutationPermission(businessId, userId, definition.module, "post");
+    if (data.customFields) saveCustomFieldValuesInTransaction(sqlite, definition.entityType, paymentId, data.customFields);
+    return updateSettlement(sqlite, settlement, paymentId, data as unknown as Parameters<typeof updateSettlement>[3], {
+      // A posted document cannot go back to "pending approval", so whoever would need approval cannot change its money.
+      assertMayChangePosted: (baseAmountMinor) => {
+        if (evaluateApprovalRequirement(businessId, userId, definition.entityType, baseAmountMinor, sqlite).requiresApproval) {
+          throw new Error(`This change to a posted ${definition.draftNoun} needs approval. Ask an approver to make it.`);
+        }
+      },
+    });
+  });
+
+  const { before, amendment, settled } = updated;
+  const minorUnit = getCurrency(sqlite, updated.currencyCode).minor_unit;
+  const list = (rows: { number: string; amountMinor: number }[]) => rows.map((row) => `${row.number} ${minorToDecimalString(row.amountMinor, updated.currencyCode, minorUnit)}`).join(", ") || "nothing";
+  const was = `${before.currency_code} ${minorToDecimalString(before.amount_minor, before.currency_code, getCurrency(sqlite, before.currency_code).minor_unit)}`;
+  const now = `${updated.currencyCode} ${data.amount}`;
+  const amountChanged = before.amount_minor !== updated.amountMinor || before.currency_code !== updated.currencyCode;
+  recordActivity(businessId, {
+    userId,
+    action: "updated",
+    entityType: definition.entityType,
+    entityId: paymentId,
+    entityNumber: updated.paymentNumber,
+    summary: `Updated ${updated.documentStatus === "posted" ? "" : "draft "}${definition.draftNoun} ${updated.paymentNumber}${amountChanged ? ` from ${was} to ${now}` : ""}${amendment ? `; journal ${amendment.supersededEntryNumber} reversed by ${amendment.reversalEntryNumber} and posted again` : ""}${settled ? `; settles ${list(settled.after)} instead of ${list(settled.before)}` : ""}`,
+    details: { [definition.partyKey]: data[definition.partyKey], before: { partyId: before.party_id, date: before.date, bankAccountId: before.bank_account_id, amountMinor: before.amount_minor, currency: before.currency_code }, ...(settled ? { settled } : {}), amount: data.amount, currency: updated.currencyCode, date: data.date, bankAccountId: data.bankAccountId },
+  });
+  return updated;
 }
 
 export function postPendingSettlementDocument<Input, CreditInput>(
@@ -237,6 +288,7 @@ export function deleteDraftSettlementDocument<Input, CreditInput>(
   let filesToRemove: string[] = [];
   const deleted = runImmediateTransaction(context.sqlite, () => {
     const result = deleteDraftSettlement(context.sqlite, definition.settlement, paymentId);
+    context.sqlite.prepare("DELETE FROM custom_field_values WHERE entity_id = ?").run(paymentId);
     filesToRemove = detachDocumentAttachmentsInTransaction(context.sqlite, definition.entityType, paymentId);
     return result;
   });
@@ -318,7 +370,9 @@ export type SettlementListFilters = {
 
 /** A paginated list: the rows of the requested page plus DB-wide totals of every matching row. */
 export type PaginatedSettlementList<Row> = {
-  rows: Row[];
+  rows: (Row & { customValues?: Record<string, string> })[];
+  /** Columns of the fields marked "Shows in list". */
+  customFields: CustomFieldColumn[];
   total: number;
   summary: CashDocumentListSummary;
   /** 1-indexed page number actually returned (clamped to the last valid page). */
@@ -375,10 +429,10 @@ export function listSettlementDocuments<Row>(
 }
 
 /** One page of {@link listSettlementDocuments} with the totals of every matching row. */
-export function listSettlementDocumentsPaginated<Row>(
+export function listSettlementDocumentsPaginated<Row extends { id: string }>(
   businessId: string,
   userId: string,
-  definition: { list: SettlementListConfig },
+  definition: Pick<SettlementDocumentDefinition<never, never>, "entityType" | "list">,
   filters: SettlementListFilters & { page?: number; pageSize?: number } = {},
 ): PaginatedSettlementList<Row> {
   const { sqlite } = getBusinessDb(businessId, userId);
@@ -389,6 +443,9 @@ export function listSettlementDocumentsPaginated<Row>(
   const maxPage = Math.max(1, Math.ceil(total / pageSize));
   const effectivePage = Math.min(page, maxPage);
   const offset = (effectivePage - 1) * pageSize;
-  const rows = listSettlementDocuments<Row>(businessId, userId, definition, { ...filters, take: pageSize, skip: offset });
-  return { rows, total, summary, page: effectivePage, pageSize, totalPages: maxPage };
+  const listed = listSettlementDocuments<Row>(businessId, userId, definition, { ...filters, take: pageSize, skip: offset });
+  const customFields = listedCustomFields(businessId, userId, definition.entityType);
+  const values = customFields.length ? customFieldValuesForEntitiesInDb(sqlite, definition.entityType, listed.map((row) => row.id)) : null;
+  const rows = values ? listed.map((row) => ({ ...row, customValues: values.get(row.id) })) : listed;
+  return { rows, customFields, total, summary, page: effectivePage, pageSize, totalPages: maxPage };
 }

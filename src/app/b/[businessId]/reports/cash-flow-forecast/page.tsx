@@ -1,3 +1,4 @@
+import { ReportExportButtons } from "@/components/reports/report-export-buttons";
 import { PageHeader } from "@/components/page-header";
 import { requireModule } from "@/core/permissions/require-module";
 import { BackLink } from "@/components/back-link";
@@ -33,7 +34,7 @@ export default async function CashFlowForecastPage({
   return (
     <div className="page-container space-y-6">
       <BackLink href={`/b/${businessId}/reports`}>Reports</BackLink>
-      <PageHeader title="Cash flow forecast" />
+      <PageHeader title="Cash flow forecast"><ReportExportButtons businessId={businessId} report="cash-flow-forecast" csv={false} /></PageHeader>
 
       <CashFlowForecastView
         businessId={businessId}

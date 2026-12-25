@@ -51,7 +51,7 @@ test("registry: defaults, overrides, unknown keys, modules", () => {
   assert.equal(F.resolveAccountFeatures(null, ["sales", "purchases", "settings"])["purchases.bill_scanning"], true);
 
   // Attachments (2026-12-18): one switch per module, on by default, off with its module.
-  for (const [key, module] of [["sales.attachments", "sales"], ["purchases.attachments", "purchases"], ["inventory.attachments", "inventory"]] as const) {
+  for (const [key, module] of [["sales.attachments", "sales"], ["purchases.attachments", "purchases"], ["inventory.attachments", "inventory"], ["accounting.attachments", "accounting"]] as const) {
     const definition = F.getAccountFeatureDefinition(key);
     assert.deepEqual([definition.module, definition.label, definition.defaultOn], [module, "Attachments", true], key);
     assert.equal(F.resolveAccountFeatures(null, ["settings"])[key], false, `${key} is off without its module`);

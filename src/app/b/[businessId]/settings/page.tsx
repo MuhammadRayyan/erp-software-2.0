@@ -1,4 +1,5 @@
 import { PageHeader } from "@/components/page-header";
+import { hasPermission } from "@/core/permissions/module-access";
 import { requireModule } from "@/core/permissions/require-module";
 import { getTaxSettings } from "@/modules/tax/tax-settings-service";
 import { SettingsHubClient } from "./settings-hub-client";
@@ -27,6 +28,7 @@ export default async function SettingsPage({
         vatRegistered={tax.vatRegistered}
         isSuperAdmin={Boolean(user.isSuperAdmin)}
         isAdmin={access.membership.role === "administrator"}
+        canBackUp={hasPermission(access.capabilities, "settings", "backup")}
         features={access.features}
         initialQuery={queryParams.q}
       />

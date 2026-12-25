@@ -2,6 +2,7 @@ import { assertBusinessAdministrator } from "@/core/permissions/mutation-permiss
 import { getBusinessDb } from "@/core/db/business";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { taxSettingsInputSchema, type TaxSettingsInput } from "./tax-settings-input";
+import { checkEInvoicesAgain } from "@/modules/einvoicing/outbox/refresh";
 
 export function getTaxSettings(businessId: string, userId: string) {
   const row = getBusinessDb(businessId, userId).sqlite.prepare(`
@@ -92,7 +93,7 @@ export function updateTaxSettings(
             id, legal_name, trading_name, state_or_emirate,
             country, country_code, date_format, time_format, financial_year_start_month,
             created_at, updated_at
-          ) VALUES ('default', ?, ?, ?, ?, 'AE', 'DD/MM/YYYY', '12h', ?, ?, ?)
+          ) VALUES ('default', ?, ?, ?, ?, 'AE', 'DD MMM YYYY', '12h', ?, ?, ?)
         `)
         .run(
           business.name || null,
@@ -105,19 +106,16 @@ export function updateTaxSettings(
         );
     }
 
-    try {
-      recordActivity(businessId, {
-        userId,
-        action: "settings_changed",
-        entityType: "tax_settings",
-        entityId: "default",
-        summary: `Updated UAE VAT settings: ${data.vatRegistered ? `VAT Registered (TRN: ${normalizedTrn || "N/A"})` : "VAT Not Registered"}`,
-        details: { vatRegistered: data.vatRegistered, trn: normalizedTrn, defaultSupplyEmirate: normalizedSupplyEmirate },
-        sqlite,
-      });
-    } catch (e) {
-      console.error("[ActivityLog] tax_settings update failed:", e);
-    }
+    recordActivity(businessId, {
+      userId,
+      action: "settings_changed",
+      entityType: "tax_settings",
+      entityId: "default",
+      summary: `Updated UAE VAT settings: ${data.vatRegistered ? `VAT Registered (TRN: ${normalizedTrn || "N/A"})` : "VAT Not Registered"}`,
+      details: { vatRegistered: data.vatRegistered, trn: normalizedTrn, defaultSupplyEmirate: normalizedSupplyEmirate },
+      sqlite,
+    });
   }).immediate();
+  checkEInvoicesAgain(businessId, userId);
 }
 

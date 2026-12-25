@@ -91,10 +91,10 @@ export async function unarchiveBusinessAction(businessId: string): Promise<Actio
 }
 
 /** Moves a business one place up or down in the caller's own list. */
-export async function moveBusinessAction(businessId: string, direction: "up" | "down"): Promise<ActionResult> {
+export async function moveBusinessAction(businessId: string, to: number): Promise<ActionResult> {
   const user = await requireUser();
   try {
-    moveBusinessInList(businessId, user.id, direction);
+    moveBusinessInList(businessId, user.id, to);
     revalidatePath("/businesses");
     return {};
   } catch (error) {

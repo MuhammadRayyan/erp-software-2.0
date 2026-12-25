@@ -9,7 +9,7 @@ import { bankAccountFormSchema } from "./bank-account-input";
 import { saveBankAccount, setBankAccountsActive } from "./bank-account-service";
 import type { BatchActionResult } from "@/modules/shared/batch";
 import { bankTransactionInputSchema } from "./bank-transaction-input";
-import { saveBankTransaction, voidBankTransaction } from "./bank-transaction-service";
+import { deleteDraftBankTransaction, saveBankTransaction, voidBankTransaction } from "./bank-transaction-service";
 import { bankTransferInputSchema } from "./bank-transfer-input";
 import { createBankTransfer, voidBankTransfer } from "./bank-transfer-service";
 import { csvMappingSchema } from "./csv-import";
@@ -27,6 +27,7 @@ import {
   applyBankRule,
   batchApplyBankRules,
 } from "./bank-rule-service";
+import { checkEInvoicesAgain } from "@/modules/einvoicing/outbox/refresh";
 
 export type BankingActionResult = { error?: string; fieldErrors?: Record<string, string[]> };
 
@@ -39,6 +40,7 @@ export async function saveBankAccountAction(
     const parsed = bankAccountFormSchema.safeParse(input);
     if (!parsed.success) return { error: "Check the account fields.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
     id = saveBankAccount(businessId, user.id, parsed.data, bankAccountId ?? undefined, { requireIban: true });
+    if (bankAccountId) checkEInvoicesAgain(businessId, user.id);
   } catch (error) { return { error: actionErrorMessage(error, "The account could not be saved.") }; }
   revalidatePath(`/b/${businessId}/banking/accounts`);
   redirect(`/b/${businessId}/banking/accounts/${id}?notice=${bankAccountId ? "Account updated" : "Account created"}`);
@@ -71,6 +73,15 @@ export async function voidBankTransactionAction(businessId: string, transactionI
     revalidatePath(`/b/${businessId}/banking`);
     return {};
   } catch (error) { return { error: actionErrorMessage(error, "The bank transaction could not be voided.") }; }
+}
+
+export async function deleteDraftBankTransactionAction(businessId: string, transactionId: string) {
+  try {
+    const { user } = await requirePermission(businessId, "banking", "delete");
+    deleteDraftBankTransaction(businessId, user.id, transactionId);
+    revalidatePath(`/b/${businessId}/banking`, "layout");
+    return {};
+  } catch (error) { return { error: actionErrorMessage(error, "The draft could not be deleted.") }; }
 }
 
 export async function createBankTransferAction(businessId: string, input: unknown): Promise<BankingActionResult> {

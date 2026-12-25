@@ -49,7 +49,7 @@ export const purchaseQuoteDocument: TradeDocumentConfig = {
     closeOnlyOpen: "Only an issued purchase quote can be accepted.",
     cancelClosed: "An accepted purchase quote cannot be cancelled.",
   },
-  activity: { saveIssueVerb: "Issued", issueVerb: "Issued", closeVerb: "Accepted / closed", revisionSource: "purchase quote", revisionSourceIdKey: "sourceQuoteId" },
+  activity: { saveIssueVerb: "Issued", issueVerb: "Issued", closeVerb: "Accepted", revisionSource: "purchase quote", revisionSourceIdKey: "sourceQuoteId" },
   revision: { headerTable: "purchase_quotes", lineTable: "purchase_quote_lines", headerIdColumn: "id", lineHeaderIdColumn: "quote_id", documentNumberColumn: "quote_number" },
   newRevisionFamily: true,
   followers: [{ table: "purchase_proformas", column: "purchase_quote_id", numberColumn: "proforma_number", label: "supplier pro forma" }],

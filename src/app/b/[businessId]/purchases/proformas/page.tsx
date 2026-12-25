@@ -4,12 +4,12 @@ import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { requireModule } from "@/core/permissions/require-module";
-import { DATE_PATTERN } from "@/lib/params";
+import { loadDocumentListParams } from "@/lib/list-query-params";
 import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 import { LiveRefresh } from "@/components/live-refresh";
 import { PurchaseProformaTable } from "@/modules/purchase-proformas/proforma-table";
-import { listPurchaseProformas } from "@/modules/purchase-proformas/proforma-service";
+import { listDocuments } from "@/modules/documents/lists/document-list-sources";
 
 export const metadata = { title: "Supplier pro formas" };
 export const dynamic = "force-dynamic";
@@ -19,14 +19,11 @@ export default async function PurchaseProformaListPage({
   searchParams,
 }: {
   params: Promise<{ businessId: string }>;
-  searchParams: Promise<{ from?: string; to?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { businessId } = await params;
   const { user } = await requireModule(businessId, "purchases");
-  const sp = await searchParams;
-  const from = DATE_PATTERN.test(sp.from ?? "") ? sp.from : undefined;
-  const to = DATE_PATTERN.test(sp.to ?? "") ? sp.to : undefined;
-  const proformas = listPurchaseProformas(businessId, user.id, { from, to });
+  const list = listDocuments("purchase-proforma", businessId, user.id, await loadDocumentListParams(searchParams));
   const columnSnapshots = decodeColumnSnapshots(listPreferences(businessId, user.id));
   const newButton = (
     <Button permission="create" asChild>
@@ -40,8 +37,8 @@ export default async function PurchaseProformaListPage({
     <div className="page-container">
       <LiveRefresh />
       <PageHeader title="Supplier pro formas">{newButton}</PageHeader>
-      {proformas.length ? (
-        <PurchaseProformaTable businessId={businessId} proformas={proformas} serverSnapshot={columnSnapshots["purchase-proformas"]} />
+      {list.unfilteredTotal ? (
+        <PurchaseProformaTable businessId={businessId} list={list} serverSnapshot={columnSnapshots["purchase-proformas"]} />
       ) : (
         <EmptyState
           icon={<FileClock className="mx-auto mb-3 size-7 text-muted-foreground" />}

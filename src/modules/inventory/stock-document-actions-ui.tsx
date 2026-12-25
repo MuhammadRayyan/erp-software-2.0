@@ -2,14 +2,14 @@
 
 import Link from "@/components/ui/link";
 import { useState } from "react";
-import { Ban, Download, FileEdit, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { Download, FileEdit, MoreHorizontal } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
-import { DialogContent, DialogDescription, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DocumentViewActions } from "@/components/document-view-actions";
 import { useActionPermission } from "@/components/permissions-provider";
-import { FormError } from "@/components/form-error";
+import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 import type { InventoryDocumentStatus } from "./inventory-document";
 
 /** List-row menu shared by delivery notes and goods receipts: edit a draft, download the PDF. */
@@ -64,13 +64,14 @@ export function StockDocumentRowActions({
 
 type CommandResult = { error?: string };
 
-/** Detail-page actions shared by delivery notes and goods receipts: edit, PDF, void a posted document, delete a draft. */
+/** Detail-page actions shared by delivery notes and goods receipts: edit, email, PDF, void a posted document, delete a draft. */
 export function StockDocumentViewActions({
   number,
   status,
   basePath,
   documentId,
   pdfHref,
+  email,
   voidAction,
   deleteAction,
   text,
@@ -81,73 +82,58 @@ export function StockDocumentViewActions({
   basePath: string;
   documentId: string;
   pdfHref: string;
+  /** For documents that can be emailed, to people who may. */
+  email?: { businessId: string; documentType: "delivery-note" | "goods-receipt"; defaults: DocumentEmailDefaults };
   voidAction: () => Promise<CommandResult>;
   deleteAction: () => Promise<CommandResult>;
-  text: { deleted: string; voided: string; voidDescription: string; voidButton: string };
+  text: { deleted: string; voided: string; voidDescription: string };
 }) {
-  const [confirm, setConfirm] = useState<"void" | "delete" | null>(null);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
   const router = useRouter();
-  const canDelete = useActionPermission("delete");
-  const hasMoreActions = status !== "void" && canDelete;
-
-  async function run() {
-    setPending(true);
-    setError("");
-    const result = confirm === "void" ? await voidAction() : await deleteAction();
-    setPending(false);
-    if (result.error) return setError(result.error);
-    if (confirm === "delete") router.push(basePath);
-    else router.refresh();
-    setConfirm(null);
-    toast.success(confirm === "delete" ? text.deleted : text.voided);
-  }
+  const [emailOpen, setEmailOpen] = useState(false);
+  // Saving a posted one posts it again.
+  const canPost = useActionPermission("post");
+  const canEdit = status === "draft" || (status === "posted" && canPost);
 
   return (
     <>
-      <div className="flex flex-wrap gap-2">
-        {status !== "void" && (
-          <Button permission={status === "posted" ? ["edit", "post"] : "edit"} asChild>
-            <Link href={`${basePath}/${documentId}/edit`}><Pencil className="size-4" /> Edit</Link>
-          </Button>
-        )}
-        <Button permission={"export"} asChild variant="secondary">
-          <a href={pdfHref} target="_blank" rel="noreferrer"><Download className="size-4" /> PDF</a>
-        </Button>
-        {hasMoreActions && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="secondary" aria-label="More actions">More <MoreHorizontal className="size-4" /></Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {status === "posted" && (
-                <DropdownMenuItem permission="delete" className="text-danger focus:text-danger" onSelect={() => setConfirm("void")}>
-                  <Ban className="size-4" /> Void
-                </DropdownMenuItem>
-              )}
-              {status === "draft" && (
-                <DropdownMenuItem permission="delete" className="text-danger focus:text-danger" onSelect={() => setConfirm("delete")}>
-                  <Trash2 className="size-4" /> Delete draft
-                </DropdownMenuItem>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
-      </div>
-      <DialogRoot open={!!confirm} onOpenChange={(open) => !open && setConfirm(null)}>
-        <DialogContent>
-          <DialogTitle>{confirm === "void" ? `Void ${number}?` : `Delete ${number}?`}</DialogTitle>
-          <DialogDescription>{confirm === "void" ? text.voidDescription : "This permanently removes the draft."}</DialogDescription>
-          {error && <FormError message={error} />}
-          <div className="mt-5 flex justify-end gap-2">
-            <Button press variant="secondary" onClick={() => setConfirm(null)}>Cancel</Button>
-            <Button permission={"delete"} variant="danger" disabled={pending} onClick={run}>
-              {confirm === "void" ? text.voidButton : "Delete draft"}
-            </Button>
-          </div>
-        </DialogContent>
-      </DialogRoot>
+      <DocumentViewActions
+        documentNumber={number}
+        documentType="Document"
+        editHref={canEdit ? `${basePath}/${documentId}/edit` : undefined}
+        pdfHref={pdfHref}
+        onEmail={email ? () => { setEmailOpen(true); } : undefined}
+        onVoid={status === "posted" ? {
+          label: "Void",
+          description: text.voidDescription,
+          action: async () => {
+            const result = await voidAction();
+            if (result.error) return result;
+            toast.success(text.voided);
+            router.refresh();
+          },
+        } : undefined}
+        onDelete={status === "draft" ? {
+          label: "Delete draft",
+          description: "This permanently removes the draft.",
+          action: async () => {
+            const result = await deleteAction();
+            if (result.error) return result;
+            toast.success(text.deleted);
+            router.push(basePath);
+          },
+        } : undefined}
+      />
+      {email && (
+        <DocumentEmailDialog
+          open={emailOpen}
+          onOpenChange={setEmailOpen}
+          businessId={email.businessId}
+          documentType={email.documentType}
+          documentId={documentId}
+          documentNumber={number}
+          defaults={email.defaults}
+        />
+      )}
     </>
   );
 }

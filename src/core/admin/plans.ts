@@ -13,7 +13,7 @@
  * `max_users` and `allowed_modules_json`). The fields are named so they can
  * move to an `accounts` table later unchanged.
  */
-import { addDaysIso } from "@/core/dates";
+import { addDaysIso, businessDayStart } from "@/core/dates";
 import { formatDate, getBusinessDateIso } from "@/core/format";
 import type { ModuleKey } from "@/core/permissions/module-access";
 
@@ -86,9 +86,6 @@ export function isTrialLength(value: unknown): value is TrialLength {
 
 // ------------------------------------------------------------------ trial dates
 
-// The business day is Asia/Dubai (UTC+4 all year, no daylight saving).
-const DUBAI_OFFSET = "+04:00";
-
 /** Last day (YYYY-MM-DD, Dubai) of a trial of `days` days starting today: today counts as day one. */
 export function trialLastDayForLength(days: TrialLength, now: number | Date = Date.now()): string {
   if (!isTrialLength(days)) throw new Error(`A trial lasts ${TRIAL_LENGTHS.join(", ")} days.`);
@@ -97,7 +94,7 @@ export function trialLastDayForLength(days: TrialLength, now: number | Date = Da
 
 /** `trial_ends_at` of a trial whose last day is `lastDay`: midnight after it in Dubai. */
 export function trialEndsAtForLastDay(lastDay: string): string {
-  return new Date(`${addDaysIso(lastDay, 1)}T00:00:00.000${DUBAI_OFFSET}`).toISOString();
+  return businessDayStart(addDaysIso(lastDay, 1));
 }
 
 /**

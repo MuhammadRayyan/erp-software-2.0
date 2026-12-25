@@ -1,3 +1,4 @@
+import { validIsoDate } from "@/core/dates";
 import { getBusinessDb } from "@/core/db/business";
 import { addMinor } from "@/modules/accounting/calculations/money";
 import { emirateLabels, emirates, type Emirate, type VatReportBucket } from "./uae-vat-config";
@@ -117,8 +118,8 @@ export function getVatTransactionDetail(
   } = {},
 ) {
   const { sqlite } = getBusinessDb(businessId, userId);
-  let dateFrom = filters.dateFrom ?? "0000-01-01";
-  let dateTo = filters.dateTo ?? "9999-12-31";
+  let dateFrom = validIsoDate(filters.dateFrom) ?? "0000-01-01";
+  let dateTo = validIsoDate(filters.dateTo) ?? "9999-12-31";
   if (filters.periodId) {
     const period = periodRow(sqlite, filters.periodId);
     if (!period) throw new Error("VAT period not found.");

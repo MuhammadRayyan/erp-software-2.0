@@ -1,42 +1,41 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Check, ChevronDown, Copy } from "lucide-react";
-import { EmptyState } from "@/components/empty-state";
-import { SearchInput, ToolbarSelect } from "@/components/list-toolbar";
-import { SegmentedControl } from "@/components/ui/segmented-control";
+import { useMemo, useState, type ReactNode } from "react";
+import { Check, Copy } from "lucide-react";
+import { LogList } from "@/components/log-list";
+import type { PaginationInfo } from "@/components/list-pagination";
+import { Badge } from "@/components/ui/badge";
+import { DialogContent, DialogRoot, DialogTitle } from "@/components/ui/dialog";
+import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { formatDateTime } from "@/core/format";
-import { describeLog, logReference, parseLogMetadata } from "@/core/logging/describe-log";
+import { describeLog, logReference, parseLogMetadata, type LogDescription } from "@/core/logging/describe-log";
+import type { LogRow } from "@/core/logging/log-query";
 import { copyToClipboard } from "@/lib/clipboard";
-import { cn } from "@/lib/cn";
+import type { CsvColumn } from "@/lib/export-csv";
 
-export interface ErrorLogRow {
-  id: string;
-  level: "debug" | "info" | "warn" | "error";
-  message: string;
-  traceId: string | null;
-  businessName: string | null;
-  userName: string | null;
-  userEmail: string | null;
-  metadataJson: string | null;
-  createdAt: string;
-}
+const LEVELS = {
+  error: { label: "Error", tone: "danger" },
+  warn: { label: "Warning", tone: "warning" },
+  info: { label: "Info", tone: "info" },
+  debug: { label: "Debug", tone: "neutral" },
+} as const;
 
-type LevelFilter = "error" | "warn" | "all";
+/** A row with what `describeLog` makes of it. */
+type ErrorLogRow = LogRow & { described: LogDescription };
 
-const LEVELS: { value: LevelFilter; label: string }[] = [
-  { value: "error", label: "Errors" },
-  { value: "warn", label: "Errors & warnings" },
-  { value: "all", label: "Everything" },
+const who = (row: ErrorLogRow) => row.userName ?? (row.userId ? "Deleted user" : "System");
+
+const CSV: CsvColumn<ErrorLogRow>[] = [
+  { header: "Time", accessorFn: (row) => formatDateTime(row.createdAt) },
+  { header: "Level", accessorFn: (row) => LEVELS[row.level].label },
+  { header: "What happened", accessorFn: (row) => row.described.title },
+  { header: "Likely cause", accessorFn: (row) => row.described.cause ?? "" },
+  { header: "Page", accessorFn: (row) => row.described.where ?? "" },
+  { header: "Person", accessorFn: who },
+  { header: "Email", accessorFn: (row) => row.userEmail ?? "" },
+  { header: "Business", accessorFn: (row) => row.businessName ?? "" },
+  { header: "Reference", accessorFn: logReference },
 ];
-
-const LEVEL_DOT: Record<ErrorLogRow["level"], string> = {
-  error: "bg-danger",
-  warn: "bg-warning",
-  info: "bg-info",
-  debug: "bg-muted-foreground/50",
-};
 
 /** Raw message, page, digest and stack, for platform admins. The reference is shown above it. */
 function technicalDetails(row: ErrorLogRow): string {
@@ -53,8 +52,7 @@ function technicalDetails(row: ErrorLogRow): string {
 function Reference({ value }: { value: string }) {
   const [copied, setCopied] = useState(false);
   return (
-    <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-      <span>Reference</span>
+    <span className="inline-flex items-center gap-1.5">
       <code className="font-mono text-[11.5px] text-foreground select-all">{value}</code>
       <button
         type="button"
@@ -69,124 +67,104 @@ function Reference({ value }: { value: string }) {
       >
         {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
       </button>
-    </div>
+    </span>
   );
 }
 
-function LogEntry({ row, showBusiness, showDetails }: { row: ErrorLogRow; showBusiness: boolean; showDetails: boolean }) {
-  const [open, setOpen] = useState(false);
-  const description = describeLog(row);
-  const who = row.userName ? `${row.userName}${row.userEmail ? ` (${row.userEmail})` : ""}` : "System";
-  const summary = (
-    <>
-      <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", LEVEL_DOT[row.level])} aria-label={row.level} />
-      <span className="min-w-0 flex-1">
-        <span className="block text-sm font-medium text-foreground">{description.title}</span>
-        {description.cause ? <span className="block text-xs text-muted-foreground">{description.cause}</span> : null}
-        <span className="mt-1 block text-xs text-muted-foreground">
-          {[formatDateTime(row.createdAt), who, showBusiness ? row.businessName : null, description.where]
-            .filter(Boolean)
-            .join(" · ")}
-        </span>
-      </span>
-    </>
-  );
+function EntryDialog({ row, platform, open, onOpenChange }: { row: ErrorLogRow; platform: boolean; open: boolean; onOpenChange: (open: boolean) => void }) {
+  const facts: [string, ReactNode][] = [
+    ["Likely cause", row.described.cause],
+    ["Time", formatDateTime(row.createdAt)],
+    ["Person", row.userEmail ? `${who(row)} (${row.userEmail})` : who(row)],
+    ["Business", platform ? row.businessName : null],
+    ["Page", row.described.where],
+    ["Reference", <Reference key="reference" value={logReference(row)} />],
+  ];
   return (
-    <li className="border-b border-border/60 pb-2 last:border-b-0">
-      {showDetails ? (
-        <button
-          type="button"
-          onClick={() => setOpen((value) => !value)}
-          aria-expanded={open}
-          className="flex w-full items-start gap-3 px-4 pt-3 pb-1 text-left transition-colors hover:bg-surface-muted/50"
-        >
-          {summary}
-          <ChevronDown className={cn("mt-1 size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} />
-        </button>
-      ) : (
-        <div className="flex items-start gap-3 px-4 pt-3 pb-1">{summary}</div>
-      )}
-      <div className="pr-4 pl-9">
-        <Reference value={logReference(row)} />
-      </div>
-      {showDetails && open ? (
-        <pre className="mx-4 mt-1 mb-1 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded bg-surface-muted px-3 py-2 font-mono text-[11.5px] leading-relaxed text-muted-foreground">
-          {technicalDetails(row)}
-        </pre>
-      ) : null}
-    </li>
+    <DialogRoot open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-2xl" aria-describedby={undefined}>
+        <DialogTitle className="pr-8">{row.described.title}</DialogTitle>
+        <dl className="mt-4 grid grid-cols-[7rem_1fr] gap-x-4 gap-y-2 text-sm">
+          {facts.filter(([, value]) => value).map(([label, value]) => (
+            <div key={label} className="contents">
+              <dt className="text-muted-foreground">{label}</dt>
+              <dd className="min-w-0 break-words">{value}</dd>
+            </div>
+          ))}
+        </dl>
+        {platform ? (
+          <pre className="mt-4 max-h-72 overflow-auto rounded bg-surface-muted px-3 py-2 font-mono text-[11.5px] leading-relaxed break-words whitespace-pre-wrap text-muted-foreground">
+            {technicalDetails(row)}
+          </pre>
+        ) : null}
+      </DialogContent>
+    </DialogRoot>
   );
 }
 
 /**
  * Errors recorded for a business (its administrators) or the whole platform
- * (platform admins). Filters live in the URL and are applied on the server.
- * Business administrators see the description and a reference to quote; the
- * raw message and stack (`showDetails`, on for the platform view) are for
- * platform admins. Business pages should pass rows through `redactLogEntry`.
+ * (`platform`, for platform admins). A row opens its details: administrators
+ * get the likely cause and a reference to quote, platform admins also the raw
+ * message and stack. Business pages read their rows with `redacted`.
  */
 export function ErrorLogTable({
+  businessId,
+  serverSnapshot,
   rows,
+  pagination,
   users,
-  showBusiness = false,
-  showDetails = showBusiness,
+  platform = false,
 }: {
-  rows: ErrorLogRow[];
+  businessId?: string;
+  serverSnapshot?: ColumnVisibility;
+  rows: LogRow[];
+  pagination: PaginationInfo;
   users: Array<{ id: string; name: string; email: string }>;
-  showBusiness?: boolean;
-  /** Raw message, page and stack behind an expander. Defaults to `showBusiness` (the platform view). */
-  showDetails?: boolean;
+  platform?: boolean;
 }) {
-  const router = useRouter();
-  const pathname = usePathname() ?? "";
-  const searchParams = useSearchParams();
-  const level = (searchParams.get("level") as LevelFilter | null) ?? "error";
-  const userId = searchParams.get("user") ?? "";
-  const [search, setSearch] = useState(searchParams.get("q") ?? "");
-
-  const setParam = (key: string, value: string) => {
-    const params = new URLSearchParams(searchParams.toString());
-    if (value) params.set(key, value);
-    else params.delete(key);
-    router.replace(`${pathname}?${params.toString()}`, { scroll: false });
-  };
-
-  // Search is applied on the server after a short pause in typing.
-  useEffect(() => {
-    if (search === (searchParams.get("q") ?? "")) return;
-    const timer = setTimeout(() => setParam("q", search.trim()), 350);
-    return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search]);
+  // The entry stays while the dialog fades out.
+  const [entry, setEntry] = useState<ErrorLogRow | null>(null);
+  const [open, setOpen] = useState(false);
+  const described = useMemo(() => rows.map((row): ErrorLogRow => ({ ...row, described: describeLog(row) })), [rows]);
+  const columns = useMemo(() => {
+    type Cell = { row: { original: ErrorLogRow } };
+    const dash = <span className="text-muted-foreground">—</span>;
+    return [
+      { accessorKey: "createdAt", header: "Time", enableHiding: false, meta: { className: "whitespace-nowrap text-muted-foreground" }, cell: ({ row: { original: row } }: Cell) => formatDateTime(row.createdAt) },
+      { accessorKey: "level", header: "Level", cell: ({ row: { original: row } }: Cell) => <Badge tone={LEVELS[row.level].tone}>{LEVELS[row.level].label}</Badge> },
+      { id: "title", header: "What happened", enableHiding: false, enableSorting: false, meta: { wrap: true, className: "min-w-44" }, cell: ({ row: { original: row } }: Cell) => <span className="font-medium text-foreground">{row.described.title}</span> },
+      { id: "cause", header: "Likely cause", enableSorting: false, meta: { wrap: true, className: "w-[26%] text-muted-foreground" }, cell: ({ row: { original: row } }: Cell) => row.described.cause ?? dash },
+      { id: "page", header: "Page", enableSorting: false, meta: { wrap: true, className: "min-w-32" }, cell: ({ row: { original: row } }: Cell) => row.described.where ?? dash },
+      { accessorKey: "userName", header: "Person", cell: ({ row: { original: row } }: Cell) => <span title={row.userEmail ?? undefined}>{who(row)}</span> },
+      { accessorKey: "userEmail", header: "Email", meta: { defaultHidden: true, className: "text-muted-foreground" }, cell: ({ row: { original: row } }: Cell) => row.userEmail ?? "—" },
+      ...(platform ? [{ accessorKey: "businessName", header: "Business", cell: ({ row: { original: row } }: Cell) => row.businessName ?? dash }] : []),
+      { id: "reference", header: "Reference", enableSorting: false, meta: { defaultHidden: true }, cell: ({ row: { original: row } }: Cell) => <code className="font-mono text-[11.5px]">{logReference(row)}</code> },
+    ];
+  }, [platform]);
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <SearchInput value={search} onChange={setSearch} placeholder="Search" />
-        {users.length > 0 ? (
-          <ToolbarSelect
-            value={userId}
-            onChange={(value) => setParam("user", value)}
-            ariaLabel="Person"
-            options={[{ value: "", label: "Everyone" }, ...users.map((user) => ({ value: user.id, label: user.name || user.email }))]}
-          />
-        ) : null}
-        <SegmentedControl
-          options={LEVELS}
-          value={level}
-          onValueChange={(value) => setParam("level", value === "error" ? "" : value)}
-          ariaLabel="Level"
-        />
-      </div>
-      {rows.length === 0 ? (
-        <EmptyState title="Nothing logged" />
-      ) : (
-        <ul className="rounded-lg border border-border bg-surface-raised">
-          {rows.map((row) => (
-            <LogEntry key={row.id} row={row} showBusiness={showBusiness} showDetails={showDetails} />
-          ))}
-        </ul>
-      )}
-    </div>
+    <>
+      <LogList
+        storageKey={platform ? "admin-error-log" : "error-log"}
+        businessId={businessId}
+        serverSnapshot={serverSnapshot}
+        rows={described}
+        pagination={pagination}
+        columns={columns}
+        noun="errors"
+        empty="No errors"
+        filters={[
+          { key: "user", label: "Person", all: "Everyone", options: users.map((user) => ({ value: user.id, label: user.name || user.email })) },
+          { key: "level", label: "Level", all: "Errors only", options: [{ value: "warn", label: "Errors and warnings" }, { value: "all", label: "Everything" }] },
+        ]}
+        csv={CSV}
+        onRowClick={(row) => {
+          setEntry(row);
+          setOpen(true);
+        }}
+      />
+      {entry ? <EntryDialog row={entry} platform={platform} open={open} onOpenChange={setOpen} /> : null}
+    </>
   );
 }

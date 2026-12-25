@@ -9,10 +9,12 @@ import { requireModule } from "@/core/permissions/require-module";
 import { getReceipt } from "@/modules/receipts/receipt-service";
 import { ReceiptViewActions } from "@/modules/receipts/receipt-view-actions";
 import { getSourceBankingStatus } from "@/modules/banking/banking-report-service";
+import { DocumentJournalEntries } from "@/modules/accounting/components/document-journal-entries";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import type { FlowStep } from "@/components/documents/document-flow-stepper";
+import { AmendedBadge, PostingHistory } from "@/components/documents/posting-history";
 import { DocumentDetails } from "@/components/documents/document-details";
-import { DetailsLinks, SettlementAllocations, SettlementBanking } from "@/components/documents/document-details-sections";
+import { SettlementAllocations, SettlementBanking } from "@/components/documents/document-details-sections";
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
@@ -21,6 +23,7 @@ import { DocumentApprovalBanner } from "@/components/approvals/document-approval
 import { NoticeToast } from "@/components/notice-toast";
 import { getCreditPanelData } from "@/modules/settlement/party-credit-service";
 import { PartyCreditPanel } from "@/modules/settlement/party-credit-panel";
+import { getSettlementEmailDefaults } from "@/modules/settlement/settlement-email";
 
 export default async function ReceiptViewPage({
   params,
@@ -92,6 +95,17 @@ export default async function ReceiptViewPage({
     receiptId
   );
 
+  const emailDefaults = getSettlementEmailDefaults(businessId, user.id, access.business.name, "receipt", {
+    number,
+    date: String(receipt.date),
+    status,
+    amountMinor: Number(receipt.amount_minor),
+    currencyCode: String(receipt.currency_code),
+    partyId: String(receipt.customer_id),
+    partyName: String(receipt.customer_name),
+    partyEmail: receipt.customer_email,
+  });
+
   return (
     <div className="page-container">
       <NoticeToast message={query.notice} />
@@ -108,6 +122,7 @@ export default async function ReceiptViewPage({
         titleClassName="tabular"
         badges={<>
           <StatusBadge status={status} />
+          <AmendedBadge journals={record.amendmentJournals} />
         </>}
         meta={<>
           <p className="mt-2 font-medium">
@@ -126,7 +141,7 @@ export default async function ReceiptViewPage({
           )}
         </>}
       >
-        <ReceiptViewActions businessId={businessId} receiptId={receiptId} receiptNumber={number} status={status} journalEntryId={primaryJournal?.id ?? null} reopensInvoices={record.allocations.map((allocation) => allocation.invoice_number)} />
+        <ReceiptViewActions businessId={businessId} receiptId={receiptId} receiptNumber={number} status={status} journalEntryId={primaryJournal?.id ?? null} reopensInvoices={record.allocations.map((allocation) => allocation.invoice_number)} emailDefaults={emailDefaults} />
       </PageHeader>
       <div className="mb-5">
         <DocumentApprovalBanner
@@ -163,10 +178,8 @@ export default async function ReceiptViewPage({
             />
           )}
           <SettlementBanking businessId={businessId} status={status} banking={banking} canOpenBankAccount={canViewBanking} />
-          <DetailsLinks
-            title="Generated journal"
-            links={journals.map((journal) => ({ key: journal.id, label: journal.source_type === "receipt" ? "Original" : "Reversal", number: journal.entry_number, href: `/b/${businessId}/accounting/journal/${journal.id}` }))}
-          />
+          <DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "receipt", id: receiptId }]} />
+          <PostingHistory businessId={businessId} journals={record.amendmentJournals} linkJournals={canViewAccounting} />
         </DocumentDetails>
       </DocumentViewLayout>
     </div>

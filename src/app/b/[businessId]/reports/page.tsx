@@ -1,6 +1,6 @@
 import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
-import { ArrowDownToLine, ArrowRight, ArrowUpFromLine, BookmarkCheck, BookOpenText, ContactRound, FileInput, FolderKanban, Landmark, ListChecks, PackageSearch, Percent, Scale, ScrollText, TrendingUp, Truck, UsersRound } from "lucide-react";
+import { ArrowDownToLine, ArrowLeftRight, ArrowRight, ArrowUpFromLine, BookmarkCheck, BookOpenText, ContactRound, FileInput, FolderKanban, Landmark, ListChecks, PackageSearch, Percent, Scale, ScrollText, TrendingUp, Truck, UsersRound } from "lucide-react";
 import { requireModule } from "@/core/permissions/require-module";
 import { buildSavedReportHref, listSavedReports } from "@/modules/reports/saved-report-service";
 
@@ -10,6 +10,7 @@ const groups = [
     reports: [
       { title: "Profit & loss", path: "/reports/profit-loss", icon: ScrollText },
       { title: "Balance sheet", path: "/reports/balance-sheet", icon: Landmark },
+      { title: "Cash flow statement", path: "/reports/cash-flow-statement", icon: ArrowLeftRight },
       { title: "Cash flow forecast", path: "/reports/cash-flow-forecast", icon: TrendingUp },
     ],
   },
@@ -18,6 +19,14 @@ const groups = [
     reports: [
       { title: "General ledger", path: "/reports/general-ledger", icon: BookOpenText },
       { title: "Trial balance", path: "/reports/trial-balance", icon: Scale },
+    ],
+  },
+  {
+    title: "Sales and purchases",
+    reports: [
+      { title: "Sales by customer", path: "/reports/sales-by-customer", icon: UsersRound },
+      { title: "Sales by item", path: "/reports/sales-by-item", icon: PackageSearch },
+      { title: "Purchases by supplier", path: "/reports/purchases-by-supplier", icon: Truck },
     ],
   },
   {

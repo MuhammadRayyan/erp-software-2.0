@@ -2,6 +2,7 @@ import { cache } from "react";
 import { and, eq, ne } from "drizzle-orm";
 import { businesses, memberships, users } from "@/core/db/system-schema";
 import { getSystemDb } from "@/core/db/system";
+import { memoLookup } from "@/core/db/lookup-memo";
 import { accountReadOnlyMessage, READ_ONLY_ACTIONS, type AccountState } from "@/core/admin/plans";
 import { accountStateForOwnerId, accountStateForUser } from "./account-state";
 import { ACCOUNT_FEATURE_OFF_MESSAGE, allAccountFeatures, resolveAccountFeatures, type AccountFeatureKey } from "./account-features";
@@ -12,6 +13,8 @@ import {
   hasPermission,
   getFullCapabilities,
   getAvailableActionsForModule,
+  scopeModules,
+  type PermissionScope,
   type ModuleKey,
   type ActionKey,
   type ModuleCapabilities,
@@ -21,6 +24,7 @@ export {
   moduleKeys,
   parseModules,
   parseCapabilities,
+  type PermissionScope,
   type ModuleKey,
   type ActionKey,
   type ModuleCapabilities,
@@ -49,7 +53,7 @@ export function parseAllowedModules(value: string | null | undefined): ModuleKey
  */
 export function isExcludedByPlan(module: string | undefined, allowedModules: readonly ModuleKey[]): boolean {
   const keys = (module ?? "").split(",").filter(Boolean);
-  return keys.length > 0 && keys.every((key) => moduleKeys.includes(key as ModuleKey) && !allowedModules.includes(key as ModuleKey));
+  return keys.length > 0 && keys.flatMap((key) => scopeModules(key as PermissionScope)).every((key) => moduleKeys.includes(key as ModuleKey) && !allowedModules.includes(key as ModuleKey));
 }
 
 function restrictCapabilities(capabilities: ModuleCapabilities, allowed: readonly ModuleKey[], readOnly = false): ModuleCapabilities {
@@ -87,7 +91,7 @@ function resolveBusinessAccount(business: typeof businesses.$inferSelect) {
   };
 }
 
-export const getBusinessAccess = cache((businessId: string, userId: string) => {
+export const getBusinessAccess = memoLookup("access", cache((businessId: string, userId: string) => {
   const row = getSystemDb()
     .select({ business: businesses, membership: memberships })
     .from(businesses)
@@ -183,7 +187,7 @@ export const getBusinessAccess = cache((businessId: string, userId: string) => {
   }
 
   return null;
-});
+}));
 
 /** The error thrown for any change to a read-only account's businesses. */
 export function accountReadOnlyError(account: Pick<AccountState, "readOnlyReason" | "trialLastDay">) {
@@ -253,18 +257,21 @@ export function canAccessModule(businessId: string, userId: string, module: Modu
 export function hasActionPermission(
   businessId: string,
   userId: string,
-  module: ModuleKey,
+  scope: PermissionScope,
   action: ActionKey
 ): boolean {
+  const modules = scopeModules(scope);
+  if (modules.length > 1) return modules.some((entry) => hasActionPermission(businessId, userId, entry, action));
+  const key = modules[0];
   const access = getBusinessAccess(businessId, userId);
   if (!access) return false;
   if (access.business.status === "suspended" && !access.isSuperAdmin) return false;
   // Read-only account (trial ended or switched by the platform admin): reading only.
   if (access.readOnly && !READ_ONLY_ACTIONS.includes(action)) return false;
-  if (!moduleKeys.includes(module)) return false;
-  if (!access.modules.includes(module)) return false;
+  if (!moduleKeys.includes(key)) return false;
+  if (!access.modules.includes(key)) return false;
 
-  const availableActions = getAvailableActionsForModule(module);
+  const availableActions = getAvailableActionsForModule(key);
   const isValidAction =
     availableActions.includes(action) ||
     (action === "approve" && availableActions.includes("post")) ||
@@ -275,13 +282,13 @@ export function hasActionPermission(
   if (access.isSuperAdmin || access.isOwner || access.membership.role === "administrator") {
     return true;
   }
-  return hasPermission(access.capabilities, module, action);
+  return hasPermission(access.capabilities, key, action);
 }
 
 export function canUserPerformAction(
   businessId: string,
   userId: string,
-  module: ModuleKey,
+  module: PermissionScope,
   action: ActionKey
 ): boolean {
   return hasActionPermission(businessId, userId, module, action);

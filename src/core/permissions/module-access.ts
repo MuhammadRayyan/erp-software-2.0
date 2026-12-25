@@ -33,6 +33,7 @@ export interface ActionDefinition {
 /** Module-specific actions outside the standard set. */
 const EXTRA_ACTION_DEFINITIONS: Record<string, { label: string; description: string }> = {
   submit: { label: "Submit", description: "Send e-invoices to the service provider and retry failed ones" },
+  backup: { label: "Back up and restore", description: "Make restore points, download backups and restore this business to an earlier one" },
   configure: { label: "Configure", description: "Change e-invoicing settings and provider credentials" },
 };
 
@@ -123,7 +124,7 @@ export const MODULE_DEFINITIONS: Record<ModuleKey, ModuleDefinition> = {
     key: "settings",
     label: "Settings & administration",
     description: "Business profile, numbering series, custom fields, and email dispatch",
-    actions: ["view", "edit", "export"],
+    actions: ["view", "edit", "export", "backup"],
   },
 };
 
@@ -162,17 +163,30 @@ export function getEmptyCapabilities(): ModuleCapabilities {
   return result;
 }
 
-export function moduleForBusinessPath(pathname: string): { businessId: string; module: ModuleKey } | null {
+/**
+ * What a permission check can name: a module, or a document two modules share.
+ * Delivery notes belong to Sales and goods receipts to Purchases; people with
+ * only Inventory (storekeepers) work with them too.
+ */
+export type PermissionScope = ModuleKey | "delivery-notes" | "goods-receipts";
+const SHARED_SCOPES: Record<string, readonly ModuleKey[]> = {
+  "delivery-notes": ["sales", "inventory"],
+  "goods-receipts": ["purchases", "inventory"],
+};
+/** The modules of a scope; a right in any one of them is enough. */
+export const scopeModules = (scope: PermissionScope): readonly ModuleKey[] => SHARED_SCOPES[scope] ?? [scope as ModuleKey];
+
+export function moduleForBusinessPath(pathname: string): { businessId: string; module: PermissionScope } | null {
   const [, root, businessId, section, subsection] = pathname.split("/");
   if (root !== "b" || !businessId) return null;
 
   if (section === "customers") return { businessId, module: "sales" };
   if (section === "sales") {
-    return { businessId, module: subsection === "delivery-notes" ? "inventory" : "sales" };
+    return { businessId, module: subsection === "delivery-notes" ? "delivery-notes" : "sales" };
   }
   if (section === "suppliers") return { businessId, module: "purchases" };
   if (section === "purchases") {
-    return { businessId, module: subsection === "goods-receipts" ? "inventory" : "purchases" };
+    return { businessId, module: subsection === "goods-receipts" ? "goods-receipts" : "purchases" };
   }
   if (section === "einvoicing") return { businessId, module: "einvoicing" };
   if (section === "settings") {
@@ -224,7 +238,8 @@ export function parseCapabilities(
   if (Array.isArray(parsed)) {
     for (const mod of moduleKeys) {
       if (parsed.includes(mod)) {
-        result[mod] = [...getAvailableActionsForModule(mod)];
+        // "Back up and restore" is only ever given by name.
+        result[mod] = getAvailableActionsForModule(mod).filter((action) => action !== "backup");
       }
     }
     return result;
@@ -313,13 +328,16 @@ export function parseModules(role: "administrator" | "standard", value: string |
  */
 export function hasPermission(
   capabilities: ModuleCapabilities | undefined | null,
-  module: ModuleKey,
+  scope: PermissionScope,
   action: ActionKey
 ): boolean {
   if (!capabilities) return false;
-  if (!moduleKeys.includes(module)) return false;
+  const modules = scopeModules(scope);
+  if (modules.length > 1) return modules.some((entry) => hasPermission(capabilities, entry, action));
+  const key = modules[0];
+  if (!moduleKeys.includes(key)) return false;
 
-  const availableActions = getAvailableActionsForModule(module);
+  const availableActions = getAvailableActionsForModule(key);
 
   // Workflow equivalence: post and approve are interchangeable workflow terms in ERP
   const isEquivalent = (act: string, target: string) => {
@@ -332,7 +350,7 @@ export function hasPermission(
   const isValidAction = availableActions.some((a) => isEquivalent(a, action));
   if (!isValidAction) return false;
 
-  const actions = capabilities[module] || [];
+  const actions = capabilities[key] || [];
   if (actions.length === 0) return false;
 
   // Wildcard grants all valid actions for this module

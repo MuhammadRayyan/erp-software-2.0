@@ -74,7 +74,7 @@ test.describe('Purchases Deep Workflow Testing', () => {
     // "Record Payment" opens the quick side sheet; continue on the full form.
     await page.getByRole('button', { name: 'Record Payment' }).click();
     await page.getByRole('link', { name: 'Open full form' }).click();
-    await expect(page.getByRole('heading', { name: /Record Supplier Payment|New Supplier Payment/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Record payment/i })).toBeVisible();
     await page.getByRole('button', { name: /Post Payment/i }).click();
 
     // Expect to be back on the payment view

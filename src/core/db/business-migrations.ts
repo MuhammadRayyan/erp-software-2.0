@@ -442,8 +442,311 @@ export const businessMigrations = [
     name: "proformas_unlinked_from_payments",
     up: migrateProformasUnlinkedFromPayments,
   },
+  {
+    version: 84,
+    name: "flexible_delivery_documents",
+    foreignKeys: "off",
+    up: migrateFlexibleDeliveryDocuments,
+  },
+  {
+    version: 85,
+    name: "manual_journal_entries",
+    up: migrateManualJournalEntries,
+  },
+  {
+    // E-invoicing: the date it starts from (documents dated earlier need none).
+    version: 86,
+    name: "einvoice_start_date",
+    up: (sqlite) => addColumnIfMissing(sqlite, "business_einvoice_settings", "start_date", "TEXT"),
+  },
+  {
+    version: 87,
+    name: "vat_clearing_journals_and_statement_templates",
+    up: migrateVatClearingAndStatementTemplates,
+  },
+  {
+    version: 88,
+    name: "einvoice_reason_codes_exports_and_network_delivery",
+    up: migrateEInvoiceCases,
+  },
+  {
+    // The expense account a stock adjustment posts to; null: the business's inventory adjustment account.
+    version: 89,
+    name: "stock_adjustment_account",
+    up: (sqlite) => {
+      addColumnIfMissing(sqlite, "stock_adjustments", "account_id", 'TEXT REFERENCES "accounts"("id")');
+      // Statements print with their default template: what was chosen for one customer or supplier no longer counts.
+      sqlite.exec("DELETE FROM document_template_choices WHERE document_type IN ('customer-statement', 'supplier-statement')");
+    },
+  },
+  {
+    // The date format now applies to what is printed and emailed. Until here it
+    // did nothing and everyone had the default, so the look they know is kept.
+    version: 90,
+    name: "date_format_of_documents",
+    up: (sqlite) => {
+      sqlite.exec("UPDATE business_profile SET date_format = 'DD MMM YYYY' WHERE date_format = 'DD/MM/YYYY'");
+    },
+  },
   // New migrations go here.
 ] satisfies readonly SqliteMigration[];
+
+/**
+ * v88 (e-invoicing for more cases, 2026-12-23):
+ *  - einvoice_documents.not_applicable_code says why a document has no
+ *    e-invoice, filled from the reason text. `unsupported` ones still need an
+ *    e-invoice, so the check job is queued to look at them again.
+ *  - tax_codes.is_export marks a zero-rated sales code as an export (owner
+ *    decision): existing codes stay unticked. A business that has not started
+ *    yet (no customers) and still has the seeded "Zero Rated" code gets a
+ *    "Zero Rated Export" code beside it, so new businesses start with one.
+ *  - customers.einvoice_delivery keeps two choices, on the UAE network or not:
+ *    "deemed supply" and "export, buyer not on Peppol" become "not on the
+ *    network" (each change in data_migration_log). The column's CHECK still
+ *    allows the old values; nothing sets them any more.
+ *  - customers.einvoice_same_tax_group: no e-invoice between members of one
+ *    Tax Group (Ministerial Decision 269 of 2026).
+ *  - business_einvoice_settings.seller_tin: the TIN of a business that is not
+ *    VAT registered (its own field; endpoint_identifier stays the VAT group
+ *    address override).
+ * Only einvoice_documents, tax_codes and customers are touched, and of
+ * einvoice_documents only rows that are NotApplicable: no invoice or credit
+ * note row changes, so the e-invoice locks do not apply.
+ */
+export function migrateEInvoiceCases(sqlite: Database.Database) {
+  const now = new Date().toISOString();
+  addColumnIfMissing(sqlite, "einvoice_documents", "not_applicable_code",
+    "TEXT CHECK (not_applicable_code IS NULL OR not_applicable_code IN ('consumer', 'individual', 'before_start', 'voided', 'off', 'excluded', 'unsupported'))");
+  sqlite.exec(`
+    UPDATE einvoice_documents SET not_applicable_code = CASE
+      WHEN not_applicable_reason LIKE 'Consumer (B2C)%' THEN 'consumer'
+      WHEN not_applicable_reason LIKE 'No e-invoice needed: the seller is an individual%' THEN 'individual'
+      WHEN not_applicable_reason LIKE 'Dated before %' THEN 'before_start'
+      WHEN not_applicable_reason = 'Document voided.' THEN 'voided'
+      WHEN not_applicable_reason = 'E-invoicing is turned off.' THEN 'off'
+      WHEN not_applicable_reason LIKE 'Not supported yet:%' THEN 'unsupported'
+      ELSE NULL END
+    WHERE status = 'NotApplicable' AND not_applicable_code IS NULL;
+  `);
+  const unsupported = sqlite.prepare("SELECT 1 FROM einvoice_documents WHERE status = 'NotApplicable' AND not_applicable_code = 'unsupported' LIMIT 1").get();
+  const refreshWaiting = sqlite.prepare("SELECT 1 FROM background_jobs WHERE kind = 'einvoice.refresh' AND dedupe_key = 'all' AND status IN ('pending', 'running', 'failed')").get();
+  if (unsupported && !refreshWaiting) {
+    sqlite.prepare(`
+      INSERT INTO background_jobs (id, kind, payload_json, dedupe_key, status, run_at, max_attempts, created_at, updated_at)
+      VALUES (?, 'einvoice.refresh', '{}', 'all', 'pending', ?, 8, ?, ?)
+    `).run(randomUUID(), now, now, now);
+  }
+
+  addColumnIfMissing(sqlite, "tax_codes", "is_export", "INTEGER NOT NULL DEFAULT 0 CHECK (is_export IN (0, 1))");
+  const notStarted = !sqlite.prepare("SELECT 1 FROM customers LIMIT 1").get();
+  if (notStarted) {
+    sqlite.exec(`
+      INSERT OR IGNORE INTO tax_codes (id, name, rate_basis_points, sales_tax_account_id, is_active, created_at, updated_at, purchase_tax_account_id, direction, vat_category, is_recoverable, exemption_reason_code, is_export)
+      SELECT 'tax-zero-rated-export-sales', 'Zero Rated Export', 0, NULL, 1, created_at, updated_at, NULL, 'sales', 'zero_rated', 0, NULL, 1
+      FROM tax_codes
+      WHERE id = 'tax-zero-rated-sales' AND name = 'Zero Rated' AND vat_category = 'zero_rated' AND is_active = 1
+        AND NOT EXISTS (SELECT 1 FROM tax_codes WHERE LOWER(name) = 'zero rated export');
+    `);
+  }
+
+  addColumnIfMissing(sqlite, "business_einvoice_settings", "seller_tin", "TEXT");
+  addColumnIfMissing(sqlite, "customers", "einvoice_same_tax_group", "INTEGER NOT NULL DEFAULT 0 CHECK (einvoice_same_tax_group IN (0, 1))");
+  const moved = sqlite.prepare("SELECT id, einvoice_delivery AS delivery FROM customers WHERE einvoice_delivery IN ('deemed_supply', 'export_not_on_peppol')").all() as { id: string; delivery: string }[];
+  const log = sqlite.prepare(`
+    INSERT INTO data_migration_log (migration_version, entity_type, entity_id, field, kept_value, dropped_value, note, created_at)
+    VALUES (88, 'customer', ?, 'einvoice_delivery', 'not_on_einvoicing', ?, ?, ?)
+  `);
+  const setDelivery = sqlite.prepare("UPDATE customers SET einvoice_delivery = 'not_on_einvoicing', updated_at = ? WHERE id = ?");
+  for (const row of moved) {
+    setDelivery.run(now, row.id);
+    log.run(row.id, row.delivery, row.delivery === "export_not_on_peppol"
+      ? "Export is marked on the zero-rated tax code of the sale, not on the customer; the customer is not on the network."
+      : "Deemed supplies are not e-invoiced here; the customer is not on the network.", now);
+  }
+}
+
+/**
+ * v87: a journal entry remembers the VAT period it clears, one live entry per
+ * period. Statements of account have templates of their own: they start on the
+ * one they printed with, the sales invoice's default, where that template is
+ * offered for all documents. No invoice or credit note row is touched, so the
+ * e-invoice locks do not apply.
+ */
+export function migrateVatClearingAndStatementTemplates(sqlite: Database.Database) {
+  addColumnIfMissing(sqlite, "manual_journals", "vat_period_id", 'TEXT REFERENCES "vat_periods"("id")');
+  sqlite.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS "manual_journal_vat_period_idx" ON "manual_journals" ("vat_period_id") WHERE vat_period_id IS NOT NULL AND document_status <> 'void';
+    INSERT OR IGNORE INTO "document_template_defaults" ("document_type", "template_id", "updated_at")
+      SELECT statement."type", d."template_id", d."updated_at"
+      FROM "document_template_defaults" d
+      INNER JOIN "document_templates" t ON t."id" = d."template_id" AND t."document_types" = '[]'
+      CROSS JOIN (SELECT 'customer-statement' AS "type" UNION ALL SELECT 'supplier-statement') statement
+      WHERE d."document_type" = 'sales-invoice';
+  `);
+}
+
+/**
+ * v85: journal entries made by hand (draft, posted, void), numbered in their
+ * own series. A posted one keeps its lines here and in the ledger, under the
+ * same number. Only drafts can be deleted. New tables and settings columns: no
+ * invoice or credit note row is touched, so the e-invoice locks do not apply.
+ */
+export function migrateManualJournalEntries(sqlite: Database.Database) {
+  sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS "manual_journals" (
+      "id" TEXT PRIMARY KEY NOT NULL,
+      "journal_number" TEXT NOT NULL UNIQUE,
+      "date" TEXT NOT NULL,
+      "reference" TEXT,
+      "narration" TEXT,
+      "document_status" TEXT NOT NULL DEFAULT 'draft' CHECK (document_status IN ('draft', 'posted', 'void')),
+      "created_by" TEXT NOT NULL,
+      "created_at" TEXT NOT NULL,
+      "updated_at" TEXT NOT NULL,
+      "posted_at" TEXT,
+      "voided_at" TEXT
+    );
+    CREATE INDEX IF NOT EXISTS "manual_journal_status_date_idx" ON "manual_journals" ("document_status", "date");
+    CREATE TABLE IF NOT EXISTS "manual_journal_lines" (
+      "id" TEXT PRIMARY KEY NOT NULL,
+      "manual_journal_id" TEXT NOT NULL REFERENCES "manual_journals"("id") ON DELETE CASCADE,
+      "account_id" TEXT NOT NULL REFERENCES "accounts"("id"),
+      "description" TEXT,
+      "debit_minor" INTEGER NOT NULL DEFAULT 0,
+      "credit_minor" INTEGER NOT NULL DEFAULT 0,
+      "project_id" TEXT REFERENCES "projects"("id"),
+      "position" INTEGER NOT NULL,
+      CONSTRAINT "manual_journal_line_one_side" CHECK (("debit_minor" > 0 AND "credit_minor" = 0) OR ("credit_minor" > 0 AND "debit_minor" = 0))
+    );
+    CREATE INDEX IF NOT EXISTS "manual_journal_lines_journal_idx" ON "manual_journal_lines" ("manual_journal_id");
+    CREATE INDEX IF NOT EXISTS "manual_journal_lines_account_idx" ON "manual_journal_lines" ("account_id");
+    CREATE INDEX IF NOT EXISTS "manual_journal_lines_project_idx" ON "manual_journal_lines" ("project_id");
+    CREATE TRIGGER IF NOT EXISTS "manual_journals_posted_undeletable"
+      BEFORE DELETE ON "manual_journals" WHEN OLD.document_status <> 'draft'
+      BEGIN SELECT RAISE(ABORT, 'Only draft journal entries can be deleted'); END;
+  `);
+  const columns = (sqlite.prepare("PRAGMA table_info(business_accounting_settings)").all() as { name: string }[]).map((column) => column.name);
+  if (columns.includes("manual_journal_prefix")) return;
+  addColumnIfMissing(sqlite, "business_accounting_settings", "manual_journal_prefix", "TEXT DEFAULT 'MJ-' NOT NULL");
+  addColumnIfMissing(sqlite, "business_accounting_settings", "manual_journal_next_number", "INTEGER DEFAULT 1 NOT NULL");
+  addColumnIfMissing(sqlite, "business_accounting_settings", "manual_journal_padding", "INTEGER DEFAULT 4 NOT NULL");
+  // JE- numbers the entries documents post. Two series may not share a prefix: where MJ- is taken, use another.
+  const prefixes = columns.filter((column) => column.endsWith("_prefix"));
+  const settings = sqlite.prepare("SELECT * FROM business_accounting_settings WHERE id = 'default'").get() as Record<string, unknown> | undefined;
+  const used = new Set(prefixes.map((column) => String(settings?.[column] ?? "").trim().toUpperCase()));
+  const prefix = ["MJ-", "MJE-", "JV-", "JOURNAL-"].find((candidate) => !used.has(candidate));
+  if (prefix && prefix !== "MJ-") sqlite.prepare("UPDATE business_accounting_settings SET manual_journal_prefix = ? WHERE id = 'default'").run(prefix);
+}
+
+/**
+ * v84: delivery notes and goods receipts take the same lines as quotes and
+ * invoices (owner decision 2026-12-23). A line's item and the document's
+ * location become optional, both can link a quote as well, and carry a
+ * subject and sections. `updates_stock` = 0 records the document without
+ * moving stock. A delivery note's prices (off the PDF unless ticked) are in
+ * its own currency. Only these four tables are rebuilt: no invoice or credit
+ * note row is touched, so the e-invoice locks do not apply.
+ */
+export function migrateFlexibleDeliveryDocuments(sqlite: Database.Database) {
+  const header = (table: string, own: string) => `
+    CREATE TABLE "${table}" (
+      "id" TEXT PRIMARY KEY NOT NULL,
+      ${own},
+      "date" TEXT NOT NULL,
+      "location_id" TEXT REFERENCES inventory_locations(id),
+      "updates_stock" INTEGER NOT NULL DEFAULT 1 CHECK (updates_stock IN (0, 1)),
+      "reference" TEXT,
+      "subject" TEXT,
+      "project_id" TEXT REFERENCES projects(id),
+      "notes" TEXT,
+      "terms" TEXT,
+      "content_sections" TEXT,
+      "terms_sections" TEXT,
+      "document_status" TEXT NOT NULL DEFAULT 'draft' CHECK (document_status IN ('draft', 'posted', 'void')),
+      "created_by" TEXT NOT NULL,
+      "created_at" TEXT NOT NULL,
+      "updated_at" TEXT NOT NULL,
+      "posted_at" TEXT,
+      "voided_at" TEXT
+    )`;
+  const rebuild = (table: string, create: string, columns: string) => {
+    sqlite.exec(create.replace(`"${table}"`, `"${table}_v84"`));
+    sqlite.exec(`INSERT INTO "${table}_v84" (${columns}) SELECT ${columns} FROM "${table}"`);
+    sqlite.exec(`DROP TABLE "${table}"`);
+    sqlite.exec(`ALTER TABLE "${table}_v84" RENAME TO "${table}"`);
+  };
+  const shared = "id, date, location_id, reference, project_id, notes, document_status, created_by, created_at, updated_at, posted_at, voided_at";
+
+  rebuild(
+    "delivery_notes",
+    header("delivery_notes", `"delivery_number" TEXT NOT NULL UNIQUE,
+      "customer_id" TEXT NOT NULL REFERENCES customers(id),
+      "sales_quote_id" TEXT REFERENCES sales_quotes(id) ON DELETE SET NULL,
+      "sales_order_id" TEXT,
+      "sales_invoice_id" TEXT REFERENCES sales_invoices(id),
+      "currency_code" TEXT`),
+    `${shared}, delivery_number, customer_id, sales_order_id, sales_invoice_id`,
+  );
+  rebuild(
+    "delivery_note_lines",
+    `CREATE TABLE "delivery_note_lines" (
+      "id" TEXT PRIMARY KEY NOT NULL,
+      "delivery_note_id" TEXT NOT NULL REFERENCES delivery_notes(id) ON DELETE CASCADE,
+      "item_id" TEXT REFERENCES inventory_items(id),
+      "description" TEXT NOT NULL,
+      "quantity_micros" INTEGER NOT NULL CHECK (quantity_micros > 0),
+      "unit_price_minor" INTEGER CHECK (unit_price_minor >= 0),
+      "project_id" TEXT REFERENCES projects(id),
+      "sales_invoice_line_id" TEXT REFERENCES sales_invoice_lines(id),
+      "position" INTEGER NOT NULL,
+      "unit_id" TEXT REFERENCES units_of_measure(id)
+    )`,
+    "id, delivery_note_id, item_id, description, quantity_micros, project_id, sales_invoice_line_id, position, unit_id",
+  );
+  rebuild(
+    "goods_receipts",
+    header("goods_receipts", `"receipt_number" TEXT NOT NULL UNIQUE,
+      "supplier_id" TEXT NOT NULL REFERENCES suppliers(id),
+      "purchase_quote_id" TEXT REFERENCES purchase_quotes(id) ON DELETE SET NULL,
+      "purchase_order_id" TEXT REFERENCES purchase_orders(id),
+      "purchase_invoice_id" TEXT REFERENCES purchase_invoices(id)`),
+    `${shared}, receipt_number, supplier_id, purchase_order_id, purchase_invoice_id`,
+  );
+  rebuild(
+    "goods_receipt_lines",
+    `CREATE TABLE "goods_receipt_lines" (
+      "id" TEXT PRIMARY KEY NOT NULL,
+      "goods_receipt_id" TEXT NOT NULL REFERENCES goods_receipts(id) ON DELETE CASCADE,
+      "item_id" TEXT REFERENCES inventory_items(id),
+      "description" TEXT NOT NULL,
+      "quantity_micros" INTEGER NOT NULL CHECK (quantity_micros > 0),
+      "unit_cost_minor" INTEGER NOT NULL CHECK (unit_cost_minor >= 0),
+      "project_id" TEXT REFERENCES projects(id),
+      "purchase_order_line_id" TEXT REFERENCES purchase_order_lines(id),
+      "purchase_invoice_line_id" TEXT REFERENCES purchase_invoice_lines(id),
+      "position" INTEGER NOT NULL,
+      "unit_id" TEXT REFERENCES units_of_measure(id)
+    )`,
+    "id, goods_receipt_id, item_id, description, quantity_micros, unit_cost_minor, project_id, purchase_order_line_id, purchase_invoice_line_id, position, unit_id",
+  );
+
+  sqlite.exec(`
+    CREATE INDEX delivery_note_customer_idx ON delivery_notes(customer_id);
+    CREATE INDEX delivery_note_invoice_idx ON delivery_notes(sales_invoice_id);
+    CREATE INDEX delivery_note_quote_idx ON delivery_notes(sales_quote_id) WHERE sales_quote_id IS NOT NULL;
+    CREATE INDEX delivery_note_sales_order_idx ON delivery_notes(sales_order_id) WHERE sales_order_id IS NOT NULL;
+    CREATE INDEX delivery_note_status_date_idx ON delivery_notes(document_status, date);
+    CREATE INDEX delivery_note_lines_note_idx ON delivery_note_lines(delivery_note_id);
+    CREATE INDEX delivery_note_lines_invoice_line_idx ON delivery_note_lines(sales_invoice_line_id);
+    CREATE INDEX goods_receipt_supplier_idx ON goods_receipts(supplier_id);
+    CREATE INDEX goods_receipt_quote_idx ON goods_receipts(purchase_quote_id) WHERE purchase_quote_id IS NOT NULL;
+    CREATE INDEX goods_receipt_order_idx ON goods_receipts(purchase_order_id);
+    CREATE INDEX goods_receipt_invoice_idx ON goods_receipts(purchase_invoice_id);
+    CREATE INDEX goods_receipt_status_date_idx ON goods_receipts(document_status, date);
+    CREATE INDEX goods_receipt_lines_receipt_idx ON goods_receipt_lines(goods_receipt_id);
+    CREATE INDEX goods_receipt_lines_order_line_idx ON goods_receipt_lines(purchase_order_line_id);
+  `);
+}
 
 /**
  * v81: a quote's or order's files belong to all its revisions (owner decision

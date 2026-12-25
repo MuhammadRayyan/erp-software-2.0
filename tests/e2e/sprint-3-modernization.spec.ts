@@ -134,7 +134,7 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
 
     // Verify purchase payment route uses unified Supplier settlement view cleanly
     await page.goto(`/b/${f.businessId}/purchases/payments/new`);
-    await expect(page.getByRole("heading", { name: "Record Supplier Payment" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Record payment" })).toBeVisible();
     await expect(page.getByLabel(/^Supplier\*?$/)).toHaveAttribute("role", "combobox");
 
     expect(errors).toEqual([]);
