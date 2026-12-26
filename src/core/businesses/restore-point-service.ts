@@ -103,7 +103,7 @@ async function makePoint(business: typeof businesses.$inferSelect, kind: Kind, u
       businessId: business.id,
       kind,
       schemaVersion,
-      sizeBytes: (statSync(point.database, { throwIfNoEntry: false })?.size ?? 0) + attachmentBytes,
+      sizeBytes: (statSync(/*turbopackIgnore: true*/ point.database, { throwIfNoEntry: false })?.size ?? 0) + attachmentBytes,
       createdByUserId: userId,
       createdAt: now.toISOString(),
     }).run();
@@ -173,7 +173,7 @@ export function listRestorePoints(businessId: string, userId: string): RestorePo
     .where(eq(businessRestorePoints.businessId, businessId))
     .orderBy(desc(businessRestorePoints.createdAt))
     .all()
-    .filter(({ point }) => existsSync(pointPaths(business.directoryKey, point.id).database))
+    .filter(({ point }) => existsSync(/*turbopackIgnore: true*/ pointPaths(business.directoryKey, point.id).database))
     .map(({ point, createdBy }) => ({ id: point.id, kind: point.kind, createdAt: point.createdAt, createdBy, sizeBytes: point.sizeBytes }));
 }
 
@@ -341,7 +341,7 @@ export async function makeDailyRestorePoints(now = new Date()) {
     const last = newestDaily.get(business.id);
     if (last && now.getTime() - Date.parse(last) < 24 * 60 * 60_000) continue;
     const { database } = getBusinessPaths(business.directoryKey);
-    const changedAt = Math.max(...[database, `${database}-wal`].map((file) => statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0));
+    const changedAt = Math.max(...[database, `${database}-wal`].map((file) => statSync(/*turbopackIgnore: true*/ file, { throwIfNoEntry: false })?.mtimeMs ?? 0));
     if (last && changedAt <= Date.parse(last)) continue;
     try {
       await makePoint(business, "daily", null, now);

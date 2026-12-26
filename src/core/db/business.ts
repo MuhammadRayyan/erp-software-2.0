@@ -6,7 +6,7 @@ import Database from "better-sqlite3";
 import { and, eq, ne } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { getMembershipRow, getUserRow } from "./access-rows";
-import { businesses, memberships, users } from "./system-schema";
+import { businesses, users } from "./system-schema";
 import { getBusinessPaths } from "./paths";
 import { getSystemDb } from "./system";
 import { memoLookup } from "./lookup-memo";

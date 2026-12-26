@@ -1,7 +1,7 @@
 import { cache } from "react";
 import { and, eq, ne } from "drizzle-orm";
 import { getMembershipRow, getUserRow } from "@/core/db/access-rows";
-import { businesses, memberships } from "@/core/db/system-schema";
+import { businesses } from "@/core/db/system-schema";
 import { getSystemDb } from "@/core/db/system";
 import { memoLookup } from "@/core/db/lookup-memo";
 import { accountReadOnlyMessage, READ_ONLY_ACTIONS, type AccountState } from "@/core/admin/plans";
