@@ -107,7 +107,12 @@ jobs:
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker tag erp-quick:"$REVISION" "$image:quick-$REVISION"
-          docker push "$image:quick-$REVISION"
+          # The registry now and then loses a layer between upload and use ("unknown blob"); again is enough.
+          for attempt in 1 2 3; do
+            if docker push "$image:quick-$REVISION"; then break; fi
+            [[ "$attempt" -lt 3 ]] || exit 1
+            sleep 5
+          done
           digest="$(docker image inspect "$image:quick-$REVISION" --format '{{index .RepoDigests 0}}')"
           [[ "$digest" =~ @sha256:[a-f0-9]{64}$ ]]
           echo "image=$digest" >> "$GITHUB_OUTPUT"

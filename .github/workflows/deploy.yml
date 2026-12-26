@@ -303,7 +303,12 @@ jobs:
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker tag erp-verified:"$GITHUB_SHA" "$image:candidate-$GITHUB_SHA"
-          docker push "$image:candidate-$GITHUB_SHA"
+          # The registry now and then loses a layer between upload and use ("unknown blob"); again is enough.
+          for attempt in 1 2 3; do
+            if docker push "$image:candidate-$GITHUB_SHA"; then break; fi
+            [[ "$attempt" -lt 3 ]] || exit 1
+            sleep 5
+          done
           digest="$(docker image inspect "$image:candidate-$GITHUB_SHA" --format '{{index .RepoDigests 0}}')"
           [[ "$digest" =~ @sha256:[a-f0-9]{64}$ ]]
           echo "image=$digest" >> "$GITHUB_OUTPUT"

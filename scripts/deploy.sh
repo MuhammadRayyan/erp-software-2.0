@@ -146,8 +146,9 @@ stopped=true
 cp "$release/docker-compose.yml" "$root/docker-compose.yml"
 cp "$release/Caddyfile" "$root/Caddyfile"
 printf 'ERP_IMAGE=%s\n' "$image" > "$root/.release.env"
-compose up -d --no-build --pull never modern-erp caddy
+# Before the app is replaced: a reload would drop the requests Caddy is holding.
 if [[ "$new_caddyfile" == true ]]; then apply_caddyfile; fi
+compose up -d --no-build --pull never modern-erp caddy
 healthy() { python3 -c 'import json,sys; j=json.load(sys.stdin); assert j["status"]=="ok" and j["revision"]==sys.argv[1]' "$revision" 2>/dev/null; }
 for attempt in $(seq 1 300); do
   if curl --fail --silent --max-time 30 http://localhost/api/health | healthy; then break; fi
