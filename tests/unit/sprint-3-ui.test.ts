@@ -349,12 +349,15 @@ test("filterComboboxOptions matches across label, description, badge, and keywor
   assert.deepEqual(filterComboboxOptions(opts, "no-such-option-zzz"), []);
 });
 
-test("Appearance settings omit save permission lock and ThemeProvider sets Zod jitless mode", () => {
-  const themeProviderSrc = readFileSync(
-    path.join(process.cwd(), "src/core/theme/theme-provider.tsx"),
-    "utf8",
+test("Appearance settings omit save permission lock and the browser runs Zod in jitless mode", () => {
+  // The browser is told before any page code runs, without loading zod (instrumentation-client.ts).
+  const clientSrc = readFileSync(path.join(process.cwd(), "src/instrumentation-client.ts"), "utf8");
+  assert.match(clientSrc, /__zod_globalConfig = \{ \.\.\.zodGlobal\.__zod_globalConfig, jitless: true \}/);
+  assert.equal(
+    z.config(),
+    (globalThis as { __zod_globalConfig?: unknown }).__zod_globalConfig,
+    "zod reads its configuration from the place instrumentation-client.ts writes it to",
   );
-  assert.match(themeProviderSrc, /z\.config\(\{\s*jitless:\s*true\s*\}\)/);
 
   const appearanceFormSrc = readFileSync(
     path.join(process.cwd(), "src/modules/appearance/appearance-form.tsx"),

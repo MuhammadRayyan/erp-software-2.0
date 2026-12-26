@@ -73,7 +73,16 @@ jobs:
           ref: ${{ env.REVISION }}
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         if: ${{ !steps.existing.outputs.image }}
-      # Reads main's layer cache, never writes it.
+      - name: Require a branch that has the current build
+        if: ${{ !steps.existing.outputs.image }}
+        run: |
+          [[ -f .github/actions/build-app/action.yml ]] || { echo "::error::This branch is older than the current build. Merge main into it, push, and try again." >&2; exit 1; }
+      - uses: ./.github/actions/build-app
+        if: ${{ !steps.existing.outputs.image }}
+        with:
+          revision: ${{ env.REVISION }}
+      # Only the Dockerfile's last stage runs: the app's files come from the build
+      # above. Reads main's layer cache, never writes it.
       - name: Build the exact revision
         if: ${{ !steps.existing.outputs.image }}
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -82,10 +91,9 @@ jobs:
           load: true
           provenance: false
           tags: erp-quick:${{ env.REVISION }}
-          build-args: |
-            APP_REVISION=${{ env.REVISION }}
-            ERP_SKIP_TYPECHECK=1
-          cache-from: type=gha,scope=erp-image-arm64
+          build-args: APP_REVISION=${{ env.REVISION }}
+          build-contexts: app=release-files
+          cache-from: type=gha,scope=erp-runner-arm64
       - name: Test the image
         if: ${{ !steps.existing.outputs.image }}
         run: bash scripts/ci-image-smoke.sh erp-quick:"$REVISION" "$REVISION"
@@ -99,7 +107,12 @@ jobs:
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker tag erp-quick:"$REVISION" "$image:quick-$REVISION"
-          docker push "$image:quick-$REVISION"
+          # The registry now and then loses a layer between upload and use ("unknown blob"); again is enough.
+          for attempt in 1 2 3; do
+            if docker push "$image:quick-$REVISION"; then break; fi
+            [[ "$attempt" -lt 3 ]] || exit 1
+            sleep 5
+          done
           digest="$(docker image inspect "$image:quick-$REVISION" --format '{{index .RepoDigests 0}}')"
           [[ "$digest" =~ @sha256:[a-f0-9]{64}$ ]]
           echo "image=$digest" >> "$GITHUB_OUTPUT"

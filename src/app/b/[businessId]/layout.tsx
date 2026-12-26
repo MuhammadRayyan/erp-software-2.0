@@ -18,7 +18,7 @@ import { moduleForBusinessPath, scopeModules } from "@/core/permissions/module-a
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { PermissionsProvider } from "@/components/permissions-provider";
 import { PermissionDenied } from "@/components/permission-denied";
-import { OptionalFieldsProvider } from "@/components/ui/reveal-field";
+import { OptionalFieldsProvider } from "@/components/optional-fields-provider";
 import { getOptionalFieldsAsTickBoxes } from "@/modules/form-defaults/optional-fields-service";
 import { getUnreadNotificationCount } from "@/modules/notifications/notification-service";
 import { getPendingApprovalCount } from "@/modules/approvals/approval-service";

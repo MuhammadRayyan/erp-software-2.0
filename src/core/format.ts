@@ -1,6 +1,12 @@
-import Decimal from "decimal.js";
-
 const BUSINESS_TIME_ZONE = "Asia/Dubai";
+
+// Building an Intl formatter costs far more than using it, and lists format thousands of dates.
+const businessDateFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: BUSINESS_TIME_ZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
 
 /** ISO 4217 currencies without two decimals; every other one has two. */
 const knownMinorUnits: Record<string, number> = {
@@ -11,12 +17,7 @@ const knownMinorUnits: Record<string, number> = {
 export function getBusinessDateIso(value: string | Date = new Date()): string {
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) return "";
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: BUSINESS_TIME_ZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date);
+  return businessDateFormatter.format(date);
 }
 
 export function getBusinessTodayIso(): string {
@@ -27,28 +28,47 @@ export function getCurrencyMinorUnit(currency = "AED"): number {
   return knownMinorUnits[currency.toUpperCase()] ?? 2;
 }
 
+/**
+ * `value` × 10^`exponent` as a plain decimal string with exactly `decimals`
+ * fraction digits, rounded half up (away from zero). Exact integer arithmetic,
+ * without decimal.js: this module is part of every page's JavaScript.
+ * Null when `value` is not a plain number.
+ */
+function scaleDecimal(value: string | number, exponent: number, decimals: number): string | null {
+  const match = /^([+-]?)(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i.exec(String(value));
+  if (!match || !(match[2] || match[3])) return null;
+  const [, sign, whole, fraction = "", power = "0"] = match;
+  const digits = BigInt(`${whole}${fraction}`);
+  // How many of the digits are after the decimal point once scaled.
+  const scale = fraction.length - Number(power) - exponent;
+  let units: bigint;
+  if (scale <= decimals) units = digits * 10n ** BigInt(decimals - scale);
+  else {
+    const divisor = 10n ** BigInt(scale - decimals);
+    units = (digits + divisor / 2n) / divisor;
+  }
+  const text = units.toString().padStart(decimals + 1, "0");
+  const result = decimals ? `${text.slice(0, -decimals)}.${text.slice(-decimals)}` : text;
+  return sign === "-" && digits !== 0n ? `-${result}` : result;
+}
+
 export function formatMajorMoney(major?: string | number | null, currency = "AED", minorUnit?: number): string {
   const resolvedMinorUnit = minorUnit ?? getCurrencyMinorUnit(currency);
   if (major == null || major === "") {
     return formatMoney(0, currency, resolvedMinorUnit);
   }
-  try {
-    const dec = new Decimal(major);
-    const minor = dec.mul(new Decimal(10).pow(resolvedMinorUnit)).round().toNumber();
-    return formatMoney(minor, currency, resolvedMinorUnit);
-  } catch {
-    return String(major);
-  }
+  const minor = scaleDecimal(major, resolvedMinorUnit, 0);
+  return minor === null ? String(major) : formatMoney(Number(minor), currency, resolvedMinorUnit);
 }
 
 /**
  * The canonical minor-units → plain decimal string conversion ("-12.50",
- * "1000", "3.250"): exact Decimal arithmetic, always `minorUnit` fraction
+ * "1000", "3.250"): exact arithmetic, always `minorUnit` fraction
  * digits, no grouping or currency code. `minorUnit` wins over `currency`.
  */
 export function minorToDecimalString(minor: number = 0, currency = "AED", minorUnit?: number): string {
   const resolvedMinorUnit = minorUnit ?? knownMinorUnits[currency.toUpperCase()] ?? 2;
-  return new Decimal(minor).div(new Decimal(10).pow(resolvedMinorUnit)).toFixed(resolvedMinorUnit);
+  return scaleDecimal(minor, -resolvedMinorUnit, resolvedMinorUnit) ?? String(minor);
 }
 
 // Cache Intl.NumberFormat instances — construction is expensive and formatters
@@ -71,7 +91,8 @@ export function formatMoney(minor?: number | null, currency = "AED", minorUnit =
     });
     moneyFormatterCache.set(key, fmt);
   }
-  return fmt.format(new Decimal(minor).div(new Decimal(10).pow(minorUnit)).toNumber());
+  // One division of a whole number: the closest double to the exact amount, as decimal.js gives.
+  return fmt.format(minor / 10 ** minorUnit);
 }
 
 /** An amount without its currency ("1,250.00", "-12.500"), where a heading names the currency. */

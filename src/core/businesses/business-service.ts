@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
 import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
 import { z } from "zod";
+import { getMembershipRow, getUserRow } from "@/core/db/access-rows";
 import { closeBusinessConnection, getBusinessDb, openBusinessDatabase } from "@/core/db/business";
 import { getBusinessPaths } from "@/core/db/paths";
 import { businesses, memberships, userBusinessPreferences, users } from "@/core/db/system-schema";
@@ -153,19 +154,9 @@ export function listArchivedBusinessesForOwner(userId: string) {
 }
 
 export const getBusinessForUser = cache((businessId: string, userId: string) => {
-  const row = getSystemDb()
-    .select({ business: businesses, membership: memberships })
-    .from(businesses)
-    .innerJoin(
-      memberships,
-      and(eq(memberships.businessId, businesses.id), eq(memberships.userId, userId)),
-    )
-    // Include archived = false to be consistent with getBusinessAccess and getBusinessDb.
-    // Without this, touchBusiness (and any other caller) could interact with an archived business.
-    .where(and(eq(businesses.id, businessId), eq(businesses.archived, false), ne(businesses.status, "trash")))
-    .get();
+  const row = getMembershipRow(businessId, userId);
 
-  const user = getSystemDb().select().from(users).where(eq(users.id, userId)).get();
+  const user = getUserRow(userId);
   const isSuper = Boolean(user?.isSuperAdmin);
 
   if (row) {

@@ -5,7 +5,8 @@ import { cache } from "react";
 import Database from "better-sqlite3";
 import { and, eq, ne } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
-import { businesses, memberships, users } from "./system-schema";
+import { getMembershipRow, getUserRow } from "./access-rows";
+import { businesses, users } from "./system-schema";
 import { getBusinessPaths } from "./paths";
 import { getSystemDb } from "./system";
 import { memoLookup } from "./lookup-memo";
@@ -139,17 +140,9 @@ export function openBusinessDatabase(directoryKey: string, options: { create?: b
  */
 const resolveBusinessDbAccess = memoLookup("business-db", cache((businessId: string, userId: string) => {
   if (!userId) throw new Error("BUSINESS_ACCESS_DENIED");
-  const row = getSystemDb()
-    .select({ business: businesses, membership: memberships })
-    .from(businesses)
-    .innerJoin(
-      memberships,
-      and(eq(memberships.businessId, businesses.id), eq(memberships.userId, userId)),
-    )
-    .where(and(eq(businesses.id, businessId), eq(businesses.archived, false), ne(businesses.status, "trash")))
-    .get();
+  const row = getMembershipRow(businessId, userId);
 
-  const user = getSystemDb().select().from(users).where(eq(users.id, userId)).get();
+  const user = getUserRow(userId);
   const isSuper = Boolean(user?.isSuperAdmin);
   if (!user || (user.status === "suspended" && !isSuper)) throw new Error("BUSINESS_ACCESS_DENIED");
 

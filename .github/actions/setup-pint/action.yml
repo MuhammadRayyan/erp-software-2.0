@@ -1,0 +1,27 @@
+name: PINT AE validation artefacts
+description: >-
+  The official e-invoice validator (OpenPeppol). Restored from a cache keyed on
+  the script that pins its hashes; downloaded and compiled on a miss. Always
+  checked against the pinned hashes: the job fails when the current release
+  (1.0.5) is missing or different, so no test or image runs without the
+  validator (only the retired 1.0.4 is optional).
+runs:
+  using: composite
+  steps:
+    - id: cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: src/modules/einvoicing/pint-ae/*/artefacts
+        key: pint-artefacts-${{ hashFiles('scripts/einvoicing/fetch-pint-artefacts.mjs') }}
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: node scripts/einvoicing/fetch-pint-artefacts.mjs
+    - if: steps.cache.outputs.cache-hit != 'true'
+      # Another job of the same run may be saving the same key; that is only a warning.
+      continue-on-error: true
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: src/modules/einvoicing/pint-ae/*/artefacts
+        key: pint-artefacts-${{ hashFiles('scripts/einvoicing/fetch-pint-artefacts.mjs') }}
+    - shell: bash
+      run: node scripts/einvoicing/fetch-pint-artefacts.mjs --check --version 1.0.5

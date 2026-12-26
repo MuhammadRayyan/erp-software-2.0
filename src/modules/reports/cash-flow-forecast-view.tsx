@@ -18,6 +18,8 @@ import {
 } from "lucide-react";
 import { formatMoney, formatDate, minorToDecimalString } from "@/core/format";
 import { ExportCsvButton } from "@/components/export-csv-button";
+import { ClientListPagination } from "@/components/list-pagination";
+import { pageRows } from "@/lib/page-rows";
 import { Badge } from "@/components/ui/badge";
 import type {
   CashFlowForecastData,
@@ -30,12 +32,24 @@ type Props = {
   currency: string;
 };
 
+/** One page of a list that is already in the browser, and its pager when there is more than one. */
+function useRowsPage<T>(all: readonly T[]) {
+  const [state, setState] = useState<{ page: number; pageSize?: number }>({ page: 1 });
+  const { rows, info } = pageRows(all, { page: String(state.page), pageSize: state.pageSize?.toString() });
+  const pager = info.total > info.pageSize || state.pageSize
+    ? <ClientListPagination info={info} onPageChange={(page) => setState({ ...state, page })} onPageSizeChange={(pageSize) => setState({ page: 1, pageSize })} />
+    : null;
+  return { rows, pager };
+}
+
 export function CashFlowForecastView({ businessId, data, currency }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [activeTab, setActiveTab] = useState<"timeline" | "inflows" | "outflows" | "accounts">("timeline");
 
   const { summary, accounts, dailyLedger, inflows, outflows } = data;
+  const inflowsPage = useRowsPage(inflows);
+  const outflowsPage = useRowsPage(outflows);
 
   const handleHorizonChange = (h: CashFlowHorizon) => {
     const params = new URLSearchParams(searchParams.toString());
@@ -420,12 +434,13 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
 
       {/* Tab 2: Expected Inflows */}
       {activeTab === "inflows" && (
-        <div className="data-panel overflow-x-auto">
+        <div className="data-panel">
           {inflows.length === 0 ? (
             <div className="py-12 text-center text-sm text-muted-foreground">
               No outstanding receivables invoices found.
             </div>
           ) : (
+            <div className="overflow-x-auto">
             <table className="data-table min-w-table-xl">
               <thead>
                 <tr>
@@ -439,7 +454,7 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
                 </tr>
               </thead>
               <tbody>
-                {inflows.map((item) => (
+                {inflowsPage.rows.map((item) => (
                   <tr key={item.documentId}>
                     <td>
                       <Link
@@ -480,18 +495,21 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
                 ))}
               </tbody>
             </table>
+            </div>
           )}
+          {inflowsPage.pager}
         </div>
       )}
 
       {/* Tab 3: Expected Outflows */}
       {activeTab === "outflows" && (
-        <div className="data-panel overflow-x-auto">
+        <div className="data-panel">
           {outflows.length === 0 ? (
             <div className="py-12 text-center text-sm text-muted-foreground">
               No outstanding purchase bills found.
             </div>
           ) : (
+            <div className="overflow-x-auto">
             <table className="data-table min-w-table-xl">
               <thead>
                 <tr>
@@ -505,7 +523,7 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
                 </tr>
               </thead>
               <tbody>
-                {outflows.map((item) => (
+                {outflowsPage.rows.map((item) => (
                   <tr key={item.documentId}>
                     <td>
                       <Link
@@ -546,7 +564,9 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
                 ))}
               </tbody>
             </table>
+            </div>
           )}
+          {outflowsPage.pager}
         </div>
       )}
 

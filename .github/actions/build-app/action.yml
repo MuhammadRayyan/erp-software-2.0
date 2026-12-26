@@ -1,0 +1,45 @@
+name: Build the app
+description: >-
+  Builds the app with scripts/build-release.sh, starting from the build cache of
+  the last push to main, so mostly what changed is compiled. Types are checked by
+  the static checks, not here. The files that ship end up in ./release-files.
+inputs:
+  revision:
+    description: Commit the build is for.
+    required: true
+  save-cache:
+    description: "true: keep this build's cache for later runs. One job per run is enough."
+    required: false
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/setup-deps
+    - uses: ./.github/actions/setup-pint
+    - name: Restore the build cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .next/cache
+        key: next-build-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
+        restore-keys: next-build-${{ runner.os }}-${{ runner.arch }}-
+    - name: Build
+      shell: bash
+      env:
+        APP_REVISION: ${{ inputs.revision }}
+        ERP_PINT_ARTEFACTS_DIR: ${{ runner.temp }}/pint-artefacts
+      run: |
+        set -Eeuo pipefail
+        for folder in src/modules/einvoicing/pint-ae/v*/artefacts; do
+          version="$(basename "$(dirname "$folder")")"
+          mkdir -p "$ERP_PINT_ARTEFACTS_DIR/$version"
+          cp -a "$folder/." "$ERP_PINT_ARTEFACTS_DIR/$version/"
+        done
+        bash scripts/build-release.sh "$PWD/release-files"
+        du -sh .next/cache release-files
+    - name: Save the build cache
+      if: inputs.save-cache == 'true'
+      continue-on-error: true
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .next/cache
+        key: next-build-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}

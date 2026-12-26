@@ -9,7 +9,7 @@ import { salesTaxCodesForEdit } from "@/modules/tax/uae-vat-config";
 import { listCustomers } from "@/modules/customers/customer-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
 import { CreditNoteForm } from "@/modules/sales-credit-notes/credit-note-form";
-import { getCreditNote, getCreditableInvoiceAmount } from "@/modules/sales-credit-notes/credit-note-service";
+import { getCreditNote, listCreditableInvoiceAmounts } from "@/modules/sales-credit-notes/credit-note-service";
 import { listInvoices } from "@/modules/sales-invoices/invoice-service";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
@@ -26,9 +26,10 @@ export default async function EditCreditNotePage({ params }: { params: Promise<{
   if (!record || record.note.documentStatus === "void") notFound();
   const lineFields = getLineCustomFieldsForForm(businessId, user.id, "sales_credit_note_line", record.lines.map((line) => line.id));
   const customers = listCustomers(businessId, user.id);
+  const creditable = listCreditableInvoiceAmounts(businessId, user.id, creditNoteId);
   const invoices = listInvoices(businessId, user.id, { status: "document:posted" })
     .filter((invoice) => invoice.documentStatus === "posted")
-    .map((invoice) => ({ ...invoice, balanceMinor: getCreditableInvoiceAmount(businessId, user.id, invoice.id, invoice.id === record.note.sourceInvoiceId ? creditNoteId : undefined) }))
+    .map((invoice) => ({ ...invoice, balanceMinor: creditable.get(invoice.id) ?? 0 }))
     .filter((invoice) => invoice.balanceMinor > 0 || invoice.id === record.note.sourceInvoiceId);
   const accounts = getSalesAccountOptions(businessId, user.id);
   const taxes = salesTaxCodesForEdit(getActiveTaxCodes(businessId, user.id), record.lines.map((line) => line.taxCodeId));

@@ -106,7 +106,7 @@ export function listSalesOrders(
     cur.minor_unit AS currency_minor_unit
     FROM sales_orders po INNER JOIN customers s ON s.id = po.customer_id
     INNER JOIN currencies cur ON cur.code = po.currency_code ${whereClause}
-    ORDER BY po.order_date DESC, po.created_at DESC`).all(...params) as {
+    ORDER BY po.order_date DESC, po.created_at DESC, po.rowid DESC`).all(...params) as {
       id: string; order_number: string; customer_id: string; customer_name: string; date: string;
       expected_date: string | null; reference: string | null; notes: string | null;
       documentStatus: SalesOrderStatus; subtotal_minor: number; tax_minor: number; total_minor: number; currency_code: string; currency_minor_unit: number;

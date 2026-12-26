@@ -4,6 +4,28 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## 2026-12-26 (Speed: pages, checks and deploys; no schema change)
+
+Measured on the test server with 5,000 invoices, unless it says otherwise.
+
+- **Reports of a large business**: general ledger 9.5 s → 0.13 s, VAT transactions 3.7 s → 0.10 s, accounts receivable 1.6 s → 0.13 s, accounts payable 0.44 s → 0.05 s. They show 100 rows a page; totals, running balances, PDF and CSV still cover every row.
+- **New receipt, sales credit note, payment and debit note**: 0.3–0.8 s → 0.06–0.17 s. The credit note form ran 10,000 queries, now a few.
+- **First visit** loads about 30% less code, and after a deploy only the files that changed are downloaded again (before: all of them).
+- **A click reads a page once**; most lists were read twice.
+- **Permission checks** are 11 times faster, so every save is too.
+- Document lists: two documents saved in the same millisecond keep the order they were made in.
+- **Deploys**: requests wait 4 seconds at most instead of 11 (and no longer waits 30 s to stop); `npm run deploy:test` deploys straight from the development machine.
+- **Checks**: type check 60 s → 6 s, all unit and accounting tests 11 min → 7 min on the development machine; pull request checks 6–7 min → 3.5 min.
+- The image no longer contains the source code, docs and tests.
+
+<details><summary>Technical</summary>
+
+- `src/lib/page-rows.ts` (report pages), `src/lib/compare-text.ts` (one collator), `src/core/db/access-rows.ts` (prepared access queries), `src/lib/browser-error-tracking.ts` (Sentry loads when the page is idle), `useLiveRefresh` refreshes on opening only when the page is old.
+- `core/format.ts` works without decimal.js; compared with the old functions on 2.7 million amounts and dates, no difference.
+- Scripts: `build-release.sh`, `deploy-direct.sh`, `compress-static.mjs`, `build-tests.mjs`, `run-shard.mjs`. See [DEPLOYMENT.md](DEPLOYMENT.md).
+
+</details>
+
 ## 2026-12-24 (Editable receipts and payments, import from CSV, sales, purchase and cash flow reports; business schema v90)
 
 - **Receipts and payments can be edited**, drafts and posted ones: customer or supplier, date, account, amount, what it settles, reference, description. A posted one keeps its number; its old entry is reversed on its own date and the new version posted, as on invoices (*Amended 1×*, *Posting history* on *Details*). Nothing is posted again when only the wording, or in one currency what it settles, changes. Refused: a void one, one waiting for approval, a closed period, a change that would need approval, and, with what to do instead, one that is partly refunded, was made by a cleared cheque, or is in a completed bank reconciliation. The currency and exchange rate of a posted one stay. The bank account page and bank reconciliation list only what stands now. A form opened before something else changed the receipt is refused, so it can't undo credit applied since. The activity log says what it settles now and before.

@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { pathToFileURL } from "node:url";
 import ts from "typescript";
 
 test("CSP: pages use a per-request nonce with no 'unsafe-inline' scripts; production omits 'unsafe-eval'", async () => {
@@ -44,26 +43,18 @@ test("CSP: next.config only sets the nonce-less policy on routes the proxy does 
   assert.ok(!value.includes("'unsafe-inline'") || !/script-src[^;]*'unsafe-inline'/.test(value));
 });
 
-test("Sprint 4: next.config.ts routes NEXT_DIST_DIR=.next-validate to tsconfig.validate.json", async () => {
-  const originalDistDir = process.env.NEXT_DIST_DIR;
-  const configHref = pathToFileURL(path.join(process.cwd(), "next.config.ts")).href;
-  try {
-    process.env.NEXT_DIST_DIR = ".next-validate";
-    const validateMod = await import(`${configHref}?validate=${Date.now()}`);
-    assert.equal(validateMod.default.distDir, ".next-validate");
-    assert.equal(validateMod.default.typescript?.tsconfigPath, "tsconfig.validate.json");
-
-    delete process.env.NEXT_DIST_DIR;
-    const defaultMod = await import(`${configHref}?default=${Date.now()}`);
-    assert.equal(defaultMod.default.distDir, undefined);
-    assert.equal(defaultMod.default.typescript?.tsconfigPath, undefined);
-  } finally {
-    if (originalDistDir === undefined) {
-      delete process.env.NEXT_DIST_DIR;
-    } else {
-      process.env.NEXT_DIST_DIR = originalDistDir;
-    }
-  }
+test("Sprint 4: next.config.ts routes NEXT_DIST_DIR=.next-validate to tsconfig.validate.json", () => {
+  // The file reads the environment as it loads: a process of its own for each case.
+  const load = (distDir?: string) => {
+    const env = { ...process.env };
+    delete env.NEXT_DIST_DIR;
+    if (distDir) env.NEXT_DIST_DIR = distDir;
+    const script = `import("./next.config.ts").then(({ default: { default: nested, ...own } }) => { const config = nested ?? own; console.log(JSON.stringify({ distDir: config.distDir, tsconfigPath: config.typescript?.tsconfigPath })); })`;
+    return JSON.parse(execFileSync(process.execPath, ["--import", "tsx", "-e", script], { env, encoding: "utf8" })) as { distDir?: string; tsconfigPath?: string };
+  };
+  assert.deepEqual(load(".next-validate"), { distDir: ".next-validate", tsconfigPath: "tsconfig.validate.json" });
+  assert.deepEqual(load(".next-preview"), { distDir: ".next-preview", tsconfigPath: "tsconfig.preview.json" });
+  assert.deepEqual(load(), {});
 });
 
 test("Sprint 4: tsconfig.json and tsconfig.validate.json isolate .next and .next-validate scopes", () => {

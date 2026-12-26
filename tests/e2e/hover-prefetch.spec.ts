@@ -29,8 +29,6 @@ test.describe('Hover preloading', () => {
     await openDemoBusiness(page);
   });
 
-  // Projects has no <LiveRefresh>, which refreshes list pages as they open and would
-  // add a request after the click even though the preloaded page is shown first.
   test('a link is preloaded only once the pointer rests on it, and the click uses it', async ({ page }) => {
     const projectsPath = `/b/${demoBusinessId()}/projects`;
     const requests = watchPage(page, projectsPath);
@@ -48,6 +46,20 @@ test.describe('Hover preloading', () => {
     await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible();
     await page.waitForTimeout(1000);
     // The click opened the preloaded page instead of asking the server again.
+    expect(requests.since(clickedAt)).toBe(0);
+  });
+
+  // The lists with <LiveRefresh> stay current by themselves; a page the server has just made must not be read again.
+  test('a list page asks the server once when it opens, not twice', async ({ page }) => {
+    const invoicesPath = `/b/${demoBusinessId()}/sales/invoices`;
+    const requests = watchPage(page, invoicesPath);
+    await sidebarLink(page, 'Sales invoices').hover();
+    await expect.poll(() => requests.count()).toBeGreaterThanOrEqual(2);
+    await page.waitForTimeout(300);
+    const clickedAt = Date.now();
+    await sidebarLink(page, 'Sales invoices').click();
+    await page.waitForURL((url) => url.pathname === invoicesPath);
+    await page.waitForTimeout(1500);
     expect(requests.since(clickedAt)).toBe(0);
   });
 

@@ -16,6 +16,8 @@ import { Select } from "@/components/ui/select";
 import { BackLink } from "@/components/back-link";
 import { SavedReportToolbar } from "@/components/reports/saved-report-toolbar";
 import { Label } from "@/components/ui/label";
+import { ListPagination } from "@/components/list-pagination";
+import { pageRows, REPORT_PAGE_SIZE } from "@/lib/page-rows";
 
 export default async function GeneralLedgerPage({
   params,
@@ -28,6 +30,8 @@ export default async function GeneralLedgerPage({
     accountId?: string;
     customerId?: string;
     viewId?: string;
+    page?: string;
+    pageSize?: string;
   }>;
 }) {
   const { businessId } = await params;
@@ -35,7 +39,8 @@ export default async function GeneralLedgerPage({
   const { user, access } = await requireModule(businessId, "reports");
   const accounts = listAccounts(businessId, user.id);
   const customers = listCustomers(businessId, user.id);
-  const rows = getGeneralLedger(businessId, user.id, filters);
+  // Balances run over every line; the page shows a part of them.
+  const { rows, info, searchParams: pageParams } = pageRows(getGeneralLedger(businessId, user.id, filters), filters);
   const savedViews = listSavedReports(businessId, user.id, "general_ledger");
 
   return (
@@ -91,7 +96,8 @@ export default async function GeneralLedgerPage({
         <Button type="submit" variant="secondary">Apply</Button>
       </form>
       {rows.length ? (
-        <div className="data-panel overflow-x-auto">
+        <div className="data-panel">
+          <div className="overflow-x-auto">
           <table className="data-table min-w-table-2xl">
             <thead>
               <tr>
@@ -148,6 +154,10 @@ export default async function GeneralLedgerPage({
               })}
             </tbody>
           </table>
+          </div>
+          {info.total > info.pageSize && (
+            <ListPagination pathname={`/b/${businessId}/reports/general-ledger`} searchParams={pageParams} info={info} defaultPageSize={REPORT_PAGE_SIZE} />
+          )}
         </div>
       ) : (
         <EmptyState title="No ledger activity for these filters" description="Adjust the date, account, or customer selection." />

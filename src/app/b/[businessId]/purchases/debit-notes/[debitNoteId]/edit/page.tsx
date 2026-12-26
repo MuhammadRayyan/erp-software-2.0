@@ -8,7 +8,7 @@ import { getExpenseAccountOptions } from "@/modules/accounting/services/account-
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { listActiveSuppliers } from "@/modules/suppliers/supplier-service";
 import { listPurchaseInvoices } from "@/modules/purchase-invoices/purchase-invoice-service";
-import { getDebitableBillAmount } from "@/modules/debit-notes/debit-note-service";
+import { listDebitableBillAmounts } from "@/modules/debit-notes/debit-note-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
 import { DebitNoteForm } from "@/modules/debit-notes/debit-note-form";
 import { getDebitNote } from "@/modules/debit-notes/debit-note-service";
@@ -49,6 +49,7 @@ export default async function EditDebitNotePage({
   );
   const projects = listProjectOptions(businessId, user.id);
   const allInvoices = listPurchaseInvoices(businessId, user.id);
+  const debitable = listDebitableBillAmounts(businessId, user.id, debitNoteId);
   const eligibleInvoices = allInvoices.filter((inv) => inv.document_status === "posted");
   const currencySettings = getCurrencySettings(businessId, user.id);
   const documentMinorUnit =
@@ -75,7 +76,7 @@ export default async function EditDebitNotePage({
           id: inv.id,
           invoiceNumber: inv.internal_number,
           supplierId: inv.supplier_id,
-          balanceMinor: getDebitableBillAmount(businessId, user.id, inv.id, inv.id === record.note.purchaseInvoiceId ? debitNoteId : undefined),
+          balanceMinor: debitable.get(inv.id) ?? 0,
           currencyCode: inv.currency_code,
           minorUnit: inv.currency_minor_unit ?? 2,
           exchangeRateToBase: String(inv.exchange_rate_to_base ?? "1"),

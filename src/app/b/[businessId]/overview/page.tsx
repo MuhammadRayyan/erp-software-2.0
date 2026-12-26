@@ -30,7 +30,7 @@ import { CardCustomization, CardCustomizeMenu, CardGate, CustomizableSection } f
 import { getPayablesDueSummary } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { getNextVatReturn, getUnreconciledStatementSummary } from "@/modules/reports/overview-metrics-service";
 import { OverviewControls, type ServerDateRange } from "./overview-controls";
-import { getCashFlowForecast, type CashFlowForecastData } from "@/modules/reports/cash-flow-forecast-service";
+import { getCashFlowForecastOverview } from "@/modules/reports/cash-flow-forecast-service";
 import type { OverviewChartsPayload } from "./overview-charts-panel";
 import { OverviewTabsLayout } from "./overview-tabs-layout";
 import { getHiddenNavPaths } from "@/modules/preferences/nav-customization-service";
@@ -223,14 +223,7 @@ export default async function OverviewPage({
   // Financial trends & Receivables aging summary (only when chart view is active on initial SSR load)
   const trend = isChartView && canViewReports ? getMonthlyFinancialTrend(businessId, user.id, 6) : [];
   const aging = isChartView && canViewReports ? getReceivablesAgingSummary(businessId, user.id) : null;
-  let initialForecast: CashFlowForecastData | null = null;
-  if (isChartView && canViewReports) {
-    try {
-      initialForecast = getCashFlowForecast(businessId, user.id, { horizonDays: 30 });
-    } catch {
-      initialForecast = null;
-    }
-  }
+  const initialForecast = isChartView && canViewReports ? getCashFlowForecastOverview(businessId, user.id) : null;
   const initialChartData: OverviewChartsPayload | null = isChartView
     ? { canViewReports, currency, trend, aging, forecast: initialForecast }
     : null;

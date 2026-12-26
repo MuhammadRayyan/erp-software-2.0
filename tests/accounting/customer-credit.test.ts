@@ -31,6 +31,8 @@ const {
   applyPartyCredit, createCustomerRefund, createSupplierRefund, getCreditState, getPartyCreditOverview,
   removeCreditAllocation, voidCustomerRefund, voidSupplierRefund, getCreditActivity, resolveCreditJournalSource,
 } = await import("../../src/modules/settlement/party-credit-service");
+const { getCreditableInvoiceAmount, listCreditableInvoiceAmounts } = await import("../../src/modules/sales-credit-notes/credit-note-service");
+const { getDebitableBillAmount, listDebitableBillAmounts } = await import("../../src/modules/debit-notes/debit-note-service");
 
 const seeded = await seedDemoData();
 const businessId = seeded.business.id;
@@ -519,4 +521,18 @@ test("a pending receipt posted later also books early allocations on the invoice
   postPendingSettlement(sqlite, receiptConfig, pending.id);
   assert.deepEqual(dates.map(gapAt), before);
   assert.equal(getCreditState(sqlite, "customer", "payment", pending.id)?.unallocatedMinor, 4_000);
+});
+
+test("the amounts of the credit and debit note pickers equal the single ones, also while a note is edited", () => {
+  const ids = (table: string, where = "1 = 1") => (sqlite.prepare(`SELECT id FROM ${table} WHERE ${where}`).all() as { id: string }[]).map((row) => row.id);
+  const creditNotes = ids("sales_credit_notes", "document_status = 'posted'");
+  assert.ok(creditNotes.length, "the demo business has a posted credit note");
+  for (const noteId of [undefined, ...creditNotes]) {
+    const amounts = listCreditableInvoiceAmounts(businessId, adminId, noteId);
+    for (const id of ids("sales_invoices")) assert.equal(amounts.get(id) ?? 0, getCreditableInvoiceAmount(businessId, adminId, id, noteId), `invoice ${id}`);
+  }
+  for (const noteId of [undefined, ...ids("debit_notes")]) {
+    const amounts = listDebitableBillAmounts(businessId, adminId, noteId);
+    for (const id of ids("purchase_invoices")) assert.equal(amounts.get(id) ?? 0, getDebitableBillAmount(businessId, adminId, id, noteId), `bill ${id}`);
+  }
 });

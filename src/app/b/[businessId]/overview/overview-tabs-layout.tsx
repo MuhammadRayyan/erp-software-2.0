@@ -64,21 +64,7 @@ export function OverviewTabsLayout({
     inFlightRef.current = req;
   }, [businessId, chartsData]);
 
-  // Idle-prefetch Chart Views JSON shortly after Financial View hydrates so clicking Chart Views is instant.
-  useEffect(() => {
-    if (chartsData) return;
-    const win = window as Window & {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-      cancelIdleCallback?: (id: number) => void;
-    };
-    if (typeof win.requestIdleCallback === "function") {
-      const idleId = win.requestIdleCallback(() => loadCharts(), { timeout: 600 });
-      return () => win.cancelIdleCallback?.(idleId);
-    }
-    const timer = window.setTimeout(() => loadCharts(), 120);
-    return () => window.clearTimeout(timer);
-  }, [chartsData, loadCharts]);
-
+  // The charts load when the pointer or the focus reaches their tab (below), not on every visit.
   useEffect(() => {
     const fromUrl = searchParams.get("view");
     if (fromUrl === "charts" || fromUrl === "operations") {

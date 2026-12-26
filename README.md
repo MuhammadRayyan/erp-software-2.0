@@ -40,6 +40,7 @@ Automated service/unit tests run in isolated temporary directories via [scripts/
 | `npm run dev` | Development server on :3000 (compiles each page on first visit) |
 | `npm run build` / `npm start` | Build workers then the production app / serve it |
 | `npm run preview:build` / `npm run preview:start` | Production build into `.next-preview` and serve it on :3000 — the fast build used for manual testing on the dev machine |
+| `npm run deploy:test` | Put the current commit on the test server, straight from the development machine (docs/DEPLOYMENT.md, Direct deploy) |
 | `npm run build:workers` / `npm run build:ops` | Bundle the background workers / the ops CLI only |
 | `npm run db:migrate` (alias `db:push`) | Migrate the system and every business database under `ERP_DATA_DIR` |
 | `npm run db:bootstrap` / `npm run db:seed` / `npm run db:check` | First admin and demo business / demo data / database health check |

@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { and, eq, ne } from "drizzle-orm";
-import { businesses, memberships, users } from "@/core/db/system-schema";
+import { getMembershipRow, getUserRow } from "@/core/db/access-rows";
+import { businesses } from "@/core/db/system-schema";
 import { getSystemDb } from "@/core/db/system";
 import { memoLookup } from "@/core/db/lookup-memo";
 import { accountReadOnlyMessage, READ_ONLY_ACTIONS, type AccountState } from "@/core/admin/plans";
@@ -76,7 +77,7 @@ function restrictCapabilities(capabilities: ModuleCapabilities, allowed: readonl
  */
 function resolveBusinessAccount(business: typeof businesses.$inferSelect) {
   const owner = business.ownerUserId
-    ? getSystemDb().select().from(users).where(eq(users.id, business.ownerUserId)).get()
+    ? getUserRow(business.ownerUserId)
     : undefined;
   const allowedModules = !owner || owner.isSuperAdmin ? [...moduleKeys] : parseAllowedModules(owner.allowedModulesJson);
   const ownerSuspended = Boolean(owner && !owner.isSuperAdmin && owner.status === "suspended");
@@ -92,17 +93,9 @@ function resolveBusinessAccount(business: typeof businesses.$inferSelect) {
 }
 
 export const getBusinessAccess = memoLookup("access", cache((businessId: string, userId: string) => {
-  const row = getSystemDb()
-    .select({ business: businesses, membership: memberships })
-    .from(businesses)
-    .innerJoin(
-      memberships,
-      and(eq(memberships.businessId, businesses.id), eq(memberships.userId, userId)),
-    )
-    .where(and(eq(businesses.id, businessId), eq(businesses.archived, false), ne(businesses.status, "trash")))
-    .get();
+  const row = getMembershipRow(businessId, userId);
 
-  const user = getSystemDb().select().from(users).where(eq(users.id, userId)).get();
+  const user = getUserRow(userId);
   const isSuper = Boolean(user?.isSuperAdmin);
 
   if (!user || (user.status === "suspended" && !isSuper)) {

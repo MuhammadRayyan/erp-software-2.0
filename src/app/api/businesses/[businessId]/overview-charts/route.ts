@@ -5,7 +5,7 @@ import {
   getMonthlyFinancialTrend,
   getReceivablesAgingSummary,
 } from "@/modules/reports/report-service";
-import { getCashFlowForecast, type CashFlowForecastData } from "@/modules/reports/cash-flow-forecast-service";
+import { getCashFlowForecastOverview } from "@/modules/reports/cash-flow-forecast-service";
 
 export const runtime = "nodejs";
 
@@ -35,12 +35,7 @@ export async function GET(
 
   const trend = getMonthlyFinancialTrend(businessId, session.user.id, 6);
   const aging = getReceivablesAgingSummary(businessId, session.user.id);
-  let forecast: CashFlowForecastData | null = null;
-  try {
-    forecast = getCashFlowForecast(businessId, session.user.id, { horizonDays: 30 });
-  } catch {
-    forecast = null;
-  }
+  const forecast = getCashFlowForecastOverview(businessId, session.user.id);
 
   return NextResponse.json(
     {

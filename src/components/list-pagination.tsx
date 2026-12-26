@@ -30,14 +30,14 @@ function buildPageHref(pathname: string, searchParams: URLSearchParams, page: nu
   return query ? `${pathname}?${query}` : pathname;
 }
 
-function buildPageSizeHref(pathname: string, searchParams: URLSearchParams, pageSize: number): string {
+function buildPageSizeHref(pathname: string, searchParams: URLSearchParams, pageSize: number, defaultPageSize: number): string {
   const next = new URLSearchParams(searchParams);
   // Changing page size resets the page to 1 (delete the `page` key so the
   // URL stays clean — page 1 is the implicit default).
   next.delete("page");
-  // Only set `pageSize` when it's not the default (50). Keeping the URL
+  // Only set `pageSize` when it's not the default. Keeping the URL
   // minimal means a clean `?page=2` link still works after a density switch.
-  if (pageSize === 50) next.delete("pageSize");
+  if (pageSize === defaultPageSize) next.delete("pageSize");
   else next.set("pageSize", String(pageSize));
   const query = next.toString();
   return query ? `${pathname}?${query}` : pathname;
@@ -167,6 +167,7 @@ export function ListPagination({
   searchParams,
   info,
   pageSizeOptions = DEFAULT_PAGE_SIZE_OPTIONS,
+  defaultPageSize = 50,
   className,
 }: {
   pathname: string;
@@ -174,6 +175,8 @@ export function ListPagination({
   info: PaginationInfo;
   /** Page-size options offered in the selector. Defaults to 25/50/100/200. */
   pageSizeOptions?: readonly number[];
+  /** Rows per page when the address has no `pageSize`: 50 in lists, `REPORT_PAGE_SIZE` in reports. */
+  defaultPageSize?: number;
   className?: string;
 }) {
   const router = useRouter();
@@ -184,7 +187,7 @@ export function ListPagination({
     <PaginationBar
       info={info}
       pageSizeOptions={pageSizeOptions}
-      onPageSizeChange={(value) => router.replace(buildPageSizeHref(pathname, searchParams, value))}
+      onPageSizeChange={(value) => router.replace(buildPageSizeHref(pathname, searchParams, value, defaultPageSize))}
       target={{ kind: "link", prevHref, nextHref }}
       className={className}
     />

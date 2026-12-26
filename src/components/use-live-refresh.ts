@@ -21,19 +21,49 @@ export function broadcastLiveRefresh() {
   }
 }
 
-export function useLiveRefresh(options?: {
+/** A page older than this when it opens is read again. */
+const FRESH_MS = 3_000;
+
+/**
+ * The smallest difference seen between this computer's clock and the time the
+ * server put on a page: how far apart the two clocks are, plus the time a page
+ * takes to arrive. Anything above it is the page's age.
+ */
+let smallestDifference = Infinity;
+
+/** How long ago the server made a page, whatever this computer's clock says. */
+export function pageAgeMs(renderedAt: number, now = Date.now()): number {
+  const difference = now - renderedAt;
+  smallestDifference = Math.min(smallestDifference, difference);
+  return difference - smallestDifference;
+}
+
+/**
+ * Keeps a list current: on return to the tab, on Back, when another tab saves
+ * something, and when it opens from the browser's memory. A page the server
+ * has only just made is left alone; reading it again would double the work of
+ * every click.
+ */
+export function useLiveRefresh(options: {
+  /** When the server made the page (its clock). */
+  renderedAt: number;
   intervalMs?: number;
-  refreshOnMount?: boolean;
   minStaleMs?: number;
 }) {
   const router = useRouter();
-  const { intervalMs = 0, refreshOnMount = true, minStaleMs = 60_000 } = options ?? {};
+  const { renderedAt, intervalMs = 0, minStaleMs = 60_000 } = options;
   const lastRefreshRef = useRef<number>(0);
+  const opened = useRef(false);
 
   useEffect(() => {
-    if (!refreshOnMount && lastRefreshRef.current === 0) {
-      lastRefreshRef.current = Date.now();
-    }
+    const age = pageAgeMs(renderedAt);
+    lastRefreshRef.current = Date.now();
+    // Only as the page opens: the answer to a refresh is never refreshed again, however slow it was.
+    if (!opened.current && age > FRESH_MS) router.refresh();
+    opened.current = true;
+  }, [router, renderedAt]);
+
+  useEffect(() => {
     const triggerRefresh = (force = false) => {
       const now = Date.now();
       // Throttle rapid consecutive events within 1 second
@@ -43,10 +73,6 @@ export function useLiveRefresh(options?: {
       lastRefreshRef.current = now;
       router.refresh();
     };
-
-    if (refreshOnMount) {
-      triggerRefresh(true);
-    }
 
     const onFocus = () => {
       triggerRefresh(false);
@@ -102,5 +128,5 @@ export function useLiveRefresh(options?: {
       }
       if (intervalId) clearInterval(intervalId);
     };
-  }, [router, intervalMs, refreshOnMount, minStaleMs]);
+  }, [router, intervalMs, minStaleMs]);
 }

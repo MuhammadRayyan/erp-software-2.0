@@ -9,7 +9,7 @@ import { getAccountingSettings } from "@/modules/accounting/services/accounting-
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { debitNoteLinesFromBill } from "@/modules/documents/engine/document-prefill";
 import { listPurchaseInvoices } from "@/modules/purchase-invoices/purchase-invoice-service";
-import { debitableSourceBill, getDebitableBillAmount } from "@/modules/debit-notes/debit-note-service";
+import { debitableSourceBill, listDebitableBillAmounts } from "@/modules/debit-notes/debit-note-service";
 import { listActiveSuppliers } from "@/modules/suppliers/supplier-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
 import { DebitNoteForm } from "@/modules/debit-notes/debit-note-form";
@@ -43,9 +43,10 @@ export default async function NewDebitNotePage({
   const projects = listProjectOptions(businessId, user.id);
   const allInvoices = listPurchaseInvoices(businessId, user.id, { status: "document:posted" });
   // Paid bills can be debited too: the part above the open balance becomes supplier credit.
+  const debitable = listDebitableBillAmounts(businessId, user.id);
   const eligibleInvoices = allInvoices
     .filter((inv) => inv.document_status === "posted")
-    .map((inv) => ({ ...inv, balanceMinor: getDebitableBillAmount(businessId, user.id, inv.id) }))
+    .map((inv) => ({ ...inv, balanceMinor: debitable.get(inv.id) ?? 0 }))
     .filter((inv) => inv.balanceMinor > 0);
   const currencySettings = getCurrencySettings(businessId, user.id);
 
