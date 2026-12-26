@@ -84,9 +84,15 @@ jobs:
       - name: Validate CI and deployment failure recovery
         run: |
           docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color -shellcheck=
-          bash -n scripts/deploy.sh scripts/deploy-from-ci.sh scripts/ci-image-smoke.sh
+          for script in scripts/deploy.sh scripts/deploy-from-ci.sh scripts/deploy-direct.sh scripts/build-release.sh scripts/ci-image-smoke.sh; do bash -n "$script"; done
           bash scripts/test-deployment-flow.sh
       - run: npm run typecheck
+      - name: Restore the lint cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules/.cache/eslint
+          key: eslint-${{ hashFiles('package-lock.json', 'eslint.config.mjs') }}-${{ github.run_id }}
+          restore-keys: eslint-${{ hashFiles('package-lock.json', 'eslint.config.mjs') }}-
       - run: npm run lint
       - run: npm run check:permissions
       - name: Drizzle schema matches freshly migrated databases
@@ -101,11 +107,15 @@ jobs:
 
   # Runs beside the static checks rather than after them.
   unit:
-    name: Unit, accounting and integration tests
+    name: Unit, accounting and integration tests (${{ matrix.shard }}/3)
     needs: [reuse]
     if: ${{ !cancelled() && !inputs.rollback_revision && !needs.reuse.outputs.run }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-deps
@@ -120,18 +130,23 @@ jobs:
       # puppeteer-core ships no browser; the HTML PDF unit test renders with Playwright's Chromium.
       - name: Install Chromium for PDF rendering tests
         run: npx playwright install --with-deps chromium
-      # Fails the job when the current PINT AE release (1.0.5) cannot be fetched or does not match its
-      # pinned SHA-256, so the Schematron tests always run in CI (only the retired 1.0.4 is optional).
-      - name: Fetch PINT AE validation artefacts (e-invoice Schematron tests)
-        run: node scripts/einvoicing/fetch-pint-artefacts.mjs
-      - run: npm test
+      - uses: ./.github/actions/setup-pint
+      # Shares balanced by how long each file takes (tests/timings.json).
+      - run: node scripts/run-shard.mjs unit ${{ matrix.shard }}/3
+      - name: Keep how long each file took
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: timings-unit-${{ matrix.shard }}
+          path: test-results/timings-*.tsv
+          retention-days: 14
 
-  # The browser suite is split across parallel shards; each builds the app and
-  # runs its share of the spec files against its own disposable server.
-  # Playwright splits by test count, not time: 6 shards keep the slowest one near
-  # 3 minutes of tests (December 2026: 4 shards left one at 4.8 minutes).
+  # The browser suite is split across parallel shards; each builds the app (from
+  # main's build cache) and runs its share of the spec files against its own
+  # disposable server. The shares are balanced by how long each file takes
+  # (tests/timings.json).
   browser:
-    name: Browser tests (shard ${{ matrix.shard }}/6)
+    name: Browser tests (shard ${{ matrix.shard }}/8)
     needs: [reuse]
     if: ${{ !cancelled() && !inputs.rollback_revision && !needs.reuse.outputs.run }}
     runs-on: ubuntu-24.04-arm
@@ -139,7 +154,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-deps
@@ -151,23 +166,24 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
-      # A production build never sends an e-invoice it could not validate, so the
-      # browser tests need the validator just like the production image has it.
-      - name: Fetch PINT AE validation artefacts (e-invoice browser tests)
-        run: node scripts/einvoicing/fetch-pint-artefacts.mjs
-      - name: Production build for browser verification
-        env:
-          NEXT_DIST_DIR: .next-validate
-          NEXT_PHASE: phase-production-build
-          ERP_DATA_DIR: ${{ runner.temp }}/erp-build
-        run: |
-          npm run build:ops
-          node .ops/ops.cjs migrate
-          npm run build
+      # The same build as the image's. It includes the e-invoice validator: a production
+      # build never sends an e-invoice it could not validate.
+      - uses: ./.github/actions/build-app
+        with:
+          revision: ${{ github.sha }}
       - name: Browser workflow and permission verification
         run: |
           npx playwright install --with-deps chromium
-          npm run test:e2e -- --shard=${{ matrix.shard }}/6
+          node scripts/run-shard.mjs browser ${{ matrix.shard }}/8
+      - name: Keep how long each file took
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: timings-browser-${{ matrix.shard }}
+          path: test-results/browser-summary.json
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Browser failure evidence
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -244,7 +260,12 @@ jobs:
       candidate: ${{ steps.candidate.outputs.image }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/build-app
+        with:
+          revision: ${{ github.sha }}
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # Only the Dockerfile's last stage runs: the app's files come from the build above.
       - name: Build the exact checked-out release
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -253,10 +274,11 @@ jobs:
           provenance: false
           tags: erp-verified:${{ github.sha }}
           build-args: APP_REVISION=${{ github.sha }}
-          # Layer cache: written only by main (PR caches are visible to that PR alone,
-          # so exporting them costs minutes for nothing); every run reads main's.
-          cache-from: type=gha,scope=erp-image-arm64
-          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,scope=erp-image-arm64,mode=max' || '' }}
+          build-contexts: app=release-files
+          # Layer cache (Chromium and the packages): written only by main (PR caches are
+          # visible to that PR alone), read by every run.
+          cache-from: type=gha,scope=erp-runner-arm64
+          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,scope=erp-runner-arm64' || '' }}
       - name: Test the final production image
         run: bash scripts/ci-image-smoke.sh erp-verified:"$GITHUB_SHA" "$GITHUB_SHA"
       - name: Extract release metadata and production dependency inventory

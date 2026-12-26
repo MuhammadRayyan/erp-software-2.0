@@ -59,11 +59,14 @@ test("--check detects artefacts that were changed after they were compiled", { s
 
 test("the image build and CI fail instead of warning when the artefacts are missing", () => {
   const dockerfile = readFileSync("Dockerfile", "utf8");
-  const fetchStep = dockerfile.slice(dockerfile.indexOf("RUN mkdir -p /app/pint-artefacts"), dockerfile.indexOf("RUN npm run build:ops"));
+  const fetchStep = dockerfile.slice(dockerfile.indexOf("RUN mkdir -p /app/pint-artefacts"), dockerfile.indexOf("FROM deps AS builder"));
   assert.match(fetchStep, /fetch-pint-artefacts\.mjs/);
   assert.match(fetchStep, /--check --version 1\.0\.5/);
   assert.doesNotMatch(fetchStep, /\|\|/, "no fallback that lets the build continue");
-  const workflow = readFileSync(".github/workflows/deploy.yml", "utf8");
-  const ciStep = workflow.split("\n").find((line) => line.includes("fetch-pint-artefacts.mjs"))!;
+  // The build itself refuses to run without them, wherever it runs (image, CI, direct deploy).
+  assert.match(readFileSync("scripts/build-release.sh", "utf8"), /^node scripts\/einvoicing\/fetch-pint-artefacts\.mjs --check --version 1\.0\.5$/m);
+  const action = readFileSync(".github/actions/setup-pint/action.yml", "utf8");
+  const ciStep = action.split("\n").findLast((line) => line.includes("fetch-pint-artefacts.mjs"))!;
+  assert.match(ciStep, /--check --version 1\.0\.5/);
   assert.doesNotMatch(ciStep, /\|\||::warning/);
 });

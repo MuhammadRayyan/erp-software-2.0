@@ -98,7 +98,9 @@ jobs:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -Eeuo pipefail
-          options=(-o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -i "$HOME/.ssh/erp_deploy")
+          # One connection for all three commands: each new one costs seconds from here.
+          options=(-o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -i "$HOME/.ssh/erp_deploy"
+            -o ControlMaster=auto -o ControlPersist=60 -o ControlPath="$RUNNER_TEMP/ssh-%C")
           destination="$SERVER_USER@$SERVER_HOST"
           ssh "${options[@]}" "$destination" "umask 077; mkdir -p /opt/modern-erp/releases/$RELEASE_REVISION"
           scp "${options[@]}" scripts/deploy.sh scripts/deploy-from-ci.sh docker-compose.yml Caddyfile "$destination:/opt/modern-erp/releases/$RELEASE_REVISION/"

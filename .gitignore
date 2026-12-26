@@ -97,3 +97,6 @@ tests/integration/fixtures/*.actual.txt
 
 # PINT AE validation artefacts (fetched and compiled by scripts/einvoicing/fetch-pint-artefacts.mjs)
 /src/modules/einvoicing/pint-ae/*/artefacts/
+
+# Files that ship, made by scripts/build-release.sh in CI
+/release-files/
