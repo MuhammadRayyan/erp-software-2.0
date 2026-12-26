@@ -24,7 +24,7 @@ export function deliveryEditLock(sqlite: Sqlite, side: FulfilmentSide, invoiceId
   const row = sqlite.prepare(`SELECT d.${side.documentNumber} AS number FROM ${side.documents} d
       WHERE d.${side.documentInvoice} = ? AND d.document_status <> 'void'
         AND EXISTS (SELECT 1 FROM inventory_movements m WHERE m.source_type = '${words.source}' AND m.source_id = d.id)
-      ORDER BY d.date, d.created_at LIMIT 1`).get(invoiceId) as { number: string } | undefined;
+      ORDER BY d.date, d.created_at, d.rowid LIMIT 1`).get(invoiceId) as { number: string } | undefined;
   return row ? `This ${words.invoice} can't be edited: ${words.label} ${row.number} moved its stock. Void the ${words.label} first.` : null;
 }
 
@@ -32,7 +32,7 @@ export function deliveryEditLock(sqlite: Sqlite, side: FulfilmentSide, invoiceId
 export function assertDeliveriesKeepParty(sqlite: Sqlite, side: FulfilmentSide, invoiceId: string, partyId: string) {
   const words = WORDS[side.documents];
   const row = sqlite.prepare(`SELECT ${side.documentNumber} AS number FROM ${side.documents}
-      WHERE ${side.documentInvoice} = ? AND document_status <> 'void' AND ${words.partyColumn} <> ? ORDER BY date, created_at LIMIT 1`).get(invoiceId, partyId) as { number: string } | undefined;
+      WHERE ${side.documentInvoice} = ? AND document_status <> 'void' AND ${words.partyColumn} <> ? ORDER BY date, created_at, rowid LIMIT 1`).get(invoiceId, partyId) as { number: string } | undefined;
   if (row) throw new Error(`Cannot change the ${words.party}: ${words.label} ${row.number} belongs to this invoice. Void or delete it first.`);
 }
 

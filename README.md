@@ -51,6 +51,7 @@ Automated service/unit tests run in isolated temporary directories via [scripts/
 | `npm run test:integration` | Multi-module commercial lifecycles, audits, and Manager.io migration |
 | `npm run test:hardening` | Targeted production hardening & recovery suite |
 | `npm run test:e2e` | Every Playwright browser spec in `tests/e2e/` against an isolated production server (`test:e2e:gate` runs only the release-gate checks; `test:e2e:parallel` shards them). Needs `NEXT_DIST_DIR=.next-validate npm run build` first, or point `ERP_BROWSER_DIST_DIR` at another build (e.g. `.next`) |
+| `npm run speed:check` | Open every page of a small and of a large business on the newest production build; fails when one got heavy (docs/ARCHITECTURE.md, Keeping it fast). Needs `npm run preview:build` first |
 | `npm run typecheck` | Generate `.next` route types and check `tsconfig.json` |
 | `npm run typecheck:validate` | Isolated validation typecheck (`tsconfig.validate.json` against `.next-validate`) |
 | `npm run lint` | ESLint across source and test trees |

@@ -113,7 +113,7 @@ function postMovements(
       sourceLineId: line.id,
       projectId: effectiveProjectId(line.projectId, receipt.projectId),
       description: receipt.number,
-      createdAt: new Date(Date.parse(receipt.createdAt) + line.lineIndex).toISOString(),
+      createdAt: receipt.createdAt,
     });
   }
 }

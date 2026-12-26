@@ -14,7 +14,7 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { FormError } from "@/components/form-error";
-import { formatMoney, getBusinessTodayIso } from "@/core/format";
+import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
 import { useTableDensity } from "@/components/use-table-density";
 import { cn } from "@/lib/cn";
 import { type EmployeeRecord } from "@/modules/payroll/services/payroll-service";
@@ -44,7 +44,7 @@ export function PayRunDialog({
   const [fieldErrors, setFieldErrors] = useState<{ periodDate?: string; periodDescription?: string }>({});
 
   const today = getBusinessTodayIso();
-  const currentMonth = new Intl.DateTimeFormat("en-AE", { month: "long", year: "numeric", timeZone: "Asia/Dubai" }).format(new Date());
+  const currentMonth = formatDate(today, { month: "long", year: "numeric" });
 
   const activeEmployees = employees.filter((e) => e.isActive);
   const [selectedIds, setSelectedIds] = useState<string[]>(activeEmployees.map((e) => e.id));

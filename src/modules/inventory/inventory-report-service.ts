@@ -51,12 +51,12 @@ export function getInventoryMovementReport(businessId: string, userId: string, f
   if (filters.projectId) { outerConditions.push("movement.project_id = ?"); outerValues.push(filters.projectId); }
   return sqlite.prepare(`
     SELECT movement.* FROM (
-      SELECT m.*, i.sku, i.name AS item_name, (SELECT u.code FROM units_of_measure u WHERE u.id = i.unit_id) AS unit_name,
+      SELECT m.*, m.rowid AS entry_order, i.sku, i.name AS item_name, (SELECT u.code FROM units_of_measure u WHERE u.id = i.unit_id) AS unit_name,
              l.code AS location_code, l.name AS location_name,
              p.code AS project_code, p.name AS project_name,
              SUM(m.quantity_delta_micros) OVER (
                PARTITION BY m.item_id, m.location_id
-               ORDER BY m.date, m.created_at, m.id ROWS UNBOUNDED PRECEDING
+               ORDER BY m.date, m.created_at, m.rowid ROWS UNBOUNDED PRECEDING
              ) AS running_quantity_micros
       FROM inventory_movements m
       INNER JOIN inventory_items i ON i.id = m.item_id
@@ -65,7 +65,7 @@ export function getInventoryMovementReport(businessId: string, userId: string, f
       ${innerConditions.length ? `WHERE ${innerConditions.join(" AND ")}` : ""}
     ) movement
     WHERE ${outerConditions.join(" AND ")}
-    ORDER BY movement.date DESC, movement.created_at DESC, movement.id DESC
+    ORDER BY movement.date DESC, movement.created_at DESC, movement.entry_order DESC
   `).all(...innerValues, ...outerValues) as Array<Record<string, unknown>>;
 }
 

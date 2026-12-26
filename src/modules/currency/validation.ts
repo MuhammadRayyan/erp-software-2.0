@@ -116,7 +116,7 @@ export function resolveRateSnapshot(
     const cbuaeRow = sqlite.prepare(`
       SELECT rate_to_base, rate_date, source FROM exchange_rates
       WHERE currency_code = ? AND rate_date = ? AND source = 'CBUAE'
-      ORDER BY created_at DESC LIMIT 1
+      ORDER BY created_at DESC, rowid DESC LIMIT 1
     `).get(currency.code, input.relevantDate) as
       | { rate_to_base: string; rate_date: string; source: "CBUAE" }
       | undefined;
@@ -133,13 +133,13 @@ export function resolveRateSnapshot(
     const preferredRow = (sqlite.prepare(`
       SELECT rate_to_base, rate_date, source FROM exchange_rates
       WHERE currency_code = ? AND rate_date <= ?
-      ORDER BY rate_date DESC, CASE source WHEN 'CBUAE' THEN 0 ELSE 1 END, created_at DESC
+      ORDER BY rate_date DESC, CASE source WHEN 'CBUAE' THEN 0 ELSE 1 END, created_at DESC, rowid DESC
       LIMIT 1
     `).get(currency.code, input.relevantDate) ??
       sqlite.prepare(`
         SELECT rate_to_base, rate_date, source FROM exchange_rates
         WHERE currency_code = ?
-        ORDER BY rate_date DESC, CASE source WHEN 'CBUAE' THEN 0 ELSE 1 END, created_at DESC
+        ORDER BY rate_date DESC, CASE source WHEN 'CBUAE' THEN 0 ELSE 1 END, created_at DESC, rowid DESC
         LIMIT 1
       `).get(currency.code)) as
       | { rate_to_base: string; rate_date: string; source: "Manual" | "CBUAE" }

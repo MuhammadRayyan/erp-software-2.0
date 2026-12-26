@@ -102,7 +102,7 @@ export function getInventoryItem(businessId: string, userId: string, itemId: str
   const movements = sqlite.prepare(`
     SELECT m.*, l.code AS location_code, l.name AS location_name
     FROM inventory_movements m INNER JOIN inventory_locations l ON l.id = m.location_id
-    WHERE m.item_id = ? ORDER BY m.date DESC, m.created_at DESC LIMIT 100
+    WHERE m.item_id = ? ORDER BY m.date DESC, m.created_at DESC, m.rowid DESC LIMIT 100
   `).all(itemId) as Record<string, unknown>[];
   // Received per order line as the order's page shows it (receipts made from its bills count too).
   const receivedByLine = itemOrderLinesFulfilment(sqlite, PURCHASE_FULFILMENT, itemId);
@@ -112,7 +112,7 @@ export function getInventoryItem(businessId: string, userId: string, itemId: str
     FROM purchase_order_lines pol
     INNER JOIN purchase_orders po ON po.id = pol.purchase_order_id
     INNER JOIN suppliers s ON s.id = po.supplier_id
-    WHERE pol.item_id = ? AND po.status <> 'superseded' ORDER BY po.date DESC, po.created_at DESC, pol.position
+    WHERE pol.item_id = ? AND po.status <> 'superseded' ORDER BY po.date DESC, po.created_at DESC, po.rowid DESC, pol.position
   `).all(itemId) as { line_id: string; id: string; order_number: string; date: string; expected_date: string | null; status: string; supplier_name: string; ordered_micros: number }[])
     .map((row) => ({ ...row, received_micros: receivedByLine.get(row.line_id) ?? 0 }));
   const sales = sqlite.prepare(`
@@ -124,7 +124,7 @@ export function getInventoryItem(businessId: string, userId: string, itemId: str
     INNER JOIN customers c ON c.id = si.customer_id
     LEFT JOIN delivery_note_lines dnl ON dnl.sales_invoice_line_id = sil.id
     LEFT JOIN delivery_notes dn ON dn.id = dnl.delivery_note_id
-    WHERE sil.item_id = ? GROUP BY sil.id ORDER BY si.invoice_date DESC, si.created_at DESC
+    WHERE sil.item_id = ? GROUP BY sil.id ORDER BY si.invoice_date DESC, si.created_at DESC, si.rowid DESC
   `).all(itemId) as { line_id: string; id: string; invoice_number: string; invoice_date: string; due_date: string; document_status: string; customer_name: string; required_micros: number; delivered_micros: number }[];
   const totalQuantity = locations.reduce((sum, row) => sum + row.quantity_micros, 0);
   const totalValue = locations.reduce((sum, row) => sum + row.value_minor, 0);

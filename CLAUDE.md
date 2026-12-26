@@ -17,6 +17,14 @@ This is guidance, not a rulebook. Read the situation, decide what the task needs
 
 Some areas are easy to forget. Think about whether the change touches them: accounting (accounts posted to, ledger, reports), users and permissions (including server-side checks), the super admin platform (`src/app/super-admin`, `src/app/admin`), activity and error logging, business settings, and linked documents.
 
+## Keep it fast
+
+The app was made fast in December 2026 and should stay so while features are added. Before finishing work on a page, list, report or form, ask: does it run a query per row, draw or send every row, or make every page load a library? `docs/ARCHITECTURE.md`, "Keeping it fast", has the habits that made it slow, what to use instead, and what is left for later.
+
+- `npm run lint` refuses the slow formatters; the speed check in CI opens every page of a business with 5,000 invoices. After a change to a list, report, form, layout or the shell, run it here too: `npm run preview:build && npm run speed:check` (about two minutes).
+- When it fails, fix the page. Raise a limit in `scripts/speed/limits.json` only with a reason written beside it, and tell the owner.
+- The same goes for the pipeline: a pull request takes about 3.5 minutes and `npm run deploy:test` about one. If a change makes either clearly slower, say so.
+
 ## Agents and models
 
 The agents in `.claude/agents/` are there when they help; none of them is a required step. An agent has to rebuild context, so use one when a piece of work is large and independent enough to repay that.

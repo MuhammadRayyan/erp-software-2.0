@@ -928,8 +928,8 @@ export function buildDocumentTemplateData(
     const earlier = getBusinessDb(businessId, userId).sqlite.prepare(
       `SELECT COALESCE(SUM(subtotal_minor), 0) AS net, COALESCE(SUM(base_subtotal_minor), 0) AS baseNet, COUNT(*) AS n FROM sales_credit_notes
        WHERE source_invoice_id = ? AND id <> ? AND document_status = 'posted'
-         AND (? IS NULL OR COALESCE(posted_at, created_at) < ? OR (COALESCE(posted_at, created_at) = ? AND created_at < ?))`,
-    ).get(invoice.id, documentId, postedAt, postedAt, postedAt, note.createdAt) as { net: number; baseNet: number; n: number };
+         AND (? IS NULL OR COALESCE(posted_at, created_at) < ? OR (COALESCE(posted_at, created_at) = ? AND (created_at, rowid) < (SELECT own.created_at, own.rowid FROM sales_credit_notes own WHERE own.id = ?)))`,
+    ).get(invoice.id, documentId, postedAt, postedAt, postedAt, documentId) as { net: number; baseNet: number; n: number };
     const money = foreign ? (minor: number) => formatMoney(minor, baseCurrency) : (minor: number) => formatMoney(minor, currency);
     const shown = foreign ? invoice.baseSubtotalMinor - Number(earlier.baseNet) : invoice.subtotalMinor - Number(earlier.net);
     const difference = foreign ? note.baseSubtotalMinor : note.subtotalMinor;
