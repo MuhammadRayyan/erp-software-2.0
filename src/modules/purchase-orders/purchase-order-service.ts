@@ -149,7 +149,7 @@ export function listPurchaseOrders(
     FROM purchase_orders po INNER JOIN suppliers s ON s.id = po.supplier_id
     INNER JOIN currencies cur ON cur.code = po.currency_code
     ${whereClause}
-    ORDER BY po.date DESC, po.created_at DESC
+    ORDER BY po.date DESC, po.created_at DESC, po.rowid DESC
   `).all(...params) as {
       id: string; order_number: string; supplier_id: string; supplier_name: string; date: string;
       expected_date: string | null; reference: string | null; notes: string | null;

@@ -4,7 +4,8 @@
 //   node scripts/run-shard.mjs unit 1/3        unit, accounting, platform and integration tests
 //   node scripts/run-shard.mjs browser 2/8     Playwright specs
 //   node scripts/run-shard.mjs unit 1/3 --list only print the files
-//   node scripts/run-shard.mjs record          update tests/timings.json from test-results/timings-*.tsv
+//   node scripts/run-shard.mjs record          update tests/timings.json from test-results/ (own runs, or the
+//                                              timings-* artifacts of a CI run downloaded there)
 //
 // A file without a time counts as a typical one, so the timings need refreshing
 // only now and then.
@@ -35,6 +36,18 @@ if (name === "record") {
     for (const line of readFileSync(file, "utf8").trim().split("\n")) {
       const [seconds, test] = line.split("\t");
       if (test) timings[test] = Math.max(0.1, Math.round(Number(seconds) * 10) / 10);
+    }
+  }
+  // Playwright's own reports (artifact timings-browser-<n> of a CI run, or a local run).
+  for (const file of globSync("test-results/**/browser-summary*.json")) {
+    const add = (suite, spec) => {
+      for (const entry of suite.specs ?? []) for (const run of entry.tests) spec.seconds += (run.results.at(-1)?.duration ?? 0) / 1000;
+      for (const child of suite.suites ?? []) add(child, spec);
+    };
+    for (const suite of JSON.parse(readFileSync(file, "utf8")).suites) {
+      const spec = { seconds: 0 };
+      add(suite, spec);
+      if (spec.seconds) timings[`tests/e2e/${suite.file}`] = Math.round(spec.seconds * 10) / 10;
     }
   }
   const known = new Set(Object.values(suites).flatMap((suite) => suite.files()));

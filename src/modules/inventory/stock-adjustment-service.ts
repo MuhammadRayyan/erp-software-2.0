@@ -66,7 +66,7 @@ export function listStockAdjustments(businessId: string, userId: string) {
     FROM stock_adjustments sa
     INNER JOIN inventory_items i ON i.id = sa.item_id
     LEFT JOIN inventory_locations l ON l.id = sa.location_id AND ${USES_LOCATIONS_SQL}
-    ORDER BY sa.date DESC, sa.created_at DESC
+    ORDER BY sa.date DESC, sa.created_at DESC, sa.rowid DESC
   `).all() as Record<string, unknown>[];
 }
 

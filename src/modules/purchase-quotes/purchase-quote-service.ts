@@ -78,7 +78,7 @@ export function listPurchaseQuotes(
     cur.minor_unit AS currency_minor_unit
     FROM purchase_quotes pq INNER JOIN suppliers s ON s.id = pq.supplier_id
     INNER JOIN currencies cur ON cur.code = pq.currency_code ${whereClause}
-    ORDER BY pq.quote_date DESC, pq.created_at DESC`).all(...params) as {
+    ORDER BY pq.quote_date DESC, pq.created_at DESC, pq.rowid DESC`).all(...params) as {
       id: string; quote_number: string; base_quote_number: string | null; root_quote_id: string | null;
       revision_number: number; is_latest_revision: number;
       supplier_id: string; supplier_name: string; date: string;

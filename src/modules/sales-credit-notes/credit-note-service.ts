@@ -186,7 +186,7 @@ export function listCreditNotes(
     INNER JOIN sales_invoices i ON i.id = scn.source_invoice_id
     INNER JOIN currencies cur ON cur.code = scn.currency_code
     ${whereClause}
-    ORDER BY scn.date DESC, scn.created_at DESC
+    ORDER BY scn.date DESC, scn.created_at DESC, scn.rowid DESC
   `).all(...params) as {
     id: string; credit_note_number: string; customer_id: string; customer_name: string;
     source_invoice_id: string; invoice_number: string; project_id: string | null; project_ids: string | null;

@@ -291,7 +291,7 @@ export function getSupplierUnallocatedCredit(
       ), 0) AS total_allocated_minor
     FROM supplier_payments sp
     WHERE sp.supplier_id = ? AND sp.document_status = 'posted'
-    ORDER BY sp.date ASC, sp.created_at ASC
+    ORDER BY sp.date ASC, sp.created_at ASC, sp.rowid ASC
   `).all(supplierId) as Array<{
     payment_id: string;
     payment_number: string;
@@ -340,7 +340,7 @@ export function listSupplierPayments(
     FROM supplier_payments sp
     INNER JOIN currencies cur ON cur.code = sp.currency_code
     WHERE sp.supplier_id = ? AND sp.document_status = 'posted'
-    ORDER BY sp.date DESC, sp.created_at DESC
+    ORDER BY sp.date DESC, sp.created_at DESC, sp.rowid DESC
   `).all(supplierId) as Array<{
     id: string;
     payment_number: string;

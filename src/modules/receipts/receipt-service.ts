@@ -291,7 +291,7 @@ export function getCustomerUnallocatedCredit(
     FROM receipts r
     INNER JOIN currencies c ON c.code = r.currency_code
     WHERE r.customer_id = ? AND r.document_status = 'posted'
-    ORDER BY r.date ASC, r.created_at ASC
+    ORDER BY r.date ASC, r.created_at ASC, r.rowid ASC
   `).all(customerId) as Array<{
     id: string;
     receipt_number: string;
@@ -349,7 +349,7 @@ export function listReceiptsForCustomer(
     FROM receipts r
     INNER JOIN currencies cur ON cur.code = r.currency_code
     WHERE r.customer_id = ? AND r.document_status = 'posted'
-    ORDER BY r.date DESC, r.created_at DESC
+    ORDER BY r.date DESC, r.created_at DESC, r.rowid DESC
   `).all(customerId) as Array<{
     id: string;
     receipt_number: string;

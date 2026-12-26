@@ -159,7 +159,7 @@ export function listDebitNotes(
        INNER JOIN suppliers s ON s.id = n.supplier_id
        INNER JOIN currencies cur ON cur.code = n.currency_code
        ${whereClause}
-       ORDER BY n.debit_note_date DESC, n.created_at DESC`,
+       ORDER BY n.debit_note_date DESC, n.created_at DESC, n.rowid DESC`,
     )
     .all(...params) as {
     id: string;

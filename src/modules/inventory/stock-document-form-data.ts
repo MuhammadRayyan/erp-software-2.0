@@ -48,7 +48,7 @@ export function getStockDocumentFormOptions(kind: StockDocumentKind, businessId:
   const links = (source: SourceTable, linkedId?: string) =>
     sqlite
       .prepare(`SELECT id, ${source.number} AS number, ${source.date} AS date, ${party} AS partyId FROM ${source.table}
-        WHERE ${source.status} IN (${source.linkable.map(() => "?").join(",")}) OR id = ? ORDER BY ${source.date} DESC, created_at DESC`)
+        WHERE ${source.status} IN (${source.linkable.map(() => "?").join(",")}) OR id = ? ORDER BY ${source.date} DESC, created_at DESC, rowid DESC`)
       .all(...source.linkable, linkedId ?? "") as StockDocumentLinkOption[];
   const parties = kind === "delivery-note" ? listCustomers(businessId, userId) : listActiveSuppliers(businessId, userId);
   return {
