@@ -50,7 +50,9 @@ remote "docker rm -f erp-registry >/dev/null 2>&1; docker run -d --name erp-regi
 registry=$!
 
 tree="$work/tree"
-if [[ ! -e "$tree/.git" ]]; then git clone --quiet --shared --no-checkout "$repository" "$tree"; fi
+# A full copy (Git links the files, so it costs no space): one that borrows from the
+# repository breaks once a deployed branch is deleted and cleaned up there.
+if [[ ! -e "$tree/.git" ]]; then git clone --quiet --no-checkout "$repository" "$tree"; fi
 git -C "$tree" fetch --quiet "$repository" "$revision"
 git -C "$tree" checkout --quiet --force --detach "$revision"
 git -C "$tree" clean --quiet -fdx -e node_modules -e .next -e .deps
