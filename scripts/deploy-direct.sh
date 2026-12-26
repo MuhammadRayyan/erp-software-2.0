@@ -68,15 +68,16 @@ if ! node scripts/einvoicing/fetch-pint-artefacts.mjs --check --version 1.0.5 >/
 fi
 step "Building"
 if ! bash scripts/build-release.sh "$work/out" > "$work/build.log" 2>&1; then tail -60 "$work/build.log" >&2; exit 1; fi
-step "Making the image"
-tag="localhost:$port/erp:$revision"
-# Only the Dockerfile's last stage runs: the app's files come from the folder above.
-docker_ buildx build --quiet --provenance=false --build-context "app=$work/out" --build-arg "APP_REVISION=$revision" --tag "$tag" --load - < Dockerfile >/dev/null
-step "Sending what changed"
 wait "$registry"
-digest="$(docker_ push --quiet "$tag" >/dev/null && docker_ image inspect "$tag" --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep "^localhost:$port/erp@" | head -1)"
+step "Making the image and sending what changed"
+# Only the Dockerfile's last stage runs: the app's files come from the folder above.
+# Layers the server already has are not sent.
+rm -f "$work/image.json"
+if ! docker_ buildx build --progress=plain --provenance=false --build-context "app=$work/out" --build-arg "APP_REVISION=$revision" \
+  --output "type=image,name=localhost:$port/erp:direct,push=true,unpack=false,compression=zstd,compression-level=3" \
+  --metadata-file "$work/image.json" - < Dockerfile > "$work/image.log" 2>&1; then tail -40 "$work/image.log" >&2; exit 1; fi
+digest="localhost:$port/erp@$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))["containerimage.digest"]' "$work/image.json")"
 [[ "$digest" =~ ^localhost:$port/erp@sha256:[a-f0-9]{64}$ ]]
-docker_ images --format '{{.Repository}}:{{.Tag}}' "localhost:$port/erp" | grep -vxF "$tag" | while read -r old; do docker_ rmi "$old" >/dev/null 2>&1 || true; done
 step "Putting it on the server"
 release="/opt/modern-erp/releases/$revision"
 tar -cf - docker-compose.yml Caddyfile -C scripts deploy.sh | remote "umask 077; mkdir -p $release && tar -xf - -C $release"

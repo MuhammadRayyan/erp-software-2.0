@@ -33,6 +33,9 @@ cp -a "$ERP_PINT_ARTEFACTS_DIR" "$out/pint-artefacts"
 cp -a .next/standalone/. "$out/server/"
 mv "$out/server/node_modules" "$out/node_modules"
 rm -rf -- "$out/server/.next/static" "$out/server/public" "$out/server/tools"
+# Build records and stray source files that nothing reads at run time.
+find "$out/server/.next/server" -name '*.nft.json' -delete
+rm -rf -- "$out/server/src"
 cp -a .next/static "$out/server/.next/static"
 node scripts/compress-static.mjs "$out/server/.next/static" .next/cache/brotli
 cp -a public "$out/server/public"
