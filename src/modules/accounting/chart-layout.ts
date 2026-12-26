@@ -1,6 +1,7 @@
 // Chart of accounts layout (v82): sections, groups and the order accounts are
 // listed in. Pure functions, shared by the chart page, forms and reports, so
 // this file is client-safe (no database access).
+import { compareNames } from "@/lib/compare-text";
 import {
   accountSections,
   defaultSubtypeByType,
@@ -84,7 +85,7 @@ export function sortGroups<G extends ChartGroup>(groups: readonly G[]): G[] {
   return [...groups].sort((a, b) =>
     accountSections.indexOf(a.section) - accountSections.indexOf(b.section)
     || a.sortOrder - b.sortOrder
-    || a.name.localeCompare(b.name, undefined, { sensitivity: "base" })
+    || compareNames(a.name, b.name)
     || a.id.localeCompare(b.id));
 }
 
@@ -131,7 +132,7 @@ export function arrangeByGroups<R extends ArrangeableRow>(
   }
   const byPosition = (a: R, b: R) =>
     (positionOf.get(a.id) ?? 0) - (positionOf.get(b.id) ?? 0)
-    || a.name.localeCompare(b.name, undefined, { sensitivity: "base" })
+    || compareNames(a.name, b.name)
     || a.id.localeCompare(b.id);
   const result: ArrangedGroup<R>[] = [];
   for (const section of accountSections) {

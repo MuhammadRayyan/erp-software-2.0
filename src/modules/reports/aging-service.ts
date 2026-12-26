@@ -2,6 +2,7 @@ import type Database from "better-sqlite3";
 import { validIsoDate } from "@/core/dates";
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
+import { compareNames } from "@/lib/compare-text";
 
 /**
  * AR / AP aging as of a date, with a tie-out to the GL control account.
@@ -103,7 +104,7 @@ function hasBalance(row: RawRow) {
 
 /** One block per customer or supplier (by name), oldest due first within it. */
 function byPartyThenDue(a: RawRow, b: RawRow): number {
-  return a.party_name.localeCompare(b.party_name, undefined, { sensitivity: "base" })
+  return compareNames(a.party_name, b.party_name)
     || a.party_id.localeCompare(b.party_id)
     || a.due_date.localeCompare(b.due_date)
     || a.document_number.localeCompare(b.document_number);

@@ -98,6 +98,9 @@ export type CashFlowForecastData = {
   outflows: ForecastOutflowItem[];
 };
 
+/** What the overview shows of the forecast: its figures and how many documents they add up, not the documents. */
+export type CashFlowForecastOverview = { summary: CashFlowForecastSummary; inflowCount: number; outflowCount: number };
+
 export type CashFlowForecastOptions = {
   horizonDays?: CashFlowHorizon;
   asOfDate?: string;
@@ -343,4 +346,14 @@ export function getCashFlowForecast(
     inflows,
     outflows,
   };
+}
+
+/** The next 30 days for the overview; null when the forecast cannot be worked out. */
+export function getCashFlowForecastOverview(businessId: string, userId: string): CashFlowForecastOverview | null {
+  try {
+    const { summary, inflows, outflows } = getCashFlowForecast(businessId, userId, { horizonDays: 30 });
+    return { summary, inflowCount: inflows.length, outflowCount: outflows.length };
+  } catch {
+    return null;
+  }
 }

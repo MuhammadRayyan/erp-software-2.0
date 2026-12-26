@@ -4,7 +4,7 @@ import { Callout } from "@/components/ui/callout";
 import Link from "@/components/ui/link";
 import { AlertTriangle, ArrowRight, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import { formatMoney } from "@/core/format";
-import type { CashFlowForecastData } from "@/modules/reports/cash-flow-forecast-service";
+import type { CashFlowForecastOverview } from "@/modules/reports/cash-flow-forecast-service";
 
 /** Client-safe view of the 30-day cash runway summary rendered in Overview Charts. */
 export function CashFlowRunwayView({
@@ -14,11 +14,11 @@ export function CashFlowRunwayView({
 }: {
   businessId: string;
   currency: string;
-  forecast: CashFlowForecastData | null;
+  forecast: CashFlowForecastOverview | null;
 }) {
   if (!forecast) return null;
 
-  const { summary, inflows, outflows } = forecast;
+  const { summary, inflowCount, outflowCount } = forecast;
   const netIsPositive = summary.netCashFlowMinor >= 0;
   const hasDeficitRisk = summary.deficitDaysCount > 0 || summary.minimumProjectedCashMinor < 0;
 
@@ -67,7 +67,7 @@ export function CashFlowRunwayView({
             +{formatMoney(summary.totalInflowsMinor, currency)}
           </p>
           <span className="text-[11px] text-muted-foreground">
-            {inflows.length} customer invoices due
+            {inflowCount} customer invoices due
           </span>
         </div>
 
@@ -80,7 +80,7 @@ export function CashFlowRunwayView({
             -{formatMoney(summary.totalOutflowsMinor, currency)}
           </p>
           <span className="text-[11px] text-muted-foreground">
-            {outflows.length} supplier bills due
+            {outflowCount} supplier bills due
           </span>
         </div>
 

@@ -1,10 +1,40 @@
-import * as Sentry from "@sentry/nextjs";
+import { captureBrowserException, loadErrorTracking, loadedErrorTracking } from "@/lib/browser-error-tracking";
 
-// Session Replay is left out: it added ~156 KB (gzipped) to every page, and its
-// recordings had to mask all text and inputs anyway. Errors and traces remain.
-Sentry.init({
-  dsn: process.env.NEXT_PUBLIC_SENTRY_DSN || "https://e2842b2814fadaa6c5422a6694b0b390@o4511977766191104.ingest.de.sentry.io/4511977771302992",
-  tracesSampleRate: process.env.NODE_ENV === "development" ? 1.0 : 0.1,
-  enableLogs: true,
-});
-export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;
+// Runs before the page becomes interactive, so it stays small.
+
+// zod compiles its checks with `new Function` unless told not to, which the
+// Content-Security-Policy refuses. Set where zod keeps its configuration, so
+// that pages without a form don't load zod for this line.
+const zodGlobal = globalThis as { __zod_globalConfig?: { jitless?: boolean } };
+zodGlobal.__zod_globalConfig = { ...zodGlobal.__zod_globalConfig, jitless: true };
+
+// Error tracking loads when the page is done and the browser is idle. Errors
+// before that are kept and sent then.
+const early: unknown[] = [];
+const keepError = (event: ErrorEvent) => void early.push(event.error ?? event.message);
+const keepRejection = (event: PromiseRejectionEvent) => void early.push(event.reason);
+window.addEventListener("error", keepError);
+window.addEventListener("unhandledrejection", keepRejection);
+
+function startErrorTracking() {
+  loadErrorTracking()
+    .then(() => {
+      window.removeEventListener("error", keepError);
+      window.removeEventListener("unhandledrejection", keepRejection);
+      for (const error of early.splice(0, 10)) captureBrowserException(error);
+    })
+    .catch(() => undefined);
+}
+
+function whenIdle() {
+  // Safari has no requestIdleCallback.
+  if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(startErrorTracking, { timeout: 5_000 });
+  else window.setTimeout(startErrorTracking, 1_500);
+}
+
+if (document.readyState === "complete") whenIdle();
+else window.addEventListener("load", whenIdle, { once: true });
+
+export function onRouterTransitionStart(...args: Parameters<NonNullable<ReturnType<typeof loadedErrorTracking>>["captureRouterTransitionStart"]>) {
+  loadedErrorTracking()?.captureRouterTransitionStart(...args);
+}

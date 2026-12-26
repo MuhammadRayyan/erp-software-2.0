@@ -1,5 +1,6 @@
 import { getBusinessDb } from "@/core/db/business";
 import { validIsoDate } from "@/core/dates";
+import { compareNamesNumeric } from "@/lib/compare-text";
 import { addMinor, roundMinorRatio } from "@/modules/accounting/calculations/money";
 import { convertDocumentLinesToBase } from "@/modules/currency/conversion";
 import type { RateSnapshot } from "@/modules/currency/validation";
@@ -120,7 +121,7 @@ const amountsOf = (lines: readonly TradeLine[]) => {
 function sorted<R extends { name: string }>(rows: R[], keys: readonly (keyof R & string)[], query: { sort?: string; dir?: string }, fallback: keyof R & string) {
   const key = keys.find((entry) => entry === query.sort) ?? fallback;
   const dir = query.dir === "asc" || query.dir === "desc" ? query.dir : key === "name" ? "asc" : "desc";
-  const byName = (a: R, b: R) => a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true });
+  const byName = (a: R, b: R) => compareNamesNumeric(a.name, b.name);
   const compare = (a: R, b: R) => (key === "name" ? byName(a, b) : Number(a[key] ?? 0) - Number(b[key] ?? 0));
   return { sort: { key: key as string, dir: dir as "asc" | "desc" }, rows: [...rows].sort((a, b) => (dir === "asc" ? 1 : -1) * compare(a, b) || byName(a, b)) };
 }

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "@/components/ui/link";
 import { useParams } from "next/navigation";
-import * as Sentry from "@sentry/nextjs";
+import { captureBrowserException } from "@/lib/browser-error-tracking";
 import { reportClientError } from "@/lib/report-client-error";
 import { TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -27,7 +27,7 @@ export function SectionError({
   const params = useParams<{ businessId?: string }>();
 
   useEffect(() => {
-    Sentry.captureException(error);
+    captureBrowserException(error);
     reportClientError(error);
   }, [error]);
 

@@ -91,6 +91,24 @@ function billOpenStateExcludingNote(sqlite: ReturnType<typeof getBusinessDb>["sq
   return { foreignOpenMinor: Math.max(0, row?.open_minor ?? 0), baseCarryingMinor: row?.carrying_minor ?? 0 };
 }
 
+/**
+ * `debitableBillAmount` of every posted bill, by bill id, in one query: the
+ * picker of a debit note asks for all of them. `excludeNoteId`: the note being
+ * edited, which does not count against its own bill.
+ */
+export function listDebitableBillAmounts(businessId: string, userId: string, excludeNoteId?: string): Map<string, number> {
+  const rows = getBusinessDb(businessId, userId).sqlite.prepare(`
+    SELECT pi.id, MAX(0, pi.total_minor - COALESCE(debited.amount, 0)) AS amount
+    FROM purchase_invoices pi
+    LEFT JOIN (
+      SELECT purchase_invoice_id, SUM(total_minor) AS amount FROM debit_notes
+      WHERE document_status = 'posted' AND id <> ? GROUP BY purchase_invoice_id
+    ) debited ON debited.purchase_invoice_id = pi.id
+    WHERE pi.document_status = 'posted'
+  `).all(excludeNoteId ?? "") as { id: string; amount: number }[];
+  return new Map(rows.map((row) => [row.id, row.amount]));
+}
+
 export function getDebitableBillAmount(businessId: string, userId: string, purchaseInvoiceId: string, excludeNoteId?: string) {
   return debitableBillAmount(getBusinessDb(businessId, userId).sqlite, purchaseInvoiceId, excludeNoteId);
 }

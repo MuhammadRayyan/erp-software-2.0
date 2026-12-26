@@ -25,8 +25,7 @@ const RECONCILED_OPTIONS = [
   { value: "no", label: "No" },
 ];
 import { BackLink } from "@/components/back-link";
-import { parsePageParam } from "@/lib/params";
-import { sanitizePageSize } from "@/lib/list-query-params";
+import { pageRows, REPORT_PAGE_SIZE } from "@/lib/page-rows";
 import { ListPagination } from "@/components/list-pagination";
 import { ExportCsvButton } from "@/components/export-csv-button";
 import { Label } from "@/components/ui/label";
@@ -56,13 +55,7 @@ export default async function BankTransactionsReportPage({
   const accounts = listBankAccounts(businessId, user.id);
   const allRows = getAllBankTransactionsReport(businessId, user.id, filters);
 
-  const page = parsePageParam(filters.page) ?? 1;
-  const pageSize = sanitizePageSize(Number(filters.pageSize), 100);
-  const total = allRows.length;
-  const maxPage = Math.max(1, Math.ceil(total / pageSize));
-  const effectivePage = Math.min(page, maxPage);
-  
-  const rows = allRows.slice((effectivePage - 1) * pageSize, effectivePage * pageSize);
+  const { rows, info, searchParams: pageParams } = pageRows(allRows, filters);
 
   const csvData = allRows.map((r: any) => ({
     bank_account_name: r.bank_account_name,
@@ -146,7 +139,7 @@ export default async function BankTransactionsReportPage({
         <Button type="submit" variant="secondary">Apply</Button>
       </form>
 
-      {total > 0 ? (
+      {info.total > 0 ? (
         <div className="data-panel">
           <div className="overflow-x-auto">
             <table className="data-table min-w-table-2xl">
@@ -193,8 +186,8 @@ export default async function BankTransactionsReportPage({
               </tbody>
             </table>
           </div>
-          {total > pageSize && (
-            <ListPagination pathname={`/b/${businessId}/reports/bank-transactions`} searchParams={new URLSearchParams(filters as any)} info={{ page: effectivePage, pageSize, total, totalPages: maxPage }} />
+          {info.total > info.pageSize && (
+            <ListPagination pathname={`/b/${businessId}/reports/bank-transactions`} searchParams={pageParams} info={info} defaultPageSize={REPORT_PAGE_SIZE} />
           )}
         </div>
       ) : (

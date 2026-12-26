@@ -3,7 +3,7 @@
 import { PermissionDenied } from "@/components/permission-denied";
 import { Button } from "@/components/ui/button";
 import type { MonthlyFinancialTrend, ReceivablesAgingSummary } from "@/modules/reports/report-service";
-import type { CashFlowForecastData } from "@/modules/reports/cash-flow-forecast-service";
+import type { CashFlowForecastOverview } from "@/modules/reports/cash-flow-forecast-service";
 import { FinancialCharts } from "./financial-charts";
 import { CashFlowRunwayView } from "./cash-flow-runway-view";
 
@@ -12,7 +12,7 @@ export interface OverviewChartsPayload {
   currency: string;
   trend: MonthlyFinancialTrend[];
   aging: ReceivablesAgingSummary | null;
-  forecast: CashFlowForecastData | null;
+  forecast: CashFlowForecastOverview | null;
 }
 
 /** Client panel rendering Overview Chart Views cleanly from SSR data or prefetched JSON. */

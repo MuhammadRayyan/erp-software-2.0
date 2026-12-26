@@ -10,7 +10,7 @@ import { listCustomers } from "@/modules/customers/customer-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
 import { CreditNoteForm } from "@/modules/sales-credit-notes/credit-note-form";
 import { listInvoices } from "@/modules/sales-invoices/invoice-service";
-import { creditableSourceInvoice, getCreditableInvoiceAmount } from "@/modules/sales-credit-notes/credit-note-service";
+import { creditableSourceInvoice, listCreditableInvoiceAmounts } from "@/modules/sales-credit-notes/credit-note-service";
 import { creditNoteLinesFromInvoice } from "@/modules/documents/engine/document-prefill";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
@@ -26,9 +26,10 @@ export default async function NewCreditNotePage({ params, searchParams }: { para
   const formDefaults = getFormDefaults(businessId, user.id, "sales-credit-note");
   const customers = listCustomers(businessId, user.id);
   // Paid invoices can be credited too: the part above the open balance becomes customer credit.
+  const creditable = listCreditableInvoiceAmounts(businessId, user.id);
   const invoices = listInvoices(businessId, user.id, { status: "document:posted" })
     .filter((invoice) => invoice.documentStatus === "posted")
-    .map((invoice) => ({ ...invoice, balanceMinor: getCreditableInvoiceAmount(businessId, user.id, invoice.id) }))
+    .map((invoice) => ({ ...invoice, balanceMinor: creditable.get(invoice.id) ?? 0 }))
     .filter((invoice) => invoice.balanceMinor > 0);
   const selected = creditableSourceInvoice(businessId, user.id, query.invoiceId);
   const accounts = getSalesAccountOptions(businessId, user.id);

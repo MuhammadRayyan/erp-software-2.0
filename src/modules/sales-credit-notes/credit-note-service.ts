@@ -85,6 +85,24 @@ export function creditableInvoiceAmount(sqlite: ReturnType<typeof getBusinessDb>
   return Math.max(0, invoice.total_minor - credited);
 }
 
+/**
+ * `creditableInvoiceAmount` of every posted invoice, by invoice id, in one
+ * query: the picker of a credit note asks for all of them. `excludeNoteId`:
+ * the note being edited, which does not count against its own invoice.
+ */
+export function listCreditableInvoiceAmounts(businessId: string, userId: string, excludeNoteId?: string): Map<string, number> {
+  const rows = getBusinessDb(businessId, userId).sqlite.prepare(`
+    SELECT i.id, MAX(0, i.total_minor - COALESCE(credited.amount, 0)) AS amount
+    FROM sales_invoices i
+    LEFT JOIN (
+      SELECT source_invoice_id, SUM(total_minor) AS amount FROM sales_credit_notes
+      WHERE document_status = 'posted' AND id <> ? GROUP BY source_invoice_id
+    ) credited ON credited.source_invoice_id = i.id
+    WHERE i.document_status = 'posted'
+  `).all(excludeNoteId ?? "") as { id: string; amount: number }[];
+  return new Map(rows.map((row) => [row.id, row.amount]));
+}
+
 export function getCreditableInvoiceAmount(businessId: string, userId: string, invoiceId: string, excludeNoteId?: string) {
   return creditableInvoiceAmount(getBusinessDb(businessId, userId).sqlite, invoiceId, excludeNoteId);
 }

@@ -1,16 +1,7 @@
-"use client";
+import { LiveRefreshClient } from "./live-refresh-client";
 
-import { useLiveRefresh } from "./use-live-refresh";
-
-export function LiveRefresh({
-  intervalMs = 0,
-  refreshOnMount = true,
-  minStaleMs = 60_000,
-}: {
-  intervalMs?: number;
-  refreshOnMount?: boolean;
-  minStaleMs?: number;
-} = {}) {
-  useLiveRefresh({ intervalMs, refreshOnMount, minStaleMs });
-  return null;
+/** For list pages: keeps the list current (`useLiveRefresh`). Rendered by the server, so the browser knows how old the page is. */
+export function LiveRefresh({ intervalMs, minStaleMs }: { intervalMs?: number; minStaleMs?: number } = {}) {
+  // eslint-disable-next-line react-hooks/purity -- the time of this render is the point
+  return <LiveRefreshClient renderedAt={Date.now()} intervalMs={intervalMs} minStaleMs={minStaleMs} />;
 }

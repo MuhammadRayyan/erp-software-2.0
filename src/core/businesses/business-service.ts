@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
 import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
 import { z } from "zod";
+import { getUserRow } from "@/core/auth/user-row";
 import { closeBusinessConnection, getBusinessDb, openBusinessDatabase } from "@/core/db/business";
 import { getBusinessPaths } from "@/core/db/paths";
 import { businesses, memberships, userBusinessPreferences, users } from "@/core/db/system-schema";
@@ -165,7 +166,7 @@ export const getBusinessForUser = cache((businessId: string, userId: string) => 
     .where(and(eq(businesses.id, businessId), eq(businesses.archived, false), ne(businesses.status, "trash")))
     .get();
 
-  const user = getSystemDb().select().from(users).where(eq(users.id, userId)).get();
+  const user = getUserRow(userId);
   const isSuper = Boolean(user?.isSuperAdmin);
 
   if (row) {

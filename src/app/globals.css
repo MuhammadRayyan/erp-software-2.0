@@ -1,4 +1,5 @@
-@import "tailwindcss";
+/* Class names are looked for in src only; without this every file Git does not ignore is read (docs, tests, build output). */
+@import "tailwindcss" source("..");
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -155,6 +156,15 @@ html {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* The other fonts of Settings → Appearance. A browser downloads one only when it is chosen. Inter comes from next/font (layout.tsx). */
+@font-face { font-family: "Roboto"; src: url("/fonts/roboto-latin-400.woff2") format("woff2"); font-weight: 400; font-display: swap; font-style: normal; }
+@font-face { font-family: "Roboto"; src: url("/fonts/roboto-latin-500.woff2") format("woff2"); font-weight: 500; font-display: swap; font-style: normal; }
+@font-face { font-family: "Roboto"; src: url("/fonts/roboto-latin-700.woff2") format("woff2"); font-weight: 700; font-display: swap; font-style: normal; }
+@font-face { font-family: "Open Sans"; src: url("/fonts/opensans-latin-400.woff2") format("woff2"); font-weight: 400; font-display: swap; font-style: normal; }
+@font-face { font-family: "Open Sans"; src: url("/fonts/opensans-latin-700.woff2") format("woff2"); font-weight: 700; font-display: swap; font-style: normal; }
+@font-face { font-family: "Lato"; src: url("/fonts/lato-latin-400.woff2") format("woff2"); font-weight: 400; font-display: swap; font-style: normal; }
+@font-face { font-family: "Lato"; src: url("/fonts/lato-latin-700.woff2") format("woff2"); font-weight: 700; font-display: swap; font-style: normal; }
 
 html[data-font="inter"] { --font-base: var(--font-inter), ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
 html[data-font="roboto"] { --font-base: var(--font-roboto), ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }

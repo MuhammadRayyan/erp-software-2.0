@@ -1,6 +1,6 @@
 "use client";
 
-import * as Sentry from "@sentry/nextjs";
+import { captureBrowserException } from "@/lib/browser-error-tracking";
 import { reportClientError } from "@/lib/report-client-error";
 import NextError from "next/error";
 import { useEffect } from "react";
@@ -11,7 +11,7 @@ export default function GlobalError({
   error: Error & { digest?: string };
 }) {
   useEffect(() => {
-    Sentry.captureException(error);
+    captureBrowserException(error);
     reportClientError(error);
   }, [error]);
 

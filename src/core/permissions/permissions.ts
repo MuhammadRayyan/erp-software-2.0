@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { and, eq, ne } from "drizzle-orm";
-import { businesses, memberships, users } from "@/core/db/system-schema";
+import { getUserRow } from "@/core/auth/user-row";
+import { businesses, memberships } from "@/core/db/system-schema";
 import { getSystemDb } from "@/core/db/system";
 import { memoLookup } from "@/core/db/lookup-memo";
 import { accountReadOnlyMessage, READ_ONLY_ACTIONS, type AccountState } from "@/core/admin/plans";
@@ -76,7 +77,7 @@ function restrictCapabilities(capabilities: ModuleCapabilities, allowed: readonl
  */
 function resolveBusinessAccount(business: typeof businesses.$inferSelect) {
   const owner = business.ownerUserId
-    ? getSystemDb().select().from(users).where(eq(users.id, business.ownerUserId)).get()
+    ? getUserRow(business.ownerUserId)
     : undefined;
   const allowedModules = !owner || owner.isSuperAdmin ? [...moduleKeys] : parseAllowedModules(owner.allowedModulesJson);
   const ownerSuspended = Boolean(owner && !owner.isSuperAdmin && owner.status === "suspended");
@@ -102,7 +103,7 @@ export const getBusinessAccess = memoLookup("access", cache((businessId: string,
     .where(and(eq(businesses.id, businessId), eq(businesses.archived, false), ne(businesses.status, "trash")))
     .get();
 
-  const user = getSystemDb().select().from(users).where(eq(users.id, userId)).get();
+  const user = getUserRow(userId);
   const isSuper = Boolean(user?.isSuperAdmin);
 
   if (!user || (user.status === "suspended" && !isSuper)) {

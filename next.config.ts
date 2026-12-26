@@ -37,7 +37,11 @@ const nextConfig: NextConfig = {
   output: "standalone",
   // Caddy owns gzip/zstd compression in production.
   compress: false,
-  deploymentId: process.env.APP_REVISION,
+  // No `deploymentId`: it adds ?dpl=<revision> to every script and stylesheet, so
+  // after each deploy a browser downloaded all of them again, changed or not. Files
+  // are named after their content and Caddy keeps every release's files in one
+  // folder (scripts/deploy.sh), so one address per file is enough. An open tab still
+  // notices a new release: Next.js compares the build id below on every navigation.
   // Keep manifest paths distinct when old hashed assets are retained across releases.
   generateBuildId: async () => process.env.APP_REVISION ?? randomUUID(),
   // Allows validation builds to target a separate directory (NEXT_DIST_DIR=.next-validate)
@@ -87,6 +91,11 @@ const nextConfig: NextConfig = {
             value: "max-age=31536000; includeSubDomains; preload",
           },
         ],
+      },
+      {
+        // Fonts of Settings → Appearance and of the PDF templates: they never change under the same name.
+        source: "/fonts/:path*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=2592000" }],
       },
       {
         // Pages get a per-request nonce CSP from src/proxy.ts. Routes the proxy

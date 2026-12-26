@@ -22,6 +22,8 @@ import { listSavedReports } from "@/modules/reports/saved-report-service";
 import { SavedReportToolbar } from "@/components/reports/saved-report-toolbar";
 import { journalSourceHref } from "@/modules/accounting/journal-source";
 import { Select } from "@/components/ui/select";
+import { ListPagination } from "@/components/list-pagination";
+import { pageRows, REPORT_PAGE_SIZE } from "@/lib/page-rows";
 
 const VAT_SOURCE_OPTIONS = [
   { value: "", label: "All documents" },
@@ -43,9 +45,9 @@ export default async function VatTransactionsPage({
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const { businessId } = await params;
-  const query = await searchParams;
+  const { page, pageSize, ...query } = await searchParams;
   const { user, access } = await requireModule(businessId, "reports");
-  const rows = getVatTransactionDetail(businessId, user.id, query);
+  const { rows, info, searchParams: pageParams } = pageRows(getVatTransactionDetail(businessId, user.id, query), { ...query, page, pageSize });
   const options = getVatDetailFilterOptions(businessId, user.id);
   const savedViews = listSavedReports(businessId, user.id, "vat_transactions");
   const detailQuery = new URLSearchParams(
@@ -92,7 +94,8 @@ export default async function VatTransactionsPage({
       </div>
     </form>
 
-    <div className="data-panel overflow-x-auto">
+    <div className="data-panel">
+      <div className="overflow-x-auto">
       <table className="data-table min-w-table-2xl">
         <thead><tr><th>Tax date</th><th>Document</th><th>Customer / supplier</th><th>Tax code</th><th>Category</th><th>Emirate</th><th className="text-right!">Net</th><th className="text-right!">VAT</th><th className="text-right!">Claimable</th></tr></thead>
         <tbody>{rows.length ? rows.map((row) => <tr key={row.id}>
@@ -107,6 +110,10 @@ export default async function VatTransactionsPage({
           <td className="money text-right">{formatMoney(row.recoverable_vat_minor, access.business.currency)}</td>
         </tr>) : <tr><td colSpan={9} className="py-8 text-center text-muted-foreground">No VAT transactions match these filters.</td></tr>}</tbody>
       </table>
+      </div>
+      {info.total > info.pageSize && (
+        <ListPagination pathname={`/b/${businessId}/reports/vat-transactions`} searchParams={pageParams} info={info} defaultPageSize={REPORT_PAGE_SIZE} />
+      )}
     </div>
   </div>;
 }

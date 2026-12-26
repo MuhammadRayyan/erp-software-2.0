@@ -5,6 +5,7 @@ import { cache } from "react";
 import Database from "better-sqlite3";
 import { and, eq, ne } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
+import { getUserRow } from "@/core/auth/user-row";
 import { businesses, memberships, users } from "./system-schema";
 import { getBusinessPaths } from "./paths";
 import { getSystemDb } from "./system";
@@ -149,7 +150,7 @@ const resolveBusinessDbAccess = memoLookup("business-db", cache((businessId: str
     .where(and(eq(businesses.id, businessId), eq(businesses.archived, false), ne(businesses.status, "trash")))
     .get();
 
-  const user = getSystemDb().select().from(users).where(eq(users.id, userId)).get();
+  const user = getUserRow(userId);
   const isSuper = Boolean(user?.isSuperAdmin);
   if (!user || (user.status === "suspended" && !isSuper)) throw new Error("BUSINESS_ACCESS_DENIED");
 

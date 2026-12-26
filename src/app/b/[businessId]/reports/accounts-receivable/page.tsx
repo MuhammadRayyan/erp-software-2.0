@@ -12,7 +12,7 @@ export default async function AccountsReceivablePage({
   searchParams,
 }: {
   params: Promise<{ businessId: string }>;
-  searchParams: Promise<{ asOf?: string }>;
+  searchParams: Promise<{ asOf?: string; page?: string; pageSize?: string }>;
 }) {
   const { businessId } = await params;
   const query = await searchParams;
@@ -23,6 +23,6 @@ export default async function AccountsReceivablePage({
   return <div className="page-container">
     <BackLink href={`/b/${businessId}/reports`}>Reports</BackLink>
     <PageHeader title="Accounts receivable" description={<>As of {formatDate(report.asOfDate)}. Totals in {access.business.currency}.</>}><ReportExportButtons businessId={businessId} report="accounts-receivable" /></PageHeader>
-    <AgingReportView businessId={businessId} side="receivable" report={report} baseCurrency={access.business.currency} minorUnits={minorUnits} />
+    <AgingReportView businessId={businessId} side="receivable" report={report} baseCurrency={access.business.currency} minorUnits={minorUnits} query={query} />
   </div>;
 }

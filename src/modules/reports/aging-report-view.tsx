@@ -6,6 +6,8 @@ import { Input } from "@/components/ui/input";
 import { formatDate, formatMoney } from "@/core/format";
 import { agingBucketOrder, type AgingReport, type AgingRow } from "./aging-service";
 import { Label } from "@/components/ui/label";
+import { ListPagination } from "@/components/list-pagination";
+import { pageRows, REPORT_PAGE_SIZE } from "@/lib/page-rows";
 
 const documentPaths: Record<AgingRow["document_kind"], string> = {
   invoice: "",
@@ -29,12 +31,15 @@ export function AgingReportView({
   report,
   baseCurrency,
   minorUnits,
+  query,
 }: {
   businessId: string;
   side: "receivable" | "payable";
   report: AgingReport;
   baseCurrency: string;
   minorUnits: Map<string, number>;
+  /** The address: which page of the documents to show. */
+  query: { asOf?: string; page?: string; pageSize?: string };
 }) {
   const partyLabel = side === "receivable" ? "Customer" : "Supplier";
   const partyPath = side === "receivable" ? "customers" : "suppliers";
@@ -42,6 +47,7 @@ export function AgingReportView({
   const invoicePath = side === "receivable" ? "sales/invoices" : "purchases/invoices";
   const { tieOut } = report;
   const tiedOut = tieOut.differenceMinor === 0;
+  const { rows, info, searchParams: pageParams } = pageRows(report.rows, query);
 
   return (
     <>
@@ -62,8 +68,9 @@ export function AgingReportView({
         ))}
       </div>
 
-      {report.rows.length ? (
-        <div className="data-panel overflow-x-auto">
+      {rows.length ? (
+        <div className="data-panel">
+          <div className="overflow-x-auto">
           <table className="data-table min-w-table-xl">
             <thead>
               <tr>
@@ -76,7 +83,7 @@ export function AgingReportView({
               </tr>
             </thead>
             <tbody>
-              {report.rows.map((row) => {
+              {rows.map((row) => {
                 const path = row.document_kind === "invoice" ? invoicePath : documentPaths[row.document_kind];
                 return (
                   <tr key={`${row.document_kind}-${row.document_id}`}>
@@ -105,6 +112,10 @@ export function AgingReportView({
               </tr>
             </tfoot>
           </table>
+          </div>
+          {info.total > info.pageSize && (
+            <ListPagination pathname={`/b/${businessId}/reports/accounts-${side}`} searchParams={pageParams} info={info} defaultPageSize={REPORT_PAGE_SIZE} />
+          )}
         </div>
       ) : (
         <EmptyState

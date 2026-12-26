@@ -5,8 +5,11 @@ import { addMinor } from "@/modules/accounting/calculations/money";
 
 Decimal.set({ precision: 40, rounding: Decimal.ROUND_HALF_UP });
 
+const powersOfTen = new Map<number, Decimal>();
 function powerOfTen(exponent: number) {
-  return new Decimal(10).pow(exponent);
+  let power = powersOfTen.get(exponent);
+  if (!power) powersOfTen.set(exponent, power = new Decimal(10).pow(exponent));
+  return power;
 }
 
 function safeMinor(value: Decimal, label: string) {
@@ -99,6 +102,8 @@ export function convertToBase(
   if (!Number.isSafeInteger(foreignAmountMinor)) throw new Error("Foreign amount is invalid.");
   validateMinorUnit(foreignMinorUnit);
   validateMinorUnit(baseMinorUnit);
+  // Most documents are in the base currency: the amount is already the answer.
+  if (rateToBase === "1" && foreignMinorUnit === baseMinorUnit) return foreignAmountMinor;
   const rate = new Decimal(validateExchangeRate(rateToBase));
   return safeMinor(
     new Decimal(foreignAmountMinor)

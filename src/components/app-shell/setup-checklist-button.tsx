@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "@/components/ui/link";
-import { useCallback, useEffect, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { usePathname } from "next/navigation";
 import { CheckCircle2, ChevronRight, Circle, Rocket, X } from "lucide-react";
 import { toast } from "@/lib/toast";
@@ -39,7 +39,7 @@ function ProgressRing({ value }: { value: number }) {
  * "Setup 4/6" in the top bar for administrators of a business that isn't set
  * up yet. Opens a floating checklist; never required ("Remind me later" hides
  * it for a week, "Skip setup" for good). Steps tick themselves off, so the
- * status is re-read on every page change.
+ * status is re-read on every page change while there is something to show.
  */
 export function SetupChecklistButton({ businessId }: { businessId: string }) {
   const pathname = usePathname();
@@ -48,18 +48,23 @@ export function SetupChecklistButton({ businessId }: { businessId: string }) {
   const [confirmSkip, setConfirmSkip] = useState(false);
   const [pending, startTransition] = useTransition();
 
+  /** The business whose setup is finished or put away: nothing to ask on its other pages. */
+  const settledFor = useRef<string | null>(null);
+
   const refresh = useCallback(async () => {
     try {
       const response = await fetch(`/api/businesses/${businessId}/setup-status`, { cache: "no-store" });
-      setStatus(response.ok ? ((await response.json()) as SetupStatus) : { show: false });
+      const next = response.ok ? ((await response.json()) as SetupStatus) : null;
+      settledFor.current = next && !next.show ? businessId : null;
+      setStatus(next ?? { show: false });
     } catch {
       setStatus({ show: false });
     }
   }, [businessId]);
 
   useEffect(() => {
-    void refresh();
-  }, [refresh, pathname]);
+    if (settledFor.current !== businessId) void refresh();
+  }, [refresh, businessId, pathname]);
 
   useEffect(() => {
     const reopen = () => {

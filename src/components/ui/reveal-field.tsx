@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { useWatch, type Control, type FieldValues, type Path, type PathValue, type UseFormSetValue } from "react-hook-form";
+import { useOptionalFieldsAsTickBoxes } from "@/components/optional-fields-provider";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { cn } from "@/lib/cn";
 
@@ -14,21 +15,6 @@ import { cn } from "@/lib/cn";
  * react-hook-form fields: it starts ticked when any of them has a value, and
  * unticking clears them so nothing hidden is saved.
  */
-/**
- * Settings → Document defaults → Form defaults → "Optional fields as tick boxes".
- * On (the default): each optional field hides behind its tick box. Off: every
- * optional field is always shown, with its name as a normal label.
- */
-const OptionalFieldsContext = React.createContext(true);
-
-export function OptionalFieldsProvider({ asTickBoxes, children }: { asTickBoxes: boolean; children: React.ReactNode }) {
-  return <OptionalFieldsContext.Provider value={asTickBoxes}>{children}</OptionalFieldsContext.Provider>;
-}
-
-export function useOptionalFieldsAsTickBoxes() {
-  return React.useContext(OptionalFieldsContext);
-}
-
 export function RevealField({
   label,
   checked,
