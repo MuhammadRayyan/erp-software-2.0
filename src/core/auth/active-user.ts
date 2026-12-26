@@ -1,4 +1,4 @@
-import { getUserRow } from "./user-row";
+import { getUserRow } from "@/core/db/access-rows";
 
 /** Re-read account state: a valid cookie must not preserve access after suspension. */
 export function assertActiveUser(userId: string) {

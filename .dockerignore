@@ -1,6 +1,9 @@
 node_modules
 .next
 .next-validate
+.next-preview
+.test-build
+release-files
 .git
 data
 .npm-cache

@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import { getUserRow } from "@/core/db/access-rows";
 import { getSystemDb } from "@/core/db/system";
 import { businesses, users } from "@/core/db/system-schema";
 import { resolveAccountState, UNRESTRICTED_ACCOUNT, type AccountState } from "@/core/admin/plans";
@@ -19,12 +20,7 @@ export function accountStateForUser(
 
 export function accountStateForOwnerId(ownerUserId: string | null | undefined, now: number | Date = Date.now()): AccountState {
   if (!ownerUserId) return UNRESTRICTED_ACCOUNT;
-  const owner = getSystemDb()
-    .select({ isSuperAdmin: users.isSuperAdmin, planKey: users.planKey, accountStatus: users.accountStatus, trialEndsAt: users.trialEndsAt })
-    .from(users)
-    .where(eq(users.id, ownerUserId))
-    .get();
-  return accountStateForUser(owner, now);
+  return accountStateForUser(getUserRow(ownerUserId), now);
 }
 
 export function accountStateForBusiness(businessId: string, now: number | Date = Date.now()): AccountState {

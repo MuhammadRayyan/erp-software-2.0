@@ -1,6 +1,6 @@
 import { cache } from "react";
 import { and, eq, ne } from "drizzle-orm";
-import { getUserRow } from "@/core/auth/user-row";
+import { getMembershipRow, getUserRow } from "@/core/db/access-rows";
 import { businesses, memberships } from "@/core/db/system-schema";
 import { getSystemDb } from "@/core/db/system";
 import { memoLookup } from "@/core/db/lookup-memo";
@@ -93,15 +93,7 @@ function resolveBusinessAccount(business: typeof businesses.$inferSelect) {
 }
 
 export const getBusinessAccess = memoLookup("access", cache((businessId: string, userId: string) => {
-  const row = getSystemDb()
-    .select({ business: businesses, membership: memberships })
-    .from(businesses)
-    .innerJoin(
-      memberships,
-      and(eq(memberships.businessId, businesses.id), eq(memberships.userId, userId)),
-    )
-    .where(and(eq(businesses.id, businessId), eq(businesses.archived, false), ne(businesses.status, "trash")))
-    .get();
+  const row = getMembershipRow(businessId, userId);
 
   const user = getUserRow(userId);
   const isSuper = Boolean(user?.isSuperAdmin);

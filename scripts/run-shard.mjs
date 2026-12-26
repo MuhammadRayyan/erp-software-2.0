@@ -10,13 +10,15 @@
 // only now and then.
 import { spawnSync } from "node:child_process";
 import { globSync, readFileSync, writeFileSync } from "node:fs";
+import { buildTests, compiledName, testFiles } from "./build-tests.mjs";
 
 const TIMINGS = "tests/timings.json";
 const suites = {
   unit: {
-    files: () => globSync("tests/{unit,accounting,platform,integration}/**/*.test.ts"),
-    command: (files) => [process.execPath, "--import", "tsx", "--import", "./scripts/server-only-node.mjs", "--import", "./scripts/test-isolation.mjs",
-      "--test-force-exit", "--test-reporter=spec", "--test-reporter-destination=stdout", "--test-reporter=./scripts/timing-reporter.mjs", "--test-reporter-destination=stdout", "--test", ...files],
+    files: testFiles,
+    prepare: buildTests,
+    command: (files) => [process.execPath, "--import", "./scripts/server-only-node.mjs", "--import", "./scripts/test-isolation.mjs",
+      "--test-force-exit", "--test-reporter=spec", "--test-reporter-destination=stdout", "--test-reporter=./scripts/timing-reporter.mjs", "--test-reporter-destination=stdout", "--test", ...files.map(compiledName)],
   },
   browser: {
     files: () => globSync("tests/e2e/**/*.spec.ts"),
@@ -60,6 +62,7 @@ const mine = shares[index - 1];
 console.log(`${name} ${index}/${count}: ${mine.files.length} of ${files.length} files, about ${Math.round(mine.seconds)} s of tests (shares: ${shares.map((entry) => Math.round(entry.seconds)).join(", ")})`);
 if (rest.includes("--list")) console.log(mine.files.join("\n"));
 else if (mine.files.length) {
+  await suite.prepare?.();
   const [program, ...args] = suite.command(mine.files.sort());
   process.exit(spawnSync(program, [...args, ...rest], { stdio: "inherit" }).status ?? 1);
 }

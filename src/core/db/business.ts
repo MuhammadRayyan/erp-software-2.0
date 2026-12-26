@@ -5,7 +5,7 @@ import { cache } from "react";
 import Database from "better-sqlite3";
 import { and, eq, ne } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
-import { getUserRow } from "@/core/auth/user-row";
+import { getMembershipRow, getUserRow } from "./access-rows";
 import { businesses, memberships, users } from "./system-schema";
 import { getBusinessPaths } from "./paths";
 import { getSystemDb } from "./system";
@@ -140,15 +140,7 @@ export function openBusinessDatabase(directoryKey: string, options: { create?: b
  */
 const resolveBusinessDbAccess = memoLookup("business-db", cache((businessId: string, userId: string) => {
   if (!userId) throw new Error("BUSINESS_ACCESS_DENIED");
-  const row = getSystemDb()
-    .select({ business: businesses, membership: memberships })
-    .from(businesses)
-    .innerJoin(
-      memberships,
-      and(eq(memberships.businessId, businesses.id), eq(memberships.userId, userId)),
-    )
-    .where(and(eq(businesses.id, businessId), eq(businesses.archived, false), ne(businesses.status, "trash")))
-    .get();
+  const row = getMembershipRow(businessId, userId);
 
   const user = getUserRow(userId);
   const isSuper = Boolean(user?.isSuperAdmin);

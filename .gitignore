@@ -92,6 +92,9 @@ public/downloads/*.zip
 /.next-review/
 tests/integration/fixtures/*.actual.txt
 
+# Compiled tests (scripts/build-tests.mjs)
+/.test-build/
+
 # worker-thread bundles (scripts/build-workers.mjs)
 /dist-workers/
 
