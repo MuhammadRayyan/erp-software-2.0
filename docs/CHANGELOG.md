@@ -14,7 +14,7 @@ Measured on the test server with 5,000 invoices, unless it says otherwise.
 - **A click reads a page once**; most lists were read twice.
 - **Permission checks** are 11 times faster, so every save is too.
 - Document lists: two documents saved in the same millisecond keep the order they were made in.
-- **Deploys**: the app pauses about 3 seconds instead of 12 (and no longer waits 30 s to stop); `npm run deploy:test` deploys straight from the development machine.
+- **Deploys**: requests wait 4 seconds at most instead of 11 (and no longer waits 30 s to stop); `npm run deploy:test` deploys straight from the development machine.
 - **Checks**: type check 60 s → 6 s, all unit and accounting tests 11 min → 7 min on the development machine; pull request checks 6–7 min → 3.5 min.
 - The image no longer contains the source code, docs and tests.
 
