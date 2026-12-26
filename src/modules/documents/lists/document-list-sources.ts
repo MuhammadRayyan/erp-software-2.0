@@ -120,7 +120,7 @@ function tradeList({ scope, table, lines, parent, noun, party, date, expected, s
       ...(invoicing ? { invoiced_minor: invoicing.minor, invoicing_status: invoicing.status } : {}),
       ...(proforma ? { asked: columns.asked, order: text(columns.orderNumber), invoice: text(columns.invoiceNumber) } : {}),
     },
-    orderBy: `d.${date} DESC, d.created_at DESC, d.id DESC`,
+    orderBy: `d.${date} DESC, d.created_at DESC, d.rowid DESC`,
     currency: CURRENCY,
     totals: {
       counted: (filtered) => (notTotalled.includes(filtered) ? "1" : `NOT ${inList(statusSql, notTotalled)}`),
@@ -183,7 +183,7 @@ function noteList({ scope, table, lines, parent, noun, party, date, ids, invoice
       reference: text("d.reference"),
       ...(invoice ? { [invoice.column]: "i.invoice_number" } : {}),
     },
-    orderBy: `d.${date} DESC, d.created_at DESC, d.id DESC`,
+    orderBy: `d.${date} DESC, d.created_at DESC, d.rowid DESC`,
     currency: CURRENCY,
     totals: { counted: () => "d.document_status <> 'void'", amounts: { total: "d.total_minor" } },
     options: { parties: partyOptions(table, party, Boolean(invoice)), projects: projectOptions(table, lines, parent) },
@@ -227,7 +227,7 @@ function stockList({ scope, table, lines, parent, numberColumn, party, side, inv
       quantity_micros: quantity,
       document_status: "d.document_status",
     },
-    orderBy: "d.date DESC, d.created_at DESC, d.id DESC",
+    orderBy: "d.date DESC, d.created_at DESC, d.rowid DESC",
     options: { parties: partyOptions(table, party, true) },
     customFieldEntity: entity,
   };

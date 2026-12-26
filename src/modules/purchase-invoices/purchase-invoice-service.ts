@@ -359,7 +359,7 @@ export function listPurchaseInvoices(
     filters?.sort,
     filters?.dir,
     sortColumns,
-    "pi.invoice_date DESC, pi.created_at DESC, pi.id DESC",
+    "pi.invoice_date DESC, pi.created_at DESC, pi.rowid DESC",
   );
   const limitClause = filters?.take !== undefined && Number.isFinite(filters.take) && filters.take >= 0 ? `LIMIT ${Math.floor(filters.take)}` : "";
   const offsetClause = filters?.skip !== undefined && Number.isFinite(filters.skip) && filters.skip >= 0 ? `OFFSET ${Math.floor(filters.skip)}` : "";

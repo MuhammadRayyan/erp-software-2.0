@@ -311,7 +311,7 @@ export function getFxRevaluationRateDefaults(businessId: string, userId: string,
       const latest = sqlite.prepare(`
         SELECT rate_to_base, rate_date, source FROM exchange_rates
         WHERE currency_code = ? AND rate_date <= ?
-        ORDER BY rate_date DESC, CASE source WHEN 'CBUAE' THEN 0 ELSE 1 END, created_at DESC LIMIT 1
+        ORDER BY rate_date DESC, CASE source WHEN 'CBUAE' THEN 0 ELSE 1 END, created_at DESC, rowid DESC LIMIT 1
       `).get(currency.code, revaluationDate) as { rate_to_base: string; rate_date: string; source: string } | undefined;
       return {
         code: currency.code, name: currency.name, minorUnit: currency.minor_unit,
@@ -464,7 +464,7 @@ export function listFxRevaluations(businessId: string, userId: string) {
     SELECT fr.*, (SELECT COUNT(*) FROM fx_revaluation_lines frl WHERE frl.revaluation_id = fr.id AND frl.adjustment_minor <> 0) AS line_count,
       (SELECT je.id FROM journal_entries je WHERE je.source_type = 'fx_revaluation' AND je.source_id = fr.id) AS journal_entry_id,
       (SELECT je.id FROM journal_entries je WHERE je.source_type = 'fx_revaluation_reversal' AND je.source_id = fr.id) AS reversal_journal_entry_id
-    FROM fx_revaluations fr ORDER BY fr.date DESC, fr.created_at DESC
+    FROM fx_revaluations fr ORDER BY fr.date DESC, fr.created_at DESC, fr.rowid DESC
   `).all() as FxRevaluationRun[];
 }
 

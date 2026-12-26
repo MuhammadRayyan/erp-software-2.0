@@ -209,7 +209,7 @@ In December 2026 a business with 5,000 invoices waited 9.5 s for its general led
 | A server that does not end on SIGTERM; a proxy reload while requests wait | Leave `node-preload.cjs` and the order in `scripts/deploy.sh` as they are | `scripts/test-deployment-flow.sh` covers the order of the steps, not the time |
 | Build output in a folder Git does not ignore: Tailwind read it all, a build took 5 minutes | Tailwind looks in `src` only (`globals.css`); put new output folders in `.gitignore` | Nothing |
 
-Lists need a last sort key (`rowid` or `id`): two documents can be saved in the same millisecond.
+**Saves are fast enough that two records can get the same `created_at`.** Anything that asks which came first (a sort, "the latest", "has it moved since?") must decide ties by `rowid`, the order they were written in; ids are random. Don't add milliseconds to a time to keep an order.
 
 **Speed check** ([scripts/speed/check.mjs](../scripts/speed/check.mjs)): opens every page of the demo business and of one with 5,000 invoices, and fails on too many queries, more queries in the large business than in the small one, a page or script size over its limit, or a time that is far off. CI runs it on every pull request; locally `npm run preview:build && npm run speed:check` (`-- --all` lists every page). Limits and known heavy pages, each with the reason, are in [limits.json](../scripts/speed/limits.json). Fix the page rather than raise the limit, and lower a limit when a page gets lighter.
 

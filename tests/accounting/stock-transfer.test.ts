@@ -115,6 +115,20 @@ test("a transfer can be deleted until stock moves again at either location", () 
   assert.deepEqual(stock(item).total, [40_000, 800]);
 });
 
+test("movements saved in the same millisecond keep the order they were written in", () => {
+  const item = newItem();
+  adjust(item, a, "20", "2.00", today);
+  // Ids are random: enough transfers that an order by id would not come out right by chance.
+  const transfers = Array.from({ length: 8 }, () => transfer(item, a, b, "1"));
+  sqlite.prepare("UPDATE inventory_movements SET created_at = '2026-01-01T00:00:00.000Z' WHERE item_id = ?").run(item);
+
+  const running = getInventoryMovementReport(businessId, adminId, { itemId: item, locationId: a }).map((row) => row.running_quantity_micros);
+  assert.deepEqual(running, [12, 13, 14, 15, 16, 17, 18, 19, 20].map((quantity) => quantity * 10_000), "newest first, each after the one before");
+  for (const earlier of transfers.slice(0, -1)) assert.throws(() => deleteStockTransfer(businessId, adminId, earlier), /stock has moved since/);
+  for (const latest of [...transfers].reverse()) deleteStockTransfer(businessId, adminId, latest);
+  assert.deepEqual(stock(item).at(a), [200_000, 4000]);
+});
+
 test("the movement report shows a transfer as its own type, not as adjustments", () => {
   const item = newItem();
   adjust(item, a, "5", "2.00");

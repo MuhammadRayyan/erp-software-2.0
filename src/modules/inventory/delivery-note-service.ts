@@ -110,7 +110,7 @@ function postDelivery(
       sourceLineId: line.id,
       projectId,
       description: delivery.number,
-      createdAt: new Date(Date.parse(delivery.createdAt) + line.lineIndex).toISOString(),
+      createdAt: delivery.createdAt,
     });
 
     const cogsKey = `${item.cost_of_sales_account_id}\u0000${projectId ?? ""}`;

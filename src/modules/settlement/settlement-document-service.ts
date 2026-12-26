@@ -409,7 +409,7 @@ export function listSettlementDocuments<Row>(
     base_amount_minor: `${d}.base_amount_minor`,
     document_status: `${d}.document_status`,
   };
-  const orderByClause = resolveSortSql(filters?.sort, filters?.dir, sortColumns, `${d}.date DESC, ${d}.created_at DESC, ${d}.id DESC`);
+  const orderByClause = resolveSortSql(filters?.sort, filters?.dir, sortColumns, `${d}.date DESC, ${d}.created_at DESC, ${d}.rowid DESC`);
   const limitClause = filters?.take !== undefined && Number.isFinite(filters.take) && filters.take >= 0 ? `LIMIT ${Math.floor(filters.take)}` : "";
   const offsetClause = filters?.skip !== undefined && Number.isFinite(filters.skip) && filters.skip >= 0 ? `OFFSET ${Math.floor(filters.skip)}` : "";
   const pagination = `${limitClause} ${offsetClause}`.trim();

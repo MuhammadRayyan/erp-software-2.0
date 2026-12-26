@@ -126,7 +126,7 @@ export function projectInvoiceFigures(sqlite: Sqlite, projectId: string, side: P
     FROM ${s.settlements} a
     INNER JOIN ${s.settlementDocuments} sd ON sd.id = a.${s.settlementParent} AND sd.document_status = 'posted'
     WHERE a.${s.settlementInvoice} IN (SELECT id FROM touched)
-    ORDER BY sd.date, sd.created_at, sd.id DESC
+    ORDER BY sd.date, sd.created_at, sd.rowid
   `).all({ projectId }) as { invoice_id: string; id: string; number: string; date: string; base_minor: number }[];
 
   const creditRows = sqlite.prepare(`

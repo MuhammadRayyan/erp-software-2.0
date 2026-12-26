@@ -295,7 +295,7 @@ export function voidStockDocument<Data extends StockInput, Line extends StockLin
     const moved = header.updates_stock && locationId ? lines : [];
     if (moved.length) assertMutationPermission(businessId, userId, "inventory", "post");
 
-    for (const [position, line] of moved.entries()) {
+    for (const line of moved) {
       if (line.unit_cost_micros == null || line.value_delta_minor == null) throw new Error(config.missingMovementMessage);
       config.beforeVoidLine?.(sqlite, line, locationId!);
       insertInventoryMovement(sqlite, {
@@ -311,7 +311,7 @@ export function voidStockDocument<Data extends StockInput, Line extends StockLin
         sourceLineId: line.id,
         projectId: line.project_id ?? header.project_id,
         description: `Void ${header.number}`,
-        createdAt: new Date(Date.parse(now) + position).toISOString(),
+        createdAt: now,
       });
     }
     config.afterVoidMovements?.(sqlite, { ...header, id: documentId });

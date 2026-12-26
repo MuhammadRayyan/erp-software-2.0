@@ -13,7 +13,7 @@ Measured on the test server with 5,000 invoices, unless it says otherwise.
 - **First visit** loads about 30% less code, and after a deploy only the files that changed are downloaded again (before: all of them).
 - **A click reads a page once**; most lists were read twice.
 - **Permission checks** are 11 times faster, so every save is too.
-- Document lists: two documents saved in the same millisecond keep the order they were made in.
+- Records saved in the same millisecond keep the order they were written in: in lists, in the rule that stock documents can't be changed once stock has moved again, for earlier invoices of an order on e-invoices, and when invoices are posted together.
 - **Deploys**: requests wait 4 seconds at most instead of 11 (and no longer waits 30 s to stop); `npm run deploy:test` deploys straight from the development machine.
 - **Checks**: type check 60 s → 6 s, all unit and accounting tests 11 min → 7 min on the development machine; pull request checks 6–7 min → 3.5 min.
 - The image no longer contains the source code, docs and tests.

@@ -61,6 +61,8 @@ export function assertInventorySourceIsLatest(
     throw new Error("Inventory chronology validation must run inside a database transaction.");
   }
 
+  // On one date, later means written later (rowid): that movement was valued on top of
+  // the other. The creation time can't tell, since two can be saved in one millisecond.
   const later = sqlite.prepare(`
     SELECT 1
     FROM inventory_movements original
@@ -70,12 +72,7 @@ export function assertInventorySourceIsLatest(
       AND NOT (candidate.source_type = original.source_type AND candidate.source_id = original.source_id)
       AND (
         candidate.date > original.date
-        OR (candidate.date = original.date AND candidate.created_at > original.created_at)
-        OR (
-          candidate.date = original.date
-          AND candidate.created_at = original.created_at
-          AND candidate.id > original.id
-        )
+        OR (candidate.date = original.date AND candidate.rowid > original.rowid)
       )
     WHERE original.source_type = ? AND original.source_id = ?
     LIMIT 1

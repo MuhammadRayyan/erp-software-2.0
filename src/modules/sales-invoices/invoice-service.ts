@@ -345,7 +345,7 @@ function listInvoiceRows(
     filters?.sort,
     filters?.dir,
     sortColumns,
-    "i.invoice_date DESC, i.created_at DESC, i.id DESC",
+    "i.invoice_date DESC, i.created_at DESC, i.rowid DESC",
   );
   const limitClause = filters?.take !== undefined && Number.isFinite(filters.take) && filters.take >= 0 ? `LIMIT ${Math.floor(filters.take)}` : "";
   const offsetClause = filters?.skip !== undefined && Number.isFinite(filters.skip) && filters.skip >= 0 ? `OFFSET ${Math.floor(filters.skip)}` : "";
@@ -573,7 +573,7 @@ export function getOverviewInvoiceMetrics(
       INNER JOIN currencies cur ON cur.code = i.currency_code
       LEFT JOIN receipt_alloc ra ON ra.invoice_id = i.id
       LEFT JOIN credit_alloc ca ON ca.invoice_id = i.id
-      ORDER BY i.invoice_date DESC, i.created_at DESC, i.id DESC
+      ORDER BY i.invoice_date DESC, i.created_at DESC, i.rowid DESC
       LIMIT 6
     `)
     .all() as Array<{
@@ -1710,7 +1710,7 @@ export function batchPostInvoices(
   // Fiscal numbers are allocated in posting order, so post in a deterministic
   // order: invoice date, then creation time (D1).
   const order = new Map((getBusinessDb(businessId, userId).sqlite.prepare(
-    `SELECT id FROM sales_invoices WHERE id IN (${invoiceIds.map(() => "?").join(",") || "''"}) ORDER BY invoice_date, created_at, id`,
+    `SELECT id FROM sales_invoices WHERE id IN (${invoiceIds.map(() => "?").join(",") || "''"}) ORDER BY invoice_date, created_at, rowid`,
   ).all(...invoiceIds) as { id: string }[]).map((row, index) => [row.id, index]));
   const orderedIds = [...invoiceIds].sort((a, b) => (order.get(a) ?? Number.MAX_SAFE_INTEGER) - (order.get(b) ?? Number.MAX_SAFE_INTEGER));
   for (const id of orderedIds) {

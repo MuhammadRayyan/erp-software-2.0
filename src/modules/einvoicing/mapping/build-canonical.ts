@@ -383,8 +383,8 @@ export function buildCanonicalDocument(
         WHERE sales_order_id = ? AND id <> ? AND document_status = 'posted'
           -- An invoice cancelled in full by its credit notes is no longer part of what the order was billed.
           AND NOT (total_minor > 0 AND total_minor <= COALESCE((SELECT SUM(n.total_minor) FROM sales_credit_notes n WHERE n.source_invoice_id = sales_invoices.id AND n.document_status = 'posted'), 0))
-          AND (invoice_date < ? OR (invoice_date = ? AND COALESCE(posted_at, created_at) < (SELECT COALESCE(posted_at, created_at) FROM sales_invoices WHERE id = ?)))
-        ORDER BY invoice_date, COALESCE(posted_at, created_at), invoice_number
+          AND (invoice_date < ? OR (invoice_date = ? AND (COALESCE(posted_at, created_at), rowid) < (SELECT COALESCE(own.posted_at, own.created_at), own.rowid FROM sales_invoices own WHERE own.id = ?)))
+        ORDER BY invoice_date, COALESCE(posted_at, created_at), rowid
       `).all(header.sales_order_id, header.id, header.issue_date, header.issue_date, header.id) as { id: string; number: string; issueDate: string }[])
         .map((row) => ({ id: row.id, number: cleanIdentifier(row.number) ?? "", issueDate: row.issueDate }))
         .filter((row) => row.number)
