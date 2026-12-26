@@ -192,6 +192,37 @@ flowchart LR
 - **PINT AE validation cost**: about 90–330 ms and ~440 MB RSS per process with the compiled Schematron (plus worker start-up, ~0.5 s), so it runs in the `einvoice.worker` thread under the shared worker concurrency limit.
 - **Memory monitoring** ([memory-monitor.ts](../src/core/memory-monitor.ts), [instrumentation.ts](../src/instrumentation.ts)): reads the cgroup memory limit, samples RSS every 60 s and warns (log + Sentry) above 75%; `/api/health` includes the snapshot only for requests from inside the container.
 
+### Keeping it fast
+
+In December 2026 a business with 5,000 invoices waited 9.5 s for its general ledger. Nothing in it was hard work; small habits had added up. These are the habits that count, and what notices when one slips:
+
+| What made it slow | Do this instead | Noticed by |
+| :--- | :--- | :--- |
+| A query per row (`rows.map((row) => getSomething(row.id))`): 10,031 queries for one form | One query that returns them all as a `Map`, like `listCreditableInvoiceAmounts` | Speed check |
+| Drawing every row: 60 MB of page | Lists: server paging (`listXPaginated`, `ListPagination`). Reports: work out totals and running balances over all rows, then `pageRows` ([page-rows.ts](../src/lib/page-rows.ts)) | Speed check |
+| Sending whole records to a client component when it shows two figures | Work it out on the server and send the figures, like `getCashFlowForecastOverview` | Speed check |
+| `new Intl.…` or `localeCompare(…, options)` for every row: 60–70% of a page's time | `formatDate`, `formatMoney`, `compareNames` ([compare-text.ts](../src/lib/compare-text.ts)), or one formatter at the top of the module | Lint |
+| Building the same drizzle query again in code that runs dozens of times per request | Prepare it once, like [access-rows.ts](../src/core/db/access-rows.ts) | Nothing: think of it in permission, session and settings code |
+| A layout or a part of the shell importing zod, react-hook-form, decimal.js or Sentry: every page loads it | Keep what a layout needs in a file of its own ([optional-fields-provider.tsx](../src/components/optional-fields-provider.tsx)). Errors go through `captureBrowserException` | Speed check |
+| `router.refresh()`, a fetch or a preload on every page open | Only when something can have changed ([use-live-refresh.ts](../src/components/use-live-refresh.ts)) | Browser test `hover-prefetch.spec.ts` |
+| A file access with a path the build cannot follow: the whole repository went into the image | `/*turbopackIgnore: true*/` on the path | A warning of `next build`; read them |
+| A server that does not end on SIGTERM; a proxy reload while requests wait | Leave `node-preload.cjs` and the order in `scripts/deploy.sh` as they are | `scripts/test-deployment-flow.sh` covers the order of the steps, not the time |
+| Build output in a folder Git does not ignore: Tailwind read it all, a build took 5 minutes | Tailwind looks in `src` only (`globals.css`); put new output folders in `.gitignore` | Nothing |
+
+Lists need a last sort key (`rowid` or `id`): two documents can be saved in the same millisecond.
+
+**Speed check** ([scripts/speed/check.mjs](../scripts/speed/check.mjs)): opens every page of the demo business and of one with 5,000 invoices, and fails on too many queries, more queries in the large business than in the small one, a page or script size over its limit, or a time that is far off. CI runs it on every pull request; locally `npm run preview:build && npm run speed:check` (`-- --all` lists every page). Limits and known heavy pages, each with the reason, are in [limits.json](../scripts/speed/limits.json). Fix the page rather than raise the limit, and lower a limit when a page gets lighter.
+
+**Not worth trying again**: more memory for short-lived objects in Node (no difference), Sentry tracing off (3–4%), a V8 compile cache at start-up (0.6 s per deploy). More ledger indexes were not tried: on ordinary pages SQL takes under 1 ms; the time goes into building the page.
+
+**Later, when it matters:**
+
+1. The forms for receipts, payments, credit notes, debit notes and delivery notes send every open document to the browser (1.6 MB with 5,000 open invoices). Load those of the chosen customer or supplier.
+2. The cash flow forecast's *Money in* and *Money out*, a bank account's transactions, the bank transactions report (for its CSV button) and *Find and recode* send every row; *Sales by customer* is not paged. Page them on the server; make the CSV in a route.
+3. Moving between pages takes 0.2–0.6 s on a slow laptop, nearly all of it drawing in the browser. Look at the shell and the list tables first.
+4. The test server has one processor core, the development machine three. One could move (both restart).
+5. A deploy with a database change has not run on the server with the December 2026 script yet. Watch the first one: it should say `migrate`, and stop the app only after the rehearsal.
+
 ---
 
 ## 6. Build Isolation & Domain Test Architecture

@@ -195,12 +195,27 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
 
+  # Opens every page of a small and of a large business and fails when one got
+  # heavy: database queries, page size, script size (scripts/speed/check.mjs).
+  speed:
+    name: Speed check
+    needs: [reuse]
+    if: ${{ !cancelled() && !inputs.rollback_revision && !needs.reuse.outputs.run }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/build-app
+        with:
+          revision: ${{ github.sha }}
+      - run: npm run speed:check
+
   # Branch protection requires this check name. It passes only when every
   # parallel verification job passed (a skipped or failed job fails it), or, on a
   # push to main, when a pull request run already verified exactly this source.
   verify:
     name: Verify source and financial regressions
-    needs: [reuse, static, unit, browser]
+    needs: [reuse, static, unit, browser, speed]
     # always(): a cancelled run reports this required check as failed, not skipped.
     if: ${{ always() && !inputs.rollback_revision }}
     runs-on: ubuntu-24.04-arm
@@ -214,13 +229,14 @@ jobs:
           STATIC: ${{ needs.static.result }}
           UNIT: ${{ needs.unit.result }}
           BROWSER: ${{ needs.browser.result }}
+          SPEED: ${{ needs.speed.result }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" == push && -n "$REUSED" ]]; then
             echo "Verified by pull request run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$REUSED"
             exit 0
           fi
-          echo "static=$STATIC unit=$UNIT browser=$BROWSER"
-          [[ "$STATIC" == success && "$UNIT" == success && "$BROWSER" == success ]]
+          echo "static=$STATIC unit=$UNIT browser=$BROWSER speed=$SPEED"
+          [[ "$STATIC" == success && "$UNIT" == success && "$BROWSER" == success && "$SPEED" == success ]]
       # Records which exact files passed, so the push to main after the merge can
       # reuse this result (see the reuse job). Only a pull request run records one.
       # Best effort: without a record the push to main simply runs every check.

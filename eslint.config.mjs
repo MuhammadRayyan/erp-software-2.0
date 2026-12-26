@@ -2,6 +2,19 @@ import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTypescript from "eslint-config-next/typescript";
 
+// Building these costs far more than using them; done once per row it made whole
+// pages slow (docs/ARCHITECTURE.md, "Keeping it fast").
+const slowPatterns = [
+  {
+    selector: "CallExpression[callee.property.name='localeCompare'][arguments.length>1]",
+    message: "localeCompare with options builds a sorter on every call. Use compareNames or compareNamesNumeric from \"@/lib/compare-text\"."
+  },
+  {
+    selector: ":function NewExpression[callee.object.name='Intl']",
+    message: "Don't build an Intl formatter inside a function. Use formatDate, formatMoney or formatQuantityMicros, or make one at the top of the module."
+  }
+];
+
 export default defineConfig([
   ...nextVitals,
   ...nextTypescript,
@@ -28,11 +41,17 @@ export default defineConfig([
     }
   },
   {
+    files: ["src/**/*.{ts,tsx}"],
+    // These two keep the formatters they make.
+    ignores: ["src/core/format.ts", "src/modules/inventory/inventory-format.ts"],
+    rules: { "no-restricted-syntax": ["error", ...slowPatterns] }
+  },
+  {
     // One dropdown look: Select / FormSelect (docs/DESIGN_SYSTEM.md, "Dropdowns").
     files: ["src/**/*.tsx"],
     ignores: ["src/components/ui/**"],
     rules: {
-      "no-restricted-syntax": ["error", {
+      "no-restricted-syntax": ["error", ...slowPatterns, {
         selector: "JSXOpeningElement[name.name='select']",
         message: "Use Select or FormSelect from \"@/components/ui/select\" (docs/DESIGN_SYSTEM.md, Dropdowns)."
       }]

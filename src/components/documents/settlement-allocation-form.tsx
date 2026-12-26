@@ -19,6 +19,7 @@ import { DocumentFormFooter } from "@/components/document-form-footer";
 import { FormError } from "@/components/form-error";
 import { useActionPermission, useApprovalPolicy } from "@/components/permissions-provider";
 import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
+import { compareNamesNumeric } from "@/lib/compare-text";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import type { DocumentExtras, DocumentFormExtras } from "@/modules/documents/document-extras-input";
 import { useDocumentFormExtras } from "@/modules/documents/use-document-form-extras";
@@ -311,7 +312,7 @@ export function SettlementAllocationForm({
       documents
         .filter((doc) => doc.counterpartyId === counterpartyId && doc.currencyCode === currencyCode)
         // Oldest first, as "Pay oldest first" allocates.
-        .sort((a, b) => a.invoiceDate.localeCompare(b.invoiceDate) || a.documentNumber.localeCompare(b.documentNumber, undefined, { numeric: true })),
+        .sort((a, b) => a.invoiceDate.localeCompare(b.invoiceDate) || compareNamesNumeric(a.documentNumber, b.documentNumber)),
     [counterpartyId, documents, currencyCode],
   );
 

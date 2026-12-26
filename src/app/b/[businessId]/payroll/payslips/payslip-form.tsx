@@ -11,7 +11,7 @@ import { RevealField } from "@/components/ui/reveal-field";
 import { Label } from "@/components/ui/label";
 import { InfoTip } from "@/components/ui/info-tip";
 import { Select } from "@/components/ui/select";
-import { formatMoney, getBusinessTodayIso } from "@/core/format";
+import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
 import { addMinor, minorToInput } from "@/modules/accounting/calculations/money";
 import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { FormError } from "@/components/form-error";
@@ -75,7 +75,7 @@ export function PayslipForm({
   );
 
   const today = getBusinessTodayIso();
-  const currentMonth = new Intl.DateTimeFormat("en-AE", { month: "long", year: "numeric", timeZone: "Asia/Dubai" }).format(new Date());
+  const currentMonth = formatDate(today, { month: "long", year: "numeric" });
 
   const [date, setDate] = useState<string>(initialPayslip?.date || today);
   const [payslipNumber, setPayslipNumber] = useState<string>(initialPayslip?.payslipNumber || "");
