@@ -263,7 +263,8 @@ jobs:
       - uses: ./.github/actions/build-app
         with:
           revision: ${{ github.sha }}
-          save-cache: ${{ github.ref == 'refs/heads/main' }}
+          # Main's cache serves every branch; a pull request's own serves its next pushes.
+          save-cache: "true"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # Only the Dockerfile's last stage runs: the app's files come from the build above.
       - name: Build the exact checked-out release

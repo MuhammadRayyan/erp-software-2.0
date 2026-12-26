@@ -8,7 +8,7 @@ inputs:
     description: Commit the build is for.
     required: true
   save-cache:
-    description: "true: keep this build's cache for later runs (pushes to main; pull requests can read main's)."
+    description: "true: keep this build's cache for later runs. One job per run is enough."
     required: false
     default: "false"
 runs:
