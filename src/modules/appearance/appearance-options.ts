@@ -6,8 +6,8 @@ export const TABLE_DENSITIES = ["compact", "default", "comfortable"] as const;
 
 /** Colour styles: `data-accent` in globals.css. "paper" is plain paper greys with blue-black ink. */
 export const THEME_ACCENTS = ["classic", "paper", "gulf", "palm", "plum", "graphite"] as const;
-const NAV_STYLES = ["light", "colour"] as const;
-/** Kept in the browser, not on the account: no column of `user_settings` holds them. */
+export const NAV_STYLES = ["light", "colour"] as const;
+/** The last look on this browser, for the signed-out pages (sign-in). */
 export const ACCENT_COOKIE = "ui-accent";
 export const NAV_COOKIE = "ui-nav";
 
@@ -30,6 +30,8 @@ export interface AppearanceSettings {
   themeSize: ThemeSize;
   themeMode: ThemeMode;
   tableDensity: TableDensity;
+  themeAccent: ThemeAccent;
+  navStyle: NavStyle;
 }
 
 export const DEFAULT_APPEARANCE: AppearanceSettings = {
@@ -37,6 +39,8 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   themeSize: "normal",
   themeMode: "system",
   tableDensity: "default",
+  themeAccent: "classic",
+  navStyle: "light",
 };
 
 function pick<T extends string>(options: readonly T[], value: string | null | undefined, fallback: T): T {
@@ -44,11 +48,11 @@ function pick<T extends string>(options: readonly T[], value: string | null | un
 }
 
 export function pickAccent(value: string | null | undefined): ThemeAccent {
-  return pick(THEME_ACCENTS, value, "classic");
+  return pick(THEME_ACCENTS, value, DEFAULT_APPEARANCE.themeAccent);
 }
 
 export function pickNavStyle(value: string | null | undefined): NavStyle {
-  return pick(NAV_STYLES, value, "light");
+  return pick(NAV_STYLES, value, DEFAULT_APPEARANCE.navStyle);
 }
 
 /** Cleans stored values (DB row or cookies), falling back to the defaults. */
@@ -58,5 +62,7 @@ export function normalizeAppearance(raw: Partial<Record<keyof AppearanceSettings
     themeSize: pick(THEME_SIZES, raw.themeSize, DEFAULT_APPEARANCE.themeSize),
     themeMode: pick(THEME_MODES, raw.themeMode, DEFAULT_APPEARANCE.themeMode),
     tableDensity: pick(TABLE_DENSITIES, raw.tableDensity, DEFAULT_APPEARANCE.tableDensity),
+    themeAccent: pickAccent(raw.themeAccent),
+    navStyle: pickNavStyle(raw.navStyle),
   };
 }

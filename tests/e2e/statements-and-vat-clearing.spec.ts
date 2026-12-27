@@ -50,11 +50,20 @@ test("a customer statement: one view, a period, PDF and email", async ({ page })
   await expect(page.locator("main")).not.toContainText("Aging");
   await shot(page, "statement");
 
-  await page.getByRole("group", { name: "Quick range" }).or(page.getByRole("radiogroup", { name: "Quick range" })).getByText("This year").click();
-  await expect(page).toHaveURL(/from=/);
+  const period = page.getByRole("button", { name: /^Filter by date/ });
+  await period.click();
+  await page.getByRole("button", { name: "This year", exact: true }).click();
+  // It keeps the tab, and ends today: the end date prints on the statement.
+  await expect(page).toHaveURL(/tab=statement/);
+  await expect(page).toHaveURL(/from=\d{4}-01-01&to=\d{4}-\d{2}-\d{2}/);
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dubai" }).format(new Date());
+  expect(new URL(page.url()).searchParams.get("to")).toBe(today);
+  await expect(period).toHaveText("This year");
   await expect(table).toContainText("Period total");
-  const pdfHref = (await page.getByRole("link", { name: "PDF", exact: true }).getAttribute("href"))!;
-  expect(pdfHref).toMatch(new RegExp(`/documents/customer-statement/${customerId}/pdf\\?from=`));
+  // The PDF is of the period on screen, so its link changes with the table.
+  const pdfLink = page.getByRole("link", { name: "PDF", exact: true });
+  await expect(pdfLink).toHaveAttribute("href", new RegExp(`/documents/customer-statement/${customerId}/pdf\\?from=`));
+  const pdfHref = (await pdfLink.getAttribute("href"))!;
   const pdf = await page.request.get(pdfHref);
   expect(pdf.status()).toBe(200);
   expect(pdf.headers()["content-type"]).toBe("application/pdf");

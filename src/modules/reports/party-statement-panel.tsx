@@ -1,4 +1,4 @@
-import { ListDateFilter, STATEMENT_DATE_PRESETS } from "@/components/list-date-filter";
+import { ListToolbar } from "@/components/list-toolbar";
 import { countLabel, formatDate, formatMoney } from "@/core/format";
 import { getDocumentPdfAccess } from "@/core/permissions/document-pdf-access";
 import { journalSourceLabel } from "@/modules/accounting/journal-source";
@@ -7,7 +7,7 @@ import { statementAsOf, statementOptions, type StatementType } from "@/modules/d
 import { buildDocumentEmailContext, buildDocumentEmailDefaults } from "@/modules/email/email-defaults";
 import { getCustomerStatement } from "./customer-statement-service";
 import { getSupplierStatement } from "./supplier-statement-service";
-import { StatementActions } from "./statement-actions";
+import { StatementActions, StatementPeriodFilter } from "./statement-actions";
 import { statementTotalsByCurrency } from "./statement-summary";
 
 type Side = "customer" | "supplier";
@@ -16,24 +16,19 @@ type Side = "customer" | "supplier";
  * A customer's or supplier's statement: a period filter, every posted
  * movement with its running balance, and the statement's PDF and email, which
  * print with the default statement template (Settings > PDF templates). It is
- * the Statement tab of the party page
- * and the statement reports; `pageHref` is that page's address, so the period
- * filter keeps it open.
+ * the Statement tab of the party page and the statement reports.
  */
 export function PartyStatementPanel({
   business,
   userId,
   side,
   partyId,
-  pageHref,
   filters,
 }: {
   business: { id: string; name: string; currency: string };
   userId: string;
   side: Side;
   partyId: string;
-  /** The page this panel is on, with the query that opens it (e.g. `?tab=statement`). */
-  pageHref: string;
   filters: { from?: string | string[]; to?: string | string[]; currency?: string | string[] };
 }) {
   const businessId = business.id;
@@ -52,10 +47,6 @@ export function PartyStatementPanel({
   const totals = statementTotalsByCurrency(rows);
   const foreign = totals.some((total) => total.currencyCode !== business.currency);
   const baseMovement = (row: (typeof rows)[number]) => (side === "customer" ? row.base_debit_minor - row.base_credit_minor : row.base_credit_minor - row.base_debit_minor);
-
-  const [pathname, pageQuery = ""] = pageHref.split("?");
-  const filterParams = new URLSearchParams(pageQuery);
-  for (const [key, value] of Object.entries(period)) if (value) filterParams.set(key, value);
 
   const view = getDocumentViewData(businessId, userId, business.name, business.currency, documentType, partyId, options);
   const partyEmail = view.data.customerEmail ?? "";
@@ -79,20 +70,11 @@ export function PartyStatementPanel({
     : null;
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center rounded-lg border border-border bg-surface lg:pr-3">
-        <ListDateFilter
-          className="min-w-0 basis-full overflow-x-auto border-b-0 bg-transparent lg:flex-1 lg:basis-0"
-          pathname={pathname}
-          searchParams={filterParams}
-          initialFrom={period.from ?? ""}
-          initialTo={period.to ?? ""}
-          fromLabel="Period from"
-          toLabel="Period to"
-          presets={STATEMENT_DATE_PRESETS}
-        />
+    <div>
+      <ListToolbar>
+        <StatementPeriodFilter />
         {email && <StatementActions businessId={businessId} documentType={documentType} partyId={partyId} period={period} pdfHref={view.pdfUrl} emailDefaults={email} />}
-      </div>
+      </ListToolbar>
 
       <section aria-label="Statement" className="data-panel overflow-hidden">
         {rows.length ? (

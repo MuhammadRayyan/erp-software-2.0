@@ -6,6 +6,8 @@ import { toast } from "@/lib/toast";
 import { AlertTriangle, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { clearColumnVisibilityCache } from "@/components/use-column-visibility";
+import { useUiState } from "@/core/theme/ui-state-provider";
+import { forgetBrowserChoices } from "@/lib/browser-choices";
 import { resetBusinessPreferences } from "@/modules/preferences/actions";
 
 /**
@@ -19,6 +21,8 @@ export function PreferencesResetCard({ businessId, count }: { businessId: string
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [confirmed, setConfirmed] = useState(false);
+  const [closedGroups = {}, setClosedGroups] = useUiState("closedMenuGroups");
+  const [pdfFieldsOpen, setPdfFieldsOpen] = useUiState("pdfFieldsOpen");
 
   const handleReset = () => {
     startTransition(async () => {
@@ -28,27 +32,14 @@ export function PreferencesResetCard({ businessId, count }: { businessId: string
         return;
       }
       try {
-        const keysToRemove: string[] = [];
-        for (let i = 0; i < window.localStorage.length; i += 1) {
-          const k = window.localStorage.key(i);
-          if (
-            k &&
-            (k.startsWith("uaemanager.") ||
-              k.startsWith("ledgerly.") ||
-              k === "overview.range" ||
-              k.startsWith("overview.range."))
-          ) {
-            keysToRemove.push(k);
-          }
-        }
-        for (const k of keysToRemove) {
-          window.localStorage.removeItem(k);
-        }
+        forgetBrowserChoices();
         document.cookie = "ui-density=; path=/; max-age=0; SameSite=Lax";
         clearColumnVisibilityCache();
       } catch {
         // Ignore storage errors
       }
+      setClosedGroups(Object.fromEntries(Object.keys(closedGroups).map((group) => [group, false])));
+      if (pdfFieldsOpen) setPdfFieldsOpen(false);
       toast.success("Display preferences reset");
       setConfirmed(false);
       router.refresh();

@@ -65,7 +65,7 @@ export default async function ProfilePage({ params }: { params: Promise<{ busine
             value: "appearance",
             label: "Appearance",
             content: (
-              <AppearanceForm initial={normalizeAppearance({ themeFont: settings?.themeFont, themeSize: settings?.themeSize })} />
+              <AppearanceForm initial={normalizeAppearance({ ...settings })} />
             ),
           },
           {

@@ -12,7 +12,8 @@ import { getCurrentSession } from "@/core/auth/session";
 import { getSystemDb } from "@/core/db/system";
 import { userSettings } from "@/core/db/system-schema";
 import { eq } from "drizzle-orm";
-import { ACCENT_COOKIE, NAV_COOKIE, normalizeAppearance, pickAccent, pickNavStyle } from "@/modules/appearance/appearance-options";
+import { ACCENT_COOKIE, NAV_COOKIE, normalizeAppearance } from "@/modules/appearance/appearance-options";
+import { parseUiState } from "@/modules/appearance/ui-state-schema";
 import "./globals.css";
 
 // Keep Inter via next/font for default rendering (prevents FOUC on first paint)
@@ -49,6 +50,9 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
     themeFont: settings?.themeFont ?? cookieStore.get("ui-font")?.value,
     themeSize: settings?.themeSize ?? cookieStore.get("ui-size")?.value,
     tableDensity: settings?.tableDensity ?? cookieStore.get("ui-density")?.value,
+    // Signed in without a choice of their own: the standard colours, not those of the last person here.
+    themeAccent: session?.user ? settings?.themeAccent : cookieStore.get(ACCENT_COOKIE)?.value,
+    navStyle: session?.user ? settings?.navStyle : cookieStore.get(NAV_COOKIE)?.value,
   });
   const fontKey: FontKey = isFontKey(appearance.themeFont) ? appearance.themeFont : "inter";
   const themeSize = appearance.themeSize;
@@ -65,15 +69,16 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       data-font={fontKey}
       data-size={themeSize}
       data-table-density={themeDensity}
-      data-accent={pickAccent(cookieStore.get(ACCENT_COOKIE)?.value)}
-      data-nav={pickNavStyle(cookieStore.get(NAV_COOKIE)?.value)}
+      data-accent={appearance.themeAccent}
+      data-nav={appearance.navStyle}
       className={inter.variable}
     >
       <body style={{ fontFamily }}>
         <NuqsAdapter>
           <ThemeProvider
             nonce={nonce}
-            account={session?.user ? { themeMode: settings?.themeMode ?? null, tableDensity: settings?.tableDensity ?? null } : undefined}
+            account={session?.user ? { themeMode: settings?.themeMode ?? null, tableDensity: settings?.tableDensity ?? null, themeAccent: settings?.themeAccent ?? null, navStyle: settings?.navStyle ?? null } : undefined}
+            uiState={session?.user ? parseUiState(settings?.uiStateJson) : undefined}
           >
             {/* Root provider so tooltips also work outside the business shell (/businesses, /setup, sign-in). */}
             <TooltipProvider>

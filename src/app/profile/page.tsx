@@ -43,7 +43,7 @@ export default async function ProfilePage() {
             {
               value: "appearance",
               label: "Appearance",
-              content: <AppearanceForm initial={normalizeAppearance({ themeFont: settings?.themeFont, themeSize: settings?.themeSize })} />,
+              content: <AppearanceForm initial={normalizeAppearance({ ...settings })} />,
             },
           ]}
         />

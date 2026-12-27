@@ -13,7 +13,7 @@ UAE Manager runs as a single modular monolith ([next.config.ts](../next.config.t
 flowchart LR
   Caddy["Caddy TLS / Reverse Proxy (HSTS, Security Headers)"] --> NextApp["Next.js App Router Monolith (Node 24)"]
   NextApp --> Proxy["Request Proxy (src/proxy.ts)"]
-  NextApp --> SysDB[("System SQLite\ndata/system/system.sqlite\nSchema v17")]
+  NextApp --> SysDB[("System SQLite\ndata/system/system.sqlite\nSchema v18")]
   NextApp --> Pool["Business DB LRU Pool (MAX_CONNECTIONS=12)"]
   Pool --> BizDB[("Per-Business SQLite WAL\ndata/businesses/<key>/business.sqlite\nSchema v89")]
   NextApp --> PdfPool["Pooled Headless Chrome\n(incognito, no-JS, offline interceptor)"]
@@ -32,7 +32,7 @@ flowchart LR
 ### Multi-Tenant SQLite Split
 | Store | Location | Schema Version | Verified Drizzle Footprint | Migration Source |
 | :--- | :--- | :---: | :--- | :--- |
-| **System DB** | `data/system/system.sqlite` | **17** | run `npm run check:schema` | [system.ts](../src/core/db/migrations/system.ts) |
+| **System DB** | `data/system/system.sqlite` | **18** | run `npm run check:schema` | [system.ts](../src/core/db/migrations/system.ts) |
 | **Business DB** (per workspace) | `data/businesses/<directoryKey>/business.sqlite` | **86** | 114 tables, 1885 columns, 271 indexes | [business-migrations.ts](../src/core/db/business-migrations.ts) + [business-baseline.generated.ts](../src/core/db/business-baseline.generated.ts) |
 
 - **Migrations are hand-written TypeScript** (no `drizzle-kit`): the migrated database is the source of truth and the Drizzle schema files mirror it for typed queries.
@@ -98,7 +98,7 @@ flowchart LR
   - **Business v86** (`einvoice_start_date`): `business_einvoice_settings.start_date`.
   - **Business v87** (`vat_clearing_journals_and_statement_templates`): `manual_journals.vat_period_id`, one live entry per VAT period (partial unique index); the sales invoice's default template copied to the two statement types where it is offered for all documents.
   - **Business v89** (`stock_adjustment_account`): `stock_adjustments.account_id`, the expense account it posts to; null means the inventory adjustment account. Drops the template choices saved per customer or supplier for statements, which print with their type's default template.
-  - **System v16** (`auth_dates_as_text`), **system v17** (`restore_points_and_maintenance`): `business_restore_points` and `businesses.maintenance_reason`.
+  - **System v16** (`auth_dates_as_text`), **system v17** (`restore_points_and_maintenance`): `business_restore_points` and `businesses.maintenance_reason`, **system v18** (`user_settings_colours_and_ui_state`): colour style, sidebar style and interface state per login.
 - **Restore points** ([restore-point-service.ts](../src/core/businesses/restore-point-service.ts)): copies of one business under `<data>/restore-points/`. A restore writes into the live file through SQLite's backup API in one transaction, so open connections see the restored data. `maintenance_reason` closes a business to everyone while it is restored, or because its file is damaged ([maintenance.ts](../src/core/db/maintenance.ts), set by `migrateDatabases`).
 
 ---

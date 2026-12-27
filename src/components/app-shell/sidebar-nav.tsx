@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
 import Link from "@/components/ui/link";
 import { usePathname } from "next/navigation";
 import { ChevronDown } from "lucide-react";
+import { useUiState } from "@/core/theme/ui-state-provider";
 import { cn } from "@/lib/cn";
 import type { ModuleKey } from "@/core/permissions/permissions";
 import type { AccountFeatures } from "@/core/permissions/account-features";
@@ -12,22 +12,7 @@ import { isNavItemAllowed, settingsNav, type NavItem } from "./nav-items";
 import { isCustomNavGroup, isNavPathVisible, type NavGroup } from "./nav-customization";
 import { navItemClassName, navItemIconClassName } from "./nav-link-styles";
 
-const COLLAPSED_GROUPS_STORAGE_KEY = "uaemanager.navGroupsCollapsed";
-
-function readCollapsedGroups(): Record<string, boolean> {
-  if (typeof window === "undefined") return {};
-  try {
-    const raw = window.localStorage.getItem(COLLAPSED_GROUPS_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
-      return parsed as Record<string, boolean>;
-    }
-  } catch {
-    // Ignore corrupt local storage entries.
-  }
-  return {};
-}
+const NO_GROUPS: Record<string, boolean> = {};
 
 function isNavItemActive(item: NavItem, businessId: string, pathname: string): boolean {
   const href = `/b/${businessId}${item.path}`;
@@ -101,23 +86,7 @@ export function SidebarNav({
   onNavigate?: () => void;
 }) {
   const pathname = usePathname() ?? "";
-  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
-
-  useEffect(() => {
-    setCollapsedGroups(readCollapsedGroups());
-  }, []);
-
-  const toggleGroup = useCallback((key: string) => {
-    setCollapsedGroups((prev) => {
-      const next = { ...prev, [key]: !prev[key] };
-      try {
-        window.localStorage.setItem(COLLAPSED_GROUPS_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // Ignore storage write failure.
-      }
-      return next;
-    });
-  }, []);
+  const [closedGroups = NO_GROUPS, setClosedGroups] = useUiState("closedMenuGroups");
 
   return (
     <nav
@@ -135,7 +104,7 @@ export function SidebarNav({
           // Default groups are remembered by name (as before own groups existed), own groups by key so a rename keeps them.
           const collapseKey = isCustomNavGroup(group.key) ? group.key : group.label ?? group.key;
           const showGroupHeader = Boolean(group.label && !(items.length === 1 && group.label === items[0].label));
-          const isGroupCollapsed = !collapsed && showGroupHeader && Boolean(collapsedGroups[collapseKey]);
+          const isGroupCollapsed = !collapsed && showGroupHeader && Boolean(closedGroups[collapseKey]);
           // A collapsed group still shows the page you are on.
           const shownItems = isGroupCollapsed ? items.filter((item) => isNavItemActive(item, businessId, pathname)) : items;
 
@@ -147,7 +116,7 @@ export function SidebarNav({
                 ) : (
                   <button
                     type="button"
-                    onClick={() => toggleGroup(collapseKey)}
+                    onClick={() => setClosedGroups({ [collapseKey]: !isGroupCollapsed })}
                     aria-expanded={!isGroupCollapsed}
                     className="group/heading mb-0.5 flex h-7 w-full items-center justify-between gap-2 rounded-[6px] pr-1 pl-2.5 text-left text-[10px] font-semibold tracking-[0.12em] text-muted-foreground/80 uppercase transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
