@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useSyncExternalStore, useTransition } from "react";
+import { useEffect, useState, useSyncExternalStore, useTransition } from "react";
 import { FormError } from "@/components/form-error";
 import { StatusBadge } from "@/components/status-badge";
 import { SaveBar } from "@/components/ui/save-bar";
@@ -103,6 +103,12 @@ export function AppearanceForm({ initial }: { initial: Pick<AppearanceSettings, 
   const [nav, setNav] = useState<NavStyle | null>(null);
   const shownAccent = accent ?? (mounted ? pickAccent(document.documentElement.dataset.accent) : null);
   const shownNav = nav ?? (mounted ? pickNavStyle(document.documentElement.dataset.nav) : null);
+
+  // Saving the text draws the page again, in the colours from when Save was pressed: the last choice stays.
+  useEffect(() => {
+    if (accent) document.documentElement.dataset.accent = accent;
+    if (nav) document.documentElement.dataset.nav = nav;
+  });
 
   const [font, setFont] = useState<ThemeFont>(initial.themeFont);
   const [size, setSize] = useState<ThemeSize>(initial.themeSize);

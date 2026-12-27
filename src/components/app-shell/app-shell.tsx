@@ -251,7 +251,6 @@ function ActiveBusinessLabel({
   business: BusinessOption;
   collapsed?: boolean;
 }) {
-
   if (collapsed) {
     return (
       <Tooltip>

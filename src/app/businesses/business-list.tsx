@@ -113,7 +113,7 @@ function DeleteBusinessConfirm({
   );
 }
 
-function BusinessMenu({ business, canMoveUp, canMoveDown, onMove }: { business: BusinessCard; canMoveUp: boolean; canMoveDown: boolean; onMove: (by: -1 | 1) => void }) {
+function BusinessMenu({ business, canMoveUp, canMoveDown, moving, onMove }: { business: BusinessCard; canMoveUp: boolean; canMoveDown: boolean; /** A move is being saved: the next one waits. */ moving: boolean; onMove: (by: -1 | 1) => void }) {
   const [renameOpen, setRenameOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
@@ -166,10 +166,10 @@ function BusinessMenu({ business, canMoveUp, canMoveDown, onMove }: { business: 
         <DropdownMenuContent align="end">
           {canMove && (
             <>
-              <DropdownMenuItem disabled={!canMoveUp} onSelect={() => onMove(-1)}>
+              <DropdownMenuItem disabled={!canMoveUp || moving} onSelect={() => onMove(-1)}>
                 <ArrowUp className="size-4" /> Move up
               </DropdownMenuItem>
-              <DropdownMenuItem disabled={!canMoveDown} onSelect={() => onMove(1)}>
+              <DropdownMenuItem disabled={!canMoveDown || moving} onSelect={() => onMove(1)}>
                 <ArrowDown className="size-4" /> Move down
               </DropdownMenuItem>
             </>
@@ -319,16 +319,14 @@ function ArchivedBusinessList({ businesses }: { businesses: ArchivedBusinessCard
     return <div className="rounded-lg border border-border bg-surface py-10 text-center text-sm text-muted-foreground">No archived businesses.</div>;
   }
   return (
-    <div className="grid gap-2.5">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-2.5">
       {businesses.map((business) => (
         <article
           key={business.id}
           className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface-raised px-4 py-3"
         >
           <div className="flex min-w-0 items-center gap-3">
-            <div className="grid size-9 shrink-0 place-items-center rounded-md border border-border/80 bg-surface text-muted-foreground">
-              <Archive className="size-4" />
-            </div>
+            <BusinessLetter name={business.name} />
             <div className="min-w-0 flex-1">
               <span className="block truncate text-sm font-semibold tracking-tight text-foreground">{business.name}</span>
               <p className="mt-0.5 truncate text-xs text-muted-foreground">
@@ -370,6 +368,14 @@ export function BusinessList({
   );
 }
 
+function BusinessLetter({ name }: { name: string }) {
+  return (
+    <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-md bg-surface-muted text-sm font-semibold text-muted-foreground transition-colors group-hover:text-primary">
+      {initials(name, 1)}
+    </span>
+  );
+}
+
 function ActiveBusinessList({ businesses, canCreate }: { businesses: BusinessCard[]; canCreate: boolean }) {
   const cards = useRef<HTMLDivElement>(null);
   const [moving, setMoving] = useState(false);
@@ -387,7 +393,6 @@ function ActiveBusinessList({ businesses, canCreate }: { businesses: BusinessCar
       toast.error(result.error);
     }
   }
-  const canArrange = businesses.length > 1;
 
   return (
     <>
@@ -412,20 +417,16 @@ function ActiveBusinessList({ businesses, canCreate }: { businesses: BusinessCar
             return (
             <article
               key={business.id}
-              data-reorder-id={business.id}
               className="group relative flex items-center justify-between gap-3 rounded-lg border border-border bg-surface-raised px-4 py-3 transition-colors hover:border-border-strong hover:bg-surface-muted/30"
             >
               <Link
                 href={`/b/${business.id}`}
-                className="absolute inset-0 z-[1] rounded-lg"
-                tabIndex={-1}
+                className="absolute inset-0 z-[1] rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 aria-label={`Open ${business.name}`}
               />
 
               <div className="flex items-center gap-3 min-w-0">
-                <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-md bg-surface-muted text-sm font-semibold text-muted-foreground transition-colors group-hover:text-primary">
-                  {initials(business.name, 1)}
-                </span>
+                <BusinessLetter name={business.name} />
                 <div className="min-w-0 flex-1">
                   <span className="font-semibold text-foreground text-sm tracking-tight group-hover:underline truncate block">
                     {business.name}
@@ -437,15 +438,17 @@ function ActiveBusinessList({ businesses, canCreate }: { businesses: BusinessCar
               </div>
 
               <div className="relative z-[2] flex items-center gap-1.5 shrink-0">
-                <Button asChild variant="secondary" size="sm" className="h-8 gap-1.5 font-medium">
-                  <Link href={`/b/${business.id}`}>
+                {/* The row itself is the link, for the keyboard too; on a phone the name gets this room. */}
+                <Button asChild variant="secondary" size="sm" className="hidden h-8 gap-1.5 font-medium sm:inline-flex">
+                  <Link href={`/b/${business.id}`} tabIndex={-1}>
                     Open <ArrowRight className="size-3.5" />
                   </Link>
                 </Button>
                 <BusinessMenu
                   business={business}
-                  canMoveUp={canArrange && !moving && place > 0}
-                  canMoveDown={canArrange && !moving && place < businesses.length - 1}
+                  canMoveUp={place > 0}
+                  canMoveDown={place < businesses.length - 1}
+                  moving={moving}
                   onMove={(by) => void move(moveItem(order, business.id, place + by), business.id)}
                 />
               </div>

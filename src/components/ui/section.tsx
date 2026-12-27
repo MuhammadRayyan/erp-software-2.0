@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 /**
- * How a settings page is grouped: every section has its title in a margin
+ * The groups of the Appearance page: every section has its title in a margin
  * column on the left and its choices beside it, with a hairline above. Where
  * there is no room for the margin the title goes on top. Wrap the sections and
  * their `SaveBar` in one `SectionStack`.

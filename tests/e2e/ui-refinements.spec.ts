@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { demoBusinessId, login, openDemoBusiness } from "./helpers/session";
 
-// The parts taken over from the two redesigns in December 2026: that they are
+// The screen changes the owner picked in December 2026: that they are
 // there, that what they replaced is gone, and that a choice survives a reload.
 
 test("signed-out pages: the button and the link stand side by side", async ({ page }) => {
@@ -22,6 +22,10 @@ test("my businesses: first letters, no search and no drag dots", async ({ page }
   const card = page.locator("article").first();
   const name = await card.locator("span.truncate").innerText();
   await expect(card.locator("span").first()).toHaveText(name[0].toUpperCase());
+  // The whole card is the link, for the keyboard too.
+  await card.getByRole("link", { name: `Open ${name}` }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/b\/[0-9a-f-]{36}/);
 });
 
 test("a list: dates on one button, columns and row height behind one icon", async ({ page }) => {
@@ -42,6 +46,15 @@ test("a list: dates on one button, columns and row height behind one icon", asyn
   await dates.click();
   await page.getByLabel("Invoice date from").fill("2020-01-31");
   await expect(page).toHaveURL(/from=2020-01-31/);
+  // Typing another year loads the list once, not for year 2, 20 and 201.
+  const asked: string[] = [];
+  page.on("request", (request) => { if (request.url().includes("from=")) asked.push(new URL(request.url()).searchParams.get("from")!); });
+  await page.getByLabel("Invoice date from").press("Tab");
+  await page.getByLabel("Invoice date from").press("Tab");
+  await page.keyboard.type("2019");
+  await expect(page).toHaveURL(/from=2019-01-31/);
+  expect(asked.filter((date) => date < "1000")).toEqual([]);
+  await page.getByLabel("Invoice date from").fill("2020-01-31");
   await expect(dates).toHaveText("From 31 Jan 2020");
   await page.keyboard.press("Escape");
 

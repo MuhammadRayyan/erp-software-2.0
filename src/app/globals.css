@@ -291,7 +291,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
 }
 
 /*
- * Sections of a settings page (components/ui/section.tsx): the title in a margin
+ * Sections of the Appearance page (components/ui/section.tsx): the title in a margin
  * column on the left, the choices beside it, a hairline above. All titles line up
  * and all choices line up. On a narrow page the title goes on top.
  */

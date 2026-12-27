@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Check, KeyRound, Shield, UserRound } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
+import { initials } from "@/lib/initials";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
@@ -118,7 +119,7 @@ export function ProfileClient({ user, role }: ProfileProps) {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-4">
             <div className="grid size-14 place-items-center rounded-full bg-primary/10 text-primary font-semibold text-xl">
-              {savedName ? savedName.charAt(0).toUpperCase() : <UserRound className="size-6" />}
+              {savedName ? initials(savedName) : <UserRound className="size-6" />}
             </div>
             <div>
               <div className="flex items-center gap-2">

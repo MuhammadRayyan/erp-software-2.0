@@ -4,7 +4,7 @@ export const THEME_SIZES = ["small", "normal", "large"] as const;
 export const THEME_MODES = ["light", "dark", "system"] as const;
 export const TABLE_DENSITIES = ["compact", "default", "comfortable"] as const;
 
-/** Colour styles: `data-accent` in globals.css. "paper" is the ink-on-paper palette of the unslop design. */
+/** Colour styles: `data-accent` in globals.css. "paper" is plain paper greys with blue-black ink. */
 export const THEME_ACCENTS = ["classic", "paper", "gulf", "palm", "plum", "graphite"] as const;
 const NAV_STYLES = ["light", "colour"] as const;
 /** Kept in the browser, not on the account: no column of `user_settings` holds them. */

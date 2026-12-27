@@ -69,9 +69,7 @@ export function useUrlListState(options?: {
 
   const setFilter = useCallback(
     (key: ClientListFilterKey, value: string) => {
-      // What is typed waits for a pause; a date changes with every digit of its year.
-      const wait = !server || !value ? 0 : key === "q" ? 250 : key === "from" || key === "to" ? 400 : 0;
-      void setState({ [key]: value, page: 1 }, wait ? { limitUrlUpdates: debounce(wait) } : undefined);
+      void setState({ [key]: value, page: 1 }, server && key === "q" && value ? { limitUrlUpdates: debounce(250) } : undefined);
     },
     [server, setState],
   );

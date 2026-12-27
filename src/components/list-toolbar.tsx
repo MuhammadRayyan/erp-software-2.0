@@ -103,10 +103,7 @@ export function DateRangeFields({
   onKeyDown,
   fromLabel = "From",
   toLabel = "To",
-  fromAriaLabel,
-  toAriaLabel,
   clearAriaLabel = "Clear date range",
-  className,
 }: {
   from: string;
   to: string;
@@ -117,10 +114,7 @@ export function DateRangeFields({
   onKeyDown?: (event: React.KeyboardEvent<HTMLInputElement>) => void;
   fromLabel?: string;
   toLabel?: string;
-  fromAriaLabel?: string;
-  toAriaLabel?: string;
   clearAriaLabel?: string;
-  className?: string;
 }) {
   const hasValue = Boolean(from || to);
   const inputClass = "w-28 cursor-pointer bg-transparent text-xs text-foreground outline-none [color-scheme:light_dark]";
@@ -129,7 +123,6 @@ export function DateRangeFields({
       className={cn(
         "inline-flex h-9 items-center gap-1.5 rounded-[6px] border border-input bg-surface-raised px-2.5 text-xs shadow-[0_1px_1px_rgb(15_23_42/0.03)] transition-colors focus-within:ring-2 focus-within:ring-ring/50",
         hasValue && "bg-primary/5",
-        className,
       )}
     >
       <Calendar className={cn("size-3.5 shrink-0", hasValue ? "text-primary" : "text-muted-foreground")} aria-hidden="true" />
@@ -141,7 +134,7 @@ export function DateRangeFields({
           onChange={(event) => onFromChange(event.target.value)}
           onBlur={onBlur}
           onKeyDown={onKeyDown}
-          aria-label={fromAriaLabel ?? fromLabel}
+          aria-label={fromLabel}
           className={inputClass}
         />
       </label>
@@ -154,7 +147,7 @@ export function DateRangeFields({
           onChange={(event) => onToChange(event.target.value)}
           onBlur={onBlur}
           onKeyDown={onKeyDown}
-          aria-label={toAriaLabel ?? toLabel}
+          aria-label={toLabel}
           className={inputClass}
         />
       </label>
@@ -169,6 +162,26 @@ export function DateRangeFields({
         </button>
       )}
     </div>
+  );
+}
+
+/** A typed date. The first digits of a year are dates too (year 2, 20, 202): those stay in the field, so the list loads once, with the whole year. */
+function TypedDate({ value, onChange, ariaLabel }: { value: string; onChange: (value: string) => void; ariaLabel: string }) {
+  const [unfinished, setUnfinished] = useState("");
+  return (
+    <Input
+      type="date"
+      className="h-8"
+      aria-label={ariaLabel}
+      value={unfinished || value}
+      onChange={(event) => {
+        const next = event.target.value;
+        const wait = next !== "" && next < "1000";
+        setUnfinished(wait ? next : "");
+        if (!wait) onChange(next);
+      }}
+      onBlur={() => setUnfinished("")}
+    />
   );
 }
 
@@ -265,7 +278,7 @@ export function DateRangeFilter({
           ).map(([label, value, onChange, ariaLabel]) => (
             <label key={label} className="grid grid-cols-[2.25rem_1fr] items-center gap-2 text-[13px] text-muted-foreground">
               {label}
-              <Input type="date" value={value} aria-label={ariaLabel} onChange={(event) => onChange(event.target.value)} className="h-8" />
+              <TypedDate value={value} onChange={onChange} ariaLabel={ariaLabel} />
             </label>
           ))}
         </div>

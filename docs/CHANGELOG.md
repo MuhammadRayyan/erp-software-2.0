@@ -6,7 +6,7 @@ Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.
 
 ## 2026-12-27 (Picked screen changes; no schema change)
 
-Picked from the two redesigns, everything else stays as it was.
+Everything else on the screens stays as it was.
 
 - **Sign in, forgot password, reset password**: the button and the link stand side by side; the line under the sign-in form is gone.
 - **My businesses**: no search box and no drag dots (*Move up* and *Move down* are in the "⋯" menu), and the first letter instead of an icon. The account button at the top right shows the person's initials.

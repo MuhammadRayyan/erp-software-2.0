@@ -139,6 +139,8 @@ test("Without a second location no stock screen names one; a new item takes open
   await page.getByRole("button", { name: "Create item", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Opening stock item", exact: true })).toBeVisible();
   await expect(page.locator("table.data-table tbody tr", { hasText: "Opening balance" })).toContainText("7");
+  const heads = await page.locator("table.data-table", { hasText: "Unit value" }).getByRole("columnheader").allInnerTexts();
+  await expect(page.locator("table.data-table tbody tr", { hasText: "Opening balance" }).getByRole("cell").nth(heads.indexOf("Unit value"))).toHaveText(/^AED\s3\.00$/);
   await expect(page.getByRole("heading", { name: "Stock by location" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Transfer stock", exact: true })).toHaveCount(0);
 });
