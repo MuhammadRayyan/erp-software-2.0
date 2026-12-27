@@ -12,15 +12,14 @@ import {
   Download,
   MoreHorizontal,
   Pencil,
-  Search,
   Trash2,
 } from "lucide-react";
+import { initials } from "@/lib/initials";
 import { toast } from "@/lib/toast";
 import { EmptyState } from "@/components/empty-state";
-import { DragGrip } from "@/components/drag-grip";
 import { moveItem } from "@/components/reorder-list-model";
 import { SmoothOrder } from "@/components/smooth-order";
-import { useChosenOrder, useDragReorder } from "@/components/use-drag-reorder";
+import { useChosenOrder } from "@/components/use-drag-reorder";
 import { Button } from "@/components/ui/button";
 import { DialogContent, DialogDescription, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -114,7 +113,7 @@ function DeleteBusinessConfirm({
   );
 }
 
-function BusinessMenu({ business, canMoveUp, canMoveDown, onMove }: { business: BusinessCard; canMoveUp: boolean; canMoveDown: boolean; onMove: (by: -1 | 1) => void }) {
+function BusinessMenu({ business, canMoveUp, canMoveDown, moving, onMove }: { business: BusinessCard; canMoveUp: boolean; canMoveDown: boolean; /** A move is being saved: the next one waits. */ moving: boolean; onMove: (by: -1 | 1) => void }) {
   const [renameOpen, setRenameOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
@@ -167,10 +166,10 @@ function BusinessMenu({ business, canMoveUp, canMoveDown, onMove }: { business: 
         <DropdownMenuContent align="end">
           {canMove && (
             <>
-              <DropdownMenuItem disabled={!canMoveUp} onSelect={() => onMove(-1)}>
+              <DropdownMenuItem disabled={!canMoveUp || moving} onSelect={() => onMove(-1)}>
                 <ArrowUp className="size-4" /> Move up
               </DropdownMenuItem>
-              <DropdownMenuItem disabled={!canMoveDown} onSelect={() => onMove(1)}>
+              <DropdownMenuItem disabled={!canMoveDown || moving} onSelect={() => onMove(1)}>
                 <ArrowDown className="size-4" /> Move down
               </DropdownMenuItem>
             </>
@@ -320,16 +319,14 @@ function ArchivedBusinessList({ businesses }: { businesses: ArchivedBusinessCard
     return <div className="rounded-lg border border-border bg-surface py-10 text-center text-sm text-muted-foreground">No archived businesses.</div>;
   }
   return (
-    <div className="grid gap-2.5">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-2.5">
       {businesses.map((business) => (
         <article
           key={business.id}
           className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface-raised px-4 py-3"
         >
           <div className="flex min-w-0 items-center gap-3">
-            <div className="grid size-9 shrink-0 place-items-center rounded-md border border-border/80 bg-surface text-muted-foreground">
-              <Archive className="size-4" />
-            </div>
+            <BusinessLetter name={business.name} />
             <div className="min-w-0 flex-1">
               <span className="block truncate text-sm font-semibold tracking-tight text-foreground">{business.name}</span>
               <p className="mt-0.5 truncate text-xs text-muted-foreground">
@@ -371,16 +368,20 @@ export function BusinessList({
   );
 }
 
+function BusinessLetter({ name }: { name: string }) {
+  return (
+    <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-md bg-surface-muted text-sm font-semibold text-muted-foreground transition-colors group-hover:text-primary">
+      {initials(name, 1)}
+    </span>
+  );
+}
+
 function ActiveBusinessList({ businesses, canCreate }: { businesses: BusinessCard[]; canCreate: boolean }) {
-  const [query, setQuery] = useState("");
   const cards = useRef<HTMLDivElement>(null);
   const [moving, setMoving] = useState(false);
   const { order, choose } = useChosenOrder(businesses.map((business) => business.id));
 
-  const filtered = useMemo(
-    () => order.map((id) => businesses.find((business) => business.id === id)!).filter((business) => business.name.toLowerCase().includes(query.toLowerCase().trim())),
-    [businesses, order, query],
-  );
+  const shown = useMemo(() => order.map((id) => businesses.find((business) => business.id === id)!), [businesses, order]);
 
   async function move(next: string[], id: string) {
     choose(next);
@@ -392,23 +393,9 @@ function ActiveBusinessList({ businesses, canCreate }: { businesses: BusinessCar
       toast.error(result.error);
     }
   }
-  // A place in the whole list, so not while a search hides some of it.
-  const canArrange = !query.trim() && businesses.length > 1;
-  const { gripProps } = useDragReorder({ container: cards, disabled: !canArrange || moving, onReorder: (next, id) => void move(next, id) });
 
   return (
     <>
-      <div className="relative mb-4 max-w-md">
-        <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search businesses…"
-          aria-label="Search businesses"
-          className="pl-9"
-        />
-      </div>
-
       {businesses.length === 0 ? (
         <EmptyState
           icon={<Building2 className="mx-auto mb-3 size-7 text-muted-foreground" />}
@@ -422,36 +409,24 @@ function ActiveBusinessList({ businesses, canCreate }: { businesses: BusinessCar
             ) : undefined
           }
         />
-      ) : filtered.length === 0 ? (
-        <div className="rounded-lg border border-border bg-surface py-10 text-center">
-          <p className="font-medium">No businesses match “{query}”</p>
-          <Button variant="ghost" className="mt-2" onClick={() => setQuery("")}>
-            Clear search
-          </Button>
-        </div>
       ) : (
-        <div ref={cards} className="grid gap-2.5">
-          <SmoothOrder container={cards} order={filtered.map((business) => business.id).join("|")}>
-          {filtered.map((business) => {
+        <div ref={cards} className="grid grid-cols-[minmax(0,1fr)] gap-2.5">
+          <SmoothOrder container={cards} order={shown.map((business) => business.id).join("|")}>
+          {shown.map((business) => {
             const place = order.indexOf(business.id);
             return (
             <article
               key={business.id}
-              data-reorder-id={business.id}
               className="group relative flex items-center justify-between gap-3 rounded-lg border border-border bg-surface-raised px-4 py-3 transition-colors hover:border-border-strong hover:bg-surface-muted/30"
             >
               <Link
                 href={`/b/${business.id}`}
-                className="absolute inset-0 z-[1] rounded-lg"
-                tabIndex={-1}
+                className="absolute inset-0 z-[1] rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 aria-label={`Open ${business.name}`}
               />
 
               <div className="flex items-center gap-3 min-w-0">
-                {canArrange ? <DragGrip {...gripProps(business.id)} className="relative z-[2] -mr-1.5 -ml-2.5" /> : null}
-                <div className="grid size-9 shrink-0 place-items-center rounded-md border border-border/80 bg-surface text-muted-foreground group-hover:text-primary group-hover:border-primary/40 transition-colors">
-                  <Building2 className="size-4" />
-                </div>
+                <BusinessLetter name={business.name} />
                 <div className="min-w-0 flex-1">
                   <span className="font-semibold text-foreground text-sm tracking-tight group-hover:underline truncate block">
                     {business.name}
@@ -463,15 +438,17 @@ function ActiveBusinessList({ businesses, canCreate }: { businesses: BusinessCar
               </div>
 
               <div className="relative z-[2] flex items-center gap-1.5 shrink-0">
-                <Button asChild variant="secondary" size="sm" className="h-8 gap-1.5 font-medium">
-                  <Link href={`/b/${business.id}`}>
+                {/* The row itself is the link, for the keyboard too; on a phone the name gets this room. */}
+                <Button asChild variant="secondary" size="sm" className="hidden h-8 gap-1.5 font-medium sm:inline-flex">
+                  <Link href={`/b/${business.id}`} tabIndex={-1}>
                     Open <ArrowRight className="size-3.5" />
                   </Link>
                 </Button>
                 <BusinessMenu
                   business={business}
-                  canMoveUp={canArrange && !moving && place > 0}
-                  canMoveDown={canArrange && !moving && place < businesses.length - 1}
+                  canMoveUp={place > 0}
+                  canMoveDown={place < businesses.length - 1}
+                  moving={moving}
                   onMove={(by) => void move(moveItem(order, business.id, place + by), business.id)}
                 />
               </div>

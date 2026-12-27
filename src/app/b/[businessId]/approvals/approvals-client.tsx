@@ -14,7 +14,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DataTable, ListTableCard } from "@/components/ui/data-table";
 import { useColumns } from "@/components/columns-dropdown";
-import { DensityToggle } from "@/components/density-toggle";
 import { ExportCsvButton } from "@/components/export-csv-button";
 import { useTableDensity } from "@/components/use-table-density";
 import { ClientListPagination } from "@/components/list-pagination";
@@ -352,7 +351,6 @@ export function ApprovalsClient({
                   { header: "Status", accessorKey: "status" },
                 ]}
               />
-              <DensityToggle />
               {dropdown}
             </div>
           </ListToolbar>

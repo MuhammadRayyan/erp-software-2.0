@@ -9,7 +9,6 @@ import Link from "@/components/ui/link";
 import { StatusBadge, statusLabel } from "@/components/status-badge";
 import { DataTable, ListTableCard } from "@/components/ui/data-table";
 import { useColumns } from "@/components/columns-dropdown";
-import { DensityToggle } from "@/components/density-toggle";
 import { ExportCsvButton } from "@/components/export-csv-button";
 import { useTableDensity } from "@/components/use-table-density";
 import { ClientListPagination } from "@/components/list-pagination";
@@ -302,7 +301,6 @@ export function PdcsClient({
               { header: "Status", accessorFn: (r) => statusLabel(r.status) },
             ]}
           />
-          <DensityToggle />
           {dropdown}
         </div>
       </ListToolbar>

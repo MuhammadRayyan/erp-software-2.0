@@ -5,7 +5,6 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { useTable } from "@tanstack/react-table";
 import { debounce, useQueryStates } from "nuqs";
 import { useColumns } from "@/components/columns-dropdown";
-import { DensityToggle } from "@/components/density-toggle";
 import { EmptyState } from "@/components/empty-state";
 import { ExportCsvButton } from "@/components/export-csv-button";
 import { ListPagination, type PaginationInfo } from "@/components/list-pagination";
@@ -113,7 +112,6 @@ export function LogList<T extends { id: string }>({
         <DateRangeFilter fromDate={state.from} toDate={state.to} onFromChange={(value) => set({ from: value })} onToChange={(value) => set({ to: value })} />
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
           <ExportCsvButton size="sm" filename={storageKey} data={rows} totalCount={pagination.total} columns={csv} />
-          <DensityToggle />
           {dropdown}
         </div>
       </ListToolbar>

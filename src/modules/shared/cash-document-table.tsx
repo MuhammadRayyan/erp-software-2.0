@@ -5,7 +5,6 @@ import { debounce, useQueryStates } from "nuqs";
 import { useTable, type RowSelectionState } from "@tanstack/react-table";
 import { serverListTableFeatures } from "@/components/ui/table-features";
 import { useColumns } from "@/components/columns-dropdown";
-import { DensityToggle } from "@/components/density-toggle";
 import { ExportCsvButton } from "@/components/export-csv-button";
 import {
   ActiveFiltersRow,
@@ -206,7 +205,6 @@ export function CashDocumentTable<TRow extends { id: string }>({
               totalCount={summary.filteredTotal}
             />
           )}
-          <DensityToggle />
           {dropdown}
         </div>
       </ListToolbar>

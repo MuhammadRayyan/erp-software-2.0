@@ -43,14 +43,14 @@ test.describe("Sprint 2 browser verification", () => {
     await page.goto(`/b/${f.businessId}/sales/invoices?status=unpaid`);
     await expect(page.getByRole("heading", { name: "Sales Invoices" })).toBeVisible();
     await expect(page.getByLabel("Filter invoices")).toHaveAttribute("data-value", "payment:open");
-    await expect(page.getByRole("button", { name: /Reset all/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Clear all/i })).toBeVisible();
 
     const invSearch = page.getByPlaceholder("Search invoices…");
     await invSearch.fill("__NO_SPRINT2_MATCH__");
     await expect(page).toHaveURL(/q=__NO_SPRINT2_MATCH__/);
     await expect(page.getByText(/No invoices/i)).toBeVisible();
     await expect(invSearch).toBeVisible();
-    await page.getByRole("button", { name: /Reset all/i }).click();
+    await page.getByRole("button", { name: /Clear all/i }).click();
     await expect(page).not.toHaveURL(/q=__NO_SPRINT2_MATCH__/);
 
     // Server sorting updates URL params cleanly and survives reload
@@ -85,6 +85,7 @@ test.describe("Sprint 2 browser verification", () => {
     await expect(page.getByRole("heading", { name: "Receipts", exact: true })).toBeVisible();
     await expect(page.getByPlaceholder("Search receipts…")).toBeVisible();
     await expect(page.getByLabel("Filter receipts")).toBeVisible();
+    await page.getByRole("button", { name: /^Filter by date/ }).click();
     await expect(page.getByLabel("Receipt date from")).toBeVisible();
 
     // 5. Supplier Payments DataTable toolbar, search, status & URL sync
@@ -92,6 +93,7 @@ test.describe("Sprint 2 browser verification", () => {
     await expect(page.getByRole("heading", { name: "Payments", exact: true })).toBeVisible();
     await expect(page.getByPlaceholder("Search payments…")).toBeVisible();
     await expect(page.getByLabel("Filter payments")).toBeVisible();
+    await page.getByRole("button", { name: /^Filter by date/ }).click();
     await expect(page.getByLabel("Payment date from")).toBeVisible();
 
     expect(errors).toEqual([]);

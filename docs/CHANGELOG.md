@@ -4,6 +4,18 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## 2026-12-27 (Picked screen changes; no schema change)
+
+Everything else on the screens stays as it was.
+
+- **Sign in, forgot password, reset password**: the button and the link stand side by side; the line under the sign-in form is gone.
+- **My businesses**: no search box and no drag dots (*Move up* and *Move down* are in the "⋯" menu), and the first letter instead of an icon. The account button at the top right shows the person's initials.
+- **Overview**: the tabs are called *Summary* and *Charts*.
+- **Lists**: the date filter is one button with the usual periods and two dates to type; columns and row height are behind one icon; filter chips end with *Clear all*.
+- **Business profile → Branding**: no letterhead preview.
+- **My account → Appearance**: six colour styles, a plain or coloured sidebar, light or dark, row height, and a sample line that shows the chosen typeface and text size before saving. Colour style and sidebar are kept in the browser.
+- **Inventory items**: *Recent movements* shows the unit value of each movement.
+
 ## 2026-12-26 (Speed: pages, checks and deploys; no schema change)
 
 Measured on the test server with 5,000 invoices, unless it says otherwise.

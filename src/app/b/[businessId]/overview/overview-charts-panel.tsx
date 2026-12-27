@@ -15,7 +15,7 @@ export interface OverviewChartsPayload {
   forecast: CashFlowForecastOverview | null;
 }
 
-/** Client panel rendering Overview Chart Views cleanly from SSR data or prefetched JSON. */
+/** Client panel rendering the overview's Charts tab from SSR data or prefetched JSON. */
 export function OverviewChartsPanel({
   businessId,
   data,
@@ -45,7 +45,7 @@ export function OverviewChartsPanel({
     return (
       <div className="data-panel flex flex-col items-center justify-center gap-3 p-10 text-center">
         <p className="text-sm font-medium text-foreground">
-          {error || "Unable to load chart views."}
+          {error || "Unable to load the charts."}
         </p>
         {onRetry && (
           <Button type="button" variant="secondary" size="sm" onClick={onRetry}>

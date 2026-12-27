@@ -4,8 +4,6 @@ import { useCallback, useSyncExternalStore } from "react";
 import { saveAppearanceSettings } from "@/modules/appearance/actions";
 import { TABLE_DENSITIES, type TableDensity } from "@/modules/appearance/appearance-options";
 
-export type { TableDensity };
-
 const listeners = new Set<() => void>();
 
 /** The root layout renders the account's density on <html>, so that is the source of truth on load. */

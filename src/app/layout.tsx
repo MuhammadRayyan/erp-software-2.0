@@ -12,7 +12,7 @@ import { getCurrentSession } from "@/core/auth/session";
 import { getSystemDb } from "@/core/db/system";
 import { userSettings } from "@/core/db/system-schema";
 import { eq } from "drizzle-orm";
-import { normalizeAppearance } from "@/modules/appearance/appearance-options";
+import { ACCENT_COOKIE, NAV_COOKIE, normalizeAppearance, pickAccent, pickNavStyle } from "@/modules/appearance/appearance-options";
 import "./globals.css";
 
 // Keep Inter via next/font for default rendering (prevents FOUC on first paint)
@@ -65,6 +65,8 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       data-font={fontKey}
       data-size={themeSize}
       data-table-density={themeDensity}
+      data-accent={pickAccent(cookieStore.get(ACCENT_COOKIE)?.value)}
+      data-nav={pickNavStyle(cookieStore.get(NAV_COOKIE)?.value)}
       className={inter.variable}
     >
       <body style={{ fontFamily }}>

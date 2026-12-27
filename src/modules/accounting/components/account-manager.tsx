@@ -8,7 +8,7 @@ import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { StatusBadge } from "@/components/status-badge";
-import { DensityToggle } from "@/components/density-toggle";
+import { RowHeightButton } from "@/components/columns-dropdown";
 import { ListToolbar } from "@/components/list-toolbar";
 import { ListRowActions } from "@/components/list-row-actions";
 import { RowActiveMenuItem } from "@/components/batch/row-active-menu-item";
@@ -358,7 +358,7 @@ export function AccountManager({
       <ListToolbar>
         <CheckboxField className="text-xs" checked={hideZero} onCheckedChange={(checked) => setHideZero(checked === true)} label="Hide zero balances" />
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          <DensityToggle />
+          <RowHeightButton />
           <Button permission="edit" variant="secondary" onClick={() => setArranging(true)}><ArrowUpDown className="size-4" /> Arrange</Button>
           <Button permission="create" variant="secondary" press onClick={() => openGroupEditor()}><FolderPlus className="size-4" /> New group</Button>
           <Button permission="create" onClick={() => openEditor()}><Plus className="size-4" /> New account</Button>

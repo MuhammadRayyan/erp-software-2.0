@@ -3,7 +3,6 @@
 import { useMemo, type ReactNode } from "react";
 import { useTable } from "@tanstack/react-table";
 import { useColumns } from "@/components/columns-dropdown";
-import { DensityToggle } from "@/components/density-toggle";
 import { ExportCsvButton } from "@/components/export-csv-button";
 import { ClientListPagination } from "@/components/list-pagination";
 import { ActiveFiltersRow, DateRangeFilter, FilterChip, ListToolbar, SearchInput, StatusFilterSelect } from "@/components/list-toolbar";
@@ -104,7 +103,6 @@ export function SimpleList<T extends { id: string }>({
         {dateOf ? <DateRangeFilter fromDate={fromDate} toDate={toDate} onFromChange={(value) => setFilter("from", value)} onToChange={(value) => setFilter("to", value)} /> : null}
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
           {csv ? <ExportCsvButton size="sm" filename={storageKey} data={rows} columns={csv} /> : null}
-          <DensityToggle />
           {dropdown}
           {actions}
         </div>

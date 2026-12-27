@@ -2,12 +2,13 @@
 
 import { useState } from "react";
 import Link from "@/components/ui/link";
-import { ArrowLeft, ArrowRight, CheckCircle2 } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FormError } from "@/components/form-error";
+import { authLinkClassName } from "../auth-link";
 import { requestPasswordResetAction } from "../reset-password/actions";
 
 export function ForgotPasswordForm() {
@@ -52,11 +53,9 @@ export function ForgotPasswordForm() {
           </p>
         </Callout>
 
-        <Button asChild variant="secondary" className="w-full gap-2">
-          <Link href="/login">
-            <ArrowLeft className="size-4" /> Return to sign in
-          </Link>
-        </Button>
+        <Link href="/login" className={authLinkClassName}>
+          Back to sign in
+        </Link>
       </div>
     );
   }
@@ -86,19 +85,13 @@ export function ForgotPasswordForm() {
         />
       </div>
 
-      <div className="pt-2 space-y-3">
-        <Button type="submit" size="lg" className="w-full gap-1.5" loading={pending}>
-          Send reset link <ArrowRight className="size-4" />
+      <div className="flex items-center justify-between gap-4 pt-1">
+        <Button type="submit" size="lg" loading={pending}>
+          Send reset link
         </Button>
-
-        <div className="text-center">
-          <Link
-            href="/login"
-            className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
-          >
-            <ArrowLeft className="size-3.5" /> Back to sign in
-          </Link>
-        </div>
+        <Link href="/login" className={authLinkClassName}>
+          Back to sign in
+        </Link>
       </div>
     </form>
   );

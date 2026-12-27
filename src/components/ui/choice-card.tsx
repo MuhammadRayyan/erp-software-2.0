@@ -4,7 +4,7 @@ import * as React from "react";
 import { cn } from "@/lib/cn";
 
 /**
- * A large single-choice option (theme, font, layout, letterhead, provider…):
+ * A large single-choice option (layout, letterhead, provider…):
  * a card with an optional icon, title and one line of description. Selection
  * shows as a primary ring and tint — borders stay neutral app-wide (see
  * globals.css), so never mark selection with `border-primary`.

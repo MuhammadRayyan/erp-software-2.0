@@ -5,7 +5,6 @@ import Link from "@/components/ui/link";
 import { useTable } from "@tanstack/react-table";
 import { clientListTableFeatures } from "@/components/ui/table-features";
 import { useColumns } from "@/components/columns-dropdown";
-import { DensityToggle } from "@/components/density-toggle";
 import { ClientListPagination } from "@/components/list-pagination";
 import { ExportCsvButton } from "@/components/export-csv-button";
 import { useUrlListState } from "@/hooks/use-url-list-state";
@@ -197,7 +196,6 @@ export function InventoryItemTable({
               { header: "Status", accessorFn: (r: InventoryItemRow) => (r.is_active ? "Active" : "Inactive") },
             ]}
           />
-          <DensityToggle />
           {dropdown}
         </div>
       </ListToolbar>

@@ -85,9 +85,6 @@ export default async function LoginPage({
               </Callout>
             )}
             <LoginForm redirectTo={redirectTo} initialEmail={params.email || ""} />
-            <p className="mt-7 text-center text-xs leading-5 text-muted-foreground">
-              UAE Manager · Your business data stays private.
-            </p>
           </div>
         </section>
       </div>

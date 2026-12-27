@@ -8,7 +8,6 @@ import { debounce, useQueryStates } from "nuqs";
 import Link from "@/components/ui/link";
 import { BatchActionBar } from "@/components/batch-action-bar";
 import { useColumns } from "@/components/columns-dropdown";
-import { DensityToggle } from "@/components/density-toggle";
 import { ExportCsvButton } from "@/components/export-csv-button";
 import { ActiveFiltersRow, DateRangeFilter, FilterChip, ListToolbar, SearchInput, StatusFilterSelect, ToolbarSelect } from "@/components/list-toolbar";
 import { TableTotalsBar } from "@/components/table-totals-bar";
@@ -200,7 +199,6 @@ export function EInvoiceRegisterTable({
         />
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
           <ExportCsvButton size="sm" filename="e-invoices" data={rows} totalCount={total} columns={CSV} />
-          <DensityToggle />
           {dropdown}
         </div>
       </ListToolbar>

@@ -111,7 +111,7 @@ export function OverviewTabsLayout({
         <TabsList aria-label="Overview views">
           <TabsTrigger id="tab-financial" value="financial" className="gap-2 px-3.5">
             <TrendingUp className="size-3.5 text-primary" />
-            <span>Financial insight view</span>
+            <span>Summary</span>
           </TabsTrigger>
           <TabsTrigger
             id="tab-charts"
@@ -121,7 +121,7 @@ export function OverviewTabsLayout({
             className="gap-2 px-3.5"
           >
             <BarChart3 className="size-3.5 text-primary" />
-            <span>Chart views</span>
+            <span>Charts</span>
           </TabsTrigger>
         </TabsList>
       </div>

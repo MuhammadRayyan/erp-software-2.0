@@ -399,11 +399,11 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
       await page.goto(`/b/${f.businessId}/${rel}`);
       await expect(page.locator("h1.page-title")).toBeVisible();
       const rowCount = await page.locator("tbody tr").count();
-      const hasToolbar = (await page.getByRole("button", { name: "Table density" }).count()) > 0;
+      const columns = page.getByRole("button", { name: "Columns", exact: true });
+      const hasToolbar = (await columns.count()) > 0;
 
       if (rowCount > 0 || hasToolbar) {
-        await expect(page.getByRole("button", { name: "Table density" })).toBeVisible();
-        await expect(page.getByRole("button", { name: /Columns/i }).first()).toBeVisible();
+        await expect(columns.first()).toBeVisible();
         if (rowCount > 0) {
           populatedTablesVerified += 1;
           const pager = page.getByRole("navigation", { name: "Pagination" });

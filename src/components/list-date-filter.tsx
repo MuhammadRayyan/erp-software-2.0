@@ -150,7 +150,7 @@ function buildDateHref(
 
 /**
  * Server-side date filter for list pages. Renders the shared
- * `DateRangeFields` pill (same look as `DateRangeFilter`) + optional
+ * `DateRangeFields` pill + optional
  * preset shortcuts. The URL is the source of truth — `router.replace()` navigates
  * instead of pushing client state, so the filter is shareable, refresh-
  * safe, and survives a back-button press.

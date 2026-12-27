@@ -88,7 +88,7 @@ export function AdminShell({
                 <Menu className="size-5" />
               </Button>
             </DialogTrigger>
-            <DialogContent className="top-0 left-0 h-dvh w-[290px] max-w-[86vw] translate-x-0 translate-y-0 rounded-none border-y-0 border-l-0 p-0">
+            <DialogContent className="nav-surface top-0 left-0 h-dvh w-[290px] max-w-[86vw] translate-x-0 translate-y-0 rounded-none border-y-0 border-l-0 p-0">
               <DialogTitle className="sr-only">Navigation</DialogTitle>
               <div className="flex h-full flex-col pt-4">
                 <div className="px-4 pb-3"><BrandMark /></div>
@@ -111,7 +111,7 @@ export function AdminShell({
       </header>
 
       <div className="flex min-h-[calc(100dvh-3.5rem)]">
-        <aside className="sticky top-14 hidden h-[calc(100dvh-3.5rem)] w-60 shrink-0 flex-col border-r border-border bg-surface lg:flex">
+        <aside className="nav-surface sticky top-14 hidden h-[calc(100dvh-3.5rem)] w-60 shrink-0 flex-col border-r border-border bg-surface lg:flex">
           <div className="border-b border-border px-2.5 py-2"><AreaLabel /></div>
           <AdminNav />
         </aside>

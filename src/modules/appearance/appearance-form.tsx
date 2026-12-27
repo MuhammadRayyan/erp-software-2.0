@@ -1,39 +1,126 @@
 "use client";
 
-import { useState, useSyncExternalStore, useTransition } from "react";
-import { Laptop, Moon, Sun, TableProperties, Type, ZoomIn } from "lucide-react";
-import { toast } from "@/lib/toast";
-import { ChoiceCard, ChoiceCardGroup } from "@/components/ui/choice-card";
-import { SaveBar } from "@/components/ui/save-bar";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
+import { useEffect, useState, useSyncExternalStore, useTransition } from "react";
 import { FormError } from "@/components/form-error";
-import { useTableDensity, type TableDensity } from "@/components/use-table-density";
+import { StatusBadge } from "@/components/status-badge";
+import { SaveBar } from "@/components/ui/save-bar";
+import { Section, SectionStack } from "@/components/ui/section";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { useTableDensity } from "@/components/use-table-density";
 import { useAccountTheme } from "@/core/theme/use-account-theme";
-import { saveAppearanceSettings, type AppearancePatch } from "./actions";
+import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
+import { cn } from "@/lib/cn";
+import { toast } from "@/lib/toast";
+import { saveAppearanceSettings } from "./actions";
+import {
+  ACCENT_COOKIE,
+  NAV_COOKIE,
+  ROW_HEIGHT_OPTIONS,
+  pickAccent,
+  pickNavStyle,
+  type AppearanceSettings,
+  type NavStyle,
+  type ThemeAccent,
+  type ThemeFont,
+  type ThemeMode,
+  type ThemeSize,
+} from "./appearance-options";
 
 const emptySubscribe = () => () => {};
 
-export function AppearanceForm({ initialFont, initialSize }: { initialFont: string; initialSize: string }) {
+/** Each style's light colours, as in globals.css, for its little picture. */
+const COLOUR_STYLES: { id: ThemeAccent; name: string; page: string; line: string; tint: string; accent: string; nav: string }[] = [
+  { id: "classic", name: "Classic", page: "#f2f5f8", line: "#cbd4df", tint: "#e9f0fb", accent: "#356fd0", nav: "#17294b" },
+  { id: "paper", name: "Paper", page: "#f6f6f4", line: "#d3d3cd", tint: "#e9edf6", accent: "#27478f", nav: "#20242c" },
+  { id: "gulf", name: "Gulf", page: "#f3f7f7", line: "#c5d1d1", tint: "#e0efee", accent: "#0b6163", nav: "#0f2c2f" },
+  { id: "palm", name: "Palm", page: "#f4f7f3", line: "#c9d4c7", tint: "#e4f0e4", accent: "#2c6a35", nav: "#162a1c" },
+  { id: "plum", name: "Plum", page: "#f7f5f6", line: "#d3cacf", tint: "#f4e6ee", accent: "#7a3560", nav: "#2c1626" },
+  { id: "graphite", name: "Graphite", page: "#f4f5f6", line: "#cbd1d4", tint: "#e6eaec", accent: "#39434a", nav: "#1f262a" },
+];
+
+const FONTS: { value: ThemeFont; label: string; family: string }[] = [
+  { value: "inter", label: "Inter", family: "var(--font-inter), sans-serif" },
+  { value: "roboto", label: "Roboto", family: "Roboto, sans-serif" },
+  { value: "opensans", label: "Open Sans", family: "'Open Sans', sans-serif" },
+  { value: "lato", label: "Lato", family: "Lato, sans-serif" },
+];
+
+const SIZES: { value: ThemeSize; label: string; scale: number }[] = [
+  { value: "small", label: "Small", scale: 0.92 },
+  { value: "normal", label: "Normal", scale: 1 },
+  { value: "large", label: "Large", scale: 1.1 },
+];
+const scaleOf = (size: ThemeSize) => SIZES.find((option) => option.value === size)?.scale ?? 1;
+
+/** Applies a choice at once and keeps it in this browser (the root layout reads the cookie). */
+function keepInBrowser(cookie: string, attribute: "accent" | "nav", value: string) {
+  document.documentElement.dataset[attribute] = value;
+  document.cookie = `${cookie}=${value}; path=/; max-age=31536000; SameSite=Lax`;
+}
+
+/** A small picture of the app in a style's colours: sidebar, heading, button, a list. */
+function StylePicture({ colours, navStyle }: { colours: (typeof COLOUR_STYLES)[number]; navStyle: NavStyle }) {
+  const coloured = navStyle === "colour";
+  return (
+    <span aria-hidden="true" className="flex h-[74px] w-full overflow-hidden rounded-[6px]" style={{ background: colours.page }}>
+      <span className="flex w-8 flex-col gap-1.5 p-1.5" style={{ background: coloured ? colours.nav : "#ffffff", boxShadow: `inset -1px 0 0 ${colours.line}` }}>
+        <span className="h-1 w-4 rounded-full" style={{ background: coloured ? "#ffffff99" : colours.line }} />
+        <span className="-mx-0.5 flex h-2.5 items-center rounded-[2px] px-0.5" style={{ background: coloured ? "#ffffff2e" : colours.tint }}>
+          <span className="h-1 w-3.5 rounded-full" style={{ background: coloured ? "#ffffff" : colours.accent }} />
+        </span>
+        <span className="h-1 w-3 rounded-full" style={{ background: coloured ? "#ffffff99" : colours.line }} />
+        <span className="h-1 w-4 rounded-full" style={{ background: coloured ? "#ffffff99" : colours.line }} />
+      </span>
+      <span className="flex flex-1 flex-col gap-1.5 p-2">
+        <span className="flex items-center justify-between">
+          <span className="h-1.5 w-8 rounded-full bg-[#2b3138]" />
+          <span className="h-2.5 w-5 rounded-[2px]" style={{ background: colours.accent }} />
+        </span>
+        <span className="flex flex-1 flex-col justify-center gap-1.5 rounded-[3px] bg-white px-1.5" style={{ boxShadow: `0 0 0 1px ${colours.line}` }}>
+          {[0, 1, 2].map((row) => (
+            <span key={row} className="flex justify-between">
+              <span className="h-1 rounded-full" style={{ background: colours.accent, width: 14 + row * 3 }} />
+              <span className="h-1 w-4 rounded-full" style={{ background: colours.line }} />
+            </span>
+          ))}
+        </span>
+      </span>
+    </span>
+  );
+}
+
+/**
+ * How the app looks for this person. Colours, sidebar, light or dark and row
+ * height apply on the click; typeface and text size show in the sample line
+ * first and apply with Save, because they move everything on the page.
+ */
+export function AppearanceForm({ initial }: { initial: Pick<AppearanceSettings, "themeFont" | "themeSize"> }) {
   const [isPending, startTransition] = useTransition();
   const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
   const { theme, setTheme } = useAccountTheme();
   const { density, setDensity } = useTableDensity();
-  const [selectedFont, setSelectedFont] = useState(initialFont);
-  const [selectedSize, setSelectedSize] = useState(initialSize);
-  const [serverError, setServerError] = useState("");
-  const displayTheme = mounted ? (theme ?? "system") : "system";
+  const [accent, setAccent] = useState<ThemeAccent | null>(null);
+  const [nav, setNav] = useState<NavStyle | null>(null);
+  const shownAccent = accent ?? (mounted ? pickAccent(document.documentElement.dataset.accent) : null);
+  const shownNav = nav ?? (mounted ? pickNavStyle(document.documentElement.dataset.nav) : null);
 
-  const [saved, setSaved] = useState({ font: initialFont, size: initialSize });
-  const dirty = selectedFont !== saved.font || selectedSize !== saved.size;
+  // Saving the text draws the page again, in the colours from when Save was pressed: the last choice stays.
+  useEffect(() => {
+    if (accent) document.documentElement.dataset.accent = accent;
+    if (nav) document.documentElement.dataset.nav = nav;
+  });
+
+  const [font, setFont] = useState<ThemeFont>(initial.themeFont);
+  const [size, setSize] = useState<ThemeSize>(initial.themeSize);
+  const [saved, setSaved] = useState({ font, size });
+  const [serverError, setServerError] = useState("");
+  const dirty = font !== saved.font || size !== saved.size;
   useUnsavedChanges(dirty);
 
   const handleSave = () => {
-    const font = selectedFont;
-    const size = selectedSize;
     setServerError("");
-
     startTransition(async () => {
-      const result = await saveAppearanceSettings({ themeFont: font, themeSize: size } as AppearancePatch);
+      const result = await saveAppearanceSettings({ themeFont: font, themeSize: size });
       if (result?.error) {
         setServerError(result.error);
         toast.error(result.error);
@@ -44,146 +131,105 @@ export function AppearanceForm({ initialFont, initialSize }: { initialFont: stri
     });
   };
 
+  const chooseAccent = (next: ThemeAccent) => {
+    setAccent(next);
+    keepInBrowser(ACCENT_COOKIE, "accent", next);
+  };
+  // Arrow keys move between the styles and choose them, like the other choices here.
+  const onStyleKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
+    if (!step) return;
+    event.preventDefault();
+    const at = COLOUR_STYLES.findIndex((option) => option.id === shownAccent);
+    const next = (at + step + COLOUR_STYLES.length) % COLOUR_STYLES.length;
+    chooseAccent(COLOUR_STYLES[next].id);
+    event.currentTarget.querySelectorAll<HTMLButtonElement>("[role=radio]")[next]?.focus();
+  };
+
   return (
-    <div className="space-y-8 max-w-4xl">
-      {/* Live Preview Card */}
-      <div className="rounded-lg border border-border bg-surface-raised p-5 shadow-xs">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-          Live interface preview
-        </span>
-        <div
-          className="mt-3 rounded-md border border-border bg-surface p-4 transition-all"
-          style={{
-            fontFamily:
-              selectedFont === "roboto"
-                ? "Roboto, sans-serif"
-                : selectedFont === "opensans"
-                  ? "'Open Sans', sans-serif"
-                  : selectedFont === "lato"
-                    ? "Lato, sans-serif"
-                    : "Inter, sans-serif",
-            fontSize: selectedSize === "small" ? "92%" : selectedSize === "large" ? "110%" : "100%",
+    <SectionStack>
+      <Section title="Colours">
+        <div role="radiogroup" aria-label="Colours" className="grid max-w-[760px] grid-cols-2 gap-4 sm:grid-cols-3" onKeyDown={onStyleKey}>
+          {COLOUR_STYLES.map((option) => {
+            const selected = shownAccent === option.id;
+            return (
+              <button
+                key={option.id}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                tabIndex={selected || (!shownAccent && option.id === "classic") ? 0 : -1}
+                onClick={() => chooseAccent(option.id)}
+                className="group/style cursor-pointer rounded-[8px] text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              >
+                <span className={cn("block overflow-hidden rounded-[7px] transition-shadow", selected ? "shadow-[0_0_0_2px_var(--primary)]" : "shadow-[0_0_0_1px_var(--border-strong)] group-hover/style:shadow-[0_0_0_1px_var(--muted-foreground)]")}>
+                  <StylePicture colours={option} navStyle={shownNav ?? "light"} />
+                </span>
+                <span className={cn("mt-1.5 block text-[13px]", selected ? "font-semibold text-foreground" : "text-muted-foreground")}>{option.name}</span>
+              </button>
+            );
+          })}
+        </div>
+      </Section>
+      <Section title="Sidebar">
+        <SegmentedControl
+          ariaLabel="Sidebar"
+          size="md"
+          value={shownNav}
+          onValueChange={(value) => {
+            setNav(value);
+            keepInBrowser(NAV_COOKIE, "nav", value);
           }}
+          options={[
+            { value: "light", label: "Plain" },
+            { value: "colour", label: "Coloured" },
+          ]}
+        />
+      </Section>
+      <Section title="Light or dark">
+        <SegmentedControl
+          ariaLabel="Light or dark"
+          size="md"
+          value={mounted ? ((theme ?? "system") as ThemeMode) : null}
+          onValueChange={setTheme}
+          options={[
+            { value: "light", label: "Light" },
+            { value: "dark", label: "Dark" },
+            { value: "system", label: "Same as computer" },
+          ]}
+        />
+      </Section>
+      <Section title="Row height">
+        <SegmentedControl ariaLabel="Row height" size="md" value={density} onValueChange={setDensity} options={ROW_HEIGHT_OPTIONS} />
+      </Section>
+      <Section title="Text">
+        <div className="flex flex-wrap gap-x-4 gap-y-3">
+          <SegmentedControl ariaLabel="Font family" size="md" value={font} onValueChange={setFont} options={FONTS.map(({ value, label, family }) => ({ value, label: <span style={{ fontFamily: family }}>{label}</span> }))} />
+          <SegmentedControl ariaLabel="Text size" size="md" value={size} onValueChange={setSize} options={SIZES} />
+        </div>
+        <div
+          aria-label="Sample"
+          role="group"
+          className="mt-4 flex max-w-lg items-center justify-between gap-4 rounded-[8px] border border-border bg-surface-raised px-4 py-3"
+          style={{ fontFamily: FONTS.find((option) => option.value === font)?.family, fontSize: `calc(0.875rem * ${scaleOf(size)} / ${scaleOf(saved.size)})` }}
         >
-          <div className="flex items-center justify-between border-b border-border pb-3">
-            <div>
-              <p className="font-semibold text-foreground">INV-2026-0042</p>
-              <p className="text-xs text-muted-foreground">Acme Industrial Equipment LLC</p>
-            </div>
-            <span className="rounded bg-success/15 px-2 py-0.5 text-xs font-medium text-success">
-              Paid • AED 12,450.00
-            </span>
-          </div>
-          <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
-            <span>Font: <strong className="text-foreground capitalize">{selectedFont}</strong></span>
-            <span>Scaling: <strong className="text-foreground capitalize">{selectedSize}</strong></span>
-            <span>Theme: <strong className="text-foreground capitalize">{displayTheme}</strong></span>
-            <span>Density: <strong className="text-foreground capitalize">{density}</strong></span>
-          </div>
+          <span className="font-medium text-primary">INV-0042</span>
+          <span className="min-w-0 flex-1 truncate">Acme Industrial Equipment LLC</span>
+          <span className="font-semibold">AED 12,450.00</span>
+          <StatusBadge status="paid" />
         </div>
-      </div>
-
-      {/* Theme Mode */}
-      <section className="rounded-lg border border-border bg-surface-raised p-6 shadow-xs space-y-4">
-        <div className="flex items-center gap-2 border-b border-border pb-3">
-          <Sun className="size-4 text-primary" />
-          <h2 className="text-base font-semibold text-foreground">Color theme</h2>
-        </div>
-        <ChoiceCardGroup ariaLabel="Color theme" className="sm:grid-cols-3">
-          {[
-            { id: "light", label: "Light", icon: Sun },
-            { id: "dark", label: "Dark", icon: Moon },
-            { id: "system", label: "System", icon: Laptop },
-          ].map((item) => (
-            <ChoiceCard
-              key={item.id}
-              selected={mounted && theme === item.id}
-              onSelect={() => setTheme(item.id)}
-              icon={<item.icon />}
-              title={item.label}
-            />
-          ))}
-        </ChoiceCardGroup>
-      </section>
-
-      {/* Font Family */}
-      <section className="rounded-lg border border-border bg-surface-raised p-6 shadow-xs space-y-4">
-        <div className="flex items-center gap-2 border-b border-border pb-3">
-          <Type className="size-4 text-primary" />
-          <h2 className="text-base font-semibold text-foreground">Font family</h2>
-        </div>
-        <ChoiceCardGroup ariaLabel="Font family" className="sm:grid-cols-2">
-          {[
-            { id: "inter", label: "Inter (default)" },
-            { id: "roboto", label: "Roboto" },
-            { id: "opensans", label: "Open Sans" },
-            { id: "lato", label: "Lato" },
-          ].map((font) => (
-            <ChoiceCard
-              key={font.id}
-              selected={selectedFont === font.id}
-              onSelect={() => setSelectedFont(font.id)}
-              title={font.label}
-            />
-          ))}
-        </ChoiceCardGroup>
-      </section>
-
-      {/* Text Scaling */}
-      <section className="rounded-lg border border-border bg-surface-raised p-6 shadow-xs space-y-4">
-        <div className="flex items-center gap-2 border-b border-border pb-3">
-          <ZoomIn className="size-4 text-primary" />
-          <h2 className="text-base font-semibold text-foreground">Text scaling</h2>
-        </div>
-        <ChoiceCardGroup ariaLabel="Text scaling" className="sm:grid-cols-3">
-          {[
-            { id: "small", label: "Small (92%)" },
-            { id: "normal", label: "Normal (default)" },
-            { id: "large", label: "Large (110%)" },
-          ].map((size) => (
-            <ChoiceCard
-              key={size.id}
-              selected={selectedSize === size.id}
-              onSelect={() => setSelectedSize(size.id)}
-              title={size.label}
-            />
-          ))}
-        </ChoiceCardGroup>
-      </section>
-
-      {/* Table & Interface Density */}
-      <section className="rounded-lg border border-border bg-surface-raised p-6 shadow-xs space-y-4">
-        <div className="flex items-center gap-2 border-b border-border pb-3">
-          <TableProperties className="size-4 text-primary" />
-          <h2 className="text-base font-semibold text-foreground">Table & grid density</h2>
-        </div>
-        <ChoiceCardGroup ariaLabel="Table density" className="sm:grid-cols-3">
-          {[
-            { id: "compact" as TableDensity, label: "Compact" },
-            { id: "default" as TableDensity, label: "Default" },
-            { id: "comfortable" as TableDensity, label: "Comfortable" },
-          ].map((item) => (
-            <ChoiceCard
-              key={item.id}
-              selected={density === item.id}
-              onSelect={() => setDensity(item.id)}
-              title={item.label}
-            />
-          ))}
-        </ChoiceCardGroup>
-      </section>
-
+      </Section>
       {serverError && <FormError message={serverError} />}
-
       <SaveBar
+        className="mx-0 mt-0 px-0"
         dirty={dirty}
         saving={isPending}
         onSave={handleSave}
         onDiscard={() => {
-          setSelectedFont(saved.font);
-          setSelectedSize(saved.size);
+          setFont(saved.font);
+          setSize(saved.size);
         }}
       />
-    </div>
+    </SectionStack>
   );
 }
