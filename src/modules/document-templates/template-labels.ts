@@ -15,6 +15,7 @@ export const TYPE_LABELS: Record<string, string> = {
   "goods-receipt": "Goods receipt",
   "delivery-note": "Delivery note",
   payslip: "Payslip",
+  "employee-advance": "Employee advance",
   "customer-statement": "Customer statement",
   "supplier-statement": "Supplier statement",
 };

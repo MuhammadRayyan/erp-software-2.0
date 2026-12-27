@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { insertAccountRow } from "@/modules/accounting/services/account-group-service";
 import type Database from "better-sqlite3";
 import { getBusinessDb } from "@/core/db/business";
+import { formatDate } from "@/core/format";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { addMinor } from "@/modules/accounting/calculations/money";
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
@@ -25,7 +26,6 @@ import { calculateUaeEosb } from "./eosb-calculator";
 
 export const GRATUITY_EXPENSE_ACCOUNT_ID = "acct-gratuity-expense-6150";
 export const GRATUITY_PROVISION_ACCOUNT_ID = "acct-eosb-provision-2250";
-const GRATUITY_PAYSLIP_ITEM_ID = "item-eosb-gratuity";
 const SOURCE_TYPE = "gratuity_accrual";
 const REVERSAL_SOURCE_TYPE = "gratuity_accrual_reversal";
 const PERIOD = /^(\d{4})-(0[1-9]|1[0-2])$/;
@@ -171,21 +171,40 @@ export function availableGratuityProvision(sqlite: Database.Database, employeeId
   return { provisionAccountId, availableMinor: Math.max(0, accrued - drawn) };
 }
 
-/** Earnings lines that pay end-of-service gratuity (the seeded item or any item named "gratuity"). */
+/** Earnings lines that pay end-of-service gratuity (the built-in item or any item named "gratuity"). */
 export function isGratuityPayslipItem(sqlite: Database.Database, itemId: string | null | undefined) {
   if (!itemId) return false;
-  if (itemId === GRATUITY_PAYSLIP_ITEM_ID) return true;
-  const row = sqlite.prepare("SELECT name FROM payslip_items WHERE id = ?").get(itemId) as { name: string } | undefined;
-  return Boolean(row && /gratuity|end[\s-]of[\s-]service|eosb/i.test(row.name));
+  const row = sqlite.prepare("SELECT name, kind FROM payslip_items WHERE id = ?").get(itemId) as { name: string; kind: string | null } | undefined;
+  return Boolean(row && (row.kind === "gratuity" || /gratuity|end[\s-]of[\s-]service|eosb/i.test(row.name)));
+}
+
+/**
+ * Gratuity paid on posted payslips up to a date, since the employee joined (a
+ * re-hired one starts again), and whether it settled their leaving: paid in the
+ * month they left or later.
+ */
+function gratuityPaidByEmployee(sqlite: Database.Database, throughDate: string) {
+  const items = (sqlite.prepare("SELECT id FROM payslip_items").pluck().all() as string[]).filter((id) => isGratuityPayslipItem(sqlite, id));
+  if (!items.length) return new Map<string, { amount: number; settled: boolean }>();
+  const rows = sqlite.prepare(`
+    SELECT p.employee_id AS id, SUM(l.amount_minor) AS amount, MAX(e.leaving_date IS NOT NULL AND p.period >= substr(e.leaving_date, 1, 7)) AS settled FROM payslip_lines l
+    INNER JOIN payslips p ON p.id = l.payslip_id AND p.document_status = 'posted' AND p.date <= ?
+    INNER JOIN employees e ON e.id = p.employee_id AND p.date >= COALESCE(e.joining_date, '')
+    WHERE l.type = 'earnings' AND l.item_id IN (${items.map(() => "?").join(", ")}) GROUP BY p.employee_id
+  `).all(throughDate, ...items) as { id: string; amount: number; settled: number }[];
+  return new Map(rows.map((row) => [row.id, { amount: row.amount, settled: Boolean(row.settled) }]));
 }
 
 function computeLines(sqlite: Database.Database, period: string, accrualDate: string): GratuityAccrualLine[] {
   const employees = sqlite.prepare(`
-    SELECT id, name, code, is_active, joining_date, basic_salary_minor FROM employees ORDER BY name, id
-  `).all() as { id: string; name: string; code: string | null; is_active: number; joining_date: string | null; basic_salary_minor: number | null }[];
+    SELECT e.id, e.name, e.code, e.is_active, e.gratuity_eligible, e.joining_date, e.leaving_date, COALESCE((
+      SELECT SUM(pay.amount_minor) FROM employee_pay_items pay INNER JOIN payslip_items i ON i.id = pay.item_id AND i.kind = 'basic' WHERE pay.employee_id = e.id), 0) AS basic_salary_minor
+    FROM employees e ORDER BY e.name, e.id
+  `).all() as { id: string; name: string; code: string | null; is_active: number; gratuity_eligible: number; joining_date: string | null; leaving_date: string | null; basic_salary_minor: number | null }[];
   const provisionAccountId = existingProvisionAccountId(sqlite);
   const accrued = accruedByEmployee(sqlite, { beforePeriod: period });
   const drawn = drawdownsByEmployee(sqlite, provisionAccountId, { throughDate: accrualDate });
+  const paid = gratuityPaidByEmployee(sqlite, accrualDate);
 
   const lines: GratuityAccrualLine[] = [];
   for (const employee of employees) {
@@ -195,6 +214,8 @@ function computeLines(sqlite: Database.Database, period: string, accrualDate: st
     let note: string | null = null;
     if (!employee.is_active) {
       note = "Inactive: provision released";
+    } else if (!employee.gratuity_eligible) {
+      note = "Not entitled to gratuity";
     } else if (!employee.joining_date) {
       note = "No joining date";
     } else if (employee.joining_date > accrualDate) {
@@ -202,9 +223,13 @@ function computeLines(sqlite: Database.Database, period: string, accrualDate: st
     } else if (basic <= 0) {
       note = "No basic salary";
     } else {
-      const eosb = calculateUaeEosb({ joiningDate: employee.joining_date, terminationDate: accrualDate, basicSalaryMinor: basic });
-      liability = eosb.gratuityMinor;
-      if (!eosb.eligibleForGratuity) note = "Under one year of service";
+      // Someone who left earns no more: until a payslip settles it (for whatever was agreed), what is owed is their gratuity to that day.
+      const left = employee.leaving_date !== null && employee.leaving_date <= accrualDate;
+      const eosb = calculateUaeEosb({ joiningDate: employee.joining_date, terminationDate: left ? employee.leaving_date! : accrualDate, basicSalaryMinor: basic });
+      const already = paid.get(employee.id);
+      liability = !left ? eosb.gratuityMinor : already?.settled ? 0 : Math.max(0, eosb.gratuityMinor - (already?.amount ?? 0));
+      if (left) note = `Left on ${formatDate(employee.leaving_date)}`;
+      else if (!eosb.eligibleForGratuity) note = "Under one year of service";
       else if (eosb.isCapped) note = "Capped at 24 months' basic salary";
     }
     const amount = liability - opening;

@@ -31,6 +31,7 @@ export function getSampleData(
     "sales-receipt": "RECEIPT",
     "supplier-payment": "PAYMENT",
     payslip: "PAYSLIP",
+    "employee-advance": "SALARY ADVANCE",
     "customer-statement": "STATEMENT OF ACCOUNT",
     "supplier-statement": "SUPPLIER STATEMENT",
   };
@@ -52,6 +53,7 @@ export function getSampleData(
     "sales-receipt": "RECEIVED FROM",
     "supplier-payment": "PAID TO",
     payslip: "EMPLOYEE",
+    "employee-advance": "EMPLOYEE",
     "customer-statement": "CUSTOMER",
     "supplier-statement": "SUPPLIER",
   };
@@ -85,6 +87,7 @@ export function getSampleData(
     "sales-receipt": ["Account", "Main bank account"],
     "supplier-payment": ["Paid from", "Main bank account"],
     payslip: ["Pay period", "August 2026"],
+    "employee-advance": ["Paid from", "Main bank account"],
   };
   const location = usesLocations ? [{ label: "Location", value: "Main warehouse" }] : [];
   const referenceMap: Record<string, { label: string; value: string }[]> = {
@@ -97,7 +100,6 @@ export function getSampleData(
     "goods-receipt": [{ label: "PO no.", value: "PO-2026-0031" }, ...location],
     "sales-receipt": [{ label: "Reference", value: "TT-88213" }],
     "supplier-payment": [{ label: "Reference", value: "TT-88213" }],
-    payslip: [{ label: "Employee ID", value: "EMP-014" }],
   };
   const [dueLabel, dueDate] = second[documentType] ?? [undefined, undefined];
   // The date of supply / tax date (shown when it differs from the date) and the emirate of supply, where the type prints them.
@@ -110,10 +112,12 @@ export function getSampleData(
     "sales-receipt": [amountLine("Invoice INV-2026-0040", "17500", "", "Cloud ERP implementation"), amountLine("Customer credit", "4450")],
     "supplier-payment": [amountLine("Invoice SI-5521", "17500", "", "Our no. BILL-2026-0031"), amountLine("Supplier credit", "4450")],
     payslip: [amountLine("Basic salary", "17500"), amountLine("Housing allowance", "4950"), amountLine("Salary advance", "500", "-")],
+    "employee-advance": [amountLine("Salary advance", "21950")],
   };
   if (canPrint(documentType, "statement")) return sampleStatement(documentType, { ...company, bank, invoiceTitle: title, customerLabel: partyLabel }, currency);
 
   const payslip = documentType === "payslip";
+  const employee = canPrint(documentType, "employee");
   const content = canPrint(documentType, "content");
 
   return {
@@ -130,10 +134,24 @@ export function getSampleData(
     dueLabel,
     references: referenceMap[documentType],
     titleNote: documentType.endsWith("-proforma") ? "Not a tax invoice" : undefined,
-    customerName: payslip ? "Sara Ahmed" : "Apex Global Technologies LLC",
-    customerAddress: payslip ? "Site engineer • Projects" : "Office 12, Tech Park, Media City, Dubai",
-    customerTrn: payslip ? undefined : "100987654300003",
-    customerEmail: payslip ? "sara@apexglobal.example" : "accounts@apexglobal.example",
+    customerName: employee ? "Sara Ahmed" : "Apex Global Technologies LLC",
+    customerAddress: employee ? undefined : "Office 12, Tech Park, Media City, Dubai",
+    partyDetails: employee
+      ? [{ label: "Employee ID", value: "EMP-0014" }, { label: "Designation", value: "Site engineer" }, { label: "Department", value: "Projects" }, { label: "Joining date", value: "01 Mar 2024" }]
+      : undefined,
+    consent: documentType === "employee-advance" ? { text: `I received this advance and agree that ${formatMajorMoney("500", currency)} is deducted from my salary every month, starting with September 2026, until it is paid back in full. No interest is charged.`, signer: "Sara Ahmed, signature" } : undefined,
+    payslip: payslip ? {
+      currencyCode: currency,
+      earnings: [{ label: "Basic salary", amount: "17,500.00" }, { label: "Housing allowance", amount: "4,950.00" }],
+      deductions: [{ label: "Advance ADV-0003", amount: "500.00" }],
+      gross: "22,450.00", totalDeductions: "500.00", net: "21,950.00",
+      advances: [{ number: "ADV-0003", date: "05 Jul 2026", amount: "2,000.00", deducted: "500.00", balance: "1,000.00" }],
+      payments: [{ date: "31 Aug 2026", from: "Main bank account", amount: "21,950.00" }],
+      toPay: "",
+      yearToDate: { gross: "179,600.00", deductions: "1,000.00", net: "178,600.00" },
+    } : undefined,
+    customerTrn: employee ? undefined : "100987654300003",
+    customerEmail: employee ? undefined : "accounts@apexglobal.example",
     // Lines print the tax code's name and the line's project, as real documents do; stock documents carry no tax.
     lines: amountLines[documentType] ?? [
       { description: "Cloud ERP Implementation & Architecture Setup", quantity: "1", unit: "Lot", unitPrice: formatMajorMoney("12500", currency), amount: formatMajorMoney("12500", currency), discount: discounted ? "5%" : undefined, tax: taxed ? "VAT 5%" : undefined, project: "Downtown fit-out" },
@@ -175,7 +193,7 @@ export function getSampleData(
         body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "30 days from the date of this offer" }] }] },
       },
     ],
-    notes: payslip ? undefined : "Thank you for your business. Prompt settlement is highly valued.",
+    notes: employee ? undefined : "Thank you for your business. Prompt settlement is highly valued.",
     terms: !content ? undefined : "Payment is due within 30 days. Wire transfers should quote DOC-2026-0042 as reference.",
   };
 }

@@ -488,8 +488,270 @@ export const businessMigrations = [
       sqlite.exec("UPDATE business_profile SET date_format = 'DD MMM YYYY' WHERE date_format = 'DD/MM/YYYY'");
     },
   },
+  {
+    // Payroll rework: departments, pay items per employee, the month a payslip is for, advances and salary payments.
+    version: 91,
+    name: "payroll_departments_advances_and_salary_payments",
+    up: migratePayrollRework,
+  },
   // New migrations go here.
 ] satisfies readonly SqliteMigration[];
+
+const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+
+/** The one month a text names ("November 2026", "Sept 2026", "2026-11", "11/2026"); null when it names none, or two. */
+function periodOfDescription(description: string | null) {
+  const found = new Set<string>();
+  const add = (year: string, month: number) => { if (month >= 1 && month <= 12) found.add(`${year}-${String(month).padStart(2, "0")}`); };
+  const value = (description ?? "").toLowerCase();
+  for (const [, word, year] of value.matchAll(/([a-z]{3,9})[\s.,/'-]*(20\d{2})(?!\d)/g)) add(year, MONTHS.findIndex((name) => name.startsWith(word) || (word === "sept" && name === "september")) + 1);
+  for (const [, year, month] of value.matchAll(/(?<!\d)(20\d{2})[-/.](\d{1,2})(?!\d)/g)) add(year, Number(month));
+  for (const [, month, year] of value.matchAll(/(?<!\d)(\d{1,2})[-/.](20\d{2})(?!\d)/g)) add(year, Number(month));
+  return found.size === 1 ? [...found][0] : null;
+}
+
+/** Gives a new number series its columns, with the first of `prefixes` no other series uses. */
+function addNumberSeries(sqlite: Database.Database, series: string, prefixes: readonly string[]) {
+  const columns = (sqlite.prepare("PRAGMA table_info(business_accounting_settings)").all() as { name: string }[]).map((column) => column.name);
+  if (columns.includes(`${series}_prefix`)) return;
+  const settings = sqlite.prepare("SELECT * FROM business_accounting_settings WHERE id = 'default'").get() as Record<string, unknown> | undefined;
+  const used = new Set(columns.filter((column) => column.endsWith("_prefix")).map((column) => String(settings?.[column] ?? "").trim().toUpperCase()));
+  addColumnIfMissing(sqlite, "business_accounting_settings", `${series}_prefix`, `TEXT NOT NULL DEFAULT '${prefixes[0]}'`);
+  addColumnIfMissing(sqlite, "business_accounting_settings", `${series}_next_number`, "INTEGER NOT NULL DEFAULT 1");
+  addColumnIfMissing(sqlite, "business_accounting_settings", `${series}_padding`, "INTEGER NOT NULL DEFAULT 4");
+  const free = prefixes.find((prefix) => !used.has(prefix));
+  if (free && free !== prefixes[0]) sqlite.prepare(`UPDATE business_accounting_settings SET ${series}_prefix = ? WHERE id = 'default'`).run(free);
+}
+
+/**
+ * v91: HR & payroll rework (owner's tester notes, 2026-12-27).
+ *  - departments: a list of their own; the text on each employee becomes a link.
+ *  - employee_pay_items: what an employee is paid every month, any number of
+ *    payslip items, in place of four fixed salary columns.
+ *  - payslip_items.kind says what the app itself uses an item for (basic
+ *    salary for gratuity, advances, …), so renaming one breaks nothing;
+ *    is_variable marks what changes from month to month (a column of its own
+ *    in the pay run, variable pay in the WPS file).
+ *  - payslip_lines.quantity_micros: the days of an unpaid leave line, which the
+ *    WPS file reports. employees.gratuity_eligible: off for UAE and GCC
+ *    nationals (pension law) and staff in a savings scheme.
+ *  - payslips.period is the month a payslip pays for. A period text that is no
+ *    month moves to the notes.
+ *  - employee_documents: Emirates ID, passport, visa, labour card, … and when
+ *    each expires.
+ *  - employee_advances with their repayments, and payslip_lines.advance_id: the
+ *    payslip line that takes an advance back.
+ *  - salary_payments and their lines: one payment for one or many payslips.
+ *    payslips.settled_minor is what bank entries to Payroll Payable had paid of
+ *    a payslip before this, worked out from the account's balance.
+ * No invoice or credit note row is touched, so the e-invoice locks do not apply.
+ */
+export function migratePayrollRework(sqlite: Database.Database) {
+  const now = new Date().toISOString();
+  const hasColumn = (table: string, column: string) =>
+    (sqlite.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).some((entry) => entry.name === column);
+  sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS "departments" (
+      "id" TEXT PRIMARY KEY NOT NULL,
+      "name" TEXT NOT NULL UNIQUE,
+      "is_active" INTEGER NOT NULL DEFAULT 1,
+      "created_at" TEXT NOT NULL,
+      "updated_at" TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS "employee_pay_items" (
+      "id" TEXT PRIMARY KEY NOT NULL,
+      "employee_id" TEXT NOT NULL REFERENCES "employees"("id") ON DELETE CASCADE,
+      "item_id" TEXT NOT NULL REFERENCES "payslip_items"("id"),
+      "amount_minor" INTEGER NOT NULL CHECK (amount_minor >= 0),
+      "position" INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS "employee_pay_item_unique_idx" ON "employee_pay_items" ("employee_id", "item_id");
+    CREATE INDEX IF NOT EXISTS "employee_pay_item_item_idx" ON "employee_pay_items" ("item_id");
+
+    CREATE TABLE IF NOT EXISTS "employee_documents" (
+      "id" TEXT PRIMARY KEY NOT NULL,
+      "employee_id" TEXT NOT NULL REFERENCES "employees"("id") ON DELETE CASCADE,
+      "type" TEXT NOT NULL,
+      "number" TEXT,
+      "expiry_date" TEXT,
+      "position" INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS "employee_document_employee_idx" ON "employee_documents" ("employee_id", "expiry_date");
+
+    CREATE TABLE IF NOT EXISTS "employee_advances" (
+      "id" TEXT PRIMARY KEY NOT NULL,
+      "advance_number" TEXT NOT NULL UNIQUE,
+      "employee_id" TEXT NOT NULL REFERENCES "employees"("id"),
+      "date" TEXT NOT NULL,
+      "amount_minor" INTEGER NOT NULL CHECK (amount_minor > 0),
+      "monthly_deduction_minor" INTEGER CHECK (monthly_deduction_minor IS NULL OR monthly_deduction_minor > 0),
+      "deduct_from" TEXT NOT NULL,
+      "bank_account_id" TEXT REFERENCES "bank_accounts"("id"),
+      "account_id" TEXT NOT NULL REFERENCES "accounts"("id"),
+      "reference" TEXT,
+      "notes" TEXT,
+      "document_status" TEXT NOT NULL DEFAULT 'draft' CHECK (document_status IN ('draft', 'posted', 'void')),
+      "created_by" TEXT NOT NULL,
+      "created_at" TEXT NOT NULL,
+      "updated_at" TEXT NOT NULL,
+      "posted_at" TEXT,
+      "voided_at" TEXT
+    );
+    CREATE INDEX IF NOT EXISTS "employee_advance_employee_idx" ON "employee_advances" ("employee_id", "document_status");
+    CREATE INDEX IF NOT EXISTS "employee_advance_status_date_idx" ON "employee_advances" ("document_status", "date");
+    CREATE INDEX IF NOT EXISTS "employee_advance_bank_idx" ON "employee_advances" ("bank_account_id");
+    CREATE TRIGGER IF NOT EXISTS "employee_advances_posted_undeletable"
+      BEFORE DELETE ON "employee_advances" WHEN OLD.document_status <> 'draft'
+      BEGIN SELECT RAISE(ABORT, 'Only draft advances can be deleted'); END;
+
+    CREATE TABLE IF NOT EXISTS "employee_advance_repayments" (
+      "id" TEXT PRIMARY KEY NOT NULL,
+      "advance_id" TEXT NOT NULL REFERENCES "employee_advances"("id"),
+      "date" TEXT NOT NULL,
+      "amount_minor" INTEGER NOT NULL CHECK (amount_minor > 0),
+      "bank_account_id" TEXT NOT NULL REFERENCES "bank_accounts"("id"),
+      "reference" TEXT,
+      "document_status" TEXT NOT NULL DEFAULT 'posted' CHECK (document_status IN ('posted', 'void')),
+      "created_by" TEXT NOT NULL,
+      "created_at" TEXT NOT NULL,
+      "voided_at" TEXT
+    );
+    CREATE INDEX IF NOT EXISTS "employee_advance_repayment_advance_idx" ON "employee_advance_repayments" ("advance_id");
+    CREATE INDEX IF NOT EXISTS "employee_advance_repayment_bank_idx" ON "employee_advance_repayments" ("bank_account_id");
+
+    CREATE TABLE IF NOT EXISTS "salary_payments" (
+      "id" TEXT PRIMARY KEY NOT NULL,
+      "payment_number" TEXT NOT NULL UNIQUE,
+      "date" TEXT NOT NULL,
+      "bank_account_id" TEXT NOT NULL REFERENCES "bank_accounts"("id"),
+      "total_minor" INTEGER NOT NULL CHECK (total_minor > 0),
+      "reference" TEXT,
+      "notes" TEXT,
+      "document_status" TEXT NOT NULL DEFAULT 'draft' CHECK (document_status IN ('draft', 'posted', 'void')),
+      "created_by" TEXT NOT NULL,
+      "created_at" TEXT NOT NULL,
+      "updated_at" TEXT NOT NULL,
+      "posted_at" TEXT,
+      "voided_at" TEXT
+    );
+    CREATE INDEX IF NOT EXISTS "salary_payment_status_date_idx" ON "salary_payments" ("document_status", "date");
+    CREATE INDEX IF NOT EXISTS "salary_payment_bank_idx" ON "salary_payments" ("bank_account_id");
+    CREATE TRIGGER IF NOT EXISTS "salary_payments_posted_undeletable"
+      BEFORE DELETE ON "salary_payments" WHEN OLD.document_status <> 'draft'
+      BEGIN SELECT RAISE(ABORT, 'Only draft salary payments can be deleted'); END;
+    CREATE TABLE IF NOT EXISTS "salary_payment_lines" (
+      "id" TEXT PRIMARY KEY NOT NULL,
+      "payment_id" TEXT NOT NULL REFERENCES "salary_payments"("id") ON DELETE CASCADE,
+      "payslip_id" TEXT NOT NULL REFERENCES "payslips"("id"),
+      "amount_minor" INTEGER NOT NULL CHECK (amount_minor > 0),
+      "position" INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS "salary_payment_line_unique_idx" ON "salary_payment_lines" ("payment_id", "payslip_id");
+    CREATE INDEX IF NOT EXISTS "salary_payment_line_payslip_idx" ON "salary_payment_lines" ("payslip_id");
+  `);
+
+  addColumnIfMissing(sqlite, "payslip_lines", "advance_id", 'TEXT REFERENCES "employee_advances"("id")');
+  addColumnIfMissing(sqlite, "payslip_lines", "quantity_micros", "INTEGER");
+  sqlite.exec('CREATE INDEX IF NOT EXISTS "payslip_lines_advance_idx" ON "payslip_lines" ("advance_id") WHERE advance_id IS NOT NULL');
+
+  addColumnIfMissing(sqlite, "payslip_items", "kind", "TEXT");
+  addColumnIfMissing(sqlite, "payslip_items", "is_variable", "INTEGER NOT NULL DEFAULT 0");
+  const seedItem = sqlite.prepare(`
+    INSERT OR IGNORE INTO payslip_items (id, name, type, account_id, is_active, position, created_at, updated_at)
+    SELECT ?, ?, 'earnings', account_id, 1, ?, ?, ? FROM payslip_items WHERE id = ?
+  `);
+  seedItem.run("item-other-allowance", "Other Allowance", 4, now, now, "item-transport-allowance");
+  seedItem.run("item-leave-salary", "Leave Salary", 6, now, now, "item-eosb-gratuity");
+  const setKind = sqlite.prepare("UPDATE payslip_items SET kind = ?, is_variable = ? WHERE id = ?");
+  for (const [id, kind, variable] of [
+    ["item-basic-salary", "basic", 0], ["item-overtime-pay", "overtime", 1], ["item-bonus-commission", "bonus", 1],
+    ["item-eosb-gratuity", "gratuity", 0], ["item-leave-salary", "leave_salary", 0],
+    ["item-advance-deduction", "advance", 0], ["item-unpaid-leave", "unpaid_leave", 1], ["item-other-deduction", null, 1],
+  ] as const) setKind.run(kind, variable, id);
+
+  addColumnIfMissing(sqlite, "employees", "department_id", 'TEXT REFERENCES "departments"("id")');
+  addColumnIfMissing(sqlite, "employees", "pay_method", "TEXT NOT NULL DEFAULT 'wps' CHECK (pay_method IN ('wps', 'bank', 'cash'))");
+  addColumnIfMissing(sqlite, "employees", "leaving_date", "TEXT");
+  addColumnIfMissing(sqlite, "employees", "nationality", "TEXT");
+  addColumnIfMissing(sqlite, "employees", "gratuity_eligible", "INTEGER NOT NULL DEFAULT 1");
+  addColumnIfMissing(sqlite, "employees", "notes", "TEXT");
+  sqlite.exec(`
+    CREATE INDEX IF NOT EXISTS "employee_department_idx" ON "employees" ("department_id");
+    CREATE INDEX IF NOT EXISTS "employee_code_idx" ON "employees" ("code");
+  `);
+  if (hasColumn("employees", "department")) {
+    const findDepartment = sqlite.prepare("SELECT id FROM departments WHERE lower(name) = lower(?)");
+    const addDepartment = sqlite.prepare("INSERT INTO departments (id, name, is_active, created_at, updated_at) VALUES (?, ?, 1, ?, ?)");
+    const link = sqlite.prepare("UPDATE employees SET department_id = ? WHERE id = ?");
+    for (const row of sqlite.prepare("SELECT id, trim(department) AS name FROM employees WHERE trim(COALESCE(department, '')) <> '' ORDER BY rowid").all() as { id: string; name: string }[]) {
+      let department = findDepartment.get(row.name) as { id: string } | undefined;
+      if (!department) {
+        department = { id: randomUUID() };
+        addDepartment.run(department.id, row.name, now, now);
+      }
+      link.run(department.id, row.id);
+    }
+    sqlite.exec("ALTER TABLE employees DROP COLUMN department");
+  }
+  if (hasColumn("employees", "wps_enabled")) {
+    sqlite.exec(`
+      UPDATE employees SET pay_method = CASE WHEN wps_enabled = 1 THEN 'wps' WHEN trim(COALESCE(iban, '')) <> '' THEN 'bank' ELSE 'cash' END;
+      ALTER TABLE employees DROP COLUMN wps_enabled;
+    `);
+  }
+  if (hasColumn("employees", "basic_salary_minor")) {
+    for (const [position, [column, itemId]] of ([
+      ["basic_salary_minor", "item-basic-salary"], ["housing_allowance_minor", "item-housing-allowance"],
+      ["transport_allowance_minor", "item-transport-allowance"], ["other_allowances_minor", "item-other-allowance"],
+    ] as const).entries()) {
+      sqlite.prepare(`
+        INSERT OR IGNORE INTO employee_pay_items (id, employee_id, item_id, amount_minor, position)
+        SELECT lower(hex(randomblob(16))), e.id, i.id, e.${column}, ? FROM employees e INNER JOIN payslip_items i ON i.id = ?
+        WHERE COALESCE(e.${column}, 0) > 0
+      `).run(position + 1, itemId);
+      sqlite.exec(`ALTER TABLE employees DROP COLUMN ${column}`);
+    }
+  }
+
+  addColumnIfMissing(sqlite, "payslips", "period", "TEXT NOT NULL DEFAULT ''");
+  if (hasColumn("payslips", "period_description")) {
+    const setPeriod = sqlite.prepare("UPDATE payslips SET period = ?, notes = ? WHERE id = ?");
+    for (const row of sqlite.prepare("SELECT id, date, period_description AS description, notes FROM payslips").all() as { id: string; date: string; description: string | null; notes: string | null }[]) {
+      const period = periodOfDescription(row.description);
+      // Anything the text said beyond the month is kept as a note.
+      const words = (row.description ?? "").trim();
+      const text = period && /^(\w+\.?[\s,-]*\d{4}|\d{4}[-/.]\d{1,2}|\d{1,2}[-/.]\d{4})$/.test(words) ? "" : words;
+      setPeriod.run(period ?? row.date.slice(0, 7), text && !(row.notes ?? "").includes(text) ? [text, row.notes].filter(Boolean).join("\n") : row.notes, row.id);
+    }
+    sqlite.exec("ALTER TABLE payslips DROP COLUMN period_description");
+  }
+  sqlite.exec('CREATE INDEX IF NOT EXISTS "payslip_period_idx" ON "payslips" ("period", "document_status")');
+
+  if (!hasColumn("payslips", "settled_minor")) {
+    addColumnIfMissing(sqlite, "payslips", "settled_minor", "INTEGER NOT NULL DEFAULT 0");
+    // Until now a salary was paid by an ordinary bank transaction or journal to Payroll Payable. What that
+    // account still owes is the newest payslips; the ones before it were paid.
+    let owed = (sqlite.prepare("SELECT COALESCE(SUM(credit_minor - debit_minor), 0) FROM journal_lines WHERE account_id = 'acct-payroll-payable-2200'").pluck().get() as number) ?? 0;
+    const settle = sqlite.prepare("UPDATE payslips SET settled_minor = ? WHERE id = ?");
+    for (const { id, net } of sqlite.prepare("SELECT id, net_amount_minor AS net FROM payslips WHERE document_status = 'posted' ORDER BY period DESC, date DESC, rowid DESC").all() as { id: string; net: number }[]) {
+      const unpaid = Math.min(net, Math.max(owed, 0));
+      owed -= unpaid;
+      if (net > unpaid) settle.run(net - unpaid, id);
+    }
+  }
+
+  addNumberSeries(sqlite, "employee", ["EMP-", "STAFF-", "E-"]);
+  // Employees already numbered that way: go on after the last one, as wide as theirs.
+  const { prefix } = sqlite.prepare("SELECT employee_prefix AS prefix FROM business_accounting_settings WHERE id = 'default'").get() as { prefix: string };
+  const numbers = (sqlite.prepare("SELECT code FROM employees WHERE code LIKE ? || '%'").pluck().all(prefix) as string[])
+    .map((code) => code.trim().slice(prefix.length)).filter((digits) => /^\d{1,9}$/.test(digits));
+  if (numbers.length) {
+    sqlite.prepare("UPDATE business_accounting_settings SET employee_next_number = ?, employee_padding = ? WHERE id = 'default'")
+      .run(Math.max(...numbers.map(Number)) + 1, Math.min(Math.max(...numbers.map((digits) => digits.length)), 10));
+  }
+  addNumberSeries(sqlite, "employee_advance", ["ADV-", "EADV-", "LOAN-"]);
+  addNumberSeries(sqlite, "salary_payment", ["SAL-", "SALPAY-", "WAGE-"]);
+}
 
 /**
  * v88 (e-invoicing for more cases, 2026-12-23):

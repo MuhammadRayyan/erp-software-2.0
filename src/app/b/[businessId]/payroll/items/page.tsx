@@ -1,38 +1,24 @@
+import { PageHeader } from "@/components/page-header";
+import { getBusinessDb } from "@/core/db/business";
 import { requireModule } from "@/core/permissions/require-module";
-import { listPreferences } from "@/modules/preferences/preference-service";
-import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
-import { listPayslipItems } from "@/modules/payroll/services/payroll-service";
-import { listAccounts } from "@/modules/accounting/services/account-service";
-import { ItemsClient } from "./items-client";
+import { PayslipItemManager } from "@/modules/payroll/components/payslip-item-manager";
+import { listPayslipAccounts } from "@/modules/payroll/services/payroll-accounts";
+import { listPayslipItems } from "@/modules/payroll/services/payslip-item-service";
 
-export const metadata = {
-  title: "Payslip items - Payroll",
-};
+export const metadata = { title: "Payslip items" };
 
-export default async function PayslipItemsPage({
-  params,
-}: {
-  params: Promise<{ businessId: string }>;
-}) {
+export default async function PayslipItemsPage({ params }: { params: Promise<{ businessId: string }> }) {
   const { businessId } = await params;
   const { user } = await requireModule(businessId, "payroll");
-
   const items = listPayslipItems(businessId, user.id);
-  const accounts = listAccounts(businessId, user.id);
-  const columnSnapshots = decodeColumnSnapshots(listPreferences(businessId, user.id));
-
   return (
-    <div className="page-container space-y-6">
-      <ItemsClient
+    <div className="page-container max-w-4xl">
+      <PageHeader title="Payslip items" />
+      <PayslipItemManager
         businessId={businessId}
         items={items}
-        serverSnapshot={columnSnapshots["payroll-items"]}
-        accounts={accounts.map((a) => ({
-          id: a.id,
-          name: a.name,
-          type: a.type,
-          subtype: a.subtype,
-        }))}
+        accounts={listPayslipAccounts(getBusinessDb(businessId, user.id).sqlite, { forItems: true })}
+        defaultAccountId={items.find((item) => item.kind === "basic")?.accountId ?? ""}
       />
     </div>
   );

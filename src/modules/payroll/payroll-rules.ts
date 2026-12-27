@@ -1,0 +1,56 @@
+/**
+ * UAE payroll limits the screens point out (checked 27 Dec 2026). None is
+ * enforced: a lawful exception is the employer's to judge.
+ *  - Labour Law (Federal Decree-Law 33 of 2021), Article 25(2): all deductions
+ *    together may not pass half of the wage. A loan needs written consent and
+ *    carries no interest (25(1)(a)).
+ *  - Ministerial Resolution 340 of 2026 (from 1 June 2026): the wage of a month
+ *    is due on the 1st of the next one, and WPS counts a worker as paid from
+ *    85% of the wage.
+ */
+import { shiftPeriod } from "./payroll-periods";
+
+export const MAX_DEDUCTION_SHARE = 50;
+export const WPS_PAID_SHARE = 85;
+
+/** The day the wages of a month are due. */
+export const wagesDueOn = (period: string) => `${shiftPeriod(period, 1)}-01`;
+
+/** The wage earned (pay less unpaid leave, which was never earned; end-of-service gratuity counted apart as well) and what is deducted from it. */
+export function wageOf(lines: readonly { type: string; itemKind: string | null; amountMinor: number }[]) {
+  const sum = (matches: (line: (typeof lines)[number]) => boolean) => lines.reduce((total, line) => (matches(line) ? total + line.amountMinor : total), 0);
+  const unpaid = sum((line) => line.type === "deduction" && line.itemKind === "unpaid_leave");
+  const gratuityMinor = sum((line) => line.type === "earnings" && line.itemKind === "gratuity");
+  return { wageMinor: sum((line) => line.type === "earnings") - unpaid, gratuityMinor, deductionsMinor: sum((line) => line.type === "deduction") - unpaid };
+}
+
+/** An employee's pay as unpaid leave is taken from it. */
+export type LeavePay = {
+  /** A normal month's pay. */
+  monthlyMinor: number;
+  /** What this month pays, less than that for someone who joined or left in it. */
+  payMinor: number;
+  /** The days of the month they were employed. */
+  days: number;
+};
+
+/**
+ * What days of unpaid leave take off: a thirtieth of a normal month each
+ * (Labour Law, Article 67), and exactly the month's pay when none of it was
+ * worked, however many days the month has.
+ */
+export function unpaidLeaveMinor({ monthlyMinor, payMinor, days }: LeavePay, unpaidDays: number) {
+  if (unpaidDays >= days) return payMinor;
+  // Days have two decimals at most, so this stays a whole number.
+  return Math.min(payMinor, Math.round((monthlyMinor * Math.round(unpaidDays * 100)) / 3_000));
+}
+
+/** What to point out about a payslip's deductions, or null. */
+export function deductionNote({ wageMinor, gratuityMinor = 0, deductionsMinor }: { wageMinor: number; gratuityMinor?: number; deductionsMinor: number }, payMethod: string | null | undefined): string | null {
+  if (wageMinor <= 0 || deductionsMinor <= 0) return null;
+  if (deductionsMinor * 100 > wageMinor * MAX_DEDUCTION_SHARE) return "The deductions are more than half of the pay, the most the Labour Law allows.";
+  // What someone owes may be taken from their gratuity (Executive Regulation, Article 29), and WPS counts the wage alone.
+  const wage = wageMinor - gratuityMinor;
+  if (payMethod === "wps" && Math.min(wage, wageMinor - deductionsMinor) * 100 < wage * WPS_PAID_SHARE) return `Less than ${WPS_PAID_SHARE}% of the pay is left. WPS may not count this salary as paid in full.`;
+  return null;
+}

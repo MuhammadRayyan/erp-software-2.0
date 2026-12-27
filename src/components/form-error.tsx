@@ -1,9 +1,27 @@
 "use client";
 
-export function FormError({ message }: { message?: string | null }) {
+import { useEffect, useRef } from "react";
+
+/**
+ * `reveal`: for a message above a long form whose Save is at the bottom. It is
+ * brought into view, so a refused save never looks like nothing happened
+ * (unless a field with the error has focus).
+ */
+export function FormError({ message, reveal = false, attempt }: { message?: string | null; reveal?: boolean; /** A new value for every refused save: the same message is brought into view again. */ attempt?: unknown }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (!message || !reveal) return;
+    const frame = window.requestAnimationFrame(() => {
+      const element = ref.current;
+      if (!element || document.activeElement?.getAttribute("aria-invalid") === "true") return;
+      const box = element.getBoundingClientRect();
+      if (box.top < 0 || box.bottom > window.innerHeight) element.scrollIntoView({ block: "center", behavior: "smooth" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [message, reveal, attempt]);
   if (!message) return null;
   return (
-    <p className="field-error" role="alert">
+    <p ref={ref} className="field-error" role="alert">
       {message}
     </p>
   );

@@ -4,6 +4,30 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## 2026-12-27 (HR & payroll rebuilt; business schema v91)
+
+- **Employees** have an *Employee ID* (given automatically, `EMP-0001`, or typed), a **department** chosen from a list or added while typing, nationality, documents with expiry dates (Emirates ID, visa, passport…), a leaving date, and any set of salary items instead of four fixed boxes. Each has a page: salary due, advances, payslips, payments, gratuity to date, attachments. **Departments** have their own screen, and employees can be **imported from CSV**.
+- **Pay run**: one screen per month with everyone on it. Normal pay is filled in; overtime, bonus, unpaid leave (in days) and other deductions are typed, advances come up by themselves. Post, then *Pay*. Someone who joined or left in the month is paid for their days. The same month can't be paid twice.
+- **Advances**: given to one employee, taken back from the next payslip or in monthly amounts (500, 100 a month). The payslip proposes the amount and it can be changed or left out. History and what is left show on the advance, the employee and the payslip. Money can be handed back too. The advance prints as a form with the employee's consent and a signature line, which the Labour Law asks for before deducting.
+- **Salary payments** (their own list, apart from *Purchases → Payments*): tick employees, choose the bank or cash account, pay in full or in part. One payment is one line at the bank, or one per employee when the bank shows them so. Payslips show *Unpaid*, *Partially paid* or *Paid*.
+- **WPS file** is made from a salary payment, so it holds what was really paid, with fixed and variable pay and days of leave. What is missing is listed with a link to put it right.
+- **Payslip PDF**: earnings beside deductions, net pay in words, the advances with what is left, how it was paid, and the year so far if wanted. The month is chosen from a calendar, no longer typed.
+- **End of service** works from the employee's record and leaves out UAE and GCC nationals under pension law (tick box on the employee). The final payslip records the last working day on the employee, so later pay runs and gratuity accruals stop there.
+- **Cash flow forecast** counts salaries still to be paid, by month, on the 1st of the next one.
+- **Payslips from before the update** show as paid as far as the old bank transactions to Payroll Payable had paid them, the newest ones as unpaid.
+- Payroll Payable and Employee Advances can no longer be posted to by hand once payroll is used, so they always match what employees are owed and owe.
+
+Corrected on the way: *Other allowance* was posted to an income account; a pay run could be done twice for a month; the WPS month came from the payslip's date; advances could be deducted without limit.
+
+<details><summary>Technical</summary>
+
+- Migration 91 adds `departments`, `employee_pay_items`, `employee_documents`, `employee_advances`, `employee_advance_repayments`, `salary_payments` and `salary_payment_lines`; `payslips.period` (YYYY-MM, read from the old text or the date; other text goes to the notes), `payslip_lines.advance_id` and `quantity_micros`, `payslip_items.kind` and `is_variable`. The four salary columns, the department text and `wps_enabled` of employees are moved and dropped. Nothing posted changes.
+- `payroll-service.ts` is split by record under `src/modules/payroll/services/`; `docs/ARCHITECTURE.md`, *Payroll*.
+- Shared: `MonthInput`; `FormError` brings a message into view (`reveal`); `employee-advance` is a printable document type; `payroll.attachments`.
+- `payslips.settled_minor`: what entries from before salary payments had paid, worked out from the balance of Payroll Payable by the migration and by the Manager.io import.
+
+</details>
+
 ## 2026-12-27 (The look follows the login, dates on statements; system schema v18)
 
 - **Remembered per login** instead of per browser: colour style, plain or coloured sidebar, the narrow sidebar, closed menu groups, the PDF fields panel and dragged column widths. Someone else signing in on the same computer gets their own. After the update these start once from the standard.

@@ -103,13 +103,13 @@ test("search shows each kind only to people who may view it", async () => {
   assert.equal((await search("stranger"))!.status, 403);
 });
 
-test("an employee opens the list, and records of the same name stay apart", () => {
+test("an employee opens their own page, and records of the same name stay apart", () => {
   const columns = (sqlite.pragma("table_info(employees)") as { name: string; notnull: number; dflt_value: unknown; type: string }[]).filter((column) => column.notnull && column.dflt_value === null && !["id", "name", "code"].includes(column.name));
   for (const code of ["TWIN-1", "TWIN-2"]) {
     sqlite.prepare(`INSERT INTO employees (id, name, code${columns.map((column) => `, ${column.name}`).join("")}) VALUES (?, 'Twin Person', ?${columns.map((column) => (column.type.toUpperCase().includes("INT") ? ", 0" : `, '${today}'`)).join("")})`).run(`emp-${code}`, code);
   }
   const twins = searchBusiness(b, owner, "Twin Person");
-  assert.deepEqual(twins.map((row) => [row.kind, row.path]), [["Employee", "/payroll/employees"], ["Employee", "/payroll/employees"]]);
+  assert.deepEqual(twins.map((row) => [row.kind, row.path]).sort(), [["Employee", "/payroll/employees/emp-TWIN-1"], ["Employee", "/payroll/employees/emp-TWIN-2"]]);
   assert.equal(new Set(twins.map((row) => row.id)).size, 2);
 });
 

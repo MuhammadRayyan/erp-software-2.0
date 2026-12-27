@@ -8,6 +8,7 @@ import { actionErrorMessage } from "@/lib/action-result";
 import { decodeCsv, parseCsvAmount, parseCsvDate, parseCsvRecords } from "@/lib/csv-utils";
 import { getAssetAccountOptions, getExpenseAccountOptions, getSalesAccountOptions, listAccounts } from "@/modules/accounting/services/account-service";
 import { OPENING_BALANCE_EQUITY_ACCOUNT_ID, readOpeningBalances, saveOpeningBalances } from "@/modules/accounting/services/opening-balances-service";
+import { allocateNumber } from "@/modules/accounting/services/numbering-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { getBaseCurrency } from "@/modules/currency/currency";
@@ -15,6 +16,9 @@ import { createCustomer } from "@/modules/customers/customer-service";
 import { COUNTRY_OPTIONS } from "@/modules/einvoicing/domain/codelists";
 import type { InventoryItemInput } from "@/modules/inventory/inventory-item-input";
 import { newInventoryItemInput, saveInventoryItem } from "@/modules/inventory/inventory-item-service";
+import { departmentNameSchema, type EmployeeInput } from "@/modules/payroll/payroll-input";
+import { createDepartment } from "@/modules/payroll/services/department-service";
+import { saveEmployee } from "@/modules/payroll/services/employee-service";
 import { createSupplier } from "@/modules/suppliers/supplier-service";
 import { listActiveUnitOptions } from "@/modules/units-of-measure/uom-service";
 import { assertImportPermission } from "./import-access";
@@ -37,7 +41,7 @@ type Sqlite = Database.Database;
 type Values = Record<string, string | boolean>;
 type FileRow = { row: number; cells: Record<string, string> };
 
-const ENTITY_TYPES: Record<ImportType, string> = { customers: "customer", suppliers: "supplier", inventory_items: "inventory_item", opening_balances: "opening_balances" };
+const ENTITY_TYPES: Record<ImportType, string> = { customers: "customer", suppliers: "supplier", inventory_items: "inventory_item", employees: "employee", opening_balances: "opening_balances" };
 
 /** Names are the same whatever their case and spaces. */
 const sameName = (value: string) => value.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
@@ -101,15 +105,38 @@ const choice = (choices: Record<string, string>, message: string) => (value: str
 const readItemType = choice({ g: "G", goods: "G", good: "G", product: "G", inventory: "G", s: "S", service: "S", services: "S", b: "B", both: "B", goodsandservices: "B" }, "Use Goods, Services, or Goods and services");
 const readActive = choice({ active: "yes", yes: "yes", true: "yes", "1": "yes", inactive: "no", no: "no", false: "no", "0": "no" }, "Use Active or Inactive");
 
+const readPayMethod = choice({
+  wps: "wps", wpstransfer: "wps", wagesprotectionsystem: "wps",
+  bank: "bank", banktransfer: "bank", "bank-transfer": "bank", bankaccount: "bank", transfer: "bank", wiretransfer: "bank", cash: "cash", cashinhand: "cash", bycash: "cash",
+}, "Use WPS, Bank transfer or Cash");
+
+// In the order they go into the employee's own lists, so a problem there leads back to its column.
+const SALARY_COLUMNS = [
+  { key: "basicSalary", itemId: "item-basic-salary" }, { key: "housingAllowance", itemId: "item-housing-allowance" },
+  { key: "transportAllowance", itemId: "item-transport-allowance" }, { key: "otherAllowance", itemId: "item-other-allowance" },
+];
+const DOCUMENT_COLUMNS = [
+  { type: "emirates_id", number: "emiratesId", expiryDate: "emiratesIdExpiry" }, { type: "passport", number: "passport", expiryDate: "passportExpiry" }, { type: "visa", number: "visa", expiryDate: "visaExpiry" },
+] as const;
+const employeeColumn = ([key, index, part]: PropertyKey[]): PropertyKey =>
+  key === "payItems" ? SALARY_COLUMNS[Number(index)]?.key ?? key
+    : key === "documents" ? DOCUMENT_COLUMNS[Number(index)]?.[part === "expiryDate" ? "expiryDate" : "number"] ?? key
+      : key;
+
 type Reader = (field: ImportField, cell: string) => string | boolean;
 
-function cellReader(businessId: string, userId: string, type: ImportType, currency: string): Reader {
+function cellReader(businessId: string, userId: string, type: ImportType, { code: currency, minor_unit: minorUnit }: ReturnType<typeof getBaseCurrency>): Reader {
   const byName = (accounts: { id: string; name: string }[], kind: string) => finder(accounts.map(({ id, name }) => ({ id, names: [name] })), `No active ${kind} account has this name`);
   const item = type === "inventory_items" ? {
     unit: finder(listActiveUnitOptions(businessId, userId).map(({ id, code, name }) => ({ id, names: [code, name] })), "No active unit has this code or name"),
     salesAccount: byName(getSalesAccountOptions(businessId, userId), "income"),
     assetAccount: byName(getAssetAccountOptions(businessId, userId), "asset"),
     expenseAccount: byName(getExpenseAccountOptions(businessId, userId), "expense"),
+  } : null;
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const employee = type === "employees" ? {
+    salaryItems: new Set(sqlite.prepare("SELECT id FROM payslip_items WHERE is_active = 1").pluck().all() as string[]),
+    inactiveDepartments: new Set((sqlite.prepare("SELECT name FROM departments WHERE is_active = 0").pluck().all() as string[]).map(sameName)),
   } : null;
   const required = (value: string | null, message: string) => {
     if (value === null) throw new Error(message);
@@ -128,6 +155,19 @@ function cellReader(businessId: string, userId: string, type: ImportType, curren
       case "active": return readActive(cell) === "yes";
       case "country": return findCountry(cell);
       case "itemType": return readItemType(cell);
+      case "payMethod": return readPayMethod(cell);
+      case "salaryAmount": {
+        const amount = required(parseCsvAmount(cell, currency), `Enter an amount in ${currency}, such as 1234.50`);
+        if (amount.startsWith("-")) throw new Error("Enter 0 or more");
+        if (/^\d{13}/.test(amount)) throw new Error("This amount is too large");
+        const minor = parseCurrencyAmountToMinor(amount, minorUnit, "The amount");
+        if (minor && !employee!.salaryItems.has(SALARY_COLUMNS.find(({ key }) => key === field.key)!.itemId)) throw new Error("This payslip item is inactive or deleted. Leave the column out");
+        return String(minor);
+      }
+      case "department":
+        if (!departmentNameSchema.safeParse(cell).success) throw new Error("Use at most 80 characters");
+        if (employee!.inactiveDepartments.has(sameName(cell))) throw new Error("This department is inactive. Activate it, or correct the name in the file");
+        return cell.replace(/\s+/g, " ");
       default: return item![field.kind](cell);
     }
   };
@@ -168,21 +208,21 @@ function undoable(sqlite: Sqlite, run: () => void) {
 /** Records created one by one through their own service, so its validation, defaults, permissions and postings apply. */
 function importRecords(sqlite: Sqlite, fields: ImportField[], rows: FileRow[], read: Reader, options: {
   defaults: Values;
-  /** The names a record goes by; one already in use skips the row. */
-  names: { key: string; taken: string[] }[];
+  /** The names a record goes by; one already in use skips the row, unless the row also fills `unless`. */
+  names: { key: string; taken: string[]; unless?: string }[];
   noun: string;
   save: (values: Values) => void;
 }): ImportRow[] {
   const inFile = new Map(options.names.map(({ key }) => [key, new Map<string, number>()]));
-  const taken = options.names.map(({ key, taken: values }) => ({ key, values: new Set(values.map(sameName)) }));
+  const taken = options.names.map(({ key, taken: values, unless }) => ({ key, unless, values: new Set(values.map(sameName)) }));
   return rows.map(({ row, cells }) => {
-    for (const { key, values } of taken) {
+    for (const { key, values, unless } of taken) {
       const name = sameName(cells[key] ?? "");
-      if (!name) continue;
+      if (!name || (unless && cells[unless])) continue;
       const label = fields.find((field) => field.key === key)!.label;
       const first = inFile.get(key)!.get(name);
       if (values.has(name)) return { row, cells, result: "skip", notes: [`${label} is already in your ${options.noun}`] };
-      if (first) return { row, cells, result: "skip", notes: [`Same ${label === "SKU" ? label : label.toLowerCase()} as row ${first}`] };
+      if (first) return { row, cells, result: "skip", notes: [`Same ${label.replace(/[A-Z][a-z]+/g, (word) => word.toLowerCase())} as row ${first}`] };
     }
     for (const { key } of taken) if (cells[key]) inFile.get(key)!.set(sameName(cells[key]), row);
 
@@ -208,6 +248,45 @@ function importRecords(sqlite: Sqlite, fields: ImportField[], rows: FileRow[], r
       notes.push(...problemsOf(error, fields, cells, unread));
     }
     return { row, cells, result: notes.length ? "problem" : "add", notes };
+  });
+}
+
+/** Employees, with their departments (added when new), monthly pay and documents. */
+function importEmployees(businessId: string, userId: string, sqlite: Sqlite, fields: ImportField[], rows: FileRow[], read: Reader, noun: string) {
+  const employees = sqlite.prepare("SELECT code, name FROM employees").all() as { code: string | null; name: string }[];
+  const codes = employees.flatMap(({ code }) => code ?? []);
+  const usedCodes = new Set([...codes, ...rows.map(({ cells }) => cells.code ?? "")].map(sameName));
+  const departments = new Map((sqlite.prepare("SELECT id, name FROM departments").all() as { id: string; name: string }[]).map(({ id, name }) => [sameName(name), id]));
+  /** The next number, passing over the IDs further down the file. */
+  const nextCode = () => {
+    let code: string;
+    do code = allocateNumber(sqlite, "employee"); while (usedCodes.has(sameName(code)));
+    return code;
+  };
+  return importRecords(sqlite, fields, rows, read, {
+    defaults: {},
+    // Two people can have the same name; their Employee IDs tell them apart.
+    names: [{ key: "code", taken: codes }, { key: "name", taken: employees.map(({ name }) => name), unless: "code" }],
+    noun,
+    save: (values) => {
+      const text = (key: string) => (values[key] as string | undefined) ?? null;
+      const department = text("department");
+      const departmentId = department && (departments.get(sameName(department)) ?? createDepartment(businessId, userId, department));
+      try {
+        saveEmployee(businessId, userId, {
+          ...values,
+          code: text("code") ?? nextCode(),
+          departmentId,
+          payMethod: text("payMethod") ?? (values.iban || values.molPersonId ? "wps" : "cash"),
+          payItems: SALARY_COLUMNS.map(({ key, itemId }) => ({ itemId, amountMinor: Number(text(key) ?? 0) })),
+          documents: DOCUMENT_COLUMNS.map(({ type, number, expiryDate }) => ({ type, number: text(number), expiryDate: text(expiryDate) })),
+        } as EmployeeInput);
+      } catch (error) {
+        throw error instanceof ZodError ? new ZodError(error.issues.map((issue) => ({ ...issue, path: [employeeColumn(issue.path)] }))) : error;
+      }
+      // Only now: a row that fails takes its new department back with it.
+      if (department) departments.set(sameName(department), departmentId!);
+    },
   });
 }
 
@@ -307,13 +386,14 @@ export function importCsv(
   // An apostrophe before a value is Excel's mark for "text", not part of it.
   const rows: FileRow[] = file.rows.map(({ row, cells }) => ({ row, cells: Object.fromEntries(fields.map(({ key }) => [key, (cells[mapping[key]] ?? "").replace(/^'/, "").trim()])) }));
   const { sqlite } = getBusinessDb(businessId, userId);
-  const read = cellReader(businessId, userId, type, getBaseCurrency(sqlite).code);
+  const read = cellReader(businessId, userId, type, getBaseCurrency(sqlite));
   const column = (sql: string) => sqlite.prepare(sql).pluck().all() as string[];
 
   let result!: ImportResult;
   undoable(sqlite, () => {
     let done: { rows: ImportRow[]; note?: string };
     if (type === "opening_balances") done = importBalances(businessId, userId, sqlite, fields, rows, read, options.date!);
+    else if (type === "employees") done = { rows: importEmployees(businessId, userId, sqlite, fields, rows, read, noun) };
     else if (type === "inventory_items") {
       done = { rows: importRecords(sqlite, fields, rows, read, {
         defaults: newInventoryItemInput(businessId, userId),

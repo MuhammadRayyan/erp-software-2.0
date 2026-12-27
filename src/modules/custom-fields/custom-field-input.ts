@@ -29,6 +29,7 @@ const customFieldEntityTypes = [
   "goods_receipt_line",
   "receipt",
   "supplier_payment",
+  "employee",
 ] as const;
 const customFieldFieldTypes = ["text", "number", "date", "select", "checkbox"] as const;
 

@@ -138,12 +138,13 @@ test("a valid direct Server Action payload works for a creator and is denied for
 test("keyboard validation recovery and long mobile list stay usable", async ({ page }) => {
   const f = fixture(); await login(page);
   await page.goto(`/b/${f.businessId}/payroll/payslips/new`);
-  const period = page.getByLabel("Period Description");
-  await period.fill("Preserve this keyboard input");
+  await page.getByRole("checkbox", { name: "Notes", exact: true }).check();
+  const notes = page.getByRole("textbox", { name: "Notes", exact: true });
+  await notes.fill("Preserve this keyboard input");
   await page.getByRole("button", { name: "Save draft", exact: true }).focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("alert").filter({ hasText: "Please select an employee" })).toBeVisible();
-  await expect(period).toHaveValue("Preserve this keyboard input");
+  await expect(page.getByRole("alert").filter({ hasText: "Choose an employee" })).toBeVisible();
+  await expect(notes).toHaveValue("Preserve this keyboard input");
   // Focus stays in the form after the error ("Save draft" is the last control, so step back to Cancel).
   await page.keyboard.press("Shift+Tab");
   expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY");

@@ -231,3 +231,34 @@ test("Cash Flow & Liquidity Forecast Engine", async (t) => {
     assert.equal(on("2026-11-02"), 750000);
   });
 });
+
+test("salaries still to be paid count as money going out, by month and never more than the ledger owes", async () => {
+  const seed = await seedDemoData();
+  const userId = seed.admin.id;
+  const businessId = createBusiness({ name: "Forecast Salaries", country: "United Arab Emirates", currency: "AED", financialYearStartMonth: 1 }, userId).id;
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const { saveBankAccount } = await import("../../src/modules/banking/bank-account-service");
+  const { saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
+  const { savePayRun } = await import("../../src/modules/payroll/services/pay-run-service");
+  const { listUnpaidPayslips, saveSalaryPayment, voidSalaryPayment } = await import("../../src/modules/payroll/services/salary-payment-service");
+  const { saveManualJournal } = await import("../../src/modules/accounting/services/manual-journal-service");
+  const { getCashFlowForecast } = await import("../../src/modules/reports/cash-flow-forecast-service");
+  const bankAccountId = saveBankAccount(businessId, userId, { name: "Forecast bank", currencyCode: "AED" } as never);
+  const staff = ["One", "Two"].map((name) => saveEmployee(businessId, userId, { name: `Person ${name}`, payItems: [{ itemId: "item-basic-salary", amountMinor: 300_000 }] } as never));
+  // An old way of paying, from before payroll kept the account: the ledger owes 1,000 less than the payslips say.
+  const expense = (sqlite.prepare("SELECT id FROM accounts WHERE type = 'expense' LIMIT 1").get() as { id: string }).id;
+  saveManualJournal(businessId, userId, { date: "2026-09-30", lines: [{ accountId: "acct-payroll-payable-2200", debit: "1000" }, { accountId: expense, credit: "1000" }] } as never, "post");
+  for (const period of ["2026-09", "2026-10"]) savePayRun(businessId, userId, { period, date: `${period}-30`, post: true, rows: staff.map((employeeId) => ({ employeeId, extras: {}, advances: {} })) } as never);
+  const salaries = (asOfDate: string) => getCashFlowForecast(businessId, userId, { asOfDate, horizonDays: 30 }).outflows.map((item) => [item.supplierName, item.dueDate, item.baseCarryingMinor, item.isOverdue]);
+
+  assert.deepEqual(salaries("2026-10-31"), [["Salaries, September 2026", "2026-10-01", 500_000, true], ["Salaries, October 2026", "2026-11-01", 600_000, false]]);
+  assert.deepEqual(salaries("2026-10-15"), [["Salaries, September 2026", "2026-10-01", 500_000, true]], "October was not on the books yet");
+  const [first] = listUnpaidPayslips(businessId, userId).filter((payslip) => payslip.period === "2026-10");
+  const [paid] = saveSalaryPayment(businessId, userId, { date: "2026-10-31", bankAccountId, lines: [{ payslipId: first.id, amountMinor: 250_000 }] }, "post");
+  const forecast = getCashFlowForecast(businessId, userId, { asOfDate: "2026-10-31", horizonDays: 30 });
+  assert.equal(forecast.outflows.at(-1)!.baseCarryingMinor, 350_000);
+  assert.equal(forecast.summary.totalOutflowsMinor, 850_000);
+  assert.equal(forecast.dailyLedger[1].outflowsMinor, 350_000, "on the day the wages are due");
+  voidSalaryPayment(businessId, userId, paid);
+  assert.equal(getCashFlowForecast(businessId, userId, { asOfDate: "2036-01-01" }).summary.totalOutflowsMinor, 1_100_000, "all of it is owed again");
+});

@@ -1,3 +1,4 @@
+import { afterOldEntryVoided, payrollAccountHint } from "@/modules/payroll/services/payroll-control-accounts";
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
@@ -68,6 +69,7 @@ const CONTROL_ACCOUNT_HINTS = {
   bank: "Use a bank transaction or a transfer.",
   inventory: "Use a stock adjustment.",
   gratuity: "Use the gratuity page in Payroll.",
+  payroll: "Payroll keeps it: use Salary payments or Advances under HR & payroll.",
 };
 
 type JournalAccount = { id: string; name: string; type: string; is_active: number; control: keyof typeof CONTROL_ACCOUNT_HINTS | "vat" | null };
@@ -86,7 +88,7 @@ function journalAccounts(sqlite: Sqlite) {
       END AS control
     FROM accounts a LEFT JOIN business_accounting_settings s ON s.id = 'default'
   `).all(GRATUITY_PROVISION_ACCOUNT_ID) as JournalAccount[];
-  return new Map(rows.map((row) => [row.id, row]));
+  return new Map(rows.map((row) => [row.id, row.control === null && payrollAccountHint(sqlite, row.id) ? { ...row, control: "payroll" as const } : row]));
 }
 
 /** Refuses accounts an entry (all its lines) cannot post to: missing, inactive, kept by another part of the app, or VAT with anything but assets and liabilities. */
@@ -336,6 +338,7 @@ export function voidManualJournal(businessId: string, userId: string, journalId:
       reversalSourceType: "manual_journal_void", reversalSourceId: journalId,
       date: getBusinessTodayIso(), description: `Reverse journal entry ${journal.journal_number}`,
     });
+    afterOldEntryVoided(sqlite, { sourceType: "manual_journal_void", sourceId: journalId });
     sqlite.prepare("UPDATE manual_journals SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?").run(now, now, journalId);
     recordActivity(businessId, {
       userId, action: "voided", entityType: "manual_journal", entityId: journalId, entityNumber: journal.journal_number,

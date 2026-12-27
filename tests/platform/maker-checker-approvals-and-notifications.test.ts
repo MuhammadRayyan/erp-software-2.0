@@ -306,6 +306,7 @@ test("spend threshold rules enforce approval above threshold even for direct-pos
     invalidPostedPayslips: 0,
     invalidPayslipTotals: 0,
     missingDocumentJournals: 0,
+    invalidSalaryPayments: 0,
   });
 });
 
@@ -518,6 +519,7 @@ test("pending_approval edit/post guards, duplicate-approval protection, purchase
     invalidPostedPayslips: 0,
     invalidPayslipTotals: 0,
     missingDocumentJournals: 0,
+    invalidSalaryPayments: 0,
   });
 });
 

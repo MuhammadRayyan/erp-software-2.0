@@ -345,6 +345,16 @@ export const accountingSettings = sqliteTable("business_accounting_settings", {
   payslipPrefix: text("payslip_prefix").notNull().default("PS-"),
   payslipNextNumber: integer("payslip_next_number").notNull().default(1),
   payslipPadding: integer("payslip_padding").notNull().default(4),
+  /** Employee IDs, given to a new employee whose ID is left empty. */
+  employeePrefix: text("employee_prefix").notNull().default("EMP-"),
+  employeeNextNumber: integer("employee_next_number").notNull().default(1),
+  employeePadding: integer("employee_padding").notNull().default(4),
+  employeeAdvancePrefix: text("employee_advance_prefix").notNull().default("ADV-"),
+  employeeAdvanceNextNumber: integer("employee_advance_next_number").notNull().default(1),
+  employeeAdvancePadding: integer("employee_advance_padding").notNull().default(4),
+  salaryPaymentPrefix: text("salary_payment_prefix").notNull().default("SAL-"),
+  salaryPaymentNextNumber: integer("salary_payment_next_number").notNull().default(1),
+  salaryPaymentPadding: integer("salary_payment_padding").notNull().default(4),
   pdcReceivableAccountId: text("pdc_receivable_account_id").references(() => accounts.id),
   pdcPayableAccountId: text("pdc_payable_account_id").references(() => accounts.id),
   pdcPrefix: text("pdc_prefix").notNull().default("PDC-"),
@@ -1026,6 +1036,7 @@ export const documentAttachments = sqliteTable(
         "sales_quote", "sales_order", "sales_proforma", "sales_invoice", "sales_credit_note", "receipt",
         "purchase_quote", "purchase_order", "purchase_proforma", "purchase_invoice", "debit_note", "supplier_payment",
         "delivery_note", "goods_receipt", "manual_journal", "bank_transaction", "bank_transfer",
+        "employee", "payslip", "employee_advance", "salary_payment",
       ],
     }).notNull(),
     documentId: text("document_id").notNull(),
@@ -2883,32 +2894,46 @@ export const activityLogSettings = sqliteTable("activity_log_settings", {
   updatedAt: text("updated_at").notNull(),
 });
 
+export const departments = sqliteTable("departments", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull().unique(),
+  isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});
+
 export const employees = sqliteTable(
   "employees",
   {
     id: text("id").primaryKey(),
+    /** The Employee ID people see; unique, checked when saved. */
     code: text("code"),
     name: text("name").notNull(),
     email: text("email"),
     phone: text("phone"),
     address: text("address"),
     designation: text("designation"),
-    department: text("department"),
+    departmentId: text("department_id").references(() => departments.id),
+    nationality: text("nationality"),
     joiningDate: text("joining_date"),
-    basicSalaryMinor: integer("basic_salary_minor"),
-    housingAllowanceMinor: integer("housing_allowance_minor"),
-    transportAllowanceMinor: integer("transport_allowance_minor"),
-    otherAllowancesMinor: integer("other_allowances_minor"),
+    leavingDate: text("leaving_date"),
+    /** How the salary reaches the employee; "wps" ones go in the WPS file. */
+    payMethod: text("pay_method", { enum: ["wps", "bank", "cash"] }).notNull().default("wps"),
     molPersonId: text("mol_person_id"),
     bankRoutingCode: text("bank_routing_code"),
     iban: text("iban"),
-    wpsEnabled: integer("wps_enabled", { mode: "boolean" }).notNull().default(true),
+    /** Off for UAE and GCC nationals (pension law instead) and staff in a savings scheme. */
+    gratuityEligible: integer("gratuity_eligible", { mode: "boolean" }).notNull().default(true),
+    notes: text("notes"),
     isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },
   (table) => [
     index("employee_name_idx").on(table.name),
+    index("employee_department_idx").on(table.departmentId),
+    index("employee_code_idx").on(table.code),
+    check("employee_pay_method", sql`${table.payMethod} IN ('wps', 'bank', 'cash')`),
   ],
 );
 
@@ -2921,7 +2946,8 @@ export const payslips = sqliteTable(
       .notNull()
       .references(() => employees.id),
     date: text("date").notNull(),
-    periodDescription: text("period_description"),
+    /** The month the salary is for: "2026-12". */
+    period: text("period").notNull().default(""),
     grossAmountMinor: integer("gross_amount_minor").notNull(),
     deductionsMinor: integer("deductions_minor").notNull().default(0),
     netAmountMinor: integer("net_amount_minor").notNull(),
@@ -2929,6 +2955,8 @@ export const payslips = sqliteTable(
       .notNull()
       .default("posted"),
     notes: text("notes"),
+    /** What entries from before salary payments existed here had paid of it; 0 for every newer payslip. */
+    settledMinor: integer("settled_minor").notNull().default(0),
     journalEntryId: text("journal_entry_id").references(() => journalEntries.id),
     createdBy: text("created_by").notNull(),
     createdAt: text("created_at").notNull(),
@@ -2939,6 +2967,7 @@ export const payslips = sqliteTable(
     unique("payslip_number_idx").on(table.payslipNumber),
     index("payslip_employee_idx").on(table.employeeId),
     index("payslip_date_idx").on(table.date),
+    index("payslip_period_idx").on(table.period, table.documentStatus),
     index("payslip_journal_entry_idx").on(table.journalEntryId),
   ],
 );
@@ -2953,6 +2982,10 @@ export const payslipItems = sqliteTable(
       .notNull()
       .references(() => accounts.id),
     description: text("description"),
+    /** What the app itself uses the item for (PAYSLIP_ITEM_KINDS); null: an ordinary item. */
+    kind: text("kind"),
+    /** Changes from month to month: a column of its own in the pay run, variable pay in the WPS file. */
+    isVariable: integer("is_variable", { mode: "boolean" }).notNull().default(false),
     isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
     position: integer("position").notNull().default(0),
     createdAt: text("created_at").notNull(),
@@ -2961,6 +2994,38 @@ export const payslipItems = sqliteTable(
   (table) => [
     index("payslip_items_type_idx").on(table.type, table.isActive),
   ],
+);
+
+/** What an employee is paid (or has deducted) every month. */
+export const employeePayItems = sqliteTable(
+  "employee_pay_items",
+  {
+    id: text("id").primaryKey(),
+    employeeId: text("employee_id").notNull().references(() => employees.id, { onDelete: "cascade" }),
+    itemId: text("item_id").notNull().references(() => payslipItems.id),
+    amountMinor: integer("amount_minor").notNull(),
+    position: integer("position").notNull().default(0),
+  },
+  (table) => [
+    uniqueIndex("employee_pay_item_unique_idx").on(table.employeeId, table.itemId),
+    index("employee_pay_item_item_idx").on(table.itemId),
+    check("employee_pay_item_amount", sql`${table.amountMinor} >= 0`),
+  ],
+);
+
+/** Emirates ID, passport, visa, labour card…: the number and when it expires. */
+export const employeeDocuments = sqliteTable(
+  "employee_documents",
+  {
+    id: text("id").primaryKey(),
+    employeeId: text("employee_id").notNull().references(() => employees.id, { onDelete: "cascade" }),
+    /** EMPLOYEE_DOCUMENT_TYPES in payroll-input.ts. */
+    type: text("type").notNull(),
+    number: text("number"),
+    expiryDate: text("expiry_date"),
+    position: integer("position").notNull().default(0),
+  },
+  (table) => [index("employee_document_employee_idx").on(table.employeeId, table.expiryDate)],
 );
 
 export const payslipLines = sqliteTable(
@@ -2978,10 +3043,116 @@ export const payslipLines = sqliteTable(
       .references(() => accounts.id),
     amountMinor: integer("amount_minor").notNull(),
     position: integer("position").notNull().default(0),
+    /** Days of an unpaid leave line, in millionths. */
+    quantityMicros: integer("quantity_micros"),
+    /** The advance this deduction takes back. */
+    advanceId: text("advance_id").references((): AnySQLiteColumn => employeeAdvances.id),
   },
   (table) => [
     index("payslip_lines_payslip_idx").on(table.payslipId),
     index("payslip_lines_account_idx").on(table.accountId),
+    index("payslip_lines_advance_idx").on(table.advanceId).where(sql`advance_id IS NOT NULL`),
+  ],
+);
+
+/** Money given to an employee ahead of the salary, taken back from payslips (payslip_lines.advance_id) or repaid. */
+export const employeeAdvances = sqliteTable(
+  "employee_advances",
+  {
+    id: text("id").primaryKey(),
+    advanceNumber: text("advance_number").notNull().unique(),
+    employeeId: text("employee_id").notNull().references(() => employees.id),
+    date: text("date").notNull(),
+    amountMinor: integer("amount_minor").notNull(),
+    /** Taken from each month's salary; null: all of it from the next one. */
+    monthlyDeductionMinor: integer("monthly_deduction_minor"),
+    /** The first month it is deducted from: "2027-01". */
+    deductFrom: text("deduct_from").notNull(),
+    /** Paid from; null: given before the books started (an opening balance). */
+    bankAccountId: text("bank_account_id").references(() => bankAccounts.id),
+    /** The asset account it is owed on, kept so its deductions always clear the same one. */
+    accountId: text("account_id").notNull().references(() => accounts.id),
+    reference: text("reference"),
+    notes: text("notes"),
+    documentStatus: text("document_status", { enum: ["draft", "posted", "void"] }).notNull().default("draft"),
+    createdBy: text("created_by").notNull(),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+    postedAt: text("posted_at"),
+    voidedAt: text("voided_at"),
+  },
+  (table) => [
+    index("employee_advance_employee_idx").on(table.employeeId, table.documentStatus),
+    index("employee_advance_status_date_idx").on(table.documentStatus, table.date),
+    index("employee_advance_bank_idx").on(table.bankAccountId),
+    check("employee_advance_amount", sql`${table.amountMinor} > 0`),
+    check("employee_advance_monthly_deduction", sql`${table.monthlyDeductionMinor} IS NULL OR ${table.monthlyDeductionMinor} > 0`),
+    check("employee_advance_status", sql`${table.documentStatus} IN ('draft', 'posted', 'void')`),
+  ],
+);
+
+/** An advance (or part of it) the employee paid back in money instead of through a payslip. */
+export const employeeAdvanceRepayments = sqliteTable(
+  "employee_advance_repayments",
+  {
+    id: text("id").primaryKey(),
+    advanceId: text("advance_id").notNull().references(() => employeeAdvances.id),
+    date: text("date").notNull(),
+    amountMinor: integer("amount_minor").notNull(),
+    bankAccountId: text("bank_account_id").notNull().references(() => bankAccounts.id),
+    reference: text("reference"),
+    documentStatus: text("document_status", { enum: ["posted", "void"] }).notNull().default("posted"),
+    createdBy: text("created_by").notNull(),
+    createdAt: text("created_at").notNull(),
+    voidedAt: text("voided_at"),
+  },
+  (table) => [
+    index("employee_advance_repayment_advance_idx").on(table.advanceId),
+    index("employee_advance_repayment_bank_idx").on(table.bankAccountId),
+    check("employee_advance_repayment_amount", sql`${table.amountMinor} > 0`),
+    check("employee_advance_repayment_status", sql`${table.documentStatus} IN ('posted', 'void')`),
+  ],
+);
+
+/** One payment out of a bank or cash account for one or many payslips. */
+export const salaryPayments = sqliteTable(
+  "salary_payments",
+  {
+    id: text("id").primaryKey(),
+    paymentNumber: text("payment_number").notNull().unique(),
+    date: text("date").notNull(),
+    bankAccountId: text("bank_account_id").notNull().references(() => bankAccounts.id),
+    totalMinor: integer("total_minor").notNull(),
+    reference: text("reference"),
+    notes: text("notes"),
+    documentStatus: text("document_status", { enum: ["draft", "posted", "void"] }).notNull().default("draft"),
+    createdBy: text("created_by").notNull(),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+    postedAt: text("posted_at"),
+    voidedAt: text("voided_at"),
+  },
+  (table) => [
+    index("salary_payment_status_date_idx").on(table.documentStatus, table.date),
+    index("salary_payment_bank_idx").on(table.bankAccountId),
+    check("salary_payment_total", sql`${table.totalMinor} > 0`),
+    check("salary_payment_status", sql`${table.documentStatus} IN ('draft', 'posted', 'void')`),
+  ],
+);
+
+export const salaryPaymentLines = sqliteTable(
+  "salary_payment_lines",
+  {
+    id: text("id").primaryKey(),
+    paymentId: text("payment_id").notNull().references(() => salaryPayments.id, { onDelete: "cascade" }),
+    payslipId: text("payslip_id").notNull().references(() => payslips.id),
+    amountMinor: integer("amount_minor").notNull(),
+    position: integer("position").notNull().default(0),
+  },
+  (table) => [
+    uniqueIndex("salary_payment_line_unique_idx").on(table.paymentId, table.payslipId),
+    index("salary_payment_line_payslip_idx").on(table.payslipId),
+    check("salary_payment_line_amount", sql`${table.amountMinor} > 0`),
   ],
 );
 

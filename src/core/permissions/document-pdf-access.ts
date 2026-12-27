@@ -20,6 +20,7 @@ const documentModules = {
   "supplier-payment": "purchases",
   "payment": "purchases",
   "payslip": "payroll",
+  "employee-advance": "payroll",
   "customer-statement": "sales",
   "supplier-statement": "purchases",
 } as const satisfies Record<string, PermissionScope>;

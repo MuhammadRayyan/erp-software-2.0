@@ -14,7 +14,7 @@ import { bankTransferInputSchema } from "./bank-transfer-input";
 import { createBankTransfer, voidBankTransfer } from "./bank-transfer-service";
 import { csvMappingSchema } from "./csv-import";
 import { confirmStatementMatch, confirmStatementMatches, ignoreStatementLine, resetStatementLine } from "./matching-service";
-import type { MatchSourceRef, MatchSourceType } from "./matching-types";
+import { MATCH_SOURCE_TYPES, type MatchSourceRef, type MatchSourceType } from "./matching-types";
 import { completeReconciliation, startReconciliation } from "./reconciliation-service";
 import { reconciliationInputSchema } from "./reconciliation-input";
 import { importBankStatement } from "./statement-service";
@@ -129,7 +129,7 @@ export async function matchStatementLineAction(
 }
 
 const matchSourcesSchema = z.array(z.object({
-  sourceType: z.enum(["receipt", "supplier_payment", "bank_transaction", "bank_transfer"]),
+  sourceType: z.enum(MATCH_SOURCE_TYPES),
   sourceId: z.string().min(1),
 })).min(1).max(100);
 

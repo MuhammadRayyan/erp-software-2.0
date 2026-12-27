@@ -14,6 +14,7 @@ const ACCESS = {
   customers: { module: "sales", action: "create" },
   suppliers: { module: "purchases", action: "create" },
   inventory_items: { module: "inventory", action: "create" },
+  employees: { module: "payroll", action: "create" },
   opening_balances: { module: "settings", action: "edit" },
 } as const satisfies Record<ImportType, object>;
 

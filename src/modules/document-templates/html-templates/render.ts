@@ -21,14 +21,28 @@ export async function renderHtmlTemplate(
   return printHtml(embedPdfFonts(composeHtmlTemplate(htmlTemplate, data, settings)), { margins: pageMargins(settings) });
 }
 
+type HtmlRecord = { status?: string; trial?: boolean; customerAddress?: string; notes?: string; partyDetails?: { label: string; value: string }[]; consent?: { text: string; signer: string } };
+
+/**
+ * Who the employee is, and what they sign for an advance, in the places every
+ * custom design has (the address, the notes), unless the design prints them itself.
+ */
+function payrollText(htmlTemplate: string, { customerAddress, notes, partyDetails, consent }: HtmlRecord): HtmlRecord {
+  const prints = (name: string) => new RegExp(`\\{\\{[^}]*\\b${name}\\b`).test(htmlTemplate);
+  return {
+    ...(partyDetails?.length && !customerAddress && !prints("partyDetails") ? { customerAddress: partyDetails.map(({ label, value }) => `${label}: ${value}`).join(", ") } : {}),
+    ...(consent && !prints("consent") ? { notes: [notes, consent.text, `${consent.signer}: ____________________  Date: ____________`].filter(Boolean).join("\n\n") } : {}),
+  };
+}
+
 /**
  * The page a custom HTML design prints: the template filled in, plus the
  * TRIAL watermark for a trial account (which the template cannot leave out).
  */
 export function composeHtmlTemplate(htmlTemplate: string, data: unknown, settings: unknown): string {
   const template = Handlebars.compile(htmlTemplate);
-  const record = typeof data === "object" && data !== null ? (data as { status?: string; trial?: boolean }) : {};
-  const html = template({ ...record, settings });
+  const record: HtmlRecord = typeof data === "object" && data !== null ? data : {};
+  const html = template({ ...record, ...payrollText(htmlTemplate, record), settings });
   return record.trial ? withWatermarkHtml(html, documentWatermark(record.status, undefined, true)) : html;
 }
 

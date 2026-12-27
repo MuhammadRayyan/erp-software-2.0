@@ -298,7 +298,7 @@ function cashFlowForecast({ businessId, userId, currency, query, day }: Context)
         })),
       },
       ...(inflows.length ? [documents("Money in", "Customer", inflows.map((item) => ({ name: item.customerName, number: item.documentNumber, dueDate: item.dueDate, minor: item.baseCarryingMinor, isOverdue: item.isOverdue })))] : []),
-      ...(outflows.length ? [documents("Money out", "Supplier", outflows.map((item) => ({ name: item.supplierName, number: item.supplierInvoiceNumber || item.documentNumber, dueDate: item.dueDate, minor: item.baseCarryingMinor, isOverdue: item.isOverdue })))] : []),
+      ...(outflows.length ? [documents("Money out", "Paid to", outflows.map((item) => ({ name: item.supplierName, number: item.supplierInvoiceNumber || item.documentNumber, dueDate: item.dueDate, minor: item.baseCarryingMinor, isOverdue: item.isOverdue })))] : []),
     ],
   };
 }
@@ -462,7 +462,7 @@ function outstandingItems(title: string, party: string, done: string, rows: Item
   };
 }
 
-const BANK_SOURCES: Record<string, string> = { receipt: "Receipts", supplier_payment: "Payments", bank_transaction: "Bank transactions", bank_transfer: "Transfers" };
+const BANK_SOURCES: Record<string, string> = { receipt: "Receipts", supplier_payment: "Payments", salary_payment: "Salary payments", employee_advance: "Employee advances", employee_advance_repayment: "Advance repayments", bank_transaction: "Bank transactions", bank_transfer: "Transfers" };
 
 /** Bank movements by account, oldest first, each account in its own currency. */
 function bankTransactions(context: Context): ReportPrint {

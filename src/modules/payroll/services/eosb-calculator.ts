@@ -114,7 +114,7 @@ export function calculateUaeEosb(input: EosbCalculationInput): EosbCalculationRe
     uncappedGratuityMinor = addMinor([gratuityTier1Minor, gratuityTier2Minor]);
   }
 
-  // Statutory maximum cap: 24 months basic salary (Article 51 clause 5)
+  // Statutory maximum cap: 24 months basic salary (Article 51 clause 6)
   const maxCapMinor = roundMinorRatio(BigInt(basicSalaryMinor) * 24n, 1n);
   const isCapped = uncappedGratuityMinor > maxCapMinor;
   const gratuityMinor = isCapped ? maxCapMinor : uncappedGratuityMinor;

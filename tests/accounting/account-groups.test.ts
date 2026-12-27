@@ -28,7 +28,8 @@ const { savePurchaseInvoice } = await import("../../src/modules/purchase-invoice
 const { saveBankAccount } = await import("../../src/modules/banking/bank-account-service");
 const { saveOpeningBalances } = await import("../../src/modules/accounting/services/opening-balances-service");
 const { getOpeningBalances } = await import("../../src/modules/accounting/services/opening-balances-service");
-const { saveEmployee, savePayslip } = await import("../../src/modules/payroll/services/payroll-service");
+const { saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
+const { savePayslip } = await import("../../src/modules/payroll/services/payslip-service");
 
 const seeded = await seedDemoData();
 const owner = seeded.admin.id;
@@ -300,7 +301,7 @@ test("accounts made on first use land in their group, last", () => {
   sqlite.prepare("DELETE FROM accounts WHERE id = 'acct-payroll-payable-2200'").run();
   const employeeId = saveEmployee(businessId, owner, { name: "Groups Employee", isActive: true } as never);
   savePayslip(businessId, owner, {
-    employeeId, date: "2026-03-31", periodDescription: "March 2026", autoPost: true,
+    employeeId, date: "2026-03-31", period: "2026-03", autoPost: true,
     lines: [{ itemId: "item-basic-salary", type: "earnings", description: "Basic Salary", accountId: "acct-salaries-expense-6100", amountMinor: 100_000 }],
   } as never);
   const payable = account("acct-payroll-payable-2200");

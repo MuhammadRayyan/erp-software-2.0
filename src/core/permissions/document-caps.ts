@@ -30,6 +30,9 @@ export const CAPPED_DOCUMENT_TABLES = {
   sales_proformas: "pro forma invoices",
   purchase_proformas: "supplier pro formas",
   manual_journals: "journal entries",
+  payslips: "payslips",
+  employee_advances: "employee advances",
+  salary_payments: "salary payments",
 } as const;
 
 export type CappedDocumentTable = keyof typeof CAPPED_DOCUMENT_TABLES;

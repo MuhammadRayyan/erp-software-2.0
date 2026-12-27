@@ -5,19 +5,12 @@ import { getBusinessDb } from "../../src/core/db/business";
 import { getSystemDb } from "../../src/core/db/system";
 import { users } from "../../src/core/db/system-schema";
 import { createBusiness } from "../../src/core/businesses/business-service";
-import {
-  saveEmployee,
-  getEmployee,
-  listEmployees,
-  toggleEmployeeActive,
-  savePayslipItem,
-  listPayslipItems,
-  savePayslip,
-  getPayslipWithLines,
-  postPayslipToLedger,
-  voidPayslip,
-  generateBatchPayslips,
-} from "../../src/modules/payroll/services/payroll-service";
+import { createDepartment } from "../../src/modules/payroll/services/department-service";
+import { getEmployee, listEmployeesPaginated, saveEmployee, setEmployeesActive } from "../../src/modules/payroll/services/employee-service";
+import { listPayslipItems, savePayslipItem } from "../../src/modules/payroll/services/payslip-item-service";
+import { getPayslipWithLines, postPayslipToLedger, savePayslip, voidPayslip } from "../../src/modules/payroll/services/payslip-service";
+import { getAdvance, saveAdvance } from "../../src/modules/payroll/services/advance-service";
+import { getPayRun, savePayRun } from "../../src/modules/payroll/services/pay-run-service";
 import { calculateUaeEosb } from "../../src/modules/payroll/services/eosb-calculator";
 import { allocateNumber } from "../../src/modules/accounting/services/numbering-service";
 import { buildDocumentTemplateData } from "../../src/modules/document-templates/document-data-extractor";
@@ -50,26 +43,28 @@ test("UAE HR & Payroll Module Test Suite (Manager.io-Inspired)", async (t) => {
   const context = getBusinessDb(testBusinessId, testUserId);
 
   // -------------------------------------------------------------
-  // TEST 1: Migration 34 Schema & Seed Verification
+  // TEST 1: Payroll Schema & Seed Verification
   // -------------------------------------------------------------
-  await t.test("1. Migration 34 Schema, Tables & Seeded Master Data", () => {
+  await t.test("1. Payroll Schema, Tables & Seeded Master Data", () => {
     // Check employees table schema
     const empCols = (context.sqlite.prepare("PRAGMA table_info(employees)").all() as { name: string }[]).map((c) => c.name);
     assert.ok(empCols.includes("joining_date"), "employees table must have joining_date");
-    assert.ok(empCols.includes("department"), "employees table must have department");
-    assert.ok(empCols.includes("basic_salary_minor"), "employees table must have basic_salary_minor");
-    assert.ok(empCols.includes("housing_allowance_minor"), "employees table must have housing_allowance_minor");
-    assert.ok(empCols.includes("transport_allowance_minor"), "employees table must have transport_allowance_minor");
-    assert.ok(empCols.includes("other_allowances_minor"), "employees table must have other_allowances_minor");
+    assert.ok(empCols.includes("department_id"), "employees table must have department_id");
+    assert.ok(empCols.includes("pay_method"), "employees table must have pay_method");
+    for (const gone of ["department", "basic_salary_minor", "housing_allowance_minor", "transport_allowance_minor", "other_allowances_minor", "wps_enabled"]) {
+      assert.ok(!empCols.includes(gone), `employees.${gone} was replaced`);
+    }
 
     // Check payslips table schema
     const payslipCols = (context.sqlite.prepare("PRAGMA table_info(payslips)").all() as { name: string }[]).map((c) => c.name);
     assert.ok(payslipCols.includes("journal_entry_id"), "payslips table must have journal_entry_id");
+    assert.ok(payslipCols.includes("period") && !payslipCols.includes("period_description"), "payslips are for a month, not a wording");
 
     // Check tables exist
     const tables = (context.sqlite.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as { name: string }[]).map((t) => t.name);
-    assert.ok(tables.includes("payslip_items"), "payslip_items table must exist");
-    assert.ok(tables.includes("payslip_lines"), "payslip_lines table must exist");
+    for (const table of ["payslip_items", "payslip_lines", "departments", "employee_pay_items", "employee_advances", "salary_payments"]) {
+      assert.ok(tables.includes(table), `${table} table must exist`);
+    }
 
     // Check seeded GL accounts
     const salariesExpense = context.sqlite.prepare("SELECT * FROM accounts WHERE id = 'acct-salaries-expense-6100'").get() as any;
@@ -94,6 +89,8 @@ test("UAE HR & Payroll Module Test Suite (Manager.io-Inspired)", async (t) => {
     assert.ok(basicItem, "Basic Salary item must be present");
     assert.equal(basicItem.type, "earnings");
     assert.equal(basicItem.accountId, "acct-salaries-expense-6100");
+    assert.equal(basicItem.kind, "basic");
+    assert.equal(seededItems.find((i) => i.id === "item-advance-deduction")?.kind, "advance");
   });
 
   // -------------------------------------------------------------
@@ -118,12 +115,14 @@ test("UAE HR & Payroll Module Test Suite (Manager.io-Inspired)", async (t) => {
       name: "Tariq Mansoor",
       code: "EMP-101",
       designation: "Senior Estimator",
-      department: "Engineering",
+      departmentId: createDepartment(testBusinessId, testUserId, "Engineering"),
       joiningDate: "2021-06-01",
-      basicSalaryMinor: 1200000, // 12,000 AED
-      housingAllowanceMinor: 400000, // 4,000 AED
-      transportAllowanceMinor: 150000, // 1,500 AED
-      otherAllowancesMinor: 50000, // 500 AED
+      payItems: [
+        { itemId: "item-basic-salary", amountMinor: 1200000 }, // 12,000 AED
+        { itemId: "item-housing-allowance", amountMinor: 400000 }, // 4,000 AED
+        { itemId: "item-transport-allowance", amountMinor: 150000 }, // 1,500 AED
+        { itemId: "item-other-allowance", amountMinor: 50000 }, // 500 AED
+      ],
       email: "tariq@apex.ae",
       phone: "+971501112233",
       isActive: true,
@@ -133,34 +132,49 @@ test("UAE HR & Payroll Module Test Suite (Manager.io-Inspired)", async (t) => {
     const emp1 = getEmployee(testBusinessId, testUserId, emp1Id);
     assert.ok(emp1);
     assert.equal(emp1.name, "Tariq Mansoor");
+    assert.equal(emp1.departmentName, "Engineering");
+    assert.equal(emp1.payMethod, "wps");
     assert.equal(emp1.basicSalaryMinor, 1200000);
-    assert.equal(emp1.housingAllowanceMinor, 400000);
-    assert.equal(emp1.transportAllowanceMinor, 150000);
-    assert.equal(emp1.otherAllowancesMinor, 50000);
+    assert.equal(emp1.monthlySalaryMinor, 1800000);
+    assert.deepEqual(emp1.payItems.map((item) => [item.itemId, item.amountMinor]), [
+      ["item-basic-salary", 1200000],
+      ["item-housing-allowance", 400000],
+      ["item-transport-allowance", 150000],
+      ["item-other-allowance", 50000],
+    ]);
     assert.equal(emp1.isActive, true);
 
     emp2Id = saveEmployee(testBusinessId, testUserId, {
       name: "Fatima Al Hashimi",
       code: "EMP-102",
       designation: "Finance Specialist",
-      department: "Accounts",
+      departmentId: createDepartment(testBusinessId, testUserId, "Accounts"),
       joiningDate: "2022-01-15",
-      basicSalaryMinor: 1500000, // 15,000 AED
-      housingAllowanceMinor: 500000, // 5,000 AED
+      payMethod: "bank",
+      payItems: [
+        { itemId: "item-basic-salary", amountMinor: 1500000 }, // 15,000 AED
+        { itemId: "item-housing-allowance", amountMinor: 500000 }, // 5,000 AED
+      ],
       isActive: true,
     });
     assert.ok(emp2Id);
 
     // List employees
-    const list = listEmployees(testBusinessId, testUserId);
-    assert.ok(list.length >= 2);
+    const list = listEmployeesPaginated(testBusinessId, testUserId);
+    assert.deepEqual(list.rows.map((row) => [row.name, row.department, row.monthlySalaryMinor]), [
+      ["Fatima Al Hashimi", "Accounts", 2000000],
+      ["Tariq Mansoor", "Engineering", 1800000],
+    ]);
+    assert.deepEqual([list.summary.unfilteredTotal, list.summary.activeCount, list.summary.monthlySalaryMinor], [2, 2, 3800000]);
 
     // Toggle active status
-    toggleEmployeeActive(testBusinessId, testUserId, emp2Id, false);
+    setEmployeesActive(testBusinessId, testUserId, [emp2Id], false);
     const updatedEmp2 = getEmployee(testBusinessId, testUserId, emp2Id);
     assert.equal(updatedEmp2?.isActive, false);
+    assert.equal(updatedEmp2?.monthlySalaryMinor, 2000000, "deactivating keeps the salary");
+    assert.ok(!getPayRun(testBusinessId, testUserId, "2026-10").rows.some((row) => row.employeeId === emp2Id), "an inactive employee is not in the pay run");
 
-    toggleEmployeeActive(testBusinessId, testUserId, emp2Id, true);
+    setEmployeesActive(testBusinessId, testUserId, [emp2Id], true);
     assert.equal(getEmployee(testBusinessId, testUserId, emp2Id)?.isActive, true);
   });
 
@@ -187,6 +201,7 @@ test("UAE HR & Payroll Module Test Suite (Manager.io-Inspired)", async (t) => {
   // TEST 5: Payslip Calculations & Balanced GL Posting
   // -------------------------------------------------------------
   let payslipId: string;
+  let advanceId: string;
 
   await t.test("5. Payslip Creation, Line Calculations & Balanced GL Posting", () => {
     // Tariq's payslip:
@@ -200,10 +215,17 @@ test("UAE HR & Payroll Module Test Suite (Manager.io-Inspired)", async (t) => {
     //   Unpaid leave: 500 AED (50,000 minor) -> 6100 Salaries Expense
     //   Total deductions = 2,500 AED (250,000 minor)
     // Net Pay = 17,000 - 2,500 = 14,500 AED (1,450,000 minor)
+    advanceId = saveAdvance(testBusinessId, testUserId, {
+      employeeId: emp1Id,
+      date: "2026-10-05",
+      amountMinor: 600000, // 6,000 AED, taken back in three months
+      monthlyDeductionMinor: 200000,
+      deductFrom: "2026-10",
+    }, "post");
     payslipId = savePayslip(testBusinessId, testUserId, {
       employeeId: emp1Id,
       date: "2026-10-31",
-      periodDescription: "October 2026",
+      period: "2026-10",
       notes: "Regular monthly payroll with overtime and advance recovery",
       lines: [
         {
@@ -233,6 +255,7 @@ test("UAE HR & Payroll Module Test Suite (Manager.io-Inspired)", async (t) => {
           description: "Advance Recovery installment 1/3",
           accountId: "acct-employee-advances-1220",
           amountMinor: 200000,
+          advanceId,
         },
         {
           itemId: "item-unpaid-leave",
@@ -254,6 +277,7 @@ test("UAE HR & Payroll Module Test Suite (Manager.io-Inspired)", async (t) => {
     assert.equal(record.payslip.netAmountMinor, 1450000);
     assert.equal(record.payslip.documentStatus, "draft");
     assert.equal(record.lines.length, 5);
+    assert.equal(getAdvance(testBusinessId, testUserId, advanceId)!.advance.balanceMinor, 600000, "a draft takes nothing back yet");
 
     // Now post to General Ledger
     postPayslipToLedger(testBusinessId, testUserId, payslipId);
@@ -262,7 +286,8 @@ test("UAE HR & Payroll Module Test Suite (Manager.io-Inspired)", async (t) => {
     assert.ok(postedRecord);
     assert.equal(postedRecord.payslip.documentStatus, "posted");
     assert.ok(postedRecord.payslip.journalEntryId, "Journal entry ID must be populated");
-    assert.ok(postedRecord.journal, "Journal details must be linked");
+    const journal = context.sqlite.prepare("SELECT source_type, source_id, date, status FROM journal_entries WHERE id = ?").get(postedRecord.payslip.journalEntryId);
+    assert.deepEqual(journal, { source_type: "payslip", source_id: payslipId, date: "2026-10-31", status: "posted" }, "Journal details must be linked");
 
     // Inspect the General Ledger journal lines
     const jLines = context.sqlite.prepare(`
@@ -293,6 +318,7 @@ test("UAE HR & Payroll Module Test Suite (Manager.io-Inspired)", async (t) => {
     const advanceCredit = jLines.find((l) => l.account_id === "acct-employee-advances-1220");
     assert.ok(advanceCredit);
     assert.equal(advanceCredit.credit_minor, 200000);
+    assert.equal(getAdvance(testBusinessId, testUserId, advanceId)!.advance.balanceMinor, 400000);
   });
 
   // -------------------------------------------------------------
@@ -304,6 +330,7 @@ test("UAE HR & Payroll Module Test Suite (Manager.io-Inspired)", async (t) => {
     const voidedRecord = getPayslipWithLines(testBusinessId, testUserId, payslipId);
     assert.ok(voidedRecord);
     assert.equal(voidedRecord.payslip.documentStatus, "void");
+    assert.equal(getAdvance(testBusinessId, testUserId, advanceId)!.advance.balanceMinor, 600000, "voiding gives the advance its balance back");
 
     // Verify reversal journal entry was posted
     const reversal = context.sqlite.prepare(`
@@ -328,21 +355,27 @@ test("UAE HR & Payroll Module Test Suite (Manager.io-Inspired)", async (t) => {
   // TEST 7: Batch Monthly Pay Run Generation
   // -------------------------------------------------------------
   await t.test("7. Batch Pay Run Generation for Active Employees", () => {
-    const result = generateBatchPayslips(testBusinessId, testUserId, {
-      periodDate: "2026-11-30",
-      periodDescription: "November 2026",
-      autoPost: true,
-    });
+    const rows = getPayRun(testBusinessId, testUserId, "2026-11").rows;
+    assert.deepEqual(rows.map((row) => row.employeeId).sort(), [emp1Id, emp2Id].sort(), "every active employee is in the pay run");
+    const run = {
+      period: "2026-11",
+      date: "2026-11-30",
+      post: true,
+      rows: rows.map((row) => ({ employeeId: row.employeeId })),
+    };
+    const result = savePayRun(testBusinessId, testUserId, run);
 
-    assert.ok(result.createdCount >= 2, "Batch pay run should generate payslips for all eligible employees");
-    assert.equal(result.payslipIds.length, result.createdCount);
+    assert.deepEqual([result.created, result.updated, result.posted], [2, 0, 2]);
+    assert.equal(result.payslipIds.length, 2);
+    assert.throws(() => savePayRun(testBusinessId, testUserId, run), /already has a posted payslip for this month/);
 
     for (const id of result.payslipIds) {
       const p = getPayslipWithLines(testBusinessId, testUserId, id);
       assert.ok(p);
       assert.equal(p.payslip.documentStatus, "posted");
       assert.ok(p.payslip.journalEntryId);
-      assert.ok(p.payslip.grossAmountMinor > 0);
+      assert.equal(p.payslip.period, "2026-11");
+      assert.equal(p.payslip.grossAmountMinor, p.employee.monthlySalaryMinor);
     }
   });
 
@@ -357,7 +390,7 @@ test("UAE HR & Payroll Module Test Suite (Manager.io-Inspired)", async (t) => {
     const pId = savePayslip(testBusinessId, testUserId, {
       employeeId: emp1Id,
       date: "2026-10-31",
-      periodDescription: "October 2026",
+      period: "2026-10",
       lines: [
         {
           itemId: "item-basic-salary",
@@ -537,13 +570,12 @@ test("UAE HR & Payroll Module Test Suite (Manager.io-Inspired)", async (t) => {
     });
 
     // Run batch pay run
-    const payRun = generateBatchPayslips(testBusinessId, testUserId, {
-      periodDate: "2026-12-31",
-      periodDescription: "December 2026",
-      employeeIds: [emp1Id],
-      autoPost: false,
+    const payRun = savePayRun(testBusinessId, testUserId, {
+      period: "2026-12",
+      date: "2026-12-31",
+      rows: [{ employeeId: emp1Id }],
     });
-    assert.equal(payRun.createdCount, 1);
+    assert.deepEqual([payRun.created, payRun.posted], [1, 0]);
 
     const generatedSlip = getPayslipWithLines(testBusinessId, testUserId, payRun.payslipIds[0]);
     assert.ok(generatedSlip);
@@ -568,10 +600,10 @@ test("UAE HR & Payroll Module Test Suite (Manager.io-Inspired)", async (t) => {
       context.sqlite
         .prepare(`
           INSERT INTO payslips (
-            id, payslip_number, employee_id, date, period_description,
+            id, payslip_number, employee_id, date, period,
             gross_amount_minor, deductions_minor, net_amount_minor,
             document_status, created_by, created_at, updated_at
-          ) VALUES (?, 'PS-9999', 'non-existent-employee-id', '2026-10-31', 'Legacy Run', 500000, 0, 500000, 'posted', ?, ?, ?)
+          ) VALUES (?, 'PS-9999', 'non-existent-employee-id', '2026-10-31', '2026-10', 500000, 0, 500000, 'posted', ?, ?, ?)
         `)
         .run(orphanPayslipId, testUserId, new Date().toISOString(), new Date().toISOString());
       context.sqlite.pragma("foreign_keys = ON");

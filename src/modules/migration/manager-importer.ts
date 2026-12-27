@@ -26,6 +26,10 @@ import { postPurchaseInvoice } from "@/modules/accounting/services/purchase-invo
 import { postReceipt } from "@/modules/accounting/services/receipt-posting-service";
 import { postSupplierPayment } from "@/modules/accounting/services/supplier-payment-posting-service";
 import { postTransaction, type JournalLineInput } from "@/modules/accounting/services/posting-service";
+import { allocateNumber } from "@/modules/accounting/services/numbering-service";
+import { isOnlyAMonth, periodFromText } from "@/modules/payroll/payroll-periods";
+import { payrollPayableAccountId } from "@/modules/payroll/services/payroll-accounts";
+import { settlePayslipsFromLedger } from "@/modules/payroll/services/salaries-due";
 import { replaceTaxEntries } from "@/modules/tax/tax-entry-service";
 
 export interface ManagerInspectionSummary {
@@ -1376,17 +1380,17 @@ export function importManagerBackupToNewBusiness(
         ledgerStats.transfersPosted += 1;
       }
 
-      // 4.18 Insert Employees (Migration 33)
+      // 4.18 Insert Employees
       const insertEmployee = sqlite.prepare(`
         INSERT OR IGNORE INTO employees (
           id, code, name, email, phone, address, designation, is_active, created_at, updated_at
-        ) VALUES (?, ?, ?, NULL, NULL, ?, 'Staff', 1, ?, ?)
+        ) VALUES (?, ?, ?, NULL, NULL, ?, NULL, 1, ?, ?)
       `);
       for (let i = 0; i < extracted.employees.length; i++) {
         const emp = extracted.employees[i];
         insertEmployee.run(
           emp.id,
-          `EMP-${String(i + 1).padStart(3, "0")}`,
+          allocateNumber(sqlite, "employee"),
           emp.name,
           emp.address || null,
           now,
@@ -1394,10 +1398,10 @@ export function importManagerBackupToNewBusiness(
         );
       }
 
-      // 4.19 Insert Payslips (Migration 33) and post their payroll journal
+      // 4.19 Insert Payslips and post their payroll journal
       const insertPayslip = sqlite.prepare(`
         INSERT OR IGNORE INTO payslips (
-          id, payslip_number, employee_id, date, period_description,
+          id, payslip_number, employee_id, date, period,
           gross_amount_minor, deductions_minor, net_amount_minor,
           document_status, notes, created_by, created_at, posted_at, updated_at
         ) VALUES (
@@ -1412,10 +1416,10 @@ export function importManagerBackupToNewBusiness(
       `).get() as { id: string } | undefined)?.id || "acct-salaries-expense-6100";
 
       const defaultDeductionsAccountId = (sqlite.prepare(`
-        SELECT id FROM accounts WHERE id = 'acct-payroll-payable-2200' OR (type = 'liability' AND is_active = 1)
-        ORDER BY (id = 'acct-payroll-payable-2200') DESC, created_at ASC LIMIT 1
-      `).get() as { id: string } | undefined)?.id || "acct-payroll-payable-2200";
-      const payrollPayableAccountId = defaultDeductionsAccountId;
+        SELECT id FROM accounts WHERE id = 'acct-payroll-deductions-4200' OR (type = 'income' AND is_active = 1)
+        ORDER BY (id = 'acct-payroll-deductions-4200') DESC, created_at ASC LIMIT 1
+      `).get() as { id: string } | undefined)?.id || "acct-payroll-deductions-4200";
+      const payrollPayable = payrollPayableAccountId(sqlite);
 
       const insertEarningsLine = sqlite.prepare(`
         INSERT INTO payslip_lines (
@@ -1444,9 +1448,9 @@ export function importManagerBackupToNewBusiness(
         if (isPostingImport && !postable) ledgerStats.payslipsLeftAsDraft += 1;
 
         insertPayslip.run(
-          slip.id, slip.payslipNumber, targetEmpId, slip.date, slip.periodDescription || null,
+          slip.id, slip.payslipNumber, targetEmpId, slip.date, periodFromText(slip.periodDescription) ?? slip.date.slice(0, 7),
           grossMinor, deductionsMinor, netMinor,
-          "draft", slip.notes || null, userId, now, null, now,
+          "draft", [...new Set([isOnlyAMonth(slip.periodDescription ?? "") ? null : slip.periodDescription, slip.notes].filter(Boolean))].join("\n") || null, userId, now, null, now,
         );
 
         if (grossMinor > 0) {
@@ -1465,7 +1469,7 @@ export function importManagerBackupToNewBusiness(
             journalLines.push({ accountId: defaultDeductionsAccountId, description: `[Deduction] Payroll Deductions (${employeeName})`, creditMinor: deductionsMinor });
           }
           if (netMinor > 0) {
-            journalLines.push({ accountId: payrollPayableAccountId, description: `Net Salary Payable (${employeeName})`, creditMinor: netMinor });
+            journalLines.push({ accountId: payrollPayable, description: `Net Salary Payable (${employeeName})`, creditMinor: netMinor });
           }
           const journal = postTransaction(sqlite, {
             sourceType: "payslip", sourceId: slip.id, date: slip.date,
@@ -1503,6 +1507,9 @@ export function importManagerBackupToNewBusiness(
         });
         ledgerStats.journalsPosted += 1;
       }
+
+      // Manager paid salaries by ordinary payments and journals: what Payroll Payable still owes is the newest payslips.
+      settlePayslipsFromLedger(sqlite);
 
       // Imported lines take their item's unit, or the default unit for free-text lines.
       for (const table of Object.keys(LINE_TABLES)) {

@@ -38,6 +38,7 @@ export const purchaseInvoiceListParsers = {
 export const directoryListParsers = {
   q: parseAsString.withDefault(""),
   status: parseAsString.withDefault(""),
+  departmentId: parseAsString.withDefault(""),
   sort: parseAsString.withDefault(""),
   dir: parseAsStringEnum<ListSortDir>([...LIST_SORT_DIRS]).withDefault("asc"),
   page: parseAsInteger.withDefault(1),

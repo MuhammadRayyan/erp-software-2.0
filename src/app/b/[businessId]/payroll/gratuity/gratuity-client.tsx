@@ -9,11 +9,12 @@ import { BookCheck, Undo2 } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { MonthInput } from "@/components/ui/month-input";
 import { Label } from "@/components/ui/label";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
-import { formatDate, formatMoney } from "@/core/format";
+import { countLabel, formatDate, formatMoney } from "@/core/format";
 import { postGratuityAccrualAction, reverseGratuityAccrualAction } from "@/modules/payroll/actions/payroll-actions";
+import { periodLabel } from "@/modules/payroll/payroll-periods";
 import type { GratuityAccrualPreview, GratuityAccrualRun } from "@/modules/payroll/services/gratuity-accrual-service";
 import { Callout } from "@/components/ui/callout";
 
@@ -31,7 +32,7 @@ export function GratuityAccrualClient({ businessId, currency, preview, runs, pro
   const { ask, dialog } = useConfirmDialog();
   const money = (minor: number) => formatMoney(minor, currency);
   const blockedReason = preview.lockedReason
-    ?? (preview.laterPeriod ? `The accrual for ${preview.laterPeriod} is posted. Reverse later months before changing ${preview.period}.` : null);
+    ?? (preview.laterPeriod ? `The accrual for ${periodLabel(preview.laterPeriod)} is posted. Reverse later months before changing ${periodLabel(preview.period)}.` : null);
   const totalLiability = preview.lines.reduce((sum, line) => sum + line.liabilityMinor, 0);
   const totalOpening = preview.lines.reduce((sum, line) => sum + line.openingProvisionMinor, 0);
 
@@ -42,16 +43,16 @@ export function GratuityAccrualClient({ businessId, currency, preview, runs, pro
 
   function confirmPost() {
     ask({
-      title: preview.existing ? `Re-post gratuity accrual for ${preview.period}?` : `Post gratuity accrual for ${preview.period}?`,
+      title: preview.existing ? `Re-post gratuity accrual for ${periodLabel(preview.period)}?` : `Post gratuity accrual for ${periodLabel(preview.period)}?`,
       description: preview.existing
-        ? `The ${preview.period} accrual is recalculated and its journal replaced in place: ${money(preview.totalAmountMinor)} for ${preview.lines.length} employee(s), dated ${formatDate(preview.accrualDate)}.`
-        : `Dr gratuity expense / Cr end-of-service provision ${money(preview.totalAmountMinor)} for ${preview.lines.length} employee(s), dated ${formatDate(preview.accrualDate)}.`,
+        ? `The accrual for ${periodLabel(preview.period)} is recalculated and its journal replaced in place: ${money(preview.totalAmountMinor)} for ${countLabel(preview.lines.length, "employee")}, dated ${formatDate(preview.accrualDate)}.`
+        : `Dr gratuity expense / Cr end-of-service provision ${money(preview.totalAmountMinor)} for ${countLabel(preview.lines.length, "employee")}, dated ${formatDate(preview.accrualDate)}.`,
       confirmLabel: preview.existing ? "Re-post accrual" : "Post accrual",
       tone: "primary",
       onConfirm: async () => {
         const result = await postGratuityAccrualAction(businessId, preview.period);
         if (result.error) throw new Error(result.error);
-        toast.success(`Gratuity accrual for ${preview.period} ${result.replaced ? "re-posted" : "posted"}`);
+        toast.success(`Gratuity accrual for ${periodLabel(preview.period)} ${result.replaced ? "re-posted" : "posted"}`);
         router.refresh();
       },
     });
@@ -59,14 +60,14 @@ export function GratuityAccrualClient({ businessId, currency, preview, runs, pro
 
   function confirmReverse() {
     ask({
-      title: `Reverse gratuity accrual for ${preview.period}?`,
+      title: `Reverse gratuity accrual for ${periodLabel(preview.period)}?`,
       description: `A reversing journal dated ${formatDate(preview.accrualDate)} cancels this month's accrual. You can post the month again afterwards.`,
       confirmLabel: "Reverse accrual",
       tone: "danger",
       onConfirm: async () => {
         const result = await reverseGratuityAccrualAction(businessId, preview.period);
         if (result.error) throw new Error(result.error);
-        toast.success(`Gratuity accrual for ${preview.period} reversed`);
+        toast.success(`Gratuity accrual for ${periodLabel(preview.period)} reversed`);
         router.refresh();
       },
     });
@@ -79,7 +80,7 @@ export function GratuityAccrualClient({ businessId, currency, preview, runs, pro
       >
         {preview.existing && (
           <Button press permission="delete" variant="secondary" disabled={Boolean(blockedReason)} onClick={confirmReverse}>
-            <Undo2 className="size-4" /> Reverse {preview.period}
+            <Undo2 className="size-4" /> Reverse {periodLabel(preview.period)}
           </Button>
         )}
         <Button permission="post" disabled={Boolean(blockedReason) || navigating} onClick={confirmPost}>
@@ -90,7 +91,7 @@ export function GratuityAccrualClient({ businessId, currency, preview, runs, pro
       <div className="mb-4 flex flex-wrap items-end gap-4">
         <div className="space-y-1.5">
           <Label htmlFor="gratuity-month">Month</Label>
-          <Input key={preview.period} id="gratuity-month" type="month" className="w-44" defaultValue={preview.period} onChange={(event) => selectMonth(event.target.value)} />
+          <MonthInput id="gratuity-month" className="w-44" value={preview.period} onValueChange={selectMonth} />
         </div>
         <p className="pb-2 text-sm text-muted-foreground">
           Accrual date {formatDate(preview.accrualDate)}
@@ -145,14 +146,10 @@ export function GratuityAccrualClient({ businessId, currency, preview, runs, pro
         </div>
       ) : (
         <EmptyState
-          title={`Nothing to accrue for ${preview.period}`}
+          title={`Nothing to accrue for ${periodLabel(preview.period)}`}
           description="Employees need a joining date and basic salary. Gratuity builds up from one year of service."
         />
       )}
-
-      <p className="mt-2 text-xs text-muted-foreground">
-        Deactivate leavers before running their leaving month so any unused amount is released.
-      </p>
 
       <section className="mt-6">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -178,7 +175,7 @@ export function GratuityAccrualClient({ businessId, currency, preview, runs, pro
                 {runs.map((run) => (
                   <tr key={run.id}>
                     <td>
-                      <Link className="font-medium text-primary hover:underline" href={`/b/${businessId}/payroll/gratuity?month=${run.period}`}>{run.period}</Link>
+                      <Link className="font-medium text-primary hover:underline" href={`/b/${businessId}/payroll/gratuity?month=${run.period}`}>{periodLabel(run.period)}</Link>
                     </td>
                     <td><Badge tone={run.status === "posted" ? "success" : "neutral"}>{run.status === "posted" ? "Posted" : "Reversed"}</Badge></td>
                     <td className="text-right tabular-nums">{run.employeeCount}</td>

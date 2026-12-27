@@ -29,7 +29,7 @@ test("nav customization normalizes hidden items and resolves landing fallback sa
   assert.ok(hrGroup);
   assert.deepEqual(
     hrGroup.items.map((i) => i.path),
-    ["/payroll/employees", "/payroll/payslips", "/payroll/items", "/payroll/eosb-calculator", "/payroll/gratuity"],
+    ["/payroll/employees", "/payroll/run", "/payroll/payslips", "/payroll/payments", "/payroll/advances", "/payroll/items", "/payroll/eosb-calculator", "/payroll/gratuity"],
   );
 
   const normalized = normalizeHiddenNavPaths([

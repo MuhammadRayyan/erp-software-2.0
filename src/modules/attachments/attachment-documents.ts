@@ -15,7 +15,7 @@
  */
 import type { PermissionScope } from "@/core/permissions/module-access";
 
-export type AttachmentFeatureKey = "sales.attachments" | "purchases.attachments" | "inventory.attachments" | "accounting.attachments";
+export type AttachmentFeatureKey = "sales.attachments" | "purchases.attachments" | "inventory.attachments" | "accounting.attachments" | "payroll.attachments";
 
 export type AttachmentDocumentDefinition = {
   table: string;
@@ -49,6 +49,10 @@ export const ATTACHMENT_DOCUMENTS = {
   manual_journal: { table: "manual_journals", numberColumn: "journal_number", module: "accounting", feature: "accounting.attachments", label: "journal entry", folder: "manual-journals" },
   bank_transaction: { table: "bank_transactions", numberColumn: "transaction_number", module: "banking", feature: "accounting.attachments", label: "bank transaction", folder: "bank-transactions" },
   bank_transfer: { table: "bank_transfers", numberColumn: "transfer_number", module: "banking", feature: "accounting.attachments", label: "bank transfer", folder: "bank-transfers" },
+  employee: { table: "employees", numberColumn: "name", module: "payroll", feature: "payroll.attachments", label: "employee", folder: "employees" },
+  payslip: { table: "payslips", numberColumn: "payslip_number", module: "payroll", feature: "payroll.attachments", label: "payslip", folder: "payslips" },
+  employee_advance: { table: "employee_advances", numberColumn: "advance_number", module: "payroll", feature: "payroll.attachments", label: "advance", folder: "employee-advances" },
+  salary_payment: { table: "salary_payments", numberColumn: "payment_number", module: "payroll", feature: "payroll.attachments", label: "salary payment", folder: "salary-payments" },
 } as const satisfies Record<string, AttachmentDocumentDefinition>;
 
 export type AttachmentDocumentType = keyof typeof ATTACHMENT_DOCUMENTS;

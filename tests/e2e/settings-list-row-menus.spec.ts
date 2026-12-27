@@ -166,17 +166,14 @@ test.describe("Payroll lists: empty state vs no match", () => {
 
   test("a business with no payroll records shows the shared empty state with its create button", async ({ page }) => {
     const { createBusiness } = await import("../../src/core/businesses/business-service");
-    const { getBusinessDb } = await import("../../src/core/db/business");
     const admin = await adminId();
     const business = createBusiness({ name: `Empty payroll ${stamp()}`, country: "United Arab Emirates", currency: "AED", financialYearStartMonth: 1 }, admin);
-    // Whatever a new business is seeded with, this one has no payroll records at all.
-    const { sqlite } = getBusinessDb(business.id, admin);
-    sqlite.prepare("DELETE FROM payslip_items").run();
 
     for (const [path, title, button] of [
       ["employees", "No employees yet", "New employee"],
-      ["payslips", "No payslips yet", "New payslip"],
-      ["items", "No payslip items yet", "New item"],
+      ["payslips", "No payslips yet", "Pay run"],
+      ["payments", "No salary payments yet", "New salary payment"],
+      ["advances", "No advances yet", "New advance"],
     ] as const) {
       await page.goto(`/b/${business.id}/payroll/${path}`);
       const empty = page.getByText(title, { exact: true });
@@ -185,7 +182,7 @@ test.describe("Payroll lists: empty state vs no match", () => {
       await expect(page.getByText("Try a different search or status.")).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Columns", exact: true })).toHaveCount(0);
       const main = page.locator("main");
-      await expect(main.getByRole(path === "payslips" ? "link" : "button", { name: button, exact: true })).toHaveCount(2);
+      await expect(main.getByRole("link", { name: button, exact: true })).toHaveCount(2);
     }
   });
 

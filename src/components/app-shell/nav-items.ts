@@ -1,6 +1,7 @@
 import {
   ArrowRightLeft,
   Banknote,
+  CalendarCheck,
   BookOpenText,
   ContactRound,
   FileClock,
@@ -116,9 +117,12 @@ export const primaryNav: { label?: string; items: NavItem[] }[] = [
     label: "HR & payroll",
     items: [
       { label: "Employees", path: "/payroll/employees", icon: Users, module: "payroll" },
+      { label: "Pay run", path: "/payroll/run", icon: CalendarCheck, module: "payroll" },
       { label: "Payslips", path: "/payroll/payslips", icon: ReceiptText, module: "payroll" },
+      { label: "Salary payments", path: "/payroll/payments", icon: Banknote, module: "payroll" },
+      { label: "Advances", path: "/payroll/advances", icon: HandCoins, module: "payroll" },
       { label: "Payslip items", path: "/payroll/items", icon: ListChecks, module: "payroll" },
-      { label: "EOSB calculator", path: "/payroll/eosb-calculator", icon: Calculator, module: "payroll" },
+      { label: "End of service", path: "/payroll/eosb-calculator", icon: Calculator, module: "payroll" },
       { label: "Gratuity accruals", path: "/payroll/gratuity", icon: Landmark, module: "payroll" },
     ],
   },

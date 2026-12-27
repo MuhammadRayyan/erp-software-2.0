@@ -34,6 +34,9 @@ export type NumberKind =
   | "journal"
   | "manualJournal"
   | "payslip"
+  | "employee"
+  | "employeeAdvance"
+  | "salaryPayment"
   | "pdc";
 
 const columns: Record<NumberKind, { prefix: string; next: string; padding?: string }> = {
@@ -70,6 +73,9 @@ const columns: Record<NumberKind, { prefix: string; next: string; padding?: stri
   manualJournal: { prefix: "manual_journal_prefix", next: "manual_journal_next_number", padding: "manual_journal_padding" },
   journal: { prefix: "journal_prefix", next: "journal_next_number", padding: "journal_padding" },
   payslip: { prefix: "payslip_prefix", next: "payslip_next_number", padding: "payslip_padding" },
+  employee: { prefix: "employee_prefix", next: "employee_next_number", padding: "employee_padding" },
+  employeeAdvance: { prefix: "employee_advance_prefix", next: "employee_advance_next_number", padding: "employee_advance_padding" },
+  salaryPayment: { prefix: "salary_payment_prefix", next: "salary_payment_next_number", padding: "salary_payment_padding" },
   pdc: { prefix: "pdc_prefix", next: "pdc_next_number", padding: "pdc_padding" },
 };
 
@@ -134,6 +140,9 @@ export function allocateNumber(sqlite: Database.Database, kind: NumberKind) {
       journal: LEDGER_ENTRY_NUMBERS,
       manualJournal: LEDGER_ENTRY_NUMBERS,
       payslip: { table: "payslips", column: "payslip_number" },
+      employee: { table: "employees", column: "code" },
+      employeeAdvance: { table: "employee_advances", column: "advance_number" },
+      salaryPayment: { table: "salary_payments", column: "payment_number" },
       pdc: { table: "post_dated_cheques", column: "pdc_number" },
     }[kind];
     let nextNumber = row.next_number;
@@ -142,7 +151,8 @@ export function allocateNumber(sqlite: Database.Database, kind: NumberKind) {
     const isDraftKind = kind.endsWith("Draft");
     const taken = isDraftKind
       ? `SELECT 1 FROM ${uniqueness.table} WHERE ${uniqueness.column} = ? OR draft_number = ? LIMIT 1`
-      : `SELECT 1 FROM ${uniqueness.table} WHERE ${uniqueness.column} = ? LIMIT 1`;
+      // An Employee ID is typed by hand too, where its case does not matter.
+      : `SELECT 1 FROM ${uniqueness.table} WHERE ${uniqueness.column} = ?${kind === "employee" ? " COLLATE NOCASE" : ""} LIMIT 1`;
     const isTaken = (candidate: string) => isDraftKind
       ? sqlite.prepare(taken).get(candidate, candidate)
       : sqlite.prepare(taken).get(candidate);

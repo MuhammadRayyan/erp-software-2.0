@@ -15,7 +15,7 @@ flowchart LR
   NextApp --> Proxy["Request Proxy (src/proxy.ts)"]
   NextApp --> SysDB[("System SQLite\ndata/system/system.sqlite\nSchema v18")]
   NextApp --> Pool["Business DB LRU Pool (MAX_CONNECTIONS=12)"]
-  Pool --> BizDB[("Per-Business SQLite WAL\ndata/businesses/<key>/business.sqlite\nSchema v89")]
+  Pool --> BizDB[("Per-Business SQLite WAL\ndata/businesses/<key>/business.sqlite\nSchema v91")]
   NextApp --> PdfPool["Pooled Headless Chrome\n(incognito, no-JS, offline interceptor)"]
   NextApp --> ZipStream["yazl Streaming ZIP\n(Backups & Batch PDFs)"]
 ```
@@ -98,6 +98,7 @@ flowchart LR
   - **Business v86** (`einvoice_start_date`): `business_einvoice_settings.start_date`.
   - **Business v87** (`vat_clearing_journals_and_statement_templates`): `manual_journals.vat_period_id`, one live entry per VAT period (partial unique index); the sales invoice's default template copied to the two statement types where it is offered for all documents.
   - **Business v89** (`stock_adjustment_account`): `stock_adjustments.account_id`, the expense account it posts to; null means the inventory adjustment account. Drops the template choices saved per customer or supplier for statements, which print with their type's default template.
+  - **Business v91** (`payroll_departments_advances_and_salary_payments`): departments, salary items and documents per employee, advances with repayments, salary payments, payslips by month; see *Payroll* below.
   - **System v16** (`auth_dates_as_text`), **system v17** (`restore_points_and_maintenance`): `business_restore_points` and `businesses.maintenance_reason`, **system v18** (`user_settings_colours_and_ui_state`): colour style, sidebar style and interface state per login.
 - **Restore points** ([restore-point-service.ts](../src/core/businesses/restore-point-service.ts)): copies of one business under `<data>/restore-points/`. A restore writes into the live file through SQLite's backup API in one transaction, so open connections see the restored data. `maintenance_reason` closes a business to everyone while it is restored, or because its file is damaged ([maintenance.ts](../src/core/db/maintenance.ts), set by `migrateDatabases`).
 
@@ -152,7 +153,11 @@ flowchart LR
 - **UAE Regulatory & Compliance Features**:
   - **UAE VAT 201 & TRN Validation**: 15-digit UAE TRN validation ([trn-validation.ts](../src/modules/tax/trn-validation.ts); the mod-10 check is the app's own heuristic, while `meetsPintAeTrnRule()` applies the e-invoicing rule ibr-132-ae: starts with 1, ends with 03), supply emirate attribution, reverse charge handling, VAT periods/adjustments/snapshots/audit trail, and FTA Audit File (**FAF**) export (`src/modules/tax/faf-service.ts`).
   - **Import VAT**: purchase lines with an import code are self-assessed like reverse charge (supplier owed the net; output VAT in VAT201 Box 6, recoverable input in Box 10). The VAT period page shows the VAT201 box view.
-  - **Payroll & WPS**: UAE EOSB gratuity computation, monthly gratuity accrual to an EOSB provision (`payroll/gratuity`; idempotent per month, drawn down by gratuity payslip lines), pay runs, payslips + GL posting, and MOHRE **WPS `.SIF`** file generation (`src/modules/payroll/services/wps-service.ts`).
+  - **Payroll** (`src/modules/payroll/`, one service per record): a payslip posts Dr expense / Cr deduction accounts / Cr Payroll Payable; a salary payment Dr Payroll Payable per employee / Cr one bank line; an advance Dr Employee Advances / Cr bank (or Opening Balance Equity when given before the books started), and a payslip line with its `advance_id` takes it back.
+    - What is unpaid, or left of an advance, is always worked out from posted documents (`payroll-sql.ts`), never stored. Both accounts are refused everywhere else once payroll uses them (`payroll-control-accounts.ts`), so their balance equals the employees' balances. `reconcileBusinessDatabase` checks that no payslip is paid, and no advance taken back, beyond its amount.
+    - A pay run (`pay-run-service.ts`) only makes many ordinary payslips at once. Editing a posted payslip, advance or payment reverses its entry and posts a new one (`supersedePosting`).
+    - The rules that come from UAE law, with their sources, are in `payroll-rules.ts` (deductions at most half the pay, wages due on the 1st, WPS counting pay from 85%) and `wps-service.ts` (the SIF records). They were checked on 27 December 2026.
+    - Gratuity: amounts per Labour Law, and a monthly provision (`payroll/gratuity`; once per month, drawn down by gratuity payslip lines).
   - **Treasury & Banking**: Bank rules auto-categorization, statement reconciliation, and cheque register (post-dated and current cheques, received or issued; `held -> deposited -> cleared | bounced`, or `cancelled` while held). Cheques stay off the ledger until cleared; clearing creates the receipt / supplier payment on the clearing date and links it (`post_dated_cheques.receipt_id` / `supplier_payment_id`), and voiding that settlement returns the cheque to deposited. Cheques registered before Nov 2026 keep their original journal at receipt through the clearing accounts (`acct-pdc-receivable-1120`, `acct-pdc-payable-2020`).
   - **Migration**: Universal Manager.io `.manager` backup inspector and business importer (`src/modules/migration/manager-importer.ts`).
   - **UAE e-invoicing (PINT AE 1.0.5 since business v70; 1.0.4 before)** ([src/modules/einvoicing/](../src/modules/einvoicing/), plan in [EINVOICING_PLAN.md](EINVOICING_PLAN.md), as built in sections 6.6 and 6.8):
