@@ -1,4 +1,5 @@
 "use client";
+import { noteSignIn } from "@/lib/browser-choices";
 import { FormError } from "@/components/form-error";
 
 import { useEffect, useState } from "react";
@@ -60,6 +61,8 @@ export function LoginForm({
         setPending(false);
         return;
       }
+
+      noteSignIn(result.data.user.id);
 
       // Full document navigation ensures the newly set session cookie is immediately
       // committed and applied across all server components and layouts.

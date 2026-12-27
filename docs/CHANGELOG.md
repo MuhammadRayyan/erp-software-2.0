@@ -4,6 +4,18 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## 2026-12-27 (The look follows the login, dates on statements; system schema v18)
+
+- **Remembered per login** instead of per browser: colour style, plain or coloured sidebar, the narrow sidebar, closed menu groups, the PDF fields panel and dragged column widths. Someone else signing in on the same computer gets their own. After the update these start once from the standard.
+- **Customer and supplier statements** (the tab and the reports): the period is the date button of the lists. *This month*, *This quarter* and *This year* end today, so a statement never prints a later date.
+
+<details><summary>Technical</summary>
+
+- System migration 18 adds `theme_accent`, `nav_style` and `ui_state_json` to `user_settings` (empty until chosen). Business schema unchanged.
+- `useUiState` reads and saves what a login remembers; `docs/DESIGN_SYSTEM.md`, *What a login remembers*.
+
+</details>
+
 ## 2026-12-27 (Picked screen changes; no schema change)
 
 Everything else on the screens stays as it was.
@@ -13,7 +25,7 @@ Everything else on the screens stays as it was.
 - **Overview**: the tabs are called *Summary* and *Charts*.
 - **Lists**: the date filter is one button with the usual periods and two dates to type; columns and row height are behind one icon; filter chips end with *Clear all*.
 - **Business profile → Branding**: no letterhead preview.
-- **My account → Appearance**: six colour styles, a plain or coloured sidebar, light or dark, row height, and a sample line that shows the chosen typeface and text size before saving. Colour style and sidebar are kept in the browser.
+- **My account → Appearance**: six colour styles, a plain or coloured sidebar, light or dark, row height, and a sample line that shows the chosen typeface and text size before saving.
 - **Inventory items**: *Recent movements* shows the unit value of each movement.
 
 ## 2026-12-26 (Speed: pages, checks and deploys; no schema change)

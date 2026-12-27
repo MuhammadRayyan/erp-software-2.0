@@ -1,20 +1,19 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore, useTransition } from "react";
+import { useState, useSyncExternalStore, useTransition } from "react";
 import { FormError } from "@/components/form-error";
 import { StatusBadge } from "@/components/status-badge";
 import { SaveBar } from "@/components/ui/save-bar";
 import { Section, SectionStack } from "@/components/ui/section";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useTableDensity } from "@/components/use-table-density";
+import { applyColours } from "@/core/theme/colours";
 import { useAccountTheme } from "@/core/theme/use-account-theme";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { cn } from "@/lib/cn";
 import { toast } from "@/lib/toast";
-import { saveAppearanceSettings } from "./actions";
+import { saveAppearanceSettings, type AppearancePatch } from "./actions";
 import {
-  ACCENT_COOKIE,
-  NAV_COOKIE,
   ROW_HEIGHT_OPTIONS,
   pickAccent,
   pickNavStyle,
@@ -52,10 +51,21 @@ const SIZES: { value: ThemeSize; label: string; scale: number }[] = [
 ];
 const scaleOf = (size: ThemeSize) => SIZES.find((option) => option.value === size)?.scale ?? 1;
 
-/** Applies a choice at once and keeps it in this browser (the root layout reads the cookie). */
-function keepInBrowser(cookie: string, attribute: "accent" | "nav", value: string) {
-  document.documentElement.dataset[attribute] = value;
-  document.cookie = `${cookie}=${value}; path=/; max-age=31536000; SameSite=Lax`;
+type ColourChoice = Pick<AppearancePatch, "themeAccent" | "navStyle">;
+let latestColours: ColourChoice = {};
+
+/** Shows a colour or sidebar style at once and saves it to the login. */
+function chooseColours(choice: ColourChoice) {
+  latestColours = { ...latestColours, ...choice };
+  applyColours(choice);
+  saveAppearanceSettings(choice).then(
+    (result) => {
+      if (result.error) toast.error(result.error);
+      // An answer to an earlier save may have drawn the page in the colours before this one.
+      else applyColours(latestColours);
+    },
+    () => toast.error("Could not save this choice. Check your connection and try again."),
+  );
 }
 
 /** A small picture of the app in a style's colours: sidebar, heading, button, a list. */
@@ -94,21 +104,16 @@ function StylePicture({ colours, navStyle }: { colours: (typeof COLOUR_STYLES)[n
  * height apply on the click; typeface and text size show in the sample line
  * first and apply with Save, because they move everything on the page.
  */
-export function AppearanceForm({ initial }: { initial: Pick<AppearanceSettings, "themeFont" | "themeSize"> }) {
+export function AppearanceForm({ initial }: { initial: AppearanceSettings }) {
   const [isPending, startTransition] = useTransition();
   const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
   const { theme, setTheme } = useAccountTheme();
   const { density, setDensity } = useTableDensity();
   const [accent, setAccent] = useState<ThemeAccent | null>(null);
   const [nav, setNav] = useState<NavStyle | null>(null);
-  const shownAccent = accent ?? (mounted ? pickAccent(document.documentElement.dataset.accent) : null);
-  const shownNav = nav ?? (mounted ? pickNavStyle(document.documentElement.dataset.nav) : null);
-
-  // Saving the text draws the page again, in the colours from when Save was pressed: the last choice stays.
-  useEffect(() => {
-    if (accent) document.documentElement.dataset.accent = accent;
-    if (nav) document.documentElement.dataset.nav = nav;
-  });
+  // The page may be a kept copy from before the last choice: what shows on <html> is right.
+  const shownAccent = accent ?? (mounted ? pickAccent(document.documentElement.dataset.accent) : initial.themeAccent);
+  const shownNav = nav ?? (mounted ? pickNavStyle(document.documentElement.dataset.nav) : initial.navStyle);
 
   const [font, setFont] = useState<ThemeFont>(initial.themeFont);
   const [size, setSize] = useState<ThemeSize>(initial.themeSize);
@@ -133,7 +138,7 @@ export function AppearanceForm({ initial }: { initial: Pick<AppearanceSettings, 
 
   const chooseAccent = (next: ThemeAccent) => {
     setAccent(next);
-    keepInBrowser(ACCENT_COOKIE, "accent", next);
+    chooseColours({ themeAccent: next });
   };
   // Arrow keys move between the styles and choose them, like the other choices here.
   const onStyleKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -158,12 +163,12 @@ export function AppearanceForm({ initial }: { initial: Pick<AppearanceSettings, 
                 type="button"
                 role="radio"
                 aria-checked={selected}
-                tabIndex={selected || (!shownAccent && option.id === "classic") ? 0 : -1}
+                tabIndex={selected ? 0 : -1}
                 onClick={() => chooseAccent(option.id)}
                 className="group/style cursor-pointer rounded-[8px] text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
               >
                 <span className={cn("block overflow-hidden rounded-[7px] transition-shadow", selected ? "shadow-[0_0_0_2px_var(--primary)]" : "shadow-[0_0_0_1px_var(--border-strong)] group-hover/style:shadow-[0_0_0_1px_var(--muted-foreground)]")}>
-                  <StylePicture colours={option} navStyle={shownNav ?? "light"} />
+                  <StylePicture colours={option} navStyle={shownNav} />
                 </span>
                 <span className={cn("mt-1.5 block text-[13px]", selected ? "font-semibold text-foreground" : "text-muted-foreground")}>{option.name}</span>
               </button>
@@ -178,7 +183,7 @@ export function AppearanceForm({ initial }: { initial: Pick<AppearanceSettings, 
           value={shownNav}
           onValueChange={(value) => {
             setNav(value);
-            keepInBrowser(NAV_COOKIE, "nav", value);
+            chooseColours({ navStyle: value });
           }}
           options={[
             { value: "light", label: "Plain" },

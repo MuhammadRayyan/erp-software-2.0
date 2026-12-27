@@ -1,11 +1,12 @@
 "use client";
 
-import React, { useRef, useMemo, useCallback, useEffect, useState } from "react";
+import React, { useRef, useMemo, useCallback, useState } from "react";
 import type { UseFormRegister } from "react-hook-form";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Plus } from "lucide-react";
 import { SmoothOrder } from "@/components/smooth-order";
 import { useDragReorder } from "@/components/use-drag-reorder";
+import { useUiState } from "@/core/theme/ui-state-provider";
 import { cn } from "@/lib/cn";
 import type { DocumentLinePreview, DocumentLineTaxOption } from "../document-calculations";
 import type { DocumentGridColumnDef } from "./document-grid-types";
@@ -57,39 +58,9 @@ export function parseTSV(text: string): string[][] {
 const DEFAULT_COLUMN_WIDTH = 100;
 /** Narrowest a column can be dragged to. */
 const MIN_DRAG_WIDTH = 48;
-const LAYOUT_STORAGE_KEY = "erp.documentGrid.columnLayouts";
-
 type ColumnLayout = Record<string, number>;
 
-/**
- * Dragged layouts, one per set of visible columns (turning a column on or off
- * starts from the defaults again). Each holds every column's share of the width.
- */
-function readStoredLayouts(): Record<string, ColumnLayout> {
-  try {
-    const parsed: unknown = JSON.parse(window.localStorage.getItem(LAYOUT_STORAGE_KEY) ?? "{}");
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-    const layouts: Record<string, ColumnLayout> = {};
-    for (const [signature, layout] of Object.entries(parsed as Record<string, unknown>)) {
-      if (!layout || typeof layout !== "object" || Array.isArray(layout)) continue;
-      const entries = Object.entries(layout as Record<string, unknown>).filter(
-        (entry): entry is [string, number] => typeof entry[1] === "number" && Number.isFinite(entry[1]) && entry[1] > 0
-      );
-      if (entries.length > 0) layouts[signature] = Object.fromEntries(entries);
-    }
-    return layouts;
-  } catch {
-    return {};
-  }
-}
-
-function storeLayout(signature: string, layout: ColumnLayout) {
-  try {
-    window.localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify({ ...readStoredLayouts(), [signature]: layout }));
-  } catch {
-    // Storage blocked (private window): the layout just isn't remembered.
-  }
-}
+const NO_LAYOUTS: Record<string, ColumnLayout> = {};
 
 /** The thin line on a header's right edge. Dragging it moves width between this column and the next. */
 function ColumnResizeHandle({ label, onPointerDown }: { label: string; onPointerDown: (event: React.PointerEvent<HTMLSpanElement>) => void }) {
@@ -174,15 +145,13 @@ export function DocumentGrid<TLine = any>({
     [columns]
   );
 
-  // Dragged layouts, remembered per browser. Loaded after mount so the server
-  // render and the first client render match.
+  // Dragged layouts, one per set of visible columns (turning a column on or
+  // off starts from the defaults again). Each holds every column's share of the
+  // width; the login remembers them.
   const signature = visibleColumns.map((col) => col.id).join(",");
-  const [layouts, setLayouts] = useState<Record<string, ColumnLayout>>({});
-  useEffect(() => {
-    const stored = readStoredLayouts();
-    if (Object.keys(stored).length > 0) setLayouts(stored);
-  }, []);
-  const layout = layouts[signature];
+  const [savedLayouts = NO_LAYOUTS, saveLayouts] = useUiState("lineColumnWidths");
+  const [dragged, setDragged] = useState<{ signature: string; layout: ColumnLayout } | null>(null);
+  const layout = dragged?.signature === signature ? dragged.layout : savedLayouts[signature];
   const layoutTotal = layout ? visibleColumns.reduce((sum, col) => sum + (layout[col.id] ?? 0), 0) : 0;
   const hasLayout = Boolean(layout) && visibleColumns.every((col) => (layout?.[col.id] ?? 0) > 0);
 
@@ -217,13 +186,15 @@ export function DocumentGrid<TLine = any>({
       widths[index] = left;
       widths[index + 1] = pair - left;
       latest = Object.fromEntries(visibleColumns.map((col, i) => [col.id, Math.round(widths[i] * 10) / 10]));
-      setLayouts((prev) => ({ ...prev, [signature]: latest! }));
+      setDragged({ signature, layout: latest });
     };
     const onUp = () => {
       handle.removeEventListener("pointermove", onMove);
       handle.removeEventListener("pointerup", onUp);
       handle.removeEventListener("pointercancel", onUp);
-      if (latest) storeLayout(signature, latest);
+      if (!latest) return;
+      saveLayouts({ [signature]: latest });
+      setDragged(null);
     };
     handle.addEventListener("pointermove", onMove);
     handle.addEventListener("pointerup", onUp);

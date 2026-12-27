@@ -54,6 +54,11 @@ export const userSettings = sqliteTable("user_settings", {
   themeMode: text("theme_mode"),
   /** NULL until first saved; the browser's current density is then adopted. */
   tableDensity: text("table_density"),
+  /** System v18: colour style and sidebar style (modules/appearance/appearance-options.ts); null = never chosen. */
+  themeAccent: text("theme_accent"),
+  navStyle: text("nav_style"),
+  /** System v18: how the person left the app (modules/appearance/ui-state.ts); null = nothing yet. */
+  uiStateJson: text("ui_state_json"),
 });
 
 export const sessions = sqliteTable(

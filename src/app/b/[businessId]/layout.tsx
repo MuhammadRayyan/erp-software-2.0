@@ -1,5 +1,5 @@
 import { notFound, redirect } from "next/navigation";
-import { cookies, headers } from "next/headers";
+import { headers } from "next/headers";
 import Link from "@/components/ui/link";
 import { AlertTriangle, ArrowLeft, Eye } from "lucide-react";
 import { accountReadOnlyMessage } from "@/core/admin/plans";
@@ -89,13 +89,10 @@ export default async function BusinessLayout({ children, params }: { children: R
   const pendingApprovalsCount = getPendingApprovalCount(businessId, user.id);
   const navCounts = { "/einvoicing": countEInvoicesToDo(businessId, user.id) };
   const navCustomization = getNavCustomization(businessId, user.id);
-  const cookieStore = await cookies();
-  const initialSidebarCollapsed = cookieStore.get("ui-sidebar-collapsed")?.value === "1";
 
   return (
     <AppShell
       business={{ id: access.business.id, name: access.business.name }}
-      initialSidebarCollapsed={initialSidebarCollapsed}
       modules={access.modules}
       features={access.features}
       capabilities={access.capabilities}

@@ -1,12 +1,16 @@
 "use server";
 
 import { z } from "zod";
-import { requireUser } from "@/core/auth/session";
+import { assertActiveUser } from "@/core/auth/active-user";
+import { getCurrentSession, requireUser } from "@/core/auth/session";
 import { getSystemDb } from "@/core/db/system";
 import { userSettings } from "@/core/db/system-schema";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
-import { TABLE_DENSITIES, THEME_FONTS, THEME_MODES, THEME_SIZES } from "./appearance-options";
+import { NAV_STYLES, TABLE_DENSITIES, THEME_ACCENTS, THEME_FONTS, THEME_MODES, THEME_SIZES } from "./appearance-options";
+import type { UiState } from "./ui-state";
+import { uiStatePatchSchema } from "./ui-state-schema";
+import { rememberUiState } from "./ui-state-service";
 
 const settingsPatchSchema = z
   .object({
@@ -14,6 +18,8 @@ const settingsPatchSchema = z
     themeSize: z.enum(THEME_SIZES),
     themeMode: z.enum(THEME_MODES),
     tableDensity: z.enum(TABLE_DENSITIES),
+    themeAccent: z.enum(THEME_ACCENTS),
+    navStyle: z.enum(NAV_STYLES),
   })
   .partial();
 
@@ -52,6 +58,25 @@ export async function saveAppearanceSettings(patch: AppearancePatch): Promise<{ 
       });
     }
     revalidatePath("/", "layout");
+  }
+  return {};
+}
+
+/**
+ * Saves a change of the interface state to the signed-in person's login.
+ * Without a valid session it only says so: a redirect to the sign-in page here
+ * would throw away the form someone is filling in.
+ */
+export async function saveUiState(change: UiState): Promise<{ error?: string }> {
+  const session = await getCurrentSession();
+  if (!session) return { error: "Your session has ended." };
+  const parsed = uiStatePatchSchema.safeParse(change);
+  if (!parsed.success) return { error: "Invalid choice." };
+  try {
+    assertActiveUser(session.user.id);
+    rememberUiState(session.user.id, parsed.data);
+  } catch {
+    return { error: "This could not be remembered." };
   }
   return {};
 }

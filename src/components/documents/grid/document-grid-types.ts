@@ -38,7 +38,7 @@ export interface DocumentGridColumnDef<TLine = any> {
   width?: number;
   /** Takes the space left over (e.g. Description). `width` is then its minimum. */
   flex?: boolean;
-  /** Lets the user drag the header edge to widen or narrow it (remembered per browser). */
+  /** Lets the user drag the header edge to widen or narrow it (remembered per login). */
   resizable?: boolean;
   pinned?: ColumnPinnedPosition;
   align?: ColumnAlignment;

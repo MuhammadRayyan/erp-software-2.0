@@ -38,6 +38,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import type { ModuleCapabilities, ModuleKey } from "@/core/permissions/permissions";
 import type { AccountFeatures } from "@/core/permissions/account-features";
 import { hasPermission } from "@/core/permissions/module-access";
+import { useUiState } from "@/core/theme/ui-state-provider";
 import { requestGuardedNavigation } from "@/hooks/use-unsaved-changes";
 import { AccountMenu } from "@/components/account-menu";
 import { getFlatSettingsItems } from "@/modules/settings/settings-registry";
@@ -50,15 +51,11 @@ import { cn } from "@/lib/cn";
 import { initials } from "@/lib/initials";
 import { showSetupChecklistAction } from "@/modules/onboarding/actions";
 
-const SIDEBAR_STORAGE_KEY = "uaemanager.sidebarCollapsed";
-const SIDEBAR_COOKIE_NAME = "ui-sidebar-collapsed";
-
 type BusinessOption = { id: string; name: string };
 
 type ShellProps = {
   children: React.ReactNode;
   business: BusinessOption;
-  initialSidebarCollapsed?: boolean;
   modules: ModuleKey[];
   /** The account's features (account-features.ts): menu items and settings of a feature that is off are left out. */
   features?: AccountFeatures;
@@ -277,7 +274,6 @@ function ActiveBusinessLabel({
 export function AppShell({
   children,
   business,
-  initialSidebarCollapsed = false,
   modules,
   features,
   capabilities,
@@ -293,7 +289,7 @@ export function AppShell({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(initialSidebarCollapsed);
+  const [sidebarCollapsed = false, setSidebarCollapsed] = useUiState("sidebarCollapsed");
   const [shortcutLabel, setShortcutLabel] = useState("Ctrl K");
   const isSuperAdmin = Boolean(user.isSuperAdmin);
   const isAdministrator = user.isAdministrator ?? false;
@@ -340,34 +336,10 @@ export function AppShell({
   );
 
   useEffect(() => {
-    try {
-      const stored = window.localStorage.getItem(SIDEBAR_STORAGE_KEY);
-      if (stored === "1" || stored === "0") {
-        const next = stored === "1";
-        setSidebarCollapsed(next);
-        document.cookie = `${SIDEBAR_COOKIE_NAME}=${stored}; path=/; max-age=31536000; SameSite=Lax`;
-      }
-    } catch {
-      // Ignore storage access failure.
-    }
     if (typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent)) {
       setShortcutLabel("⌘K");
     }
   }, []);
-
-  function toggleSidebarCollapsed() {
-    setSidebarCollapsed((prev) => {
-      const next = !prev;
-      const serialized = next ? "1" : "0";
-      try {
-        window.localStorage.setItem(SIDEBAR_STORAGE_KEY, serialized);
-        document.cookie = `${SIDEBAR_COOKIE_NAME}=${serialized}; path=/; max-age=31536000; SameSite=Lax`;
-      } catch {
-        // Ignore storage write failure.
-      }
-      return next;
-    });
-  }
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -489,7 +461,7 @@ export function AppShell({
                 <TooltipTrigger asChild>
                   <button
                     type="button"
-                    onClick={toggleSidebarCollapsed}
+                    onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
                     aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
                     aria-pressed={sidebarCollapsed}
                     className={cn(

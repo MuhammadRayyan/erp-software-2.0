@@ -66,21 +66,49 @@ test("a list: dates on one button, columns and row height behind one icon", asyn
   await expect(page.locator("html")).toHaveAttribute("data-table-density", "default");
 });
 
-test("appearance: a colour style and the sidebar apply at once and are there after a reload", async ({ page }) => {
+test("appearance: a choice applies at once and belongs to the login, not to the browser", async ({ page, browser }) => {
   await openDemoBusiness(page);
-  await page.goto(`/b/${demoBusinessId()}/settings/profile?tab=appearance`);
+  const appearance = `/b/${demoBusinessId()}/settings/profile?tab=appearance`;
+  await page.goto(appearance);
   const html = page.locator("html");
   await page.getByRole("radio", { name: "Paper" }).click();
   await page.getByRole("radiogroup", { name: "Sidebar" }).getByRole("radio", { name: "Coloured" }).click();
   await expect(html).toHaveAttribute("data-accent", "paper");
-  await page.reload();
-  await expect(html).toHaveAttribute("data-accent", "paper");
-  await expect(html).toHaveAttribute("data-nav", "colour");
-  await expect(page.getByRole("radio", { name: "Paper" })).toBeChecked();
   // The sample follows the typeface before anything is saved.
   await page.getByRole("radio", { name: "Lato" }).click();
   await expect(page.getByRole("group", { name: "Sample" })).toHaveCSS("font-family", /Lato/);
   await page.getByRole("button", { name: "Discard" }).click();
+  // How the sidebar was left is remembered too.
+  const saved = page.waitForResponse((response) => response.request().method() === "POST" && response.ok());
+  await page.getByRole("button", { name: "Collapse sidebar" }).click();
+  await saved;
+
+  // The same person in another browser.
+  const other = await browser.newContext();
+  const elsewhere = await other.newPage();
+  await openDemoBusiness(elsewhere);
+  await elsewhere.goto(appearance);
+  await expect(elsewhere.locator("html")).toHaveAttribute("data-accent", "paper");
+  await expect(elsewhere.locator("html")).toHaveAttribute("data-nav", "colour");
+  await expect(elsewhere.getByRole("radio", { name: "Paper" })).toBeChecked();
+  await expect(elsewhere.locator("aside[data-sidebar-collapsed]").first()).toHaveAttribute("data-sidebar-collapsed", "true");
+
+  // Signed out, this browser keeps the last look; someone else who never chose gets the standard one.
+  await elsewhere.context().clearCookies({ name: /session/ });
+  await elsewhere.goto("/login");
+  await expect(elsewhere.locator("html")).toHaveAttribute("data-accent", "paper");
+  await login(elsewhere, "standard");
+  await elsewhere.goto("/profile?tab=appearance");
+  await expect(elsewhere.locator("html")).toHaveAttribute("data-accent", "classic");
+  await expect(elsewhere.locator("html")).toHaveAttribute("data-nav", "light");
+  await expect(elsewhere.getByRole("radio", { name: "Classic" })).toBeChecked();
+  await elsewhere.getByRole("radio", { name: "Plum" }).click();
+  await expect(elsewhere.locator("html")).toHaveAttribute("data-accent", "plum");
+  await other.close();
+
+  await page.reload();
+  await expect(html).toHaveAttribute("data-accent", "paper");
+  await page.getByRole("button", { name: "Expand sidebar" }).click();
   await page.getByRole("radio", { name: "Classic" }).click();
   await page.getByRole("radiogroup", { name: "Sidebar" }).getByRole("radio", { name: "Plain" }).click();
   await page.reload();

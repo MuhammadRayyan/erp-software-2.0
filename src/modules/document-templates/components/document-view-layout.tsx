@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useSearchParams } from "next/navigation";
 import { FileText, Layers } from "lucide-react";
+import { useUiState } from "@/core/theme/ui-state-provider";
 import { cn } from "@/lib/cn";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -48,33 +49,6 @@ export interface DocumentViewLayoutProps {
 
 /** The Fields list sits beside the paper from this width of the document area (the A4 paper with its desk, plus the panel). */
 const DOCKED_FIELDS_MIN_WIDTH = 1160;
-
-// Whether the Fields panel beside the paper is open: one choice for every document, kept in this browser.
-const FIELDS_PANEL_KEY = "uaemanager.documentFieldsPanel";
-const panelListeners = new Set<() => void>();
-function subscribeFieldsPanel(listener: () => void) {
-  panelListeners.add(listener);
-  window.addEventListener("storage", listener);
-  return () => {
-    panelListeners.delete(listener);
-    window.removeEventListener("storage", listener);
-  };
-}
-function readFieldsPanel() {
-  try {
-    return window.localStorage.getItem(FIELDS_PANEL_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-function writeFieldsPanel(open: boolean) {
-  try {
-    window.localStorage.setItem(FIELDS_PANEL_KEY, open ? "1" : "0");
-  } catch {
-    // Best effort (private mode, quota).
-  }
-  panelListeners.forEach((listener) => listener());
-}
 
 /** Whether an element is at least `min` pixels wide (null until measured). */
 function useWiderThan(ref: RefObject<HTMLElement | null>, min: number): boolean | null {
@@ -128,7 +102,8 @@ export function DocumentViewLayout({
   const area = useRef<HTMLDivElement>(null);
   const wide = useWiderThan(area, DOCKED_FIELDS_MIN_WIDTH);
   const docked = wide === true;
-  const panelOpen = useSyncExternalStore(subscribeFieldsPanel, readFieldsPanel, () => false);
+  // Whether it is open beside the paper is one choice for every document.
+  const [panelOpen = false, setPanelOpen] = useUiState("pdfFieldsOpen");
   const showPanel = Boolean(fields) && docked && panelOpen && activeTab === "document";
   // The panel slides open from the second measure on (not when the page first draws).
   const [sliding, setSliding] = useState(false);
@@ -171,7 +146,7 @@ export function DocumentViewLayout({
         {activeTab === "document" && (
           <div className="flex flex-wrap items-center gap-3">
             {templatePicker ? <DocumentTemplatePicker picker={templatePicker} /> : null}
-            {fields ? <DocumentFieldsButton model={fields} docked={docked} panelOpen={panelOpen} onPanelOpen={writeFieldsPanel} /> : null}
+            {fields ? <DocumentFieldsButton model={fields} docked={docked} panelOpen={panelOpen} onPanelOpen={setPanelOpen} /> : null}
             {/* Zoom Controls */}
             <SegmentedControl
               ariaLabel="Zoom"
@@ -212,7 +187,7 @@ export function DocumentViewLayout({
           {fields && docked ? (
             <div className="no-print sticky top-18 overflow-hidden" inert={!showPanel}>
               <div className={cn("w-[19rem] pl-4 transition-opacity duration-200", showPanel ? "opacity-100" : "opacity-0")}>
-                <DocumentFieldsPanel model={fields} onClose={() => writeFieldsPanel(false)} />
+                <DocumentFieldsPanel model={fields} onClose={() => setPanelOpen(false)} />
               </div>
             </div>
           ) : null}

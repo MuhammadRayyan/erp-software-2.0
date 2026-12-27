@@ -434,4 +434,17 @@ export const systemMigrations = [
       if (!columns.includes("maintenance_reason")) sqlite.exec(`ALTER TABLE "businesses" ADD COLUMN "maintenance_reason" TEXT;`);
     },
   },
+  {
+    version: 18,
+    name: "user_settings_colours_and_ui_state",
+    up(sqlite) {
+      // Colour style, sidebar style and how the person left the app (narrow
+      // sidebar, closed menu groups, column widths) were kept in the browser;
+      // now they belong to the login. NULL until chosen.
+      const columns = (sqlite.prepare(`PRAGMA table_info("user_settings")`).all() as { name: string }[]).map((column) => column.name);
+      for (const column of ["theme_accent", "nav_style", "ui_state_json"]) {
+        if (!columns.includes(column)) sqlite.exec(`ALTER TABLE "user_settings" ADD COLUMN "${column}" TEXT;`);
+      }
+    },
+  },
 ] satisfies readonly SqliteMigration[];

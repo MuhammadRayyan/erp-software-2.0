@@ -20,7 +20,6 @@ export function StatementReportPage({ business, userId, side, parties, partyId, 
   const field = `${side}Id`;
   const selected = parties.find((party) => party.id === partyId);
   const { currencies } = getCurrencySettings(business.id, userId);
-  const pageHref = `/b/${business.id}/reports/${side}-statement`;
   return (
     <div className="page-container">
       <BackLink href={`/b/${business.id}/reports`}>Reports</BackLink>
@@ -55,7 +54,7 @@ export function StatementReportPage({ business, userId, side, parties, partyId, 
         <Button type="submit" variant="secondary">View statement</Button>
       </form>
       {selected
-        ? <PartyStatementPanel key={selected.id} business={business} userId={userId} side={side} partyId={selected.id} pageHref={`${pageHref}?${field}=${selected.id}`} filters={filters} />
+        ? <PartyStatementPanel key={selected.id} business={business} userId={userId} side={side} partyId={selected.id} filters={filters} />
         : <EmptyState title={`Choose a ${side}`} description={side === "customer" ? "The statement shows invoices, receipts, credits and the running balance." : "The statement shows bills, payments and the running balance."} />}
     </div>
   );

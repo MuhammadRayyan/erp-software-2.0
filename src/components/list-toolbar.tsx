@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { Search, X, Calendar, ChevronDown } from "lucide-react";
+import { Search, X, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Input } from "@/components/ui/input";
 import { controlFocusVisible, controlSurface } from "@/components/ui/control-styles";
@@ -88,83 +88,6 @@ export function ToolbarSelect({
   );
 }
 
-/**
- * Two dates shown open: a compact pill with a calendar icon, "From" and "To"
- * date inputs and a clear button once a date is set. Statements use it
- * (`ListDateFilter`); lists put their dates behind one button (`DateRangeFilter`).
- */
-export function DateRangeFields({
-  from,
-  to,
-  onFromChange,
-  onToChange,
-  onClear,
-  onBlur,
-  onKeyDown,
-  fromLabel = "From",
-  toLabel = "To",
-  clearAriaLabel = "Clear date range",
-}: {
-  from: string;
-  to: string;
-  onFromChange: (value: string) => void;
-  onToChange: (value: string) => void;
-  onClear: () => void;
-  onBlur?: () => void;
-  onKeyDown?: (event: React.KeyboardEvent<HTMLInputElement>) => void;
-  fromLabel?: string;
-  toLabel?: string;
-  clearAriaLabel?: string;
-}) {
-  const hasValue = Boolean(from || to);
-  const inputClass = "w-28 cursor-pointer bg-transparent text-xs text-foreground outline-none [color-scheme:light_dark]";
-  return (
-    <div
-      className={cn(
-        "inline-flex h-9 items-center gap-1.5 rounded-[6px] border border-input bg-surface-raised px-2.5 text-xs shadow-[0_1px_1px_rgb(15_23_42/0.03)] transition-colors focus-within:ring-2 focus-within:ring-ring/50",
-        hasValue && "bg-primary/5",
-      )}
-    >
-      <Calendar className={cn("size-3.5 shrink-0", hasValue ? "text-primary" : "text-muted-foreground")} aria-hidden="true" />
-      <label className="inline-flex items-center gap-1.5">
-        <span className="font-medium text-muted-foreground select-none">{fromLabel}</span>
-        <input
-          type="date"
-          value={from}
-          onChange={(event) => onFromChange(event.target.value)}
-          onBlur={onBlur}
-          onKeyDown={onKeyDown}
-          aria-label={fromLabel}
-          className={inputClass}
-        />
-      </label>
-      <span className="text-muted-foreground/60 select-none" aria-hidden="true">–</span>
-      <label className="inline-flex items-center gap-1.5">
-        <span className="font-medium text-muted-foreground select-none">{toLabel}</span>
-        <input
-          type="date"
-          value={to}
-          onChange={(event) => onToChange(event.target.value)}
-          onBlur={onBlur}
-          onKeyDown={onKeyDown}
-          aria-label={toLabel}
-          className={inputClass}
-        />
-      </label>
-      {hasValue && (
-        <button
-          type="button"
-          onClick={onClear}
-          aria-label={clearAriaLabel}
-          className="ml-0.5 cursor-pointer rounded p-0.5 text-muted-foreground transition-colors outline-none hover:bg-surface-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <X className="size-3" aria-hidden="true" />
-        </button>
-      )}
-    </div>
-  );
-}
-
 /** A typed date. The first digits of a year are dates too (year 2, 20, 202): those stay in the field, so the list loads once, with the whole year. */
 function TypedDate({ value, onChange, ariaLabel }: { value: string; onChange: (value: string) => void; ariaLabel: string }) {
   const [unfinished, setUnfinished] = useState("");
@@ -214,14 +137,21 @@ export function DateRangeFilter({
   onClear?: () => void;
   fromAriaLabel?: string;
   toAriaLabel?: string;
-  /** `false` where the two dates are not one period (a project's start and target end). */
-  presets?: boolean;
+  /**
+   * `false` where the two dates are not one period (a project's start and target end);
+   * "until today" where the end is a date that prints (a statement): this month, quarter and year then end today.
+   */
+  presets?: boolean | "until today";
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const [clicked, setClicked] = useState("");
   const has = Boolean(fromDate || toDate);
-  const presets = offerPresets ? periodPresets(getBusinessTodayIso()) : [];
-  const chosen = presets.find((preset) => preset.from === fromDate && preset.to === toDate);
+  const today = getBusinessTodayIso();
+  const presets = offerPresets ? periodPresets(today, { untilToday: offerPresets === "until today" }) : [];
+  // In January "this month" and "this year" can be the same days: the one that was clicked is the one shown.
+  const matching = presets.filter((preset) => preset.from === fromDate && preset.to === toDate);
+  const chosen = matching.find((preset) => preset.label === clicked) ?? matching[0];
   const text = !has
     ? "Any date"
     : chosen
@@ -265,7 +195,7 @@ export function DateRangeFilter({
           Any date
         </button>
         {presets.map((preset) => (
-          <button key={preset.label} type="button" className={row(chosen === preset)} onClick={() => choose(preset.from, preset.to)}>
+          <button key={preset.label} type="button" className={row(chosen === preset)} onClick={() => { setClicked(preset.label); choose(preset.from, preset.to); }}>
             {preset.label}
           </button>
         ))}

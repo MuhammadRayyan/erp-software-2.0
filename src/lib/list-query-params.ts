@@ -187,8 +187,8 @@ export function resolveNextSortFromUpdater(
 }
 
 /**
- * Serialize active list query params cleanly for `ListPagination` and `ListDateFilter`
- * so page switches and date-range selections preserve search/filter/sort state.
+ * Serialize active list query params cleanly for `ListPagination`
+ * so page switches preserve search/filter/sort state.
  */
 export function buildPreservedSearchParams(
   raw: Record<string, string | number | undefined | null>,
