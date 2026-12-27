@@ -28,7 +28,6 @@ import {
   toSortingState,
 } from "@/lib/list-query-params";
 import type { ColumnVisibility } from "@/components/use-column-visibility";
-import { DensityToggle } from "@/components/density-toggle";
 import { ExportCsvButton } from "@/components/export-csv-button";
 import { useTableDensity } from "@/components/use-table-density";
 import { TableTotalsBar, renderMultiCurrencyString } from "@/components/table-totals-bar";
@@ -594,7 +593,6 @@ export function InvoiceListTable({
 
         <div className="ml-auto flex items-center gap-1.5 shrink-0">
           <ExportCsvButton size="sm" filename={config.storageKey} data={rows} totalCount={summary.filteredTotal} columns={csvColumns} />
-          <DensityToggle />
           {dropdown}
         </div>
       </ListToolbar>

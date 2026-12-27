@@ -16,7 +16,7 @@ import { LogoField } from "./logo-field";
 import type { BusinessProfileInput } from "./business-profile-input";
 import type { ResolvedBusinessProfile } from "./business-profile-service";
 import { Select } from "@/components/ui/select";
-import { COUNTRY_OPTIONS, EMIRATE_OPTIONS, countries, emirateLabel, parseEmirate } from "@/modules/einvoicing/domain/codelists";
+import { COUNTRY_OPTIONS, EMIRATE_OPTIONS, countries, parseEmirate } from "@/modules/einvoicing/domain/codelists";
 
 const EMIRATE_SELECT_OPTIONS = [{ value: "", label: "Choose emirate" }, ...EMIRATE_OPTIONS.map((e) => ({ value: e.value, label: e.label }))];
 
@@ -137,7 +137,7 @@ export function BusinessProfileTabs({
           label: "Branding",
           content: section(
             BRANDING_KEYS,
-            <BrandingFields values={values} set={set} disabled={!isAdmin} baseCurrency={initial.baseCurrency} />,
+            <BrandingFields values={values} set={set} disabled={!isAdmin} />,
           ),
         },
         { value: "regional", label: "Regional formats", content: regional },
@@ -433,76 +433,10 @@ function ContactFields({ values, set, disabled }: FieldsProps) {
   );
 }
 
-function BrandingFields({ values, set, disabled, baseCurrency }: FieldsProps & { baseCurrency: string }) {
-  const displayName = values.tradingName || values.legalName || "Your company";
+function BrandingFields({ values, set, disabled }: FieldsProps) {
   return (
-    <>
-      <SectionCard icon={ImageIcon} title="Branding & logo">
-        <LogoField value={values.logoUrl ?? ""} onChange={(logoUrl) => set({ logoUrl })} disabled={disabled} />
-      </SectionCard>
-
-      {/* Live letterhead preview, built from every tab's current values */}
-      <details className="group rounded-lg border border-border bg-surface-raised shadow-xs transition-all">
-        <summary className="flex cursor-pointer items-center justify-between px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground select-none list-none [&::-webkit-details-marker]:hidden">
-          <div className="flex items-center gap-2">
-            <span className="transition-transform group-open:rotate-90 text-xs">▸</span>
-            <span>Letterhead preview</span>
-          </div>
-          <span className="text-xs font-normal normal-case text-muted-foreground">
-            {displayName} · {baseCurrency}
-          </span>
-        </summary>
-        <div className="border-t border-border p-5 pt-4">
-          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
-            <div className="space-y-1">
-              <div className="flex items-center gap-3">
-                {values.logoUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={values.logoUrl}
-                    alt={displayName}
-                    className="h-10 max-w-[140px] object-contain"
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).style.display = "none";
-                    }}
-                  />
-                ) : (
-                  <div className="grid size-10 place-items-center rounded-md bg-primary/10 text-primary font-bold">
-                    {displayName.slice(0, 2).toUpperCase()}
-                  </div>
-                )}
-                <div>
-                  <h3 className="text-lg font-bold text-foreground">{displayName}</h3>
-                  {values.legalName && values.legalName !== values.tradingName && (
-                    <p className="text-xs text-muted-foreground">{values.legalName}</p>
-                  )}
-                </div>
-              </div>
-              <div className="mt-2 text-xs text-muted-foreground space-y-0.5">
-                {(values.addressLine1 || values.city) && (
-                  <p>
-                    {[values.addressLine1, values.addressLine2, values.city, emirateLabel(values.stateOrEmirate), values.postalCode, values.country]
-                      .filter(Boolean)
-                      .join(", ")}
-                  </p>
-                )}
-                <div className="flex flex-wrap gap-x-4 gap-y-0.5">
-                  {values.taxId && <span><strong>TRN:</strong> {values.taxId}</span>}
-                  {values.companyRegistrationNumber && <span><strong>Reg:</strong> {values.companyRegistrationNumber}</span>}
-                  {values.email && <span>{values.email}</span>}
-                  {values.phone && <span>{values.phone}</span>}
-                  {values.website && <span>{values.website}</span>}
-                </div>
-              </div>
-            </div>
-            <div className="text-right">
-              <span className="inline-block rounded-md bg-surface-muted px-2.5 py-1 text-xs font-semibold text-foreground">
-                Base Currency: {baseCurrency}
-              </span>
-            </div>
-          </div>
-        </div>
-      </details>
-    </>
+    <SectionCard icon={ImageIcon} title="Branding & logo">
+      <LogoField value={values.logoUrl ?? ""} onChange={(logoUrl) => set({ logoUrl })} disabled={disabled} />
+    </SectionCard>
   );
 }

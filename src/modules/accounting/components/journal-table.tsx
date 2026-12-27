@@ -5,7 +5,6 @@ import Link from "@/components/ui/link";
 import { useTable } from "@tanstack/react-table";
 import { serverListTableFeatures } from "@/components/ui/table-features";
 import { useColumns } from "@/components/columns-dropdown";
-import { DensityToggle } from "@/components/density-toggle";
 import { ClientListPagination } from "@/components/list-pagination";
 import { ExportCsvButton } from "@/components/export-csv-button";
 import { useUrlListState } from "@/hooks/use-url-list-state";
@@ -179,7 +178,6 @@ export function JournalTable({
               { header: "Credit", accessorFn: (r: JournalEntryRow) => minorToDecimalString(Number(r.credit_minor || 0), currency) },
             ]}
           />
-          <DensityToggle />
           {dropdown}
         </div>
       </ListToolbar>

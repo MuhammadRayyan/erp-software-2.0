@@ -14,7 +14,6 @@ import { useColumns } from "@/components/columns-dropdown";
 import { DataTable, ListTableCard } from "@/components/ui/data-table";
 import { ClientListPagination } from "@/components/list-pagination";
 import { ExportCsvButton } from "@/components/export-csv-button";
-import { DensityToggle } from "@/components/density-toggle";
 import { useTableDensity } from "@/components/use-table-density";
 import { TableTotalsBar, renderMultiCurrencyString } from "@/components/table-totals-bar";
 import type { ColumnVisibility } from "@/components/use-column-visibility";
@@ -300,7 +299,6 @@ export function NoteDocumentTable({ businessId, list, config, serverSnapshot, eI
             loadAll={() => exportDocumentListAction(businessId, config.kind, state) as Promise<{ rows?: NoteDocumentRow[]; error?: string }>}
             columns={csvColumns}
           />
-          <DensityToggle />
           {dropdown}
         </div>
       </ListToolbar>

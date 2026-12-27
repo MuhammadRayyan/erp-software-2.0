@@ -17,7 +17,6 @@ import { ListToolbar, SearchInput, ToolbarSelect, ActiveFiltersRow, FilterChip }
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { DataTable, ListTableCard } from "@/components/ui/data-table";
 import { useColumns } from "@/components/columns-dropdown";
-import { DensityToggle } from "@/components/density-toggle";
 import { ExportCsvButton } from "@/components/export-csv-button";
 import { useTableDensity } from "@/components/use-table-density";
 import { ClientListPagination } from "@/components/list-pagination";
@@ -280,7 +279,6 @@ export function ItemsClient({ businessId, items, accounts, serverSnapshot }: Ite
                   { header: "Status", accessorFn: (r) => (r.isActive ? "Active" : "Inactive") },
                 ]}
               />
-              <DensityToggle />
               {dropdown}
             </div>
           </ListToolbar>

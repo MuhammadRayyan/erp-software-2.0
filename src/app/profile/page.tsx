@@ -8,6 +8,7 @@ import { requireUser } from "@/core/auth/session";
 import { getSystemDb } from "@/core/db/system";
 import { userSettings, users } from "@/core/db/system-schema";
 import { AppearanceForm } from "@/modules/appearance/appearance-form";
+import { normalizeAppearance } from "@/modules/appearance/appearance-options";
 import { ProfileClient } from "../b/[businessId]/settings/profile/profile-client";
 
 export const metadata = { title: "My account" };
@@ -42,7 +43,7 @@ export default async function ProfilePage() {
             {
               value: "appearance",
               label: "Appearance",
-              content: <AppearanceForm initialFont={settings?.themeFont ?? "inter"} initialSize={settings?.themeSize ?? "normal"} />,
+              content: <AppearanceForm initial={normalizeAppearance({ themeFont: settings?.themeFont, themeSize: settings?.themeSize })} />,
             },
           ]}
         />

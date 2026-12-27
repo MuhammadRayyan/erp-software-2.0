@@ -13,7 +13,6 @@ import { DataTable, ListTableCard } from "@/components/ui/data-table";
 import { ClientListPagination } from "@/components/list-pagination";
 import { ExportCsvButton } from "@/components/export-csv-button";
 import { useUrlListState } from "@/hooks/use-url-list-state";
-import { DensityToggle } from "@/components/density-toggle";
 import { useTableDensity } from "@/components/use-table-density";
 import { useColumns } from "@/components/columns-dropdown";
 import { type ColumnVisibility } from "@/components/use-column-visibility";
@@ -274,7 +273,6 @@ export function EmployeeTable({
               { header: "Status", accessorFn: (r: EmployeeRecord) => (r.isActive ? "Active" : "Inactive") },
             ]}
           />
-          <DensityToggle />
           {dropdown}
         </div>
       </ListToolbar>

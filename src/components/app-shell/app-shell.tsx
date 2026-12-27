@@ -47,6 +47,7 @@ import { SidebarNav } from "./sidebar-nav";
 import { NotificationBell } from "./notification-bell";
 import { OPEN_SETUP_CHECKLIST_EVENT, SetupChecklistButton } from "./setup-checklist-button";
 import { cn } from "@/lib/cn";
+import { initials } from "@/lib/initials";
 import { showSetupChecklistAction } from "@/modules/onboarding/actions";
 
 const SIDEBAR_STORAGE_KEY = "uaemanager.sidebarCollapsed";
@@ -250,7 +251,6 @@ function ActiveBusinessLabel({
   business: BusinessOption;
   collapsed?: boolean;
 }) {
-  const initial = (business.name.trim()[0] ?? "B").toUpperCase();
 
   if (collapsed) {
     return (
@@ -260,7 +260,7 @@ function ActiveBusinessLabel({
             aria-label={business.name}
             className="mx-auto flex size-9 items-center justify-center rounded-[7px] border border-border/80 bg-surface-raised text-xs font-bold text-primary"
           >
-            {initial}
+            {initials(business.name, 1)}
           </div>
         </TooltipTrigger>
         <TooltipContent side="right">{business.name}</TooltipContent>
@@ -392,7 +392,7 @@ export function AppShell({
                   <Menu className="size-5" />
                 </Button>
               </DialogTrigger>
-              <DialogContent className="top-0 left-0 h-dvh w-[290px] max-w-[86vw] translate-x-0 translate-y-0 rounded-none border-y-0 border-l-0 p-0">
+              <DialogContent className="nav-surface top-0 left-0 h-dvh w-[290px] max-w-[86vw] translate-x-0 translate-y-0 rounded-none border-y-0 border-l-0 p-0">
                 <DialogTitle className="sr-only">Navigation</DialogTitle>
                 <div className="flex h-full flex-col pt-4">
                   <div className="px-4 pb-3"><BrandMark /></div>
@@ -467,7 +467,7 @@ export function AppShell({
           <aside
             data-sidebar-collapsed={sidebarCollapsed ? "true" : "false"}
             className={cn(
-              "sticky top-14 hidden h-[calc(100dvh-3.5rem)] shrink-0 flex-col border-r border-border bg-surface transition-[width] duration-150 ease-out lg:flex",
+              "nav-surface sticky top-14 hidden h-[calc(100dvh-3.5rem)] shrink-0 flex-col border-r border-border bg-surface transition-[width] duration-150 ease-out lg:flex",
               sidebarCollapsed ? "w-16" : "w-60",
             )}
           >

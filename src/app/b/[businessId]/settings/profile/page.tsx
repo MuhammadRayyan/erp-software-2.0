@@ -8,6 +8,7 @@ import { getSystemDb } from "@/core/db/system";
 import { userSettings } from "@/core/db/system-schema";
 import { hasAccountFeature } from "@/core/permissions/permissions";
 import { AppearanceForm } from "@/modules/appearance/appearance-form";
+import { normalizeAppearance } from "@/modules/appearance/appearance-options";
 import { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
 import { SignatureEditorCard } from "@/modules/email/components/signature-editor-card";
 import { getEmailSignatures } from "@/modules/email/email-signature-service";
@@ -64,7 +65,7 @@ export default async function ProfilePage({ params }: { params: Promise<{ busine
             value: "appearance",
             label: "Appearance",
             content: (
-              <AppearanceForm initialFont={settings?.themeFont ?? "inter"} initialSize={settings?.themeSize ?? "normal"} />
+              <AppearanceForm initial={normalizeAppearance({ themeFont: settings?.themeFont, themeSize: settings?.themeSize })} />
             ),
           },
           {

@@ -1,9 +1,10 @@
 import Link from "@/components/ui/link";
-import { AlertCircle, ArrowLeft } from "lucide-react";
+import { AlertCircle } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { verifyPasswordResetToken } from "@/core/permissions/invitation-service";
+import { authLinkClassName } from "../auth-link";
 import { ResetPasswordForm } from "./reset-password-form";
 
 export const metadata = {
@@ -61,15 +62,13 @@ export default async function ResetPasswordPage({
                       "This password reset link is invalid or has expired. Please request a new password reset link."}
                   </p>
                 </Callout>
-                <div className="flex flex-col gap-2">
-                  <Button asChild className="w-full">
+                <div className="flex items-center justify-between gap-4">
+                  <Button asChild size="lg">
                     <Link href="/forgot-password">Request new reset link</Link>
                   </Button>
-                  <Button asChild variant="ghost" className="w-full gap-2">
-                    <Link href="/login">
-                      <ArrowLeft className="size-4" /> Return to sign in
-                    </Link>
-                  </Button>
+                  <Link href="/login" className={authLinkClassName}>
+                    Back to sign in
+                  </Link>
                 </div>
               </div>
             ) : (

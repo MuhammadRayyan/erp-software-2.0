@@ -15,7 +15,7 @@ export function ThemeMenu() {
       <DropdownMenuRadioGroup value={mounted ? theme : undefined} onValueChange={setTheme}>
         <DropdownMenuRadioItem value="light">Light</DropdownMenuRadioItem>
         <DropdownMenuRadioItem value="dark">Dark</DropdownMenuRadioItem>
-        <DropdownMenuRadioItem value="system">System</DropdownMenuRadioItem>
+        <DropdownMenuRadioItem value="system">Same as computer</DropdownMenuRadioItem>
       </DropdownMenuRadioGroup>
     </>
   );

@@ -36,7 +36,6 @@ test("HR & Payroll Tables & Rows Theming Standardization Suite", async (t) => {
 
     // Density integration
     assert.ok(employeeTableSrc.includes("useTableDensity"), "EmployeeTable must use useTableDensity hook");
-    assert.ok(employeeTableSrc.includes("<DensityToggle"), "EmployeeTable must render DensityToggle in toolbar");
 
     // Columns visibility integration
     assert.ok(employeeTableSrc.includes("useColumns"), "EmployeeTable must use useColumns hook");
@@ -67,7 +66,6 @@ test("HR & Payroll Tables & Rows Theming Standardization Suite", async (t) => {
 
     // Density integration
     assert.ok(payslipTableSrc.includes("useTableDensity"), "PayslipTable must use useTableDensity hook");
-    assert.ok(payslipTableSrc.includes("<DensityToggle"), "PayslipTable must render DensityToggle in toolbar");
 
     // Columns visibility integration
     assert.ok(payslipTableSrc.includes("useColumns"), "PayslipTable must use useColumns hook");
@@ -111,7 +109,7 @@ test("HR & Payroll Tables & Rows Theming Standardization Suite", async (t) => {
       "utf-8"
     );
     assert.ok(itemsSrc.includes("useTableDensity"), "ItemsClient must use useTableDensity");
-    assert.ok(itemsSrc.includes("<DensityToggle"), "ItemsClient must render DensityToggle");
+    assert.ok(itemsSrc.includes("{dropdown}"), "ItemsClient must render the columns and row height menu");
     assert.ok(itemsSrc.includes("<DataTable"), "ItemsClient must use shared DataTable");
     assert.ok(itemsSrc.includes("density={density}"), "ItemsClient table must pass density to DataTable");
     assert.ok(itemsSrc.includes("<ClientListPagination"), "ItemsClient must include ClientListPagination");

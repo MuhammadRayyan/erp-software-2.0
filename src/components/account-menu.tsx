@@ -12,6 +12,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ThemeMenu } from "@/core/theme/theme-menu";
+import { initials } from "@/lib/initials";
 
 export function AccountMenu({
   user,
@@ -33,9 +34,7 @@ export function AccountMenu({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" className="gap-2 px-2" aria-label={`Account menu for ${user.name}`}>
-          <span className="grid size-7 place-items-center rounded-full bg-secondary text-secondary-foreground">
-            <UserRound className="size-3.5" />
-          </span>
+          <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-full bg-secondary text-[11px] font-semibold text-secondary-foreground">{initials(user.name)}</span>
           <span className="hidden max-w-32 truncate text-[13px] sm:block md:max-w-48" title={user.name}>{user.name}</span>
         </Button>
       </DropdownMenuTrigger>

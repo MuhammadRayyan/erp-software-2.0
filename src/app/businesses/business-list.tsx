@@ -12,15 +12,14 @@ import {
   Download,
   MoreHorizontal,
   Pencil,
-  Search,
   Trash2,
 } from "lucide-react";
+import { initials } from "@/lib/initials";
 import { toast } from "@/lib/toast";
 import { EmptyState } from "@/components/empty-state";
-import { DragGrip } from "@/components/drag-grip";
 import { moveItem } from "@/components/reorder-list-model";
 import { SmoothOrder } from "@/components/smooth-order";
-import { useChosenOrder, useDragReorder } from "@/components/use-drag-reorder";
+import { useChosenOrder } from "@/components/use-drag-reorder";
 import { Button } from "@/components/ui/button";
 import { DialogContent, DialogDescription, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -372,15 +371,11 @@ export function BusinessList({
 }
 
 function ActiveBusinessList({ businesses, canCreate }: { businesses: BusinessCard[]; canCreate: boolean }) {
-  const [query, setQuery] = useState("");
   const cards = useRef<HTMLDivElement>(null);
   const [moving, setMoving] = useState(false);
   const { order, choose } = useChosenOrder(businesses.map((business) => business.id));
 
-  const filtered = useMemo(
-    () => order.map((id) => businesses.find((business) => business.id === id)!).filter((business) => business.name.toLowerCase().includes(query.toLowerCase().trim())),
-    [businesses, order, query],
-  );
+  const shown = useMemo(() => order.map((id) => businesses.find((business) => business.id === id)!), [businesses, order]);
 
   async function move(next: string[], id: string) {
     choose(next);
@@ -392,23 +387,10 @@ function ActiveBusinessList({ businesses, canCreate }: { businesses: BusinessCar
       toast.error(result.error);
     }
   }
-  // A place in the whole list, so not while a search hides some of it.
-  const canArrange = !query.trim() && businesses.length > 1;
-  const { gripProps } = useDragReorder({ container: cards, disabled: !canArrange || moving, onReorder: (next, id) => void move(next, id) });
+  const canArrange = businesses.length > 1;
 
   return (
     <>
-      <div className="relative mb-4 max-w-md">
-        <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search businesses…"
-          aria-label="Search businesses"
-          className="pl-9"
-        />
-      </div>
-
       {businesses.length === 0 ? (
         <EmptyState
           icon={<Building2 className="mx-auto mb-3 size-7 text-muted-foreground" />}
@@ -422,17 +404,10 @@ function ActiveBusinessList({ businesses, canCreate }: { businesses: BusinessCar
             ) : undefined
           }
         />
-      ) : filtered.length === 0 ? (
-        <div className="rounded-lg border border-border bg-surface py-10 text-center">
-          <p className="font-medium">No businesses match “{query}”</p>
-          <Button variant="ghost" className="mt-2" onClick={() => setQuery("")}>
-            Clear search
-          </Button>
-        </div>
       ) : (
-        <div ref={cards} className="grid gap-2.5">
-          <SmoothOrder container={cards} order={filtered.map((business) => business.id).join("|")}>
-          {filtered.map((business) => {
+        <div ref={cards} className="grid grid-cols-[minmax(0,1fr)] gap-2.5">
+          <SmoothOrder container={cards} order={shown.map((business) => business.id).join("|")}>
+          {shown.map((business) => {
             const place = order.indexOf(business.id);
             return (
             <article
@@ -448,10 +423,9 @@ function ActiveBusinessList({ businesses, canCreate }: { businesses: BusinessCar
               />
 
               <div className="flex items-center gap-3 min-w-0">
-                {canArrange ? <DragGrip {...gripProps(business.id)} className="relative z-[2] -mr-1.5 -ml-2.5" /> : null}
-                <div className="grid size-9 shrink-0 place-items-center rounded-md border border-border/80 bg-surface text-muted-foreground group-hover:text-primary group-hover:border-primary/40 transition-colors">
-                  <Building2 className="size-4" />
-                </div>
+                <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-md bg-surface-muted text-sm font-semibold text-muted-foreground transition-colors group-hover:text-primary">
+                  {initials(business.name, 1)}
+                </span>
                 <div className="min-w-0 flex-1">
                   <span className="font-semibold text-foreground text-sm tracking-tight group-hover:underline truncate block">
                     {business.name}

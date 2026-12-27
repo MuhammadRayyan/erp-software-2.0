@@ -18,7 +18,6 @@ import { TableTotalsBar } from "@/components/table-totals-bar";
 import { formatDate, formatMoney, getBusinessTodayIso, minorToDecimalString } from "@/core/format";
 import type { ProjectListRow } from "./project-service";
 import { ProjectStatusBadge } from "./project-status";
-import { DensityToggle } from "@/components/density-toggle";
 import { useTableDensity } from "@/components/use-table-density";
 
 export function ProjectTable({ 
@@ -226,6 +225,7 @@ export function ProjectTable({
         onToChange={(val) => setFilter("to", val)}
         fromAriaLabel="Project start date from"
         toAriaLabel="Project target end date to"
+        presets={false}
       />
       <ToolbarSelect
         value={status}
@@ -256,7 +256,6 @@ export function ProjectTable({
             { header: "Profit", accessorFn: (r: any) => minorToDecimalString(Number(r.profitMinor || 0), currency) },
           ]}
         />
-        <DensityToggle />
         {dropdown}
       </div>
     </ListToolbar>

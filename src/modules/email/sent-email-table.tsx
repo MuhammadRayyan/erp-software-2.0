@@ -6,7 +6,6 @@ import { Paperclip } from "lucide-react";
 import { useTable } from "@tanstack/react-table";
 import { clientListTableFeatures } from "@/components/ui/table-features";
 import { useColumns } from "@/components/columns-dropdown";
-import { DensityToggle } from "@/components/density-toggle";
 import { ClientListPagination } from "@/components/list-pagination";
 import { ExportCsvButton } from "@/components/export-csv-button";
 import { useUrlListState } from "@/hooks/use-url-list-state";
@@ -195,7 +194,6 @@ export function SentEmailTable({
               { header: "Status", accessorKey: "status" },
             ]}
           />
-          <DensityToggle />
           {dropdown}
         </div>
       </ListToolbar>

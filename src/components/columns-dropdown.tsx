@@ -1,11 +1,14 @@
 "use client";
 
 import { useCallback, useId, useMemo, type ReactNode } from "react";
-import { Columns3, RotateCcw } from "lucide-react";
+import { Columns3, RotateCcw, Rows3 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ReorderList } from "@/components/reorder-list";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { useTableDensity } from "@/components/use-table-density";
+import { ROW_HEIGHT_OPTIONS } from "@/modules/appearance/appearance-options";
 import { useSavedColumnChoices, type ColumnVisibility } from "@/components/use-column-visibility";
 import {
   COLUMN_ORDER_KEY,
@@ -36,6 +39,30 @@ export type PlainColumn<T> = {
   cell: (row: T) => ReactNode;
 };
 
+function RowHeight({ className }: { className?: string }) {
+  const { density, setDensity } = useTableDensity();
+  return (
+    <div className={className}>
+      <p className="pb-1.5 text-xs text-muted-foreground">Row height</p>
+      <SegmentedControl ariaLabel="Row height" className="w-full" itemClassName="flex-1" value={density} onValueChange={setDensity} options={ROW_HEIGHT_OPTIONS} />
+    </div>
+  );
+}
+
+/** The same icon for a list whose columns are fixed (the chart of accounts): row height only. */
+export function RowHeightButton() {
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button variant="secondary" size="icon" aria-label="Row height" title="Row height">
+          <Rows3 className="size-4" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-64 p-3"><RowHeight /></PopoverContent>
+    </Popover>
+  );
+}
+
 type ColumnChooserProps = {
   /** Listed columns in display order. */
   entries: ColumnChooserEntry[];
@@ -47,8 +74,9 @@ type ColumnChooserProps = {
 };
 
 /**
- * The "Columns" button of a list: tick a column to show it, drag the grip (or
- * use the arrow buttons / Alt+↑↓) to reorder, Reset for the defaults.
+ * How a list is shown, behind one icon: tick a column to show it, drag the grip
+ * (or use the arrow buttons / Alt+↑↓) to reorder, Reset for the default columns,
+ * and the height of the rows (the same setting as Settings → Appearance).
  * Changes apply at once, like the rest of the list toolbar.
  */
 function ColumnChooser({ entries, visibility, isDefault, onToggle, onReorder, onReset }: ColumnChooserProps) {
@@ -56,8 +84,8 @@ function ColumnChooser({ entries, visibility, isDefault, onToggle, onReorder, on
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button variant="secondary" className="gap-2">
-          <Columns3 className="size-4" /> Columns
+        <Button variant="secondary" size="icon" className="size-8" aria-label="Columns" title="Columns and row height">
+          <Columns3 className="size-4" />
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-64 p-1">
@@ -88,9 +116,10 @@ function ColumnChooser({ entries, visibility, isDefault, onToggle, onReorder, on
         />
         <div className="mt-1 border-t border-border pt-1">
           <Button type="button" variant="ghost" size="sm" press={false} className="w-full justify-start gap-2 px-2 font-normal" disabled={isDefault} onClick={onReset}>
-            <RotateCcw className="size-3.5 text-muted-foreground" /> Reset
+            <RotateCcw className="size-3.5 text-muted-foreground" /> Reset columns
           </Button>
         </div>
+        <RowHeight className="mt-1 border-t border-border px-2 pt-2 pb-1.5" />
       </PopoverContent>
     </Popover>
   );

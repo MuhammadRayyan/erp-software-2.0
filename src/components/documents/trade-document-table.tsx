@@ -15,7 +15,6 @@ import { useColumns } from "@/components/columns-dropdown";
 import { DataTable, ListTableCard } from "@/components/ui/data-table";
 import { ClientListPagination } from "@/components/list-pagination";
 import { ExportCsvButton } from "@/components/export-csv-button";
-import { DensityToggle } from "@/components/density-toggle";
 import { useTableDensity } from "@/components/use-table-density";
 import { TableTotalsBar, renderMultiCurrencyString } from "@/components/table-totals-bar";
 import { BatchActionBar } from "@/components/batch-action-bar";
@@ -359,7 +358,6 @@ export function TradeDocumentTable({ businessId, list, config, serverSnapshot }:
         )}
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
           <ExportCsvButton size="sm" filename={`${fileBase}-${getBusinessTodayIso()}.csv`} data={rows} totalCount={total} loadAll={loadAll} columns={csvColumns} />
-          <DensityToggle />
           {dropdown}
         </div>
       </ListToolbar>

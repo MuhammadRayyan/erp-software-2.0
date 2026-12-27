@@ -60,7 +60,7 @@ test.describe("List columns chooser", () => {
 
     // Start from the defaults whatever an earlier run left behind.
     let chooser = await openChooser(page);
-    const reset = chooser.page().getByRole("button", { name: "Reset", exact: true });
+    const reset = chooser.page().getByRole("button", { name: "Reset columns", exact: true });
     if (await reset.isEnabled()) {
       const saved = nextSave(page, (choices) => Object.keys(choices).length === 0);
       await reset.click();
@@ -121,7 +121,7 @@ test.describe("List columns chooser", () => {
     // Reset brings back the default columns and order, and that is saved too.
     chooser = await openChooser(page);
     const resetSaved = nextSave(page, (choices) => Object.keys(choices).length === 0);
-    await page.getByRole("button", { name: "Reset", exact: true }).click();
+    await page.getByRole("button", { name: "Reset columns", exact: true }).click();
     expect(await headers(page)).toEqual(DEFAULT_ORDER_HEADERS);
     await resetSaved;
     await page.reload();
@@ -144,7 +144,7 @@ test.describe("List columns chooser", () => {
     await saved;
     // Leave the list as it was.
     const resetSaved = nextSave(page, (choices) => Object.keys(choices).length === 0);
-    await page.getByRole("button", { name: "Reset", exact: true }).click();
+    await page.getByRole("button", { name: "Reset columns", exact: true }).click();
     await resetSaved;
     expect(await headers(page)).toEqual(before);
   });
@@ -179,7 +179,7 @@ test.describe("List columns chooser", () => {
       }
       const chooser = await openChooser(page);
       expect(await chooser.getByRole("listitem").count(), path).toBeGreaterThan(1);
-      await expect(page.getByRole("button", { name: "Reset", exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Reset columns", exact: true })).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(chooser).toBeHidden();
     }

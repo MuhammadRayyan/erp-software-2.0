@@ -114,9 +114,11 @@ test.describe('Activity & Audit Log Browser Verification Suite', () => {
     await expect.poll(async () => new Set((await page.locator('tbody tr td:nth-child(3)').allInnerTexts()).map((text) => text.trim()))).toEqual(new Set([firstAction]));
 
     // A range in the past has nothing
+    await page.getByRole('button', { name: /^Filter by date/ }).click();
     await page.getByLabel('Date to').fill('2001-01-31');
+    await page.keyboard.press('Escape');
     await expect(page.getByText('No matching activity')).toBeVisible();
-    await page.getByRole('button', { name: 'Reset all' }).click();
+    await page.getByRole('button', { name: 'Clear all' }).click();
     await expect(page.locator('tbody tr').first()).toBeVisible();
     await expect(page).toHaveURL(/activity-log$/);
   });
@@ -130,7 +132,7 @@ test.describe('Activity & Audit Log Browser Verification Suite', () => {
     await page.waitForTimeout(600);
 
     // Clear search
-    const resetBtn = page.getByRole('button', { name: 'Reset all' });
+    const resetBtn = page.getByRole('button', { name: 'Clear all' });
     await resetBtn.click();
     await page.waitForTimeout(600);
     await expect(searchInput).toHaveValue('');

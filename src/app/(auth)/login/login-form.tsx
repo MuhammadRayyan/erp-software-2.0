@@ -2,7 +2,6 @@
 import { FormError } from "@/components/form-error";
 
 import { useEffect, useState } from "react";
-import { ArrowRight } from "lucide-react";
 import { authClient } from "@/core/auth/auth-client";
 import { Button } from "@/components/ui/button";
 import { CheckboxField } from "@/components/ui/checkbox-field";
@@ -11,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/ui/password-input";
 
 import Link from "@/components/ui/link";
+import { authLinkClassName } from "../auth-link";
 
 export function LoginForm({
   redirectTo = "/",
@@ -102,20 +102,7 @@ export function LoginForm({
         />
       </div>
       <div className="space-y-1.5">
-        <div className="flex items-center justify-between">
-          <Label htmlFor="password">Password</Label>
-          <div className="flex items-center gap-2">
-            <Link
-              href="/forgot-password"
-              className="text-xs text-muted-foreground hover:text-foreground transition-colors hover:underline"
-            >
-              Forgot password?
-            </Link>
-            {process.env.NODE_ENV === "development" && (
-              <span className="text-xs text-muted-foreground">· Demo: demo12345</span>
-            )}
-          </div>
-        </div>
+        <Label htmlFor="password">Password</Label>
         <PasswordInput
           id="password"
           name="password"
@@ -124,18 +111,22 @@ export function LoginForm({
           required
         />
       </div>
-      <div className="flex items-center justify-between">
-        <CheckboxField
-          id="rememberMe"
-          name="rememberMe"
-          checked={rememberMe}
-          onCheckedChange={(checked) => setRememberMe(checked === true)}
-          label="Remember me on this device"
-        />
+      <CheckboxField
+        id="rememberMe"
+        name="rememberMe"
+        checked={rememberMe}
+        onCheckedChange={(checked) => setRememberMe(checked === true)}
+        label="Remember me on this device"
+      />
+      <div className="flex items-center justify-between gap-4 pt-1">
+        <Button type="submit" size="lg" loading={pending}>
+          Sign in
+        </Button>
+        <Link href="/forgot-password" className={authLinkClassName}>
+          Forgot password?
+        </Link>
       </div>
-      <Button type="submit" size="lg" className="w-full" loading={pending}>
-        Sign in <ArrowRight className="size-4" />
-      </Button>
+      {process.env.NODE_ENV === "development" && <p className="text-xs text-muted-foreground">Demo: demo12345</p>}
     </form>
   );
 }

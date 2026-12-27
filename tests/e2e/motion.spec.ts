@@ -103,17 +103,20 @@ test("custom sections and their rows are dragged", async ({ page }) => {
   await expect(table.getByRole("textbox", { name: /^Row 1, / }).first()).toHaveValue("two");
 });
 
-test("my businesses are dragged into order, and stay so", async ({ page }) => {
+test("my businesses are put in order from their menu, and stay so", async ({ page }) => {
   await login(page);
-  const names = () => page.locator("article span.font-semibold").allTextContents();
+  const names = () => page.locator("article span.truncate").allTextContents();
+  const moveSecondUp = async () => {
+    await page.getByRole("button", { name: /^Actions for/ }).nth(1).click();
+    await page.getByRole("menuitem", { name: "Move up" }).click();
+  };
   const before = await names();
   test.skip(before.length < 2, "needs two businesses");
-  const grips = page.locator("article [data-drag-handle]");
-  await drag(page, grips.nth(1), grips.nth(0), () => shot(page, "drag-business-held"));
+  await moveSecondUp();
   const swapped = [before[1], before[0], ...before.slice(2)];
-  expect(await names()).toEqual(swapped);
+  await expect.poll(names).toEqual(swapped);
   await expect.poll(async () => { await page.reload(); return names(); }).toEqual(swapped);
-  await drag(page, grips.nth(1), grips.nth(0));
+  await moveSecondUp();
   await expect.poll(async () => { await page.reload(); return names(); }).toEqual(before);
 });
 

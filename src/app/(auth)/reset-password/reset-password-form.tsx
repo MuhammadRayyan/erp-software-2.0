@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, ShieldCheck } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { InfoTip } from "@/components/ui/info-tip";
@@ -98,12 +98,12 @@ export function ResetPasswordForm({
       </div>
 
       <div className="pt-2">
-        <Button type="submit" size="lg" className="w-full gap-1.5" loading={pending}>
-          Update password & sign in <ArrowRight className="size-4" />
+        <Button type="submit" size="lg" loading={pending}>
+          Update password & sign in
         </Button>
       </div>
 
-      <div className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground pt-1">
+      <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <ShieldCheck className="size-3.5 text-success" />
         <span>You will be signed out on other devices</span>
       </div>

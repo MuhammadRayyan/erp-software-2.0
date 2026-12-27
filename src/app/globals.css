@@ -116,6 +116,90 @@
   color-scheme: dark;
 }
 
+/*
+ * Colour styles (Settings → My account → Appearance): `data-accent` on <html>.
+ * "classic" is the palette above. A style changes the greys, the accent and the
+ * coloured sidebar (`--nav`); the status colours keep their meaning in all of
+ * them. Every pair is >= 4.5:1 for text (tests/unit/colour-styles.test.ts).
+ */
+html { --nav: #17294b; }
+html[data-accent="paper"] {
+  --background: #f6f6f4; --surface: #fafaf8; --surface-muted: #f0f0ed; --muted: #ececea;
+  --foreground: #1a1c20; --muted-foreground: #5f6167; --card-foreground: #1a1c20;
+  --border: #e6e6e2; --border-strong: #d3d3cd;
+  --primary: #27478f; --accent: #e9edf6; --accent-foreground: #27478f;
+  --secondary: #ececea; --secondary-foreground: #2b2d32; --ring: #5b79bd; --nav: #20242c;
+}
+html[data-accent="gulf"] {
+  --background: #f3f7f7; --surface: #f9fbfb; --surface-muted: #ecf2f2; --muted: #e4ecec;
+  --foreground: #15211f; --muted-foreground: #54635f; --card-foreground: #15211f;
+  --border: #dbe4e4; --border-strong: #c5d1d1;
+  --primary: #0b6163; --accent: #e0efee; --accent-foreground: #0a4f51;
+  --secondary: #e0efee; --secondary-foreground: #0a4f51; --ring: #1d8a8c; --nav: #0f2c2f;
+}
+html[data-accent="palm"] {
+  --background: #f4f7f3; --surface: #f9fbf8; --surface-muted: #edf2ec; --muted: #e6ece4;
+  --foreground: #1a221b; --muted-foreground: #566158; --card-foreground: #1a221b;
+  --border: #dde5db; --border-strong: #c9d4c7;
+  --primary: #2c6a35; --accent: #e4f0e4; --accent-foreground: #22562a;
+  --secondary: #e4f0e4; --secondary-foreground: #22562a; --ring: #3f8a4a; --nav: #162a1c;
+}
+html[data-accent="plum"] {
+  --background: #f7f5f6; --surface: #fbfafa; --surface-muted: #f2eff0; --muted: #ece8ea;
+  --foreground: #241c21; --muted-foreground: #665c62; --card-foreground: #241c21;
+  --border: #e6e0e3; --border-strong: #d3cacf;
+  --primary: #7a3560; --accent: #f4e6ee; --accent-foreground: #652a4f;
+  --secondary: #f4e6ee; --secondary-foreground: #652a4f; --ring: #9c4d7e; --nav: #2c1626;
+}
+html[data-accent="graphite"] {
+  --background: #f4f5f6; --surface: #fafafb; --surface-muted: #eef0f1; --muted: #e7eaeb;
+  --foreground: #1d2225; --muted-foreground: #5a6369; --card-foreground: #1d2225;
+  --border: #dfe3e5; --border-strong: #cbd1d4;
+  --primary: #39434a; --accent: #e6eaec; --accent-foreground: #2d363b;
+  --secondary: #e6eaec; --secondary-foreground: #2d363b; --ring: #66737b; --nav: #1f262a;
+}
+html.dark { --nav: #111a2c; }
+html.dark:is([data-accent="paper"], [data-accent="palm"], [data-accent="plum"], [data-accent="graphite"]) {
+  --background: #141415; --surface: #18181a; --surface-raised: #1d1d1f; --surface-muted: #28282b; --muted: #28282b;
+  --foreground: #ececea; --muted-foreground: #a2a2a7; --card: #1d1d1f; --card-foreground: #ececea;
+  --border: #2e2e31; --border-strong: #424247; --input: #6d6d74;
+  --secondary: #28282b; --secondary-foreground: #ececea;
+}
+html.dark[data-accent="paper"] { --primary: #9db5ec; --primary-foreground: #111728; --accent: #262c3b; --accent-foreground: #bccdf6; --ring: #8ea8e4; --nav: #0f0f11; }
+html.dark[data-accent="palm"] { --primary: #84c78b; --primary-foreground: #0f1f12; --accent: #22392a; --accent-foreground: #c0e3c3; --ring: #84c78b; --nav: #111e15; }
+html.dark[data-accent="plum"] { --primary: #dc9bc3; --primary-foreground: #2a1020; --accent: #432a3b; --accent-foreground: #f0c9e0; --ring: #dc9bc3; --nav: #211119; }
+html.dark[data-accent="graphite"] { --primary: #b7c3ca; --primary-foreground: #14191c; --accent: #2f393f; --accent-foreground: #dbe3e7; --ring: #b7c3ca; --nav: #101416; }
+html.dark[data-accent="gulf"] {
+  --background: #131a1a; --surface: #182020; --surface-raised: #1c2626; --surface-muted: #243030; --muted: #243030;
+  --foreground: #e6edec; --muted-foreground: #9db0ae; --card: #1c2626; --card-foreground: #e6edec;
+  --border: #2c3939; --border-strong: #3d4d4d; --input: #6f8180;
+  --primary: #5cc0bd; --primary-foreground: #0d1717; --accent: #1c3d3e; --accent-foreground: #a9dedb;
+  --secondary: #243030; --secondary-foreground: #e6edec; --ring: #5cc0bd; --nav: #0d1f21;
+}
+
+/*
+ * The coloured sidebar (`data-nav="colour"`): inside `.nav-surface` the ordinary
+ * tokens mean "on the sidebar", so its links, counts and borders need no special
+ * versions. Menus opened from it live in a portal and stay normal.
+ */
+html[data-nav="colour"] .nav-surface {
+  --surface: var(--nav);
+  --background: var(--nav);
+  --foreground: color-mix(in srgb, #ffffff 94%, var(--nav));
+  --muted-foreground: color-mix(in srgb, #ffffff 74%, var(--nav));
+  --surface-muted: color-mix(in srgb, #ffffff 9%, var(--nav));
+  --surface-raised: color-mix(in srgb, #ffffff 8%, var(--nav));
+  --border: color-mix(in srgb, #ffffff 13%, var(--nav));
+  --border-strong: color-mix(in srgb, #ffffff 24%, var(--nav));
+  --accent: color-mix(in srgb, #ffffff 16%, var(--nav));
+  --accent-foreground: #ffffff;
+  --primary: #ffffff;
+  --primary-foreground: var(--nav);
+  --ring: #ffffff;
+  background: var(--nav);
+  color: var(--foreground);
+}
+
 /* One neutral border colour everywhere (deliberately outside @layer, so it also
    overrides tinted border utilities). Use a shadow for a coloured indicator. */
 * { border-color: var(--border); }
@@ -204,6 +288,19 @@ button, a { -webkit-tap-highlight-color: transparent; }
   align-items: center;
   gap: 4px;
   animation: erp-fade-in 150ms ease-out;
+}
+
+/*
+ * Sections of a settings page (components/ui/section.tsx): the title in a margin
+ * column on the left, the choices beside it, a hairline above. All titles line up
+ * and all choices line up. On a narrow page the title goes on top.
+ */
+.section-stack { container: section-stack / inline-size; max-width: 984px; }
+.section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px 40px; padding-block: 24px; border-top: 1px solid var(--border); }
+.section:first-child { border-top: 0; padding-top: 4px; }
+.section-title { font-size: 0.9375rem; line-height: 1.4; font-weight: 600; }
+@container section-stack (min-width: 780px) {
+  .section { grid-template-columns: 184px minmax(0, 1fr); }
 }
 
 .page-container { margin-inline: auto; width: 100%; max-width: 1280px; padding: 22px 26px 40px; }

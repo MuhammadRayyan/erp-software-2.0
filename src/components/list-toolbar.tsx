@@ -1,10 +1,14 @@
 "use client";
 
-import type { ReactNode } from "react";
-import { Search, X, Calendar, RotateCcw } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { Search, X, Calendar, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Input } from "@/components/ui/input";
+import { controlFocusVisible, controlSurface } from "@/components/ui/control-styles";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select } from "@/components/ui/select";
+import { formatDate, getBusinessTodayIso } from "@/core/format";
+import { periodPresets } from "@/lib/period-presets";
 export { FilterChip } from "@/components/ui/filter-chip";
 export { StatusFilterSelect } from "@/components/status-filter-select";
 
@@ -76,7 +80,7 @@ export function ToolbarSelect({
         ariaLabel={ariaLabel}
         className={cn(
           "w-auto text-xs sm:text-sm transition-all",
-          isFiltered && "border-primary/50 bg-primary/5 font-medium text-primary",
+          isFiltered && "bg-accent font-medium text-accent-foreground",
           className
         )}
       />
@@ -85,10 +89,9 @@ export function ToolbarSelect({
 }
 
 /**
- * The date-range fields every list date filter shows: a compact pill with a
- * calendar icon, "From" and "To" date inputs and a clear button once a date is
- * set. `DateRangeFilter` (client-state lists) and `ListDateFilter` (URL-driven
- * lists) both render it, so the two look the same.
+ * Two dates shown open: a compact pill with a calendar icon, "From" and "To"
+ * date inputs and a clear button once a date is set. Statements use it
+ * (`ListDateFilter`); lists put their dates behind one button (`DateRangeFilter`).
  */
 export function DateRangeFields({
   from,
@@ -169,7 +172,17 @@ export function DateRangeFields({
   );
 }
 
-/** Standard unified date range filter pill: replaces awkward raw separate date inputs. */
+/** "3 Dec", "3 Dec 2025": the year only when it is not this one. */
+function shortDate(value: string) {
+  // Typed into the address: shown as it is.
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  return formatDate(value, value.slice(0, 4) === getBusinessTodayIso().slice(0, 4) ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" });
+}
+
+/**
+ * The dates of a list, on one button: the usual periods are one click away, and
+ * any other range is typed underneath. The button says what is chosen.
+ */
 export function DateRangeFilter({
   fromDate,
   toDate,
@@ -178,6 +191,7 @@ export function DateRangeFilter({
   onClear,
   fromAriaLabel = "Date from",
   toAriaLabel = "Date to",
+  presets: offerPresets = true,
   className,
 }: {
   fromDate: string;
@@ -187,29 +201,80 @@ export function DateRangeFilter({
   onClear?: () => void;
   fromAriaLabel?: string;
   toAriaLabel?: string;
+  /** `false` where the two dates are not one period (a project's start and target end). */
+  presets?: boolean;
   className?: string;
 }) {
-  const handleClear = () => {
-    onFromChange("");
-    onToChange("");
-    onClear?.();
+  const [open, setOpen] = useState(false);
+  const has = Boolean(fromDate || toDate);
+  const presets = offerPresets ? periodPresets(getBusinessTodayIso()) : [];
+  const chosen = presets.find((preset) => preset.from === fromDate && preset.to === toDate);
+  const text = !has
+    ? "Any date"
+    : chosen
+      ? chosen.label
+      : fromDate && toDate
+        ? `${shortDate(fromDate)} – ${shortDate(toDate)}`
+        : fromDate
+          ? `From ${shortDate(fromDate)}`
+          : `Until ${shortDate(toDate)}`;
+  const choose = (from: string, to: string) => {
+    onFromChange(from);
+    onToChange(to);
+    if (!from && !to) onClear?.();
+    setOpen(false);
   };
-
+  const row = (active: boolean) =>
+    cn(
+      "flex h-8 w-full items-center rounded-[5px] px-2 text-left text-[13px] outline-none hover:bg-surface-muted focus-visible:ring-2 focus-visible:ring-ring",
+      active && "bg-accent font-medium text-accent-foreground hover:bg-accent",
+    );
   return (
-    <DateRangeFields
-      from={fromDate}
-      to={toDate}
-      onFromChange={onFromChange}
-      onToChange={onToChange}
-      onClear={handleClear}
-      fromAriaLabel={fromAriaLabel}
-      toAriaLabel={toAriaLabel}
-      className={className}
-    />
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label={`Filter by date: ${text}`}
+          className={cn(
+            controlSurface,
+            controlFocusVisible,
+            "inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 px-3 text-xs sm:text-sm",
+            has ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground",
+            className,
+          )}
+        >
+          {text}
+          <ChevronDown className="size-4 text-muted-foreground" aria-hidden="true" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="w-60 p-1.5" align="start">
+        <button type="button" className={row(!has)} onClick={() => choose("", "")}>
+          Any date
+        </button>
+        {presets.map((preset) => (
+          <button key={preset.label} type="button" className={row(chosen === preset)} onClick={() => choose(preset.from, preset.to)}>
+            {preset.label}
+          </button>
+        ))}
+        <div className="mt-1.5 grid gap-1.5 border-t border-border px-2 pt-2.5 pb-1.5">
+          {(
+            [
+              ["From", fromDate, onFromChange, fromAriaLabel],
+              ["To", toDate, onToChange, toAriaLabel],
+            ] as const
+          ).map(([label, value, onChange, ariaLabel]) => (
+            <label key={label} className="grid grid-cols-[2.25rem_1fr] items-center gap-2 text-[13px] text-muted-foreground">
+              {label}
+              <Input type="date" value={value} aria-label={ariaLabel} onChange={(event) => onChange(event.target.value)} className="h-8" />
+            </label>
+          ))}
+        </div>
+      </PopoverContent>
+    </Popover>
   );
 }
 
-/** Standard row of active filter chips with a cohesive Reset All button. */
+/** What a list is narrowed to, as chips that a click removes, and "Clear all" at the end. */
 export function ActiveFiltersRow({
   children,
   onClearAll,
@@ -223,17 +288,14 @@ export function ActiveFiltersRow({
 
   return (
     <div className={cn("mb-3 flex flex-wrap items-center gap-1.5 text-xs", className)}>
-      <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground mr-1">
-        Active filters:
-      </span>
       {children}
       {onClearAll && (
         <button
           type="button"
           onClick={onClearAll}
-          className="ml-1.5 inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium text-muted-foreground hover:bg-surface-muted hover:text-foreground transition-colors"
+          className="ml-1 cursor-pointer rounded px-1.5 py-1 font-medium text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <RotateCcw className="size-3" /> Reset all
+          Clear all
         </button>
       )}
     </div>

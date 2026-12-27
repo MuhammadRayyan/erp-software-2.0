@@ -18,7 +18,6 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useColumns } from "@/components/columns-dropdown";
 import { DataTable, ListTableCard } from "@/components/ui/data-table";
-import { DensityToggle } from "@/components/density-toggle";
 import { ExportCsvButton } from "@/components/export-csv-button";
 import { useTableDensity } from "@/components/use-table-density";
 import { TableTotalsBar, type TableTotalMetric } from "@/components/table-totals-bar";
@@ -259,7 +258,6 @@ export function PartyTable<T extends PartyTableRow>({
             totalCount={summary.filteredTotal}
             columns={exportColumns}
           />
-          <DensityToggle />
           {dropdown}
         </div>
       </ListToolbar>
