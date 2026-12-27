@@ -43,27 +43,6 @@ Do not hardcode Tailwind palette colors (like `bg-gray-100` or `text-red-600`) i
 ### What a login remembers
 How a person left the app goes with their login, never only with the browser: look (`user_settings` columns, [actions.ts](../src/modules/appearance/actions.ts)), the narrow sidebar, closed menu groups, the PDF fields panel and dragged line column widths (`user_settings.ui_state_json`: add a key to [ui-state.ts](../src/modules/appearance/ui-state.ts) and its schema, read it with `useUiState`), columns, cards and periods per business (preferences API). List pages keep a copy in the browser for speed; [browser-choices.ts](../src/lib/browser-choices.ts) drops it when somebody else signs in (the platform admin's lists have no business to save under and stay in the browser).
 
----
-
-## 3. App Shell, Navigation & Command Palette
-
-- **App Shell** ([app-shell.tsx](../src/components/app-shell/app-shell.tsx)):
-  - **Collapsible left sidebar**: Collapse state and closed groups are remembered per login (`useUiState`) with tooltip labels when collapsed and an accessible mobile drawer on `< lg` viewports. Group headings collapse with a 24 px arrow whose tooltip says "Expand" or "Collapse"; a collapsed group still shows the page you are on. **Settings → Customize menu** hides items, orders items and groups, moves items between groups and adds own groups; it is stored per business as `{ hiddenPaths, groups }` in `form_defaults` (`groups: null` = the default setup), and `completeNavGroups` in [nav-customization.ts](../src/components/app-shell/nav-customization.ts) puts anything not in a saved layout (a new release's item, a deleted group's items) in its default place.
-  - **Active Business Label & Settings Footer**: Displays the active workspace name cleanly at the top-left (switching/creating workspaces lives exclusively in `AccountMenu` → `/businesses`) and provides a sticky bottom **Settings** link (**Customize Modules** via [customize/page.tsx](../src/app/b/[businessId]/settings/customize/page.tsx) live inside Settings; the per-business **System health** page there is super-admin only). The platform admin has its own shell at `/admin` ([admin-shell.tsx](../src/app/admin/admin-shell.tsx): Accounts · Platform admins · Audit log · System health · Settings), reached from the account menu and the command palette; `/super-admin` redirects there.
-  - **Header utilities**: Notification bell with unread/pending-approval badges, Quick-search trigger button, and Account menu.
-- **Global Command Palette (`Ctrl/Cmd + K`)** ([command-palette.tsx](../src/components/command-palette.tsx) & [command.tsx](../src/components/ui/command.tsx)):
-  - Built on `cmdk` inside Radix `DialogRoot` (`CommandDialog`).
-  - Groups commands deterministically in order: **Create** → **Navigation** → **Settings**, filtered dynamically by granted module permissions (`ModuleKey[]`), per-business [nav-customization.ts](../src/components/app-shell/nav-customization.ts) visibility, and super-admin status.
-- **Settings Information Architecture**:
-  - **Single-Column Settings Layout** ([settings/layout.tsx](../src/app/b/[businessId]/settings/layout.tsx)): every page uses [SettingsShell](../src/components/settings-shell.tsx) (back link to the hub, "Jump to setting" switcher, title, one-line description). No left settings rail.
-  - **Searchable Settings Hub**: [SettingsHubClient](../src/app/b/[businessId]/settings/settings-hub-client.tsx) shows one card per page from [settings-registry.ts](../src/modules/settings/settings-registry.ts). A page lists its tabs there too; tabs other than the first are not hub cards but are found by search and Ctrl+K (shown as "Page › Tab", linking to `?tab=`). Settings pages carry a title only — no subtitle.
-  - **Grouped pages with tabs** ([SettingsTabs](../src/components/settings-tabs.tsx), open tab in `?tab=`, all tabs stay mounted so unsaved edits survive tab switches): Business profile (Details · Contact & address · Branding · Regional formats), My account (Profile & password · Appearance · Display preferences), Tax (VAT registration · Tax codes · E-invoicing), Currencies (Currencies · Exchange rates · FX accounts), Document numbering (Sales · Purchases · Inventory & projects · Banking & journals), Document defaults (Form defaults · Payment terms · Units of measure), Email (Connection · Style & signature · Templates), Books setup (Opening balances · Lock date), Users & permissions (users table, then a per-user page at `settings/users/[membershipId]` with Permissions · Approvals tabs, ready-made roles and copy-from-user). Former standalone routes redirect to their tab via `_lib/redirect-to-tab.ts`; page content shared between routes lives in `settings/_sections/`.
-  - The server page decides which tabs a user sees (e.g. Lock date and Users only for administrators, E-invoicing only with the e-invoicing module).
-
----
-
-## 4. Shared UI Primitives (`src/components/ui/`)
-
 ### Global Layout & Panel Classes
 - `.page-container`: Centered workspace (`max-w: 1280px`, `padding: 22px 26px 40px`).
 - `.page-header`, `.page-title` (`24px`, `font-weight: 650`, `-0.025em`), `.page-description`.

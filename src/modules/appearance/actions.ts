@@ -5,6 +5,7 @@ import { assertActiveUser } from "@/core/auth/active-user";
 import { getCurrentSession, requireUser } from "@/core/auth/session";
 import { getSystemDb } from "@/core/db/system";
 import { userSettings } from "@/core/db/system-schema";
+import { actionErrorMessage } from "@/lib/action-result";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { NAV_STYLES, TABLE_DENSITIES, THEME_ACCENTS, THEME_FONTS, THEME_MODES, THEME_SIZES } from "./appearance-options";
@@ -75,8 +76,8 @@ export async function saveUiState(change: UiState): Promise<{ error?: string }> 
   try {
     assertActiveUser(session.user.id);
     rememberUiState(session.user.id, parsed.data);
-  } catch {
-    return { error: "This could not be remembered." };
+  } catch (error) {
+    return { error: actionErrorMessage(error, "This could not be remembered.") };
   }
   return {};
 }

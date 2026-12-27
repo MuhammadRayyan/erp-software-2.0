@@ -4,6 +4,7 @@ import { useState } from "react";
 import { FileText, Mail } from "lucide-react";
 import { DateRangeFilter } from "@/components/list-toolbar";
 import { Button } from "@/components/ui/button";
+import { validIsoDate } from "@/core/dates";
 import { useAccountFeature } from "@/components/permissions-provider";
 import { useUrlListState } from "@/hooks/use-url-list-state";
 import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
@@ -13,8 +14,9 @@ export function StatementPeriodFilter() {
   const { fromDate, toDate, setFilter } = useUrlListState({ server: true });
   return (
     <DateRangeFilter
-      fromDate={fromDate}
-      toDate={toDate}
+      // A date that doesn't exist is left out of the statement, so it isn't shown as chosen either.
+      fromDate={validIsoDate(fromDate) ?? ""}
+      toDate={validIsoDate(toDate) ?? ""}
       onFromChange={(value) => setFilter("from", value)}
       onToChange={(value) => setFilter("to", value)}
       fromAriaLabel="Period from"
