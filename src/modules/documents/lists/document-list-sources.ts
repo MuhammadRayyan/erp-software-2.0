@@ -272,6 +272,84 @@ const journalList: DocumentListSource<JournalEntryRow> = {
   options: { sources: "SELECT type AS value, label FROM source ORDER BY label COLLATE NOCASE" },
 };
 
+/** A document of the Receipts or Payments list. */
+export type MoneyDocumentRow = {
+  id: string;
+  /** Whose money it is: a customer's receipt or refund, a supplier's payment or refund, or other money in or out. */
+  kind: "customer" | "supplier" | "other";
+  number: string;
+  /** Null on other money: that has a name at most. */
+  partyId: string | null;
+  partyName: string | null;
+  description: string | null;
+  date: string;
+  /** The page of the bank account, for people with Banking. */
+  bankAccountId: string | null;
+  bankAccountName: string;
+  reference: string | null;
+  amountMinor: number;
+  baseMinor: number;
+  currencyCode: string;
+  currencyMinorUnit: number;
+  status: "draft" | "pending_approval" | "posted" | "void";
+};
+
+const settlementArm = (kind: "customer" | "supplier", table: string, numberColumn: string) => `
+  SELECT m.id, '${kind}' AS kind, m.${numberColumn} AS number, m.${kind}_id AS party_id, p.name AS party_name, m.description, m.date, m.bank_account_id AS ledger_id,
+    m.reference, m.amount_minor, m.base_amount_minor, m.currency_code, m.document_status, m.created_at, m.rowid AS position
+  FROM ${table} m INNER JOIN ${kind}s p ON p.id = m.${kind}_id`;
+const otherArm = (type: "money_in" | "money_out") => `
+  SELECT m.id, 'other' AS kind, m.transaction_number AS number, NULL AS party_id, m.contact_name AS party_name, m.description, m.date, b.ledger_account_id AS ledger_id,
+    m.reference, m.total_minor AS amount_minor, m.base_total_minor AS base_amount_minor, b.currency_code, m.document_status, m.created_at, m.rowid AS position
+  FROM bank_transactions m INNER JOIN bank_accounts b ON b.id = m.bank_account_id WHERE m.type = '${type}'`;
+
+/**
+ * The Receipts and Payments lists: one line for every document that brought
+ * money in or took it out, of the kinds the person's modules let them see. An
+ * edit or void is the document's own, so a row only says which kind it is.
+ */
+function moneyList({ customer, supplier, other, entity, ids }: {
+  customer: [table: string, numberColumn: string];
+  supplier: [table: string, numberColumn: string];
+  other: "money_in" | "money_out";
+  /** The kind that has custom fields. */
+  entity: CustomFieldEntityType;
+  /** Column ids from when each list held one kind, kept for saved columns and links. */
+  ids: { number: string; party: string };
+}): DocumentListSource<MoneyDocumentRow> {
+  const party = "COALESCE(d.party_name, d.description, '')";
+  const account = "COALESCE(ba.name, a.name)";
+  return {
+    scope: "payments",
+    table: (may) => `(${[
+      may("sales") && settlementArm("customer", ...customer),
+      may("purchases") && settlementArm("supplier", ...supplier),
+      may("banking") && otherArm(other),
+    ].filter(Boolean).join(" UNION ALL ")})`,
+    joins: `INNER JOIN accounts a ON a.id = d.ledger_id LEFT JOIN bank_accounts ba ON ba.ledger_account_id = d.ledger_id ${CURRENCY_JOIN}`,
+    columns: {
+      id: "d.id", kind: "d.kind", number: "d.number", partyId: "d.party_id", partyName: "d.party_name", description: "d.description", date: "d.date",
+      bankAccountId: "ba.id", bankAccountName: account, reference: "d.reference", amountMinor: "d.amount_minor", baseMinor: "d.base_amount_minor",
+      currencyCode: "d.currency_code", currencyMinorUnit: "cur.minor_unit", status: "d.document_status",
+    },
+    search: ["d.number", "d.party_name", "d.description", account, "d.reference"],
+    filters: { status: "d.document_status = ?", type: "d.kind = ?", from: "d.date >= ?", to: "d.date <= ?" },
+    sort: {
+      [ids.number]: "d.number", [ids.party]: name(party), kind: "d.kind", date: "d.date", bank_account_name: name(account), reference: text("d.reference"),
+      amount_minor: "d.amount_minor", base_amount_minor: "d.base_amount_minor", document_status: "d.document_status",
+    },
+    orderBy: "d.date DESC, d.created_at DESC, d.position DESC, d.id",
+    currency: CURRENCY,
+    totals: {
+      counted: (filtered) => (filtered === "void" ? "1" : "d.document_status <> 'void'"),
+      amounts: { total: "d.amount_minor", base: "d.base_amount_minor" },
+      counts: { posted: "d.document_status = 'posted'" },
+    },
+    options: {},
+    customFieldEntity: entity,
+  };
+}
+
 const quote = { noun: "quote", date: "quote_date", expected: "expiry_date", status: "document_status", statusColumn: "documentStatus", notTotalled: ["cancelled", "superseded", "rejected"], counted: ["accepted"], parent: "quote_id" } as const;
 const order = { noun: "order", notTotalled: ["cancelled", "superseded"] } as const;
 const proforma = { noun: "proforma", date: "proforma_date", expected: "expiry_date", status: "document_status", statusColumn: "documentStatus", notTotalled: ["cancelled"], parent: "proforma_id" } as const;
@@ -310,6 +388,14 @@ export const DOCUMENT_LISTS = {
   "goods-receipt": stockList({
     scope: "goods-receipts", table: "goods_receipts", lines: "goods_receipt_lines", parent: "goods_receipt_id", numberColumn: "receipt_number", party: SUPPLIER,
     side: "purchase", invoiceNumber: "internal_number", entity: "goods_receipt",
+  }),
+  receipts: moneyList({
+    customer: ["receipts", "receipt_number"], supplier: ["supplier_refunds", "refund_number"], other: "money_in", entity: "receipt",
+    ids: { number: "receipt_number", party: "customer_name" },
+  }),
+  payments: moneyList({
+    customer: ["customer_refunds", "refund_number"], supplier: ["supplier_payments", "payment_number"], other: "money_out", entity: "supplier_payment",
+    ids: { number: "payment_number", party: "supplier_name" },
   }),
   journal: journalList,
 } as const;

@@ -7,6 +7,7 @@ import { Breadcrumbs } from "@/components/breadcrumbs";
 import { DocumentApprovalBanner } from "@/components/approvals/document-approval-banner";
 import { DocumentDetails } from "@/components/documents/document-details";
 import { SettlementAllocations, SettlementBanking } from "@/components/documents/document-details-sections";
+import { MONEY_LISTS } from "@/components/documents/settlement-document-config";
 import type { FlowStep } from "@/components/documents/document-flow-stepper";
 import { NoticeToast } from "@/components/notice-toast";
 import { PageHeader } from "@/components/page-header";
@@ -30,11 +31,11 @@ import { getSettlementEmailDefaults } from "./settlement-email";
 const SIDES = {
   customer: {
     entity: "customer_refund", document: "customer-refund", parties: "customers", payment: "Receipt", note: "Credit note",
-    list: { label: "Payments", path: "purchases/payments", module: "purchases" },
+    list: MONEY_LISTS.payments,
   },
   supplier: {
     entity: "supplier_refund", document: "supplier-refund", parties: "suppliers", payment: "Payment", note: "Debit note",
-    list: { label: "Receipts", path: "sales/receipts", module: "sales" },
+    list: MONEY_LISTS.receipts,
   },
 } as const;
 
@@ -56,10 +57,7 @@ export function RefundView({ businessId, userId, access, side, refundId, notice 
   const canViewAccounting = hasActionPermission(businessId, userId, "accounting", "view");
   const canViewBanking = hasActionPermission(businessId, userId, "banking", "view");
   const partyHref = `/b/${businessId}/${text.parties}/${refund.party_id}`;
-  // Who can't open the list goes back to the customer or supplier.
-  const back = hasActionPermission(businessId, userId, text.list.module, "view")
-    ? { label: text.list.label, href: `/b/${businessId}/${text.list.path}` }
-    : { label: refund.party_name, href: partyHref };
+  const listHref = `/b/${businessId}${text.list.basePath}`;
   const credits = record.lines.map((line) => ({
     id: line.sourceId,
     label: text[line.kind],
@@ -101,7 +99,7 @@ export function RefundView({ businessId, userId, access, side, refundId, notice 
   return (
     <div className="page-container">
       <NoticeToast message={notice} />
-      <Breadcrumbs businessId={businessId} items={[back, { label: number }]} />
+      <Breadcrumbs businessId={businessId} items={[{ label: `${text.list.numberHeader}s`, href: listHref }, { label: number }]} />
       <PageHeader
         stacked
         title={number}
@@ -139,7 +137,7 @@ export function RefundView({ businessId, userId, access, side, refundId, notice 
           refundNumber={number}
           status={status}
           journalEntryId={journal?.id}
-          listHref={back.href}
+          listHref={listHref}
           paysBack={credits.map((credit) => credit.number)}
           emailDefaults={emailDefaults}
         />

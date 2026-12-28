@@ -62,12 +62,9 @@ export default async function BusinessLayout({ children, params }: { children: R
 
   const routeAction = pathname.split("/").includes("edit") ? "edit" : pathname.split("/").includes("new") ? "create" : null;
   const isTransferNew = /\/transfers\/new(?:\/|$)/.test(pathname);
-  const isSettlementNew = /\/(receipts|payments)\/new(?:\/|$)/.test(pathname);
-  const canSubmitSettlementForApproval = isSettlementNew && access.requiresApproval;
   const canOpenForm = !requirement || !routeAction || (
     hasActionPermission(businessId, user.id, requirement.module, requirement.module === "settings" ? "edit" : routeAction)
     && (!isTransferNew || hasActionPermission(businessId, user.id, requirement.module, "post"))
-    && (!isSettlementNew || canSubmitSettlementForApproval || hasActionPermission(businessId, user.id, requirement.module, "post"))
   );
 
   // touchBusiness has its own in-memory throttle to prevent DB thrashing

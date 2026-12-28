@@ -5,18 +5,13 @@ import {
   applySettlementDocumentCredit,
   createSettlementDocument,
   deleteDraftSettlementDocument,
-  listSettlementDocuments,
-  listSettlementDocumentsPaginated,
   postPendingSettlementDocument,
   revertSettlementDocumentToDraft,
   submitOrPostDraftSettlementDocument,
   updateSettlementDocument,
   voidSettlementDocument,
-  type PaginatedSettlementList,
   type SettlementCreditDefinition,
   type SettlementDocumentDefinition,
-  type SettlementListDefinition,
-  type SettlementListFilters,
 } from "@/modules/settlement/settlement-document-service";
 import { getBusinessDb } from "@/core/db/business";
 import { listAmendmentHistory } from "@/modules/accounting/services/posting-amendment-service";
@@ -67,7 +62,7 @@ export const receiptConfig: SettlementConfig = {
 };
 
 /** Receipts on the shared settlement commands: sales permissions, receipt approvals and activity wording. */
-const receiptDocument: SettlementDocumentDefinition<ReceiptInput> & SettlementCreditDefinition<ApplyReceiptCreditInput> & SettlementListDefinition = {
+const receiptDocument: SettlementDocumentDefinition<ReceiptInput> & SettlementCreditDefinition<ApplyReceiptCreditInput> = {
   engine: allocationEngine(receiptConfig),
   settlement: receiptConfig,
   module: "sales",
@@ -81,15 +76,6 @@ const receiptDocument: SettlementDocumentDefinition<ReceiptInput> & SettlementCr
   parseCreditInput: (input) => {
     const data = applyReceiptCreditInputSchema.parse(input);
     return { paymentId: data.receiptId, documentId: data.invoiceId, amount: data.amount };
-  },
-  list: {
-    tableName: "receipts",
-    docAlias: "r",
-    numberCol: "receipt_number",
-    partyTable: "customers",
-    partyAlias: "c",
-    partyFk: "customer_id",
-    partyNameCol: "customer_name",
   },
 };
 
@@ -132,47 +118,6 @@ export function applyReceiptCredit(
   input: ApplyReceiptCreditInput,
 ) {
   return applySettlementDocumentCredit(businessId, userId, receiptDocument, input);
-}
-
-export type ReceiptListFilters = SettlementListFilters;
-
-export type ReceiptListRow = {
-  id: string;
-  receipt_number: string;
-  date: string;
-  amount_minor: number;
-  base_amount_minor: number;
-  currency_code: string;
-  currency_minor_unit: number;
-  reference: string | null;
-  document_status: "draft" | "pending_approval" | "posted" | "void";
-  created_at: string;
-  customer_id: string;
-  customer_name: string;
-  bank_account_id: string;
-  bank_account_name: string;
-};
-
-/**
- * Paginated receipt list result. The rows slice contains just the rows for
- * the requested page; `total` is the filtered count across matching rows.
- */
-export type PaginatedReceipts = PaginatedSettlementList<ReceiptListRow>;
-
-/**
- * Paginated list of receipts for the list page with SQL search, status/date
- * filtering, sorting, and DB-wide totals across all matching rows.
- */
-export function listReceiptsPaginated(
-  businessId: string,
-  userId: string,
-  filters: ReceiptListFilters & { page?: number; pageSize?: number } = {},
-): PaginatedReceipts {
-  return listSettlementDocumentsPaginated<ReceiptListRow>(businessId, userId, receiptDocument, filters);
-}
-
-export function listReceipts(businessId: string, userId: string, filters?: ReceiptListFilters): ReceiptListRow[] {
-  return listSettlementDocuments<ReceiptListRow>(businessId, userId, receiptDocument, filters);
 }
 
 type ReceiptDetailRecord = {

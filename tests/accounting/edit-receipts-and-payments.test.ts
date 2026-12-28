@@ -27,6 +27,7 @@ const { getReconciliationSnapshot, startReconciliation } = await import("../../s
 const { saveBankAccount } = await import("../../src/modules/banking/bank-account-service");
 const { saveApprovalRules } = await import("../../src/modules/approvals/approval-policy");
 const { getReceiptFormData, receiptToInput } = await import("../../src/modules/receipts/receipt-form-data");
+const { listDocuments } = await import("../../src/modules/documents/lists/document-list-sources");
 const { listActivityLogs } = await import("../../src/modules/activity-log/activity-log-service");
 
 const seeded = await seedDemoData();
@@ -303,7 +304,7 @@ test("custom fields: saved with a new one, changed by an edit, printed, and gone
   assert.deepEqual(entries(id).map((row) => row.source_type), ["receipt"]);
   const { data } = getDocumentViewData(b, u, "Demo", "AED", "sales-receipt", id);
   assert.deepEqual(data.customFields, [{ name: "Collected by", value: "Sara" }]);
-  const page = receipts.listReceiptsPaginated(b, u, { q: "Fields" });
+  const page = listDocuments("receipts", b, u, { q: "Fields" });
   assert.deepEqual([page.customFields.map((column) => column.name), page.rows.find((row) => row.id === id)?.customValues], [["Collected by"], { [fieldId]: "Sara" }]);
 });
 

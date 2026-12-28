@@ -13,7 +13,7 @@ const kindOf = (row: CashMovement) => KINDS[row.kind];
 const accountOf = (row: CashMovement) => (row.toAccount ? `${row.account} → ${row.toAccount}` : row.account);
 /** Money out is negative; a transfer only changes place. */
 const signed = (row: CashMovement) => (row.kind === "money_out" ? -row.amountMinor : row.amountMinor);
-const searchText = (row: CashMovement) => `${row.number} ${row.description} ${row.reference ?? ""} ${accountOf(row)}`;
+const searchText = (row: CashMovement) => `${row.number} ${row.contactName ?? ""} ${row.description} ${row.reference ?? ""} ${accountOf(row)}`;
 const dateOf = (row: CashMovement) => row.date;
 const STATUSES = ["draft", "pending_approval", "posted", "void"];
 
@@ -22,6 +22,7 @@ const CSV = [
   { header: "Type", accessorFn: kindOf },
   { header: "Date", accessorKey: "date" },
   { header: "Account", accessorFn: accountOf },
+  { header: "Name", accessorFn: (row: CashMovement) => row.contactName ?? "" },
   { header: "Description", accessorKey: "description" },
   { header: "Reference", accessorFn: (row: CashMovement) => row.reference ?? "" },
   { header: "Currency", accessorKey: "currency" },
@@ -43,6 +44,7 @@ export function CashMovementTable({ businessId, rows, accounts, serverSnapshot }
       { accessorKey: "date", header: "Date", cell: ({ row: { original: row } }: Cell) => formatDate(row.date) },
       { id: "type", accessorFn: kindOf, header: "Type" },
       { id: "account", accessorFn: accountOf, header: "Account" },
+      { id: "contact_name", accessorFn: (row: CashMovement) => row.contactName ?? "", header: "Name", meta: { defaultHidden: true, wrap: true }, cell: ({ row: { original: row } }: Cell) => row.contactName || <span className="text-muted-foreground">—</span> },
       { accessorKey: "description", header: "Description", meta: { wrap: true }, cell: ({ row: { original: row } }: Cell) => <span className="text-muted-foreground">{row.description || "—"}</span> },
       { accessorKey: "reference", header: "Reference", meta: { defaultHidden: true }, cell: ({ row: { original: row } }: Cell) => <span className="text-muted-foreground">{row.reference || "—"}</span> },
       { id: "amount", accessorFn: signed, header: "Amount", meta: { numeric: true }, cell: ({ row: { original: row } }: Cell) => <span className="money">{formatMoney(signed(row), row.currency, row.currencyMinorUnit)}</span> },

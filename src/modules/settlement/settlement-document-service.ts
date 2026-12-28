@@ -7,36 +7,25 @@ import { getBusinessDb, runImmediateTransaction } from "@/core/db/business";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { minorToDecimalString } from "@/core/format";
-import type { CustomFieldColumn } from "@/modules/custom-fields/custom-field-display";
-import { customFieldValuesForEntitiesInDb, listedCustomFields, saveCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
+import { saveCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
 import type { DocumentExtras } from "@/modules/documents/document-extras-input";
-import type { ListSortDir } from "@/lib/list-query-params";
 import { getCurrency } from "@/modules/currency/currency";
-import {
-  buildCashDocumentWhere,
-  clampPositiveInt,
-  DEFAULT_LIST_PAGE_SIZE,
-  MAX_LIST_PAGE_SIZE,
-  queryCashDocumentSummary,
-  resolveSortSql,
-  type CashDocumentListSummary,
-} from "@/modules/shared/list-query-helpers";
 
 /**
- * Commands shared by receipts, supplier payments and refunds, and the list
- * queries of the first two.
+ * Commands shared by receipts, supplier payments and refunds.
  *
  * What the document does (allocations, FX, numbering, posting, void) is its
  * {@link SettlementEngine}: settlement-service.ts for receipts and payments,
  * refund-service.ts for refunds. This module adds what each document service
  * wrapped around it: the permission checks (sales or purchases), the approval
- * policy, the activity log entry and the list page queries. The documents
- * differ here only in names, which a {@link SettlementDocumentDefinition}
- * carries.
+ * policy and the activity log entry. The documents differ here only in names,
+ * which a {@link SettlementDocumentDefinition} carries.
  *
  * What stays in the document services: input schemas, the detail page query
  * (receipts also show the invoice subject), the party's unallocated credit
- * and the per-party list, whose result shapes differ.
+ * and the per-party list, whose result shapes differ. The Receipts and
+ * Payments lists are document lists like the others
+ * (documents/lists/document-list-sources.ts).
  *
  * Every exported command asserts its own permission; the receipt and
  * supplier payment services and the refund service delegate to these.
@@ -74,20 +63,6 @@ export type SettlementCreditDefinition<CreditInput> = {
   module: "sales" | "purchases";
   /** Maps (and validates, where the document does) apply-credit input; runs after the post permission check. */
   parseCreditInput: (input: CreditInput) => SettlementCreditInput;
-};
-
-/** What the list page of a receipt or payment asks for. */
-export type SettlementListDefinition = { entityType: "receipt" | "supplier_payment"; list: SettlementListConfig };
-
-type SettlementListConfig = {
-  tableName: string;
-  docAlias: string;
-  numberCol: string;
-  partyTable: string;
-  partyAlias: string;
-  partyFk: string;
-  /** Column alias of the party name in list rows, e.g. `customer_name`. */
-  partyNameCol: string;
 };
 
 type Sqlite = ReturnType<typeof getBusinessDb>["sqlite"];
@@ -365,105 +340,4 @@ export function applySettlementDocumentCredit<CreditInput>(
     result = applySettlementCredit(context.sqlite, definition.settlement, data);
   }).immediate();
   return result;
-}
-
-// ---------------------------------------------------------------------------
-// List page
-// ---------------------------------------------------------------------------
-
-export type SettlementListFilters = {
-  q?: string;
-  status?: string;
-  /** Inclusive lower bound on the document date (YYYY-MM-DD). Invalid values are ignored. */
-  from?: string;
-  /** Inclusive upper bound on the document date (YYYY-MM-DD). Invalid values are ignored. */
-  to?: string;
-  sort?: string;
-  dir?: ListSortDir;
-  /** Maximum rows to return (server-side LIMIT). Used by the paginated list path. */
-  take?: number;
-  /** Number of rows to skip (server-side OFFSET). Used by the paginated list path. */
-  skip?: number;
-};
-
-/** A paginated list: the rows of the requested page plus DB-wide totals of every matching row. */
-export type PaginatedSettlementList<Row> = {
-  rows: (Row & { customValues?: Record<string, string> })[];
-  /** Columns of the fields marked "Shows in list". */
-  customFields: CustomFieldColumn[];
-  total: number;
-  summary: CashDocumentListSummary;
-  /** 1-indexed page number actually returned (clamped to the last valid page). */
-  page: number;
-  /** Rows per page that were requested. */
-  pageSize: number;
-  /** Total number of pages computed from `total` / `pageSize`. */
-  totalPages: number;
-};
-
-/**
- * List rows with SQL search, status/date filtering and sorting. Rows carry
- * the document number and party columns under the document's own names
- * (`receipt_number`, `customer_id`, `customer_name` / `payment_number`, ...).
- */
-export function listSettlementDocuments<Row>(
-  businessId: string,
-  userId: string,
-  definition: { list: SettlementListConfig },
-  filters?: SettlementListFilters,
-): Row[] {
-  const cfg = definition.list;
-  const d = cfg.docAlias;
-  const p = cfg.partyAlias;
-  const { sqlite } = getBusinessDb(businessId, userId);
-  const { where, values } = buildCashDocumentWhere(filters, cfg);
-  const sortColumns: Record<string, string> = {
-    [cfg.numberCol]: `${d}.${cfg.numberCol}`,
-    [cfg.partyNameCol]: `${p}.name`,
-    date: `${d}.date`,
-    bank_account_name: "a.name",
-    reference: `COALESCE(${d}.reference, '')`,
-    amount_minor: `${d}.amount_minor`,
-    base_amount_minor: `${d}.base_amount_minor`,
-    document_status: `${d}.document_status`,
-  };
-  const orderByClause = resolveSortSql(filters?.sort, filters?.dir, sortColumns, `${d}.date DESC, ${d}.created_at DESC, ${d}.rowid DESC`);
-  const limitClause = filters?.take !== undefined && Number.isFinite(filters.take) && filters.take >= 0 ? `LIMIT ${Math.floor(filters.take)}` : "";
-  const offsetClause = filters?.skip !== undefined && Number.isFinite(filters.skip) && filters.skip >= 0 ? `OFFSET ${Math.floor(filters.skip)}` : "";
-  const pagination = `${limitClause} ${offsetClause}`.trim();
-  return sqlite.prepare(`
-    SELECT ${d}.id, ${d}.${cfg.numberCol}, ${d}.date, ${d}.amount_minor, ${d}.base_amount_minor, ${d}.currency_code,
-      cur.minor_unit AS currency_minor_unit, ${d}.reference,
-      ${d}.document_status, ${d}.created_at, ${p}.id AS ${cfg.partyFk}, ${p}.name AS ${cfg.partyNameCol},
-      a.id AS bank_account_id, COALESCE((SELECT ba.name FROM bank_accounts ba WHERE ba.ledger_account_id = a.id AND ba.is_active = 1 ORDER BY ba.name LIMIT 1), a.name) AS bank_account_name
-    FROM ${cfg.tableName} ${d}
-    INNER JOIN ${cfg.partyTable} ${p} ON ${p}.id = ${d}.${cfg.partyFk}
-    INNER JOIN accounts a ON a.id = ${d}.bank_account_id
-    INNER JOIN currencies cur ON cur.code = ${d}.currency_code
-    ${where}
-    ORDER BY ${orderByClause}
-    ${pagination}
-  `).all(...values) as Row[];
-}
-
-/** One page of {@link listSettlementDocuments} with the totals of every matching row. */
-export function listSettlementDocumentsPaginated<Row extends { id: string }>(
-  businessId: string,
-  userId: string,
-  definition: SettlementListDefinition,
-  filters: SettlementListFilters & { page?: number; pageSize?: number } = {},
-): PaginatedSettlementList<Row> {
-  const { sqlite } = getBusinessDb(businessId, userId);
-  const page = clampPositiveInt(filters.page, 1, Number.MAX_SAFE_INTEGER);
-  const pageSize = clampPositiveInt(filters.pageSize, DEFAULT_LIST_PAGE_SIZE, MAX_LIST_PAGE_SIZE);
-  const summary = queryCashDocumentSummary(sqlite, filters, definition.list);
-  const total = summary.filteredTotal;
-  const maxPage = Math.max(1, Math.ceil(total / pageSize));
-  const effectivePage = Math.min(page, maxPage);
-  const offset = (effectivePage - 1) * pageSize;
-  const listed = listSettlementDocuments<Row>(businessId, userId, definition, { ...filters, take: pageSize, skip: offset });
-  const customFields = listedCustomFields(businessId, userId, definition.entityType);
-  const values = customFields.length ? customFieldValuesForEntitiesInDb(sqlite, definition.entityType, listed.map((row) => row.id)) : null;
-  const rows = values ? listed.map((row) => ({ ...row, customValues: values.get(row.id) })) : listed;
-  return { rows, customFields, total, summary, page: effectivePage, pageSize, totalPages: maxPage };
 }

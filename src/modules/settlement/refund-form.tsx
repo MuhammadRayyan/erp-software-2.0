@@ -1,0 +1,75 @@
+"use client";
+
+import { useMemo } from "react";
+import type { MoneyKindChoice } from "@/components/documents/money-kind-switch";
+import { SettlementAllocationForm } from "@/components/documents/settlement-allocation-form";
+import { settlementFormInitial, settlementPayloadFields } from "@/components/documents/settlement-form-initial";
+import { MONEY_LISTS, REFUND_CONFIG } from "@/components/documents/settlement-document-config";
+import type { DocumentCurrencyOption, DocumentRateOption } from "@/modules/currency/document-currency-fields";
+import type { RefundInput } from "./party-credit-input";
+import { createRefundAction, updateRefundAction } from "./refund-actions";
+
+type Option = { id: string; name: string };
+export type CreditOption = {
+  kind: "payment" | "note";
+  sourceId: string;
+  partyId: string;
+  number: string;
+  date: string;
+  totalMinor: number;
+  leftMinor: number;
+  currencyCode: string;
+  minorUnit: number;
+};
+
+/** A refund: the receipt and payment form, with the party's credits in place of open invoices. */
+export function RefundForm({ businessId, side, currency, parties, credits, bankAccounts, currencies, rates, initial, editing, choice }: {
+  businessId: string;
+  side: "customer" | "supplier";
+  currency: string;
+  parties: Option[];
+  credits: CreditOption[];
+  bankAccounts: Option[];
+  currencies: DocumentCurrencyOption[];
+  rates: DocumentRateOption[];
+  initial: RefundInput;
+  editing?: { id: string; posted: boolean; version: string };
+  choice?: MoneyKindChoice;
+}) {
+  const documents = useMemo(
+    () => credits.map(({ sourceId, number, partyId, date, leftMinor, ...credit }) => ({ ...credit, id: sourceId, documentNumber: number, counterpartyId: partyId, invoiceDate: date, dueDate: "", balanceMinor: leftMinor })),
+    [credits],
+  );
+  const formInitial = useMemo(
+    () => settlementFormInitial({ ...initial, allocations: initial.lines.map((line) => ({ invoiceId: line.sourceId, amount: line.amount })) }, { partyId: initial.partyId, currency }),
+    [initial, currency],
+  );
+
+  return (
+    <SettlementAllocationForm
+      kind={side === "customer" ? "customer_refund" : "supplier_refund"}
+      choice={choice}
+      businessId={businessId}
+      currency={currency}
+      counterparties={parties}
+      documents={documents}
+      bankAccounts={bankAccounts}
+      currencies={currencies}
+      rates={rates}
+      cancelHref={`/b/${businessId}${editing ? `${REFUND_CONFIG[side].basePath}/${editing.id}` : MONEY_LISTS[side === "customer" ? "payments" : "receipts"].basePath}`}
+      initial={formInitial}
+      editing={editing}
+      draftStorageKey={editing ? null : `erp-draft:${businessId}:${side}-refund:new`}
+      onSubmitAction={async (payload) => {
+        const { allocations, singleDocumentId: _unused, ...fields } = settlementPayloadFields(payload);
+        void _unused;
+        const input = {
+          ...fields,
+          partyId: payload.counterpartyId,
+          lines: allocations.map(({ invoiceId, amount }) => ({ sourceKind: credits.find((credit) => credit.sourceId === invoiceId)?.kind, sourceId: invoiceId, amount })),
+        };
+        return (editing ? await updateRefundAction(businessId, side, editing.id, { ...input, version: editing.version }) : await createRefundAction(businessId, side, input)) ?? {};
+      }}
+    />
+  );
+}

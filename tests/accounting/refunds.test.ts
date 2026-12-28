@@ -518,9 +518,9 @@ test("a refund's page links its party, what it pays back, the bank account, its 
   for (const expected of ["Pays back", "2 credits", "Credit note ", "Refunds main", "Not matched", "Journal entry"]) assert.ok(details.includes(expected), expected);
   assert.ok([...hrefs(details)].some((href) => href.startsWith("accounting/journal/")));
 
-  // Someone with sales only: back to the customer, no journal and no link to the bank account.
+  // Someone with sales only: back to Payments, which lists their refunds, no journal and no link to the bank account.
   const theirs = page("customer", made.id, seller, "tab=operations");
-  assert.ok(!hrefs(theirs).has("purchases/payments") && ![...hrefs(theirs)].some((href) => /^(accounting|banking)\//.test(href)));
+  assert.ok(hrefs(theirs).has("purchases/payments") && ![...hrefs(theirs)].some((href) => /^(accounting|banking)\//.test(href)));
 
   refunds.voidRefund(b, u, "customer", made.id);
   const voided = page("customer", made.id);

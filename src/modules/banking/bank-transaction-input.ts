@@ -12,6 +12,8 @@ export const bankTransactionInputSchema = z.object({
   taxDate: z.union([z.literal(""), z.iso.date("Enter a valid tax date")]).optional().default(""),
   supplyEmirate: z.union([z.literal(""), z.enum(emirates)]).optional().default(""),
   type: z.enum(["money_in", "money_out"]),
+  /** Who the money is from or for: neither a customer nor a supplier here, so just a name. */
+  contactName: z.string().trim().max(200).optional().default(""),
   reference: z.string().trim().max(100).optional().default(""),
   description: z.string().trim().min(1, "Enter a description").max(300),
   statementLineId: optionalUuid,

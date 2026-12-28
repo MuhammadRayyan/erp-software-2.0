@@ -166,22 +166,30 @@ export function getEmptyCapabilities(): ModuleCapabilities {
 /**
  * What a permission check can name: a module, or a document two modules share.
  * Delivery notes belong to Sales and goods receipts to Purchases; people with
- * only Inventory (storekeepers) work with them too. "documents" is any of
- * them: what every document can have, such as the pictures in its sections.
+ * only Inventory (storekeepers) work with them too. "payments" is money in and
+ * out as listed under Receipts and Payments: customers' (sales), suppliers'
+ * (purchases) and other money (banking), where each person sees and records
+ * what their own modules allow. "documents" is any document: what every one
+ * can have, such as the pictures in its sections.
  */
-export type PermissionScope = ModuleKey | "delivery-notes" | "goods-receipts" | "documents";
+export type PermissionScope = ModuleKey | "delivery-notes" | "goods-receipts" | "payments" | "documents";
 const SHARED_SCOPES: Record<string, readonly ModuleKey[]> = {
   "delivery-notes": ["sales", "inventory"],
   "goods-receipts": ["purchases", "inventory"],
+  payments: ["sales", "purchases", "banking"],
   documents: ["sales", "purchases", "inventory"],
 };
 /** The modules of a scope; a right in any one of them is enough. */
 export const scopeModules = (scope: PermissionScope): readonly ModuleKey[] => SHARED_SCOPES[scope] ?? [scope as ModuleKey];
 
 export function moduleForBusinessPath(pathname: string): { businessId: string; module: PermissionScope } | null {
-  const [, root, businessId, section, subsection] = pathname.split("/");
+  const [, root, businessId, section, subsection, page] = pathname.split("/");
   if (root !== "b" || !businessId) return null;
 
+  // The two money lists and their "new" page hold what three modules share; a receipt's or payment's own page is its module's.
+  if ((!page || page === "new") && (section === "sales" ? subsection === "receipts" : section === "purchases" && subsection === "payments")) {
+    return { businessId, module: "payments" };
+  }
   if (section === "customers") return { businessId, module: "sales" };
   if (section === "sales") {
     return { businessId, module: subsection === "delivery-notes" ? "delivery-notes" : "sales" };

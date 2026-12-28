@@ -41,7 +41,7 @@ const PAYMENTS = {
 export async function createSupplierPaymentAction(
   businessId: string,
   input: unknown,
-  afterSave: "view" | "new" | "stay" = "view",
+  afterSave: "view" | "stay" = "view",
 ): Promise<SupplierPaymentActionResult> {
   return createSettlementDocumentAction(PAYMENTS, businessId, input, afterSave, (userId, data) => createSupplierPayment(businessId, userId, data));
 }

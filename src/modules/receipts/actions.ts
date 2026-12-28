@@ -41,7 +41,7 @@ const RECEIPTS = {
 export async function createReceiptAction(
   businessId: string,
   input: unknown,
-  afterSave: "view" | "new" | "stay" = "view",
+  afterSave: "view" | "stay" = "view",
 ): Promise<ReceiptActionResult> {
   return createSettlementDocumentAction(RECEIPTS, businessId, input, afterSave, (userId, data) => createReceipt(businessId, userId, data));
 }

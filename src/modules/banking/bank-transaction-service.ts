@@ -161,11 +161,11 @@ export function saveBankTransaction(
     if (current) {
       context.sqlite.prepare("DELETE FROM bank_transaction_lines WHERE bank_transaction_id = ?").run(id);
       context.sqlite.prepare(`
-        UPDATE bank_transactions SET bank_account_id = ?, date = ?, tax_date = ?, supply_emirate = ?, type = ?, reference = ?,
+        UPDATE bank_transactions SET bank_account_id = ?, date = ?, tax_date = ?, supply_emirate = ?, type = ?, contact_name = ?, reference = ?,
           description = ?, total_minor = ?, exchange_rate_to_base = ?, exchange_rate_date = ?, exchange_rate_source = ?,
           base_total_minor = ?, statement_line_id = ?, document_status = ?,
           updated_at = ?, posted_at = ? WHERE id = ?
-      `).run(data.bankAccountId, data.date, taxDate, data.supplyEmirate || null, data.type, data.reference || null, data.description,
+      `).run(data.bankAccountId, data.date, taxDate, data.supplyEmirate || null, data.type, data.contactName || null, data.reference || null, data.description,
         totalMinor, rate.exchangeRateToBase, rate.exchangeRateDate, rate.exchangeRateSource, baseTotalMinor,
         data.statementLineId || null, intent === "post" ? "posted" : "draft",
         now, intent === "post" ? now : null, id);
@@ -173,13 +173,13 @@ export function saveBankTransaction(
       assertDocumentCapacity(businessId, context.sqlite, "bank_transactions");
       context.sqlite.prepare(`
         INSERT INTO bank_transactions (
-          id, transaction_number, bank_account_id, date, tax_date, supply_emirate, type, reference, description,
+          id, transaction_number, bank_account_id, date, tax_date, supply_emirate, type, contact_name, reference, description,
           total_minor, exchange_rate_to_base, exchange_rate_date, exchange_rate_source, base_total_minor,
           statement_line_id, document_status, created_by, created_at,
           updated_at, posted_at, voided_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
       `).run(id, transactionNumber, data.bankAccountId, data.date, taxDate, data.supplyEmirate || null, data.type,
-        data.reference || null, data.description, totalMinor,
+        data.contactName || null, data.reference || null, data.description, totalMinor,
         rate.exchangeRateToBase, rate.exchangeRateDate, rate.exchangeRateSource, baseTotalMinor,
         data.statementLineId || null,
         intent === "post" ? "posted" : "draft", userId, now, now,
@@ -215,7 +215,7 @@ export function saveBankTransaction(
       entityId: id,
       entityNumber: transactionNumber,
       summary: `${intent === "post" ? "Posted" : transactionId ? "Updated draft" : "Created draft"} bank transaction ${transactionNumber}: ${data.type === "money_in" ? "money in" : "money out"} ${bankCurrency.code} ${minorToDecimalString(totalMinor, bankCurrency.code, bankCurrency.minorUnit)}`,
-      details: { type: data.type, totalMinor, currency: bankCurrency.code, bankAccountId: data.bankAccountId, date: data.date },
+      details: { type: data.type, totalMinor, currency: bankCurrency.code, bankAccountId: data.bankAccountId, date: data.date, ...(data.contactName ? { name: data.contactName } : {}) },
       sqlite: context.sqlite,
     });
   }).immediate();
@@ -258,6 +258,7 @@ export function bankTransactionToInput(record: NonNullable<ReturnType<typeof get
     taxDate: String(transaction.tax_date),
     supplyEmirate: String(transaction.supply_emirate ?? "") as BankTransactionInput["supplyEmirate"],
     type: transaction.type as "money_in" | "money_out",
+    contactName: String(transaction.contact_name ?? ""),
     reference: String(transaction.reference ?? ""),
     description: String(transaction.description),
     statementLineId: String(transaction.statement_line_id ?? ""),

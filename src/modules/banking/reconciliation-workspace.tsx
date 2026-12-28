@@ -154,7 +154,7 @@ export function ReconciliationWorkspace({
   const isMoneyIn = (selectedLine?.amountMinor ?? 0) > 0;
   const lineAmountInput = selectedLine ? minorToDecimalString(Math.abs(selectedLine.amountMinor), currency) : "";
   const prefill = selectedLine
-    ? `bankAccountId=${accountId}&amount=${lineAmountInput}&date=${selectedLine.transactionDate}&reference=${encodeURIComponent(selectedLine.reference ?? "")}&description=${encodeURIComponent(selectedLine.description)}`
+    ? `statementLineId=${selectedLine.id}&bankAccountId=${accountId}&amount=${lineAmountInput}&date=${selectedLine.transactionDate}&reference=${encodeURIComponent(selectedLine.reference ?? "")}&description=${encodeURIComponent(selectedLine.description)}`
     : "";
 
   return (
@@ -286,11 +286,11 @@ export function ReconciliationWorkspace({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap gap-1.5">
                     {isMoneyIn ? (
-                      <Button press permission="create" permissionModule="sales" asChild size="sm" variant="secondary">
+                      <Button press permission="create" permissionModule="payments" asChild size="sm" variant="secondary">
                         <Link href={`/b/${businessId}/sales/receipts/new?${prefill}`}><Plus className="size-3.5" /> Receipt</Link>
                       </Button>
                     ) : (
-                      <Button press permission="create" permissionModule="purchases" asChild size="sm" variant="secondary">
+                      <Button press permission="create" permissionModule="payments" asChild size="sm" variant="secondary">
                         <Link href={`/b/${businessId}/purchases/payments/new?${prefill}`}><Plus className="size-3.5" /> Payment</Link>
                       </Button>
                     )}

@@ -946,18 +946,18 @@ export function buildDocumentTemplateData(
   if (sellerFrozen) {
     company = { ...company, companyName: snapshotSellerName || company.companyName, companyAddress: snapshotSellerAddress, sellerTrn: snapshotSellerTrn };
   }
-  // A tax invoice that advances were applied to (money received on or before its date): they
-  // are deducted under the total and the balance is shown.
+  // Money received on or before the invoice's date is deducted under the total and the balance is
+  // shown. It may be an advance or an ordinary receipt, so the line only says that it was received.
   if (documentType === "sales-invoice") {
-    const advance = getBusinessDb(businessId, userId).sqlite.prepare(`SELECT COALESCE(SUM(ra.amount_minor), 0) AS amount
+    const received = getBusinessDb(businessId, userId).sqlite.prepare(`SELECT COALESCE(SUM(ra.amount_minor), 0) AS amount
       FROM receipt_allocations ra
       INNER JOIN receipts r ON r.id = ra.receipt_id AND r.document_status = 'posted'
       INNER JOIN sales_invoices si ON si.id = ra.sales_invoice_id
       WHERE ra.sales_invoice_id = ? AND r.date <= si.invoice_date`).get(documentId) as { amount: number };
-    if (advance.amount > 0) {
+    if (received.amount > 0) {
       extraTotals = [
-        { label: "Less: advance received", value: `-${formatMoney(advance.amount, currency)}` },
-        { label: "Balance due", value: formatMoney(Math.max(0, totalMinor - advance.amount), currency), strong: true },
+        { label: "Less: amount received", value: `-${formatMoney(received.amount, currency)}` },
+        { label: "Balance due", value: formatMoney(Math.max(0, totalMinor - received.amount), currency), strong: true },
       ];
     }
   }

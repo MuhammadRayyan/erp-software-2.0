@@ -41,10 +41,10 @@ const {
   listPurchaseInvoicesPaginated,
   savePurchaseInvoice,
 } = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
-const { createReceipt, listReceiptsPaginated } = await import("../../src/modules/receipts/receipt-service");
+const { listDocuments } = await import("../../src/modules/documents/lists/document-list-sources");
+const { createReceipt } = await import("../../src/modules/receipts/receipt-service");
 const {
   createSupplierPayment,
-  listSupplierPaymentsPaginated,
 } = await import("../../src/modules/supplier-payments/supplier-payment-service");
 const {
   getDashboardCounts,
@@ -437,26 +437,26 @@ test("Sprint 2 hardening verification suite", async (t) => {
       });
     }
 
-    const rPage1 = listReceiptsPaginated(businessId, userId, { page: 1, pageSize: 25, sort: "amount_minor", dir: "desc" });
-    const rPage2 = listReceiptsPaginated(businessId, userId, { page: 2, pageSize: 25, sort: "amount_minor", dir: "desc" });
+    const rPage1 = listDocuments("receipts", businessId, userId, { page: 1, pageSize: 25, sort: "amount_minor", dir: "desc" });
+    const rPage2 = listDocuments("receipts", businessId, userId, { page: 2, pageSize: 25, sort: "amount_minor", dir: "desc" });
     assert.ok(rPage1.total > 60);
     assert.strictEqual(rPage1.rows.length, 25);
     assert.strictEqual(rPage2.rows.length, 25);
-    assert.ok(rPage1.summary.currencyTotals.some((c) => c.currencyCode === "USD"));
-    assert.ok(rPage1.summary.totalBaseAmountMinor > 0);
-    const rDateFiltered = listReceiptsPaginated(businessId, userId, { from: "2026-09-01", to: "2026-09-30" });
+    assert.ok(rPage1.currencies.some((c) => c.currencyCode === "USD"));
+    assert.ok(rPage1.currencies.every((c) => c.amounts.base > 0));
+    const rDateFiltered = listDocuments("receipts", businessId, userId, { from: "2026-09-01", to: "2026-09-30" });
     assert.strictEqual(rDateFiltered.rows.every((r) => r.date >= "2026-09-01" && r.date <= "2026-09-30"), true);
-    assert.strictEqual(rDateFiltered.summary.unfilteredTotal, rPage1.summary.unfilteredTotal);
+    assert.strictEqual(rDateFiltered.unfilteredTotal, rPage1.unfilteredTotal);
 
-    const pPage1 = listSupplierPaymentsPaginated(businessId, userId, { page: 1, pageSize: 25, sort: "date", dir: "asc" });
-    const pPage2 = listSupplierPaymentsPaginated(businessId, userId, { page: 2, pageSize: 25, sort: "date", dir: "asc" });
+    const pPage1 = listDocuments("payments", businessId, userId, { page: 1, pageSize: 25, sort: "date", dir: "asc" });
+    const pPage2 = listDocuments("payments", businessId, userId, { page: 2, pageSize: 25, sort: "date", dir: "asc" });
     assert.ok(pPage1.total > 60);
     assert.strictEqual(pPage1.rows.length, 25);
     assert.strictEqual(pPage2.rows.length, 25);
     for (let i = 1; i < pPage1.rows.length; i++) {
       assert.ok(pPage1.rows[i - 1].date <= pPage1.rows[i].date);
     }
-    const pSearch = listSupplierPaymentsPaginated(businessId, userId, { q: "PAY-REF-42" });
+    const pSearch = listDocuments("payments", businessId, userId, { q: "PAY-REF-42" });
     assert.strictEqual(pSearch.total, 1);
   });
 

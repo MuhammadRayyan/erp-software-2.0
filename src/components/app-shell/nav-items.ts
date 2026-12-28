@@ -27,6 +27,7 @@ import {
   ShieldCheck,
   Landmark,
 } from "lucide-react";
+import { scopeModules } from "@/core/permissions/module-access";
 import type { ModuleKey } from "@/core/permissions/permissions";
 import type { AccountFeatureKey, AccountFeatures } from "@/core/permissions/account-features";
 
@@ -64,7 +65,7 @@ export const primaryNav: { label?: string; items: NavItem[] }[] = [
       { label: "Sales orders", path: "/sales/orders", icon: ShoppingCart, module: "sales" },
       { label: "Pro forma invoices", path: "/sales/proformas", icon: FileClock, module: "sales" },
       { label: "Sales invoices", path: "/sales/invoices", icon: ReceiptText, module: "sales" },
-      { label: "Receipts", path: "/sales/receipts", icon: Receipt, module: "sales" },
+      { label: "Receipts", path: "/sales/receipts", icon: Receipt, modules: scopeModules("payments") },
       { label: "Sales credit notes", path: "/sales/credit-notes", icon: ReceiptText, module: "sales" },
       { label: "E-invoicing", path: "/einvoicing", icon: FileCode2, module: "einvoicing" },
       { label: "Delivery notes", path: "/sales/delivery-notes", icon: Truck, modules: ["sales", "inventory"] },
@@ -78,7 +79,7 @@ export const primaryNav: { label?: string; items: NavItem[] }[] = [
       { label: "Purchase orders", path: "/purchases/orders", icon: ShoppingCart, module: "purchases" },
       { label: "Supplier pro formas", path: "/purchases/proformas", icon: FileClock, module: "purchases" },
       { label: "Purchase invoices", path: "/purchases/invoices", icon: FileInput, module: "purchases" },
-      { label: "Payments", path: "/purchases/payments", icon: HandCoins, module: "purchases" },
+      { label: "Payments", path: "/purchases/payments", icon: HandCoins, modules: scopeModules("payments") },
       { label: "Debit notes", path: "/purchases/debit-notes", icon: ReceiptText, module: "purchases" },
       { label: "Goods receipts", path: "/purchases/goods-receipts", icon: PackageCheck, modules: ["purchases", "inventory"] },
     ],

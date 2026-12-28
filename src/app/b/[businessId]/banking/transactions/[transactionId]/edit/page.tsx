@@ -1,16 +1,21 @@
 import { PageHeader } from "@/components/page-header";
 import { notFound } from "next/navigation";
 import { requireModule } from "@/core/permissions/require-module";
-import { listAccounts } from "@/modules/accounting/services/account-service";
-import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
-import { listBankAccounts } from "@/modules/banking/bank-account-service";
 import { BankTransactionForm } from "@/modules/banking/bank-transaction-form";
+import { getBankTransactionFormData } from "@/modules/banking/bank-transaction-form-data";
 import { bankTransactionToInput, getBankTransaction } from "@/modules/banking/bank-transaction-service";
-import { listProjects } from "@/modules/projects/project-service";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 
 export default async function EditBankTransactionPage({ params }: { params: Promise<{ businessId: string; transactionId: string }> }) {
-  const { businessId, transactionId } = await params; const { user, access } = await requireModule(businessId, "banking"); const record = getBankTransaction(businessId, user.id, transactionId); if (!record || record.transaction.document_status !== "draft") notFound();
-  const accounts = listAccounts(businessId, user.id); const taxCodes = getActiveTaxCodes(businessId, user.id).filter((code) => code.vatCategory); const projects = listProjects(businessId, user.id).filter((p) => p.status !== "cancelled"); const bankAccounts = listBankAccounts(businessId, user.id, false);
-  return <div className="page-container"><Breadcrumbs businessId={businessId} items={[{ label: "Accounts", href: `/b/${businessId}/banking/accounts` }, { label: String(record.transaction.transaction_number), href: `/b/${businessId}/banking/transactions/${transactionId}` }, { label: "Edit" }]} /><PageHeader title="Edit bank transaction" /><BankTransactionForm businessId={businessId} transactionId={transactionId} currency={access.business.currency} bankAccounts={bankAccounts.map((a) => ({ id: a.id, name: a.name, is_cash_account: a.is_cash_account, currency_code: a.currency_code }))} counterAccounts={accounts.map((a) => ({ id: a.id, name: a.name, type: a.type, subtype: a.subtype }))} taxCodes={taxCodes} projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name }))} initial={bankTransactionToInput(record)} /></div>;
+  const { businessId, transactionId } = await params;
+  const { user, access } = await requireModule(businessId, "banking");
+  const record = getBankTransaction(businessId, user.id, transactionId);
+  if (!record || record.transaction.document_status !== "draft") notFound();
+  return (
+    <div className="page-container">
+      <Breadcrumbs businessId={businessId} items={[{ label: "Accounts", href: `/b/${businessId}/banking/accounts` }, { label: String(record.transaction.transaction_number), href: `/b/${businessId}/banking/transactions/${transactionId}` }, { label: "Edit" }]} />
+      <PageHeader title="Edit bank transaction" />
+      <BankTransactionForm businessId={businessId} transactionId={transactionId} currency={access.business.currency} {...getBankTransactionFormData(businessId, user.id)} initial={bankTransactionToInput(record)} />
+    </div>
+  );
 }

@@ -33,9 +33,9 @@ const shared = {
 };
 
 const TARGETS = {
-  // A refund shows on the receipts and notes it pays back, on its party and in the bank account.
-  customer: { ...shared, module: "sales", section: "sales/refunds", invoices: "sales/invoices", table: "customer_refunds", related: [{ layout: "sales" }, { layout: "customers" }, { layout: "banking" }] },
-  supplier: { ...shared, module: "purchases", section: "purchases/refunds", invoices: "purchases/invoices", table: "supplier_refunds", related: [{ layout: "purchases" }, { layout: "suppliers" }, { layout: "banking" }] },
+  // A refund shows on the receipts and notes it pays back, on its party, in the bank account and in the list of money the same way.
+  customer: { ...shared, module: "sales", section: "sales/refunds", invoices: "sales/invoices", table: "customer_refunds", related: ["purchases/payments", { layout: "sales" }, { layout: "customers" }, { layout: "banking" }] },
+  supplier: { ...shared, module: "purchases", section: "purchases/refunds", invoices: "purchases/invoices", table: "supplier_refunds", related: ["sales/receipts", { layout: "purchases" }, { layout: "suppliers" }, { layout: "banking" }] },
 } satisfies Record<PartySide, SettlementActionTarget>;
 
 /** The side comes from the browser. */
@@ -48,7 +48,7 @@ export async function createRefundAction(
   businessId: string,
   side: PartySide,
   input: unknown,
-  afterSave: "view" | "new" | "stay" = "view",
+  afterSave: "view" | "stay" = "view",
 ): Promise<SettlementActionResult> {
   return createSettlementDocumentAction(targetOf(side), businessId, input, afterSave, (userId, data) => {
     const { id, refundNumber, documentStatus } = createRefund(businessId, userId, side, data);

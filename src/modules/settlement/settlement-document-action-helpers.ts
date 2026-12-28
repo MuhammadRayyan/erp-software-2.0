@@ -69,7 +69,7 @@ export async function createSettlementDocumentAction<Data>(
   target: SettlementActionTarget & { schema: z.ZodType<Data> },
   businessId: string,
   input: unknown,
-  afterSave: "view" | "new" | "stay",
+  afterSave: "view" | "stay",
   create: (userId: string, data: Data) => CreatedSettlement,
 ): Promise<SettlementActionResult> {
   const permission = await permitted(businessId, target.module, "create");
@@ -96,11 +96,7 @@ export async function createSettlementDocumentAction<Data>(
   if (afterSave === "stay") {
     return { saved: { id: result.id, number: result.paymentNumber, documentStatus: result.documentStatus } };
   }
-  const basePath = businessPath(businessId, target.section);
-  if (afterSave === "new") {
-    redirect(documentUrl(`${basePath}/new`, { notice, fresh: Date.now() }));
-  }
-  redirect(documentUrl(`${basePath}/${result.id}`, { notice }));
+  redirect(documentUrl(`${businessPath(businessId, target.section)}/${result.id}`, { notice }));
 }
 
 export async function updateSettlementDocumentAction<Data>(

@@ -155,7 +155,7 @@ test("60%, 40% and 10% pro formas on an order, advances received, then one tax i
   // The tax invoice prints the whole 63,000, less the advances received, and the balance.
   const invoicePdf = buildDocumentTemplateData(b, u, "Test", "AED", "sales-invoice", invoiceId).data;
   assert.equal(invoicePdf.total.replace(/[^\d.]/g, ""), "63000.00");
-  assert.deepEqual(invoicePdf.extraTotals?.map((row) => [row.label, row.value.replace(/[^\d.-]/g, "")]), [["Less: advance received", "-50400.00"], ["Balance due", "12600.00"]]);
+  assert.deepEqual(invoicePdf.extraTotals?.map((row) => [row.label, row.value.replace(/[^\d.-]/g, "")]), [["Less: amount received", "-50400.00"], ["Balance due", "12600.00"]]);
   assert.equal(ledgerTotal(), 0, "ledger balanced");
 
   // Voiding the invoice is refused while advances are applied.

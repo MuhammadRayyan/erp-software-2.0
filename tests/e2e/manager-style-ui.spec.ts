@@ -235,7 +235,7 @@ test.describe("Manager-style UI", () => {
       ["/sales/credit-notes/new", ["Reference", "Reason"]],
       ["/purchases/debit-notes/new", ["Reference"]],
       ["/banking/transfers/new", ["Reference", "Description"]],
-      ["/banking/transactions/new", ["Reference"]],
+      ["/banking/transactions/new", ["Name", "Reference"]],
       ["/banking/pdcs/new", ["Invoice", "Drawn on bank", "Notes"]],
       ["/sales/quotes/new", ["Subject"]],
       ["/sales/orders/new", ["Expected date", "Subject"]],

@@ -2,16 +2,16 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { BookOpenText, CheckCircle2, ContactRound, MoreHorizontal, Truck } from "lucide-react";
+import { BookOpenText, CheckCircle2 } from "lucide-react";
 import Link from "@/components/ui/link";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { DocumentViewActions } from "@/components/document-view-actions";
 import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 import { useActionPermission, useApprovalPolicy } from "@/components/permissions-provider";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
 import { toast } from "@/lib/toast";
-import type { SettlementDocumentConfig, SettlementViewConfig } from "./settlement-document-config";
+import type { SettlementViewConfig } from "./settlement-document-config";
 import { actionErrorMessage } from "@/lib/action-result";
 
 const cap = (value: string) => value[0].toUpperCase() + value.slice(1);
@@ -145,45 +145,5 @@ export function SettlementDocumentViewActions({
       />
     )}
     </>
-  );
-}
-
-/** Row menu of a receipt or supplier payment: the party's profile and statement. */
-export function SettlementRowActions({
-  config,
-  businessId,
-  documentNumber,
-  partyId,
-}: {
-  config: SettlementDocumentConfig;
-  businessId: string;
-  documentNumber: string;
-  partyId: string;
-}) {
-  const PartyIcon = config.party === "customer" ? ContactRound : Truck;
-  const Party = cap(config.party);
-  const partyHref = `/b/${businessId}${config.partyPath}/${partyId}`;
-  return (
-    <div className="flex items-center justify-end gap-1">
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-foreground" aria-label={`Actions for ${documentNumber}`}>
-            <MoreHorizontal className="size-4" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-48">
-          <DropdownMenuItem asChild>
-            <Link href={partyHref}>
-              <PartyIcon className="size-4 text-muted-foreground" /> {Party} profile
-            </Link>
-          </DropdownMenuItem>
-          <DropdownMenuItem asChild>
-            <Link href={`${partyHref}?tab=statement`}>
-              <BookOpenText className="size-4 text-muted-foreground" /> {Party} statement
-            </Link>
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
   );
 }

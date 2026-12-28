@@ -4,7 +4,8 @@ import type Database from "better-sqlite3";
 import { validIsoDate } from "@/core/dates";
 import { getBusinessDb } from "@/core/db/business";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
-import type { PermissionScope } from "@/core/permissions/module-access";
+import type { ModuleKey, PermissionScope } from "@/core/permissions/module-access";
+import { hasActionPermission } from "@/core/permissions/permissions";
 import { DOCUMENT_LIST_FILTERS, type DocumentListQuery } from "@/lib/list-query-params";
 import type { CustomFieldEntityType } from "@/modules/custom-fields/custom-field-input";
 import type { CustomFieldColumn } from "@/modules/custom-fields/custom-field-display";
@@ -24,8 +25,8 @@ type FilterKey = (typeof DOCUMENT_LIST_FILTERS)[number];
 export type DocumentListSource<Row extends { id: string }> = {
   /** Whose view right opens the list (and export right its CSV). */
   scope: PermissionScope;
-  /** The rows, as `d`: a table or a subquery. */
-  table: string;
+  /** The rows, as `d`: a table or a subquery. A function where the person sees only what their own modules (`may`) allow. */
+  table: string | ((may: (module: ModuleKey) => boolean) => string);
   joins?: string;
   /** Figures worked out in code, joined as tables of a WITH clause. */
   lookup?: (sqlite: Sqlite) => { sql: string; params: unknown[] };
@@ -96,10 +97,12 @@ export function queryDocumentList<Row extends { id: string }>(
   query: DocumentListQuery = {},
   options: { all?: boolean } = {},
 ): DocumentListPage<Row> {
-  assertMutationPermission(businessId, userId, source.scope, "view");
+  const action = options.all ? "export" : "view";
+  assertMutationPermission(businessId, userId, source.scope, action);
   const { sqlite } = getBusinessDb(businessId, userId);
   const lookup = source.lookup?.(sqlite) ?? { sql: "", params: [] };
-  const from = `FROM ${source.table} d ${source.joins ?? ""}`;
+  const table = typeof source.table === "string" ? source.table : source.table((module) => hasActionPermission(businessId, userId, module, action));
+  const from = `FROM ${table} d ${source.joins ?? ""}`;
   const { where, params } = whereOf(source as DocumentListSource<never>, query);
 
   const { counted, amounts = {}, counts = {} } = source.totals ?? { counted: () => "1" };
@@ -126,7 +129,7 @@ export function queryDocumentList<Row extends { id: string }>(
   return {
     rows: customValues ? rows.map((row) => ({ ...row, customValues: customValues.get(row.id) })) : rows,
     ...info,
-    unfilteredTotal: where ? (sqlite.prepare(`SELECT COUNT(*) AS n FROM ${source.table} d`).get() as { n: number }).n : total,
+    unfilteredTotal: where ? (sqlite.prepare(`SELECT COUNT(*) AS n FROM ${table} d`).get() as { n: number }).n : total,
     currencies: groups
       .filter((group) => group.counted > 0)
       .map((group) => ({

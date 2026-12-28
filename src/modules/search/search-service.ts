@@ -51,7 +51,7 @@ const SOURCES: Source[] = [
   { kind: "Project", scope: "projects", path: "/projects", table: "projects", columns: ["name", "code"], detail: "code" },
   { kind: "Employee", scope: "payroll", path: "/payroll/employees", listOnly: true, table: "employees", columns: ["name", "code"], detail: "code" },
   { kind: "Cheque", scope: "banking", path: "/banking/pdcs", table: "post_dated_cheques", columns: ["cheque_number", "pdc_number", "reference"], date: "maturity_date", total: "amount_minor" },
-  { kind: "Bank transaction", scope: "banking", path: "/banking/transactions", table: "bank_transactions", columns: ["transaction_number", "reference"], date: "date" },
+  { kind: "Bank transaction", scope: "banking", path: "/banking/transactions", table: "bank_transactions", columns: ["transaction_number", "contact_name", "reference"], detail: "contact_name", date: "date" },
   { kind: "Transfer", scope: "banking", path: "/banking/transfers", table: "bank_transfers", columns: ["transfer_number", "reference"], date: "date" },
   { kind: "Journal entry", scope: "accounting", path: "/accounting/journal", table: "journal_entries", columns: ["entry_number"], date: "date" },
 ];

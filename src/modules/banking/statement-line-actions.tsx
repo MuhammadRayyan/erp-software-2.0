@@ -82,8 +82,8 @@ export function StatementLineActions({
   const isMoneyIn = typeof amountMinor === "number" && amountMinor > 0;
   const isMoneyOut = typeof amountMinor === "number" && amountMinor < 0;
   const formattedAmount = typeof amountMinor === "number" ? minorToDecimalString(Math.abs(amountMinor), currency) : "";
-  const receiptHref = `/b/${businessId}/sales/receipts/new?bankAccountId=${accountId}&amount=${formattedAmount}&date=${transactionDate ?? ""}&reference=${encodeURIComponent(reference ?? "")}&description=${encodeURIComponent(description ?? "")}`;
-  const paymentHref = `/b/${businessId}/purchases/payments/new?bankAccountId=${accountId}&amount=${formattedAmount}&date=${transactionDate ?? ""}&reference=${encodeURIComponent(reference ?? "")}&description=${encodeURIComponent(description ?? "")}`;
+  const receiptHref = `/b/${businessId}/sales/receipts/new?statementLineId=${lineId}&bankAccountId=${accountId}&amount=${formattedAmount}&date=${transactionDate ?? ""}&reference=${encodeURIComponent(reference ?? "")}&description=${encodeURIComponent(description ?? "")}`;
+  const paymentHref = `/b/${businessId}/purchases/payments/new?statementLineId=${lineId}&bankAccountId=${accountId}&amount=${formattedAmount}&date=${transactionDate ?? ""}&reference=${encodeURIComponent(reference ?? "")}&description=${encodeURIComponent(description ?? "")}`;
 
   return (
     <div className="min-w-55">
@@ -124,7 +124,7 @@ export function StatementLineActions({
         {isMoneyIn && (
           <Button press
             permission="create"
-            permissionModule="sales"
+            permissionModule="payments"
             asChild
             variant={matchedRule || candidates[0] ? "secondary" : "primary"}
             size="sm"
@@ -138,7 +138,7 @@ export function StatementLineActions({
         {isMoneyOut && (
           <Button press
             permission="create"
-            permissionModule="purchases"
+            permissionModule="payments"
             asChild
             variant={matchedRule || candidates[0] ? "secondary" : "primary"}
             size="sm"
