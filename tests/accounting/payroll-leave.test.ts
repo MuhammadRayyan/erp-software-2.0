@@ -99,7 +99,7 @@ test("without a joining date a balance goes on by the day; leave other than annu
   assert.equal(balance(ann, "2027-06-30")!.leftMicros, 32 * DAY);
 });
 
-test("taken until today, booked after it; leave on the day of the balance is in the balance already", () => {
+test("taken until today, booked after it; leave from the day of the balance on comes off it", () => {
   const { employee, leave, balance } = books("Taken LLC");
   const ann = employee("Ann");
   leave(ann, "balance", "2026-03-31", "2026-03-31", 20);
@@ -108,7 +108,7 @@ test("taken until today, booked after it; leave on the day of the balance is in 
   leave(ann, "annual", "2026-06-30", "2026-07-02", 3);
   leave(ann, "annual", "2026-07-10", "2026-07-11", 2);
   // 91 days earn 7.479452.
-  assert.deepEqual(balance(ann, "2026-06-30"), { since: "2026-03-31", openingMicros: 20 * DAY, earnedMicros: 7_479_452, takenMicros: 7.5 * DAY, bookedMicros: 2 * DAY, leftMicros: 17_979_452 });
+  assert.deepEqual(balance(ann, "2026-06-30"), { since: "2026-03-31", openingMicros: 20 * DAY, earnedMicros: 7_479_452, takenMicros: 8.5 * DAY, bookedMicros: 2 * DAY, leftMicros: 16_979_452 });
 });
 
 test("nothing is earned after the last working day", () => {
@@ -197,14 +197,14 @@ test("days typed for the month win over those recorded; typing the recorded numb
   assert.equal(unpaid(JAN, ann), 0);
 });
 
-test("unpaid leave recorded for a month already posted changes nothing there, until the payslip is made again", () => {
+test("unpaid leave recorded for a month already posted comes off the next payslip, until its own is made again", () => {
   const { b, employee, leave, unpaid, post } = books("Posted LLC");
   const ann = employee("Ann");
   const payslip = post(JAN, ann);
   leave(ann, "unpaid", "2026-01-30", "2026-02-01", 3);
-  assert.deepEqual([unpaid(JAN, ann), unpaid(FEB, ann)], [0, 1]);
+  assert.deepEqual([unpaid(JAN, ann), unpaid(FEB, ann)], [0, 3]);
   voidPayslip(b, u, payslip);
-  assert.equal(unpaid(JAN, ann), 2);
+  assert.deepEqual([unpaid(JAN, ann), unpaid(FEB, ann)], [2, 1]);
 });
 
 test("a settlement starts with the unpaid days on payslips and the annual leave left on the last day", () => {
@@ -213,14 +213,14 @@ test("a settlement starts with the unpaid days on payslips and the annual leave 
   const ann = employee("Ann", { leavingDate: "2026-03-31" });
   assert.deepEqual(start(ann), { unpaidDays: null, unusedDays: null }, "nothing is known");
   leave(ann, "unpaid", "2026-02-05", "2026-02-07", 3);
-  assert.equal(start(ann).unpaidDays, null, "not on a payslip yet");
+  assert.equal(start(ann).unpaidDays, 3, "recorded, and its payslip still to be posted");
   post(FEB, ann);
   leave(ann, "balance", "2026-01-31", "2026-01-31", 10);
   leave(ann, "annual", "2026-02-10", "2026-02-11", 2);
   // 10 and 4.849315 for 59 days, less 2: 12.849315, to the half day.
   assert.deepEqual(start(ann), { unpaidDays: 3, unusedDays: 13 });
   leave(ann, "balance", "2026-03-31", "2026-03-31", -4);
-  assert.equal(start(ann).unusedDays, null, "leave taken too much is not paid out");
+  assert.equal(start(ann).unusedDays, 0, "leave taken too much is not paid out");
 });
 
 test("annual leave booked for after the last working day is not taken off what is paid out", () => {

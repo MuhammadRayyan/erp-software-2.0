@@ -1,5 +1,5 @@
 import type Database from "better-sqlite3";
-import { getCurrencyMinorUnit } from "@/core/format";
+import { getBusinessTodayIso, getCurrencyMinorUnit } from "@/core/format";
 import { getCurrency } from "@/modules/currency/currency";
 import type { PricedLineInput } from "./document-prefill";
 
@@ -64,4 +64,10 @@ export function exchangeRateToInput(
     exchangeRateDate: header.exchangeRateDate || "",
     exchangeRateSource: (header.exchangeRateSource || fallbackSource) as "Manual" | "CBUAE" | "Base",
   };
+}
+
+/** A new document's rate: 1 in the base currency, else filled in by the form. */
+export function newRateInput(currencyCode: string, baseCode: string): { currencyCode: string; exchangeRateToBase: string; exchangeRateDate: string; exchangeRateSource: "" | "Base" } {
+  if (currencyCode === baseCode) return { currencyCode, exchangeRateToBase: "1", exchangeRateDate: getBusinessTodayIso(), exchangeRateSource: "Base" };
+  return { currencyCode, exchangeRateToBase: "", exchangeRateDate: "", exchangeRateSource: "" };
 }

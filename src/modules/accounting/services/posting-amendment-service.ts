@@ -132,6 +132,8 @@ export function supersedePosting(
 
 type LineSnapshot = {
   description: string;
+  /** Its bold words and lists, as stored: they change what is printed. */
+  descriptionRich: string | null;
   quantityMicros: number;
   unitPriceMinor: number;
   accountId: string;
@@ -156,6 +158,7 @@ export type DocumentSnapshot = {
 
 function sameLine(a: LineSnapshot, b: LineSnapshot) {
   return a.description === b.description
+    && a.descriptionRich === b.descriptionRich
     && a.quantityMicros === b.quantityMicros
     && a.unitPriceMinor === b.unitPriceMinor
     && a.accountId === b.accountId

@@ -1,10 +1,13 @@
 import { z } from "zod";
-import { isRichDocEmpty, richDocToPlainText, sanitizeRichDoc, type RichDoc } from "./rich-text";
+import { IMAGE_LIMITS, IMAGE_SIZES, IMAGE_SIZE_DEFAULT, imageCount, type SectionImage } from "./section-images";
+import { isRichDocEmpty, richDocProblem, richDocToPlainText, sanitizeRichDoc, type RichDoc, type RichInline, type RichTable, type RichTableCell } from "./rich-text";
 
 /**
- * Custom sections a quote can carry above or below its line items (a table
- * such as a BOQ, or a block of formatted text), and its terms & conditions
- * sections. Both are stored on the document as JSON.
+ * Custom sections a document can carry above or below its line items
+ * (formatted text with its tables, such as a BOQ), and its terms &
+ * conditions sections. Both are stored on the document as JSON. A section of
+ * kind "table" is one from before texts could hold tables: it prints as it is
+ * and opens in the form as a text (tablesAsFormattedText).
  */
 
 /** Longest terms text an order or invoice can hold (its single terms box). */
@@ -39,6 +42,8 @@ export type TextSection = {
   /** With showAsTable: a "#" column numbering the text row. */
   numberRows: boolean;
   showOnPdf: boolean;
+  /** Pictures, printed under the text (section-images.ts). */
+  images?: SectionImage[];
 };
 export type ContentSection = TableSection | TextSection;
 
@@ -47,7 +52,13 @@ export type DocumentTermsSection = { id: string; sourceId: string | null; title:
 
 const idSchema = z.string().trim().min(1).max(64);
 const titleSchema = z.string().trim().max(SECTION_LIMITS.title, "Keep section titles under 200 characters").default("");
-const richDocSchema = z.unknown().transform((value) => sanitizeRichDoc(value));
+/** A formatted text as input: cleaned, and refused (never cut) when it is too large. */
+export const richDocSchema = z.unknown().transform((value, context) => {
+  const doc = sanitizeRichDoc(value);
+  const problem = richDocProblem(doc);
+  if (problem) context.addIssue({ code: "custom", message: problem });
+  return doc;
+});
 
 const tableColumnSchema = z.object({
   id: idSchema,
@@ -85,11 +96,13 @@ const textSectionSchema = z.object({
   showAsTable: z.boolean().default(false),
   numberRows: z.boolean().default(false),
   showOnPdf: z.boolean().default(true),
+  images: z.array(z.object({ id: z.uuid(), name: z.string().trim().max(IMAGE_LIMITS.name).default(""), size: z.enum(IMAGE_SIZES).default(IMAGE_SIZE_DEFAULT), newRow: z.boolean().optional(), width: z.number().int().min(1).max(10_000), height: z.number().int().min(1).max(10_000) })).optional(),
 });
 
 const contentSectionsSchema = z
   .array(z.discriminatedUnion("kind", [tableSectionSchema, textSectionSchema]))
   .max(SECTION_LIMITS.sections, `A document can have up to ${SECTION_LIMITS.sections} sections`)
+  .refine((sections) => imageCount(sections.map((section) => (section.kind === "text" ? section : {}))) <= IMAGE_LIMITS.perDocument, `A document can have up to ${IMAGE_LIMITS.perDocument} images`)
   .default([]);
 
 const documentTermsSectionsSchema = z
@@ -128,7 +141,7 @@ export function printableContentSections(sections: ContentSection[]): ContentSec
     .map((section) => (section.kind === "table" ? { ...section, rows: section.rows.filter((row) => row.cells.some((cell) => cell.trim())) } : section))
     .filter((section) => {
     if (!section.showOnPdf) return false;
-    if (section.kind === "text") return Boolean(section.title.trim()) || !isRichDocEmpty(section.body);
+    if (section.kind === "text") return Boolean(section.title.trim()) || !isRichDocEmpty(section.body) || Boolean(section.images?.length);
     return section.rows.some((row) => row.cells.some((cell) => cell.trim())) || section.columns.some((column) => column.label.trim());
   });
 }
@@ -172,6 +185,40 @@ export function documentSectionColumns(data: { contentSections?: unknown; termsS
   };
 }
 
+/** The cells of a table section as a table inside formatted text: same text, widths, alignment, numbering and total. */
+function tableSectionToRichTable(section: TableSection): RichTable {
+  const cell = (type: RichTableCell["type"], text: string, index: number): RichTableCell => {
+    const column = section.columns[index];
+    const content = text.split("\n").flatMap((line, at): RichInline[] => [...(at ? [{ type: "hardBreak" as const }] : []), ...(line ? [{ type: "text" as const, text: line }] : [])]);
+    return {
+      type,
+      attrs: { ...(column.width === null ? {} : { colwidth: [Math.round(column.width * 10)] }), ...(column.align === "left" ? {} : { align: column.align }) },
+      content: [content.length ? { type: "paragraph", content } : { type: "paragraph" }],
+    };
+  };
+  const named = section.columns.some((column) => column.label.trim());
+  return {
+    type: "table",
+    attrs: { ...(section.numberRows ? { numberRows: true } : {}), ...(section.totalRow ? { totalRow: true } : {}) },
+    content: [
+      ...(named ? [{ type: "tableRow" as const, content: section.columns.map((column, index) => cell("tableHeader", column.label, index)) }] : []),
+      ...section.rows.map((row) => ({ type: "tableRow" as const, content: section.columns.map((_, index) => cell("tableCell", row.cells[index] ?? "", index)) })),
+    ],
+  };
+}
+
+/**
+ * Sections for the form, where a table is part of a text: each table section
+ * (made before texts could hold tables) becomes a text holding that table.
+ */
+export function tablesAsFormattedText(sections: ContentSection[]): TextSection[] {
+  return sections.map((section): TextSection =>
+    section.kind === "text"
+      ? section
+      : { id: section.id, kind: "text", placement: section.placement, title: section.title, body: sanitizeRichDoc({ type: "doc", content: [tableSectionToRichTable(section)] }), showAsTable: false, numberRows: false, showOnPdf: section.showOnPdf },
+  );
+}
+
 /** Form values for a stored document's sections (edit, duplicate, convert). */
 export function documentSectionsInputOf(header?: { contentSections?: unknown; termsSections?: unknown; subject?: string | null } | null) {
   return {
@@ -180,88 +227,6 @@ export function documentSectionsInputOf(header?: { contentSections?: unknown; te
     contentSections: parseContentSections(header?.contentSections ?? null),
     termsSections: parseDocumentTermsSections(header?.termsSections ?? null),
   };
-}
-
-// ---------------------------------------------------------------------------
-// Table layout: column widths and the total row, shared by the editor, the
-// on-screen document and the PDF so all three agree.
-
-const NUMBER = /^[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)?(?:\.\d+)?$/;
-
-function parseCellNumber(value: string): number | null {
-  const text = value.trim();
-  if (!text || !/\d/.test(text) || !NUMBER.test(text)) return null;
-  const number = Number(text.replace(/,/g, ""));
-  return Number.isFinite(number) ? number : null;
-}
-
-/** A column is numeric when it has values and every value is a number. */
-function isNumericColumn(table: Pick<TableSection, "rows">, index: number): boolean {
-  const values = table.rows.map((row) => (row.cells[index] ?? "").trim()).filter(Boolean);
-  return values.length > 0 && values.every((value) => parseCellNumber(value) !== null);
-}
-
-/** Printed headings, the same on the PDF and the on-screen document. */
-export const TERMS_HEADING = "TERMS & CONDITIONS";
-export const TOTAL_LABEL = "Total";
-
-/** Width of the "#" column, in percent of the table. */
-export const NUMBER_COLUMN_WIDTH = 5;
-
-/**
- * Column widths in percent (summing to 100 with the "#" column). Columns with
- * a set width keep it; the rest share what is left, numbers narrow and longer
- * text wider.
- */
-export function resolveColumnWidths(table: Pick<TableSection, "columns" | "rows" | "numberRows">): { numberColumn: number; columns: number[] } {
-  const numberColumn = table.numberRows ? NUMBER_COLUMN_WIDTH : 0;
-  const available = 100 - numberColumn;
-  const weights = table.columns.map((column, index) => {
-    const values = table.rows.map((row) => (row.cells[index] ?? "").trim()).filter(Boolean);
-    if (isNumericColumn(table, index)) return Math.max(1, Math.min(2, column.label.length / 14));
-    const average = values.length ? values.reduce((sum, value) => sum + Math.min(value.length, 80), 0) / values.length : 0;
-    return Math.max(1.5, Math.min(5, Math.max(average, column.label.length) / 10));
-  });
-  const fixed = table.columns.reduce((sum, column) => sum + (column.width ?? 0), 0);
-  const autoWeight = table.columns.reduce((sum, column, index) => sum + (column.width == null ? weights[index] : 0), 0);
-  const autoCount = table.columns.filter((column) => column.width == null).length;
-  // Set widths that leave too little for the others are scaled down.
-  const minAuto = autoCount * 6;
-  const fixedScale = fixed > 0 && fixed > available - minAuto ? Math.max(0, available - minAuto) / fixed : 1;
-  const remaining = available - fixed * fixedScale;
-  let widths = table.columns.map((column, index) =>
-    column.width != null ? column.width * fixedScale : autoWeight > 0 ? (remaining * weights[index]) / autoWeight : 0,
-  );
-  const total = widths.reduce((sum, width) => sum + width, 0);
-  if (total > 0 && Math.abs(total - available) > 0.01) widths = widths.map((width) => (width * available) / total);
-  return { numberColumn, columns: widths.map((width) => Math.round(width * 100) / 100) };
-}
-
-function formatTotal(value: number, decimals: number): string {
-  return value.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
-}
-
-/** The total row: a sum under every numeric column and "Total" in the first text column. */
-export function tableTotalRow(table: Pick<TableSection, "columns" | "rows" | "numberRows">): { label: "number" | number | null; cells: string[] } {
-  const numeric = table.columns.map((_, index) => isNumericColumn(table, index));
-  const cells = table.columns.map((_, index) => {
-    if (!numeric[index]) return "";
-    let sum = 0;
-    let decimals = 0;
-    let grouped = false;
-    for (const row of table.rows) {
-      const raw = (row.cells[index] ?? "").trim();
-      const value = parseCellNumber(raw);
-      if (value === null) continue;
-      sum += value;
-      decimals = Math.min(6, Math.max(decimals, raw.includes(".") ? raw.split(".")[1].length : 0));
-      grouped ||= raw.includes(",");
-    }
-    const rounded = Math.round(sum * 10 ** decimals) / 10 ** decimals;
-    return grouped ? formatTotal(rounded, decimals) : rounded.toFixed(decimals);
-  });
-  const firstText = numeric.findIndex((isNumber) => !isNumber);
-  return { label: firstText >= 0 ? firstText : table.numberRows ? "number" : null, cells };
 }
 
 /** Splits text pasted from Excel or Word (tab-separated, quoted cells allowed) into rows of cells. */

@@ -1,5 +1,6 @@
 "use client";
 
+import { saveAnswer } from "@/lib/action-result";
 import { sectionFormError, sectionServerError, useDocumentSectionSlots } from "@/modules/document-sections/components/document-section-slots";
 import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
 import { useRouter } from "next/navigation";
@@ -39,7 +40,7 @@ import { DraftRecoveryBanner } from "@/components/documents/draft-recovery-banne
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
 import { FieldError } from "@/components/ui/field-error";
-import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
+import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField, refuseSave } from "@/lib/form-errors";
 import { documentDiscountError, newLineTaxCodeId } from "@/components/documents/document-calculations";
 import { addDaysIso, isDateOnly } from "@/core/dates";
 import { FormSelect } from "@/components/ui/select";
@@ -142,7 +143,7 @@ export function InvoiceForm({
     isSubmitSuccessful,
   });
   const { fields, append, remove, insert, move } = useFieldArray({ control, name: "lines" });
-  const sectionSlots = useDocumentSectionSlots({ control, setValue, termsOptions });
+  const sectionSlots = useDocumentSectionSlots({ control, setValue, getValues, termsOptions });
   const colVis = useDocumentColumnVisibility({ lines: initial.lines });
 
   function duplicateLine(index: number) {
@@ -243,11 +244,9 @@ export function InvoiceForm({
 
   async function save(values: InvoiceInput, intent: InvoiceSaveIntent, afterSave: "view" | "new" | "email" = "view") {
     setServerError("");
+    if (sectionSlots.busy) return refuseSave(setError, setServerError, sectionSlots.busy);
     const missingCustomField = firstMissingRequiredCustomField(customFields, customValues);
-    if (missingCustomField) {
-      setServerError(`"${missingCustomField}" is required.`);
-      return;
-    }
+    if (missingCustomField) return refuseSave(setError, setServerError, `"${missingCustomField}" is required.`);
     const discountError = documentDiscountError(values, minorUnit);
     if (discountError) {
       setError("documentDiscountValue", { message: discountError }, { shouldFocus: true });
@@ -257,7 +256,7 @@ export function InvoiceForm({
     draftRecovery.clearDraft();
 
     if (onDefaultSave) {
-      const result = await onDefaultSave(values, customValues);
+      const result = await saveAnswer(Promise.resolve(onDefaultSave(values, customValues)));
       if (result?.fieldErrors || result?.error) {
         draftRecovery.preserveDraft(values);
       }
@@ -273,9 +272,9 @@ export function InvoiceForm({
       return;
     }
 
-    const result = invoiceId
-      ? await updateInvoiceAction(businessId, invoiceId, values, intent, customValues)
-      : await createInvoiceAction(businessId, values, intent, customValues, afterSave);
+    const result = await saveAnswer(invoiceId
+      ? updateInvoiceAction(businessId, invoiceId, values, intent, customValues)
+      : createInvoiceAction(businessId, values, intent, customValues, afterSave));
     if (result.fieldErrors || result.error) {
       draftRecovery.preserveDraft(values);
     }

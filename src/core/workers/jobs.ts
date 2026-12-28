@@ -136,7 +136,10 @@ export async function* generateDocumentPdfsInWorker(
           let item: BatchDocumentPdfItem;
           try {
             const { renderHtmlPage, renderHtmlTemplate } = await import("@/modules/document-templates/html-templates/render");
-            const pdf = event.kind === "page" ? await renderHtmlPage(event.html) : await renderHtmlTemplate(event.template, event.data, event.settings);
+            const { embedDocumentImages } = await import("@/modules/document-images/document-image-service");
+            // Pictures join each page as it is printed: all the pages of a batch with theirs would not fit in memory.
+            const embedImages = (html: string) => embedDocumentImages(html, payload.businessId);
+            const pdf = event.kind === "page" ? await renderHtmlPage(embedImages(event.html)) : await renderHtmlTemplate(event.template, event.data, event.settings, embedImages);
             item = { ok: true, documentId: event.documentId, filename: event.filename, pdf: Buffer.from(pdf) };
           } catch (error) {
             item = { ok: false, documentId: event.documentId, error: error instanceof Error ? error.message : String(error) };

@@ -2,6 +2,7 @@
 
 import type { FormEventHandler, ReactNode } from "react";
 import { FormError } from "@/components/form-error";
+import { LineToolsPlace, LineToolsProvider } from "@/components/documents/line-tools";
 import { cn } from "@/lib/cn";
 
 export interface DocumentWorkspaceLayoutProps {
@@ -47,6 +48,7 @@ export function DocumentWorkspaceLayout({
   className,
 }: DocumentWorkspaceLayoutProps) {
   return (
+    <LineToolsProvider>
     <form
       onSubmit={onSubmit}
       className={cn("space-y-5 max-w-none", className)}
@@ -70,13 +72,15 @@ export function DocumentWorkspaceLayout({
       {beforeLines}
 
       <section className="form-section">
-        <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
+        {/* Stays in view while the lines scroll: the buttons that format their descriptions are in it. */}
+        <div className="sticky top-14 z-20 -mx-4 -mt-2 mb-3 flex flex-wrap items-center justify-between gap-3 bg-surface-raised px-4 py-2 sm:-mx-5 sm:px-5">
           <div>
             <h2 className="text-base font-semibold">{linesTitle}</h2>
             {linesSubtitle && (
               <p className="mt-0.5 text-sm text-muted-foreground">{linesSubtitle}</p>
             )}
           </div>
+          <div className="mr-auto"><LineToolsPlace /></div>
           {linesActions}
         </div>
         {lines}
@@ -97,5 +101,6 @@ export function DocumentWorkspaceLayout({
 
       {footer}
     </form>
+    </LineToolsProvider>
   );
 }

@@ -58,7 +58,7 @@ export default async function DeliveryNotePage({
         { key: "invoice", label: "Sales invoice", id: document.sales_invoice_id, number: document.invoice_number, path: "sales/invoices" },
       ]}
       notice={notice}
-      actions={<DeliveryNoteViewActions businessId={businessId} deliveryId={deliveryId} number={number} status={status} emailDefaults={emailDefaults} />}
+      actions={<DeliveryNoteViewActions businessId={businessId} deliveryId={deliveryId} number={number} status={status} canBeInvoiced={Boolean(document.can_be_invoiced)} emailDefaults={emailDefaults} />}
       view={view}
       attachments={attachmentsTab(businessId, user.id, access, "delivery_note", deliveryId)}
       journal={<DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "delivery_note", id: deliveryId }]} />}

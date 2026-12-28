@@ -100,7 +100,7 @@ const draftJournal = saveManualJournal(b, u, { date: day(9), narration: "Paged 1
 
 // 30 employees of whom many earn the same: more than one page of payslips and advances, and payments with one or more employees.
 const bankAccountId = pluck<string>("SELECT id FROM bank_accounts WHERE is_active = 1 AND currency_code = 'AED' LIMIT 1");
-const staff = Array.from({ length: 30 }, (_, n) => saveEmployee(b, u, { name: `Worker ${String(n % 20).padStart(2, "0")}`, payMethod: n % 2 ? "wps" : "cash", payItems: [{ itemId: "item-basic-salary", amountMinor: 200_000 + (n % 4) * 10_000 }] } as never));
+const staff = Array.from({ length: 30 }, (_, n) => saveEmployee(b, u, { name: `Worker ${String(n % 20).padStart(2, "0")}`, payMethod: n % 2 ? "wps" : "cash", joiningDate: "2024-01-01", payItems: [{ itemId: "item-basic-salary", amountMinor: 200_000 + (n % 4) * 10_000 }] } as never));
 staff.forEach((employeeId, n) => saveAdvance(b, u, { employeeId, date: day((n % 6) + 1), amountMinor: 10_000 * ((n % 3) + 1), deductFrom: "2026-11", bankAccountId } as never, n % 5 ? "post" : "draft"));
 saveMonth(b, u, "2026-09", staff);
 saveMonth(b, u, "2026-10", staff.slice(0, 5), { date: day(9), post: false });

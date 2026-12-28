@@ -90,7 +90,7 @@ const summary = { unfilteredTotal: 1, filteredTotal: 1, activeCount: 1 };
 
 test("the employee list shows a row menu and tick boxes only to who can use them", () => {
   const list = createElement(EmployeeTable, {
-    businessId: "b", currency: "AED", minorUnit: 2, today: "2026-12-28", expiringBefore: "2027-02-26", employees: [row], departments: [],
+    businessId: "b", currency: "AED", minorUnit: 2, today: "2026-12-28", nextPeriod: "2027-01", expiringBefore: "2027-02-26", employees: [row], departments: [],
     summary: { ...summary, monthlySalaryMinor: 0, salaryDueMinor: 0, advanceBalanceMinor: 0 },
   });
   const shown = (actions: string[]) => {

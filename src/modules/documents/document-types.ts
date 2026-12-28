@@ -2,6 +2,8 @@ export interface BaseStoredLine {
   id: string;
   lineIndex: number;
   description: string;
+  /** The description with its formatting, as it was typed (line-description.ts). */
+  descriptionRich?: unknown;
   quantityMicros: number;
   unitPriceMinor: number;
   netAmountMinor: number;

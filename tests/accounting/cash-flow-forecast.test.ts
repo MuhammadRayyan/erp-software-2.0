@@ -244,7 +244,7 @@ test("salaries still to be paid count as money going out, by month and never mor
   const { saveManualJournal } = await import("../../src/modules/accounting/services/manual-journal-service");
   const { getCashFlowForecast } = await import("../../src/modules/reports/cash-flow-forecast-service");
   const bankAccountId = saveBankAccount(businessId, userId, { name: "Forecast bank", currencyCode: "AED" } as never);
-  const staff = ["One", "Two"].map((name) => saveEmployee(businessId, userId, { name: `Person ${name}`, payItems: [{ itemId: "item-basic-salary", amountMinor: 300_000 }] } as never));
+  const staff = ["One", "Two"].map((name) => saveEmployee(businessId, userId, { name: `Person ${name}`, joiningDate: "2024-01-01", payItems: [{ itemId: "item-basic-salary", amountMinor: 300_000 }] } as never));
   // An old way of paying, from before payroll kept the account: the ledger owes 1,000 less than the payslips say.
   const expense = (sqlite.prepare("SELECT id FROM accounts WHERE type = 'expense' LIMIT 1").get() as { id: string }).id;
   saveManualJournal(businessId, userId, { date: "2026-09-30", lines: [{ accountId: "acct-payroll-payable-2200", debit: "1000" }, { accountId: expense, credit: "1000" }] } as never, "post");

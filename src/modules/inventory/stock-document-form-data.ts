@@ -10,6 +10,7 @@ import { listCustomers } from "@/modules/customers/customer-service";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import { capToOrder, getOrderFulfilment, SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
+import { formattedDescription } from "@/modules/documents/line-description";
 import { getDocumentFormExtras, getLineCustomFieldsForForm } from "@/modules/documents/document-form-extras";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
@@ -122,6 +123,7 @@ export function newDeliveryNoteInput(businessId: string, userId: string, source:
       ? lines.map((line) => ({
           itemId: line.itemId ?? "",
           description: line.description,
+          ...formattedDescription(line),
           quantity: quantityMicrosToInput(line.leftMicros),
           // Per unit before VAT, after the line's discounts.
           unitPrice: withPrices ? minorToCurrencyInput(roundMinorRatio(BigInt(line.netMinor) * BigInt(10_000), BigInt(line.quantityMicros)), minorUnit) : "",
@@ -132,11 +134,12 @@ export function newDeliveryNoteInput(businessId: string, userId: string, source:
   };
 }
 
-function deliverableLines(businessId: string, userId: string, source: StockDocumentSource) {
+/** What is still to deliver of a quote, order or invoice, free text included. */
+export function deliverableLines(businessId: string, userId: string, source: StockDocumentSource) {
   const { sqlite } = getBusinessDb(businessId, userId);
-  type Row = { id: string; item_id: string | null; description: string; quantity_micros: number; net_amount_minor: number; project_id: string | null };
+  type Row = { id: string; item_id: string | null; description: string; description_rich: string | null; quantity_micros: number; net_amount_minor: number; project_id: string | null };
   const read = (table: string, parent: string, id: string) =>
-    sqlite.prepare(`SELECT id, item_id, description, quantity_micros, net_amount_minor, project_id FROM ${table} WHERE ${parent} = ? ORDER BY position`).all(id) as Row[];
+    sqlite.prepare(`SELECT id, item_id, description, description_rich, quantity_micros, net_amount_minor, project_id FROM ${table} WHERE ${parent} = ? ORDER BY position`).all(id) as Row[];
   let rows: Row[];
   let done = new Map<string, number>();
   if (source.invoiceId) {
@@ -152,6 +155,7 @@ function deliverableLines(businessId: string, userId: string, source: StockDocum
     .map(({ row, left: leftMicros }) => ({
       itemId: row.item_id,
       description: row.description,
+      descriptionRich: row.description_rich,
       projectId: row.project_id,
       netMinor: row.net_amount_minor,
       quantityMicros: row.quantity_micros,

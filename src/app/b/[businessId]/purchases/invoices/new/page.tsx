@@ -7,6 +7,7 @@ import { requireModule } from "@/core/permissions/require-module";
 import { getExpenseAccountOptions } from "@/modules/accounting/services/account-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
+import { goodsReceiptBillInput } from "@/modules/purchase-invoices/bill-from-receipt";
 import { PurchaseInvoiceForm } from "@/modules/purchase-invoices/purchase-invoice-form";
 import { getPurchaseOrder, listPurchaseOrders, purchaseOrderBillInput } from "@/modules/purchase-orders/purchase-order-service";
 import { purchaseProformaBillInput } from "@/modules/purchase-proformas/proforma-service";
@@ -37,7 +38,7 @@ export default async function NewPurchaseInvoicePage({
   searchParams,
 }: {
   params: Promise<{ businessId: string }>;
-  searchParams: Promise<{ supplierId?: string; orderId?: string; proformaId?: string; part?: string; value?: string; withVat?: string; projectId?: string; scanId?: string; notice?: string; fresh?: string }>;
+  searchParams: Promise<{ supplierId?: string; orderId?: string; proformaId?: string; receiptId?: string; part?: string; value?: string; withVat?: string; projectId?: string; scanId?: string; notice?: string; fresh?: string }>;
 }) {
   const { businessId } = await params;
   const query = await searchParams;
@@ -59,7 +60,21 @@ export default async function NewPurchaseInvoicePage({
 
   const sourceOrder = query.orderId ? getPurchaseOrder(businessId, user.id, query.orderId) : null;
 
+  // From a goods receipt: what was received, at its order's prices.
+  let receiptError = "";
+  const fromReceipt = query.receiptId
+    ? (() => {
+        try {
+          return goodsReceiptBillInput(businessId, user.id, query.receiptId!);
+        } catch (error) {
+          receiptError = error instanceof Error ? error.message : "The goods receipt could not be invoiced.";
+          return null;
+        }
+      })()
+    : null;
+
   const supplierId =
+    fromReceipt?.initial.supplierId ??
     sourceOrder?.order.supplierId ??
     (suppliers.some((supplier) => supplier.id === query.supplierId) ? query.supplierId! : "");
 
@@ -175,12 +190,14 @@ export default async function NewPurchaseInvoicePage({
           ...(sourceOrder
             ? [{ label: sourceOrder.order.orderNumber, href: `/b/${businessId}/purchases/orders/${sourceOrder.order.id}` }]
             : []),
+          ...(fromReceipt ? [{ label: fromReceipt.number, href: `/b/${businessId}/purchases/goods-receipts/${query.receiptId}` }] : []),
           { label: "New purchase invoice" },
         ]}
       />
       <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
       <PageHeader title="New purchase invoice" />
       {proformaError && <p className="mb-4 text-sm text-warning">{proformaError}</p>}
+      {(receiptError || fromReceipt?.notice) && <p className="mb-4 text-sm text-warning">{receiptError || fromReceipt?.notice}</p>}
       {orderPartError && <p className="mb-4 text-sm text-warning">{sourceOrder?.order.orderNumber}: {orderFullyBilled ? "fully invoiced, so this invoice is above the order." : orderPartError}</p>}
       {scan && !scanUsable && (
         <p className="mb-5 text-sm text-muted-foreground">
@@ -193,7 +210,7 @@ export default async function NewPurchaseInvoicePage({
         formExtras={getDocumentFormExtras(businessId, user.id, "purchase-invoice", null)} termsOptions={termsOptions}
         key={query.fresh ?? (scan ? scan.id : "new")}
         businessId={businessId}
-        isPrefilled={Boolean(query.orderId || query.proformaId || query.supplierId || query.projectId || bill)}
+        isPrefilled={Boolean(query.orderId || query.proformaId || query.receiptId || query.supplierId || query.projectId || bill)}
         suppliers={suppliers.map(({ id, name, defaultCurrencyCode, paymentTermsDays }) => ({ id, name, defaultCurrencyCode, paymentTermsDays }))}
         expenseAccounts={accounts.map(({ id, name }) => ({ id, name }))}
         taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({
@@ -262,6 +279,14 @@ export default async function NewPurchaseInvoicePage({
                 ...documentSectionsInputOf(fromProforma.record.proforma),
                 lines: withLineAccount(fromProforma.part.lines, "expenseAccountId", defaultExpenseAccount),
                 purchaseProformaId: fromProforma.record.proforma.id,
+              }
+            : {}),
+          ...(fromReceipt
+            ? {
+                ...fromReceipt.initial,
+                lines: fromReceipt.lines.length
+                  ? withLineAccount(fromReceipt.lines, "expenseAccountId", defaultExpenseAccount).map((line) => ({ ...line, taxCodeId: line.taxCodeId || defaultTax }))
+                  : [blankLine],
               }
             : {}),
           ...(bill && scan

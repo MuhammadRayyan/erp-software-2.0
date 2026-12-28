@@ -2,6 +2,9 @@ import { canPrint, canonicalDocumentType, type DocumentCapability } from "./docu
 import { isTrialBusiness } from "@/core/permissions/account-state";
 import { printedBankDetails } from "./bank-details";
 import { companyDetails } from "./company-details";
+import type { RichDoc } from "@/modules/document-sections/rich-text";
+import { formattedDescription } from "@/modules/documents/line-description";
+import { documentImagesPath } from "@/modules/document-sections/section-images";
 import { parseContentSections, parseDocumentTermsSections, printableContentSections, printableTermsSections, termsSectionsToPlainText, type ContentSection, type DocumentTermsSection } from "@/modules/document-sections/sections";
 import { documentDiscountSummary, lineDocumentDiscountGross } from "@/modules/accounting/calculations/document-pricing";
 import { getBusinessDb } from "@/core/db/business";
@@ -242,6 +245,7 @@ export function buildDocumentTemplateData(
   let subjectLabel: string | undefined = undefined;
   let rows: Array<{
     description: string;
+    descriptionRich?: RichDoc;
     note?: string;
     quantity: string;
     unit?: string;
@@ -306,6 +310,7 @@ export function buildDocumentTemplateData(
     const lineCfMap = getLineCustomFieldPairsByLineId(businessId, userId, "sales_invoice_line", record.lines.map((l) => l.id), { forPdf: true });
     rows = record.lines.map((line) => ({
       description: line.description,
+      ...formattedDescription(line),
       quantity: quantityMicrosToInput(line.quantityMicros),
       unit: unitCodeOf(line),
       unitPrice: formatMoney(line.unitPriceMinor, currency),
@@ -354,6 +359,7 @@ export function buildDocumentTemplateData(
     const lineCfMap = getLineCustomFieldPairsByLineId(businessId, userId, "purchase_invoice_line", record.lines.map((l) => l.id), { forPdf: true });
     rows = record.lines.map((line) => ({
       description: line.description,
+      ...formattedDescription(line),
       quantity: quantityMicrosToInput(line.quantityMicros),
       unit: unitCodeOf(line),
       unitPrice: formatMoney(line.unitPriceMinor, currency),
@@ -403,6 +409,7 @@ export function buildDocumentTemplateData(
     const lineCfMap = getLineCustomFieldPairsByLineId(businessId, userId, "purchase_order_line", record.lines.map((l) => l.id), { forPdf: true });
     rows = record.lines.map((line) => ({
       description: line.description,
+      ...formattedDescription(line),
       quantity: quantityMicrosToInput(line.quantityMicros),
       unit: unitCodeOf(line),
       unitPrice: formatMoney(line.unitPriceMinor, currency),
@@ -458,6 +465,7 @@ export function buildDocumentTemplateData(
     const creditLineFields = getLineCustomFieldPairsByLineId(businessId, userId, "sales_credit_note_line", record.lines.map((l) => l.id), { forPdf: true });
     rows = record.lines.map((line) => ({
       description: line.description,
+      ...formattedDescription(line),
       quantity: quantityMicrosToInput(line.quantityMicros),
       unit: unitCodeOf(line),
       unitPrice: formatMoney(line.unitPriceMinor, currency),
@@ -505,6 +513,7 @@ export function buildDocumentTemplateData(
     const debitLineFields = getLineCustomFieldPairsByLineId(businessId, userId, "debit_note_line", record.lines.map((l) => l.id), { forPdf: true });
     rows = record.lines.map((line) => ({
       description: line.description || "-",
+      ...formattedDescription(line),
       quantity: quantityMicrosToInput(line.quantityMicros),
       unit: unitCodeOf(line),
       unitPrice: formatMoney(line.unitPriceMinor, currency),
@@ -550,6 +559,7 @@ export function buildDocumentTemplateData(
     const lineCfMap = getLineCustomFieldPairsByLineId(businessId, userId, "sales_quote_line", record.lines.map((l) => l.id), { forPdf: true });
     rows = record.lines.map((line) => ({
       description: line.description,
+      ...formattedDescription(line),
       quantity: quantityMicrosToInput(line.quantityMicros),
       unit: unitCodeOf(line),
       unitPrice: formatMoney(line.unitPriceMinor, currency),
@@ -611,6 +621,7 @@ export function buildDocumentTemplateData(
     const lineFields = getLineCustomFieldPairsByLineId(businessId, userId, sales ? "sales_proforma_line" : "purchase_proforma_line", record.lines.map((l) => l.id), { forPdf: true });
     rows = record.lines.map((line) => ({
       description: line.description,
+      ...formattedDescription(line),
       quantity: quantityMicrosToInput(line.quantityMicros),
       unit: unitCodeOf(line),
       unitPrice: formatMoney(line.unitPriceMinor, currency),
@@ -652,6 +663,7 @@ export function buildDocumentTemplateData(
     const lineCfMap = getLineCustomFieldPairsByLineId(businessId, userId, "sales_order_line", record.lines.map((l) => l.id), { forPdf: true });
     rows = record.lines.map((line) => ({
       description: line.description,
+      ...formattedDescription(line),
       quantity: quantityMicrosToInput(line.quantityMicros),
       unit: unitCodeOf(line),
       unitPrice: formatMoney(line.unitPriceMinor, currency),
@@ -697,6 +709,7 @@ export function buildDocumentTemplateData(
     const lineCfMap = getLineCustomFieldPairsByLineId(businessId, userId, "purchase_quote_line", record.lines.map((l) => l.id), { forPdf: true });
     rows = record.lines.map((line) => ({
       description: line.description,
+      ...formattedDescription(line),
       quantity: quantityMicrosToInput(line.quantityMicros),
       unit: unitCodeOf(line),
       unitPrice: formatMoney(line.unitPriceMinor, currency),
@@ -731,7 +744,8 @@ export function buildDocumentTemplateData(
     addReference(sales ? "PO no." : "Delivery note no.", header.reference);
     addReference("Quote no.", header.quote_number);
     addReference(sales ? "Order no." : "PO no.", header.order_number);
-    addReference("Invoice no.", sales ? header.invoice_number : header.internal_number);
+    // It can be on an invoice that is still a draft: a draft number is not printed.
+    addReference("Invoice no.", header.invoice_status === "posted" ? (sales ? header.invoice_number : header.internal_number) : null);
     if (header.updates_stock && header.location_name) addReference("Location", String(header.location_name));
     docSubject = (header.subject as string | null) || undefined;
     docNotes = header.notes || undefined;
@@ -747,6 +761,7 @@ export function buildDocumentTemplateData(
       totalMinor += amountMinor;
       return {
         description: String(line.description),
+        ...formattedDescription({ description: String(line.description), descriptionRich: line.description_rich as string | null }),
         quantity: quantityMicrosToInput(Number(line.quantity_micros)),
         unit: unitCodeOf(line),
         unitPrice: priceMinor == null ? "" : formatMoney(priceMinor, currency),
@@ -1046,6 +1061,7 @@ export function buildDocumentTemplateData(
     notes: docNotes,
     terms: docTerms,
     contentSections: contentSections.length ? contentSections : undefined,
+    ...(contentSections.some((section) => section.kind === "text" && section.images?.length) ? { imagesPath: documentImagesPath(businessId) } : {}),
     termsSections: termsSections.length ? termsSections : undefined,
     foreignDetail: printable("foreign", foreignDetail),
     reverseChargeNote: reverseCharge ? REVERSE_CHARGE_NOTE : undefined,

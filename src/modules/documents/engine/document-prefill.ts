@@ -1,5 +1,7 @@
 import { minorToDecimalString } from "@/core/format";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
+import type { RichDoc } from "@/modules/document-sections/rich-text";
+import { formattedDescription } from "@/modules/documents/line-description";
 
 /**
  * Stored lines of one document → form input lines of the document made from
@@ -16,6 +18,8 @@ import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
 export type StoredPricedLine = {
   itemId: string | null;
   description: string;
+  /** Stored as JSON (line-description.ts). */
+  descriptionRich?: string | null;
   quantityMicros: number;
   discountType: string | null;
   discountValue: string | null;
@@ -28,6 +32,7 @@ export type StoredPricedLine = {
 export type PricedLineInput = {
   itemId: string;
   description: string;
+  descriptionRich?: RichDoc;
   quantity: string;
   discountType: "none" | "percentage" | "fixed";
   discountValue: string;
@@ -50,6 +55,7 @@ export function pricedLinesToInput(
   return lines.map((line) => ({
     itemId: line.itemId || "",
     description: line.description,
+    ...formattedDescription(line),
     quantity: quantityMicrosToInput(line.quantityMicros),
     discountType: (line.discountType || "none") as "none" | "percentage" | "fixed",
     discountValue: line.discountValue || "0",

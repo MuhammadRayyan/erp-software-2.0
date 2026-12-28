@@ -66,7 +66,8 @@ const nextConfig: NextConfig = {
   experimental: {
     cpus: 2,
     serverActions: {
-      bodySizeLimit: "1mb",
+      // A document with many long tables in its sections takes some megabytes.
+      bodySizeLimit: "4mb",
     },
     // Pages preloaded on hover (src/components/ui/link.tsx) are reused for at most
     // `static` seconds, so a page opened from a preload is never more than 30 s old.

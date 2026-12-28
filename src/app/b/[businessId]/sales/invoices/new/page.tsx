@@ -15,6 +15,7 @@ import { listProjectOptions } from "@/modules/projects/project-service";
 import { invoiceLinesFromOrder } from "@/modules/documents/engine/document-prefill";
 import { getSalesQuote, listSalesQuotes } from "@/modules/sales-quotes/quote-service";
 import { getSalesOrder, listSalesOrders } from "@/modules/sales-orders/sales-order-service";
+import { deliveryNoteInvoiceInput } from "@/modules/sales-invoices/invoice-from-delivery-note";
 import { InvoiceForm } from "@/modules/sales-invoices/invoice-form";
 import { eInvoiceHintsActive } from "@/modules/einvoicing/einvoice-service";
 import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-service";
@@ -39,7 +40,7 @@ export default async function NewInvoicePage({
   searchParams,
 }: {
   params: Promise<{ businessId: string }>;
-  searchParams: Promise<{ customerId?: string; projectId?: string; quoteId?: string; orderId?: string; notice?: string; fresh?: string }>;
+  searchParams: Promise<{ customerId?: string; projectId?: string; quoteId?: string; orderId?: string; deliveryId?: string; notice?: string; fresh?: string }>;
 }) {
   const { businessId } = await params;
   const query = await searchParams;
@@ -78,12 +79,33 @@ export default async function NewInvoicePage({
   );
   const currencySettings = getCurrencySettings(businessId, user.id);
 
+  const formDefaults = getFormDefaults(businessId, user.id, "sales-invoice");
+  // None when every sales tax code is inactive: the page then says that the setup needs attention.
+  const defaultTaxCode: (typeof taxCodes)[number] | undefined =
+    (formDefaults.defaultTaxCodeId ? taxCodes.find((t) => t.id === formDefaults.defaultTaxCodeId) : undefined) ??
+    taxCodes.find((taxCode) => taxCode.vatCategory === "standard" && taxCode.rateBasisPoints === 500) ??
+    taxCodes[0];
+
+  // From a delivery note: what was delivered, at its order's prices.
+  let deliveryError = "";
+  const fromDelivery = query.deliveryId
+    ? (() => {
+        try {
+          return deliveryNoteInvoiceInput(businessId, user.id, query.deliveryId!, defaultTaxCode);
+        } catch (error) {
+          deliveryError = error instanceof Error ? error.message : "The delivery note could not be invoiced.";
+          return null;
+        }
+      })()
+    : null;
+
   const selectedProject =
     (sourceOrder?.order.projectId ? projects.find((p) => p.id === sourceOrder.order.projectId) : null) ??
     (sourceQuote?.quote.projectId ? projects.find((p) => p.id === sourceQuote.quote.projectId) : null) ??
     projects.find((project) => project.id === query.projectId);
 
   const selectedCustomerId =
+    fromDelivery?.initial.customerId ??
     sourceOrder?.order.customerId ??
     sourceQuote?.quote.customerId ??
     selectedProject?.customer_id ??
@@ -98,8 +120,6 @@ export default async function NewInvoicePage({
   const documentMinorUnit =
     currencySettings.currencies.find((c) => c.code === documentCurrency)?.minor_unit ?? 2;
 
-  const formDefaults = getFormDefaults(businessId, user.id, "sales-invoice");
-
   // The business's own (UAE) date, so a document started after 20:00 UTC is not dated yesterday.
   const today = getBusinessTodayIso();
   const selectedCustomer = customers.find((customer) => customer.id === selectedCustomerId);
@@ -111,10 +131,6 @@ export default async function NewInvoicePage({
       ? Number(rawDefTerms)
       : (defaultPaymentTermDays(businessId, user.id, today, formDefaults.defaultPaymentTermId) ?? 30);
   const due = addDaysIso(today, termDays);
-  const defaultTaxCode =
-    (formDefaults.defaultTaxCodeId ? taxCodes.find((t) => t.id === formDefaults.defaultTaxCodeId) : undefined) ??
-    taxCodes.find((taxCode) => taxCode.vatCategory === "standard" && taxCode.rateBasisPoints === 500) ??
-    taxCodes[0];
   const defaultSalesAccount = defaultInvoiceLineAccountId(getBusinessDb(businessId, user.id).sqlite, "sales", formDefaults.defaultSalesAccountId);
 
   // From an order: what is left of each line, linked to it (the whole order when nothing is invoiced yet).
@@ -128,27 +144,16 @@ export default async function NewInvoicePage({
         }
       })()
     : null;
+  const blankLine = { itemId: "", description: "", quantity: "1", unitPrice: "0.00", discountType: "none" as const, discountValue: "0", salesAccountId: defaultSalesAccount, taxCodeId: defaultTaxCode?.id ?? "", projectId: "" };
   const sourceLines = sourceOrder?.lines ?? sourceQuote?.lines ?? [];
   // Once nothing is left on the order, the invoice starts with an empty line for work above it, not the whole order again.
   const lines = orderPart
     ? withLineAccount(orderPart.lines, "salesAccountId", defaultSalesAccount)
     : orderInvoiceable
-    ? [{ itemId: "", description: "", quantity: "1", unitPrice: "0.00", discountType: "none" as const, discountValue: "0", salesAccountId: defaultSalesAccount, taxCodeId: defaultTaxCode.id, projectId: "" }]
+    ? [blankLine]
     : sourceLines.length
-    ? invoiceLinesFromOrder(sourceLines, documentCurrency, documentMinorUnit, { field: "salesAccountId", id: defaultSalesAccount }, defaultTaxCode.id)
-    : [
-        {
-          itemId: "",
-          description: "",
-          quantity: "1",
-          unitPrice: "0.00",
-          discountType: "none" as const,
-          discountValue: "0",
-          salesAccountId: defaultSalesAccount,
-          taxCodeId: defaultTaxCode.id,
-          projectId: "",
-        },
-      ];
+    ? invoiceLinesFromOrder(sourceLines, documentCurrency, documentMinorUnit, { field: "salesAccountId", id: defaultSalesAccount }, defaultTaxCode?.id ?? "")
+    : [blankLine];
 
   const ready = customers.length && salesAccounts.length && taxCodes.length;
 
@@ -158,18 +163,20 @@ export default async function NewInvoicePage({
         businessId={businessId}
         items={[
           { label: "Sales invoices", href: `/b/${businessId}/sales/invoices` },
+          ...(fromDelivery ? [{ label: fromDelivery.number, href: `/b/${businessId}/sales/delivery-notes/${query.deliveryId}` }] : []),
           { label: "New invoice" },
         ]}
       />
       <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
       <PageHeader title="New sales invoice" />
       {orderInvoiceable && !orderPart && <p className="mb-4 text-sm text-warning">{sourceOrder.order.orderNumber}: fully invoiced, so this invoice is above the order.</p>}
+      {(deliveryError || fromDelivery?.notice) && <p className="mb-4 text-sm text-warning">{deliveryError || fromDelivery?.notice}</p>}
       {ready ? (
         <InvoiceForm termsOptions={termsOptions}
           eInvoicingActive={eInvoiceHintsActive(businessId, user.id)}
           key={query.fresh ?? "new"}
           businessId={businessId}
-          isPrefilled={Boolean(query.quoteId || query.orderId || query.customerId || query.projectId)}
+          isPrefilled={Boolean(query.quoteId || query.orderId || query.deliveryId || query.customerId || query.projectId)}
           customers={customers as any}
           salesAccounts={salesAccounts.map(({ id, name }) => ({ id, name }))}
           taxCodes={taxCodes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
@@ -237,6 +244,14 @@ export default async function NewInvoicePage({
               : documentDiscountInputOf(orderInvoiceable ? undefined : sourceOrder?.order ?? sourceQuote?.quote)),
             ...(sourceOrder || sourceQuote ? documentSectionsInputOf(sourceOrder?.order ?? sourceQuote?.quote) : { contentSections: [], termsSections: defaultTermsSections(termsOptions) }),
             lines,
+            ...(fromDelivery
+              ? {
+                  ...fromDelivery.initial,
+                  lines: fromDelivery.lines.length
+                    ? withLineAccount(fromDelivery.lines, "salesAccountId", defaultSalesAccount).map((line) => ({ ...line, taxCodeId: line.taxCodeId || (defaultTaxCode?.id ?? "") }))
+                    : [blankLine],
+                }
+              : {}),
           }}
         />
       ) : (

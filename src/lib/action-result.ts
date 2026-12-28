@@ -49,6 +49,20 @@ export function isRedirectError(error: unknown) {
   return error instanceof Error && (error.message === "NEXT_REDIRECT" || String((error as { digest?: unknown }).digest ?? "").startsWith("NEXT_REDIRECT"));
 }
 
+/**
+ * The answer to a form's save. When the request itself fails (no connection, a
+ * document too large to send) that is a refusal like any other: the form says
+ * so and keeps what was typed.
+ */
+export async function saveAnswer<T>(save: Promise<T>): Promise<T | { error: string; fieldErrors?: undefined }> {
+  try {
+    return await save;
+  } catch (error) {
+    if (isRedirectError(error)) throw error;
+    return { error: actionErrorMessage(error, "The document could not be sent. Check your connection and try again; if it has very long tables, split it into two documents.") };
+  }
+}
+
 export function actionErrorMessage(error: unknown, fallback: string): string {
   if (
     !(error instanceof Error) ||

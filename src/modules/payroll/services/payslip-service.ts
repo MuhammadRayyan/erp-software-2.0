@@ -12,7 +12,7 @@ import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { recordDocumentTemplateInTransaction } from "@/modules/document-templates/template-service";
 import { payslipInputSchema, type PayslipInput } from "../payroll-input";
-import { periodLabel } from "../payroll-periods";
+import { daysEmployed, daysInPeriod, periodLabel } from "../payroll-periods";
 import { assertAdvanceDeduction, openAdvances } from "./advance-service";
 import { readEmployee, type EmployeeRecord } from "./employee-service";
 import { availableGratuityProvision, isGratuityPayslipItem } from "./gratuity-accrual-service";
@@ -180,8 +180,15 @@ export function getPayslipDefaults(businessId: string, userId: string, employeeI
   const salaryDone = final ? others.find(({ lines }) => holdsSalary(employee, lines, variable)) : undefined;
   const posted = others.filter(({ status }) => status === "posted").flatMap(({ lines }) => lines);
   const taken = posted.reduce((days, line) => days + (line.quantityMicros ?? 0), 0);
-  const stillMinor = !final || salaryDone?.status !== "posted" ? 0
-    : partOfMonth(salaryOwedFor(readSalaries(sqlite, employeeId).get(employeeId) ?? [], period, salaryDone.salaryMinor ?? employee.monthlySalaryMinor), paid, period, leave && entries?.unpaidDaysMicros == null ? recordedDays(leave, paid, period) : taken) - salaryPaid(employee, posted);
+  const stillMinor = !final || salaryDone?.status !== "posted" ? 0 : (() => {
+    const salary = salaryOwedFor(readSalaries(sqlite, employeeId).get(employeeId) ?? [], period, salaryDone.salaryMinor ?? employee.monthlySalaryMinor);
+    const owed = (daysMicros: number) => partOfMonth(salary, paid, period, daysMicros) - salaryPaid(employee, posted);
+    if (leave && entries?.unpaidDaysMicros == null) return owed(recordedDays(leave, paid, period));
+    // Days without dates may all have been after the last day, or none of them: only what is certain either way moves money.
+    const afterMicros = (daysInPeriod(period) - (daysEmployed(period, null, final.lastDay) ?? daysInPeriod(period))) * 1_000_000;
+    const most = owed(Math.max(0, taken - afterMicros));
+    return most < 0 ? most : Math.max(0, owed(taken));
+  })();
   const difference = salaryDifferences(sqlite, period, { employeeId, exceptPayslipId: excludePayslipId, thisMonthMinor: Math.max(0, stillMinor) }).get(employeeId);
   const month = () => payLines({
     employee: paid, period, items, entries, difference, leave,

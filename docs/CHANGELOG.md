@@ -4,7 +4,7 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
-## 2026-12-28 (HR & payroll made simpler: one month list, salary history, leave; business schema v92)
+## 2026-12-28 (HR & payroll made simpler: one month list, salary history, leave; business schema v94)
 
 - **Payslips is one place.** It opens on the month at hand with everyone employed in it. Pay is worked out live from the salary valid for that month, days of leave and advances due, so a raise or a new advance is always in it. A row opens a side panel for overtime, bonus, unpaid days, other pay or deductions and notes; *Enter amounts* does one item for many people, and a column can be pasted from a spreadsheet. One button does the next thing: *Post payslips*, then *Pay*. WPS, bank transfers and cash are paid in one step from an account each. *All months* shows the plain list. The separate pay run is gone.
 - **Salary history.** A salary is valid from a month on: a raise keeps the one before it and can be entered ahead, for one person or for several at once (a percentage or an amount). Starting in a month already posted, it offers to pay the difference with the next payslip. It says how the gratuity owed changes, and that paying less needs the employee's consent. Under it: every bonus and deduction with its month.
@@ -17,14 +17,14 @@ Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.
 
 <details><summary>Technical</summary>
 
-- Migration 92 adds `employee_salaries` with `employee_salary_items` (in place of `employee_pay_items`), `payroll_entries` (what is typed for a month), `employee_leave`, `employees.annual_leave_days` and `date_of_birth`, and the payslip item *Salary Difference*.
+- Migration 94 adds `employee_salaries` with `employee_salary_items` (in place of `employee_pay_items`), `payroll_entries` (what is typed for a month), `employee_leave`, `employees.annual_leave_days` and `date_of_birth`, and the payslip item *Salary Difference*.
 - `pay-lines.ts` holds the whole calculation of a month's pay without the database; the month, a new payslip and the posting use the same lines (`payroll-month-service.ts`). `docs/ARCHITECTURE.md`, *Payroll*.
 - Shared: document lists can be scoped to one employee (`employeeId`), `PartyTable` takes row menu entries, batch buttons and a CSV of all pages, settings entries can belong to a module.
 - `/payroll/eosb-calculator` and `/payroll/gratuity` lead to the new pages.
 
 </details>
 
-## 2026-12-27 (HR & payroll rebuilt; business schema v91)
+## 2026-12-27 (HR & payroll rebuilt; business schema v93)
 
 - **Employees** have an *Employee ID* (given automatically, `EMP-0001`, or typed), a **department** chosen from a list or added while typing, nationality, documents with expiry dates (Emirates ID, visa, passport…), a leaving date, and any set of salary items instead of four fixed boxes. Each has a page: salary due, advances, payslips, payments, gratuity to date, attachments. **Departments** have their own screen, and employees can be **imported from CSV**.
 - **Pay run**: one screen per month with everyone on it. Normal pay is filled in; overtime, bonus, unpaid leave (in days) and other deductions are typed, advances come up by themselves. Post, then *Pay*. Someone who joined or left in the month is paid for their days. The same month can't be paid twice.
@@ -41,10 +41,42 @@ Corrected on the way: *Other allowance* was posted to an income account; a pay r
 
 <details><summary>Technical</summary>
 
-- Migration 91 adds `departments`, `employee_pay_items`, `employee_documents`, `employee_advances`, `employee_advance_repayments`, `salary_payments` and `salary_payment_lines`; `payslips.period` (YYYY-MM, read from the old text or the date; other text goes to the notes), `payslip_lines.advance_id` and `quantity_micros`, `payslip_items.kind` and `is_variable`. The four salary columns, the department text and `wps_enabled` of employees are moved and dropped. Nothing posted changes.
+- Migration 93 adds `departments`, `employee_pay_items`, `employee_documents`, `employee_advances`, `employee_advance_repayments`, `salary_payments` and `salary_payment_lines`; `payslips.period` (YYYY-MM, read from the old text or the date; other text goes to the notes), `payslip_lines.advance_id` and `quantity_micros`, `payslip_items.kind` and `is_variable`. The four salary columns, the department text and `wps_enabled` of employees are moved and dropped. Nothing posted changes.
 - `payroll-service.ts` is split by record under `src/modules/payroll/services/`; `docs/ARCHITECTURE.md`, *Payroll*.
 - Shared: `MonthInput`; `FormError` brings a message into view (`reveal`); `employee-advance` is a printable document type; `payroll.attachments`.
 - `payslips.settled_minor`: what entries from before salary payments had paid, worked out from the balance of Payroll Payable by the migration and by the Manager.io import.
+## 2026-12-28 (Formatted text and images on every document, sales invoice from a delivery note, purchase invoice from a goods receipt, row alignment on PDFs, account transfers; business schema v92)
+
+- **One kind of section, on every document with line items.** *Add section* adds a text at once, and tables are part of the text: the *Table* button asks for the size. Menus on the table insert, move, align and delete rows and columns; "+" along its edges adds one; borders are dragged. Under the *Table* button: header row, number rows, total row, merge and split cells, cell colour. Older table sections open as such a table, with their widths, numbering and totals.
+- **More formatting**, in sections, terms (on documents and in Settings) and inside table cells: three headings, italic, strikethrough, five text colours, five highlights, numbering as 1. a. A. i. I., indent, alignment, undo and redo. Tables pasted from Excel and Word stay tables.
+- **Show as table** prints a section as one table: its title is the first row, text above and below a table is a row as wide as the table, and a section without a table is a title and a row of text, as before.
+- **Line descriptions** can have bullets, numbering, bold, italic, underline, red text and indents. The buttons stand beside *Line items* and work on the description being edited; typing "- " starts a list.
+- **Formatting stays when a document is copied, revised, posted or made into another one**, on the sales side, the purchase side, and to delivery notes and goods receipts.
+- **Images, on every document with line items.** *Add image section*, under the line items, asks for the files and adds a section with them; a section with text has the same button in its toolbar. Files can also be dropped on a section or pasted. Every image has its own size: Large (the width of the page), Medium (half) or Small (a third); *All images* sets them together. Images follow each other and share a row where they fit, so a small logo stands beside a tall letterhead; *Start a new row* in an image's menu puts it below. They are dragged into place, also from one section to another, with a line showing where they land. Under each is a name, filled in from the file's name (left empty for a camera's number) and printed only if there is one. Nothing is cropped or numbered. *Show as table* works for a section of images too. Copies and documents made from another keep their images.
+- **PDF: Row alignment** (*Page → Spacing* of a template, and *Fields → Spacing* of one document): top, middle or bottom for a line item's quantity, price and amounts beside a longer description. They now stand in the middle, on templates saved before too; until now, at the top.
+- **Purchase invoice from a goods receipt**: *New purchase invoice* on a posted receipt and in the list's row menu fills the bill with the received quantities at the order's (or quote's) prices, discounts, VAT, project, formatting and sections. One receipt goes on one bill. Goods of the order that were billed in advance lower the price, never the quantity, and the form says how much is already invoiced or that the bill goes above the order. Posting the bill gives the received stock the bill's cost; goods already used, a closed period, a bill with fewer goods or an advance keep the old cost, and the bill's activity entry names the difference. Deleting or voiding the bill keeps the goods received and lets the receipt be billed again; a bill debited in full has to be voided first. *New goods receipt* on a bill shows only while something is left to receive.
+- **Sales invoice from a delivery note**: *New sales invoice* on a posted note and in the list's row menu fills the invoice with the delivered quantities at the order's (or quote's) prices, discounts, VAT, project, formatting, sections and terms. Without an order it takes the price on the note, else the item's. One note goes on one invoice. When goods of the order are already invoiced, the form says how much and on which invoice. The note alone moves stock and cost, so a posted invoice made from it can still be edited, and voiding it or deleting the draft keeps the goods delivered (on the order too) and lets the note be invoiced again.
+- **Re-issue** takes the invoice's delivery notes along to the copy; before, the copy showed the goods as still to deliver. An invoice made from a delivery note is voided when it is re-issued, not credited. *New delivery note* on an invoice shows only while something is left to deliver. When the original was cancelled with a credit note, its delivery notes go back to it if the copy is deleted or voided, or is given to another customer or order.
+- **One item on a purchase order at two prices**: goods received count on the line of the order they were received for, so the next goods receipt and its bill take what is left at the right price. Before, the dearer line could be billed twice.
+- *Money in & out* is now called **Account transfers**.
+- **Custom HTML templates** can print the sections with their tables and images, the formatted terms and the formatted line descriptions: `{{sectionsAbove}}`, `{{sectionsBelow}}`, `{{formattedTerms}}` and `{{this.formattedDescription}}`, listed beside the code and part of the starting template. Templates saved before stay as they are.
+- **Lists pasted from Word** keep their levels, their numbering (1. a. i.), a number that goes on after a paragraph, and the further paragraphs of an item.
+- The example document in the template editor shows a section above and below the lines, and a formatted line.
+- Fixed: a bulleted list pasted from Word into a line description became several lines.
+- Fixed: a list pasted after text lost its first bullet; a PDF whose content just filled a page got an empty page after it; a save that could not be sent (no connection) said nothing, and now says so and keeps what was typed.
+
+<details><summary>Technical</summary>
+
+- Business migration 91 adds `description_rich` (JSON, null without formatting) to the lines of all twelve documents, and to the locks on a submitted e-invoice's lines. `description` stays the plain text that search, matching, CSV and e-invoices read. `src/modules/documents/line-description.ts` has the input, what is stored and what is read.
+- Business migration 92 adds `document_images`; the files are under `attachments/document-images`, so backups and restore points have them. A section names its images by id (`src/modules/document-sections/section-images.ts` has the sizes and rows for the form and the PDF alike). Photos are made smaller in the browser (1,600 px JPEG, `preparePhoto`). An image no document names for a week is removed.
+- The permission scope `documents` is a right in Sales, Purchases or Inventory; it covers uploading and seeing images.
+- An e-invoice line without an item takes the first line of its description as its name, now without a list's bullet; so do the reports by item (`lineTitle`).
+- `ERP_BROWSER_DEVICE` runs any browser test in another browser (Safari's engine, Firefox, a phone).
+- A PDF too large for the mail server is now refused before sending, also when nothing else is attached.
+- One editor for all document text (`docs/DESIGN_SYSTEM.md`, *RichDocField* and *LineDescriptionField*). The separate table grid is gone; sections of kind `table` still print and open as a text (`tablesAsFormattedText`).
+- Purchase invoice from a goods receipt, no schema change: `purchase-invoices/bill-from-receipt.ts` (the form), `revalueReceiptsFromBill` in `inventory/goods-receipt-service.ts`, `planInvoiceForQuantities` in `documents/engine/order-invoicing-math.ts`.
+- Sales invoice from a delivery note, no schema change: `sales-invoices/invoice-from-delivery-note.ts` (the form). Both sides share `documents/engine/invoice-from-delivery.ts` (lines, prices, notices) and `documents/engine/invoice-deliveries.ts` (link, release, move, locks), told apart by `FulfilmentSide`.
+- `@tiptap/extension-table` added; `@tiptap/extension-list` replaces `@tiptap/extension-bullet-list`.
 
 </details>
 

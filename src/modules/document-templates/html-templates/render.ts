@@ -2,9 +2,12 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import Handlebars from "handlebars";
 import { PDF_FONT_FILE_NAMES } from "../layout/fonts";
+import { htmlTemplateParts } from "../layout/layout-html";
 import { hasPageFill, needsLastPagePlacement, placeLastPageFooter, printedPageHeightPt, withoutPageFill } from "../layout/page-frame";
 import { withHtmlPdfPage } from "./browser-pool";
 import { documentWatermark, withWatermarkHtml } from "../document-watermark";
+import type { TemplateSettings } from "../template-settings";
+import type { DocumentTemplateData } from "../types";
 
 const HTML_RENDER_TIMEOUT_MS = 15_000;
 
@@ -17,8 +20,10 @@ export async function renderHtmlTemplate(
   htmlTemplate: string,
   data: unknown,
   settings: unknown,
+  /** Puts the files of the document's pictures in (the printer has no network). */
+  embedImages: (html: string) => string = (html) => html,
 ): Promise<Buffer> {
-  return printHtml(embedPdfFonts(composeHtmlTemplate(htmlTemplate, data, settings)), { margins: pageMargins(settings) });
+  return printHtml(embedImages(embedPdfFonts(composeHtmlTemplate(htmlTemplate, data, settings))), { margins: pageMargins(settings) });
 }
 
 type HtmlRecord = { status?: string; trial?: boolean; customerAddress?: string; notes?: string; partyDetails?: { label: string; value: string }[]; consent?: { text: string; signer: string } };
@@ -42,7 +47,21 @@ function payrollText(htmlTemplate: string, { customerAddress, notes, partyDetail
 export function composeHtmlTemplate(htmlTemplate: string, data: unknown, settings: unknown): string {
   const template = Handlebars.compile(htmlTemplate);
   const record: HtmlRecord = typeof data === "object" && data !== null ? data : {};
-  const html = template({ ...record, ...payrollText(htmlTemplate, record), settings });
+  const words = payrollText(htmlTemplate, record);
+  let html: string;
+  if (/\b(sectionsAbove|sectionsBelow|formattedTerms|formattedDescription)\b/.test(htmlTemplate)) {
+    const { css, descriptions, ...parts } = htmlTemplateParts(data as DocumentTemplateData, settings as TemplateSettings);
+    const safe = (value: string) => (value ? new Handlebars.SafeString(value) : "");
+    html = template({
+      ...record,
+      ...words,
+      ...Object.fromEntries(Object.entries(parts).map(([name, value]) => [name, safe(value)])),
+      lines: (data as DocumentTemplateData).lines.map((line, index) => ({ ...line, formattedDescription: safe(descriptions[index]) })),
+      settings,
+    });
+    // Before the template's own styles, which win, and after its doctype, or the page is read as one without.
+    html = html.replace(/<head(\s[^>]*)?>|^\s*(<!doctype[^>]*>)?\s*(<html[^>]*>)?(?![\s\S]*<head[\s>])/i, (start) => `${start}<style>${css}</style>`);
+  } else html = template({ ...record, ...words, settings });
   return record.trial ? withWatermarkHtml(html, documentWatermark(record.status, undefined, true)) : html;
 }
 

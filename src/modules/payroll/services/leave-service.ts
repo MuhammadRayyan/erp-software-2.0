@@ -67,12 +67,12 @@ export function leaveBalances(sqlite: Sqlite, employees: readonly LeaveEmployee[
     const until = employee.leavingDate && employee.leavingDate < asOf ? employee.leavingDate : asOf;
     const opening = own.findLast((row) => row.type === "balance" && row.fromDate <= until);
     const joined = employee.joiningDate;
-    const known = [own.find((row) => row.type === "annual")?.fromDate, employee.createdAt.slice(0, 10)].some((date) => date && joined && date < addMonths(joined, 12));
+    const known = [until, own.find((row) => row.type === "annual")?.fromDate, employee.createdAt.slice(0, 10)].some((date) => date && joined && date < addMonths(joined, 12));
     if (!opening && (!joined || joined > until || !known)) return [];
     const since = opening?.fromDate ?? joined!;
-    // A balance is what was left at the start of its day.
-    const earnedMicros = !joined || joined > since ? perDay(daysBetween(since, until) + 1, employee.annualLeaveDays)
-      : earnedLeaveMicros(joined, until, employee.annualLeaveDays) - (opening ? earnedLeaveMicros(joined, addDaysIso(since, -1), employee.annualLeaveDays) : 0);
+    // A balance holds what was earned up to its day, and none of the leave from that day on.
+    const earnedMicros = !joined || joined > since ? perDay(daysBetween(since, until), employee.annualLeaveDays)
+      : earnedLeaveMicros(joined, until, employee.annualLeaveDays) - (opening ? earnedLeaveMicros(joined, since, employee.annualLeaveDays) : 0);
     // Leave entered for days after they left is not taken any more.
     const taken = own.filter((row) => row.type === "annual" && row.fromDate >= since && !(employee.leavingDate && row.fromDate > employee.leavingDate));
     const sum = (matches: (row: LeaveRow) => boolean) => taken.reduce((total, row) => (matches(row) ? total + row.daysMicros : total), 0);

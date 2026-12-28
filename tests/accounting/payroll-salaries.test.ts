@@ -59,12 +59,13 @@ test("each month pays the salary valid in it, also an older one posted after the
   clean();
 });
 
-test("a month before the first salary pays the first one", () => {
+test("a month before the first salary pays nothing, and says when it starts", () => {
   const { employee, raise, row } = books("Late entry LLC");
   const ben = employee("Ben", 0);
   assert.equal(row("2026-01", ben).status, "no_salary");
   raise(ben, "2026-03", 700_000);
-  assert.deepEqual([row("2026-01", ben).netMinor, row("2026-01", ben).status], [700_000, "not_made"]);
+  assert.deepEqual([row("2026-01", ben).netMinor, row("2026-01", ben).status, row("2026-01", ben).note], [0, "no_salary", "The salary starts in March 2026."]);
+  assert.equal(row("2026-03", ben).netMinor, 700_000);
 });
 
 test("a raise entered ahead waits for its month, on the employee and in the list alike", () => {
@@ -76,7 +77,7 @@ test("a raise entered ahead waits for its month, on the employee and in the list
   raise(new_, coming, 500_000);
   assert.deepEqual(listEmployeeSalaries(b, u, ann).map((salary) => [salary.state, salary.monthlyMinor, salary.changeMinor, salary.reason]), [["coming", 1_200_000, 100_000, "Promotion"], ["current", 1_100_000, 100_000, null], ["past", 1_000_000, null, null]]);
   const listed = new Map(listEmployeesPaginated(b, u).rows.map((row) => [row.id, row.monthlySalaryMinor]));
-  assert.deepEqual([ann, new_].map((id) => [getEmployee(b, u, id)!.monthlySalaryMinor, listed.get(id)]), [[1_100_000, 1_100_000], [500_000, 500_000]]);
+  assert.deepEqual([ann, new_].map((id) => [getEmployee(b, u, id)!.monthlySalaryMinor, listed.get(id)]), [[1_100_000, 1_100_000], [0, 0]]);
 });
 
 test("deleting the middle one of three salaries lets the first run on to the third", () => {
@@ -309,7 +310,7 @@ test("saving an employee again leaves the salaries alone, whatever salary it sen
   const { b, items, employee } = books("Edited LLC");
   const ann = employee("Ann", 1_000_000);
   saveEmployee(b, u, { id: ann, name: "Ann B", joiningDate: "2025-06-01", payItems: items(9_999_999) });
-  assert.deepEqual(kept(b, ann), [["2024-01", 1_000_000]]);
+  assert.deepEqual(kept(b, ann), [["2025-06", 1_000_000]], "the first one starts when they joined");
 });
 
 test("the activity log says what was changed, and never how much", () => {

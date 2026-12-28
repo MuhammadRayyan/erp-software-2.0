@@ -116,10 +116,10 @@ test("a bonus paid apart does not take the place of the salary, and is not paid 
   const after = row("2026-05", ali);
   assert.ok(after.payslip && after.payslip.id !== bonus && extras("2026-05").length === 1);
   assert.throws(() => post("2026-05", ali), /already has a posted payslip/);
-  // Someone who left, with only a bonus in the month, is not offered a salary.
+  // Someone who left, with only a bonus in the month: the bonus is listed, and no salary is offered.
   const gone = employee("Gone", 300_000, { isActive: false });
   savePayslip(b, u, { employeeId: gone, period: "2026-05", date: "2026-05-11", lines: [line(BONUS, 7_000)], autoPost: true } as never);
-  assert.equal(row("2026-05", gone), undefined);
+  assert.deepEqual(getPayrollMonth(b, u, "2026-05").rows.filter((entry) => entry.employeeId === gone).map((entry) => [entry.isExtra, entry.netMinor]), [[true, 7_000]]);
   clean();
 });
 
@@ -317,6 +317,15 @@ test("what a final payslip takes back: only what was posted, once, and less the 
   type("2026-03", away, { unpaidDaysMicros: 16_000_000 });
   post("2026-03", away);
   assert.deepEqual(deductions(settle(away)), []);
+  // Days that were surely after the last one, or surely before it, are counted; the rest moves nothing either way.
+  const partly = employee("Partly", 3_100_000);
+  type("2026-03", partly, { unpaidDaysMicros: 6_000_000 });
+  post("2026-03", partly);
+  assert.deepEqual(deductions(settle(partly)), ["9800.00"], "16 of 31 days less the 6 taken off before, at a thirtieth each");
+  const known = employee("Known", 3_100_000, { leavingDate: "2026-03-15" });
+  type("2026-03", known, { unpaidDaysMicros: 3_000_000 });
+  post("2026-03", known);
+  assert.deepEqual([deductions(settle(known)), settle(known).initial.lines.length], [[], 1], "nothing is taken back, and nothing paid again");
   // A second final payslip, for something forgotten.
   const twice = employee("Twice", 1_000_000);
   post("2026-03", twice);

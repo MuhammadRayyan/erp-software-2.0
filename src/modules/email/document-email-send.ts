@@ -26,6 +26,9 @@ export type SendDocumentEmailResult = ActionResult<{
   failureReason?: string;
 }>;
 
+/** Under this no mail server objects, so it isn't asked. */
+const ASK_LIMIT_ABOVE_BYTES = 8 * 1024 * 1024;
+
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const recipientList = (message: string) =>
@@ -147,11 +150,12 @@ export async function sendDocumentEmail(
     }
   }
 
-  if (extraAttachments.length) {
-    const total = extraAttachments.reduce((sum, file) => sum + file.data.byteLength, attachment?.data.byteLength ?? 0);
+  const total = extraAttachments.reduce((sum, file) => sum + file.data.byteLength, attachment?.data.byteLength ?? 0);
+  // A PDF alone is seldom large, but one with many pictures can be.
+  if (extraAttachments.length || total > ASK_LIMIT_ABOVE_BYTES) {
     const limit = await getEmailAttachmentLimit(businessId, context.userId);
     if (total > limit.maxBytes) {
-      return { error: `The attachments come to ${formatFileSize(total)}; your mail server accepts up to ${formatFileSize(limit.maxBytes)}. Remove some files and send again.` };
+      return { error: `The attachments come to ${formatFileSize(total)}; your mail server accepts up to ${formatFileSize(limit.maxBytes)}. ${extraAttachments.length ? "Remove some files" : "Take some images out of the document"} and send again.` };
     }
   }
 

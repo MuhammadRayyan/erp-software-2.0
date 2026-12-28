@@ -1,0 +1,79 @@
+import "server-only";
+
+import { getBusinessDb } from "@/core/db/business";
+import { documentSectionsInputOf } from "@/modules/document-sections/sections";
+import { exchangeRateToInput, newRateInput } from "@/modules/documents/engine/document-input-helpers";
+import { assertCanBeInvoiced } from "@/modules/documents/engine/invoice-deliveries";
+import { invoiceLinesFromDelivery } from "@/modules/documents/engine/invoice-from-delivery";
+import { PURCHASE_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
+import { getBaseCurrency } from "@/modules/currency/currency";
+import { getGoodsReceipt } from "@/modules/inventory/goods-receipt-service";
+import { getPurchaseOrder } from "@/modules/purchase-orders/purchase-order-service";
+import { getPurchaseQuote } from "@/modules/purchase-quotes/purchase-quote-service";
+import type { PurchaseInvoiceInput } from "./purchase-invoice-input";
+
+type ReceiptLine = {
+  item_id: string | null;
+  description: string;
+  description_rich: string | null;
+  quantity_micros: number;
+  unit_cost_minor: number;
+  project_id: string | null;
+  purchase_order_line_id: string | null;
+};
+
+/**
+ * A new purchase invoice for goods already received, as bill form input
+ * (nothing is saved until the supplier's invoice number is entered). A receipt
+ * holds no price, only a cost in the base currency before VAT, so a line that
+ * is on neither its order nor its quote starts at that cost; where that is no
+ * price, at the item's purchase price, and in another currency at 0.00.
+ */
+export function goodsReceiptBillInput(businessId: string, userId: string, receiptId: string) {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const { number } = assertCanBeInvoiced(sqlite, PURCHASE_FULFILMENT, receiptId);
+  const { receipt, lines } = getGoodsReceipt(businessId, userId, receiptId)!;
+  const supplier = sqlite.prepare("SELECT id, is_active AS isActive, default_currency_code AS currencyCode FROM suppliers WHERE id = ?").get(receipt.supplier_id) as { id: string; isActive: number; currencyCode: string | null };
+  if (!supplier.isActive) throw new Error("This supplier is inactive. Activate it first.");
+
+  const order = receipt.purchase_order_id ? getPurchaseOrder(businessId, userId, String(receipt.purchase_order_id)) : null;
+  const quote = !order && receipt.purchase_quote_id ? getPurchaseQuote(businessId, userId, String(receipt.purchase_quote_id)) : null;
+  const header = order?.order ?? quote?.quote ?? null;
+  const base = getBaseCurrency(sqlite);
+  const currencyCode = header?.currencyCode ?? supplier.currencyCode ?? base.code;
+  const projectId = String(receipt.project_id ?? "");
+
+  // The receipt's cost is a net amount in the base currency: only then is it also the line's price.
+  const isPrice = currencyCode === base.code && !header?.amountsIncludeTax;
+  const itemPrice = sqlite.prepare("SELECT purchase_price_minor FROM inventory_items WHERE id = ?").pluck();
+  const priceOf = (line: ReceiptLine) => {
+    if (isPrice && line.unit_cost_minor > 0) return { minor: line.unit_cost_minor, discounted: true };
+    return { minor: currencyCode === base.code && line.item_id ? (itemPrice.get(line.item_id) as number | null) ?? 0 : 0, discounted: false };
+  };
+  const { notice, lines: billLines, ...discount } = invoiceLinesFromDelivery(sqlite, PURCHASE_FULFILMENT, {
+    id: receiptId,
+    projectId,
+    lines: (lines as ReceiptLine[]).map((line) => ({
+      itemId: line.item_id, description: line.description, descriptionRich: line.description_rich, quantityMicros: line.quantity_micros,
+      projectId: line.project_id, orderLineId: line.purchase_order_line_id, price: priceOf(line),
+    })),
+  }, { order, quote: quote && { order: quote.quote, lines: quote.lines } }, currencyCode);
+
+  return {
+    number,
+    notice,
+    /** In the receipt's order. */
+    lines: billLines,
+    initial: {
+      supplierId: supplier.id,
+      projectId,
+      ...(header ? exchangeRateToInput(header, "Base") : newRateInput(currencyCode, base.code)),
+      reference: "",
+      purchaseOrderId: order && (order.order.status === "issued" || order.order.status === "closed") ? order.order.id : "",
+      amountsIncludeTax: Boolean(header?.amountsIncludeTax),
+      ...discount,
+      ...documentSectionsInputOf(order?.order ?? { subject: receipt.subject as string | null, contentSections: receipt.content_sections }),
+      goodsReceiptId: receiptId,
+    } satisfies Partial<PurchaseInvoiceInput>,
+  };
+}

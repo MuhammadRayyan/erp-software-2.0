@@ -4,7 +4,7 @@ import { DOCUMENT_TERMS_MAX } from "@/modules/document-sections/sections";
 import { PAYMENT_MEANS_CODE_VALUES } from "@/modules/einvoicing/domain/codelists";
 import { emirates } from "@/modules/tax/uae-vat-config";
 import { exchangeRateInputShape } from "@/modules/currency/currency-input";
-import { LINE_DESCRIPTION_MAX } from "@/modules/documents/line-limits";
+import { lineDescriptionShape } from "@/modules/documents/line-description";
 import {
   itemIdField,
   moneySchema,
@@ -14,7 +14,8 @@ amountsIncludeTaxSchema, documentDiscountShape, discountTypeSchema, discountValu
 
 const invoiceLineSchema = z.object({
   itemId: itemIdField,
-  description: z.string().trim().min(1, "Enter a description").max(LINE_DESCRIPTION_MAX, `Keep the description under ${LINE_DESCRIPTION_MAX.toLocaleString("en")} characters`),
+  ...lineDescriptionShape,
+  description: lineDescriptionShape.description.min(1, "Enter a description"),
   quantity: quantitySchema,
   discountType: discountTypeSchema,
   discountValue: discountValueSchema,
@@ -46,6 +47,8 @@ export const invoiceInputSchema = z.object({
   terms: z.string().trim().max(DOCUMENT_TERMS_MAX).optional().default(""),
   salesOrderId: z.union([z.literal(""), z.string().uuid()]).optional().default(""),
   quoteId: z.union([z.literal(""), z.string().uuid()]).optional().default(""),
+  /** The delivery note this invoice was made from: saving the new invoice links the two, line by line. */
+  deliveryNoteId: z.union([z.literal(""), z.string().uuid()]).optional().default(""),
   applyAvailableCredit: z.boolean().optional().default(false),
   applyCreditReceiptId: z.string().optional().default(""),
   applyCreditAmount: z.string().optional().default(""),

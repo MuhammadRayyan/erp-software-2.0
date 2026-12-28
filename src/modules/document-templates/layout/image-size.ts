@@ -89,6 +89,13 @@ function svg(b: Uint8Array): ImageSize | null {
   return null;
 }
 
+/** The type and pixel size of a PNG or JPEG file, from its own header; null for anything else. */
+export function imageBytesSize(bytes: Uint8Array): (ImageSize & { type: "image/png" | "image/jpeg" }) | null {
+  const asPng = png(bytes);
+  const size = asPng ?? jpeg(bytes);
+  return size && size.width > 0 && size.height > 0 ? { ...size, type: asPng ? "image/png" : "image/jpeg" } : null;
+}
+
 /** Width and height in pixels of a base64 image data URL, or null when it cannot be read. */
 export function imageSize(dataUrl: unknown): ImageSize | null {
   if (typeof dataUrl !== "string") return null;

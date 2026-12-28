@@ -19,6 +19,7 @@ import type { InventoryDocumentIntent, InventoryDocumentStatus } from "@/modules
 import { blankLocationId } from "@/modules/inventory/inventory-location-service";
 import { deleteSourceMovements, insertInventoryMovement } from "@/modules/inventory/inventory-valuation";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
+import { markDocumentImagesUsed } from "@/modules/document-images/document-image-service";
 import { insertLineRows, insertRow, updateRow, type ColumnValues } from "./document-sql";
 import { saveDocumentExtrasInTransaction } from "@/modules/documents/document-extras";
 import type { DocumentExtras } from "@/modules/documents/document-extras-input";
@@ -55,7 +56,7 @@ export type StockDocumentHeader = {
   createdAt: string;
 };
 
-type StockInputLine = { itemId: string; description: string; quantity: string; projectId: string; customFields?: Record<string, string> };
+type StockInputLine = { itemId: string; description: string; descriptionRich?: unknown; quantity: string; projectId: string; customFields?: Record<string, string> };
 type StockInput = { date: string; locationId: string; updatesStock: boolean; projectId: string; lines: StockInputLine[] } & DocumentExtras;
 export type StockLineBase = { id: string; itemId: string | null; quantityMicros: number; lineIndex: number };
 
@@ -79,12 +80,12 @@ export type StockDocumentConfig<Data extends StockInput, Line extends StockLineB
   missingMovementMessage: string;
   /** Document-specific header columns written on insert and update. */
   headerColumns: (data: Data) => ColumnValues;
-  validateHeader: (sqlite: Sqlite, data: Data) => void;
+  validateHeader: (sqlite: Sqlite, data: Data, documentId?: string) => void;
   /** Builds a stored line from an input line (an item is already known to be active). */
-  prepareLine: (line: Data["lines"][number], base: StockLineBase & { description: string; projectId: string | null }, sqlite: Sqlite, data: Data) => Line;
+  prepareLine: (line: Data["lines"][number], base: StockLineBase & { description: string; descriptionRich?: unknown; projectId: string | null }, sqlite: Sqlite, data: Data) => Line;
   validateSources: (sqlite: Sqlite, data: Data, lines: Line[], documentId?: string) => void;
   /** Re-values lines before posting (goods receipts costed from a purchase invoice). */
-  valueLines?: (sqlite: Sqlite, lines: Line[]) => Line[];
+  valueLines?: (sqlite: Sqlite, lines: Line[], data: Data, documentId?: string) => Line[];
   /** Reads what a re-post needs to know about the posted version. */
   loadPostedState?: (sqlite: Sqlite, documentId: string) => State;
   /** Runs after a posted document's movements are removed, before it is re-posted. */
@@ -131,6 +132,7 @@ function prepareStockLines<Data extends StockInput, Line extends StockLineBase, 
       id: randomUUID(),
       itemId: line.itemId || null,
       description: line.description,
+      descriptionRich: line.descriptionRich,
       quantityMicros: parseQuantityToMicros(line.quantity),
       projectId: line.projectId || null,
       lineIndex: position,
@@ -157,10 +159,10 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
   const id = documentId ?? randomUUID();
 
   sqlite.transaction(() => {
-    config.validateHeader(sqlite, data);
+    config.validateHeader(sqlite, data, documentId);
     const enteredLines = prepareStockLines(config, sqlite, data);
     config.validateSources(sqlite, data, enteredLines, documentId);
-    const lines = config.valueLines ? config.valueLines(sqlite, enteredLines) : enteredLines;
+    const lines = config.valueLines ? config.valueLines(sqlite, enteredLines, data, documentId) : enteredLines;
     const stockLines = data.updatesStock ? lines.filter((line): line is StockLine<Line> => Boolean(line.itemId)) : [];
     if (stockLines.length && !data.locationId) (data as StockInput).locationId = blankLocationId(sqlite, documentId ? { table: config.table, id: documentId } : undefined);
     if (stockLines.length || data.locationId) assertActiveLocation(sqlite, data.locationId);
@@ -206,16 +208,18 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
       config.afterMovementsRemoved?.(sqlite, postedState as State, stockLines, data);
     }
 
+    const header = config.headerColumns(data);
+    markDocumentImagesUsed(sqlite, header.content_sections as string | null);
     const oldLineIds = (sqlite.prepare(`SELECT id FROM ${config.lines.table} WHERE ${config.lines.parentColumn} = ?`).all(id) as { id: string }[]).map((row) => row.id);
     if (documentId) {
-      updateRow(sqlite, config.table, documentId, { ...config.headerColumns(data), updated_at: now });
+      updateRow(sqlite, config.table, documentId, { ...header, updated_at: now });
       sqlite.prepare(`DELETE FROM ${config.lines.table} WHERE ${config.lines.parentColumn} = ?`).run(documentId);
     } else {
       assertDocumentCapacity(businessId, sqlite, config.table);
       insertRow(sqlite, config.table, {
         id,
         [config.numberColumn]: number,
-        ...config.headerColumns(data),
+        ...header,
         document_status: "draft",
         created_by: userId,
         created_at: now,

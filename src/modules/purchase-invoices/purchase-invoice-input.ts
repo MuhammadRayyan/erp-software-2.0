@@ -8,11 +8,11 @@ import {
   quantitySchema,
 amountsIncludeTaxSchema, documentDiscountShape, discountTypeSchema, discountValueSchema, lineCustomFieldsSchema } from "@/core/validation/document-schemas";
 import { documentHeaderCustomFieldsShape } from "@/modules/documents/document-extras-input";
-import { LINE_DESCRIPTION_MAX } from "@/modules/documents/line-limits";
+import { lineDescriptionShape } from "@/modules/documents/line-description";
 
 const purchaseInvoiceLineSchema = z.object({
   itemId: itemIdField,
-  description: z.string().trim().max(LINE_DESCRIPTION_MAX, `Keep the description under ${LINE_DESCRIPTION_MAX.toLocaleString("en")} characters`),
+  ...lineDescriptionShape,
   quantity: quantitySchema,
   discountType: discountTypeSchema,
   discountValue: discountValueSchema,
@@ -44,6 +44,8 @@ export const purchaseInvoiceInputSchema = z.object({
   purchaseOrderId: z.union([z.literal(""), z.string().uuid()]).optional().default(""),
   /** The supplier pro forma this bill was copied from (it shows the bill as "copied to"; nothing else changes). */
   purchaseProformaId: z.union([z.literal(""), z.string().uuid()]).optional().default(""),
+  /** The goods receipt this bill was made from: saving the new bill links the two, line by line. */
+  goodsReceiptId: z.union([z.literal(""), z.string().uuid()]).optional().default(""),
   /** The uploaded bill this invoice was read from (Upload bill); its file becomes the invoice's source document. */
   billScanId: z.union([z.literal(""), z.string().uuid()]).optional().default(""),
   applyAvailablePrepayment: z.boolean().optional().default(false),

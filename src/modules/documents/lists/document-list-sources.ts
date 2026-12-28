@@ -9,6 +9,8 @@ import type { PermissionScope } from "@/core/permissions/module-access";
 import type { CustomFieldEntityType } from "@/modules/custom-fields/custom-field-input";
 import { listOrderInvoicing, PURCHASE_ORDER_SIDE, SALES_ORDER_SIDE, type OrderSide } from "@/modules/documents/engine/order-invoicing";
 import { INVOICING_STATUSES } from "@/modules/documents/engine/order-invoicing-math";
+import { canBeInvoiced } from "@/modules/documents/engine/invoice-deliveries";
+import { PURCHASE_FULFILMENT, SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { USES_LOCATIONS_SQL } from "@/modules/inventory/inventory-location-service";
 import type { StockDocumentRow } from "@/modules/inventory/stock-document-table";
 import { PAYROLL_LISTS } from "@/modules/payroll/payroll-list-sources";
@@ -216,7 +218,7 @@ function stockList({ scope, table, lines, parent, numberColumn, party, side, inv
       LEFT JOIN ${side}_orders o ON o.id = d.${side}_order_id
       LEFT JOIN ${side}_invoices i ON i.id = d.${side}_invoice_id
       LEFT JOIN inventory_locations l ON l.id = d.location_id AND ${USES_LOCATIONS_SQL}`,
-    columns: { id: "d.id", number: `d.${numberColumn}`, partyName: "p.name", date: "d.date", linkedTo: linked, locationCode: "l.code", quantityMicros: quantity, status: "d.document_status" },
+    columns: { id: "d.id", number: `d.${numberColumn}`, partyName: "p.name", date: "d.date", linkedTo: linked, locationCode: "l.code", quantityMicros: quantity, status: "d.document_status", canBeInvoiced: canBeInvoiced(side === "sales" ? SALES_FULFILMENT : PURCHASE_FULFILMENT, "d") },
     search: [`d.${numberColumn}`, "p.name", linked, "l.code"],
     filters: { status: "d.document_status = ?", [party.filter]: "p.name = ?", from: "d.date >= ?", to: "d.date <= ?" },
     sort: {

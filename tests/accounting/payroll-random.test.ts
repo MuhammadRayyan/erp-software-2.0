@@ -66,8 +66,8 @@ for (const seed of SEEDS) test(`payroll in random order, seed ${seed}`, () => {
     const period = pick(MONTHS);
     const rows = getPayrollMonth(b, u, period).rows.filter((row) => (row.status === "not_made" || row.status === "draft") && row.netMinor >= 0 && random() < 0.7);
     if (!rows.length) return;
-    const { payslipIds } = savePayrollMonth(b, u, { period, date: day(period), post: setGratuityAside || random() < 0.8, setGratuityAside, rows: rows.map(({ employeeId, netMinor }) => ({ employeeId, netMinor })) });
-    for (const id of payslipIds) { const { payslip } = payslips.getPayslipWithLines(b, u, id)!; assert.equal(payslip.netAmountMinor, rows.find((row) => row.employeeId === payslip.employeeId)!.netMinor, "made as it was shown"); }
+    const { payslipIds } = savePayrollMonth(b, u, { period, date: day(period), post: setGratuityAside || random() < 0.8, setGratuityAside, rows: rows.map(({ id, isExtra, employeeId, netMinor }) => ({ employeeId, netMinor, ...(isExtra ? { payslipId: id } : {}) })) });
+    for (const id of payslipIds) { const { payslip } = payslips.getPayslipWithLines(b, u, id)!; assert.ok(rows.some((row) => row.employeeId === payslip.employeeId && row.netMinor === payslip.netAmountMinor), "made as it was shown"); }
   };
   /** A salary from a month on, or another amount for one already entered; a difference asked for waits in the month after the last one posted. */
   const changeSalary = (payDifference: boolean) => {
@@ -122,7 +122,7 @@ for (const seed of SEEDS) test(`payroll in random order, seed ${seed}`, () => {
   };
   /** Three ways to one figure: the list, the panel of a person, and the form of a new payslip. */
   const checkMonths = (at: string) => {
-    for (const period of MONTHS) for (const row of getPayrollMonth(b, u, period).rows) {
+    for (const period of MONTHS) for (const row of getPayrollMonth(b, u, period).rows.filter((entry) => !entry.isExtra)) {
       const who = `${at}: ${row.name}, ${period}`;
       const { row: own, lines, boxes, advances: taken } = getMonthPay(b, u, row.employeeId, period);
       assert.deepEqual(own, row, who);

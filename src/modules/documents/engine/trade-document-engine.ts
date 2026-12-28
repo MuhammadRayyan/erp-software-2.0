@@ -1,3 +1,5 @@
+import { markDocumentImagesUsed } from "@/modules/document-images/document-image-service";
+import { storedFormattedDescription } from "@/modules/documents/line-description";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { documentSectionColumns } from "@/modules/document-sections/sections";
@@ -325,6 +327,7 @@ function insertTradeLines(sqlite: Sqlite, config: TradeDocumentConfig, documentI
     [config.lines.parentColumn]: () => documentId,
     item_id: (line) => line.itemId || null,
     description: (line) => line.description,
+    description_rich: storedFormattedDescription,
     quantity_micros: (line) => line.quantityMicros,
     unit_price_minor: (line) => line.unitPriceMinor,
     discount_type: (line) => line.discountType || "none",
@@ -481,6 +484,7 @@ export function saveTradeDocument(
       }
       insertRow(sqlite, config.table, values);
     }
+    markDocumentImagesUsed(sqlite, header.content_sections as string | null);
     insertTradeLines(sqlite, config, id, lines);
     if (detachedLinks !== undefined) config.lineLinks?.reattach(sqlite, id, detachedLinks);
     saveLineCustomFieldValuesInTransaction(sqlite, config.lines.customFieldEntity, lines.map((line) => ({ lineId: line.id, customFields: line.customFields })), oldLineIds);

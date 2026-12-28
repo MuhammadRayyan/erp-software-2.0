@@ -16,6 +16,7 @@ const { getBusinessDb } = await import("../../src/core/db/business");
 const { createCustomer } = await import("../../src/modules/customers/customer-service");
 const quotes = await import("../../src/modules/sales-quotes/quote-service");
 const sections = await import("../../src/modules/document-sections/sections");
+const tableLayout = await import("../../src/modules/document-sections/table-layout");
 const richText = await import("../../src/modules/document-sections/rich-text");
 const termsSettings = await import("../../src/modules/document-sections/terms-settings-service");
 const { defaultTermsSections } = await import("../../src/modules/document-sections/terms-options");
@@ -79,21 +80,21 @@ const productDetail: TableSection = {
 };
 
 test("table layout: text columns get the room, numbers stay narrow, set widths are kept, totals add up", () => {
-  const widths = sections.resolveColumnWidths(boq);
-  assert.equal(widths.numberColumn, sections.NUMBER_COLUMN_WIDTH);
+  const widths = tableLayout.resolveColumnWidths(boq);
+  assert.equal(widths.numberColumn, tableLayout.NUMBER_COLUMN_WIDTH);
   assert.ok(Math.abs(widths.columns.reduce((sum, width) => sum + width, 0) + widths.numberColumn - 100) < 0.1, "widths fill the table");
   assert.ok(widths.columns[0] > 45 && widths.columns[1] < 30 && widths.columns[2] < 30, `route column is widest: ${widths.columns}`);
 
-  const even = sections.resolveColumnWidths(productDetail);
+  const even = tableLayout.resolveColumnWidths(productDetail);
   assert.ok(Math.abs(even.columns[0] - even.columns[1]) < 1, `short text columns share evenly: ${even.columns}`);
 
-  const manual = sections.resolveColumnWidths({ ...boq, columns: boq.columns.map((column, index) => (index === 1 ? { ...column, width: 40 } : column)) });
+  const manual = tableLayout.resolveColumnWidths({ ...boq, columns: boq.columns.map((column, index) => (index === 1 ? { ...column, width: 40 } : column)) });
   assert.equal(manual.columns[1], 40, "a dragged width is kept");
 
-  const totals = sections.tableTotalRow(boq);
+  const totals = tableLayout.tableTotalRow(boq);
   assert.equal(totals.label, 0, "Total goes in the first text column");
   assert.deepEqual(totals.cells, ["", "135", "9"]);
-  assert.deepEqual(sections.tableTotalRow({ ...boq, rows: [{ id: "x", cells: ["a", "1,250.50", "2"] }, { id: "y", cells: ["b", "100", "3"] }] }).cells, ["", "1,350.50", "5"]);
+  assert.deepEqual(tableLayout.tableTotalRow({ ...boq, rows: [{ id: "x", cells: ["a", "1,250.50", "2"] }, { id: "y", cells: ["b", "100", "3"] }] }).cells, ["", "1,350.50", "5"]);
 
   assert.deepEqual(sections.parsePastedGrid('Make\tOmniLeak\r\n"Country\nof Origin"\tFrance\r\n'), [["Make", "OmniLeak"], ["Country\nof Origin", "France"]]);
 });
@@ -102,7 +103,7 @@ test("formatted text keeps only what the PDF can draw, and plain text with bulle
   const dirty = {
     type: "doc",
     content: [
-      { type: "heading", content: [{ type: "text", text: "dropped" }] },
+      { type: "codeBlock", content: [{ type: "text", text: "dropped" }] },
       { type: "paragraph", content: [{ type: "text", text: "Freight may vary", marks: [{ type: "accent" }, { type: "link", attrs: { href: "javascript:alert(1)" } }] }] },
       { type: "image", attrs: { src: "https://example.com/x.png" } },
     ],
@@ -199,6 +200,6 @@ test("invalid sections are rejected with a clear message", () => {
 });
 
 test("audit fixes: totals with very long decimals stay printable; custom HTML gets plain-text terms", () => {
-  const long = sections.tableTotalRow({ columns: [{ id: "a", label: "", width: null, align: "left" }], rows: [{ id: "r", cells: [`0.${"0".repeat(120)}1`] }], numberRows: false });
+  const long = tableLayout.tableTotalRow({ columns: [{ id: "a", label: "", width: null, align: "left" }], rows: [{ id: "r", cells: [`0.${"0".repeat(120)}1`] }], numberRows: false });
   assert.equal(long.cells[0], "0.000000");
 });

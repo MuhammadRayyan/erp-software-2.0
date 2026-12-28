@@ -781,7 +781,50 @@ input[aria-invalid="true"]:focus, select[aria-invalid="true"]:focus, button[role
 ul[data-bullet-style="arrow"] { list-style-type: "\27A2\00a0\00a0"; }
 ul[data-bullet-style="square"] { list-style-type: square; }
 ul[data-bullet-style="dash"] { list-style-type: "\2013\00a0\00a0"; }
+/* Headings, colours, indents and tables of document text (rich-text.ts; the PDF has its own in layout-html.ts). */
+.rich-text-content h1 { font-size: 1.35em; line-height: 1.35; font-weight: 700; margin: 0 0 0.4em; }
+.rich-text-content h2 { font-size: 1.15em; line-height: 1.4; font-weight: 700; margin: 0 0 0.35em; }
+.rich-text-content h3 { font-weight: 700; margin: 0 0 0.3em; }
+.rich-text-content s { text-decoration: line-through; }
+.rich-text-content li > p { margin-bottom: 0.15em; }
+/* A line item's description: lines as close as in a plain one. */
+.line-item-table .rich-text-content :is(p, ul, ol) { margin-bottom: 0; }
+.rich-text-content :is(p, h1, h2, h3)[data-indent="1"] { margin-left: 1.4em; }
+.rich-text-content :is(p, h1, h2, h3)[data-indent="2"] { margin-left: 2.8em; }
+.rich-text-content :is(p, h1, h2, h3)[data-indent="3"] { margin-left: 4.2em; }
+.rich-text-content :is(p, h1, h2, h3)[data-indent="4"] { margin-left: 5.6em; }
+.rich-text-content :is(p, h1, h2, h3)[data-indent="5"] { margin-left: 7em; }
+.rich-text-content :is(p, h1, h2, h3)[data-indent="6"] { margin-left: 8.4em; }
+:is(.rich-text-content, .rich-text-swatches) { --text-red: #dc2626; --text-blue: #1d4ed8; --text-green: #15803d; --text-orange: #c2410c; --text-grey: #6b7280; }
+.dark :is(.rich-text-content, .rich-text-swatches) { --text-red: #f87171; --text-blue: #93b4fd; --text-green: #5fcf8a; --text-orange: #fb9a5b; --text-grey: #a3a9b5; }
+:is(.rich-text-content [data-fill], .rich-text-swatches [data-fill], .rich-text-swatches[data-fill]) { background: var(--fill); }
+/* A highlight or a filled cell is as light in the dark theme: the text on it keeps its dark colours. */
+.dark .rich-text-content [data-fill] { color: #111827; --text-red: #dc2626; --text-blue: #1d4ed8; --text-green: #15803d; --text-orange: #c2410c; --text-grey: #6b7280; }
+:is(.rich-text-content, .rich-text-swatches) [data-accent] { color: var(--text-red); }
+:is(.rich-text-content, .rich-text-swatches) [data-accent="blue"] { color: var(--text-blue); }
+:is(.rich-text-content, .rich-text-swatches) [data-accent="green"] { color: var(--text-green); }
+:is(.rich-text-content, .rich-text-swatches) [data-accent="orange"] { color: var(--text-orange); }
+:is(.rich-text-content, .rich-text-swatches) [data-accent="grey"] { color: var(--text-grey); }
+[data-fill="yellow"] { --fill: #fef08a; }
+[data-fill="green"] { --fill: #bbf7d0; }
+[data-fill="blue"] { --fill: #bfdbfe; }
+[data-fill="pink"] { --fill: #fbcfe8; }
+[data-fill="grey"] { --fill: #e5e7eb; }
+/* Room around a table for its handles: they stand over the text (rich-doc-table.tsx). */
+.rich-text-content .tableWrapper { margin: 0.75rem 1.25rem 1.25rem 0.25rem; overflow-x: auto; }
+/* "Show as table": the tables in the text reach the sides of its box, as on the PDF. */
+[data-as-table] .rich-text-content > .tableWrapper { margin-inline: -0.75rem; }
+.rich-text-content table { width: 100%; table-layout: fixed; border-collapse: collapse; counter-reset: table-row; }
+.rich-text-content :is(th, td) { position: relative; padding: 0.3rem 0.5rem; border: 1px solid var(--border-strong); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.rich-text-content th { background: var(--surface-muted); font-weight: 600; }
+.rich-text-content th[data-fill] { background: var(--fill); }
+.rich-text-content :is(th, td) > :last-child { margin-bottom: 0; }
+.rich-text-content table[data-numbered] > tbody > tr::before { counter-increment: table-row; content: counter(table-row); display: table-cell; padding: 0.3rem 0; border: 1px solid var(--border-strong); text-align: center; vertical-align: top; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.rich-text-content table[data-numbered] > tbody > tr:not(:has(> td))::before { counter-increment: none; content: "#"; background: var(--surface-muted); font-weight: 600; }
+.rich-text-content tfoot td { background: var(--surface-muted); font-weight: 600; font-variant-numeric: tabular-nums; cursor: default; user-select: none; }
+.rich-text-content .selectedCell::after { content: ""; position: absolute; inset: 0; background: color-mix(in srgb, var(--primary) 16%, transparent); pointer-events: none; }
 .rich-text-content blockquote { border-left: 3px solid var(--border-strong); padding-left: 0.75em; color: var(--muted-foreground); margin: 0 0 0.6em; }
+.rich-text-content mark { color: inherit; }
 .rich-text-content a { color: var(--primary); text-decoration: underline; text-underline-offset: 2px; }
 .rich-text-content img { max-width: 100%; height: auto; max-height: 160px; border-radius: 4px; }
 .rich-text-content img.ProseMirror-selectednode { outline: 2px solid var(--ring); }

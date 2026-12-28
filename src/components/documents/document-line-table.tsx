@@ -22,7 +22,7 @@ import { cn } from "@/lib/cn";
 import { lineTaxCodeIds, type DocumentLinePreview, type DocumentLineTaxOption } from "./document-calculations";
 import { SearchableItemSelect } from "./searchable-item-select";
 import { DocumentGrid } from "./grid/document-grid";
-import { AutoGrowTextarea } from "@/components/ui/auto-grow-textarea";
+import { LineDescriptionField } from "./line-description-field";
 import type { DocumentGridColumnDef } from "./grid/document-grid-types";
 
 /** The line discount's kind, picked in the narrow cell before its value. */
@@ -311,7 +311,7 @@ export interface DocumentLineTableProps {
   // Form control
   register: UseFormRegister<any>;
   control?: any;
-  setValue?: any;
+  setValue: any;
   errors?: FieldErrors<any>;
   fields: { id: string }[];
   lines?: any[];
@@ -467,7 +467,7 @@ export function DocumentLineTable({
   // Default multi-row TSV clipboard paste handler (Excel / Google Sheets import)
   const defaultPasteTSV = useCallback(
     (tsvRows: string[][], startRow: number, startColId: string) => {
-      if (!tsvRows.length || !setValue) return;
+      if (!tsvRows.length) return;
 
       tsvRows.forEach((rowCells, rIdx) => {
         const rowIndex = startRow + rIdx;
@@ -491,7 +491,10 @@ export function DocumentLineTable({
 
         if (rowIndex < fields.length) {
           if (resolvedItemId) setValue(`lines.${rowIndex}.itemId`, resolvedItemId, { shouldDirty: true });
-          if (resolvedDesc) setValue(`lines.${rowIndex}.description`, resolvedDesc, { shouldDirty: true });
+          if (resolvedDesc) {
+            setValue(`lines.${rowIndex}.description`, resolvedDesc, { shouldDirty: true });
+            setValue(`lines.${rowIndex}.descriptionRich`, null, { shouldDirty: true });
+          }
           if (qtyVal) setValue(`lines.${rowIndex}.quantity`, qtyVal, { shouldDirty: true });
           if (resolvedPrice) setValue(`lines.${rowIndex}.unitPrice`, resolvedPrice, { shouldDirty: true });
           if (discType !== "none") {
@@ -505,7 +508,10 @@ export function DocumentLineTable({
           onAppend(lineData);
           setTimeout(() => {
             if (resolvedItemId) setValue(`lines.${rowIndex}.itemId`, resolvedItemId, { shouldDirty: true });
-            if (resolvedDesc) setValue(`lines.${rowIndex}.description`, resolvedDesc, { shouldDirty: true });
+            if (resolvedDesc) {
+            setValue(`lines.${rowIndex}.description`, resolvedDesc, { shouldDirty: true });
+            setValue(`lines.${rowIndex}.descriptionRich`, null, { shouldDirty: true });
+          }
             if (qtyVal) setValue(`lines.${rowIndex}.quantity`, qtyVal, { shouldDirty: true });
             if (resolvedPrice) setValue(`lines.${rowIndex}.unitPrice`, resolvedPrice, { shouldDirty: true });
             if (resolvedItemAccountId && accountFieldName) {
@@ -564,13 +570,9 @@ export function DocumentLineTable({
               dataGridColId="item"
               onKeyDown={(e) => handleKeyDown(e, "item")}
               onChange={(itemId) => {
-                if (setValue) {
-                  setValue(`lines.${index}.itemId`, itemId, { shouldDirty: true, shouldTouch: true });
-                } else {
-                  register(`lines.${index}.itemId`).onChange({
-                    target: { value: itemId, name: `lines.${index}.itemId` },
-                  });
-                }
+                setValue(`lines.${index}.itemId`, itemId, { shouldDirty: true, shouldTouch: true });
+                // The item brings its own description: formatting of the one it replaces must not come back.
+                if (itemId && onItemSelect) setValue(`lines.${index}.descriptionRich`, null, { shouldDirty: true });
                 onItemSelect?.(index, itemId);
               }}
               ariaLabel={`Line ${index + 1} inventory item`}
@@ -594,18 +596,16 @@ export function DocumentLineTable({
         const lineError = (rowErrors?.lines as any)?.[index];
         return (
           <div className="min-w-0">
-            <AutoGrowTextarea
-              aria-label={`Line ${index + 1} description`}
-              aria-invalid={Boolean(lineError?.description)}
-              data-grid-row={index}
-              data-grid-col-id="description"
-              rows={1}
-              watchValue={line?.description}
-              className={cn(
-                "w-full min-w-0 text-xs min-h-8 px-2 py-1.5",
-                lineError?.description && "border-destructive focus-visible:ring-destructive"
-              )}
-              {...register(`lines.${index}.description`)}
+            <LineDescriptionField
+              index={index}
+              field={register(`lines.${index}.description`)}
+              description={line?.description ?? ""}
+              rich={line?.descriptionRich}
+              invalid={Boolean(lineError?.description)}
+              onChange={({ description, rich }) => {
+                setValue(`lines.${index}.descriptionRich`, rich, { shouldDirty: true });
+                setValue(`lines.${index}.description`, description, { shouldDirty: true, shouldTouch: true, shouldValidate: Boolean(lineError?.description) });
+              }}
               onKeyDown={(e) => handleKeyDown(e, "description")}
             />
             {lineError?.description && (
@@ -945,11 +945,7 @@ export function DocumentLineTable({
                   aria-label={`Line ${index + 1} ${cf.name}`}
                   checked={checked}
                   onKeyDown={(e) => handleKeyDown(e, colId)}
-                  onCheckedChange={(nextChecked) => {
-                    if (setValue) {
-                      setValue(fieldPath, nextChecked ? "true" : "false", { shouldDirty: true });
-                    }
-                  }}
+                  onCheckedChange={(nextChecked) => setValue(fieldPath, nextChecked ? "true" : "false", { shouldDirty: true })}
                 />
               </div>
             );

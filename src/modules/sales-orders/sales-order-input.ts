@@ -9,11 +9,11 @@ import {
   quantitySchema,
 amountsIncludeTaxSchema, documentDiscountShape, discountTypeSchema, discountValueSchema, lineCustomFieldsSchema } from "@/core/validation/document-schemas";
 import { documentHeaderCustomFieldsShape } from "@/modules/documents/document-extras-input";
-import { LINE_DESCRIPTION_MAX } from "@/modules/documents/line-limits";
+import { lineDescriptionShape } from "@/modules/documents/line-description";
 
 const salesOrderLineSchema = z.object({
   itemId: itemIdField,
-  description: z.string().trim().max(LINE_DESCRIPTION_MAX, `Keep the description under ${LINE_DESCRIPTION_MAX.toLocaleString("en")} characters`),
+  ...lineDescriptionShape,
   quantity: quantitySchema,
   discountType: discountTypeSchema,
   discountValue: discountValueSchema,
