@@ -374,7 +374,7 @@ test("auto alignment: a logo dragged into the right zone prints right-aligned; a
   const parties = swapped.find((item) => item.type === "PartiesPart")!;
   assert.equal((parties.props.left as Page).find((child) => child.type === "DocumentDetails")!.props.align, "auto");
   const html = renderLayoutDocument(parts.expandPage({ content: swapped } as never), ctx);
-  assert.match(html, /justify-content:flex-start"><div><table class="l-kv"><tr><td class="l-label">Number/);
+  assert.match(html, /justify-content:flex-start"><div><table class="l-kv"><tr class="l-keep"><td class="l-label">Number/);
 });
 
 // ---------------------------------------------------------------- every render path prints a document's choices
