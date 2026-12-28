@@ -1,14 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
-import { getBusinessTodayIso } from "@/core/format";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
-import { addMinor, roundMinorRatio } from "@/modules/accounting/calculations/money";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { raiseInputSchema, salaryInputSchema, type RaiseInput, type SalaryInput } from "../payroll-input";
-import { unpaidLeaveMinor } from "../payroll-rules";
-import { daysEmployed, daysInPeriod, periodLabel, shiftPeriod } from "../payroll-periods";
-import { basicOf, daysText, type SalaryItem } from "./pay-lines";
-import { groupByEmployee } from "./payroll-entries";
+import { periodLabel, shiftPeriod } from "../payroll-periods";
+import { previewDifference, readCorrections, type SalaryDifference } from "./corrections";
+import { basicOf, correctionText, daysText, type SalaryItem } from "./pay-lines";
+import { earned, readSalaries, salaryFor, thisPeriod, type Salary } from "./salary-records";
 
 /**
  * What employees are paid every month. Each salary is valid from a month on,
@@ -18,41 +16,6 @@ import { groupByEmployee } from "./payroll-entries";
  */
 
 type Sqlite = ReturnType<typeof getBusinessDb>["sqlite"];
-
-export type Salary = {
-  id: string;
-  employeeId: string;
-  /** The first month it is paid for, "2026-12". */
-  fromPeriod: string;
-  reason: string | null;
-  /** What payslips already posted fall short of it is paid with the next one. */
-  payDifference: boolean;
-  createdAt: string;
-  items: SalaryItem[];
-};
-
-export const thisPeriod = () => getBusinessTodayIso().slice(0, 7);
-export const earned = (items: readonly SalaryItem[]) => addMinor(items.filter((item) => item.type === "earnings").map((item) => item.amountMinor));
-
-/** Every salary of the given employee, or of all of them, oldest first, in two queries. */
-export function readSalaries(sqlite: Sqlite, employeeId?: string) {
-  const where = employeeId ? "WHERE s.employee_id = ?" : "";
-  const params = employeeId ? [employeeId] : [];
-  const salaries = sqlite.prepare(`SELECT s.id, s.employee_id AS employeeId, s.from_period AS fromPeriod, s.reason, s.pay_difference AS payDifference, s.created_at AS createdAt FROM employee_salaries s ${where} ORDER BY s.from_period`).all(...params) as (Omit<Salary, "items" | "payDifference"> & { payDifference: number })[];
-  const items = sqlite.prepare(`
-    SELECT pay.salary_id AS salaryId, pay.item_id AS itemId, i.name, i.type, i.kind, i.account_id AS accountId, pay.amount_minor AS amountMinor
-    FROM employee_salary_items pay INNER JOIN payslip_items i ON i.id = pay.item_id ${employeeId ? "INNER JOIN employee_salaries s ON s.id = pay.salary_id" : ""} ${where}
-    ORDER BY i.type DESC, pay.position, i.position
-  `).all(...params) as (SalaryItem & { salaryId: string })[];
-  const itemsOf = new Map<string, SalaryItem[]>();
-  for (const { salaryId, ...item } of items) itemsOf.set(salaryId, [...(itemsOf.get(salaryId) ?? []), item]);
-  const byEmployee = new Map<string, Salary[]>();
-  for (const salary of salaries) byEmployee.set(salary.employeeId, [...(byEmployee.get(salary.employeeId) ?? []), { ...salary, payDifference: Boolean(salary.payDifference), items: itemsOf.get(salary.id) ?? [] }]);
-  return byEmployee;
-}
-
-/** The salary valid in a month: the latest that has started; none before the first. */
-export const salaryFor = (salaries: readonly Salary[], period: string): Salary | undefined => salaries.findLast((salary) => salary.fromPeriod <= period);
 
 export type SalaryChange = Salary & {
   basicMinor: number;
@@ -102,84 +65,6 @@ const readPerson = (sqlite: Sqlite, id: string) => {
   return person;
 };
 
-/** What posted months fell short by, in total and in words. */
-export type SalaryDifference = { amountMinor: number; label: string };
-/** A month already paid: the monthly salary its payslip was made for, and the days of unpaid leave taken off. */
-type PostedMonth = { employeeId: string; period: string; salaryMinor: number; unpaidMicros: number };
-type PaidDifference = { employeeId: string; period: string; amountMinor: number };
-
-/** What the difference is worked out from, for one employee or all who are to get one. */
-function readForDifference(sqlite: Sqlite, employeeId?: string, exceptPayslipId = "") {
-  const who = employeeId ? "p.employee_id = @employee" : "p.period >= (SELECT MIN(s.from_period) FROM employee_salaries s WHERE s.employee_id = p.employee_id AND s.pay_difference = 1)";
-  const params = { except: exceptPayslipId, ...(employeeId ? { employee: employeeId } : {}) };
-  const months = sqlite.prepare(`
-    SELECT p.employee_id AS employeeId, p.period, MAX(p.salary_minor) AS salaryMinor, COALESCE(SUM(CASE WHEN i.kind = 'unpaid_leave' THEN l.quantity_micros END), 0) AS unpaidMicros
-    FROM payslips p INNER JOIN payslip_lines l ON l.payslip_id = p.id LEFT JOIN payslip_items i ON i.id = l.item_id
-    WHERE p.document_status = 'posted' AND p.id <> @except AND ${who} GROUP BY p.employee_id, p.period HAVING MAX(p.salary_minor) > 0 ORDER BY p.period
-  `).all(params) as PostedMonth[];
-  // A difference on a draft is as good as paid: two payslips never offer the same money.
-  const paid = sqlite.prepare(`
-    SELECT p.employee_id AS employeeId, p.period, l.amount_minor AS amountMinor FROM payslips p INNER JOIN payslip_lines l ON l.payslip_id = p.id INNER JOIN payslip_items i ON i.id = l.item_id AND i.kind = 'salary_difference'
-    WHERE p.document_status <> 'void' AND p.id <> @except AND ${who} ORDER BY p.period
-  `).all(params) as PaidDifference[];
-  return { months: groupByEmployee(months), paid: groupByEmployee(paid) };
-}
-
-/**
- * The monthly salary a posted month should have paid: the raise that asks for
- * its difference, or less when the salary valid in the month is lower.
- */
-function targetFor(salaries: readonly Salary[], period: string) {
-  const asked = salaries.findLast((salary) => salary.payDifference && salary.fromPeriod <= period);
-  return asked ? Math.min(earned(asked.items), earned(salaryFor(salaries, period)!.items)) : null;
-}
-
-/** A part of a monthly salary: the days of the month worked, less days of unpaid leave. */
-export function partOfMonth(monthlyMinor: number, person: Pick<Person, "joiningDate" | "leavingDate">, period: string, unpaidMicros: number) {
-  const days = daysEmployed(period, person.joiningDate, person.leavingDate);
-  const payMinor = days === null ? monthlyMinor : roundMinorRatio(BigInt(monthlyMinor) * BigInt(days), BigInt(daysInPeriod(period)));
-  return payMinor - unpaidLeaveMinor({ monthlyMinor, payMinor, days: days ?? daysInPeriod(period) }, unpaidMicros / 1_000_000);
-}
-
-/**
- * What the raises that ask for it make up: for each month before `period`,
- * the raise against the salary its payslip was made for, less the differences
- * paid since. Worked out each time, so correcting or deleting the raise, or
- * making a month again, corrects it too. A month paid too much counts as
- * nothing: pay is never taken back by itself.
- */
-function differenceOf(person: Pick<Person, "joiningDate" | "leavingDate">, salaries: readonly Salary[], period: string, months: readonly PostedMonth[] = [], paid: readonly PaidDifference[] = [], thisMonthMinor = 0): SalaryDifference & { overpaidMinor: number } {
-  const first = salaries.find((salary) => salary.payDifference)?.fromPeriod;
-  if (!first) return { amountMinor: 0, overpaidMinor: 0, label: "" };
-  const short = [
-    ...months.filter((month) => month.period < period).map((month) => ({ period: month.period, amountMinor: Math.max(0, (targetFor(salaries, month.period) ?? 0) - month.salaryMinor), unpaidMicros: month.unpaidMicros }))
-      .map((month) => ({ period: month.period, amountMinor: partOfMonth(month.amountMinor, person, month.period, month.unpaidMicros) })),
-    { period, amountMinor: thisMonthMinor },
-  ].filter((month) => month.amountMinor > 0);
-  const since = paid.filter((line) => line.period >= first);
-  const left = addMinor(short.map((month) => month.amountMinor)) - addMinor(since.map((line) => line.amountMinor));
-  const [from, to] = [short[0]?.period, short.at(-1)?.period];
-  return {
-    amountMinor: Math.max(0, left),
-    // Only for a month made again after a later payslip had made up for it.
-    overpaidMinor: since.some((line) => line.period > period) ? Math.max(0, -left) : 0,
-    label: !from || !to ? "" : from === to ? periodLabel(from) : `${periodLabel(from)} to ${periodLabel(to)}`,
-  };
-}
-
-/** The difference each employee is to get with a payslip of `period`. */
-export function salaryDifferences(sqlite: Sqlite, period: string, options: { employeeId?: string; exceptPayslipId?: string; thisMonthMinor?: number } = {}) {
-  const { months, paid } = readForDifference(sqlite, options.employeeId, options.exceptPayslipId);
-  const ids = new Set([...months.keys(), ...paid.keys()]);
-  if (!ids.size) return new Map<string, ReturnType<typeof differenceOf>>();
-  const salaries = readSalaries(sqlite, options.employeeId);
-  const people = sqlite.prepare("SELECT id, joining_date AS joiningDate, leaving_date AS leavingDate FROM employees WHERE id IN (SELECT value FROM json_each(?))").all(JSON.stringify([...ids])) as Person[];
-  return new Map(people.map((person) => [person.id, differenceOf(person, salaries.get(person.id) ?? [], period, months.get(person.id), paid.get(person.id), options.thisMonthMinor)]));
-}
-
-/** What a payslip of the month should pay in salary: at the raise when that asks for its difference, otherwise at the salary it was made for. */
-export const salaryOwedFor = (salaries: readonly Salary[], period: string, madeForMinor: number) => Math.max(madeForMinor, targetFor(salaries, period) ?? 0);
-
 function planSalary(sqlite: Sqlite, input: SalaryInput) {
   const data = salaryInputSchema.parse(input);
   const person = readPerson(sqlite, data.employeeId);
@@ -200,9 +85,7 @@ export function previewSalaryDifference(businessId: string, userId: string, inpu
   assertMutationPermission(businessId, userId, "payroll", "view");
   const { sqlite } = getBusinessDb(businessId, userId);
   const { person, after } = planSalary(sqlite, input);
-  const { months, paid } = readForDifference(sqlite, person.id);
-  const { amountMinor, label } = differenceOf(person, after, "9999-12", months.get(person.id), paid.get(person.id));
-  return amountMinor > 0 ? { amountMinor, label } : null;
+  return previewDifference(sqlite, person.id, after);
 }
 
 /** Enters a salary from a month on, or corrects one entered before. */
@@ -320,6 +203,13 @@ export function listEmployeeAdjustments(businessId: string, userId: string, empl
     description: plannedMicros ? `(${daysText(plannedMicros)})` : row.description.startsWith(row.item) ? row.description.slice(row.item.length).replace(/^: /, "").trim() || null : row.description,
   }));
   const last = sqlite.prepare("SELECT MAX(period) FROM payslips WHERE employee_id = ? AND document_status = 'posted'").pluck().get(employeeId) as string | null;
-  const difference = last ? salaryDifferences(sqlite, shiftPeriod(last, 1), { employeeId }).get(employeeId) : undefined;
-  return difference?.amountMinor ? [{ id: "difference", period: shiftPeriod(last!, 1), item: "Salary Difference", description: difference.label, type: "earnings", amountMinor: difference.amountMinor, payslipId: null, payslipNumber: null, status: "planned" }, ...own] : own;
+  // What the next payslip makes up for by itself.
+  const next = last ? shiftPeriod(last, 1) : "";
+  const { difference, earlier = [] } = (last ? readCorrections(sqlite, next, { employeeId }).get(employeeId) : undefined) ?? {};
+  const planned = { period: next, payslipId: null, payslipNumber: null, status: "planned" as const };
+  return [
+    ...(difference?.amountMinor ? [{ ...planned, id: "difference", item: "Salary Difference", description: difference.label, type: "earnings" as const, amountMinor: difference.amountMinor }] : []),
+    ...earlier.map((correction) => ({ ...planned, id: `correction-${correction.period}`, item: correctionText(correction), description: null, type: correction.amountMinor > 0 ? "earnings" as const : "deduction" as const, amountMinor: Math.abs(correction.amountMinor) })),
+    ...own,
+  ];
 }

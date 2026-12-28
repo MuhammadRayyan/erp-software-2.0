@@ -9,14 +9,14 @@ import { payrollEntriesInputSchema, payrollMonthInputSchema, type PayMethod, typ
 import { deductionNote, wageOf, type LeavePay } from "../payroll-rules";
 import { daysEmployed, daysInPeriod, isPeriod, periodEnd, periodLabel, periodStart, shiftPeriod } from "../payroll-periods";
 import { openAdvances, type OpenAdvance } from "./advance-service";
+import { readCorrections } from "./corrections";
 import { readEmployees, type EmployeeRecord } from "./employee-service";
 import { postGratuityAccrual, previewGratuityAccrual } from "./gratuity-accrual-service";
-import { unpaidLeaveByEmployee } from "./leave-service";
-import { holdsSalary, itemOfKind, leavePayOf, monthLines, netOf, payLines, recordedDays, type PayslipDraftLine } from "./pay-lines";
+import { recordedUnpaidLeave } from "./leave-service";
+import { holdsSalary, itemOfKind, leavePayOf, monthLines, netOf, paidApartBy, payLines, recordedDays, type PayslipDraftLine } from "./pay-lines";
 import { readPayslipItems, type PayslipItemRecord } from "./payslip-item-service";
 import { groupByEmployee, readEntries } from "./payroll-entries";
 import { payslipPaidSql } from "./payroll-sql";
-import { salaryDifferences } from "./salary-service";
 import { payStatusOf, postPayslipToLedger, savePayslip, type PayslipPayStatus, type PayslipStatus } from "./payslip-service";
 
 /**
@@ -68,18 +68,18 @@ export type MonthRow = {
 export type MonthItem = { id: string; name: string; type: "earnings" | "deduction"; unit: "amount" | "days" };
 export type PayrollMonth = { period: string; date: string; items: MonthItem[]; rows: MonthRow[] };
 
-type StoredPayslip = { id: string; employeeId: string; number: string; date: string; status: PayslipStatus; netMinor: number; paidMinor: number; lines: PayslipDraftLine[] };
+type StoredPayslip = { id: string; employeeId: string; number: string; date: string; status: PayslipStatus; netMinor: number; paidMinor: number; /** On a final payslip. */ lastDay: string | null; lines: PayslipDraftLine[] };
 
 function readPayslips(sqlite: Sqlite, period: string, employeeId?: string) {
   const one = employeeId ? "AND p.employee_id = @employee" : "";
   const params = { period, ...(employeeId ? { employee: employeeId } : {}) };
   const payslips = (sqlite.prepare(`
-    SELECT p.id, p.employee_id AS employeeId, p.payslip_number AS number, p.date, p.document_status AS status, p.net_amount_minor AS netMinor, ${payslipPaidSql("p")} AS paidMinor
+    SELECT p.id, p.employee_id AS employeeId, p.payslip_number AS number, p.date, p.document_status AS status, p.net_amount_minor AS netMinor, p.last_day AS lastDay, ${payslipPaidSql("p")} AS paidMinor
     FROM payslips p WHERE p.period = @period AND p.document_status <> 'void' ${one} ORDER BY p.rowid
   `).all(params) as Omit<StoredPayslip, "lines">[]).map((payslip): StoredPayslip => ({ ...payslip, lines: [] }));
   const byId = new Map(payslips.map((payslip) => [payslip.id, payslip]));
   for (const { payslipId, ...line } of sqlite.prepare(`
-    SELECT l.payslip_id AS payslipId, l.item_id AS itemId, i.kind AS itemKind, l.type, l.description, l.account_id AS accountId, l.amount_minor AS amountMinor, l.quantity_micros AS quantityMicros, l.advance_id AS advanceId
+    SELECT l.payslip_id AS payslipId, l.item_id AS itemId, i.kind AS itemKind, l.type, l.description, l.account_id AS accountId, l.amount_minor AS amountMinor, l.quantity_micros AS quantityMicros, l.advance_id AS advanceId, l.corrects_period AS correctsPeriod
     FROM payslip_lines l INNER JOIN payslips p ON p.id = l.payslip_id AND p.period = @period AND p.document_status <> 'void' ${one} LEFT JOIN payslip_items i ON i.id = l.item_id ORDER BY l.position
   `).all(params) as (PayslipDraftLine & { payslipId: string })[]) byId.get(payslipId)?.lines.push(line);
   return groupByEmployee(payslips);
@@ -93,21 +93,27 @@ function readMonth(sqlite: Sqlite, period: string, employeeId?: string) {
   const variable = new Set(items.filter((item) => item.isVariable).map((item) => item.id));
   const payslips = readPayslips(sqlite, period, employeeId);
   const entries = readEntries(sqlite, period, employeeId);
-  const leave = unpaidLeaveByEmployee(sqlite, period, { employeeId });
-  const differences = salaryDifferences(sqlite, period, { employeeId });
+  const recorded = recordedUnpaidLeave(sqlite, { since: period, until: period, employeeId });
+  const corrections = readCorrections(sqlite, period, { employeeId });
   const advances = groupByEmployee(openAdvances(sqlite, { period, employeeId }));
   const last = new Map((sqlite.prepare("SELECT employee_id AS id, SUM(net_amount_minor) AS net FROM payslips WHERE period = ? AND document_status = 'posted' GROUP BY employee_id").all(shiftPeriod(period, -1)) as { id: string; net: number }[]).map((row) => [row.id, row.net]));
   const employees = readEmployees(sqlite, { period }).filter((employee) => !employeeId || employee.id === employeeId);
   const extras: { employee: EmployeeRecord; payslip: StoredPayslip }[] = [];
-  const people = employees.flatMap((employee) => {
-    const own = payslips.get(employee.id) ?? [];
-    const payslip = own.find((entry) => holdsSalary(employee, entry.lines, variable));
+  const people = employees.flatMap((record) => {
+    const own = payslips.get(record.id) ?? [];
+    const payslip = own.find((entry) => holdsSalary(record, entry.lines, variable));
     // Paid on another payslip of the month already: not a second time here.
     const others = own.filter((entry) => entry !== payslip);
+    // A final payslip still to be posted says when they leave; from then on the date is on the employee.
+    const lastDay = others.find((entry) => entry.lastDay)?.lastDay ?? record.leavingDate;
+    const employee = lastDay === record.leavingDate ? record : { ...record, leavingDate: lastDay };
     extras.push(...others.map((entry) => ({ employee, payslip: entry })));
-    const paidApart = new Set(others.flatMap((entry) => entry.lines.flatMap((line) => (line.itemId && !line.advanceId ? [line.itemId] : []))));
+    const { difference, earlier } = corrections.get(employee.id) ?? {};
     return payslip || isEmployed(employee, period)
-      ? [{ employee, payslip, pay: { employee, period, items, entries: entries.get(employee.id), leave: leave.get(employee.id), difference: differences.get(employee.id), paidApart }, advances: advances.get(employee.id) ?? [] }]
+      ? [{
+          employee, payslip, advances: advances.get(employee.id) ?? [],
+          pay: { employee, period, items, entries: entries.get(employee.id), leaveMicros: recorded(employee.id, period, employee.leavingDate), difference, earlier, paidApart: new Set(others.flatMap((entry) => paidApartBy(entry.lines))) },
+        }]
       : [];
   });
   return { items, variable, people, extras, last };
@@ -118,10 +124,11 @@ type Person = Month["people"][number];
 /** What a hand-made draft does not say yet: the salary changed, or something was entered for the month, after it was made. */
 function draftNote({ employee, payslip, pay, advances }: Person) {
   const has = new Map<string, number>();
-  for (const line of payslip!.lines) if (line.itemId) has.set(line.itemId, (has.get(line.itemId) ?? 0) + line.amountMinor);
+  for (const line of payslip!.lines) if (line.itemId && !line.correctsPeriod) has.set(line.itemId, (has.get(line.itemId) ?? 0) + line.amountMinor);
   const salary = new Set(employee.payItems.map((item) => item.itemId));
   const missing = [
-    ...payLines(pay).filter((line) => line.itemId && has.get(line.itemId) !== line.amountMinor && (salary.has(line.itemId) || !has.has(line.itemId))).map((line) => line.description),
+    // What earlier months are still owed counts the lines of this draft already: whatever is left came later.
+    ...payLines(pay).filter((line) => line.itemId && (line.correctsPeriod || (has.get(line.itemId) !== line.amountMinor && (salary.has(line.itemId) || !has.has(line.itemId))))).map((line) => line.description),
     ...advances.filter((advance) => advance.proposedMinor > 0 && !payslip!.lines.some((line) => line.advanceId === advance.id)).map((advance) => `Advance ${advance.advanceNumber}`),
   ];
   return missing.length ? `This draft was made before these changes: ${missing.join(", ")}.` : null;
@@ -133,10 +140,10 @@ function figuresOf(employee: EmployeeRecord, lines: readonly PayslipDraftLine[],
   const isSalary = (line: PayslipDraftLine) => line.type === "earnings" && (line.itemKind === "basic" || !line.itemId || salary.has(line.itemId));
   const sum = (matches: (line: PayslipDraftLine) => boolean) => addMinor(lines.filter(matches).map((line) => line.amountMinor));
   const items: Record<string, number> = {};
-  for (const line of lines) if (line.itemId && !line.advanceId && month.variable.has(line.itemId)) items[line.itemId] = (items[line.itemId] ?? 0) + line.amountMinor;
+  for (const line of lines) if (line.itemId && !line.advanceId && !line.correctsPeriod && month.variable.has(line.itemId)) items[line.itemId] = (items[line.itemId] ?? 0) + line.amountMinor;
   return {
     salaryMinor: sum(isSalary), additionsMinor: sum((line) => line.type === "earnings" && !isSalary(line)), deductionsMinor: sum((line) => line.type === "deduction"), advancesMinor: sum((line) => Boolean(line.advanceId)),
-    items, unpaidDaysMicros: lines.reduce((days, line) => days + (line.itemKind === "unpaid_leave" ? line.quantityMicros ?? 0 : 0), 0),
+    items, unpaidDaysMicros: lines.reduce((days, line) => days + (line.type === "deduction" ? line.quantityMicros ?? 0 : -(line.quantityMicros ?? 0)), 0),
   };
 }
 const whoOf = (employee: EmployeeRecord) => ({
@@ -245,17 +252,17 @@ export function getMonthPay(businessId: string, userId: string, employeeId: stri
   const typed = person.pay.entries?.items;
   const differenceItem = itemOfKind(month.items, "salary_difference");
   const free = month.items.filter((item) => !person.pay.paidApart?.has(item.id));
-  const boxOf = (item: MonthItem): MonthPayBox => ({ ...item, amountMinor: addMinor(lines.filter((line) => line.itemId === item.id && !line.advanceId).map((line) => line.amountMinor)), note: typed?.get(item.id)?.note ?? (item.id === differenceItem?.id ? person.pay.difference?.label : null) ?? null });
+  const boxOf = (item: MonthItem): MonthPayBox => ({ ...item, amountMinor: addMinor(lines.filter((line) => line.itemId === item.id && !line.advanceId && !line.correctsPeriod).map((line) => line.amountMinor)), note: typed?.get(item.id)?.note ?? (item.id === differenceItem?.id ? person.pay.difference?.label : null) ?? null });
   const shown = monthItems(free);
   // A salary difference can be changed or left for later like anything typed.
-  const added = free.filter((item) => (typed?.has(item.id) || (item.id === differenceItem?.id && person.pay.difference)) && !shown.some((box) => box.id === item.id)).map(({ id, name, type }): MonthItem => ({ id, name, type, unit: "amount" }));
+  const added = free.filter((item) => (typed?.has(item.id) || (item.id === differenceItem?.id && person.pay.difference?.amountMinor)) && !shown.some((box) => box.id === item.id)).map(({ id, name, type }): MonthItem => ({ id, name, type, unit: "amount" }));
   const boxes = [...shown, ...added].map(boxOf);
   const inBox = new Set(boxes.map((box) => box.id));
   const normal = new Set(person.employee.payItems.map((item) => item.itemId));
   return {
     row, leave, boxes,
-    lines: lines.filter((line) => !line.advanceId && !inBox.has(line.itemId!)).map(({ type, description, amountMinor }) => ({ type, description, amountMinor })),
-    unpaidDaysMicros: lines.find((line) => line.itemKind === "unpaid_leave")?.quantityMicros ?? 0,
+    lines: lines.filter((line) => !line.advanceId && (line.correctsPeriod || !inBox.has(line.itemId!))).map(({ type, description, amountMinor }) => ({ type, description, amountMinor })),
+    unpaidDaysMicros: lines.find((line) => line.itemKind === "unpaid_leave" && !line.correctsPeriod)?.quantityMicros ?? 0,
     advances: person.advances.map(({ id, advanceNumber, date, amountMinor, balanceMinor }) => ({ id, advanceNumber, date, amountMinor, balanceMinor, deductionMinor: lines.find((line) => line.advanceId === id)?.amountMinor ?? 0 })),
     // Gratuity belongs to a final payslip, an advance to its own document.
     more: free.filter((item) => item.isActive && !inBox.has(item.id) && !normal.has(item.id) && !["basic", "gratuity", "advance"].includes(item.kind ?? "")).map(({ id, name, type }): MonthItem => ({ id, name, type, unit: "amount" })),
@@ -282,7 +289,7 @@ export function saveEntries(businessId: string, userId: string, input: PayrollEn
       if (!person) throw new Error("An employee is not paid in this month. Open the month again.");
       const { employee, payslip, pay } = person;
       if (payslip) throw new Error(`${employee.name} already has ${payslip.status === "draft" ? "a draft payslip" : "a payslip"} for ${periodLabel(data.period)} (${payslip.number}). Edit that one.`);
-      const fixed = new Map(payLines({ ...pay, entries: undefined }).map((line) => [line.itemId, line.amountMinor]));
+      const fixed = new Map(payLines({ ...pay, entries: undefined }).filter((line) => !line.correctsPeriod).map((line) => [line.itemId, line.amountMinor]));
       for (const [itemId, { amountMinor, note }] of Object.entries(row.items)) {
         const item = itemOf.get(itemId);
         if (amountMinor > 0 && pay.paidApart?.has(itemId)) throw new Error(`${item?.name} is on another payslip of ${employee.name} for ${periodLabel(data.period)} already. Change it there.`);
@@ -295,7 +302,7 @@ export function saveEntries(businessId: string, userId: string, input: PayrollEn
       if (row.unpaidDaysMicros !== undefined && row.unpaidDaysMicros !== null) {
         if (!leaveItem) throw new Error("The payslip item for unpaid leave is missing. Add one under Payslip items.");
         drop.item.run(data.period, employee.id, leaveItem.id);
-        if (row.unpaidDaysMicros !== recordedDays(pay.leave, employee, data.period)) keep(employee.id, { itemId: leaveItem.id, days: row.unpaidDaysMicros });
+        if (row.unpaidDaysMicros !== recordedDays(pay.leaveMicros, employee, data.period)) keep(employee.id, { itemId: leaveItem.id, days: row.unpaidDaysMicros });
       }
       // What each advance would take without anything typed for it depends on the pay as it now stands.
       const entries = readEntries(sqlite, data.period, employee.id).get(employee.id);
@@ -323,9 +330,8 @@ export type MonthResult = { made: number; posted: number; payslipIds: string[] }
 
 /** Makes the payslips of the given employees as the month shows them, and posts them, all or none. */
 export function savePayrollMonth(businessId: string, userId: string, input: PayrollMonthInput): MonthResult {
-  assertMutationPermission(businessId, userId, "payroll", "create");
   const data = payrollMonthInputSchema.parse(input);
-  if (data.post) assertMutationPermission(businessId, userId, "payroll", "post");
+  assertMutationPermission(businessId, userId, "payroll", data.post ? "post" : "create");
   const { sqlite } = getBusinessDb(businessId, userId);
   const result: MonthResult = { made: 0, posted: 0, payslipIds: [] };
   sqlite.transaction(() => {
@@ -375,7 +381,8 @@ export type GratuityToSetAside = {
 
 /** What setting gratuity aside with the posting of a month would book, days of unpaid leave on its payslips included. */
 export function previewMonthGratuity(businessId: string, userId: string, period: string): GratuityToSetAside {
-  const days = new Map(getPayrollMonth(businessId, userId, period).rows.filter((row) => row.toPayMinor === 0 && (row.status === "not_made" || row.status === "draft")).map((row) => [row.employeeId, row.unpaidDaysMicros / 1_000_000]));
+  const days = new Map<string, number>();
+  for (const row of getPayrollMonth(businessId, userId, period).rows) if (row.status === "not_made" || row.status === "draft") days.set(row.employeeId, (days.get(row.employeeId) ?? 0) + row.unpaidDaysMicros / 1_000_000);
   const preview = previewGratuityAccrual(businessId, userId, period, days);
   return { amountMinor: preview.totalAmountMinor, isFirst: preview.lines.every((line) => line.openingProvisionMinor === 0), blocked: preview.laterPeriod ? `Gratuity for ${periodLabel(preview.laterPeriod)} is set aside already.` : preview.lockedReason };
 }

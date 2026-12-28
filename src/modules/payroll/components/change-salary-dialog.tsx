@@ -20,7 +20,7 @@ import { previewSalaryDifferenceAction, saveSalaryAction } from "../actions/payr
 import { periodLabel } from "../payroll-periods";
 import { calculateUaeEosb } from "../services/eosb-calculator";
 import type { SalaryItem } from "../services/pay-lines";
-import type { SalaryDifference } from "../services/salary-service";
+import type { SalaryDifference } from "../services/corrections";
 import { amountOf, amountText, readAmount } from "./money-text";
 
 export type SalaryItemOption = { id: string; name: string; type: "earnings" | "deduction"; kind: string | null };

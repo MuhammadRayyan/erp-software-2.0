@@ -129,10 +129,10 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
       input = {
         id: payslipId, employeeId, period, date, payslipNumber: showNumber ? payslipNumber : "", notes: showNotes ? notes : "", leavingDate,
         lines: lines.filter((line) => line.amount.trim() || line.itemId || line.description.trim()).map((line) => ({
-          itemId: line.itemId || null, type: line.type, accountId: line.accountId, advanceId: line.advanceId,
+          itemId: line.itemId || null, type: line.type, accountId: line.accountId, advanceId: line.advanceId, correctsPeriod: line.correctsPeriod,
           description: line.description.trim() || items.find((item) => item.id === line.itemId)?.name || "",
           amountMinor: readAmount(line.amount, minorUnit, line.description || "Amount"),
-          quantityMicros: kindOf(line.itemId) === "unpaid_leave" && Number(line.days) > 0 ? Math.round(Number(line.days) * 1_000_000) : null,
+          quantityMicros: (line.correctsPeriod || kindOf(line.itemId) === "unpaid_leave") && Number(line.days) > 0 ? Math.round(Number(line.days) * 1_000_000) : null,
         })),
       };
     } catch (problem) {
@@ -196,7 +196,7 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
                           }}
                           options={[...choices.map((item) => ({ value: item.id, label: item.name })), { value: OTHER, label: "Other" }]}
                         />
-                        {kindOf(line.itemId) === "unpaid_leave" && (
+                        {kindOf(line.itemId) === "unpaid_leave" && !line.correctsPeriod && (
                           <label className="flex items-center gap-2 text-xs text-muted-foreground">
                             <Input aria-label="Days of unpaid leave" inputMode="decimal" className="tabular h-8 w-16 text-right" value={line.days} onChange={(event) => typeDays(line, event.target.value)} /> days
                           </label>

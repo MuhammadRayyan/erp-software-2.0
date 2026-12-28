@@ -11,7 +11,7 @@ import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { periodLabel } from "../payroll-periods";
 import { calculateUaeEosb } from "./eosb-calculator";
 import { basicOf } from "./pay-lines";
-import { readSalaries, salaryFor } from "./salary-service";
+import { readSalaries, salaryFor } from "./salary-records";
 
 /**
  * Monthly end-of-service gratuity (EOSB) accrual.
@@ -187,25 +187,26 @@ export type GratuityPaid = { amount: number; settled: boolean };
 
 /**
  * Gratuity paid on posted payslips up to a date, since the employee joined (a
- * re-hired one starts again), and whether it settled their leaving: paid in the
- * month they left or later.
+ * re-hired one starts again), and whether it settled their leaving, for
+ * whatever was agreed: paid on or after the last working day, not on account
+ * before it. `leaving`: another last working day than the one on the employee.
  */
-export function gratuityPaidByEmployee(sqlite: Database.Database, throughDate: string) {
+export function gratuityPaidByEmployee(sqlite: Database.Database, throughDate: string, leaving: string | null = null) {
   const items = (sqlite.prepare("SELECT id, name, kind FROM payslip_items").all() as { id: string; name: string; kind: string | null }[]).filter(paysGratuity).map((item) => item.id);
   if (!items.length) return new Map<string, GratuityPaid>();
   const rows = sqlite.prepare(`
-    SELECT p.employee_id AS id, SUM(l.amount_minor) AS amount, MAX(e.leaving_date IS NOT NULL AND p.period >= substr(e.leaving_date, 1, 7)) AS settled FROM payslip_lines l
-    INNER JOIN payslips p ON p.id = l.payslip_id AND p.document_status = 'posted' AND p.date <= ?
+    SELECT p.employee_id AS id, SUM(l.amount_minor) AS amount, MAX(COALESCE(p.last_day, p.date) >= COALESCE(@leaving, e.leaving_date)) AS settled FROM payslip_lines l
+    INNER JOIN payslips p ON p.id = l.payslip_id AND p.document_status = 'posted' AND p.date <= @through
     INNER JOIN employees e ON e.id = p.employee_id AND p.date >= COALESCE(e.joining_date, '')
-    WHERE l.type = 'earnings' AND l.item_id IN (${items.map(() => "?").join(", ")}) GROUP BY p.employee_id
-  `).all(throughDate, ...items) as { id: string; amount: number; settled: number }[];
+    WHERE l.type = 'earnings' AND l.item_id IN (SELECT value FROM json_each(@items)) GROUP BY p.employee_id
+  `).all({ through: throughDate, leaving, items: JSON.stringify(items) }) as { id: string; amount: number; settled: number }[];
   return new Map(rows.map((row) => [row.id, { amount: row.amount, settled: Boolean(row.settled) }]));
 }
 
-/** Days of unpaid leave on posted payslips since each employee joined: they are not service (Labour Law, Article 51(4)). */
+/** Days of unpaid leave on posted payslips since each employee joined, less days given back: they are not service (Labour Law, Article 51(4)). */
 export function unpaidServiceDays(sqlite: Database.Database, throughPeriod: string) {
   const rows = sqlite.prepare(`
-    SELECT p.employee_id AS id, SUM(l.quantity_micros) AS micros FROM payslip_lines l INNER JOIN payslip_items i ON i.id = l.item_id AND i.kind = 'unpaid_leave'
+    SELECT p.employee_id AS id, SUM(CASE WHEN l.type = 'deduction' THEN l.quantity_micros ELSE -l.quantity_micros END) AS micros FROM payslip_lines l
     INNER JOIN payslips p ON p.id = l.payslip_id AND p.document_status = 'posted' AND p.period <= ? INNER JOIN employees e ON e.id = p.employee_id AND p.date >= COALESCE(e.joining_date, '')
     WHERE l.quantity_micros > 0 GROUP BY p.employee_id
   `).all(throughPeriod) as { id: string; micros: number }[];
@@ -326,7 +327,8 @@ function buildJournalLines(lines: GratuityAccrualLine[], accounts: ReturnType<ty
   for (const line of lines) {
     if (line.amountMinor === 0) continue;
     const amount = Math.abs(line.amountMinor);
-    const who = line.employeeCode ? `${line.employeeName} (${line.employeeCode})` : line.employeeName;
+    // The ledger is read by more people than may see salaries.
+    const who = line.employeeCode ?? "no Employee ID";
     if (line.amountMinor > 0) {
       journal.push({ accountId: accounts.expenseAccountId, description: `Gratuity accrual ${period}: ${who}`, debitMinor: amount, reference: period });
       journal.push({ accountId: accounts.provisionAccountId, description: `EOSB provision ${period}: ${who}`, creditMinor: amount, reference: period });

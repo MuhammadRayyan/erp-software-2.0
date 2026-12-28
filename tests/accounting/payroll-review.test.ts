@@ -99,13 +99,14 @@ test("unpaid leave recorded after the payslip was posted comes off the next one,
   unpaid(ann, "2026-01-30", "2026-02-02");
   assert.deepEqual([row(FEB, ann).unpaidDaysMicros, row(FEB, ann).netMinor], [4 * DAY, 900_000 - 4 * 30_000]);
   const [february] = post(ann, FEB);
-  assert.equal(getPayslipWithLines(b, u, february)!.lines.find((line) => line.itemKind === "unpaid_leave")!.description, "Unpaid Leave / Absence (4 days, 2 of them from before)");
+  assert.deepEqual(getPayslipWithLines(b, u, february)!.lines.filter((line) => line.type === "deduction").map((line) => [line.description, line.correctsPeriod, line.amountMinor]), [["Unpaid Leave / Absence (2 days)", null, 60_000], ["Unpaid leave, January 2026 (2 days)", JAN, 60_000]]);
   assert.equal(row(MAR, ann).unpaidDaysMicros, 0);
-  // Left out of one month, it waits for the next.
+  // Fewer days typed for a month stand; those of January still come off, once.
   voidPayslip(b, u, february);
-  saveEntries(b, u, { period: FEB, rows: [{ employeeId: ann, unpaidDaysMicros: 2 * DAY }] });
+  saveEntries(b, u, { period: FEB, rows: [{ employeeId: ann, unpaidDaysMicros: 0 }] });
+  assert.deepEqual([row(FEB, ann).unpaidDaysMicros, row(FEB, ann).netMinor], [2 * DAY, 900_000 - 60_000]);
   post(ann, FEB);
-  assert.equal(row(MAR, ann).unpaidDaysMicros, 2 * DAY);
+  assert.deepEqual([row(MAR, ann).unpaidDaysMicros, row(MAR, ann).netMinor], [0, 900_000]);
 });
 
 test("one gratuity figure on the employee, in the list and under End of service, and none once it is paid", () => {

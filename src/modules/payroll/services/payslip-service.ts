@@ -16,13 +16,14 @@ import { daysEmployed, daysInPeriod, periodLabel } from "../payroll-periods";
 import { assertAdvanceDeduction, openAdvances } from "./advance-service";
 import { readEmployee, type EmployeeRecord } from "./employee-service";
 import { availableGratuityProvision, isGratuityPayslipItem } from "./gratuity-accrual-service";
-import { unpaidLeaveByEmployee } from "./leave-service";
-import { advanceLines, differenceLine, holdsSalary, itemOfKind, leavePayOf, paidBeyondLine, payLines, recordedDays, salaryLines, salaryPaid, type PayslipDraftLine } from "./pay-lines";
+import { readCorrections } from "./corrections";
+import { recordedUnpaidLeave } from "./leave-service";
+import { advanceLines, basicAccountOf, correctionLines, differenceLine, holdsSalary, itemOfKind, leavePayOf, paidApartBy, payLines, salaryLines, type PayslipDraftLine } from "./pay-lines";
 import { assertPayslipAccounts, payrollPayableAccountId } from "./payroll-accounts";
 import { readEntries } from "./payroll-entries";
 import { payslipPaidSql } from "./payroll-sql";
 import { readPayslipItems } from "./payslip-item-service";
-import { earned, partOfMonth, readSalaries, salaryDifferences, salaryOwedFor } from "./salary-service";
+import { earned } from "./salary-records";
 
 /**
  * Payslips: what an employee earned for a month, less deductions. Posting one:
@@ -55,6 +56,9 @@ export interface PayslipRecord {
   balanceMinor: number;
   /** The monthly salary it was made for; null when it holds no salary. */
   salaryMinor: number | null;
+  /** Days of the month employed, and unpaid leave recorded for it, when it was made (corrections.ts); null on a payslip from before these were kept. */
+  paidDays: number | null;
+  leaveMicros: number | null;
   /** Final payslip: the last working day. */
   lastDay: string | null;
   documentStatus: PayslipStatus;
@@ -79,7 +83,7 @@ export function payStatusOf(status: PayslipStatus, netMinor: number, paidMinor: 
 function readPayslip(sqlite: Sqlite, id: string): PayslipRecord | null {
   const row = sqlite.prepare(`
     SELECT p.id, p.payslip_number AS payslipNumber, p.employee_id AS employeeId, p.date, p.period, p.gross_amount_minor AS grossAmountMinor,
-      p.deductions_minor AS deductionsMinor, p.net_amount_minor AS netAmountMinor, ${payslipPaidSql("p")} AS paidMinor, p.settled_minor AS settledMinor, p.salary_minor AS salaryMinor, p.last_day AS lastDay, p.document_status AS documentStatus,
+      p.deductions_minor AS deductionsMinor, p.net_amount_minor AS netAmountMinor, ${payslipPaidSql("p")} AS paidMinor, p.settled_minor AS settledMinor, p.salary_minor AS salaryMinor, p.paid_days AS paidDays, p.leave_micros AS leaveMicros, p.last_day AS lastDay, p.document_status AS documentStatus,
       p.notes, p.journal_entry_id AS journalEntryId, p.created_at AS createdAt, p.posted_at AS postedAt, p.updated_at AS updatedAt
     FROM payslips p WHERE p.id = ?
   `).get(id) as Omit<PayslipRecord, "balanceMinor" | "payStatus"> | undefined;
@@ -92,7 +96,7 @@ function readPayslip(sqlite: Sqlite, id: string): PayslipRecord | null {
 }
 
 const readLines = (sqlite: Sqlite, payslipId: string) => sqlite.prepare(`
-  SELECT l.id, l.item_id AS itemId, i.kind AS itemKind, l.type, l.description, l.account_id AS accountId, l.amount_minor AS amountMinor, l.quantity_micros AS quantityMicros, l.position, l.advance_id AS advanceId
+  SELECT l.id, l.item_id AS itemId, i.kind AS itemKind, l.type, l.description, l.account_id AS accountId, l.amount_minor AS amountMinor, l.quantity_micros AS quantityMicros, l.position, l.advance_id AS advanceId, l.corrects_period AS correctsPeriod
   FROM payslip_lines l LEFT JOIN payslip_items i ON i.id = l.item_id WHERE l.payslip_id = ? ORDER BY l.position, l.rowid
 `).all(payslipId) as PayslipLineRecord[];
 
@@ -169,34 +173,22 @@ export function getPayslipDefaults(businessId: string, userId: string, employeeI
   const items = readPayslipItems(sqlite);
   const advances = openAdvances(sqlite, { period, employeeId, excludePayslipId }).map((advance) => (final ? { ...advance, proposedMinor: advance.balanceMinor } : advance));
   const paid = final ? { ...employee, leavingDate: final.lastDay } : employee;
-  const existing = sqlite.prepare("SELECT id, payslip_number AS number, document_status AS status, salary_minor AS salaryMinor FROM payslips WHERE employee_id = ? AND period = ? AND document_status <> 'void' AND id <> ? ORDER BY rowid")
-    .all(employeeId, period, excludePayslipId) as { id: string; number: string; status: PayslipStatus; salaryMinor: number | null }[];
+  const existing = sqlite.prepare("SELECT id, payslip_number AS number, document_status AS status FROM payslips WHERE employee_id = ? AND period = ? AND document_status <> 'void' AND id <> ? ORDER BY rowid")
+    .all(employeeId, period, excludePayslipId) as { id: string; number: string; status: PayslipStatus }[];
   const variable = new Set(items.filter((item) => item.isVariable).map((item) => item.id));
   const others = existing.map((payslip) => ({ ...payslip, lines: readLines(sqlite, payslip.id) }));
-  const entries = readEntries(sqlite, period, employeeId).get(employeeId);
-  const leave = unpaidLeaveByEmployee(sqlite, period, { employeeId, lastDay: final?.lastDay }).get(employeeId);
-  // The month's salary may already be on another payslip: then a final one is only the settlement, with what that
-  // payslip paid beyond the last day, or fell short of a raise. A draft is still to be corrected itself.
-  const salaryDone = final ? others.find(({ lines }) => holdsSalary(employee, lines, variable)) : undefined;
-  const posted = others.filter(({ status }) => status === "posted").flatMap(({ lines }) => lines);
-  const taken = posted.reduce((days, line) => days + (line.quantityMicros ?? 0), 0);
-  const stillMinor = !final || salaryDone?.status !== "posted" ? 0 : (() => {
-    const salary = salaryOwedFor(readSalaries(sqlite, employeeId).get(employeeId) ?? [], period, salaryDone.salaryMinor ?? employee.monthlySalaryMinor);
-    const owed = (daysMicros: number) => partOfMonth(salary, paid, period, daysMicros) - salaryPaid(employee, posted);
-    if (leave && entries?.unpaidDaysMicros == null) return owed(recordedDays(leave, paid, period));
-    // Days without dates may all have been after the last day, or none of them: only what is certain either way moves money.
-    const afterMicros = (daysInPeriod(period) - (daysEmployed(period, null, final.lastDay) ?? daysInPeriod(period))) * 1_000_000;
-    const most = owed(Math.max(0, taken - afterMicros));
-    return most < 0 ? most : Math.max(0, owed(taken));
-  })();
-  const difference = salaryDifferences(sqlite, period, { employeeId, exceptPayslipId: excludePayslipId, thisMonthMinor: Math.max(0, stillMinor) }).get(employeeId);
+  const { difference, earlier = [] } = readCorrections(sqlite, period, { employeeId, exceptPayslipId: excludePayslipId, lastDay: final?.lastDay }).get(employeeId) ?? {};
   const month = () => payLines({
-    employee: paid, period, items, entries, difference, leave,
-    paidApart: new Set(others.flatMap(({ lines }) => lines.flatMap((line) => (line.itemId && !line.advanceId ? [line.itemId] : [])))),
+    employee: paid, period, items, entries: readEntries(sqlite, period, employeeId).get(employeeId), difference, earlier, final: Boolean(final),
+    leaveMicros: recordedUnpaidLeave(sqlite, { since: period, until: period, employeeId })(employeeId, period, paid.leavingDate),
+    paidApart: new Set(others.flatMap(({ lines }) => paidApartBy(lines))),
   });
-  const salary = !salaryDone ? month() : salaryDone.status === "posted" ? [...differenceLine(items, difference), ...paidBeyondLine(paid, final!.lastDay, -stillMinor, items)] : [];
+  // The month's salary may already be on another payslip: then a final one is only the settlement, with what that
+  // payslip paid beyond the last day, or fell short of. A draft is still to be corrected itself.
+  const salaryDone = final ? others.find(({ lines }) => holdsSalary(employee, lines, variable)) : undefined;
+  const salary = !salaryDone ? month() : salaryDone.status === "posted" ? [...differenceLine(items, difference), ...correctionLines(items, earlier, basicAccountOf(employee))] : [];
   const pay = [...salary, ...(final?.lines ?? [])].sort((a, b) => Number(a.type === "deduction") - Number(b.type === "deduction"));
-  const lines = [...pay, ...advanceLines(advances, pay, itemOfKind(items, "advance")?.id ?? null, final ? { all: true } : { typed: entries?.advances })];
+  const lines = [...pay, ...advanceLines(advances, pay, itemOfKind(items, "advance")?.id ?? null, final ? { all: true } : { typed: readEntries(sqlite, period, employeeId).get(employeeId)?.advances })];
   // Switched off, but still part of this employee's pay.
   const inactiveItems = items.filter((entry) => !entry.isActive && lines.some((line) => line.itemId === entry.id)).map(({ id, name, type, accountId, kind }) => ({ id, name, type, accountId, kind }));
   return { lines, inactiveItems, advances, existing, payMethod: employee.payMethod, leave: leavePayOf(paid, period), leavingDate: final?.lastDay ?? null };
@@ -212,12 +204,17 @@ function logPayslip(businessId: string, userId: string, sqlite: Sqlite, action: 
   });
 }
 
-/** The payslip's journal lines. Gratuity is drawn from the provision the monthly accruals built; only the excess is an expense. */
+/**
+ * The payslip's journal lines. Gratuity is drawn from the provision the monthly
+ * accruals built; only the excess is an expense. The ledger says who by the
+ * Employee ID: more people read it than may see salaries.
+ */
 function payslipJournal(sqlite: Sqlite, payslip: PayslipRecord): JournalLineInput[] {
-  const employee = (sqlite.prepare("SELECT name FROM employees WHERE id = ?").get(payslip.employeeId) as { name: string } | undefined)?.name ?? "Employee";
-  let provision = availableGratuityProvision(sqlite, payslip.employeeId, payslip.id);
+  const employee = employeeCode(sqlite, payslip);
+  const lines = readLines(sqlite, payslip.id);
+  let provision = lines.some((line) => line.type === "earnings" && isGratuityPayslipItem(sqlite, line.itemId)) ? availableGratuityProvision(sqlite, payslip.employeeId, payslip.id) : { provisionAccountId: null, availableMinor: 0 };
   const journal: JournalLineInput[] = [];
-  for (const line of readLines(sqlite, payslip.id)) {
+  for (const line of lines) {
     if (line.amountMinor <= 0) continue;
     if (line.type === "deduction") {
       journal.push({ accountId: line.accountId, description: `[Deduction] ${line.description} (${employee})`, creditMinor: line.amountMinor });
@@ -239,18 +236,40 @@ function payslipJournal(sqlite: Sqlite, payslip: PayslipRecord): JournalLineInpu
   return journal;
 }
 
+const employeeCode = (sqlite: Sqlite, payslip: Pick<PayslipRecord, "employeeId" | "payslipNumber">) =>
+  (sqlite.prepare("SELECT code FROM employees WHERE id = ?").pluck().get(payslip.employeeId) as string | null | undefined) || payslip.payslipNumber;
+
+type MadeFrom = Pick<PayslipRecord, "salaryMinor" | "paidDays" | "leaveMicros">;
 /**
- * The monthly salary a payslip is made for, null when it holds none. One
- * corrected later keeps the salary of its time, unless it now pays the present
- * one: then nothing is left to make up for a raise.
+ * What a payslip's salary is made from, kept on it so that a later change can
+ * be worked out against it: the monthly salary (null when it holds none), the
+ * days of the month employed, and the unpaid leave recorded. A correction by
+ * hand keeps what it was made from.
  */
-function salaryMadeFor(sqlite: Sqlite, employeeId: string, period: string, lines: readonly { type: string; itemId?: string | null; amountMinor: number }[], before: number | null) {
-  const employee = readEmployee(sqlite, employeeId, period);
+function madeFrom(sqlite: Sqlite, payslip: { employeeId: string; period: string; lastDay: string | null }, lines: readonly { type: string; itemId?: string | null }[], before: PayslipRecord | null): MadeFrom {
+  const employee = readEmployee(sqlite, payslip.employeeId, payslip.period)!;
   const items = new Map(readPayslipItems(sqlite).map((item) => [item.id, item]));
   const variable = new Set([...items.values()].filter((item) => item.isVariable).map((item) => item.id));
-  if (!employee || !holdsSalary(employee, lines.map(({ type, itemId = null }) => ({ type, itemId, itemKind: items.get(itemId ?? "")?.kind ?? null })), variable)) return null;
-  const paysAll = salaryLines(employee, period).filter((line) => line.type === "earnings").every((line) => lines.some((entry) => entry.itemId === line.itemId && entry.amountMinor >= line.amountMinor));
-  return before && !paysAll ? before : earned(employee.payItems) || null;
+  const hasSalary = holdsSalary(employee, lines.map(({ type, itemId = null }) => ({ type, itemId, itemKind: items.get(itemId ?? "")?.kind ?? null })), variable);
+  const kept = before && before.period === payslip.period && before.employeeId === payslip.employeeId && before.lastDay === payslip.lastDay ? before : null;
+  const lastDay = payslip.lastDay ?? employee.leavingDate;
+  return {
+    salaryMinor: hasSalary ? kept?.salaryMinor ?? (earned(employee.payItems) || null) : null,
+    paidDays: kept ? kept.paidDays : daysEmployed(payslip.period, employee.joiningDate, lastDay) ?? daysInPeriod(payslip.period),
+    leaveMicros: kept ? kept.leaveMicros : recordedUnpaidLeave(sqlite, { since: payslip.period, until: payslip.period, employeeId: payslip.employeeId })(payslip.employeeId, payslip.period, lastDay),
+  };
+}
+
+/** A final payslip of the month says they left earlier than this one, a draft made before, pays for. */
+function assertPaidToLastDay(sqlite: Sqlite, payslip: PayslipRecord, lines: readonly PayslipLineRecord[]) {
+  if (!payslip.salaryMinor || payslip.lastDay || payslip.postedAt) return;
+  const final = sqlite.prepare("SELECT id, payslip_number AS number, last_day AS lastDay FROM payslips WHERE employee_id = ? AND period = ? AND id <> ? AND document_status <> 'void' AND last_day IS NOT NULL ORDER BY rowid DESC LIMIT 1")
+    .get(payslip.employeeId, payslip.period, payslip.id) as { id: string; number: string; lastDay: string } | undefined;
+  if (!final || readLines(sqlite, final.id).some((line) => line.correctsPeriod === payslip.period)) return;
+  const employee = readEmployee(sqlite, payslip.employeeId, payslip.period)!;
+  const due = salaryLines({ ...employee, leavingDate: final.lastDay }, payslip.period).filter((line) => line.type === "earnings");
+  if (due.every((line) => addMinor(lines.filter((entry) => entry.itemId === line.itemId).map((entry) => entry.amountMinor)) <= line.amountMinor)) return;
+  throw new Error(`${payslip.payslipNumber} pays more than the days up to ${formatDate(final.lastDay)}, the last working day on ${final.number}. Delete this draft, so that the month is worked out again, or correct it.`);
 }
 
 /** What must hold when a payslip reaches the ledger, also when it was drafted a while ago. */
@@ -267,12 +286,13 @@ function assertPostable(sqlite: Sqlite, payslip: PayslipRecord, lines: readonly 
 
 function postPayslip(businessId: string, userId: string, sqlite: Sqlite, payslipId: string) {
   const payslip = readPayslip(sqlite, payslipId)!;
+  const lines = readLines(sqlite, payslipId);
   assertDateNotLocked(sqlite, payslip.date, "Payslip");
-  assertPostable(sqlite, payslip, readLines(sqlite, payslipId));
-  const employee = (sqlite.prepare("SELECT name FROM employees WHERE id = ?").get(payslip.employeeId) as { name: string } | undefined)?.name ?? "Employee";
+  assertPostable(sqlite, payslip, lines);
+  assertPaidToLastDay(sqlite, payslip, lines);
   const journal = postTransaction(sqlite, {
     sourceType: "payslip", sourceId: payslipId, date: payslip.date,
-    description: `Payroll: ${payslip.payslipNumber} - ${employee}, ${periodLabel(payslip.period)}`, lines: payslipJournal(sqlite, payslip),
+    description: `Payroll: ${payslip.payslipNumber} - ${employeeCode(sqlite, payslip)}, ${periodLabel(payslip.period)}`, lines: payslipJournal(sqlite, payslip),
   });
   const now = new Date().toISOString();
   sqlite.prepare("UPDATE payslips SET document_status = 'posted', posted_at = COALESCE(posted_at, ?), journal_entry_id = ?, updated_at = ? WHERE id = ?").run(now, journal.id, now, payslipId);
@@ -331,19 +351,19 @@ export function savePayslip(businessId: string, userId: string, input: PayslipIn
     const before = posted ? JSON.stringify([current.payslipNumber, current.date, current.period, payslipJournal(sqlite, current)]) : null;
     const number = data.payslipNumber ?? current?.payslipNumber ?? allocateNumber(sqlite, "payslip");
     const lastDay = data.leavingDate ?? current?.lastDay ?? null;
-    const madeFor = salaryMadeFor(sqlite, data.employeeId, data.period, lines, current?.period === data.period && current.employeeId === data.employeeId ? current.salaryMinor : null);
-    const values = [number, data.employeeId, data.date, data.period, grossMinor, deductionsMinor, netMinor, data.notes, madeFor, lastDay, now];
+    const made = madeFrom(sqlite, { employeeId: data.employeeId, period: data.period, lastDay }, lines, current);
+    const values = [number, data.employeeId, data.date, data.period, grossMinor, deductionsMinor, netMinor, data.notes, made.salaryMinor, made.paidDays, made.leaveMicros, lastDay, now];
     if (current) {
-      sqlite.prepare("UPDATE payslips SET payslip_number = ?, employee_id = ?, date = ?, period = ?, gross_amount_minor = ?, deductions_minor = ?, net_amount_minor = ?, notes = ?, salary_minor = ?, last_day = ?, updated_at = ? WHERE id = ?").run(...values, id);
+      sqlite.prepare("UPDATE payslips SET payslip_number = ?, employee_id = ?, date = ?, period = ?, gross_amount_minor = ?, deductions_minor = ?, net_amount_minor = ?, notes = ?, salary_minor = ?, paid_days = ?, leave_micros = ?, last_day = ?, updated_at = ? WHERE id = ?").run(...values, id);
       sqlite.prepare("DELETE FROM payslip_lines WHERE payslip_id = ?").run(id);
     } else {
       assertDocumentCapacity(businessId, sqlite, "payslips");
-      sqlite.prepare(`INSERT INTO payslips (payslip_number, employee_id, date, period, gross_amount_minor, deductions_minor, net_amount_minor, notes, salary_minor, last_day, updated_at, id, document_status, created_by, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?)`).run(...values, id, userId, now);
+      sqlite.prepare(`INSERT INTO payslips (payslip_number, employee_id, date, period, gross_amount_minor, deductions_minor, net_amount_minor, notes, salary_minor, paid_days, leave_micros, last_day, updated_at, id, document_status, created_by, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?)`).run(...values, id, userId, now);
       recordDocumentTemplateInTransaction(sqlite, "payslip", id);
     }
-    const insert = sqlite.prepare("INSERT INTO payslip_lines (id, payslip_id, item_id, type, description, account_id, amount_minor, quantity_micros, position, advance_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-    lines.forEach((line, index) => insert.run(randomUUID(), id, line.itemId || null, line.type, line.description, line.accountId, line.amountMinor, line.quantityMicros || null, index + 1, line.advanceId || null));
+    const insert = sqlite.prepare("INSERT INTO payslip_lines (id, payslip_id, item_id, type, description, account_id, amount_minor, quantity_micros, position, advance_id, corrects_period) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+    lines.forEach((line, index) => insert.run(randomUUID(), id, line.itemId || null, line.type, line.description, line.accountId, line.amountMinor, line.quantityMicros || null, index + 1, line.advanceId || null, line.correctsPeriod || null));
 
     let note = "";
     if (posted) {

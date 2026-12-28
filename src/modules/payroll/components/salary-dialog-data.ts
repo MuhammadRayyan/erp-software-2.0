@@ -5,7 +5,8 @@ import { getBusinessTodayIso } from "@/core/format";
 import { getBaseCurrency } from "@/modules/currency/currency";
 import type { EmployeeRecord } from "../services/employee-service";
 import { listPayslipItems } from "../services/payslip-item-service";
-import { nextOpenPeriod, readSalaries } from "../services/salary-service";
+import { readSalaries } from "../services/salary-records";
+import { nextOpenPeriod } from "../services/salary-service";
 
 /** The payslip items a monthly salary can be made of: gratuity, leave salary and advances never are. */
 export function salaryItemOptions(businessId: string, userId: string, used: ReadonlySet<string> = new Set()) {

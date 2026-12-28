@@ -134,6 +134,8 @@ export const payslipInputSchema = z.object({
     /** Days, on an unpaid leave line. */
     quantityMicros: z.number().int().min(0).max(31_000_000, "A month has at most 31 days").nullish(),
     advanceId: z.string().nullish(),
+    /** The posted month the line corrects. */
+    correctsPeriod: period.nullish(),
   })).max(100).refine((lines) => lines.some((line) => line.type === "earnings"), "Payslip must contain at least one earnings line."),
   /** On a final payslip: the last working day, kept on the employee as well. */
   leavingDate: optionalDate,

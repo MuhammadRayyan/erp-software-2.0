@@ -29,7 +29,7 @@ type Typed = { amount: string; note: string };
  * One person's pay for a month: the salary as it is, and boxes for what is
  * different this month. Nothing is made yet, so it can be changed until the
  * payslip is posted. The arrows go through everyone in the list, saving on
- * the way.
+ * the way; the list takes the focus back when it closes.
  */
 export function MonthPaySheet({ businessId, employeeId, period, currency, minorUnit, order, onOpen, onClose }: {
   businessId: string;
@@ -182,7 +182,7 @@ export function MonthPaySheet({ businessId, employeeId, period, currency, minorU
   return (
     <>
     <SheetRoot open onOpenChange={(open) => !open && close()}>
-      <SheetContent aria-describedby={undefined} onOpenAutoFocus={(event) => event.preventDefault()}>
+      <SheetContent aria-describedby={undefined} onOpenAutoFocus={(event) => event.preventDefault()} onCloseAutoFocus={(event) => event.preventDefault()}>
         <form ref={body} className="flex min-h-0 flex-1 flex-col" noValidate onSubmit={async (event) => { event.preventDefault(); if (editable && dirty && await save()) onClose(); }}>
         <SheetHeader>
           <SheetTitle><Link href={`${base}/employees/${employeeId}`} className="hover:text-primary hover:underline">{pay?.row.name ?? "Pay"}</Link></SheetTitle>

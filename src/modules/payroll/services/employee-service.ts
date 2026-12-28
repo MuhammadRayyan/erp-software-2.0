@@ -14,7 +14,8 @@ import { gratuityOwed, gratuityPaidByEmployee, unpaidServiceDays } from "./gratu
 import { leaveBalances } from "./leave-service";
 import type { SalaryItem } from "./pay-lines";
 import { EMPLOYEE_MONEY_CTE } from "./payroll-sql";
-import { readSalaries, salaryFor, thisPeriod, writeSalary, type Salary } from "./salary-service";
+import { readSalaries, salaryFor, thisPeriod, type Salary } from "./salary-records";
+import { writeSalary } from "./salary-service";
 
 type Sqlite = ReturnType<typeof getBusinessDb>["sqlite"];
 
@@ -75,10 +76,13 @@ function withPay(row: EmployeeRow, salaries: readonly Salary[] = [], period: str
   };
 }
 
-/** An employee with the salary of a month, this one unless said otherwise. */
-export function readEmployee(sqlite: Sqlite, employeeId: string, period = thisPeriod()): EmployeeRecord | null {
+/** The month whose salary counts today: this one, or for someone who left the last one they worked. */
+const lastPeriod = (row: Pick<EmployeeRow, "leavingDate">) => { const now = thisPeriod(); return row.leavingDate && row.leavingDate < now ? row.leavingDate.slice(0, 7) : now; };
+
+/** An employee with the salary of a month, today's unless said otherwise. */
+export function readEmployee(sqlite: Sqlite, employeeId: string, period?: string): EmployeeRecord | null {
   const row = sqlite.prepare(`SELECT ${EMPLOYEE_COLUMNS} FROM employees e LEFT JOIN departments d ON d.id = e.department_id WHERE e.id = ?`).get(employeeId) as EmployeeRow | undefined;
-  return row ? withPay(row, readSalaries(sqlite, employeeId).get(employeeId), period) : null;
+  return row ? withPay(row, readSalaries(sqlite, employeeId).get(employeeId), period ?? lastPeriod(row)) : null;
 }
 
 export function getEmployee(businessId: string, userId: string, employeeId: string) {
@@ -89,11 +93,10 @@ export function getEmployee(businessId: string, userId: string, employeeId: stri
 /** Every employee with the salary of a month, by name. For the month's payslips and calculations, not for lists on a page. */
 export function readEmployees(sqlite: Sqlite, options: { activeOnly?: boolean; period?: string } = {}): EmployeeRecord[] {
   const salaries = readSalaries(sqlite);
-  const period = options.period ?? thisPeriod();
   return (sqlite.prepare(`
     SELECT ${EMPLOYEE_COLUMNS} FROM employees e LEFT JOIN departments d ON d.id = e.department_id
     ${options.activeOnly ? "WHERE e.is_active = 1" : ""} ORDER BY e.name COLLATE NOCASE, e.id
-  `).all() as EmployeeRow[]).map((row) => withPay(row, salaries.get(row.id), period));
+  `).all() as EmployeeRow[]).map((row) => withPay(row, salaries.get(row.id), options.period ?? lastPeriod(row)));
 }
 
 export type EmployeeOption = { id: string; name: string; code: string | null; designation: string | null; isActive: boolean };

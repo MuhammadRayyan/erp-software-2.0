@@ -2,7 +2,7 @@ import { formatDate } from "@/core/format";
 import { addMinor, roundMinorRatio } from "@/modules/accounting/calculations/money";
 import type { PayslipItemKind } from "../payroll-input";
 import { MAX_DEDUCTION_SHARE, unpaidLeaveMinor, wageOf, type LeavePay } from "../payroll-rules";
-import { daysEmployed, daysInPeriod } from "../payroll-periods";
+import { daysEmployed, daysInPeriod, periodLabel } from "../payroll-periods";
 import type { OpenAdvance } from "./advance-service";
 import type { PayslipItemRecord } from "./payslip-item-service";
 
@@ -23,6 +23,8 @@ export type PayslipDraftLine = {
   /** Days, on an unpaid leave line. */
   quantityMicros: number | null;
   advanceId: string | null;
+  /** The posted month this line corrects (corrections.ts); null for the payslip's own month. */
+  correctsPeriod?: string | null;
 };
 
 /** One thing an employee is paid, or has deducted, every month. */
@@ -79,6 +81,9 @@ export function holdsSalary(employee: Pick<PaidEmployee, "payItems">, lines: rea
   return earned.every((line) => !line.itemId) || earned.some((line) => line.itemKind === "basic" || (line.itemId !== null && normal.has(line.itemId)));
 }
 
+/** Items a further payslip of the month pays, so that they are not paid twice; a line that corrects another month says nothing about this one. */
+export const paidApartBy = (lines: readonly PayslipDraftLine[]) => lines.flatMap((line) => (line.itemId && !line.advanceId && !line.correctsPeriod ? [line.itemId] : []));
+
 export const netOf = (lines: readonly { type: string; amountMinor: number }[]) =>
   addMinor(lines.map((line) => (line.type === "earnings" ? line.amountMinor : -line.amountMinor)));
 
@@ -114,12 +119,25 @@ export type MonthPay = {
   period: string;
   items: readonly PayslipItemRecord[];
   entries?: MonthEntries;
-  /** Unpaid leave recorded for the month, and the days of posted months recorded too late for their payslip. */
-  leave?: { micros: number; lateMicros: number };
+  /** Unpaid leave recorded for the month. */
+  leaveMicros?: number;
   /** Items another payslip of the month pays already (a bonus paid apart). */
   paidApart?: ReadonlySet<string>;
-  /** What months already posted fell short by after a raise (salary-service.ts). */
+  /** What months already posted fell short by after a raise, and what else changed about them (corrections.ts). */
   difference?: { amountMinor: number; label: string };
+  earlier?: readonly MonthCorrection[];
+  /** A final payslip: there is no later one that could take back the rest. */
+  final?: boolean;
+};
+
+/** What a posted month is still owed (or, below zero, was paid too much) after its leave or its first or last day changed. */
+export type MonthCorrection = {
+  period: string;
+  amountMinor: number;
+  reason: "leave" | "days" | "after_last_day" | "other";
+  /** Days of leave, or of employment, it stands for. */
+  micros: number | null;
+  lastDay: string | null;
 };
 
 export const itemOfKind = (items: readonly PayslipItemRecord[], kind: PayslipItemKind) => items.find((item) => item.kind === kind && item.isActive) ?? items.find((item) => item.kind === kind);
@@ -130,12 +148,45 @@ export function differenceLine(items: readonly PayslipItemRecord[], difference: 
   return item && difference?.amountMinor ? [{ itemId: item.id, itemKind: item.kind, type: "earnings", description: `${item.name}: ${difference.label}`, accountId: item.accountId, amountMinor: difference.amountMinor, quantityMicros: null, advanceId: null }] : [];
 }
 
-/** Unpaid days a payslip takes off by itself: at most the days of the month worked, the rest waits for the next one. */
-export const recordedDays = (leave: MonthPay["leave"], employee: Pick<PaidEmployee, "joiningDate" | "leavingDate">, period: string) =>
-  Math.min((leave?.micros ?? 0) + (leave?.lateMicros ?? 0), (daysEmployed(period, employee.joiningDate, employee.leavingDate) ?? daysInPeriod(period)) * 1_000_000);
+/** Unpaid days a payslip takes off by itself: those recorded, at most the days of the month worked. */
+export const recordedDays = (leaveMicros: number | undefined, employee: Pick<PaidEmployee, "joiningDate" | "leavingDate">, period: string) =>
+  Math.min(leaveMicros ?? 0, (daysEmployed(period, employee.joiningDate, employee.leavingDate) ?? daysInPeriod(period)) * 1_000_000);
 
-/** The month's pay without advances: salary, what was typed, a difference still owed, and days of unpaid leave. */
-export function payLines({ employee, period, items, entries, leave, paidApart, difference }: MonthPay): PayslipDraftLine[] {
+/** A correction in the words of the payslip. */
+export function correctionText({ period, amountMinor, reason, micros, lastDay }: MonthCorrection) {
+  const month = periodLabel(period);
+  const back = amountMinor > 0;
+  if (reason === "leave") return back ? `Unpaid leave given back, ${month} (${daysText(micros!)})` : `Unpaid leave, ${month} (${daysText(micros!)})`;
+  if (reason === "days") return back ? `Salary for ${daysText(micros!)} more, ${month}` : `Salary paid for ${daysText(micros!)} too many, ${month}`;
+  if (reason === "after_last_day") return `Salary already paid for the days after ${formatDate(lastDay!)}`;
+  return `Correction for ${month}`;
+}
+
+/**
+ * Corrections as lines, each with its month. What was paid too much comes off
+ * as unpaid leave, only as far as this pay reaches (`upToMinor`): the rest
+ * waits for the next payslip.
+ */
+export function correctionLines(items: readonly PayslipItemRecord[], corrections: readonly MonthCorrection[], basicAccountId: string | undefined, upToMinor = Number.MAX_SAFE_INTEGER): PayslipDraftLine[] {
+  let left = upToMinor + addMinor(corrections.filter((entry) => entry.amountMinor > 0).map((entry) => entry.amountMinor));
+  return corrections.flatMap((entry): PayslipDraftLine[] => {
+    const back = entry.amountMinor > 0;
+    const item = itemOfKind(items, back ? "salary_difference" : "unpaid_leave");
+    const accountId = item?.accountId ?? basicAccountId;
+    const owed = Math.abs(entry.amountMinor);
+    const amountMinor = back ? owed : Math.min(owed, Math.max(0, left));
+    if (!back) left -= amountMinor;
+    if (!amountMinor || !accountId) return [];
+    const micros = entry.reason === "leave" ? Math.round((entry.micros! * amountMinor) / owed) : null;
+    return [{
+      itemId: item?.id ?? null, itemKind: item?.kind ?? null, type: back ? "earnings" : "deduction", description: amountMinor === owed ? correctionText(entry) : `Part of: ${correctionText(entry)}`,
+      accountId, amountMinor, quantityMicros: micros, advanceId: null, correctsPeriod: entry.period,
+    }];
+  });
+}
+
+/** The month's pay without advances: salary, what was typed, days of unpaid leave, and what earlier months are still owed or owe. */
+export function payLines({ employee, period, items, entries, leaveMicros, paidApart, difference, earlier = [], final }: MonthPay): PayslipDraftLine[] {
   const itemOf = new Map(items.map((item) => [item.id, item]));
   const leaveItem = itemOfKind(items, "unpaid_leave");
   const typed = [...entries?.items ?? []].filter(([itemId]) => itemId !== leaveItem?.id && itemOf.has(itemId) && !paidApart?.has(itemId));
@@ -148,40 +199,20 @@ export function payLines({ employee, period, items, entries, leave, paidApart, d
     }),
   ];
   lines.push(...differenceLine(items, difference).filter((line) => !replaced.has(line.itemId!) && !paidApart?.has(line.itemId!)));
-  const daysMicros = entries?.unpaidDaysMicros ?? recordedDays(leave, employee, period);
+  const daysMicros = entries?.unpaidDaysMicros ?? recordedDays(leaveMicros, employee, period);
   if (leaveItem && daysMicros > 0 && !paidApart?.has(leaveItem.id)) {
     // Never more than the month pays in salary, also when a part of it was left out.
     const salaryMinor = addMinor(lines.filter((line) => line.type === "earnings" && employee.payItems.some((item) => item.itemId === line.itemId)).map((line) => line.amountMinor));
     const amountMinor = Math.min(salaryMinor, unpaidLeaveMinor(leavePayOf(employee, period), daysMicros / 1_000_000));
-    const late = entries?.unpaidDaysMicros == null && leave?.lateMicros ? Math.min(leave.lateMicros, daysMicros) : 0;
-    if (amountMinor > 0) lines.push({ itemId: leaveItem.id, itemKind: leaveItem.kind, type: leaveItem.type, description: `${leaveItem.name} (${daysText(daysMicros)}${late ? `, ${late / 1_000_000} of them from before` : ""})`, accountId: leaveItem.accountId, amountMinor, quantityMicros: daysMicros, advanceId: null });
+    if (amountMinor > 0) lines.push({ itemId: leaveItem.id, itemKind: leaveItem.kind, type: leaveItem.type, description: `${leaveItem.name} (${daysText(daysMicros)})`, accountId: leaveItem.accountId, amountMinor, quantityMicros: daysMicros, advanceId: null });
   }
+  lines.push(...correctionLines(items, earlier, basicAccountOf(employee), final ? undefined : netOf(lines)));
   return earningsFirst(lines);
 }
+export const basicAccountOf = (employee: Pick<PaidEmployee, "payItems">) => employee.payItems.find((item) => item.kind === "basic")?.accountId;
 
 /** The whole payslip of a month, advances included. */
 export function monthLines(pay: MonthPay, advances: readonly OpenAdvance[]): PayslipDraftLine[] {
   const lines = payLines(pay);
   return [...lines, ...advanceLines(advances, lines, itemOfKind(pay.items, "advance")?.id ?? null, { typed: pay.entries?.advances })];
-}
-
-/**
- * The salary of the month was posted before it was known that the employee
- * leaves in it: what it paid beyond the last day comes back, as a line of
- * unpaid leave, so that a second final payslip sees it and does not take it
- * again.
- */
-export function paidBeyondLine(employee: PaidEmployee, lastDay: string, amountMinor: number, items: readonly PayslipItemRecord[]): PayslipDraftLine[] {
-  const leaveItem = items.find((item) => item.kind === "unpaid_leave" && item.isActive);
-  const accountId = leaveItem?.accountId ?? employee.payItems.find((item) => item.kind === "basic")?.accountId;
-  if (amountMinor <= 0 || !accountId) return [];
-  return [{ itemId: leaveItem?.id ?? null, itemKind: leaveItem?.kind ?? null, type: "deduction", description: `Salary already paid for the days after ${formatDate(lastDay)}`, accountId, amountMinor, quantityMicros: null, advanceId: null }];
-}
-
-/** What payslips of a month paid in salary, less the days of unpaid leave taken off. A line without an item counts: it was written by hand or imported. */
-export function salaryPaid(employee: Pick<PaidEmployee, "payItems">, lines: readonly PayslipDraftLine[]) {
-  const normal = new Set(employee.payItems.map((item) => item.itemId));
-  return addMinor(lines.map((line) => (line.type === "earnings"
-    ? line.itemKind === "basic" || !line.itemId || normal.has(line.itemId) ? line.amountMinor : 0
-    : line.itemKind === "unpaid_leave" ? -line.amountMinor : 0)));
 }

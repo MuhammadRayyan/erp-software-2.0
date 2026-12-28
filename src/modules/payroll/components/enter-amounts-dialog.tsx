@@ -53,7 +53,10 @@ export function EnterAmountsDialog({ businessId, period, items, rows, currency, 
 
   const focus = (from: HTMLElement, step: number) => {
     const boxes = [...from.closest("table")!.querySelectorAll<HTMLInputElement>("input")];
-    boxes[boxes.indexOf(from as HTMLInputElement) + step]?.select();
+    const box = boxes[boxes.indexOf(from as HTMLInputElement) + step];
+    // Selecting alone does not bring a box further down into view.
+    box?.focus();
+    box?.select();
   };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     const step = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" || event.key === "Enter" ? 1 : 0;

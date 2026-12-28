@@ -1461,19 +1461,18 @@ export function importManagerBackupToNewBusiness(
         }
 
         if (postable) {
-          const employeeName = employeeMap.get(targetEmpId)?.name || "Employee";
           const journalLines: JournalLineInput[] = [
-            { accountId: defaultEarningsAccountId, description: `[Earnings] Basic Salary (${employeeName})`, debitMinor: grossMinor },
+            { accountId: defaultEarningsAccountId, description: `[Earnings] Basic Salary (${slip.payslipNumber})`, debitMinor: grossMinor },
           ];
           if (deductionsMinor > 0) {
-            journalLines.push({ accountId: defaultDeductionsAccountId, description: `[Deduction] Payroll Deductions (${employeeName})`, creditMinor: deductionsMinor });
+            journalLines.push({ accountId: defaultDeductionsAccountId, description: `[Deduction] Payroll Deductions (${slip.payslipNumber})`, creditMinor: deductionsMinor });
           }
           if (netMinor > 0) {
-            journalLines.push({ accountId: payrollPayable, description: `Net Salary Payable (${employeeName})`, creditMinor: netMinor });
+            journalLines.push({ accountId: payrollPayable, description: `Net Salary Payable (${slip.payslipNumber})`, creditMinor: netMinor });
           }
           const journal = postTransaction(sqlite, {
             sourceType: "payslip", sourceId: slip.id, date: slip.date,
-            description: `Payroll: ${slip.payslipNumber} - ${employeeName}`,
+            description: `Payroll: ${slip.payslipNumber}`,
             lines: journalLines,
           });
           linkPayslipJournal.run(slip.date, journal.id, slip.id);

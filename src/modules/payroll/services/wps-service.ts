@@ -64,7 +64,7 @@ type SourceLine = {
   payslipId: string; period: string; netMinor: number; settledMinor: number; amountMinor: number;
   employeeId: string; employeeName: string; payMethod: string; molPersonId: string | null; routingCode: string | null; iban: string | null; joiningDate: string | null; leavingDate: string | null;
 };
-type PayLine = { payslipId: string; type: "earnings" | "deduction"; itemKind: string | null; isVariable: number; amountMinor: number; quantityMicros: number | null };
+type PayLine = { payslipId: string; type: "earnings" | "deduction"; itemKind: string | null; isVariable: number; amountMinor: number; quantityMicros: number | null; /** Corrects another month: no days of leave in this one. */ isCorrection: number };
 
 /** The file is in AED with two decimals, whatever the business shows. */
 const aed = (minor: number) => minorToDecimalString(minor, "AED", 2);
@@ -97,7 +97,7 @@ function readPayment(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], payment
   `).all(paymentId) as SourceLine[];
   const payLines = new Map<string, PayLine[]>();
   for (const line of sqlite.prepare(`
-    SELECT l.payslip_id AS payslipId, l.type, i.kind AS itemKind, COALESCE(i.is_variable, 0) AS isVariable, l.amount_minor AS amountMinor, l.quantity_micros AS quantityMicros
+    SELECT l.payslip_id AS payslipId, l.type, i.kind AS itemKind, COALESCE(i.is_variable, 0) AS isVariable, l.amount_minor AS amountMinor, l.quantity_micros AS quantityMicros, l.corrects_period IS NOT NULL AS isCorrection
     FROM payslip_lines l LEFT JOIN payslip_items i ON i.id = l.item_id WHERE l.payslip_id IN (SELECT payslip_id FROM salary_payment_lines WHERE payment_id = ?)
   `).all(paymentId) as PayLine[]) payLines.set(line.payslipId, [...(payLines.get(line.payslipId) ?? []), line]);
   // Every payment of these payslips, in the order they were posted; a draft comes last.
@@ -146,7 +146,7 @@ function split(source: SourceLine, lines: readonly PayLine[], paymentId: string,
     gratuityLeft -= part.amountMinor - share;
   }
   const [before, after] = [upTo(mine.from), upTo(mine.to)];
-  const unpaid = mine.from === 0 ? lines.filter((line) => line.itemKind === "unpaid_leave" && line.amountMinor > 0) : [];
+  const unpaid = mine.from === 0 ? lines.filter((line) => line.itemKind === "unpaid_leave" && !line.isCorrection && line.amountMinor > 0) : [];
   return {
     fixedMinor: after.fixed - before.fixed, overtimeMinor: after.overtime - before.overtime, leaveMinor: after.leave - before.leave, otherMinor: after.other - before.other,
     outsideMinor: source.amountMinor - (mine.to - mine.from),

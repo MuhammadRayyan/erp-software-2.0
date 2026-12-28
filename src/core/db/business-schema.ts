@@ -2987,6 +2987,9 @@ export const payslips = sqliteTable(
     settledMinor: integer("settled_minor").notNull().default(0),
     /** The monthly salary it was made for; empty when it holds no salary. */
     salaryMinor: integer("salary_minor"),
+    /** What else its salary was made from: days of the month employed, and unpaid leave recorded, in millionths of a day. */
+    paidDays: integer("paid_days"),
+    leaveMicros: integer("leave_micros"),
     /** Final payslip: the last working day. */
     lastDay: text("last_day"),
     journalEntryId: text("journal_entry_id").references(() => journalEntries.id),
@@ -3143,8 +3146,11 @@ export const payslipLines = sqliteTable(
     quantityMicros: integer("quantity_micros"),
     /** The advance this deduction takes back. */
     advanceId: text("advance_id").references((): AnySQLiteColumn => employeeAdvances.id),
+    /** The posted month this line corrects ("2026-12"); null for the payslip's own month. */
+    correctsPeriod: text("corrects_period"),
   },
   (table) => [
+    index("payslip_lines_corrects_idx").on(table.correctsPeriod).where(sql`corrects_period IS NOT NULL`),
     index("payslip_lines_payslip_idx").on(table.payslipId),
     index("payslip_lines_account_idx").on(table.accountId),
     index("payslip_lines_advance_idx").on(table.advanceId).where(sql`advance_id IS NOT NULL`),

@@ -22,7 +22,8 @@ export const advanceRecoveredSql = (alias: string) => `(${advanceDeductedSql(ali
 /** The salary of each employee valid in the month bound as @period: the latest that has started. */
 const SALARY_NOW_CTE = `salary_now AS (
   SELECT s.employee_id, s.id FROM employee_salaries s
-  WHERE s.from_period = (SELECT MAX(x.from_period) FROM employee_salaries x WHERE x.employee_id = s.employee_id AND x.from_period <= @period)
+  WHERE s.from_period = (SELECT MAX(x.from_period) FROM employee_salaries x WHERE x.employee_id = s.employee_id
+    AND x.from_period <= MIN(@period, COALESCE((SELECT substr(e.leaving_date, 1, 7) FROM employees e WHERE e.id = s.employee_id), @period)))
 )`;
 
 /** Per employee: the salary valid in @period, salary not paid yet, and advances not recovered yet. */

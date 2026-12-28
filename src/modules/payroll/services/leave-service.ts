@@ -5,12 +5,13 @@ import { formatDate, getBusinessTodayIso } from "@/core/format";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { LEAVE_TYPE_LABELS, leaveInputSchema, type LeaveInput, type LeaveType } from "../payroll-input";
-import { periodEnd, periodStart, shiftPeriod } from "../payroll-periods";
+import { periodEnd, periodStart } from "../payroll-periods";
 import { groupByEmployee } from "./payroll-entries";
 
 /**
  * Days away, entered by whoever keeps payroll: no requests, no approvals. The
- * salary goes on during paid leave, so only unpaid days reach a payslip. What
+ * salary goes on during paid leave, so only unpaid days reach a payslip; days
+ * of a month already posted reach the next one (corrections.ts). What
  * is left of the annual leave is worked out: Labour Law, Article 29, gives 30
  * calendar days a year, and two a month between six and twelve months of
  * service; public holidays inside a leave count (checked 28 Dec 2026).
@@ -82,61 +83,26 @@ export function leaveBalances(sqlite: Sqlite, employees: readonly LeaveEmployee[
   }));
 }
 
-type UnpaidRow = LeaveRow & { updatedAt: string; joiningDate: string | null; leavingDate: string | null };
+type UnpaidRow = LeaveRow & { joiningDate: string | null };
 
 /** Days of a leave that fall in a month, while employed. A leave over the end of a month fills the days before it first, up to the days entered. */
-function daysInside(row: UnpaidRow, period: string, lastDay?: string) {
-  const day = (...dates: (string | null | undefined)[]) => dates.filter((date): date is string => Boolean(date)).sort();
+function daysInside(row: UnpaidRow, period: string, lastDay: string | null) {
+  const day = (...dates: (string | null)[]) => dates.filter((date): date is string => Boolean(date)).sort();
   const start = day(row.fromDate, row.joiningDate).at(-1)!;
   const from = day(start, periodStart(period)).at(-1)!;
-  const until = day(row.toDate, periodEnd(period), lastDay ?? row.leavingDate)[0];
+  const until = day(row.toDate, periodEnd(period), lastDay)[0];
   if (from > until) return 0;
   const left = row.daysMicros - daysBetween(row.fromDate, from) * 1_000_000;
   return Math.max(0, Math.min(left, (daysBetween(from, until) + 1) * 1_000_000));
 }
 
-/**
- * Days of unpaid leave each employee's payslip for a month takes off: the
- * recorded days of that month, and those of posted months that were recorded
- * after the payslip was posted (`lateMicros`). Late days are worked out from
- * the days recorded less the days taken off since, so they come off once.
- * `lastDay` stands in for the leaving date on a final payslip.
- */
-export function unpaidLeaveByEmployee(sqlite: Sqlite, period: string, options: { employeeId?: string; lastDay?: string } = {}): Map<string, { micros: number; lateMicros: number }> {
-  const since = shiftPeriod(period, -12);
-  const one = options.employeeId ? "AND l.employee_id = @employee" : "";
-  const params = { last: periodEnd(period), since: periodStart(since), ...(options.employeeId ? { employee: options.employeeId } : {}) };
+/** Unpaid leave recorded for a range of months, read once: days of one employee in one of them, up to their last day. */
+export function recordedUnpaidLeave(sqlite: Sqlite, { since, until, employeeId }: { since: string; until: string; employeeId?: string }) {
   const rows = groupByEmployee(sqlite.prepare(`
-    SELECT ${COLUMNS}, l.updated_at AS updatedAt, e.joining_date AS joiningDate, e.leaving_date AS leavingDate
-    FROM employee_leave l INNER JOIN employees e ON e.id = l.employee_id WHERE l.type = 'unpaid' AND l.from_date <= @last AND l.to_date >= @since ${one}
-  `).all(params) as UnpaidRow[]);
-  if (!rows.size) return new Map();
-  const posted = groupByEmployee(sqlite.prepare(`
-    SELECT p.employee_id AS employeeId, p.period, MIN(COALESCE(p.posted_at, p.created_at)) AS postedAt, COALESCE(SUM(CASE WHEN i.kind = 'unpaid_leave' THEN l.quantity_micros END), 0) AS takenMicros,
-      EXISTS (SELECT 1 FROM payroll_entries x INNER JOIN payslip_items y ON y.id = x.item_id AND y.kind = 'unpaid_leave' WHERE x.employee_id = p.employee_id AND x.period = p.period) AS typed
-    FROM payslips p INNER JOIN payslip_lines l ON l.payslip_id = p.id LEFT JOIN payslip_items i ON i.id = l.item_id
-    WHERE p.document_status = 'posted' AND p.period >= @from AND p.period < @before AND p.employee_id IN (SELECT value FROM json_each(@ids)) GROUP BY p.employee_id, p.period HAVING MAX(p.salary_minor) > 0 ORDER BY p.period
-  `).all({ from: since, before: period, ids: JSON.stringify([...rows.keys()]) }) as { employeeId: string; period: string; postedAt: string; takenMicros: number; typed: number }[]);
-  return new Map([...rows].map(([id, own]) => {
-    const sum = (list: readonly UnpaidRow[], month: string) => list.reduce((days, row) => days + daysInside(row, month, options.lastDay), 0);
-    let late: number | null = null;
-    for (const month of posted.get(id) ?? []) {
-      const [after, before] = [sum(own.filter((row) => row.updatedAt > month.postedAt), month.period), sum(own.filter((row) => row.updatedAt <= month.postedAt), month.period)];
-      if (late === null && !after) continue;
-      // Fewer days typed for the month than recorded were meant that way; more were days of an earlier month.
-      late = (late ?? 0) + after + (month.typed ? Math.min(0, before - month.takenMicros) : before - month.takenMicros);
-    }
-    return [id, { micros: sum(own, period), lateMicros: Math.max(0, late ?? 0) }];
-  }));
-}
-
-/** Unpaid days, of months whose payslip is not posted yet, up to the last working day. */
-export function unpaidDaysToCome(sqlite: Sqlite, employeeId: string, lastDay: string) {
-  const period = lastDay.slice(0, 7);
-  const months = Array.from({ length: 12 }, (_, index) => shiftPeriod(period, -index));
-  const done = new Set(sqlite.prepare("SELECT period FROM payslips WHERE employee_id = ? AND document_status = 'posted' AND salary_minor > 0").pluck().all(employeeId) as string[]);
-  const of = (month: string) => unpaidLeaveByEmployee(sqlite, month, { employeeId, lastDay }).get(employeeId);
-  return months.reduce((days, month) => (done.has(month) ? days : days + (of(month)?.micros ?? 0)), of(shiftPeriod(period, 1))?.lateMicros ?? 0);
+    SELECT ${COLUMNS}, e.joining_date AS joiningDate FROM employee_leave l INNER JOIN employees e ON e.id = l.employee_id
+    WHERE l.type = 'unpaid' AND l.from_date <= @last AND l.to_date >= @first ${employeeId ? "AND l.employee_id = @employee" : ""}
+  `).all({ last: periodEnd(until), first: periodStart(since), ...(employeeId ? { employee: employeeId } : {}) }) as UnpaidRow[]);
+  return (id: string, period: string, lastDay: string | null) => (rows.get(id) ?? []).reduce((days, row) => days + daysInside(row, period, lastDay), 0);
 }
 
 /** An employee's leave, newest first, with what is left of the annual leave. */
@@ -169,9 +135,7 @@ export function saveLeave(businessId: string, userId: string, input: LeaveInput)
       .get(data.employeeId, id, toDate, data.fromDate) as { fromDate: string; toDate: string } | undefined;
     if (other) throw new Error(`There is already leave from ${formatDate(other.fromDate)} to ${formatDate(other.toDate)}. Change that one, or choose other days.`);
     const now = new Date().toISOString();
-    // `updated_at` says when the days changed: a corrected note does not make them late (unpaidLeaveByEmployee).
-    if (data.id) sqlite.prepare("UPDATE employee_leave SET updated_at = CASE WHEN type = @type AND from_date = @from AND to_date = @to AND days_micros = @days THEN updated_at ELSE @now END, type = @type, from_date = @from, to_date = @to, days_micros = @days, notes = @notes WHERE id = @id")
-      .run({ type: data.type, from: data.fromDate, to: toDate, days: data.daysMicros, notes: data.notes, now, id });
+    if (data.id) sqlite.prepare("UPDATE employee_leave SET type = ?, from_date = ?, to_date = ?, days_micros = ?, notes = ?, updated_at = ? WHERE id = ?").run(data.type, data.fromDate, toDate, data.daysMicros, data.notes, now, id);
     else sqlite.prepare("INSERT INTO employee_leave (id, employee_id, type, from_date, to_date, days_micros, notes, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(id, data.employeeId, data.type, data.fromDate, toDate, data.daysMicros, data.notes, userId, now, now);
     log(businessId, userId, sqlite, data.employeeId, data.id ? "Changed" : "Recorded", data);
   }).immediate();

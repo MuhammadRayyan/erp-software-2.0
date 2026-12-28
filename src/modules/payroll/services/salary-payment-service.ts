@@ -132,7 +132,7 @@ function postPayment(sqlite: Sqlite, id: string) {
   postTransaction(sqlite, {
     sourceType: "salary_payment", sourceId: id, date: payment.date, description: `Salary payment ${payment.paymentNumber}`,
     lines: [
-      ...lines.map((line) => ({ accountId: payable, description: `Salary paid ${line.payslipNumber} (${line.employeeName})`, debitMinor: line.amountMinor, reference: payment.reference })),
+      ...lines.map((line) => ({ accountId: payable, description: `Salary paid ${line.payslipNumber}${line.employeeCode ? ` (${line.employeeCode})` : ""}`, debitMinor: line.amountMinor, reference: payment.reference })),
       // The bank's register shows this line, so it names no one.
       { accountId: bank.id, description: `Salary payment ${payment.paymentNumber}`, creditMinor: payment.totalMinor, reference: payment.reference },
     ],

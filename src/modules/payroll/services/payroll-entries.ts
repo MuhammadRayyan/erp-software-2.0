@@ -3,7 +3,11 @@ import type { MonthEntries } from "./pay-lines";
 
 export function groupByEmployee<T extends { employeeId: string }>(rows: readonly T[]) {
   const groups = new Map<string, T[]>();
-  for (const row of rows) groups.set(row.employeeId, [...(groups.get(row.employeeId) ?? []), row]);
+  for (const row of rows) {
+    const own = groups.get(row.employeeId);
+    if (own) own.push(row);
+    else groups.set(row.employeeId, [row]);
+  }
   return groups;
 }
 

@@ -6,7 +6,9 @@ import { openAdvances } from "./advance-service";
 import { readEmployee, readEmployees, type EmployeeRecord } from "./employee-service";
 import { calculateUaeEosb } from "./eosb-calculator";
 import { gratuityOwed, gratuityPaidByEmployee, provisionByEmployee, unpaidServiceDays, type GratuityPaid } from "./gratuity-accrual-service";
-import { leaveBalances, unpaidDaysToCome } from "./leave-service";
+import { shiftPeriod } from "../payroll-periods";
+import { readCorrections } from "./corrections";
+import { leaveBalances, recordedUnpaidLeave } from "./leave-service";
 
 type Sqlite = ReturnType<typeof getBusinessDb>["sqlite"];
 
@@ -88,6 +90,16 @@ export type Settlement = Pick<EndOfServiceRow, "id" | "name" | "joiningDate" | "
   leave: SettlementLeave;
 };
 
+/** Days that are no service, up to a last working day: on posted payslips, changed since, and recorded for months still to be posted. */
+function unpaidDaysUntil(sqlite: Sqlite, employeeId: string, lastDay: string, postedDays: number) {
+  const period = lastDay.slice(0, 7);
+  const done = new Set(sqlite.prepare("SELECT period FROM payslips WHERE employee_id = ? AND document_status = 'posted' AND salary_minor > 0").pluck().all(employeeId) as string[]);
+  const recorded = recordedUnpaidLeave(sqlite, { since: shiftPeriod(period, -11), until: period, employeeId });
+  const open = Array.from({ length: 12 }, (_, index) => shiftPeriod(period, -index)).filter((month) => !done.has(month));
+  const changed = readCorrections(sqlite, period, { employeeId, lastDay }).get(employeeId)?.unpaidMicros ?? 0;
+  return Math.max(0, postedDays + (changed + open.reduce((days, month) => days + recorded(employeeId, month, lastDay), 0)) / 1_000_000);
+}
+
 /**
  * What one person's settlement starts from, on the last working day given (the
  * one on the employee, or today). The basic salary is the one of that day, also
@@ -107,11 +119,11 @@ export function getSettlement(businessId: string, userId: string, employeeId: st
   return {
     id, name, joiningDate, basicSalaryMinor, setAsideMinor, status,
     gratuityEligible: employee.gratuityEligible,
-    gratuityPaid: settled.paid.get(id) ?? { amount: 0, settled: false },
+    gratuityPaid: gratuityPaidByEmployee(sqlite, EVER, lastDay).get(id) ?? { amount: 0, settled: false },
     advancesMinor: addMinor(openAdvances(sqlite, { period: lastDay.slice(0, 7), employeeId }).map((advance) => advance.balanceMinor)),
     lastDay,
     leave: {
-      unpaidDays: (settled.unpaidDays.get(id) ?? 0) + unpaidDaysToCome(sqlite, id, lastDay) / 1_000_000 || null,
+      unpaidDays: unpaidDaysUntil(sqlite, id, lastDay, settled.unpaidDays.get(id) ?? 0) || null,
       // To the half day; none when more was taken than earned.
       unusedDays: leftMicros === undefined ? null : Math.max(0, Math.round(leftMicros / 500_000) / 2),
     },

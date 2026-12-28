@@ -21,7 +21,8 @@ const { setPayslipItemsActive } = await import("../../src/modules/payroll/servic
 const { saveAdvance } = await import("../../src/modules/payroll/services/advance-service");
 const { saveLeave } = await import("../../src/modules/payroll/services/leave-service");
 const { getPayrollMonth, saveEntries, savePayrollMonth } = await import("../../src/modules/payroll/services/payroll-month-service");
-const { deleteSalary, listEmployeeAdjustments, listEmployeeSalaries, previewSalaryDifference, raiseSalaries, saveSalary, thisPeriod } = await import("../../src/modules/payroll/services/salary-service");
+const { deleteSalary, listEmployeeAdjustments, listEmployeeSalaries, previewSalaryDifference, raiseSalaries, saveSalary } = await import("../../src/modules/payroll/services/salary-service");
+const { thisPeriod } = await import("../../src/modules/payroll/services/salary-records");
 const { postGratuityAccrual, previewGratuityAccrual } = await import("../../src/modules/payroll/services/gratuity-accrual-service");
 const { periodEnd, shiftPeriod } = await import("../../src/modules/payroll/payroll-periods");
 

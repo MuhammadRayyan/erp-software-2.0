@@ -877,6 +877,10 @@ export function migrateDatedSalaries(sqlite: Database.Database) {
   addColumnIfMissing(sqlite, "employees", "annual_leave_days", "INTEGER NOT NULL DEFAULT 30");
   addColumnIfMissing(sqlite, "employees", "date_of_birth", "TEXT");
   addColumnIfMissing(sqlite, "payslips", "last_day", "TEXT");
+  addColumnIfMissing(sqlite, "payslips", "paid_days", "INTEGER");
+  addColumnIfMissing(sqlite, "payslips", "leave_micros", "INTEGER");
+  addColumnIfMissing(sqlite, "payslip_lines", "corrects_period", "TEXT");
+  sqlite.exec('CREATE INDEX IF NOT EXISTS "payslip_lines_corrects_idx" ON "payslip_lines" ("corrects_period") WHERE corrects_period IS NOT NULL');
 
   // Every list works out service and leave from these: one text that is no date would stop them all.
   for (const [column, label] of [["joining_date", "Joining date"], ["leaving_date", "Leaving date"]] as const) {
