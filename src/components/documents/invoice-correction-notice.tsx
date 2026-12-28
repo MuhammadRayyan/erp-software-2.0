@@ -1,7 +1,7 @@
 import { CancelledWithNotes } from "@/components/documents/cancelled-with-notes";
 import { Callout } from "@/components/ui/callout";
 import Link from "@/components/ui/link";
-import type { InvoiceLink } from "@/modules/documents/engine/cancel-or-correct";
+import type { CorrectionLinks } from "@/modules/documents/engine/cancel-or-correct";
 
 /**
  * At the top of a sales or purchase invoice: the notes that cancel it in full,
@@ -13,9 +13,9 @@ export function InvoiceCorrectionNotice({ cancelledBy, noteLabel, notesPath, inv
   noteLabel: string;
   notesPath: string;
   invoicesPath: string;
-  links: { replaces: InvoiceLink | null; replacedBy: InvoiceLink | null };
+  links: CorrectionLinks;
 }) {
-  const line = replacedBy ? { label: "Corrected copy:", ...replacedBy } : replaces ? { label: "Corrects", ...replaces } : null;
+  const line = replacedBy ? { label: "Corrected copy:", reason: null, ...replacedBy } : replaces ? { label: "Corrects", ...replaces } : null;
   if (!cancelledBy.length && !line) return null;
   return (
     <Callout className="mb-5">
@@ -24,5 +24,18 @@ export function InvoiceCorrectionNotice({ cancelledBy, noteLabel, notesPath, inv
         <p>{line.label} <Link href={`${invoicesPath}/${line.id}`} className="font-medium text-primary hover:underline">{line.number}</Link>{line.reason ? ` · ${line.reason}` : ""}</p>
       )}
     </Callout>
+  );
+}
+
+/** The total of a void sales or purchase invoice: struck out, with why it was voided and the entry that reversed it. */
+export function VoidInvoiceTotal({ total, reason, reversal }: { total: string; reason: string | null; reversal: { number: string; href: string } | null }) {
+  return (
+    <>
+      <span className="money text-xl font-semibold line-through text-muted-foreground">{total}</span>
+      <span className="text-sm text-muted-foreground">
+        {reason}{reason && reversal && " · "}
+        {reversal && <>Reversal <Link href={reversal.href} className="tabular text-primary hover:underline">{reversal.number}</Link></>}
+      </span>
+    </>
   );
 }

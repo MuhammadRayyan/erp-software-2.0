@@ -112,7 +112,7 @@ test("Pillar 1: comparative P&L drill-down modal, saved custom report view, and 
   await selectComboboxOption(page, page.getByLabel("Default tax", { exact: true }), f.taxCodeId);
   await selectComboboxOption(page, page.getByLabel("Supplier", { exact: true }), f.supplierId);
   await expect(page.getByLabel("Supplier", { exact: true })).toHaveAttribute("data-value", f.supplierId);
-  await saveDraftThen(page, "Post Bill");
+  await saveDraftThen(page, "Post purchase invoice");
   await expect(page).toHaveURL(/\/purchases\/invoices\/[a-f0-9-]{36}(?:\?.*)?$/);
 
   await page.goto(`/b/${f.businessId}/reports/accounts-payable`);
@@ -199,7 +199,7 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export",
     await page.getByRole("button", { name: "Register cheque", exact: true }).first().click();
     await page.getByRole("menuitem", { name: "Receive", exact: true }).click();
     await expect(page).toHaveURL(/\/banking\/pdcs\/new\?direction=receivable/);
-    await selectComboboxByIndex(page, page.getByLabel(/^Bank account/), 1);
+    await selectComboboxByIndex(page, page.getByLabel(/^Paid into/), 1);
     await selectComboboxOption(page, page.getByRole("combobox", { name: "Customer", exact: true }), f.customerId);
     await page.getByLabel(/^Amount/).fill(amount);
     await page.getByLabel(/^Cheque number/).fill(chequeNumber);

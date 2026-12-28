@@ -35,7 +35,7 @@ const { PermissionsProvider } = await import("../../src/components/permissions-p
 const { approvalsEnabled } = await import("../../src/modules/approvals/approvals-switch");
 const { TooltipProvider } = await import("../../src/components/ui/tooltip");
 const { allocateFifo, computeAllocationTotals } = await import("../../src/components/documents/settlement-allocation-math");
-const { isNavItemAllowed, primaryNav } = await import("../../src/components/app-shell/nav-items");
+const { isNavItemActive, isNavItemAllowed, primaryNav } = await import("../../src/components/app-shell/nav-items");
 const { createCustomer } = await import("../../src/modules/customers/customer-service");
 const { createSupplier } = await import("../../src/modules/suppliers/supplier-service");
 const { createCustomFieldDefinition } = await import("../../src/modules/custom-fields/custom-field-service");
@@ -45,6 +45,7 @@ const refunds = await import("../../src/modules/settlement/refund-service");
 const { saveBankAccount } = await import("../../src/modules/banking/bank-account-service");
 const { importBankStatement } = await import("../../src/modules/banking/statement-service");
 const { bankTransactionToInput, getBankTransaction, saveBankTransaction } = await import("../../src/modules/banking/bank-transaction-service");
+const { bankTransactionInputSchema } = await import("../../src/modules/banking/bank-transaction-input");
 const { listCashMovements } = await import("../../src/modules/banking/cash-movement-service");
 const { getDocumentViewData } = await import("../../src/modules/document-templates/document-data-extractor");
 const { saveExchangeRate } = await import("../../src/modules/currency/exchange-rate");
@@ -308,7 +309,7 @@ approvalTest("a kind the person may not record is not offered; with one left the
   const teller = await member({ banking: ["view", "create"], purchases: ["view", "create"] });
   const page = await form("payments", {}, teller);
   assert.deepEqual(kindsOf(page), [], "purchases without post can't pay, and no approval is asked of them");
-  assert.ok(/<label[^>]*>Name</.test(page) && page.includes("Save draft") && !page.includes("Post transaction"), "other money can be kept as a draft");
+  assert.ok(/<label[^>]*>Name</.test(page) && page.includes("Save draft") && !page.includes("Post payment"), "other money can be kept as a draft");
 
   const maker = await member({ sales: ["view", "create", "edit"], purchases: ["view", "create", "edit"] }, { requiresApproval: true });
   const asks = await form("receipts", {}, maker);
@@ -334,7 +335,7 @@ test("employees: unpaid payslips are paid and advances handed back, for people w
 
   const pay = await form("payments", { to: "employee", bankAccountId: bank.ledger, date: LATER, reference: "TT-9" });
   assert.deepEqual(kindsOf(pay), ["Supplier", "Customer", "Employee*", "Other"]);
-  for (const expected of ["Private Worker", "Give an advance", `value="${LATER}"`, "TT-9", "Record payment"]) assert.ok(pay.includes(expected), expected);
+  for (const expected of ["Private Worker", "Give advance", `value="${LATER}"`, "TT-9", "Post payment"]) assert.ok(pay.includes(expected), expected);
   assert.ok(!/data-state="checked"[^>]*aria-label="Pay |aria-label="Pay [^"]*"[^>]*data-state="checked"/.test(pay), "nobody is ticked for them");
   const repay = await form("receipts", { from: "employee" });
   assert.deepEqual(kindsOf(repay), ["Customer", "Supplier", "Employee*", "Other"]);
@@ -477,4 +478,102 @@ test("more than the credit there is, or none at all, is refused with what to do 
   const newcomer = idOf(createCustomer(b, u, { name: "New Customer" } as never));
   assert.match(text(page("customer", newcomer, "")), /You owe New Customer nothing in AED\. Make a credit note first\./);
   assert.ok(page("customer", newcomer, "").includes(`href="/b/${b}/sales/credit-notes/new?customerId=${newcomer}"`));
+});
+
+const plain = (markup: string) => markup.replaceAll("<!-- -->", "").replace(/<[^>]+>/g, " ").replace(/[\s\u00a0]+/g, " ");
+
+test("other money: the account is chosen, and a line without a description takes the one above", async () => {
+  type Initial = { lines: { accountId: string; description: string; amount: string }[] } & Record<string, unknown>;
+  for (const [list, kind] of [["receipts", { from: "other" }], ["payments", { to: "other" }]] as const) {
+    const initial = initialOf(await newPage(list, { ...kind, description: "Owner put money in", amount: "1000" }))! as Initial;
+    assert.deepEqual([initial.description, initial.lines[0]!.accountId, initial.lines[0]!.description, initial.lines[0]!.amount], ["Owner put money in", "", "", "1000"]);
+    const page = await form(list, kind);
+    assert.match(page, new RegExp(`>${list === "receipts" ? "Paid into" : "Paid from"}<`));
+    assert.match(plain(page), list === "receipts" ? /Post receipt/ : /Post payment/);
+    const refused = bankTransactionInputSchema.safeParse({ ...initial, description: "x" });
+    assert.deepEqual(refused.error?.issues.map((issue) => issue.message), ["Choose an account"]);
+  }
+  // Opened from Banking, the usual account is filled in as before.
+  const { default: NewBankTransactionPage } = await import("../../src/app/b/[businessId]/banking/transactions/new/page");
+  for (const [type, usual] of [["money_in", income], ["money_out", pluck<string>("SELECT default_purchase_expense_account_id FROM business_accounting_settings")]] as const) {
+    const node = await asUser(u, () => NewBankTransactionPage({ params: Promise.resolve({ businessId: b }), searchParams: Promise.resolve({ type, accountId: bank.id }) }), "render");
+    assert.equal(pluck("SELECT type FROM accounts WHERE id = ?", (initialOf(node)! as Initial).lines[0]!.accountId), pluck("SELECT type FROM accounts WHERE id = ?", usual));
+  }
+
+  const id = other("money_in", "0", { description: "  Till ", lines: [
+    { accountId: income, taxCodeId: "tax-out-of-scope", amount: "7.00" },
+    { accountId: income, taxCodeId: "tax-out-of-scope", description: "   ", amount: "8.00" },
+    { accountId: income, taxCodeId: "tax-out-of-scope", description: "Scrap", amount: "9.00" },
+  ] });
+  assert.deepEqual(getBankTransaction(b, u, id)!.lines.map((line) => line.description), ["Till", "Till", "Scrap"]);
+});
+
+test("other money leads back to Receipts or Payments, and says only what applies to it", async () => {
+  const { default: TransactionPage } = await import("../../src/app/b/[businessId]/banking/transactions/[transactionId]/page");
+  const { default: EditTransactionPage } = await import("../../src/app/b/[businessId]/banking/transactions/[transactionId]/edit/page");
+  const { saveBankTransactionAction } = await import("../../src/modules/banking/actions");
+  const open = async (transactionId: string) => html(u, `/b/${b}/banking/transactions/${transactionId}`, await asUser(u, () => TransactionPage({ params: Promise.resolve({ businessId: b, transactionId }), searchParams: Promise.resolve({}) }), "render"));
+  const trail = (page: string) => plain(page.slice(page.indexOf('aria-label="Breadcrumb"'), page.indexOf("</nav>")));
+  const moneyIn = await open(nameless);
+  assert.match(trail(moneyIn), /Receipts/);
+  assert.ok(moneyIn.includes(`href="/b/${b}/sales/receipts"`));
+  assert.match(plain(moneyIn), /Paid into Money bank .*Emirate Business default/);
+  const waiting = other("money_out", "6.00", {}, "draft");
+  const moneyOut = await open(waiting);
+  assert.match(trail(moneyOut), /Payments/);
+  assert.match(plain(moneyOut), /Paid from Money bank/);
+  assert.ok(!/Emirate|Source|Entered by hand/.test(plain(moneyOut)));
+  const edit = html(u, `/b/${b}/banking/transactions/${waiting}/edit`, await asUser(u, () => EditTransactionPage({ params: Promise.resolve({ businessId: b, transactionId: waiting }) }), "render"));
+  assert.match(trail(edit), /Payments .*Edit/);
+  assert.match(plain(edit), /Edit payment BT-\d+/);
+
+  for (const [type, message] of [["money_in", "Receipt posted"], ["money_out", "Payment posted"]] as const) {
+    const input = { ...bankTransactionToInput(getBankTransaction(b, u, waiting)!), type };
+    const redirected = await asUser(u, () => saveBankTransactionAction(b, null, "post", input)).then(() => "", (error: { digest?: string }) => error.digest ?? String(error));
+    assert.ok(decodeURIComponent(redirected).includes(`notice=${message}`), redirected);
+  }
+});
+
+test("the menu marks the entry a page belongs to", () => {
+  const marked = (path: string) => primaryNav.flatMap((group) => group.items).filter((item) => isNavItemActive(item, path)).map((item) => item.label);
+  for (const [path, label] of [
+    ["/sales/refunds/1", "Payments"], ["/purchases/refunds/1/edit", "Receipts"], ["/payroll/items", "Payslips"], ["/payroll/departments", "Employees"], ["/banking/transfers/1", "Account transfers"],
+    ["/sales/receipts", "Receipts"], ["/purchases/payments/new", "Payments"], ["/payroll/payments/1", "Salary payments"], ["/overview", "Overview"],
+  ] as const) assert.deepEqual(marked(path), [label], path);
+  for (const path of ["/overview/x", "/sales/receiptsx", "/settings", ""]) assert.deepEqual(marked(path), [], path);
+});
+
+test("the amount in the base currency starts hidden while it only repeats the amount", async () => {
+  const { MoneyDocumentTable } = await import("../../src/modules/settlement/money-document-table");
+  const { NuqsTestingAdapter } = await import("nuqs/adapters/testing");
+  const table = (query: object, serverSnapshot: Record<string, boolean> = {}) => {
+    const page = listDocuments("receipts", b, u, query, {});
+    assert.ok(page.total > 0);
+    const list = createElement(MoneyDocumentTable, { list: "receipts", businessId: b, baseCurrency: "AED", page, serverSnapshot });
+    const markup = html(u, `/b/${b}/sales/receipts`, createElement(NuqsTestingAdapter, null, list));
+    return { column: />In AED</.test(markup), total: markup.includes("Base equivalent"), headers: plain(markup.slice(markup.indexOf("<thead"), markup.indexOf("</thead>"))) };
+  };
+  const dirhams = table({ q: received.paymentNumber });
+  assert.deepEqual([dirhams.column, dirhams.total], [false, false]);
+  assert.match(dirhams.headers, /Paid into/);
+  const mixed = table({});
+  assert.deepEqual([mixed.column, mixed.total], [true, true], "one receipt is in dollars");
+  assert.equal(table({ q: received.paymentNumber }, { base_amount_minor: true }).column, true, "ticked under Columns, it stays");
+  assert.equal(table({}, { base_amount_minor: false }).column, false, "and off stays off");
+});
+
+test("a receipt or payment being edited shows what was refunded, and offers only the rest as credit", async () => {
+  const { default: EditReceiptPage } = await import("../../src/app/b/[businessId]/sales/receipts/[receiptId]/edit/page");
+  const { default: EditPaymentPage } = await import("../../src/app/b/[businessId]/purchases/payments/[paymentId]/edit/page");
+  const receipt = createReceipt(b, u, { ...base, customerId: buyer, amount: "1300.00" } as never);
+  const payment = createSupplierPayment(b, u, { ...base, supplierId: seller, amount: "1300.00" } as never);
+  const editReceipt = async () => plain(html(u, "/x", await asUser(u, () => EditReceiptPage({ params: Promise.resolve({ businessId: b, receiptId: receipt.id }) }), "render")));
+  const editPayment = async () => plain(html(u, "/x", await asUser(u, () => EditPaymentPage({ params: Promise.resolve({ businessId: b, paymentId: payment.id }) }), "render")));
+  for (const text of [await editReceipt(), await editPayment()]) assert.ok(!text.includes("Refunded") && /credit AED 1,300\.00/.test(text), text);
+  refund("customer", receipt.id, "100.00");
+  refund("supplier", payment.id, "100.00");
+  assert.match(await editReceipt(), /Refunded AED 100\.00 Customer credit AED 1,200\.00/);
+  assert.match(await editPayment(), /Refunded AED 100\.00 Supplier credit AED 1,200\.00/);
+  for (const text of [await editReceipt(), await editPayment()]) assert.ok(!text.includes("Includes AED"), "said once");
+  assert.deepEqual(computeAllocationTotals("13", { a: "12.01" }, [{ id: "a", documentNumber: "a", counterpartyId: "p", invoiceDate: DAY, dueDate: "", totalMinor: 5_000, balanceMinor: 5_000, currencyCode: "AED", minorUnit: 2 }], 2, 100), { totalAmountMinor: 1_300, totalAllocatedMinor: 1_201, unallocatedMinor: 0, isOverAllocated: true });
 });

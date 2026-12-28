@@ -95,7 +95,7 @@ export function AdvanceForm({ businessId, advanceId, status = "draft", initial, 
       return setServerError(result.error);
     }
     setSaved(true);
-    router.push(`${base}/${result.id}?notice=${next === "draft" ? "Draft saved" : advanceId ? "Advance updated" : "Advance recorded"}`);
+    router.push(`${base}/${result.id}?notice=${next === "draft" ? "Draft saved" : advanceId ? "Advance updated" : "Advance given"}`);
   }
 
   return (
@@ -135,7 +135,7 @@ export function AdvanceForm({ businessId, advanceId, status = "draft", initial, 
       <DocumentFormFooter cancelHref={advanceId ? `${base}/${advanceId}` : base} status={status}>
         {needsApproval && <AskApprover />}
         {!posted && <Button press permission="save" type="button" variant={needsApproval ? "primary" : "secondary"} loading={busy && intent === "draft"} disabled={busy} onClick={handleSubmit((values) => submit(values, "draft"), focusFirstInvalidField)}>Save draft</Button>}
-        {!needsApproval && <Button press permission={["save", "post"]} type="submit" loading={busy && intent === "post"} disabled={busy}>{posted ? "Save changes" : "Record advance"}</Button>}
+        {!needsApproval && <Button press permission={["save", "post"]} type="submit" loading={busy && intent === "post"} disabled={busy}>{posted ? "Save changes" : "Give advance"}</Button>}
       </DocumentFormFooter>
     </form>
   );

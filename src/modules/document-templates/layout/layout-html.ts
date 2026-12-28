@@ -115,15 +115,21 @@ function heading(text: string, style: unknown, color: string) {
   return `<div class="l-heading">${escapeHtml(text)}</div>`;
 }
 
+/** Up to this many characters a number or date is not broken over two lines: that much fits in the narrowest header column. */
+const KEEP_TOGETHER = 18;
+/** How a value of the document's own details breaks: a short one never, one long word anywhere once it has that much room. */
+const detailClass = (value: string) => (value.length <= KEEP_TOGETHER ? "l-keep" : value.split(/\s+/).some((word) => word.length > KEEP_TOGETHER) ? "l-break" : "");
+
 /** Label/value rows: "Label : value" in a table, or label above value. */
-function labelRows(rows: [string, string | undefined][], style: unknown) {
+function labelRows(rows: [string, string | undefined][], style: unknown, classOf: (value: string) => string = () => "") {
+  const open = (tag: "div" | "td", value = "") => (classOf(value) ? `<${tag} class="${classOf(value)}">` : `<${tag}>`);
   const present = rows.filter(([, value]) => value);
   if (!present.length) return "";
   if (style === "stacked") {
-    return present.map(([label, value]) => `<div class="l-stack"><div class="l-label">${escapeHtml(label)}</div><div>${lines(value)}</div></div>`).join("");
+    return present.map(([label, value]) => `<div class="l-stack"><div class="l-label">${escapeHtml(label)}</div>${open("div", value)}${lines(value)}</div></div>`).join("");
   }
   return `<table class="l-kv">${present
-    .map(([label, value]) => `<tr><td class="l-label">${escapeHtml(label)}</td><td class="l-colon">:</td><td>${lines(value)}</td></tr>`)
+    .map(([label, value]) => `<tr><td class="l-label">${escapeHtml(label)}</td><td class="l-colon">:</td>${open("td", value)}${lines(value)}</td></tr>`)
     .join("")}</table>`;
 }
 
@@ -282,7 +288,7 @@ const documentDetails: BlockRenderer = (props, ctx) => {
     ...(on("showDeliveryNotes") && data.deliveryNotes ? ([["Delivery notes", data.deliveryNotes]] as [string, string][]) : []),
     ...(on("showSellerTrn") && data.sellerTrn ? ([["TRN", data.sellerTrn]] as [string, string][]) : []),
   ];
-  return `<div style="display:flex;justify-content:${justify(props.align)}"><div>${labelRows(rows, props.labelStyle)}</div></div>`;
+  return `<div style="display:flex;justify-content:${justify(props.align)}"><div>${labelRows(rows, props.labelStyle, detailClass)}</div></div>`;
 };
 
 const party: BlockRenderer = (props, ctx) => {
@@ -910,6 +916,7 @@ ${NO_SPACE_AFTER_LAST_CSS}.l-title{font-weight:700;letter-spacing:.02em}
 .l-strong{font-weight:700;margin-bottom:2px}
 .l-label{color:#374151;font-weight:600;white-space:nowrap;padding-right:4px}
 .l-colon{padding:0 6px 0 2px;color:#6b7280}
+.l-keep{white-space:nowrap}.l-break{min-width:14ch;overflow-wrap:anywhere}
 .l-kv{border-collapse:collapse}.l-kv td{padding:1px 0;vertical-align:top}.l-kv td.l-label{padding-right:2px}.l-kv td.l-colon{padding:1px 6px 1px 4px}
 .l-stack{margin-bottom:4px}
 .l-bar{color:#fff;font-weight:700;padding:4px 8px;margin-bottom:4px}

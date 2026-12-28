@@ -25,15 +25,15 @@ export function newBankTransactionInput(
   businessId: string,
   userId: string,
   { bankAccounts, counterAccounts, taxCodes }: ReturnType<typeof getBankTransactionFormData>,
-  start: { type: "money_in" | "money_out"; bankAccountId?: string; statementLineId?: string; date?: string; amount?: string; reference?: string; description?: string },
+  start: { type: "money_in" | "money_out"; bankAccountId?: string; statementLineId?: string; date?: string; amount?: string; reference?: string; description?: string; /** What the line is for is left to say: its account is chosen, its description is the one above. */ blankLine?: boolean },
 ): BankTransactionInput {
   const line = start.statementLineId ? getStatementLine(businessId, userId, start.statementLineId) : undefined;
   const type = line ? (line.amount_minor > 0 ? "money_in" : "money_out") : start.type;
   const date = line?.transaction_date ?? (start.date || getBusinessTodayIso());
   const description = line?.description ?? start.description ?? "";
-  const accountId = type === "money_out"
-    ? getAccountingSettings(businessId, userId).defaultPurchaseExpenseAccountId
-    : counterAccounts.find((account) => account.type === "income")?.id ?? "";
+  const accountId = start.blankLine ? ""
+    : type === "money_out" ? getAccountingSettings(businessId, userId).defaultPurchaseExpenseAccountId
+      : counterAccounts.find((account) => account.type === "income")?.id ?? "";
   const bank = bankAccounts.find((account) => account.id === (line?.bank_account_id ?? start.bankAccountId)) ?? bankAccounts[0];
   return {
     bankAccountId: line?.bank_account_id ?? bank?.id ?? "",
@@ -49,7 +49,7 @@ export function newBankTransactionInput(
       accountId,
       taxCodeId: taxCodes.find((tax) => tax.vatCategory === "out_of_scope")?.id ?? taxCodes[0]?.id ?? "",
       projectId: "",
-      description,
+      description: start.blankLine ? "" : description,
       amount: line ? minorToDecimalString(Math.abs(line.amount_minor), bank?.currency_code) : start.amount || "0.00",
     }],
   };

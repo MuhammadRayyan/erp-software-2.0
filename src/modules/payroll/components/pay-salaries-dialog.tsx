@@ -80,8 +80,8 @@ export function PaySalariesDialog({ businessId, period, rows, currency, minorUni
     if (needsApproval) return router.push(result.ids.length > 1 ? `${base}?status=draft` : `${base}/${result.ids[0]}?notice=Draft saved`);
     // The bank wants the WPS file next; it is made on that payment.
     const wps = chosen.findIndex((group) => group.method === "wps");
-    if (wps >= 0) return router.push(`${base}/${result.ids[wps]}?notice=${encodeURIComponent(result.ids.length > 1 ? `${result.ids.length} payments recorded` : "Payment recorded")}`);
-    toast.success(result.ids.length > 1 ? `${result.ids.length} payments recorded` : "Payment recorded");
+    if (wps >= 0) return router.push(`${base}/${result.ids[wps]}?notice=${encodeURIComponent(result.ids.length > 1 ? `${result.ids.length} payments posted` : "Payment posted")}`);
+    toast.success(result.ids.length > 1 ? `${result.ids.length} payments posted` : "Payment posted");
     onDone();
   }
 

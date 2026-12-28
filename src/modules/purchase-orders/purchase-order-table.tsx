@@ -23,7 +23,7 @@ const CONFIG: TradeDocumentTableConfig = {
   lockedStatuses: ["cancelled", "superseded", "pending_approval"],
   rowLinksStatus: "issued",
   rowLinks: [
-    { label: "Bill purchase order", icon: FileText, href: (row) => `/purchases/invoices/new?orderId=${row.id}` },
+    { label: "New purchase invoice", icon: FileText, href: (row) => `/purchases/invoices/new?orderId=${row.id}` },
     { label: "New goods receipt", icon: PackagePlus, permissionModule: "goods-receipts", href: (row) => `/purchases/goods-receipts/new?orderId=${row.id}` },
   ],
   totalLabel: "Total PO value",

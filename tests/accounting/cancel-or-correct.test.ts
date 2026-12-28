@@ -333,7 +333,7 @@ test("a corrected bill: same supplier number, order, receipts, fields and files;
   assert.equal(activity(id), `Made corrected copy ${nr(copyId!)} of purchase invoice ${nr(id)} (Wrong price)`);
   const copy = sqlite.prepare("SELECT supplier_invoice_number AS number, purchase_order_id AS orderId, replaces_invoice_id AS replaces, invoice_date AS date FROM purchase_invoices WHERE id = ?").get(copyId);
   assert.deepEqual(copy, { number: "PUMP-77", orderId, replaces: id, date: yesterday });
-  assert.deepEqual(getCorrectionLinks(b, u, "purchases", id), { replaces: null, replacedBy: { id: copyId, number: nr(copyId!), reason: "Wrong price" } });
+  assert.deepEqual(getCorrectionLinks(b, u, "purchases", id), { reason: "Wrong price", replaces: null, replacedBy: { id: copyId, number: nr(copyId!) } });
   assert.deepEqual([on(receiptId), getCustomFieldValuesForEntities(b, u, "purchase_invoice", [copyId!]).get(copyId!)?.[field]], [copyId, "Marina"]);
   const files = (billId: string) => listDocumentAttachments(b, u, "purchase_invoice", billId);
   assert.deepEqual(files(copyId!).map((file) => [file.kind, file.name]), [["bill", "scan.pdf"], ["file", "bill.pdf"]]);

@@ -2,6 +2,7 @@
 
 import { useMemo, type ReactNode } from "react";
 import { BookOpenText } from "lucide-react";
+import { countLabel } from "@/core/format";
 import { StatusBadge, statusLabel } from "@/components/status-badge";
 import { InvoiceListTable, type InvoiceListRow, type InvoiceListTableConfig } from "@/components/documents/invoice-list-table";
 import type { PurchaseInvoiceStatus, PurchasePaymentStatus } from "./purchase-invoice-service";
@@ -29,7 +30,7 @@ type Row = {
   projectNames: string[];
 };
 
-// Columns a user can toggle off are the ones with a `label`. The "Bill" +
+// Columns a user can toggle off are the ones with a `label`. The "Invoice" +
 // "Supplier" columns stay always-on — they're the primary identifier and link
 // target. Column ids are kept so saved column choices and sort links apply.
 const CONFIG: InvoiceListTableConfig = {
@@ -37,13 +38,13 @@ const CONFIG: InvoiceListTableConfig = {
   basePath: "/purchases/invoices",
   storageKey: "purchase-invoices",
   pdfKind: "purchase-invoice",
-  zipFilePrefix: "purchase-bills-batch",
-  noun: { one: "bill", many: "bills", title: "Bill" },
+  zipFilePrefix: "purchase-invoices-batch",
+  noun: { one: "purchase invoice", many: "purchase invoices", title: "Invoice" },
   listName: "purchase invoices",
   minWidth: "min-w-table-md",
   noResultsMessage: "No purchase invoices match",
   columns: {
-    number: { id: "internal_number", header: "Bill" },
+    number: { id: "internal_number", header: "Invoice" },
     party: { id: "supplier_name", header: "Supplier", wrap: true },
     reference: { id: "supplierInvoice", header: "Supplier invoice no.", label: "Supplier invoice no.", csvHeader: "Supplier Invoice No." },
     order: { id: "orderNumber", header: "Order", label: "Order", csvHeader: "Purchase Order", basePath: "/purchases/orders" },
@@ -54,24 +55,24 @@ const CONFIG: InvoiceListTableConfig = {
     payment: { id: "payment", header: "Payment", label: "Payment" },
     document: { id: "document", header: "Document", label: "Document" },
   },
-  renderPaymentStatus: (status) => (status ? <StatusBadge status={status} /> : "—"),
+  renderPaymentStatus: (status) => <StatusBadge status={status} />,
   renderDocumentStatus: (status) => <StatusBadge status={status} />,
   statusFilterLabel: (token) => (token === "payment:open" ? "Open (all unsettled)" : statusLabel(token.split(":")[1] ?? "")),
   payment: { kind: "payment", label: "Record payment" },
   rowLinks: [{ label: "Debit note", icon: BookOpenText, href: (row) => `/purchases/debit-notes/new?invoiceId=${row.id}` }],
-  totals: { totalLabel: "Total billed", balanceLabel: "Balance payable", overdueValue: (count) => `${count} bills` },
-  postedToast: (count) => `Successfully posted ${count} ${count === 1 ? "bill" : "bills"}.`,
+  totals: { totalLabel: "Total billed", balanceLabel: "Balance payable", overdueValue: (count) => `${count} overdue` },
+  postedToast: (count) => `Posted ${countLabel(count, "purchase invoice")}`,
   voidDialog: {
-    title: "Void selected bills",
+    title: "Void selected purchase invoices",
     description:
       "Posted purchase invoices are kept and their amounts are reversed. Drafts are not affected; delete them separately. Purchase invoices with payments against them cannot be voided.",
-    confirmLabel: "Void bills",
-    itemLabel: "purchase bills",
+    confirmLabel: "Void purchase invoices",
+    itemLabel: "purchase invoices",
   },
   deleteDialog: {
-    title: "Delete draft bills",
-    description: "Are you sure you want to permanently delete the selected draft purchase bills? This action cannot be undone.",
-    itemLabel: "draft bills",
+    title: "Delete draft purchase invoices",
+    description: "Are you sure you want to permanently delete the selected draft purchase invoices? This action cannot be undone.",
+    itemLabel: "draft purchase invoices",
   },
   actions: { post: batchPostPurchaseInvoicesAction, void: batchVoidPurchaseInvoicesAction, delete: batchDeletePurchaseInvoicesAction },
 };

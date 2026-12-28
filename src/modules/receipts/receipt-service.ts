@@ -146,6 +146,7 @@ type ReceiptDetailRecord = {
   posted_at: string | null;
   voided_at: string | null;
   total_allocated_minor: number;
+  refunded_amount_minor: number;
   unallocated_amount_minor: number;
 };
 
@@ -201,6 +202,7 @@ export function getReceipt(businessId: string, userId: string, receiptId: string
     ...rawReceipt,
     bank_account_code: rawReceipt.bank_account_code ?? null,
     total_allocated_minor: totalAllocatedMinor,
+    refunded_amount_minor: refunded.total,
     unallocated_amount_minor: unallocatedAmountMinor,
   };
 

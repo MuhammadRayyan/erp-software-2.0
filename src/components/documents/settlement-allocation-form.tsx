@@ -146,7 +146,6 @@ const COPY = {
     balanceHeader: "Open balance",
     allocationHeader: "Allocate amount",
     entityNoun: "invoices",
-    surplusNotice: "as customer credit.",
     allocatedLabel: "Allocated to invoices",
     surplusTitle: "Customer credit",
     exceedsHeaderNotice: "amount received",
@@ -169,7 +168,6 @@ const COPY = {
     balanceHeader: "Open balance",
     allocationHeader: "Allocate amount",
     entityNoun: "purchase invoices",
-    surplusNotice: "as supplier credit.",
     allocatedLabel: "Allocated to purchase invoices",
     surplusTitle: "Supplier credit",
     exceedsHeaderNotice: "amount paid",
@@ -230,7 +228,7 @@ export interface SettlementAllocationFormProps {
   rates: DocumentRateOption[];
   initial: SettlementFormValues;
   /** Set when a recorded one is edited: a posted one keeps its currency and exchange rate. */
-  editing?: { posted: boolean };
+  editing?: { posted: boolean; /** Paid back already: no credit any more. */ refundedMinor?: number };
   formExtras?: DocumentFormExtras;
   cancelHref: string;
   /** Session draft key for a new, empty form; null/undefined turns draft recovery off. */
@@ -408,11 +406,12 @@ export function SettlementAllocationForm({
     }
   }, [bankOptions, selectedBankAccountId, setValue]);
 
+  const refundedMinor = editing?.refundedMinor ?? 0;
   const filteredDocuments = useMemo(() => documentsOf(documents, counterpartyId, currencyCode), [counterpartyId, documents, currencyCode]);
 
   const { totalAmountMinor, totalAllocatedMinor, unallocatedMinor, isOverAllocated } = useMemo(
-    () => computeAllocationTotals(watchedAmount, watchedAllocations, filteredDocuments, minorUnit),
-    [watchedAmount, watchedAllocations, filteredDocuments, minorUnit],
+    () => computeAllocationTotals(watchedAmount, watchedAllocations, filteredDocuments, minorUnit, refundedMinor),
+    [watchedAmount, watchedAllocations, filteredDocuments, minorUnit, refundedMinor],
   );
   const counterpartyName = counterpartyList.find((c) => c.id === counterpartyId)?.name ?? "";
   const totalCreditMinor = filteredDocuments.reduce((sum, doc) => sum + doc.balanceMinor, 0);
@@ -467,7 +466,7 @@ export function SettlementAllocationForm({
       return;
     }
 
-    const nextAllocations = allocateFifo(filteredDocuments, totalAmountMinor, currencyCode);
+    const nextAllocations = allocateFifo(filteredDocuments, totalAmountMinor - refundedMinor, currencyCode);
     setValue("allocations", nextAllocations, { shouldDirty: true });
   }
 
@@ -481,7 +480,7 @@ export function SettlementAllocationForm({
     }
 
     setValue("allocations", nextAllocations, { shouldDirty: true });
-    setValue("amount", minorToCurrencyInput(totalOpenMinor, minorUnit), {
+    setValue("amount", minorToCurrencyInput(totalOpenMinor + refundedMinor, minorUnit), {
       shouldValidate: true,
       shouldDirty: true,
     });
@@ -518,10 +517,11 @@ export function SettlementAllocationForm({
       values.allocations,
       filteredDocuments,
       minorUnit,
+      refundedMinor,
     );
-    if (!copy.refund && currentTotals.totalAllocatedMinor > currentTotals.totalAmountMinor) {
+    if (!copy.refund && currentTotals.isOverAllocated) {
       setServerError(
-        `Allocated total (${formatMoney(currentTotals.totalAllocatedMinor, currencyCode, minorUnit)}) exceeds ${copy.exceedsHeaderNotice} (${formatMoney(currentTotals.totalAmountMinor, currencyCode, minorUnit)}).`,
+        `${refundedMinor > 0 ? "Allocated and refunded total" : "Allocated total"} (${formatMoney(currentTotals.totalAllocatedMinor + refundedMinor, currencyCode, minorUnit)}) exceeds ${copy.exceedsHeaderNotice} (${formatMoney(currentTotals.totalAmountMinor, currencyCode, minorUnit)}).`,
       );
       return;
     }
@@ -668,11 +668,6 @@ export function SettlementAllocationForm({
               {...fieldErrorProps("amount", errors.amount)}
             />
             <FieldError name="amount" message={errors.amount?.message} />
-            {!refund && unallocatedMinor > 0 && totalAllocatedMinor > 0 && (
-              <p className="text-xs font-medium text-success">
-                Includes {formatMoney(unallocatedMinor, currencyCode, minorUnit)} {copy.surplusNotice}
-              </p>
-            )}
           </div>
 
           <div className="space-y-1.5">
@@ -875,7 +870,7 @@ export function SettlementAllocationForm({
         )}
 
         {!refund && counterpartyId && (
-          <div className="mt-4 grid gap-3 sm:grid-cols-3 rounded-lg border border-border bg-surface-muted/40 p-4 text-sm">
+          <div className="mt-4 grid gap-3 sm:auto-cols-fr sm:grid-flow-col rounded-lg border border-border bg-surface-muted/40 p-4 text-sm">
             <div>
               <span className="text-xs text-muted-foreground block">{copy.totalLabel}</span>
               <span className="money text-base font-semibold tabular-nums">
@@ -892,6 +887,12 @@ export function SettlementAllocationForm({
                 {formatMoney(totalAllocatedMinor, currencyCode, minorUnit)}
               </span>
             </div>
+            {refundedMinor > 0 && (
+              <div>
+                <span className="text-xs text-muted-foreground block">Refunded</span>
+                <span className="money text-base font-semibold tabular-nums">{formatMoney(refundedMinor, currencyCode, minorUnit)}</span>
+              </div>
+            )}
             <div>
               <span className="text-xs text-muted-foreground block">
                 {unallocatedMinor > 0 ? copy.surplusTitle : "Unallocated balance"}
@@ -918,8 +919,8 @@ export function SettlementAllocationForm({
         )}
         {!refund && isOverAllocated && (
           <Callout tone="danger" icon={AlertTriangle} role="alert" className="mt-3 text-xs">
-            The total allocated across {copy.entityNoun} (
-            {formatMoney(totalAllocatedMinor, currencyCode, minorUnit)}) exceeds the{" "}
+            The total {refundedMinor > 0 ? "refunded and " : ""}allocated across {copy.entityNoun} (
+            {formatMoney(totalAllocatedMinor + refundedMinor, currencyCode, minorUnit)}) exceeds the{" "}
             {copy.exceedsHeaderNotice} ({formatMoney(totalAmountMinor, currencyCode, minorUnit)}).
           </Callout>
         )}

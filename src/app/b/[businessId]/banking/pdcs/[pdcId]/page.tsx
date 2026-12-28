@@ -88,7 +88,7 @@ export default async function ChequePage({ params }: { params: Promise<{ busines
           <Field label="Cheque number">{pdc.chequeNumber}</Field>
           {(isReceivable || pdc.chequeBankName) && <Field label="Drawn on bank">{pdc.chequeBankName ?? "—"}</Field>}
           <Field label="Cheque date">{formatDate(pdc.maturityDate)}</Field>
-          <Field label="Bank account">
+          <Field label={isReceivable ? "Paid into" : "Paid from"}>
             <Link href={`/b/${businessId}/banking/accounts/${pdc.bankAccountId}`} className="text-primary hover:underline">{pdc.bankAccountName}</Link>
           </Field>
           <Field label="Invoice">

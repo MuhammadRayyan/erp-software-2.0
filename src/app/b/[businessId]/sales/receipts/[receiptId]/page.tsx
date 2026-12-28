@@ -73,17 +73,6 @@ export default async function ReceiptViewPage({
       statusLabel: status,
       state: "current",
     },
-    ...(primaryJournal
-      ? [{
-          key: "journal",
-          label: "Journal",
-          documentNumber: primaryJournal.entry_number,
-          href: `/b/${businessId}/accounting/journal/${primaryJournal.id}`,
-          state: "completed" as const,
-        }]
-      : canViewAccounting && status !== "void"
-        ? [{ key: "journal", label: "Journal", state: "pending" as const }]
-        : []),
   ];
 
   const viewBundle = getDocumentViewData(
@@ -170,7 +159,6 @@ export default async function ReceiptViewPage({
           {!creditPanel && (
             <SettlementAllocations
               documentLabel="Sales invoice"
-              status={status}
               currencyCode={String(receipt.currency_code)}
               baseCurrencyCode={access.business.currency}
               rows={record.allocations.map((allocation) => ({ id: allocation.id, href: `/b/${businessId}/sales/invoices/${allocation.invoice_id}`, number: allocation.invoice_number, amountMinor: allocation.amount_minor, baseAmountMinor: allocation.base_carrying_amount_released }))}

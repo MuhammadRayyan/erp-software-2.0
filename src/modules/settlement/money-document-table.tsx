@@ -48,6 +48,8 @@ export function MoneyDocumentTable({ list, businessId, baseCurrency, page, serve
   const { state, query, status, type, fromDate, toDate, sorting, setFilter, setPage, setPageSize, onSortingChange, resetFilters } = useUrlListState({ server: true });
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const { rows, total } = page;
+  // In one currency the amount in the base currency only repeats the amount.
+  const foreign = [...rows, ...page.currencies].some((entry) => entry.currencyCode !== baseCurrency);
 
   const columns: any[] = useMemo(() => {
     const href = (row: MoneyDocumentRow) => `/b/${businessId}${config.pages[row.kind]}/${row.id}`;
@@ -70,7 +72,7 @@ export function MoneyDocumentTable({ list, businessId, baseCurrency, page, serve
       },
       { id: "kind", accessorFn: kindOf, header: "Type", meta: { defaultHidden: true } },
       { accessorKey: "date", header: "Date", cell: ({ row: { original: row } }: Cell) => formatDate(row.date) },
-      { id: "bank_account_name", accessorKey: "bankAccountName", header: "Bank / cash" },
+      { id: "bank_account_name", accessorKey: "bankAccountName", header: config.accountHeader },
       { accessorKey: "reference", header: "Reference", cell: ({ row: { original: row } }: Cell) => <span className="text-muted-foreground">{row.reference || "—"}</span> },
       {
         id: "amount_minor",
@@ -83,7 +85,7 @@ export function MoneyDocumentTable({ list, businessId, baseCurrency, page, serve
         id: "base_amount_minor",
         accessorKey: "baseMinor",
         header: `In ${baseCurrency}`,
-        meta: { numeric: true },
+        meta: { numeric: true, defaultHidden: !foreign },
         cell: ({ row: { original: row } }: Cell) => <span className="money">{formatMoney(row.baseMinor, baseCurrency)}</span>,
       },
       { id: "document_status", accessorKey: "status", header: "Status", cell: ({ row: { original: row } }: Cell) => <StatusBadge status={row.status} /> },
@@ -97,7 +99,7 @@ export function MoneyDocumentTable({ list, businessId, baseCurrency, page, serve
         cell: ({ row: { original: row } }: Cell) => <MoneyRowActions businessId={businessId} row={row} />,
       },
     ];
-  }, [baseCurrency, businessId, config, page.customFields]);
+  }, [baseCurrency, businessId, config, foreign, page.customFields]);
 
   const csvColumns = useMemo(() => [
     { header: `${config.numberHeader} #`, accessorKey: "number" },
@@ -105,7 +107,7 @@ export function MoneyDocumentTable({ list, businessId, baseCurrency, page, serve
     { header: "Type", accessorFn: kindOf },
     { header: "Description", accessorFn: (row: MoneyDocumentRow) => row.description ?? "" },
     { header: "Date", accessorKey: "date" },
-    { header: "Bank / cash", accessorKey: "bankAccountName" },
+    { header: config.accountHeader, accessorKey: "bankAccountName" },
     { header: "Reference", accessorFn: (row: MoneyDocumentRow) => row.reference ?? "" },
     { header: "Amount", accessorFn: (row: MoneyDocumentRow) => minorToDecimalString(row.amountMinor, row.currencyCode, row.currencyMinorUnit) },
     { header: "Currency", accessorKey: "currencyCode" },
@@ -202,7 +204,7 @@ export function MoneyDocumentTable({ list, businessId, baseCurrency, page, serve
                 value: renderMultiCurrencyString(page.currencies.map((entry) => ({ amount: entry.amounts.total, currency: entry.currencyCode, minorUnit: entry.currencyMinorUnit }))),
                 tone: "primary",
               },
-              { label: "Base equivalent", value: formatMoney(page.currencies.reduce((sum, entry) => sum + entry.amounts.base, 0), baseCurrency), tone: "default" },
+              ...(foreign ? [{ label: "Base equivalent", value: formatMoney(page.currencies.reduce((sum, entry) => sum + entry.amounts.base, 0), baseCurrency), tone: "default" as const }] : []),
               ...(page.counts.posted ? [{ label: "Posted", value: String(page.counts.posted), tone: "default" as const }] : []),
             ]}
           />

@@ -34,8 +34,8 @@ type InvoiceLine = { id: string; item_id: string | null; description: string };
 export type Delivery = { id: string; number: string; /** The invoice it went back to (`returnDeliveries`), by its number. */ returnedTo?: string };
 
 const WORDS = {
-  delivery_notes: { source: "delivery_note", label: "delivery note", title: "Delivery note", invoice: "sales invoice", invoiceSource: "sales_invoice", again: "invoice it again", party: "customer", partyColumn: "customer_id", olderLocks: false },
-  goods_receipts: { source: "goods_receipt", label: "goods receipt", title: "Goods receipt", invoice: "purchase invoice", invoiceSource: "purchase_invoice", again: "bill it again", party: "supplier", partyColumn: "supplier_id", olderLocks: true },
+  delivery_notes: { source: "delivery_note", label: "delivery note", title: "Delivery note", invoice: "sales invoice", invoiceSource: "sales_invoice", party: "customer", partyColumn: "customer_id", olderLocks: false },
+  goods_receipts: { source: "goods_receipt", label: "goods receipt", title: "Goods receipt", invoice: "purchase invoice", invoiceSource: "purchase_invoice", party: "supplier", partyColumn: "supplier_id", olderLocks: true },
 } as const;
 
 export const deliveryWords = (side: FulfilmentSide) => WORDS[side.documents];
@@ -91,7 +91,7 @@ export function assertCanBeInvoiced(sqlite: Sqlite, side: FulfilmentSide, delive
     const copy = liveCopyOf(sqlite, side.order, row.invoiceId!);
     const freed = copy ? ""
       : cancelledInvoiceOf(sqlite, side, deliveryId)?.canCopy ? ` That invoice is cancelled: make a corrected copy of it with Cancel or correct.`
-      : row.invoiceStatus === "posted" ? ` Use Cancel or correct on that invoice first.` : row.invoiceStatus === "draft" ? ` Delete that draft to ${words.again}.` : "";
+      : row.invoiceStatus === "posted" ? ` Use Cancel or correct on that invoice first.` : row.invoiceStatus === "draft" ? ` Delete that draft to invoice it again.` : "";
     throw new Error(`${words.title} ${row.number} is already on ${words.invoice} ${row.invoiceNumber}${copy ? `, which has a corrected copy, ${copy.number}` : ""}.${freed}`);
   }
   return { number: row.number, partyId: row.partyId };

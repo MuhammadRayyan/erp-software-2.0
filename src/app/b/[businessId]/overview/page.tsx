@@ -158,13 +158,13 @@ export default async function OverviewPage({
     ...(payablesDue ? [{
       id: "payables-due",
       icon: "payables" as const,
-      label: "Bills due (7 days)",
+      label: "Purchase invoices due (7 days)",
       value: formatMoney(payablesDue.dueBaseMinor, currency),
       note: payablesDue.overdueCount > 0
-        ? `${countLabel(payablesDue.dueCount, "bill")} · ${payablesDue.overdueCount} overdue`
-        : `${countLabel(payablesDue.dueCount, "bill")} due`,
+        ? `${countLabel(payablesDue.dueCount, "invoice")} · ${payablesDue.overdueCount} overdue`
+        : `${countLabel(payablesDue.dueCount, "invoice")} due`,
       caption: "as of today",
-      tooltip: "Unpaid bills due in the next 7 days, including overdue bills.",
+      tooltip: "Unpaid purchase invoices due in the next 7 days, including overdue ones.",
       href: `/b/${businessId}/purchases/invoices?status=unpaid`,
       attention: payablesDue.overdueCount > 0,
     }] : []),

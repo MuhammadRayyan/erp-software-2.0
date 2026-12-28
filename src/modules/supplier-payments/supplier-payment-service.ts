@@ -146,6 +146,7 @@ type SupplierPaymentDetailRecord = {
   posted_at: string | null;
   voided_at: string | null;
   total_allocated_minor: number;
+  refunded_amount_minor: number;
   unallocated_amount_minor: number;
 };
 
@@ -204,6 +205,7 @@ export function getSupplierPayment(
   const detailRecord: SupplierPaymentDetailRecord = {
     ...payment,
     total_allocated_minor: totalAllocatedMinor,
+    refunded_amount_minor: refunded.total,
     unallocated_amount_minor: unallocatedAmountMinor,
   };
 

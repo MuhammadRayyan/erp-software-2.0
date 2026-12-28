@@ -64,7 +64,7 @@ export function RecordRepaymentButton({ businessId, advanceId, balanceMinor, min
           <div className="mt-5 space-y-4">
             <FormField label="Date" htmlFor="repayment-date" required><Input id="repayment-date" type="date" value={date} onChange={(event) => setDate(event.target.value)} /></FormField>
             <FormField label={`Amount (${currency})`} htmlFor="repayment-amount" required><Input id="repayment-amount" inputMode="decimal" className="money" value={amount} onChange={(event) => setAmount(event.target.value)} /></FormField>
-            <FormField label="Received in" htmlFor="repayment-account" required><Select id="repayment-account" value={bankAccountId} onValueChange={setBankAccountId} options={bankAccounts} placeholder="Choose an account" /></FormField>
+            <FormField label="Paid into" htmlFor="repayment-account" required><Select id="repayment-account" value={bankAccountId} onValueChange={setBankAccountId} options={bankAccounts} placeholder="Choose an account" /></FormField>
             <FormField label="Reference" htmlFor="repayment-reference"><Input id="repayment-reference" value={reference} onChange={(event) => setReference(event.target.value)} /></FormField>
             <FormError message={error} />
           </div>

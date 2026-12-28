@@ -271,7 +271,7 @@ export function FindAndRecodeView({
             <h2 className="text-sm font-semibold text-foreground">Find transactions to recode</h2>
           </div>
           <span className="text-xs text-muted-foreground">
-            Search lines across invoices, bills, bank transactions, and journals
+            Search lines across invoices, bank transactions, and journals
           </span>
         </div>
 

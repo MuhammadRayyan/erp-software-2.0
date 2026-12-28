@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { DocumentDetails } from "@/components/documents/document-details";
-import { DetailsLinks } from "@/components/documents/document-details-sections";
 import type { FlowStep } from "@/components/documents/document-flow-stepper";
 import { NoticeToast } from "@/components/notice-toast";
 import { PageHeader } from "@/components/page-header";
@@ -14,7 +13,7 @@ import { DocumentViewLayout, type DocumentViewTab } from "@/modules/document-tem
 
 type LinkedDocument = { key: string; label: string; id: unknown; number: unknown; path: string };
 
-/** The page of a delivery note or goods receipt: the paper, and in Details its links and journal. */
+/** The page of a delivery note or goods receipt: the paper, and in Details where it sits in its flow, and its journal. */
 export function StockDocumentView({ businessId, list, label, number, status, date, location, party, linked, cancelledInvoice, notice, actions, view, attachments, journal }: {
   businessId: string;
   list: { label: string; path: string };
@@ -68,7 +67,6 @@ export function StockDocumentView({ businessId, list, label, number, status, dat
       )}
       <DocumentViewLayout data={view.data} settings={view.settings} variant={view.variant} pdfUrl={view.pdfUrl} templatePicker={view.templatePicker} documentNumber={number} extraTabs={attachments}>
         <DocumentDetails flow={flow}>
-          <DetailsLinks title="Linked documents" links={links} />
           {journal}
         </DocumentDetails>
       </DocumentViewLayout>

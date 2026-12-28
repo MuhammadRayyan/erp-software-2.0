@@ -172,7 +172,7 @@ test.describe("Payroll lists: empty state vs no match", () => {
     for (const [path, title, button] of [
       ["employees", "No employees yet", "New employee"],
       ["payments", "No salary payments yet", "New salary payment"],
-      ["advances", "No advances yet", "New advance"],
+      ["advances", "No advances yet", "Give advance"],
     ] as const) {
       await page.goto(`/b/${business.id}/payroll/${path}`);
       const empty = page.getByText(title, { exact: true });

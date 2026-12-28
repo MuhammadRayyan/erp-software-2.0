@@ -1,3 +1,4 @@
+import { MONEY_LISTS } from "@/components/documents/settlement-document-config";
 import { PageHeader } from "@/components/page-header";
 import { notFound } from "next/navigation";
 import { requireModule } from "@/core/permissions/require-module";
@@ -11,10 +12,12 @@ export default async function EditBankTransactionPage({ params }: { params: Prom
   const { user, access } = await requireModule(businessId, "banking");
   const record = getBankTransaction(businessId, user.id, transactionId);
   if (!record || record.transaction.document_status !== "draft") notFound();
+  const list = MONEY_LISTS[record.transaction.type === "money_in" ? "receipts" : "payments"];
+  const number = String(record.transaction.transaction_number);
   return (
     <div className="page-container">
-      <Breadcrumbs businessId={businessId} items={[{ label: "Accounts", href: `/b/${businessId}/banking/accounts` }, { label: String(record.transaction.transaction_number), href: `/b/${businessId}/banking/transactions/${transactionId}` }, { label: "Edit" }]} />
-      <PageHeader title="Edit bank transaction" />
+      <Breadcrumbs businessId={businessId} items={[{ label: `${list.numberHeader}s`, href: `/b/${businessId}${list.basePath}` }, { label: number, href: `/b/${businessId}/banking/transactions/${transactionId}` }, { label: "Edit" }]} />
+      <PageHeader title={`Edit ${list.noun} ${number}`} />
       <BankTransactionForm businessId={businessId} transactionId={transactionId} currency={access.business.currency} {...getBankTransactionFormData(businessId, user.id)} initial={bankTransactionToInput(record)} />
     </div>
   );

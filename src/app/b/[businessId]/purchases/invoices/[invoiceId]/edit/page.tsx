@@ -32,15 +32,15 @@ export default async function EditPurchaseInvoicePage({ params }: { params: Prom
     return (
       <div className="page-container">
         <PageHeader title="Pending approval" description="This purchase invoice is awaiting approval. Withdraw or reject it to draft before editing." />
-        <Button asChild><Link href={`/b/${businessId}/purchases/invoices/${invoiceId}`}>Return to bill</Link></Button>
+        <Button asChild><Link href={`/b/${businessId}/purchases/invoices/${invoiceId}`}>Return to purchase invoice</Link></Button>
       </div>
     );
   }
   if (record.deliveryLock) {
     return (
       <div className="page-container">
-        <PageHeader title="Locked bill" description={record.deliveryLock} />
-        <Button asChild><Link href={`/b/${businessId}/purchases/invoices/${invoiceId}`}>Return to bill</Link></Button>
+        <PageHeader title="Locked purchase invoice" description={record.deliveryLock} />
+        <Button asChild><Link href={`/b/${businessId}/purchases/invoices/${invoiceId}`}>Return to purchase invoice</Link></Button>
       </div>
     );
   }

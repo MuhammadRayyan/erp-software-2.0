@@ -88,6 +88,10 @@ test.describe("Cancel or correct", () => {
     await page.goto(`${s.base}/sales/invoices/${id}`);
     await expect(page.getByText(/^Cancelled with credit note/)).toBeVisible();
     await shot(page, "cancelled-invoice");
+    await page.getByRole("button", { name: /^More/ }).first().click();
+    await expect(page.getByRole("menuitem", { name: "Cancel or correct" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: /New (credit|delivery) note/ })).toHaveCount(0);
+    await page.keyboard.press("Escape");
     dialog = await openDialog(page);
     await shot(page, "cancelled-copy-only");
     await dialog.getByLabel("Reason").fill("Wrong price");

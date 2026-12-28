@@ -67,9 +67,9 @@ export function InvoiceViewActions({
   const [addDeliveriesOpen, setAddDeliveriesOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const canReceive = documentStatus === "posted" && balanceMinor > 0;
-  const canEdit = useMayEditDocument()(documentStatus) && documentStatus !== "void" && documentStatus !== "pending_approval" && !deliveryLocked && !eInvoiceLock;
+  const canEdit = useMayEditDocument()(documentStatus) && cancelledState === "live" && documentStatus !== "void" && documentStatus !== "pending_approval" && !deliveryLocked && !eInvoiceLock;
   const canDelete = useActionPermission("delete");
-  const showCreditNote = documentStatus === "posted" && canCreate;
+  const showCreditNote = documentStatus === "posted" && canCreate && cancelledState === "live";
   // Cancelled in full, all that is left to make is its corrected copy; the dialog says what this person may do.
   const showCancel = documentStatus === "posted" && (cancelledState === "live" ? canDelete || canPost : cancelledState === "cancelled" && canCreate);
   const showPost = documentStatus === "draft" && (mustSubmitForApproval ? canEditPerm : canPost);

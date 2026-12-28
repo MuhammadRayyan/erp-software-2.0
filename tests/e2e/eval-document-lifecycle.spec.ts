@@ -43,7 +43,7 @@ test.describe('Evaluation Suite D: Document Lifecycle Transitions', () => {
     await selectComboboxOption(page, page.getByLabel(/customer/i).first(), customerName);
     await expect(page.getByLabel(/customer/i).first()).not.toHaveAttribute('data-value', '');
     await selectComboboxOption(page, page.getByLabel(/Line 1 inventory item/i), itemName);
-    await saveDraftThen(page, /Post Invoice|Post Bill/i);
+    await saveDraftThen(page, /Post (purchase )?invoice/i);
     await expect(page.getByText('POSTED').first()).toBeVisible({ timeout: 15000 });
     
     // Create Delivery Note from Invoice

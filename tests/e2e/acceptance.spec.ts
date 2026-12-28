@@ -67,7 +67,7 @@ for (const purchase of [false, true]) {
     }
     await expect(page).toHaveURL(new RegExp(`/${area}/invoices/[a-f0-9-]{36}(?:\\?.*)?$`));
     const invoiceId = new URL(page.url()).pathname.split("/").pop()!;
-    await page.getByRole("button", { name: /post invoice|post bill/i }).click();
+    await page.getByRole("button", { name: /post (purchase )?invoice/i }).click();
     await expect.poll(() => query<{ document_status: string }>(`SELECT document_status FROM ${purchase ? "purchase_invoices" : "sales_invoices"} WHERE id=?`, invoiceId).document_status).toBe("posted");
     const table = purchase ? "purchase_invoices" : "sales_invoices";
     const row = query<{ document_status: string; total_minor: number; order_id: string }>(`SELECT document_status,total_minor,${purchase ? "purchase_order_id" : "sales_order_id"} AS order_id FROM ${table} WHERE id=?`, invoiceId);

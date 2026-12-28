@@ -103,7 +103,7 @@ export async function postPurchaseInvoiceAction(
     revalidateBusinessDocument(businessId, SECTION, [invoiceId], APPROVALS_AND_OVERVIEW);
     return { documentStatus };
   } catch (error) {
-    return { error: actionErrorMessage(error, "The purchase bill could not be posted.") };
+    return { error: actionErrorMessage(error, "The purchase invoice could not be posted.") };
   }
 }
 

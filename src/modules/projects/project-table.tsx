@@ -164,7 +164,7 @@ export function ProjectTable({
                   {canCreatePurchases && (
                     <DropdownMenuItem permission="create" permissionModule="purchases" asChild>
                       <Link href={`/b/${prj.businessId}/purchases/invoices/new?projectId=${prj.id}`}>
-                        <FileInput className="size-4 text-muted-foreground" /> New bill
+                        <FileInput className="size-4 text-muted-foreground" /> New purchase invoice
                       </Link>
                     </DropdownMenuItem>
                   )}

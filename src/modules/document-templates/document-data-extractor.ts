@@ -509,7 +509,7 @@ export function buildDocumentTemplateData(
     addReference("Reference", record.note.reference);
     foreignDetail = foreignCurrencyDetail({ currency, baseCurrency, rate: record.note.exchangeRateToBase, rateSource: { source: record.note.exchangeRateSource, date: record.note.exchangeRateDate }, baseTotalMinor: record.note.baseTotalMinor });
     if ((record.note as any).purchaseInvoiceNumber) {
-      dueLabel = "Bill";
+      dueLabel = "Invoice";
       dueValue = String((record.note as any).purchaseInvoiceNumber);
     }
     if ((record.note as any).reason) { docSubject = String((record.note as any).reason); subjectLabel = "Reason"; }

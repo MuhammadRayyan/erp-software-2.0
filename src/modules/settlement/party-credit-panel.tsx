@@ -48,20 +48,16 @@ const copy = {
     documentLabel: "invoice",
     documentPath: "sales/invoices",
     refundPath: "sales/refunds",
-    refundTitle: "Refund customer",
-    refundDescription: "Pays the credit back to the customer from a bank or cash account.",
-    refundDone: "Refund posted.",
-    refundButton: "Refund",
+    refundDescription: "Pays the credit back to the customer.",
+    refundBank: "Paid from",
   },
   supplier: {
     module: "purchases" as const,
     documentLabel: "purchase invoice",
     documentPath: "purchases/invoices",
     refundPath: "purchases/refunds",
-    refundTitle: "Record supplier refund",
-    refundDescription: "Records money the supplier paid back into a bank or cash account.",
-    refundDone: "Supplier refund recorded.",
-    refundButton: "Record refund",
+    refundDescription: "The supplier pays the credit back.",
+    refundBank: "Paid into",
   },
 };
 
@@ -308,11 +304,11 @@ export function RefundDialog({ businessId, side, kind, sourceId, sourceNumber, s
     <DialogRoot open={open} onOpenChange={(next) => { setOpen(next); if (next) { setError(""); setForm((current) => ({ ...current, amount: minorToCurrencyInput(unallocatedMinor, minorUnit) })); } }}>
       <DialogTrigger asChild>
         <Button type="button" size="sm" disabled={bankAccounts.length === 0}>
-          <Banknote className="size-4" /> {text.refundButton}
+          <Banknote className="size-4" /> Refund
         </Button>
       </DialogTrigger>
       <DialogContent className="max-w-lg">
-        <DialogTitle>{text.refundTitle} · {sourceNumber}</DialogTitle>
+        <DialogTitle>Refund {sourceNumber}</DialogTitle>
         <DialogDescription>{text.refundDescription}</DialogDescription>
         <form
           className="mt-4 space-y-4"
@@ -332,7 +328,7 @@ export function RefundDialog({ businessId, side, kind, sourceId, sourceNumber, s
                 return;
               }
               setOpen(false);
-              toast.success(result.saved.documentStatus === "pending_approval" ? "Refund submitted for approval" : text.refundDone);
+              toast.success(result.saved.documentStatus === "pending_approval" ? "Refund submitted for approval" : "Refund posted");
               router.refresh();
             });
           }}
@@ -344,10 +340,10 @@ export function RefundDialog({ businessId, side, kind, sourceId, sourceNumber, s
               <Input id={id("refundDate")} type="date" value={form.date} min={sourceDate} onChange={update("date")} required />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor={id("refundBank")} required>Bank or cash account</Label>
+              <Label htmlFor={id("refundBank")} required>{text.refundBank}</Label>
               <Select searchable
                 id={id("refundBank")}
-                ariaLabel="Bank or cash account"
+                ariaLabel={text.refundBank}
                 value={form.bankAccountId}
                 onValueChange={(value) => setForm((current) => ({ ...current, bankAccountId: value }))}
                 options={bankAccounts.map((account) => ({ value: account.id, label: account.name }))}

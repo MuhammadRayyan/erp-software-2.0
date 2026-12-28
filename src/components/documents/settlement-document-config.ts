@@ -68,6 +68,7 @@ export const MONEY_LISTS = {
     nounPlural: "receipts",
     numberHeader: "Receipt",
     partyHeader: "From",
+    accountHeader: "Paid into",
     ids: { number: "receipt_number", party: "customer_name" },
     storageKey: "sales-receipts",
     /** The pages of each kind's documents. */
@@ -79,6 +80,7 @@ export const MONEY_LISTS = {
     nounPlural: "payments",
     numberHeader: "Payment",
     partyHeader: "To",
+    accountHeader: "Paid from",
     ids: { number: "payment_number", party: "supplier_name" },
     storageKey: "purchase-payments",
     pages: { customer: REFUND_CONFIG.customer.basePath, supplier: "/purchases/payments", other: "/banking/transactions" },

@@ -288,7 +288,7 @@ export function PurchaseInvoiceForm({
         />
       }
       serverError={serverError}
-      headerTitle="Bill details"
+      headerTitle="Purchase invoice details"
       header={
         <div className="grid gap-4 md:grid-cols-3">
           <div className="space-y-1.5">

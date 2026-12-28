@@ -163,7 +163,7 @@ export async function makePurchaseOrderRevisionCurrentAction(businessId: string,
 export async function previewPurchaseOrderBillAction(businessId: string, orderId: string, choice: OrderInvoiceChoice) {
   try {
     const { user } = await requirePermission(businessId, "purchases", "view");
-    if (!["remaining", "percentage", "amount"].includes(choice?.mode)) return { error: "Choose how much to bill." };
+    if (!["remaining", "percentage", "amount"].includes(choice?.mode)) return { error: "Choose how much to invoice." };
     return { preview: previewBillFromPurchaseOrder(businessId, user.id, orderId, choice) };
   } catch (error) {
     if (error instanceof OrderInvoicingError) return { error: error.message };

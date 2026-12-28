@@ -129,7 +129,7 @@ export function listSuppliersPaginated(
       SELECT
         COUNT(*) AS filtered_total,
         COALESCE(SUM(CASE WHEN s.is_active = 1 THEN 1 ELSE 0 END), 0) AS active_count,
-        COALESCE(SUM(MAX(0, COALESCE(pt.total_purchased_minor, 0) - COALESCE(pay.total_paid_minor, 0))), 0) AS total_outstanding_minor
+        COALESCE(SUM(COALESCE(pt.total_purchased_minor, 0) - COALESCE(pay.total_paid_minor, 0)), 0) AS total_outstanding_minor
       FROM suppliers s
       LEFT JOIN purchase_totals pt ON pt.supplier_id = s.id
       LEFT JOIN payment_totals pay ON pay.supplier_id = s.id
@@ -149,7 +149,7 @@ export function listSuppliersPaginated(
   const sortColumns: Record<string, string> = {
     name: "s.name",
     email: "lower(COALESCE(s.email, ''))",
-    outstanding: "MAX(0, COALESCE(pt.total_purchased_minor, 0) - COALESCE(pay.total_paid_minor, 0))",
+    outstanding: "COALESCE(pt.total_purchased_minor, 0) - COALESCE(pay.total_paid_minor, 0)",
     status: "s.is_active",
   };
   const orderByClause = resolveSortSql(
