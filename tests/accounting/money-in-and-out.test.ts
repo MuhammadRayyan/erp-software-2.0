@@ -5,6 +5,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { approvalTest } from "../support/approvals";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -31,6 +32,7 @@ const { createAndAddBusinessUser } = await import("../../src/core/permissions/me
 const { getBusinessAccess } = await import("../../src/core/permissions/permissions");
 const { hasPermission, moduleForBusinessPath } = await import("../../src/core/permissions/module-access");
 const { PermissionsProvider } = await import("../../src/components/permissions-provider");
+const { approvalsEnabled } = await import("../../src/modules/approvals/approvals-switch");
 const { TooltipProvider } = await import("../../src/components/ui/tooltip");
 const { allocateFifo, computeAllocationTotals } = await import("../../src/components/documents/settlement-allocation-math");
 const { isNavItemAllowed, primaryNav } = await import("../../src/components/app-shell/nav-items");
@@ -112,7 +114,7 @@ const asUser = <T>(userId: string, run: () => Promise<T>, phase: "action" | "ren
 };
 const html = (userId: string, pathname: string, node: ReactNode) => {
   const access = getBusinessAccess(b, userId)!;
-  const permissions: Parameters<typeof PermissionsProvider>[0] = { capabilities: access.capabilities, isAdministrator: access.membership.role === "administrator", requiresApproval: access.requiresApproval, children: createElement(TooltipProvider, null, node) };
+  const permissions: Parameters<typeof PermissionsProvider>[0] = { capabilities: access.capabilities, isAdministrator: access.membership.role === "administrator", approvalsEnabled: approvalsEnabled(), requiresApproval: access.requiresApproval, children: createElement(TooltipProvider, null, node) };
   return renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: {} as never },
     createElement(PathnameContext.Provider, { value: pathname },
       createElement(SearchParamsContext.Provider, { value: new URLSearchParams() }, createElement(PermissionsProvider, permissions)))));
@@ -297,7 +299,7 @@ test("from a bank statement line, other money is tied to the line", async () => 
   assert.deepEqual([initial.statementLineId, initial.lines[0]!.amount, initial.date, initial.description], [line, "12.34", LATER, "Interest"], "the line's own amount, whatever the address says");
 });
 
-test("a kind the person may not record is not offered; with one left there is no row", async () => {
+approvalTest("a kind the person may not record is not offered; with one left there is no row", async () => {
   const seller = await member({ sales: all });
   assert.deepEqual(kindsOf(await form("receipts", {}, seller)), []);
   assert.match(await form("payments", {}, seller), /Credit to pay back/, "their only payment is a customer's refund");
@@ -370,7 +372,7 @@ test("employees: unpaid payslips are paid and advances handed back, for people w
   assert.deepEqual(kindsOf(await form("receipts", {}, clerk)), ["Customer*", "Supplier"]);
 });
 
-test("paying an employee follows the approval rule of payments: who needs approval drafts, an approver posts", async () => {
+approvalTest("paying an employee follows the approval rule of payments: who needs approval drafts, an approver posts", async () => {
   const { saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
   const { savePayslip } = await import("../../src/modules/payroll/services/payslip-service");
   const { getSalaryPayment, paySalaries, postDraftSalaryPayment, saveSalaryPayment } = await import("../../src/modules/payroll/services/salary-payment-service");

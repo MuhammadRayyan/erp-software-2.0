@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
+import { useStatusOptions } from "@/components/permissions-provider";
 import { SimpleList, type SimpleListFilter } from "@/components/simple-list";
 import { StatusBadge, statusLabel } from "@/components/status-badge";
 import Link from "@/components/ui/link";
@@ -15,7 +16,7 @@ const accountOf = (row: CashMovement) => (row.toAccount ? `${row.account} → ${
 const signed = (row: CashMovement) => (row.kind === "money_out" ? -row.amountMinor : row.amountMinor);
 const searchText = (row: CashMovement) => `${row.number} ${row.contactName ?? ""} ${row.description} ${row.reference ?? ""} ${accountOf(row)}`;
 const dateOf = (row: CashMovement) => row.date;
-const STATUSES = ["draft", "pending_approval", "posted", "void"];
+const STATUSES = ["draft", "pending_approval", "posted", "void"].map((value) => ({ value, label: statusLabel(value) }));
 
 const CSV = [
   { header: "Number", accessorKey: "number" },
@@ -32,11 +33,12 @@ const CSV = [
 
 /** Money in, money out and transfers of every bank and cash account in one list. */
 export function CashMovementTable({ businessId, rows, accounts, serverSnapshot }: { businessId: string; rows: CashMovement[]; accounts: { id: string; name: string }[]; serverSnapshot?: ColumnVisibility }) {
+  const statusOptions = useStatusOptions(STATUSES);
   const filters = useMemo<SimpleListFilter<CashMovement>[]>(() => [
     { key: "type", label: "Type", all: "All types", options: Object.entries(KINDS).map(([value, label]) => ({ value, label })), matches: (row, value) => row.kind === value },
     { key: "accountId", label: "Account", all: "All accounts", options: accounts.map((account) => ({ value: account.id, label: account.name })), matches: (row, value) => row.accountId === value || row.toAccountId === value },
-    { key: "status", label: "Status", all: "All statuses", options: STATUSES.map((value) => ({ value, label: statusLabel(value) })), matches: (row, value) => row.status === value },
-  ], [accounts]);
+    { key: "status", label: "Status", all: "All statuses", options: statusOptions, matches: (row, value) => row.status === value },
+  ], [accounts, statusOptions]);
   const columns = useMemo(() => {
     type Cell = { row: { original: CashMovement } };
     return [

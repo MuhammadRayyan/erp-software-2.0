@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { afterEach } from "node:test";
+import { approvalTest } from "../support/approvals";
 
 // A purchase invoice made from a goods receipt: received quantities at the
 // order's prices, one receipt on one bill, and stock that takes the bill's
@@ -487,7 +488,7 @@ test("a receipt made from its bill still keeps the bill from being voided; a voi
   assert.equal(billOf(voided), null);
 });
 
-test("approval: the link waits with the bill; approved it posts, returned to draft and deleted it frees the receipt", () => {
+approvalTest("approval: the link waits with the bill; approved it posts, returned to draft and deleted it frees the receipt", () => {
   const start = gap();
   const item = newItem("Approved");
   const submit = () => {

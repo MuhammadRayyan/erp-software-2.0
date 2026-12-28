@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { afterEach } from "node:test";
+import { approvalTest } from "../support/approvals";
 
 // A sales invoice made from a delivery note: delivered quantities at the
 // order's prices, one note on one invoice. The note alone moves stock and cost,
@@ -408,7 +409,7 @@ test("a draft: edited, the note saved again, deleted, posted, and its number sta
   assert.deepEqual([linkedLines(deliveryId), status(orderId)[0]], [[0], "completed"]);
 });
 
-test("approval: the link waits with the invoice; approved it posts, returned to draft and deleted it frees the note", () => {
+approvalTest("approval: the link waits with the invoice; approved it posts, returned to draft and deleted it frees the note", () => {
   const item = newItem("Approved");
   const submit = () => {
     const deliveryId = deliver({ orderId: newOrder([{ itemId: item, description: "Approved", quantity: "1" }]) }, []);

@@ -14,6 +14,7 @@ import {
   type ApprovalEvaluation,
   type ApprovalRuleRecord,
 } from "./approval-constants";
+import { approvalsEnabled } from "./approvals-switch";
 
 export {
   APPROVAL_ENTITY_CONFIG,
@@ -51,6 +52,7 @@ export function evaluateApprovalRequirement(
 ): ApprovalEvaluation {
   const access = getBusinessAccess(businessId, userId);
   if (!access) throw new Error("BUSINESS_ACCESS_DENIED");
+  if (!approvalsEnabled()) return { requiresApproval: false, reason: "none", ruleEnabled: false, thresholdMinor: 0, requireCheckerSeparation: true };
 
   const sqlite = sqliteOverride ?? getBusinessDb(businessId, userId).sqlite;
   const rule = getApprovalRuleRow(sqlite, entityType);
@@ -262,6 +264,8 @@ export function recordPendingApprovalInTransaction(
 ): { requestId: string; notifiedUserIds: string[] } {
   const access = getBusinessAccess(params.businessId, params.userId);
   if (!access) throw new Error("BUSINESS_ACCESS_DENIED");
+  // Every document that is sent for approval comes through here, so none can start to wait while nobody can approve it.
+  if (!approvalsEnabled()) throw new Error("This page is out of date. Reload it and try again.");
   const cfg = APPROVAL_ENTITY_CONFIG[params.entityType];
   const now = new Date().toISOString();
 

@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { approvalTest } from "../support/approvals";
 
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-quote-revisions-")),
@@ -135,7 +136,7 @@ test("a revision comes back with its real status, and a quote with a live order 
   assert.equal(quotes.makeSalesQuoteRevisionCurrent(businessId, userId, sent), "sent");
 });
 
-test("purchase orders: draft reference until issued, including through approval", () => {
+approvalTest("purchase orders: draft reference until issued, including through approval", () => {
   const input = { supplierId, date: "2026-12-01", lines: [line("100", purchaseTax)] } as never;
   const before = sqlite.prepare("SELECT purchase_order_prefix AS p, purchase_order_next_number AS n FROM business_accounting_settings").get() as { p: string; n: number };
   const draft = purchaseOrders.savePurchaseOrder(businessId, userId, input, "draft");

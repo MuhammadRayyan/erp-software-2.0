@@ -22,8 +22,9 @@ import { OptionalFieldsProvider } from "@/components/optional-fields-provider";
 import { getOptionalFieldsAsTickBoxes } from "@/modules/form-defaults/optional-fields-service";
 import { getUnreadNotificationCount } from "@/modules/notifications/notification-service";
 import { getPendingApprovalCount } from "@/modules/approvals/approval-service";
+import { approvalsEnabled } from "@/modules/approvals/approvals-switch";
 import { countEInvoicesToDo } from "@/modules/einvoicing/einvoice-service";
-import { getNavCustomization } from "@/modules/preferences/nav-customization-service";
+import { getNavCustomization, hiddenNavPathsOf } from "@/modules/preferences/nav-customization-service";
 
 export default async function BusinessLayout({ children, params }: { children: React.ReactNode; params: Promise<{ businessId: string }> }) {
   const { businessId } = await params;
@@ -93,7 +94,7 @@ export default async function BusinessLayout({ children, params }: { children: R
       modules={access.modules}
       features={access.features}
       capabilities={access.capabilities}
-      hiddenNavPaths={navCustomization.hiddenPaths}
+      hiddenNavPaths={hiddenNavPathsOf(navCustomization)}
       navCounts={navCounts}
       navLayout={navCustomization.groups}
       user={{
@@ -103,6 +104,7 @@ export default async function BusinessLayout({ children, params }: { children: R
         isAdministrator: access.membership.role === "administrator",
         requiresApproval: access.requiresApproval,
       }}
+      approvalsEnabled={approvalsEnabled()}
       unreadNotificationsCount={unreadNotificationsCount}
       pendingApprovalsCount={pendingApprovalsCount}
     >
@@ -141,6 +143,7 @@ export default async function BusinessLayout({ children, params }: { children: R
         capabilities={access.capabilities}
         isAdministrator={access.membership.role === "administrator"}
         isSuperAdmin={isSuper}
+        approvalsEnabled={approvalsEnabled()}
         requiresApproval={access.requiresApproval}
         readOnly={access.readOnly}
         features={access.features}

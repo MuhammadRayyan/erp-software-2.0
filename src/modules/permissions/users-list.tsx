@@ -8,6 +8,7 @@ import { toast } from "@/lib/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CheckboxField } from "@/components/ui/checkbox-field";
+import { useApprovalPolicy } from "@/components/permissions-provider";
 import { SimpleList, type SimpleListFilter } from "@/components/simple-list";
 import { DialogContent, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { FormError } from "@/components/form-error";
@@ -68,6 +69,7 @@ function AddUserDialog({
   const [open, setOpen] = useState(false);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<"administrator" | "standard">("standard");
+  const { approvalsEnabled } = useApprovalPolicy();
   const [alwaysApproval, setAlwaysApproval] = useState(false);
   const [capabilities, setCapabilities] = useState<ModuleCapabilities>(defaultCaps);
   const [extraBusinessIds, setExtraBusinessIds] = useState<string[]>([]);
@@ -230,7 +232,7 @@ function AddUserDialog({
                   <SelectAllClear modules={modules} onChange={setCapabilities} />
                 </div>
                 <PermissionEditor value={capabilities} onChange={setCapabilities} modules={modules} />
-                <CheckboxField id="add-user-approval" className="w-fit" checked={alwaysApproval} onCheckedChange={(v) => setAlwaysApproval(v === true)} label="Always needs approval" />
+                {approvalsEnabled && <CheckboxField id="add-user-approval" className="w-fit" checked={alwaysApproval} onCheckedChange={(v) => setAlwaysApproval(v === true)} label="Always needs approval" />}
               </div>
             )}
 
@@ -278,6 +280,7 @@ export function UsersList({
   allowedModules: ModuleKey[];
   accountBusinesses: { id: string; name: string }[];
 }) {
+  const { approvalsEnabled } = useApprovalPolicy();
   const modules = useMemo(() => moduleKeys.filter((m) => allowedModules.includes(m)), [allowedModules]);
   const users = useMemo(() => rows.map((row): UserRow => ({ ...row, id: row.membershipId })), [rows]);
   const copySources: CopySource[] = rows
@@ -306,7 +309,7 @@ export function UsersList({
       },
       { id: "role", accessorFn: roleOf, header: "Role" },
       { id: "access", header: "Access", ...muted(accessOf) },
-      { id: "approval", header: "Approval", ...muted(approvalOf) },
+      ...(approvalsEnabled ? [{ id: "approval", header: "Approval", ...muted(approvalOf) }] : []),
       { id: "status", accessorFn: (row: UserRow) => STATUS_BADGE[row.status].label, header: "Status", cell: ({ row: { original: row } }: Cell) => <Badge tone={STATUS_BADGE[row.status].tone}>{STATUS_BADGE[row.status].label}</Badge> },
       {
         id: "actions",
@@ -322,7 +325,7 @@ export function UsersList({
         ),
       },
     ];
-  }, [businessId, accessOf, hrefOf]);
+  }, [businessId, accessOf, hrefOf, approvalsEnabled]);
 
   return (
     <SimpleList
@@ -338,7 +341,7 @@ export function UsersList({
         { header: "Email", accessorKey: "email" },
         { header: "Role", accessorFn: roleOf },
         { header: "Access", accessorFn: accessOf },
-        { header: "Approval", accessorFn: approvalOf },
+        ...(approvalsEnabled ? [{ header: "Approval", accessorFn: approvalOf }] : []),
         { header: "Status", accessorFn: (row) => STATUS_BADGE[row.status].label },
       ]}
       rowHref={hrefOf}

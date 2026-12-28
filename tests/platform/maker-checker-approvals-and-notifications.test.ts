@@ -8,6 +8,7 @@ Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-approvals-")),
   BETTER_AUTH_SECRET: "approvals-test-secret",
   NODE_ENV: "test",
+  ERP_APPROVALS: "on",
 });
 
 const { seedDemoData } = await import("../../src/core/db/seed");

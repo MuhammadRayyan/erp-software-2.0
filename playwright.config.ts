@@ -1,8 +1,6 @@
-import { chromium, defineConfig, devices } from "@playwright/test";
-import { existsSync } from "node:fs";
-import path from "node:path";
-import { randomBytes } from "node:crypto";
-import { browserDataDir, browserServerTmpDir } from "./tests/e2e/browser-data-dir";
+import { defineConfig, devices } from "@playwright/test";
+import { browserDataDir } from "./tests/e2e/browser-data-dir";
+import { SERVER_COMMAND, serverEnv } from "./tests/e2e/server-env";
 // Specs import src/core/db modules (server-only); resolve that marker package to its
 // empty server build in the runner and worker processes, which load this config first.
 import "./scripts/server-only-node.mjs";
@@ -14,15 +12,11 @@ const root = browserDataDir();
 // Specs that read the databases directly (src/core/db/paths) resolve them from the
 // same disposable directory as the server; workers inherit this environment.
 process.env.ERP_DATA_DIR = root;
-// Every trade document prints its PDF through Chromium (puppeteer-core ships no browser). Production
-// sets PUPPETEER_EXECUTABLE_PATH; here the server uses the Chromium Playwright installed for the specs.
-const pdfChromium = process.env.PUPPETEER_EXECUTABLE_PATH ?? (existsSync(chromium.executablePath()) ? chromium.executablePath() : undefined);
 // ERP_BROWSER_PORT lets several shards run side by side on one machine.
 const port = Number(process.env.ERP_BROWSER_PORT ?? 3310);
 const baseURL = `http://localhost:${port}`;
 // Shards run side by side (npm run test:e2e:parallel) keep their results apart.
 const runTag = process.env.ERP_BROWSER_RUN_TAG ? `-${process.env.ERP_BROWSER_RUN_TAG}` : "";
-const defaultDistDir = existsSync(path.resolve(process.cwd(), ".next-validate")) ? ".next-validate" : ".next";
 
 export default defineConfig({
   testDir: "./tests/e2e",
@@ -56,24 +50,10 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: `node --import tsx --import ./scripts/server-only-node.mjs scripts/prepare-acceptance-fixture.ts && npm run start -- -p ${port}`,
+    command: SERVER_COMMAND(port),
     url: `${baseURL}/api/health`,
     reuseExistingServer: false,
     timeout: 180_000,
-    env: {
-      NODE_ENV: "production",
-      ERP_DATA_DIR: root,
-      TMPDIR: browserServerTmpDir(root),
-      ERP_BROWSER_META: path.join(root, "fixture.json"),
-      NEXT_DIST_DIR: process.env.ERP_BROWSER_DIST_DIR ?? defaultDistDir,
-      ERP_MIGRATION_MODE: "external",
-      BETTER_AUTH_SECRET: randomBytes(48).toString("hex"),
-      SETUP_KEY: randomBytes(48).toString("hex"),
-      APP_DOMAIN: `localhost:${port}`,
-      BETTER_AUTH_URL: baseURL,
-      BETTER_AUTH_TRUSTED_ORIGINS: baseURL,
-      SENTRY_DSN: "http://synthetic@127.0.0.1:9/1",
-      ...(pdfChromium ? { PUPPETEER_EXECUTABLE_PATH: pdfChromium } : {}),
-    },
+    env: serverEnv(root, port),
   },
 });

@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { withApprovals } from "../support/approvals";
 
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-einv-lifecycle-")),
@@ -87,7 +88,7 @@ test("E-invoicing Phase 0.4 lifecycle hardening", async (t) => {
     assert.equal(getInvoice(businessId, adminId, draft)?.invoice.documentStatus, "draft");
   });
 
-  await t.test("D6: changing the total of a posted invoice follows the approval policy", () => {
+  await t.test("D6: changing the total of a posted invoice follows the approval policy", () => withApprovals(() => {
     const id = invoice([{ unitPrice: "200.00" }]);
     saveApprovalRules(businessId, adminId, [{ entityType: "sales_invoice", isEnabled: true, thresholdMinor: 0, requireCheckerSeparation: true }]);
     const record = getInvoice(businessId, adminId, id)!;
@@ -101,7 +102,7 @@ test("E-invoicing Phase 0.4 lifecycle hardening", async (t) => {
     updateInvoice(businessId, adminId, id, edit("250.00"), "post");
     assert.equal(header(id).total_minor, 26250);
     saveApprovalRules(businessId, adminId, [{ entityType: "sales_invoice", isEnabled: false, thresholdMinor: 0, requireCheckerSeparation: true }]);
-  });
+  }));
 
   await t.test("An amended credit note supersedes its journal instead of rewriting it", () => {
     const id = invoice([{ unitPrice: "300.00" }]);

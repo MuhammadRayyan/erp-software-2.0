@@ -9,6 +9,7 @@ import {
   type ApprovalEntityType,
 } from "./approval-policy";
 import { approvalRuleTypeOf } from "./approval-constants";
+import { approvalsEnabled } from "./approvals-switch";
 import {
   postPendingSalesInvoice,
   revertSalesInvoiceToDraft,
@@ -34,22 +35,20 @@ import { postPendingRefund, revertRefundToDraft } from "@/modules/settlement/ref
 
 type Decide = (businessId: string, userId: string, entityId: string) => unknown;
 
-/** What approving and rejecting do to each kind of document, and where its status is kept. */
-const DOCUMENTS: Record<ApprovalEntityType, { post: Decide; toDraft: Decide; table: string; statusCol: string }> = {
-  sales_invoice: { post: postPendingSalesInvoice, toDraft: revertSalesInvoiceToDraft, table: "sales_invoices", statusCol: "document_status" },
-  purchase_invoice: { post: postPendingPurchaseInvoice, toDraft: revertPurchaseInvoiceToDraft, table: "purchase_invoices", statusCol: "document_status" },
-  purchase_order: { post: issuePendingPurchaseOrder, toDraft: revertPurchaseOrderToDraft, table: "purchase_orders", statusCol: "status" },
-  receipt: { post: postPendingReceipt, toDraft: revertReceiptToDraft, table: "receipts", statusCol: "document_status" },
-  supplier_payment: { post: postPendingSupplierPayment, toDraft: revertSupplierPaymentToDraft, table: "supplier_payments", statusCol: "document_status" },
+/** What approving and rejecting do to each kind of document. */
+const DOCUMENTS: Record<ApprovalEntityType, { post: Decide; toDraft: Decide }> = {
+  sales_invoice: { post: postPendingSalesInvoice, toDraft: revertSalesInvoiceToDraft },
+  purchase_invoice: { post: postPendingPurchaseInvoice, toDraft: revertPurchaseInvoiceToDraft },
+  purchase_order: { post: issuePendingPurchaseOrder, toDraft: revertPurchaseOrderToDraft },
+  receipt: { post: postPendingReceipt, toDraft: revertReceiptToDraft },
+  supplier_payment: { post: postPendingSupplierPayment, toDraft: revertSupplierPaymentToDraft },
   customer_refund: {
     post: (businessId, userId, id) => postPendingRefund(businessId, userId, "customer", id),
     toDraft: (businessId, userId, id) => revertRefundToDraft(businessId, userId, "customer", id),
-    table: "customer_refunds", statusCol: "document_status",
   },
   supplier_refund: {
     post: (businessId, userId, id) => postPendingRefund(businessId, userId, "supplier", id),
     toDraft: (businessId, userId, id) => revertRefundToDraft(businessId, userId, "supplier", id),
-    table: "supplier_refunds", statusCol: "document_status",
   },
 };
 
@@ -167,6 +166,7 @@ export function listApprovalRequests(
 ): ApprovalRequestRecord[] {
   const access = getBusinessAccess(businessId, userId);
   if (!access) throw new Error("BUSINESS_ACCESS_DENIED");
+  if (!approvalsEnabled()) return [];
   const { sqlite } = getBusinessDb(businessId, userId);
 
   const ruleRows = sqlite
@@ -225,7 +225,7 @@ export function getLatestApprovalForEntity(
   entityId: string,
 ): ApprovalRequestRecord | null {
   const access = getBusinessAccess(businessId, userId);
-  if (!access) return null;
+  if (!access || !approvalsEnabled()) return null;
   const { sqlite } = getBusinessDb(businessId, userId);
   const row = sqlite
     .prepare(`
@@ -486,9 +486,8 @@ export function withdrawApprovalRequest(
       throw new Error("Only pending approval requests can be withdrawn.");
     }
 
-    const info = DOCUMENTS[entityType];
     sqlite
-      .prepare(`UPDATE ${info.table} SET ${info.statusCol} = 'draft' WHERE id = ? AND ${info.statusCol} = 'pending_approval'`)
+      .prepare(`UPDATE ${cfg.table} SET ${cfg.statusColumn} = 'draft' WHERE id = ? AND ${cfg.statusColumn} = 'pending_approval'`)
       .run(entityId);
   });
 }

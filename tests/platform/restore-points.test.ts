@@ -13,6 +13,9 @@ import { DAMAGED } from "../../src/core/db/maintenance";
 import { migrateDatabases } from "../../src/core/db/migrate";
 import { getBusinessPaths, RESTORE_POINTS_DIRECTORY } from "../../src/core/db/paths";
 import { createBusiness } from "../../src/core/businesses/business-service";
+import { savePurchaseOrder } from "../../src/modules/purchase-orders/purchase-order-service";
+import { createSupplier } from "../../src/modules/suppliers/supplier-service";
+import { withApprovals } from "../support/approvals";
 import {
   createRestorePoint,
   dailyPointsToKeep,
@@ -48,6 +51,10 @@ test("a restore puts the business back, keeps an open connection working, and ca
   const { attachments } = getBusinessPaths(rowOf(id).directoryKey);
   mkdirSync(attachments, { recursive: true });
   writeFileSync(path.join(attachments, "kept.txt"), "kept");
+  // An order that waited for approval when the point was made: with approvals switched off it comes back as a draft.
+  const orderId = withApprovals(() => savePurchaseOrder(id, ownerId, {
+    supplierId: createSupplier(id, ownerId, { name: "Supplier" } as never), date: "2026-03-10", lines: [{ description: "Work", quantity: "1", unitPrice: "100", taxCodeId: "tax-out-of-scope" }],
+  } as never, "submit_approval"));
   const point = await createRestorePoint(id, ownerId);
   addCustomer(id, "Wrong entry");
   rmSync(path.join(attachments, "kept.txt"));
@@ -56,6 +63,7 @@ test("a restore puts the business back, keeps an open connection working, and ca
   const { undoPointId } = await restoreBusinessToPoint(id, ownerId, point);
   assert.deepEqual(customers(id), ["Before"]);
   assert.equal((open.prepare("SELECT count(*) AS n FROM customers").get() as { n: number }).n, 1, "a connection opened before the restore sees the restored data");
+  assert.equal(open.prepare("SELECT status FROM purchase_orders WHERE id = ?").pluck().get(orderId), "draft");
   assert.equal(readFileSync(path.join(attachments, "kept.txt"), "utf8"), "kept", "a lost attachment comes back");
   assert.equal(rowOf(id).maintenanceReason, null);
   addCustomer(id, "After restore");
