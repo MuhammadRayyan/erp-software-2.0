@@ -197,6 +197,17 @@ for (const side of ["sales", "purchases"] as const) {
     const before = ledger();
     edit(side, id, undefined, { ...usd, dueDate: day(3) });
     assert.deepEqual([ledger(), get(side, id).invoice.dueDate], [before, day(3)]);
+    // The rate it was posted with is its own: the list and the currency may have changed since.
+    sqlite.prepare("UPDATE exchange_rates SET rate_to_base = '3.7' WHERE currency_code = 'USD'").run();
+    sqlite.prepare("UPDATE currencies SET is_active = 0 WHERE code = 'USD'").run();
+    try {
+      edit(side, id, undefined, { ...usd, dueDate: day(4) });
+      assert.deepEqual([ledger(), get(side, id).invoice.dueDate], [before, day(4)]);
+      assert.throws(() => edit(side, id, undefined, { ...usd, exchangeRateToBase: "3.7", dueDate: day(4) }));
+    } finally {
+      sqlite.prepare("UPDATE exchange_rates SET rate_to_base = '3.6725' WHERE currency_code = 'USD'").run();
+      sqlite.prepare("UPDATE currencies SET is_active = 1 WHERE code = 'USD'").run();
+    }
   });
 }
 

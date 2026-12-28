@@ -53,7 +53,7 @@ import {
 } from "@/modules/shared/list-query-helpers";
 import { convertDocumentLinesToBase, minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
-import { correctedCopyRate, resolveRateSnapshot } from "@/modules/currency/validation";
+import { correctedCopyRate, rateOfPostedEdit, resolveRateSnapshot } from "@/modules/currency/validation";
 import { calculateLines, calculationVersionFor, postedLinesOf, totalsForLines, type StoredLine, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections } from "@/modules/accounting/services/document-line-calculator";
 import { getCustomerUnallocatedCredit, receiptConfig } from "@/modules/receipts/receipt-service";
 import { coverWithSourceNotes } from "@/modules/settlement/note-credit";
@@ -1062,7 +1062,9 @@ export function updateInvoice(
   // The form has no tax date: one set apart from the invoice date (an import, a date of supply) stays when the invoice is edited.
   const ownTaxDate = current.taxDate && current.taxDate !== current.invoiceDate ? current.taxDate : null;
   const taxDate = data.taxDate || ownTaxDate || data.invoiceDate;
-  const resolvedRate = resolveRateSnapshot(context.sqlite, {
+  // The posted invoice itself, or for a corrected copy the one it replaces.
+  const { postedLines, keptProjectIds } = postedVersionOf(context.sqlite, current.documentStatus === "posted" ? invoiceId : current.replacesInvoiceId);
+  const rateInput = {
     currencyCode: data.currencyCode,
     exchangeRateToBase: data.exchangeRateToBase,
     exchangeRateDate: data.exchangeRateDate,
@@ -1070,7 +1072,10 @@ export function updateInvoice(
     relevantDate: taxDate,
     taxCodeIds: data.lines.map((line) => line.taxCodeId),
     enforceVatPolicy: true,
-  });
+  };
+  const resolvedRate = current.documentStatus === "posted"
+    ? rateOfPostedEdit(context.sqlite, { ...current, taxCodeIds: postedLines.map((line) => line.taxCodeId) }, rateInput)
+    : resolveRateSnapshot(context.sqlite, rateInput);
   // Base-currency documents carry their tax date as the (meaningless) rate
   // date. Keep the posted snapshot so a posted document's date can be amended.
   const rate = current?.documentStatus === "posted" && resolvedRate.exchangeRateSource === "Base"
@@ -1083,8 +1088,6 @@ export function updateInvoice(
     || current.exchangeRateDate !== rate.exchangeRateDate
     || current.exchangeRateSource !== rate.exchangeRateSource
   )) throw new Error("Posted document currency and exchange rate are immutable.");
-  // The posted invoice itself, or for a corrected copy the one it replaces.
-  const { postedLines, keptProjectIds } = postedVersionOf(context.sqlite, current.documentStatus === "posted" ? invoiceId : current.replacesInvoiceId);
   validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), customerId: data.customerId, customerFacing: true, keptProjectIds });
   const allocatedMinor = allocatedForInvoice(context.sqlite, invoiceId);
   // Issued invoices keep the VAT rounding they were calculated with (D3); drafts move to the current method.

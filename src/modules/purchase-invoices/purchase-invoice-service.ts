@@ -49,7 +49,7 @@ import {
 } from "@/modules/shared/list-query-helpers";
 import { convertDocumentLinesToBase, minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
-import { correctedCopyRate, resolveRateSnapshot } from "@/modules/currency/validation";
+import { correctedCopyRate, rateOfPostedEdit, resolveRateSnapshot } from "@/modules/currency/validation";
 import { calculateLines, calculationVersionFor, postedLinesOf, totalsForLines, type StoredLine, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections } from "@/modules/accounting/services/document-line-calculator";
 import { getSupplierUnallocatedCredit, supplierPaymentConfig, type SupplierUnallocatedPrepayment } from "@/modules/supplier-payments/supplier-payment-service";
 import { coverWithSourceNotes } from "@/modules/settlement/note-credit";
@@ -573,7 +573,7 @@ export function savePurchaseInvoice(
   // Posted bills keep their VAT rounding method (D3); drafts and new bills use the current one.
   const calculationVersion = calculationVersionFor(currentHeader);
   const taxDate = data.taxDate || data.invoiceDate;
-  const resolvedRate = resolveRateSnapshot(context.sqlite, {
+  const rateInput = {
     currencyCode: input.currencyCode ?? supplier.defaultCurrencyCode ?? data.currencyCode,
     exchangeRateToBase: data.exchangeRateToBase,
     exchangeRateDate: data.exchangeRateDate,
@@ -581,7 +581,10 @@ export function savePurchaseInvoice(
     relevantDate: taxDate,
     taxCodeIds: data.lines.map((line) => line.taxCodeId),
     enforceVatPolicy: true,
-  });
+  };
+  const resolvedRate = currentHeader?.documentStatus === "posted"
+    ? rateOfPostedEdit(context.sqlite, { ...currentHeader, taxCodeIds: posted.lines.map((line) => line.taxCodeId) }, rateInput)
+    : resolveRateSnapshot(context.sqlite, rateInput);
   // Base-currency documents carry their tax date as the (meaningless) rate
   // date. Keep the posted snapshot so a posted document's date can be amended.
   const rate = currentHeader?.documentStatus === "posted" && resolvedRate.exchangeRateSource === "Base"
