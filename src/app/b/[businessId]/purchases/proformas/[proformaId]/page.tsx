@@ -82,6 +82,7 @@ export default async function PurchaseProformaViewPage({
           autoOpenEmail={composeEmail === "1"}
           invoicing={{
             noun: basis.noun,
+            notice: basis.notice,
             currencyCode: currency,
             minorUnit: record.currencyMinorUnit,
             amountsIncludeTax: basis.amountsIncludeTax,

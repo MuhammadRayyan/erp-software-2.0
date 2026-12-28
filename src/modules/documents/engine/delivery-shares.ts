@@ -1,6 +1,7 @@
 import "server-only";
 
 import type Database from "better-sqlite3";
+import { quoteFamilySql } from "@/modules/documents/engine/document-sql";
 import { postedDocumentsOf, type FulfilmentSide } from "@/modules/documents/engine/order-fulfilment";
 import { lineMatchKey } from "@/modules/documents/engine/order-invoicing-math";
 
@@ -14,16 +15,17 @@ export type PostedDelivery = { invoiceId: string | null; lines: DeliveredGoods[]
  * The goods of the order's (quote's) posted deliveries, oldest first; only
  * those before `beforeId` when it is given. The order is that of the
  * deliveries, not of their invoices, so a price doesn't depend on which one is
- * invoiced first.
+ * invoiced first. Both given: the order's, and those on no order yet that were
+ * made from its quote (any revision).
  */
-export function postedDeliveries(sqlite: Database.Database, side: FulfilmentSide, source: { orderId: string } | { quoteId: string }, beforeId?: string): PostedDelivery[] {
+export function postedDeliveries(sqlite: Database.Database, side: FulfilmentSide, source: { orderId?: string; quoteId?: string }, beforeId?: string): PostedDelivery[] {
   const rows = sqlite.prepare(`SELECT d.id AS delivery, x.invoice_id AS invoiceId, l.item_id AS itemId, l.description, l.quantity_micros AS quantityMicros, ${side.documentOrderLine ? `l.${side.documentOrderLine}` : "NULL"} AS orderLineId
     FROM (${postedDocumentsOf(side)}) x
     INNER JOIN ${side.documents} d ON d.id = x.id
     INNER JOIN ${side.documentLines} l ON l.${side.documentLineParent} = d.id
-    WHERE ${"orderId" in source ? "x.order_id = @source" : `x.order_id IS NULL AND d.${side.documentQuote} = @source`}
+    WHERE (x.order_id = @order OR (x.order_id IS NULL AND d.${side.documentQuote} IN (${quoteFamilySql(side.quote.table, "@quote")})))
       ${beforeId ? `AND (d.date, d.created_at, d.rowid) < (SELECT date, created_at, rowid FROM ${side.documents} WHERE id = @before)` : ""}
-    ORDER BY d.date, d.created_at, d.rowid, l.position`).all({ source: "orderId" in source ? source.orderId : source.quoteId, ...(beforeId ? { before: beforeId } : {}) }) as (DeliveredGoods & { delivery: string; invoiceId: string | null })[];
+    ORDER BY d.date, d.created_at, d.rowid, l.position`).all({ order: source.orderId ?? null, quote: source.quoteId ?? null, ...(beforeId ? { before: beforeId } : {}) }) as (DeliveredGoods & { delivery: string; invoiceId: string | null })[];
   return [...Map.groupBy(rows, (row) => row.delivery).values()].map((lines) => ({ invoiceId: lines[0].invoiceId, lines }));
 }
 

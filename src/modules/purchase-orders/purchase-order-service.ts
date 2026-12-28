@@ -294,6 +294,11 @@ export function deletePurchaseOrder(businessId: string, userId: string, orderId:
   deleteTradeDocument(purchaseOrderDocument, businessId, userId, orderId);
 }
 
+/** Nothing is made from the order yet, so a revision can take its place. */
+export function isPurchaseOrderRevisable(businessId: string, userId: string, orderId: string) {
+  return !purchaseOrderDocument.liveDownstream?.(getBusinessDb(businessId, userId).sqlite, orderId);
+}
+
 export function createPurchaseOrderRevision(businessId: string, userId: string, sourceOrderId: string): string {
   return createTradeDocumentRevision(purchaseOrderDocument, businessId, userId, sourceOrderId);
 }

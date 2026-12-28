@@ -37,6 +37,8 @@ export function PurchaseOrderViewActions({
     amountsIncludeTax: boolean;
     amounts: { ordered: AmountBreakdown; invoiced: AmountBreakdown; inDraft: AmountBreakdown; remaining: AmountBreakdown };
     hasInvoices: boolean;
+    /** Nothing is made from it yet. */
+    revisable: boolean;
   };
 }) {
   const canApprove = useActionPermission("approve");
@@ -100,8 +102,8 @@ export function PurchaseOrderViewActions({
         run: () => issuePurchaseOrderAction(businessId, orderId, mustSubmitForApproval ? "submit_approval" : "issue"),
         success: (result) => (result.status === "pending_approval" ? "Purchase order submitted for approval" : "Purchase order issued"),
       } : undefined}
-      // Only the current, issued revision can be revised, and only while nothing is made from it yet.
-      revise={(status === "issued" || status === "closed") && !invoicing.hasInvoices && canCreate ? {
+      // Only the current, issued revision can be revised, and only while nothing is made from it yet; after that the order is edited.
+      revise={(status === "issued" || status === "closed") && invoicing.revisable && canCreate ? {
         run: async () => {
           const result = await createPurchaseOrderRevisionAction(businessId, orderId);
           return { error: result.error, id: result.orderId };

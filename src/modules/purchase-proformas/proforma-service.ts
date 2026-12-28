@@ -4,7 +4,7 @@ import { purchaseProformaLines, purchaseProformas, suppliers } from "@/core/db/b
 import { getCustomFieldValuesForEntities } from "@/modules/custom-fields/custom-field-service";
 import { decoratePricedLine, loadLineLookups } from "@/modules/documents/engine/document-sql";
 import { documentCurrencyMinorUnit } from "@/modules/documents/engine/document-input-helpers";
-import { documentInvoiceLinesInput, type OrderInvoiceChoice } from "@/modules/documents/engine/order-invoicing";
+import { documentInvoiceLinesInput, liveOrderOfQuote, PURCHASE_ORDER_SIDE, type OrderInvoiceChoice } from "@/modules/documents/engine/order-invoicing";
 import {
   cancelTradeDocument,
   deleteTradeDocument,
@@ -16,6 +16,7 @@ import {
   assertProformaLinks,
   forgetInvoiceOfAnotherParty,
   currentProformaLinks,
+  isDeadStatus,
   isLiveOrderStatus,
   listProformasFor,
   proformaLinks,
@@ -121,9 +122,16 @@ export function deletePurchaseProforma(businessId: string, userId: string, profo
   deleteTradeDocument(purchaseProformaDocument, businessId, userId, proformaId);
 }
 
-function liveOrder(businessId: string, userId: string, orderId: string | null) {
-  const order = orderId ? getPurchaseOrder(businessId, userId, orderId) : null;
-  return order && isLiveOrderStatus(PURCHASE_PROFORMA_SIDE, order.order.status) ? order : null;
+/**
+ * The purchase order the bill will count towards: the one the pro forma names
+ * (none while that is a draft), else the one made from its quote since.
+ * `notice`: why the quote's order is not taken.
+ */
+function liveOrder(businessId: string, userId: string, proforma: NonNullable<ReturnType<typeof getPurchaseProforma>>["proforma"]) {
+  const named = proforma.purchaseOrderId ? getPurchaseOrder(businessId, userId, proforma.purchaseOrderId) : null;
+  if (named && !isDeadStatus(named.order.status)) return { order: isLiveOrderStatus(PURCHASE_PROFORMA_SIDE, named.order.status) ? named : null, notice: "" };
+  const { orderId, notice } = liveOrderOfQuote(getBusinessDb(businessId, userId).sqlite, PURCHASE_ORDER_SIDE, proforma.purchaseQuoteId, proforma.supplierId, proforma.currencyCode);
+  return { order: orderId ? getPurchaseOrder(businessId, userId, orderId) : null, notice };
 }
 
 /**
@@ -136,18 +144,19 @@ export function purchaseProformaBillInput(businessId: string, userId: string, pr
   if (!record) throw new Error("Supplier pro forma not found.");
   if (record.proforma.documentStatus !== "sent") throw new Error("Only a recorded supplier pro forma can be copied to a purchase invoice.");
   const { sqlite } = getBusinessDb(businessId, userId);
-  const order = liveOrder(businessId, userId, record.proforma.purchaseOrderId);
+  const { order, notice } = liveOrder(businessId, userId, record.proforma);
   const part = order
     ? purchaseOrderBillLinesInput(sqlite, order, choice)
     : documentInvoiceLinesInput(sqlite, PURCHASE_PROFORMA_SIDE, { order: { id: record.proforma.id, currencyCode: record.proforma.currencyCode }, lines: record.lines }, choice);
-  return { record, orderId: order ? order.order.id : null, part };
+  // The order's lines come with the order's prices, with or without VAT.
+  return { record, orderId: order ? order.order.id : null, part, notice, amountsIncludeTax: Boolean((order?.order ?? record.proforma).amountsIncludeTax) };
 }
 
 /** Where the bill dialog stands: the amounts of the purchase order the bill will count towards, or of the pro forma itself. */
 export function purchaseProformaInvoicingBasis(businessId: string, userId: string, record: NonNullable<ReturnType<typeof getPurchaseProforma>>) {
-  const order = liveOrder(businessId, userId, record.proforma.purchaseOrderId);
-  if (order) return { noun: "order", amounts: order.invoicing.amounts, amountsIncludeTax: order.order.amountsIncludeTax };
-  return { noun: "pro forma", amounts: proformaOwnAmounts(record.proforma), amountsIncludeTax: record.proforma.amountsIncludeTax };
+  const { order, notice } = liveOrder(businessId, userId, record.proforma);
+  if (order) return { noun: "order", amounts: order.invoicing.amounts, amountsIncludeTax: order.order.amountsIncludeTax, notice };
+  return { noun: "pro forma", amounts: proformaOwnAmounts(record.proforma), amountsIncludeTax: record.proforma.amountsIncludeTax, notice };
 }
 
 export function previewBillFromPurchaseProforma(businessId: string, userId: string, proformaId: string, choice: OrderInvoiceChoice) {

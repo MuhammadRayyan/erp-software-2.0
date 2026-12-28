@@ -36,7 +36,7 @@ export function SalesOrderViewActions({
   emailDefaults: DocumentEmailDefaults;
   /** Shown only when the order has exactly one invoice; with more, the page lists them. */
   /** Net of VAT, in the order's currency. */
-  invoicing: { currencyCode: string; minorUnit: number; amountsIncludeTax: boolean; amounts: { ordered: AmountBreakdown; invoiced: AmountBreakdown; inDraft: AmountBreakdown; remaining: AmountBreakdown }; hasInvoices: boolean };
+  invoicing: { currencyCode: string; minorUnit: number; amountsIncludeTax: boolean; amounts: { ordered: AmountBreakdown; invoiced: AmountBreakdown; inDraft: AmountBreakdown; remaining: AmountBreakdown }; hasInvoices: boolean; /** Nothing is made from it yet. */ revisable: boolean };
 }) {
   const canCreate = useActionPermission("create");
   const canEdit = useActionPermission("edit");
@@ -98,8 +98,8 @@ export function SalesOrderViewActions({
         run: () => issueSalesOrderAction(businessId, orderId),
         success: () => "Sales order issued",
       } : undefined}
-      // Only the current, issued revision can be revised, and only while nothing is made from it yet.
-      revise={(status === "active" || status === "completed") && !invoicing.hasInvoices && canCreate ? {
+      // Only the current, issued revision can be revised, and only while nothing is made from it yet; after that the order is edited.
+      revise={(status === "active" || status === "completed") && invoicing.revisable && canCreate ? {
         run: async () => {
           const result = await createSalesOrderRevisionAction(businessId, orderId);
           return { error: result.error, id: result.orderId };

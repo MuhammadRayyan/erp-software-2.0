@@ -180,6 +180,11 @@ export function deleteSalesOrder(businessId: string, userId: string, orderId: st
   deleteTradeDocument(salesOrderDocument, businessId, userId, orderId);
 }
 
+/** Nothing is made from the order yet, so a revision can take its place. */
+export function isSalesOrderRevisable(businessId: string, userId: string, orderId: string) {
+  return !salesOrderDocument.liveDownstream?.(getBusinessDb(businessId, userId).sqlite, orderId);
+}
+
 export function createSalesOrderRevision(businessId: string, userId: string, sourceOrderId: string): string {
   return createTradeDocumentRevision(salesOrderDocument, businessId, userId, sourceOrderId);
 }

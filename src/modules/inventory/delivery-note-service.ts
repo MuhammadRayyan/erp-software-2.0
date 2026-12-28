@@ -26,7 +26,7 @@ import {
 import { deliveryNoteInputSchema, type DeliveryNoteInput } from "./delivery-note-input";
 import { canBeInvoiced, suppliedOnInvoice } from "@/modules/documents/engine/invoice-deliveries";
 import { SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
-import { assertInvoiceOfOrder, assertLinkedDocument, assertLinkedInvoice, matchSourceLines } from "./stock-document-links";
+import { assertInvoiceOfOrder, assertLinkedDocument, assertLinkedInvoice, assertLinkedQuote, matchSourceLines } from "./stock-document-links";
 import type { InventoryDocumentIntent } from "./inventory-document";
 import { USES_LOCATIONS_SQL } from "./inventory-location-service";
 import {
@@ -221,7 +221,7 @@ const deliveryNoteDocument: StockDocumentConfig<DeliveryNoteData, StoredLine> = 
     const customer = sqlite.prepare("SELECT id FROM customers WHERE id = ?").get(data.customerId);
     if (!customer) throw new Error("Choose a customer.");
     const linked = { party: "customer_id", partyId: data.customerId, status: "document_status" } as const;
-    if (data.salesQuoteId) assertLinkedDocument(sqlite, { ...linked, id: data.salesQuoteId, table: "sales_quotes", allowed: ["draft", "sent", "accepted"], label: "sales quote" });
+    if (data.salesQuoteId) assertLinkedQuote(sqlite, { ...linked, id: data.salesQuoteId, table: "sales_quotes", label: "sales quote" }, { table: "delivery_notes", column: "sales_quote_id", id: documentId });
     if (data.salesOrderId) assertLinkedDocument(sqlite, { ...linked, id: data.salesOrderId, table: "sales_orders", allowed: ["active", "completed"], label: "sales order" });
     if (data.salesInvoiceId) assertLinkedInvoice(sqlite, { ...linked, id: data.salesInvoiceId, table: "sales_invoices", label: "sales invoice" }, { table: "delivery_notes", column: "sales_invoice_id", id: documentId });
     assertInvoiceOfOrder(sqlite, "sales_invoices", data.salesInvoiceId, data.salesOrderId);

@@ -28,6 +28,7 @@ export function SalesProformaViewActions({
   autoOpenEmail?: boolean;
   invoicing: {
     noun: string;
+    notice: string;
     currencyCode: string;
     minorUnit: number;
     amountsIncludeTax: boolean;
@@ -84,6 +85,7 @@ export function SalesProformaViewActions({
           create={create}
           initial={invoicing.initial}
           noun={invoicing.noun}
+          notice={invoicing.notice}
           triggerLabel="Copy to invoice"
           successMessage="Sales invoice created"
         />

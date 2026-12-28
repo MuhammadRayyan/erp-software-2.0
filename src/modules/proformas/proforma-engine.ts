@@ -70,7 +70,6 @@ export const PURCHASE_PROFORMA_SIDE: ProformaSide = {
   selfAssessable: true,
 };
 
-const DEAD = ["cancelled", "superseded"];
 
 /**
  * The order and quote a pro forma names must be the same customer's
@@ -88,7 +87,7 @@ export function assertProformaLinks(
       .get(input.orderId) as { order_number: string; party_id: string; status: string; currency_code: string } | undefined;
     if (!order) throw new Error(`Choose a ${side.order.label}.`);
     if (order.party_id !== input.partyId) throw new Error(`${capitalize(side.order.label)} ${order.order_number} belongs to another ${side.party.noun}.`);
-    if (input.orderId !== current?.orderId && DEAD.includes(order.status)) throw new Error(`${capitalize(side.order.label)} ${order.order_number} is ${order.status}.`);
+    if (input.orderId !== current?.orderId && isDeadStatus(order.status)) throw new Error(`${capitalize(side.order.label)} ${order.order_number} is ${order.status}.`);
     if (input.currencyCode && order.currency_code !== input.currencyCode) throw new Error(`${capitalize(side.order.label)} ${order.order_number} is in ${order.currency_code}: use the same currency.`);
   }
   if (input.quoteId) {
@@ -96,7 +95,7 @@ export function assertProformaLinks(
       .get(input.quoteId) as { quote_number: string; party_id: string; status: string } | undefined;
     if (!quote) throw new Error(`Choose a ${side.quote.label}.`);
     if (quote.party_id !== input.partyId) throw new Error(`${capitalize(side.quote.label)} ${quote.quote_number} belongs to another ${side.party.noun}.`);
-    if (input.quoteId !== current?.quoteId && DEAD.includes(quote.status)) throw new Error(`${capitalize(side.quote.label)} ${quote.quote_number} is ${quote.status}.`);
+    if (input.quoteId !== current?.quoteId && isDeadStatus(quote.status)) throw new Error(`${capitalize(side.quote.label)} ${quote.quote_number} is ${quote.status}.`);
   }
 }
 
@@ -116,6 +115,9 @@ export function proformaRequestHeader(data: Record<string, unknown>) {
     show_full_value: data.showFullValue === false ? 0 : 1,
   };
 }
+
+/** Cancelled, or replaced by a revision. */
+export const isDeadStatus = (status: string) => status === "cancelled" || status === "superseded";
 
 /** Whether the order a pro forma names can still be invoiced (the copy then goes through it). */
 export function isLiveOrderStatus(side: ProformaSide, status: string | null | undefined) {

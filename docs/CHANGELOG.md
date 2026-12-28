@@ -37,6 +37,15 @@ Corrected on the way:
 - The name on *Other* money was missing in the VAT transactions report and the FTA audit file. That file also left out the supplier's TRN on debit notes and the customer's country on credit notes.
 - The *Balance* column of the bank transactions report was wrong as soon as *Source* or *Reconciled* was chosen.
 - A foreign purchase invoice corrected after its payment was voided could leave the payables ageing apart from the ledger on the days between. Its copy is then dated today.
+- A pro forma, delivery note or goods receipt made from a quote was invoiced beside the order made later from that quote, so the job could be invoiced twice. The invoice now belongs to that order and takes what is left of it. *Convert to invoice* in the quote list does the same. A quote with several orders: a notice names them.
+- The PDF of the corrected copy of a paid invoice showed no payment. It now says *Less: amount received* and what is still due. The order page counted that money as *Credited*, on both sides; it is *Received* (*Paid*).
+- An invoice cancelled by its credit note was added to its corrected copy in the total at the top of the order and the quote. It is left out and shown as credited.
+- Duplicating a foreign invoice with VAT from an earlier day was refused, and so was a new one filled in from a quote, order, goods receipt or supplier pro forma. A copy now takes today's rate. Copies of quotes, orders and pro formas too.
+- The corrected copy of an invoice fell due on the customer's terms, often the same day. It now has as many days as the original.
+- *New credit note* on an invoice put our invoice number where the customer's PO number belongs, on the PDF and in the e-invoice.
+- A delivery note or goods receipt could not be saved any more once its quote was revised or cancelled.
+- *New revision* was offered on an order with a delivery note or goods receipt and then refused. It is no longer offered there: edit the order.
+- *Convert to order* in the quote list made the quote's validity date the delivery date of the order.
 
 <details><summary>Technical</summary>
 

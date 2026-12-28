@@ -56,7 +56,7 @@ import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { getCustomFieldValuesForEntities, saveLineCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
 import { saveDocumentExtrasInTransaction } from "@/modules/documents/document-extras";
 import { evaluateApprovalRequirement, recordPendingApprovalInTransaction } from "@/modules/approvals/approval-policy";
-import { addDaysIso, validIsoDate } from "@/core/dates";
+import { addDaysIso, daysBetweenIso, validIsoDate } from "@/core/dates";
 
 export type PurchaseInvoiceStatus = "draft" | "pending_approval" | "posted" | "void";
 export type PurchasePaymentStatus = "unpaid" | "partially_paid" | "paid" | "overdue";
@@ -973,7 +973,8 @@ export function duplicatePurchaseInvoice(
   const taxDate = keepDates ? record.invoice.taxDate : today;
   const rawTerms = (record.supplier as any)?.paymentTermsDays;
   const dueDays = (rawTerms !== null && rawTerms !== undefined) ? Number(rawTerms) : 30;
-  const dueDate = addDaysIso(getBusinessTodayIso(), dueDays);
+  // A corrected copy has as many days as its original; a plain duplicate the supplier's terms.
+  const dueDate = addDaysIso(today, corrects ? Math.max(0, daysBetweenIso(record.invoice.invoiceDate, record.invoice.dueDate)) : dueDays);
 
   return savePurchaseInvoice(businessId, userId, {
     supplierId: record.invoice.supplierId,
@@ -983,7 +984,7 @@ export function duplicatePurchaseInvoice(
     exchangeRateDate: record.invoice.currencyCode === baseCurrency.code ? today : record.invoice.exchangeRateDate,
     exchangeRateSource: record.invoice.exchangeRateSource as "Base" | "Manual" | "CBUAE",
     // With its dates it keeps its rate: the bill was posted with it on that day.
-    ...(corrects && !keepDates ? correctedCopyRate(record.invoice, taxDate) : {}),
+    ...(keepDates ? {} : correctedCopyRate(record.invoice, taxDate)),
     // Every other bill has a number of its own: typed before the copy can be posted.
     supplierInvoiceNumber: corrects ? record.invoice.supplierInvoiceNumber : "",
     invoiceDate: keepDates ? record.invoice.invoiceDate : today,

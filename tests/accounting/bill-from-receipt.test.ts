@@ -389,7 +389,7 @@ test("without an order: the receipt's cost, else the item's purchase price; pric
   assert.deepEqual([stockValue(item), gap()], [2_925, start + 2_200]);
 });
 
-test("foreign currency: the order's prices and rate, the quote's, or 0.00 to fill in", () => {
+test("foreign currency: the order's prices, the quote's, or 0.00 to fill in; the rate is that of the bill's day", () => {
   const usdSupplier = newSupplier("Dollar Supplier Inc", "USD");
   const item = newItem("Import");
   const start = gap();
@@ -397,7 +397,7 @@ test("foreign currency: the order's prices and rate, the quote's, or 0.00 to fil
   const orderId = newOrder([line], { supplierId: usdSupplier, ...USD });
   const receiptId = receive({ orderId }, ["2"]);
   const prefill = goodsReceiptBillInput(businessId, userId, receiptId);
-  assert.deepEqual([prefill.lines[0].unitPrice, prefill.initial.currencyCode, Number(prefill.initial.exchangeRateToBase)], ["10.00", "USD", 3.6725]);
+  assert.deepEqual([prefill.lines[0].unitPrice, prefill.initial.currencyCode, prefill.initial.exchangeRateToBase], ["10.00", "USD", ""]);
   // 2 x 10 less 10% = 18.00 USD at another rate than the order's: stock takes the bill's 66.60.
   billReceipt(receiptId, "post", { exchangeRateToBase: "3.700000", exchangeRateDate: yesterday, invoiceDate: yesterday });
   assert.deepEqual([stockValue(item), gap()], [6_660, start]);

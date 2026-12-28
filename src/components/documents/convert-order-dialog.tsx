@@ -38,6 +38,7 @@ export function ConvertOrderDialog({
   initial,
   triggerLabel = "Convert to invoice",
   noun = "order",
+  notice,
 }: {
   currencyCode: string;
   minorUnit: number;
@@ -55,6 +56,8 @@ export function ConvertOrderDialog({
   triggerLabel?: string;
   /** What the amounts are a part of: "order" or "pro forma". */
   noun?: string;
+  /** Said before anything is chosen, e.g. that the quote has several orders. */
+  notice?: string;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -141,6 +144,7 @@ export function ConvertOrderDialog({
         <form onSubmit={submit} className="mt-4 space-y-4">
           {/* The live check below already says what is wrong with the input: shown once. */}
           {error && error !== shown?.error && <FormError message={error} />}
+          {notice && <p className="text-sm text-warning">{notice}</p>}
           <SegmentedControl
             ariaLabel="How much to invoice"
             size="md"

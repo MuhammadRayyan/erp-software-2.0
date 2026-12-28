@@ -161,6 +161,9 @@ export function assertQuoteLinkable(
   return row.document_status;
 }
 
+/** Every revision of the quote bound to `parameter`. */
+export const quoteFamilySql = (table: string, parameter = "?") => `SELECT id FROM ${table} WHERE COALESCE(root_quote_id, id) = (SELECT COALESCE(root_quote_id, id) FROM ${table} WHERE id = ${parameter})`;
+
 /** A table whose rows point at a document: "<label> <number>" names the first one. */
 export type DocumentReference = { table: string; column: string; numberColumn: string; label: string };
 

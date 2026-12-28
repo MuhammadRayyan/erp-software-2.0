@@ -33,6 +33,8 @@ export type DeliveredLine = DeliveredGoods & {
 export type DeliverySource = {
   order: (OrderForInvoice & { order: { orderNumber: string }; invoicing: OrderInvoicing }) | null;
   quote: OrderForInvoice | null;
+  /** The delivery names only this quote and `order` was found through it (`liveOrderOfQuote`): the quote's other deliveries took goods of the order too. */
+  orderQuoteId?: string;
 };
 
 /** Refuses an item or a project the invoice could not be saved with, by its name. */
@@ -55,13 +57,13 @@ export function invoiceLinesFromDelivery(
   sqlite: Sqlite,
   side: FulfilmentSide,
   delivery: { id: string; projectId: string | null; lines: readonly DeliveredLine[] },
-  { order, quote }: DeliverySource,
+  { order, quote, orderQuoteId }: DeliverySource,
   currencyCode: string,
   options: { nameInvoices?: boolean } = {},
 ) {
   const minorUnit = documentCurrencyMinorUnit(sqlite, currencyCode);
   const source = order ?? quote;
-  const before = source ? postedDeliveries(sqlite, side, order ? { orderId: order.order.id } : { quoteId: source.order.id }, delivery.id) : [];
+  const before = source ? postedDeliveries(sqlite, side, order ? { orderId: order.order.id, quoteId: orderQuoteId } : { quoteId: source.order.id }, delivery.id) : [];
   const shared = shareSourceLines(source?.lines ?? [], [...before.map(({ lines }) => lines), delivery.lines]).at(-1)!;
   const parts = shared.flatMap((taken, index) => taken.map((part) => ({ index, orderLineId: part.source.id, quantityMicros: part.quantityMicros })));
 
