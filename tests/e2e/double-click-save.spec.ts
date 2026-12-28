@@ -11,6 +11,10 @@ import { login } from "./helpers/session";
 // The specs of a run share the demo business, and some count what is in it: these records go in a business of their own.
 let own: { businessId: string; databasePath: string; customerId: string; supplierId: string; bankAccountId: string; taxCodeId: string; employeeId: string; employeeName: string };
 
+// Named, because payroll refuses entries on the accounts it keeps, and one of those can come first in a list.
+const OPERATING_EXPENSES = "acct-operating-expenses-6000";
+const GENERAL_PURCHASES = "acct-purchases-6100";
+
 test.beforeAll(async () => {
   const { createBusiness } = await import("../../src/core/businesses/business-service");
   const { getBusinessDb } = await import("../../src/core/db/business");
@@ -176,7 +180,7 @@ const OTHERS: Form[] = [
     fill: async (page, mark) => {
       await page.locator("#description").fill(mark);
       await selectComboboxByIndex(page, page.locator("#bankAccountId"), 1);
-      await selectComboboxByIndex(page, page.getByLabel("Line 1 account", { exact: true }), 1);
+      await selectComboboxOption(page, page.getByLabel("Line 1 account", { exact: true }), OPERATING_EXPENSES);
       await page.locator('[name="lines.0.description"]').fill(mark);
       await page.locator('[name="lines.0.amount"]').fill("10");
     },
@@ -239,9 +243,9 @@ const OTHERS: Form[] = [
     path: "/accounting/journal/new",
     fill: async (page, mark) => {
       await page.getByLabel("Narration").fill(mark);
-      await selectComboboxByIndex(page, page.getByLabel("Line 1 account"), 1);
+      await selectComboboxOption(page, page.getByLabel("Line 1 account"), OPERATING_EXPENSES);
       await page.getByLabel("Line 1 debit").fill("10");
-      await selectComboboxByIndex(page, page.getByLabel("Line 2 account"), 2);
+      await selectComboboxOption(page, page.getByLabel("Line 2 account"), GENERAL_PURCHASES);
       await page.getByLabel("Line 2 credit").fill("10");
     },
     button: "Post",

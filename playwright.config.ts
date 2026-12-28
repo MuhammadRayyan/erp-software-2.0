@@ -67,6 +67,8 @@ export default defineConfig({
       ERP_BROWSER_META: path.join(root, "fixture.json"),
       NEXT_DIST_DIR: process.env.ERP_BROWSER_DIST_DIR ?? defaultDistDir,
       ERP_MIGRATION_MODE: "external",
+      // E-invoices are prepared by a job; a preview's .env may have switched jobs off.
+      ERP_BACKGROUND_JOBS: "on",
       BETTER_AUTH_SECRET: randomBytes(48).toString("hex"),
       SETUP_KEY: randomBytes(48).toString("hex"),
       APP_DOMAIN: `localhost:${port}`,
