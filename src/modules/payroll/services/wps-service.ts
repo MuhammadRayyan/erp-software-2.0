@@ -1,394 +1,273 @@
-import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessDb } from "@/core/db/business";
+import { formatMoney, minorToDecimalString } from "@/core/format";
+import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
+import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { isValidIban, normalizeIban } from "@/modules/banking/iban";
 import { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
-import { getBusinessTodayIso, minorToDecimalString } from "@/core/format";
+import { getBaseCurrency } from "@/modules/currency/currency";
+import { WPS_PAID_SHARE, wageOf } from "../payroll-rules";
+import { daysInPeriod, periodEnd, periodLabel, periodStart } from "../payroll-periods";
+import { payslipPaidSql } from "./payroll-sql";
 
-export interface WpsExportOptions {
-  /** YYYY-MM e.g. "2026-11" */
-  salaryMonth?: string;
-  /** Optional explicit pay period description match */
-  periodDescription?: string;
-  /** Optional explicit payslip IDs */
-  payslipIds?: string[];
-  /** Optional payment reference on SCR line */
-  employerReference?: string;
-}
+/**
+ * The WPS salary file (SIF) of one salary payment, so what the bank is told to
+ * pay is what the books say was paid. Layout: the Ministry of Labour standard
+ * format in the banks' published guides (Dubai Islamic Bank v1.1, Emirates
+ * Islamic 2021) and the Central Bank's Companies Responsibility Guide
+ * (V2018-001); no newer public specification was found on 27 Dec 2026, so a
+ * first file should be tried with the paying bank.
+ *
+ *   EDR  one per employee: ID, their bank's routing code, account, pay start,
+ *        pay end, days, fixed pay, variable pay, days of unpaid leave
+ *   EVP  right after it when there is variable pay: housing, conveyance,
+ *        medical, annual passage, overtime, other allowances, leave encashment
+ *   SCR  last: employer ID, routing code, date, time, salary month, number of
+ *        EDRs, total, AED, reference
+ *
+ * One file holds one salary month. Gratuity may not be paid through WPS, so it
+ * is left out and named. A payslip paid in parts is told part by part: each
+ * file holds what the payments before it did not.
+ */
 
-interface WpsValidationIssue {
-  scope: "employer" | "employee" | "payslips";
-  employeeId?: string;
-  employeeName?: string;
-  payslipNumber?: string;
-  message: string;
-}
-
-interface WpsEdrPreviewRow {
-  payslipId: string;
-  payslipNumber: string;
+export type WpsIssue = { message: string; employeeId?: string };
+type WpsRow = {
   employeeId: string;
   employeeName: string;
-  molPersonId: string;
-  bankRoutingCode: string;
-  iban: string;
-  payStartDate: string;
-  payEndDate: string;
-  daysInPeriod: number;
+  uniqueId: string;
+  routingCode: string;
+  account: string;
+  start: string;
+  end: string;
+  days: number;
   fixedMinor: number;
-  variableMinor: number;
-  netMinor: number;
-}
-
-export interface WpsSifResult {
+  overtimeMinor: number;
+  leaveMinor: number;
+  otherMinor: number;
+  unpaidDays: number;
+};
+export type WpsSifResult = {
   valid: boolean;
-  errors: WpsValidationIssue[];
-  warnings: WpsValidationIssue[];
+  /** Must be put right before the bank takes the file. */
+  errors: WpsIssue[];
+  /** Worth knowing; the file is made all the same. */
+  warnings: WpsIssue[];
   filename: string;
-  sifContent: string;
-  summary: {
-    employerMolId: string;
-    employerRoutingCode: string;
-    salaryMonthMmyyyy: string;
-    edrCount: number;
-    totalFixedMinor: number;
-    totalVariableMinor: number;
-    totalSalaryMinor: number;
-    currency: string;
+  content: string;
+  /** The salary months in the payment; the file is for `period`. */
+  periods: string[];
+  period: string;
+  employeeCount: number;
+  totalMinor: number;
+};
+
+type SourceLine = {
+  payslipId: string; period: string; netMinor: number; settledMinor: number; amountMinor: number;
+  employeeId: string; employeeName: string; payMethod: string; molPersonId: string | null; routingCode: string | null; iban: string | null; joiningDate: string | null; leavingDate: string | null;
+};
+type PayLine = { payslipId: string; type: "earnings" | "deduction"; itemKind: string | null; isVariable: number; amountMinor: number; quantityMicros: number | null; /** Corrects another month: no days of leave in this one. */ isCorrection: number };
+
+/** The file is in AED with two decimals, whatever the business shows. */
+const aed = (minor: number) => minorToDecimalString(minor, "AED", 2);
+const compact = (value: string | null | undefined) => (value ?? "").replace(/[\s-]+/g, "").toUpperCase();
+
+/** MOHRE numbers are digits, padded with zeros to their length; free zones have IDs with letters, sent as they are. */
+function employerId(raw: string | null | undefined) {
+  const value = compact(raw);
+  if (/^\d{1,13}$/.test(value)) return value.padStart(13, "0");
+  return /^(?=.*[A-Z])[A-Z0-9]{5,35}$/.test(value) ? value : "";
+}
+/** A short number is a typing mistake: padding it would pay under somebody else's ID. */
+function employeeUniqueId(raw: string | null | undefined) {
+  const value = compact(raw);
+  return /^\d{14}$/.test(value) || /^(?=.*[A-Z])[A-Z0-9]{5,35}$/.test(value) ? value : "";
+}
+
+function readPayment(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], paymentId: string) {
+  const payment = sqlite.prepare(`
+    SELECT sp.payment_number AS number, sp.document_status AS status, sp.reference, ba.name AS account, ba.is_cash_account AS isCash
+    FROM salary_payments sp INNER JOIN bank_accounts ba ON ba.id = sp.bank_account_id WHERE sp.id = ?
+  `).get(paymentId) as { number: string; status: string; reference: string | null; account: string; isCash: number } | undefined;
+  if (!payment) throw new Error("Salary payment not found.");
+  if (payment.status === "void") throw new Error("This salary payment is void.");
+  const lines = sqlite.prepare(`
+    SELECT p.id AS payslipId, p.period, p.net_amount_minor AS netMinor, p.settled_minor AS settledMinor, l.amount_minor AS amountMinor, e.id AS employeeId, e.name AS employeeName, e.pay_method AS payMethod,
+      e.mol_person_id AS molPersonId, e.bank_routing_code AS routingCode, e.iban, e.joining_date AS joiningDate, e.leaving_date AS leavingDate
+    FROM salary_payment_lines l INNER JOIN payslips p ON p.id = l.payslip_id INNER JOIN employees e ON e.id = p.employee_id
+    WHERE l.payment_id = ? ORDER BY e.name COLLATE NOCASE, p.date
+  `).all(paymentId) as SourceLine[];
+  const payLines = new Map<string, PayLine[]>();
+  for (const line of sqlite.prepare(`
+    SELECT l.payslip_id AS payslipId, l.type, i.kind AS itemKind, COALESCE(i.is_variable, 0) AS isVariable, l.amount_minor AS amountMinor, l.quantity_micros AS quantityMicros, l.corrects_period IS NOT NULL AS isCorrection
+    FROM payslip_lines l LEFT JOIN payslip_items i ON i.id = l.item_id WHERE l.payslip_id IN (SELECT payslip_id FROM salary_payment_lines WHERE payment_id = ?)
+  `).all(paymentId) as PayLine[]) payLines.set(line.payslipId, [...(payLines.get(line.payslipId) ?? []), line]);
+  // Every payment of these payslips, in the order they were posted; a draft comes last.
+  const parts = new Map<string, Part[]>();
+  for (const part of sqlite.prepare(`
+    SELECT l.payslip_id AS payslipId, l.payment_id AS paymentId, l.amount_minor AS amountMinor
+    FROM salary_payment_lines l INNER JOIN salary_payments sp ON sp.id = l.payment_id AND (sp.document_status = 'posted' OR sp.id = @id)
+    WHERE l.payslip_id IN (SELECT payslip_id FROM salary_payment_lines WHERE payment_id = @id)
+    ORDER BY sp.document_status = 'draft', sp.posted_at, sp.rowid
+  `).all({ id: paymentId }) as (Part & { payslipId: string })[]) parts.set(part.payslipId, [...(parts.get(part.payslipId) ?? []), part]);
+  return { payment, lines, payLines, parts };
+}
+
+type Part = { paymentId: string; amountMinor: number };
+
+/**
+ * What of a payslip's payment goes into the file, and how it splits. Payments
+ * are taken in the order they were posted, each looking only at the ones before
+ * it, so a payment made later never changes a file the bank already has. Each
+ * pays what is left of the wage, then gratuity; one of exactly the gratuity
+ * is the gratuity. What the employee owes comes off gratuity first, then off
+ * the fixed pay, so no part is negative.
+ */
+function split(source: SourceLine, lines: readonly PayLine[], paymentId: string, made: readonly Part[]) {
+  const sum = (matches: (line: PayLine) => boolean) => lines.reduce((total, line) => (line.type === "earnings" && matches(line) ? total + line.amountMinor : total), 0);
+  const { wageMinor, gratuityMinor } = wageOf(lines);
+  const wage = wageMinor - gratuityMinor;
+  const throughWps = Math.max(0, Math.min(source.netMinor, wage));
+  const overtime = sum((line) => line.itemKind === "overtime");
+  const leave = sum((line) => line.itemKind === "leave_salary");
+  const other = sum((line) => Boolean(line.isVariable) && line.itemKind !== "overtime" && line.itemKind !== "leave_salary" && line.itemKind !== "gratuity");
+  const upTo = (toldMinor: number) => {
+    let left = toldMinor;
+    const take = (amount: number) => { const taken = Math.min(amount, left); left -= taken; return taken; };
+    return { overtime: take(overtime), leave: take(leave), other: take(other), fixed: left };
   };
-  rows: WpsEdrPreviewRow[];
-}
 
-function daysInclusive(startIso: string, endIso: string): number {
-  const start = new Date(`${startIso}T00:00:00Z`);
-  const end = new Date(`${endIso}T00:00:00Z`);
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return 30;
-  const diff = Math.round((end.getTime() - start.getTime()) / 86_400_000) + 1;
-  return Math.max(1, Math.min(31, diff));
-}
-
-function monthBounds(ym: string): { start: string; end: string; mmyyyy: string } {
-  const match = /^(\d{4})-(\d{2})$/.exec(ym);
-  if (!match) {
-    const now = new Date();
-    const y = now.getUTCFullYear();
-    const m = String(now.getUTCMonth() + 1).padStart(2, "0");
-    return monthBounds(`${y}-${m}`);
+  let told = Math.min(source.settledMinor, throughWps);
+  let gratuityLeft = source.netMinor - throughWps - (source.settledMinor - told);
+  let mine = { from: told, to: told };
+  for (const part of made) {
+    const wageLeft = throughWps - told;
+    const share = part.amountMinor === gratuityLeft && part.amountMinor !== wageLeft ? 0 : Math.min(part.amountMinor, wageLeft);
+    if (part.paymentId === paymentId) mine = { from: told, to: told + share };
+    told += share;
+    gratuityLeft -= part.amountMinor - share;
   }
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const [before, after] = [upTo(mine.from), upTo(mine.to)];
+  const unpaid = mine.from === 0 ? lines.filter((line) => line.itemKind === "unpaid_leave" && !line.isCorrection && line.amountMinor > 0) : [];
   return {
-    start: `${year}-${String(month).padStart(2, "0")}-01`,
-    end: `${year}-${String(month).padStart(2, "0")}-${String(lastDay).padStart(2, "0")}`,
-    mmyyyy: `${String(month).padStart(2, "0")}${year}`,
+    fixedMinor: after.fixed - before.fixed, overtimeMinor: after.overtime - before.overtime, leaveMinor: after.leave - before.leave, otherMinor: after.other - before.other,
+    outsideMinor: source.amountMinor - (mine.to - mine.from),
+    unpaidDays: unpaid.reduce((days, line) => days + (line.quantityMicros ?? 0), 0) / 1_000_000,
+    unpaidWithoutDays: unpaid.some((line) => !line.quantityMicros),
+    /** All payments together leave the wage short of what WPS counts as paid. */
+    under: told * 100 < wage * WPS_PAID_SHARE,
   };
 }
 
-/** The WPS SIF file format fixes salaries at 2 decimals (AED fils), whatever the business currency. */
-function formatMinor2dp(minor: number): string {
-  return minorToDecimalString(minor, "AED", 2);
-}
-
-function padNumericDigits(raw: string | null | undefined, length: number): string {
-  const clean = (raw ?? "").replace(/\D+/g, "");
-  if (!clean) return "";
-  return clean.length >= length ? clean.slice(0, length) : clean.padStart(length, "0");
-}
-
-export function generateWpsSifFile(
-  businessId: string,
-  userId: string,
-  options: WpsExportOptions = {},
-): WpsSifResult {
+export function generateWpsSifFile(businessId: string, userId: string, options: { paymentId: string; period?: string; reference?: string }): WpsSifResult {
   assertMutationPermission(businessId, userId, "payroll", "export");
   const { sqlite } = getBusinessDb(businessId, userId);
+  const { payment, lines, payLines, parts } = readPayment(sqlite, options.paymentId);
+  const errors: WpsIssue[] = [];
+  const warnings: WpsIssue[] = [];
+  const money = (minor: number) => formatMoney(minor, "AED");
+
+  const wps = lines.filter((line) => line.payMethod === "wps");
+  const periods = [...new Set(wps.map((line) => line.period))].sort();
+  const period = options.period && periods.includes(options.period) ? options.period : periods.at(-1) ?? "";
+  const included = wps.filter((line) => line.period === period);
+  if (!included.length) errors.push({ message: "No one in this payment is paid by WPS." });
+  if (getBaseCurrency(sqlite).code !== "AED") errors.push({ message: "WPS pays in AED only." });
+  if (payment.isCash) warnings.push({ message: `This payment is from ${payment.account}, a cash account. WPS pays from a bank account in the company's name.` });
+
   const profile = getBusinessProfile(businessId, userId);
+  const employer = employerId(profile.molEstablishmentId);
+  const employerRouting = compact(profile.wpsBankRoutingCode);
+  if (!employer) errors.push({ message: "Enter the company's MOHRE establishment ID (up to 13 digits) in Settings > Business profile." });
+  if (!/^\d{9}$/.test(employerRouting)) errors.push({ message: "Enter the routing code (9 digits) of the bank that pays the salaries in Settings > Business profile." });
 
-  const errors: WpsValidationIssue[] = [];
-  const warnings: WpsValidationIssue[] = [];
-
-  const rawEmployerMol = (profile.molEstablishmentId || "").replace(/\D+/g, "");
-  const rawEmployerRouting = (profile.wpsBankRoutingCode || "").replace(/\D+/g, "");
-
-  if (!rawEmployerMol) {
-    errors.push({
-      scope: "employer",
-      message: "Company MOL / MOHRE Establishment ID (13 digits) is missing in Settings -> Business Profile.",
-    });
-  } else if (!/^\d{1,13}$/.test(rawEmployerMol)) {
-    errors.push({
-      scope: "employer",
-      message: "Company MOL Establishment ID must be numeric (up to 13 digits).",
-    });
-  }
-
-  if (!rawEmployerRouting) {
-    errors.push({
-      scope: "employer",
-      message: "Company WPS Bank Routing Code (9 digits) is missing in Settings -> Business Profile.",
-    });
-  } else if (!/^\d{9}$/.test(rawEmployerRouting)) {
-    errors.push({
-      scope: "employer",
-      message: "Company WPS Bank Routing Code must be exactly 9 numeric digits.",
-    });
-  }
-
-  // With no explicit filter, export only the current (Gulf time) month rather
-  // than every posted payslip ever.
-  const hasExplicitFilter = Boolean(options.payslipIds?.length || options.periodDescription || options.salaryMonth);
-  const filterYm = options.salaryMonth || (hasExplicitFilter ? undefined : getBusinessTodayIso().slice(0, 7));
-  const filterBounds = filterYm ? monthBounds(filterYm) : undefined;
-
-  // Load candidate posted payslips
-  let sql = `
-    SELECT
-      p.id,
-      p.payslip_number,
-      p.employee_id,
-      p.date,
-      p.period_description,
-      p.net_amount_minor,
-      e.name AS employee_name,
-      e.mol_person_id,
-      e.bank_routing_code,
-      e.iban,
-      e.wps_enabled
-    FROM payslips p
-    INNER JOIN employees e ON e.id = p.employee_id
-    WHERE p.document_status = 'posted'
-      AND p.net_amount_minor > 0
-  `;
-  const params: unknown[] = [];
-
-  if (options.payslipIds && options.payslipIds.length > 0) {
-    const placeholders = options.payslipIds.map(() => "?").join(", ");
-    sql += ` AND p.id IN (${placeholders})`;
-    params.push(...options.payslipIds);
-  } else if (options.periodDescription) {
-    sql += ` AND p.period_description = ?`;
-    params.push(options.periodDescription);
-  } else if (filterBounds) {
-    sql += ` AND p.date BETWEEN ? AND ?`;
-    params.push(filterBounds.start, filterBounds.end);
-  }
-
-  sql += ` ORDER BY e.name ASC, p.date ASC`;
-
-  const payslipRows = sqlite.prepare(sql).all(...params) as {
-    id: string;
-    payslip_number: string;
-    employee_id: string;
-    date: string;
-    period_description: string | null;
-    net_amount_minor: number;
-    employee_name: string;
-    mol_person_id: string | null;
-    bank_routing_code: string | null;
-    iban: string | null;
-    wps_enabled: number;
-  }[];
-
-  const includedRows = payslipRows.filter((row) => Boolean(row.wps_enabled));
-
-  // The SCR salary month must describe the payslips in the file: take it from
-  // the filter, or from the payslips themselves when they share one month.
-  const payslipMonths = [...new Set(includedRows.map((row) => row.date.slice(0, 7)))].sort();
-  if (!filterYm && payslipMonths.length > 1) {
-    errors.push({
-      scope: "payslips",
-      message: `Selected payslips span several months (${payslipMonths.join(", ")}). Export one salary month per SIF file.`,
-    });
-  }
-  const targetYm = filterYm || payslipMonths[0] || getBusinessTodayIso().slice(0, 7);
-  const bounds = monthBounds(targetYm);
-
-  // One salary record per employee per file; duplicates would pay twice.
-  const seenEmployees = new Map<string, string>();
-  for (const row of includedRows) {
-    const previous = seenEmployees.get(row.employee_id);
-    if (previous) {
-      errors.push({
-        scope: "employee",
-        employeeId: row.employee_id,
-        employeeName: row.employee_name,
-        payslipNumber: row.payslip_number,
-        message: `${row.employee_name} has more than one payslip in this file (${previous}, ${row.payslip_number}).`,
-      });
-    } else {
-      seenEmployees.set(row.employee_id, row.payslip_number);
+  const rows = new Map<string, WpsRow>();
+  const under: string[] = [];
+  for (const line of included) {
+    const name = line.employeeName;
+    const issue = (message: string) => ({ message: `${name}: ${message}`, employeeId: line.employeeId });
+    const pay = split(line, payLines.get(line.payslipId) ?? [], options.paymentId, parts.get(line.payslipId) ?? []);
+    if (pay.outsideMinor > 0) warnings.push(issue(`${money(pay.outsideMinor)} is end-of-service gratuity, which can't be paid through WPS. It is left out of the file: pay it by an ordinary transfer.`));
+    const amountMinor = pay.fixedMinor + pay.overtimeMinor + pay.leaveMinor + pay.otherMinor;
+    if (amountMinor <= 0) continue;
+    const absent = (line.joiningDate ?? "") > periodEnd(period) || (line.leavingDate ?? "9999") < periodStart(period);
+    const start = !absent && line.joiningDate && line.joiningDate > periodStart(period) ? line.joiningDate : periodStart(period);
+    const end = !absent && line.leavingDate && line.leavingDate < periodEnd(period) ? line.leavingDate : periodEnd(period);
+    if (end <= start) {
+      warnings.push(issue(`worked only one day in ${periodLabel(period)}, which the file can't hold. They are left out of it: pay this salary in another way.`));
+      continue;
     }
-  }
+    if (absent) warnings.push(issue(`was not employed in ${periodLabel(period)}, so the file gives the whole month as the period.`));
+    if (pay.unpaidWithoutDays) warnings.push(issue("the unpaid leave has no number of days, so the file says none."));
+    if (pay.under && !under.includes(name)) under.push(name);
 
-  if (includedRows.length === 0) {
-    errors.push({
-      scope: "payslips",
-      message:
-        payslipRows.length > 0
-          ? "No WPS-enabled posted payslips found for the selected filter."
-          : "No posted payslips with positive net pay found for the selected period.",
+    // Two payslips of the month (salary and a bonus) are one record.
+    const before = rows.get(line.employeeId);
+    if (before) {
+      before.fixedMinor += pay.fixedMinor;
+      before.overtimeMinor += pay.overtimeMinor;
+      before.leaveMinor += pay.leaveMinor;
+      before.otherMinor += pay.otherMinor;
+      before.unpaidDays += pay.unpaidDays;
+      continue;
+    }
+    const uniqueId = employeeUniqueId(line.molPersonId);
+    const routingCode = compact(line.routingCode);
+    const account = normalizeIban(line.iban);
+    if (!uniqueId) errors.push(issue("enter all 14 digits of the MOHRE person ID."));
+    if (!/^\d{9}$/.test(routingCode)) errors.push(issue("enter the 9-digit routing code of their bank."));
+    // A salary card has a number of its own instead of an IBAN.
+    if (!account) errors.push(issue("enter the IBAN."));
+    else if (!/^\d{6,23}$/.test(account)) {
+      if (!isValidIban(account)) errors.push(issue("the IBAN is not valid. Check it for a typing mistake."));
+      else if (!account.startsWith("AE")) errors.push(issue("WPS pays only into accounts in the UAE. Enter a UAE IBAN or a salary card number, or pay them in another way."));
+    }
+    rows.set(line.employeeId, {
+      employeeId: line.employeeId, employeeName: name, uniqueId, routingCode, account, start, end,
+      days: Number(end.slice(8)) - Number(start.slice(8)) + 1,
+      fixedMinor: pay.fixedMinor, overtimeMinor: pay.overtimeMinor, leaveMinor: pay.leaveMinor, otherMinor: pay.otherMinor, unpaidDays: pay.unpaidDays,
     });
   }
-
-  const lineStmt = sqlite.prepare(`
-    SELECT type, description, amount_minor
-    FROM payslip_lines
-    WHERE payslip_id = ?
-    ORDER BY position ASC
-  `);
-
-  const edrRows: WpsEdrPreviewRow[] = [];
-
-  for (const row of includedRows) {
-    const molDigits = (row.mol_person_id || "").replace(/\D+/g, "");
-    const routingDigits = (row.bank_routing_code || "").replace(/\D+/g, "");
-    const ibanClean = (row.iban || "").replace(/\s+/g, "").toUpperCase();
-
-    if (!molDigits || molDigits.length > 14) {
-      errors.push({
-        scope: "employee",
-        employeeId: row.employee_id,
-        employeeName: row.employee_name,
-        payslipNumber: row.payslip_number,
-        message: `${row.employee_name}: MOL Person ID (14 digits) is missing or invalid.`,
-      });
-    }
-    if (!/^\d{9}$/.test(routingDigits)) {
-      errors.push({
-        scope: "employee",
-        employeeId: row.employee_id,
-        employeeName: row.employee_name,
-        payslipNumber: row.payslip_number,
-        message: `${row.employee_name}: Employee Bank Routing Code must be 9 numeric digits.`,
-      });
-    }
-    if (!ibanClean) {
-      errors.push({
-        scope: "employee",
-        employeeId: row.employee_id,
-        employeeName: row.employee_name,
-        payslipNumber: row.payslip_number,
-        message: `${row.employee_name}: Employee IBAN is missing.`,
-      });
-    } else if (!/^AE\d{21}$/.test(ibanClean)) {
-      warnings.push({
-        scope: "employee",
-        employeeId: row.employee_id,
-        employeeName: row.employee_name,
-        payslipNumber: row.payslip_number,
-        message: `${row.employee_name}: Account/IBAN "${ibanClean}" does not match standard 23-character UAE IBAN (AE + 21 digits).`,
-      });
-    }
-
-    const lines = lineStmt.all(row.id) as {
-      type: "earnings" | "deduction";
-      description: string;
-      amount_minor: number;
-    }[];
-
-    let variableMinor = 0;
-    for (const line of lines) {
-      if (
-        line.type === "earnings" &&
-        /overtime|commission|bonus|incentive|variable/i.test(line.description)
-      ) {
-        variableMinor += line.amount_minor;
-      }
-    }
-    variableMinor = Math.min(variableMinor, row.net_amount_minor);
-    const fixedMinor = row.net_amount_minor - variableMinor;
-
-    const slipYm = row.date.slice(0, 7);
-    const slipBounds = monthBounds(filterYm || slipYm);
-    const days = daysInclusive(slipBounds.start, slipBounds.end);
-
-    edrRows.push({
-      payslipId: row.id,
-      payslipNumber: row.payslip_number,
-      employeeId: row.employee_id,
-      employeeName: row.employee_name,
-      molPersonId: padNumericDigits(molDigits, 14),
-      bankRoutingCode: routingDigits,
-      iban: ibanClean,
-      payStartDate: slipBounds.start,
-      payEndDate: slipBounds.end,
-      daysInPeriod: days,
-      fixedMinor,
-      variableMinor,
-      netMinor: row.net_amount_minor,
-    });
+  if (included.length && !rows.size) errors.push({ message: "Nothing in this payment can go through WPS." });
+  const ids = new Map<string, string>();
+  for (const row of rows.values()) {
+    const other = row.uniqueId && ids.get(row.uniqueId);
+    if (other) errors.push({ message: `${row.employeeName} has the same MOHRE person ID as ${other}.`, employeeId: row.employeeId });
+    ids.set(row.uniqueId, row.employeeName);
   }
+  if (under.length) warnings.push({ message: `${under.join(", ")}: less than ${WPS_PAID_SHARE}% of the wage is paid. WPS may not count ${under.length === 1 ? "this salary" : "these salaries"} as paid in full.` });
+  const waiting = period ? sqlite.prepare(`
+    SELECT e.name FROM payslips p INNER JOIN employees e ON e.id = p.employee_id AND e.pay_method = 'wps'
+    WHERE p.period = ? AND p.document_status = 'posted' AND p.net_amount_minor > ${payslipPaidSql("p")} AND p.id NOT IN (SELECT payslip_id FROM salary_payment_lines WHERE payment_id = ?)
+    ORDER BY e.name COLLATE NOCASE
+  `).all(period, options.paymentId) as { name: string }[] : [];
+  if (waiting.length) warnings.push({ message: `Not in this payment and still to be paid for ${periodLabel(period)}: ${waiting.map((row) => row.name).join(", ")}.` });
 
-  const totalFixedMinor = edrRows.reduce((sum, r) => sum + r.fixedMinor, 0);
-  const totalVariableMinor = edrRows.reduce((sum, r) => sum + r.variableMinor, 0);
-  const totalSalaryMinor = totalFixedMinor + totalVariableMinor;
-
-  const employerMolId = padNumericDigits(rawEmployerMol, 13) || "0000000000000";
-  const employerRoutingCode = rawEmployerRouting || "000000000";
-
-  // File creation date/time is reported in Gulf Standard Time (UTC+4, no DST).
-  const gulf = new Date(Date.now() + 4 * 60 * 60 * 1000);
-  const createdDate = gulf.toISOString().slice(0, 10);
-  const hh = String(gulf.getUTCHours()).padStart(2, "0");
-  const mm = String(gulf.getUTCMinutes()).padStart(2, "0");
-  const ss = String(gulf.getUTCSeconds()).padStart(2, "0");
-  const yy = String(gulf.getUTCFullYear()).slice(-2);
-  const dateCompact = `${yy}${String(gulf.getUTCMonth() + 1).padStart(2, "0")}${String(gulf.getUTCDate()).padStart(2, "0")}`;
-
-  const employerRef = (options.employerReference || `PAY-${targetYm}`)
-    .replace(/[,;\r\n]+/g, " ")
-    .trim()
-    .slice(0, 35);
-
-  const sifLines: string[] = [];
-  for (const row of edrRows) {
-    sifLines.push(
-      [
-        "EDR",
-        row.molPersonId,
-        row.bankRoutingCode,
-        row.iban,
-        row.payStartDate,
-        row.payEndDate,
-        String(row.daysInPeriod),
-        formatMinor2dp(row.fixedMinor),
-        formatMinor2dp(row.variableMinor),
-        "0",
-      ].join(","),
-    );
-  }
-  sifLines.push(
-    [
-      "SCR",
-      employerMolId,
-      employerRoutingCode,
-      createdDate,
-      `${hh}${mm}`,
-      bounds.mmyyyy,
-      String(edrRows.length),
-      formatMinor2dp(totalSalaryMinor),
-      "AED",
-      employerRef,
-    ].join(","),
-  );
-
-  const filename = `${employerMolId}${dateCompact}${hh}${mm}${ss}.SIF`;
+  // Dated in Gulf time (UTC+4 all year).
+  const now = new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString();
+  const [date, time] = [now.slice(0, 10), now.slice(11, 19).replaceAll(":", "")];
+  const reference = (options.reference || payment.reference || payment.number).replace(/[^\w/.-]+/g, " ").trim().slice(0, 35);
+  const variableOf = (row: WpsRow) => row.overtimeMinor + row.leaveMinor + row.otherMinor;
+  const totalMinor = [...rows.values()].reduce((sum, row) => sum + row.fixedMinor + variableOf(row), 0);
+  const records = [...rows.values()].flatMap((row) => [
+    ["EDR", row.uniqueId, row.routingCode, row.account, row.start, row.end, row.days, aed(row.fixedMinor), aed(variableOf(row)), Math.min(daysInPeriod(period), Math.round(row.unpaidDays))],
+    ...(variableOf(row) > 0 ? [["EVP", row.uniqueId, row.routingCode, aed(0), aed(0), aed(0), aed(0), aed(row.overtimeMinor), aed(row.otherMinor), aed(row.leaveMinor)]] : []),
+  ]);
+  records.push(["SCR", employer, employerRouting, date, time.slice(0, 4), `${period.slice(5)}${period.slice(0, 4)}`, rows.size, aed(totalMinor), "AED", reference]);
 
   return {
-    valid: errors.length === 0,
-    errors,
-    warnings,
-    filename,
-    sifContent: `${sifLines.join("\r\n")}\r\n`,
-    summary: {
-      employerMolId,
-      employerRoutingCode,
-      salaryMonthMmyyyy: bounds.mmyyyy,
-      edrCount: edrRows.length,
-      totalFixedMinor,
-      totalVariableMinor,
-      totalSalaryMinor,
-      currency: "AED",
-    },
-    rows: edrRows,
+    valid: errors.length === 0, errors, warnings, periods, period,
+    filename: `${employer}${date.slice(2).replaceAll("-", "")}${time}.SIF`,
+    content: `${records.map((record) => record.join(",")).join("\r\n")}\r\n`,
+    employeeCount: rows.size, totalMinor,
   };
+}
+
+/** Notes in the activity log that a file left the app. */
+export function logWpsFile(businessId: string, userId: string, paymentId: string, file: WpsSifResult) {
+  assertMutationPermission(businessId, userId, "payroll", "export");
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const { number } = sqlite.prepare("SELECT payment_number AS number FROM salary_payments WHERE id = ?").get(paymentId) as { number: string };
+  recordActivity(businessId, {
+    userId, action: "exported", entityType: "salary_payment", entityId: paymentId, entityNumber: number,
+    summary: `Downloaded the WPS file of ${number} for ${periodLabel(file.period)}, ${file.employeeCount} ${file.employeeCount === 1 ? "employee" : "employees"}`, details: { filename: file.filename }, sqlite,
+  });
 }

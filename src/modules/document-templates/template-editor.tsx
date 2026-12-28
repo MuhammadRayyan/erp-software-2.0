@@ -46,6 +46,10 @@ const HTML_VARIABLES = [
   "{{customerLabel}}",
   "{{customerName}}",
   "{{customerAddress}}",
+  "{{#each partyDetails}}",
+  "{{this.label}}",
+  "{{this.value}}",
+  "{{/each}}",
   "{{customerTrn}}",
   "{{customerEmail}}",
   "{{customerPhone}}",
@@ -85,6 +89,8 @@ const HTML_VARIABLES = [
   "{{notes}}",
   "{{terms}}",
   "{{formattedTerms}}",
+  "{{consent.text}}",
+  "{{consent.signer}}",
   "{{settings.primaryColor}}",
 ];
 
@@ -106,7 +112,7 @@ const STARTER_HTML = `<!DOCTYPE html>
   {{#if logoUrl}}<img src="{{logoUrl}}" style="height: 48px" />{{/if}}
   <h1>{{invoiceTitle}} {{invoiceNumber}}</h1>
   <p>{{companyName}}<br />{{companyAddress}}{{#if sellerTrn}}<br />TRN: {{sellerTrn}}{{/if}}</p>
-  <p><strong>{{customerLabel}}</strong><br />{{customerName}}<br />{{customerAddress}}{{#if customerTrn}}<br />TRN: {{customerTrn}}{{/if}}</p>
+  <p><strong>{{customerLabel}}</strong><br />{{customerName}}<br />{{customerAddress}}{{#each partyDetails}}{{this.label}}: {{this.value}}<br />{{/each}}{{#if customerTrn}}<br />TRN: {{customerTrn}}{{/if}}</p>
   <p>Date: {{invoiceDate}}{{#if supplyDate}}<br />{{supplyDateLabel}}: {{supplyDate}}{{/if}}{{#if supplyEmirate}}<br />Place of supply: {{supplyEmirate}}{{/if}}{{#if dueDate}}<br />{{dueLabel}}: {{dueDate}}{{/if}}{{#each references}}<br />{{this.label}}: {{this.value}}{{/each}}</p>
   {{#if subject}}<p><strong>{{subjectLabel}}:</strong> {{subject}}</p>{{/if}}
   {{sectionsAbove}}
@@ -124,6 +130,7 @@ const STARTER_HTML = `<!DOCTYPE html>
   {{#if foreignDetail}}<p class="right"><small>{{foreignDetail}}</small></p>{{/if}}
   {{#if reverseChargeNote}}<p><small>{{reverseChargeNote}}</small></p>{{/if}}
   {{#if notes}}<p style="white-space: pre-line">{{notes}}</p>{{/if}}
+  {{#if consent}}<p>{{consent.text}}</p><p style="margin-top: 48px">{{consent.signer}}: ____________________ &nbsp; Date: ____________</p>{{/if}}
   {{formattedTerms}}
 </body>
 </html>`;

@@ -1,32 +1,8 @@
-import { PageHeader } from "@/components/page-header";
-import { requireModule } from "@/core/permissions/require-module";
-import { listEmployees } from "@/modules/payroll/services/payroll-service";
-import { EosbClient } from "./eosb-client";
+import { redirect } from "next/navigation";
 
-export const metadata = {
-  title: "EOSB calculator",
-};
-
-export default async function EosbCalculatorPage({
-  params,
-}: {
-  params: Promise<{ businessId: string }>;
-}) {
+/** The calculator became each person's page under End of service. */
+export default async function EosbCalculatorPage({ params, searchParams }: { params: Promise<{ businessId: string }>; searchParams: Promise<{ employeeId?: string | string[] }> }) {
   const { businessId } = await params;
-  const { user, access } = await requireModule(businessId, "payroll");
-
-  const employees = listEmployees(businessId, user.id);
-
-  return (
-    <div className="page-container space-y-6">
-      <PageHeader
-        title="EOSB calculator"
-      />
-      <EosbClient
-        businessId={businessId}
-        employees={employees}
-        currency={access.business.currency}
-      />
-    </div>
-  );
+  const { employeeId } = await searchParams;
+  redirect(`/b/${businessId}/payroll/end-of-service${typeof employeeId === "string" && employeeId ? `/${encodeURIComponent(employeeId)}` : ""}`);
 }

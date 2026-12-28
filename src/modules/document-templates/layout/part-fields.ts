@@ -234,8 +234,11 @@ export const BLOCK_SPECS: Record<string, BlockSpec> = {
       { kind: "choice", key: "wordsStyle", label: "Words band", options: [{ value: "bar", label: "Coloured" }, { value: "light", label: "Light" }], when: (p) => p.showInWords !== false },
       show("showForeign", "Exchange rate and AED amounts"),
       show("showReverseCharge", "Reverse charge statement"),
+      show("showAdvances", "Advances (payslips)"),
+      show("showPayments", "Payments (payslips)"),
+      show("showYearToDate", "Year to date (payslips)"),
     ],
-    defaults: { title: "", subtotalLabel: "", taxLabel: "", totalLabel: "", width: "half", showInWords: true, wordsStyle: "bar", showForeign: true, showReverseCharge: true },
+    defaults: { title: "", subtotalLabel: "", taxLabel: "", totalLabel: "", width: "half", showInWords: true, wordsStyle: "bar", showForeign: true, showReverseCharge: true, showAdvances: true, showPayments: true, showYearToDate: true },
   },
   Sections: {
     label: "Document sections",

@@ -22,7 +22,7 @@ const { createReceipt } = await import("../../src/modules/receipts/receipt-servi
 const { savePurchaseInvoice } = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
 const { saveBankAccount } = await import("../../src/modules/banking/bank-account-service");
 const { saveBankTransaction } = await import("../../src/modules/banking/bank-transaction-service");
-const { saveEmployee } = await import("../../src/modules/payroll/services/payroll-service");
+const { saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
 
 type Summary = ReturnType<typeof getOverviewSummary>;
 type Section = Summary["assets"];

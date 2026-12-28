@@ -5,7 +5,8 @@ import { FormError } from "@/components/form-error";
 
 import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Controller, useForm, useWatch } from "react-hook-form";
+import { Controller, useWatch } from "react-hook-form";
+import { useSaveForm } from "@/hooks/use-save-form";
 import { Button } from "@/components/ui/button";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Combobox } from "@/components/ui/combobox";
@@ -31,7 +32,7 @@ export function BankAccountForm({ businessId, accountId, initial, currencies, ba
   currencyLocked?: boolean;
 }) {
   const [serverError, setServerError] = useState("");
-  const form = useForm<BankAccountInput>({
+  const form = useSaveForm<BankAccountInput>({
     resolver: zodResolver(bankAccountFormSchema),
     // Validate on submit, then live as the user corrects fields. Blur validation
     // inserted error text that shifted the Save button mid-click.

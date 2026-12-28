@@ -75,11 +75,10 @@ const { importBankStatement, listStatementLines } = await import("../../src/modu
 const { getBankTransaction } = await import("../../src/modules/banking/bank-transaction-service");
 
 // UAE HR & Payroll
-const {
-  saveEmployee,
-  generateBatchPayslips,
-  getPayslipWithLines,
-} = await import("../../src/modules/payroll/services/payroll-service");
+const { createDepartment } = await import("../../src/modules/payroll/services/department-service");
+const { getEmployee, saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
+const { saveMonth } = await import("../support/payroll-month");
+const { getPayslipWithLines } = await import("../../src/modules/payroll/services/payslip-service");
 const { calculateUaeEosb } = await import("../../src/modules/payroll/services/eosb-calculator");
 
 // Financial Reporting
@@ -884,38 +883,33 @@ test("Complete Top-Down ERP Architecture, Workflow & Financial Audit", async (su
   // --------------------------------------------------------------------------
   // Phase 6: UAE Payroll, Ledger Posting & Federal EOSB Gratuity
   // --------------------------------------------------------------------------
-  await suite.test("Phase 6: UAE HR & Payroll - Employee, Batch Pay Run, Ledger Post & EOSB Gratuity", () => {
+  await suite.test("Phase 6: UAE HR & Payroll - Employee, Month of Payslips, Ledger Post & EOSB Gratuity", () => {
     // 6.1 Save Employee with complete compensation structure
     const empId = saveEmployee(businessId, userId, {
       name: "Tariq Mansoor Al Falasi",
       code: "EMP-001",
       email: "tariq@apexvanguard.ae",
       designation: "Lead Infrastructure Architect",
-      department: "Cloud Engineering",
+      departmentId: createDepartment(businessId, userId, "Cloud Engineering"),
       joiningDate: "2023-01-01",
-      basicSalaryMinor: 18_000_00, // 18,000 AED
-      housingAllowanceMinor: 6_000_00, // 6,000 AED
-      transportAllowanceMinor: 2_000_00, // 2,000 AED
-      otherAllowancesMinor: 0,
+      payItems: [
+        { itemId: "item-basic-salary", amountMinor: 18_000_00 }, // 18,000 AED
+        { itemId: "item-housing-allowance", amountMinor: 6_000_00 }, // 6,000 AED
+        { itemId: "item-transport-allowance", amountMinor: 2_000_00 }, // 2,000 AED
+        { itemId: "item-other-allowance", amountMinor: 0 },
+      ],
       isActive: true,
     });
-    assert.ok(empId);
+    const employee = getEmployee(businessId, userId, empId);
+    assert.equal(employee?.departmentName, "Cloud Engineering");
+    assert.equal(employee?.basicSalaryMinor, 18_000_00);
+    assert.equal(employee?.monthlySalaryMinor, 26_000_00);
 
-    // 6.2 Generate Batch Pay Run for June 2026
-    const payRunResult = generateBatchPayslips(
-      businessId,
-      userId,
-      {
-        periodDate: "2026-06-30",
-        periodDescription: "June 2026",
-        employeeIds: [empId],
-        autoPost: true,
-      },
-    );
-    assert.equal(payRunResult.createdCount, 1);
-    assert.equal(payRunResult.payslipIds.length, 1);
+    // 6.2 Post the payslips of June 2026
+    const june = saveMonth(businessId, userId, "2026-06", [empId]);
+    assert.deepEqual([june.made, june.posted, june.payslipIds.length], [1, 1, 1]);
 
-    const payslipRecord = getPayslipWithLines(businessId, userId, payRunResult.payslipIds[0]);
+    const payslipRecord = getPayslipWithLines(businessId, userId, june.payslipIds[0]);
     assert.ok(payslipRecord);
     assert.equal(payslipRecord.payslip.documentStatus, "posted");
     assert.equal(payslipRecord.payslip.netAmountMinor, 26_000_00); // 18k + 6k + 2k = 26k AED

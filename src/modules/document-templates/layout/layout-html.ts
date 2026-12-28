@@ -14,7 +14,7 @@ import { IMAGE_GAP_MM, IMAGE_PAGE_MM, imageRows } from "@/modules/document-secti
 import type { ContentSection, DocumentTermsSection, TextSection } from "@/modules/document-sections/sections";
 import { resolveColumnWidths, tableTotalRow } from "@/modules/document-sections/table-layout";
 import type { TemplateSettings } from "../template-settings";
-import type { DocumentTemplateData, DocumentTemplateVariant, PrintedReport, PrintedStatement } from "../types";
+import type { DocumentTemplateData, DocumentTemplateVariant, PrintedReport, PrintedPayslip, PrintedStatement } from "../types";
 import { HEX_COLOR, ROW_ALIGNS, ROW_ALIGN_DEFAULT, ROW_PADDING_DEFAULT, ROW_PADDING_MAX } from "../template-settings";
 import { documentWatermark, watermarkOverlayHtml } from "../document-watermark";
 import { taxIdLabel } from "@/modules/tax/trn-validation";
@@ -294,8 +294,10 @@ const party: BlockRenderer = (props, ctx) => {
   const on = (key: string) => shownFlag("Party", props, key);
   const rows: [string, string | undefined][] = [
     ["Address", on("showAddress") ? data.customerAddress : undefined],
-    ["E-mail", on("showEmail") ? data.customerEmail : undefined],
-    ["Phone", on("showPhone") ? data.customerPhone : undefined],
+    ...(on("showAddress") ? (data.partyDetails ?? []).map((row): [string, string] => [row.label, row.value]) : []),
+    // Payroll documents say who the employee is, not how to reach them.
+    ["E-mail", on("showEmail") && !data.partyDetails ? data.customerEmail : undefined],
+    ["Phone", on("showPhone") && !data.partyDetails ? data.customerPhone : undefined],
     [taxIdLabel(data.customerTrn), on("showTrn") && ctx.variant.showBuyerTrn ? data.customerTrn : undefined],
   ];
   const boxed = props.box === "border";
@@ -372,6 +374,44 @@ function statementTables(statement: PrintedStatement, props: Record<string, unkn
   return `${tables.join("")}<div class="l-section" style="page-break-inside:avoid;margin-top:14px">${heading(title, "plain", "")}<table class="${tableClass(style.borders)}"><thead><tr>${agingHead}</tr></thead><tbody>${agingBody}</tbody></table></div>`;
 }
 
+/** A payslip's earnings with its deductions beside them, row by row, each side ending in its total. */
+function payslipTable(payslip: PrintedPayslip, props: Record<string, unknown>, ctx: LayoutContext) {
+  const style = tableStyle(props, ctx);
+  const sides = [
+    { title: "Earnings", rows: payslip.earnings, total: "Gross earnings", sum: payslip.gross },
+    ...(payslip.deductions.length ? [{ title: "Deductions", rows: payslip.deductions, total: "Total deductions", sum: payslip.totalDeductions }] : []),
+  ];
+  // The deductions stand a little apart from the earnings.
+  const apart = (index: number) => (index ? ";padding-left:18px" : "");
+  const head = sides.map((side, index) => `<th style="background:${style.head};color:${style.headText};text-align:left${apart(index)}">${side.title}</th><th style="background:${style.head};color:${style.headText};text-align:right;width:104px">Amount (${escapeHtml(payslip.currencyCode)})</th>`).join("");
+  const cells = (label: string, value: string, index: number) => `<td style="text-align:left${apart(index)}">${lines(label)}</td><td style="text-align:right;white-space:nowrap">${escapeHtml(value)}</td>`;
+  const body = Array.from({ length: Math.max(...sides.map((side) => side.rows.length), 1) }, (_, index) =>
+    `<tr${style.zebra && index % 2 ? ' class="l-zebra"' : ""}>${sides.map((side, at) => cells(side.rows[index]?.label ?? "", side.rows[index]?.amount ?? "", at)).join("")}</tr>`).join("");
+  const totals = `<tr class="l-grand">${sides.map((side, index) => cells(side.total, side.sum, index)).join("")}</tr>`;
+  const net = props.totalsInTable ? `<tr class="l-grand"><td colspan="${sides.length * 2 - 1}" style="text-align:right">Net pay</td><td style="text-align:right;white-space:nowrap">${escapeHtml(payslip.net)}</td></tr>` : "";
+  return `<table class="${tableClass(style.borders)}"><thead><tr>${head}</tr></thead><tbody>${body}${totals}${net}</tbody></table>`;
+}
+
+/** Under a payslip's net pay: its advances, what was paid of it, and the year so far. */
+function payslipNotes(payslip: PrintedPayslip, props: Record<string, unknown>, ctx: LayoutContext) {
+  const on = (key: string) => shownFlag("Totals", props, key);
+  const table = (title: string, columns: [string, boolean][], rows: string[][]) =>
+    `<div class="l-section" style="page-break-inside:avoid;margin-top:14px">${heading(title, "underline", accent(ctx))}<table class="l-table l-rows"><thead><tr>${columns.map(([label, right]) => `<th style="text-align:${right ? "right" : "left"};color:#374151">${escapeHtml(label)}</th>`).join("")}</tr></thead><tbody>${rows
+      .map((row) => `<tr>${row.map((value, index) => `<td style="text-align:${columns[index][1] ? "right;white-space:nowrap" : "left"}">${escapeHtml(value)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  const money = `(${payslip.currencyCode})`;
+  return [
+    on("showAdvances") && payslip.advances.length
+      ? table("Advances", [["Advance", false], ["Given on", false], [`Amount ${money}`, true], ["Deducted now", true], ["Balance", true]], payslip.advances.map((row) => [row.number, row.date, row.amount, row.deducted, row.balance]))
+      : "",
+    on("showPayments") && payslip.payments.length
+      ? table("Payment", [["Date", false], ["Paid from", false], [`Amount ${money}`, true]], [...payslip.payments.map((row) => [row.date, row.from, row.amount]), ...(payslip.toPay ? [["Still to pay", "", payslip.toPay]] : [])])
+      : "",
+    on("showYearToDate")
+      ? table("Year to date", [[`Gross earnings ${money}`, true], ["Deductions", true], ["Net pay", true]], [[payslip.yearToDate.gross, payslip.yearToDate.deductions, payslip.yearToDate.net]])
+      : "",
+  ].join("");
+}
+
 /** A report's tables in place of the lines. A table of many columns prints smaller, so it fits the page. */
 function reportTables(report: PrintedReport, props: Record<string, unknown>, ctx: LayoutContext) {
   const style = tableStyle(props, ctx);
@@ -401,6 +441,7 @@ const lineItems: BlockRenderer = (props, ctx) => {
   const { data, variant, settings } = ctx;
   if (data.report) return reportTables(data.report, props, ctx);
   if (data.statement) return statementTables(data.statement, props, ctx);
+  if (data.payslip) return payslipTable(data.payslip, props, ctx);
   const style = tableStyle(props, ctx);
   // Columns: the block's own switches (print fields); empty columns are left out.
   const on = (key: string) => shownFlag("LineItems", props, key);
@@ -447,7 +488,8 @@ const lineItems: BlockRenderer = (props, ctx) => {
 /** Subtotal, discount, VAT and total rows ([label, value, isGrandTotal]). */
 function totalRows(props: Record<string, unknown>, ctx: LayoutContext): [string, string, boolean][] {
   const { data, variant } = ctx;
-  // A settlement's subtotal would only repeat its total.
+  // A settlement's subtotal would only repeat its total; a payslip's gross and deductions are in its table.
+  if (data.payslip) return [[str(props.totalLabel).trim() || variant.totalLabel, data.total, true]];
   const subtotal = variant.showLineDetails || data.discount ? data.subtotal : undefined;
   const rows: [string, string | undefined, boolean][] = [
     ...(data.onlyExtraTotals ? [] : ([
@@ -496,14 +538,20 @@ function creditValues(props: Record<string, unknown>, ctx: LayoutContext) {
 
 const totals: BlockRenderer = (props, ctx) => {
   const color = accent(ctx);
-  // Totals printed inside the line items table: only the amount in words, the credit note values and the notes are left here.
-  if (props.inTable) return `${wordsBand(props, ctx)}${creditValues(props, ctx)}${totalsNotes(props, ctx)}`;
+  const { payslip, consent } = ctx.data;
+  // The employee's written consent to the deduction (Labour Law, Article 25), with room to sign.
+  const signed = consent
+    ? `<div class="l-section" style="page-break-inside:avoid;margin-top:18px"><div>${lines(consent.text)}</div><div style="display:flex;justify-content:space-between;margin-top:56px">${[consent.signer, "Date"].map((label) => `<div style="min-width:220px;border-top:1px solid #6b7280;padding-top:4px">${escapeHtml(label)}</div>`).join("")}</div></div>`
+    : "";
+  const under = `${payslip ? payslipNotes(payslip, props, ctx) : `${creditValues(props, ctx)}${totalsNotes(props, ctx)}`}${signed}`;
+  // Totals printed inside the line items table: only the amount in words and what follows the totals are left here.
+  if (props.inTable) return `${wordsBand(props, ctx)}${under}`;
   const rows = totalRows(props, ctx);
   const width = props.width === "full" ? "100%" : "50%";
   const table = `<table class="l-totals" style="width:${width};margin-left:auto">${rows
     .map(([label, value, strong]) => `<tr class="${strong ? "l-grand" : ""}" style="${strong ? `color:${color};border-top:1.5px solid ${color}` : ""}"><td>${escapeHtml(label)}</td><td style="text-align:right">${escapeHtml(value)}</td></tr>`)
     .join("")}</table>`;
-  return `${heading(str(props.title), "bar", color)}${table}${wordsBand(props, ctx)}${creditValues(props, ctx)}${totalsNotes(props, ctx)}`;
+  return `${heading(str(props.title), "bar", color)}${table}${wordsBand(props, ctx)}${under}`;
 };
 
 const sectionNumber = (value: number) => String(Math.round(value * 1000) / 1000);
@@ -624,8 +672,12 @@ const notes: BlockRenderer = (props, ctx) => {
   return `${heading(title, props.headingStyle ?? "plain", safeColor(props.color, accent(ctx)))}<div>${lines(value)}</div>`;
 };
 
-const text: BlockRenderer = (props) => {
+/** The starting designs' closing line, written for customers: payroll documents leave it out. */
+const STOCK_THANKS = /^thank you for your business[.!]?$/i;
+
+const text: BlockRenderer = (props, ctx) => {
   const value = str(props.text);
+  if (ctx.data.partyDetails && STOCK_THANKS.test(value.trim())) return "";
   if (!value.trim()) return `<div class="l-empty">Text</div>`;
   const weight = props.bold ? "font-weight:700;" : "";
   const boxed = props.boxed ? "border:1px solid #d1d5db;border-radius:4px;padding:8px 10px;" : "";
@@ -702,11 +754,13 @@ const PARTS_OF_A_REPORT = new Set(["Logo", "CompanyDetails", "CompanyBox", "Docu
 /**
  * Whether a block or part can be on the document at all (nor has it a place in
  * the editor): a statement of account has no subject, sections, totals, notes
- * or terms and is not signed by the customer; a report has only a header.
+ * or terms and is not signed by the customer; a payslip or an advance has no
+ * customer (an advance has the employee's own signature); a report has only a header.
  */
 export function belongsOn(item: LayoutItem, ctx: LayoutContext): boolean {
   if (ctx.data.report) return PARTS_OF_A_REPORT.has(item.type) || isRow(item);
-  return !ctx.data.statement || !(PARTS_OF_A_DOCUMENT.has(item.type) || (item.type === "Signature" && item.props?.party === "customer"));
+  if (item.type === "Signature" && item.props?.party === "customer" && (ctx.data.statement || ctx.data.partyDetails)) return false;
+  return !ctx.data.statement || !PARTS_OF_A_DOCUMENT.has(item.type);
 }
 
 const isRow = (item: LayoutItem) => ROW_TYPES.has(item.type);

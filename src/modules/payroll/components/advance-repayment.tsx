@@ -1,0 +1,97 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { Undo2, Wallet } from "lucide-react";
+import { FormError } from "@/components/form-error";
+import { Button } from "@/components/ui/button";
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
+import { DialogContent, DialogRoot, DialogTitle } from "@/components/ui/dialog";
+import { FormField } from "@/components/ui/form-field";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { actionErrorMessage } from "@/lib/action-result";
+import { toast } from "@/lib/toast";
+import { recordAdvanceRepaymentAction, voidAdvanceRepaymentAction } from "../actions/payroll-actions";
+import { amountText, readAmount } from "./money-text";
+
+/** The employee hands the money back instead of having it deducted. */
+export function RecordRepaymentButton({ businessId, advanceId, balanceMinor, minorUnit, currency, today, bankAccounts }: {
+  businessId: string;
+  advanceId: string;
+  balanceMinor: number;
+  minorUnit: number;
+  currency: string;
+  today: string;
+  bankAccounts: { value: string; label: string }[];
+}) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [date, setDate] = useState(today);
+  const [amount, setAmount] = useState(amountText(balanceMinor, minorUnit));
+  const [bankAccountId, setBankAccountId] = useState(bankAccounts.length === 1 ? bankAccounts[0].value : "");
+  const [reference, setReference] = useState("");
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  async function save() {
+    setError("");
+    let amountMinor: number;
+    try {
+      amountMinor = readAmount(amount, minorUnit, "Amount");
+    } catch (problem) {
+      return setError(actionErrorMessage(problem, "Check the amount."));
+    }
+    setSaving(true);
+    const result = await recordAdvanceRepaymentAction(businessId, advanceId, { date, amountMinor, bankAccountId, reference });
+    setSaving(false);
+    if (result.error) return setError(result.error);
+    toast.success("Repayment recorded");
+    setOpen(false);
+    router.refresh();
+  }
+
+  return (
+    <>
+      <Button permission="post" variant="secondary" onClick={() => { setAmount(amountText(balanceMinor, minorUnit)); setError(""); setOpen(true); }}><Wallet className="size-4" /> Record repayment</Button>
+      <DialogRoot open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-w-md" aria-describedby={undefined}>
+          <DialogTitle>Record repayment</DialogTitle>
+          <div className="mt-5 space-y-4">
+            <FormField label="Date" htmlFor="repayment-date" required><Input id="repayment-date" type="date" value={date} onChange={(event) => setDate(event.target.value)} /></FormField>
+            <FormField label={`Amount (${currency})`} htmlFor="repayment-amount" required><Input id="repayment-amount" inputMode="decimal" className="money" value={amount} onChange={(event) => setAmount(event.target.value)} /></FormField>
+            <FormField label="Received in" htmlFor="repayment-account" required><Select id="repayment-account" value={bankAccountId} onValueChange={setBankAccountId} options={bankAccounts} placeholder="Choose an account" /></FormField>
+            <FormField label="Reference" htmlFor="repayment-reference"><Input id="repayment-reference" value={reference} onChange={(event) => setReference(event.target.value)} /></FormField>
+            <FormError message={error} />
+          </div>
+          <div className="mt-5 flex justify-end gap-2">
+            <Button press variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
+            <Button press loading={saving} onClick={() => void save()}>Record repayment</Button>
+          </div>
+        </DialogContent>
+      </DialogRoot>
+    </>
+  );
+}
+
+export function VoidRepaymentButton({ businessId, repaymentId }: { businessId: string; repaymentId: string }) {
+  const router = useRouter();
+  const { ask, dialog } = useConfirmDialog();
+  return (
+    <>
+      <Button permission="delete" type="button" variant="ghost" size="sm" className="h-7 text-xs" onClick={() => ask({
+        title: "Void this repayment?",
+        description: "Its journal entry is reversed and the amount is owed again.",
+        confirmLabel: "Void repayment",
+        tone: "danger",
+        onConfirm: async () => {
+          const result = await voidAdvanceRepaymentAction(businessId, repaymentId);
+          if (result.error) throw new Error(result.error);
+          toast.success("Repayment voided");
+          router.refresh();
+        },
+      })}><Undo2 className="size-3.5" /> Void</Button>
+      {dialog}
+    </>
+  );
+}

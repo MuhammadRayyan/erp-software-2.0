@@ -85,8 +85,9 @@ test("registry: unique stable keys, known groups and types, retired keys never r
 test("registry: every target names a block, prop, part or zone that exists, and every prop switch changes what prints", async () => {
   const { getSampleData } = await import("../../src/modules/document-templates/sample-data");
   for (const field of F.PRINT_FIELDS) {
-    // A statement's own fields change a statement's table.
-    const context = () => (field.types?.every((type) => type.endsWith("-statement")) ? { ...richContext(), data: getSampleData("customer-statement", "Golden", null as never) } : richContext());
+    // A statement's own fields change a statement's table, a payslip's what follows its net pay.
+    const own = field.types?.every((type) => type.endsWith("-statement")) ? "customer-statement" : field.types?.every((type) => type === "payslip") ? "payslip" : null;
+    const context = () => (own ? { ...richContext(), data: getSampleData(own, "Golden", null as never) } : richContext());
     for (const target of field.targets) {
       if (target.kind === "prop") {
         for (const block of target.blocks) {
@@ -614,7 +615,7 @@ test("Complete: every field each document type can print is on (from the registr
   assert.equal(complete.key, "complete");
   const settings = { ...preset("complete"), ...complete.look } as Settings;
   const types = Object.keys(TYPE_LABELS);
-  assert.equal(types.length, 17);
+  assert.equal(types.length, 18);
   for (const type of types) {
     const states = F.fieldStates(settings, type);
     for (const field of F.PRINT_FIELDS.filter((entry) => F.fieldForType(entry, type))) {
@@ -710,11 +711,14 @@ test("a statement has only its own fields, goes out unsigned and without aging, 
 test("field names follow the document: account, pay period, supplier and employee", () => {
   const label = (key: string, type: string) => F.fieldLabel(F.printFieldByKey(key)!, type);
   assert.deepEqual([label("details.due", "sales-receipt"), label("details.due", "payslip"), label("details.due", "sales-quote")], ["Account", "Pay period", "Due or valid until"]);
-  assert.deepEqual([label("party.address", "supplier-payment"), label("party.address", "payslip"), label("party.address", "sales-receipt")], ["Supplier address", "Employee address", "Customer address"]);
+  assert.deepEqual([label("party.address", "supplier-payment"), label("party.address", "payslip"), label("party.address", "sales-receipt")], ["Supplier address", "Employee details", "Customer address"]);
   assert.deepEqual([F.groupLabel("customer", "payslip"), F.groupLabel("customer", "supplier-payment")], ["Employee", "Supplier"]);
   const offered = (type: string) => F.PRINT_FIELDS.filter((field) => F.fieldForType(field, type)).map((field) => field.key);
   for (const type of ["sales-receipt", "supplier-payment", "payslip"]) {
     for (const key of ["lines.quantity", "lines.unit-price", "lines.vat", "lines.discount", "party.trn", "party.subject", "body.bank", "body.terms"]) assert.ok(!offered(type).includes(key), `${type}: ${key} not offered`);
-    for (const key of ["header.logo", "details.references", "lines.amount", "totals.totals", "body.notes", "footer.signature"]) assert.ok(offered(type).includes(key), `${type}: ${key} offered`);
+    for (const key of ["header.logo", "details.references", "totals.totals", "body.notes", "footer.signature"]) assert.ok(offered(type).includes(key), `${type}: ${key} offered`);
+    // A payslip's earnings and deductions have a table of their own, and it says nothing about how to reach the employee.
+    for (const key of ["lines.amount", "lines.number", "party.email", "party.phone"]) assert.equal(offered(type).includes(key), type !== "payslip", `${type}: ${key}`);
+    for (const key of ["payslip.advances", "payslip.payments", "payslip.year-to-date"]) assert.equal(offered(type).includes(key), type === "payslip", `${type}: ${key}`);
   }
 });

@@ -4,6 +4,7 @@ import * as React from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { closingGuard } from "@/components/ui/dialog";
 
 export const SheetRoot = Dialog.Root;
 
@@ -20,11 +21,17 @@ export function SheetContent({
     <Dialog.Portal>
       <Dialog.Overlay className="erp-overlay-animate fixed inset-0 z-50 bg-black/35 backdrop-blur-[1px]" />
       <Dialog.Content
+        {...closingGuard}
         className={cn(
           "erp-sheet-animate fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col border-l border-border bg-surface-raised shadow-[0_24px_64px_rgb(15_23_42/0.22)] outline-none",
           className,
         )}
         {...props}
+        onEscapeKeyDown={(event) => {
+          // Popovers keep their own list of open layers: Escape closes an open explanation or list first.
+          if (document.querySelector('[data-radix-popper-content-wrapper] [role="dialog"]')) event.preventDefault();
+          props.onEscapeKeyDown?.(event);
+        }}
       >
         {children}
         <Dialog.Close

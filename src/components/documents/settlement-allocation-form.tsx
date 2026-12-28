@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Controller, useForm, useWatch, type Resolver } from "react-hook-form";
+import { Controller, useWatch, type Resolver } from "react-hook-form";
+import { useSaveForm } from "@/hooks/use-save-form";
 import { DraftRecoveryBanner } from "@/components/documents/draft-recovery-banner";
 import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
 import { AlertTriangle, CheckCheck, Coins, FileText, RotateCcw, Sparkles } from "lucide-react";
@@ -311,7 +312,7 @@ export function SettlementAllocationForm({
   }, [counterparties]);
   const [serverError, setServerError] = useState("");
 
-  const form = useForm<SettlementFormValues>({
+  const form = useSaveForm<SettlementFormValues>({
     resolver: settlementResolver(kind, currencies),
     // Validate on submit, then live as the user corrects fields. Blur validation
     // inserted error text that shifted the Save button mid-click.

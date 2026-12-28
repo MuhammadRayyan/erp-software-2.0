@@ -61,6 +61,10 @@ const { deleteDraftBankTransaction, saveBankTransaction } = await import("../../
 const { createBankTransfer } = await import("../../src/modules/banking/bank-transfer-service");
 const { saveBankAccount } = await import("../../src/modules/banking/bank-account-service");
 const { createCustomerRefund, createSupplierRefund } = await import("../../src/modules/settlement/refund-service");
+const { saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
+const { postPayslipToLedger, savePayslip } = await import("../../src/modules/payroll/services/payslip-service");
+const { saveAdvance } = await import("../../src/modules/payroll/services/advance-service");
+const { saveSalaryPayment } = await import("../../src/modules/payroll/services/salary-payment-service");
 const { getBusinessTodayIso } = await import("../../src/core/format");
 
 type DocType = keyof typeof ATTACHMENT_DOCUMENTS;
@@ -79,7 +83,7 @@ const superAdmin = `root-${randomUUID().slice(0, 8)}`;
 }
 const viewer = await M.createAndAddBusinessUser(b, owner, {
   name: "Viewer", email: "viewer@attachments.test", password: "password123", role: "standard",
-  capabilities: { sales: ["view"], purchases: ["view"], inventory: ["view"], accounting: ["view"], banking: ["view"] },
+  capabilities: { sales: ["view"], purchases: ["view"], inventory: ["view"], accounting: ["view"], payroll: ["view"], banking: ["view"] },
 });
 const salesOnly = await M.createAndAddBusinessUser(b, owner, {
   name: "Sales clerk", email: "sales@attachments.test", password: "password123", role: "standard",
@@ -103,6 +107,7 @@ const PVAT5 = "tax-uae-vat-5-purchases";
 const income = (sqlite.prepare("SELECT id FROM accounts WHERE type = 'income' LIMIT 1").get() as { id: string }).id;
 const expense = (sqlite.prepare("SELECT id FROM accounts WHERE type = 'expense' AND is_active = 1 LIMIT 1").get() as { id: string }).id;
 const bank = (sqlite.prepare("SELECT ledger_account_id AS id FROM bank_accounts WHERE is_active = 1 LIMIT 1").get() as { id: string }).id;
+const basicPayAccount = (sqlite.prepare("SELECT account_id AS id FROM payslip_items WHERE id = 'item-basic-salary'").get() as { id: string }).id;
 const banks = [0, 1].map((n) => saveBankAccount(b, owner, { name: `Attachments bank ${n}`, currencyCode: "AED" }));
 const location = (sqlite.prepare("SELECT id FROM inventory_locations WHERE is_default = 1 LIMIT 1").get() as { id: string }).id;
 const item = sqlite.prepare("SELECT id, name FROM inventory_items WHERE is_active = 1 AND sku IS NOT NULL LIMIT 1").get() as { id: string; name: string };
@@ -140,6 +145,14 @@ const make = {
     supplierId, purchaseOrderId: "", purchaseInvoiceId: "", date: today, locationId: location, reference: "", projectId: "", notes: "",
     lines: [{ itemId: item.id, description: item.name, quantity: "1", unitCost: "2.00", projectId: "", purchaseOrderLineId: "", purchaseInvoiceLineId: "" }],
   } as never, "draft")),
+  employee: () => saveEmployee(b, owner, { name: "Attached Worker", payItems: [{ itemId: "item-basic-salary", amountMinor: 300_000 }] } as never),
+  payslip: (post = false) => {
+    const payslipId = savePayslip(b, owner, { employeeId: make.employee(), period: today.slice(0, 7), date: today, lines: [{ itemId: "item-basic-salary", type: "earnings", description: "Basic salary", accountId: basicPayAccount, amountMinor: 300_000 }] } as never);
+    if (post) postPayslipToLedger(b, owner, payslipId);
+    return payslipId;
+  },
+  employee_advance: () => saveAdvance(b, owner, { employeeId: make.employee(), date: today, amountMinor: 10_000, deductFrom: today.slice(0, 7), bankAccountId: banks[0]! } as never, "draft"),
+  salary_payment: () => saveSalaryPayment(b, owner, { date: today, bankAccountId: banks[0]!, lines: [{ payslipId: make.payslip(true), amountMinor: 300_000 }] } as never, "draft")[0]!,
 };
 
 let counter = 0;
@@ -177,7 +190,7 @@ test("every attachable type is in the schema's list, and the URL form maps back"
     const featureModule = { delivery_note: "sales", goods_receipt: "purchases", bank_transaction: "accounting", bank_transfer: "accounting" }[type as string] ?? target.module;
     assert.equal(target.feature, `${featureModule}.attachments`);
   }
-  assert.equal(attachmentDocumentTypeFromUrl("payslip"), null);
+  assert.equal(attachmentDocumentTypeFromUrl("customer"), null);
   assert.equal(attachmentDocumentTypeFromUrl("__proto__"), null);
   assert.equal(attachmentDocumentTypeFromUrl("constructor"), null);
   // Purchase invoices keep their storage folder (v72).
@@ -207,6 +220,10 @@ test("each document type takes, lists, serves and removes its own files, and log
     ["manual_journal", make.manual_journal()],
     ["bank_transaction", make.bank_transaction()],
     ["bank_transfer", make.bank_transfer()],
+    ["employee", make.employee()],
+    ["payslip", make.payslip()],
+    ["employee_advance", make.employee_advance()],
+    ["salary_payment", make.salary_payment()],
   ];
   assert.equal(new Set(documents.map(([type]) => type)).size, attachmentDocumentTypes.length);
 
@@ -329,6 +346,12 @@ test("with a module's Attachments feature off: nothing is attached or removed, f
   setFeatures({ "inventory.attachments": false });
   assert.ok(await attach("delivery_note", deliveryId));
   assert.deepEqual(A.listDocumentAttachments(b, owner, "sales_quote", quoteId).map((row) => row.id), [fileId], "back when switched on");
+  // Payroll has its own switch.
+  const employeeId = make.employee();
+  assert.ok(await attach("employee", employeeId));
+  setFeatures({ "payroll.attachments": false });
+  await assert.rejects(attach("employee", employeeId), /FEATURE_NOT_ENABLED/);
+  await assert.rejects(attach("payslip", make.payslip()), /FEATURE_NOT_ENABLED/);
 
   setFeatures(null);
   assert.equal(A.listDocumentAttachments(b, owner, "delivery_note", deliveryId).length, 1);
@@ -682,8 +705,8 @@ test("routes: upload and download by URL type, with the same refusals", async ()
   const otherDelivery = make.delivery_note();
   assert.equal((await get(owner, "delivery-note", otherDelivery, attachmentId)).status, 404);
   assert.equal((await get(owner, "goods-receipt", deliveryId, attachmentId)).status, 404);
-  assert.equal((await get(owner, "payslip", deliveryId, attachmentId)).status, 404);
-  assert.equal((await post(owner, "payslip", deliveryId, pdf())).status, 404);
+  assert.equal((await get(owner, "customer", deliveryId, attachmentId)).status, 404);
+  assert.equal((await post(owner, "customer", deliveryId, pdf())).status, 404);
   assert.equal((await get(owner, "delivery-note", "not-a-uuid", attachmentId)).status, 400);
 
   // Rights: the viewer can't upload; sales-only opens a delivery note's files, not a goods receipt's.

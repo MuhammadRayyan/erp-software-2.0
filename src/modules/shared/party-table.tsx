@@ -31,11 +31,11 @@ import {
   toSortingState,
 } from "@/lib/list-query-params";
 
-/** One customer or supplier list row; modules map their own fields onto it. */
+/** One customer, supplier or employee list row; modules map their own fields onto it. */
 export type PartyTableRow = { id: string; name: string; email: string | null; isActive: boolean };
 
 /**
- * A module-specific column between Email and Status (customer Phone, supplier Outstanding).
+ * A module-specific column between Name (or Email) and Status (customer Phone, supplier Outstanding).
  * `id` is the column id: it keys saved column choices and sort links, so never rename it.
  */
 export type PartyTableExtraColumn<T extends PartyTableRow> = {
@@ -43,15 +43,28 @@ export type PartyTableExtraColumn<T extends PartyTableRow> = {
   label: string;
   numeric?: boolean;
   muted?: boolean;
+  /** Offered in the column list, not shown until chosen. */
+  defaultHidden?: boolean;
+  /** Off for figures the database can't order by. */
+  sortable?: boolean;
   cell: (row: T) => ReactNode;
-  csv: (row: T) => string;
+  /** Its value in the CSV, or several CSV columns of its own. */
+  csv: ((row: T) => string) | CsvColumn<T>[];
 };
 
 export type PartyTableConfig = {
-  /** "customer" / "supplier": menu, batch and empty-state text. */
-  noun: "customer" | "supplier";
+  /** Menu, batch and empty-state text. */
+  noun: "customer" | "supplier" | "employee";
   /** Plural, also the list path segment, CSV file name and column-visibility key. */
-  plural: "customers" | "suppliers";
+  plural: "customers" | "suppliers" | "employees";
+  /** The list's path when it is not the plural ("payroll/employees"). */
+  path?: string;
+  /** Leaves out the Email column and the Statement menu entry (employees). */
+  internal?: boolean;
+  /** Added to the status filter: value and label. */
+  extraStatuses?: { value: string; label: string }[];
+  /** Every row the filters match, for a CSV of more than one page. */
+  loadAll?: (businessId: string, query: { q: string; status: string; departmentId: string; sort: string; dir: "asc" | "desc" }) => Promise<{ rows?: any[]; error?: string }>;
   /** Batch activate/deactivate server action. */
   setActive: (businessId: string, ids: string[], active: boolean) => Promise<BatchActionResult>;
 };
@@ -69,6 +82,9 @@ export function PartyTable<T extends PartyTableRow>({
   customValues = {},
   serverSnapshot,
   footer,
+  departments,
+  rowMenu,
+  batchActions,
 }: {
   businessId: string;
   rows: T[];
@@ -80,13 +96,25 @@ export function PartyTable<T extends PartyTableRow>({
   customValues?: Record<string, Record<string, string>>;
   serverSnapshot?: ColumnVisibility;
   footer?: ReactNode;
+  /** Gives the list a department filter (employees). */
+  departments?: { value: string; label: string }[];
+  /** More entries in a row's menu, after Edit. */
+  rowMenu?: (row: T) => ReactNode;
+  /** More buttons while rows are ticked. */
+  batchActions?: (selected: T[], clear: () => void) => ReactNode;
 }) {
-  const { noun, plural } = config;
+  const { noun, plural, internal = false } = config;
   const nouns = useMemo(() => ({ one: noun, many: plural }), [noun, plural]);
-  const basePath = `/b/${businessId}/${plural}`;
+  const basePath = `/b/${businessId}/${config.path ?? plural}`;
 
   const { density } = useTableDensity();
   const canEditPerm = useActionPermission("edit");
+  const canCreate = useActionPermission("create");
+  const canDelete = useActionPermission("delete");
+  const canExport = useActionPermission("export");
+  // Everyone may open a statement; without one, the menu is there only for who can use something in it.
+  const hasMenu = !internal || canEditPerm || canDelete || Boolean(rowMenu && canCreate);
+  const canSelect = canEditPerm || canDelete || canExport;
 
   const [, startTransition] = useTransition();
   const [urlState, setUrlState] = useQueryStates(directoryListParsers, {
@@ -98,6 +126,13 @@ export function PartyTable<T extends PartyTableRow>({
 
   const query = urlState.q;
   const statusFilter = urlState.status;
+  const departmentId = departments ? urlState.departmentId : "";
+  const statusOptions = useMemo(() => [
+    { value: "", label: "All statuses" },
+    { value: "active", label: "Active only" },
+    { value: "inactive", label: "Inactive only" },
+    ...(config.extraStatuses ?? []),
+  ], [config.extraStatuses]);
   const sorting = useMemo(
     () => toSortingState(urlState.sort, urlState.dir),
     [urlState.sort, urlState.dir],
@@ -111,10 +146,10 @@ export function PartyTable<T extends PartyTableRow>({
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const exportColumns = useMemo<CsvColumn<T>[]>(() => [
     { header: "Name", accessorKey: "name" },
-    { header: "Email", accessorFn: (r) => r.email ?? "" },
-    ...extraColumns.map((column) => ({ header: column.label, accessorFn: column.csv })),
+    ...(internal ? [] : [{ header: "Email", accessorFn: (r: T) => r.email ?? "" }]),
+    ...extraColumns.flatMap(({ label, csv }): CsvColumn<T>[] => (typeof csv === "function" ? [{ header: label, accessorFn: csv }] : csv)),
     { header: "Status", accessorFn: (r) => (r.isActive ? "Active" : "Inactive") },
-  ], [extraColumns]);
+  ], [extraColumns, internal]);
 
   const { askDelete, dialog } = useDeleteRecords(businessId, noun);
   const setActive = (ids: string[], value: boolean) => config.setActive(businessId, ids, value);
@@ -131,16 +166,17 @@ export function PartyTable<T extends PartyTableRow>({
           </Link>
         ),
       },
-      {
+      ...(internal ? [] : [{
         accessorKey: "email",
         header: "Email",
         meta: { className: "text-muted-foreground" },
         cell: ({ row }: any) => row.original.email || "—",
-      },
+      }]),
       ...extraColumns.map((column) => ({
         accessorKey: column.id,
         header: column.label,
-        meta: column.numeric ? { numeric: true } : column.muted ? { className: "text-muted-foreground" } : undefined,
+        enableSorting: column.sortable !== false,
+        meta: { numeric: column.numeric, className: column.muted ? "text-muted-foreground" : undefined, defaultHidden: column.defaultHidden },
         cell: ({ row }: any) => column.cell(row.original),
       })),
       {
@@ -159,7 +195,7 @@ export function PartyTable<T extends PartyTableRow>({
         meta: { className: "text-muted-foreground" },
         cell: ({ row }: any) => formatCustomFieldValue(field.fieldType, row.original.customValues?.[field.id]),
       })),
-      {
+      ...(hasMenu ? [{
         id: "actions",
         header: () => <span className="sr-only">Actions</span>,
         meta: { className: "w-12 text-right" },
@@ -181,11 +217,14 @@ export function PartyTable<T extends PartyTableRow>({
                       <FileEdit className="size-4 text-muted-foreground" /> Edit {noun}
                     </Link>
                   </DropdownMenuItem>
-                  <DropdownMenuItem asChild>
-                    <Link href={`${basePath}/${party.id}?tab=statement`}>
-                      <BookOpenText className="size-4 text-muted-foreground" /> Statement
-                    </Link>
-                  </DropdownMenuItem>
+                  {!internal && (
+                    <DropdownMenuItem asChild>
+                      <Link href={`${basePath}/${party.id}?tab=statement`}>
+                        <BookOpenText className="size-4 text-muted-foreground" /> Statement
+                      </Link>
+                    </DropdownMenuItem>
+                  )}
+                  {rowMenu?.(party)}
                   {canEditPerm && <DropdownMenuSeparator />}
                   <RowActiveMenuItem id={party.id} active={party.isActive} noun={nouns} setActive={(ids, value) => config.setActive(businessId, ids, value)} />
                   <RowDeleteMenuItem onSelect={() => askDelete([party])} />
@@ -194,12 +233,12 @@ export function PartyTable<T extends PartyTableRow>({
             </div>
           );
         },
-      },
+      }] : []),
     ],
-    [askDelete, basePath, businessId, canEditPerm, config, customFields, extraColumns, noun, nouns],
+    [askDelete, basePath, businessId, canEditPerm, config, customFields, extraColumns, hasMenu, internal, noun, nouns, rowMenu],
   );
 
-  const tableColumns = useMemo(() => [selectionColumn<T>((row) => row.name), ...columns], [columns]);
+  const tableColumns = useMemo(() => (canSelect ? [selectionColumn<T>((row) => row.name), ...columns] : columns), [canSelect, columns]);
 
   const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: plural, businessId, serverSnapshot, columns: tableColumns });
 
@@ -224,9 +263,9 @@ export function PartyTable<T extends PartyTableRow>({
   });
 
   const clearFilters = () => {
-    void setUrlState({ q: "", status: "", page: 1 });
+    void setUrlState({ q: "", status: "", departmentId: "", page: 1 });
   };
-  const hasActiveFilter = Boolean(query || statusFilter);
+  const hasActiveFilter = Boolean(query || statusFilter || departmentId);
   const selected = rows.filter((row) => rowSelection[row.id]);
 
   return (
@@ -244,12 +283,16 @@ export function PartyTable<T extends PartyTableRow>({
           value={statusFilter}
           onChange={(value) => void setUrlState({ status: value, page: 1 })}
           ariaLabel="Filter by status"
-          options={[
-            { value: "", label: "All statuses" },
-            { value: "active", label: "Active only" },
-            { value: "inactive", label: "Inactive only" },
-          ]}
+          options={statusOptions}
         />
+        {departments && departments.length > 0 && (
+          <ToolbarSelect
+            value={departmentId}
+            onChange={(value) => void setUrlState({ departmentId: value, page: 1 })}
+            ariaLabel="Filter by department"
+            options={[{ value: "", label: "All departments" }, ...departments]}
+          />
+        )}
         <div className="ml-auto flex items-center gap-1.5 shrink-0">
           <ExportCsvButton
             size="sm"
@@ -257,6 +300,7 @@ export function PartyTable<T extends PartyTableRow>({
             data={inputRows}
             totalCount={summary.filteredTotal}
             columns={exportColumns}
+            loadAll={config.loadAll && (() => config.loadAll!(businessId, { q: query, status: statusFilter, departmentId, sort: urlState.sort, dir: urlState.dir }))}
           />
           {dropdown}
         </div>
@@ -265,7 +309,12 @@ export function PartyTable<T extends PartyTableRow>({
         <ActiveFiltersRow onClearAll={clearFilters}>
           {statusFilter && (
             <FilterChip onRemove={() => void setUrlState({ status: "", page: 1 })}>
-              Status: {statusFilter === "inactive" ? "Inactive only" : "Active only"}
+              Status: {statusOptions.find((option) => option.value === statusFilter)?.label ?? statusFilter}
+            </FilterChip>
+          )}
+          {departmentId && (
+            <FilterChip onRemove={() => void setUrlState({ departmentId: "", page: 1 })}>
+              Department: {departments?.find((option) => option.value === departmentId)?.label ?? "—"}
             </FilterChip>
           )}
           {query && <FilterChip onRemove={() => void setUrlState({ q: "", page: 1 })}>Search: {query}</FilterChip>}
@@ -304,6 +353,7 @@ export function PartyTable<T extends PartyTableRow>({
         onSelectAll={() => table.toggleAllRowsSelected(true)}
         exportConfig={{ filename: plural, columns: exportColumns }}
       >
+        {batchActions?.(selected, () => setRowSelection({}))}
         <BatchActiveButtons
           selected={selected}
           isActive={(row) => row.isActive}

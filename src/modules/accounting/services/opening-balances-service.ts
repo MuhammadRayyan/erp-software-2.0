@@ -1,6 +1,7 @@
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessDb } from "@/core/db/business";
 import { randomUUID } from "node:crypto";
+import { payrollAccountHint } from "@/modules/payroll/services/payroll-control-accounts";
 import { listAccounts } from "./account-service";
 import { insertAccountRow, readAccountGroups } from "./account-group-service";
 import { assertDateNotLocked } from "./financial-lock-service";
@@ -131,6 +132,7 @@ export function saveOpeningBalances(
     const activeLines = balances.filter((b) => (b.debitMinor ?? 0) > 0 || (b.creditMinor ?? 0) > 0);
     assertNoControlAccountBalances(sqlite, activeLines.map((line) => line.accountId));
     assertNoItemOpeningStock(sqlite, activeLines.map((line) => line.accountId));
+    assertNoPayrollBalances(sqlite, activeLines);
 
     // Calculate totals
     const totalDebit = activeLines.reduce((sum, l) => sum + (l.debitMinor || 0), 0);
@@ -227,6 +229,20 @@ function assertNoControlAccountBalances(sqlite: ReturnType<typeof getBusinessDb>
     if (kind === "payable") {
       throw new Error("Accounts payable cannot take an opening balance. Enter what you owed each supplier as a purchase invoice dated on or before the opening date.");
     }
+  }
+}
+
+/** Once payroll is used, what was owed to and by employees is entered per employee. An amount already here can stay, or be cleared. */
+function assertNoPayrollBalances(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], lines: { accountId: string; debitMinor: number; creditMinor: number }[]) {
+  const { balances } = readOpeningBalances(sqlite);
+  for (const line of lines) {
+    const before = balances.get(line.accountId);
+    if (before?.debitMinor === line.debitMinor && before?.creditMinor === line.creditMinor) continue;
+    if (!payrollAccountHint(sqlite, line.accountId)) continue;
+    const { name, type } = sqlite.prepare("SELECT name, type FROM accounts WHERE id = ?").get(line.accountId) as { name: string; type: string };
+    throw new Error(type === "asset"
+      ? `${name} is kept per employee. Enter each advance under HR & payroll > Advances and choose "Given earlier" as the account.`
+      : `${name} is kept per employee. Enter salary you owed as a payslip dated on or before the opening date.`);
   }
 }
 

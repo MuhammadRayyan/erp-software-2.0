@@ -42,6 +42,22 @@ export interface PrintedStatement {
   }[];
 }
 
+/** A payslip, printed where a document has its lines and totals: amounts without their currency, which the headings name. */
+export interface PrintedPayslip {
+  currencyCode: string;
+  earnings: { label: string; amount: string }[];
+  deductions: { label: string; amount: string }[];
+  gross: string;
+  totalDeductions: string;
+  net: string;
+  /** Advances taken from or still open: when, how much, taken back now, left after it. */
+  advances: { number: string; date: string; amount: string; deducted: string; balance: string }[];
+  /** What was paid of it so far, and what is still to pay ("" when nothing is). */
+  payments: { date: string; from: string; amount: string }[];
+  toPay: string;
+  yearToDate: { gross: string; deductions: string; net: string };
+}
+
 /** A report (profit and loss, trial balance…), printed where a document has its lines. */
 export interface PrintedReport {
   tables: {
@@ -82,6 +98,8 @@ export interface DocumentTemplateData {
   customerLabel?: string;
   customerName: string;
   customerAddress?: string;
+  /** More about the party, under its name (a payslip's employee: ID, designation, department, joining date). */
+  partyDetails?: Array<{ label: string; value: string }>;
   customerTrn?: string;
   customerEmail?: string;
   customerPhone?: string;
@@ -132,6 +150,10 @@ export interface DocumentTemplateData {
   bank?: PrintedBankDetails;
   /** Customer and supplier statements: printed in place of the lines and totals. */
   statement?: PrintedStatement;
+  /** Payslips: printed in place of the lines, with the net pay, advances and payments under them. */
+  payslip?: PrintedPayslip;
+  /** What the employee signs under the totals (an advance: how it is deducted). */
+  consent?: { text: string; signer: string };
   /** Reports: printed in place of everything but the header. */
   report?: PrintedReport;
 }

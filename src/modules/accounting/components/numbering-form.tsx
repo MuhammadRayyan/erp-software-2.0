@@ -263,6 +263,16 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
         },
       ],
     },
+    {
+      title: "HR & payroll",
+      tab: "payroll",
+      items: [
+        { label: "Employee IDs", prefixKey: "employeePrefix", nextKey: "employeeNextNumber", paddingKey: "employeePadding" },
+        { label: "Payslips", prefixKey: "payslipPrefix", nextKey: "payslipNextNumber", paddingKey: "payslipPadding" },
+        { label: "Advances", prefixKey: "employeeAdvancePrefix", nextKey: "employeeAdvanceNextNumber", paddingKey: "employeeAdvancePadding" },
+        { label: "Salary payments", prefixKey: "salaryPaymentPrefix", nextKey: "salaryPaymentNextNumber", paddingKey: "salaryPaymentPadding" },
+      ],
+    },
   ] as const;
 
   const renderGroup = (group: (typeof groups)[number]) => (

@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
-import { Info } from "lucide-react";
+import { Info, TriangleAlert } from "lucide-react";
 import { cn } from "@/lib/cn";
 
 const OPEN_DELAY_MS = 150;
@@ -24,6 +24,7 @@ export function InfoTip({
   children,
   label = "More information",
   side = "top",
+  tone = "info",
   className,
 }: {
   /** The explanation shown in the bubble. */
@@ -31,6 +32,8 @@ export function InfoTip({
   /** Accessible name for the icon button, e.g. "About reply-to address". */
   label?: string;
   side?: "top" | "right" | "bottom" | "left";
+  /** `warning`: something about this row to look at (a triangle), rather than an explanation. */
+  tone?: "info" | "warning";
   className?: string;
 }) {
   const [open, setOpen] = React.useState(false);
@@ -70,7 +73,7 @@ export function InfoTip({
           className,
         )}
       >
-        <Info className="size-3.5" aria-hidden="true" />
+        {tone === "warning" ? <TriangleAlert className="size-3.5 text-warning" aria-hidden="true" /> : <Info className="size-3.5" aria-hidden="true" />}
       </PopoverPrimitive.Trigger>
       {/* Rendered at the page root (not inside a dialog) so a scrolling or
           clipped dialog never cuts the bubble off; it flips sides to stay on screen. */}

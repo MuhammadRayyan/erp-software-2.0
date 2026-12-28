@@ -56,6 +56,7 @@ const entityTypeLabels: Record<CustomFieldEntityType, string> = {
   goods_receipt_line: "Goods receipt lines",
   receipt: "Receipts",
   supplier_payment: "Payments",
+  employee: "Employees",
 };
 
 const fieldTypeLabels: Record<CustomFieldFieldType, string> = {
@@ -103,6 +104,7 @@ const headerGroups: CustomFieldEntityType[] = [
   "debit_note",
   "goods_receipt",
   "supplier_payment",
+  "employee",
 ];
 
 const lineGroups: CustomFieldEntityType[] = [
@@ -121,7 +123,7 @@ const lineGroups: CustomFieldEntityType[] = [
 ];
 
 const ENTITY_TYPE_OPTIONS = [
-  ...headerGroups.map((et) => ({ value: et, label: entityTypeLabels[et], description: "Customers, suppliers and documents" })),
+  ...headerGroups.map((et) => ({ value: et, label: entityTypeLabels[et], description: "Customers, suppliers, employees and documents" })),
   ...lineGroups.map((et) => ({ value: et, label: entityTypeLabels[et], description: "Document lines" })),
 ];
 

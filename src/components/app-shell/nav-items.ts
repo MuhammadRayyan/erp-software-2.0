@@ -21,11 +21,9 @@ import {
   HandCoins,
   SlidersHorizontal,
   Users,
-  Calculator,
   Coins,
-  ListChecks,
+  DoorOpen,
   ShieldCheck,
-  Landmark,
 } from "lucide-react";
 import { scopeModules } from "@/core/permissions/module-access";
 import type { ModuleKey } from "@/core/permissions/permissions";
@@ -40,6 +38,8 @@ export type NavItem = {
   modules?: readonly ModuleKey[];
   /** Hidden while the platform admin has this feature off for the account (account-features.ts). */
   feature?: AccountFeatureKey;
+  /** More words Ctrl+K finds it by. */
+  keywords?: string;
 };
 
 /** Whether the account has what an item needs: its module (or one of its modules) and its feature. */
@@ -101,7 +101,7 @@ export const primaryNav: { label?: string; items: NavItem[] }[] = [
     items: [
       { label: "Inventory items", path: "/inventory/items", icon: Package, module: "inventory" },
       { label: "Inventory locations", path: "/inventory/locations", icon: MapPin, module: "inventory" },
-      { label: "Stock adjustments", path: "/inventory/adjustments", icon: SlidersHorizontal, module: "inventory" },
+      { label: "Stock adjustments", path: "/inventory/adjustments", icon: SlidersHorizontal, module: "inventory", keywords: "stock adjustment count writeoff opening balance" },
     ],
   },
   {
@@ -110,24 +110,24 @@ export const primaryNav: { label?: string; items: NavItem[] }[] = [
       { label: "Chart of accounts", path: "/accounting/chart-of-accounts", icon: BookOpenText, module: "accounting" },
       { label: "Journal", path: "/accounting/journal", icon: Scale, module: "accounting" },
       { label: "Find & recode", path: "/accounting/find-and-recode", icon: SlidersHorizontal, module: "accounting" },
-      { label: "FX revaluation", path: "/accounting/fx-revaluation", icon: Coins, module: "accounting" },
+      { label: "FX revaluation", path: "/accounting/fx-revaluation", icon: Coins, module: "accounting", keywords: "foreign exchange currency unrealized gain loss revalue period end closing rate" },
     ],
   },
   {
     label: "HR & payroll",
     items: [
-      { label: "Employees", path: "/payroll/employees", icon: Users, module: "payroll" },
-      { label: "Payslips", path: "/payroll/payslips", icon: ReceiptText, module: "payroll" },
-      { label: "Payslip items", path: "/payroll/items", icon: ListChecks, module: "payroll" },
-      { label: "EOSB calculator", path: "/payroll/eosb-calculator", icon: Calculator, module: "payroll" },
-      { label: "Gratuity accruals", path: "/payroll/gratuity", icon: Landmark, module: "payroll" },
+      { label: "Employees", path: "/payroll/employees", icon: Users, module: "payroll", keywords: "staff leave raise increment" },
+      { label: "Payslips", path: "/payroll/payslips", icon: ReceiptText, module: "payroll", keywords: "pay run payroll overtime bonus salary slip" },
+      { label: "Salary payments", path: "/payroll/payments", icon: Banknote, module: "payroll", keywords: "wps sif" },
+      { label: "Advances", path: "/payroll/advances", icon: HandCoins, module: "payroll", keywords: "loan" },
+      { label: "End of service", path: "/payroll/end-of-service", icon: DoorOpen, module: "payroll", keywords: "gratuity final settlement eosb" },
     ],
   },
   {
     label: "Reports",
     items: [
       { label: "Reports", path: "/reports", icon: FileText, module: "reports" },
-      { label: "UAE VAT return", path: "/tax/vat", icon: ReceiptText, module: "reports" },
+      { label: "UAE VAT return", path: "/tax/vat", icon: ReceiptText, module: "reports", keywords: "vat tax fta form 201 accounting reports return" },
     ],
   },
 ];

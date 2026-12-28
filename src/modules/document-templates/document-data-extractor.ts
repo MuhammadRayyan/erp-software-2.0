@@ -9,7 +9,7 @@ import { documentImagesPath } from "@/modules/document-sections/section-images";
 import { parseContentSections, parseDocumentTermsSections, printableContentSections, printableTermsSections, termsSectionsToPlainText, type ContentSection, type DocumentTermsSection } from "@/modules/document-sections/sections";
 import { documentDiscountSummary, lineDocumentDiscountGross } from "@/modules/accounting/calculations/document-pricing";
 import { getBusinessDb } from "@/core/db/business";
-import { formatMajorMoney, formatMoney, getCurrencyMinorUnit } from "@/core/format";
+import { formatAmount, formatMajorMoney, formatMoney, getCurrencyMinorUnit } from "@/core/format";
 import { amountInWords } from "@/lib/amount-in-words";
 import { multiplyMoneyByQuantity, quantityMicrosToInput, rateBasisPointsToPercent } from "@/modules/accounting/calculations/money";
 import { formatPartyAddress } from "@/modules/shared/party-identity";
@@ -36,7 +36,10 @@ import { getRefund } from "@/modules/settlement/refund-service";
 import { getBankTransaction } from "@/modules/banking/bank-transaction-service";
 import { getCustomer } from "@/modules/customers/customer-service";
 import { getSupplier } from "@/modules/suppliers/supplier-service";
-import { getPayslipWithLines } from "@/modules/payroll/services/payroll-service";
+import { periodLabel } from "@/modules/payroll/payroll-periods";
+import { getAdvance } from "@/modules/payroll/services/advance-service";
+import { getEmployee, type EmployeeRecord } from "@/modules/payroll/services/employee-service";
+import { getPayslipWithLines } from "@/modules/payroll/services/payslip-service";
 import { getCustomFieldPairsForEntity, getLineCustomFieldPairsByLineId } from "@/modules/custom-fields/custom-field-service";
 import { HEADER_CUSTOM_FIELD_ENTITY } from "@/modules/documents/document-extras-input";
 import { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
@@ -111,6 +114,14 @@ function settlementRows(input: {
     ...(creditMinor > 0 ? [line(input.creditLabel, creditMinor)] : []),
   ];
 }
+
+/** Who the employee is, under the name on payroll documents. */
+const employeeDetails = (employee: EmployeeRecord, formatDate: (value: string) => string) => [
+  { label: "Employee ID", value: employee.code ?? "" },
+  { label: "Designation", value: employee.designation ?? "" },
+  { label: "Department", value: employee.departmentName ?? "" },
+  { label: "Joining date", value: employee.joiningDate ? formatDate(employee.joiningDate) : "" },
+].filter((row) => row.value);
 
 type PrintedTaxCode = { name: string; rate_basis_points: number; vat_category: string | null };
 
@@ -201,6 +212,9 @@ export function buildDocumentTemplateData(
   let documentDiscount: { netMinor: number; label: string } | null = null;
   // A payslip's deductions, printed between the gross earnings and the net pay.
   let deductionsMinor = 0;
+  let payslip: DocumentTemplateData["payslip"];
+  let consent: DocumentTemplateData["consent"];
+  let partyDetails: DocumentTemplateData["partyDetails"];
   let taxMinor = 0;
   let totalMinor = 0;
   // A pro forma: the advance asked for, under the totals (or in their place), and the amount spelt out.
@@ -905,16 +919,11 @@ export function buildDocumentTemplateData(
     status = record.payslip.documentStatus;
     partyLabel = "EMPLOYEE";
     partyName = record.employee.name;
-    partyAddress = [record.employee.designation, record.employee.department, record.employee.address].filter(Boolean).join(" • ") || undefined;
-    partyEmail = record.employee.email || undefined;
-    partyPhone = record.employee.phone || undefined;
-    addReference("Employee ID", record.employee.code);
+    partyDetails = employeeDetails(record.employee, formatDate);
     docNotes = record.payslip.notes || undefined;
     dateLabel = formatDate(record.payslip.date);
-    if (record.payslip.periodDescription) {
-      dueLabel = "Pay period";
-      dueValue = record.payslip.periodDescription;
-    }
+    dueLabel = "Pay period";
+    dueValue = periodLabel(record.payslip.period);
     // Gross earnings, less the deductions, is the net pay.
     subtotalMinor = record.payslip.grossAmountMinor;
     subtotalLabel = "Gross earnings";
@@ -925,6 +934,47 @@ export function buildDocumentTemplateData(
     const of = (type: string, sign?: string) => record.lines.filter((line) => line.type === type).map((line) => payLine(line.description, line.amountMinor, sign));
     const earnings = of("earnings");
     rows = [...(earnings.length || !record.payslip.grossAmountMinor ? earnings : [payLine("Salary", record.payslip.grossAmountMinor)]), ...of("deduction", "-")];
+    // The lines and totals above serve custom HTML templates; the page prints this table.
+    const plain = (amountMinor: number) => formatAmount(amountMinor, currency);
+    const side = (type: string) => record.lines.filter((line) => line.type === type).map((line) => ({ label: line.description, amount: plain(line.amountMinor) }));
+    payslip = {
+      currencyCode: currency,
+      earnings: side("earnings").length ? side("earnings") : [{ label: "Salary", amount: plain(record.payslip.grossAmountMinor) }],
+      deductions: side("deduction"),
+      gross: plain(record.payslip.grossAmountMinor), totalDeductions: plain(record.payslip.deductionsMinor), net: plain(record.payslip.netAmountMinor),
+      advances: record.advances.map((row) => ({ number: row.advanceNumber, date: formatDate(row.date), amount: plain(row.amountMinor), deducted: plain(row.deductedMinor), balance: plain(row.balanceAfterMinor) })),
+      payments: [...(record.payslip.settledMinor ? [{ date: "", from: "Paid earlier", amount: plain(record.payslip.settledMinor) }] : []), ...record.payments.map((row) => ({ date: formatDate(row.date), from: row.isCash ? "Cash" : row.accountName, amount: plain(row.amountMinor) }))],
+      toPay: record.payslip.balanceMinor > 0 ? plain(record.payslip.balanceMinor) : "",
+      yearToDate: { gross: plain(record.yearToDate.grossMinor), deductions: plain(record.yearToDate.deductionsMinor), net: plain(record.yearToDate.netMinor) },
+    };
+  } else if (documentType === "employee-advance") {
+    const record = getAdvance(businessId, userId, documentId);
+    const employee = record && getEmployee(businessId, userId, record.advance.employeeId);
+    if (!record || !employee) throw new Error("Advance not found");
+    const { advance } = record;
+    currency = baseCurrency;
+    title = "SALARY ADVANCE";
+    number = advance.advanceNumber;
+    status = advance.status;
+    partyLabel = "EMPLOYEE";
+    partyName = employee.name;
+    partyDetails = employeeDetails(employee, formatDate);
+    dateLabel = formatDate(advance.date);
+    if (advance.bankAccountName) {
+      dueLabel = "Paid from";
+      dueValue = advance.bankAccountName;
+    }
+    addReference("Reference", advance.reference);
+    docNotes = advance.notes || undefined;
+    subtotalMinor = totalMinor = advance.amountMinor;
+    rows = [{ description: "Salary advance", quantity: "1", unitPrice: formatMoney(advance.amountMinor, currency), amount: formatMoney(advance.amountMinor, currency) }];
+    const each = advance.monthlyDeductionMinor;
+    consent = {
+      text: each && each < advance.amountMinor
+        ? `I received this advance and agree that ${formatMoney(each, currency)} is deducted from my salary every month, starting with ${periodLabel(advance.deductFrom)}, until it is paid back in full. No interest is charged.`
+        : `I received this advance and agree that it is deducted from my salary, starting with ${periodLabel(advance.deductFrom)}. No interest is charged.`,
+      signer: `${employee.name}, signature`,
+    };
   } else {
     throw new Error(`Unsupported document type: ${documentType}`);
   }
@@ -1030,6 +1080,7 @@ export function buildDocumentTemplateData(
     customerLabel: partyLabel,
     customerName: partyName,
     customerAddress: partyAddress,
+    partyDetails,
     customerTrn: partyTrn,
     customerEmail: partyEmail,
     customerPhone: partyPhone,
@@ -1069,6 +1120,8 @@ export function buildDocumentTemplateData(
     foreignDetail: printable("foreign", foreignDetail),
     reverseChargeNote: reverseCharge ? REVERSE_CHARGE_NOTE : undefined,
     customFields: customFields.length ? customFields : undefined,
+    payslip,
+    consent,
     status,
     trial: isTrialBusiness(businessId) || undefined,
     bank: printedBankDetails(getBusinessDb(businessId, userId).sqlite, documentType, documentId, (sellerFrozen && snapshotSellerName) || accountHolder),

@@ -446,7 +446,7 @@ test("every insert into a capped document table checks the cap first (source sca
     "src/core/versioning/revision-engine.ts#config.headerTable": "revision header; createDocumentRevision's caller is checked below",
     "src/core/db/business-migrations.ts#MIGRATION_TABLE": "migration history",
     "src/core/db/business-migrations.ts#table": "v84 copies existing rows into the rebuilt tables",
-    "src/core/db/business-migrations.ts#lines": "v93 gives every existing refund its line",
+    "src/core/db/business-migrations.ts#lines": "v95 gives every existing refund its line",
     "src/core/db/migrations/runner.ts#MIGRATION_TABLE": "migration history",
   };
   // Owned by another change in flight; see the report for the call to add.

@@ -16,7 +16,9 @@ function assertCustomFieldWritePermission(businessId: string, userId: string, en
     ? "delivery-notes"
     : entityType.startsWith("goods_receipt")
       ? "goods-receipts"
-      : /^(supplier|purchase_|debit_note)/.test(entityType) ? "purchases" : "sales";
+      : entityType === "employee"
+        ? "payroll"
+        : /^(supplier|purchase_|debit_note)/.test(entityType) ? "purchases" : "sales";
   assertMutationPermission(businessId, userId, scope, "edit");
 }
 

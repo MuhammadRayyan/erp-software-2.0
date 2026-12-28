@@ -506,14 +506,14 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
         <div className="data-panel">
           {outflows.length === 0 ? (
             <div className="py-12 text-center text-sm text-muted-foreground">
-              No outstanding purchase bills found.
+              Nothing to pay.
             </div>
           ) : (
             <div className="overflow-x-auto">
             <table className="data-table min-w-table-xl">
               <thead>
                 <tr>
-                  <th>Supplier</th>
+                  <th>Paid to</th>
                   <th>Internal #</th>
                   <th>Supplier invoice no.</th>
                   <th>Due date</th>
@@ -527,7 +527,7 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
                   <tr key={item.documentId}>
                     <td>
                       <Link
-                        href={`/b/${businessId}/suppliers/${item.supplierId}`}
+                        href={item.salaryPeriod ? `/b/${businessId}/payroll/payslips?month=${item.salaryPeriod}` : `/b/${businessId}/suppliers/${item.supplierId}`}
                         className="font-medium text-primary hover:underline"
                       >
                         {item.supplierName}

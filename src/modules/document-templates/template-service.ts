@@ -68,6 +68,7 @@ export const TEMPLATE_DOCUMENT_TYPES = [
   "supplier-payment",
   "goods-receipt",
   "payslip",
+  "employee-advance",
   "customer-statement",
   "supplier-statement",
 ] as const;
@@ -368,6 +369,7 @@ const DOCUMENT_TABLES: Record<string, { table: string; number: string; entity: s
   "customer-refund": { table: "customer_refunds", number: "refund_number", entity: "customer_refund" },
   "supplier-refund": { table: "supplier_refunds", number: "refund_number", entity: "supplier_refund" },
   payslip: { table: "payslips", number: "payslip_number", entity: "payslip" },
+  "employee-advance": { table: "employee_advances", number: "advance_number", entity: "employee_advance" },
 };
 
 /** Where a saved document lives. A statement is not saved and a bank transaction has no choices of its own: their look is their default template's. */

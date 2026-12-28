@@ -1,11 +1,12 @@
 import type Database from "better-sqlite3";
 import { getBusinessDb } from "@/core/db/business";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
+import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { runBatch, type BatchActionResult } from "./batch";
 import { DELETABLE_RECORDS, type DeletableKind } from "./deletable-records";
 
-const TABLES: Record<DeletableKind, string> = { customer: "customers", supplier: "suppliers", inventory_item: "inventory_items", bank_account: "bank_accounts" };
+const TABLES: Record<DeletableKind, string> = { customer: "customers", supplier: "suppliers", inventory_item: "inventory_items", bank_account: "bank_accounts", employee: "employees" };
 
 /** What a table's rows are called in "is used by …". One without a name here still blocks, as "other records". */
 export const USED_BY: Record<string, string> = {
@@ -21,7 +22,8 @@ export const USED_BY: Record<string, string> = {
   stock_adjustments: "stock adjustments", inventory_movements: "stock movements",
   bank_transactions: "money in or out", bank_transfers: "transfers", bank_statement_imports: "bank statements", bank_statement_lines: "bank statements",
   bank_reconciliations: "reconciliations", bank_rules: "bank rules", business_einvoice_settings: "the e-invoicing settings",
-  payslip_items: "payslip items", payslip_lines: "payslips", manual_journal_lines: "journal entries", tax_codes: "tax codes",
+  payslip_items: "payslip items", payslip_lines: "payslips", payslips: "payslips", employee_advances: "advances", employee_advance_repayments: "advances", salary_payments: "salary payments",
+  gratuity_accrual_lines: "gratuity accruals", manual_journal_lines: "journal entries", tax_codes: "tax codes",
   journal_lines: "journal entries",
 };
 /** Said only when nothing else is: every document that posts has them too. */
@@ -60,7 +62,7 @@ function assertUnused(name: string, users: Set<string>) {
  */
 export function deleteUnusedRecords(businessId: string, userId: string, kind: DeletableKind, ids: readonly string[]): BatchActionResult {
   assertMutationPermission(businessId, userId, DELETABLE_RECORDS[kind].module, "delete");
-  const { sqlite } = getBusinessDb(businessId, userId);
+  const { sqlite, paths } = getBusinessDb(businessId, userId);
   const table = TABLES[kind];
   const { noun } = DELETABLE_RECORDS[kind];
   const row = sqlite.prepare(`SELECT * FROM ${table} WHERE id = ?`);
@@ -72,12 +74,14 @@ export function deleteUnusedRecords(businessId: string, userId: string, kind: De
     : [];
   const inSettings = finders(sqlite, kind === "bank_account" ? referencesTo(sqlite, "accounts").filter(({ tableName }) => tableName === "business_accounting_settings") : []);
 
+  const files: string[] = [];
   const remove = sqlite.transaction((id: string) => {
     const record = row.get(id) as { name: string; ledger_account_id?: string } | undefined;
     if (!record) throw new Error(`This ${noun.one} was already deleted.`);
     const ledgerId = kind === "bank_account" ? record.ledger_account_id! : null;
     assertUnused(record.name, new Set([...usersOf(users, id), ...(ledgerId ? usersOf(ledgerUsers, ledgerId) : [])]));
     sqlite.prepare("DELETE FROM custom_field_values WHERE entity_id = ?").run(id);
+    if (kind === "employee") files.push(...detachDocumentAttachmentsInTransaction(sqlite, "employee", id));
     sqlite.prepare(`DELETE FROM ${table} WHERE id = ?`).run(id);
     // The app made and named this ledger account; a built-in or chosen one stays for the next bank account.
     if (ledgerId && !usersOf(inSettings, ledgerId).size) sqlite.prepare("DELETE FROM accounts WHERE id = ? AND is_system = 0 AND name = ?").run(ledgerId, record.name);
@@ -87,5 +91,7 @@ export function deleteUnusedRecords(businessId: string, userId: string, kind: De
     });
   });
   const nameOf = (id: string) => (row.get(id) as { name: string } | undefined)?.name;
-  return runBatch(ids, (id) => remove.immediate(id), nameOf);
+  const result = runBatch(ids, (id) => remove.immediate(id), nameOf);
+  removeStoredFiles(paths.attachments, files);
+  return result;
 }

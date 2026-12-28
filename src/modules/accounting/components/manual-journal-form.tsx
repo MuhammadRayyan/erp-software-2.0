@@ -3,7 +3,8 @@
 import { useMemo, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Trash2 } from "lucide-react";
-import { Controller, useFieldArray, useForm, useWatch } from "react-hook-form";
+import { Controller, useFieldArray, useWatch } from "react-hook-form";
+import { useSaveForm } from "@/hooks/use-save-form";
 import { DocumentFormFooter } from "@/components/document-form-footer";
 import { DocumentGrid } from "@/components/documents/grid/document-grid";
 import type { DocumentGridCellContext, DocumentGridColumnDef } from "@/components/documents/grid/document-grid-types";
@@ -169,7 +170,7 @@ export function ManualJournalForm({ businessId, journalId, status = "draft", cur
   initial: ManualJournalInput;
 }) {
   const [serverError, setServerError] = useState("");
-  const form = useForm<ManualJournalInput>({ resolver: zodResolver(manualJournalInputSchema), defaultValues: initial });
+  const form = useSaveForm<ManualJournalInput>({ resolver: zodResolver(manualJournalInputSchema), defaultValues: initial });
   const { register, control, handleSubmit, setError, setValue, formState: { errors, isSubmitting, isDirty, isSubmitSuccessful } } = form;
   useUnsavedChanges(isDirty && !isSubmitSuccessful);
   const { fields, append, remove } = useFieldArray({ control, name: "lines" });

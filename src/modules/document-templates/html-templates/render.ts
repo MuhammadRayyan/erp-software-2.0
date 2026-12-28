@@ -26,26 +26,42 @@ export async function renderHtmlTemplate(
   return printHtml(embedImages(embedPdfFonts(composeHtmlTemplate(htmlTemplate, data, settings))), { margins: pageMargins(settings) });
 }
 
+type HtmlRecord = { status?: string; trial?: boolean; customerAddress?: string; notes?: string; partyDetails?: { label: string; value: string }[]; consent?: { text: string; signer: string } };
+
+/**
+ * Who the employee is, and what they sign for an advance, in the places every
+ * custom design has (the address, the notes), unless the design prints them itself.
+ */
+function payrollText(htmlTemplate: string, { customerAddress, notes, partyDetails, consent }: HtmlRecord): HtmlRecord {
+  const prints = (name: string) => new RegExp(`\\{\\{[^}]*\\b${name}\\b`).test(htmlTemplate);
+  return {
+    ...(partyDetails?.length && !customerAddress && !prints("partyDetails") ? { customerAddress: partyDetails.map(({ label, value }) => `${label}: ${value}`).join(", ") } : {}),
+    ...(consent && !prints("consent") ? { notes: [notes, consent.text, `${consent.signer}: ____________________  Date: ____________`].filter(Boolean).join("\n\n") } : {}),
+  };
+}
+
 /**
  * The page a custom HTML design prints: the template filled in, plus the
  * TRIAL watermark for a trial account (which the template cannot leave out).
  */
 export function composeHtmlTemplate(htmlTemplate: string, data: unknown, settings: unknown): string {
   const template = Handlebars.compile(htmlTemplate);
-  const record = typeof data === "object" && data !== null ? (data as { status?: string; trial?: boolean }) : {};
+  const record: HtmlRecord = typeof data === "object" && data !== null ? data : {};
+  const words = payrollText(htmlTemplate, record);
   let html: string;
   if (/\b(sectionsAbove|sectionsBelow|formattedTerms|formattedDescription)\b/.test(htmlTemplate)) {
     const { css, descriptions, ...parts } = htmlTemplateParts(data as DocumentTemplateData, settings as TemplateSettings);
     const safe = (value: string) => (value ? new Handlebars.SafeString(value) : "");
     html = template({
       ...record,
+      ...words,
       ...Object.fromEntries(Object.entries(parts).map(([name, value]) => [name, safe(value)])),
       lines: (data as DocumentTemplateData).lines.map((line, index) => ({ ...line, formattedDescription: safe(descriptions[index]) })),
       settings,
     });
     // Before the template's own styles, which win, and after its doctype, or the page is read as one without.
     html = html.replace(/<head(\s[^>]*)?>|^\s*(<!doctype[^>]*>)?\s*(<html[^>]*>)?(?![\s\S]*<head[\s>])/i, (start) => `${start}<style>${css}</style>`);
-  } else html = template({ ...record, settings });
+  } else html = template({ ...record, ...words, settings });
   return record.trial ? withWatermarkHtml(html, documentWatermark(record.status, undefined, true)) : html;
 }
 

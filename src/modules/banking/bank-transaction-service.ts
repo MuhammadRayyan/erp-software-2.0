@@ -16,6 +16,7 @@ import { replaceTaxEntries, reverseTaxEntries } from "@/modules/tax/tax-entry-se
 import { assertVatDateUnlocked, assertVatSourceUnlocked } from "@/modules/tax/tax-lock-service";
 import { recordMatchItems, releaseStatementMatchesForSource } from "./matching-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { afterOldEntryVoided, assertNotPayrollAccount } from "@/modules/payroll/services/payroll-control-accounts";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 
 type Sqlite = ReturnType<typeof getBusinessDb>["sqlite"];
@@ -34,6 +35,7 @@ function prepareLines(sqlite: Sqlite, data: ReturnType<typeof bankTransactionInp
   const taxById = new Map(taxRows.map((row) => [row.id, row]));
   const accountRows = sqlite.prepare("SELECT id, type, subtype FROM accounts WHERE is_active = 1").all() as { id: string; type: string; subtype: string }[];
   const accounts = new Map(accountRows.map((row) => [row.id, row]));
+  assertNotPayrollAccount(sqlite, data.lines.map((line) => line.accountId));
   const projects = new Set((sqlite.prepare("SELECT id FROM projects WHERE is_active = 1 AND status <> 'cancelled'").all() as { id: string }[]).map((row) => row.id));
   return data.lines.map((line, position): StoredLine => {
     const account = accounts.get(line.accountId);
@@ -291,6 +293,7 @@ export function voidBankTransaction(businessId: string, userId: string, transact
       reversalSourceType: "bank_transaction_void", reversalSourceId: transactionId,
       date: getBusinessTodayIso(), description: `Reverse Bank Transaction ${transaction.transaction_number}`,
     });
+    afterOldEntryVoided(context.sqlite, { sourceType: "bank_transaction_void", sourceId: transactionId });
     reverseTaxEntries(context.sqlite, { originalSourceType: "bank_transaction", sourceId: transactionId, reversalSourceType: "bank_transaction_void", taxDate: getBusinessTodayIso() });
     context.sqlite.prepare("UPDATE bank_transactions SET document_status = 'void', statement_line_id = NULL, voided_at = ?, updated_at = ? WHERE id = ?")
       .run(now, now, transactionId);

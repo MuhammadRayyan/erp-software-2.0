@@ -82,7 +82,7 @@ export function reconcileBusinessDatabase(sqlite: Database.Database) {
     ["sales_credit_notes", "sales_credit_note"], ["debit_notes", "debit_note"],
     ["receipts", "receipt"], ["supplier_payments", "supplier_payment"],
     ["customer_refunds", "customer_refund"], ["supplier_refunds", "supplier_refund"], ["bank_transactions", "bank_transaction"],
-    ["manual_journals", "manual_journal"],
+    ["manual_journals", "manual_journal"], ["salary_payments", "salary_payment"], ["employee_advances", "employee_advance"],
   ]) {
     const tableExists = sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table);
     if (!tableExists) continue;
@@ -98,7 +98,18 @@ export function reconcileBusinessDatabase(sqlite: Database.Database) {
     missingDocumentJournals += missing.count;
   }
 
-  const result = { unbalancedJournals: unbalancedCount, invalidPostedPayslips, invalidPayslipTotals, missingDocumentJournals };
+  // Salary payments add up to their lines, no payslip is paid more than its net pay, no advance is taken back more than was given.
+  const invalidSalaryPayments = !sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='salary_payments'").get() ? 0 : (sqlite.prepare(`
+    SELECT (SELECT COUNT(*) FROM salary_payments sp WHERE sp.total_minor <> COALESCE((SELECT SUM(l.amount_minor) FROM salary_payment_lines l WHERE l.payment_id = sp.id), 0))
+      + (SELECT COUNT(*) FROM (
+          SELECT p.id FROM salary_payment_lines l INNER JOIN salary_payments sp ON sp.id = l.payment_id AND sp.document_status = 'posted' INNER JOIN payslips p ON p.id = l.payslip_id
+          GROUP BY p.id HAVING SUM(l.amount_minor) > p.net_amount_minor - p.settled_minor OR p.document_status <> 'posted'))
+      + (SELECT COUNT(*) FROM employee_advances a WHERE a.document_status = 'posted' AND a.amount_minor <
+          COALESCE((SELECT SUM(l.amount_minor) FROM payslip_lines l INNER JOIN payslips p ON p.id = l.payslip_id AND p.document_status = 'posted' WHERE l.advance_id = a.id), 0)
+          + COALESCE((SELECT SUM(r.amount_minor) FROM employee_advance_repayments r WHERE r.advance_id = a.id AND r.document_status = 'posted'), 0)) AS count
+  `).get() as { count: number }).count;
+
+  const result = { unbalancedJournals: unbalancedCount, invalidPostedPayslips, invalidPayslipTotals, missingDocumentJournals, invalidSalaryPayments };
   if (Object.values(result).some(Boolean)) throw new Error(`Financial reconciliation failed: ${JSON.stringify(result)}`);
   return result;
 }

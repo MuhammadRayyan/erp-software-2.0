@@ -125,6 +125,10 @@ export type TotalsProps = {
   wordsStyle: "bar" | "light";
   showForeign: boolean;
   showReverseCharge: boolean;
+  /** Payslips: the tables under the net pay. */
+  showAdvances: boolean;
+  showPayments: boolean;
+  showYearToDate: boolean;
 };
 /** `color`: the heading's own colour (empty: the main colour). */
 export type BankProps = { title: string; headingStyle: HeadingStyle; box: "border" | "none"; labelStyle: "table" | "stacked"; color: string };
@@ -152,7 +156,7 @@ export const PART_DEFAULTS: PartProps = {
   SubjectPart: { style: "plain" },
   SectionsPart: { ...TABLE, borders: "grid", placement: "above", headingStyle: "plain" },
   LinesPart: { ...TABLE, numbered: true, showQuantity: true, showUnit: true, showUnitPrice: true, showTax: true, showDiscount: true, showProject: false, showAmount: true, showLineNotes: true, showLineCustomFields: true, showReference: true, showAging: true },
-  TotalsPart: { placement: "box", width: "half", title: "", subtotalLabel: "", taxLabel: "", showInWords: true, wordsStyle: "light", showForeign: true, showReverseCharge: true },
+  TotalsPart: { placement: "box", width: "half", title: "", subtotalLabel: "", taxLabel: "", showInWords: true, wordsStyle: "light", showForeign: true, showReverseCharge: true, showAdvances: true, showPayments: true, showYearToDate: true },
   BankPart: { title: "", headingStyle: "underline", box: "none", labelStyle: "table", color: "" },
   NotesPart: { title: "Notes", headingStyle: "plain" },
   TermsPart: { title: "", headingStyle: "plain", headingColor: "#e5e7eb" },
@@ -459,6 +463,9 @@ export function expandItem(item: LayoutItem, page: LayoutItem[]): LayoutItem[] {
             wordsStyle: t.wordsStyle,
             showForeign: t.showForeign,
             showReverseCharge: t.showReverseCharge,
+            showAdvances: t.showAdvances,
+            showPayments: t.showPayments,
+            showYearToDate: t.showYearToDate,
           },
           id("totals"),
         ),

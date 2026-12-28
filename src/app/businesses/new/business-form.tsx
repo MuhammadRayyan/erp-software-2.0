@@ -5,7 +5,8 @@ import Link from "@/components/ui/link";
 import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ChevronDown } from "lucide-react";
-import { Controller, useForm, useWatch } from "react-hook-form";
+import { Controller, useWatch } from "react-hook-form";
+import { useSaveForm } from "@/hooks/use-save-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -39,7 +40,7 @@ const EMIRATE_OPTIONS = [{ value: "", label: "Choose…" }, ...emirates.map((emi
 export function BusinessForm() {
   const [serverError, setServerError] = useState("");
   const [showDetails, setShowDetails] = useState(false);
-  const { register, handleSubmit, setError, setValue, control, formState: { errors, isSubmitting } } = useForm<Values>({
+  const { register, handleSubmit, setError, setValue, control, formState: { errors, isSubmitting } } = useSaveForm<Values>({
     resolver: zodResolver(newBusinessInputSchema),
     // Validate on submit, then live as the user corrects fields. Blur validation
     // inserted error text that shifted the Save button mid-click.

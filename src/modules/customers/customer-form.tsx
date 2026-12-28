@@ -4,7 +4,8 @@ import { FormError } from "@/components/form-error";
 import Link from "@/components/ui/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Controller, useForm, useWatch } from "react-hook-form";
+import { Controller, useWatch } from "react-hook-form";
+import { useSaveForm } from "@/hooks/use-save-form";
 import { Button } from "@/components/ui/button";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Input } from "@/components/ui/input";
@@ -51,7 +52,7 @@ export function CustomerForm({
   customFieldValues?: Record<string, string>;
 }) {
   const [serverError, setServerError] = useState("");
-  const form = useForm<Values>({
+  const form = useSaveForm<Values>({
     resolver: zodResolver(customerInputSchema),
     // Validate on submit, then live as the user corrects fields. Blur validation
     // inserted error text that shifted the Save button mid-click.

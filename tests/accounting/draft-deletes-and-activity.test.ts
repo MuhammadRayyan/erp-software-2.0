@@ -21,7 +21,8 @@ const accounts = await import("../../src/modules/banking/bank-account-service");
 const statements = await import("../../src/modules/banking/statement-service");
 const matching = await import("../../src/modules/banking/matching-service");
 const reconciliation = await import("../../src/modules/banking/reconciliation-service");
-const payroll = await import("../../src/modules/payroll/services/payroll-service");
+const { saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
+const payroll = await import("../../src/modules/payroll/services/payslip-service");
 const bills = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
 const invoices = await import("../../src/modules/sales-invoices/invoice-service");
 const deliveries = await import("../../src/modules/inventory/delivery-note-service");
@@ -111,12 +112,12 @@ test("deleting a draft made from a statement line frees the line", () => {
 });
 
 test("a draft payslip can be deleted; a posted one is voided", () => {
-  const employeeId = payroll.saveEmployee(businessId, userId, { name: "Sara Ahmed", code: "EMP-77", basicSalaryMinor: 765_432, isActive: true });
-  const input = { employeeId, date: today, lines: [{ type: "earnings" as const, description: "Basic", accountId: expense, amountMinor: 765_432 }] };
+  const employeeId = saveEmployee(businessId, userId, { name: "Sara Ahmed", code: "EMP-77", payItems: [{ itemId: "item-basic-salary", amountMinor: 765_432 }] });
+  const input = { employeeId, period: "2026-12", date: today, lines: [{ type: "earnings" as const, description: "Basic", accountId: expense, amountMinor: 765_432 }] };
   const draft = payroll.savePayslip(businessId, userId, input);
   const slip = pluck<string>("SELECT payslip_number FROM payslips WHERE id = ?", draft);
   fails(() => payroll.deleteDraftPayslip(businessId, clerk, draft), /PERMISSION_DENIED/);
-  assert.deepEqual(words(logged(() => payroll.deleteDraftPayslip(businessId, userId, draft))), [["deleted", "payslip", `Deleted draft payslip ${slip} for Sara Ahmed`]]);
+  assert.deepEqual(words(logged(() => payroll.deleteDraftPayslip(businessId, userId, draft))), [["deleted", "payslip", `Deleted draft payslip ${slip} for Sara Ahmed, December 2026`]]);
   for (const table of ["payslips WHERE id", "payslip_lines WHERE payslip_id", "document_template_choices WHERE document_id"]) assert.equal(pluck(`SELECT COUNT(*) FROM ${table} = ?`, draft), 0);
 
   let posted = "";

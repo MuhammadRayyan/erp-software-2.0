@@ -22,27 +22,27 @@ import { resolveRateSnapshot } from "../../src/modules/currency/validation";
 test("nav customization normalizes hidden items and resolves landing fallback safely", () => {
   const allPaths = getAllConfigurableNavPaths();
   assert.ok(allPaths.has("/overview"));
-  assert.ok(allPaths.has("/payroll/eosb-calculator"));
+  assert.ok(allPaths.has("/payroll/end-of-service"));
 
   const groups = resolveNavGroups(null);
   const hrGroup = groups.find((g) => g.label === "HR & payroll");
   assert.ok(hrGroup);
   assert.deepEqual(
     hrGroup.items.map((i) => i.path),
-    ["/payroll/employees", "/payroll/payslips", "/payroll/items", "/payroll/eosb-calculator", "/payroll/gratuity"],
+    ["/payroll/employees", "/payroll/payslips", "/payroll/payments", "/payroll/advances", "/payroll/end-of-service"],
   );
 
   const normalized = normalizeHiddenNavPaths([
-    "/payroll/eosb-calculator",
-    "/payroll/eosb-calculator",
+    "/payroll/end-of-service",
+    "/payroll/end-of-service",
     "/not-a-real-path",
     123,
     "/overview",
   ]);
-  assert.deepEqual(normalized, ["/overview", "/payroll/eosb-calculator"]);
+  assert.deepEqual(normalized, ["/overview", "/payroll/end-of-service"]);
 
-  assert.equal(isNavPathVisible("/customers", ["/payroll/eosb-calculator"]), true);
-  assert.equal(isNavPathVisible("/payroll/eosb-calculator", ["/payroll/eosb-calculator"]), false);
+  assert.equal(isNavPathVisible("/customers", ["/payroll/end-of-service"]), true);
+  assert.equal(isNavPathVisible("/payroll/end-of-service", ["/payroll/end-of-service"]), false);
 
   assert.equal(resolveDefaultLandingPath(["/overview"]), "/approvals");
   assert.equal(resolveDefaultLandingPath([...allPaths]), "/settings");

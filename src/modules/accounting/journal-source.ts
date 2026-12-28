@@ -46,6 +46,12 @@ export function journalSourceLabel(sourceType: string): string {
     bank_transfer_void: "Bank transfer void",
     payslip: "Payslip",
     payslip_void: "Payslip void",
+    salary_payment: "Salary payment",
+    salary_payment_void: "Salary payment void",
+    employee_advance: "Employee advance",
+    employee_advance_void: "Employee advance void",
+    employee_advance_repayment: "Advance repayment",
+    employee_advance_repayment_void: "Advance repayment void",
     gratuity_accrual: "Gratuity accrual",
     gratuity_accrual_reversal: "Gratuity accrual reversal",
     goods_receipt: "Goods receipt",
@@ -116,14 +122,20 @@ export function journalSourceHref(businessId: string, sourceType: string, source
   if (sourceType === "payslip" || sourceType === "payslip_void") {
     return `/b/${businessId}/payroll/payslips/${sourceId}`;
   }
+  if (sourceType === "salary_payment" || sourceType === "salary_payment_void") {
+    return `/b/${businessId}/payroll/payments/${sourceId}`;
+  }
+  if (sourceType === "employee_advance" || sourceType === "employee_advance_void") {
+    return `/b/${businessId}/payroll/advances/${sourceId}`;
+  }
   if (sourceType.startsWith("fx_revaluation")) {
     return `/b/${businessId}/accounting/fx-revaluation?run=${sourceId}`;
   }
   if (sourceType === "gratuity_accrual" || sourceType === "gratuity_accrual_reversal") {
-    return `/b/${businessId}/payroll/gratuity`;
+    return `/b/${businessId}/payroll/end-of-service?tab=set-aside`;
   }
-  // Applied credit has no page; this route opens the receipt, payment or note it came from.
-  if (/^(receipt_credit_allocation|supplier_payment_credit_allocation|sales_credit_note_allocation|debit_note_allocation|receipt_allocation_removal|supplier_payment_allocation_removal)(_void)?$/.test(sourceType)) {
+  // Applied credit and advance repayments have no page; this route opens the document they came from.
+  if (/^(employee_advance_repayment|receipt_credit_allocation|supplier_payment_credit_allocation|sales_credit_note_allocation|debit_note_allocation|receipt_allocation_removal|supplier_payment_allocation_removal)(_void)?$/.test(sourceType)) {
     return `/b/${businessId}/sources/${sourceType}/${encodeURIComponent(sourceId)}`;
   }
   if (sourceType.startsWith("pdc_")) {

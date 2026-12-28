@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-// Business schema v93 (refund_documents_and_bill_reissue): every refund made
+// Business schema v95 (refund_documents_and_bill_reissue): every refund made
 // before gets one line with the receipt, payment or note it paid back; its
 // journal, the ageing and what is left of each credit stay as they were, and
 // the numbers go on after the last one used.
@@ -35,8 +35,8 @@ const customerId = id(createCustomer(b, u, { name: "Refund Client LLC" }));
 const supplierId = id(createSupplier(b, u, { name: "Refund Supplier LLC" } as never));
 const date = "2035-03-01";
 
-/** The tables as v92 left them, with the refunds made since. */
-function backToV92() {
+/** The tables as v94 left them, with the refunds made since. */
+function backToV94() {
   sqlite.pragma("foreign_keys = OFF");
   for (const [side, party, note, payment] of [["customer", "customers", "credit_note_id", "receipt_id"], ["supplier", "suppliers", "debit_note_id", "supplier_payment_id"]] as const) {
     sqlite.exec(`
@@ -54,7 +54,7 @@ function backToV92() {
       CREATE INDEX ${side}_refund_${side}_idx ON ${side}_refunds(${side}_id);`);
     for (const column of ["prefix", "next_number", "padding"]) sqlite.exec(`ALTER TABLE business_accounting_settings DROP COLUMN ${side}_refund_${column}`);
   }
-  sqlite.exec("DELETE FROM schema_migrations WHERE version >= 93");
+  sqlite.exec("DELETE FROM schema_migrations WHERE version >= 95");
   sqlite.pragma("foreign_keys = ON");
 }
 
@@ -78,8 +78,8 @@ test("refunds made before keep their figures and get a line each", () => {
   const before = figures();
   const rows = sqlite.prepare("SELECT id, refund_number, amount_minor, document_status FROM customer_refunds ORDER BY refund_number").all();
 
-  backToV92();
-  migrateBusinessDatabase(sqlite, "v92 copy");
+  backToV94();
+  migrateBusinessDatabase(sqlite, "v94 copy");
   assert.deepEqual(figures(), before);
   assert.deepEqual(sqlite.prepare("SELECT id, refund_number, amount_minor, document_status FROM customer_refunds ORDER BY refund_number").all(), rows);
   assert.deepEqual(

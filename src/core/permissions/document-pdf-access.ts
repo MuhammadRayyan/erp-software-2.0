@@ -24,6 +24,7 @@ const documentModules = {
   "money-in": "banking",
   "money-out": "banking",
   "payslip": "payroll",
+  "employee-advance": "payroll",
   "customer-statement": "sales",
   "supplier-statement": "purchases",
 } as const satisfies Record<string, PermissionScope>;

@@ -12,7 +12,9 @@ Object.assign(process.env, {
 
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
-const { saveEmployee, savePayslip, voidPayslip, toggleEmployeeActive } = await import("../../src/modules/payroll/services/payroll-service");
+const { saveEmployee, setEmployeesActive } = await import("../../src/modules/payroll/services/employee-service");
+const { deleteSalary, listEmployeeSalaries, saveSalary } = await import("../../src/modules/payroll/services/salary-service");
+const { savePayslip, voidPayslip } = await import("../../src/modules/payroll/services/payslip-service");
 const { calculateUaeEosb } = await import("../../src/modules/payroll/services/eosb-calculator");
 const {
   previewGratuityAccrual,
@@ -31,9 +33,9 @@ const businessId = seeded.business.id;
 const adminId = seeded.admin.id;
 const { sqlite } = getBusinessDb(businessId, adminId);
 
-const ali = saveEmployee(businessId, adminId, { name: "Ali Hassan", code: "GR-1", joiningDate: "2033-01-01", basicSalaryMinor: 1_000_000 });
-const bina = saveEmployee(businessId, adminId, { name: "Bina Rao", code: "GR-2", joiningDate: "2034-06-15", basicSalaryMinor: 600_000 });
-const chen = saveEmployee(businessId, adminId, { name: "Chen Wei", code: "GR-3", joiningDate: "2025-01-01", basicSalaryMinor: 2_000_000 });
+const ali = saveEmployee(businessId, adminId, { name: "Ali Hassan", code: "GR-1", joiningDate: "2033-01-01", payItems: [{ itemId: "item-basic-salary", amountMinor: 1_000_000 }] });
+const bina = saveEmployee(businessId, adminId, { name: "Bina Rao", code: "GR-2", joiningDate: "2034-06-15", payItems: [{ itemId: "item-basic-salary", amountMinor: 600_000 }] });
+const chen = saveEmployee(businessId, adminId, { name: "Chen Wei", code: "GR-3", joiningDate: "2025-01-01", payItems: [{ itemId: "item-basic-salary", amountMinor: 2_000_000 }] });
 
 const eosb = (joiningDate: string, terminationDate: string, basicSalaryMinor: number) =>
   calculateUaeEosb({ joiningDate, terminationDate, basicSalaryMinor }).gratuityMinor;
@@ -91,15 +93,24 @@ test("re-running a month replaces its accrual instead of duplicating it", () => 
   assert.equal(accrualJournals(), 1);
   assert.equal(provisionGl(), janAli + janChen);
 
+  // A raise that starts next month does not reach it.
+  const salary = (fromPeriod: string, amountMinor: number, id?: string) => saveSalary(businessId, adminId, { id, employeeId: ali, fromPeriod, items: [{ itemId: "item-basic-salary", amountMinor }] });
+  const raise = salary("2035-02", 1_300_000);
+  postGratuityAccrual(businessId, adminId, "2035-01");
+  assert.equal(provisionGl(), janAli + janChen);
+  assert.equal(previewGratuityAccrual(businessId, adminId, "2035-02").lines.find((line) => line.employeeId === ali)!.liabilityMinor, eosb("2033-01-01", "2035-02-28", 1_300_000));
+  deleteSalary(businessId, adminId, raise);
+
   // A salary correction is picked up by re-running the same month.
-  saveEmployee(businessId, adminId, { id: ali, name: "Ali Hassan", code: "GR-1", joiningDate: "2033-01-01", basicSalaryMinor: 1_100_000 });
+  const [first] = listEmployeeSalaries(businessId, adminId, ali);
+  salary("2033-01", 1_100_000, first.id);
   const corrected = eosb("2033-01-01", "2035-01-31", 1_100_000);
   postGratuityAccrual(businessId, adminId, "2035-01");
   const after = sqlite.prepare("SELECT journal_entry_id FROM gratuity_accruals WHERE period = '2035-01' AND status = 'posted'").get() as { journal_entry_id: string };
   assert.equal(after.journal_entry_id, before.journal_entry_id, "the same journal is rewritten");
   assert.equal(accrualJournals(), 1);
   assert.equal(provisionGl(), corrected + janChen);
-  saveEmployee(businessId, adminId, { id: ali, name: "Ali Hassan", code: "GR-1", joiningDate: "2033-01-01", basicSalaryMinor: 1_000_000 });
+  salary("2033-01", 1_000_000, first.id);
   postGratuityAccrual(businessId, adminId, "2035-01");
   assert.equal(provisionGl(), janAli + janChen);
   assert.equal((sqlite.prepare("SELECT COUNT(*) AS c FROM gratuity_accruals WHERE period = '2035-01'").get() as { c: number }).c, 1);
@@ -116,8 +127,8 @@ test("the next month books only the increase over the provision already booked",
   assert.equal(provisionGl(), febAli + febChen);
   assertTiedAndBalanced();
 
-  assert.throws(() => postGratuityAccrual(businessId, adminId, "2035-01"), /Reverse later months/);
-  assert.throws(() => reverseGratuityAccrual(businessId, adminId, "2035-01"), /Reverse later months/);
+  assert.throws(() => postGratuityAccrual(businessId, adminId, "2035-01"), /Undo later months/);
+  assert.throws(() => reverseGratuityAccrual(businessId, adminId, "2035-01"), /Undo later months/);
 });
 
 test("a month can be reversed and re-posted, and lock dates are respected", () => {
@@ -155,7 +166,7 @@ test("a final-settlement payslip draws the gratuity from the provision, not expe
   const salariesBefore = glBalance("acct-salaries-expense-6100");
 
   aliSettlementId = savePayslip(businessId, adminId, {
-    employeeId: ali, date: "2035-03-15", periodDescription: "Final settlement",
+    employeeId: ali, date: "2035-03-15", period: "2035-03",
     lines: [
       { itemId: "item-basic-salary", type: "earnings", description: "Basic Salary", accountId: "acct-salaries-expense-6100", amountMinor: 500_000 },
       { itemId: "item-eosb-gratuity", type: "earnings", description: "End of Service Gratuity", accountId: "acct-salaries-expense-6100", amountMinor: paid },
@@ -176,12 +187,12 @@ test("a final-settlement payslip draws the gratuity from the provision, not expe
 
   // Chen is paid less than the booked provision and leaves too.
   savePayslip(businessId, adminId, {
-    employeeId: chen, date: "2035-03-20", periodDescription: "Final settlement",
+    employeeId: chen, date: "2035-03-20", period: "2035-03",
     lines: [{ itemId: "item-eosb-gratuity", type: "earnings", description: "End of Service Gratuity", accountId: "acct-salaries-expense-6100", amountMinor: 100_000 }],
     autoPost: true,
   });
-  toggleEmployeeActive(businessId, adminId, ali, false);
-  toggleEmployeeActive(businessId, adminId, chen, false);
+  setEmployeesActive(businessId, adminId, [ali], false);
+  setEmployeesActive(businessId, adminId, [chen], false);
 });
 
 test("after settlement the next accrual releases any leftover provision and never re-accrues", () => {

@@ -200,9 +200,9 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     // 4b. Customize navigation toggles via Settings Hub (hide EOSB Calculator, then hide HR group, then restore)
     await page.getByRole("link", { name: /Customize menu/i }).click();
     await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/settings/customize`));
-    await page.getByLabel("EOSB calculator", { exact: true }).uncheck();
+    await page.getByLabel("End of service", { exact: true }).uncheck();
     await page.getByRole("button", { name: "Save changes", exact: true }).click();
-    await expect(rail.getByRole("link", { name: "EOSB calculator", exact: true })).toHaveCount(0);
+    await expect(rail.getByRole("link", { name: "End of service", exact: true })).toHaveCount(0);
     await expect(rail.getByRole("link", { name: "Employees", exact: true })).toBeVisible();
 
     await page.getByLabel("HR & payroll", { exact: true }).click(); // part-checked ("mixed") group: one click hides it all
@@ -212,7 +212,7 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
 
     await page.getByRole("button", { name: "Show all", exact: true }).click();
     await page.getByRole("button", { name: "Save changes", exact: true }).click();
-    await expect(rail.getByRole("link", { name: "EOSB calculator", exact: true })).toBeVisible();
+    await expect(rail.getByRole("link", { name: "End of service", exact: true })).toBeVisible();
 
     // 5. Platform admin sidebar navigation
     await page.goto("/admin");
@@ -391,7 +391,8 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
       "banking/pdcs",
       "payroll/employees",
       "payroll/payslips",
-      "payroll/items",
+      "payroll/payments",
+      "payroll/advances",
     ];
 
     let populatedTablesVerified = 0;
