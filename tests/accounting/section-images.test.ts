@@ -164,9 +164,23 @@ test("a custom HTML template can put in the sections, their pictures, the terms 
   assert.match(html, /<head><style>[\s\S]*\.l-image-row/);
   assert.match(plain, /Oak &lt;top&gt;/);
   assert.match(images.embedDocumentImages(html, businessId), /src="data:image\/jpeg;base64,/);
+  // Without a <head> the styles go after the doctype, or the page would be read as one without; any way of naming a part counts.
+  assert.match(composeHtmlTemplate("<!doctype html><html><body><header></header>{{#unless sectionsAbove}}NONE{{/unless}}{{~sectionsAbove~}}</body></html>", data, settings), /^<!doctype html><html><style>[\s\S]*<header><\/header><div class="l-page"/);
   // A template that doesn't ask for them stays as it was, and a document without them prints nothing in their place.
   assert.equal(composeHtmlTemplate("<p>{{invoiceNumber}}</p>", data, settings), `<p>${data.invoiceNumber}</p>`);
   assert.match(composeHtmlTemplate("[{{sectionsAbove}}{{sectionsBelow}}]", { ...data, contentSections: [] }, settings), /\[\]$/);
+});
+
+test("on a page with little room between its margins a large picture is made to fit", () => {
+  const settings = (margins: object) => ({ ...defaultSettings, templateType: "layout", layout: parts.presetPage("modern"), ...margins }) as never;
+  const rowWidth = (margins: object) => {
+    const data = { companyName: "X", invoiceNumber: "1", invoiceDate: "", customerName: "", lines: [], subtotal: "", tax: "", total: "", imagesPath: "/i/", contentSections: [section("p", [{ id: "a", name: "", size: "large", width: 1200, height: 1600 }])] } as never;
+    const html = renderLayoutDocument(parts.expandPage(parseLayout(parts.presetPage("modern"))), { data, variant: resolveDocumentVariant("sales-quote", settings(margins), data), settings: settings(margins) });
+    return Number(/max-width:([\d.]+)mm/.exec(html)![1]);
+  };
+  assert.equal(rowWidth({}), 120);
+  // 841.89 pt less 230 and 180 is 145 mm; its height and its name fit in that.
+  assert.ok(Math.abs(rowWidth({ marginTop: 230, marginBottom: 180 }) / 0.75 + 14 - 152.4) < 1.5, String(rowWidth({ marginTop: 230, marginBottom: 180 })));
 });
 
 test("a business made from a backup prints the pictures of its documents", async () => {

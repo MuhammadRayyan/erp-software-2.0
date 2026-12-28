@@ -34,7 +34,7 @@ export function composeHtmlTemplate(htmlTemplate: string, data: unknown, setting
   const template = Handlebars.compile(htmlTemplate);
   const record = typeof data === "object" && data !== null ? (data as { status?: string; trial?: boolean }) : {};
   let html: string;
-  if (/\{\{\s*(#if\s+)?(this\.)?(sectionsAbove|sectionsBelow|formattedTerms|formattedDescription)\b/.test(htmlTemplate)) {
+  if (/\b(sectionsAbove|sectionsBelow|formattedTerms|formattedDescription)\b/.test(htmlTemplate)) {
     const { css, descriptions, ...parts } = htmlTemplateParts(data as DocumentTemplateData, settings as TemplateSettings);
     const safe = (value: string) => (value ? new Handlebars.SafeString(value) : "");
     html = template({
@@ -43,8 +43,8 @@ export function composeHtmlTemplate(htmlTemplate: string, data: unknown, setting
       lines: (data as DocumentTemplateData).lines.map((line, index) => ({ ...line, formattedDescription: safe(descriptions[index]) })),
       settings,
     });
-    // Before the template's own styles, which win.
-    html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (head) => `${head}<style>${css}</style>`) : `<style>${css}</style>${html}`;
+    // Before the template's own styles, which win, and after its doctype, or the page is read as one without.
+    html = html.replace(/<head(\s[^>]*)?>|^\s*(<!doctype[^>]*>)?\s*(<html[^>]*>)?(?![\s\S]*<head[\s>])/i, (start) => `${start}<style>${css}</style>`);
   } else html = template({ ...record, settings });
   return record.trial ? withWatermarkHtml(html, documentWatermark(record.status, undefined, true)) : html;
 }

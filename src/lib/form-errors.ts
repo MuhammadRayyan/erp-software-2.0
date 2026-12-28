@@ -34,6 +34,16 @@ export function applyServerFieldErrors<T extends FieldValues>(
 }
 
 /**
+ * Refuses to save from inside a submit handler, with a message that belongs to
+ * no field. Without an error on the form it would count as saved, and what was
+ * typed would lose its recovery draft and the warning on leaving the page.
+ */
+export function refuseSave<T extends FieldValues>(setError: UseFormSetError<T>, show: (message: string) => void, message: string) {
+  show(message);
+  setError("root.serverError", { message });
+}
+
+/**
  * `onInvalid` handler for react-hook-form's `handleSubmit`: after the error
  * state renders, moves focus to the first control marked `aria-invalid` in the
  * submitted form (works for inputs, selects and combobox triggers alike).

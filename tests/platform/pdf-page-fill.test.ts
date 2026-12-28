@@ -79,7 +79,7 @@ test("unset, 5 and Off print exactly as before; each option changes the page", (
     }
   }
   const css = (rowPadding?: unknown) => layoutCss({ ...defaultSettings, rowPadding } as Settings);
-  assert.match(css(), /\.l-table td\{padding:5px 6px;vertical-align:middle\}/);
+  assert.match(css(), /\.l-table td\{padding:5px 6px;vertical-align:top\}/);
   assert.equal(css(5), css());
   // What Compact and Roomy printed.
   assert.match(css(2), /\.l-table td\{padding:2px 6px;/);
@@ -97,7 +97,7 @@ test("unset, 5 and Off print exactly as before; each option changes the page", (
 
 test("row alignment: the middle unless the template or the document says top or bottom", () => {
   const css = (rowAlign?: unknown) => layoutCss({ ...defaultSettings, rowAlign } as Settings);
-  for (const value of ["top", "middle", "bottom"]) assert.match(css(value), new RegExp(`\\.l-table td\\{padding:5px 6px;vertical-align:${value}\\}`));
+  for (const value of ["top", "middle", "bottom"]) assert.match(css(value), new RegExp(`\\.l-items>tbody>tr>td\\{vertical-align:${value}\\}`));
   for (const bad of ["sideways", 3, null, "top;color:red"]) assert.equal(css(bad), css(), String(bad));
   assert.equal(css("middle"), css());
   const top = F.withPrintOption(template(), "rowAlign", "top");

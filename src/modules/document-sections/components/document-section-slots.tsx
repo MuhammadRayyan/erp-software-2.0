@@ -99,6 +99,7 @@ export function useDocumentSectionSlots<TFieldValues extends FieldValues>(form: 
       toast.error(`A document can have up to ${SECTION_LIMITS.sections} sections.`);
       return;
     }
+    if (files && !images.left()) return images.add("", files);
     const section = newTextSection(placement);
     if (!files) setFocusId(section.id);
     // New sections land beside the button that adds them: just above the line items, or last below them.

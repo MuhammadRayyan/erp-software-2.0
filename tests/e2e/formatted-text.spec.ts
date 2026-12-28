@@ -411,7 +411,9 @@ test("a line description takes bullets and bold text; plain lines stay plain", a
   await expect(second.locator("strong")).toHaveText("Pump");
   await paste(second, "", "Pump set\t2\t100");
   await expect(second).toHaveValue("Pump set");
-  await page.keyboard.press("End");
+  // Not the End key: on a Mac it scrolls.
+  await expect(second).toBeFocused();
+  await second.evaluate((box) => (box as HTMLTextAreaElement).setSelectionRange(8, 8));
   for (let index = 0; index < 4; index += 1) await page.keyboard.press("Backspace");
   await expect(second).toHaveValue("Pump");
   await page.keyboard.type("s *new*");

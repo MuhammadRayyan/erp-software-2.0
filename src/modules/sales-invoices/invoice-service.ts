@@ -1124,6 +1124,7 @@ export function updateInvoice(
         baseTotalMinor: current.baseTotalMinor,
         lines: previousLines.map((line) => ({
           description: line.description,
+          descriptionRich: line.descriptionRich,
           quantityMicros: line.quantityMicros,
           unitPriceMinor: line.unitPriceMinor,
           accountId: line.salesAccountId,
@@ -1380,6 +1381,7 @@ export function updateInvoice(
       baseTotalMinor: base.baseTotalMinor,
       lines: lines.map((line) => ({
         description: line.description,
+        descriptionRich: storedFormattedDescription(line),
         quantityMicros: line.quantityMicros,
         unitPriceMinor: line.unitPriceMinor,
         accountId: line.salesAccountId!,

@@ -62,7 +62,10 @@ export function LineDescriptionField({ index, field, description, rich, invalid,
   React.useLayoutEffect(() => {
     if (!overtaken) return;
     setStart(null);
-    requestAnimationFrame(() => textBox()?.focus());
+    requestAnimationFrame(() => {
+      // Unless the person is in another field by now.
+      if (document.activeElement === document.body) textBox()?.focus();
+    });
   }, [overtaken]);
 
   /** Opens the editor, once it has loaded, unless the focus has moved on by then. */

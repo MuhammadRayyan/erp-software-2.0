@@ -21,7 +21,7 @@ import { PartyAddressFields, PartyEInvoicingFields, PartyTaxFields, hasEInvoicin
 import { CustomerReadinessHints } from "@/modules/einvoicing/ui/readiness-hints";
 import { customerInputSchema, defaultDelivery, type CustomerInput } from "./customer-input";
 import { FieldError } from "@/components/ui/field-error";
-import { fieldErrorProps, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
+import { fieldErrorProps, applyServerFieldErrors, focusFirstInvalidField, refuseSave } from "@/lib/form-errors";
 
 type Values = CustomerInput;
 
@@ -122,10 +122,7 @@ export function CustomerForm({
   async function submit(values: Values) {
     setServerError("");
     const missingCustomField = firstMissingRequiredCustomField(customFields, customValues);
-    if (missingCustomField) {
-      setServerError(`"${missingCustomField}" is required.`);
-      return;
-    }
+    if (missingCustomField) return refuseSave(setError, setServerError, `"${missingCustomField}" is required.`);
     const result = customerId
       ? await updateCustomerAction(businessId, customerId, values, customValues)
       : await createCustomerAction(businessId, values, customValues);

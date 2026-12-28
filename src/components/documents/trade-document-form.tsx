@@ -27,7 +27,7 @@ import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { useDocumentFormExtras } from "@/modules/documents/use-document-form-extras";
 import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
 import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
-import { applyServerFieldErrors, fieldErrorId, fieldErrorProps, focusFirstInvalidField } from "@/lib/form-errors";
+import { applyServerFieldErrors, fieldErrorId, fieldErrorProps, focusFirstInvalidField, refuseSave } from "@/lib/form-errors";
 import { documentDiscountError, newLineTaxCodeId } from "@/components/documents/document-calculations";
 import type { ActionResult } from "@/lib/action-result";
 import { itemPriceInput } from "@/modules/currency/conversion";
@@ -249,12 +249,9 @@ export function TradeDocumentForm({
 
   async function save(values: any, intent: TradeDocumentSaveIntent) {
     setServerError("");
-    if (sectionSlots.busy) return setServerError(sectionSlots.busy);
+    if (sectionSlots.busy) return refuseSave(setError, setServerError, sectionSlots.busy);
     const missing = extras.missingRequired();
-    if (missing) {
-      setServerError(`"${missing}" is required.`);
-      return;
-    }
+    if (missing) return refuseSave(setError, setServerError, `"${missing}" is required.`);
     const discountError = documentDiscountError(values, minorUnit);
     if (discountError) {
       setError("documentDiscountValue", { message: discountError }, { shouldFocus: true });

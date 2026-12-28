@@ -148,7 +148,7 @@ const SectionCard = React.memo(function SectionCard({ section, isFirst, isLast, 
               {section.showOnPdf ? "Hide on PDF" : "Show on PDF"}
             </DropdownMenuItem>
             {withText ? null : (
-              <DropdownMenuItem onSelect={() => setWithText(true)}>
+              <DropdownMenuItem onSelect={() => { setWithText(true); onChange({ body: { type: "doc", content: [{ type: "paragraph" }] } }); }}>
                 <Text className="size-4" /> Add text
               </DropdownMenuItem>
             )}
@@ -226,7 +226,8 @@ export function ContentSectionCards({
 
   function placeImage(from: ImagePlace, sectionId: string, index: number) {
     const image = read().find((section) => section.id === from.sectionId)?.images?.find((entry) => entry.id === from.imageId);
-    if (!image) return;
+    // Two copies of a section have the same pictures.
+    if (!image || (from.sectionId !== sectionId && read().find((section) => section.id === sectionId)?.images?.some((entry) => entry.id === image.id))) return;
     const others = (images: SectionImage[] = []) => images.filter((entry) => entry.id !== image.id);
     change(read().map((section) => {
       if (section.id === sectionId) return { ...section, images: [...others(section.images?.slice(0, index)), image, ...others(section.images?.slice(index))] };

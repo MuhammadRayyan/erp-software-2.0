@@ -206,3 +206,29 @@ test("purchases: quote, order, supplier pro forma, bill, debit note and goods re
   prints("debit-note", noteId);
   check.purchaseQuote("revision of a purchase quote", id(purchaseQuotes.createPurchaseQuoteRevision(businessId, userId, quoteId)));
 });
+
+test("bold words alone are a changed line in the activity log; saving the same again is not", () => {
+  const save = (descriptionRich: unknown, invoiceId?: string) => {
+    const input = {
+      customerId, invoiceDate: today, dueDate: today, currencyCode: "AED", exchangeRateToBase: "1", exchangeRateDate: today, exchangeRateSource: "Base", amountsIncludeTax: false,
+      lines: [{ itemId: "", description: "Valve", descriptionRich, quantity: "1", unitPrice: "100", discountType: "none", discountValue: "", salesAccountId: SALES, taxCodeId: VAT, projectId: "" }],
+    } as never;
+    return invoiceId ? invoices.updateInvoice(businessId, userId, invoiceId, input, "post") : id(invoices.createInvoice(businessId, userId, input, "post"));
+  };
+  const invoiceId = save(undefined) as string;
+  const summary = () => sqlite.prepare("SELECT summary FROM activity_logs WHERE entity_id = ? ORDER BY rowid DESC LIMIT 1").pluck().get(invoiceId) as string;
+  const bold = { type: "doc", content: [p(text("Valve", { type: "bold" }))] };
+  save(bold, invoiceId);
+  assert.match(summary(), /1 line changed/);
+  save(bold, invoiceId);
+  assert.match(summary(), /no line changes/);
+});
+
+test("an e-invoice line without an item is named after the first line that says something, without its bullet", async () => {
+  const { draftLineFacts } = await import("../../src/modules/einvoicing/mapping/build-canonical");
+  const name = (description: string) => {
+    const facts = draftLineFacts(sqlite, [{ description, itemId: "", quantity: "1", unitPrice: "1", taxCodeId: VAT }] as never, true) as { item: { name: string } }[];
+    return facts[0].item.name;
+  };
+  for (const [description, expected] of [["• Supply valve\n• DN100", "Supply valve"], ["\u200B\nValve", "Valve"], ["\u0002\nValve", "Valve"], ["• \u200B\n– Valve", "Valve"], ["2. Floor tiles", "2. Floor tiles"]]) assert.equal(name(description), expected, JSON.stringify(description));
+});

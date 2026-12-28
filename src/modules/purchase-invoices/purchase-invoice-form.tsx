@@ -45,7 +45,7 @@ import type { DocumentFormExtras } from "@/modules/documents/document-extras-inp
 import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import { FieldError } from "@/components/ui/field-error";
-import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
+import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField, refuseSave } from "@/lib/form-errors";
 import { documentDiscountError, newLineTaxCodeId } from "@/components/documents/document-calculations";
 import { addDaysIso, isDateOnly } from "@/core/dates";
 
@@ -236,12 +236,9 @@ export function PurchaseInvoiceForm({
 
   async function save(values: PurchaseInvoiceInput, intent: PurchaseInvoiceIntent, afterSave: "view" | "new" = "view") {
     setServerError("");
-    if (sectionSlots.busy) return setServerError(sectionSlots.busy);
+    if (sectionSlots.busy) return refuseSave(setError, setServerError, sectionSlots.busy);
     const missing = extras.missingRequired();
-    if (missing) {
-      setServerError(`"${missing}" is required.`);
-      return;
-    }
+    if (missing) return refuseSave(setError, setServerError, `"${missing}" is required.`);
     const discountError = documentDiscountError(values, minorUnit);
     if (discountError) {
       setError("documentDiscountValue", { message: discountError }, { shouldFocus: true });

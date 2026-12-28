@@ -42,7 +42,7 @@ function linkableQuote(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], quote
  * sales price, and in another currency 0.00. What `initial` leaves out (terms
  * without an order or quote, whether prices include VAT) is the form's default.
  */
-export function deliveryNoteInvoiceInput(businessId: string, userId: string, deliveryId: string, defaultTaxCode: { rateBasisPoints: number }) {
+export function deliveryNoteInvoiceInput(businessId: string, userId: string, deliveryId: string, defaultTaxCode: { rateBasisPoints: number } | undefined) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const { number, partyId: customerId } = assertCanBeInvoiced(sqlite, SALES_FULFILMENT, deliveryId);
   const record = getDeliveryNote(businessId, userId, deliveryId)!;
@@ -62,7 +62,7 @@ export function deliveryNoteInvoiceInput(businessId: string, userId: string, del
 
   const itemPrice = sqlite.prepare("SELECT sales_price_minor FROM inventory_items WHERE id = ?").pluck();
   const priceOf = (line: DeliveryLine) => {
-    if (noteCurrency === currencyCode && line.unit_price_minor != null) return { minor: line.unit_price_minor, discounted: true, addVat: header?.amountsIncludeTax ? defaultTaxCode.rateBasisPoints : 0 };
+    if (noteCurrency === currencyCode && line.unit_price_minor != null) return { minor: line.unit_price_minor, discounted: true, addVat: header?.amountsIncludeTax ? defaultTaxCode?.rateBasisPoints ?? 0 : 0 };
     return { minor: currencyCode === base.code && line.item_id ? (itemPrice.get(line.item_id) as number | null) ?? 0 : 0, discounted: false };
   };
   const { notice, lines, ...discount } = invoiceLinesFromDelivery(sqlite, SALES_FULFILMENT, {

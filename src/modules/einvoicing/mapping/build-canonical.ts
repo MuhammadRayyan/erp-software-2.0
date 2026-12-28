@@ -140,7 +140,9 @@ export function linePricing(
 
 /** IBT-153: the item's name, else the first line of the description (at most 200 characters). */
 function itemName(line: Pick<LineRow, "description" | "item_name">) {
-  return truncateText(cleanText(line.item_name) ?? cleanText(lineTitle(line.description)) ?? "", 200);
+  // Cleaned line by line: one that holds only invisible characters is no name.
+  const lines = (line.description ?? "").split(/\r?\n/).map((part) => cleanText(lineTitle(part)));
+  return truncateText(cleanText(line.item_name) ?? lines.find(Boolean) ?? "", 200);
 }
 
 /**

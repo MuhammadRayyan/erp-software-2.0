@@ -438,7 +438,7 @@ const lineItems: BlockRenderer = (props, ctx) => {
   const foot = props.totalsInTable ? `<tfoot>${totalRows(props, ctx).map(totalRow).join("")}</tfoot>` : "";
   // Spare space in the line table: an empty row that takes it, so the grid runs down to the totals (renderLayoutDocument).
   const fill = props.fillRow === true ? `<tr class="l-fill">${cols.map(() => "<td></td>").join("")}</tr>` : "";
-  return `<table class="${tableClass(style.borders)}"><thead><tr>${headRow}</tr></thead><tbody>${body}${fill}</tbody>${foot}</table>`;
+  return `<table class="${tableClass(style.borders)} l-items"><thead><tr>${headRow}</tr></thead><tbody>${body}${fill}</tbody>${foot}</table>`;
 };
 
 /** Subtotal, discount, VAT and total rows ([label, value, isGrandTotal]). */
@@ -507,13 +507,17 @@ const sectionNumber = (value: number) => String(Math.round(value * 1000) / 1000)
 
 /**
  * A section's pictures in rows, each with its name. A row is as wide as on
- * the form, or narrower where the page leaves less room, and is never cut by
- * the end of a page.
+ * the form, or narrower where the page leaves less room (or is too low for
+ * its pictures and their names), and is never cut by the end of a page.
  */
+const NAME_ROOM_MM = 14;
 function sectionImageRows(section: TextSection, ctx: LayoutContext): string[] {
   const { imagesPath } = ctx.data;
   if (!section.images?.length || !imagesPath) return [];
-  return imageRows(section.images).map(({ images, width: rowWidth }) => {
+  const room = contentHeightMm(ctx.settings) - NAME_ROOM_MM;
+  return imageRows(section.images).map(({ images, width: ownWidth }) => {
+    const tallest = Math.max(...images.map(({ image, width, fill }) => (width * fill * image.height) / image.width));
+    const rowWidth = ownWidth * Math.min(1, room / tallest);
     const pictures = images.map(({ image, width, fill }) => {
       const name = image.name ? `<div class="l-image-name" dir="auto">${escapeHtml(image.name)}</div>` : "";
       // A small picture is not blown up beyond its own pixels.
@@ -539,7 +543,7 @@ function framedTextHtml(section: TextSection, headingStyle: unknown, style: Tabl
       ? row(`<th style="background:${style.head};color:${style.headText};text-align:left">${escapeHtml(section.title)}</th>`, " l-merged-title")
       : row(`<td class="l-heading"${headingStyle === "underline" ? ` style="border-bottom:1.5px solid ${style.head}"` : ""}>${escapeHtml(section.title)}</td>`, " l-merged-title");
   // A text without tables can be numbered; a table in it has numbers of its own.
-  const number = section.numberRows && parts.length === 1 && Array.isArray(parts[0]) ? '<td style="width:28px;text-align:center;vertical-align:top">1</td>' : "";
+  const number = section.numberRows && parts.length === 1 && Array.isArray(parts[0]) ? '<td style="width:28px;text-align:center">1</td>' : "";
   const body = parts.map((part) => (Array.isArray(part) ? row(`${number}<td><div class="l-rich">${richBlocks(part)}</div></td>`, " l-merged-text") : richTableHtml(part, style)));
   // Each row of pictures is one of the table: the end of a page then falls between two of them.
   body.push(...images.map((entry) => row(`<td>${imagesHtml([entry])}</td>`, " l-merged-text")));
@@ -822,7 +826,7 @@ export const IMAGES_CSS = `.l-images{padding-top:2px}.l-image-row{display:flex;g
 .l-bar:has(+.l-images),.l-heading:has(+.l-images){break-after:avoid}
 `;
 
-/** Where a table row's values sit beside a taller cell: template setting rowAlign (unset = the middle). */
+/** Where a line item's values sit beside a longer description: template setting rowAlign (unset = the middle). */
 const rowAlignOf = (settings: TemplateSettings) => ROW_ALIGNS.find((value) => value === settings.rowAlign) ?? ROW_ALIGN_DEFAULT;
 
 /** Shared stylesheet of the blocks (editor canvas, paper view and PDF). */
@@ -856,7 +860,8 @@ ${NO_SPACE_AFTER_LAST_CSS}.l-title{font-weight:700;letter-spacing:.02em}
 .l-box{border:1px solid #9ca3af}.l-box .l-bar{margin:0}.l-pad{padding:6px 8px}
 .l-table{width:100%;border-collapse:collapse}
 .l-table th{padding:5px 6px;font-weight:700;font-size:.92em}
-.l-table td{padding:${rowPadding}px 6px;vertical-align:${rowAlignOf(settings)}}
+.l-table td{padding:${rowPadding}px 6px;vertical-align:top}
+.l-items>tbody>tr>td{vertical-align:${rowAlignOf(settings)}}
 .l-grid th,.l-grid td{border:1px solid #9ca3af}
 .l-rows td{border-bottom:1px solid #d1d5db}
 .l-zebra td{background:#f9fafb}
@@ -910,6 +915,12 @@ function frameImage(value: unknown): FrameImage | null {
 }
 
 const margin = (value: unknown, max: number) => (typeof value === "number" && Number.isFinite(value) ? Math.min(Math.max(value, 0), max) : 40);
+
+/** What a page has left for the document between its margins, header and footer. */
+function contentHeightMm(settings: TemplateSettings) {
+  const { top, bottom, headerSpace, footerSpace, pageNumbers } = pageFrame(settings);
+  return ((A4_HEIGHT_PT - top - bottom - headerSpace - footerSpace - (pageNumbers ? PAGE_NUMBER_STRIP_PT : 0)) * 25.4) / 72;
+}
 
 /** What the page draws around the blocks, worked out once from the settings. */
 export function pageFrame(settings: TemplateSettings) {

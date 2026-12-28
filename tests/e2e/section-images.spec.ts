@@ -52,6 +52,8 @@ async function drag(page: Page, from: Locator, to: Locator, across = 0.5) {
   await page.mouse.down();
   await page.mouse.move(start.x + start.width / 2 + 10, start.y + start.height / 2 + 10, { steps: 3 });
   await page.mouse.move(end.x + end.width * across, end.y + end.height / 2, { steps: 12 });
+  // A hand is never still: the last places are the ones that count.
+  for (const by of [1, 0, 1, 0]) await page.mouse.move(end.x + end.width * across, end.y + end.height / 2 + by);
   await page.mouse.up();
   // Playwright's Safari doesn't tell the page of the first press after a drag, on any page.
   await page.locator("h1").first().click();
@@ -103,6 +105,22 @@ test("pictures are added, named, sized one by one, moved and printed", async ({ 
   expect(await rows(works)).toEqual([1, 2]);
   await all.getByRole("radio", { name: "Small" }).click();
   expect(await rows(works)).toEqual([3]);
+  // By keyboard too: the picture changes rows and the size control keeps the focus.
+  const last = works.getByRole("radiogroup", { name: "Size of Facade" });
+  await last.getByRole("radio", { name: "Small" }).focus();
+  for (const [value, expected] of [["Medium", [2, 1]], ["Large", [2, 1]]] as const) {
+    await page.keyboard.press("ArrowRight");
+    await expect(last.getByRole("radio", { name: value })).toBeFocused();
+    expect(await rows(works)).toEqual(expected);
+  }
+  await last.getByRole("radio", { name: "Small" }).click();
+  const middle = works.getByRole("radiogroup", { name: "Size of Brass handle" });
+  await middle.getByRole("radio", { name: "Small" }).focus();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await expect(middle.getByRole("radio", { name: "Large" })).toBeFocused();
+  expect(await rows(works)).toEqual([1, 1, 1]);
+  await middle.getByRole("radio", { name: "Small" }).click();
   await size("Reception counter", "Large");
 
   // A document isn't saved without the pictures still on their way; what is done to the section meanwhile stays.
@@ -113,6 +131,8 @@ test("pictures are added, named, sized one by one, moved and printed", async ({ 
   await choose(page, works.getByRole("button", { name: "Add images" }), [await picture(page, "Late one.jpg", 400, 300, "#4d7c0f"), await picture(page, "Late two.jpg", 400, 300, "#4d7c0f")]);
   await page.getByRole("button", { name: "Save draft" }).click();
   await expect(page.getByText("Images are still being added. Save again when they are in.")).toBeVisible();
+  // Refused is not saved: what was typed can still be brought back.
+  await expect.poll(() => page.evaluate(() => Object.values(sessionStorage).some((value) => value.includes("Reception counter, see the drawing below")))).toBe(true);
   await expect(page).toHaveURL(/\/quotes\/new/);
   await pick(page, "Past works section options", "Move above line items");
   await works.getByRole("textbox", { name: "Name of image 2" }).fill("Handle in brass");
@@ -128,6 +148,13 @@ test("pictures are added, named, sized one by one, moved and printed", async ({ 
   await drag(page, img("Facade"), img("Reception counter"), 0.1);
   await expect.poll(() => names(page)).toEqual(["Facade", "Reception counter", "Brass handle"]);
   await drag(page, img("Facade"), img("Reception counter"), 0.9);
+  await expect.poll(() => names(page)).toEqual(["Reception counter", "Facade", "Brass handle"]);
+  // In the gap, where the line stands.
+  const [left, right] = [(await img("Facade").boundingBox())!, (await img("Brass handle").boundingBox())!];
+  await drag(page, img("Reception counter"), img("Facade"), (right.x - left.x - 4) / left.width);
+  await expect.poll(() => names(page)).toEqual(["Facade", "Reception counter", "Brass handle"]);
+  await expect(works.locator("figure > .bg-primary")).toHaveCount(0);
+  await drag(page, img("Reception counter"), img("Facade"), 0.1);
   await expect.poll(() => names(page)).toEqual(["Reception counter", "Facade", "Brass handle"]);
   await pick(page, "Options for Facade", "Move on");
   await expect.poll(() => names(page)).toEqual(["Reception counter", "Brass handle", "Facade"]);

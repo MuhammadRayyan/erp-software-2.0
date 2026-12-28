@@ -19,7 +19,7 @@ import { createSupplierAction, updateSupplierAction } from "./actions";
 import { PartyAddressFields, PartyEInvoicingFields, PartyTaxFields, hasEInvoicingError } from "@/modules/shared/party-identity-fields";
 import { supplierInputSchema, type SupplierInput } from "./supplier-input";
 import { FieldError } from "@/components/ui/field-error";
-import { fieldErrorProps, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
+import { fieldErrorProps, applyServerFieldErrors, focusFirstInvalidField, refuseSave } from "@/lib/form-errors";
 
 export function SupplierForm({ businessId, supplierId, initial, customFields = [], customFieldValues, onCreated, onCancel }: {
   businessId: string;
@@ -54,10 +54,7 @@ export function SupplierForm({ businessId, supplierId, initial, customFields = [
   async function submit(values: SupplierInput) {
     setServerError("");
     const missingCustomField = firstMissingRequiredCustomField(customFields, customValues);
-    if (missingCustomField) {
-      setServerError(`"${missingCustomField}" is required.`);
-      return;
-    }
+    if (missingCustomField) return refuseSave(setError, setServerError, `"${missingCustomField}" is required.`);
     const result = supplierId
       ? await updateSupplierAction(businessId, supplierId, values, customValues)
       : await createSupplierAction(businessId, values, customValues, { stay: Boolean(onCreated) });

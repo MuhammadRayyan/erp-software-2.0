@@ -26,6 +26,22 @@ const percent = (mm: number) => `${(mm / IMAGE_PAGE_MM) * 100}%`;
 export type ImagePlace = { sectionId: string; imageId: string };
 const DRAGGED_IMAGE = "application/x-section-image";
 const holdsImage = (event: React.DragEvent) => event.dataTransfer.types.includes(DRAGGED_IMAGE);
+/** Between which pictures the pointer is: beside the nearest one, on the side it is on. */
+function spotOf(event: React.DragEvent) {
+  let nearest = { index: 0, after: false, away: Number.POSITIVE_INFINITY };
+  event.currentTarget.querySelectorAll("figure").forEach((figure, index) => {
+    const { left, right, top, bottom } = figure.getBoundingClientRect();
+    const away = Math.hypot(Math.max(left - event.clientX, 0, event.clientX - right), Math.max(top - event.clientY, 0, event.clientY - bottom));
+    if (away < nearest.away) nearest = { index, after: event.clientX > (left + right) / 2, away };
+  });
+  return nearest;
+}
+/** Whether a drag has left the element, and not only gone on to something in it. Safari doesn't say where it goes. */
+function hasLeft(event: React.DragEvent) {
+  if (event.relatedTarget) return !event.currentTarget.contains(event.relatedTarget as Node);
+  const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect();
+  return event.clientX <= left || event.clientX >= right || event.clientY <= top || event.clientY >= bottom;
+}
 const imageOf = (event: React.DragEvent) => JSON.parse(event.dataTransfer.getData(DRAGGED_IMAGE)) as ImagePlace;
 
 const imageFiles = (transfer: DataTransfer | null) => Array.from(transfer?.files ?? []).filter((file) => file.type.startsWith("image/") || /\.(jpe?g|png|webp|hei[cf])$/i.test(file.name));
@@ -72,89 +88,92 @@ export function SectionImages({ sectionId, images, waiting, only, className, cho
     <>
       <ImageChooser chooser={chooser} label="Choose images" onFiles={onFiles} />
       {images.length || waiting || only ? (
-        <div className={cn("space-y-3", className)} data-section-images onDragLeave={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setSpot(null);
-        }}>
+        <div
+          className={cn("space-y-3", className)}
+          data-section-images
+          onDragOver={(event) => {
+            if (!holdsImage(event) || !images.length) return;
+            event.preventDefault();
+            const { index, after } = spotOf(event);
+            if (spot?.index !== index || spot.after !== after) setSpot({ index, after });
+          }}
+          onDragLeave={(event) => {
+            if (hasLeft(event)) setSpot(null);
+          }}
+          onDrop={(event) => {
+            if (!holdsImage(event)) return;
+            event.preventDefault();
+            const { index, after } = spotOf(event);
+            onPlace(imageOf(event), index + Number(after));
+            setSpot(null);
+          }}
+        >
           {images.length > 1 ? (
             <div className="flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
               All images
               <SegmentedControl ariaLabel="Size of all images" options={SIZES} value={sizes.size === 1 ? images[0].size : null} onValueChange={(size) => onImages((now) => now.map((image) => ({ ...image, size })))} />
             </div>
           ) : null}
-          <div className="max-w-md space-y-4">
-            {imageRows(images).map((row) => (
-              <div key={row.images[0].image.id} className="flex items-start" style={{ gap: percent(IMAGE_GAP_MM), width: percent(row.width) }}>
-                {row.images.map(({ image, index, width, fill }) => {
-                  const label = image.name || `image ${index + 1}`;
-                  return (
-                    <figure
-                      key={image.id}
-                      data-image={image.id}
-                      className="relative min-w-0 space-y-1.5 data-dragged:opacity-50"
-                      style={{ flex: `${width} 1 0` }}
-                      onDragOver={(event) => {
-                        if (!holdsImage(event)) return;
-                        event.preventDefault();
-                        const box = event.currentTarget.getBoundingClientRect();
-                        const after = event.clientX > box.left + box.width / 2;
-                        if (spot?.index !== index || spot.after !== after) setSpot({ index, after });
+          {/* One box and not one for each row, with the breaks named after what follows them: a picture that changes rows keeps the keyboard. */}
+          <div className="flex max-w-md flex-wrap items-start" style={{ columnGap: percent(IMAGE_GAP_MM) }}>
+            {imageRows(images).flatMap((row, rowIndex) => [
+              rowIndex ? <div key={`row-${row.images[0].image.id}`} className="h-4 w-full" /> : null,
+              ...row.images.map(({ image, index, width, fill }) => {
+                const label = image.name || `image ${index + 1}`;
+                return (
+                  <figure
+                    key={image.id}
+                    data-image={image.id}
+                    className="relative min-w-0 space-y-1.5 data-dragged:opacity-50"
+                    style={{ width: `calc(${percent(width)} - 0.1px)` }}
+                  >
+                    {spot?.index === index ? <div aria-hidden="true" className={cn("pointer-events-none absolute inset-y-0 z-10 w-0.5 rounded-full bg-primary", spot.after ? "-right-1.5" : "-left-1.5")} /> : null}
+                    <div
+                      draggable
+                      className="cursor-grab"
+                      style={{ width: `min(${fill * 100}%, ${image.width}px)` }}
+                      onDragStart={(event) => {
+                        event.dataTransfer.effectAllowed = "move";
+                        event.dataTransfer.setData(DRAGGED_IMAGE, JSON.stringify({ sectionId, imageId: image.id } satisfies ImagePlace));
+                        // Faded once the browser has its picture of what is dragged. On the element and not in state: dropped in another section it is drawn anew there, and hears nothing of the end.
+                        const figure = event.currentTarget.closest("figure");
+                        fading.current = requestAnimationFrame(() => figure?.setAttribute("data-dragged", ""));
                       }}
-                      onDrop={(event) => {
-                        if (!holdsImage(event)) return;
-                        event.preventDefault();
-                        const box = event.currentTarget.getBoundingClientRect();
-                        onPlace(imageOf(event), event.clientX > box.left + box.width / 2 ? index + 1 : index);
+                      onDragEnd={(event) => {
+                        cancelAnimationFrame(fading.current);
+                        event.currentTarget.closest("figure")?.removeAttribute("data-dragged");
                         setSpot(null);
                       }}
                     >
-                      {spot?.index === index ? <div aria-hidden="true" className={cn("pointer-events-none absolute inset-y-0 z-10 w-0.5 rounded-full bg-primary", spot.after ? "-right-1.5" : "-left-1.5")} /> : null}
-                      <div
-                        draggable
-                        className="cursor-grab"
-                        style={{ width: `min(${fill * 100}%, ${image.width}px)` }}
-                        onDragStart={(event) => {
-                          event.dataTransfer.effectAllowed = "move";
-                          event.dataTransfer.setData(DRAGGED_IMAGE, JSON.stringify({ sectionId, imageId: image.id } satisfies ImagePlace));
-                          // Faded once the browser has its picture of what is dragged. On the element and not in state: one that is drawn anew where it is dropped hears nothing of the end.
-                          const figure = event.currentTarget.closest("figure");
-                          fading.current = requestAnimationFrame(() => figure?.setAttribute("data-dragged", ""));
-                        }}
-                        onDragEnd={(event) => {
-                          cancelAnimationFrame(fading.current);
-                          event.currentTarget.closest("figure")?.removeAttribute("data-dragged");
-                          setSpot(null);
-                        }}
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element -- a stored file behind the login, already the size it is shown at */}
-                        <img src={documentImagesPath(businessId) + image.id} alt={label} width={image.width} height={image.height} loading="lazy" draggable={false} className="h-auto w-full rounded border border-border bg-white" />
+                      {/* eslint-disable-next-line @next/next/no-img-element -- a stored file behind the login, already the size it is shown at */}
+                      <img src={documentImagesPath(businessId) + image.id} alt={label} width={image.width} height={image.height} loading="lazy" draggable={false} className="h-auto w-full rounded border border-border bg-white" />
+                    </div>
+                    <figcaption className="space-y-1.5">
+                      <Input aria-label={`Name of image ${index + 1}`} dir="auto" value={image.name} maxLength={IMAGE_LIMITS.name} onChange={(event) => change(image.id, { name: event.target.value })} className="h-7 px-2 text-xs" />
+                      <div className="flex flex-wrap items-center justify-between gap-1">
+                        <SegmentedControl ariaLabel={`Size of ${label}`} options={SHORT_SIZES} value={image.size} onValueChange={(size) => change(image.id, { size })} className="shrink-0 gap-0 p-0.5" itemClassName="min-w-5 px-1 py-0.5 sm:min-w-6 sm:px-1.5" />
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <button type="button" aria-label={`Options for ${label}`} className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-surface-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                              <MoreHorizontal className="size-4" />
+                            </button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-52">
+                            <DropdownMenuItem disabled={index === 0} onSelect={() => onPlace({ sectionId, imageId: image.id }, index - 1)}><ArrowLeft className="size-4" /> Move back</DropdownMenuItem>
+                            <DropdownMenuItem disabled={index === images.length - 1} onSelect={() => onPlace({ sectionId, imageId: image.id }, index + 2)}><ArrowRight className="size-4" /> Move on</DropdownMenuItem>
+                            <DropdownMenuItem disabled={index === 0} onSelect={() => change(image.id, { newRow: image.newRow ? undefined : true })}>
+                              {image.newRow ? <><CornerRightUp className="size-4" /> Beside the one before</> : <><CornerDownLeft className="size-4" /> Start a new row</>}
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem onSelect={() => onImages((now) => now.filter((entry) => entry.id !== image.id))} className="text-danger focus:text-danger"><Trash2 className="size-4" /> Remove</DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
                       </div>
-                      <figcaption className="space-y-1.5">
-                        <Input aria-label={`Name of image ${index + 1}`} dir="auto" value={image.name} maxLength={IMAGE_LIMITS.name} onChange={(event) => change(image.id, { name: event.target.value })} className="h-7 px-2 text-xs" />
-                        <div className="flex flex-wrap items-center justify-between gap-1">
-                          <SegmentedControl ariaLabel={`Size of ${label}`} options={SHORT_SIZES} value={image.size} onValueChange={(size) => change(image.id, { size })} className="shrink-0 gap-0 p-0.5" itemClassName="min-w-5 px-1 py-0.5 sm:min-w-6 sm:px-1.5" />
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <button type="button" aria-label={`Options for ${label}`} className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-surface-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                                <MoreHorizontal className="size-4" />
-                              </button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-52">
-                              <DropdownMenuItem disabled={index === 0} onSelect={() => onPlace({ sectionId, imageId: image.id }, index - 1)}><ArrowLeft className="size-4" /> Move back</DropdownMenuItem>
-                              <DropdownMenuItem disabled={index === images.length - 1} onSelect={() => onPlace({ sectionId, imageId: image.id }, index + 2)}><ArrowRight className="size-4" /> Move on</DropdownMenuItem>
-                              <DropdownMenuItem disabled={index === 0} onSelect={() => change(image.id, { newRow: image.newRow ? undefined : true })}>
-                                {image.newRow ? <><CornerRightUp className="size-4" /> Beside the one before</> : <><CornerDownLeft className="size-4" /> Start a new row</>}
-                              </DropdownMenuItem>
-                              <DropdownMenuSeparator />
-                              <DropdownMenuItem onSelect={() => onImages((now) => now.filter((entry) => entry.id !== image.id))} className="text-danger focus:text-danger"><Trash2 className="size-4" /> Remove</DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        </div>
-                      </figcaption>
-                    </figure>
-                  );
-                })}
-              </div>
-            ))}
+                    </figcaption>
+                  </figure>
+                );
+              }),
+            ])}
           </div>
           <button
             type="button"
@@ -188,14 +207,14 @@ export function useImageDrop(onFiles: (files: File[]) => void, onImage: (from: I
         setOver(holdsFiles(event));
       },
       onDragLeave: (event: React.DragEvent) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(false);
+        if (hasLeft(event)) setOver(false);
       },
       // Before the text editor, which would swallow it.
       onDropCapture: (event: React.DragEvent) => {
         setOver(false);
         const image = holdsImage(event);
-        // On another picture it takes its place beside that one (SectionImages).
-        if (!(image ? !(event.target as Element).closest("figure") : holdsFiles(event))) return;
+        // Among the pictures it goes where the line is (SectionImages).
+        if (!(image ? !(event.target as Element).closest("[data-section-images]") : holdsFiles(event))) return;
         event.preventDefault();
         event.stopPropagation();
         if (image) return onImage(imageOf(event));

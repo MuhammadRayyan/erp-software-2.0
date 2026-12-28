@@ -599,6 +599,7 @@ export function savePurchaseInvoice(
         baseTotalMinor: currentHeader.baseTotalMinor,
         lines: previousLines.map((line) => ({
           description: line.description,
+          descriptionRich: line.descriptionRich,
           quantityMicros: line.quantityMicros,
           unitPriceMinor: line.unitPriceMinor,
           accountId: line.expenseAccountId,
@@ -867,6 +868,7 @@ export function savePurchaseInvoice(
       baseTotalMinor: base.baseTotalMinor,
       lines: lines.map((line) => ({
         description: line.description,
+        descriptionRich: storedFormattedDescription(line),
         quantityMicros: line.quantityMicros,
         unitPriceMinor: line.unitPriceMinor,
         accountId: line.expenseAccountId,

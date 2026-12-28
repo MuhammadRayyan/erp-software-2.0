@@ -80,7 +80,8 @@ export default async function NewInvoicePage({
   const currencySettings = getCurrencySettings(businessId, user.id);
 
   const formDefaults = getFormDefaults(businessId, user.id, "sales-invoice");
-  const defaultTaxCode =
+  // None when every sales tax code is inactive: the page then says that the setup needs attention.
+  const defaultTaxCode: (typeof taxCodes)[number] | undefined =
     (formDefaults.defaultTaxCodeId ? taxCodes.find((t) => t.id === formDefaults.defaultTaxCodeId) : undefined) ??
     taxCodes.find((taxCode) => taxCode.vatCategory === "standard" && taxCode.rateBasisPoints === 500) ??
     taxCodes[0];
@@ -143,7 +144,7 @@ export default async function NewInvoicePage({
         }
       })()
     : null;
-  const blankLine = { itemId: "", description: "", quantity: "1", unitPrice: "0.00", discountType: "none" as const, discountValue: "0", salesAccountId: defaultSalesAccount, taxCodeId: defaultTaxCode.id, projectId: "" };
+  const blankLine = { itemId: "", description: "", quantity: "1", unitPrice: "0.00", discountType: "none" as const, discountValue: "0", salesAccountId: defaultSalesAccount, taxCodeId: defaultTaxCode?.id ?? "", projectId: "" };
   const sourceLines = sourceOrder?.lines ?? sourceQuote?.lines ?? [];
   // Once nothing is left on the order, the invoice starts with an empty line for work above it, not the whole order again.
   const lines = orderPart
@@ -151,7 +152,7 @@ export default async function NewInvoicePage({
     : orderInvoiceable
     ? [blankLine]
     : sourceLines.length
-    ? invoiceLinesFromOrder(sourceLines, documentCurrency, documentMinorUnit, { field: "salesAccountId", id: defaultSalesAccount }, defaultTaxCode.id)
+    ? invoiceLinesFromOrder(sourceLines, documentCurrency, documentMinorUnit, { field: "salesAccountId", id: defaultSalesAccount }, defaultTaxCode?.id ?? "")
     : [blankLine];
 
   const ready = customers.length && salesAccounts.length && taxCodes.length;
@@ -247,7 +248,7 @@ export default async function NewInvoicePage({
               ? {
                   ...fromDelivery.initial,
                   lines: fromDelivery.lines.length
-                    ? withLineAccount(fromDelivery.lines, "salesAccountId", defaultSalesAccount).map((line) => ({ ...line, taxCodeId: line.taxCodeId || defaultTaxCode.id }))
+                    ? withLineAccount(fromDelivery.lines, "salesAccountId", defaultSalesAccount).map((line) => ({ ...line, taxCodeId: line.taxCodeId || (defaultTaxCode?.id ?? "") }))
                     : [blankLine],
                 }
               : {}),
