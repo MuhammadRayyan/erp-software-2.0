@@ -86,6 +86,21 @@ function laterDateSql(a: string, b: string) {
   return `CASE WHEN ${a} > ${b} THEN ${a} ELSE ${b} END`;
 }
 
+/**
+ * SQL amount: what an allocation of a foreign note used of its credit, as the
+ * ledger had it at @asOf. The exchange difference of a note that stepped in for
+ * a payment is booked later than the allocation counts when that date was in a
+ * closed period (note-credit.ts), so what was booked after @asOf is left out.
+ */
+function noteSettledAtSql(note: string, allocation: string, settled: string, fxType: "sales_credit_note_allocation" | "debit_note_allocation") {
+  const [amount, party] = fxType === "debit_note_allocation" ? ["fl.credit_minor - fl.debit_minor", "supplier_id"] : ["fl.debit_minor - fl.credit_minor", "customer_id"];
+  return `${settled} - CASE WHEN ${note}.exchange_rate_source = 'Base' THEN 0 ELSE COALESCE((
+    SELECT SUM(${amount}) FROM journal_entries fe INNER JOIN journal_lines fl ON fl.journal_entry_id = fe.id AND fl.${party} IS NOT NULL
+    WHERE fe.date > @asOf AND ((fe.source_type = '${fxType}' AND fe.source_id = ${allocation}.id)
+      OR (fe.source_type IN ('${fxType}_superseded', '${fxType}_amendment') AND fe.source_id > ${allocation}.id || ':' AND fe.source_id < ${allocation}.id || ';'))
+  ), 0) END`;
+}
+
 function ageOf(asOf: string, dueDate: string) {
   return Math.max(0, Math.floor((Date.parse(`${asOf}T00:00:00Z`) - Date.parse(`${dueDate}T00:00:00Z`)) / 86_400_000));
 }
@@ -195,7 +210,7 @@ export function getReceivablesAging(
       SELECT scna.credit_note_id, scna.sales_invoice_id,
         COALESCE(scna.foreign_amount_allocated, scna.amount_minor) AS foreign_minor,
         COALESCE(scna.base_carrying_amount_released, scna.amount_minor) AS released_minor,
-        COALESCE(scna.settlement_base_amount, scna.base_carrying_amount_released, scna.amount_minor) AS settlement_minor
+        ${noteSettledAtSql("cn", "scna", "COALESCE(scna.settlement_base_amount, scna.base_carrying_amount_released, scna.amount_minor)", "sales_credit_note_allocation")} AS settlement_minor
       FROM sales_credit_note_allocations scna
       INNER JOIN sales_credit_notes cn ON cn.id = scna.credit_note_id
       INNER JOIN sales_invoices i ON i.id = scna.sales_invoice_id
@@ -272,7 +287,7 @@ export function getPayablesAging(
     debit_alloc AS (
       SELECT dna.debit_note_id, dna.purchase_invoice_id, dna.amount_minor AS foreign_minor,
         dna.base_carrying_amount_released AS released_minor,
-        COALESCE(dna.settlement_base_amount, dna.base_carrying_amount_released) AS settlement_minor
+        ${noteSettledAtSql("dn", "dna", "COALESCE(dna.settlement_base_amount, dna.base_carrying_amount_released)", "debit_note_allocation")} AS settlement_minor
       FROM debit_note_allocations dna
       INNER JOIN debit_notes dn ON dn.id = dna.debit_note_id
       INNER JOIN purchase_invoices pi ON pi.id = dna.purchase_invoice_id

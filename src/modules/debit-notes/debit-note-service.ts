@@ -18,7 +18,9 @@ import { calculateLines, calculationVersionForNote, totalsForLines, documentDisc
 import { resolveRateSnapshot, storedRateSnapshot } from "@/modules/currency/validation";
 import { convertDocumentLinesToBase, convertToBase, proportionalCarryingRelease } from "@/modules/currency/conversion";
 import { assertNoteNotNeeded, debitNoteStockBlock, PURCHASE_NOTES } from "@/modules/documents/engine/invoice-notes";
-import { undoSourceNoteFx } from "@/modules/settlement/note-credit";
+import { supplierPaymentConfig } from "@/modules/supplier-payments/supplier-payment-service";
+import { assertNotAfterVoidedRefund } from "@/modules/settlement/credit-sources";
+import { coverWithSourceNotes, undoSourceNoteFx } from "@/modules/settlement/note-credit";
 import { noteCreditInUse } from "@/modules/settlement/party-credit-service";
 import {
   replaceTaxEntries,
@@ -334,6 +336,7 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
         throw new Error("This debit note's credit has been applied to another purchase invoice or refunded. Void the refund or remove that application before editing it.");
       }
       
+      if (current.documentStatus === "posted") assertNotAfterVoidedRefund(context.sqlite, "supplier", "note", noteId, data.date);
       number = current.debitNoteNumber;
       shouldPost = current.documentStatus === "posted" || intent === "post";
       replace = current.documentStatus === "posted";
@@ -422,6 +425,8 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
       }
       context.sqlite.prepare("UPDATE debit_notes SET document_status = 'posted', posted_at = COALESCE(posted_at, ?) WHERE id = ?").run(now, id);
       if (replace) assertNoteNotNeeded(context.sqlite, PURCHASE_NOTES, data.purchaseInvoiceId);
+      // Made smaller, it leaves the bill open for what another of its notes has left.
+      if (replace && data.purchaseInvoiceId) coverWithSourceNotes(businessId, userId, context.sqlite, supplierPaymentConfig, [data.purchaseInvoiceId]);
       // A bill debited in full no longer counts towards its purchase order.
       syncPurchaseOrderOfBill(context.sqlite, data.purchaseInvoiceId);
       if (replace) assertBillStillHoldsNumber(context.sqlite, data.purchaseInvoiceId);
@@ -540,6 +545,7 @@ export function voidDebitNote(businessId: string, userId: string, noteId: string
     reverseTaxEntries(context.sqlite, { originalSourceType: "debit_note", sourceId: noteId, reversalSourceType: "debit_note_void", taxDate: getBusinessTodayIso() }); 
     context.sqlite.prepare("UPDATE debit_notes SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?").run(now, now, noteId);
     assertNoteNotNeeded(context.sqlite, PURCHASE_NOTES, note.purchaseInvoiceId);
+    if (note.purchaseInvoiceId) coverWithSourceNotes(businessId, userId, context.sqlite, supplierPaymentConfig, [note.purchaseInvoiceId]);
     syncPurchaseOrderOfBill(context.sqlite, note.purchaseInvoiceId);
     assertBillStillHoldsNumber(context.sqlite, note.purchaseInvoiceId);
 

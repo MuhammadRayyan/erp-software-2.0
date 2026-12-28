@@ -7,7 +7,7 @@ import { syncSalesOrderInvoicing } from "@/modules/sales-orders/order-invoicing"
 import { releaseSalesQuoteIfUnused } from "@/modules/documents/engine/order-invoicing";
 import { assertDeliveriesKeepParty, assertDeliveriesOfOrder, deliveryEditLock, deliveryVoidBlock, holdDeliveryLines, listInvoiceDeliveries, logDeliveries, moveDeliveriesToOrder, putOnInvoice, releaseDeliveries, returnDeliveries, suppliedOnInvoice, type Delivery } from "@/modules/documents/engine/invoice-deliveries";
 import { SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
-import { assertNotesStillFit, listInvoiceNotes, notesCancelling, noteVoidBlock, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
+import { assertNoteNotNeeded, assertNotesStillFit, listInvoiceNotes, notesCancelling, noteVoidBlock, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessAccess } from "@/core/permissions/permissions";
 import { randomUUID } from "node:crypto";
@@ -53,6 +53,7 @@ import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
 import { correctedCopyRate, resolveRateSnapshot } from "@/modules/currency/validation";
 import { calculateLines, calculationVersionFor, totalsForLines, type StoredLine, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections } from "@/modules/accounting/services/document-line-calculator";
 import { getCustomerUnallocatedCredit, receiptConfig } from "@/modules/receipts/receipt-service";
+import { coverWithSourceNotes } from "@/modules/settlement/note-credit";
 import { applySettlementCredit } from "@/modules/settlement/settlement-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { assertSourceMutable } from "@/modules/documents/source-mutability";
@@ -1345,6 +1346,11 @@ export function updateInvoice(
         `)
         .run(now, invoiceId);
       recordEInvoiceAtPosting(context.sqlite, { businessId, userId, sourceType: "sales_invoice", sourceId: invoiceId, reason: isPostedAmendment ? "amended" : "posted" });
+      if (isPostedAmendment) {
+        assertNoteNotNeeded(context.sqlite, SALES_NOTES, invoiceId);
+        // A higher total is covered by what its own credit notes have left.
+        coverWithSourceNotes(businessId, userId, context.sqlite, receiptConfig, [invoiceId]);
+      }
     }
     // Both the order it is on now and the one it left follow the change (once posted, the invoice counts).
     syncSalesOrderInvoicing(context.sqlite, effectiveSalesOrderId);

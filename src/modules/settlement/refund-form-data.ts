@@ -10,7 +10,8 @@ import { getSettlementFormOptions, keeping } from "./settlement-form-data";
 /**
  * Everything a refund form chooses from: bank accounts and rates as the receipt
  * form has them, the parties, and what each of them has left on every receipt,
- * payment and note. `record` when one is edited: its own lines count as left
+ * payment and note. Whoever is inactive is listed while they have credit left:
+ * paying it back is often the last thing done. `record` when one is edited: its own lines count as left
  * again, since saving replaces them.
  */
 export function getRefundFormData(businessId: string, userId: string, side: PartySide, baseCurrency: string, record?: RefundRecord) {
@@ -23,11 +24,14 @@ export function getRefundFormData(businessId: string, userId: string, side: Part
   // The credits of the edited refund that it used up, or that have gone since it was drafted.
   const rest = [...own.values()].filter((line) => !listed.has(line.sourceId)).flatMap((line) => getCreditState(sqlite, side, line.kind, line.sourceId) ?? []);
   const parties = side === "customer" ? listCustomers(businessId, userId) : listActiveSuppliers(businessId, userId);
+  const known = new Set(parties.map((party) => party.id));
+  const inactive = sqlite.prepare(`SELECT id, name FROM ${side === "customer" ? "customers" : "suppliers"} WHERE id IN (SELECT value FROM json_each(?)) ORDER BY name`)
+    .all(JSON.stringify([...new Set(open.map((credit) => credit.partyId))].filter((id) => !known.has(id)))) as { id: string; name: string }[];
   return {
     ...options,
     minorUnitOf,
     editing: refund && { id: refund.id, posted: refund.document_status === "posted", version: refundVersion(sqlite, side, refund.id) },
-    parties: keeping(parties.map(({ id, name }) => ({ id, name })), refund && { id: refund.party_id, name: refund.party_name }),
+    parties: keeping([...parties, ...inactive].map(({ id, name }) => ({ id, name })), refund && { id: refund.party_id, name: refund.party_name }),
     credits: [...rest, ...open].map((credit) => ({
       kind: credit.kind,
       sourceId: credit.sourceId,

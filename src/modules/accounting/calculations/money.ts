@@ -35,14 +35,39 @@ export function roundMinorRatio(numerator: bigint, denominator: bigint): number 
   return toSafeNumber(negative ? -rounded : rounded, "Amount");
 }
 
-/** Reports sum decimal ratios before rounding once per account; never use SQL REAL for money. */
-export function sumMinorRatios(rows: readonly { amountMinor: number; allocatedMinor: number; totalMinor: number }[]) {
-  let sum = new MoneyDecimal(0);
+type MinorRatio = { amountMinor: number; allocatedMinor: number; totalMinor: number };
+
+function addRatios(start: Decimal, rows: readonly MinorRatio[]) {
+  let sum = start;
   for (const row of rows) {
     if (![row.amountMinor, row.allocatedMinor, row.totalMinor].every(Number.isSafeInteger) || row.totalMinor <= 0) throw new Error("Money ratios require safe integers and a positive total.");
     sum = sum.plus(new MoneyDecimal(row.amountMinor).mul(row.allocatedMinor).div(row.totalMinor));
   }
-  return toSafeNumber(BigInt(sum.toDecimalPlaces(0).toFixed(0)), "Report total");
+  return sum;
+}
+
+const roundReportTotal = (sum: Decimal) => toSafeNumber(BigInt(sum.toDecimalPlaces(0).toFixed(0)), "Report total");
+
+/** Reports sum decimal ratios before rounding once per account; never use SQL REAL for money. */
+export function sumMinorRatios(rows: readonly MinorRatio[]) {
+  return roundReportTotal(addRatios(new MoneyDecimal(0), rows));
+}
+
+/**
+ * The share of each group, for a list that must add up to `sumMinorRatios` of
+ * all of them: each is what it adds to the rounded running total, so a share
+ * may be one minor unit away from its own rounding.
+ */
+export function splitMinorRatios(groups: readonly (readonly MinorRatio[])[]): number[] {
+  let sum = new MoneyDecimal(0);
+  let before = 0;
+  return groups.map((rows) => {
+    sum = addRatios(sum, rows);
+    const rounded = roundReportTotal(sum);
+    const share = rounded - before;
+    before = rounded;
+    return share;
+  });
 }
 
 export function parseMoneyToMinor(value: string, label = "Amount") {

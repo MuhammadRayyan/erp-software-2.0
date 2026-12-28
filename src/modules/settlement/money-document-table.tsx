@@ -218,7 +218,7 @@ export function MoneyDocumentTable({ list, businessId, baseCurrency, page, serve
         exportConfig={{ filename: config.nounPlural, columns: csvColumns }}
         voidAction={{
           action: runBatch("void"),
-          description: `Each posted ${config.noun} is reversed in the ledger. Invoices it paid open again, and credit it paid back comes back. ${config.numberHeader}s in a completed bank reconciliation are skipped.`,
+          description: `Each posted ${config.noun} is reversed. The invoices and credits it used are open again. ${config.numberHeader}s in a completed bank reconciliation are skipped.`,
         }}
         deleteDrafts={runBatch("deleteDraft")}
       />

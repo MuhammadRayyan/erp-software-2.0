@@ -10,7 +10,7 @@ import { getCurrency } from "@/modules/currency/currency";
 import { receiptConfig } from "@/modules/receipts/receipt-service";
 import { supplierPaymentConfig } from "@/modules/supplier-payments/supplier-payment-service";
 import { formatMinor, getCreditState, listOpenCredits, sideSql, sourceSql, type CreditSourceKind, type CreditState, type NoteCreditState, type PartySide } from "./credit-sources";
-import { allocateNoteCredit, logReappliedCredit, reapplySourceNotes } from "./note-credit";
+import { allocateNoteCredit, coverWithSourceNotes, sourceDocumentsOf } from "./note-credit";
 import {
   applyNoteCreditInputSchema,
   applyPartyCreditInputSchema,
@@ -55,8 +55,7 @@ export function listPartyCredits(
   const { sqlite } = getBusinessDb(businessId, userId);
   const documentId = options.applicableToDocumentId;
   return listOpenCredits(sqlite, side, partyId)
-    // A source already allocated to the document cannot take a second allocation on it.
-    .filter((state) => !documentId || !documentsAppliedBy(sqlite, side, state.kind, state.sourceId).has(documentId));
+    .filter((state) => !documentId || !documentsClosedTo(sqlite, side, state.kind, state.sourceId).has(documentId));
 }
 
 /** Posted notes of a party that still carry unallocated credit. */
@@ -81,7 +80,7 @@ export function noteCreditInUse(sqlite: Database.Database, side: PartySide, note
   return Boolean(applied || refunded);
 }
 
-/** Applies a note's unallocated credit to another open document of the same party. */
+/** Applies a note's unallocated credit to an open document of the same party; one it is on already gets more of it. */
 function applyNoteCredit(businessId: string, userId: string, side: PartySide, input: ApplyNoteCreditInput) {
   const t = sideSql[side];
   assertMutationPermission(businessId, userId, t.module, "post");
@@ -106,9 +105,6 @@ function applyNoteCredit(businessId: string, userId: string, side: PartySide, in
     }
     if (document.currency_code !== state.currencyCode) {
       throw new Error(`Cannot apply ${state.currencyCode} credit to a ${document.currency_code} document.`);
-    }
-    if (sqlite.prepare(`SELECT 1 FROM ${t.noteAllocationTable} WHERE ${t.noteAllocationColumn} = ? AND ${t.allocationDocumentColumn} = ?`).get(state.sourceId, document.id)) {
-      throw new Error(`${state.number} is already applied to ${document.number}. Remove that allocation and apply the full amount.`);
     }
     const open = getOpenState(sqlite, config, document.id);
     if (!open || open.foreign_open_minor <= 0) throw new Error(`${document.number} is already fully settled.`);
@@ -261,8 +257,10 @@ export function removeCreditAllocation(
       allocationDate, userId, new Date().toISOString(),
     );
     sqlite.prepare(`DELETE FROM ${s.allocationTable} WHERE id = ?`).run(allocationId);
-    // An invoice cancelled by a credit note stays cancelled: the note covers what this opened again.
-    logReappliedCredit(businessId, userId, sqlite, side, reapplySourceNotes(sqlite, config, [allocation.document_id]));
+    // An invoice cancelled by a credit note stays settled: what its note got back covers it first,
+    // and the notes of the document this came off cover that one.
+    const ownSource = kind === "note" ? sourceDocumentsOf(sqlite, side, [allocation.source_id]) : [];
+    coverWithSourceNotes(businessId, userId, sqlite, config, [...ownSource, allocation.document_id]);
     return allocation;
   }).immediate();
 
@@ -341,7 +339,7 @@ export function getCreditPanelData(businessId: string, userId: string, side: Par
     unallocatedMinor: state.unallocatedMinor,
     openDocuments: state.unallocatedMinor > 0
       ? listOpenDocumentsForCredit(businessId, userId, side, state.partyId, state.currencyCode)
-        .filter((document) => !documentsAppliedBy(sqlite, side, kind, sourceId).has(document.id))
+        .filter((document) => !documentsClosedTo(sqlite, side, kind, sourceId).has(document.id))
       : [],
     bankAccounts: refundBankAccounts(sqlite, state.currencyCode),
     ...getCreditActivity(businessId, userId, side, kind, sourceId),
@@ -352,8 +350,12 @@ export function getNoteCreditPanelData(businessId: string, userId: string, side:
   return getCreditPanelData(businessId, userId, side, "note", noteId);
 }
 
-/** Documents a credit source already has an allocation on (one allocation per pair). */
-function documentsAppliedBy(sqlite: Database.Database, side: PartySide, kind: CreditSourceKind, sourceId: string) {
+/**
+ * Documents a receipt or payment is on already: it can't be applied to them
+ * again, only edited. A note can, which makes its allocation larger.
+ */
+function documentsClosedTo(sqlite: Database.Database, side: PartySide, kind: CreditSourceKind, sourceId: string) {
+  if (kind === "note") return new Set<string>();
   const s = sourceSql(side, kind);
   return new Set((sqlite.prepare(`SELECT ${sideSql[side].allocationDocumentColumn} AS id FROM ${s.allocationTable} WHERE ${s.allocationColumn} = ?`)
     .all(sourceId) as { id: string }[]).map((row) => row.id));
@@ -398,12 +400,12 @@ export function getPartyCreditOverview(businessId: string, userId: string, side:
     banksByCurrency.set(code, refundBankAccounts(sqlite, code));
   }
   const sources = credits.map((state) => {
-    const applied = documentsAppliedBy(sqlite, side, state.kind, state.sourceId);
+    const closed = documentsClosedTo(sqlite, side, state.kind, state.sourceId);
     return {
       ...state,
       minorUnit: getCurrency(sqlite, state.currencyCode).minor_unit,
       refunds: refunds.filter((refund) => refund.sourceId === state.sourceId).map(({ id, refundNumber }) => ({ id, refundNumber })),
-      openDocuments: (openByCurrency.get(state.currencyCode) ?? []).filter((document) => !applied.has(document.id)),
+      openDocuments: (openByCurrency.get(state.currencyCode) ?? []).filter((document) => !closed.has(document.id)),
       bankAccounts: banksByCurrency.get(state.currencyCode) ?? [],
     };
   });

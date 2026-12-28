@@ -37,7 +37,7 @@ const SUPPLY_EMIRATE_OPTIONS = [
   ...emirates.map((emirate) => ({ value: emirate, label: emirateLabels[emirate] })),
 ];
 
-export function BankTransactionForm({ businessId, transactionId, bankAccounts, counterAccounts, taxCodes, projects, initial, currency: baseCurrency, other }: {
+export function BankTransactionForm({ businessId, transactionId, bankAccounts, counterAccounts, taxCodes, projects, approvalLimits, initial, currency: baseCurrency, other }: {
   businessId: string; transactionId?: string;
   /** Base currency; amounts are entered in the selected bank account's currency. */
   currency: string;
@@ -45,6 +45,8 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
   counterAccounts: { id: string; name: string; type: string; subtype: string }[];
   taxCodes: { id: string; name: string; rateBasisPoints: number; direction: string; vatCategory: string | null }[];
   projects: { id: string; name: string }[];
+  /** From which amount in the base currency the person needs someone else to post it (0: always; null: never). */
+  approvalLimits: Record<BankTransactionInput["type"], number | null>;
   initial: BankTransactionInput;
   /** Opened as the "Other" of a new receipt or payment: money in or out is settled, and a name is asked for. */
   other?: { choice?: MoneyKindChoice; cancelHref: string };
@@ -77,6 +79,9 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
       return sum;
     }
   }, 0);
+  const limit = initial.statementLineId ? null : approvalLimits[type];
+  // The base value of a foreign amount is worked out by the server, which then refuses to post it.
+  const needsApproval = limit !== null && (limit === 0 || (currency === baseCurrency && totalMinor >= limit));
   async function save(values: BankTransactionInput) {
     setServerError("");
     draftRecovery.clearDraft();
@@ -204,6 +209,10 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
       {errors.lines?.root?.message && <p className="field-error">{errors.lines.root.message}</p>}
       <div className="mt-4 flex justify-end"><div className="min-w-64 border-t border-border pt-3 text-sm"><div className="flex justify-between gap-6"><span className="text-muted-foreground">Total{currency !== baseCurrency ? ` (${currency}, converted to ${baseCurrency} at the saved rate)` : ""}</span><span className="money font-semibold">{formatMoney(totalMinor, currency)}</span></div></div></div>
     </section>
-    <DocumentFormFooter cancelHref={other ? other.cancelHref : transactionId ? `/b/${businessId}/banking/transactions/${transactionId}` : `/b/${businessId}/banking/accounts/${initial.bankAccountId}`}><div className="flex gap-2"><Button press permission={"save"} permissionModule="banking" type="submit" variant="secondary" disabled={isSubmitting || !!initial.statementLineId} onClick={() => setIntent("draft")}>Save draft</Button><Button permission={["save", "post"]} permissionModule="banking" type="submit" loading={isSubmitting} onClick={() => setIntent("post")}>{other ? (type === "money_in" ? "Post receipt" : "Post payment") : "Post transaction"}</Button></div></DocumentFormFooter>
+    <DocumentFormFooter cancelHref={other ? other.cancelHref : transactionId ? `/b/${businessId}/banking/transactions/${transactionId}` : `/b/${businessId}/banking/accounts/${initial.bankAccountId}`}><div className="flex flex-wrap items-center justify-end gap-2">
+      {needsApproval && <p className="text-[13px] text-muted-foreground">Ask an approver to post this.</p>}
+      <Button press permission={"save"} permissionModule="banking" type="submit" variant={needsApproval ? "primary" : "secondary"} disabled={isSubmitting || !!initial.statementLineId} onClick={() => setIntent("draft")}>Save draft</Button>
+      {!needsApproval && <Button permission={["save", "post"]} permissionModule="banking" type="submit" loading={isSubmitting} onClick={() => setIntent("post")}>{other ? (type === "money_in" ? "Post receipt" : "Post payment") : "Post transaction"}</Button>}
+    </div></DocumentFormFooter>
   </form>;
 }

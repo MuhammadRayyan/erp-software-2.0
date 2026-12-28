@@ -1,7 +1,7 @@
 import { assertBusinessAdministrator } from "@/core/permissions/mutation-permissions";
-import { isDateOnly } from "@/core/dates";
+import { addDaysIso, isDateOnly } from "@/core/dates";
 import { getBusinessDb } from "@/core/db/business";
-import { formatDate } from "@/core/format";
+import { formatDate, getBusinessTodayIso } from "@/core/format";
 import type Database from "better-sqlite3";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 
@@ -38,10 +38,24 @@ export function setFinancialLockDate(businessId: string, userId: string, lockDat
   });
 }
 
+const lockDateOf = (sqlite: Database.Database) =>
+  sqlite.prepare("SELECT financial_lock_date FROM business_accounting_settings WHERE id = 'default'").pluck().get() as string | null | undefined;
+
 /** Whether a date is in a closed period, for work that is left out of it rather than refused. */
 export function isDateLocked(sqlite: Database.Database, date: string): boolean {
-  const lockDate = sqlite.prepare("SELECT financial_lock_date FROM business_accounting_settings WHERE id = 'default'").pluck().get() as string | null | undefined;
+  const lockDate = lockDateOf(sqlite);
   return Boolean(lockDate && date <= lockDate);
+}
+
+/**
+ * The date for an entry nobody chose the date of: the one that belongs to it,
+ * or when that is in a closed period today (the first open day, if that is later).
+ */
+export function openDateFor(sqlite: Database.Database, date: string): string {
+  const lockDate = lockDateOf(sqlite);
+  if (!lockDate || date > lockDate) return date;
+  const today = getBusinessTodayIso();
+  return today > lockDate ? today : addDaysIso(lockDate, 1);
 }
 
 export function assertDateNotLocked(sqlite: Database.Database, date: string, actionDesc = "Transactions"): void {

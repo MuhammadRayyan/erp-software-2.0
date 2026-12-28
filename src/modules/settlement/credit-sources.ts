@@ -1,5 +1,5 @@
 import type Database from "better-sqlite3";
-import { minorToDecimalString } from "@/core/format";
+import { formatDate, minorToDecimalString } from "@/core/format";
 import { getCurrency } from "@/modules/currency/currency";
 import { REFUND_LINES } from "./refund-sql";
 
@@ -188,6 +188,25 @@ export function listOpenCredits(sqlite: Database.Database, side: PartySide, part
   return (["payment", "note"] as const)
     .flatMap((kind) => creditRows(sqlite, side, kind, where, params, true).map((row) => toState(kind, row)))
     .sort((a, b) => a.date.localeCompare(b.date) || a.number.localeCompare(b.number));
+}
+
+/**
+ * A refund voided later still counts on the days before that, taken from this
+ * receipt, payment or note. Dated after the refund, the source would not be
+ * there yet on those days and the aging report would no longer equal the ledger.
+ */
+export function assertNotAfterVoidedRefund(sqlite: Database.Database, side: PartySide, kind: CreditSourceKind, sourceId: string, date: string) {
+  const t = sideSql[side];
+  const refund = sqlite.prepare(`
+    SELECT r.refund_number AS number, r.date FROM ${REFUND_LINES[side]} r
+    INNER JOIN journal_entries je ON je.source_type = '${side}_refund_void' AND je.source_id = r.id
+    WHERE r.${sourceSql(side, kind).refundColumn} = ? AND r.document_status = 'void' AND r.date < ? AND je.date > r.date
+    ORDER BY r.date LIMIT 1
+  `).get(sourceId, date) as { number: string; date: string } | undefined;
+  if (!refund) return;
+  const noun = (kind === "note" ? t.noteEntityType : t.paymentEntityType).replace("sales_", "").replace("supplier_", "").replace("_", " ");
+  const on = formatDate(refund.date);
+  throw new Error(`Refund ${refund.number} was taken from this ${noun} on ${on} and voided later, so the ${noun} can't be dated after that. Choose ${on} or earlier.`);
 }
 
 export function formatMinor(sqlite: Database.Database, amountMinor: number, currencyCode: string) {

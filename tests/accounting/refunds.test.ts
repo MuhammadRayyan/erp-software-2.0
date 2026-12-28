@@ -400,7 +400,7 @@ test("a credit note covers its invoice again when the money is taken off: voided
     takeOff(receipt.id, who);
     assert.deepEqual([owed(paid), left("customer", "note", note)], [0, 0], "still settled, by the note");
     assert.match(summaries(note).at(-1)!, /^Applied AED 1050\.00 of CN-\d+ credit to INV-\d+, which it was issued against$/);
-    assert.match(summaries(paid).at(-1)!, /because money was taken off it$/);
+    assert.match(summaries(paid).at(-1)!, /which was open again$/);
     sound();
   }
 });
@@ -476,7 +476,7 @@ test("a bill debited in full stays settled when its payment is taken off", () =>
   assert.deepEqual([owedOnBill(owing), left("supplier", "note", note)], [0, 2_000]);
   payments.voidSupplierPayment(b, u, payment.id);
   assert.deepEqual([owedOnBill(owing), left("supplier", "note", note)], [0, 0]);
-  assert.match(summaries(owing).at(-1)!, /because money was taken off it$/);
+  assert.match(summaries(owing).at(-1)!, /which was open again$/);
 });
 
 test("a refund's page links its party, what it pays back, the bank account, its journal and the PDF, and offers what its status allows", async () => {

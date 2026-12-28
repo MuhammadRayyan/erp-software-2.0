@@ -245,6 +245,24 @@ test("paid before it was cancelled: the note is refused too, and the money stays
   assert.equal(invoices.getInvoice(b, u, id)!.balanceMinor, 0);
 });
 
+test("a cancelled invoice with a live copy can't be made larger: the rest would count beside the copy", () => {
+  const sale = invoice("100");
+  const { copyId } = run("sales", sale, "copy", "note");
+  const raise = (id: string) => invoices.updateInvoice(b, u, id, { customerId, invoiceDate: today, dueDate: today, currencyCode: "AED", lines: lines("150", { salesAccountId: INCOME, taxCodeId: VAT_OUT }) } as never, "post");
+  assert.throws(() => raise(sale), new RegExp(`${nr(sale)} has a corrected copy, ${nr(copyId!)}\\. Void or delete ${nr(copyId!)} first\\.`));
+  assert.equal(pluck("SELECT total_minor FROM sales_invoices WHERE id = ?", sale), 10_500);
+  invoices.deleteInvoice(b, u, copyId!);
+  raise(sale);
+
+  const bought = bill({ invoiceDate: today, dueDate: today }, "100");
+  debit(bought, "100");
+  const again = run("purchases", bought, "copy", "none").copyId!;
+  const larger = () => bills.savePurchaseInvoice(b, u, { supplierId, supplierInvoiceNumber: `P-R${supplierNo}`, invoiceDate: today, dueDate: today, currencyCode: "AED", lines: lines("150", { expenseAccountId: EXPENSE, taxCodeId: VAT_IN }) } as never, "post", bought);
+  assert.throws(larger, /has a corrected copy, /);
+  bills.deletePurchaseInvoice(b, u, again);
+  larger();
+});
+
 test("the books hold together after all of this", () => {
   assert.deepEqual(Object.entries(reconcileBusinessDatabase(sqlite)).filter(([, value]) => value !== 0), []);
 });

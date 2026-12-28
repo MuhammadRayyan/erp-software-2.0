@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { getBusinessTodayIso } from "@/core/format";
+import { openDateFor } from "@/modules/accounting/services/financial-lock-service";
 import { supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { reverseTransaction } from "@/modules/accounting/services/posting-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
@@ -16,7 +17,9 @@ type NoteDocument = { id: string; number: string; invoice_date: string };
  * Puts part of a note's credit on a document and books the exchange
  * difference. A note already on that document (the one it was issued against)
  * gets a larger allocation: there is one per note and document, with one live
- * exchange entry. The caller has checked party, currency and amount.
+ * exchange entry. The caller has checked party, currency and amount. That entry
+ * belongs to the later of the two dates; when a note steps in by itself that may
+ * be in a closed period, and then it goes to an open day.
  */
 export function allocateNoteCredit(sqlite: Database.Database, config: SettlementConfig, state: CreditState, document: NoteDocument, amountMinor: number) {
   const t = sideSql[config.partyType];
@@ -30,7 +33,7 @@ export function allocateNoteCredit(sqlite: Database.Database, config: Settlement
   const allocationId = existing?.id ?? randomUUID();
   // Only credit notes keep the amount in a column of its own as well.
   const foreign = config.partyType === "customer" ? [amountMinor] : [];
-  const date = state.date > document.invoice_date ? state.date : document.invoice_date;
+  const date = openDateFor(sqlite, state.date > document.invoice_date ? state.date : document.invoice_date);
   if (existing) {
     sqlite.prepare(`
       UPDATE ${t.noteAllocationTable} SET amount_minor = amount_minor + ?,${foreign.length ? " foreign_amount_allocated = foreign_amount_allocated + ?," : ""}
@@ -38,7 +41,7 @@ export function allocateNoteCredit(sqlite: Database.Database, config: Settlement
         realized_fx_amount = realized_fx_amount + ?
       WHERE id = ?
     `).run(amountMinor, ...foreign, released, consumed, realizedFx, allocationId);
-    if (realizedFx !== 0) supersedeNoteFx(sqlite, config.partyType, allocationId, state.number, date);
+    if (realizedFx !== 0) supersedeNoteFx(sqlite, config.partyType, allocationId, state.number);
   } else {
     const columns = ["id", t.noteAllocationColumn, t.allocationDocumentColumn, "amount_minor", ...(foreign.length ? ["foreign_amount_allocated"] : []), "base_carrying_amount_released", "settlement_base_amount", "realized_fx_amount"];
     sqlite.prepare(`INSERT INTO ${t.noteAllocationTable} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`)
@@ -53,14 +56,17 @@ export function allocateNoteCredit(sqlite: Database.Database, config: Settlement
   return { allocationId };
 }
 
-const hasEntry = (sqlite: Database.Database, sourceType: string, sourceId: string) =>
-  Boolean(sqlite.prepare("SELECT 1 FROM journal_entries WHERE source_type = ? AND source_id = ?").get(sourceType, sourceId));
+const entryDate = (sqlite: Database.Database, sourceType: string, sourceId: string) =>
+  sqlite.prepare("SELECT date FROM journal_entries WHERE source_type = ? AND source_id = ?").pluck().get(sourceType, sourceId) as string | undefined;
 
-function supersedeNoteFx(sqlite: Database.Database, side: PartySide, allocationId: string, noteNumber: string, taxDate: string) {
+function supersedeNoteFx(sqlite: Database.Database, side: PartySide, allocationId: string, noteNumber: string) {
   const sourceType = sideSql[side].noteFxSourceType;
-  if (hasEntry(sqlite, sourceType, allocationId)) {
-    supersedePosting(sqlite, { sourceType, documentId: allocationId, documentLabel: "exchange difference of", documentNumber: noteNumber, taxDate });
-  }
+  const booked = entryDate(sqlite, sourceType, allocationId);
+  if (!booked) return;
+  supersedePosting(sqlite, {
+    sourceType, documentId: allocationId, documentLabel: "exchange difference of", documentNumber: noteNumber,
+    taxDate: booked, reversalDate: openDateFor(sqlite, booked),
+  });
 }
 
 /**
@@ -75,13 +81,12 @@ export function undoSourceNoteFx(sqlite: Database.Database, side: PartySide, not
     WHERE n.id = ? AND a.${t.allocationDocumentColumn} = n.${t.noteSourceColumn}
   `).all(noteId) as { id: string }[];
   for (const { id } of allocations) {
-    if (!hasEntry(sqlite, t.noteFxSourceType, id)) continue;
-    const today = getBusinessTodayIso();
-    if (reason === "edit") supersedeNoteFx(sqlite, side, id, noteNumber, today);
+    if (!entryDate(sqlite, t.noteFxSourceType, id)) continue;
+    if (reason === "edit") supersedeNoteFx(sqlite, side, id, noteNumber);
     else reverseTransaction(sqlite, {
       originalSourceType: t.noteFxSourceType, originalSourceId: id,
       reversalSourceType: `${t.noteFxSourceType}_void`, reversalSourceId: id,
-      date: today, description: `Reverse FX on credit applied from ${noteNumber}`,
+      date: getBusinessTodayIso(), description: `Reverse FX on credit applied from ${noteNumber}`,
     });
   }
 }
@@ -89,11 +94,16 @@ export function undoSourceNoteFx(sqlite: Database.Database, side: PartySide, not
 export type ReappliedCredit = { noteId: string; noteNumber: string; documentId: string; documentNumber: string; amountMinor: number; currencyCode: string };
 
 /**
- * After money came off invoices or bills (a receipt voided or edited, an
- * allocation removed): a posted credit or debit note issued against one of
- * them covers what is open again, as far as its credit goes. An invoice that
- * was cancelled while paid would otherwise turn up as unpaid. Runs in the
- * caller's transaction; the caller logs what it returns.
+ * After invoices or bills opened again, or a note issued against one got credit
+ * back: a posted credit or debit note covers what is open on the document it was
+ * issued against, as far as its credit goes. An invoice that was cancelled while
+ * paid would otherwise turn up as unpaid beside the credit that cancels it.
+ *
+ * Call it with those documents whenever money comes off them (a receipt voided
+ * or edited, an allocation removed), another of their notes is made smaller or
+ * voided, or their total is raised; and with `sourceDocumentsOf` when a refund of
+ * a note, or a note's use on another document, is undone. Runs in the caller's
+ * transaction; the caller logs what it returns.
  */
 export function reapplySourceNotes(sqlite: Database.Database, config: SettlementConfig, documentIds: readonly string[]): ReappliedCredit[] {
   if (!sqlite.inTransaction) throw new Error("Credit must be applied inside a database transaction.");
@@ -116,6 +126,18 @@ export function reapplySourceNotes(sqlite: Database.Database, config: Settlement
   return applied;
 }
 
+/** The documents these notes were issued against. */
+export function sourceDocumentsOf(sqlite: Database.Database, side: PartySide, noteIds: readonly string[]): string[] {
+  const t = sideSql[side];
+  const source = sqlite.prepare(`SELECT ${t.noteSourceColumn} FROM ${t.noteTable} WHERE id = ?`).pluck();
+  return noteIds.flatMap((id) => (source.get(id) as string | null | undefined) ?? []);
+}
+
+/** `reapplySourceNotes` with its activity, for the services of notes and invoices. */
+export function coverWithSourceNotes(businessId: string, userId: string, sqlite: Database.Database, config: SettlementConfig, documentIds: readonly string[]) {
+  logReappliedCredit(businessId, userId, sqlite, config.partyType, reapplySourceNotes(sqlite, config, documentIds));
+}
+
 /** One line in the note's history and one in the document's. */
 export function logReappliedCredit(businessId: string, userId: string, sqlite: Database.Database, side: PartySide, rows: readonly ReappliedCredit[]) {
   const t = sideSql[side];
@@ -128,7 +150,7 @@ export function logReappliedCredit(businessId: string, userId: string, sqlite: D
     });
     recordActivity(businessId, {
       userId, action: "updated", entityType: t.documentEntityType, entityId: row.documentId, entityNumber: row.documentNumber,
-      summary: `${row.noteNumber} now covers ${amount} of ${row.documentNumber}, because money was taken off it`, details, sqlite,
+      summary: `${row.noteNumber} now covers ${amount} of ${row.documentNumber}, which was open again`, details, sqlite,
     });
   }
 }
