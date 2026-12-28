@@ -309,7 +309,8 @@ export async function previewMonthGratuityAction(businessId: string, period: str
 
 export async function savePayrollMonthAction(businessId: string, input: unknown): Promise<ActionResult<{ result: MonthResult }>> {
   try {
-    const { user } = await requirePermission(businessId, "payroll", "create");
+    // Whoever approves posts what is a draft already; making a payslip asks for the right to create as well.
+    const { user } = await requirePermission(businessId, "payroll", (input as { post?: unknown } | null)?.post === false ? "create" : "post");
     const parsed = payrollMonthInputSchema.safeParse(input);
     if (!parsed.success) return zodActionError(parsed.error);
     const result = savePayrollMonth(businessId, user.id, parsed.data);

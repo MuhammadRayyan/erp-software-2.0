@@ -24,6 +24,10 @@ const { deleteLeave, saveLeave } = await import("../../src/modules/payroll/servi
 const { getMonthPay, getPayrollMonth, previewMonthGratuity, saveEntries, savePayrollMonth } = await import("../../src/modules/payroll/services/payroll-month-service");
 const { getPayslipDefaults, getPayslipWithLines, postPayslipToLedger, savePayslip, voidPayslip } = await import("../../src/modules/payroll/services/payslip-service");
 const { listEmployeeSalaries, previewSalaryDifference, saveSalary } = await import("../../src/modules/payroll/services/salary-service");
+const { createAndAddBusinessUser } = await import("../../src/core/permissions/membership-service");
+const { saveAdvance } = await import("../../src/modules/payroll/services/advance-service");
+const { saveBankAccount } = await import("../../src/modules/banking/bank-account-service");
+const { paySalaries } = await import("../../src/modules/payroll/services/salary-payment-service");
 const { admin } = await seedDemoData();
 const u = admin.id;
 test.after(closeAllBusinessConnections);
@@ -292,6 +296,31 @@ test("the gratuity shown before posting is what is booked, also beside a bonus p
   const { amountMinor } = previewMonthGratuity(b, u, MAR);
   make(ann, MAR);
   assert.equal(postGratuityAccrual(b, u, MAR).totalAmountMinor, amountMinor);
+});
+
+test("whoever may only approve posts the drafts of a month, and makes nothing", async () => {
+  const { b, employee, make, row } = books("Approver LLC");
+  const [drafted, open] = [employee(), employee()];
+  make(drafted, JAN, false);
+  const approver = (await createAndAddBusinessUser(b, u, { name: "Approver", email: "approver@corrections.test", password: "password123", role: "standard", capabilities: { payroll: ["view", "approve", "post"] } } as never)).userId;
+  const post = (employeeId: string) => savePayrollMonth(b, approver, { period: JAN, date: "2026-01-31", rows: [{ employeeId, netMinor: row(JAN, employeeId).netMinor }] });
+  assert.equal(post(drafted).posted, 1);
+  assert.throws(() => post(open), /PERMISSION_DENIED/);
+  assert.equal(row(JAN, open).status, "not_made");
+});
+
+test("the ledger names no employee: more people read it than may see salaries", () => {
+  const { b, sqlite, employee, post, final } = books("Names LLC");
+  const bankAccountId = saveBankAccount(b, u, { name: "Bank", currencyCode: "AED", isActive: true } as never) as string;
+  const zebedee = employee(900_000, { name: "Zebedee" });
+  saveAdvance(b, u, { employeeId: zebedee, date: "2026-01-05", amountMinor: 50_000, deductFrom: JAN, bankAccountId } as never, "post");
+  const [payslipId] = post(zebedee, JAN);
+  paySalaries(b, u, { date: "2026-02-01", groups: [{ bankAccountId, lines: [{ payslipId, amountMinor: 850_000 }] }] } as never);
+  postGratuityAccrual(b, u, JAN);
+  final(zebedee, "2026-02-15");
+  const texts = sqlite.prepare("SELECT description FROM journal_lines UNION ALL SELECT description FROM journal_entries").pluck().all() as string[];
+  assert.ok(texts.length > 15 && texts.some((text) => text.includes("EMP-0001")));
+  assert.deepEqual(texts.filter((text) => text.includes("Zebedee")), []);
 });
 
 /** Repeatable numbers from a seed. */

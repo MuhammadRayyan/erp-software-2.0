@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useTable, type RowSelectionState } from "@tanstack/react-table";
 import { Banknote, CheckCircle2, PencilLine } from "lucide-react";
@@ -73,6 +73,7 @@ export function PayslipMonth({ businessId, month, currency, minorUnit, today, ba
 
   const canEdit = useActionPermission("edit");
   const canAct = useActionPermission(["create", "post"]);
+  const canCreate = useActionPermission("create");
   const all = month.rows;
   const departments = useMemo(() => [...new Map(all.flatMap((row) => (row.departmentId ? [[row.departmentId, row.department!] as const] : []))).entries()].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label)), [all]);
   const rows = useMemo(() => {
@@ -158,10 +159,12 @@ export function PayslipMonth({ businessId, month, currency, minorUnit, today, ba
   ];
 
   // What is on the list is what the buttons do: a filter narrows them too.
-  const openRows = rows.filter(isOpen);
+  // Whoever may post but not create posts the drafts.
+  const canPost = (row: Row) => isOpen(row) && (canCreate || row.status === "draft");
+  const openRows = rows.filter(canPost);
   const unpaid = rows.filter((row) => row.toPayMinor > 0);
   const selected = rows.filter((row) => rowSelection[row.id]);
-  const [selectedOpen, selectedUnpaid] = [selected.filter(isOpen), selected.filter((row) => row.toPayMinor > 0)];
+  const [selectedOpen, selectedUnpaid] = [selected.filter(canPost), selected.filter((row) => row.toPayMinor > 0)];
   const canType = (list: Row[]) => list.filter((row) => !row.payslip);
   const people = (list: Row[]) => new Set(list.map((row) => row.employeeId)).size;
   const sum = (of: (row: Row) => number) => rows.reduce((total, row) => total + of(row), 0);
@@ -172,14 +175,17 @@ export function PayslipMonth({ businessId, month, currency, minorUnit, today, ba
   // The panel steps through the rows as the list shows them.
   const order = table.getSortedRowModel().rows.filter((row: any) => !row.original.isExtra).map((row: any) => row.original.employeeId as string);
   const openMonth = (period: string) => startTransition(() => router.push(monthHref(base, period || "all", { ...state, status: period || !["not_made", "no_salary", CHANGED, TO_CHECK].includes(state.status) ? state.status : "" })));
-  // Closing the panel goes back to the row it was opened from.
-  const closePanel = () => { const id = openId; setOpenId(null); requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-month-row="${id}"]`)?.focus()); };
+  // Closing the panel goes back to the row it was opened from, again once saved amounts have drawn the rows anew.
+  const returnTo = useRef<string | null>(null);
+  const focusRow = () => document.querySelector<HTMLElement>(`[data-month-row="${returnTo.current}"]`)?.focus();
+  const closePanel = () => { returnTo.current = openId; setOpenId(null); requestAnimationFrame(focusRow); };
+  useEffect(() => { if (returnTo.current && document.activeElement === document.body) focusRow(); }, [month]);
 
   return (
     <>
       <PayslipsHeader businessId={businessId} month={month.period}>
         {canType(rows).length > 0 && (openRows.length > 0 || !rows.some((row) => row.payslip)) && <Button permission="create" variant="secondary" onClick={() => setDialog({ kind: "enter", rows: canType(rows) })}><PencilLine className="size-4" /> Enter amounts</Button>}
-        {unpaid.length > 0 && <Button permission="post" variant={openRows.length ? "secondary" : "primary"} onClick={() => setDialog({ kind: "pay", rows: unpaid })}><Banknote className="size-4" /> Pay ({unpaid.length})</Button>}
+        {unpaid.length > 0 && <Button permission={["create", "post"]} variant={openRows.length ? "secondary" : "primary"} onClick={() => setDialog({ kind: "pay", rows: unpaid })}><Banknote className="size-4" /> Pay ({unpaid.length})</Button>}
         {openRows.length > 0 && <Button permission="post" onClick={() => setDialog({ kind: "post", rows: openRows })}><CheckCircle2 className="size-4" /> Post payslips ({openRows.length})</Button>}
       </PayslipsHeader>
       <ListToolbar>
@@ -220,13 +226,13 @@ export function PayslipMonth({ businessId, month, currency, minorUnit, today, ba
       <BatchActionBar selectedCount={selected.length} totalCount={rows.length} onClearSelection={() => setRowSelection({})} onSelectAll={() => setRowSelection(Object.fromEntries(rows.map((row) => [row.id, true])))}>
         {canType(selected).length > 0 && <Button permission="create" variant="secondary" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => setDialog({ kind: "enter", rows: canType(selected) })}><PencilLine className="size-3.5" /> Enter amounts</Button>}
         {selectedOpen.length > 0 && <Button permission="post" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => setDialog({ kind: "post", rows: selectedOpen })}><CheckCircle2 className="size-3.5" /> Post ({selectedOpen.length})</Button>}
-        {selectedUnpaid.length > 0 && <Button permission="post" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => setDialog({ kind: "pay", rows: selectedUnpaid })}><Banknote className="size-3.5" /> Pay ({selectedUnpaid.length})</Button>}
+        {selectedUnpaid.length > 0 && <Button permission={["create", "post"]} size="sm" className="h-8 gap-1.5 text-xs" onClick={() => setDialog({ kind: "pay", rows: selectedUnpaid })}><Banknote className="size-3.5" /> Pay ({selectedUnpaid.length})</Button>}
       </BatchActionBar>
 
       {openId && <MonthPaySheet key={openId} businessId={businessId} employeeId={openId} period={month.period} currency={currency} minorUnit={minorUnit} order={order} onOpen={setOpenId} onClose={closePanel} />}
       {dialog?.kind === "enter" && <EnterAmountsDialog businessId={businessId} period={month.period} items={month.items} rows={dialog.rows} minorUnit={minorUnit} currency={currency} onClose={close} onDone={done} />}
       {dialog?.kind === "post" && <PostMonthDialog businessId={businessId} period={month.period} date={month.date} rows={dialog.rows} withoutSalary={rows.filter((row) => row.status === "no_salary").map((row) => row.name)} currency={currency} minorUnit={minorUnit} setsGratuityAside={setsGratuityAside} onClose={close} onDone={done} />}
-      {dialog?.kind === "pay" && <PaySalariesDialog businessId={businessId} period={month.period} rows={dialog.rows} currency={currency} minorUnit={minorUnit} today={today} bankAccounts={bankAccounts} lastPaidFrom={lastPaidFrom} onClose={close} onDone={done} />}
+      {dialog?.kind === "pay" && <PaySalariesDialog businessId={businessId} period={month.period} rows={dialog.rows} currency={currency} minorUnit={minorUnit} today={today} bankAccounts={bankAccounts} lastPaidFrom={lastPaidFrom} unpaidInMonth={all.filter((row) => row.toPayMinor > 0)} onClose={close} onDone={done} />}
     </>
   );
 }

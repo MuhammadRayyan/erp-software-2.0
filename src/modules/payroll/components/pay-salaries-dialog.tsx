@@ -23,7 +23,7 @@ import type { MonthRow } from "../services/payroll-month-service";
  * each, because they leave from different accounts and only one of them goes
  * into the bank's salary file.
  */
-export function PaySalariesDialog({ businessId, period, rows, currency, minorUnit, today, bankAccounts, lastPaidFrom, onClose, onDone }: {
+export function PaySalariesDialog({ businessId, period, rows, currency, minorUnit, today, bankAccounts, lastPaidFrom, unpaidInMonth, onClose, onDone }: {
   businessId: string;
   period: string;
   rows: MonthRow[];
@@ -32,6 +32,8 @@ export function PaySalariesDialog({ businessId, period, rows, currency, minorUni
   today: string;
   bankAccounts: { value: string; label: string }[];
   lastPaidFrom: Partial<Record<PayMethod, string>>;
+  /** All of the month still to be paid, also what the list does not show. */
+  unpaidInMonth: MonthRow[];
   onClose: () => void;
   onDone: () => void;
 }) {
@@ -49,10 +51,12 @@ export function PaySalariesDialog({ businessId, period, rows, currency, minorUni
   const chosen = groups.filter((group) => !skipped.has(group.method));
   const totalOf = (list: MonthRow[]) => list.reduce((sum, row) => sum + row.toPayMinor, 0);
 
-  // An address holds only so many payslips; more than that is the whole month of this way of paying.
-  const formHref = (group: (typeof groups)[number]) => `${base}/new?${new URLSearchParams({
-    ...(group.rows.length > 100 ? { month: period, method: group.method } : { payslips: group.rows.map((row) => row.payslip!.id).join(",") }), date, account: accounts[group.method] ?? "",
-  })}`;
+  // An address holds only so many payslips: more than that can be changed when it is the whole month of this way of paying.
+  const formHref = (group: (typeof groups)[number]) => {
+    const isAll = group.rows.length === unpaidInMonth.filter((row) => row.payMethod === group.method).length;
+    if (group.rows.length > 100 && !isAll) return null;
+    return `${base}/new?${new URLSearchParams({ ...(group.rows.length > 100 ? { month: period, method: group.method } : { payslips: group.rows.map((row) => row.payslip!.id).join(",") }), date, account: accounts[group.method] ?? "" })}`;
+  };
   const lacking = chosen.flatMap((group) => group.rows.filter((row) => row.lacksWpsDetails));
 
   async function save() {
@@ -86,7 +90,7 @@ export function PaySalariesDialog({ businessId, period, rows, currency, minorUni
                     <td>
                       {PAY_METHOD_LABELS[group.method]}
                       <span className="block text-xs text-muted-foreground">
-                        {countLabel(group.rows.length, "payslip")} · <Link href={formHref(group)} className="text-primary hover:underline">Change amounts</Link>
+                        {countLabel(group.rows.length, "payslip")}{formHref(group) && <> · <Link href={formHref(group)!} className="text-primary hover:underline">Change amounts</Link></>}
                       </span>
                     </td>
                     <td className="money text-right font-medium">{formatMoney(totalOf(group.rows), currency, minorUnit)}</td>
