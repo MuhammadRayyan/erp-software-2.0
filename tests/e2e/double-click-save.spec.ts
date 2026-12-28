@@ -285,6 +285,26 @@ test("refund of a receipt: clicking until the dialog is gone posts one refund", 
   expect(count("SELECT count(*) AS n FROM customer_refunds WHERE reference = ?", mark)).toBe(1);
 });
 
+for (const form of [SALES_INVOICE, OTHERS.find((other) => other.name === "sales quote")!]) {
+  test(`duplicate of a ${form.name}: clicking until the copy opens makes one copy`, async ({ page }) => {
+    const mark = `Repeat duplicate ${Date.now()}`;
+    await (await open(page, form, mark)).click();
+    // The second time on the copy: its own page has working buttons again.
+    for (const records of [2, 3]) {
+      await expect(page).toHaveURL(/\/[a-f0-9-]{36}(?:\?.*)?$/);
+      const original = new URL(page.url()).pathname;
+      await page.getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("menuitem", { name: "Duplicate", exact: true }).click();
+      const dialog = page.getByRole("alertdialog");
+      await keepClicking(dialog.getByRole("button", { name: "Duplicate", exact: true }));
+      await expect(page).not.toHaveURL((url) => url.pathname === original);
+      await expect(dialog).toBeHidden();
+      await page.waitForTimeout(SECOND_SAVE_MS);
+      expect(count(form.saved, mark)).toBe(records);
+    }
+  });
+}
+
 test("add supplier on an uploaded bill: clicking until the dialog is gone adds one supplier", async ({ page }) => {
   const mark = `Repeat dialog ${Date.now()}`;
   const scanId = randomUUID(), now = new Date().toISOString();

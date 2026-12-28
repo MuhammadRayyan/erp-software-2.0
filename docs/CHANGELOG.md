@@ -6,7 +6,7 @@ Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.
 
 ## 2026-12-28 (A double click never saves twice)
 
-- Fixed: a second click on *Save*, *Post* or *Record* while the next page was opening saved a second record: two receipts, transfers, invoices, customers. The button now stays busy until the page is left, in every document, money, customer, supplier, item and project form and in *New business*. Panels and dialogs that close after saving (*Record receipt*, *Record payment*, *Refund*) take no more clicks while they close. When a save is refused the button works again.
+- Fixed: a second click on *Save*, *Post* or *Record* while the next page was opening saved a second record: two receipts, transfers, invoices, customers. The button now stays busy until the page is left, in every document, money, customer, supplier, item and project form and in *New business*. Panels and dialogs that close after saving (*Record receipt*, *Record payment*, *Refund*) take no more clicks while they close, and *Duplicate* on a document makes one copy. When a save is refused the button works again.
 
 <details><summary>Technical</summary>
 

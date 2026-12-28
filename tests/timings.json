@@ -100,7 +100,7 @@
  "tests/e2e/document-default-tax.spec.ts": 13.9,
  "tests/e2e/document-discount.spec.ts": 5.6,
  "tests/e2e/document-pdf-morph.spec.ts": 9.2,
- "tests/e2e/double-click-save.spec.ts": 75,
+ "tests/e2e/double-click-save.spec.ts": 85,
  "tests/e2e/dropdown-search.spec.ts": 1.8,
  "tests/e2e/edit-receipt.spec.ts": 1.7,
  "tests/e2e/einvoicing.spec.ts": 43.5,
