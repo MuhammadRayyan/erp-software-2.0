@@ -55,7 +55,7 @@ Automated service/unit tests run in isolated temporary directories via [scripts/
 | `npm run typecheck` | Generate `.next` route types and check `tsconfig.json` |
 | `npm run typecheck:validate` | Isolated validation typecheck (`tsconfig.validate.json` against `.next-validate`) |
 | `npm run lint` | ESLint across source and test trees |
-| `npm run check:permissions` | Static verification that all 212 business command functions (and that commands behind a view/export guard refuse read-only accounts) enforce RBAC guards, and that every writer of sales invoices/credit notes calls `assertSourceMutable()` |
+| `npm run check:permissions` | Static verification that every business command function enforces RBAC guards (and commands behind a view/export guard refuse read-only accounts), and that every writer of sales invoices/credit notes calls `assertSourceMutable()` |
 | `npm run check:schema` | Migrate a fresh temporary data directory, seed a business, and fail on any drift between the Drizzle schema and SQLite (tables, columns, indexes, UNIQUE constraints, foreign keys); runs in CI |
 | `npm run db:verify-schema` | The same comparison, plus trigger drift, against the databases under `ERP_DATA_DIR` |
 | `npm run data:copy` | In a git worktree: copy the main checkout's dev data into `./data` and point `.env` at it, so a branch's migrations never touch the shared data |
