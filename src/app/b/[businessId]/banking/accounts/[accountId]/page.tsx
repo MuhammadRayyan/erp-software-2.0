@@ -113,6 +113,7 @@ export default async function BankAccountViewPage({ params, searchParams }: {
         <BankAccountImportedTable
           businessId={businessId}
           accountId={accountId}
+          ledgerAccountId={account.ledger_account_id}
           currency={currency}
           isCashAccount={Boolean(account.is_cash_account)}
           lines={serializedLines}

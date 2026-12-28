@@ -17,9 +17,11 @@ import { RecordPaymentSheet } from "@/components/documents/record-payment-sheet"
 import { actionErrorMessage } from "@/lib/action-result";
 
 export function PurchaseInvoiceViewActions({
-  businessId, invoiceId, internalNumber, documentStatus, balanceMinor, totalMinor, journalEntryId, reversalJournalEntryId, deliveryLocked = false, goodsToReceive
+  businessId, invoiceId, internalNumber, documentStatus, balanceMinor, totalMinor, journalEntryId, reversalJournalEntryId, deliveryLocked = false, hasDebitNotes, goodsToReceive
 }: {
   businessId: string; invoiceId: string; internalNumber: string; documentStatus: PurchaseInvoiceStatus; balanceMinor: number; totalMinor?: number; journalEntryId: string | null; reversalJournalEntryId?: string | null; deliveryLocked?: boolean;
+  /** A debit note (draft or posted) is issued against the bill: it cannot be voided. */
+  hasDebitNotes: boolean;
   /** Something on the bill has not been received yet. */
   goodsToReceive: boolean;
 }) {
@@ -35,7 +37,7 @@ export function PurchaseInvoiceViewActions({
 
   // A paid bill can still be corrected (as a sales invoice can); the service refuses lowering it below what was paid.
   const canEdit = documentStatus !== "void" && documentStatus !== "pending_approval" && !deliveryLocked;
-  const canVoid = documentStatus === "posted" && (totalMinor === undefined || balanceMinor === totalMinor);
+  const canVoid = documentStatus === "posted" && !hasDebitNotes && (totalMinor === undefined || balanceMinor === totalMinor);
   const showDebitNote = documentStatus === "posted" && canCreate;
   const showPost = documentStatus === "draft" && (mustSubmitForApproval ? canEditPerm : canPost);
   const showRecordPayment = documentStatus === "posted" && balanceMinor > 0 && canCreate;

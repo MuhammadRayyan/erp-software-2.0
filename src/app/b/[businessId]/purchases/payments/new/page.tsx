@@ -31,7 +31,8 @@ export default async function NewSupplierPaymentPage({
   const { minorUnitOf, ...form } = getSupplierPaymentFormData(businessId, user.id, access.business.currency);
   const selected = form.invoices.find((invoice) => invoice.id === query.invoiceId);
   const supplierId = selected?.supplierId ?? query.supplierId ?? "";
-  const currencyCode = selected?.currencyCode ?? access.business.currency;
+  // A foreign-currency account only settles its own currency, so the form starts in it.
+  const currencyCode = selected?.currencyCode ?? form.bankAccounts.find((account) => account.id === query.bankAccountId)?.currencyCode ?? access.business.currency;
   const foreign = currencyCode !== access.business.currency;
   const invoiceId = selected?.id ?? "";
   const date = getBusinessTodayIso();

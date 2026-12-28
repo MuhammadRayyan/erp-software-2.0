@@ -10,7 +10,7 @@ export type RelatedDocumentRow = {
   status?: string;
   reference?: string | null;
   /** Amount of this document applied to the one being viewed, in `currency`. */
-  allocatedMinor?: number;
+  allocatedMinor?: number | null;
   /** The document's own amount, in `currency`. */
   amountMinor?: number;
 };
@@ -49,8 +49,8 @@ export function RelatedDocuments({
             <th>Date</th>
             {has("status") && <th>Status</th>}
             {has("reference") && <th>Reference</th>}
-            {has("allocated") && <th className="text-right!">Allocated</th>}
             {has("amount") && <th className="text-right!">Amount</th>}
+            {has("allocated") && <th className="text-right!">Allocated</th>}
           </tr>
         </thead>
         <tbody>
@@ -60,8 +60,8 @@ export function RelatedDocuments({
               <td>{formatDate(row.date)}</td>
               {has("status") && <td>{row.status ? <StatusBadge status={row.status} /> : "—"}</td>}
               {has("reference") && <td className="text-muted-foreground">{row.reference || "—"}</td>}
-              {has("allocated") && <td className="money text-right">{row.allocatedMinor != null && currency ? formatMoney(row.allocatedMinor, currency) : "—"}</td>}
               {has("amount") && <td className="money text-right">{row.amountMinor != null && currency ? formatMoney(row.amountMinor, currency) : "—"}</td>}
+              {has("allocated") && <td className="money text-right">{row.allocatedMinor != null && currency ? formatMoney(row.allocatedMinor, currency) : "—"}</td>}
             </tr>
           ))}
         </tbody>

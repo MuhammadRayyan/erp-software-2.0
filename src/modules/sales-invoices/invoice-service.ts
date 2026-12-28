@@ -7,6 +7,7 @@ import { syncSalesOrderInvoicing } from "@/modules/sales-orders/order-invoicing"
 import { releaseSalesQuoteIfUnused } from "@/modules/documents/engine/order-invoicing";
 import { assertDeliveriesKeepParty, assertDeliveriesOfOrder, deliveryEditLock, hasDeliveriesMadeFrom, holdDeliveryLines, logDeliveries, moveDeliveriesToOrder, putOnInvoice, releaseDeliveries, returnDeliveries, suppliedOnInvoice, type Delivery } from "@/modules/documents/engine/invoice-deliveries";
 import { SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
+import { assertNotesStillFit, listInvoiceNotes, notesCancelling, noteVoidBlock, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessAccess } from "@/core/permissions/permissions";
 import { randomUUID } from "node:crypto";
@@ -680,22 +681,7 @@ export function getInvoice(businessId: string, userId: string, invoiceId: string
   const reversalJournal = context.sqlite
     .prepare("SELECT id, entry_number FROM journal_entries WHERE source_type = 'sales_invoice_void' AND source_id = ?")
     .get(invoiceId) as { id: string; entry_number: string } | undefined;
-  const creditNotes = context.sqlite
-    .prepare(`
-      SELECT scn.id, scn.credit_note_number, scn.date, scn.document_status,
-             scna.amount_minor AS allocated_minor
-      FROM sales_credit_note_allocations scna
-      INNER JOIN sales_credit_notes scn ON scn.id = scna.credit_note_id
-      WHERE scna.sales_invoice_id = ?
-      ORDER BY scn.date DESC, scn.created_at DESC
-    `)
-    .all(invoiceId) as {
-      id: string;
-      credit_note_number: string;
-      date: string;
-      document_status: DocumentStatus;
-      allocated_minor: number;
-    }[];
+  const creditNotes = listInvoiceNotes(context.sqlite, SALES_NOTES, invoiceId);
   const lineCustomFieldsMap = getCustomFieldValuesForEntities(
     businessId,
     userId,
@@ -735,13 +721,10 @@ export function getInvoice(businessId: string, userId: string, invoiceId: string
       allocatedMinor: receipt.allocated_minor,
       reference: receipt.reference,
     })),
-    creditNotes: creditNotes.map((note) => ({
-      id: note.id,
-      creditNoteNumber: note.credit_note_number,
-      date: note.date,
-      documentStatus: note.document_status,
-      allocatedMinor: note.allocated_minor,
-    })),
+    /** Credit notes issued against the invoice or applied to it, drafts and voided ones too. */
+    creditNotes,
+    /** The posted credit notes that cancel it in full, paid or not; empty when it still stands. */
+    cancelledBy: header.invoice.documentStatus === "posted" ? notesCancelling(creditNotes, header.invoice.totalMinor) : [],
     journal: journal ? { id: journal.id, entryNumber: journal.entry_number } : null,
     reversalJournal: reversalJournal ? { id: reversalJournal.id, entryNumber: reversalJournal.entry_number } : null,
     /** Superseded versions and their reversals, oldest first (posted-invoice amendments). */
@@ -1100,6 +1083,7 @@ export function updateInvoice(
   const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "income", taxDirection: "sales", supportItems: true, accountFieldOnLine: "salesAccountId", amountsIncludeTax: data.amountsIncludeTax, documentDiscount: documentDiscountOf(data), calculationVersion });
   const totals = totalsForLines(lines);
   const base = convertDocumentLinesToBase(lines, rate);
+  assertNotesStillFit(context.sqlite, SALES_NOTES, invoiceId, { partyChanged: current.customerId !== data.customerId, totalMinor: totals.totalMinor, currencyCode: rate.currencyCode, minorUnit: rate.currencyMinorUnit });
   if (totals.totalMinor < allocatedMinor) {
     throw new Error(
       `Cannot reduce invoice ${current.invoiceNumber} to ${rate.currencyCode} ${minorToDecimalString(totals.totalMinor, undefined, rate.currencyMinorUnit)}: ${rate.currencyCode} ${minorToDecimalString(allocatedMinor, undefined, rate.currencyMinorUnit)} is already settled by receipts or credit notes. Remove those allocations first or issue a credit note instead.`,
@@ -1537,6 +1521,8 @@ export function voidInvoice(businessId: string, userId: string, invoiceId: strin
   const invoice = context.db.select().from(salesInvoices).where(eq(salesInvoices.id, invoiceId)).get();
   if (!invoice) throw new Error("Invoice not found.");
   if (invoice.documentStatus !== "posted") throw new Error("Only posted invoices can be voided.");
+  const noteBlock = noteVoidBlock(context.sqlite, SALES_NOTES, invoice);
+  if (noteBlock) throw new Error(noteBlock);
   if (allocatedForInvoice(context.sqlite, invoiceId) > 0) {
     throw new Error("Cannot void an invoice that has receipt allocations.");
   }

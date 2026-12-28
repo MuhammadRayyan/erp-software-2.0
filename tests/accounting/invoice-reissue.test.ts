@@ -130,7 +130,7 @@ test("Re-issue is refused for an invoice with receipts or credits against it", (
   const original = invoices.createInvoice(businessId, userId, invoiceInput(), "post");
   creditNotes.cancelInvoiceWithCreditNote(businessId, userId, original);
   assert.equal(reissue.getReissuePlan(businessId, userId, original).method, "blocked");
-  assert.throws(() => reissue.reissueInvoice(businessId, userId, original, "x"), /receipts or credit notes/);
+  assert.throws(() => reissue.reissueInvoice(businessId, userId, original, "x"), /Credit note CN-\d+ already cancels this invoice\. Void it first\./);
 });
 
 test("Posting a draft credit note from its page keeps its line custom fields", () => {

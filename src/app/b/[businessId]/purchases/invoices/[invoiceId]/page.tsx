@@ -20,6 +20,7 @@ import { Callout } from "@/components/ui/callout";
 import { listCashPurchaseWarnings } from "@/modules/tax/cash-purchase-service";
 import { DocumentDetails } from "@/components/documents/document-details";
 import { RelatedDocuments } from "@/components/documents/related-documents";
+import { CancelledWithNotes } from "@/components/documents/cancelled-with-notes";
 import { proformaFlowStep, settlementFlowStep, withStepBefore } from "@/components/documents/flow-steps";
 import { DocumentJournalEntries } from "@/modules/accounting/components/document-journal-entries";
 import { Breadcrumbs } from "@/components/breadcrumbs";
@@ -169,6 +170,7 @@ export default async function PurchaseInvoiceViewPage({
           journalEntryId={record.journal?.id ?? null}
           reversalJournalEntryId={record.reversalJournal?.id ?? null}
           deliveryLocked={record.deliveryLock !== null}
+          hasDebitNotes={record.debitNotes.some((note) => note.issued && note.status !== "void")}
           goodsToReceive={invoice.documentStatus === "posted" && goodsReceiptLinesFromSource(businessId, user.id, { invoiceId }).length > 0}
         />
       </PageHeader>
@@ -181,6 +183,11 @@ export default async function PurchaseInvoiceViewPage({
         />
       </div>
 
+      {record.cancelledBy.length > 0 && (
+        <Callout className="mb-5">
+          <CancelledWithNotes notes={record.cancelledBy} noteLabel="debit note" basePath={`/b/${businessId}/purchases/debit-notes`} />
+        </Callout>
+      )}
       {cashWarning && <Callout tone="warning" className="mb-5">{cashWarning}</Callout>}
       {availableCredits.length > 0 && (
         <PartyCreditBanner
@@ -209,8 +216,8 @@ export default async function PurchaseInvoiceViewPage({
             title="Debit notes"
             numberLabel="Debit note"
             basePath={`/b/${businessId}/purchases/debit-notes`}
-            rows={record.debitNotes.map((note) => ({ id: note.id, number: note.debit_note_number, date: note.date, status: note.document_status, allocatedMinor: note.allocated_minor ?? undefined }))}
-            columns={["status", "allocated"]}
+            rows={record.debitNotes.map((note) => ({ ...note, amountMinor: note.totalMinor }))}
+            columns={["status", "amount", "allocated"]}
             currency={currency}
           />
           <RelatedDocuments

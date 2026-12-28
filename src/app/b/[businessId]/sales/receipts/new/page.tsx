@@ -31,7 +31,8 @@ export default async function NewReceiptPage({
   const { minorUnitOf, ...form } = getReceiptFormData(businessId, user.id, access.business.currency);
   const selected = form.invoices.find((invoice) => invoice.id === query.invoiceId);
   const customerId = selected?.customerId ?? query.customerId ?? "";
-  const currencyCode = selected?.currencyCode ?? access.business.currency;
+  // A foreign-currency account only settles its own currency, so the form starts in it.
+  const currencyCode = selected?.currencyCode ?? form.bankAccounts.find((account) => account.id === query.bankAccountId)?.currencyCode ?? access.business.currency;
   const foreign = currencyCode !== access.business.currency;
   const invoiceId = selected?.id ?? "";
   const today = getBusinessTodayIso();

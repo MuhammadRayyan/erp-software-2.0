@@ -6,6 +6,7 @@ import { syncPurchaseOrderBilling } from "@/modules/purchase-orders/order-billin
 import { assertDeliveriesKeepParty, assertDeliveriesOfOrder, deliveryEditLock, hasDeliveriesMadeFrom, holdDeliveryLines, logDeliveries, moveDeliveriesToOrder, putOnInvoice, releaseDeliveries, type Delivery } from "@/modules/documents/engine/invoice-deliveries";
 import { revalueReceiptsFromBill, type ReceiptRevaluation } from "@/modules/inventory/goods-receipt-service";
 import { PURCHASE_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
+import { assertNotesStillFit, listInvoiceNotes, notesCancelling, noteVoidBlock, PURCHASE_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { linkProformaToInvoice, PURCHASE_PROFORMA_SIDE, unlinkProformasOfInvoice } from "@/modules/proformas/proforma-engine";
 import { assignLineUnits } from "@/modules/units-of-measure/line-units";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
@@ -451,6 +452,7 @@ export function getPurchaseInvoice(businessId: string, userId: string, invoiceId
   const itemById = new Map(itemRows.map((item) => [item.id, item]));
   const paidMinor = paidForPurchaseInvoice(context.sqlite, invoiceId);
   const payments = context.sqlite.prepare(`SELECT sp.id, sp.payment_number, sp.date, sp.reference, spa.amount_minor AS allocated_minor FROM supplier_payment_allocations spa INNER JOIN supplier_payments sp ON sp.id = spa.payment_id WHERE spa.purchase_invoice_id = ? AND sp.document_status = 'posted' ORDER BY sp.date DESC, sp.created_at DESC`).all(invoiceId) as { id: string; payment_number: string; date: string; reference: string | null; allocated_minor: number }[];
+  const debitNotes = listInvoiceNotes(context.sqlite, PURCHASE_NOTES, invoiceId);
   const journal = context.sqlite.prepare("SELECT id, entry_number FROM journal_entries WHERE source_type = 'purchase_invoice' AND source_id = ?").get(invoiceId) as { id: string; entry_number: string } | undefined;
   const reversalJournal = context.sqlite.prepare("SELECT id, entry_number FROM journal_entries WHERE source_type = 'purchase_invoice_void' AND source_id = ?").get(invoiceId) as { id: string; entry_number: string } | undefined;
   const order = header.invoice.purchaseOrderId ? context.sqlite.prepare("SELECT id, order_number, status FROM purchase_orders WHERE id = ?").get(header.invoice.purchaseOrderId) as { id: string; order_number: string; status: string } | undefined : undefined;
@@ -496,14 +498,10 @@ export function getPurchaseInvoice(businessId: string, userId: string, invoiceId
     /** Why a goods receipt stops the bill from being edited, or null. */
     deliveryLock: deliveryEditLock(context.sqlite, PURCHASE_FULFILMENT, invoiceId),
     goodsReceipts: context.sqlite.prepare("SELECT id, receipt_number, date, document_status FROM goods_receipts WHERE purchase_invoice_id = ? ORDER BY date DESC, created_at DESC").all(invoiceId) as { id: string; receipt_number: string; date: string; document_status: string }[],
-    /** Debit notes raised against the bill or allocated to it; `allocated_minor` is null when not allocated to it. */
-    debitNotes: context.sqlite.prepare(
-      `SELECT dn.id, dn.debit_note_number, dn.debit_note_date AS date, dn.document_status, dna.amount_minor AS allocated_minor
-       FROM debit_notes dn
-       LEFT JOIN debit_note_allocations dna ON dna.debit_note_id = dn.id AND dna.purchase_invoice_id = ?
-       WHERE dn.purchase_invoice_id = ? OR dna.id IS NOT NULL
-       ORDER BY dn.debit_note_date DESC, dn.created_at DESC`
-    ).all(invoiceId, invoiceId) as { id: string; debit_note_number: string; date: string; document_status: string; allocated_minor: number | null }[],
+    /** Debit notes issued against the bill or applied to it, drafts and voided ones too. */
+    debitNotes,
+    /** The posted debit notes that cancel it in full, paid or not; empty when it still stands. */
+    cancelledBy: header.invoice.documentStatus === "posted" ? notesCancelling(debitNotes, header.invoice.totalMinor) : [],
   };
 }
 
@@ -683,6 +681,7 @@ export function savePurchaseInvoice(
       assertDeliveriesKeepParty(context.sqlite, PURCHASE_FULFILMENT, invoiceId, data.supplierId);
       const paidMinor = paidForPurchaseInvoice(context.sqlite, invoiceId);
       if (paidMinor > 0 && current.supplierId !== data.supplierId) throw new Error("Cannot change the supplier after payments have been allocated.");
+      assertNotesStillFit(context.sqlite, PURCHASE_NOTES, invoiceId, { partyChanged: current.supplierId !== data.supplierId, totalMinor: amounts.totalMinor, currencyCode: rate.currencyCode, minorUnit: rate.currencyMinorUnit });
       if (amounts.totalMinor < paidMinor) {
         throw new Error(
           `Cannot reduce purchase invoice ${current.internalNumber} to ${rate.currencyCode} ${minorToDecimalString(amounts.totalMinor, undefined, rate.currencyMinorUnit)}: ${rate.currencyCode} ${minorToDecimalString(paidMinor, undefined, rate.currencyMinorUnit)} is already settled by payments or debit notes. Remove those allocations first or issue a debit note instead.`,
@@ -1013,12 +1012,14 @@ export function voidPurchaseInvoice(businessId: string, userId: string, invoiceI
   const invoice = context.db.select().from(purchaseInvoices).where(eq(purchaseInvoices.id, invoiceId)).get();
   if (!invoice) throw new Error("Purchase invoice not found.");
   if (invoice.documentStatus !== "posted") throw new Error("Only posted purchase invoices can be voided.");
+  const noteBlock = noteVoidBlock(context.sqlite, PURCHASE_NOTES, invoice);
+  if (noteBlock) throw new Error(noteBlock);
   if (paidForPurchaseInvoice(context.sqlite, invoiceId) > 0) throw new Error("Cannot void a purchase invoice that has payment allocations.");
   if (hasDeliveriesMadeFrom(context.sqlite, PURCHASE_FULFILMENT, invoiceId)) {
     throw new Error("Cannot void a purchase invoice that has active goods receipts. Void the goods receipts first.");
   }
-  if (context.sqlite.prepare("SELECT 1 FROM debit_notes WHERE purchase_invoice_id = ? AND document_status != 'void' LIMIT 1").get(invoiceId)) {
-    throw new Error("Cannot void a purchase invoice that has active debit notes. Void the debit notes first.");
+  if (context.sqlite.prepare("SELECT 1 FROM debit_notes WHERE purchase_invoice_id = ? AND document_status = 'draft' LIMIT 1").get(invoiceId)) {
+    throw new Error("This purchase invoice has a draft debit note. Delete the draft first.");
   }
   const now = new Date().toISOString();
   let released: Delivery[] = [];

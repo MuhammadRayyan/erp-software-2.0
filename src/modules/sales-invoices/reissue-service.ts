@@ -8,6 +8,7 @@ import { assertDateNotLocked } from "@/modules/accounting/services/financial-loc
 import { copyCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
 import { hasDeliveriesMadeFrom, logDeliveries, moveDeliveriesToInvoice, type Delivery } from "@/modules/documents/engine/invoice-deliveries";
+import { noteVoidBlock, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { sourceLockReason } from "@/modules/documents/source-mutability";
 import { eInvoicingAllowedForAccount } from "@/modules/einvoicing/account-module";
@@ -45,6 +46,8 @@ function planFor(context: Db, invoice: typeof salesInvoices.$inferSelect): Reiss
   if (invoice.documentStatus !== "posted") return { method: "blocked", why: "Only a posted invoice can be re-issued." };
   const replacement = replacementOf(context, invoice.id);
   if (replacement) return { method: "blocked", why: `This invoice was already re-issued as ${replacement.invoiceNumber}.` };
+  const noteBlock = noteVoidBlock(context.sqlite, SALES_NOTES, invoice);
+  if (noteBlock) return { method: "blocked", why: noteBlock };
   if (allocatedForInvoice(context.sqlite, invoice.id) > 0) {
     return { method: "blocked", why: "This invoice has receipts or credit notes against it. Remove them first, or correct it with a credit note." };
   }
@@ -63,7 +66,7 @@ function planFor(context: Db, invoice: typeof salesInvoices.$inferSelect): Reiss
   return { method: "credit_note", why: voidBlocker };
 }
 
-/** Why voidInvoice would refuse this invoice (besides payments against it), or null. */
+/** Why voidInvoice would refuse this invoice (besides payments and credit notes against it), or null. */
 function voidBlockerOf(context: Db, invoice: typeof salesInvoices.$inferSelect): string | null {
   return (
     (hasDeliveriesMadeFrom(context.sqlite, SALES_FULFILMENT, invoice.id) ? "It has delivery notes." : null) ??
@@ -79,7 +82,10 @@ function voidBlockerOf(context: Db, invoice: typeof salesInvoices.$inferSelect):
 export function canVoidInvoice(businessId: string, userId: string, invoiceId: string): boolean {
   const context = getBusinessDb(businessId, userId);
   const invoice = loadInvoice(context, invoiceId);
-  return invoice.documentStatus === "posted" && allocatedForInvoice(context.sqlite, invoice.id) === 0 && voidBlockerOf(context, invoice) === null;
+  return invoice.documentStatus === "posted"
+    && noteVoidBlock(context.sqlite, SALES_NOTES, invoice) === null
+    && allocatedForInvoice(context.sqlite, invoice.id) === 0
+    && voidBlockerOf(context, invoice) === null;
 }
 
 function replacementOf(context: Db, invoiceId: string) {
