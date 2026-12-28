@@ -19,7 +19,7 @@ import { customFieldColumns } from "@/modules/custom-fields/custom-field-display
 import { exportDocumentListAction } from "@/modules/documents/lists/document-list-actions";
 import type { DocumentListPage } from "@/modules/documents/lists/document-list-query";
 import { formatQuantityMicros } from "./inventory-format";
-import { StockDocumentRowActions } from "./stock-document-actions-ui";
+import { invoiceActionOf, StockDocumentRowActions } from "./stock-document-actions-ui";
 
 /** A delivery-note / goods-receipt list row. */
 export type StockDocumentRow = {
@@ -32,6 +32,8 @@ export type StockDocumentRow = {
   /** Numbers of the quote, order and invoice it is linked to. */
   linkedTo: string;
   status: string;
+  /** An invoice can be made from it (0 or 1). */
+  canBeInvoiced: number;
 };
 
 /** What differs between the delivery-note and goods-receipt lists. */
@@ -120,6 +122,7 @@ export function StockDocumentTable({ config, businessId, list, usesLocations, se
             editHref={`${basePath}/${row.original.id}/edit`}
             editLabel={config.editLabel}
             pdfHref={`/api/businesses/${businessId}/documents/${config.kind}/${row.original.id}/pdf`}
+            invoiceAction={row.original.canBeInvoiced ? invoiceActionOf(config.kind, businessId, row.original.id) : undefined}
           />
         ),
       },

@@ -40,7 +40,7 @@ export default async function GoodsReceiptPage({
         { key: "invoice", label: "Purchase invoice", id: document.purchase_invoice_id, number: document.internal_number, path: "purchases/invoices" },
       ]}
       notice={notice}
-      actions={<GoodsReceiptViewActions businessId={businessId} receiptId={receiptId} number={number} status={status} />}
+      actions={<GoodsReceiptViewActions businessId={businessId} receiptId={receiptId} number={number} status={status} canBeInvoiced={Boolean(document.can_be_invoiced)} />}
       view={getDocumentViewData(businessId, user.id, access.business.name, access.business.currency, "goods-receipt", receiptId)}
       attachments={attachmentsTab(businessId, user.id, access, "goods_receipt", receiptId)}
       journal={<DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "goods_receipt", id: receiptId }]} />}

@@ -1,5 +1,6 @@
 "use client";
 
+import { saveAnswer } from "@/lib/action-result";
 import { sectionFormError, sectionServerError, useDocumentSectionSlots } from "@/modules/document-sections/components/document-section-slots";
 import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
 import { SUPPLIER_CREATED_EVENT, type SupplierCreatedDetail } from "@/modules/suppliers/supplier-events";
@@ -44,7 +45,7 @@ import type { DocumentFormExtras } from "@/modules/documents/document-extras-inp
 import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import { FieldError } from "@/components/ui/field-error";
-import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
+import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField, refuseSave } from "@/lib/form-errors";
 import { documentDiscountError, newLineTaxCodeId } from "@/components/documents/document-calculations";
 import { addDaysIso, isDateOnly } from "@/core/dates";
 
@@ -164,7 +165,7 @@ export function PurchaseInvoiceForm({
     isSubmitSuccessful,
   });
   const { fields, append, remove, insert, move } = useFieldArray({ control, name: "lines" });
-  const sectionSlots = useDocumentSectionSlots({ control, setValue, termsOptions });
+  const sectionSlots = useDocumentSectionSlots({ control, setValue, getValues, termsOptions });
   const colVis = useDocumentColumnVisibility({ lineTaxCodes: false, lines: initial.lines });
 
   function duplicateLine(index: number) {
@@ -235,24 +236,22 @@ export function PurchaseInvoiceForm({
 
   async function save(values: PurchaseInvoiceInput, intent: PurchaseInvoiceIntent, afterSave: "view" | "new" = "view") {
     setServerError("");
+    if (sectionSlots.busy) return refuseSave(setError, setServerError, sectionSlots.busy);
     const missing = extras.missingRequired();
-    if (missing) {
-      setServerError(`"${missing}" is required.`);
-      return;
-    }
+    if (missing) return refuseSave(setError, setServerError, `"${missing}" is required.`);
     const discountError = documentDiscountError(values, minorUnit);
     if (discountError) {
       setError("documentDiscountValue", { message: discountError }, { shouldFocus: true });
       return;
     }
     draftRecovery.clearDraft();
-    const result = await savePurchaseInvoiceAction(
+    const result = await saveAnswer(savePurchaseInvoiceAction(
       businessId,
       invoiceId ?? null,
       { ...values, ...extras.payload() },
       intent,
       afterSave,
-    );
+    ));
     if (result.fieldErrors || result.error) {
       draftRecovery.preserveDraft(values);
     }

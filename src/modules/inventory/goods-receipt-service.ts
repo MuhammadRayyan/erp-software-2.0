@@ -1,3 +1,4 @@
+import { formattedDescription, storedFormattedDescription } from "@/modules/documents/line-description";
 import type { BaseStoredLine } from "@/modules/documents/document-types";
 import { getBusinessDb } from "@/core/db/business";
 import {
@@ -19,10 +20,13 @@ import {
   type StockDocumentHeader,
   type StockLine,
 } from "@/modules/documents/engine/stock-document-engine";
+import { billMadeFromReceipt, canBeInvoiced, itemsBilledAhead, linkDeliveryLines, suppliedOnInvoice } from "@/modules/documents/engine/invoice-deliveries";
+import { isDateLocked } from "@/modules/accounting/services/financial-lock-service";
 import type { InventoryDocumentIntent } from "./inventory-document";
+import { itemsUsedSinceReceipt } from "./inventory-chronology";
 import { USES_LOCATIONS_SQL } from "./inventory-location-service";
 import { goodsReceiptInputSchema, type GoodsReceiptInput } from "./goods-receipt-input";
-import { assertInvoiceOfOrder, assertLinkedDocument, matchSourceLines } from "./stock-document-links";
+import { assertInvoiceOfOrder, assertLinkedDocument, assertLinkedInvoice, matchSourceLines } from "./stock-document-links";
 import { documentSectionColumns, documentSectionsInputOf } from "@/modules/document-sections/sections";
 import {
   getStockBalance,
@@ -51,43 +55,107 @@ type StoredLine = BaseStoredLine & {
 
 type GoodsReceiptData = ReturnType<typeof goodsReceiptInputSchema.parse>;
 
+type CostedLine = Pick<StoredLine, "itemId" | "purchaseInvoiceLineId" | "quantityMicros" | "unitCostMinor" | "valueMinor">;
+
+/** A posted bill's line and what it put on its account, in the base currency. */
+type BillLine = { id: string; itemId: string | null; quantityMicros: number; valueMinor: number };
+
 /**
  * The Purchase Invoice debits Inventory with each item line's base-currency
  * net amount plus any non-recoverable VAT. Stock received against that line
  * must carry the same value, or Cost of Sales and the GL Inventory balance
  * drift from the stock subledger (foreign currency, discounts, rounding).
+ * A bill that is still a draft has posted nothing, so it gives no cost yet.
  */
-function applyPurchaseInvoiceCosts(sqlite: Sqlite, lines: StoredLine[]) {
+function postedBillLines(sqlite: Sqlite, billId: string): BillLine[] {
   const baseMinorUnit = getBaseCurrency(sqlite).minor_unit;
-  const invoiceLine = sqlite.prepare(`
-    SELECT pil.quantity_micros, pil.net_amount_minor, pil.tax_amount_minor,
-      pi.currency_code, pi.exchange_rate_to_base, c.minor_unit AS currency_minor_unit,
+  const rows = sqlite.prepare(`
+    SELECT pil.id, pil.item_id, pil.quantity_micros, pil.net_amount_minor, pil.tax_amount_minor,
+      pi.exchange_rate_to_base, c.minor_unit AS currency_minor_unit,
       COALESCE(tc.is_recoverable, 1) AS is_recoverable
     FROM purchase_invoice_lines pil
     INNER JOIN purchase_invoices pi ON pi.id = pil.purchase_invoice_id
     LEFT JOIN currencies c ON c.code = pi.currency_code
     LEFT JOIN tax_codes tc ON tc.id = pil.tax_code_id
-    WHERE pil.id = ?
-  `);
+    WHERE pi.id = ? AND pi.document_status = 'posted' AND pil.quantity_micros > 0
+    ORDER BY pil.position
+  `).all(billId) as {
+    id: string;
+    item_id: string | null;
+    quantity_micros: number;
+    net_amount_minor: number;
+    tax_amount_minor: number;
+    exchange_rate_to_base: string;
+    currency_minor_unit: number | null;
+    is_recoverable: number;
+  }[];
+  return rows.map((row) => {
+    const currencyMinorUnit = row.currency_minor_unit ?? baseMinorUnit;
+    const rate = row.exchange_rate_to_base || "1";
+    const baseNet = convertToBase(row.net_amount_minor, currencyMinorUnit, baseMinorUnit, rate);
+    const baseNonRecoverableTax = row.is_recoverable ? 0 : convertToBase(row.tax_amount_minor, currencyMinorUnit, baseMinorUnit, rate);
+    return { id: row.id, itemId: row.item_id, quantityMicros: row.quantity_micros, valueMinor: baseNet + baseNonRecoverableTax };
+  });
+}
+
+/** Shares a value over lines by quantity; the rounding is carried along, so lines that take all of it add up to it. */
+function shareValue<Line extends CostedLine>(lines: readonly Line[], value: { quantityMicros: number; valueMinor: number }): Line[] {
+  let quantityMicros = 0;
+  let givenMinor = 0;
   return lines.map((line) => {
-    if (!line.purchaseInvoiceLineId) return line;
-    const source = invoiceLine.get(line.purchaseInvoiceLineId) as {
-      quantity_micros: number;
-      net_amount_minor: number;
-      tax_amount_minor: number;
-      exchange_rate_to_base: string;
-      currency_minor_unit: number | null;
-      is_recoverable: number;
-    } | undefined;
-    if (!source || source.quantity_micros <= 0) return line;
-    const currencyMinorUnit = source.currency_minor_unit ?? baseMinorUnit;
-    const rate = source.exchange_rate_to_base || "1";
-    const baseNet = convertToBase(source.net_amount_minor, currencyMinorUnit, baseMinorUnit, rate);
-    const baseNonRecoverableTax = source.is_recoverable
-      ? 0
-      : convertToBase(source.tax_amount_minor, currencyMinorUnit, baseMinorUnit, rate);
-    const valueMinor = proportionalValueMinor(baseNet + baseNonRecoverableTax, line.quantityMicros, source.quantity_micros);
+    quantityMicros += line.quantityMicros;
+    const valueMinor = proportionalValueMinor(value.valueMinor, quantityMicros, value.quantityMicros) - givenMinor;
+    givenMinor += valueMinor;
     return { ...line, valueMinor, unitCostMinor: unitCostMinorForValue(valueMinor, line.quantityMicros) };
+  });
+}
+
+/** Puts changed lines back where they stood. */
+const inOrder = <Line extends { id: string }>(lines: readonly Line[], changed: readonly Line[]) => {
+  const byId = new Map(changed.map((line) => [line.id, line]));
+  return lines.map((line) => byId.get(line.id) ?? line);
+};
+
+/** Each line at the cost of the bill line it is linked to; one that is on none stays as it is. */
+function applyPurchaseInvoiceCosts<Line extends CostedLine & { id: string }>(lines: readonly Line[], bill: readonly BillLine[]): Line[] {
+  return inOrder(lines, bill.flatMap((source) => shareValue(lines.filter((line) => line.purchaseInvoiceLineId === source.id), source)));
+}
+
+/**
+ * The cost of goods received before their bill, per item over the whole bill:
+ * the person may have split or joined the lines there. Lines that fit their
+ * own bill line keep its price. An item the bill has less of than was received
+ * keeps its cost: that bill is not for all of it, or counts in another unit.
+ */
+function costReceivedGoods<Line extends CostedLine & { id: string }>(sqlite: Sqlite, receiptId: string, lines: readonly Line[], bill: { id: string; lines: readonly BillLine[] }): Line[] {
+  const others = new Map((sqlite.prepare(`SELECT grl.item_id, SUM(grl.quantity_micros) AS micros FROM goods_receipts gr INNER JOIN goods_receipt_lines grl ON grl.goods_receipt_id = gr.id
+      WHERE gr.purchase_invoice_id = ? AND gr.id <> ? AND gr.document_status = 'posted' AND grl.item_id IS NOT NULL GROUP BY grl.item_id`).all(bill.id, receiptId) as { item_id: string; micros: number }[]).map((row) => [row.item_id, row.micros]));
+  const quantity = (list: readonly { quantityMicros: number }[]) => list.reduce((sum, line) => sum + line.quantityMicros, 0);
+  return inOrder(lines, [...Map.groupBy(lines.filter((line) => line.itemId), (line) => line.itemId!)].flatMap(([itemId, received]) => {
+    const billed = bill.lines.filter((line) => line.itemId === itemId);
+    if (quantity(billed) < quantity(received) + (others.get(itemId) ?? 0)) return received;
+    const fits = received.every((line) => billed.some((source) => source.id === line.purchaseInvoiceLineId))
+      && billed.every((source) => quantity(received.filter((line) => line.purchaseInvoiceLineId === source.id)) <= source.quantityMicros);
+    return fits ? applyPurchaseInvoiceCosts(received, billed) : shareValue(received, { quantityMicros: quantity(billed), valueMinor: billed.reduce((sum, line) => sum + line.valueMinor, 0) });
+  }));
+}
+
+/**
+ * A posted receipt saved again on the same bill: a line with the same item,
+ * quantity and unit cost keeps the exact value it has in stock. The unit cost
+ * is rounded, so working the value out from it again would move it.
+ */
+function keepStoredValues(sqlite: Sqlite, entered: readonly StoredLine[], costed: StoredLine[], receiptId: string, billId: string): StoredLine[] {
+  const rows = sqlite.prepare(`SELECT grl.item_id, grl.quantity_micros, grl.unit_cost_minor, im.value_delta_minor AS value_minor
+    FROM goods_receipts gr
+    INNER JOIN inventory_movements im ON im.source_type = 'goods_receipt' AND im.source_id = gr.id
+    INNER JOIN goods_receipt_lines grl ON grl.id = im.source_line_id
+    WHERE gr.id = ? AND COALESCE(gr.purchase_invoice_id, '') = ? ORDER BY grl.position`).all(receiptId, billId) as { item_id: string; quantity_micros: number; unit_cost_minor: number; value_minor: number }[];
+  return entered.map((line, index) => {
+    const at = rows.findIndex((row) => row.item_id === line.itemId && row.quantity_micros === line.quantityMicros && row.unit_cost_minor === line.unitCostMinor);
+    if (at < 0) return costed[index];
+    const [{ value_minor: valueMinor }] = rows.splice(at, 1);
+    return valueMinor === receivedValueMinor(line.quantityMicros, line.unitCostMinor) ? line : { ...line, valueMinor };
   });
 }
 
@@ -134,6 +202,7 @@ const goodsReceiptDocument: StockDocumentConfig<GoodsReceiptData, StoredLine, { 
     columns: {
       item_id: (line) => line.itemId,
       description: (line) => line.description,
+      description_rich: storedFormattedDescription,
       quantity_micros: (line) => line.quantityMicros,
       unit_cost_minor: (line) => line.unitCostMinor,
       project_id: (line) => line.projectId,
@@ -159,7 +228,7 @@ const goodsReceiptDocument: StockDocumentConfig<GoodsReceiptData, StoredLine, { 
     notes: data.notes || null,
     ...documentSectionColumns(data),
   }),
-  validateHeader(sqlite, data) {
+  validateHeader(sqlite, data, documentId) {
     const supplier = sqlite
       .prepare("SELECT id FROM suppliers WHERE id = ? AND is_active = 1")
       .get(data.supplierId);
@@ -168,7 +237,7 @@ const goodsReceiptDocument: StockDocumentConfig<GoodsReceiptData, StoredLine, { 
     if (data.purchaseQuoteId) assertLinkedDocument(sqlite, { ...linked, id: data.purchaseQuoteId, table: "purchase_quotes", status: "document_status", allowed: ["draft", "sent", "accepted"], label: "purchase quote" });
     // A closed order still takes goods (closed when its bills cover it, before everything arrived).
     if (data.purchaseOrderId) assertLinkedDocument(sqlite, { ...linked, id: data.purchaseOrderId, table: "purchase_orders", status: "status", allowed: ["issued", "closed"], label: "purchase order" });
-    if (data.purchaseInvoiceId) assertLinkedDocument(sqlite, { ...linked, id: data.purchaseInvoiceId, table: "purchase_invoices", status: "document_status", allowed: ["posted"], label: "purchase invoice" });
+    if (data.purchaseInvoiceId) assertLinkedInvoice(sqlite, { ...linked, id: data.purchaseInvoiceId, table: "purchase_invoices", label: "purchase invoice" }, { table: "goods_receipts", column: "purchase_invoice_id", id: documentId });
     assertInvoiceOfOrder(sqlite, "purchase_invoices", data.purchaseInvoiceId, data.purchaseOrderId);
     validateProjectReferences(sqlite, {
       headerProjectId: data.projectId,
@@ -190,7 +259,16 @@ const goodsReceiptDocument: StockDocumentConfig<GoodsReceiptData, StoredLine, { 
     matchSourceLines(sqlite, { table: "purchase_order_lines", parent: "purchase_order_id", id: data.purchaseOrderId }, lines, "purchaseOrderLineId");
     matchSourceLines(sqlite, { table: "purchase_invoice_lines", parent: "purchase_invoice_id", id: data.purchaseInvoiceId }, lines, "purchaseInvoiceLineId");
   },
-  valueLines: applyPurchaseInvoiceCosts,
+  valueLines(sqlite, lines, data, receiptId) {
+    const bill = data.purchaseInvoiceId ? postedBillLines(sqlite, data.purchaseInvoiceId) : [];
+    if (!receiptId) return applyPurchaseInvoiceCosts(lines, bill);
+    const madeFrom = billMadeFromReceipt(sqlite, receiptId);
+    if (!madeFrom || madeFrom.id !== data.purchaseInvoiceId) return keepStoredValues(sqlite, lines, applyPurchaseInvoiceCosts(lines, bill), receiptId, data.purchaseInvoiceId ?? "");
+    // The same costs as when its bill was posted (revalueReceiptsFromBill).
+    const ahead = itemsBilledAhead(sqlite, madeFrom.orderId, madeFrom.id);
+    const costed = bill.length ? costReceivedGoods(sqlite, receiptId, lines, { id: madeFrom.id, lines: bill }) : lines;
+    return keepStoredValues(sqlite, lines, costed.map((line, index) => (line.itemId && ahead.has(line.itemId) ? lines[index] : line)), receiptId, madeFrom.id);
+  },
   loadPostedState(sqlite, receiptId) {
     const oldMovements = sqlite.prepare(`
       SELECT item_id, location_id
@@ -232,7 +310,8 @@ export function getGoodsReceipt(businessId: string, userId: string, receiptId: s
   const { sqlite } = getBusinessDb(businessId, userId);
   const receipt = sqlite.prepare(`
     SELECT gr.*, s.name AS supplier_name, l.code AS location_code, l.name AS location_name,
-      po.order_number, pi.internal_number, pq.quote_number
+      po.order_number, pi.internal_number, pi.document_status AS invoice_status, pq.quote_number,
+      ${canBeInvoiced(PURCHASE_FULFILMENT, "gr")} AS can_be_invoiced
     FROM goods_receipts gr
     INNER JOIN suppliers s ON s.id = gr.supplier_id
     LEFT JOIN inventory_locations l ON l.id = gr.location_id AND ${USES_LOCATIONS_SQL}
@@ -277,6 +356,64 @@ export function deleteGoodsReceipt(businessId: string, userId: string, receiptId
   deleteStockDocument(goodsReceiptDocument, businessId, userId, receiptId);
 }
 
+/** What posting a bill did to the stock value of a receipt it was made from (base currency). `kept`: why its value, or `keptMinor` of it, stayed. */
+export type ReceiptRevaluation = { receiptId: string; number: string; changedMinor: number; keptMinor: number; kept: string | null };
+
+/**
+ * Goods received before their bill were valued at the receipt's own cost. Once
+ * the bill is posted they take its cost, which is what it put on the inventory
+ * account: quantity, date and order of the movements stay. An item keeps its
+ * value when it was used since (cost of sales was worked out from it), when
+ * the receipt is in a closed period, and when the bill's price is not the
+ * price of the goods: it has fewer of them than were received, or an advance
+ * was billed on the order. `keptMinor` is what the bill put on the inventory
+ * account for such items, less their value in stock. Call inside the
+ * transaction, after the bill is posted.
+ */
+export function revalueReceiptsFromBill(sqlite: Sqlite, invoiceId: string): ReceiptRevaluation[] {
+  const receipts = sqlite.prepare("SELECT id, receipt_number AS number, date FROM goods_receipts WHERE purchase_invoice_id = ? AND document_status = 'posted'").all(invoiceId) as { id: string; number: string; date: string }[];
+  if (!receipts.length) return [];
+  const bill = postedBillLines(sqlite, invoiceId);
+  const updateLine = sqlite.prepare("UPDATE goods_receipt_lines SET unit_cost_minor = ? WHERE id = ?");
+  const updateMovement = sqlite.prepare("UPDATE inventory_movements SET unit_cost_micros = ?, value_delta_minor = ? WHERE id = ?");
+  return receipts.flatMap((receipt): ReceiptRevaluation[] => {
+    linkDeliveryLines(sqlite, PURCHASE_FULFILMENT, receipt.id, invoiceId);
+    const lines = sqlite.prepare(`SELECT grl.id, grl.item_id AS itemId, grl.quantity_micros AS quantityMicros, grl.unit_cost_minor AS unitCostMinor,
+        grl.purchase_invoice_line_id AS purchaseInvoiceLineId, im.id AS movementId, im.value_delta_minor AS stockValueMinor
+      FROM inventory_movements im INNER JOIN goods_receipt_lines grl ON grl.id = im.source_line_id
+      WHERE im.source_type = 'goods_receipt' AND im.source_id = ? ORDER BY grl.position`).all(receipt.id) as (CostedLine & { id: string; itemId: string; movementId: string; stockValueMinor: number })[];
+    const ahead = itemsBilledAhead(sqlite, billMadeFromReceipt(sqlite, receipt.id)?.orderId ?? null, invoiceId);
+    const closed = isDateLocked(sqlite, receipt.date);
+    const used = itemsUsedSinceReceipt(sqlite, receipt.id);
+    const result = { receiptId: receipt.id, number: receipt.number, changedMinor: 0, keptMinor: 0, kept: null as string | null };
+    for (const [itemId, goods] of Map.groupBy(costReceivedGoods(sqlite, receipt.id, lines, { id: invoiceId, lines: bill }), (line) => line.itemId)) {
+      const fewer = goods.some((line) => line.valueMinor === undefined);
+      const billedMinor = fewer
+        ? bill.reduce((sum, line) => sum + (line.itemId === itemId ? line.valueMinor : 0), 0)
+        : goods.reduce((sum, line) => sum + line.valueMinor!, 0);
+      const difference = billedMinor - goods.reduce((sum, line) => sum + line.stockValueMinor, 0);
+      const reason = ahead.has(itemId) ? "part of its order was billed in advance"
+        : fewer ? "the bill has fewer goods than were received"
+        : closed ? "its date is in a closed period"
+        : used.has(itemId) ? "its goods were used before the bill" : null;
+      if (reason) {
+        if (difference) {
+          result.keptMinor += difference;
+          result.kept ??= reason;
+        }
+        continue;
+      }
+      for (const line of goods) {
+        if (line.valueMinor === line.stockValueMinor) continue;
+        updateLine.run(line.unitCostMinor, line.id);
+        updateMovement.run(averageUnitCostMicros(line.valueMinor!, line.quantityMicros), line.valueMinor, line.movementId);
+      }
+      result.changedMinor += difference;
+    }
+    return result.changedMinor || result.kept ? [result] : [];
+  });
+}
+
 export function goodsReceiptToInput(
   record: NonNullable<ReturnType<typeof getGoodsReceipt>>,
 ): GoodsReceiptInput {
@@ -297,6 +434,7 @@ export function goodsReceiptToInput(
     lines: record.lines.map((line) => ({
       itemId: String(line.item_id ?? ""),
       description: String(line.description),
+      ...formattedDescription({ description: String(line.description), descriptionRich: line.description_rich as string | null }),
       quantity: quantityMicrosToInput(Number(line.quantity_micros)),
       unitCost: minorToInput(Number(line.unit_cost_minor)),
       projectId: String(line.project_id ?? ""),
@@ -315,7 +453,7 @@ export function getReceiptSourceLines(
   const { sqlite } = getBusinessDb(businessId, userId);
   if (source.quoteId) {
     return sqlite.prepare(`
-      SELECT pql.id AS source_line_id, pql.item_id, pql.description, pql.quantity_micros,
+      SELECT pql.id AS source_line_id, pql.item_id, pql.description, pql.description_rich, pql.quantity_micros,
         pql.unit_price_minor, pql.net_amount_minor, pql.tax_amount_minor, pql.project_id, pq.supplier_id,
         pq.project_id AS header_project_id, pq.currency_code, pq.exchange_rate_to_base,
         c.minor_unit AS currency_minor_unit, COALESCE(tc.is_recoverable, 1) AS is_recoverable, 0 AS completed_micros
@@ -331,7 +469,7 @@ export function getReceiptSourceLines(
     // Received on the order as its page shows it (receipts made from its bills count too).
     const received = getOrderFulfilment(sqlite, PURCHASE_FULFILMENT, source.orderId).doneByLine;
     return (sqlite.prepare(`
-      SELECT pol.id AS source_line_id, pol.item_id, pol.description, pol.quantity_micros,
+      SELECT pol.id AS source_line_id, pol.item_id, pol.description, pol.description_rich, pol.quantity_micros,
         pol.unit_price_minor, pol.net_amount_minor, pol.tax_amount_minor, pol.project_id, po.supplier_id,
         po.project_id AS header_project_id, po.currency_code, po.exchange_rate_to_base,
         c.minor_unit AS currency_minor_unit, COALESCE(tc.is_recoverable, 1) AS is_recoverable
@@ -344,19 +482,12 @@ export function getReceiptSourceLines(
     `).all(source.orderId) as Record<string, unknown>[]).map((row): Record<string, unknown> => ({ ...row, completed_micros: received.get(String(row.source_line_id)) ?? 0 }));
   }
   if (source.invoiceId) {
-    // What the bill's own receipts already took, as for a sales invoice's deliveries.
-    return sqlite.prepare(`
-      SELECT pil.id AS source_line_id, pil.item_id, pil.description, pil.quantity_micros,
+    // What the bill's own receipts already took, whichever of its lines an item is on.
+    const lines = sqlite.prepare(`
+      SELECT pil.id AS source_line_id, pil.item_id, pil.description, pil.description_rich, pil.quantity_micros,
         pil.unit_price_minor, pil.net_amount_minor, pil.tax_amount_minor, pil.project_id, pi.supplier_id,
         pi.project_id AS header_project_id, pi.currency_code, pi.exchange_rate_to_base,
-        c.minor_unit AS currency_minor_unit, COALESCE(tc.is_recoverable, 1) AS is_recoverable,
-        COALESCE((
-          SELECT SUM(grl.quantity_micros)
-          FROM goods_receipt_lines grl
-          INNER JOIN goods_receipts gr
-            ON gr.id = grl.goods_receipt_id AND gr.document_status = 'posted'
-          WHERE grl.purchase_invoice_line_id = pil.id
-        ), 0) AS completed_micros
+        c.minor_unit AS currency_minor_unit, COALESCE(tc.is_recoverable, 1) AS is_recoverable
       FROM purchase_invoice_lines pil
       INNER JOIN purchase_invoices pi ON pi.id = pil.purchase_invoice_id
       LEFT JOIN currencies c ON c.code = pi.currency_code
@@ -364,6 +495,8 @@ export function getReceiptSourceLines(
       WHERE pi.id = ? AND pi.document_status = 'posted'
       ORDER BY pil.position
     `).all(source.invoiceId) as Record<string, unknown>[];
+    const received = suppliedOnInvoice(sqlite, PURCHASE_FULFILMENT, source.invoiceId, lines.map((line) => ({ id: String(line.source_line_id), item_id: line.item_id as string | null, quantity_micros: Number(line.quantity_micros) })));
+    return lines.map((line): Record<string, unknown> => ({ ...line, completed_micros: received.get(String(line.source_line_id)) ?? 0 }));
   }
   return [];
 }
@@ -404,6 +537,7 @@ export function goodsReceiptLinesFromSource(businessId: string, userId: string, 
     .map(({ row, left: leftMicros }) => ({
       itemId: String(row.item_id ?? ""),
       description: String(row.description),
+      ...formattedDescription({ description: String(row.description), descriptionRich: row.description_rich as string | null }),
       quantity: quantityMicrosToInput(leftMicros),
       unitCost: minorToInput(receiptSourceUnitCostMinor(row as unknown as ReceiptSourceRow, baseMinorUnit), baseMinorUnit),
       projectId: String(row.project_id ?? ""),

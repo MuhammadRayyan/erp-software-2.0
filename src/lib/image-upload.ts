@@ -88,3 +88,57 @@ export async function prepareImageUpload(file: File, limits: ImageUploadLimits):
   if (file.type === "image/jpeg" && jpegBytes <= limits.maxBytes) return { ok: true, dataUrl: jpeg, bytes: jpegBytes };
   return { ok: false, error: `That image is too large even after shrinking. Use one under ${formatKb(limits.maxBytes)}.` };
 }
+
+/** What a picture for a document is made from. No HEIC here: Safari then hands over iPhone photos as JPEG by itself. */
+export const PHOTO_ACCEPT = "image/jpeg,image/png,image/webp";
+const PHOTO = { maxFile: 25 * 1024 * 1024, side: 1_600, bytes: 900 * 1024, drawingSide: 2_400, drawingBytes: 1024 * 1024 } as const;
+
+export type PreparedPhoto = { ok: true; file: File; width: number; height: number } | { ok: false; error: string };
+
+/**
+ * A picture for the sections of a document, small enough for a PDF with many
+ * of them to be emailed: about 220 dots per inch across an A4 page. It is
+ * always drawn anew, which also turns a phone's photo the right way up and
+ * leaves out where it was taken. A PNG (a drawing, a logo) stays one while it
+ * is small, so its lines stay sharp; everything else becomes a JPEG, the one
+ * kind of photo the PDF keeps as small as it came.
+ */
+export async function preparePhoto(file: File): Promise<PreparedPhoto> {
+  const name = file.name || "image";
+  if (file.size > PHOTO.maxFile) return { ok: false, error: `${name} is larger than 25 MB.` };
+  const url = URL.createObjectURL(file);
+  try {
+    const image = await loadImage(url).catch(() => null);
+    if (!image?.naturalWidth) {
+      return { ok: false, error: /\.hei[cf]$/i.test(name) || /hei[cf]/i.test(file.type) ? `${name} is in the iPhone format (HEIC), which this browser can't open. Save it as JPG first.` : `${name} could not be read as an image.` };
+    }
+    const draw = (side: number, type: "image/png" | "image/jpeg", quality?: number) => {
+      const scale = Math.min(1, side / Math.max(image.naturalWidth, image.naturalHeight));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      const context = canvas.getContext("2d");
+      if (!context) return Promise.resolve(null);
+      // A JPEG has no transparency: what was see-through is paper white, not black.
+      if (type === "image/jpeg") {
+        context.fillStyle = "#ffffff";
+        context.fillRect(0, 0, canvas.width, canvas.height);
+      }
+      context.imageSmoothingQuality = "high";
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      return new Promise<{ blob: Blob; width: number; height: number } | null>((resolve) =>
+        canvas.toBlob((blob) => resolve(blob && { blob, width: canvas.width, height: canvas.height }), type, quality));
+    };
+    let result = file.type === "image/png" ? await draw(PHOTO.drawingSide, "image/png") : null;
+    if (!result || result.blob.size > PHOTO.drawingBytes) {
+      for (const quality of [0.82, 0.7, 0.55]) {
+        result = await draw(PHOTO.side, "image/jpeg", quality);
+        if (result && result.blob.size <= PHOTO.bytes) break;
+      }
+    }
+    if (!result) return { ok: false, error: `${name} could not be processed.` };
+    return { ok: true, file: new File([result.blob], name, { type: result.blob.type }), width: result.width, height: result.height };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}

@@ -25,6 +25,19 @@ export function assertLinkedDocument(sqlite: Database.Database, link: LinkedDocu
   if (!link.allowed.includes(row.status)) throw new Error(`This ${link.label} is ${row.status.replaceAll("_", " ")} and can't be linked.`);
 }
 
+/**
+ * An invoice is linked once it is posted. One made from the delivery note
+ * (goods receipt) `documentId` is on it while still a draft, and stays.
+ */
+export function assertLinkedInvoice(
+  sqlite: Database.Database,
+  link: Pick<LinkedDocument, "id" | "table" | "party" | "partyId" | "label">,
+  document: { table: "delivery_notes" | "goods_receipts"; column: "sales_invoice_id" | "purchase_invoice_id"; id: string | undefined },
+) {
+  const kept = document.id && sqlite.prepare(`SELECT 1 FROM ${document.table} WHERE id = ? AND ${document.column} = ?`).get(document.id, link.id);
+  assertLinkedDocument(sqlite, { ...link, status: "document_status", allowed: kept ? ["draft", "pending_approval", "posted"] : ["posted"] });
+}
+
 /** An invoice of another order can't be linked beside this one: the goods would count on both. */
 export function assertInvoiceOfOrder(sqlite: Database.Database, table: "sales_invoices" | "purchase_invoices", invoiceId: string | undefined, orderId: string | undefined) {
   if (!invoiceId || !orderId) return;

@@ -1,3 +1,4 @@
+import { formattedDescription } from "@/modules/documents/line-description";
 import { PageHeader } from "@/components/page-header";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import { notFound } from "next/navigation";
@@ -96,6 +97,7 @@ export default async function EditPurchaseOrderPage({ params }: { params: Promis
           lines: record.lines.map((line: any) => ({
             itemId: line.itemId ?? "",
             description: line.description,
+            ...formattedDescription(line),
             quantity: quantityMicrosToInput(line.quantityMicros),
             unitPrice: minorToCurrencyInput(line.unitPriceMinor, minorUnit),
             discountType: line.discountType ?? "none",

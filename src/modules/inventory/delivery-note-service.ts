@@ -1,3 +1,4 @@
+import { formattedDescription, storedFormattedDescription } from "@/modules/documents/line-description";
 import type { BaseStoredLine } from "@/modules/documents/document-types";
 import { getBusinessDb } from "@/core/db/business";
 import {
@@ -23,7 +24,9 @@ import {
   type StockLine,
 } from "@/modules/documents/engine/stock-document-engine";
 import { deliveryNoteInputSchema, type DeliveryNoteInput } from "./delivery-note-input";
-import { assertInvoiceOfOrder, assertLinkedDocument, matchSourceLines } from "./stock-document-links";
+import { canBeInvoiced, suppliedOnInvoice } from "@/modules/documents/engine/invoice-deliveries";
+import { SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
+import { assertInvoiceOfOrder, assertLinkedDocument, assertLinkedInvoice, matchSourceLines } from "./stock-document-links";
 import type { InventoryDocumentIntent } from "./inventory-document";
 import { USES_LOCATIONS_SQL } from "./inventory-location-service";
 import {
@@ -188,6 +191,7 @@ const deliveryNoteDocument: StockDocumentConfig<DeliveryNoteData, StoredLine> = 
     columns: {
       item_id: (line) => line.itemId,
       description: (line) => line.description,
+      description_rich: storedFormattedDescription,
       quantity_micros: (line) => line.quantityMicros,
       unit_price_minor: (line) => line.pricePerUnitMinor,
       project_id: (line) => line.projectId,
@@ -213,13 +217,13 @@ const deliveryNoteDocument: StockDocumentConfig<DeliveryNoteData, StoredLine> = 
     notes: data.notes || null,
     ...documentSectionColumns(data),
   }),
-  validateHeader(sqlite, data) {
+  validateHeader(sqlite, data, documentId) {
     const customer = sqlite.prepare("SELECT id FROM customers WHERE id = ?").get(data.customerId);
     if (!customer) throw new Error("Choose a customer.");
     const linked = { party: "customer_id", partyId: data.customerId, status: "document_status" } as const;
     if (data.salesQuoteId) assertLinkedDocument(sqlite, { ...linked, id: data.salesQuoteId, table: "sales_quotes", allowed: ["draft", "sent", "accepted"], label: "sales quote" });
     if (data.salesOrderId) assertLinkedDocument(sqlite, { ...linked, id: data.salesOrderId, table: "sales_orders", allowed: ["active", "completed"], label: "sales order" });
-    if (data.salesInvoiceId) assertLinkedDocument(sqlite, { ...linked, id: data.salesInvoiceId, table: "sales_invoices", allowed: ["posted"], label: "sales invoice" });
+    if (data.salesInvoiceId) assertLinkedInvoice(sqlite, { ...linked, id: data.salesInvoiceId, table: "sales_invoices", label: "sales invoice" }, { table: "delivery_notes", column: "sales_invoice_id", id: documentId });
     assertInvoiceOfOrder(sqlite, "sales_invoices", data.salesInvoiceId, data.salesOrderId);
     if (data.currencyCode && !sqlite.prepare("SELECT 1 FROM currencies WHERE code = ?").get(data.currencyCode)) throw new Error("Choose a valid currency.");
     validateProjectReferences(sqlite, {
@@ -260,7 +264,8 @@ export function getDeliveryNote(businessId: string, userId: string, deliveryId: 
   const { sqlite } = getBusinessDb(businessId, userId);
   const delivery = sqlite.prepare(`
     SELECT dn.*, c.name AS customer_name, l.code AS location_code, l.name AS location_name,
-      si.invoice_number, so.order_number, sq.quote_number
+      si.invoice_number, si.document_status AS invoice_status, so.order_number, sq.quote_number,
+      ${canBeInvoiced(SALES_FULFILMENT, "dn")} AS can_be_invoiced
     FROM delivery_notes dn
     INNER JOIN customers c ON c.id = dn.customer_id
     LEFT JOIN inventory_locations l ON l.id = dn.location_id AND ${USES_LOCATIONS_SQL}
@@ -331,6 +336,7 @@ export function deliveryNoteToInput(
     lines: record.lines.map((line) => ({
       itemId: String(line.item_id ?? ""),
       description: String(line.description),
+      ...formattedDescription({ description: String(line.description), descriptionRich: line.description_rich as string | null }),
       quantity: quantityMicrosToInput(Number(line.quantity_micros)),
       unitPrice: line.unit_price_minor == null ? "" : minorToCurrencyInput(Number(line.unit_price_minor), record.currencyMinorUnit),
       projectId: String(line.project_id ?? ""),
@@ -347,19 +353,14 @@ export function getDeliverySourceLines(
   invoiceId: string,
 ) {
   const { sqlite } = getBusinessDb(businessId, userId);
-  return sqlite.prepare(`
-    SELECT sil.id AS source_line_id, sil.item_id, sil.description, sil.quantity_micros, sil.net_amount_minor,
-      sil.project_id, si.customer_id, si.project_id AS header_project_id,
-      COALESCE((
-        SELECT SUM(dnl.quantity_micros)
-        FROM delivery_note_lines dnl
-        INNER JOIN delivery_notes dn
-          ON dn.id = dnl.delivery_note_id AND dn.document_status = 'posted'
-        WHERE dnl.sales_invoice_line_id = sil.id
-      ), 0) AS completed_micros
+  const lines = sqlite.prepare(`
+    SELECT sil.id AS source_line_id, sil.item_id, sil.description, sil.description_rich, sil.quantity_micros, sil.net_amount_minor,
+      sil.project_id, si.customer_id, si.project_id AS header_project_id
     FROM sales_invoice_lines sil
     INNER JOIN sales_invoices si ON si.id = sil.invoice_id
     WHERE si.id = ?
     ORDER BY sil.position
   `).all(invoiceId) as Record<string, unknown>[];
+  const delivered = suppliedOnInvoice(sqlite, SALES_FULFILMENT, invoiceId, lines.map((line) => ({ id: String(line.source_line_id), item_id: line.item_id as string | null, quantity_micros: Number(line.quantity_micros) })));
+  return lines.map((line): Record<string, unknown> => ({ ...line, completed_micros: delivered.get(String(line.source_line_id)) ?? 0 }));
 }

@@ -664,6 +664,7 @@ export const salesInvoiceLines = sqliteTable(
       .notNull()
       .references(() => salesInvoices.id, { onDelete: "cascade" }),
     description: text("description").notNull(),
+    descriptionRich: text("description_rich"),
     quantityMicros: integer("quantity_micros").notNull(),
     unitPriceMinor: integer("unit_price_minor").notNull(),
     salesAccountId: text("sales_account_id")
@@ -930,6 +931,7 @@ export const purchaseOrderLines = sqliteTable(
     id: text("id").primaryKey(),
     purchaseOrderId: text("purchase_order_id").notNull().references(() => purchaseOrders.id, { onDelete: "cascade" }),
     description: text("description").notNull(),
+    descriptionRich: text("description_rich"),
     quantityMicros: integer("quantity_micros").notNull(),
     unitPriceMinor: integer("unit_price_minor").notNull(),
     taxCodeId: text("tax_code_id").notNull().references(() => taxCodes.id),
@@ -1042,6 +1044,20 @@ export const documentAttachments = sqliteTable(
   ],
 );
 
+/** A picture in the sections of documents: the section names it by id (document-image-service.ts). */
+export const documentImages = sqliteTable("document_images", {
+  id: text("id").primaryKey(),
+  originalName: text("original_name").notNull(),
+  mimeType: text("mime_type").notNull(),
+  sizeBytes: integer("size_bytes").notNull(),
+  width: integer("width").notNull(),
+  height: integer("height").notNull(),
+  uploadedBy: text("uploaded_by").notNull(),
+  createdAt: text("created_at").notNull(),
+  /** Since when no document names it; removed after a while. */
+  unusedSince: text("unused_since"),
+});
+
 /** A supplier's bill uploaded for AI reading; the file stays as the purchase invoice's source document. */
 export const billScans = sqliteTable(
   "bill_scans",
@@ -1074,6 +1090,7 @@ export const purchaseInvoiceLines = sqliteTable(
     id: text("id").primaryKey(),
     purchaseInvoiceId: text("purchase_invoice_id").notNull().references(() => purchaseInvoices.id, { onDelete: "cascade" }),
     description: text("description").notNull(),
+    descriptionRich: text("description_rich"),
     quantityMicros: integer("quantity_micros").notNull(),
     unitPriceMinor: integer("unit_price_minor").notNull(),
     expenseAccountId: text("expense_account_id").notNull().references(() => accounts.id),
@@ -1226,6 +1243,7 @@ export const salesCreditNoteLines = sqliteTable(
     id: text("id").primaryKey(),
     creditNoteId: text("credit_note_id").notNull().references(() => salesCreditNotes.id, { onDelete: "cascade" }),
     description: text("description").notNull(),
+    descriptionRich: text("description_rich"),
     quantityMicros: integer("quantity_micros").notNull(),
     unitPriceMinor: integer("unit_price_minor").notNull(),
     salesAccountId: text("sales_account_id").notNull().references(() => accounts.id),
@@ -1312,6 +1330,7 @@ export const goodsReceiptLines = sqliteTable(
     goodsReceiptId: text("goods_receipt_id").notNull().references(() => goodsReceipts.id, { onDelete: "cascade" }),
     itemId: text("item_id").references(() => inventoryItems.id),
     description: text("description").notNull(),
+    descriptionRich: text("description_rich"),
     quantityMicros: integer("quantity_micros").notNull(),
     unitCostMinor: integer("unit_cost_minor").notNull(),
     projectId: text("project_id").references(() => projects.id),
@@ -1375,6 +1394,7 @@ export const deliveryNoteLines = sqliteTable(
     deliveryNoteId: text("delivery_note_id").notNull().references(() => deliveryNotes.id, { onDelete: "cascade" }),
     itemId: text("item_id").references(() => inventoryItems.id),
     description: text("description").notNull(),
+    descriptionRich: text("description_rich"),
     quantityMicros: integer("quantity_micros").notNull(),
     /** Per unit, before VAT; printed only when the document shows amounts. */
     unitPriceMinor: integer("unit_price_minor"),
@@ -2416,6 +2436,8 @@ export const salesQuoteLines = sqliteTable(
       .notNull()
       .references(() => salesQuotes.id, { onDelete: "cascade" }),
     description: text("description").notNull(),
+    /** The description with its lists and bold text, as JSON (document-sections/rich-text.ts); null when it has none. */
+    descriptionRich: text("description_rich"),
     quantityMicros: integer("quantity_micros").notNull(),
     unitPriceMinor: integer("unit_price_minor").notNull(),
     discountType: text("discount_type", { enum: ["none", "percentage", "fixed"] }).notNull().default("none"),
@@ -2505,6 +2527,7 @@ export const salesOrderLines = sqliteTable(
       .notNull()
       .references(() => salesOrders.id, { onDelete: "cascade" }),
     description: text("description").notNull(),
+    descriptionRich: text("description_rich"),
     quantityMicros: integer("quantity_micros").notNull(),
     unitPriceMinor: integer("unit_price_minor").notNull(),
     discountType: text("discount_type", { enum: ["none", "percentage", "fixed"] }).notNull().default("none"),
@@ -2701,6 +2724,7 @@ export const debitNoteLines = sqliteTable(
       .notNull()
       .references(() => debitNotes.id, { onDelete: "cascade" }),
     description: text("description").notNull(),
+    descriptionRich: text("description_rich"),
     quantityMicros: integer("quantity_micros").notNull(),
     unitPriceMinor: integer("unit_price_minor").notNull(),
     discountType: text("discount_type", { enum: ["none", "percentage", "fixed"] }).notNull().default("none"),
@@ -2800,6 +2824,7 @@ export const purchaseQuoteLines = sqliteTable(
       .notNull()
       .references(() => purchaseQuotes.id, { onDelete: "cascade" }),
     description: text("description").notNull(),
+    descriptionRich: text("description_rich"),
     quantityMicros: integer("quantity_micros").notNull(),
     unitPriceMinor: integer("unit_price_minor").notNull(),
     discountType: text("discount_type", { enum: ["none", "percentage", "fixed"] }).notNull().default("none"),
@@ -3270,6 +3295,7 @@ const proformaHeaderColumns = () => ({
 const proformaLineColumns = () => ({
   id: text("id").primaryKey(),
   description: text("description").notNull(),
+  descriptionRich: text("description_rich"),
   quantityMicros: integer("quantity_micros").notNull(),
   unitPriceMinor: integer("unit_price_minor").notNull(),
   discountType: text("discount_type", { enum: ["none", "percentage", "fixed"] }).notNull().default("none"),

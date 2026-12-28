@@ -7,6 +7,8 @@ import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
 import { copyCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
+import { hasDeliveriesMadeFrom, logDeliveries, moveDeliveriesToInvoice, type Delivery } from "@/modules/documents/engine/invoice-deliveries";
+import { SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { sourceLockReason } from "@/modules/documents/source-mutability";
 import { eInvoicingAllowedForAccount } from "@/modules/einvoicing/account-module";
 import { cancelInvoiceWithCreditNote } from "@/modules/sales-credit-notes/credit-note-service";
@@ -19,9 +21,9 @@ import { allocatedForInvoice, duplicateInvoice, voidInvoice } from "./invoice-se
  * and a draft copy with a new number takes its place.
  *
  * The original is voided when it can be; when voiding is not allowed (filed
- * VAT period, locked period, reported e-invoice, delivery notes) it is
- * cancelled with a full credit note instead, which is the correction those
- * cases require.
+ * VAT period, locked period, reported e-invoice, delivery notes made from it)
+ * it is cancelled with a full credit note instead, which is the correction
+ * those cases require. Its delivery notes go to the copy.
  */
 export type ReissuePlan =
   | { method: "void" }
@@ -64,9 +66,7 @@ function planFor(context: Db, invoice: typeof salesInvoices.$inferSelect): Reiss
 /** Why voidInvoice would refuse this invoice (besides payments against it), or null. */
 function voidBlockerOf(context: Db, invoice: typeof salesInvoices.$inferSelect): string | null {
   return (
-    (context.sqlite.prepare("SELECT 1 FROM delivery_notes WHERE sales_invoice_id = ? AND document_status != 'void' LIMIT 1").get(invoice.id)
-      ? "It has delivery notes."
-      : null) ??
+    (hasDeliveriesMadeFrom(context.sqlite, SALES_FULFILMENT, invoice.id) ? "It has delivery notes." : null) ??
     sourceLockReason(context.sqlite, "sales_invoice", invoice.id, "void", context.business.id) ??
     failureMessage(() => assertDateNotLocked(context.sqlite, invoice.invoiceDate, "Sales invoice void")) ??
     failureMessage(() => assertDateNotLocked(context.sqlite, getBusinessTodayIso(), "Sales invoice void")) ??
@@ -116,9 +116,10 @@ export function reissueInvoice(businessId: string, userId: string, invoiceId: st
 
   let newInvoiceId = "";
   let creditNoteId: string | null = null;
+  let moved: Delivery[] = [];
   context.sqlite.transaction(() => {
     if (plan.method === "void") {
-      voidInvoice(businessId, userId, invoiceId, { reason: trimmedReason });
+      voidInvoice(businessId, userId, invoiceId, { reason: trimmedReason, keepDeliveries: true });
     } else {
       creditNoteId = cancelInvoiceWithCreditNote(businessId, userId, invoiceId, { reason: trimmedReason });
     }
@@ -133,6 +134,7 @@ export function reissueInvoice(businessId: string, userId: string, invoiceId: st
       links: { salesOrderId: orderLinkable ? invoice.salesOrderId ?? "" : "", quoteId: invoice.quoteId ?? "" },
       replacesInvoiceId: invoiceId,
     });
+    moved = moveDeliveriesToInvoice(context.sqlite, SALES_FULFILMENT, invoiceId, newInvoiceId);
     copyCustomFieldValuesInTransaction(context.sqlite, "sales_invoice", invoiceId, newInvoiceId);
     copyDocumentTemplate(businessId, userId, "sales-invoice", invoiceId, newInvoiceId);
   }).immediate();
@@ -146,6 +148,10 @@ export function reissueInvoice(businessId: string, userId: string, invoiceId: st
     summary: `Re-issued sales invoice ${invoice.invoiceNumber} (${trimmedReason})`,
     details: { method: plan.method, newInvoiceId, creditNoteId },
   });
+  if (moved.length) {
+    const copyNumber = loadInvoice(context, newInvoiceId).invoiceNumber;
+    logDeliveries(businessId, userId, SALES_FULFILMENT, moved, (note) => `Moved ${note} from sales invoice ${invoice.invoiceNumber} to its re-issue ${copyNumber}`, { salesInvoiceId: newInvoiceId });
+  }
   return { newInvoiceId, method: plan.method, creditNoteId };
 }
 

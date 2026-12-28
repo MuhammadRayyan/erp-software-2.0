@@ -1,3 +1,4 @@
+import { formattedDescription, storedFormattedDescription } from "@/modules/documents/line-description";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { getPurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { syncPurchaseOrderOfBill } from "@/modules/purchase-orders/order-billing";
@@ -251,6 +252,7 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
       id: line.id,
       debitNoteId,
       description: line.description,
+      descriptionRich: storedFormattedDescription(line),
       quantityMicros: line.quantityMicros,
       unitPriceMinor: line.unitPriceMinor,
       discountType: (line.discountType as "none" | "percentage" | "fixed") || "none",
@@ -456,6 +458,7 @@ function debitNoteInputOf(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], re
     reference: note.reference ?? "", 
     lines: lines.map((line: any) => ({ 
       description: line.description, 
+      ...formattedDescription(line),
       quantity: quantityMicrosToInput(line.quantityMicros), 
       unitPrice: minorToInput(line.unitPriceMinor, rate.currencyMinorUnit), 
       discountType: line.discountType, 
@@ -610,6 +613,7 @@ export function getDebitNote(businessId: string, userId: string, noteId: string)
     lines: lines.map((line: any) => ({
       id: line.id,
       description: line.description,
+      descriptionRich: line.description_rich,
       quantityMicros: line.quantity_micros,
       unitPriceMinor: line.unit_price_minor,
       discountType: line.discount_type,

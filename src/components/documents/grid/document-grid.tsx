@@ -10,6 +10,7 @@ import { useUiState } from "@/core/theme/ui-state-provider";
 import { cn } from "@/lib/cn";
 import type { DocumentLinePreview, DocumentLineTaxOption } from "../document-calculations";
 import type { DocumentGridColumnDef } from "./document-grid-types";
+import { isCellsPaste } from "./cells-paste";
 import { DocumentGridRow } from "./document-grid-row";
 
 export function parseTSV(text: string): string[][] {
@@ -365,7 +366,8 @@ export function DocumentGrid<TLine = any>({
         return; // Single value paste, let default input handler proceed
       }
       // Multi-line text without tabs pasted into a description box is just a longer description.
-      if (e.target instanceof HTMLTextAreaElement && !text.includes("\t")) return;
+      const inText = e.target instanceof HTMLTextAreaElement || (e.target instanceof HTMLElement && e.target.isContentEditable);
+      if (inText && !isCellsPaste(e.clipboardData)) return;
 
       const rows = parseTSV(text);
       if (rows.length === 0) return;

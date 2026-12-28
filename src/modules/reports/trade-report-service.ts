@@ -4,6 +4,7 @@ import { compareNamesNumeric } from "@/lib/compare-text";
 import { addMinor, roundMinorRatio } from "@/modules/accounting/calculations/money";
 import { convertDocumentLinesToBase } from "@/modules/currency/conversion";
 import type { RateSnapshot } from "@/modules/currency/validation";
+import { lineTitle } from "@/modules/documents/line-description";
 import { getProfitAndLoss } from "./report-service";
 
 /*
@@ -22,7 +23,7 @@ export type TradeFilters = {
   projectId?: string;
   partyId?: string;
   itemId?: string;
-  /** Free-text lines with this title (titleOf); "" is every line. */
+  /** Free-text lines with this title (lineTitle); "" is every line. */
   text?: string;
 };
 
@@ -59,7 +60,6 @@ export type TradeLine = StoredLine & {
 };
 
 /** What free-text lines are grouped by: the first line of the description. */
-const titleOf = (description: string) => description.trim().split("\n")[0].replace(/\s+/g, " ").trim();
 const sameTitle = (title: string) => title.toLowerCase();
 
 export function listTradeLines(businessId: string, userId: string, side: TradeSide, filters: TradeFilters): TradeLine[] {
@@ -100,7 +100,7 @@ export function listTradeLines(businessId: string, userId: string, side: TradeSi
       const [base] = convertDocumentLinesToBase([row], row).lines;
       const sign = (kind === "invoice") === (row.sourceType === doc.source) ? 1 : -1;
       return {
-        ...row, kind, sign, title: titleOf(row.description),
+        ...row, kind, sign, title: lineTitle(row.description),
         netMinor: sign * base.baseNetAmountMinor,
         vatMinor: sign * addMinor([base.baseGrossAmountMinor, -base.baseNetAmountMinor]),
         blockedVatMinor: side === "purchases" && !row.claimable ? sign * base.baseTaxAmountMinor : 0,

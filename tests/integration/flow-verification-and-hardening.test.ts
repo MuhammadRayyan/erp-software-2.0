@@ -465,7 +465,7 @@ test("System Flow Hardening, Validation, Linkage & Money Flow Verification", asy
     const loc = sqlite.prepare("SELECT id FROM inventory_locations LIMIT 1").get() as { id: string };
     sqlite
       .prepare(
-        "INSERT INTO delivery_notes (id, delivery_number, date, customer_id, sales_invoice_id, location_id, document_status, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'posted', ?, datetime('now'), datetime('now'))",
+        "INSERT INTO delivery_notes (id, delivery_number, date, customer_id, sales_invoice_id, location_id, document_status, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'posted', ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), datetime('now'))",
       )
       .run("dn-test-guard", "DN-9999", "2026-08-11", customerId, invoiceId, loc.id, userId);
     // It moved stock: only then is the invoice locked.

@@ -147,6 +147,9 @@ test("allocation: pooled by item, in line order, each line up to its quantity; t
   assert.deepEqual([...over.doneByLine].map(([, v]) => v), [60_000, 0, 40_000, 0]);
   assert.equal(over.surplusMicros, 25_000 + 5_000 + 7_500, "beyond the lines, a zero-quantity line and an item not on the order");
   assert.equal(allocateFulfilment([], new Map()).surplusMicros, 0);
+  // Goods that name a line go there first, as far as its quantity goes.
+  const named = allocateFulfilment(lines, new Map([["x", 70_000]]), new Map([["c", 50_000]]));
+  assert.deepEqual([[...named.doneByLine].map(([, v]) => v), named.surplusMicros], [[30_000, 0, 40_000, 0], 0]);
 });
 
 test("receive 12 against a purchase order of 10: allowed, over-received 2; voiding the receipt undoes it", () => {

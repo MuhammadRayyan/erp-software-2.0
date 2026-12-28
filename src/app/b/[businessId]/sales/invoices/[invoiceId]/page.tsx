@@ -7,6 +7,7 @@ import { requireModule } from "@/core/permissions/require-module";
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { formatDate, formatMoney, getCurrencyMinorUnit } from "@/core/format";
 import { getInvoice } from "@/modules/sales-invoices/invoice-service";
+import { deliverableLines } from "@/modules/inventory/stock-document-form-data";
 import { canVoidInvoice, getInvoiceReissueLinks, getReissuePlan } from "@/modules/sales-invoices/reissue-service";
 import { DocumentStatusBadge, PaymentStatusBadge } from "@/modules/sales-invoices/invoice-status";
 import { InvoiceViewActions } from "@/modules/sales-invoices/invoice-view-actions";
@@ -169,7 +170,7 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
           </div>
         </>}
       >
-        <InvoiceViewActions businessId={businessId} invoiceId={invoice.id} invoiceNumber={invoice.invoiceNumber} documentStatus={invoice.documentStatus} balanceMinor={record.balanceMinor} deliveryLocked={record.deliveryLock !== null} journalEntryId={record.journal?.id ?? null} reversalJournalEntryId={record.reversalJournal?.id ?? null} emailDefaults={emailDefaults} autoOpenEmail={composeEmail === "1"} hasCredits={record.creditNotes.some((note) => note.documentStatus === "posted")} eInvoiceLock={eInvoiceSourceLock(businessId, user.id, "sales_invoice", invoice.id)} reissuePlan={invoice.documentStatus === "posted" ? getReissuePlan(businessId, user.id, invoice.id) : null} voidable={invoice.documentStatus === "posted" && canVoidInvoice(businessId, user.id, invoice.id)} />
+        <InvoiceViewActions businessId={businessId} invoiceId={invoice.id} invoiceNumber={invoice.invoiceNumber} documentStatus={invoice.documentStatus} balanceMinor={record.balanceMinor} deliveryLocked={record.deliveryLock !== null} goodsToDeliver={invoice.documentStatus === "posted" && deliverableLines(businessId, user.id, { invoiceId }).length > 0} journalEntryId={record.journal?.id ?? null} reversalJournalEntryId={record.reversalJournal?.id ?? null} emailDefaults={emailDefaults} autoOpenEmail={composeEmail === "1"} hasCredits={record.creditNotes.some((note) => note.documentStatus === "posted")} eInvoiceLock={eInvoiceSourceLock(businessId, user.id, "sales_invoice", invoice.id)} reissuePlan={invoice.documentStatus === "posted" ? getReissuePlan(businessId, user.id, invoice.id) : null} voidable={invoice.documentStatus === "posted" && canVoidInvoice(businessId, user.id, invoice.id)} />
       </PageHeader>
       <div className="mb-5">
         <DocumentApprovalBanner

@@ -10,7 +10,7 @@ import { NewCashMovementMenu } from "@/modules/banking/new-cash-movement-menu";
 import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 
-export const metadata = { title: "Money in & out" };
+export const metadata = { title: "Account transfers" };
 
 export default async function CashMovementsPage({ params }: { params: Promise<{ businessId: string }> }) {
   const { businessId } = await params;
@@ -19,7 +19,7 @@ export default async function CashMovementsPage({ params }: { params: Promise<{ 
   return (
     <div className="page-container">
       <LiveRefresh />
-      <PageHeader title="Money in & out">
+      <PageHeader title="Account transfers">
         <NewCashMovementMenu businessId={businessId} />
       </PageHeader>
       {rows.length ? (
@@ -30,7 +30,7 @@ export default async function CashMovementsPage({ params }: { params: Promise<{ 
           serverSnapshot={decodeColumnSnapshots(listPreferences(businessId, user.id))["cash-movements"]}
         />
       ) : (
-        <EmptyState icon={<ArrowRightLeft className="mx-auto mb-3 size-7 text-muted-foreground" />} title="No money in or out yet" action={<NewCashMovementMenu businessId={businessId} />} />
+        <EmptyState icon={<ArrowRightLeft className="mx-auto mb-3 size-7 text-muted-foreground" />} title="No account transfers yet" action={<NewCashMovementMenu businessId={businessId} />} />
       )}
     </div>
   );

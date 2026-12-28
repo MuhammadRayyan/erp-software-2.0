@@ -38,6 +38,12 @@ export function setFinancialLockDate(businessId: string, userId: string, lockDat
   });
 }
 
+/** Whether a date is in a closed period, for work that is left out of it rather than refused. */
+export function isDateLocked(sqlite: Database.Database, date: string): boolean {
+  const lockDate = sqlite.prepare("SELECT financial_lock_date FROM business_accounting_settings WHERE id = 'default'").pluck().get() as string | null | undefined;
+  return Boolean(lockDate && date <= lockDate);
+}
+
 export function assertDateNotLocked(sqlite: Database.Database, date: string, actionDesc = "Transactions"): void {
   try {
     const row = sqlite

@@ -379,7 +379,7 @@ test("print options per document: stored alone, pruned against the template, log
   const optionsOf = (type: string, id: string) => templates.getDocumentFieldOverrides(businessId, adminId, type, id).overrides?.options ?? null;
   const quoteId = newQuote("issue");
   // The template's own values, for the popover.
-  assert.deepEqual(templates.getDocumentFieldOverrides(businessId, adminId, "sales-quote", quoteId).templateOptions, { rowPadding: 5, pageFill: "none" });
+  assert.deepEqual(templates.getDocumentFieldOverrides(businessId, adminId, "sales-quote", quoteId).templateOptions, { rowPadding: 5, rowAlign: "middle", pageFill: "none" });
   templates.setDocumentFieldOverrides(businessId, adminId, "sales-quote", quoteId, null, { rowPadding: 9, pageFill: "lines" });
   assert.deepEqual(optionsOf("sales-quote", quoteId), { rowPadding: 9, pageFill: "lines" });
   assert.deepEqual(fieldsOf("sales-quote", quoteId), {}, "options alone: no fields");
@@ -402,7 +402,7 @@ test("print options per document: stored alone, pruned against the template, log
   templates.setDocumentFieldOverrides(businessId, adminId, "sales-quote", quoteId, { "party.phone": false }, { rowPadding: -3 } as never);
   assert.deepEqual(optionsOf("sales-quote", quoteId), { rowPadding: 0 }, "0: no padding at all is a choice");
   // The action refuses what the form cannot send.
-  for (const bad of [{ rowPadding: 25 }, { rowPadding: 2.5 }, { rowPadding: "9" }, { rowHeight: "roomy" }, { pageFill: "giant" }, { margin: "10" }]) {
+  for (const bad of [{ rowPadding: 25 }, { rowPadding: 2.5 }, { rowPadding: "9" }, { rowHeight: "roomy" }, { pageFill: "giant" }, { rowAlign: "left" }, { margin: "10" }]) {
     assert.match(String((await as(adminId, () => setDocumentFieldOverridesAction(businessId, "sales-quote", quoteId, null, bad as never))).error), /./, JSON.stringify(bad));
   }
   assert.equal((await as(adminId, () => setDocumentFieldOverridesAction(businessId, "sales-quote", quoteId, null, { pageFill: "lines" }))).error, undefined);
@@ -414,7 +414,7 @@ test("print options per document: stored alone, pruned against the template, log
   templates.saveDocumentTemplateSettings(businessId, adminId, roomy, { ...roomySettings, rowPadding: 14 });
   const other = newQuote("issue");
   templates.changeDocumentTemplate(businessId, adminId, "sales-quote", other, roomy);
-  assert.deepEqual(templates.getDocumentFieldOverrides(businessId, adminId, "sales-quote", other).templateOptions, { rowPadding: 14, pageFill: "none" });
+  assert.deepEqual(templates.getDocumentFieldOverrides(businessId, adminId, "sales-quote", other).templateOptions, { rowPadding: 14, rowAlign: "middle", pageFill: "none" });
   templates.setDocumentFieldOverrides(businessId, adminId, "sales-quote", other, null, { rowPadding: 5 });
   assert.deepEqual(optionsOf("sales-quote", other), { rowPadding: 5 });
   assert.equal(templates.getDocumentTemplateSettings(businessId, adminId, "sales-quote", other).rowPadding, undefined, "5 prints as unset");

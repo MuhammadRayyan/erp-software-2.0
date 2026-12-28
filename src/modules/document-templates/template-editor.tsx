@@ -50,8 +50,10 @@ const HTML_VARIABLES = [
   "{{customerPhone}}",
   "{{subjectLabel}}",
   "{{subject}}",
+  "{{sectionsAbove}}",
   "{{#each lines}}",
   "{{this.description}}",
+  "{{this.formattedDescription}}",
   "{{this.note}}",
   "{{this.quantity}}",
   "{{this.unit}}",
@@ -60,6 +62,7 @@ const HTML_VARIABLES = [
   "{{this.tax}}",
   "{{this.amount}}",
   "{{/each}}",
+  "{{sectionsBelow}}",
   "{{subtotal}}",
   "{{discountLabel}}",
   "{{discount}}",
@@ -80,6 +83,7 @@ const HTML_VARIABLES = [
   "{{reverseChargeNote}}",
   "{{notes}}",
   "{{terms}}",
+  "{{formattedTerms}}",
   "{{settings.primaryColor}}",
 ];
 
@@ -104,19 +108,22 @@ const STARTER_HTML = `<!DOCTYPE html>
   <p><strong>{{customerLabel}}</strong><br />{{customerName}}<br />{{customerAddress}}{{#if customerTrn}}<br />TRN: {{customerTrn}}{{/if}}</p>
   <p>Date: {{invoiceDate}}{{#if supplyDate}}<br />{{supplyDateLabel}}: {{supplyDate}}{{/if}}{{#if supplyEmirate}}<br />Place of supply: {{supplyEmirate}}{{/if}}{{#if dueDate}}<br />{{dueLabel}}: {{dueDate}}{{/if}}{{#each references}}<br />{{this.label}}: {{this.value}}{{/each}}</p>
   {{#if subject}}<p><strong>{{subjectLabel}}:</strong> {{subject}}</p>{{/if}}
+  {{sectionsAbove}}
   <table>
     <thead><tr><th>Description</th><th class="right">Qty</th><th class="right">Price</th><th class="right">VAT</th><th class="right">Amount</th></tr></thead>
     <tbody>
       {{#each lines}}
-      <tr><td>{{this.description}}{{#if this.note}}<br /><small>{{this.note}}</small>{{/if}}</td><td class="right">{{this.quantity}} {{this.unit}}</td><td class="right">{{this.unitPrice}}</td><td class="right">{{this.tax}}</td><td class="right">{{this.amount}}</td></tr>
+      <tr><td>{{this.formattedDescription}}{{#if this.note}}<br /><small>{{this.note}}</small>{{/if}}</td><td class="right">{{this.quantity}} {{this.unit}}</td><td class="right">{{this.unitPrice}}</td><td class="right">{{this.tax}}</td><td class="right">{{this.amount}}</td></tr>
       {{/each}}
     </tbody>
   </table>
+  {{sectionsBelow}}
   <p class="right">Subtotal: {{subtotal}}<br />VAT: {{tax}}<br /><strong>Total: {{total}}</strong>{{#each extraTotals}}<br />{{this.label}}: {{this.value}}{{/each}}</p>
   {{#if creditNoteValues}}<p class="right">{{#each creditNoteValues}}{{this.label}}: {{this.value}}<br />{{/each}}</p>{{/if}}
   {{#if foreignDetail}}<p class="right"><small>{{foreignDetail}}</small></p>{{/if}}
   {{#if reverseChargeNote}}<p><small>{{reverseChargeNote}}</small></p>{{/if}}
-  {{#if notes}}<p>{{notes}}</p>{{/if}}
+  {{#if notes}}<p style="white-space: pre-line">{{notes}}</p>{{/if}}
+  {{formattedTerms}}
 </body>
 </html>`;
 

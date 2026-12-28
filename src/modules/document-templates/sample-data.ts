@@ -1,5 +1,7 @@
 import { formatAmount, formatMajorMoney, getCurrencyMinorUnit } from "@/core/format";
 import type { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
+import type { RichDoc, RichInline, RichParagraph } from "@/modules/document-sections/rich-text";
+import type { TextSection } from "@/modules/document-sections/sections";
 import type { DocumentTemplateData, PrintedBankDetails } from "./types";
 import { canPrint } from "./document-capabilities";
 import { companyDetails } from "./company-details";
@@ -136,7 +138,7 @@ export function getSampleData(
     customerEmail: payslip ? "sara@apexglobal.example" : "accounts@apexglobal.example",
     // Lines print the tax code's name and the line's project, as real documents do; stock documents carry no tax.
     lines: amountLines[documentType] ?? [
-      { description: "Cloud ERP Implementation & Architecture Setup", quantity: "1", unit: "Lot", unitPrice: formatMajorMoney("12500", currency), amount: formatMajorMoney("12500", currency), discount: discounted ? "5%" : undefined, tax: taxed ? "VAT 5%" : undefined, project: "Downtown fit-out" },
+      { description: "Cloud ERP Implementation & Architecture Setup\n• Requirements workshop\n• Go-live support", descriptionRich: content ? SAMPLE_LINE : undefined, quantity: "1", unit: "Lot", unitPrice: formatMajorMoney("12500", currency), amount: formatMajorMoney("12500", currency), discount: discounted ? "5%" : undefined, tax: taxed ? "VAT 5%" : undefined, project: "Downtown fit-out" },
       { description: "Financial Chart of Accounts & UAE VAT Configuration", quantity: "1", unitPrice: formatMajorMoney("4200", currency), amount: formatMajorMoney("4200", currency), tax: taxed ? "VAT 5%" : undefined },
       { description: "Dedicated Systems Engineering & Workflow Training", quantity: "15", unit: "hrs", unitPrice: formatMajorMoney("350", currency), amount: formatMajorMoney("5250", currency), tax: taxed ? "VAT 5%" : undefined },
     ],
@@ -158,6 +160,7 @@ export function getSampleData(
     subjectLabel: reason ? "Reason" : "Subject",
     totalInWords: !canPrint(documentType, "amountInWords") ? undefined : untaxed ? "AED Twenty-One Thousand Nine Hundred Fifty Only" : "AED Twenty-Two Thousand Three Hundred Ninety-One and Twenty-Five Fils Only",
     customFields: content ? [{ name: "Project ref", value: "PRJ-0076" }] : undefined,
+    contentSections: content ? SAMPLE_SECTIONS : undefined,
     termsSections: !content ? undefined : [
       {
         id: "sample-payment",
@@ -179,6 +182,39 @@ export function getSampleData(
     terms: !content ? undefined : "Payment is due within 30 days. Wire transfers should quote DOC-2026-0042 as reference.",
   };
 }
+
+const text = (value: string, ...marks: "bold"[]): RichInline => ({ type: "text", text: value, ...(marks.length ? { marks: marks.map((type) => ({ type })) } : {}) });
+const paragraph = (...content: RichInline[]): RichParagraph => ({ type: "paragraph", content });
+
+/** The first line as formatted text: a bold name and bullets. */
+const SAMPLE_LINE: RichDoc = {
+  type: "doc",
+  content: [
+    paragraph(text("Cloud ERP Implementation & Architecture Setup", "bold")),
+    { type: "bulletList", content: ["Requirements workshop", "Go-live support"].map((item) => ({ type: "listItem", content: [paragraph(text(item))] })) },
+  ],
+};
+
+/** A section above the lines and one below, so that their place, headings and borders can be judged. */
+const SAMPLE_SECTIONS: TextSection[] = [
+  {
+    id: "sample-scope", kind: "text", placement: "above", title: "Scope of work", showAsTable: false, numberRows: false, showOnPdf: true,
+    body: { type: "doc", content: [paragraph(text("Design, supply and installation, with "), text("two site visits", "bold"), text(" a month."))] },
+  },
+  {
+    id: "sample-schedule", kind: "text", placement: "below", title: "Schedule", showAsTable: false, numberRows: false, showOnPdf: true,
+    body: {
+      type: "doc",
+      content: [{
+        type: "table",
+        content: [["Stage", "Weeks"], ["Design", "2"], ["Installation", "4"]].map((cells, row) => ({
+          type: "tableRow",
+          content: cells.map((cell) => ({ type: row ? "tableCell" : "tableHeader", content: [paragraph(text(cell))] })),
+        })),
+      }],
+    },
+  },
+];
 
 /** A month's statement of account, for template previews. */
 function sampleStatement(documentType: string, base: Pick<DocumentTemplateData, "companyName" | "bank" | "invoiceTitle"> & { customerLabel: string }, currency: string) {

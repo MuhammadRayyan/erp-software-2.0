@@ -9,11 +9,13 @@
  * Plain functions over plain data (no React rendering on the server). Every
  * value from the document is escaped; images are data: URLs only.
  */
-import { BULLET_GLYPHS, bulletStyleOf, type RichBlock, type RichDoc, type RichInline } from "@/modules/document-sections/rich-text";
-import { resolveColumnWidths, tableTotalRow, type ContentSection, type DocumentTermsSection } from "@/modules/document-sections/sections";
+import { FILL_COLOR_HEX, TEXT_COLOR_HEX, framedParts, isList, listMarker, printedTable, richTablePrint, type BlockFormat, type RichBlock, type RichDoc, type RichInline, type RichTable, type RichTopBlock } from "@/modules/document-sections/rich-text";
+import { IMAGE_GAP_MM, IMAGE_PAGE_MM, imageRows } from "@/modules/document-sections/section-images";
+import type { ContentSection, DocumentTermsSection, TextSection } from "@/modules/document-sections/sections";
+import { resolveColumnWidths, tableTotalRow } from "@/modules/document-sections/table-layout";
 import type { TemplateSettings } from "../template-settings";
 import type { DocumentTemplateData, DocumentTemplateVariant, PrintedReport, PrintedStatement } from "../types";
-import { HEX_COLOR, ROW_PADDING_DEFAULT, ROW_PADDING_MAX } from "../template-settings";
+import { HEX_COLOR, ROW_ALIGNS, ROW_ALIGN_DEFAULT, ROW_PADDING_DEFAULT, ROW_PADDING_MAX } from "../template-settings";
 import { documentWatermark, watermarkOverlayHtml } from "../document-watermark";
 import { taxIdLabel } from "@/modules/tax/trn-validation";
 import { fontFaceCss, fontFamilyCss } from "./fonts";
@@ -132,29 +134,82 @@ function richInline(nodes: RichInline[] | undefined) {
       let text = escapeHtml(node.text);
       for (const mark of node.marks ?? []) {
         if (mark.type === "bold") text = `<strong>${text}</strong>`;
+        else if (mark.type === "italic") text = `<em>${text}</em>`;
         else if (mark.type === "underline") text = `<u>${text}</u>`;
-        else if (mark.type === "accent") text = `<span style="color:#dc2626">${text}</span>`;
+        else if (mark.type === "strike") text = `<s>${text}</s>`;
+        else if (mark.type === "accent") text = `<span style="color:${TEXT_COLOR_HEX[mark.attrs?.color ?? "red"]}">${text}</span>`;
+        else if (mark.type === "highlight") text = `<span style="background:${FILL_COLOR_HEX[mark.attrs?.color ?? "yellow"]}">${text}</span>`;
       }
       return text;
     })
     .join("");
 }
 
+/** A paragraph's or heading's own alignment and indent (an indent is one bullet's width). */
+function blockStyle(format: BlockFormat | undefined) {
+  const css = [format?.textAlign ? `text-align:${format.textAlign}` : "", format?.indent ? `margin-left:${format.indent * RICH_INDENT_PX}px` : ""].filter(Boolean).join(";");
+  return css ? ` style="${css}"` : "";
+}
+
+/** One step of indent on the PDF. */
+const RICH_INDENT_PX = 18;
+
+type TableStyle = ReturnType<typeof tableStyle>;
+
 function richBlocks(blocks: RichBlock[]): string {
   return blocks
     .map((block) => {
-      if (block.type === "paragraph") return `<p>${richInline(block.content) || "&nbsp;"}</p>`;
-      const ordered = block.type === "orderedList";
-      const glyph = BULLET_GLYPHS[bulletStyleOf(block)];
-      return `<div class="l-list">${block.content
-        .map((item, index) => `<div class="l-li"><span class="l-marker">${ordered ? `${index + 1}.` : escapeHtml(glyph)}</span><div>${richBlocks(item.content)}</div></div>`)
-        .join("")}</div>`;
+      if (isList(block)) {
+        return `<div class="l-list">${block.content
+          .map((item, index) => `<div class="l-li"><span class="l-marker">${escapeHtml(listMarker(block, index))}</span><div>${richBlocks(item.content)}</div></div>`)
+          .join("")}</div>`;
+      }
+      const text = richInline(block.content) || "&nbsp;";
+      return block.type === "heading" ? `<p class="l-h${block.attrs.level}"${blockStyle(block.attrs)}>${text}</p>` : `<p${blockStyle(block.attrs)}>${text}</p>`;
     })
     .join("");
 }
 
-function richDocHtml(doc: RichDoc | null | undefined) {
-  return doc ? `<div class="l-rich">${richBlocks(doc.content)}</div>` : "";
+/** A table inside formatted text, in the look the template gives its tables. Header rows repeat on every page. */
+function richTableHtml(source: RichTable, style: TableStyle) {
+  const table = printedTable(source);
+  if (!table) return "";
+  const { headerRows, widths, total, aligns, numberRows } = richTablePrint(table);
+  const row = (entry: RichTable["content"][number], number: string, isHead: boolean) => {
+    const cells = (entry.content ?? []).map((cell) => {
+      const head = cell.type === "tableHeader";
+      const css = [
+        head ? `background:${style.head};color:${style.headText}` : "",
+        cell.attrs?.background ? `background:${FILL_COLOR_HEX[cell.attrs.background]};color:#111827` : "",
+        `text-align:${align(cell.attrs?.align)}`,
+      ].filter(Boolean).join(";");
+      const span = `${cell.attrs?.colspan ? ` colspan="${cell.attrs.colspan}"` : ""}${cell.attrs?.rowspan ? ` rowspan="${cell.attrs.rowspan}"` : ""}`;
+      return `<${head ? "th" : "td"}${span} style="${css}">${richBlocks(cell.content)}</${head ? "th" : "td"}>`;
+    });
+    const first = !numberRows ? "" : isHead ? `<th style="background:${style.head};color:${style.headText};text-align:center">${number}</th>` : `<td style="text-align:center">${number}</td>`;
+    return `${first}${cells.join("")}`;
+  };
+  const headings = table.content.slice(0, headerRows);
+  const head = headings.map((entry, index) => `<tr>${row(entry, index === headerRows - 1 ? "#" : "", true)}</tr>`).join("");
+  // A heading merged with the cells under it can't stand in a part of its own.
+  const repeats = !headings.some((entry, index) => entry.content?.some((cell) => (cell.attrs?.rowspan ?? 1) > headerRows - index));
+  const body = table.content
+    .slice(headerRows)
+    .map((entry, index) => `<tr${style.zebra && index % 2 ? ' class="l-zebra"' : ""}>${row(entry, String(index + 1), false)}</tr>`)
+    .join("");
+  const totalRow = total
+    ? `<tr class="l-grand">${numberRows ? `<td>${total.label === "number" ? "Total" : ""}</td>` : ""}${total.cells.map((cell, index) => `<td style="text-align:${align(aligns[index])}">${escapeHtml(cell)}</td>`).join("")}</tr>`
+    : "";
+  const cols = `${numberRows ? `<col style="width:${widths.numberColumn}%">` : ""}${widths.columns.map((width) => `<col style="width:${width}%">`).join("")}`;
+  return `<table class="${tableClass(style.borders)} l-rich-table"><colgroup>${cols}</colgroup>${head && repeats ? `<thead>${head}</thead>` : ""}<tbody>${repeats ? "" : head}${body}${totalRow}</tbody></table>`;
+}
+
+function richTopBlocks(blocks: RichTopBlock[], style: TableStyle) {
+  return blocks.map((block) => (block.type === "table" ? richTableHtml(block, style) : richBlocks([block]))).join("");
+}
+
+function richDocHtml(doc: RichDoc | null | undefined, style: TableStyle) {
+  return doc ? `<div class="l-rich">${richTopBlocks(doc.content, style)}</div>` : "";
 }
 
 // ---------------------------------------------------------------------------
@@ -358,7 +413,7 @@ const lineItems: BlockRenderer = (props, ctx) => {
       label: settings.customDescriptionLabel || "Description",
       align: "left",
       cell: (line) =>
-        `${lines(line.description)}${showNotes && line.note ? `<div class="l-muted">${lines(line.note)}</div>` : ""}${showLineFields ? (line.customFields ?? []).map((f) => `<div class="l-muted">${escapeHtml(f.name)}: ${escapeHtml(f.value)}</div>`).join("") : ""}`,
+        `${line.descriptionRich ? richDocHtml(line.descriptionRich, style) : lines(line.description)}${showNotes && line.note ? `<div class="l-muted">${lines(line.note)}</div>` : ""}${showLineFields ? (line.customFields ?? []).map((f) => `<div class="l-muted">${escapeHtml(f.name)}: ${escapeHtml(f.value)}</div>`).join("") : ""}`,
     },
     ...(variant.showLineDetails && on("showQuantity") ? [{ label: settings.customQuantityLabel || "Qty", align: "right" as const, width: "60px", cell: (line: LineRow) => escapeHtml(line.quantity) }] : []),
     ...(showProject ? [{ label: "Project", align: "left" as const, width: "90px", cell: (line: LineRow) => escapeHtml(line.project) }] : []),
@@ -383,7 +438,7 @@ const lineItems: BlockRenderer = (props, ctx) => {
   const foot = props.totalsInTable ? `<tfoot>${totalRows(props, ctx).map(totalRow).join("")}</tfoot>` : "";
   // Spare space in the line table: an empty row that takes it, so the grid runs down to the totals (renderLayoutDocument).
   const fill = props.fillRow === true ? `<tr class="l-fill">${cols.map(() => "<td></td>").join("")}</tr>` : "";
-  return `<table class="${tableClass(style.borders)}"><thead><tr>${headRow}</tr></thead><tbody>${body}${fill}</tbody>${foot}</table>`;
+  return `<table class="${tableClass(style.borders)} l-items"><thead><tr>${headRow}</tr></thead><tbody>${body}${fill}</tbody>${foot}</table>`;
 };
 
 /** Subtotal, discount, VAT and total rows ([label, value, isGrandTotal]). */
@@ -448,15 +503,59 @@ const totals: BlockRenderer = (props, ctx) => {
   return `${heading(str(props.title), "bar", color)}${table}${wordsBand(props, ctx)}${creditValues(props, ctx)}${totalsNotes(props, ctx)}`;
 };
 
+const sectionNumber = (value: number) => String(Math.round(value * 1000) / 1000);
+
+/**
+ * A section's pictures in rows, each with its name. A row is as wide as on
+ * the form, or narrower where the page leaves less room (or is too low for
+ * its pictures and their names), and is never cut by the end of a page.
+ */
+const NAME_ROOM_MM = 14;
+function sectionImageRows(section: TextSection, ctx: LayoutContext): string[] {
+  const { imagesPath } = ctx.data;
+  if (!section.images?.length || !imagesPath) return [];
+  const room = contentHeightMm(ctx.settings) - NAME_ROOM_MM;
+  return imageRows(section.images).map(({ images, width: ownWidth }) => {
+    const tallest = Math.max(...images.map(({ image, width, fill }) => (width * fill * image.height) / image.width));
+    const rowWidth = ownWidth * Math.min(1, room / tallest);
+    const pictures = images.map(({ image, width, fill }) => {
+      const name = image.name ? `<div class="l-image-name" dir="auto">${escapeHtml(image.name)}</div>` : "";
+      // A small picture is not blown up beyond its own pixels.
+      return `<div class="l-image" style="flex:${sectionNumber(width)} 1 0"><img src="${escapeHtml(imagesPath)}${escapeHtml(image.id)}" alt="" width="${image.width}" height="${image.height}" style="width:min(${sectionNumber(fill * 100)}%,${image.width}px)">${name}</div>`;
+    });
+    return `<div class="l-image-row" style="width:${sectionNumber((rowWidth / IMAGE_PAGE_MM) * 100)}%;max-width:${sectionNumber(rowWidth)}mm">${pictures.join("")}</div>`;
+  });
+}
+const imagesHtml = (rows: readonly string[]) => (rows.length ? `<div class="l-images">${rows.join("")}</div>` : "");
+
+/**
+ * A text shown as one table: its title is the first row, its text is in rows
+ * as wide as the frame, and the tables in it are rows of the same frame. Each
+ * part is a table of the full width, so that a header row still repeats on
+ * every page; .l-merged lets their borders meet.
+ */
+function framedTextHtml(section: TextSection, headingStyle: unknown, style: TableStyle, images: readonly string[]) {
+  const parts = framedParts(section.body);
+  const row = (cells: string, name = "") => `<table class="${tableClass(style.borders)}${name}"><tbody><tr>${cells}</tr></tbody></table>`;
+  const title = !section.title || headingStyle === "none"
+    ? ""
+    : headingStyle === "bar"
+      ? row(`<th style="background:${style.head};color:${style.headText};text-align:left">${escapeHtml(section.title)}</th>`, " l-merged-title")
+      : row(`<td class="l-heading"${headingStyle === "underline" ? ` style="border-bottom:1.5px solid ${style.head}"` : ""}>${escapeHtml(section.title)}</td>`, " l-merged-title");
+  // A text without tables can be numbered; a table in it has numbers of its own.
+  const number = section.numberRows && parts.length === 1 && Array.isArray(parts[0]) ? '<td style="width:28px;text-align:center">1</td>' : "";
+  const body = parts.map((part) => (Array.isArray(part) ? row(`${number}<td><div class="l-rich">${richBlocks(part)}</div></td>`, " l-merged-text") : richTableHtml(part, style)));
+  // Each row of pictures is one of the table: the end of a page then falls between two of them.
+  body.push(...images.map((entry) => row(`<td>${imagesHtml([entry])}</td>`, " l-merged-text")));
+  return `<div class="l-merged l-rich">${title}${body.join("")}</div>`;
+}
+
 function contentSectionHtml(section: ContentSection, props: Record<string, unknown>, ctx: LayoutContext) {
   const style = tableStyle(props, ctx);
-  const title = section.title ? heading(section.title, props.headingStyle ?? "bar", style.head) : "";
-  if (section.kind === "text") {
-    if (section.showAsTable) {
-      return `${title}<table class="${tableClass(style.borders)}"><tbody><tr>${section.numberRows ? '<td style="width:28px;text-align:center">1</td>' : ""}<td>${richDocHtml(section.body)}</td></tr></tbody></table>`;
-    }
-    return `${title}${richDocHtml(section.body)}`;
-  }
+  const headingStyle = props.headingStyle ?? "bar";
+  if (section.kind === "text" && section.showAsTable) return framedTextHtml(section, headingStyle, style, sectionImageRows(section, ctx));
+  const title = section.title ? heading(section.title, headingStyle, style.head) : "";
+  if (section.kind === "text") return `${title}${richDocHtml(section.body, style)}${imagesHtml(sectionImageRows(section, ctx))}`;
   const widths = resolveColumnWidths(section);
   const total = section.totalRow ? tableTotalRow(section) : null;
   const head = `${section.numberRows ? `<th style="background:${style.head};color:${style.headText};width:${widths.numberColumn}%">#</th>` : ""}${section.columns
@@ -491,20 +590,20 @@ const sections: BlockRenderer = (props, ctx) => {
     .join("");
 };
 
-function termsHtml(section: DocumentTermsSection, props: Record<string, unknown>, between = "") {
+function termsHtml(section: DocumentTermsSection, props: Record<string, unknown>, ctx: LayoutContext, between = "") {
   const color = safeColor(props.headingColor, "#e5e7eb");
   const dark = color.toLowerCase() !== "#e5e7eb";
   const title = props.headingStyle === "plain"
     ? `<div class="l-heading">${escapeHtml(section.title)}</div>`
     : `<div class="l-bar" style="background:${color};color:${dark ? "#fff" : "#111827"}">${escapeHtml(section.title)}</div>`;
-  return `<div class="l-section"${between}>${section.title ? title : ""}${richDocHtml(section.body)}</div>`;
+  return `<div class="l-section"${between}>${section.title ? title : ""}${richDocHtml(section.body, tableStyle(props, ctx))}</div>`;
 }
 
 const terms: BlockRenderer = (props, ctx) => {
   const list = ctx.data.termsSections ?? [];
   const heading = str(props.title).trim();
   if (!list.length && !ctx.data.terms) return `<div class="l-empty">Terms and conditions (none on this document)</div>`;
-  const body = list.length ? list.map((section, index) => termsHtml(section, props, betweenSections(props, index, list.length))).join("") : `<div>${lines(ctx.data.terms)}</div>`;
+  const body = list.length ? list.map((section, index) => termsHtml(section, props, ctx, betweenSections(props, index, list.length))).join("") : `<div>${lines(ctx.data.terms)}</div>`;
   return `<div data-terms>${heading ? `<div class="l-terms-title">${escapeHtml(heading)}</div>` : ""}${body}</div>`;
 };
 
@@ -712,20 +811,42 @@ function rowPaddingOf(settings: TemplateSettings): number {
   return typeof value === "number" && Number.isFinite(value) ? Math.min(ROW_PADDING_MAX, Math.max(0, Math.round(value))) : ROW_PADDING_DEFAULT;
 }
 
+/** Headings, and tables inside formatted text (richDocHtml). */
+export const RICH_TEXT_CSS = `.l-rich .l-h1{font-size:1.35em;font-weight:700;margin:6px 0 4px}.l-rich .l-h2{font-size:1.15em;font-weight:700;margin:5px 0 3px}.l-rich .l-h3{font-weight:700;margin:4px 0 2px}.l-rich>p:first-child{margin-top:0}
+.l-table td .l-rich>p:last-child,.l-rich-table td>p:last-child,.l-rich-table th>p:last-child,.l-rich-table .l-list:last-child{margin-bottom:0}
+.l-rich-table{margin:4px 0 6px}
+.l-merged .l-table{margin:0}.l-merged .l-grid+.l-grid{margin-top:-1px}
+.l-merged-title{break-after:avoid}.l-merged .l-heading{padding:5px 6px}.l-merged-text tr{page-break-inside:auto}.l-merged-text .l-list:last-child,.l-merged-text .l-li:last-child p:last-child{margin-bottom:0}
+`;
+/** No space after the last block: where a page is just full it would print an empty one after it. */
+export const NO_SPACE_AFTER_LAST_CSS = ".l-page>.l-block:last-child,.l-page>.l-columns:last-child,.l-page>.l-columns:last-child .l-block:last-child{margin-bottom:0}\n";
+/** The pictures of the sections. */
+export const IMAGES_CSS = `.l-images{padding-top:2px}.l-image-row{display:flex;gap:${IMAGE_GAP_MM}mm;margin:0 0 3mm;break-inside:avoid}.l-image-row:last-child{margin-bottom:0}
+.l-image{min-width:0}.l-page .l-image img{display:block;max-width:none;height:auto}.l-image-name{margin-top:3px;font-size:.92em;line-height:1.3;overflow-wrap:break-word}
+.l-bar:has(+.l-images),.l-heading:has(+.l-images){break-after:avoid}
+`;
+
+/** Where a line item's values sit beside a longer description: template setting rowAlign (unset = the middle). */
+const rowAlignOf = (settings: TemplateSettings) => ROW_ALIGNS.find((value) => value === settings.rowAlign) ?? ROW_ALIGN_DEFAULT;
+
 /** Shared stylesheet of the blocks (editor canvas, paper view and PDF). */
 export function layoutCss(settings: TemplateSettings) {
   const size = settings.fontSize === "small" ? 9.5 : settings.fontSize === "large" ? 11.5 : 10.5;
-  const rowPadding = rowPaddingOf(settings);
   // The font files: /fonts/pdf/… in the browser; the PDF renderer embeds them (html-templates/render.ts).
   return `
 ${fontFaceCss(settings.fontName)}
 .l-page{font-family:${fontFamilyCss(settings.fontName)};font-size:${size}pt;color:#111827;line-height:1.4}
-.l-page *{box-sizing:border-box}
+${blockCss(settings)}`;
+}
+
+function blockCss(settings: TemplateSettings) {
+  const rowPadding = rowPaddingOf(settings);
+  return `.l-page *{box-sizing:border-box}
 .l-page img{display:inline-block;vertical-align:middle;max-width:100%;height:auto}
 .l-block{margin:0 0 10px}
 .l-columns{width:100%;border-collapse:collapse;margin:0 0 4px}
 .l-columns>tbody>tr>td,.l-columns>tr>td{padding-top:0;padding-bottom:0}
-.l-title{font-weight:700;letter-spacing:.02em}
+${NO_SPACE_AFTER_LAST_CSS}.l-title{font-weight:700;letter-spacing:.02em}
 .l-company{font-weight:700;font-size:1.25em;margin-bottom:2px}
 .l-tagline{font-style:italic;margin-bottom:2px}
 .l-muted{color:#4b5563}
@@ -740,6 +861,7 @@ ${fontFaceCss(settings.fontName)}
 .l-table{width:100%;border-collapse:collapse}
 .l-table th{padding:5px 6px;font-weight:700;font-size:.92em}
 .l-table td{padding:${rowPadding}px 6px;vertical-align:top}
+.l-items>tbody>tr>td{vertical-align:${rowAlignOf(settings)}}
 .l-grid th,.l-grid td{border:1px solid #9ca3af}
 .l-rows td{border-bottom:1px solid #d1d5db}
 .l-zebra td{background:#f9fafb}
@@ -751,9 +873,30 @@ ${fontFaceCss(settings.fontName)}
 .l-section{margin-bottom:10px}
 .l-terms-title{font-weight:700;text-align:center;text-decoration:underline;margin-bottom:6px}
 .l-rich p{margin:0 0 3px}.l-list{margin:0 0 3px}.l-li{display:flex;gap:6px}.l-marker{flex:none;min-width:12px}
-.l-empty{color:#9ca3af;font-style:italic;border:1px dashed #d1d5db;padding:4px 6px}
+${RICH_TEXT_CSS}${IMAGES_CSS}.l-empty{color:#9ca3af;font-style:italic;border:1px dashed #d1d5db;padding:4px 6px}
 .l-print .l-empty{display:none}
 `;
+}
+
+/**
+ * What a custom HTML template cannot draw by itself, ready to put in: the
+ * sections with their tables and pictures, the terms and the formatted line
+ * descriptions, as on a page but in the template's own font. `css` goes with
+ * them. Each is "" when the document has none.
+ */
+export function htmlTemplateParts(data: DocumentTemplateData, settings: TemplateSettings) {
+  const ctx: LayoutContext = { data, settings, variant: {} as DocumentTemplateVariant, print: true };
+  const props = { headingStyle: "plain" };
+  const part = (html: string) => (html ? `<div class="l-page" style="font:inherit;color:inherit">${html}</div>` : "");
+  const placed = (placement: "above" | "below") =>
+    part((data.contentSections ?? []).filter((section) => section.placement === placement).map((section) => `<div class="l-section">${contentSectionHtml(section, props, ctx)}</div>`).join(""));
+  return {
+    css: blockCss(settings),
+    sectionsAbove: placed("above"),
+    sectionsBelow: placed("below"),
+    formattedTerms: part(data.termsSections?.length ? data.termsSections.map((section) => termsHtml(section, props, ctx)).join("") : lines(data.terms)),
+    descriptions: data.lines.map((line) => part(line.descriptionRich ? richDocHtml(line.descriptionRich, tableStyle(props, ctx)) : lines(line.description))),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -772,6 +915,12 @@ function frameImage(value: unknown): FrameImage | null {
 }
 
 const margin = (value: unknown, max: number) => (typeof value === "number" && Number.isFinite(value) ? Math.min(Math.max(value, 0), max) : 40);
+
+/** What a page has left for the document between its margins, header and footer. */
+function contentHeightMm(settings: TemplateSettings) {
+  const { top, bottom, headerSpace, footerSpace, pageNumbers } = pageFrame(settings);
+  return ((A4_HEIGHT_PT - top - bottom - headerSpace - footerSpace - (pageNumbers ? PAGE_NUMBER_STRIP_PT : 0)) * 25.4) / 72;
+}
 
 /** What the page draws around the blocks, worked out once from the settings. */
 export function pageFrame(settings: TemplateSettings) {

@@ -1,6 +1,7 @@
 import type { BaseStoredLine } from "@/modules/documents/document-types";
 
 import { addMinor, multiplyMoneyByQuantity, parseQuantityToMicros, calculateDiscount } from "@/modules/accounting/calculations/money";
+import { markDocumentImagesUsed } from "@/modules/document-images/document-image-service";
 import { documentSectionColumns } from "@/modules/document-sections/sections";
 import { NO_DOCUMENT_DISCOUNT, normalizeDocumentDiscount, priceDocumentLines, type DocumentDiscount, type PricingLine } from "@/modules/accounting/calculations/document-pricing";
 import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
@@ -13,6 +14,8 @@ export type StoredLine = BaseStoredLine & {
   id: string;
   itemId?: string | null;
   description: string;
+  /** The description with its formatting, as it was typed (line-description.ts). */
+  descriptionRich?: unknown;
   quantityMicros: number;
   unitPriceMinor: number;
   discountType: "none" | "percentage" | "fixed";
@@ -162,6 +165,7 @@ export function calculateLines(
       id,
       itemId: config.supportItems ? line.itemId || null : null,
       description: line.description,
+      ...(line.descriptionRich ? { descriptionRich: line.descriptionRich } : {}),
       quantityMicros,
       unitPriceMinor,
       discountType: line.discountType || "none",
@@ -252,4 +256,5 @@ export function saveDocumentDiscountHeader(sqlite: any, table: "sales_invoices" 
 export function saveDocumentSections(sqlite: any, table: "sales_invoices" | "sales_credit_notes" | "purchase_invoices" | "debit_notes", id: string, data: { contentSections?: unknown; termsSections?: unknown; terms?: string | null }) {
   const values = documentSectionColumns(data);
   sqlite.prepare(`UPDATE ${table} SET content_sections = ?, terms_sections = ?, terms = ? WHERE id = ?`).run(values.content_sections, values.terms_sections, values.terms, id);
+  markDocumentImagesUsed(sqlite, values.content_sections);
 }

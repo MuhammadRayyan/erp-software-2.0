@@ -31,6 +31,11 @@ function olderThanBaseline(version: number) {
   };
 }
 
+const V91_LINE_TABLES = [
+  "sales_quote_lines", "sales_order_lines", "sales_invoice_lines", "sales_proforma_lines", "sales_credit_note_lines", "delivery_note_lines",
+  "purchase_quote_lines", "purchase_order_lines", "purchase_invoice_lines", "purchase_proforma_lines", "debit_note_lines", "goods_receipt_lines",
+];
+
 const CURRENCY_TRIGGER_TABLES = [
   ["posted_debit_note_currency_immutable", "debit_notes"],
   ["posted_receipt_currency_immutable", "receipts"],
@@ -486,6 +491,39 @@ export const businessMigrations = [
     name: "date_format_of_documents",
     up: (sqlite) => {
       sqlite.exec("UPDATE business_profile SET date_format = 'DD MMM YYYY' WHERE date_format = 'DD/MM/YYYY'");
+    },
+  },
+  {
+    // Line descriptions with lists and bold text, on every document with line items.
+    version: 91,
+    name: "formatted_line_descriptions",
+    up: (sqlite) => {
+      for (const table of V91_LINE_TABLES) addColumnIfMissing(sqlite, table, "description_rich", "TEXT");
+      // A submitted e-invoice's lines stay as they were sent, their formatting too.
+      for (const table of ["sales_invoice_lines", "sales_credit_note_lines"]) {
+        const name = `${table}_einvoice_locked_update`;
+        const trigger = sqlite.prepare("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = ?").get(name) as { sql: string } | undefined;
+        if (!trigger || trigger.sql.includes("description_rich")) continue;
+        sqlite.exec(`DROP TRIGGER ${name}; ${trigger.sql.replace("BEFORE UPDATE OF ", "BEFORE UPDATE OF description_rich, ")}`);
+      }
+    },
+  },
+  {
+    // Pictures in the sections of documents; the files are under attachments/document-images.
+    version: 92,
+    name: "document_images",
+    up: (sqlite) => {
+      sqlite.exec(`CREATE TABLE IF NOT EXISTS document_images (
+        id TEXT PRIMARY KEY NOT NULL,
+        original_name TEXT NOT NULL,
+        mime_type TEXT NOT NULL,
+        size_bytes INTEGER NOT NULL,
+        width INTEGER NOT NULL,
+        height INTEGER NOT NULL,
+        uploaded_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        unused_since TEXT
+      )`);
     },
   },
   // New migrations go here.

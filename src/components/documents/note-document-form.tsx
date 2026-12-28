@@ -1,5 +1,6 @@
 "use client";
 
+import { saveAnswer } from "@/lib/action-result";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -27,7 +28,7 @@ import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { useDocumentFormExtras } from "@/modules/documents/use-document-form-extras";
 import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
-import { applyServerFieldErrors, fieldErrorId, fieldErrorProps, focusFirstInvalidField } from "@/lib/form-errors";
+import { applyServerFieldErrors, fieldErrorId, fieldErrorProps, focusFirstInvalidField, refuseSave } from "@/lib/form-errors";
 import { documentDiscountError, newLineTaxCodeId } from "@/components/documents/document-calculations";
 import { formatMoney, getCurrencyMinorUnit } from "@/core/format";
 import { sectionFormError, sectionServerError, useDocumentSectionSlots } from "@/modules/document-sections/components/document-section-slots";
@@ -188,7 +189,7 @@ export function NoteDocumentForm({
     isSubmitSuccessful,
   });
   const { fields, append, remove, insert, move } = useFieldArray({ control, name: "lines" });
-  const sectionSlots = useDocumentSectionSlots({ control, setValue, termsOptions });
+  const sectionSlots = useDocumentSectionSlots({ control, setValue, getValues, termsOptions });
   const colVis = useDocumentColumnVisibility({ lineTaxCodes: true, lines: initial.lines });
 
   function duplicateLine(index: number) {
@@ -254,23 +255,21 @@ export function NoteDocumentForm({
 
   async function save(values: any, intent: "draft" | "post") {
     setServerError("");
+    if (sectionSlots.busy) return refuseSave(setError, setServerError, sectionSlots.busy);
     const missing = extras.missingRequired();
-    if (missing) {
-      setServerError(`"${missing}" is required.`);
-      return;
-    }
+    if (missing) return refuseSave(setError, setServerError, `"${missing}" is required.`);
     const discountError = documentDiscountError(values, minorUnit);
     if (discountError) {
       setError("documentDiscountValue", { message: discountError }, { shouldFocus: true });
       return;
     }
     draftRecovery.clearDraft();
-    const result = await onSave({ ...values, ...extras.payload() }, intent);
+    const result = await saveAnswer(onSave({ ...values, ...extras.payload() }, intent));
     if (result.fieldErrors || result.error) draftRecovery.preserveDraft(values);
     applyServerFieldErrors(setError, result.fieldErrors);
     const sectionError = sectionServerError(result.fieldErrors);
-    if (sectionError) setServerError(sectionError);
-    if (result.error) setServerError(result.error);
+    const message = result.error ?? sectionError;
+    if (message) refuseSave(setError, setServerError, message);
   }
 
   const listHref = `/b/${businessId}${config.basePath}`;

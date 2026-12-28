@@ -24,7 +24,7 @@ import { BLOCK_SPECS } from "./layout/part-fields";
 import { childIds, isPartType, pageIds, partProps, replaceBlockAt, slotsOf, walkBlocks, type BlockVisit, type PartType } from "./layout/parts";
 import { insertOrdered, matches, setBlockShown } from "./layout/parts-view";
 import { typesThatPrint, type DocumentCapability } from "./document-capabilities";
-import { ROW_PADDING_DEFAULT, ROW_PADDING_MAX, type TemplateSettings } from "./template-settings";
+import { ROW_ALIGN_DEFAULT, ROW_PADDING_DEFAULT, ROW_PADDING_MAX, type TemplateSettings } from "./template-settings";
 
 /** The registry version templates and document choices are stamped with. */
 export const PRINT_FIELDS_VERSION = 2;
@@ -149,21 +149,32 @@ export const PRINT_FIELDS: readonly PrintField[] = [
 ];
 
 // ---------------------------------------------------------------------------
-// Print options: choices beside the fields (how much room table rows have,
+// Print options: choices beside the fields (how much room table rows have, where their values sit,
 // how a short document fills its page), set on the template and per
 // document. The space between the page's parts is in layout/spacing.ts.
 
-export type PrintOptionKey = "rowPadding" | "pageFill";
+export type PrintOptionKey = "rowPadding" | "rowAlign" | "pageFill";
 
 /** A number picked on a slider (`unit` names it in the readout). */
 export type NumberPrintOption = { key: "rowPadding"; kind: "number"; label: string; min: number; max: number; unit: string; default: number };
 /** One of a few named choices. */
-export type ChoicePrintOption = { key: "pageFill"; kind: "choice"; label: string; choices: readonly { value: string; label: string }[]; default: string };
+export type ChoicePrintOption = { key: "rowAlign" | "pageFill"; kind: "choice"; label: string; choices: readonly { value: string; label: string }[]; default: string };
 export type PrintOption = NumberPrintOption | ChoicePrintOption;
 export type PrintOptionValue = number | string;
 
 export const PRINT_OPTIONS: readonly PrintOption[] = [
   { key: "rowPadding", kind: "number", label: "Row height", min: 0, max: ROW_PADDING_MAX, unit: "px", default: ROW_PADDING_DEFAULT },
+  {
+    key: "rowAlign",
+    kind: "choice",
+    label: "Row alignment",
+    choices: [
+      { value: "top", label: "Top" },
+      { value: "middle", label: "Middle" },
+      { value: "bottom", label: "Bottom" },
+    ],
+    default: ROW_ALIGN_DEFAULT,
+  },
   {
     key: "pageFill",
     kind: "choice",
@@ -178,7 +189,7 @@ export const PRINT_OPTIONS: readonly PrintOption[] = [
 ];
 
 /** A document's own option choices (only those different from its template are stored). */
-export type PrintOptionChoices = { rowPadding?: number; pageFill?: string };
+export type PrintOptionChoices = { rowPadding?: number; rowAlign?: string; pageFill?: string };
 
 export const printOptionByKey = (key: string) => PRINT_OPTIONS.find((option) => option.key === key);
 

@@ -1,10 +1,11 @@
+import { formattedDescription, storedFormattedDescription } from "@/modules/documents/line-description";
 import { assertQuoteLinkable } from "@/modules/documents/engine/document-sql";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { SALES_PROFORMA_SIDE, unlinkProformasOfInvoice } from "@/modules/proformas/proforma-engine";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { syncSalesOrderInvoicing } from "@/modules/sales-orders/order-invoicing";
 import { releaseSalesQuoteIfUnused } from "@/modules/documents/engine/order-invoicing";
-import { assertDeliveriesKeepParty, deliveryEditLock, holdDeliveryLines, moveDeliveriesToOrder } from "@/modules/documents/engine/invoice-deliveries";
+import { assertDeliveriesKeepParty, assertDeliveriesOfOrder, deliveryEditLock, hasDeliveriesMadeFrom, holdDeliveryLines, logDeliveries, moveDeliveriesToOrder, putOnInvoice, releaseDeliveries, returnDeliveries, suppliedOnInvoice, type Delivery } from "@/modules/documents/engine/invoice-deliveries";
 import { SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessAccess } from "@/core/permissions/permissions";
@@ -125,6 +126,7 @@ function insertLines(
     id: line.id,
     invoiceId,
     description: line.description,
+    descriptionRich: storedFormattedDescription(line),
     quantityMicros: line.quantityMicros,
     unitPriceMinor: line.unitPriceMinor,
     discountType: (line.discountType as "none" | "percentage" | "fixed") || "none",
@@ -654,8 +656,7 @@ export function getInvoice(businessId: string, userId: string, invoiceId: string
   const taxCodeById = new Map(taxCodeRows.map((taxCode) => [taxCode.id, taxCode]));
   const projectById = new Map(projectRows.map((project) => [project.id, project]));
   const itemById = new Map(itemRows.map((item) => [item.id, item]));
-  const deliveredRows = context.sqlite.prepare(`SELECT dnl.sales_invoice_line_id AS line_id, SUM(dnl.quantity_micros) AS delivered_micros FROM delivery_note_lines dnl INNER JOIN delivery_notes dn ON dn.id = dnl.delivery_note_id AND dn.document_status = 'posted' WHERE dn.sales_invoice_id = ? GROUP BY dnl.sales_invoice_line_id`).all(invoiceId) as { line_id: string; delivered_micros: number }[];
-  const deliveredByLine = new Map(deliveredRows.map((row) => [row.line_id, row.delivered_micros]));
+  const deliveredByLine = suppliedOnInvoice(context.sqlite, SALES_FULFILMENT, invoiceId, lines.map((line) => ({ id: line.id, item_id: line.itemId, quantity_micros: line.quantityMicros })));
   const allocatedMinor = allocatedForInvoice(context.sqlite, invoiceId);
   const receipts = context.sqlite
     .prepare(`
@@ -836,6 +837,7 @@ export function createInvoice(
   const id = randomUUID();
   const now = new Date().toISOString();
   let recordedInvoiceNumber = "";
+  let invoicedDeliveries: Delivery[] = [];
   const effectiveSalesOrderId = data.salesOrderId || null;
   const effectiveQuoteId = data.quoteId || quoteOfOrder(context.sqlite, effectiveSalesOrderId) || null;
   if (data.quoteId && data.quoteId !== quoteOfOrder(context.sqlite, effectiveSalesOrderId)) {
@@ -919,6 +921,7 @@ export function createInvoice(
     if (effectiveSalesOrderId) {
       assertOrderLinkable(context.sqlite, effectiveSalesOrderId, { customerId: data.customerId, currencyCode: rate.currencyCode, keepsLinkOf: [options.replacesInvoiceId] });
     }
+    if (data.deliveryNoteId) invoicedDeliveries = [putOnInvoice(context.sqlite, SALES_FULFILMENT, data.deliveryNoteId, { id, partyId: data.customerId })];
     if (effectiveQuoteId) {
       context.sqlite.prepare(
         "UPDATE sales_quotes SET document_status = 'accepted' WHERE id = ? AND document_status = 'sent'"
@@ -1029,6 +1032,7 @@ export function createInvoice(
     summary: `${effectiveIntent === "post" ? "Posted" : effectiveIntent === "submit_approval" ? "Submitted for approval" : "Created draft"} sales invoice ${recordedInvoiceNumber} for ${rate.currencyCode} ${formattedTotal}`,
     details: { customerId: data.customerId, totalMinor: totals.totalMinor, currency: rate.currencyCode, status: effectiveIntent === "post" ? "posted" : effectiveIntent === "submit_approval" ? "pending_approval" : "draft" },
   });
+  logDeliveries(businessId, userId, SALES_FULFILMENT, invoicedDeliveries, (note) => `Added ${note} to sales invoice ${recordedInvoiceNumber}`, { salesInvoiceId: id });
 
   return id;
 }
@@ -1060,7 +1064,6 @@ export function updateInvoice(
   }
   const deliveryLock = deliveryEditLock(context.sqlite, SALES_FULFILMENT, invoiceId);
   if (deliveryLock) throw new Error(deliveryLock);
-  assertDeliveriesKeepParty(context.sqlite, SALES_FULFILMENT, invoiceId, data.customerId);
   const customer = context.db.select().from(customers).where(eq(customers.id, data.customerId)).get();
   if (!customer) throw new Error("Customer not found.");
   // The form has no tax date: one set apart from the invoice date (an import, a date of supply) stays when the invoice is edited.
@@ -1121,6 +1124,7 @@ export function updateInvoice(
         baseTotalMinor: current.baseTotalMinor,
         lines: previousLines.map((line) => ({
           description: line.description,
+          descriptionRich: line.descriptionRich,
           quantityMicros: line.quantityMicros,
           unitPriceMinor: line.unitPriceMinor,
           accountId: line.salesAccountId,
@@ -1185,6 +1189,7 @@ export function updateInvoice(
   // The invoice keeps its number, except that a draft reference is replaced by
   // the next fiscal number when the invoice is posted (D1).
   let documentNumber = current.invoiceNumber;
+  let returnedDeliveries: Delivery[] = [];
   runImmediateTransaction(context.sqlite, () => {
     assertSourceMutable(context.sqlite, "sales_invoice", invoiceId, "fiscal", { businessId, userId });
     if (current.documentStatus === "posted") {
@@ -1205,6 +1210,8 @@ export function updateInvoice(
     if (effectiveSalesOrderId) {
       assertOrderLinkable(context.sqlite, effectiveSalesOrderId, { customerId: data.customerId, currencyCode: rate.currencyCode, keepsLinkOf: [invoiceId, current.replacesInvoiceId] });
     }
+    returnedDeliveries = returnDeliveries(context.sqlite, SALES_FULFILMENT, invoiceId, { partyId: data.customerId, orderId: effectiveSalesOrderId });
+    assertDeliveriesKeepParty(context.sqlite, SALES_FULFILMENT, invoiceId, data.customerId);
 
     const seller = sellerSnapshot(context.sqlite, getBusinessProfile(businessId, userId));
     const buyer = customerSnapshot(context.sqlite, data.customerId);
@@ -1276,6 +1283,7 @@ export function updateInvoice(
     insertLines(context.db, invoiceId, lines);
     relinkDeliveries();
     moveDeliveriesToOrder(context.sqlite, SALES_FULFILMENT, invoiceId, current.salesOrderId, effectiveSalesOrderId);
+    assertDeliveriesOfOrder(context.sqlite, SALES_FULFILMENT, invoiceId);
     context.sqlite.prepare("UPDATE sales_invoices SET calculation_version = ? WHERE id = ?").run(calculationVersion, invoiceId);
     // Callers that rebuild the input without payment fields keep the stored ones.
     if ("paymentMeansCode" in input || "paymentBankAccountId" in input) savePaymentInstructions(context.sqlite, invoiceId, data);
@@ -1373,6 +1381,7 @@ export function updateInvoice(
       baseTotalMinor: base.baseTotalMinor,
       lines: lines.map((line) => ({
         description: line.description,
+        descriptionRich: storedFormattedDescription(line),
         quantityMicros: line.quantityMicros,
         unitPriceMinor: line.unitPriceMinor,
         accountId: line.salesAccountId!,
@@ -1419,6 +1428,7 @@ export function updateInvoice(
     summary: `${action === "posted" ? "Posted" : shouldSubmitApproval ? "Submitted for approval" : "Updated"} sales invoice ${documentNumber}${documentNumber !== current.invoiceNumber ? ` (draft ${current.invoiceNumber})` : ""} for ${rate.currencyCode} ${formattedTotal}`,
     details: { customerId: data.customerId, totalMinor: totals.totalMinor, currency: rate.currencyCode, status: finalStatus },
   });
+  logDeliveries(businessId, userId, SALES_FULFILMENT, returnedDeliveries, (note, returnedTo) => `Moved ${note} back to sales invoice ${returnedTo}: its re-issue ${documentNumber} is for another customer or order`);
 }
 
 export function deleteInvoice(businessId: string, userId: string, invoiceId: string) {
@@ -1429,10 +1439,13 @@ export function deleteInvoice(businessId: string, userId: string, invoiceId: str
   if (invoice.documentStatus !== "draft") throw new Error("Only draft invoices can be deleted.");
 
   let filesToRemove: string[] = [];
+  let released: Delivery[] = [];
   context.sqlite.transaction(() => {
     assertSourceMutable(context.sqlite, "sales_invoice", invoiceId, "delete", { businessId, userId });
     // Pro formas copied to this draft forget it (before the row goes: they point at it).
     unlinkProformasOfInvoice(context.sqlite, SALES_PROFORMA_SIDE, invoiceId);
+    // So do delivery notes: the goods stay delivered and can be invoiced again (a re-issue gives them back to a credited original).
+    released = releaseDeliveries(context.sqlite, SALES_FULFILMENT, invoiceId, "deleted");
     filesToRemove = detachDocumentAttachmentsInTransaction(context.sqlite, "sales_invoice", invoiceId);
     context.db.delete(salesInvoices).where(eq(salesInvoices.id, invoiceId)).run();
 
@@ -1450,6 +1463,7 @@ export function deleteInvoice(businessId: string, userId: string, invoiceId: str
     entityNumber: invoice.invoiceNumber,
     summary: `Deleted draft sales invoice ${invoice.invoiceNumber}`,
   });
+  logDeliveries(businessId, userId, SALES_FULFILMENT, released, (note, returnedTo) => (returnedTo ? `Moved ${note} back to sales invoice ${returnedTo} from its deleted re-issue ${invoice.invoiceNumber}` : `Took ${note} off deleted draft sales invoice ${invoice.invoiceNumber}`));
 }
 
 export function duplicateInvoice(
@@ -1499,6 +1513,7 @@ export function duplicateInvoice(
       lines: record.lines.map((line) => ({
         itemId: line.itemId ?? "",
         description: line.description,
+        ...formattedDescription(line),
         quantity: quantityMicrosToInput(line.quantityMicros),
         unitPrice: minorToCurrencyInput(line.unitPriceMinor, minorUnit),
         discountType: ((line as any).discountType as any) || "none",
@@ -1515,7 +1530,8 @@ export function duplicateInvoice(
   );
 }
 
-export function voidInvoice(businessId: string, userId: string, invoiceId: string, options: { reason?: string } = {}) {
+/** `keepDeliveries`: a re-issue, whose copy takes the delivery notes over. */
+export function voidInvoice(businessId: string, userId: string, invoiceId: string, options: { reason?: string; keepDeliveries?: boolean } = {}) {
   assertMutationPermission(businessId, userId, "sales", "delete");
   const context = getBusinessDb(businessId, userId);
   const invoice = context.db.select().from(salesInvoices).where(eq(salesInvoices.id, invoiceId)).get();
@@ -1524,10 +1540,11 @@ export function voidInvoice(businessId: string, userId: string, invoiceId: strin
   if (allocatedForInvoice(context.sqlite, invoiceId) > 0) {
     throw new Error("Cannot void an invoice that has receipt allocations.");
   }
-  if (context.sqlite.prepare("SELECT 1 FROM delivery_notes WHERE sales_invoice_id = ? AND document_status != 'void' LIMIT 1").get(invoiceId)) {
+  if (hasDeliveriesMadeFrom(context.sqlite, SALES_FULFILMENT, invoiceId)) {
     throw new Error("Cannot void an invoice that has active delivery notes. Void the delivery notes first.");
   }
   const now = new Date().toISOString();
+  let released: Delivery[] = [];
   context.sqlite.transaction(() => {
     assertSourceMutable(context.sqlite, "sales_invoice", invoiceId, "void", { businessId, userId });
     assertDateNotLocked(context.sqlite, invoice.invoiceDate, "Sales invoice void");
@@ -1550,6 +1567,8 @@ export function voidInvoice(businessId: string, userId: string, invoiceId: strin
       .prepare("UPDATE sales_invoices SET document_status = 'void', voided_at = ?, void_reason = ?, updated_at = ? WHERE id = ?")
       .run(now, options.reason?.trim() || null, now, invoiceId);
     recordSourceVoided(context.sqlite, { businessId, userId, sourceType: "sales_invoice", sourceId: invoiceId });
+    // Goods delivered before the invoice stay delivered and can be invoiced again (a re-issue gives them back to a credited original).
+    if (!options.keepDeliveries) released = releaseDeliveries(context.sqlite, SALES_FULFILMENT, invoiceId, "voided");
 
     // The order reopens when what is left no longer covers it.
     syncSalesOrderInvoicing(context.sqlite, invoice.salesOrderId);
@@ -1565,6 +1584,7 @@ export function voidInvoice(businessId: string, userId: string, invoiceId: strin
     summary: `Voided sales invoice ${invoice.invoiceNumber}${options.reason?.trim() ? ` (${options.reason.trim()})` : ""}`,
     details: { customerId: invoice.customerId },
   });
+  logDeliveries(businessId, userId, SALES_FULFILMENT, released, (note, returnedTo) => (returnedTo ? `Moved ${note} back to sales invoice ${returnedTo} from its voided re-issue ${invoice.invoiceNumber}` : `Took ${note} off voided sales invoice ${invoice.invoiceNumber}`));
 }
 
 function buildInvoiceInputFromRecord(
@@ -1596,6 +1616,7 @@ function buildInvoiceInputFromRecord(
     lines: record.lines.map((line) => ({
       itemId: line.itemId ?? "",
       description: line.description,
+      ...formattedDescription(line),
       quantity: quantityMicrosToInput(line.quantityMicros),
       unitPrice: minorToCurrencyInput(line.unitPriceMinor, minorUnit),
       discountType: (line.discountType ?? "none") as any,

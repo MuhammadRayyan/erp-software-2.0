@@ -36,7 +36,8 @@ export default defineConfig({
   outputDir: `test-results/browser${runTag}`,
   reporter: [["list"], ["json", { outputFile: `test-results/browser-summary${runTag}.json` }]],
   use: {
-    ...devices["Desktop Chrome"],
+    // Another browser for any spec: ERP_BROWSER_DEVICE="Desktop Safari", "Desktop Firefox" or "iPhone 15" (npx playwright install firefox webkit).
+    ...devices[process.env.ERP_BROWSER_DEVICE ?? "Desktop Chrome"],
     baseURL,
     actionTimeout: 20_000,
     trace: "retain-on-failure",

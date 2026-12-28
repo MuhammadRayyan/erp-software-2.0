@@ -10,7 +10,7 @@ import { averageUnitCostMicros } from "./inventory-valuation";
 import { hasSeveralLocations } from "./inventory-location-service";
 import { saveStockAdjustment } from "./stock-adjustment-service";
 import { getBusinessTodayIso } from "@/core/format";
-import { itemOrderLinesFulfilment, outstandingByItem, PURCHASE_FULFILMENT, SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
+import { itemInvoiceLinesSupply, itemOrderLinesFulfilment, outstandingByItem, PURCHASE_FULFILMENT, SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { checkEInvoicesAgain } from "@/modules/einvoicing/outbox/refresh";
 
@@ -115,17 +115,16 @@ export function getInventoryItem(businessId: string, userId: string, itemId: str
     WHERE pol.item_id = ? AND po.status <> 'superseded' ORDER BY po.date DESC, po.created_at DESC, po.rowid DESC, pol.position
   `).all(itemId) as { line_id: string; id: string; order_number: string; date: string; expected_date: string | null; status: string; supplier_name: string; ordered_micros: number }[])
     .map((row) => ({ ...row, received_micros: receivedByLine.get(row.line_id) ?? 0 }));
-  const sales = sqlite.prepare(`
+  const deliveredByLine = itemInvoiceLinesSupply(sqlite, SALES_FULFILMENT, itemId);
+  const sales = (sqlite.prepare(`
     SELECT sil.id AS line_id, si.id, si.invoice_number, si.invoice_date, si.due_date, si.document_status, c.name AS customer_name,
-      sil.quantity_micros AS required_micros,
-      COALESCE(SUM(CASE WHEN dn.document_status = 'posted' THEN dnl.quantity_micros ELSE 0 END), 0) AS delivered_micros
+      sil.quantity_micros AS required_micros
     FROM sales_invoice_lines sil
     INNER JOIN sales_invoices si ON si.id = sil.invoice_id
     INNER JOIN customers c ON c.id = si.customer_id
-    LEFT JOIN delivery_note_lines dnl ON dnl.sales_invoice_line_id = sil.id
-    LEFT JOIN delivery_notes dn ON dn.id = dnl.delivery_note_id
-    WHERE sil.item_id = ? GROUP BY sil.id ORDER BY si.invoice_date DESC, si.created_at DESC, si.rowid DESC
-  `).all(itemId) as { line_id: string; id: string; invoice_number: string; invoice_date: string; due_date: string; document_status: string; customer_name: string; required_micros: number; delivered_micros: number }[];
+    WHERE sil.item_id = ? ORDER BY si.invoice_date DESC, si.created_at DESC, si.rowid DESC
+  `).all(itemId) as { line_id: string; id: string; invoice_number: string; invoice_date: string; due_date: string; document_status: string; customer_name: string; required_micros: number }[])
+    .map((row) => ({ ...row, delivered_micros: deliveredByLine.get(row.line_id) ?? 0 }));
   const totalQuantity = locations.reduce((sum, row) => sum + row.quantity_micros, 0);
   const totalValue = locations.reduce((sum, row) => sum + row.value_minor, 0);
   return {

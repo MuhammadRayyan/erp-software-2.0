@@ -36,7 +36,7 @@ import {
   type SettlementOpenDocument,
 } from "./settlement-allocation-math";
 import { FieldError } from "@/components/ui/field-error";
-import { fieldErrorProps, fieldErrorId, focusFirstInvalidField } from "@/lib/form-errors";
+import { fieldErrorProps, fieldErrorId, focusFirstInvalidField, refuseSave } from "@/lib/form-errors";
 
 /** `currencyCode` is set for foreign-currency bank accounts, which only settle their own currency. */
 type SettlementOption = { id: string; name: string; currencyCode?: string | null };
@@ -377,10 +377,7 @@ export function SettlementAllocationForm({
   async function submit(values: SettlementFormValues, afterSave: "view" | "new" = "view") {
     setServerError("");
     const missing = extras.missingRequired();
-    if (missing) {
-      setServerError(`"${missing}" is required.`);
-      return;
-    }
+    if (missing) return refuseSave(setError, setServerError, `"${missing}" is required.`);
 
     const finalAllocations: { invoiceId: string; amount: string }[] = [];
     for (const [docId, amtStr] of Object.entries(values.allocations ?? {})) {
