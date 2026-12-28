@@ -37,9 +37,9 @@ const purchaseLineAmount = (alias: string) => `${alias}.net_amount_minor + CASE 
 const settledBase = (alias: string, docAlias: string) => `CASE WHEN ${alias}.base_carrying_amount_released > 0 THEN ${alias}.base_carrying_amount_released ELSE CAST(ROUND(${alias}.amount_minor * 1.0 * ${docAlias}.base_total_minor / ${docAlias}.total_minor) AS INTEGER) END`;
 const ACCOUNT = "a.id, a.name, a.type, a.subtype";
 
-/** What salary payments paid of each payslip: `before` this one, and `amount` by it, of its net pay. */
+/** What salary payments paid of each payslip: `before` this one, and `amount` by it, of its net pay; `payslips`: how many it paid. */
 const SALARIES_PAID = `
-    SELECT l.payslip_id, sp.id AS document_id, sp.payment_number AS number, sp.date, l.amount_minor AS amount, p.net_amount_minor AS net,
+    SELECT l.payslip_id, sp.id AS document_id, sp.payment_number AS number, sp.date, l.amount_minor AS amount, p.net_amount_minor AS net, COUNT(*) OVER (PARTITION BY sp.id) AS payslips,
       p.settled_minor + COALESCE((SELECT SUM(o.amount_minor) FROM salary_payment_lines o INNER JOIN salary_payments os ON os.id = o.payment_id AND os.document_status = 'posted'
         WHERE o.payslip_id = p.id AND (os.date, os.id) < (sp.date, sp.id)), 0) AS before
     FROM salary_payments sp
@@ -52,7 +52,7 @@ const SALARIES_PAID = `
  * payments were kept here (its day is not on record).
  */
 const PAYSLIPS_WITHOUT_PAYMENT = `
-    SELECT p.id AS payslip_id, p.id AS document_id, p.payslip_number AS number, p.date, CASE WHEN p.net_amount_minor = 0 THEN 1 ELSE p.settled_minor END AS amount, MAX(p.net_amount_minor, 1) AS net, 0 AS before
+    SELECT p.id AS payslip_id, p.id AS document_id, p.payslip_number AS number, p.date, CASE WHEN p.net_amount_minor = 0 THEN 1 ELSE p.settled_minor END AS amount, MAX(p.net_amount_minor, 1) AS net, 1 AS payslips, 0 AS before
     FROM payslips p
     WHERE p.document_status = 'posted' AND (p.net_amount_minor = 0 OR p.settled_minor > 0) AND p.date >= @from AND p.date <= @to`;
 
@@ -62,6 +62,8 @@ const PAYSLIPS_WITHOUT_PAYMENT = `
  * again); each line gets the paid part of the row up to its end, less that up
  * to its start, less what earlier payments gave it. So the lines of a payment
  * add up to exactly what it paid, and the payments of a payslip to its lines.
+ * The list shows a payment once, not a row for each employee: more people read
+ * it than may see salaries, and a year of them is long.
  */
 function salaries(sourceType: "salary_payment" | "payslip", type: "earnings" | "deduction", paid: string): Source {
   const upTo = (minor: string, paidMinor: string) => `CAST((2 * (${minor}) * (${paidMinor}) + paid.net) / (2 * paid.net) AS INTEGER)`;
@@ -74,7 +76,7 @@ function salaries(sourceType: "salary_payment" | "payslip", type: "earnings" | "
       FROM (SELECT *, CASE type WHEN 'earnings' THEN amount_minor ELSE -amount_minor END AS signed FROM payslip_lines WHERE payslip_id IN (SELECT payslip_id FROM paid))
     )
     SELECT ${ACCOUNT}, ${type === "earnings" ? "" : "-"}((${share("paid.before + paid.amount")}) - (${share("paid.before")})) AS amountMinor, 1 AS allocatedMinor, 1 AS totalMinor
-      ${extra(", paid.document_id AS documentId, paid.number AS documentNumber, paid.date AS date, COALESCE(e.code, '') AS partyName, p.id AS settledId, p.payslip_number AS settledNumber, line.description AS lineDescription, line.position AS position")}
+      ${extra(", paid.document_id AS documentId, paid.number AS documentNumber, paid.date AS date, CASE paid.payslips WHEN 1 THEN COALESCE(e.code, '') ELSE '' END AS partyName, paid.document_id AS settledId, CASE paid.payslips WHEN 1 THEN p.payslip_number ELSE paid.payslips || ' payslips' END AS settledNumber, line.description AS lineDescription, line.position AS position")}
     FROM paid
     INNER JOIN line ON line.payslip_id = paid.payslip_id AND line.type = '${type}'
     INNER JOIN payslips p ON p.id = paid.payslip_id

@@ -195,7 +195,7 @@ export function getReportDrilldown(
           sourceHref: journalSourceHref(businessId, sourceType, first.documentId),
           journalHref: null,
           partyOrAccount: first.partyName,
-          description: `${first.settledNumber}: ${group.map((line) => line.lineDescription).join(", ")}`,
+          description: `${first.settledNumber}: ${[...new Set(group.map((line) => line.lineDescription))].join(", ")}`,
           debitMinor,
           creditMinor,
           netMinor: account.type === "income" ? creditMinor - debitMinor : debitMinor - creditMinor,
