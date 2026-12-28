@@ -25,7 +25,7 @@ function move(businessId: string, userId: string, sqlite: Sqlite, column: Invoic
 }
 
 /** Call inside the transaction that makes the copy. */
-export function moveChequesToCopy(businessId: string, userId: string, sqlite: Sqlite, column: InvoiceColumn, original: { id: string; number: string }, copy: { id: string; number: string }) {
+export function handChequesToCopy(businessId: string, userId: string, sqlite: Sqlite, column: InvoiceColumn, original: { id: string; number: string }, copy: { id: string; number: string }) {
   move(businessId, userId, sqlite, column, openChequesOf(sqlite, column, original.id), copy.id, `from ${original.number} to its corrected copy ${copy.number}`);
 }
 

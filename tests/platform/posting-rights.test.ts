@@ -131,11 +131,11 @@ const documents: Record<string, { table: string; status?: string; draft: () => s
     act: (id) => action.invoice.postInvoiceAction(b, id), post: (user, id) => invoices.postInvoice(b, user, id), change: (user, id) => invoices.updateInvoice(b, user, id, invoiceInput("1.00"), "post"),
   },
   "purchase invoice": {
-    table: "purchase_invoices", module: "Purchases & bills", draft: () => idOf(bills.savePurchaseInvoice(b, typist, billInput("33.33"), "draft")),
+    table: "purchase_invoices", module: "Purchases", draft: () => idOf(bills.savePurchaseInvoice(b, typist, billInput("33.33"), "draft")),
     act: (id) => action.bill.postPurchaseInvoiceAction(b, id), post: (user, id) => bills.postPurchaseInvoiceDoc(b, user, id), change: (user, id) => bills.savePurchaseInvoice(b, user, billInput("1.00"), "post", id),
   },
   "purchase order": {
-    table: "purchase_orders", status: "issued", module: "Purchases & bills", draft: () => idOf(purchaseOrders.savePurchaseOrder(b, typist, orderInput({ supplierId }, "33.33"), "draft")),
+    table: "purchase_orders", status: "issued", module: "Purchases", draft: () => idOf(purchaseOrders.savePurchaseOrder(b, typist, orderInput({ supplierId }, "33.33"), "draft")),
     act: (id) => action.order.issuePurchaseOrderAction(b, id), post: (user, id) => purchaseOrders.issuePurchaseOrder(b, user, id), change: (user, id) => purchaseOrders.savePurchaseOrder(b, user, orderInput({ supplierId }, "1.00"), "issue", id),
   },
   receipt: {
@@ -143,7 +143,7 @@ const documents: Record<string, { table: string; status?: string; draft: () => s
     act: (id) => action.receipt.submitOrPostDraftReceiptAction(b, id), post: (user, id) => receipts.submitOrPostDraftReceipt(b, user, id), change: (user, id) => receipts.updateReceipt(b, user, id, moneyInput({ customerId }, "1.00")),
   },
   payment: {
-    table: "supplier_payments", module: "Purchases & bills", draft: () => draftOf("supplier_payments", () => withApprovals(() => payments.createSupplierPayment(b, waits, moneyInput({ supplierId }, "12.34")).id)),
+    table: "supplier_payments", module: "Purchases", draft: () => draftOf("supplier_payments", () => withApprovals(() => payments.createSupplierPayment(b, waits, moneyInput({ supplierId }, "12.34")).id)),
     act: (id) => action.payment.submitOrPostDraftSupplierPaymentAction(b, id), post: (user, id) => payments.submitOrPostDraftSupplierPayment(b, user, id), change: (user, id) => payments.updateSupplierPayment(b, user, id, moneyInput({ supplierId }, "1.00")),
   },
   refund: {
@@ -155,7 +155,7 @@ const documents: Record<string, { table: string; status?: string; draft: () => s
     act: (id) => action.credit.postDraftCreditNoteAction(b, id), post: (user, id) => credits.postDraftCreditNote(b, user, id), change: (user, id) => credits.saveCreditNote(b, user, creditInput("1.00"), "post", id),
   },
   "debit note": {
-    table: "debit_notes", module: "Purchases & bills", draft: () => idOf(debits.saveDebitNote(b, typist, debitInput("3.33"), "draft")),
+    table: "debit_notes", module: "Purchases", draft: () => idOf(debits.saveDebitNote(b, typist, debitInput("3.33"), "draft")),
     act: (id) => action.debit.postDraftDebitNoteAction(b, id), post: (user, id) => debits.postDraftDebitNote(b, user, id), change: (user, id) => debits.saveDebitNote(b, user, debitInput("1.00"), "post", id),
   },
   "other money": {
@@ -307,7 +307,7 @@ test("Record receipt and Record payment are offered to whoever the form opens fo
   const refused = async (user: string, query: Record<string, string>) => /You don't have the right to [^.]*\./.exec(plain(await asUser(user, async () => html(user, "/sales/receipts/new", await MoneyFormPage({ list: "receipts", params: Promise.resolve({ businessId: b }), searchParams: Promise.resolve(query) })))))?.[0];
   assert.equal(await refused(seller, {}), "You don't have the right to post in Sales & invoicing.");
   assert.equal(await refused(seller, { from: "customer" }), "You don't have the right to post in Sales & invoicing.");
-  assert.equal(await refused(seller, { from: "supplier" }), "You don't have the right to create in Purchases & bills.");
+  assert.equal(await refused(seller, { from: "supplier" }), "You don't have the right to create in Purchases.");
   assert.equal(await refused(await member({ sales: ["view"] }), {}), "You don't have the right to create in Sales & invoicing.");
   assert.equal(await refused(await member({ banking: ["view"], sales: ["view"] }), {}), "You don't have the right to create in Sales & invoicing or Banking & accounts.");
 });
@@ -317,7 +317,7 @@ test("a refusal names the right and the module as Users does, wherever it comes 
   assert.equal(permissionRefusal("sales", "post"), post);
   assert.equal(permissionRefusal("sales", "approve"), post, "Approve and Post are one right, called Post");
   assert.equal(permissionRefusal("banking"), "You don't have the right to view Banking & accounts. Ask an administrator.");
-  assert.equal(permissionRefusal("payments", "create"), "You don't have the right to create in Sales & invoicing, Purchases & bills or Banking & accounts. Ask an administrator.");
+  assert.equal(permissionRefusal("payments", "create"), "You don't have the right to create in Sales & invoicing, Purchases or Banking & accounts. Ask an administrator.");
   assert.equal(permissionRefusal("sales,delivery-notes"), "You don't have the right to view Sales & invoicing or Inventory. Ask an administrator.");
   assert.equal(permissionRefusal("settings", "backup"), "You don't have the right to back up and restore in Settings & administration. Ask an administrator.");
   assert.equal(permissionRefusal(undefined), "You don't have the right to view this page. Ask an administrator.");

@@ -9,7 +9,7 @@ import { assertDateNotLocked, isDateLocked } from "@/modules/accounting/services
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { evaluateApprovalRequirement } from "@/modules/approvals/approval-policy";
 import { copyDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
-import { moveChequesToCopy, openChequesOf } from "@/modules/banking/invoice-cheques";
+import { handChequesToCopy, openChequesOf } from "@/modules/banking/invoice-cheques";
 import { getCurrency } from "@/modules/currency/currency";
 import { correctedCopyRate, resolveRateSnapshot } from "@/modules/currency/validation";
 import { copyCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
@@ -350,7 +350,7 @@ export function cancelOrCorrectInvoice(
       if (input.choice === "copy") {
         copyId = makeCopy(businessId, userId, sqlite, side, invoice, onOriginalDates);
         moved = moveDeliveriesToInvoice(sqlite, s.fulfilment, invoiceId, copyId);
-        moveChequesToCopy(businessId, userId, sqlite, s.fulfilment.documentInvoice, invoice, { id: copyId, number: loadInvoice(sqlite, side, copyId).number });
+        handChequesToCopy(businessId, userId, sqlite, s.fulfilment.documentInvoice, invoice, { id: copyId, number: loadInvoice(sqlite, side, copyId).number });
         copyCustomFieldValuesInTransaction(sqlite, s.source, invoiceId, copyId);
         copyDocumentTemplate(businessId, userId, s.template, invoiceId, copyId);
         // The supplier's own bill belongs to the copy as well.
