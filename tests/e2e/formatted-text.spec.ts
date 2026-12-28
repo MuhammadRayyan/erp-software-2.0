@@ -329,6 +329,8 @@ test("the terms have the same tools; an order made from a quote keeps its tables
 });
 
 test("a line description takes bullets and bold text; plain lines stay plain", async ({ page }) => {
+  /** The description once it is a plain box again: toHaveValue doesn't wait for one. */
+  const plain = (line: number) => page.locator(`textarea[aria-label='Line ${line} description']`);
   test.setTimeout(120_000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -395,7 +397,7 @@ test("a line description takes bullets and bold text; plain lines stay plain", a
   await expect(page.locator("[data-grid-row='1'][contenteditable='true']")).toBeFocused();
   await expect(page.getByRole("textbox", { name: /^Line \d+ description$/ })).toHaveCount(2);
   await paste(second, "", "Pump\t2\t100\nMotor\t1\t50");
-  await expect(second).toHaveValue("Pump");
+  await expect(plain(2)).toHaveValue("Pump");
   const third = page.getByRole("textbox", { name: "Line 3 description" });
   await expect(third).toHaveValue("Motor");
   // A Word table with a numbered column is cells, not a list.
@@ -410,7 +412,7 @@ test("a line description takes bullets and bold text; plain lines stay plain", a
   await page.keyboard.press("Control+b");
   await expect(second.locator("strong")).toHaveText("Pump");
   await paste(second, "", "Pump set\t2\t100");
-  await expect(second).toHaveValue("Pump set");
+  await expect(plain(2)).toHaveValue("Pump set");
   // Not the End key: on a Mac it scrolls.
   await expect(second).toBeFocused();
   await second.evaluate((box) => (box as HTMLTextAreaElement).setSelectionRange(8, 8));
@@ -433,13 +435,13 @@ test("a line description takes bullets and bold text; plain lines stay plain", a
   // Saved again unchanged, and with the formatting taken off the plain text is what stays.
   await page.goto(`${page.url().split("?")[0]}/edit`);
   await expect(page.getByRole("textbox", { name: "Line 1 description" }).locator("li")).toHaveCount(3);
-  await expect(page.getByRole("textbox", { name: "Line 2 description" })).toHaveValue("Pump");
+  await expect(plain(2)).toHaveValue("Pump");
   await page.getByRole("textbox", { name: "Line 1 description" }).click();
   await expect(page.locator("[data-grid-col-id='description'][contenteditable='true']")).toBeFocused();
   await page.keyboard.press("Control+a");
   await page.getByRole("toolbar", { name: "Description formatting" }).getByRole("button", { name: "Clear formatting" }).click();
   await page.keyboard.press("Tab");
-  await expect(page.getByRole("textbox", { name: "Line 1 description" })).toHaveValue("Butterfly valve DN100\nBody: ductile iron\nSeat: EPDM\nRating: PN16");
+  await expect(plain(1)).toHaveValue("Butterfly valve DN100\nBody: ductile iron\nSeat: EPDM\nRating: PN16");
   await saveDraft(page);
   await expect(paper(page).locator("table.l-table tbody tr").first().locator(".l-li")).toHaveCount(0);
 });
