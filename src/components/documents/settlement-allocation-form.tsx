@@ -170,7 +170,7 @@ const COPY = {
     ...SUPPLIER,
     ...MONEY_IN,
     ...REFUND,
-    allocSectionTitle: "What they owe us",
+    allocSectionTitle: "What they owe you",
     chooseCounterpartyHint: "Choose a supplier to see what they owe you.",
     refund: {
       tooMuch: (amount, party) => `${amount} is more than ${party} owes you.`,
