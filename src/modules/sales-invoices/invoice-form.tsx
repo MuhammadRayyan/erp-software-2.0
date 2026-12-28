@@ -7,7 +7,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 
-import { Controller, useFieldArray, useForm, useWatch } from "react-hook-form";
+import { Controller, useFieldArray, useWatch } from "react-hook-form";
+import { useSaveForm } from "@/hooks/use-save-form";
 
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
@@ -122,7 +123,7 @@ export function InvoiceForm({
   const [globalTaxCodeId, setGlobalTaxCodeId] = useState(
     () => initial.lines[0]?.taxCodeId || taxCodes.find((taxCode) => taxCode.rateBasisPoints === 500)?.id || taxCodes[0]?.id || "",
   );
-  const form = useForm<InvoiceInput>({
+  const form = useSaveForm<InvoiceInput>({
     resolver: zodResolver(invoiceInputSchema),
     // Validate on submit, then live as the user corrects fields. Blur validation
     // inserted error text that shifted the Save button mid-click.

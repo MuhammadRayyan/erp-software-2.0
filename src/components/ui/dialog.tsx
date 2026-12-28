@@ -11,6 +11,17 @@ export function useDialogPortalContainer() {
   return React.useContext(DialogPortalContainerContext);
 }
 
+/**
+ * For the panel of a dialog: while it fades out it answers nothing more. Its buttons are still on
+ * screen then, and the second click of a double click would record a payment or refund twice.
+ */
+function ignoreWhileClosing(event: React.SyntheticEvent<HTMLElement>) {
+  if (event.currentTarget.dataset.state !== "closed") return;
+  event.preventDefault();
+  event.stopPropagation();
+}
+export const closingGuard = { onClickCapture: ignoreWhileClosing, onSubmitCapture: ignoreWhileClosing };
+
 export const DialogRoot = Dialog.Root;
 export const DialogTrigger = Dialog.Trigger;
 export const DialogClose = Dialog.Close;
@@ -32,6 +43,7 @@ export function DialogContent({
       />
       <Dialog.Content
         ref={setPortalContainer}
+        {...closingGuard}
         className={cn(
           "erp-dialog-animate fixed top-1/2 left-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface-raised p-5 shadow-[0_24px_64px_rgb(15_23_42/0.22)] outline-none",
           className,

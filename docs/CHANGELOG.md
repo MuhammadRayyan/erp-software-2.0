@@ -32,6 +32,14 @@ Corrected on the way: *Other allowance* was posted to an income account; a month
 - Shared: `MonthInput`; `useGuardedClose` (a dialog or panel asks before typed text is thrown away); `FormError` brings a message into view (`reveal`); document lists can be scoped to one employee (`employeeId`); `PartyTable` takes row menu entries, batch buttons and a CSV of all pages; settings entries can belong to a module; `employee-advance` is a printable document type; `payroll.attachments`.
 - `/payroll/eosb-calculator` and `/payroll/gratuity` lead to the new pages.
 
+## 2026-12-28 (A double click never saves twice)
+
+- Fixed: a second click on *Save*, *Post* or *Record* while the next page was opening saved a second record: two receipts, transfers, invoices, customers. The button now stays busy until the page is left, in every document, money, customer, supplier, item and project form and in *New business*. Panels and dialogs that close after saving (*Record receipt*, *Record payment*, *Refund*) take no more clicks while they close, and *Duplicate* on a document makes one copy. When a save is refused the button works again.
+
+<details><summary>Technical</summary>
+
+- `useSaveForm` (`src/hooks/use-save-form.ts`) replaces react-hook-form's `useForm` in these forms, and `closingGuard` (`src/components/ui/dialog.tsx`) is on every dialog and side panel; `tests/e2e/double-click-save.spec.ts` covers both.
+
 </details>
 
 ## 2026-12-28 (Formatted text and images on every document, sales invoice from a delivery note, purchase invoice from a goods receipt, row alignment on PDFs, account transfers; business schema v92)
@@ -1317,7 +1325,6 @@ Plan, decisions and research: [EINVOICING_PLAN.md](EINVOICING_PLAN.md) (section 
     11. Document revision lifecycle, active draft duplication guard, and clean rollback upon draft deletion.
   - Test suite status: 95/95 unit/integration assertions passing across 16 test suites; 58/58 Playwright end-to-end browser tests passing in Chromium. Zero TypeScript errors.
 
-
 ## Settings Hub, Business Profile, Localization & Numbering Overhaul (improvements-settings-v1)
 - **Centralized Settings Hub (`/settings`)**:
   - Replaced flat unorganized settings grid with a categorized 4-section architecture:
@@ -1462,7 +1469,6 @@ Plan, decisions and research: [EINVOICING_PLAN.md](EINVOICING_PLAN.md) (section 
 - **View Action Wiring**: Injected the "Email" dropdown button dynamically across `SalesQuoteViewActions`, `SalesOrderViewActions`, `PurchaseQuoteViewActions`, and `PurchaseOrderViewActions`.
 - **Database Schema Upgrades**: Appended `purchase_quote` and missing documents to the `sentEmailRelatedEntityTypes` schema Enum to correctly route Audit Logs and allow users to view sent email records per entity.
 
-
 ### Universal Revision Engine
 - **Centralized Engine (`src/core/versioning/revision-engine.ts`)**: Extracted custom revision logic into a highly robust, database-transactional engine that supports any document with headers and lines.
 - **Support for Orders**: Extended the `-R1`, `-R2` sequential revision numbering system to Sales Orders and Purchase Orders (e.g., `SO-XXXX-R1`, `PO-XXXX-R1`).
@@ -1474,7 +1480,6 @@ Plan, decisions and research: [EINVOICING_PLAN.md](EINVOICING_PLAN.md) (section 
 ### UI Reusability
 - **Order Revision Switchers**: Built `OrderRevisionSwitcher` components for both Sales and Purchase orders mimicking the exact visual functionality of the Quote Revision Switchers (dropdown histories, superseded banners, etc).
 - **Bug Fixes**: Removed deprecated `headers()` context usage in backend standalone testing and Next.js middleware deprecations.
-
 
 ## v2.3.0 — Purchase Quotes (RFQ) Module & Full Procurement Parity
 
@@ -1619,7 +1624,6 @@ Seeded demo accounts: `admin@demo.local / demo12345` (all modules) and `standard
 
 Runtime data (SQLite databases, attachments) lives under `data/` and is created by the migrate/seed scripts; it is intentionally absent from this archive. The `public/downloads/` folder is a delivery artifact for the hosted preview and can be deleted safely — the login page download link auto-hides when the archive file is not present.
 
-
 ## Modern Chart of Accounts & Dashboard Overhaul (2026-09-30)
 
 ### Remove Account Codes — Full Stack Elimination
@@ -1641,7 +1645,6 @@ Following the modern accounting software industry standard (e.g., Xero, FreeAgen
 - Overview page now shows: KPI cards -> Financial Summary (Balance Sheet / P&L) -> Recent Invoices -> Recent Emails.
 - Removed `getDashboardCounts` import from overview page (no longer needed there).
 
-
 ## 2026-10-26 — Verified release, operational access and current documentation
 
 - Application release `32df273e5eeecec3db15f95bd8ba8d0f1cc1cd93` merged/deployed through the protected PR and native ARM64 image pipeline. Source/browser/image gates, immutable digest promotion, serialized snapshot/migration/recovery and public revision verification are active.
@@ -1651,14 +1654,12 @@ Following the modern accounting software industry standard (e.g., Xero, FreeAgen
 - Updated README/current state/product context to Node 22/npm and the small closed rollout. Consolidated the dossier at the repository root; the docs copy is a compatibility link. Updated runbook/skill, evidence status and [next steps](history/NEXT_STEPS.md).
 - Repository remains public; tracked real-data backup cleanup and additional hardening/backlog remain owner-deferred. Remaining verification includes settled OCI entitlement and current-release Sentry ingestion/source maps/delivery. No reboot, new monitoring automation or deployment was performed by this documentation follow-up.
 
-
 ## 2026-10-26 — Isolated acceptance testing and repository organization
 
 - Passed 341 synthetic service/regression checks and eleven production-build browser scenarios covering access/action denial, sales/purchase settlement, payroll and keyboard/mobile/PDF behavior. Real Manager import fixtures were excluded from this round.
 - Added per-process service isolation, an isolated default browser suite, shared role-session reuse and current workflow selectors. The local CI change runs the expanded browser suite and collects its failure evidence.
 - Moved historical records to docs/history, old generated screenshots to ignored test output, and unused ZIP/Bun lock/inactive caches to ignored local archive. Existing business data and real Manager backups remain intact; quarantine does not reclaim disk space.
 - Updated [flow verification and cleanup evidence](history/FLOW_VERIFICATION_AND_CLEANUP_2026-10-26.md). Changes remain local and undeployed; optional hardening remains deferred.
-
 
 ## 2026-11-11 — Production Audit, Commercial Grid & Form Standardization, and Documentation Alignment
 
