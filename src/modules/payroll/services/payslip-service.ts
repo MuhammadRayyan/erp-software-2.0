@@ -38,7 +38,7 @@ export type PayslipStatus = "draft" | "posted" | "void";
 /** What people see: a posted payslip is unpaid until salary payments cover it. */
 export type PayslipPayStatus = "draft" | "unpaid" | "partially_paid" | "paid" | "void";
 
-export type PayslipLineRecord = PayslipDraftLine & { id: string; position: number };
+export type PayslipLineRecord = PayslipDraftLine & { id: string; position: number; /** The pay item's own name; the description may hold a typed note. */ itemName: string | null };
 
 export interface PayslipRecord {
   id: string;
@@ -96,7 +96,7 @@ function readPayslip(sqlite: Sqlite, id: string): PayslipRecord | null {
 }
 
 const readLines = (sqlite: Sqlite, payslipId: string) => sqlite.prepare(`
-  SELECT l.id, l.item_id AS itemId, i.kind AS itemKind, l.type, l.description, l.account_id AS accountId, l.amount_minor AS amountMinor, l.quantity_micros AS quantityMicros, l.position, l.advance_id AS advanceId, l.corrects_period AS correctsPeriod
+  SELECT l.id, l.item_id AS itemId, i.kind AS itemKind, i.name AS itemName, l.type, l.description, l.account_id AS accountId, l.amount_minor AS amountMinor, l.quantity_micros AS quantityMicros, l.position, l.advance_id AS advanceId, l.corrects_period AS correctsPeriod
   FROM payslip_lines l LEFT JOIN payslip_items i ON i.id = l.item_id WHERE l.payslip_id = ? ORDER BY l.position, l.rowid
 `).all(payslipId) as PayslipLineRecord[];
 
@@ -206,38 +206,37 @@ function logPayslip(businessId: string, userId: string, sqlite: Sqlite, action: 
 
 /**
  * The payslip's journal lines. Gratuity is drawn from the provision the monthly
- * accruals built; only the excess is an expense. The ledger says who by the
- * Employee ID: more people read it than may see salaries.
+ * accruals built; only the excess is an expense. More people read the ledger
+ * than may see salaries, so a line says which payslip and which pay item, never
+ * who (name or Employee ID) and never what was typed on the line.
  */
 function payslipJournal(sqlite: Sqlite, payslip: PayslipRecord): JournalLineInput[] {
-  const employee = employeeCode(sqlite, payslip);
+  const number = payslip.payslipNumber;
   const lines = readLines(sqlite, payslip.id);
   let provision = lines.some((line) => line.type === "earnings" && isGratuityPayslipItem(sqlite, line.itemId)) ? availableGratuityProvision(sqlite, payslip.employeeId, payslip.id) : { provisionAccountId: null, availableMinor: 0 };
   const journal: JournalLineInput[] = [];
   for (const line of lines) {
     if (line.amountMinor <= 0) continue;
     if (line.type === "deduction") {
-      journal.push({ accountId: line.accountId, description: `[Deduction] ${line.description} (${employee})`, creditMinor: line.amountMinor });
+      journal.push({ accountId: line.accountId, description: `[Deduction] ${line.itemName ?? "Other deduction"} (${number})`, creditMinor: line.amountMinor });
       continue;
     }
+    const pay = `[Earnings] ${line.itemName ?? "Other pay"} (${number})`;
     const usesProvision = provision.provisionAccountId && provision.availableMinor > 0 && line.accountId !== provision.provisionAccountId && isGratuityPayslipItem(sqlite, line.itemId);
     const fromProvision = usesProvision ? Math.min(line.amountMinor, provision.availableMinor) : 0;
     if (fromProvision) {
-      journal.push({ accountId: provision.provisionAccountId!, description: `[Earnings] ${line.description} (${employee}) - from EOSB provision`, debitMinor: fromProvision });
+      journal.push({ accountId: provision.provisionAccountId!, description: `${pay} - from EOSB provision`, debitMinor: fromProvision });
       provision = { ...provision, availableMinor: provision.availableMinor - fromProvision };
     }
     if (line.amountMinor > fromProvision) {
-      journal.push({ accountId: line.accountId, description: `[Earnings] ${line.description} (${employee})${fromProvision ? " - in excess of provision" : ""}`, debitMinor: line.amountMinor - fromProvision });
+      journal.push({ accountId: line.accountId, description: `${pay}${fromProvision ? " - in excess of provision" : ""}`, debitMinor: line.amountMinor - fromProvision });
     }
   }
   if (payslip.netAmountMinor > 0) {
-    journal.push({ accountId: payrollPayableAccountId(sqlite), description: `Net Salary Payable (${employee})`, creditMinor: payslip.netAmountMinor });
+    journal.push({ accountId: payrollPayableAccountId(sqlite), description: `Net Salary Payable (${number})`, creditMinor: payslip.netAmountMinor });
   }
   return journal;
 }
-
-const employeeCode = (sqlite: Sqlite, payslip: Pick<PayslipRecord, "employeeId" | "payslipNumber">) =>
-  (sqlite.prepare("SELECT code FROM employees WHERE id = ?").pluck().get(payslip.employeeId) as string | null | undefined) || payslip.payslipNumber;
 
 type MadeFrom = Pick<PayslipRecord, "salaryMinor" | "paidDays" | "leaveMicros">;
 /**
@@ -292,7 +291,7 @@ function postPayslip(businessId: string, userId: string, sqlite: Sqlite, payslip
   assertPaidToLastDay(sqlite, payslip, lines);
   const journal = postTransaction(sqlite, {
     sourceType: "payslip", sourceId: payslipId, date: payslip.date,
-    description: `Payroll: ${payslip.payslipNumber} - ${employeeCode(sqlite, payslip)}, ${periodLabel(payslip.period)}`, lines: payslipJournal(sqlite, payslip),
+    description: `Payroll: ${payslip.payslipNumber}, ${periodLabel(payslip.period)}`, lines: payslipJournal(sqlite, payslip),
   });
   const now = new Date().toISOString();
   sqlite.prepare("UPDATE payslips SET document_status = 'posted', posted_at = COALESCE(posted_at, ?), journal_entry_id = ?, updated_at = ? WHERE id = ?").run(now, journal.id, now, payslipId);

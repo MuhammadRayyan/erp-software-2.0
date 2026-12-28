@@ -197,13 +197,14 @@ function postAdvance(sqlite: Sqlite, id: string) {
     if (booked) from.push({ accountId: advance.accountId, amountMinor: booked });
     if (booked < advance.amountMinor) from.push({ accountId: ensureOpeningBalanceEquityAccount(sqlite), amountMinor: advance.amountMinor - booked });
   }
+  // The ledger says which advance, not whose: more people read it than may see payroll.
   postTransaction(sqlite, {
     sourceType: "employee_advance",
     sourceId: id,
     date: advance.date,
     description: `Employee advance ${advance.advanceNumber}`,
     lines: [
-      { accountId: advance.accountId, description: `Advance ${advance.advanceNumber}${advance.employeeCode ? ` (${advance.employeeCode})` : ""}`, debitMinor: advance.amountMinor, reference: advance.reference },
+      { accountId: advance.accountId, description: `Advance ${advance.advanceNumber}`, debitMinor: advance.amountMinor, reference: advance.reference },
       ...from.map(({ accountId, amountMinor }) => ({ accountId, description: `Employee advance ${advance.advanceNumber}`, creditMinor: amountMinor, reference: advance.reference })),
     ],
   });
@@ -350,7 +351,7 @@ export function recordAdvanceRepayment(businessId: string, userId: string, advan
       sourceType: "employee_advance_repayment", sourceId: id, date: data.date, description: `Repayment of employee advance ${advance.advanceNumber}`,
       lines: [
         { accountId: bank.id, description: `Repayment of employee advance ${advance.advanceNumber}`, debitMinor: data.amountMinor, reference: data.reference },
-        { accountId: advance.accountId, description: `Repayment of ${advance.advanceNumber}${advance.employeeCode ? ` (${advance.employeeCode})` : ""}`, creditMinor: data.amountMinor, reference: data.reference },
+        { accountId: advance.accountId, description: `Repayment of ${advance.advanceNumber}`, creditMinor: data.amountMinor, reference: data.reference },
       ],
     });
     log(businessId, userId, sqlite, "updated", { id: advanceId, number: advance.advanceNumber, employeeId: advance.employeeId }, "Recorded a repayment of");
