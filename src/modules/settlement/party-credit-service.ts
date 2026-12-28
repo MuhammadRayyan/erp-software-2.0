@@ -329,6 +329,7 @@ export function getCreditPanelData(businessId: string, userId: string, side: Par
   const { sqlite } = getBusinessDb(businessId, userId);
   const state = getCreditState(sqlite, side, kind, sourceId);
   if (!state || state.documentStatus !== "posted") return null;
+  const closed = documentsClosedTo(sqlite, side, kind, sourceId);
   return {
     kind,
     sourceId,
@@ -339,7 +340,7 @@ export function getCreditPanelData(businessId: string, userId: string, side: Par
     unallocatedMinor: state.unallocatedMinor,
     openDocuments: state.unallocatedMinor > 0
       ? listOpenDocumentsForCredit(businessId, userId, side, state.partyId, state.currencyCode)
-        .filter((document) => !documentsClosedTo(sqlite, side, kind, sourceId).has(document.id))
+        .filter((document) => !closed.has(document.id))
       : [],
     bankAccounts: refundBankAccounts(sqlite, state.currencyCode),
     ...getCreditActivity(businessId, userId, side, kind, sourceId),
@@ -365,15 +366,16 @@ function documentsClosedTo(sqlite: Database.Database, side: PartySide, kind: Cre
 function listOpenDocumentsForCredit(businessId: string, userId: string, side: PartySide, partyId: string, currencyCode: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const t = sideSql[side];
-  const config = side === "customer" ? receiptConfig : supplierPaymentConfig;
-  const rows = sqlite.prepare(`
-    SELECT id, ${t.documentNumberColumn} AS number, invoice_date AS date FROM ${t.documentTable}
-    WHERE ${t.partyColumn} = ? AND currency_code = ? AND document_status = 'posted'
-    ORDER BY invoice_date, ${t.documentNumberColumn}
-  `).all(partyId, currencyCode) as { id: string; number: string; date: string }[];
-  return rows
-    .map((row) => ({ ...row, openMinor: getOpenState(sqlite, config, row.id)?.foreign_open_minor ?? 0 }))
-    .filter((row) => row.openMinor > 0);
+  const settled = (["payment", "note"] as const).map((kind) => {
+    const s = sourceSql(side, kind);
+    return `COALESCE((SELECT SUM(${s.allocationForeignExpr}) FROM ${s.allocationTable} a INNER JOIN ${s.table} n ON n.id = a.${s.allocationColumn} AND n.document_status = 'posted' WHERE a.${t.allocationDocumentColumn} = d.id), 0)`;
+  });
+  return sqlite.prepare(`
+    SELECT * FROM (
+      SELECT d.id, d.${t.documentNumberColumn} AS number, d.invoice_date AS date, d.total_minor - ${settled.join(" - ")} AS openMinor
+      FROM ${t.documentTable} d WHERE d.${t.partyColumn} = ? AND d.currency_code = ? AND d.document_status = 'posted'
+    ) WHERE openMinor > 0 ORDER BY date, number
+  `).all(partyId, currencyCode) as OpenDocument[];
 }
 
 type OpenDocument = { id: string; number: string; date: string; openMinor: number };
@@ -400,12 +402,13 @@ export function getPartyCreditOverview(businessId: string, userId: string, side:
     banksByCurrency.set(code, refundBankAccounts(sqlite, code));
   }
   const sources = credits.map((state) => {
-    const closed = documentsClosedTo(sqlite, side, state.kind, state.sourceId);
+    const openDocuments = openByCurrency.get(state.currencyCode) ?? [];
+    const closed = openDocuments.length ? documentsClosedTo(sqlite, side, state.kind, state.sourceId) : new Set<string>();
     return {
       ...state,
       minorUnit: getCurrency(sqlite, state.currencyCode).minor_unit,
       refunds: refunds.filter((refund) => refund.sourceId === state.sourceId).map(({ id, refundNumber }) => ({ id, refundNumber })),
-      openDocuments: (openByCurrency.get(state.currencyCode) ?? []).filter((document) => !closed.has(document.id)),
+      openDocuments: openDocuments.filter((document) => !closed.has(document.id)),
       bankAccounts: banksByCurrency.get(state.currencyCode) ?? [],
     };
   });

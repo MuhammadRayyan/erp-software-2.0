@@ -65,10 +65,10 @@ export function SettlementDocumentViewActions({
       const result = await submitOrPost(mustSubmitForApproval ? "submit_approval" : "post");
       if (result.error) throw new Error(result.error);
       broadcastLiveRefresh();
-      toast.success(result.documentStatus === "pending_approval" ? `${config.shortNoun} submitted for approval` : config.postedMessage);
+      toast.success(result.documentStatus === "pending_approval" ? `${config.documentType} submitted for approval` : config.postedMessage);
       router.refresh();
     } catch (err: unknown) {
-      toast.error(actionErrorMessage(err, `Could not submit the ${config.longNoun}. Try again.`));
+      toast.error(actionErrorMessage(err, `Could not submit the ${config.noun}. Try again.`));
     } finally {
       setSubmitting(false);
     }
@@ -94,12 +94,12 @@ export function SettlementDocumentViewActions({
         status === "draft"
           ? {
               label: "Delete draft",
-              description: `This draft ${config.longNoun} will be permanently removed.`,
+              description: `This draft ${config.noun} will be permanently removed.`,
               action: async () => {
                 const res = await deleteDraft();
                 if (res.error) throw new Error(res.error);
                 broadcastLiveRefresh();
-                toast.success(`Draft ${config.longNoun} deleted`);
+                toast.success(`Draft ${config.noun} deleted`);
                 router.push(listHref);
               },
             }
@@ -125,7 +125,7 @@ export function SettlementDocumentViewActions({
                 const res = await reverse();
                 if (res.error) throw new Error(res.error);
                 broadcastLiveRefresh();
-                toast.success(`${cap(config.longNoun)} voided`);
+                toast.success(`${cap(config.noun)} voided`);
                 router.refresh();
               },
             }

@@ -21,7 +21,6 @@ import { DocumentFormFooter } from "@/components/document-form-footer";
 import { FormError } from "@/components/form-error";
 import { useActionPermission, useSubmitsForApproval } from "@/components/permissions-provider";
 import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
-import { compareNamesNumeric } from "@/lib/compare-text";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import type { DocumentExtras, DocumentFormExtras } from "@/modules/documents/document-extras-input";
 import { useDocumentFormExtras } from "@/modules/documents/use-document-form-extras";
@@ -37,6 +36,7 @@ import {
   computeAllocationTotals,
   safeParseMinorAmount,
   type SettlementOpenDocument,
+  compareOldestFirst,
 } from "./settlement-allocation-math";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, focusFirstInvalidField, refuseSave } from "@/lib/form-errors";
@@ -298,11 +298,11 @@ const settlementResolver =
     return { values, errors: {} };
   };
 
-/** One party's documents in one currency, oldest first, as "Pay oldest first" allocates. */
+/** One party's documents in one currency, oldest first. */
 const documentsOf = (documents: SettlementOpenDocument[], partyId: string, currencyCode: string) =>
   documents
     .filter((doc) => doc.counterpartyId === partyId && doc.currencyCode === currencyCode)
-    .sort((a, b) => a.invoiceDate.localeCompare(b.invoiceDate) || compareNamesNumeric(a.documentNumber, b.documentNumber));
+    .sort(compareOldestFirst);
 
 export function SettlementAllocationForm({
   kind,
@@ -573,7 +573,11 @@ export function SettlementAllocationForm({
       {choice && (
         <MoneyKindSwitch
           choice={choice}
-          typed={() => ({ ...form.getValues(), currency: form.getValues("currencyCode") })}
+          typed={() => {
+            const { currencyCode, description, ...values } = form.getValues();
+            // An employee's receipt has no description: one typed before waits in the address.
+            return { ...values, currency: currencyCode, description: isPayroll ? undefined : description };
+          }}
           onSwitch={draftRecovery.clearDraft}
         />
       )}

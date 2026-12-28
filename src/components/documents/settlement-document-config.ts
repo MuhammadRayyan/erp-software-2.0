@@ -4,14 +4,10 @@ export type SettlementViewConfig = {
   basePath: string;
   /** PDF document type. */
   pdfType: "sales-receipt" | "supplier-payment" | "customer-refund" | "supplier-refund";
-  /** Title-case name in buttons and dialogs ("Receipt", "Supplier Payment"). */
+  /** Its name in buttons and dialogs ("Receipt"). */
   documentType: string;
-  /** Short title-case noun for buttons ("Receipt", "Payment"). */
-  shortNoun: string;
-  /** Lower-case nouns for sentences and lists. */
+  /** The same inside a sentence. */
   noun: string;
-  /** Longer lower-case name for messages ("receipt", "supplier payment"). */
-  longNoun: string;
   /** Toast after posting. */
   postedMessage: string;
   /** What voiding does to the documents it settles or pays back; their numbers follow. */
@@ -22,9 +18,7 @@ export const RECEIPT_CONFIG: SettlementViewConfig = {
   basePath: "/sales/receipts",
   pdfType: "sales-receipt",
   documentType: "Receipt",
-  shortNoun: "Receipt",
   noun: "receipt",
-  longNoun: "receipt",
   postedMessage: "Receipt posted",
   voidEffect: "These invoices open again",
 };
@@ -33,18 +27,14 @@ export const SUPPLIER_PAYMENT_CONFIG: SettlementViewConfig = {
   basePath: "/purchases/payments",
   pdfType: "supplier-payment",
   documentType: "Payment",
-  shortNoun: "Payment",
   noun: "payment",
-  longNoun: "payment",
   postedMessage: "Payment posted",
   voidEffect: "These purchase invoices open again",
 };
 
 const REFUND = {
   documentType: "Refund",
-  shortNoun: "Refund",
   noun: "refund",
-  longNoun: "refund",
   postedMessage: "Refund posted",
   voidEffect: "The credit comes back on",
 };
