@@ -1,4 +1,5 @@
 import type Database from "better-sqlite3";
+import { REFUND_LINES } from "@/modules/settlement/refund-sql";
 import { validIsoDate } from "@/core/dates";
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
@@ -176,7 +177,7 @@ export function getReceivablesAging(
   const rows = sqlite.prepare(`
     WITH refund_use AS (
       SELECT cr.credit_note_id, cr.receipt_id, cr.amount_minor AS foreign_minor, cr.released_carrying_amount_minor AS base_minor
-      FROM customer_refunds cr
+      FROM ${REFUND_LINES.customer} cr
       WHERE cr.date <= @asOf AND ${liveRefund}
     ),
     receipt_alloc AS (
@@ -254,7 +255,7 @@ export function getPayablesAging(
   const rows = sqlite.prepare(`
     WITH refund_use AS (
       SELECT sr.debit_note_id, sr.supplier_payment_id, sr.amount_minor AS foreign_minor, sr.released_carrying_amount_minor AS base_minor
-      FROM supplier_refunds sr
+      FROM ${REFUND_LINES.supplier} sr
       WHERE sr.date <= @asOf AND ${liveRefund}
     ),
     payment_alloc AS (

@@ -1,4 +1,5 @@
 import { type SettlementConfig } from "@/modules/settlement/settlement-service";
+import { REFUND_LINES } from "@/modules/settlement/refund-sql";
 import {
   applySettlementDocumentCredit,
   createSettlementDocument,
@@ -246,7 +247,7 @@ export function getSupplierPayment(
 
   const totalAllocatedMinor = allocations.reduce((sum, a) => sum + a.amount_minor, 0);
   const refunded = sqlite.prepare(`
-    SELECT COALESCE(SUM(amount_minor), 0) AS total FROM supplier_refunds WHERE supplier_payment_id = ? AND document_status = 'posted'
+    SELECT COALESCE(SUM(amount_minor), 0) AS total FROM ${REFUND_LINES.supplier} WHERE supplier_payment_id = ? AND document_status = 'posted'
   `).get(paymentId) as { total: number };
   const unallocatedAmountMinor = Math.max(0, Number(payment.amount_minor) - totalAllocatedMinor - refunded.total);
 
@@ -286,7 +287,7 @@ export function getSupplierUnallocatedCredit(
         WHERE spa.payment_id = sp.id
       ), 0) + COALESCE((
         SELECT SUM(sr.amount_minor)
-        FROM supplier_refunds sr
+        FROM ${REFUND_LINES.supplier} sr
         WHERE sr.supplier_payment_id = sp.id AND sr.document_status = 'posted'
       ), 0) AS total_allocated_minor
     FROM supplier_payments sp

@@ -10,6 +10,7 @@ Object.assign(process.env, {
   NODE_ENV: "test",
 });
 
+const { REFUND_LINES } = await import("../../src/modules/settlement/refund-sql");
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
 const { saveExchangeRate } = await import("../../src/modules/currency/exchange-rate");
@@ -73,7 +74,7 @@ function arSubledger() {
     SELECT COALESCE(SUM(scn.base_total_minor
       - COALESCE((SELECT SUM(COALESCE(scna.settlement_base_amount, scna.base_carrying_amount_released))
           FROM sales_credit_note_allocations scna WHERE scna.credit_note_id = scn.id), 0)
-      - COALESCE((SELECT SUM(cr.released_carrying_amount_minor) FROM customer_refunds cr
+      - COALESCE((SELECT SUM(cr.released_carrying_amount_minor) FROM ${REFUND_LINES.customer} cr
           WHERE cr.credit_note_id = scn.id AND cr.document_status = 'posted'), 0)), 0) AS credit_base
     FROM sales_credit_notes scn WHERE scn.document_status = 'posted'
   `).get() as { credit_base: number };
@@ -219,7 +220,7 @@ function apSubledger() {
   const debitCredit = sqlite.prepare(`
     SELECT COALESCE(SUM(dn.base_total_minor
       - COALESCE((SELECT SUM(dna.settlement_base_amount) FROM debit_note_allocations dna WHERE dna.debit_note_id = dn.id), 0)
-      - COALESCE((SELECT SUM(r.released_carrying_amount_minor) FROM supplier_refunds r
+      - COALESCE((SELECT SUM(r.released_carrying_amount_minor) FROM ${REFUND_LINES.supplier} r
           WHERE r.debit_note_id = dn.id AND r.document_status = 'posted'), 0)), 0) AS credit_base
     FROM debit_notes dn WHERE dn.document_status = 'posted'
   `).get() as { credit_base: number };

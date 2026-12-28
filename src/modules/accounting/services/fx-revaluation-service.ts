@@ -1,4 +1,5 @@
 import { formatMoney } from "@/core/format";
+import { REFUND_LINES } from "@/modules/settlement/refund-sql";
 import { randomUUID } from "node:crypto";
 import { insertAccountRow } from "./account-group-service";
 import { addDaysIso } from "@/core/dates";
@@ -147,12 +148,12 @@ function openExposures(sqlite: Sqlite, date: string): Exposure[] {
         r.amount_minor - COALESCE((SELECT SUM(ra.foreign_amount_allocated) FROM receipt_allocations ra
           INNER JOIN sales_invoices i ON i.id = ra.sales_invoice_id
           WHERE ra.receipt_id = r.id AND MAX(r.date, i.invoice_date) <= @date), 0)
-          - COALESCE((SELECT SUM(cr.amount_minor) FROM customer_refunds cr
+          - COALESCE((SELECT SUM(cr.amount_minor) FROM ${REFUND_LINES.customer} cr
             WHERE cr.receipt_id = r.id AND cr.document_status = 'posted' AND cr.date <= @date), 0) AS foreign_open,
         r.base_amount_minor - COALESCE((SELECT SUM(ra.settlement_base_amount) FROM receipt_allocations ra
           INNER JOIN sales_invoices i ON i.id = ra.sales_invoice_id
           WHERE ra.receipt_id = r.id AND MAX(r.date, i.invoice_date) <= @date), 0)
-          - COALESCE((SELECT SUM(cr.released_carrying_amount_minor) FROM customer_refunds cr
+          - COALESCE((SELECT SUM(cr.released_carrying_amount_minor) FROM ${REFUND_LINES.customer} cr
             WHERE cr.receipt_id = r.id AND cr.document_status = 'posted' AND cr.date <= @date), 0) AS carrying
       FROM receipts r INNER JOIN customers c ON c.id = r.customer_id
       WHERE r.document_status = 'posted' AND r.currency_code <> @base AND r.date <= @date
@@ -179,12 +180,12 @@ function openExposures(sqlite: Sqlite, date: string): Exposure[] {
         sp.amount_minor - COALESCE((SELECT SUM(spa.foreign_amount_allocated) FROM supplier_payment_allocations spa
           INNER JOIN purchase_invoices pi ON pi.id = spa.purchase_invoice_id
           WHERE spa.payment_id = sp.id AND MAX(sp.date, pi.invoice_date) <= @date), 0)
-          - COALESCE((SELECT SUM(sr.amount_minor) FROM supplier_refunds sr
+          - COALESCE((SELECT SUM(sr.amount_minor) FROM ${REFUND_LINES.supplier} sr
             WHERE sr.supplier_payment_id = sp.id AND sr.document_status = 'posted' AND sr.date <= @date), 0) AS foreign_open,
         sp.base_amount_minor - COALESCE((SELECT SUM(spa.settlement_base_amount) FROM supplier_payment_allocations spa
           INNER JOIN purchase_invoices pi ON pi.id = spa.purchase_invoice_id
           WHERE spa.payment_id = sp.id AND MAX(sp.date, pi.invoice_date) <= @date), 0)
-          - COALESCE((SELECT SUM(sr.released_carrying_amount_minor) FROM supplier_refunds sr
+          - COALESCE((SELECT SUM(sr.released_carrying_amount_minor) FROM ${REFUND_LINES.supplier} sr
             WHERE sr.supplier_payment_id = sp.id AND sr.document_status = 'posted' AND sr.date <= @date), 0) AS carrying
       FROM supplier_payments sp INNER JOIN suppliers s ON s.id = sp.supplier_id
       WHERE sp.document_status = 'posted' AND sp.currency_code <> @base AND sp.date <= @date

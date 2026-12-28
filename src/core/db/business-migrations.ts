@@ -526,8 +526,99 @@ export const businessMigrations = [
       )`);
     },
   },
+  {
+    // Refunds become documents of their own: several credits in one refund, drafts and approval, numbers set in Settings.
+    version: 93,
+    name: "refund_documents_and_bill_reissue",
+    up: migrateRefundDocuments,
+  },
   // New migrations go here.
 ] satisfies readonly SqliteMigration[];
+
+/**
+ * v93 (one form for receipts and payments, 2026-12-28):
+ *  - A refund can pay back several credits: what it takes from each receipt,
+ *    payment or note moves to `customer_refund_lines` / `supplier_refund_lines`
+ *    (every existing refund gets its one line), and it can be a draft or wait
+ *    for approval. Refunds are numbered from the numbering settings, going on
+ *    after the numbers used so far.
+ *  - Money in and money out can name who it is from or for.
+ *  - A bill can be re-issued as a sales invoice can: it remembers which bill it
+ *    replaces and why that one was voided.
+ * No invoice or credit note row changes, so the e-invoice locks do not apply.
+ */
+export function migrateRefundDocuments(sqlite: Database.Database) {
+  const sides = [
+    { side: "customer", party: "customers", note: ["credit_note_id", "sales_credit_notes"], payment: ["receipt_id", "receipts"], prefix: "CRF-" },
+    { side: "supplier", party: "suppliers", note: ["debit_note_id", "debit_notes"], payment: ["supplier_payment_id", "supplier_payments"], prefix: "SRF-" },
+  ] as const;
+  for (const { side, party, note, payment, prefix } of sides) {
+    const table = `${side}_refunds`;
+    const lines = `${side}_refund_lines`;
+    const kept = `id, refund_number, ${side}_id, date, bank_account_id, amount_minor, currency_code, exchange_rate_to_base, exchange_rate_date, exchange_rate_source,
+      base_amount_minor, released_carrying_amount_minor, realized_fx_amount_minor, reference, description, document_status, created_by, created_at, posted_at, voided_at`;
+    if (!sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(lines)) {
+      sqlite.exec(`
+        CREATE TABLE ${table}_v93 (
+          id TEXT PRIMARY KEY NOT NULL,
+          refund_number TEXT NOT NULL,
+          ${side}_id TEXT NOT NULL REFERENCES ${party}(id),
+          date TEXT NOT NULL,
+          bank_account_id TEXT NOT NULL REFERENCES accounts(id),
+          amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+          currency_code TEXT NOT NULL REFERENCES currencies(code),
+          exchange_rate_to_base TEXT NOT NULL DEFAULT '1',
+          exchange_rate_date TEXT NOT NULL,
+          exchange_rate_source TEXT NOT NULL DEFAULT 'Base',
+          base_amount_minor INTEGER NOT NULL,
+          released_carrying_amount_minor INTEGER NOT NULL,
+          realized_fx_amount_minor INTEGER NOT NULL DEFAULT 0,
+          reference TEXT,
+          description TEXT,
+          document_status TEXT NOT NULL DEFAULT 'posted' CHECK (document_status IN ('draft', 'pending_approval', 'posted', 'void')),
+          created_by TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          posted_at TEXT,
+          voided_at TEXT
+        );
+        INSERT INTO ${table}_v93 (${kept}) SELECT ${kept} FROM ${table} ORDER BY rowid;
+        CREATE TEMP TABLE ${lines}_v93 AS SELECT id, ${note[0]}, ${payment[0]}, amount_minor, released_carrying_amount_minor, realized_fx_amount_minor FROM ${table};
+        DROP TABLE ${table};
+        ALTER TABLE ${table}_v93 RENAME TO ${table};
+        CREATE UNIQUE INDEX ${side}_refund_number_idx ON ${table}(refund_number);
+        CREATE INDEX ${side}_refund_${side}_idx ON ${table}(${side}_id);
+        CREATE INDEX ${side}_refund_status_date_idx ON ${table}(document_status, date);
+        CREATE TABLE ${lines} (
+          id TEXT PRIMARY KEY NOT NULL,
+          refund_id TEXT NOT NULL REFERENCES ${table}(id) ON DELETE CASCADE,
+          ${note[0]} TEXT REFERENCES ${note[1]}(id),
+          ${payment[0]} TEXT REFERENCES ${payment[1]}(id),
+          amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+          released_carrying_amount_minor INTEGER NOT NULL,
+          realized_fx_amount_minor INTEGER NOT NULL DEFAULT 0,
+          position INTEGER NOT NULL,
+          CHECK ((${note[0]} IS NULL) <> (${payment[0]} IS NULL))
+        );
+        INSERT INTO ${lines} (id, refund_id, ${note[0]}, ${payment[0]}, amount_minor, released_carrying_amount_minor, realized_fx_amount_minor, position)
+          SELECT id || '-1', id, ${note[0]}, ${payment[0]}, amount_minor, released_carrying_amount_minor, realized_fx_amount_minor, 1 FROM ${lines}_v93;
+        DROP TABLE ${lines}_v93;
+        CREATE UNIQUE INDEX ${side}_refund_line_note_idx ON ${lines}(refund_id, ${note[0]}) WHERE ${note[0]} IS NOT NULL;
+        CREATE UNIQUE INDEX ${side}_refund_line_payment_idx ON ${lines}(refund_id, ${payment[0]}) WHERE ${payment[0]} IS NOT NULL;
+        CREATE INDEX ${side}_refund_line_note_source_idx ON ${lines}(${note[0]}) WHERE ${note[0]} IS NOT NULL;
+        CREATE INDEX ${side}_refund_line_payment_source_idx ON ${lines}(${payment[0]}) WHERE ${payment[0]} IS NOT NULL;
+      `);
+    }
+    addColumnIfMissing(sqlite, "business_accounting_settings", `${side}_refund_prefix`, `TEXT NOT NULL DEFAULT '${prefix}'`);
+    addColumnIfMissing(sqlite, "business_accounting_settings", `${side}_refund_next_number`, "INTEGER NOT NULL DEFAULT 1");
+    addColumnIfMissing(sqlite, "business_accounting_settings", `${side}_refund_padding`, "INTEGER NOT NULL DEFAULT 4");
+    sqlite.prepare(`UPDATE business_accounting_settings SET ${side}_refund_next_number =
+      1 + COALESCE((SELECT MAX(CAST(substr(refund_number, ?) AS INTEGER)) FROM ${table} WHERE substr(refund_number, 1, ?) = ?), 0)`).run(prefix.length + 1, prefix.length, prefix);
+  }
+  addColumnIfMissing(sqlite, "bank_transactions", "contact_name", "TEXT");
+  addColumnIfMissing(sqlite, "purchase_invoices", "replaces_invoice_id", "TEXT");
+  addColumnIfMissing(sqlite, "purchase_invoices", "void_reason", "TEXT");
+  sqlite.exec("CREATE INDEX IF NOT EXISTS purchase_invoice_replaces_idx ON purchase_invoices (replaces_invoice_id) WHERE replaces_invoice_id IS NOT NULL");
+}
 
 /**
  * v88 (e-invoicing for more cases, 2026-12-23):

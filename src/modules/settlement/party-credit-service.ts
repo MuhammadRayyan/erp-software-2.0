@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { REFUND_LINES } from "./refund-sql";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import type Database from "better-sqlite3";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
@@ -68,6 +69,7 @@ const sideSql = {
     partyColumn: "customer_id",
     allocationDocumentColumn: "sales_invoice_id",
     refundTable: "customer_refunds" as const,
+    refundLineTable: "customer_refund_lines",
     refundNoteColumn: "credit_note_id",
     refundPaymentColumn: "receipt_id",
     documentTable: "sales_invoices",
@@ -94,6 +96,7 @@ const sideSql = {
     partyColumn: "supplier_id",
     allocationDocumentColumn: "purchase_invoice_id",
     refundTable: "supplier_refunds" as const,
+    refundLineTable: "supplier_refund_lines",
     refundNoteColumn: "debit_note_id",
     refundPaymentColumn: "supplier_payment_id",
     documentTable: "purchase_invoices",
@@ -178,8 +181,8 @@ function creditRows(sqlite: Database.Database, side: PartySide, kind: CreditSour
       n.document_status, n.currency_code, n.${s.totalColumn} AS total_minor, n.${s.baseTotalColumn} AS base_total_minor,
       COALESCE((SELECT SUM(${s.allocationForeignExpr}) FROM ${s.allocationTable} a WHERE a.${s.allocationColumn} = n.id), 0) AS allocated_minor,
       COALESCE((SELECT SUM(${s.allocationBaseExpr}) FROM ${s.allocationTable} a WHERE a.${s.allocationColumn} = n.id), 0) AS allocated_base_minor,
-      COALESCE((SELECT SUM(r.amount_minor) FROM ${t.refundTable} r WHERE r.${s.refundColumn} = n.id AND r.document_status = 'posted'), 0) AS refunded_minor,
-      COALESCE((SELECT SUM(r.released_carrying_amount_minor) FROM ${t.refundTable} r WHERE r.${s.refundColumn} = n.id AND r.document_status = 'posted'), 0) AS refunded_base_minor
+      COALESCE((SELECT SUM(r.amount_minor) FROM ${REFUND_LINES[side]} r WHERE r.${s.refundColumn} = n.id AND r.document_status = 'posted'), 0) AS refunded_minor,
+      COALESCE((SELECT SUM(r.released_carrying_amount_minor) FROM ${REFUND_LINES[side]} r WHERE r.${s.refundColumn} = n.id AND r.document_status = 'posted'), 0) AS refunded_base_minor
     FROM ${s.table} n
     WHERE ${where}
     ORDER BY n.${s.dateColumn}, n.created_at
@@ -248,7 +251,7 @@ export function noteCreditInUse(sqlite: Database.Database, side: PartySide, note
     SELECT 1 FROM ${t.noteAllocationTable} WHERE ${t.noteAllocationColumn} = ? AND (? IS NULL OR ${t.allocationDocumentColumn} <> ?) LIMIT 1
   `).get(noteId, sourceDocumentId, sourceDocumentId);
   const refunded = sqlite.prepare(`
-    SELECT 1 FROM ${t.refundTable} WHERE ${t.refundNoteColumn} = ? AND document_status = 'posted' LIMIT 1
+    SELECT 1 FROM ${REFUND_LINES[side]} WHERE ${t.refundNoteColumn} = ? AND document_status = 'posted' LIMIT 1
   `).get(noteId);
   return Boolean(applied || refunded);
 }
@@ -474,17 +477,19 @@ function createRefund(businessId: string, userId: string, side: PartySide, input
     assertDocumentCapacity(businessId, sqlite, refundTable);
     sqlite.prepare(`
       INSERT INTO ${refundTable} (
-        id, refund_number, ${t.partyColumn}, ${t.refundNoteColumn}, ${t.refundPaymentColumn}, date, bank_account_id, amount_minor,
+        id, refund_number, ${t.partyColumn}, date, bank_account_id, amount_minor,
         currency_code, exchange_rate_to_base, exchange_rate_date, exchange_rate_source,
         base_amount_minor, released_carrying_amount_minor, realized_fx_amount_minor,
         reference, description, document_status, created_by, created_at, posted_at, voided_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'posted', ?, ?, ?, NULL)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'posted', ?, ?, ?, NULL)
     `).run(
-      id, number, state.partyId, kind === "note" ? sourceId : null, kind === "payment" ? sourceId : null,
+      id, number, state.partyId,
       data.date, data.bankAccountId, amountMinor,
       rate.currencyCode, rate.exchangeRateToBase, rate.exchangeRateDate, rate.exchangeRateSource,
       bankBase, carrying, realizedFx, data.reference || null, data.description || null, userId, now, now,
     );
+    sqlite.prepare(`INSERT INTO ${t.refundLineTable} (id, refund_id, ${s.refundColumn}, amount_minor, released_carrying_amount_minor, realized_fx_amount_minor, position) VALUES (?, ?, ?, ?, ?, ?, 1)`)
+      .run(randomUUID(), id, sourceId, amountMinor, carrying, realizedFx);
     postTransaction(sqlite, {
       sourceType: side === "customer" ? "customer_refund" : "supplier_refund",
       sourceId: id,
@@ -526,11 +531,12 @@ function voidRefund(businessId: string, userId: string, side: PartySide, refundI
   const sourceType = side === "customer" ? "customer_refund" : "supplier_refund";
   const refund = sqlite.prepare(`
     SELECT r.id, r.refund_number, r.date, r.document_status, r.amount_minor, r.currency_code,
-      r.${t.refundNoteColumn} AS note_id, r.${t.refundPaymentColumn} AS payment_id,
+      l.${t.refundNoteColumn} AS note_id, l.${t.refundPaymentColumn} AS payment_id,
       COALESCE(n.${t.noteNumberColumn}, p.${t.paymentNumberColumn}) AS source_number
     FROM ${refundTable} r
-    LEFT JOIN ${t.noteTable} n ON n.id = r.${t.refundNoteColumn}
-    LEFT JOIN ${t.paymentTable} p ON p.id = r.${t.refundPaymentColumn}
+    INNER JOIN ${t.refundLineTable} l ON l.refund_id = r.id AND l.position = 1
+    LEFT JOIN ${t.noteTable} n ON n.id = l.${t.refundNoteColumn}
+    LEFT JOIN ${t.paymentTable} p ON p.id = l.${t.refundPaymentColumn}
     WHERE r.id = ?
   `).get(refundId) as { id: string; refund_number: string; date: string; document_status: string; amount_minor: number; currency_code: string; note_id: string | null; payment_id: string | null; source_number: string } | undefined;
   if (!refund) throw new Error("Refund not found.");
@@ -693,9 +699,9 @@ export function getCreditActivity(businessId: string, userId: string, side: Part
   const t = sideSql[side];
   const s = sourceSql(side, kind);
   const refunds = sqlite.prepare(`
-    SELECT r.id, r.refund_number, r.date, r.amount_minor, r.document_status, r.reference, COALESCE((SELECT ba.name FROM bank_accounts ba WHERE ba.ledger_account_id = a.id AND ba.is_active = 1 ORDER BY ba.name LIMIT 1), a.name) AS bank_account_name
-    FROM ${t.refundTable} r INNER JOIN accounts a ON a.id = r.bank_account_id
-    WHERE r.${s.refundColumn} = ? ORDER BY r.date, r.created_at
+    SELECT r.id, r.refund_number, r.date, l.amount_minor, r.document_status, r.reference, COALESCE((SELECT ba.name FROM bank_accounts ba WHERE ba.ledger_account_id = a.id AND ba.is_active = 1 ORDER BY ba.name LIMIT 1), a.name) AS bank_account_name
+    FROM ${t.refundTable} r INNER JOIN ${t.refundLineTable} l ON l.refund_id = r.id INNER JOIN accounts a ON a.id = r.bank_account_id
+    WHERE l.${s.refundColumn} = ? ORDER BY r.date, r.created_at
   `).all(sourceId) as { id: string; refund_number: string; date: string; amount_minor: number; document_status: string; reference: string | null; bank_account_name: string }[];
   const sourceExpr = kind === "note" ? `CASE WHEN n.${t.noteSourceColumn} = d.id THEN 1 ELSE 0 END` : "0";
   const applications = sqlite.prepare(`
@@ -860,7 +866,7 @@ export function resolveCreditJournalSource(businessId: string, userId: string, s
     const side: PartySide = type === "customer_refund" ? "customer" : "supplier";
     const t = sideSql[side];
     const row = one<{ note_id: string | null; payment_id: string | null }>(
-      `SELECT ${t.refundNoteColumn} AS note_id, ${t.refundPaymentColumn} AS payment_id FROM ${t.refundTable} WHERE id = ?`, sourceId);
+      `SELECT ${t.refundNoteColumn} AS note_id, ${t.refundPaymentColumn} AS payment_id FROM ${t.refundLineTable} WHERE refund_id = ? ORDER BY position`, sourceId);
     if (!row) return null;
     return row.note_id ? path(side, "note", row.note_id) : path(side, "payment", row.payment_id);
   }

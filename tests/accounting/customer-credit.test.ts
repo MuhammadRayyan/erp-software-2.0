@@ -10,6 +10,7 @@ Object.assign(process.env, {
   NODE_ENV: "test",
 });
 
+const { REFUND_LINES } = await import("../../src/modules/settlement/refund-sql");
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
 const { saveExchangeRate } = await import("../../src/modules/currency/exchange-rate");
@@ -404,7 +405,7 @@ test("foreign credit used up after a refund or removed allocations leaves no fil
   assert.equal(state.unallocatedBaseMinor, 0);
   const raw = sqlite.prepare(`
     SELECT r.base_amount_minor - (SELECT SUM(settlement_base_amount) FROM receipt_allocations WHERE receipt_id = r.id)
-      - (SELECT SUM(released_carrying_amount_minor) FROM customer_refunds WHERE receipt_id = r.id AND document_status = 'posted') AS left_base
+      - (SELECT SUM(released_carrying_amount_minor) FROM ${REFUND_LINES.customer} WHERE receipt_id = r.id AND document_status = 'posted') AS left_base
     FROM receipts r WHERE r.id = ?`).get(receipt.id) as { left_base: number };
   assert.equal(raw.left_base, 0, "the credit's base value is used exactly");
   assert.equal(arGap(), gapBefore);

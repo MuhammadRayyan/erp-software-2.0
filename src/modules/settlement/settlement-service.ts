@@ -1,4 +1,5 @@
 import type Database from "better-sqlite3";
+import { REFUND_LINES } from "./refund-sql";
 import { recordDocumentTemplateInTransaction } from "@/modules/document-templates/template-service";
 import { createHash, randomUUID } from "node:crypto";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
@@ -783,8 +784,8 @@ function creditAllocationSourceType(config: Pick<SettlementConfig, "partyType">)
 /** Where a party's refunds of payment credit are kept. */
 function refundSql(config: Pick<SettlementConfig, "partyType">) {
   return config.partyType === "customer"
-    ? { table: "customer_refunds", paymentColumn: "receipt_id", removalSourceType: "receipt_allocation_removal" }
-    : { table: "supplier_refunds", paymentColumn: "supplier_payment_id", removalSourceType: "supplier_payment_allocation_removal" };
+    ? { table: REFUND_LINES.customer, paymentColumn: "receipt_id", removalSourceType: "receipt_allocation_removal" }
+    : { table: REFUND_LINES.supplier, paymentColumn: "supplier_payment_id", removalSourceType: "supplier_payment_allocation_removal" };
 }
 
 /**

@@ -1,4 +1,5 @@
 import type Database from "better-sqlite3";
+import { REFUND_LINES } from "@/modules/settlement/refund-sql";
 import { getBusinessDb } from "@/core/db/business";
 import { hasActionPermission } from "@/core/permissions/permissions";
 
@@ -66,7 +67,7 @@ export type JournalSource = { type: string; id: string };
 const withVoid = (type: string) => [type, `${type}_void`];
 /** What one side's receipts, payments and notes post besides themselves: refunds, and exchange differences on credit applied or removed. */
 const creditEntries = (side: "customer" | "supplier", kind: "payment" | "note", names: { refundColumn: string; allocations: string; column: string; allocation: string; removal?: string }) => [
-  { types: withVoid(`${side}_refund`), ids: `SELECT id FROM ${side}_refunds WHERE ${names.refundColumn} = @id` },
+  { types: withVoid(`${side}_refund`), ids: `SELECT id FROM ${REFUND_LINES[side]} WHERE ${names.refundColumn} = @id` },
   {
     types: withVoid(names.allocation),
     ids: `SELECT id FROM ${names.allocations} WHERE ${names.column} = @id

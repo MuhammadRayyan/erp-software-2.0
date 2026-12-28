@@ -1,4 +1,5 @@
 import { type SettlementConfig } from "@/modules/settlement/settlement-service";
+import { REFUND_LINES } from "@/modules/settlement/refund-sql";
 import {
   applySettlementDocumentCredit,
   createSettlementDocument,
@@ -242,7 +243,7 @@ export function getReceipt(businessId: string, userId: string, receiptId: string
 
   const totalAllocatedMinor = allocations.reduce((sum, a) => sum + a.amount_minor, 0);
   const refunded = sqlite.prepare(`
-    SELECT COALESCE(SUM(amount_minor), 0) AS total FROM customer_refunds WHERE receipt_id = ? AND document_status = 'posted'
+    SELECT COALESCE(SUM(amount_minor), 0) AS total FROM ${REFUND_LINES.customer} WHERE receipt_id = ? AND document_status = 'posted'
   `).get(receiptId) as { total: number };
   const unallocatedAmountMinor = Math.max(0, Number(rawReceipt.amount_minor) - totalAllocatedMinor - refunded.total);
 
@@ -285,7 +286,7 @@ export function getCustomerUnallocatedCredit(
         WHERE ra.receipt_id = r.id
       ), 0) + COALESCE((
         SELECT SUM(cr.amount_minor)
-        FROM customer_refunds cr
+        FROM ${REFUND_LINES.customer} cr
         WHERE cr.receipt_id = r.id AND cr.document_status = 'posted'
       ), 0) AS allocated_minor
     FROM receipts r

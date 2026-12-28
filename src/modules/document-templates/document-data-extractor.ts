@@ -1,4 +1,5 @@
 import { canPrint, canonicalDocumentType, type DocumentCapability } from "./document-capabilities";
+import { REFUND_LINES } from "@/modules/settlement/refund-sql";
 import { isTrialBusiness } from "@/core/permissions/account-state";
 import { printedBankDetails } from "./bank-details";
 import { companyDetails } from "./company-details";
@@ -782,7 +783,7 @@ export function buildDocumentTemplateData(
     totalMinor = Number(record.receipt.amount_minor);
 
     const refunds = getBusinessDb(businessId, userId).sqlite.prepare(
-      "SELECT refund_number, date, amount_minor FROM customer_refunds WHERE receipt_id = ? AND document_status = 'posted' ORDER BY date, refund_number",
+      `SELECT refund_number, date, amount_minor FROM ${REFUND_LINES.customer} WHERE receipt_id = ? AND document_status = 'posted' ORDER BY date, refund_number`,
     ).all(documentId) as { refund_number: string; date: string; amount_minor: number }[];
     rows = settlementRows({
       formatDate,
@@ -825,7 +826,7 @@ export function buildDocumentTemplateData(
     totalMinor = Number(record.payment.amount_minor);
 
     const refunds = getBusinessDb(businessId, userId).sqlite.prepare(
-      "SELECT refund_number, date, amount_minor FROM supplier_refunds WHERE supplier_payment_id = ? AND document_status = 'posted' ORDER BY date, refund_number",
+      `SELECT refund_number, date, amount_minor FROM ${REFUND_LINES.supplier} WHERE supplier_payment_id = ? AND document_status = 'posted' ORDER BY date, refund_number`,
     ).all(documentId) as { refund_number: string; date: string; amount_minor: number }[];
     rows = settlementRows({
       formatDate,

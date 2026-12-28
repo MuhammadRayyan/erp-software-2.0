@@ -1,4 +1,5 @@
 import { addMinor, sumMinorRatios } from "@/modules/accounting/calculations/money";
+import { REFUND_LINES } from "@/modules/settlement/refund-sql";
 import { getPayablesAging, getReceivablesAging } from "./aging-service";
 import { getBusinessDb } from "@/core/db/business";
 import { SALES_ALLOCATED_BASE_EXPR, SALES_ALLOCATED_CTE } from "@/modules/shared/list-query-helpers";
@@ -511,7 +512,7 @@ export function getProfitAndLoss(
     const customerRefundRows = cashAllocationTotals(allocated(`
         SELECT a.id, a.name, a.type, a.subtype,
                cnl.net_amount_minor AS amountMinor, cr.released_carrying_amount_minor AS allocatedMinor, cn.total_minor AS totalMinor
-        FROM customer_refunds cr
+        FROM ${REFUND_LINES.customer} cr
         INNER JOIN sales_credit_notes cn ON cn.id = cr.credit_note_id
         INNER JOIN sales_credit_note_lines cnl ON cnl.credit_note_id = cn.id
         INNER JOIN accounts a ON a.id = cnl.sales_account_id
@@ -540,7 +541,7 @@ export function getProfitAndLoss(
     const supplierRefundRows = cashAllocationTotals(allocated(`
         SELECT a.id, a.name, a.type, a.subtype,
                ${purchaseLineAmount("dnl")} AS amountMinor, sr.released_carrying_amount_minor AS allocatedMinor, dn.total_minor AS totalMinor
-        FROM supplier_refunds sr
+        FROM ${REFUND_LINES.supplier} sr
         INNER JOIN debit_notes dn ON dn.id = sr.debit_note_id
         INNER JOIN debit_note_lines dnl ON dnl.debit_note_id = dn.id
         INNER JOIN accounts acct_line ON acct_line.id = dnl.expense_account_id
