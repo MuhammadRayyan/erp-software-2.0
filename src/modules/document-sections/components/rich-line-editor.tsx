@@ -29,7 +29,7 @@ const TOOLS: Record<LineTool, { on?: (editor: Editor) => boolean; run: (editor: 
 /** How the editor starts: from the formatted text, or from a plain one with what was just asked of it. */
 export type LineEditorStart =
   | { doc: RichDoc; at?: { left: number; top: number } }
-  | { text: string; from: number; to: number; tool?: LineTool; paste?: string; typed?: number };
+  | { text: string; from: number; to: number; tool?: LineTool; paste?: string; typed?: boolean };
 
 /** A place in the plain text (counted in characters, line breaks too) as a place in the editor. */
 function positionIn(editor: Editor, text: string, offset: number) {
@@ -106,13 +106,13 @@ export function RichLineEditor({ start, line, className, attributes, onChange, o
       view.focus();
       return;
     }
-    const { text, from, to, tool, paste, typed = 0 } = begin;
+    const { text, from, to, tool, paste, typed } = begin;
     editor.commands.setTextSelection({ from: positionIn(editor, text, from), to: positionIn(editor, text, to) });
     view.focus();
-    // A typed "- " or "1. " turned into a list: the marker itself goes.
-    if (typed) editor.commands.deleteRange({ from: positionIn(editor, text, from) - typed, to: positionIn(editor, text, from) });
     if (paste) view.pasteHTML(paste);
     if (tool) TOOLS[tool].run(editor);
+    // A list begun by typing: the lines were only selected to make them its items, and typing goes on at their end.
+    if (typed) editor.commands.setTextSelection(editor.state.selection.to);
   }, [editor, begin]);
 
   return (

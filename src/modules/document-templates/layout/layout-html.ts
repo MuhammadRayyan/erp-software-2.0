@@ -88,7 +88,7 @@ const textAlign = (value: unknown) => (value === "auto" ? "var(--l-align,left)" 
 const justify = (value: unknown) => (value === "auto" ? "var(--l-justify,flex-start)" : align(value) === "right" ? "flex-end" : align(value) === "center" ? "center" : "flex-start");
 
 /** Show switches a block prints off when they were never set; every other show switch prints on. */
-const FLAGS_OFF_UNLESS_SET: Record<string, readonly string[]> = { LineItems: ["showProject"], DocumentDetails: ["showSellerTrn"] };
+const FLAGS_OFF_UNLESS_SET: Record<string, readonly string[]> = { LineItems: ["showProject"], DocumentDetails: ["showSellerTrn", "showDeliveryNotes"] };
 
 /**
  * Whether a block's show switch is on: its stored value, else what the block
@@ -115,15 +115,20 @@ function heading(text: string, style: unknown, color: string) {
   return `<div class="l-heading">${escapeHtml(text)}</div>`;
 }
 
-/** Label/value rows: "Label : value" in a table, or label above value. */
-function labelRows(rows: [string, string | undefined][], style: unknown) {
-  const present = rows.filter(([, value]) => value);
+/** Up to this many characters a number or date is not broken over two lines: that much fits in the narrowest header column. */
+const KEEP_TOGETHER = 18;
+/** How a value of the document's own details breaks: a short one never, one long word anywhere once it has that much room. */
+const detailClass = (value: string) => (value.length <= KEEP_TOGETHER ? "l-keep" : value.split(/\s+/).some((word) => word.length > KEEP_TOGETHER) ? "l-break" : "");
+
+/** Label/value rows: "Label : value" in a table, or label above value. `classOf`: a class for the row of a value. */
+function labelRows(rows: [string, string | undefined][], style: unknown, classOf?: (value: string) => string) {
+  const present = rows.filter((row): row is [string, string] => Boolean(row[1]));
   if (!present.length) return "";
   if (style === "stacked") {
-    return present.map(([label, value]) => `<div class="l-stack"><div class="l-label">${escapeHtml(label)}</div><div>${lines(value)}</div></div>`).join("");
+    return present.map(([label, value]) => `<div class="${["l-stack", classOf?.(value)].filter(Boolean).join(" ")}"><div class="l-label">${escapeHtml(label)}</div><div>${lines(value)}</div></div>`).join("");
   }
   return `<table class="l-kv">${present
-    .map(([label, value]) => `<tr><td class="l-label">${escapeHtml(label)}</td><td class="l-colon">:</td><td>${lines(value)}</td></tr>`)
+    .map(([label, value]) => `<tr${classOf?.(value) ? ` class="${classOf(value)}"` : ""}><td class="l-label">${escapeHtml(label)}</td><td class="l-colon">:</td><td>${lines(value)}</td></tr>`)
     .join("")}</table>`;
 }
 
@@ -279,13 +284,16 @@ const documentDetails: BlockRenderer = (props, ctx) => {
     ...(on("showRevised") && data.revisedDate ? ([[str(props.revisedLabel, "Revised"), data.revisedDate]] as [string, string][]) : []),
     ...(on("showDue") && due ? ([[dueLabel, due]] as [string, string][]) : []),
     ...(on("showReferences") ? ((data.references ?? []).map((entry) => [entry.label, entry.value]) as [string, string][]) : []),
+    ...(on("showDeliveryNotes") && data.deliveryNotes ? ([["Delivery notes", data.deliveryNotes]] as [string, string][]) : []),
     ...(on("showSellerTrn") && data.sellerTrn ? ([["TRN", data.sellerTrn]] as [string, string][]) : []),
   ];
-  return `<div style="display:flex;justify-content:${justify(props.align)}"><div>${labelRows(rows, props.labelStyle)}</div></div>`;
+  return `<div style="display:flex;justify-content:${justify(props.align)}"><div>${labelRows(rows, props.labelStyle, detailClass)}</div></div>`;
 };
 
 const party: BlockRenderer = (props, ctx) => {
   const { data } = ctx;
+  // Money in or out of a bank account need not name anyone.
+  if (!data.customerName) return `<div class="l-empty">${escapeHtml(ctx.variant.partyLabel)} (no name on this document)</div>`;
   const color = safeColor(props.color, accent(ctx));
   const title = (ctx.data.statement ? "" : str(props.title).trim()) || ctx.variant.partyLabel;
   const on = (key: string) => shownFlag("Party", props, key);
@@ -874,6 +882,8 @@ export const RICH_TEXT_CSS = `.l-rich .l-h1{font-size:1.35em;font-weight:700;mar
 `;
 /** No space after the last block: where a page is just full it would print an empty one after it. */
 export const NO_SPACE_AFTER_LAST_CSS = ".l-page>.l-block:last-child,.l-page>.l-columns:last-child,.l-page>.l-columns:last-child .l-block:last-child{margin-bottom:0}\n";
+/** Numbers and dates that stay on one line, and long ones that may break (detailClass). */
+export const DETAIL_ROWS_CSS = ".l-keep{white-space:nowrap}.l-break{overflow-wrap:anywhere}.l-break td:last-child{min-width:14ch}\n";
 /** The pictures of the sections. */
 export const IMAGES_CSS = `.l-images{padding-top:2px}.l-image-row{display:flex;gap:${IMAGE_GAP_MM}mm;margin:0 0 3mm;break-inside:avoid}.l-image-row:last-child{margin-bottom:0}
 .l-image{min-width:0}.l-page .l-image img{display:block;max-width:none;height:auto}.l-image-name{margin-top:3px;font-size:.92em;line-height:1.3;overflow-wrap:break-word}
@@ -907,7 +917,7 @@ ${NO_SPACE_AFTER_LAST_CSS}.l-title{font-weight:700;letter-spacing:.02em}
 .l-strong{font-weight:700;margin-bottom:2px}
 .l-label{color:#374151;font-weight:600;white-space:nowrap;padding-right:4px}
 .l-colon{padding:0 6px 0 2px;color:#6b7280}
-.l-kv{border-collapse:collapse}.l-kv td{padding:1px 0;vertical-align:top}.l-kv td.l-label{padding-right:2px}.l-kv td.l-colon{padding:1px 6px 1px 4px}
+${DETAIL_ROWS_CSS}.l-kv{border-collapse:collapse}.l-kv td{padding:1px 0;vertical-align:top}.l-kv td.l-label{padding-right:2px}.l-kv td.l-colon{padding:1px 6px 1px 4px}
 .l-stack{margin-bottom:4px}
 .l-bar{color:#fff;font-weight:700;padding:4px 8px;margin-bottom:4px}
 .l-heading{font-weight:700;padding:2px 0;margin-bottom:4px}

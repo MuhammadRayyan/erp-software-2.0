@@ -35,6 +35,7 @@ const HTML_VARIABLES = [
   "{{supplyDate}}",
   "{{supplyDateLabel}}",
   "{{supplyEmirate}}",
+  "{{deliveryNotes}}",
   "{{dueLabel}}",
   "{{dueDate}}",
   "{{revisedDate}}",

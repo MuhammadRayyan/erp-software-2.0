@@ -4,6 +4,83 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## 2026-12-28 (One form for receipts and payments, refunds, delivery notes linked from the invoice, Cancel or correct; business schema v95)
+
+- **Approvals are put away for now.** The approval queue, the approval rules, *Always needs approval* and every "Submit for approval" are gone from the screens, and nothing asks for an approver any more, whatever the lines below say about it. Rights stay: whoever may not post keeps a draft. Documents that were waiting are drafts again. The notification bell is hidden too: every notification was about an approval. In *Users*, the right called *Approve* is now called *Post*, which is what it does: post and issue. The process can be switched on again later.
+- **Record receipt** asks *Received from* customer, supplier, employee or other; **Record payment** asks *Paid to* supplier, customer, employee or other. The open documents of the one chosen are listed: invoices, purchase invoices, the credit to pay back, unpaid payslips, or an employee's advances. What was typed comes along when the choice changes. *Other* is for owner's money, bank charges, deposits: a name and an account.
+- **Refunds are documents of their own.** Money back to a customer, or from a supplier, can take several receipts, payments and notes at once. Typing the amount spreads it over them, oldest first. A refund has a page, a number (*Settings → Numbering*), a PDF, email and attachments, can be edited and voided, and follows the approval rule of payments (to a customer) or receipts (from a supplier). The *Refund* buttons make the same record.
+- **The Receipts and Payments lists** hold all of it, with *From* or *To* and a filter by type. Everyone sees only the kinds they have the right to. *Employee* is offered to people with payroll rights only, and what is paid to employees or comes back from them stays in the lists under *HR & payroll*.
+- **Other money in and out** follows the approval rules of receipts and payments too: whoever needs approval saves a draft and asks an approver to post it. It has a PDF. Bank statement lines and bank rules are not affected. The same goes for salary payments and advances.
+- **Credit and debit notes** follow the approval rules of sales and purchase invoices: whoever needs approval saves a draft and asks an approver to post it, and can't change the amounts of a posted one.
+- **Bank reconciliation**: refunds are found and matched. Until now a refund on a statement kept the account from being reconciled.
+- **Add delivery notes** on a sales invoice and **Add goods receipts** on a purchase invoice: tick several and save. It only links them; amounts stay. It also works on a paid invoice and after the e-invoice was sent. *Remove* takes one off again. *Fields* can print the delivery note numbers on the invoice.
+- **Cancel or correct** replaces *Void*, *Cancel with credit note* and *Re-issue*, on sales and purchase invoices. It cancels the invoice, with a corrected draft copy if wanted, in the way that is allowed: it asks whether the customer has the invoice when both ways are open, and says what will happen and why. Also for paid invoices: the money becomes credit. A paid purchase invoice can be voided; its payment stays as supplier credit. The corrected copy of a purchase invoice keeps its dates while they are open, and counts once in that month and VAT return.
+- Voiding an invoice takes delivery notes without stock off it; before, they had to be voided first.
+- Customer and supplier pages list their refunds, and *Total received* is less refunds.
+- A transaction can name who it is from or for.
+- *Other* asks for the account instead of filling in Sales or General expenses, and the description is typed once: a line left empty takes the one above. Its page leads back to Receipts or Payments, and says *Receipt posted* or *Payment posted*.
+- **One name for one thing.** The account is *Paid into* or *Paid from* everywhere, the button is *Post receipt*, *Post payment* or *Post refund*, also for employees and in the side panel, an advance is *given*, and a supplier's invoice is a *purchase invoice*, no longer a "bill". The refund window is the same for customers and suppliers.
+- The invoice lists say *Draft* or *Void* under *Payment*, where they showed a dash. *In AED* in Receipts and Payments shows by itself only when something is in another currency; under *Columns* it can be switched on.
+- A void invoice shows why it was voided, with a link to the entry that reversed it. An invoice cancelled in full no longer offers a new credit note, debit note, delivery note or goods receipt.
+- Pages say things once: the journal entry, linked documents and *Paid* are no longer repeated in Details, nor the unused credit on a credit note.
+- The menu marks where you are on refunds, transfers, payslip items and departments too.
+- Printed documents keep the number and the dates on one line.
+- *Less: advance received* on the invoice PDF now says *Less: amount received*.
+
+Corrected on the way:
+- An invoice cancelled by a credit note could be voided as well once its receipt was removed, which took the sale and its VAT back twice. The same when the credit note of a re-issued invoice was voided.
+- An invoice, bill or note couldn't be voided, cancelled, corrected or edited any more once an account, VAT code, item, supplier or project on it had been made inactive. What was posted keeps what it uses, and the form shows it by name; quantities and prices can be changed too. A document that does not use it yet needs an active one. Part of an invoice can be credited at the VAT rate it was sold with. Refusals name the line and what is inactive.
+- In a closed period, or with goods in stock, an invoice or bill couldn't be opened to change even the due date. The due date, reference and wording can now always be changed; the form says in one line what is held and what to do for the rest. Only an e-invoice that was sent still holds everything.
+- Delivery notes and goods receipts that move no stock are no longer held by a closed period.
+- *Void* for ticked invoices also voided invoices that were emailed to the customer. Emailed and paid ones are now left out, with *Use Cancel or correct on INV-…*; bills that were paid say the same.
+- *Edit* was missing in the lists for paid and part-paid invoices and for posted delivery notes and goods receipts. Lists and pages now offer it alike, and where an e-invoice locks a document, its page says so.
+- A cancelled paid invoice did not show its credit note and offered to be cancelled again. It now says *Cancelled with credit note*, and no longer turns up as unpaid when the receipt is taken off.
+- A receipt or payment waiting for approval could be posted onto an invoice voided meanwhile.
+- A bank rule with *No VAT (0%)* recorded money in as an exempt sale, and failed on money out.
+- *Record receipt* and *Record payment* on a statement line opened with the first bank account instead of the statement's own.
+- The list behind a cash-basis profit and loss figure left refunds out.
+- The cash-basis profit and loss left salaries out. They now count on the day they are paid, with the deductions on the payslip. An advance counts when a payslip takes it back, not when it is given.
+- The cash flow forecast forgot money recorded with a date ahead, such as salaries for next week: the payslip was paid and the money still in the bank. It now goes out, or comes in, on its day.
+- The FX revaluation still counted a foreign purchase invoice that a debit note had cancelled, and left out what is left on credit and debit notes. It now takes the same open documents as the ageing.
+- *Posted sales* on the Overview counted a corrected invoice twice. It is now less credit notes, and an invoice cancelled in full is not counted.
+- *Bank & cash* on the Overview included money dated in the future, unlike the Financial summary below it.
+- A cheque held or deposited for an invoice stayed on it when the invoice was corrected, so the copy stayed open after the cheque cleared. It now goes to the copy, on both sides; the window says so.
+- *Record receipt* and *Record payment* on a statement line marked the line as done only for *Other*. A receipt, payment, refund, salary payment or repayment of exactly that amount in that account is now matched to it too.
+- The name on *Other* money was missing in the VAT transactions report and the FTA audit file. That file also left out the supplier's TRN on debit notes and the customer's country on credit notes.
+- The *Balance* column of the bank transactions report was wrong as soon as *Source* or *Reconciled* was chosen.
+- On a phone, the pages of a salary payment and of an advance were cut off: *Attach file* and *Void* could not be reached.
+- Editing a receipt or payment counted money already refunded as credit that is still there. It could not be used twice: such a receipt or payment can't be changed until the refund is voided.
+- The suppliers list showed 0.00 for a supplier who owes you money. It now shows the same figure below zero as the supplier's page, and so does its total.
+- A foreign purchase invoice corrected after its payment was voided could leave the payables ageing apart from the ledger on the days between. Its copy is then dated today.
+- Anyone who may read the ledger could see what each employee earns, by name on older payslips, by Employee ID or a typed note on newer ones. Ledger entries of payslips, salary payments, advances and gratuity now only say which document and which pay item, also those already posted. Gratuity is one line for the month. Figures are unchanged.
+- Someone with the right to post but not to edit saw *Post* on invoices, orders, receipts, payments, refunds and notes and was always refused. Posting a draft as it was saved now only takes the right to post; changing it still takes the right to edit.
+- A draft of other money can be posted from its page (*Post receipt*, *Post payment*). Before, one had to open *Edit* for it.
+- *Record receipt* and *Record payment* on the lists are shown only to people who may record one, and *Edit* on a posted document only to people who may save the change.
+- Refusals say which right is missing in the words used in *Users*: "You don't have the right to post in Sales & invoicing. Ask an administrator."
+- A pro forma, delivery note or goods receipt made from a quote was invoiced beside the order made later from that quote, so the job could be invoiced twice. The invoice now belongs to that order and takes what is left of it. *Convert to invoice* in the quote list does the same. A quote with several orders: a notice names them.
+- The PDF of the corrected copy of a paid invoice showed no payment. It now says *Less: amount received* and what is still due. The order page counted that money as *Credited*, on both sides; it is *Received* (*Paid*).
+- An invoice cancelled by its credit note was added to its corrected copy in the total at the top of the order and the quote. It is left out and shown as credited.
+- Duplicating a foreign invoice with VAT from an earlier day was refused, and so was a new one filled in from a quote, order, goods receipt or supplier pro forma. A copy now takes today's rate. Copies of quotes, orders and pro formas too.
+- The corrected copy of an invoice fell due on the customer's terms, often the same day. It now has as many days as the original.
+- *New credit note* on an invoice put our invoice number where the customer's PO number belongs, on the PDF and in the e-invoice.
+- A delivery note or goods receipt could not be saved any more once its quote was revised or cancelled.
+- *New revision* was offered on an order with a delivery note or goods receipt and then refused. It is no longer offered there: edit the order.
+- *Convert to order* in the quote list made the quote's validity date the delivery date of the order.
+- An order without inventory items said *Delivered* and *Complete* after its first delivery note, however little was on it. It now names the notes.
+- The customer page has *Credit notes*, like *Debit notes* on the supplier page, so its figures add up.
+- A message such as *Draft saved* came back when the page was loaded again.
+
+<details><summary>Technical</summary>
+
+- Migration 95: `customer_refund_lines` and `supplier_refund_lines` (every older refund gets its one line), refund statuses draft and pending approval, `customer_refund_*` and `supplier_refund_*` numbering, `bank_transactions.contact_name`, `purchase_invoices.replaces_invoice_id` and `void_reason`. Nothing posted changes, except the texts of payroll entries, which no longer say whose they are. Read what a credit has left through `REFUND_LINES` (`settlement/refund-sql.ts`).
+- `settlement/refund-service.ts` with `settlement-engine.ts`: receipts, payments and refunds share permission, approval, activity and action code. `note-credit.ts` puts a note back on its own invoice when that opens again.
+- `documents/engine/`: `cancel-or-correct.ts`, `invoice-notes.ts` (notes of an invoice, one set of rules for both sides), `delivery-links.ts`.
+- The two lists are sources of the shared document list engine (a paged UNION); permission scope `payments`; new kinds of money are one entry in `money-form-page.tsx`.
+- `tests/accounting/figures-across-modules.test.ts` and `cheques-and-statement-lines-follow.test.ts` compare the same money across reports, lists and ledger.
+- `tests/accounting/customer-credit-property.test.ts` also cancels, corrects and refunds at random and compares ageing, statements and ledger after every step.
+
+</details>
+
 ## 2026-12-28 (HR & payroll rebuilt; business schema v94)
 
 - **Employees** have an *Employee ID* (given automatically, `EMP-0001`, or typed), a **department** chosen from a list or added while typing, nationality, date of birth, documents with expiry dates (Emirates ID, visa, passport…), a leaving date, and any set of salary items instead of four fixed boxes. Every field can be a column and is in the CSV; few are shown at first. The employee page shows each figure once, and its payslips, payments and advances have the same search, filters and columns as everywhere. Employees can be **imported from CSV**.
@@ -18,7 +95,7 @@ Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.
 - **Payslip items** and **Departments** are ordinary lists, opened from Payslips, Employees and Settings.
 - **Cash flow forecast** counts salaries still to be paid, by month, on the 1st of the next one.
 - **Payslips from before the update** show as paid as far as the old bank transactions to Payroll Payable had paid them, the newest ones as unpaid.
-- The ledger says who by the Employee ID, not the name, because more people read it than may see salaries.
+- The ledger does not name employees, because more people read it than may see salaries. (It still showed the Employee ID and typed notes until v95.)
 - Payroll Payable and Employee Advances can no longer be posted to by hand once payroll is used, so they always match what employees are owed and owe.
 
 Corrected on the way: *Other allowance* was posted to an income account; a month could be run twice; the WPS month came from the payslip's date; advances could be deducted without limit.

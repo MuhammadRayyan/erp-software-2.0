@@ -2,22 +2,22 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { BookOpenText, CheckCircle2, ContactRound, MoreHorizontal, Truck } from "lucide-react";
+import { BookOpenText, CheckCircle2 } from "lucide-react";
 import Link from "@/components/ui/link";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { DocumentViewActions } from "@/components/document-view-actions";
 import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
-import { useActionPermission, useApprovalPolicy } from "@/components/permissions-provider";
+import { useActionPermission, useMayEditDocument, useSubmitsForApproval } from "@/components/permissions-provider";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
 import { toast } from "@/lib/toast";
-import type { SettlementDocumentConfig } from "./settlement-document-config";
+import type { SettlementViewConfig } from "./settlement-document-config";
 import { actionErrorMessage } from "@/lib/action-result";
 
 const cap = (value: string) => value[0].toUpperCase() + value.slice(1);
 
 /**
- * Header actions of a receipt or supplier payment: submit for approval or
+ * Header actions of a receipt, supplier payment or refund: submit for approval or
  * post a draft, delete a draft, void a posted one, open its journal.
  */
 export function SettlementDocumentViewActions({
@@ -27,19 +27,22 @@ export function SettlementDocumentViewActions({
   documentNumber,
   status,
   journalEntryId,
+  listHref = `/b/${businessId}${config.basePath}`,
   reopensDocuments = [],
   emailDefaults,
   submitOrPost,
   deleteDraft,
   reverse,
 }: {
-  config: SettlementDocumentConfig;
+  config: SettlementViewConfig;
   businessId: string;
   documentId: string;
   documentNumber: string;
   status: "draft" | "pending_approval" | "posted" | "void";
   journalEntryId?: string | null;
-  /** Documents this one settles; voiding it opens them again. */
+  /** Where a deleted draft leads back to. */
+  listHref?: string;
+  /** Documents this one settles or pays back; voiding it opens them again. */
   reopensDocuments?: string[];
   /** Without defaults (not posted) there is no email action. */
   emailDefaults?: DocumentEmailDefaults;
@@ -48,11 +51,11 @@ export function SettlementDocumentViewActions({
   reverse: () => Promise<{ error?: string }>;
 }) {
   const router = useRouter();
-  const { requiresApproval } = useApprovalPolicy();
   const canPost = useActionPermission("post");
+  const mayEdit = useMayEditDocument();
   const canEdit = useActionPermission("edit");
   const canViewAccounting = useActionPermission("view", "accounting");
-  const mustSubmitForApproval = requiresApproval || !canPost;
+  const mustSubmitForApproval = useSubmitsForApproval(canPost);
   const showSubmitOrPost = status === "draft" && (mustSubmitForApproval ? canEdit : canPost);
   const [submitting, setSubmitting] = useState(false);
   const [emailOpen, setEmailOpen] = useState(false);
@@ -63,10 +66,10 @@ export function SettlementDocumentViewActions({
       const result = await submitOrPost(mustSubmitForApproval ? "submit_approval" : "post");
       if (result.error) throw new Error(result.error);
       broadcastLiveRefresh();
-      toast.success(result.documentStatus === "pending_approval" ? `${config.shortNoun} submitted for approval` : config.postedMessage);
+      toast.success(result.documentStatus === "pending_approval" ? `${config.documentType} submitted for approval` : config.postedMessage);
       router.refresh();
     } catch (err: unknown) {
-      toast.error(actionErrorMessage(err, `Could not submit the ${config.longNoun}. Try again.`));
+      toast.error(actionErrorMessage(err, `Could not submit the ${config.noun}. Try again.`));
     } finally {
       setSubmitting(false);
     }
@@ -77,7 +80,7 @@ export function SettlementDocumentViewActions({
     <DocumentViewActions
       documentNumber={documentNumber}
       documentType={config.documentType}
-      editHref={status === "draft" || (status === "posted" && canPost) ? `/b/${businessId}${config.basePath}/${documentId}/edit` : undefined}
+      editHref={(status === "draft" || status === "posted") && mayEdit(status) ? `/b/${businessId}${config.basePath}/${documentId}/edit` : undefined}
       pdfHref={`/api/businesses/${businessId}/documents/${config.pdfType}/${documentId}/pdf`}
       onEmail={emailDefaults ? () => { setEmailOpen(true); } : undefined}
       extraPrimaryActions={
@@ -92,13 +95,13 @@ export function SettlementDocumentViewActions({
         status === "draft"
           ? {
               label: "Delete draft",
-              description: `This draft ${config.longNoun} will be permanently removed.`,
+              description: `This draft ${config.noun} will be permanently removed.`,
               action: async () => {
                 const res = await deleteDraft();
                 if (res.error) throw new Error(res.error);
                 broadcastLiveRefresh();
-                toast.success(`Draft ${config.longNoun} deleted`);
-                router.push(`/b/${businessId}${config.basePath}`);
+                toast.success(`Draft ${config.noun} deleted`);
+                router.push(listHref);
               },
             }
           : undefined
@@ -117,13 +120,13 @@ export function SettlementDocumentViewActions({
           ? {
               label: "Void",
               description: reopensDocuments.length
-                ? `Records an opposite entry dated today. These ${config.settledPlural} open again: ${reopensDocuments.join(", ")}.`
+                ? `Records an opposite entry dated today. ${config.voidEffect}: ${reopensDocuments.join(", ")}.`
                 : "Records an opposite entry dated today.",
               action: async () => {
                 const res = await reverse();
                 if (res.error) throw new Error(res.error);
                 broadcastLiveRefresh();
-                toast.success(`${cap(config.longNoun)} voided`);
+                toast.success(`${cap(config.noun)} voided`);
                 router.refresh();
               },
             }
@@ -142,45 +145,5 @@ export function SettlementDocumentViewActions({
       />
     )}
     </>
-  );
-}
-
-/** Row menu of a receipt or supplier payment: the party's profile and statement. */
-export function SettlementRowActions({
-  config,
-  businessId,
-  documentNumber,
-  partyId,
-}: {
-  config: SettlementDocumentConfig;
-  businessId: string;
-  documentNumber: string;
-  partyId: string;
-}) {
-  const PartyIcon = config.party === "customer" ? ContactRound : Truck;
-  const Party = cap(config.party);
-  const partyHref = `/b/${businessId}${config.partyPath}/${partyId}`;
-  return (
-    <div className="flex items-center justify-end gap-1">
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-foreground" aria-label={`Actions for ${documentNumber}`}>
-            <MoreHorizontal className="size-4" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-48">
-          <DropdownMenuItem asChild>
-            <Link href={partyHref}>
-              <PartyIcon className="size-4 text-muted-foreground" /> {Party} profile
-            </Link>
-          </DropdownMenuItem>
-          <DropdownMenuItem asChild>
-            <Link href={`${partyHref}?tab=statement`}>
-              <BookOpenText className="size-4 text-muted-foreground" /> {Party} statement
-            </Link>
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
   );
 }

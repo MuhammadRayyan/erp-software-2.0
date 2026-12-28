@@ -5,13 +5,14 @@ import { z } from "zod";
 import { requireInputSavePermission, requirePermission } from "@/core/permissions/require-module";
 import { actionErrorMessage, type ActionResult } from "@/lib/action-result";
 import { zodActionError } from "@/lib/zod-errors";
+import { matchRecordedLine } from "@/modules/banking/matching-service";
 import { runBatch, type BatchActionResult } from "@/modules/shared/batch";
 import {
-  advanceInputSchema, advanceRepaymentInputSchema, departmentNameSchema, employeeInputSchema, leaveInputSchema, paySalariesInputSchema, payrollEntriesInputSchema, payrollMonthInputSchema, payslipInputSchema,
+  advanceInputSchema, advanceRepaymentInputSchema, advanceRepaymentsInputSchema, departmentNameSchema, employeeInputSchema, leaveInputSchema, paySalariesInputSchema, payrollEntriesInputSchema, payrollMonthInputSchema, payslipInputSchema,
   payslipItemInputSchema, raiseInputSchema, salaryInputSchema, salaryPaymentInputSchema,
 } from "../payroll-input";
 import { isPeriod } from "../payroll-periods";
-import { deleteDraftAdvance, postDraftAdvance, recordAdvanceRepayment, saveAdvance, voidAdvance, voidAdvanceRepayment } from "../services/advance-service";
+import { deleteDraftAdvance, postDraftAdvance, recordAdvanceRepayment, recordAdvanceRepayments, saveAdvance, voidAdvance, voidAdvanceRepayment } from "../services/advance-service";
 import { createDepartment, deleteDepartment, renameDepartment, setDepartmentsActive } from "../services/department-service";
 import { listEmployeesPaginated, saveEmployee, setEmployeesActive, type EmployeeListRow } from "../services/employee-service";
 import { postGratuityAccrual, reverseGratuityAccrual } from "../services/gratuity-accrual-service";
@@ -370,6 +371,18 @@ export async function recordAdvanceRepaymentAction(businessId: string, advanceId
   } catch (error) { return failed(error, "The repayment could not be recorded."); }
 }
 
+/** The receipt form's way: one or more advances of an employee at once. */
+export async function recordAdvanceRepaymentsAction(businessId: string, input: unknown): Promise<ActionResult> {
+  try {
+    const { user } = await requirePermission(businessId, "payroll", "post");
+    const parsed = advanceRepaymentsInputSchema.safeParse(input);
+    if (!parsed.success) return zodActionError(parsed.error);
+    matchRecordedLine(businessId, user.id, input, "employee_advance_repayment", recordAdvanceRepayments(businessId, user.id, parsed.data));
+    refreshMoney(businessId);
+    return {};
+  } catch (error) { return failed(error, "The repayment could not be recorded."); }
+}
+
 export async function voidAdvanceRepaymentAction(businessId: string, repaymentId: string): Promise<ActionResult> {
   try {
     const { user } = await requirePermission(businessId, "payroll", "delete");
@@ -387,18 +400,20 @@ export async function saveSalaryPaymentAction(businessId: string, input: unknown
     const parsed = salaryPaymentInputSchema.safeParse(input);
     if (!parsed.success) return zodActionError(parsed.error);
     const ids = saveSalaryPayment(businessId, user.id, parsed.data, intentSchema.parse(intent));
+    matchRecordedLine(businessId, user.id, input, "salary_payment", ids);
     refreshMoney(businessId);
     return { ids };
   } catch (error) { return failed(error, "The salary payment could not be saved."); }
 }
 
 /** Pays a month's salaries, one payment per account. */
-export async function paySalariesAction(businessId: string, input: unknown): Promise<ActionResult<{ ids: string[] }>> {
+export async function paySalariesAction(businessId: string, input: unknown, asked: unknown = "post"): Promise<ActionResult<{ ids: string[] }>> {
   try {
-    const { user } = await requirePermission(businessId, "payroll", "post");
+    const intent = intentSchema.parse(asked);
+    const { user } = await requirePermission(businessId, "payroll", intent === "post" ? "post" : "create");
     const parsed = paySalariesInputSchema.safeParse(input);
     if (!parsed.success) return zodActionError(parsed.error);
-    const ids = paySalaries(businessId, user.id, parsed.data);
+    const ids = paySalaries(businessId, user.id, parsed.data, intent);
     refreshMoney(businessId);
     return { ids };
   } catch (error) { return failed(error, "The salaries could not be paid."); }

@@ -1,6 +1,8 @@
 import { formattedDescription, storedFormattedDescription } from "@/modules/documents/line-description";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { getInvoice } from "@/modules/sales-invoices/invoice-service";
+import { assertMayPostAlone } from "@/modules/approvals/approval-policy";
+import { assertNoteNotNeeded, noteBaseTotal, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { syncSalesOrderOfInvoice } from "@/modules/sales-orders/order-invoicing";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "node:crypto";
@@ -17,9 +19,12 @@ import { assertVatDateUnlocked, assertVatSourceUnlocked } from "@/modules/tax/ta
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
 import { creditNoteInputSchema, type CreditNoteInput } from "./credit-note-input";
 import { convertDocumentLinesToBase, convertToBase, minorToCurrencyInput,  proportionalCarryingRelease } from "@/modules/currency/conversion";
+import { receiptConfig } from "@/modules/receipts/receipt-service";
+import { assertNotAfterVoidedRefund } from "@/modules/settlement/credit-sources";
+import { coverWithSourceNotes, undoSourceNoteFx } from "@/modules/settlement/note-credit";
 import { noteCreditInUse } from "@/modules/settlement/party-credit-service";
 import { storedRateSnapshot } from "@/modules/currency/validation";
-import { calculateLines, calculationVersionForNote, totalsForLines, type StoredLine, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections } from "@/modules/accounting/services/document-line-calculator";
+import { calculateLines, postedLinesOf, calculationVersionForNote, totalsForLines, type StoredLine, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections } from "@/modules/accounting/services/document-line-calculator";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { postingFingerprint, supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { assertSourceMutable } from "@/modules/documents/source-mutability";
@@ -220,8 +225,9 @@ export function getCreditNote(businessId: string, userId: string, noteId: string
   };
 }
 
-export function saveCreditNote(businessId: string, userId: string, input: CreditNoteInput, intent: CreditNoteIntent, noteId?: string) {
-  assertSavePermission(businessId, userId, "sales", noteId, intent);
+export function saveCreditNote(businessId: string, userId: string, input: CreditNoteInput, intent: CreditNoteIntent, noteId?: string, options?: { /** A draft posted as it was saved: nothing in `input` is new. */ asSaved?: boolean }) {
+  if (options?.asSaved && noteId) assertMutationPermission(businessId, userId, "sales", "post");
+  else assertSavePermission(businessId, userId, "sales", noteId, intent);
   let data = creditNoteInputSchema.parse(input);
   const context = getBusinessDb(businessId, userId);
   const existingNote = noteId ? context.db.select().from(salesCreditNotes).where(eq(salesCreditNotes.id, noteId)).get() : undefined;
@@ -236,8 +242,12 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
     throw new Error(`This credit note must use the linked ${invoice.currencyCode} invoice currency.`);
   }
   const rate = storedRateSnapshot(context.sqlite, invoice);
-  validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), customerId: data.customerId, customerFacing: true });
-  const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "income", taxDirection: "sales", supportItems: false, accountFieldOnLine: "salesAccountId", amountsIncludeTax: data.amountsIncludeTax, documentDiscount: documentDiscountOf(data), calculationVersion });
+  // What the invoice has can be taken back, in full or in part, and a posted note keeps what it has.
+  const takesBack = postedLinesOf(context.sqlite, "sales_invoice_lines", invoice.id);
+  const postedLines = postedLinesOf(context.sqlite, "sales_credit_note_lines", existingNote?.documentStatus === "posted" ? noteId : null);
+  const keptProjectIds = [invoice.projectId, existingNote?.documentStatus === "posted" ? existingNote.projectId : null, ...[...takesBack, ...postedLines].map((line) => line.projectId)];
+  validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), customerId: data.customerId, customerFacing: true, keptProjectIds });
+  const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "income", taxDirection: "sales", supportItems: false, accountFieldOnLine: "salesAccountId", amountsIncludeTax: data.amountsIncludeTax, documentDiscount: documentDiscountOf(data), calculationVersion, postedLines, takesBack });
   // Credit notes do not move stock, so items are not "supported" by the calculator;
   // the item reference is still stored for the e-invoice line (name, unit, type).
   lines.forEach((line, index) => { line.itemId = data.lines[index]?.itemId || null; });
@@ -274,6 +284,7 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
 
   context.sqlite.transaction(() => {
     const oldLineIds = noteId ? (context.sqlite.prepare("SELECT id FROM sales_credit_note_lines WHERE credit_note_id = ?").all(noteId) as { id: string }[]).map((row) => row.id) : [];
+    if (intent === "post" && existingNote?.documentStatus !== "posted") assertMayPostAlone(businessId, userId, SALES_NOTES.approval, base.baseTotalMinor, context.sqlite);
     let number: string; let shouldPost = intent === "post"; let replace = false; let postingChanged = true; let previousTaxDate: string | null = null;
     if (noteId) {
       const current = context.db.select().from(salesCreditNotes).where(eq(salesCreditNotes.id, noteId)).get();
@@ -288,6 +299,7 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
       if (current.documentStatus === "posted" && noteCreditInUse(context.sqlite, "customer", noteId, current.sourceInvoiceId)) {
         throw new Error("This credit note's credit has been applied to another invoice or refunded. Void the refund or remove that application before editing it.");
       }
+      if (current.documentStatus === "posted") assertNotAfterVoidedRefund(context.sqlite, "customer", "note", noteId, data.date);
       number = current.creditNoteNumber; shouldPost = current.documentStatus === "posted" || intent === "post"; replace = current.documentStatus === "posted";
       previousTaxDate = current.taxDate;
       context.sqlite.prepare(`
@@ -314,16 +326,19 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
         now, noteId
       );
       if (current.documentStatus === "posted") {
-        const previousLines = context.sqlite.prepare("SELECT sales_account_id, tax_code_id, project_id, net_amount_minor, tax_amount_minor FROM sales_credit_note_lines WHERE credit_note_id = ?").all(noteId) as { sales_account_id: string; tax_code_id: string; project_id: string | null; net_amount_minor: number; tax_amount_minor: number }[];
-        const before = postingFingerprint({
-          partyId: current.customerId, date: current.date, taxDate: current.taxDate, supplyEmirate: current.supplyEmirate,
-          lines: previousLines.map((line) => ({ accountId: line.sales_account_id, taxCodeId: line.tax_code_id, projectId: line.project_id, netAmountMinor: line.net_amount_minor, taxAmountMinor: line.tax_amount_minor })),
-        });
-        const after = postingFingerprint({
+        const previousLines = context.sqlite.prepare("SELECT sales_account_id AS accountId, tax_code_id AS taxCodeId, project_id AS projectId, net_amount_minor AS netAmountMinor, tax_amount_minor AS taxAmountMinor, gross_amount_minor AS grossAmountMinor FROM sales_credit_note_lines WHERE credit_note_id = ?").all(noteId) as { accountId: string; taxCodeId: string; projectId: string | null; netAmountMinor: number; taxAmountMinor: number; grossAmountMinor: number }[];
+        const dates = { date: current.date, taxDate: current.taxDate, supplyEmirate: current.supplyEmirate };
+        const before = { partyId: current.customerId, ...dates, lines: previousLines.map((line) => ({ ...line, projectId: effectiveProjectId(line.projectId, current.projectId) })) };
+        const after = {
           partyId: data.customerId, date: data.date, taxDate, supplyEmirate: data.supplyEmirate || null,
           lines: lines.map((line) => ({ accountId: line.salesAccountId, taxCodeId: line.taxCodeId, projectId: effectiveProjectId(line.projectId, data.projectId), netAmountMinor: line.netAmountMinor, taxAmountMinor: line.taxAmountMinor })),
-        });
-        postingChanged = before !== after;
+        };
+        // Whoever needs approval to post it can change its wording and dates, not its customer, amounts or lines.
+        if (postingFingerprint(before) !== postingFingerprint({ ...after, ...dates })) {
+          assertMayPostAlone(businessId, userId, SALES_NOTES.approval, Math.max(base.baseTotalMinor, noteBaseTotal(context.sqlite, current, previousLines)), context.sqlite, "credit note");
+        }
+        // What AR releases depends on the invoice's state too (e.g. a receipt on it was voided since), as on a debit note.
+        postingChanged = postingFingerprint(before) !== postingFingerprint(after) || current.baseTotalMinor !== baseCarryingAmountReleased;
       }
       context.sqlite.prepare("DELETE FROM sales_credit_note_lines WHERE credit_note_id = ?").run(noteId);
       context.sqlite.prepare("UPDATE sales_credit_notes SET calculation_version = ? WHERE id = ?").run(calculationVersion, noteId);
@@ -405,6 +420,7 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
         partyName: customer.name, taxDate, direction: "sales",
         supplyEmirate: data.supplyEmirate || null, sign: -1, rate,
       }, postingLines);
+      if (replace) undoSourceNoteFx(context.sqlite, "customer", id, number, "edit");
       if (appliedMinor > 0) {
         context.sqlite.prepare(`INSERT INTO sales_credit_note_allocations (id, credit_note_id, sales_invoice_id, amount_minor, foreign_amount_allocated, base_carrying_amount_released, settlement_base_amount, realized_fx_amount) VALUES (?, ?, ?, ?, ?, ?, ?, 0) ON CONFLICT(credit_note_id, sales_invoice_id) DO UPDATE SET amount_minor = excluded.amount_minor, foreign_amount_allocated = excluded.foreign_amount_allocated, base_carrying_amount_released = excluded.base_carrying_amount_released, settlement_base_amount = excluded.settlement_base_amount, realized_fx_amount = 0`).run(randomUUID(), id, data.sourceInvoiceId, appliedMinor, appliedMinor, appliedCarryingMinor, appliedCarryingMinor);
       } else {
@@ -412,6 +428,9 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
       }
       context.sqlite.prepare("UPDATE sales_credit_notes SET document_status = 'posted', posted_at = COALESCE(posted_at, ?) WHERE id = ?").run(now, id);
       recordEInvoiceAtPosting(context.sqlite, { businessId, userId, sourceType: "sales_credit_note", sourceId: id, reason: replace ? "amended" : "posted" });
+      if (replace) assertNoteNotNeeded(context.sqlite, SALES_NOTES, data.sourceInvoiceId);
+      // Made smaller, it leaves the invoice open for what another of its notes has left.
+      if (replace) coverWithSourceNotes(businessId, userId, context.sqlite, receiptConfig, [data.sourceInvoiceId]);
       // An invoice credited in full no longer counts towards its order.
       syncSalesOrderOfInvoice(context.sqlite, data.sourceInvoiceId);
     }
@@ -486,7 +505,7 @@ export function postDraftCreditNote(businessId: string, userId: string, noteId: 
   if (!record) throw new Error("Credit note not found.");
   if (record.note.documentStatus !== "draft") throw new Error("Only a draft credit note can be posted.");
   const input = creditNoteInputOf(getBusinessDb(businessId, userId).sqlite, record, { date: record.note.date, taxDate: record.note.taxDate ?? record.note.date });
-  return saveCreditNote(businessId, userId, input, "post", noteId);
+  return saveCreditNote(businessId, userId, input, "post", noteId, { asSaved: true });
 }
 
 export function deleteCreditNote(businessId: string, userId: string, noteId: string) {
@@ -527,9 +546,12 @@ export function voidCreditNote(businessId: string, userId: string, noteId: strin
     assertDateNotLocked(context.sqlite, getBusinessTodayIso(), "Sales credit note void");
     assertVatSourceUnlocked(context.sqlite, "sales_credit_note", noteId, note.taxDate);
     reverseTransaction(context.sqlite, { originalSourceType: "sales_credit_note", originalSourceId: noteId, reversalSourceType: "sales_credit_note_void", reversalSourceId: noteId, date: getBusinessTodayIso(), description: `Void Sales Credit Note ${note.creditNoteNumber}` });
+    undoSourceNoteFx(context.sqlite, "customer", noteId, note.creditNoteNumber, "void");
     reverseTaxEntries(context.sqlite, { originalSourceType: "sales_credit_note", sourceId: noteId, reversalSourceType: "sales_credit_note_void", taxDate: getBusinessTodayIso() });
     context.sqlite.prepare("UPDATE sales_credit_notes SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?").run(now, now, noteId);
+    assertNoteNotNeeded(context.sqlite, SALES_NOTES, note.sourceInvoiceId);
     recordSourceVoided(context.sqlite, { businessId, userId, sourceType: "sales_credit_note", sourceId: noteId });
+    coverWithSourceNotes(businessId, userId, context.sqlite, receiptConfig, [note.sourceInvoiceId]);
     syncSalesOrderOfInvoice(context.sqlite, note.sourceInvoiceId);
 
     recordActivity(businessId, {
@@ -568,59 +590,62 @@ export function voidCreditNote(businessId: string, userId: string, noteId: strin
 export function cancelInvoiceWithCreditNote(businessId: string, userId: string, invoiceId: string, options: { reason?: string } = {}) {
   assertMutationPermission(businessId, userId, "sales", "post");
   const context = getBusinessDb(businessId, userId);
-  const invoice = context.db.select().from(salesInvoices).where(eq(salesInvoices.id, invoiceId)).get();
-  if (!invoice) throw new Error("Invoice not found.");
-  if (invoice.documentStatus !== "posted") throw new Error("Only posted invoices can be cancelled with a credit note.");
-  if (creditableInvoiceAmount(context.sqlite, invoiceId) !== invoice.totalMinor) {
-    throw new Error("This invoice already has credit notes. Credit the remaining amount with a new credit note instead.");
-  }
-  const lines = context.db.select().from(businessSchema.salesInvoiceLines)
-    .where(eq(businessSchema.salesInvoiceLines.invoiceId, invoiceId))
-    .orderBy(asc(businessSchema.salesInvoiceLines.position)).all();
-  const rate = storedRateSnapshot(context.sqlite, invoice);
-  const today = getBusinessTodayIso();
-  const noteId = saveCreditNote(businessId, userId, {
-    currencyCode: invoice.currencyCode,
-    exchangeRateToBase: invoice.exchangeRateToBase,
-    exchangeRateDate: invoice.exchangeRateDate,
-    exchangeRateSource: invoice.exchangeRateSource as "Base" | "Manual" | "CBUAE",
-    customerId: invoice.customerId,
-    projectId: invoice.projectId ?? "",
-    sourceInvoiceId: invoiceId,
-    amountsIncludeTax: Boolean(invoice.amountsIncludeTax),
-    ...documentDiscountInputOf(invoice),
-    date: today,
-    taxDate: today,
-    supplyEmirate: invoice.supplyEmirate ?? "",
-    // The customer's own PO number, as on the invoice (the e-invoice sends it as the buyer's order reference); the invoice itself is linked.
-    reference: invoice.reference ?? "",
-    reason: `Cancellation of invoice ${invoice.invoiceNumber}${options.reason?.trim() ? `: ${options.reason.trim()}` : ""}`,
-    einvoiceReasonCode: "DL8.61.1.A",
-    lines: lines.map((line) => ({
-      itemId: line.itemId ?? "",
-      description: line.description,
-      ...formattedDescription(line),
-      quantity: quantityMicrosToInput(line.quantityMicros),
-      unitPrice: minorToCurrencyInput(line.unitPriceMinor, rate.currencyMinorUnit),
-      discountType: line.discountType,
-      discountValue: line.discountValue,
-      salesAccountId: line.salesAccountId,
-      taxCodeId: line.taxCodeId,
-      projectId: line.projectId ?? "",
-    })),
-  }, "post");
-  const credited = context.sqlite.prepare("SELECT total_minor AS total FROM sales_credit_notes WHERE id = ?").get(noteId) as { total: number };
-  if (credited.total !== invoice.totalMinor) throw new Error("A tax code on this invoice has changed since it was posted, so a full credit note would not match it. Create a credit note and check its amounts.");
-  // The invoice's own history says it was cancelled (the credit note logs its issue on itself).
-  const noteNumber = (context.sqlite.prepare("SELECT credit_note_number AS number FROM sales_credit_notes WHERE id = ?").get(noteId) as { number: string } | undefined)?.number ?? "";
-  recordActivity(businessId, {
-    userId,
-    action: "updated",
-    entityType: "sales_invoice",
-    entityId: invoiceId,
-    entityNumber: invoice.invoiceNumber,
-    summary: `Cancelled sales invoice ${invoice.invoiceNumber} with credit note ${noteNumber}${options.reason?.trim() ? `: ${options.reason.trim()}` : ""}`,
-    details: { creditNoteId: noteId, creditNoteNumber: noteNumber },
-  });
-  return noteId;
+  return context.sqlite.transaction(() => {
+    const invoice = context.db.select().from(salesInvoices).where(eq(salesInvoices.id, invoiceId)).get();
+    if (!invoice) throw new Error("Invoice not found.");
+    if (invoice.documentStatus !== "posted") throw new Error("Only posted invoices can be cancelled with a credit note.");
+    if (creditableInvoiceAmount(context.sqlite, invoiceId) !== invoice.totalMinor) {
+      throw new Error("This invoice already has credit notes. Credit the remaining amount with a new credit note instead.");
+    }
+    const lines = context.db.select().from(businessSchema.salesInvoiceLines)
+      .where(eq(businessSchema.salesInvoiceLines.invoiceId, invoiceId))
+      .orderBy(asc(businessSchema.salesInvoiceLines.position)).all();
+    const rate = storedRateSnapshot(context.sqlite, invoice);
+    const today = getBusinessTodayIso();
+    const noteId = saveCreditNote(businessId, userId, {
+      currencyCode: invoice.currencyCode,
+      exchangeRateToBase: invoice.exchangeRateToBase,
+      exchangeRateDate: invoice.exchangeRateDate,
+      exchangeRateSource: invoice.exchangeRateSource as "Base" | "Manual" | "CBUAE",
+      customerId: invoice.customerId,
+      projectId: invoice.projectId ?? "",
+      sourceInvoiceId: invoiceId,
+      amountsIncludeTax: Boolean(invoice.amountsIncludeTax),
+      ...documentDiscountInputOf(invoice),
+      // Never before the invoice it takes back.
+      date: invoice.invoiceDate > today ? invoice.invoiceDate : today,
+      taxDate: invoice.taxDate > today ? invoice.taxDate : today,
+      supplyEmirate: invoice.supplyEmirate ?? "",
+      // The customer's own PO number, as on the invoice (the e-invoice sends it as the buyer's order reference); the invoice itself is linked.
+      reference: invoice.reference ?? "",
+      reason: `Cancellation of invoice ${invoice.invoiceNumber}${options.reason?.trim() ? `: ${options.reason.trim()}` : ""}`,
+      einvoiceReasonCode: "DL8.61.1.A",
+      lines: lines.map((line) => ({
+        itemId: line.itemId ?? "",
+        description: line.description,
+        ...formattedDescription(line),
+        quantity: quantityMicrosToInput(line.quantityMicros),
+        unitPrice: minorToCurrencyInput(line.unitPriceMinor, rate.currencyMinorUnit),
+        discountType: line.discountType,
+        discountValue: line.discountValue,
+        salesAccountId: line.salesAccountId,
+        taxCodeId: line.taxCodeId,
+        projectId: line.projectId ?? "",
+      })),
+    }, "post");
+    const credited = context.sqlite.prepare("SELECT total_minor AS total FROM sales_credit_notes WHERE id = ?").get(noteId) as { total: number };
+    if (credited.total !== invoice.totalMinor) throw new Error("A tax code on this invoice has changed since it was posted, so a full credit note would not match it. Create a credit note and check its amounts.");
+    // The invoice's own history says it was cancelled (the credit note logs its issue on itself).
+    const noteNumber = (context.sqlite.prepare("SELECT credit_note_number AS number FROM sales_credit_notes WHERE id = ?").get(noteId) as { number: string } | undefined)?.number ?? "";
+    recordActivity(businessId, {
+      userId,
+      action: "updated",
+      entityType: "sales_invoice",
+      entityId: invoiceId,
+      entityNumber: invoice.invoiceNumber,
+      summary: `Cancelled sales invoice ${invoice.invoiceNumber} with credit note ${noteNumber}${options.reason?.trim() ? `: ${options.reason.trim()}` : ""}`,
+      details: { creditNoteId: noteId, creditNoteNumber: noteNumber },
+    });
+    return noteId;
+  }).immediate();
 }

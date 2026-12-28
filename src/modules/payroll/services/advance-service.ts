@@ -9,10 +9,12 @@ import { ensureOpeningBalanceEquityAccount, hasOpeningBalance } from "@/modules/
 import { listAmendmentHistory, supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { postTransaction, reverseTransaction } from "@/modules/accounting/services/posting-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { addMinor } from "@/modules/accounting/calculations/money";
+import { assertMayPostAlone } from "@/modules/approvals/approval-policy";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { releaseStatementMatchesForSource } from "@/modules/banking/matching-service";
 import { recordDocumentTemplateInTransaction } from "@/modules/document-templates/template-service";
-import { advanceInputSchema, advanceRepaymentInputSchema, type AdvanceInput, type AdvanceRepaymentInput } from "../payroll-input";
+import { advanceInputSchema, advanceRepaymentInputSchema, advanceRepaymentsInputSchema, type AdvanceInput, type AdvanceRepaymentInput, type AdvanceRepaymentsInput } from "../payroll-input";
 import { periodEnd } from "../payroll-periods";
 import { employeeAdvancesAccountId, payrollBankLedger } from "./payroll-accounts";
 import { advanceDeductedSql, advanceRecoveredSql, advanceRepaidSql } from "./payroll-sql";
@@ -195,13 +197,14 @@ function postAdvance(sqlite: Sqlite, id: string) {
     if (booked) from.push({ accountId: advance.accountId, amountMinor: booked });
     if (booked < advance.amountMinor) from.push({ accountId: ensureOpeningBalanceEquityAccount(sqlite), amountMinor: advance.amountMinor - booked });
   }
+  // The ledger says which advance, not whose: more people read it than may see payroll.
   postTransaction(sqlite, {
     sourceType: "employee_advance",
     sourceId: id,
     date: advance.date,
     description: `Employee advance ${advance.advanceNumber}`,
     lines: [
-      { accountId: advance.accountId, description: `Advance ${advance.advanceNumber}${advance.employeeCode ? ` (${advance.employeeCode})` : ""}`, debitMinor: advance.amountMinor, reference: advance.reference },
+      { accountId: advance.accountId, description: `Advance ${advance.advanceNumber}`, debitMinor: advance.amountMinor, reference: advance.reference },
       ...from.map(({ accountId, amountMinor }) => ({ accountId, description: `Employee advance ${advance.advanceNumber}`, creditMinor: amountMinor, reference: advance.reference })),
     ],
   });
@@ -242,6 +245,8 @@ export function saveAdvance(businessId: string, userId: string, input: AdvanceIn
       if (current.date !== data.date || current.amountMinor !== data.amountMinor || current.bankAccountId !== data.bankAccountId) releaseStatementMatchesForSource(sqlite, "employee_advance", id, RECONCILED);
       supersedePosting(sqlite, { sourceType: "employee_advance", documentId: id, documentLabel: "advance", documentNumber: current.advanceNumber, taxDate: current.date });
     }
+    // One given before the books started moves no money now.
+    if ((data.bankAccountId || (posted && current.bankAccountId)) && (posted ? entryChanged : intent === "post")) assertMayPostAlone(businessId, userId, "supplier_payment", Math.max(data.amountMinor, posted ? current.amountMinor : 0), sqlite, posted ? "advance" : undefined);
     let number = current?.advanceNumber;
     if (current) {
       sqlite.prepare(`UPDATE employee_advances SET employee_id = ?, date = ?, amount_minor = ?, monthly_deduction_minor = ?, deduct_from = ?, bank_account_id = ?,
@@ -271,6 +276,7 @@ export function postDraftAdvance(businessId: string, userId: string, id: string)
     const advance = readAdvance(sqlite, id);
     if (!advance) throw new Error("Advance not found.");
     if (advance.status !== "draft") throw new Error("Only a draft advance can be posted.");
+    if (advance.bankAccountId) assertMayPostAlone(businessId, userId, "supplier_payment", advance.amountMinor, sqlite);
     assertDateNotLocked(sqlite, advance.date, "Advance");
     postAdvance(sqlite, id);
     const now = new Date().toISOString();
@@ -337,6 +343,7 @@ export function recordAdvanceRepayment(businessId: string, userId: string, advan
     if (data.amountMinor > advance.balanceMinor) throw new Error("This is more than is left on the advance.");
     if (data.date < advance.date) throw new Error("The repayment is dated before the advance.");
     assertDateNotLocked(sqlite, data.date, "Advance repayment");
+    assertMayPostAlone(businessId, userId, "receipt", data.amountMinor, sqlite);
     const bank = payrollBankLedger(sqlite, data.bankAccountId);
     sqlite.prepare(`INSERT INTO employee_advance_repayments (id, advance_id, date, amount_minor, bank_account_id, reference, document_status, created_by, created_at)
       VALUES (?, ?, ?, ?, ?, ?, 'posted', ?, ?)`).run(id, advanceId, data.date, data.amountMinor, data.bankAccountId, data.reference, userId, new Date().toISOString());
@@ -344,12 +351,29 @@ export function recordAdvanceRepayment(businessId: string, userId: string, advan
       sourceType: "employee_advance_repayment", sourceId: id, date: data.date, description: `Repayment of employee advance ${advance.advanceNumber}`,
       lines: [
         { accountId: bank.id, description: `Repayment of employee advance ${advance.advanceNumber}`, debitMinor: data.amountMinor, reference: data.reference },
-        { accountId: advance.accountId, description: `Repayment of ${advance.advanceNumber}${advance.employeeCode ? ` (${advance.employeeCode})` : ""}`, creditMinor: data.amountMinor, reference: data.reference },
+        { accountId: advance.accountId, description: `Repayment of ${advance.advanceNumber}`, creditMinor: data.amountMinor, reference: data.reference },
       ],
     });
     log(businessId, userId, sqlite, "updated", { id: advanceId, number: advance.advanceNumber, employeeId: advance.employeeId }, "Recorded a repayment of");
   }).immediate();
   return id;
+}
+
+/** Money handed back for several advances, all or none; each advance keeps its own repayment. */
+export function recordAdvanceRepayments(businessId: string, userId: string, input: AdvanceRepaymentsInput): string[] {
+  assertMutationPermission(businessId, userId, "payroll", "post");
+  const { lines, ...repayment } = advanceRepaymentsInputSchema.parse(input);
+  const { sqlite } = getBusinessDb(businessId, userId);
+  return sqlite.transaction(() => {
+    assertMayPostAlone(businessId, userId, "receipt", addMinor(lines.map((line) => line.amountMinor)), sqlite);
+    return lines.map(({ advanceId, amountMinor }) => recordAdvanceRepayment(businessId, userId, advanceId, { ...repayment, amountMinor }));
+  }).immediate();
+}
+
+/** Every advance still owed, oldest first: what an employee can hand money back for. */
+export function listOpenAdvances(businessId: string, userId: string): OpenAdvance[] {
+  assertMutationPermission(businessId, userId, "payroll", "view");
+  return openAdvances(getBusinessDb(businessId, userId).sqlite, { period: "9999-12", until: "9999-12-31" });
 }
 
 /** The advance a repayment belongs to: a repayment has no page of its own. */

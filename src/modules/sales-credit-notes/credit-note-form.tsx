@@ -84,6 +84,7 @@ export function CreditNoteForm({
   taxCodes,
   projects,
   currency,
+  approvalLimit,
   initial,
   termsOptions = [],
   formExtras,
@@ -101,6 +102,7 @@ export function CreditNoteForm({
   taxCodes: TaxOption[];
   projects: ProjectOption[];
   currency: string;
+  approvalLimit: number | null;
   initial: CreditNoteInput;
 }) {
   return (
@@ -116,6 +118,7 @@ export function CreditNoteForm({
       taxCodes={taxCodes}
       projects={projects}
       currency={currency}
+      approvalLimit={approvalLimit}
       initial={initial}
       termsOptions={termsOptions}
       formExtras={formExtras}

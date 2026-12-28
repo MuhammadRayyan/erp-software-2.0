@@ -695,6 +695,7 @@ export function recodeSelectedLines(
           projectId: l.project_id,
           netAmountMinor: l.net_amount_minor,
           taxAmountMinor: l.tax_amount_minor,
+          kept: true,
         })),
       );
 
@@ -718,6 +719,7 @@ export function recodeSelectedLines(
           projectId: l.project_id,
           netAmountMinor: l.net_amount_minor,
           taxAmountMinor: l.tax_amount_minor,
+          kept: true,
         })),
       );
 
@@ -850,6 +852,7 @@ export function recodeSelectedLines(
           netAmountMinor: l.net_amount_minor,
           taxAmountMinor: l.tax_amount_minor,
           grossAmountMinor: l.gross_amount_minor,
+          kept: true,
         })),
       );
 
@@ -871,6 +874,7 @@ export function recodeSelectedLines(
           projectId: l.project_id,
           netAmountMinor: l.net_amount_minor,
           taxAmountMinor: l.tax_amount_minor,
+          kept: true,
         })),
       );
 

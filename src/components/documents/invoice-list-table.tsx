@@ -1,13 +1,14 @@
 "use client";
 
 import { useMemo, useState, useTransition, type ComponentType, type ReactNode } from "react";
+import { CancelOrCorrectDialog } from "@/components/documents/cancel-or-correct-dialog";
 import { RecordPaymentSheet } from "@/components/documents/record-payment-sheet";
 import Link from "@/components/ui/link";
 import { useRouter } from "next/navigation";
 import { debounce, useQueryStates } from "nuqs";
 import { toast } from "@/lib/toast";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
-import { useActionPermission, useApprovalPolicy } from "@/components/permissions-provider";
+import { useActionPermission, useCanRecordPayment, useMayEditDocument, useStatusOptions, useSubmitsForApproval } from "@/components/permissions-provider";
 import { MoreHorizontal, FileEdit, Download, CircleDollarSign, CheckCircle2, FileArchive, Ban } from "lucide-react";
 import { useTable, type RowSelectionState } from "@tanstack/react-table";
 import { serverListTableFeatures } from "@/components/ui/table-features";
@@ -35,6 +36,13 @@ import { BatchActionBar } from "@/components/batch-action-bar";
 import { BatchConfirmModal } from "@/components/documents/batch-confirm-modal";
 import { exportCsv, type CsvColumn } from "@/lib/export-csv";
 import { useBatchRunner } from "@/components/batch/use-batch-runner";
+
+const DOCUMENT_STATUSES = [
+  { value: "document:draft", label: "Draft" },
+  { value: "document:pending_approval", label: "Pending approval" },
+  { value: "document:posted", label: "Posted" },
+  { value: "document:void", label: "Void" },
+];
 
 /** One list row of a sales invoice or a purchase bill, whatever its module calls the fields. */
 export type InvoiceListRow = {
@@ -115,7 +123,7 @@ export type InvoiceListTableConfig = {
     payment: ColumnText;
     document: ColumnText;
   };
-  renderPaymentStatus: (status: string | null) => ReactNode;
+  renderPaymentStatus: (status: string) => ReactNode;
   renderDocumentStatus: (status: string) => ReactNode;
   /** Text of the status filter chip for a "document:…" / "payment:…" token. */
   statusFilterLabel: (token: string) => string;
@@ -171,12 +179,14 @@ export function InvoiceListTable({
   renderBatchDialogs?: (context: InvoiceListBatchContext) => ReactNode;
 }) {
   const router = useRouter();
-  const { requiresApproval } = useApprovalPolicy();
   const canPost = useActionPermission("post");
-  const canEditPerm = useActionPermission("edit");
+  const mayEdit = useMayEditDocument();
   const canExportPerm = useActionPermission("export");
   const canCreatePerm = useActionPermission("create");
-  const mustSubmitForApproval = requiresApproval || !canPost;
+  const canDeletePerm = useActionPermission("delete");
+  const mustSubmitForApproval = useSubmitsForApproval(canPost);
+  const canRecordPayment = useCanRecordPayment();
+  const documentStatuses = useStatusOptions(DOCUMENT_STATUSES);
   const { density } = useTableDensity();
 
   const [isPending, startTransition] = useTransition();
@@ -204,6 +214,7 @@ export function InvoiceListTable({
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const clearSelection = () => setRowSelection({});
   const [paymentTarget, setPaymentTarget] = useState<{ businessId: string; documentId: string } | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<{ id: string; number: string } | null>(null);
   const [confirmModal, setConfirmModal] = useState<{
     type: "void" | "post" | "delete";
     open: boolean;
@@ -326,7 +337,8 @@ export function InvoiceListTable({
         id: payment.id,
         accessorFn: (row: InvoiceListRow) => row.paymentStatus,
         header: payment.header,
-        cell: ({ row }: any) => config.renderPaymentStatus(row.original.paymentStatus),
+        // Nothing is due on a draft or void one: its own status says why.
+        cell: ({ row }: any) => row.original.paymentStatus ? config.renderPaymentStatus(row.original.paymentStatus) : config.renderDocumentStatus(row.original.documentStatus),
       },
       {
         id: document.id,
@@ -350,13 +362,14 @@ export function InvoiceListTable({
         const canEdit =
           inv.documentStatus !== "void" &&
           inv.documentStatus !== "pending_approval" &&
-          (inv.documentStatus === "draft" || inv.balanceMinor === inv.totalMinor) &&
-          !isEditLocked?.(inv);
+          !isEditLocked?.(inv) &&
+          mayEdit(inv.documentStatus);
         const isPosted = inv.documentStatus === "posted";
-        const canPay = isPosted && inv.balanceMinor > 0;
+        const canPay = isPosted && inv.balanceMinor > 0 && canRecordPayment;
         const links = isPosted ? (config.rowLinks ?? []) : [];
-        const hasUpper = (canEdit && canEditPerm) || canExportPerm;
-        const hasLower = (canPay || links.length > 0) && canCreatePerm;
+        const hasUpper = canEdit || canExportPerm;
+        const canCancel = isPosted && (canDeletePerm || canPost);
+        const hasLower = ((canPay || links.length > 0) && canCreatePerm) || canCancel;
         if (!hasUpper && !hasLower) return null;
         return (
           <div className="flex items-center justify-end gap-1">
@@ -392,6 +405,11 @@ export function InvoiceListTable({
                     </Link>
                   </DropdownMenuItem>
                 ))}
+                {canCancel && (
+                  <DropdownMenuItem onSelect={() => setCancelTarget({ id: inv.id, number: inv.number })}>
+                    <Ban className="size-4 text-muted-foreground" /> Cancel or correct
+                  </DropdownMenuItem>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
@@ -400,7 +418,7 @@ export function InvoiceListTable({
     });
 
     return cols;
-  }, [businessId, canCreatePerm, canEditPerm, canExportPerm, config, extraColumns, isEditLocked, listHref]);
+  }, [businessId, canCreatePerm, canDeletePerm, canExportPerm, canPost, canRecordPayment, config, extraColumns, isEditLocked, listHref, mayEdit]);
 
   const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: config.storageKey, businessId, serverSnapshot, columns });
 
@@ -575,12 +593,7 @@ export function InvoiceListTable({
           ariaLabel="Filter invoices"
           options={[
             { value: "", label: "All statuses" },
-            { label: "Document", options: [
-              { value: "document:draft", label: "Draft" },
-              { value: "document:pending_approval", label: "Pending approval" },
-              { value: "document:posted", label: "Posted" },
-              { value: "document:void", label: "Void" },
-            ]},
+            { label: "Document", options: documentStatuses },
             { label: "Payment", options: [
               { value: "payment:open", label: "Open (all unsettled)" },
               { value: "payment:unpaid", label: "Unpaid" },
@@ -731,6 +744,8 @@ export function InvoiceListTable({
           isPending={isPending || batchRunner.pending}
         />
       )}
+
+      {cancelTarget && <CancelOrCorrectDialog businessId={businessId} side={isCustomer ? "sales" : "purchases"} invoiceId={cancelTarget.id} invoiceNumber={cancelTarget.number} onClose={() => setCancelTarget(null)} />}
 
       {paymentTarget ? (
         <RecordPaymentSheet

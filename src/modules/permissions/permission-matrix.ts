@@ -9,7 +9,7 @@ import {
  * Pure rules behind the permissions table (rows = modules, columns = rights).
  * Shared by the editor and its tests; no React, no server imports.
  *
- * - "Approve" is one column for post and approve: the server treats them as the
+ * - "Post" is one column for post and approve: the server treats them as the
  *   same right (`hasPermission` / `hasActionPermission`), so ticking it sets
  *   whichever of the two the module defines and unticking clears both.
  * - Any right needs View: ticking one ticks View, unticking View clears the row.

@@ -15,7 +15,8 @@ const { getBusinessDb } = await import("../../src/core/db/business");
 const { createCustomer } = await import("../../src/modules/customers/customer-service");
 const orders = await import("../../src/modules/sales-orders/sales-order-service");
 const invoices = await import("../../src/modules/sales-invoices/invoice-service");
-const reissue = await import("../../src/modules/sales-invoices/reissue-service");
+const reissue = await import("../support/reissue");
+const { getCorrectionLinks } = await import("../../src/modules/documents/engine/cancel-or-correct");
 const creditNotes = await import("../../src/modules/sales-credit-notes/credit-note-service");
 const { createCustomFieldDefinition, getCustomFieldValuesForEntities } = await import("../../src/modules/custom-fields/custom-field-service");
 const { copyHeaderCustomFields } = await import("../../src/modules/documents/document-extras");
@@ -92,18 +93,18 @@ test("Re-issue voids the invoice with its reason and links a draft copy that kee
   assert.equal(headerValues(newInvoiceId)[headerField], "PO-9");
   assert.deepEqual(lineValues(newInvoiceId), ["SN-1"]);
 
-  const links = reissue.getInvoiceReissueLinks(businessId, userId, original);
+  const links = getCorrectionLinks(businessId, userId, "sales", original);
   assert.equal(links.replacedBy?.id, newInvoiceId);
-  assert.equal(reissue.getInvoiceReissueLinks(businessId, userId, newInvoiceId).replaces?.id, original);
+  assert.equal(getCorrectionLinks(businessId, userId, "sales", newInvoiceId).replaces?.id, original);
 
   // The voided original can't be re-issued again.
   assert.equal(reissue.getReissuePlan(businessId, userId, original).method, "blocked");
-  assert.throws(() => reissue.reissueInvoice(businessId, userId, original, "again"), /Only a posted invoice/);
+  assert.throws(() => reissue.reissueInvoice(businessId, userId, original, "again"), /Only a posted sales invoice/);
 });
 
 test("Re-issue needs a reason", () => {
   const original = invoices.createInvoice(businessId, userId, invoiceInput(), "post");
-  assert.throws(() => reissue.reissueInvoice(businessId, userId, original, "  "), /why the invoice is re-issued/);
+  assert.throws(() => reissue.reissueInvoice(businessId, userId, original, "  "), /Enter a reason/);
   assert.equal(invoices.getInvoice(businessId, userId, original)!.invoice.documentStatus, "posted", "nothing changed");
 });
 
@@ -126,11 +127,14 @@ test("Re-issue cancels with a credit note when the invoice is in a locked period
   }
 });
 
-test("Re-issue is refused for an invoice with receipts or credits against it", () => {
+test("An invoice its credit note cancelled already gets a copy, once", () => {
   const original = invoices.createInvoice(businessId, userId, invoiceInput(), "post");
   creditNotes.cancelInvoiceWithCreditNote(businessId, userId, original);
-  assert.equal(reissue.getReissuePlan(businessId, userId, original).method, "blocked");
-  assert.throws(() => reissue.reissueInvoice(businessId, userId, original, "x"), /receipts or credit notes/);
+  assert.equal(reissue.getReissuePlan(businessId, userId, original).method, "copy_only");
+  const { newInvoiceId, creditNoteId } = reissue.reissueInvoice(businessId, userId, original, "x");
+  assert.equal(creditNoteId, null, "no second credit note");
+  const { invoiceNumber } = invoices.getInvoice(businessId, userId, newInvoiceId)!.invoice;
+  assert.throws(() => reissue.reissueInvoice(businessId, userId, original, "x"), new RegExp(`already has a corrected copy, ${invoiceNumber}\\.`));
 });
 
 test("Posting a draft credit note from its page keeps its line custom fields", () => {

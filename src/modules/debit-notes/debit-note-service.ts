@@ -1,6 +1,6 @@
 import { formattedDescription, storedFormattedDescription } from "@/modules/documents/line-description";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
-import { getPurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
+import { assertBillStillHoldsNumber, getPurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { syncPurchaseOrderOfBill } from "@/modules/purchase-orders/order-billing";
 import { assignLineUnits } from "@/modules/units-of-measure/line-units";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
@@ -14,9 +14,14 @@ import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/mod
 import { DebitNoteInput } from "./debit-note-input";
 import { allocateDocumentNumber, assignFiscalNumberAtPosting } from "@/modules/accounting/services/numbering-service";
 import { postingFingerprint, supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
-import { calculateLines, calculationVersionForNote, totalsForLines, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections, type StoredLine } from "@/modules/accounting/services/document-line-calculator";
+import { calculateLines, postedLinesOf, calculationVersionForNote, totalsForLines, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections, type StoredLine } from "@/modules/accounting/services/document-line-calculator";
 import { resolveRateSnapshot, storedRateSnapshot } from "@/modules/currency/validation";
 import { convertDocumentLinesToBase, convertToBase, proportionalCarryingRelease } from "@/modules/currency/conversion";
+import { assertMayPostAlone } from "@/modules/approvals/approval-policy";
+import { assertNoteNotNeeded, debitNoteStockBlock, noteBaseTotal, PURCHASE_NOTES } from "@/modules/documents/engine/invoice-notes";
+import { supplierPaymentConfig } from "@/modules/supplier-payments/supplier-payment-service";
+import { assertNotAfterVoidedRefund } from "@/modules/settlement/credit-sources";
+import { coverWithSourceNotes, undoSourceNoteFx } from "@/modules/settlement/note-credit";
 import { noteCreditInUse } from "@/modules/settlement/party-credit-service";
 import {
   replaceTaxEntries,
@@ -189,8 +194,9 @@ export function listDebitNotes(
   });
 }
 
-export function saveDebitNote(businessId: string, userId: string, data: DebitNoteInput, intent: DebitNoteIntent, noteId?: string) {
-  assertSavePermission(businessId, userId, "purchases", noteId, intent);
+export function saveDebitNote(businessId: string, userId: string, data: DebitNoteInput, intent: DebitNoteIntent, noteId?: string, options?: { /** A draft posted as it was saved: nothing in `data` is new. */ asSaved?: boolean }) {
+  if (options?.asSaved && noteId) assertMutationPermission(businessId, userId, "purchases", "post");
+  else assertSavePermission(businessId, userId, "purchases", noteId, intent);
   const context = getBusinessDb(businessId, userId);
   const existingNote = noteId ? context.db.select().from(debitNotes).where(eq(debitNotes.id, noteId)).get() : undefined;
   if (existingNote?.documentStatus === "posted") {
@@ -230,6 +236,9 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
     accountFieldOnLine: "expenseAccountId",
     amountsIncludeTax: data.amountsIncludeTax ?? false, documentDiscount: documentDiscountOf(data),
     calculationVersion,
+    // What the bill has can be taken back, in full or in part, and a posted note keeps what it has.
+    postedLines: postedLinesOf(context.sqlite, "debit_note_lines", existingNote?.documentStatus === "posted" ? noteId : null),
+    takesBack: postedLinesOf(context.sqlite, "purchase_invoice_lines", data.purchaseInvoiceId),
   });
   const totals = totalsForLines(lines);
   const amounts = totals;
@@ -310,6 +319,7 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
   const baseReleasedMinor = appliedBaseMinor + excessBaseMinor;
 
   context.sqlite.transaction(() => {
+    if (intent === "post" && existingNote?.documentStatus !== "posted") assertMayPostAlone(businessId, userId, PURCHASE_NOTES.approval, base.baseTotalMinor, context.sqlite);
     let oldLineIds: string[] = [];
     let number: string;
     let shouldPost = intent === "post";
@@ -332,20 +342,25 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
         throw new Error("This debit note's credit has been applied to another purchase invoice or refunded. Void the refund or remove that application before editing it.");
       }
       
+      if (current.documentStatus === "posted") assertNotAfterVoidedRefund(context.sqlite, "supplier", "note", noteId, data.date);
       number = current.debitNoteNumber;
       shouldPost = current.documentStatus === "posted" || intent === "post";
       replace = current.documentStatus === "posted";
       previousTaxDate = current.taxDate;
       if (replace) {
         // An edit that changes nothing in the ledger keeps the existing posting.
-        const previousLines = context.sqlite.prepare("SELECT expense_account_id, tax_code_id, project_id, net_amount_minor, tax_amount_minor FROM debit_note_lines WHERE debit_note_id = ?").all(noteId) as { expense_account_id: string; tax_code_id: string; project_id: string | null; net_amount_minor: number; tax_amount_minor: number }[];
-        postingChanged = postingFingerprint({
-          partyId: current.supplierId, date: current.debitNoteDate, taxDate: current.taxDate,
-          lines: previousLines.map((line) => ({ accountId: line.expense_account_id, taxCodeId: line.tax_code_id, projectId: line.project_id, netAmountMinor: line.net_amount_minor, taxAmountMinor: line.tax_amount_minor })),
-        }) !== postingFingerprint({
+        const previousLines = context.sqlite.prepare("SELECT expense_account_id AS accountId, tax_code_id AS taxCodeId, project_id AS projectId, net_amount_minor AS netAmountMinor, tax_amount_minor AS taxAmountMinor, gross_amount_minor AS grossAmountMinor FROM debit_note_lines WHERE debit_note_id = ?").all(noteId) as { accountId: string; taxCodeId: string; projectId: string | null; netAmountMinor: number; taxAmountMinor: number; grossAmountMinor: number }[];
+        const dates = { date: current.debitNoteDate, taxDate: current.taxDate };
+        const before = { partyId: current.supplierId, ...dates, lines: previousLines.map((line) => ({ ...line, projectId: effectiveProjectId(line.projectId, current.projectId) })) };
+        const after = {
           partyId: data.supplierId, date: data.date, taxDate,
           lines: lines.map((line: any) => ({ accountId: line.expenseAccountId, taxCodeId: line.taxCodeId, projectId: effectiveProjectId(line.projectId || null, data.projectId || null), netAmountMinor: line.netAmountMinor, taxAmountMinor: line.taxAmountMinor })),
-        });
+        };
+        // Whoever needs approval to post it can change its wording and dates, not its supplier, amounts or lines.
+        if (postingFingerprint(before) !== postingFingerprint({ ...after, ...dates })) {
+          assertMayPostAlone(businessId, userId, PURCHASE_NOTES.approval, Math.max(base.baseTotalMinor, noteBaseTotal(context.sqlite, current, previousLines)), context.sqlite, "debit note");
+        }
+        postingChanged = postingFingerprint(before) !== postingFingerprint(after);
         // What AP releases depends on the bill's state too (e.g. it was paid since).
         if (!postingChanged && current.baseTotalMinor !== baseReleasedMinor) postingChanged = true;
       }
@@ -408,6 +423,7 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
         partyName: supplier.name, taxDate, direction: "purchases",
         supplyEmirate: null, sign: -1, rate,
       }, postingLines);
+      if (replace) undoSourceNoteFx(context.sqlite, "supplier", id, number, "edit");
       context.sqlite.prepare("DELETE FROM debit_note_allocations WHERE debit_note_id = ? AND purchase_invoice_id = ?").run(id, data.purchaseInvoiceId || "");
       if (data.purchaseInvoiceId && appliedMinor > 0) {
         context.sqlite.prepare(`
@@ -418,8 +434,12 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
         `).run(randomUUID(), id, data.purchaseInvoiceId, appliedMinor, appliedBaseMinor, appliedBaseMinor);
       }
       context.sqlite.prepare("UPDATE debit_notes SET document_status = 'posted', posted_at = COALESCE(posted_at, ?) WHERE id = ?").run(now, id);
+      if (replace) assertNoteNotNeeded(context.sqlite, PURCHASE_NOTES, data.purchaseInvoiceId);
+      // Made smaller, it leaves the bill open for what another of its notes has left.
+      if (replace && data.purchaseInvoiceId) coverWithSourceNotes(businessId, userId, context.sqlite, supplierPaymentConfig, [data.purchaseInvoiceId]);
       // A bill debited in full no longer counts towards its purchase order.
       syncPurchaseOrderOfBill(context.sqlite, data.purchaseInvoiceId);
+      if (replace) assertBillStillHoldsNumber(context.sqlite, data.purchaseInvoiceId);
     }
 
     recordActivity(businessId, {
@@ -487,7 +507,7 @@ export function postDraftDebitNote(businessId: string, userId: string, noteId: s
   if (!record) throw new Error("Debit note not found.");
   if (record.note.documentStatus !== "draft") throw new Error("Only a draft debit note can be posted.");
   const input = debitNoteInputOf(getBusinessDb(businessId, userId).sqlite, record, { date: record.note.debitNoteDate, taxDate: record.note.taxDate ?? record.note.debitNoteDate });
-  return saveDebitNote(businessId, userId, input, "post", noteId);
+  return saveDebitNote(businessId, userId, input, "post", noteId, { asSaved: true });
 }
 
 export function deleteDebitNote(businessId: string, userId: string, noteId: string) {
@@ -531,9 +551,13 @@ export function voidDebitNote(businessId: string, userId: string, noteId: string
     assertDateNotLocked(context.sqlite, getBusinessTodayIso(), "Debit note void");
     assertVatSourceUnlocked(context.sqlite, "debit_note", noteId, note.taxDate); 
     reverseTransaction(context.sqlite, { originalSourceType: "debit_note", originalSourceId: noteId, reversalSourceType: "debit_note_void", reversalSourceId: noteId, date: getBusinessTodayIso(), description: `Void Debit Note ${note.debitNoteNumber}` }); 
+    undoSourceNoteFx(context.sqlite, "supplier", noteId, note.debitNoteNumber, "void");
     reverseTaxEntries(context.sqlite, { originalSourceType: "debit_note", sourceId: noteId, reversalSourceType: "debit_note_void", taxDate: getBusinessTodayIso() }); 
     context.sqlite.prepare("UPDATE debit_notes SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?").run(now, now, noteId);
+    assertNoteNotNeeded(context.sqlite, PURCHASE_NOTES, note.purchaseInvoiceId);
+    if (note.purchaseInvoiceId) coverWithSourceNotes(businessId, userId, context.sqlite, supplierPaymentConfig, [note.purchaseInvoiceId]);
     syncPurchaseOrderOfBill(context.sqlite, note.purchaseInvoiceId);
+    assertBillStillHoldsNumber(context.sqlite, note.purchaseInvoiceId);
 
     recordActivity(businessId, {
       userId,
@@ -545,6 +569,70 @@ export function voidDebitNote(businessId: string, userId: string, noteId: string
       details: { debitNoteNumber: note.debitNoteNumber, totalMinor: note.totalMinor, supplierId: note.supplierId },
       sqlite: context.sqlite,
     });
+  }).immediate();
+}
+
+/**
+ * Cancels a posted purchase invoice by issuing and posting a debit note for its
+ * full amount, for one that may not be voided any more (its VAT return is
+ * finalized, or its period closed). Refused for stock lines: a debit note
+ * doesn't take goods off the inventory account. Returns the debit note's id.
+ */
+export function cancelPurchaseInvoiceWithDebitNote(businessId: string, userId: string, invoiceId: string, options: { reason?: string } = {}) {
+  assertMutationPermission(businessId, userId, "purchases", "post");
+  const { sqlite } = getBusinessDb(businessId, userId);
+  return sqlite.transaction(() => {
+    const record = getPurchaseInvoice(businessId, userId, invoiceId);
+    if (!record) throw new Error("Purchase invoice not found.");
+    const { invoice, lines } = record;
+    if (invoice.documentStatus !== "posted") throw new Error("Only posted purchase invoices can be cancelled with a debit note.");
+    if (debitableBillAmount(sqlite, invoiceId) !== invoice.totalMinor) {
+      throw new Error("This purchase invoice already has debit notes. Debit the remaining amount with a new debit note instead.");
+    }
+    const stock = debitNoteStockBlock(sqlite, invoiceId);
+    if (stock) throw new Error(stock);
+    const rate = storedRateSnapshot(sqlite, invoice);
+    const today = getBusinessTodayIso();
+    const reason = options.reason?.trim() ? `: ${options.reason.trim()}` : "";
+    const noteId = saveDebitNote(businessId, userId, {
+      currencyCode: invoice.currencyCode,
+      supplierId: invoice.supplierId,
+      projectId: invoice.projectId ?? "",
+      purchaseInvoiceId: invoiceId,
+      amountsIncludeTax: Boolean(invoice.amountsIncludeTax),
+      ...documentDiscountInputOf(invoice),
+      // Never before the bill it takes back.
+      date: invoice.invoiceDate > today ? invoice.invoiceDate : today,
+      taxDate: invoice.taxDate > today ? invoice.taxDate : today,
+      reference: invoice.reference ?? "",
+      lines: lines.map((line) => ({
+        description: line.description,
+        ...formattedDescription(line),
+        quantity: quantityMicrosToInput(line.quantityMicros),
+        unitPrice: minorToInput(line.unitPriceMinor, rate.currencyMinorUnit),
+        discountType: line.discountType,
+        discountValue: line.discountValue || "0",
+        expenseAccountId: line.expenseAccountId,
+        taxCodeId: line.taxCodeId,
+        projectId: line.projectId ?? "",
+      })),
+    } as DebitNoteInput, "post");
+    const note = sqlite.prepare("SELECT debit_note_number AS number, total_minor AS total FROM debit_notes WHERE id = ?").get(noteId) as { number: string; total: number };
+    if (note.total !== invoice.totalMinor) throw new Error("A tax code on this purchase invoice has changed since it was posted, so a full debit note would not match it. Create a debit note and check its amounts.");
+    // Printed on the note: it has no reason of its own, as a credit note has.
+    sqlite.prepare("UPDATE debit_notes SET notes = ? WHERE id = ?").run(`Cancellation of invoice ${invoice.supplierInvoiceNumber || invoice.internalNumber}${reason}`, noteId);
+    // The bill's own history says it was cancelled (the debit note logs its issue on itself).
+    recordActivity(businessId, {
+      userId,
+      action: "updated",
+      entityType: "purchase_invoice",
+      entityId: invoiceId,
+      entityNumber: invoice.internalNumber,
+      summary: `Cancelled purchase invoice ${invoice.internalNumber} with debit note ${note.number}${reason}`,
+      details: { debitNoteId: noteId, debitNoteNumber: note.number },
+      sqlite,
+    });
+    return noteId;
   }).immediate();
 }
 

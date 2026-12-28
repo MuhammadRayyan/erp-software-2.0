@@ -30,9 +30,11 @@ type PostTransactionInput = {
   replace?: boolean;
   /** A number already given out (a journal entry made by hand); otherwise the next automatic one. */
   entryNumber?: string;
+  /** Accounts that may be inactive by now: those of an entry taken back, or of a posted document's own lines. */
+  keptAccountIds?: Iterable<string>;
 };
 
-function validateLines(sqlite: Database.Database, lines: JournalLineInput[]) {
+function validateLines(sqlite: Database.Database, lines: JournalLineInput[], keptAccountIds: Iterable<string> = []) {
   // Every amount is zero (a 100% discount, zero prices): say so, not how journals work.
   if (lines.every((line) => !(line.debitMinor ?? 0) && !(line.creditMinor ?? 0))) {
     throw new Error("There is nothing to post: the document's total is zero.");
@@ -40,12 +42,13 @@ function validateLines(sqlite: Database.Database, lines: JournalLineInput[]) {
   if (lines.length < 2) throw new Error("A journal entry needs at least two lines.");
   const accountIds = [...new Set(lines.map((line) => line.accountId))];
   const placeholders = accountIds.map(() => "?").join(", ");
-  const activeAccounts = sqlite
-    .prepare(`SELECT id FROM accounts WHERE is_active = 1 AND id IN (${placeholders})`)
-    .all(...accountIds) as { id: string }[];
-  if (activeAccounts.length !== accountIds.length) {
-    throw new Error("A journal account is missing or inactive. Review the accounting settings.");
-  }
+  const kept = new Set(keptAccountIds);
+  const accounts = sqlite
+    .prepare(`SELECT id, name, is_active FROM accounts WHERE id IN (${placeholders})`)
+    .all(...accountIds) as { id: string; name: string; is_active: number }[];
+  if (accounts.length !== accountIds.length) throw new Error("A journal account is missing. Review the accounting settings.");
+  const inactive = accounts.find((account) => !account.is_active && !kept.has(account.id));
+  if (inactive) throw new Error(`Account ${inactive.name} is inactive. Choose another, or activate it first.`);
   const projectIds = [...new Set(lines.flatMap((line) => line.projectId ? [line.projectId] : []))];
   if (projectIds.length > 0) {
     const projectPlaceholders = projectIds.map(() => "?").join(", ");
@@ -129,13 +132,15 @@ export function settlementBankCurrencyAmount(
 export function postTransaction(sqlite: Database.Database, input: PostTransactionInput) {
   const execute = () => {
     assertDateNotLocked(sqlite, input.date, "Transactions");
-    validateLines(sqlite, input.lines);
     const existing = sqlite
       .prepare(
         "SELECT id, entry_number FROM journal_entries WHERE source_type = ? AND source_id = ?",
       )
       .get(input.sourceType, input.sourceId) as { id: string; entry_number: string } | undefined;
     if (existing && !input.replace) throw new Error("This transaction has already been posted.");
+    // Posted again, it may stay on the accounts it had.
+    const ownAccountIds = existing ? (sqlite.prepare("SELECT account_id FROM journal_lines WHERE journal_entry_id = ?").pluck().all(existing.id) as string[]) : [];
+    validateLines(sqlite, input.lines, [...ownAccountIds, ...(input.keptAccountIds ?? [])]);
 
     const now = new Date().toISOString();
     const journalEntryId = existing?.id ?? randomUUID();
@@ -239,6 +244,8 @@ export function reverseTransaction(
     sourceId: input.reversalSourceId,
     date: reversalDate,
     description: input.description,
+    // An account made inactive since still has to be put back.
+    keptAccountIds: lines.map((line) => line.account_id),
     lines: lines.map((line) => ({
       accountId: line.account_id,
       description: `Reversal: ${line.description}`,

@@ -14,11 +14,13 @@ import { supersedeTaxEntries } from "@/modules/tax/tax-entry-service";
  */
 export type AmendableSourceType =
   | "sales_invoice" | "purchase_invoice" | "sales_credit_note" | "debit_note"
-  | "receipt" | "supplier_payment"
+  | "receipt" | "supplier_payment" | "customer_refund" | "supplier_refund"
   | "payslip" | "employee_advance" | "salary_payment"
   /** Exchange differences a receipt or payment booked beside its own entry; the id is the allocation's (or its removal's). */
   | "receipt_credit_allocation" | "supplier_payment_credit_allocation"
-  | "receipt_allocation_removal" | "supplier_payment_allocation_removal";
+  | "receipt_allocation_removal" | "supplier_payment_allocation_removal"
+  /** The same beside a credit or debit note, by allocation. */
+  | "sales_credit_note_allocation" | "debit_note_allocation";
 
 function revisionSourceId(documentId: string, revision: number) {
   return `${documentId}:${revision}`;
@@ -58,6 +60,9 @@ export const listAmendmentHistory = (sqlite: Database.Database, sourceType: Amen
     postedAt: row.posted_at,
   }));
 
+type PostingLine = { accountId: string; taxCodeId: string; projectId?: string | null; itemId?: string | null; netAmountMinor: number; taxAmountMinor: number };
+const postingLineKey = (line: PostingLine) => [line.accountId, line.taxCodeId, line.projectId ?? "", line.itemId ?? "", line.netAmountMinor, line.taxAmountMinor].join("|");
+
 /**
  * Stable description of everything that drives a document's journal and VAT
  * rows. Equal fingerprints mean an edit changed nothing in the ledger (e.g. only
@@ -68,12 +73,20 @@ export function postingFingerprint(input: {
   date: string;
   taxDate: string;
   supplyEmirate?: string | null;
-  lines: Array<{ accountId: string; taxCodeId: string; projectId?: string | null; itemId?: string | null; netAmountMinor: number; taxAmountMinor: number }>;
+  lines: readonly PostingLine[];
 }) {
-  const lines = input.lines
-    .map((line) => [line.accountId, line.taxCodeId, line.projectId ?? "", line.itemId ?? "", line.netAmountMinor, line.taxAmountMinor].join("|"))
-    .sort();
+  const lines = input.lines.map(postingLineKey).sort();
   return JSON.stringify([input.partyId, input.date, input.taxDate, input.supplyEmirate ?? "", lines]);
+}
+
+/**
+ * An edit in a closed period leaves the document's VAT rows as they are, and
+ * those name its lines: each of `lines` takes over the id of the one it was.
+ * `before` and `after`: what the (equal) fingerprints were made from.
+ */
+export function keepLineIds(lines: { id: string }[], before: readonly (PostingLine & { id: string })[], after: readonly PostingLine[]) {
+  const left = Map.groupBy(before, postingLineKey);
+  lines.forEach((line, index) => { line.id = left.get(postingLineKey(after[index]))?.shift()?.id ?? line.id; });
 }
 
 /**
@@ -89,6 +102,8 @@ export function supersedePosting(
     documentLabel: string;
     documentNumber: string;
     taxDate: string;
+    /** Where the reversal goes when it can't be on the original's own date, which is in a closed period. */
+    reversalDate?: string;
   },
 ) {
   if (!sqlite.inTransaction) throw new Error("Amending a posting must run inside a database transaction.");
@@ -112,7 +127,7 @@ export function supersedePosting(
     originalSourceId: revisionId,
     reversalSourceType: amendmentType,
     reversalSourceId: revisionId,
-    date: original.date,
+    date: input.reversalDate ?? original.date,
     description: `Amendment ${revision}: reverse ${input.documentLabel} ${input.documentNumber} (${original.entry_number})`,
   });
 

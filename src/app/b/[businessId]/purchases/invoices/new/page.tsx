@@ -13,7 +13,7 @@ import { getPurchaseOrder, listPurchaseOrders, purchaseOrderBillInput } from "@/
 import { purchaseProformaBillInput } from "@/modules/purchase-proformas/proforma-service";
 import { OrderInvoicingError } from "@/modules/documents/engine/order-invoicing-math";
 import type { OrderInvoiceChoice } from "@/modules/documents/engine/order-invoicing";
-import { exchangeRateToInput, withLineAccount } from "@/modules/documents/engine/document-input-helpers";
+import { newRateInput, withLineAccount } from "@/modules/documents/engine/document-input-helpers";
 import { listActiveSuppliers } from "@/modules/suppliers/supplier-service";
 import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-service";
 import { invoiceLinesFromOrder } from "@/modules/documents/engine/document-prefill";
@@ -196,7 +196,7 @@ export default async function NewPurchaseInvoicePage({
       />
       <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
       <PageHeader title="New purchase invoice" />
-      {proformaError && <p className="mb-4 text-sm text-warning">{proformaError}</p>}
+      {(proformaError || fromProforma?.notice) && <p className="mb-4 text-sm text-warning">{proformaError || fromProforma?.notice}</p>}
       {(receiptError || fromReceipt?.notice) && <p className="mb-4 text-sm text-warning">{receiptError || fromReceipt?.notice}</p>}
       {orderPartError && <p className="mb-4 text-sm text-warning">{sourceOrder?.order.orderNumber}: {orderFullyBilled ? "fully invoiced, so this invoice is above the order." : orderPartError}</p>}
       {scan && !scanUsable && (
@@ -241,16 +241,8 @@ export default async function NewPurchaseInvoicePage({
           sourceReference: rate.source_reference,
         }))}
         initial={{
-          currencyCode: documentCurrency,
-          exchangeRateToBase:
-            sourceOrder?.order.exchangeRateToBase ??
-            (documentCurrency === access.business.currency ? "1" : ""),
-          exchangeRateDate:
-            sourceOrder?.order.exchangeRateDate ??
-            (documentCurrency === access.business.currency ? today : ""),
-          exchangeRateSource:
-            ((sourceOrder?.order.exchangeRateSource) as any) ??
-            (documentCurrency === access.business.currency ? "Base" : ""),
+          // Never the order's rate: a VAT invoice needs the rate of its own date.
+          ...newRateInput(documentCurrency, access.business.currency),
           supplierId,
           projectId,
           supplierInvoiceNumber: "",
@@ -270,10 +262,10 @@ export default async function NewPurchaseInvoicePage({
             ? {
                 supplierId: fromProforma.record.proforma.supplierId,
                 projectId: fromProforma.record.proforma.projectId ?? "",
-                ...exchangeRateToInput(fromProforma.record.proforma, "Base"),
+                ...newRateInput(fromProforma.record.proforma.currencyCode, access.business.currency),
                 reference: "",
                 purchaseOrderId: fromProforma.orderId ?? "",
-                amountsIncludeTax: Boolean(fromProforma.record.proforma.amountsIncludeTax),
+                amountsIncludeTax: fromProforma.amountsIncludeTax,
                 documentDiscountType: fromProforma.part.documentDiscountType,
                 documentDiscountValue: fromProforma.part.documentDiscountValue,
                 ...documentSectionsInputOf(fromProforma.record.proforma),

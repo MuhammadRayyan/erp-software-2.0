@@ -15,6 +15,8 @@ import { postBankTransaction } from "./bank-transaction-posting";
 import { replaceTaxEntries, reverseTaxEntries } from "@/modules/tax/tax-entry-service";
 import { assertVatDateUnlocked, assertVatSourceUnlocked } from "@/modules/tax/tax-lock-service";
 import { recordMatchItems, releaseStatementMatchesForSource } from "./matching-service";
+import { reachesApprovalLimit } from "@/modules/approvals/approval-constants";
+import { approvalLimit, assertMayPostAlone } from "@/modules/approvals/approval-policy";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { afterOldEntryVoided, assertNotPayrollAccount } from "@/modules/payroll/services/payroll-control-accounts";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
@@ -112,14 +114,32 @@ function insertLines(sqlite: Sqlite, transactionId: string, lines: StoredLine[])
     line.grossAmountMinor, line.position);
 }
 
+/**
+ * Other money follows the approval rules too: money out that of payments, money
+ * in that of receipts (as refunds do). It has no approval queue: whoever needs
+ * approval saves a draft, and someone who doesn't posts it.
+ */
+const approvalRuleOf = { money_in: "receipt", money_out: "supplier_payment" } as const;
+
+/** The `approvalLimit` of each kind, for the form. */
+export function bankTransactionApprovalLimits(businessId: string, userId: string) {
+  return { money_in: approvalLimit(businessId, userId, approvalRuleOf.money_in), money_out: approvalLimit(businessId, userId, approvalRuleOf.money_out) };
+}
+
+/** Whether someone else has to post this draft, as `saveBankTransaction` decides it. */
+export const draftBankTransactionNeedsApprover = (businessId: string, userId: string, transaction: Record<string, unknown>) =>
+  !transaction.statement_line_id && reachesApprovalLimit(bankTransactionApprovalLimits(businessId, userId)[transaction.type as "money_in" | "money_out"], Number(transaction.base_total_minor));
+
 export function saveBankTransaction(
   businessId: string,
   userId: string,
   input: BankTransactionInput,
   intent: BankTransactionIntent,
   transactionId?: string,
+  options?: { /** A draft posted as it was saved: nothing in `input` is new. */ asSaved?: boolean },
 ) {
-  assertSavePermission(businessId, userId, "banking", transactionId, intent);
+  if (options?.asSaved && transactionId) assertMutationPermission(businessId, userId, "banking", "post");
+  else assertSavePermission(businessId, userId, "banking", transactionId, intent);
   const data = bankTransactionInputSchema.parse(input);
   const context = getBusinessDb(businessId, userId);
   const id = transactionId ?? randomUUID();
@@ -159,15 +179,17 @@ export function saveBankTransaction(
     if (intent === "post") assertVatDateUnlocked(context.sqlite, taxDate, lines.map((line) => line.taxCodeId));
     if (data.statementLineId) validateStatementLine(context.sqlite, data.statementLineId,
       data.bankAccountId, data.type, totalMinor, transactionId);
+    // On a statement line the money has moved already, so recording it needs nobody's approval.
+    if (intent === "post" && !data.statementLineId) assertMayPostAlone(businessId, userId, approvalRuleOf[data.type], baseTotalMinor, context.sqlite);
     const transactionNumber = current?.transaction_number ?? allocateNumber(context.sqlite, "bankTransaction");
     if (current) {
       context.sqlite.prepare("DELETE FROM bank_transaction_lines WHERE bank_transaction_id = ?").run(id);
       context.sqlite.prepare(`
-        UPDATE bank_transactions SET bank_account_id = ?, date = ?, tax_date = ?, supply_emirate = ?, type = ?, reference = ?,
+        UPDATE bank_transactions SET bank_account_id = ?, date = ?, tax_date = ?, supply_emirate = ?, type = ?, contact_name = ?, reference = ?,
           description = ?, total_minor = ?, exchange_rate_to_base = ?, exchange_rate_date = ?, exchange_rate_source = ?,
           base_total_minor = ?, statement_line_id = ?, document_status = ?,
           updated_at = ?, posted_at = ? WHERE id = ?
-      `).run(data.bankAccountId, data.date, taxDate, data.supplyEmirate || null, data.type, data.reference || null, data.description,
+      `).run(data.bankAccountId, data.date, taxDate, data.supplyEmirate || null, data.type, data.contactName || null, data.reference || null, data.description,
         totalMinor, rate.exchangeRateToBase, rate.exchangeRateDate, rate.exchangeRateSource, baseTotalMinor,
         data.statementLineId || null, intent === "post" ? "posted" : "draft",
         now, intent === "post" ? now : null, id);
@@ -175,13 +197,13 @@ export function saveBankTransaction(
       assertDocumentCapacity(businessId, context.sqlite, "bank_transactions");
       context.sqlite.prepare(`
         INSERT INTO bank_transactions (
-          id, transaction_number, bank_account_id, date, tax_date, supply_emirate, type, reference, description,
+          id, transaction_number, bank_account_id, date, tax_date, supply_emirate, type, contact_name, reference, description,
           total_minor, exchange_rate_to_base, exchange_rate_date, exchange_rate_source, base_total_minor,
           statement_line_id, document_status, created_by, created_at,
           updated_at, posted_at, voided_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
       `).run(id, transactionNumber, data.bankAccountId, data.date, taxDate, data.supplyEmirate || null, data.type,
-        data.reference || null, data.description, totalMinor,
+        data.contactName || null, data.reference || null, data.description, totalMinor,
         rate.exchangeRateToBase, rate.exchangeRateDate, rate.exchangeRateSource, baseTotalMinor,
         data.statementLineId || null,
         intent === "post" ? "posted" : "draft", userId, now, now,
@@ -194,7 +216,7 @@ export function saveBankTransaction(
         date: data.date, type: data.type, totalMinor, description: data.description,
       }, lines);
       replaceTaxEntries(context.sqlite, {
-        sourceType: "bank_transaction", sourceId: id, sourceNumber: transactionNumber,
+        sourceType: "bank_transaction", sourceId: id, sourceNumber: transactionNumber, partyName: data.contactName || null,
         taxDate, direction: data.type === "money_in" ? "sales" : "purchases",
         supplyEmirate: data.supplyEmirate || null,
         ...(bankCurrency.isBase ? {} : { rate }),
@@ -217,7 +239,7 @@ export function saveBankTransaction(
       entityId: id,
       entityNumber: transactionNumber,
       summary: `${intent === "post" ? "Posted" : transactionId ? "Updated draft" : "Created draft"} bank transaction ${transactionNumber}: ${data.type === "money_in" ? "money in" : "money out"} ${bankCurrency.code} ${minorToDecimalString(totalMinor, bankCurrency.code, bankCurrency.minorUnit)}`,
-      details: { type: data.type, totalMinor, currency: bankCurrency.code, bankAccountId: data.bankAccountId, date: data.date },
+      details: { type: data.type, totalMinor, currency: bankCurrency.code, bankAccountId: data.bankAccountId, date: data.date, ...(data.contactName ? { name: data.contactName } : {}) },
       sqlite: context.sqlite,
     });
   }).immediate();
@@ -260,6 +282,7 @@ export function bankTransactionToInput(record: NonNullable<ReturnType<typeof get
     taxDate: String(transaction.tax_date),
     supplyEmirate: String(transaction.supply_emirate ?? "") as BankTransactionInput["supplyEmirate"],
     type: transaction.type as "money_in" | "money_out",
+    contactName: String(transaction.contact_name ?? ""),
     reference: String(transaction.reference ?? ""),
     description: String(transaction.description),
     statementLineId: String(transaction.statement_line_id ?? ""),
@@ -269,6 +292,15 @@ export function bankTransactionToInput(record: NonNullable<ReturnType<typeof get
       amount: minorToDecimalString(Number(line.gross_amount_minor), String(transaction.currency_code ?? "AED")),
     })),
   };
+}
+
+/** Posts a draft as it was saved (from its page). */
+export function postDraftBankTransaction(businessId: string, userId: string, transactionId: string) {
+  assertMutationPermission(businessId, userId, "banking", "post");
+  const record = getBankTransaction(businessId, userId, transactionId);
+  if (!record) throw new Error("Bank transaction not found.");
+  if (record.transaction.document_status !== "draft") throw new Error("Only a draft bank transaction can be posted.");
+  return saveBankTransaction(businessId, userId, bankTransactionToInput(record), "post", transactionId, { asSaved: true });
 }
 
 export function voidBankTransaction(businessId: string, userId: string, transactionId: string) {

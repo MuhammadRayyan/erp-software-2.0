@@ -13,15 +13,11 @@ import { FormError } from "@/components/form-error";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { StatusBadge } from "@/components/status-badge";
 import { DialogClose, DialogContent, DialogDescription, DialogRoot, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { useActionPermission } from "@/components/permissions-provider";
+import { useActionPermission, useApprovalPolicy } from "@/components/permissions-provider";
 import { formatDate, formatMoney, getBusinessDateIso } from "@/core/format";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
-import {
-  applyPartyCreditAction,
-  createPartyRefundAction,
-  removeCreditAllocationAction,
-  voidPartyRefundAction,
-} from "./party-credit-actions";
+import { applyPartyCreditAction, removeCreditAllocationAction } from "./party-credit-actions";
+import { createRefundAction, voidRefundAction } from "./refund-actions";
 
 type Side = "customer" | "supplier";
 type Kind = "payment" | "note";
@@ -36,7 +32,6 @@ export type PartyCreditPanelProps = {
   sourceNumber: string;
   sourceDate: string;
   currencyCode: string;
-  baseCurrencyCode: string;
   minorUnit: number;
   unallocatedMinor: number;
   today: string;
@@ -52,19 +47,17 @@ const copy = {
     module: "sales" as const,
     documentLabel: "invoice",
     documentPath: "sales/invoices",
-    refundTitle: "Refund customer",
-    refundDescription: "Pays the credit back to the customer from a bank or cash account.",
-    refundDone: "Refund posted.",
-    refundButton: "Refund",
+    refundPath: "sales/refunds",
+    refundDescription: "Pays the credit back to the customer.",
+    refundBank: "Paid from",
   },
   supplier: {
     module: "purchases" as const,
     documentLabel: "purchase invoice",
     documentPath: "purchases/invoices",
-    refundTitle: "Record supplier refund",
-    refundDescription: "Records money the supplier paid back into a bank or cash account.",
-    refundDone: "Supplier refund recorded.",
-    refundButton: "Record refund",
+    refundPath: "purchases/refunds",
+    refundDescription: "The supplier pays the credit back.",
+    refundBank: "Paid into",
   },
 };
 
@@ -78,6 +71,7 @@ export function PartyCreditPanel(props: PartyCreditPanelProps) {
   const text = copy[side];
   const router = useRouter();
   const canPost = useActionPermission("post", text.module);
+  const canRefund = useCanRefund(text.module);
   const canVoid = useActionPermission("delete", text.module);
   const [pending, startTransition] = useTransition();
   const [voidTarget, setVoidTarget] = useState<{ id: string; refundNumber: string } | null>(null);
@@ -98,10 +92,10 @@ export function PartyCreditPanel(props: PartyCreditPanelProps) {
             <p className="mt-0.5 text-muted-foreground">Unallocated <span className="money font-semibold text-foreground">{money(unallocatedMinor)}</span></p>
           )}
         </div>
-        {unallocatedMinor > 0 && canPost && (
+        {unallocatedMinor > 0 && (canPost || canRefund) && (
           <div className="flex flex-wrap gap-2">
-            <ApplyCreditDialog {...props} />
-            <RefundDialog {...props} />
+            {canPost && <ApplyCreditDialog {...props} />}
+            {canRefund && <RefundDialog {...props} />}
           </div>
         )}
       </div>
@@ -131,9 +125,9 @@ export function PartyCreditPanel(props: PartyCreditPanelProps) {
               {props.refunds.map((row) => (
                 <tr key={`r-${row.id}`}>
                   <td>
-                    Refund <span className="tabular font-medium">{row.refundNumber}</span> · {row.bankAccountName}
+                    Refund <Link className="tabular text-primary hover:underline" href={`/b/${businessId}/${text.refundPath}/${row.id}`}>{row.refundNumber}</Link> · {row.bankAccountName}
                     {row.reference ? <span className="text-muted-foreground"> · {row.reference}</span> : null}
-                    {row.documentStatus === "void" ? <span className="ml-2"><StatusBadge status="void" /></span> : null}
+                    {row.documentStatus !== "posted" ? <span className="ml-2"><StatusBadge status={row.documentStatus} /></span> : null}
                   </td>
                   <td>{formatDate(row.date)}</td>
                   <td className="money text-right">{money(row.amountMinor)}</td>
@@ -174,7 +168,7 @@ export function PartyCreditPanel(props: PartyCreditPanelProps) {
           const target = voidTarget;
           if (!target) return;
           startTransition(async () => {
-            const result = await voidPartyRefundAction(businessId, side, target.id);
+            const result = await voidRefundAction(businessId, side, target.id);
             if (result.error) {
               setConfirmError(result.error);
               return;
@@ -282,9 +276,17 @@ export function ApplyCreditDialog({ businessId, side, kind, sourceId, sourceNumb
   );
 }
 
-export function RefundDialog({ businessId, side, kind, sourceId, sourceNumber, sourceDate, currencyCode, baseCurrencyCode, minorUnit, unallocatedMinor, bankAccounts, today }: Pick<PartyCreditPanelProps, "businessId" | "side" | "kind" | "sourceId" | "sourceNumber" | "sourceDate" | "currencyCode" | "baseCurrencyCode" | "minorUnit" | "unallocatedMinor" | "bankAccounts" | "today">) {
+/** A refund is posted as it is saved, or sent for approval by whoever needs one. */
+export function useCanRefund(module: "sales" | "purchases") {
+  const { requiresApproval } = useApprovalPolicy();
+  const canPost = useActionPermission("post", module);
+  return useActionPermission("create", module) && (canPost || requiresApproval);
+}
+
+export function RefundDialog({ businessId, side, kind, sourceId, sourceNumber, sourceDate, currencyCode, minorUnit, unallocatedMinor, bankAccounts, today }: Pick<PartyCreditPanelProps, "businessId" | "side" | "kind" | "sourceId" | "sourceNumber" | "sourceDate" | "currencyCode" | "minorUnit" | "unallocatedMinor" | "bankAccounts" | "today">) {
   const text = copy[side];
   const router = useRouter();
+  const { requiresApproval } = useApprovalPolicy();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
   const [pending, startTransition] = useTransition();
@@ -292,10 +294,8 @@ export function RefundDialog({ businessId, side, kind, sourceId, sourceNumber, s
     date: today < sourceDate ? sourceDate : today,
     bankAccountId: bankAccounts[0]?.id ?? "",
     amount: minorToCurrencyInput(unallocatedMinor, minorUnit),
-    exchangeRateToBase: "",
     reference: "",
   });
-  const foreign = currencyCode !== baseCurrencyCode;
   const update = (key: keyof typeof form) => (event: React.ChangeEvent<HTMLInputElement>) =>
     setForm((current) => ({ ...current, [key]: event.target.value }));
   const id = (name: string) => `${name}-${sourceId}`;
@@ -304,11 +304,11 @@ export function RefundDialog({ businessId, side, kind, sourceId, sourceNumber, s
     <DialogRoot open={open} onOpenChange={(next) => { setOpen(next); if (next) { setError(""); setForm((current) => ({ ...current, amount: minorToCurrencyInput(unallocatedMinor, minorUnit) })); } }}>
       <DialogTrigger asChild>
         <Button type="button" size="sm" disabled={bankAccounts.length === 0}>
-          <Banknote className="size-4" /> {text.refundButton}
+          <Banknote className="size-4" /> Refund
         </Button>
       </DialogTrigger>
       <DialogContent className="max-w-lg">
-        <DialogTitle>{text.refundTitle} · {sourceNumber}</DialogTitle>
+        <DialogTitle>Refund {sourceNumber}</DialogTitle>
         <DialogDescription>{text.refundDescription}</DialogDescription>
         <form
           className="mt-4 space-y-4"
@@ -316,23 +316,19 @@ export function RefundDialog({ businessId, side, kind, sourceId, sourceNumber, s
             event.preventDefault();
             setError("");
             startTransition(async () => {
-              const result = await createPartyRefundAction(businessId, side, {
-                sourceKind: kind,
-                sourceId,
+              const result = await createRefundAction(businessId, side, {
+                currencyCode,
+                lines: [{ sourceKind: kind, sourceId, amount: form.amount }],
                 date: form.date,
                 bankAccountId: form.bankAccountId,
-                amount: form.amount,
                 reference: form.reference,
-                ...(foreign && form.exchangeRateToBase.trim()
-                  ? { exchangeRateToBase: form.exchangeRateToBase.trim(), exchangeRateDate: form.date, exchangeRateSource: "Manual" }
-                  : {}),
-              });
-              if (result.error) {
-                setError(result.error);
+              }, "stay");
+              if (result.error || !result.saved) {
+                setError(result.error ?? "The refund could not be saved.");
                 return;
               }
               setOpen(false);
-              toast.success(text.refundDone);
+              toast.success(result.saved.documentStatus === "pending_approval" ? "Refund submitted for approval" : "Refund posted");
               router.refresh();
             });
           }}
@@ -344,10 +340,10 @@ export function RefundDialog({ businessId, side, kind, sourceId, sourceNumber, s
               <Input id={id("refundDate")} type="date" value={form.date} min={sourceDate} onChange={update("date")} required />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor={id("refundBank")} required>Bank or cash account</Label>
+              <Label htmlFor={id("refundBank")} required>{text.refundBank}</Label>
               <Select searchable
                 id={id("refundBank")}
-                ariaLabel="Bank or cash account"
+                ariaLabel={text.refundBank}
                 value={form.bankAccountId}
                 onValueChange={(value) => setForm((current) => ({ ...current, bankAccountId: value }))}
                 options={bankAccounts.map((account) => ({ value: account.id, label: account.name }))}
@@ -357,12 +353,6 @@ export function RefundDialog({ businessId, side, kind, sourceId, sourceNumber, s
               <Label htmlFor={id("refundAmount")} required>Amount ({currencyCode}) · max {formatMoney(unallocatedMinor, currencyCode, minorUnit)}</Label>
               <Input id={id("refundAmount")} type="number" step={minorUnit > 0 ? (10 ** -minorUnit).toFixed(minorUnit) : "1"} className="money text-right" value={form.amount} onChange={update("amount")} required />
             </div>
-            {foreign && (
-              <div className="space-y-1.5">
-                <Label htmlFor={id("refundRate")}>Rate (1 {currencyCode} = ? {baseCurrencyCode})</Label>
-                <Input id={id("refundRate")} inputMode="decimal" value={form.exchangeRateToBase} onChange={update("exchangeRateToBase")} />
-              </div>
-            )}
             <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor={id("refundReference")}>Reference</Label>
               <Input id={id("refundReference")} maxLength={100} value={form.reference} onChange={update("reference")} />
@@ -370,7 +360,7 @@ export function RefundDialog({ businessId, side, kind, sourceId, sourceNumber, s
           </div>
           <div className="flex justify-end gap-2">
             <DialogClose asChild><Button press type="button" variant="ghost">Cancel</Button></DialogClose>
-            <Button type="submit" disabled={pending}>{pending && <LoaderCircle className="size-4 animate-spin" />} Post refund</Button>
+            <Button type="submit" disabled={pending}>{pending && <LoaderCircle className="size-4 animate-spin" />} {requiresApproval ? "Submit for approval" : "Post refund"}</Button>
           </div>
         </form>
       </DialogContent>

@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext } from "react";
+import { createContext, useCallback, useContext, useMemo } from "react";
 import { usePathname } from "next/navigation";
 import { hasPermission, moduleForBusinessPath, type ModuleCapabilities, type PermissionScope, type ActionKey } from "@/core/permissions/module-access";
 import type { AccountFeatureKey, AccountFeatures } from "@/core/permissions/account-features";
@@ -9,6 +9,7 @@ const PermissionsContext = createContext<{
   capabilities: ModuleCapabilities;
   isAdministrator: boolean;
   isSuperAdmin: boolean;
+  approvalsEnabled: boolean;
   requiresApproval: boolean;
   readOnly: boolean;
   features?: AccountFeatures;
@@ -18,6 +19,7 @@ export function PermissionsProvider({
   capabilities,
   isAdministrator,
   isSuperAdmin = false,
+  approvalsEnabled = false,
   requiresApproval = false,
   readOnly = false,
   features,
@@ -26,6 +28,8 @@ export function PermissionsProvider({
   capabilities: ModuleCapabilities;
   isAdministrator: boolean;
   isSuperAdmin?: boolean;
+  /** The approval process is switched on (approvals-switch.ts); without it nothing on screen speaks of approvals. */
+  approvalsEnabled?: boolean;
   requiresApproval?: boolean;
   /** The account is read-only (trial ended or switched by the platform admin): view and export only. */
   readOnly?: boolean;
@@ -34,7 +38,7 @@ export function PermissionsProvider({
   children: React.ReactNode;
 }) {
   return (
-    <PermissionsContext.Provider value={{ capabilities, isAdministrator, isSuperAdmin, requiresApproval, readOnly, features }}>
+    <PermissionsContext.Provider value={{ capabilities, isAdministrator, isSuperAdmin, approvalsEnabled, requiresApproval, readOnly, features }}>
       {children}
     </PermissionsContext.Provider>
   );
@@ -63,9 +67,36 @@ export function useAccountFeature(feature: AccountFeatureKey): boolean {
 export function useApprovalPolicy() {
   const context = useContext(PermissionsContext);
   return {
+    approvalsEnabled: context?.approvalsEnabled ?? false,
     requiresApproval: context?.requiresApproval ?? false,
     isAdministrator: context?.isAdministrator ?? false,
   };
+}
+
+/**
+ * Whether this person sends a draft for approval where others post it: they
+ * always need approval, or may not post. While approvals are off nobody does,
+ * and who may not post keeps the draft.
+ */
+export function useSubmitsForApproval(canPost: boolean): boolean {
+  const { approvalsEnabled, requiresApproval } = useApprovalPolicy();
+  return approvalsEnabled && (requiresApproval || !canPost);
+}
+
+/**
+ * Whether money can be recorded on an invoice: it is posted as it is saved, so
+ * while nothing can wait for approval that takes the right to post.
+ */
+export function useCanRecordPayment(): boolean {
+  const { approvalsEnabled } = useApprovalPolicy();
+  const canPost = useActionPermission("post");
+  return useActionPermission("create") && (approvalsEnabled || canPost);
+}
+
+/** The statuses a list offers to filter by: nothing waits for approval while approvals are off. */
+export function useStatusOptions<T extends { value: string }>(options: T[]): T[] {
+  const { approvalsEnabled } = useApprovalPolicy();
+  return useMemo(() => (approvalsEnabled ? options : options.filter(({ value }) => !value.endsWith("pending_approval"))), [approvalsEnabled, options]);
 }
 
 function usePermissionChecker() {
@@ -121,9 +152,23 @@ export function useActionPermission(action?: ActionKey | ActionKey[], moduleOver
   return check(action, moduleOverride);
 }
 
-export function DocumentWorkflowPermissions({ status, children }: { status?: string; children: React.ReactNode }) {
+/** Saving a posted document posts it again, and an issued one is issued again: that takes the right to do so, besides `edit`. */
+const rightToSaveIn = (status?: string) => {
   const normalized = status?.toLowerCase();
-  const workflow = normalized === "posted" ? "post" : normalized === "sent" || normalized === "issued" || normalized === "active" ? "approve" : undefined;
+  return normalized === "posted" ? "post" : normalized === "sent" || normalized === "issued" || normalized === "active" ? "approve" : undefined;
+};
+
+/** Whether this person may save changes to a document in the given status: Edit is offered only then, on its page and in its list. */
+export function useMayEditDocument() {
+  const check = usePermissionChecker();
+  return useCallback((status?: string) => {
+    const right = rightToSaveIn(status);
+    return check(right ? ["edit", right] : "edit");
+  }, [check]);
+}
+
+export function DocumentWorkflowPermissions({ status, children }: { status?: string; children: React.ReactNode }) {
+  const workflow = rightToSaveIn(status);
   const allowed = useActionPermission(workflow);
   return <DocumentWorkflowContext.Provider value={workflow}>
     {allowed ? children : <p role="status" className="text-sm text-muted-foreground">You don’t have permission to change this document. Ask an administrator.</p>}

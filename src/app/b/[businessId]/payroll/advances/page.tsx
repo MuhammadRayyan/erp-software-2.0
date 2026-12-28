@@ -21,7 +21,7 @@ export default async function AdvancesPage({ params, searchParams }: {
   const { businessId } = await params;
   const { user, access } = await requireModule(businessId, "payroll");
   const list = listDocuments("employee-advance", businessId, user.id, await loadDocumentListParams(searchParams));
-  const add = <Button asChild permission="create"><Link href={`/b/${businessId}/payroll/advances/new`}><Plus className="size-4" /> New advance</Link></Button>;
+  const add = <Button asChild permission="create"><Link href={`/b/${businessId}/payroll/advances/new`}><Plus className="size-4" /> Give advance</Link></Button>;
   return (
     <div className="page-container">
       <LiveRefresh />

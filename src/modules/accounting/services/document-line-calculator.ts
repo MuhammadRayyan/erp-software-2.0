@@ -33,7 +33,31 @@ export type StoredLine = BaseStoredLine & {
   documentDiscountGrossMinor: number;
   lineIndex: number;
   customFields?: Record<string, string>;
+  /** It comes from a posted document (`postedLines`, `takesBack`), so what it uses may be inactive since. */
+  kept?: boolean;
 };
+
+/** A line of a posted document. `amounts`: its quantity, price and discount. */
+export type PostedLine = { itemId: string | null; accountId: string; taxCodeId: string; projectId: string | null; amounts: string };
+
+const POSTED_LINES = {
+  sales_invoice_lines: { parent: "invoice_id", account: "sales_account_id" },
+  purchase_invoice_lines: { parent: "purchase_invoice_id", account: "expense_account_id" },
+  sales_credit_note_lines: { parent: "credit_note_id", account: "sales_account_id" },
+  debit_note_lines: { parent: "debit_note_id", account: "expense_account_id" },
+} as const;
+
+const amountsOf = (line: { quantityMicros: number; unitPriceMinor: number; discountType: string | null; discountValue: string | null }) =>
+  [line.quantityMicros, line.unitPriceMinor, ...((line.discountType ?? "none") === "none" ? ["none"] : [line.discountType, line.discountValue])].join("|");
+
+export function postedLinesOf(sqlite: any, table: keyof typeof POSTED_LINES, documentId: string | null | undefined): PostedLine[] {
+  if (!documentId) return [];
+  const { parent, account } = POSTED_LINES[table];
+  const rows = sqlite.prepare(`SELECT item_id AS itemId, ${account} AS accountId, tax_code_id AS taxCodeId, project_id AS projectId, quantity_micros AS quantityMicros,
+      unit_price_minor AS unitPriceMinor, discount_type AS discountType, discount_value AS discountValue
+    FROM ${table} WHERE ${parent} = ? ORDER BY position`).all(documentId) as (Omit<PostedLine, "amounts"> & Parameters<typeof amountsOf>[0])[];
+  return rows.map((row) => ({ itemId: row.itemId, accountId: row.accountId, taxCodeId: row.taxCodeId, projectId: row.projectId, amounts: amountsOf(row) }));
+}
 
 /**
  * How VAT is rounded (owner decision D3, E-invoicing plan 5.8):
@@ -58,6 +82,14 @@ type Config = {
   calculationVersion?: number;
   /** Discount on the whole document; none by default. */
   documentDiscount?: DocumentDiscount;
+  /**
+   * The lines of the posted document that is edited or corrected by a copy. A
+   * line that still is one of them keeps its account, tax code and item,
+   * although they were made inactive since: the books have it there.
+   */
+  postedLines?: readonly PostedLine[];
+  /** The lines a credit or debit note takes back, in full or in part: on their accounts, and at the VAT rate they were posted with. */
+  takesBack?: readonly PostedLine[];
 };
 
 /** Version to use when saving a document: drafts move to the current version; issued documents keep theirs. */
@@ -110,28 +142,44 @@ export function calculateLines(
   config: Config
 ): StoredLine[] {
   const accounts = sqlite
-    .prepare(`SELECT id FROM accounts WHERE type = ? AND is_active = 1`)
-    .all(config.accountTypeFilter) as { id: string }[];
-  const accountIds = new Set(accounts.map((account) => account.id));
+    .prepare(`SELECT id, name, is_active FROM accounts WHERE type = ?`)
+    .all(config.accountTypeFilter) as { id: string; name: string; is_active: number }[];
+  const accountById = new Map(accounts.map((account) => [account.id, account]));
 
   const taxCodeRows = sqlite
-    .prepare("SELECT id, name, rate_basis_points, direction, vat_category FROM tax_codes WHERE is_active = 1")
-    .all() as { id: string; name: string; rate_basis_points: number; direction: string; vat_category: string | null }[];
+    .prepare("SELECT id, name, rate_basis_points, direction, vat_category, is_active FROM tax_codes")
+    .all() as { id: string; name: string; rate_basis_points: number; direction: string; vat_category: string | null; is_active: number }[];
   const taxCodeById = new Map(taxCodeRows.map((taxCode) => [taxCode.id, taxCode]));
 
   const itemRows = config.supportItems
-    ? (sqlite.prepare(`SELECT id, ${config.accountFieldOnLine === "salesAccountId" ? "sales_account_id" : "inventory_asset_account_id"} AS account_id FROM inventory_items WHERE is_active = 1`).all() as { id: string; account_id: string }[])
+    ? (sqlite.prepare(`SELECT id, ${config.accountFieldOnLine === "salesAccountId" ? "sales_account_id" : "inventory_asset_account_id"} AS account_id, name, is_active FROM inventory_items`).all() as { id: string; account_id: string; name: string; is_active: number }[])
     : [];
   const itemById = new Map(itemRows.map((item) => [item.id, item]));
   const pricing: PricingLine[] = [];
+  const postedLines = [...(config.postedLines ?? [])];
+  // What the document used when it was posted may stay in it though it is inactive now, also at another price; so may what a note takes back of its invoice.
+  const inUse = [...(config.postedLines ?? []), ...(config.takesBack ?? [])];
+  const kept = { accounts: new Set(inUse.map((line) => line.accountId)), taxCodes: new Set(inUse.map((line) => line.taxCodeId)), items: new Set(config.postedLines?.map((line) => line.itemId)) };
+  /** The posted line this one still is; each stands for one line only. */
+  const takePostedLine = (line: any, amounts: string) => {
+    const itemId = (config.supportItems && line.itemId) || null;
+    const index = postedLines.findIndex((posted) => (!config.supportItems || posted.itemId === itemId) && posted.taxCodeId === line.taxCodeId
+      // An item's line has the item's account, whatever the form sends.
+      && (itemId !== null || posted.accountId === line[config.accountFieldOnLine]) && posted.amounts === amounts);
+    return index < 0 ? undefined : postedLines.splice(index, 1)[0];
+  };
+  const inactive = (position: number, field: string, what: string) => new FieldInputError(`lines.${position}.${field}`, `Line ${position + 1}: ${what} is inactive. Choose another, or activate it first.`);
 
   const calculated = lines.map((line: any, position: number): StoredLine => {
+    const quantityMicros = parseQuantityToMicros(line.quantity);
+    const unitPriceMinor = parseCurrencyAmountToMinor(line.unitPrice, minorUnit, "Unit price");
+    const posted = takePostedLine(line, amountsOf({ quantityMicros, unitPriceMinor, discountType: line.discountType || "none", discountValue: line.discountValue || "0" }));
     const item = config.supportItems && line.itemId ? itemById.get(line.itemId) : null;
-    if (config.supportItems && line.itemId && !item) {
-      throw new Error("Cannot save document because an inventory item is missing or inactive.");
-    }
-    const accountId = item?.account_id ?? line[config.accountFieldOnLine];
-    if (config.requireAccount !== false && !accountIds.has(accountId) && !(config.supportItems && item)) {
+    if (config.supportItems && line.itemId && !item) throw new Error("Cannot save document because an inventory item is missing.");
+    if (item && !item.is_active && !kept.items.has(item.id)) throw inactive(position, "itemId", `item ${item.name}`);
+    const accountId = posted?.accountId ?? item?.account_id ?? line[config.accountFieldOnLine];
+    const account = accountById.get(accountId);
+    if (config.requireAccount !== false && !account && !(config.supportItems && item)) {
       // A debit note's stock line arrives on the bill's inventory account: debit notes
       // don't return stock, so that line needs an expense account.
       throw new FieldInputError(
@@ -139,8 +187,10 @@ export function calculateLines(
         `Line ${position + 1}: choose an ${config.accountTypeFilter === "income" ? "income" : "expense"} account.`,
       );
     }
+    if (config.requireAccount !== false && !item && account && !account.is_active && !kept.accounts.has(accountId)) throw inactive(position, config.accountFieldOnLine, `account ${account.name}`);
     const taxCode = taxCodeById.get(line.taxCodeId);
-    if (!taxCode) throw new Error("Cannot save document because a line has no active tax code.");
+    if (!taxCode) throw new Error("Cannot save document because a line has no tax code.");
+    if (!taxCode.is_active && !kept.taxCodes.has(taxCode.id)) throw inactive(position, "taxCodeId", `tax code ${taxCode.name}`);
     if (![config.taxDirection, "both"].includes(taxCode.direction)) {
       throw new Error(`The selected tax code cannot be used for ${config.taxDirection === "sales" ? "Sales" : "Purchases"}.`);
     }
@@ -149,8 +199,6 @@ export function calculateLines(
       throw new FieldInputError(`lines.${position}.taxCodeId`, selfAssessedOnSalesLineError(position + 1, taxCode.name));
     }
 
-    const quantityMicros = parseQuantityToMicros(line.quantity);
-    const unitPriceMinor = parseCurrencyAmountToMinor(line.unitPrice, minorUnit, "Unit price");
     // Price × quantity, less the line's own discount: the amount the document discount and VAT work from.
     const lineTotalMinor = multiplyMoneyByQuantity(unitPriceMinor, quantityMicros);
     const baseMinor = lineTotalMinor - calculateDiscount(lineTotalMinor, line.discountType || "none", line.discountValue || "0", minorUnit);
@@ -182,6 +230,7 @@ export function calculateLines(
       documentDiscountGrossMinor: 0,
       lineIndex: position,
       customFields: line.customFields,
+      ...(posted || kept.accounts.has(accountId) || kept.taxCodes.has(taxCode.id) ? { kept: true } : {}),
     };
   });
   const priced = priceDocumentLines(pricing, {

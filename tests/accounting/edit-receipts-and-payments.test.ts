@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import { approvalTest } from "../support/approvals";
 
 // Editing a receipt or payment: the ledger ends up as if it had been recorded
 // that way, the old entry is reversed on its own date, and what a refund, a
@@ -27,6 +28,7 @@ const { getReconciliationSnapshot, startReconciliation } = await import("../../s
 const { saveBankAccount } = await import("../../src/modules/banking/bank-account-service");
 const { saveApprovalRules } = await import("../../src/modules/approvals/approval-policy");
 const { getReceiptFormData, receiptToInput } = await import("../../src/modules/receipts/receipt-form-data");
+const { listDocuments } = await import("../../src/modules/documents/lists/document-list-sources");
 const { listActivityLogs } = await import("../../src/modules/activity-log/activity-log-service");
 
 const seeded = await seedDemoData();
@@ -265,7 +267,7 @@ test("a dollar account, and payments with exchange differences", () => {
   sound();
 });
 
-test("a posted one needs the right to post, and an approver where the rule says so", () => {
+approvalTest("a posted one needs the right to post, and an approver where the rule says so", () => {
   const who = customer("Rights");
   const { id } = receipts.createReceipt(b, u, terms(who, { amount: "100.00" }));
   const member = (sales: string[]) => {
@@ -303,7 +305,7 @@ test("custom fields: saved with a new one, changed by an edit, printed, and gone
   assert.deepEqual(entries(id).map((row) => row.source_type), ["receipt"]);
   const { data } = getDocumentViewData(b, u, "Demo", "AED", "sales-receipt", id);
   assert.deepEqual(data.customFields, [{ name: "Collected by", value: "Sara" }]);
-  const page = receipts.listReceiptsPaginated(b, u, { q: "Fields" });
+  const page = listDocuments("receipts", b, u, { q: "Fields" });
   assert.deepEqual([page.customFields.map((column) => column.name), page.rows.find((row) => row.id === id)?.customValues], [["Collected by"], { [fieldId]: "Sara" }]);
 });
 
@@ -334,6 +336,20 @@ test("refunds, cheques, reconciliations and lock dates", () => {
   credit.createCustomerRefund(b, u, { sourceKind: "payment", sourceId: refunded.id, amount: "40.00", date: DAY, bankAccountId: bank } as never);
   assert.throws(() => receipts.updateReceipt(b, u, refunded.id, terms(who, { amount: "95.00" })), /refunded\. Void the refund first/);
   receipts.updateReceipt(b, u, refunded.id, terms(who, { amount: "90.00", reference: "ok" }));
+  // Not even the 50 that is left can go on an invoice here, so money paid back is never used twice.
+  for (const amount of ["90.00", "50.01", "50.00"]) {
+    assert.throws(() => receipts.updateReceipt(b, u, refunded.id, terms(who, { amount: "90.00", allocations: [{ invoiceId: target, amount }] })), /refunded\. Void the refund first/, amount);
+  }
+  assert.throws(() => credit.applyPartyCredit(b, u, "customer", { sourceKind: "payment", sourceId: refunded.id, documentId: target, amount: "50.01" }), /50\.00|credit/i);
+  assert.equal(open(target), 10_000);
+  const vendor = supplier("Fixed");
+  const owed = bill(vendor, "100.00");
+  const paid = payments.createSupplierPayment(b, u, payTerms(vendor, { amount: "90.00" }));
+  credit.createSupplierRefund(b, u, { sourceKind: "payment", sourceId: paid.id, amount: "40.00", date: DAY, bankAccountId: bank } as never);
+  for (const amount of ["90.00", "50.01"]) {
+    assert.throws(() => payments.updateSupplierPayment(b, u, paid.id, payTerms(vendor, { amount: "90.00", allocations: [{ invoiceId: owed, amount }] })), /refunded\. Void the refund first/, amount);
+  }
+  assert.equal(bills.getPurchaseInvoice(b, u, owed)!.balanceMinor, 10_000);
 
   const cheque = receipts.createReceipt(b, u, terms(who, { amount: "60.00" }));
   insertRow("post_dated_cheques", { pdc_number: "PDC-77", status: "cleared", receipt_id: cheque.id, direction: "receivable" });

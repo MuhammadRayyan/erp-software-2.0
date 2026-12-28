@@ -67,7 +67,7 @@ export function CashFlowRunwayView({
             +{formatMoney(summary.totalInflowsMinor, currency)}
           </p>
           <span className="text-[11px] text-muted-foreground">
-            {inflowCount} customer invoices due
+            {countLabel(inflowCount, "receipt")} due
           </span>
         </div>
 

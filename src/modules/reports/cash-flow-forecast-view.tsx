@@ -169,10 +169,10 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
           <div className="mt-1 text-xs text-muted-foreground">
             {summary.overdueOutflowsMinor > 0 ? (
               <span className="text-danger font-medium">
-                {formatMoney(summary.overdueOutflowsMinor, currency)} overdue bills
+                {formatMoney(summary.overdueOutflowsMinor, currency)} overdue purchase invoices
               </span>
             ) : (
-              <span>All bills current</span>
+              <span>No overdue purchase invoices</span>
             )}
           </div>
         </div>
@@ -458,7 +458,7 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
                   <tr key={item.documentId}>
                     <td>
                       <Link
-                        href={`/b/${businessId}/customers/${item.customerId}`}
+                        href={item.href ?? `/b/${businessId}/customers/${item.customerId}`}
                         className="font-medium text-primary hover:underline"
                       >
                         {item.customerName}
@@ -527,7 +527,7 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
                   <tr key={item.documentId}>
                     <td>
                       <Link
-                        href={item.salaryPeriod ? `/b/${businessId}/payroll/payslips?month=${item.salaryPeriod}` : `/b/${businessId}/suppliers/${item.supplierId}`}
+                        href={item.href ?? `/b/${businessId}/suppliers/${item.supplierId}`}
                         className="font-medium text-primary hover:underline"
                       >
                         {item.supplierName}

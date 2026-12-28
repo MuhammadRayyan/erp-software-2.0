@@ -70,6 +70,7 @@ type ShellProps = {
     isAdministrator?: boolean;
     requiresApproval?: boolean;
   };
+  approvalsEnabled?: boolean;
   unreadNotificationsCount?: number;
   pendingApprovalsCount?: number;
   /** Things to do per sidebar path. */
@@ -85,6 +86,7 @@ function buildCommands(
   hiddenNavPaths: readonly string[],
   isSuperAdmin: boolean,
   isAdministrator: boolean,
+  approvalsEnabled: boolean,
   requiresApproval: boolean,
   push: (path: string) => void,
 ): CommandItem[] {
@@ -124,6 +126,7 @@ function buildCommands(
     hasSettingsModule,
     modules,
     features,
+    approvalsEnabled,
   })) {
     settings.push({
       group: "Settings",
@@ -155,9 +158,6 @@ function buildCommands(
     if (isNavPathVisible("/sales/invoices", hiddenNavPaths)) {
       actions.push({ group: "Create", label: "New invoice", hint: "Create", icon: ReceiptText, keywords: "new create add sales invoice", onSelect: go("/sales/invoices/new") });
     }
-    if (isNavPathVisible("/sales/receipts", hiddenNavPaths) && (requiresApproval || canPost("sales"))) {
-      actions.push({ group: "Create", label: "Record receipt", hint: "Create", icon: Receipt, keywords: "new create add record customer receipt payment collection", onSelect: go("/sales/receipts/new") });
-    }
     if (isNavPathVisible("/sales/quotes", hiddenNavPaths)) {
       actions.push({ group: "Create", label: "New sales quote", hint: "Create", icon: ReceiptText, keywords: "new create add quote quotation sales", onSelect: go("/sales/quotes/new") });
     }
@@ -178,9 +178,6 @@ function buildCommands(
     if (isNavPathVisible("/purchases/invoices", hiddenNavPaths)) {
       actions.push({ group: "Create", label: "New purchase invoice", hint: "Create", icon: FileInput, keywords: "new create add purchase invoice bill purchases", onSelect: go("/purchases/invoices/new") });
     }
-    if (isNavPathVisible("/purchases/payments", hiddenNavPaths) && (requiresApproval || canPost("purchases"))) {
-      actions.push({ group: "Create", label: "Record payment", hint: "Create", icon: HandCoins, keywords: "new create add record supplier vendor payment disbursement", onSelect: go("/purchases/payments/new") });
-    }
     if (isNavPathVisible("/purchases/quotes", hiddenNavPaths)) {
       actions.push({ group: "Create", label: "New purchase quote", hint: "Create", icon: FileText, keywords: "new create add purchase quote rfq", onSelect: go("/purchases/quotes/new") });
     }
@@ -195,6 +192,15 @@ function buildCommands(
     }
     if (isNavPathVisible("/suppliers", hiddenNavPaths)) {
       actions.push({ group: "Create", label: "New supplier", hint: "Create", icon: Truck, keywords: "new create add supplier vendor purchases", onSelect: go("/suppliers/new") });
+    }
+  }
+  // Both forms take money of customers, suppliers and others: any one of the three is enough to open them.
+  if (canCreate("banking") || (["sales", "purchases"] as const).some((mod) => canCreate(mod) && (requiresApproval || canPost(mod)))) {
+    if (isNavPathVisible("/sales/receipts", hiddenNavPaths)) {
+      actions.push({ group: "Create", label: "Record receipt", hint: "Create", icon: Receipt, keywords: "new create add record customer receipt payment collection supplier refund money in", onSelect: go("/sales/receipts/new") });
+    }
+    if (isNavPathVisible("/purchases/payments", hiddenNavPaths)) {
+      actions.push({ group: "Create", label: "Record payment", hint: "Create", icon: HandCoins, keywords: "new create add record supplier vendor payment disbursement customer refund money out", onSelect: go("/purchases/payments/new") });
     }
   }
   if ((canCreate("sales") || canCreate("inventory")) && isNavPathVisible("/sales/delivery-notes", hiddenNavPaths)) {
@@ -273,6 +279,7 @@ export function AppShell({
   hiddenNavPaths = [],
   navLayout = null,
   user,
+  approvalsEnabled = false,
   unreadNotificationsCount = 0,
   pendingApprovalsCount = 0,
   navCounts,
@@ -322,10 +329,11 @@ export function AppShell({
         hiddenNavPaths,
         isSuperAdmin,
         isAdministrator,
+        approvalsEnabled,
         requiresApproval,
         (path) => requestGuardedNavigation(path, () => router.push(path)),
       ),
-    [business, modules, features, capabilities, navGroups, hiddenNavPaths, isSuperAdmin, isAdministrator, requiresApproval, router],
+    [business, modules, features, capabilities, navGroups, hiddenNavPaths, isSuperAdmin, isAdministrator, approvalsEnabled, requiresApproval, router],
   );
 
   useEffect(() => {
@@ -416,10 +424,13 @@ export function AppShell({
               </Button>
             )}
             {isAdministrator ? <SetupChecklistButton businessId={business.id} /> : null}
-            <NotificationBell
-              businessId={business.id}
-              initialUnreadCount={unreadNotificationsCount}
-            />
+            {/* Every notification so far is about an approval. */}
+            {approvalsEnabled && (
+              <NotificationBell
+                businessId={business.id}
+                initialUnreadCount={unreadNotificationsCount}
+              />
+            )}
             <Button variant="ghost" size="icon" aria-label="Help" title="Help" onClick={() => setHelpOpen(true)}>
               <CircleHelp className="size-[18px]" />
             </Button>

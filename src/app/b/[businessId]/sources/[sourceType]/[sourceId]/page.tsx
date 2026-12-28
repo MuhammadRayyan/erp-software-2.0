@@ -4,7 +4,7 @@ import { advanceOfRepayment } from "@/modules/payroll/services/advance-service";
 import { CREDIT_JOURNAL_SOURCE_TYPES, resolveCreditJournalSource } from "@/modules/settlement/party-credit-service";
 
 /**
- * Opens the document behind a refund, credit-application or advance-repayment
+ * Opens the document behind a credit-application or advance-repayment
  * journal. Those journals point at a record which has no page of its own.
  */
 export default async function CreditJournalSourcePage({ params }: { params: Promise<{ businessId: string; sourceType: string; sourceId: string }> }) {

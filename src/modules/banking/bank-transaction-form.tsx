@@ -22,6 +22,9 @@ import { emirateLabels, emirates, isSelfAssessedVatCategory } from "@/modules/ta
 import { FormSelect } from "@/components/ui/select";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
+import { AskApprover } from "@/components/documents/ask-approver";
+import { reachesApprovalLimit } from "@/modules/approvals/approval-constants";
+import { MoneyKindSwitch, type MoneyKindChoice } from "@/components/documents/money-kind-switch";
 import { DraftRecoveryBanner } from "@/components/documents/draft-recovery-banner";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
@@ -36,7 +39,7 @@ const SUPPLY_EMIRATE_OPTIONS = [
   ...emirates.map((emirate) => ({ value: emirate, label: emirateLabels[emirate] })),
 ];
 
-export function BankTransactionForm({ businessId, transactionId, bankAccounts, counterAccounts, taxCodes, projects, initial, currency: baseCurrency }: {
+export function BankTransactionForm({ businessId, transactionId, bankAccounts, counterAccounts, taxCodes, projects, approvalLimits, initial, currency: baseCurrency, other }: {
   businessId: string; transactionId?: string;
   /** Base currency; amounts are entered in the selected bank account's currency. */
   currency: string;
@@ -44,7 +47,11 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
   counterAccounts: { id: string; name: string; type: string; subtype: string }[];
   taxCodes: { id: string; name: string; rateBasisPoints: number; direction: string; vatCategory: string | null }[];
   projects: { id: string; name: string }[];
+  /** From which amount in the base currency the person needs someone else to post it (0: always; null: never). */
+  approvalLimits: Record<BankTransactionInput["type"], number | null>;
   initial: BankTransactionInput;
+  /** Opened as the "Other" of a new receipt or payment: money in or out is settled, and a name is asked for. */
+  other?: { choice?: MoneyKindChoice; cancelHref: string };
 }) {
   const [serverError, setServerError] = useState("");
   const [intent, setIntent] = useState<"draft" | "post">("post");
@@ -54,7 +61,7 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
   const keepsDraft = !transactionId && !initial.statementLineId;
   useUnsavedChanges(isDirty && !isSubmitSuccessful, { draftKept: keepsDraft });
   const draftRecovery = useFormDraftRecovery({
-    storageKey: `erp-draft:${businessId}:bank-transaction:${initial.bankAccountId}:new`,
+    storageKey: `erp-draft:${businessId}:bank-transaction:${other ? initial.type : initial.bankAccountId}:new`,
     enabled: keepsDraft,
     watch: form.watch,
     reset: form.reset,
@@ -74,6 +81,9 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
       return sum;
     }
   }, 0);
+  const limit = initial.statementLineId ? null : approvalLimits[type];
+  // The base value of a foreign amount is worked out by the server, which then refuses to post it.
+  const needsApproval = reachesApprovalLimit(limit, currency === baseCurrency ? totalMinor : null);
   async function save(values: BankTransactionInput) {
     setServerError("");
     draftRecovery.clearDraft();
@@ -89,14 +99,23 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
   const accountOptions = counterAccounts.filter((account) => !["bank", "cash", "accounts_receivable", "accounts_payable"].includes(account.subtype));
   const defaultTax = taxCodes.find((tax) => tax.vatCategory === "out_of_scope")?.id ?? taxCodes[0]?.id ?? "";
   const availableTaxCodes = taxCodes.filter((tax) => [type === "money_in" ? "sales" : "purchases", "both"].includes(tax.direction) && !isSelfAssessedVatCategory(tax.vatCategory));
+  const nameInput = <><Input id="contactName" aria-label="Name" {...register("contactName")} {...fieldErrorProps("contactName", errors.contactName)} /><FieldError name="contactName" message={errors.contactName?.message} /></>;
   return <form onSubmit={handleSubmit(save, focusFirstInvalidField)} className="space-y-7" noValidate>
-    {initial.statementLineId && <Callout tone="info">This transaction matches a bank statement line, so its type and total can’t change.</Callout>}
+    {initial.statementLineId && <Callout tone="info">This transaction matches a bank statement line, so its {other ? "" : "type and "}total can’t change.</Callout>}
     <DraftRecoveryBanner hasDraft={draftRecovery.hasDraft} savedAt={draftRecovery.savedAt} onRestore={draftRecovery.restoreDraft} onDiscard={draftRecovery.discardDraft} />
     {serverError && <FormError message={serverError} />}
+    {other?.choice && (
+      <MoneyKindSwitch
+        choice={other.choice}
+        typed={() => ({ ...form.getValues(), reference: form.getValues("reference") ?? "", amount: totalMinor > 0 ? minorToDecimalString(totalMinor, currency) : "", currency })}
+        onSwitch={draftRecovery.clearDraft}
+      />
+    )}
     <input type="hidden" {...register("statementLineId")} />
-    <section className="border-b border-border pb-7"><h2 className="text-base font-semibold">Transaction details</h2><div className="mt-5 grid gap-5 md:grid-cols-3">
+    <section className="border-b border-border pb-7"><h2 className="text-base font-semibold">{other ? (type === "money_in" ? "Receipt details" : "Payment details") : "Transaction details"}</h2><div className="mt-5 grid gap-5 md:grid-cols-3">
+      {other && <div className="space-y-1.5"><Label htmlFor="contactName">Name</Label>{nameInput}</div>}
       <div className="space-y-1.5">
-        <Label htmlFor="bankAccountId" required>Bank account</Label>
+        <Label htmlFor="bankAccountId" required>{type === "money_in" ? "Paid into" : "Paid from"}</Label>
         <Controller
           control={control}
           name="bankAccountId"
@@ -115,16 +134,17 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
         />
         <FieldError name="bankAccountId" message={errors.bankAccountId?.message} />
       </div>
-      <div className="space-y-1.5"><Label htmlFor="type" required>Type</Label><FormSelect control={control} name="type" id="type" ariaLabel="Type" options={DIRECTION_OPTIONS} /></div>
+      {!other && <div className="space-y-1.5"><Label htmlFor="type" required>Type</Label><FormSelect control={control} name="type" id="type" ariaLabel="Type" options={DIRECTION_OPTIONS} /></div>}
       <div className="space-y-1.5"><Label htmlFor="date" required>Date</Label><Input id="date" type="date" {...register("date")} {...fieldErrorProps("date", errors.date)} /><FieldError name="date" message={errors.date?.message} /></div>
       <div className="space-y-1.5"><Label htmlFor="taxDate">Tax date</Label><Input id="taxDate" type="date" {...register("taxDate")} {...fieldErrorProps("taxDate", errors.taxDate)} /><FieldError name="taxDate" message={errors.taxDate?.message} /></div>
       {type === "money_in" && <div className="space-y-1.5"><Label htmlFor="supplyEmirate">Emirate</Label><FormSelect control={control} name="supplyEmirate" id="supplyEmirate" ariaLabel="Emirate" options={SUPPLY_EMIRATE_OPTIONS} /></div>}
+      {!other && <FormRevealField className="col-span-full" control={control} setValue={setValue} names={["contactName"]} label="Name" contentClassName={FIELD_WIDTH.md}>{nameInput}</FormRevealField>}
       <FormRevealField className="col-span-full" control={control} setValue={setValue} names={["reference"]} label="Reference" contentClassName={FIELD_WIDTH.md}><Input id="reference" aria-label="Reference" {...register("reference")} {...fieldErrorProps("reference", errors.reference)} /><FieldError name="reference" message={errors.reference?.message} /></FormRevealField>
       <div className="space-y-1.5 md:col-span-2"><Label htmlFor="description" required>Description</Label><Input id="description" {...register("description")} {...fieldErrorProps("description", errors.description)} /><FieldError name="description" message={errors.description?.message} /></div>
     </div></section>
     <section><div className="flex items-start justify-between gap-4"><h2 className="text-base font-semibold">{type === "money_in" ? "Income lines" : "Expense lines"}</h2><Button press type="button" variant="secondary" size="sm" onClick={() => append({ accountId: "", taxCodeId: defaultTax, projectId: "", description: "", amount: minorToDecimalString(0, currency) })}><Plus className="size-4" /> Add line</Button></div>
       <div className="mt-4 space-y-3">{fields.map((field, index) => <div key={field.id} className="grid gap-3 rounded-md border border-border bg-surface px-3 py-3 md:grid-cols-[1.3fr_1.3fr_0.9fr_0.9fr_auto]">
-        <div className="space-y-1"><Label className="text-xs" required>Description</Label><Input {...register(`lines.${index}.description`)} aria-invalid={!!errors.lines?.[index]?.description} />{errors.lines?.[index]?.description && <p className="field-error">{errors.lines[index].description?.message}</p>}</div>
+        <div className="space-y-1"><Label className="text-xs">Description</Label><Input aria-label={`Line ${index + 1} description`} {...register(`lines.${index}.description`)} aria-invalid={!!errors.lines?.[index]?.description} />{errors.lines?.[index]?.description && <p className="field-error">{errors.lines[index].description?.message}</p>}</div>
         <div className="space-y-1">
           <Label className="text-xs" required>Account</Label>
           <Controller
@@ -186,11 +206,15 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
             )}
           />
         </div>
-        <div className="flex items-end gap-1"><div className="space-y-1"><Label className="text-xs" required>Amount incl. tax</Label><Input className="w-32 text-right tabular" inputMode="decimal" {...register(`lines.${index}.amount`)} aria-invalid={!!errors.lines?.[index]?.amount} />{errors.lines?.[index]?.amount && <p className="field-error">{errors.lines[index].amount?.message}</p>}</div><Button type="button" variant="ghost" size="icon" aria-label={`Remove line ${index + 1}`} disabled={fields.length === 1} onClick={() => remove(index)}><Trash2 className="size-4" /></Button></div>
+        <div className="flex items-end gap-1 self-start"><div className="space-y-1"><Label className="text-xs" required>Amount incl. tax</Label><Input className="w-32 text-right tabular" inputMode="decimal" {...register(`lines.${index}.amount`)} aria-invalid={!!errors.lines?.[index]?.amount} />{errors.lines?.[index]?.amount && <p className="field-error">{errors.lines[index].amount?.message}</p>}</div><Button type="button" variant="ghost" size="icon" aria-label={`Remove line ${index + 1}`} disabled={fields.length === 1} onClick={() => remove(index)}><Trash2 className="size-4" /></Button></div>
       </div>)}</div>
       {errors.lines?.root?.message && <p className="field-error">{errors.lines.root.message}</p>}
       <div className="mt-4 flex justify-end"><div className="min-w-64 border-t border-border pt-3 text-sm"><div className="flex justify-between gap-6"><span className="text-muted-foreground">Total{currency !== baseCurrency ? ` (${currency}, converted to ${baseCurrency} at the saved rate)` : ""}</span><span className="money font-semibold">{formatMoney(totalMinor, currency)}</span></div></div></div>
     </section>
-    <DocumentFormFooter cancelHref={transactionId ? `/b/${businessId}/banking/transactions/${transactionId}` : `/b/${businessId}/banking/accounts/${initial.bankAccountId}`}><div className="flex gap-2"><Button press permission={"save"} type="submit" variant="secondary" disabled={isSubmitting || !!initial.statementLineId} onClick={() => setIntent("draft")}>Save draft</Button><Button permission={["save", "post"]} type="submit" loading={isSubmitting} onClick={() => setIntent("post")}>Post transaction</Button></div></DocumentFormFooter>
+    <DocumentFormFooter cancelHref={other ? other.cancelHref : transactionId ? `/b/${businessId}/banking/transactions/${transactionId}` : `/b/${businessId}/banking/accounts/${initial.bankAccountId}`}><div className="flex flex-wrap items-center justify-end gap-2">
+      {needsApproval && <AskApprover />}
+      <Button press permission={"save"} permissionModule="banking" type="submit" variant={needsApproval ? "primary" : "secondary"} disabled={isSubmitting || !!initial.statementLineId} onClick={() => setIntent("draft")}>Save draft</Button>
+      {!needsApproval && <Button permission={["save", "post"]} permissionModule="banking" type="submit" loading={isSubmitting} onClick={() => setIntent("post")}>{type === "money_in" ? "Post receipt" : "Post payment"}</Button>}
+    </div></DocumentFormFooter>
   </form>;
 }

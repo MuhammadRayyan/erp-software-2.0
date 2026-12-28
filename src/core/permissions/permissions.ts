@@ -6,6 +6,7 @@ import { getSystemDb } from "@/core/db/system";
 import { memoLookup } from "@/core/db/lookup-memo";
 import { accountReadOnlyMessage, READ_ONLY_ACTIONS, type AccountState } from "@/core/admin/plans";
 import { accountStateForOwnerId, accountStateForUser } from "./account-state";
+import { approvalsEnabled } from "@/modules/approvals/approvals-switch";
 import { ACCOUNT_FEATURE_OFF_MESSAGE, allAccountFeatures, resolveAccountFeatures, type AccountFeatureKey } from "./account-features";
 import {
   moduleKeys,
@@ -121,7 +122,7 @@ export const getBusinessAccess = memoLookup("access", cache((businessId: string,
     );
     const modules = (isAdmin ? [...moduleKeys] : parseModules(effectiveRole, row.membership.modulesJson))
       .filter((m) => account.allowedModules.includes(m));
-    const requiresApproval = !isAdmin && Boolean(row.membership.requiresApproval);
+    const requiresApproval = approvalsEnabled() && !isAdmin && Boolean(row.membership.requiresApproval);
 
     return {
       ...row,

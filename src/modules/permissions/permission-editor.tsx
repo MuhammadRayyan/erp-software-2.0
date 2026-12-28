@@ -75,7 +75,7 @@ const COLUMN_LABELS: Record<PermissionColumn, { label: string; description: stri
   create: getActionDefinition("create"),
   edit: getActionDefinition("edit"),
   delete: getActionDefinition("delete"),
-  approve: { label: "Approve", description: "Approve records and post them to the ledger" },
+  approve: { label: "Post", description: "Post and issue records" },
   export: getActionDefinition("export"),
 };
 

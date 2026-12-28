@@ -10,6 +10,7 @@ Object.assign(process.env, {
   NODE_ENV: "test",
 });
 
+const { REFUND_LINES } = await import("../../src/modules/settlement/refund-sql");
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
 const { saveExchangeRate } = await import("../../src/modules/currency/exchange-rate");
@@ -31,6 +32,7 @@ const {
   applyPartyCredit, createCustomerRefund, createSupplierRefund, getCreditState, getPartyCreditOverview,
   removeCreditAllocation, voidCustomerRefund, voidSupplierRefund, getCreditActivity, resolveCreditJournalSource,
 } = await import("../../src/modules/settlement/party-credit-service");
+const { journalSourceHref } = await import("../../src/modules/accounting/journal-source");
 const { getCreditableInvoiceAmount, listCreditableInvoiceAmounts } = await import("../../src/modules/sales-credit-notes/credit-note-service");
 const { getDebitableBillAmount, listDebitableBillAmounts } = await import("../../src/modules/debit-notes/debit-note-service");
 
@@ -136,7 +138,7 @@ test("removing an allocation reopens the invoice and returns the money to the re
     customerId, date: "2035-03-05", bankAccountId: settings.bank, amount: "1000.00",
     allocations: [{ invoiceId: first, amount: "400.00" }, { invoiceId: second, amount: "600.00" }],
   });
-  assert.throws(() => voidInvoice(businessId, adminId, second), /receipt allocations/);
+  assert.throws(() => voidInvoice(businessId, adminId, second), /Receipts or credit are applied to it/);
 
   const allocation = getCreditActivity(businessId, adminId, "customer", "payment", receipt.id).applications.find((row) => row.documentId === second)!;
   removeCreditAllocation(businessId, adminId, "customer", "payment", allocation.allocationId);
@@ -278,12 +280,11 @@ test("the balance sheet shows customer credit balances as a liability and suppli
   assert.equal(total("asset"), total("liability") + total("equity") + before.retainedEarningsMinor[1], "still balances");
 });
 
-test("refund, credit-application and removal journals open their source document", () => {
+test("a refund journal opens the refund; credit-application and removal journals open their source document", () => {
   const customerId = newCustomer("Journal Links LLC");
   const receipt = createReceipt(businessId, adminId, { customerId, date: "2035-10-01", bankAccountId: settings.bank, amount: "500.00" });
   const refund = createCustomerRefund(businessId, adminId, { sourceKind: "payment", sourceId: receipt.id, date: "2035-10-02", bankAccountId: settings.bank, amount: "100.00" });
-  assert.deepEqual(resolveCreditJournalSource(businessId, adminId, "customer_refund", refund.id), { side: "customer", path: `sales/receipts/${receipt.id}` });
-  assert.deepEqual(resolveCreditJournalSource(businessId, adminId, "customer_refund_void", refund.id), { side: "customer", path: `sales/receipts/${receipt.id}` });
+  for (const type of ["customer_refund", "customer_refund_void"]) assert.equal(journalSourceHref(businessId, type, refund.id), `/b/${businessId}/sales/refunds/${refund.id}`);
 
   const invoiceId = invoice(customerId, "2035-10-03", "100.00");
   const applied = applyPartyCredit(businessId, adminId, "customer", { sourceKind: "payment", sourceId: receipt.id, documentId: invoiceId, amount: "100.00" });
@@ -291,7 +292,7 @@ test("refund, credit-application and removal journals open their source document
   removeCreditAllocation(businessId, adminId, "customer", "payment", applied.allocationId);
   // Still found through the removal log once the allocation row is gone.
   assert.equal(resolveCreditJournalSource(businessId, adminId, "receipt_credit_allocation_void", applied.allocationId)?.path, `sales/receipts/${receipt.id}`);
-  assert.equal(resolveCreditJournalSource(businessId, adminId, "customer_refund", "missing"), null);
+  assert.equal(resolveCreditJournalSource(businessId, adminId, "receipt_credit_allocation", "missing"), null);
   assert.equal(resolveCreditJournalSource(businessId, adminId, "sales_invoice", invoiceId), null);
 });
 
@@ -404,7 +405,7 @@ test("foreign credit used up after a refund or removed allocations leaves no fil
   assert.equal(state.unallocatedBaseMinor, 0);
   const raw = sqlite.prepare(`
     SELECT r.base_amount_minor - (SELECT SUM(settlement_base_amount) FROM receipt_allocations WHERE receipt_id = r.id)
-      - (SELECT SUM(released_carrying_amount_minor) FROM customer_refunds WHERE receipt_id = r.id AND document_status = 'posted') AS left_base
+      - (SELECT SUM(released_carrying_amount_minor) FROM ${REFUND_LINES.customer} WHERE receipt_id = r.id AND document_status = 'posted') AS left_base
     FROM receipts r WHERE r.id = ?`).get(receipt.id) as { left_base: number };
   assert.equal(raw.left_base, 0, "the credit's base value is used exactly");
   assert.equal(arGap(), gapBefore);

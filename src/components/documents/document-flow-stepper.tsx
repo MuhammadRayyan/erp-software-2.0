@@ -9,7 +9,6 @@ export type FlowStep = {
   documentNumber?: string;
   href?: string;
   statusLabel?: string;
-  detail?: string;
   /** Several documents in this step ("3 Invoices"): the number opens a list of them. */
   documents?: FlowStepDocument[];
   /** Their total, shown beside the list ("3 Invoices ▾ AED 52,500.00"). */
@@ -114,11 +113,6 @@ export function DocumentFlowStepper({
                       </span>
                     )}
                   </div>
-                  {step.detail && (
-                    <span className="text-[10px] text-muted-foreground/80 mt-0.5">
-                      {step.detail}
-                    </span>
-                  )}
                 </div>
               </div>
 

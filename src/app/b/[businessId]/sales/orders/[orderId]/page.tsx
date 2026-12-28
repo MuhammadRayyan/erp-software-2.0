@@ -6,7 +6,7 @@ import { NoticeToast } from "@/components/notice-toast";
 import { requireModule } from "@/core/permissions/require-module";
 import { formatDate, formatMoney } from "@/core/format";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
-import { getSalesOrder, listSalesOrderRevisions } from "@/modules/sales-orders/sales-order-service";
+import { getSalesOrder, isSalesOrderRevisable, listSalesOrderRevisions } from "@/modules/sales-orders/sales-order-service";
 import { StatusBadge } from "@/components/status-badge";
 import { SalesOrderViewActions } from "@/modules/sales-orders/sales-order-view-actions";
 import { DocumentRevisionSwitcher } from "@/components/documents/document-revision-switcher";
@@ -72,9 +72,10 @@ export default async function OrderViewPage({ params, searchParams }: { params: 
       state: "current",
     },
     {
+      // One cancelled by its notes is shown as such and left out of the total: a corrected copy stands for it.
       ...linkedDocumentsFlowStep(
-        record.relatedInvoices.map((invoice) => ({ id: invoice.id, number: invoice.invoice_number, status: invoice.document_status, amount: formatMoney(invoice.total_minor, invoice.currency_code) })),
-        { key: "invoice", label: "Sales invoice", href: (id) => `/b/${businessId}/sales/invoices/${id}`, listHref: `/b/${businessId}/sales/invoices`, plural: "Invoices", doneStatuses: DONE_INVOICE_STATUSES, emptyStatus: "Not invoiced", total: formatMoney(record.relatedInvoices.filter((invoice) => invoice.currency_code === currency).reduce((sum, invoice) => sum + invoice.total_minor, 0), currency) }
+        record.relatedInvoices.map((invoice) => ({ id: invoice.id, number: invoice.invoice_number, status: invoice.payment_status === "credited" ? "credited" : invoice.document_status, amount: formatMoney(invoice.total_minor, invoice.currency_code) })),
+        { key: "invoice", label: "Sales invoice", href: (id) => `/b/${businessId}/sales/invoices/${id}`, listHref: `/b/${businessId}/sales/invoices`, plural: "Invoices", doneStatuses: DONE_INVOICE_STATUSES, emptyStatus: "Not invoiced", total: formatMoney(record.relatedInvoices.filter((invoice) => invoice.currency_code === currency && invoice.payment_status !== "credited").reduce((sum, invoice) => sum + invoice.total_minor, 0), currency) }
       ),
       // Partly invoiced stays pending until the invoices cover the order.
       ...(invoicing.status === "partly_invoiced" ? { statusLabel: "partly_invoiced", state: "pending" as const } : {}),
@@ -128,7 +129,7 @@ export default async function OrderViewPage({ params, searchParams }: { params: 
           documentStatus={order.documentStatus}
           closedByHand={order.documentStatus === "completed" && !order.completedByInvoicing}
           emailDefaults={emailDefaults}
-          invoicing={{ currencyCode: currency, minorUnit: record.currencyMinorUnit, amountsIncludeTax: Boolean(order.amountsIncludeTax), amounts: invoicing.amounts, hasInvoices: record.relatedInvoices.some((invoice) => invoice.payment_status !== "credited") }}
+          invoicing={{ currencyCode: currency, minorUnit: record.currencyMinorUnit, amountsIncludeTax: Boolean(order.amountsIncludeTax), amounts: invoicing.amounts, hasInvoices: record.relatedInvoices.some((invoice) => invoice.payment_status !== "credited"), revisable: isSalesOrderRevisable(businessId, user.id, orderId) }}
         />
       </PageHeader>
 

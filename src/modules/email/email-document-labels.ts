@@ -1,3 +1,5 @@
+import { templateTypeOf } from "@/modules/document-templates/document-capabilities";
+
 /** The document name shown in an email's header, by document type. Safe for client and server. */
 const LABELS: Record<string, string> = {
   "sales-invoice": "Invoice",
@@ -9,7 +11,7 @@ const LABELS: Record<string, string> = {
   "delivery-note": "Delivery note",
   "purchase-quote": "Quote request",
   "purchase-order": "Purchase order",
-  "purchase-invoice": "Bill",
+  "purchase-invoice": "Purchase invoice",
   "debit-note": "Debit note",
   "goods-receipt": "Goods receipt",
   "sales-receipt": "Receipt",
@@ -24,5 +26,5 @@ const LABELS: Record<string, string> = {
 };
 
 export function documentEmailLabel(documentType: string): string {
-  return LABELS[documentType] ?? "Document";
+  return LABELS[templateTypeOf(documentType)] ?? "Document";
 }

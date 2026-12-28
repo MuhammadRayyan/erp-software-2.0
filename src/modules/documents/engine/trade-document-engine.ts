@@ -10,7 +10,7 @@ import type Database from "better-sqlite3";
 import type { z } from "zod";
 import { getBusinessDb, runImmediateTransaction } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
-import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
+import { assertMutationPermission, assertPostDraftPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import type { ModuleKey } from "@/core/permissions/permissions";
 import { createDocumentRevision, deleteDraftRevision, type RevisionEngineConfig } from "@/core/versioning/revision-engine";
 import { allocateDocumentNumber, assignFiscalNumberAtPosting } from "@/modules/accounting/services/numbering-service";
@@ -574,9 +574,9 @@ function applyStatusChange(
 }
 
 /**
- * draft → open. Requires approve; a maker-checker document requires edit and
- * goes to pending approval instead when the policy (or `submit_approval`)
- * asks for it, requiring approve only to issue directly.
+ * draft → open. Requires approve; a maker-checker document goes to pending
+ * approval instead when the policy (or `submit_approval`) asks for it, which
+ * requires edit.
  */
 export function issueTradeDocument(
   config: TradeDocumentConfig,
@@ -585,36 +585,33 @@ export function issueTradeDocument(
   documentId: string,
   intent: "issue" | "submit_approval" = "issue",
 ): string {
-  assertMutationPermission(businessId, userId, config.module, config.approval ? "edit" : "approve");
   const { sqlite } = getBusinessDb(businessId, userId);
   const header = requireHeader(sqlite, config, documentId);
+  const forApproval = Boolean(config.approval) && (
+    intent === "submit_approval" ||
+    evaluateApprovalRequirement(businessId, userId, config.approval!.entityType, header.base_total_minor as number, sqlite).requiresApproval);
+  assertPostDraftPermission(businessId, userId, config.module, forApproval);
   if (header[config.statusColumn] !== "draft") throw new Error(config.messages.issueOnlyDraft);
   assertCurrentRevision(config, header);
 
-  if (config.approval) {
+  if (config.approval && forApproval) {
     const approval = config.approval;
-    const requiresApproval =
-      intent === "submit_approval" ||
-      evaluateApprovalRequirement(businessId, userId, approval.entityType, header.base_total_minor as number, sqlite).requiresApproval;
-    if (requiresApproval) {
-      const now = new Date().toISOString();
-      sqlite.transaction(() => {
-        updateRow(sqlite, config.table, documentId, { [config.statusColumn]: approval.pendingStatus, updated_at: now });
-        recordPendingApprovalInTransaction(sqlite, {
-          businessId,
-          userId,
-          entityType: approval.entityType,
-          entityId: documentId,
-          entityNumber: header[config.numberColumn] as string,
-          amountMinor: header.total_minor as number,
-          baseAmountMinor: header.base_total_minor as number,
-          currencyCode: header.currency_code as string,
-          targetIntent: "issue",
-        });
-      }).immediate();
-      return approval.pendingStatus;
-    }
-    assertMutationPermission(businessId, userId, config.module, "approve");
+    const now = new Date().toISOString();
+    sqlite.transaction(() => {
+      updateRow(sqlite, config.table, documentId, { [config.statusColumn]: approval.pendingStatus, updated_at: now });
+      recordPendingApprovalInTransaction(sqlite, {
+        businessId,
+        userId,
+        entityType: approval.entityType,
+        entityId: documentId,
+        entityNumber: header[config.numberColumn] as string,
+        amountMinor: header.total_minor as number,
+        baseAmountMinor: header.base_total_minor as number,
+        currencyCode: header.currency_code as string,
+        targetIntent: "issue",
+      });
+    }).immediate();
+    return approval.pendingStatus;
   }
 
   runImmediateTransaction(sqlite, () => {
@@ -766,7 +763,8 @@ export function createTradeDocumentRevision(config: TradeDocumentConfig, busines
   if (status === "superseded" || !isCurrentRevision(source)) throw new Error(`Only the current revision can be revised. Make ${number} current first.`);
   config.assertRevisable?.(sqlite, sourceDocumentId);
   const linked = config.liveDownstream?.(sqlite, sourceDocumentId);
-  if (linked) throw new Error(`${label(config)} ${number} is linked to ${linked}. Cancel or delete it before creating a revision.`);
+  // An order can always be edited; a quote with an order can't.
+  if (linked) throw new Error(`${label(config)} ${number} is linked to ${linked}. ${config.editClosed ? "Edit the order instead." : "Cancel or delete it before creating a revision."}`);
   // A revision is a new row of the same type: it counts toward the plan's cap.
   assertDocumentCapacity(businessId, sqlite, config.table);
   const newId = runImmediateTransaction(sqlite, () => {
@@ -885,7 +883,7 @@ export function makeTradeDocumentRevisionCurrent(config: TradeDocumentConfig, bu
         throw new Error(`${currentNumber} is pending approval. Withdraw or reject it first.`);
       }
       const linked = config.liveDownstream?.(sqlite, current.id as string);
-      if (linked) throw new Error(`${currentNumber} is linked to ${linked}. Cancel or delete it first.`);
+      if (linked) throw new Error(`${currentNumber} is linked to ${linked}. Void, cancel or delete it first.`);
       const now = new Date().toISOString();
       const live = revisable.includes(currentStatus);
       sqlite.prepare(`

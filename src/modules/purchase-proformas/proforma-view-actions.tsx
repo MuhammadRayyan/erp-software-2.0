@@ -28,6 +28,7 @@ export function PurchaseProformaViewActions({
   autoOpenEmail?: boolean;
   invoicing: {
     noun: string;
+    notice: string;
     currencyCode: string;
     minorUnit: number;
     amountsIncludeTax: boolean;
@@ -55,6 +56,7 @@ export function PurchaseProformaViewActions({
       kind="purchase-proforma"
       documentType="Supplier pro forma"
       basePath="/purchases/proformas"
+      status={status}
       editable={status === "draft" || status === "sent"}
       emailDefaults={emailDefaults}
       autoOpenEmail={autoOpenEmail}
@@ -83,6 +85,7 @@ export function PurchaseProformaViewActions({
           create={create}
           initial={invoicing.initial}
           noun={invoicing.noun}
+          notice={invoicing.notice}
           triggerLabel="Copy to purchase invoice"
           submitLabel="Continue"
         />

@@ -21,6 +21,8 @@ export type NumberKind =
   | "purchaseOrder"
   | "purchaseInvoice"
   | "supplierPayment"
+  | "customerRefund"
+  | "supplierRefund"
   | "salesQuote"
   | "salesOrder"
   | "purchaseQuote"
@@ -60,6 +62,8 @@ const columns: Record<NumberKind, { prefix: string; next: string; padding?: stri
   purchaseOrder: { prefix: "purchase_order_prefix", next: "purchase_order_next_number", padding: "purchase_order_padding" },
   purchaseInvoice: { prefix: "purchase_invoice_prefix", next: "purchase_invoice_next_number", padding: "purchase_invoice_padding" },
   supplierPayment: { prefix: "supplier_payment_prefix", next: "supplier_payment_next_number", padding: "supplier_payment_padding" },
+  customerRefund: { prefix: "customer_refund_prefix", next: "customer_refund_next_number", padding: "customer_refund_padding" },
+  supplierRefund: { prefix: "supplier_refund_prefix", next: "supplier_refund_next_number", padding: "supplier_refund_padding" },
   salesQuote: { prefix: "sales_quote_prefix", next: "sales_quote_next_number", padding: "sales_quote_padding" },
   salesOrder: { prefix: "sales_order_prefix", next: "sales_order_next_number", padding: "sales_order_padding" },
   purchaseQuote: { prefix: "purchase_quote_prefix", next: "purchase_quote_next_number", padding: "purchase_quote_padding" },
@@ -126,6 +130,8 @@ export function allocateNumber(sqlite: Database.Database, kind: NumberKind) {
       purchaseOrder: { table: "purchase_orders", column: "order_number" },
       purchaseInvoice: { table: "purchase_invoices", column: "internal_number" },
       supplierPayment: { table: "supplier_payments", column: "payment_number" },
+      customerRefund: { table: "customer_refunds", column: "refund_number" },
+      supplierRefund: { table: "supplier_refunds", column: "refund_number" },
       salesQuote: { table: "sales_quotes", column: "quote_number" },
       salesOrder: { table: "sales_orders", column: "order_number" },
       purchaseQuote: { table: "purchase_quotes", column: "quote_number" },

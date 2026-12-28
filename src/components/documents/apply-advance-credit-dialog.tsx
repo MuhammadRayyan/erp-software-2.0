@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { FormError } from "@/components/form-error";
+import { toast } from "@/lib/toast";
 import {
   DialogRoot,
   DialogTrigger,
@@ -147,6 +148,7 @@ export function ApplyAdvanceCreditDialog({
       }
 
       setOpen(false);
+      toast.success("Credit applied");
       router.refresh();
     });
   }

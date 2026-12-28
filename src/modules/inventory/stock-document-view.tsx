@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { DocumentDetails } from "@/components/documents/document-details";
-import { DetailsLinks } from "@/components/documents/document-details-sections";
 import type { FlowStep } from "@/components/documents/document-flow-stepper";
 import { NoticeToast } from "@/components/notice-toast";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
+import { Callout } from "@/components/ui/callout";
 import Link from "@/components/ui/link";
 import { formatDate } from "@/core/format";
 import type { DocumentViewBundle } from "@/modules/document-templates/document-data-extractor";
@@ -13,8 +13,8 @@ import { DocumentViewLayout, type DocumentViewTab } from "@/modules/document-tem
 
 type LinkedDocument = { key: string; label: string; id: unknown; number: unknown; path: string };
 
-/** The page of a delivery note or goods receipt: the paper, and in Details its links and journal. */
-export function StockDocumentView({ businessId, list, label, number, status, date, location, party, linked, notice, actions, view, attachments, journal }: {
+/** The page of a delivery note or goods receipt: the paper, and in Details where it sits in its flow, and its journal. */
+export function StockDocumentView({ businessId, list, label, number, status, date, location, party, linked, cancelledInvoice, notice, actions, view, attachments, journal }: {
   businessId: string;
   list: { label: string; path: string };
   label: string;
@@ -26,6 +26,8 @@ export function StockDocumentView({ businessId, list, label, number, status, dat
   party: { name: string; href: string };
   /** The quote, order and invoice it can be linked to, in flow order. */
   linked: LinkedDocument[];
+  /** The invoice in `linked` is cancelled and still holds this document: what to do about it (`cancelledInvoiceOf`). */
+  cancelledInvoice?: { advice: string } | null;
   notice?: string;
   actions: ReactNode;
   view: DocumentViewBundle;
@@ -39,6 +41,7 @@ export function StockDocumentView({ businessId, list, label, number, status, dat
     ...links.map((link) => ({ key: link.key, label: link.label, documentNumber: link.number, href: link.href, state: "completed" as const })),
     { key: "document", label, documentNumber: number, statusLabel: status, state: "current" as const },
   ];
+  const invoice = cancelledInvoice && links.find((link) => link.key === "invoice");
   return (
     <div className="page-container">
       <NoticeToast message={notice} />
@@ -57,9 +60,13 @@ export function StockDocumentView({ businessId, list, label, number, status, dat
       >
         {actions}
       </PageHeader>
+      {invoice && (
+        <Callout className="mb-5">
+          <p>{invoice.label === "Sales invoice" ? "Invoice" : invoice.label} <Link href={invoice.href} className="font-medium text-primary hover:underline">{invoice.number}</Link> is cancelled. {cancelledInvoice.advice}</p>
+        </Callout>
+      )}
       <DocumentViewLayout data={view.data} settings={view.settings} variant={view.variant} pdfUrl={view.pdfUrl} templatePicker={view.templatePicker} documentNumber={number} extraTabs={attachments}>
         <DocumentDetails flow={flow}>
-          <DetailsLinks title="Linked documents" links={links} />
           {journal}
         </DocumentDetails>
       </DocumentViewLayout>

@@ -1,4 +1,5 @@
 import { canPrint, canonicalDocumentType, type DocumentCapability } from "./document-capabilities";
+import { REFUND_LINES } from "@/modules/settlement/refund-sql";
 import { isTrialBusiness } from "@/core/permissions/account-state";
 import { printedBankDetails } from "./bank-details";
 import { companyDetails } from "./company-details";
@@ -31,6 +32,8 @@ import { getDeliveryNote } from "@/modules/inventory/delivery-note-service";
 import { getDebitNote } from "@/modules/debit-notes/debit-note-service";
 import { getReceipt } from "@/modules/receipts/receipt-service";
 import { getSupplierPayment } from "@/modules/supplier-payments/supplier-payment-service";
+import { getRefund } from "@/modules/settlement/refund-service";
+import { getBankTransaction } from "@/modules/banking/bank-transaction-service";
 import { getCustomer } from "@/modules/customers/customer-service";
 import { getSupplier } from "@/modules/suppliers/supplier-service";
 import { periodLabel } from "@/modules/payroll/payroll-periods";
@@ -82,6 +85,11 @@ function printableDocumentSections(header: { contentSections?: unknown; termsSec
   };
 }
 
+/** A line that is only an amount: of a receipt, payment, refund or payslip. */
+const amountLine = (description: string, amountMinor: number, currency: string, note?: string) => ({
+  description, note, quantity: "1", unitPrice: formatMoney(amountMinor, currency), amount: formatMoney(amountMinor, currency),
+});
+
 /**
  * Lines of a receipt / supplier payment: what it settled, what was refunded
  * from it, and the credit still left (amount − allocated − refunded).
@@ -96,9 +104,7 @@ function settlementRows(input: {
   currency: string;
   formatDate: (value: string) => string;
 }) {
-  const line = (description: string, amountMinor: number, note?: string) => ({
-    description, note, quantity: "1", unitPrice: formatMoney(amountMinor, input.currency), amount: formatMoney(amountMinor, input.currency),
-  });
+  const line = (description: string, amountMinor: number, note?: string) => amountLine(description, amountMinor, input.currency, note);
   if (!input.allocations.length && !input.refunds.length) return [line(input.emptyLabel, input.totalMinor)];
   const refundedMinor = input.refunds.reduce((sum, r) => sum + Number(r.amount_minor), 0);
   const creditMinor = input.totalMinor - input.allocatedMinor - refundedMinor;
@@ -233,6 +239,7 @@ export function buildDocumentTemplateData(
   let supplyDateLabel: string | undefined = undefined;
   // Sales invoices and credit notes: the emirate of supply (printedSupplyEmirate).
   let supplyEmirate: string | undefined = undefined;
+  let deliveryNotes: string | undefined = undefined;
   // Sales credit notes: the values Art. 60(1)(e) asks for (worked out once the title is known).
   let creditNoteValues: DocumentTemplateData["creditNoteValues"];
   let creditBasis: { note: NonNullable<ReturnType<typeof getCreditNote>>["note"]; invoice: NonNullable<ReturnType<typeof getCreditNote>>["invoice"]; foreign: boolean } | null = null;
@@ -299,6 +306,7 @@ export function buildDocumentTemplateData(
     dueValue = formatDate(record.invoice.dueDate);
     addReference("PO no.", record.invoice.reference);
     addReference("Order no.", record.linkedOrder?.order_number);
+    deliveryNotes = record.deliveryNotes.filter((note) => note.status === "posted").map((note) => note.number).reverse().join(", ") || undefined;
     foreignDetail = foreignCurrencyDetail({ currency, baseCurrency, rate: record.invoice.exchangeRateToBase, rateSource: { source: record.invoice.exchangeRateSource, date: record.invoice.exchangeRateDate }, baseTotalMinor: record.invoice.baseTotalMinor, baseTaxMinor: record.invoice.baseTaxMinor });
     subtotalMinor = record.invoice.subtotalMinor;
     documentDiscount = documentDiscountSummary(record.invoice, record.lines);
@@ -501,7 +509,7 @@ export function buildDocumentTemplateData(
     addReference("Reference", record.note.reference);
     foreignDetail = foreignCurrencyDetail({ currency, baseCurrency, rate: record.note.exchangeRateToBase, rateSource: { source: record.note.exchangeRateSource, date: record.note.exchangeRateDate }, baseTotalMinor: record.note.baseTotalMinor });
     if ((record.note as any).purchaseInvoiceNumber) {
-      dueLabel = "Bill";
+      dueLabel = "Invoice";
       dueValue = String((record.note as any).purchaseInvoiceNumber);
     }
     if ((record.note as any).reason) { docSubject = String((record.note as any).reason); subjectLabel = "Reason"; }
@@ -796,7 +804,7 @@ export function buildDocumentTemplateData(
     totalMinor = Number(record.receipt.amount_minor);
 
     const refunds = getBusinessDb(businessId, userId).sqlite.prepare(
-      "SELECT refund_number, date, amount_minor FROM customer_refunds WHERE receipt_id = ? AND document_status = 'posted' ORDER BY date, refund_number",
+      `SELECT refund_number, date, amount_minor FROM ${REFUND_LINES.customer} WHERE receipt_id = ? AND document_status = 'posted' ORDER BY date, refund_number`,
     ).all(documentId) as { refund_number: string; date: string; amount_minor: number }[];
     rows = settlementRows({
       formatDate,
@@ -839,7 +847,7 @@ export function buildDocumentTemplateData(
     totalMinor = Number(record.payment.amount_minor);
 
     const refunds = getBusinessDb(businessId, userId).sqlite.prepare(
-      "SELECT refund_number, date, amount_minor FROM supplier_refunds WHERE supplier_payment_id = ? AND document_status = 'posted' ORDER BY date, refund_number",
+      `SELECT refund_number, date, amount_minor FROM ${REFUND_LINES.supplier} WHERE supplier_payment_id = ? AND document_status = 'posted' ORDER BY date, refund_number`,
     ).all(documentId) as { refund_number: string; date: string; amount_minor: number }[];
     rows = settlementRows({
       formatDate,
@@ -857,6 +865,51 @@ export function buildDocumentTemplateData(
       currency,
     });
     if (record.payment.description !== rows[0].description) docNotes = record.payment.description || undefined;
+  } else if (documentType === "customer-refund" || documentType === "supplier-refund") {
+    // Money out to a customer prints as a payment, money back from a supplier as a receipt (document-capabilities.ts).
+    const toCustomer = documentType === "customer-refund";
+    const record = getRefund(businessId, userId, toCustomer ? "customer" : "supplier", documentId);
+    if (!record) throw new Error("Refund not found");
+    const { refund } = record;
+    currency = refund.currency_code;
+    title = toCustomer ? "PAYMENT" : "RECEIPT";
+    number = refund.refund_number;
+    status = refund.document_status;
+    partyLabel = toCustomer ? "PAID TO" : "RECEIVED FROM";
+    partyName = refund.party_name;
+    const party = toCustomer ? getCustomer(businessId, userId, refund.party_id) : getSupplier(businessId, userId, refund.party_id);
+    partyAddress = (party && formatPartyAddress(party)) || undefined;
+    partyEmail = party?.email || undefined;
+    partyPhone = party?.phone || undefined;
+    dateLabel = formatDate(refund.date);
+    addReference("Reference", refund.reference);
+    dueLabel = toCustomer ? "Paid from" : "Account";
+    dueValue = refund.bank_account_name;
+    foreignDetail = foreignCurrencyDetail({ currency, baseCurrency, rate: refund.exchange_rate_to_base, rateSource: { source: refund.exchange_rate_source, date: refund.exchange_rate_date }, baseTotalMinor: refund.base_amount_minor, realizedFxMinor: refund.realized_fx_amount_minor });
+    subtotalMinor = totalMinor = refund.amount_minor;
+    const note = toCustomer ? "Credit note" : "Debit note";
+    rows = record.lines.map((line) => amountLine(`${line.kind === "note" ? note : "Overpayment on"} ${line.number}`, line.amountMinor, currency));
+    docNotes = refund.description || undefined;
+  } else if (documentType === "money-in" || documentType === "money-out") {
+    const moneyIn = documentType === "money-in";
+    const record = getBankTransaction(businessId, userId, documentId);
+    if (!record || record.transaction.type !== (moneyIn ? "money_in" : "money_out")) throw new Error("Bank transaction not found");
+    const { transaction } = record;
+    currency = String(transaction.currency_code ?? baseCurrency);
+    title = moneyIn ? "RECEIPT" : "PAYMENT";
+    number = String(transaction.transaction_number);
+    status = String(transaction.document_status);
+    partyLabel = moneyIn ? "RECEIVED FROM" : "PAID TO";
+    partyName = String(transaction.contact_name ?? "");
+    dateLabel = formatDate(String(transaction.date));
+    addReference("Reference", transaction.reference);
+    dueLabel = moneyIn ? "Account" : "Paid from";
+    dueValue = String(transaction.bank_account_name);
+    foreignDetail = foreignCurrencyDetail({ currency, baseCurrency, rate: transaction.exchange_rate_to_base, rateSource: { source: transaction.exchange_rate_source, date: transaction.exchange_rate_date ?? transaction.date }, baseTotalMinor: Number(transaction.base_total_minor) });
+    subtotalMinor = totalMinor = Number(transaction.total_minor);
+    // What was paid, VAT included; the accounts behind the lines are ours to know.
+    rows = record.lines.map((line) => amountLine(String(line.description), Number(line.gross_amount_minor), currency));
+    if (transaction.description !== rows[0]?.description) docNotes = String(transaction.description);
   } else if (documentType === "payslip") {
     const record = getPayslipWithLines(businessId, userId, documentId);
     if (!record) throw new Error("Payslip not found");
@@ -877,7 +930,7 @@ export function buildDocumentTemplateData(
     if (record.payslip.deductionsMinor > 0) deductionsMinor = record.payslip.deductionsMinor;
     taxMinor = 0;
     totalMinor = record.payslip.netAmountMinor;
-    const payLine = (description: string, amountMinor: number, sign = "") => ({ description, quantity: "1", unitPrice: formatMoney(amountMinor, currency), amount: `${sign}${formatMoney(amountMinor, currency)}` });
+    const payLine = (description: string, amountMinor: number, sign = "") => ({ ...amountLine(description, amountMinor, currency), amount: `${sign}${formatMoney(amountMinor, currency)}` });
     const of = (type: string, sign?: string) => record.lines.filter((line) => line.type === type).map((line) => payLine(line.description, line.amountMinor, sign));
     const earnings = of("earnings");
     rows = [...(earnings.length || !record.payslip.grossAmountMinor ? earnings : [payLine("Salary", record.payslip.grossAmountMinor)]), ...of("deduction", "-")];
@@ -945,18 +998,23 @@ export function buildDocumentTemplateData(
   if (sellerFrozen) {
     company = { ...company, companyName: snapshotSellerName || company.companyName, companyAddress: snapshotSellerAddress, sellerTrn: snapshotSellerTrn };
   }
-  // A tax invoice that advances were applied to (money received on or before its date): they
-  // are deducted under the total and the balance is shown.
+  // Money received on or before the invoice's date is deducted under the total and the balance is
+  // shown. It may be an advance or an ordinary receipt, so the line only says that it was received.
+  // So is credit used on it from a credit note on another invoice: the corrected copy of a paid
+  // invoice was paid, whatever date the copy has. A credit note on the invoice itself is its own document.
   if (documentType === "sales-invoice") {
-    const advance = getBusinessDb(businessId, userId).sqlite.prepare(`SELECT COALESCE(SUM(ra.amount_minor), 0) AS amount
-      FROM receipt_allocations ra
-      INNER JOIN receipts r ON r.id = ra.receipt_id AND r.document_status = 'posted'
-      INNER JOIN sales_invoices si ON si.id = ra.sales_invoice_id
-      WHERE ra.sales_invoice_id = ? AND r.date <= si.invoice_date`).get(documentId) as { amount: number };
-    if (advance.amount > 0) {
+    const received = getBusinessDb(businessId, userId).sqlite.prepare(`SELECT
+        COALESCE((SELECT SUM(ra.amount_minor) FROM receipt_allocations ra
+          INNER JOIN receipts r ON r.id = ra.receipt_id AND r.document_status = 'posted'
+          WHERE ra.sales_invoice_id = si.id AND r.date <= si.invoice_date), 0)
+        + COALESCE((SELECT SUM(a.amount_minor) FROM sales_credit_note_allocations a
+          INNER JOIN sales_credit_notes n ON n.id = a.credit_note_id AND n.document_status = 'posted'
+          WHERE a.sales_invoice_id = si.id AND n.source_invoice_id <> si.id AND (n.date <= si.invoice_date OR n.source_invoice_id = si.replaces_invoice_id)), 0) AS amount
+      FROM sales_invoices si WHERE si.id = ?`).get(documentId) as { amount: number };
+    if (received.amount > 0) {
       extraTotals = [
-        { label: "Less: advance received", value: `-${formatMoney(advance.amount, currency)}` },
-        { label: "Balance due", value: formatMoney(Math.max(0, totalMinor - advance.amount), currency), strong: true },
+        { label: "Less: amount received", value: `-${formatMoney(received.amount, currency)}` },
+        { label: "Balance due", value: formatMoney(Math.max(0, totalMinor - received.amount), currency), strong: true },
       ];
     }
   }
@@ -1042,6 +1100,7 @@ export function buildDocumentTemplateData(
     dueLabel: dueValue ? dueLabel : undefined,
     revisedDate: revisionDates ? formatDate(revisionDates.revisedDate) : undefined,
     references: references.length ? references : undefined,
+    deliveryNotes: printable("deliveryNotes", deliveryNotes),
     lines: rows,
     subtotalLabel,
     subtotal: formatMoney(subtotalMinor + (documentDiscount?.netMinor ?? 0), currency),

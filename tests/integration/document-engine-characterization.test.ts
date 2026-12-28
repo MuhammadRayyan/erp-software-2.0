@@ -34,6 +34,7 @@ Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-doc-engine-")),
   BETTER_AUTH_SECRET: "document-engine-characterization-secret",
   NODE_ENV: "test",
+  ERP_APPROVALS: "on",
 });
 
 const SNAPSHOT = path.join(import.meta.dirname, "fixtures", "document-engine-characterization.snapshot.txt");
@@ -639,9 +640,9 @@ function runSettlementScenario() {
   step("RC void", () => rc.voidReceipt(businessId, adminId, rc1.id));
   step("RC void twice rejected", () => rc.voidReceipt(businessId, adminId, rc1.id));
   step("RC void missing", () => rc.voidReceipt(businessId, adminId, "00000000-0000-4000-8000-000000000010"));
-  step("RC list filtered", () => rc.listReceipts(businessId, adminId, { q: "characterization", from: D(1), to: D(31), sort: "amount_minor", dir: "desc" }));
-  step("RC list status", () => rc.listReceipts(businessId, adminId, { status: "void", q: "characterization" }));
-  step("RC list paginated", () => rc.listReceiptsPaginated(businessId, adminId, { q: "characterization", page: 2, pageSize: 3, sort: "receipt_number", dir: "asc" }));
+  step("RC list filtered", () => listDocuments("receipts", businessId, adminId, { q: "characterization", from: D(1), to: D(31), sort: "amount_minor", dir: "desc" }).rows);
+  step("RC list status", () => listDocuments("receipts", businessId, adminId, { status: "void", q: "characterization" }).rows);
+  step("RC list paginated", () => listDocuments("receipts", businessId, adminId, { q: "characterization", page: 2, pageSize: 3, sort: "receipt_number", dir: "asc" }));
   step("RC get", () => rc.getReceipt(businessId, adminId, rc3.id));
   step("RC get void", () => rc.getReceipt(businessId, adminId, rc1.id));
   step("RC get missing", () => rc.getReceipt(businessId, adminId, "00000000-0000-4000-8000-000000000011"));
@@ -714,9 +715,9 @@ function runSettlementScenario() {
   step("SP void", () => sp.voidSupplierPayment(businessId, adminId, sp1.id));
   step("SP void twice rejected", () => sp.voidSupplierPayment(businessId, adminId, sp1.id));
   step("SP void missing", () => sp.voidSupplierPayment(businessId, adminId, "00000000-0000-4000-8000-000000000012"));
-  step("SP list filtered", () => sp.listAllSupplierPayments(businessId, adminId, { q: "characterization", from: D(1), to: D(31), sort: "amount_minor", dir: "desc" }));
-  step("SP list status", () => sp.listAllSupplierPayments(businessId, adminId, { status: "void", q: "characterization" }));
-  step("SP list paginated", () => sp.listSupplierPaymentsPaginated(businessId, adminId, { q: "characterization", page: 2, pageSize: 3, sort: "payment_number", dir: "asc" }));
+  step("SP list filtered", () => listDocuments("payments", businessId, adminId, { q: "characterization", from: D(1), to: D(31), sort: "amount_minor", dir: "desc" }).rows);
+  step("SP list status", () => listDocuments("payments", businessId, adminId, { status: "void", q: "characterization" }).rows);
+  step("SP list paginated", () => listDocuments("payments", businessId, adminId, { q: "characterization", page: 2, pageSize: 3, sort: "payment_number", dir: "asc" }));
   step("SP get", () => sp.getSupplierPayment(businessId, adminId, sp3.id));
   step("SP get void", () => sp.getSupplierPayment(businessId, adminId, sp1.id));
   step("SP get missing", () => sp.getSupplierPayment(businessId, adminId, "00000000-0000-4000-8000-000000000013"));

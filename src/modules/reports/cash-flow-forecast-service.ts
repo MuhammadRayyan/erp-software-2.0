@@ -1,7 +1,10 @@
+import type Database from "better-sqlite3";
 import { getBusinessDb } from "@/core/db/business";
 import { validIsoDate } from "@/core/dates";
-import { getBaseCurrency } from "@/modules/currency/currency";
 import { getBusinessTodayIso } from "@/core/format";
+import { journalSourceHref } from "@/modules/accounting/journal-source";
+import { CURRENT_ENTRIES_SQL } from "@/modules/banking/bank-currency";
+import { getBaseCurrency } from "@/modules/currency/currency";
 import { periodLabel, periodStart } from "@/modules/payroll/payroll-periods";
 import { salariesDueByMonth } from "@/modules/payroll/services/salaries-due";
 import { getPayablesAging, getReceivablesAging, type AgingRow } from "./aging-service";
@@ -23,6 +26,8 @@ type ForecastLiquidAccount = {
 };
 
 type ForecastInflowItem = {
+  /** Where it opens, when it is not a customer's invoice: money recorded with a date ahead. */
+  href?: string;
   documentId: string;
   documentNumber: string;
   customerId: string;
@@ -38,8 +43,8 @@ type ForecastInflowItem = {
 };
 
 type ForecastOutflowItem = {
-  /** The month whose salaries it is; everything else is a supplier's bill. */
-  salaryPeriod?: string;
+  /** Where it opens, when it is not a supplier's bill: a month's salaries, or money recorded with a date ahead. */
+  href?: string;
   documentId: string;
   documentNumber: string;
   supplierInvoiceNumber: string;
@@ -109,6 +114,17 @@ export type CashFlowForecastOptions = {
   horizonDays?: CashFlowHorizon;
   asOfDate?: string;
 };
+
+/** What the entries after a date change in bank and cash together, so a transfer between own accounts is not in it. */
+function movementsAfter(sqlite: Database.Database, date: string) {
+  return sqlite.prepare(`
+    SELECT je.id, je.date, je.description, je.source_type AS sourceType, je.source_id AS sourceId, SUM(jl.debit_minor - jl.credit_minor) AS amountMinor
+    FROM journal_entries je INNER JOIN journal_lines jl ON jl.journal_entry_id = je.id
+    INNER JOIN accounts a ON a.id = jl.account_id AND a.subtype IN ('bank', 'cash') AND a.is_active = 1
+    WHERE je.status = 'posted' AND je.date > ? AND ${CURRENT_ENTRIES_SQL}
+    GROUP BY je.id HAVING amountMinor <> 0 ORDER BY je.date, je.entry_number
+  `).all(date) as { id: string; date: string; description: string; sourceType: string; sourceId: string; amountMinor: number }[];
+}
 
 export function getCashFlowForecast(
   businessId: string,
@@ -197,13 +213,23 @@ export function getCashFlowForecast(
     .map(({ row, item }) => ({ ...item, supplierId: row.party_id, supplierName: row.party_name, supplierInvoiceNumber: supplierNumbers.get(row.document_id) ?? "" }));
   for (const { period, dueOn, amountMinor } of salariesDueByMonth(sqlite, asOfDate, aging)) {
     outflows.push({
-      salaryPeriod: period, documentId: `salaries-${period}`, documentNumber: "", supplierId: "", supplierName: `Salaries, ${periodLabel(period)}`, supplierInvoiceNumber: "",
+      href: `/b/${businessId}/payroll/payslips?month=${period}`, documentId: `salaries-${period}`, documentNumber: "", supplierId: "", supplierName: `Salaries, ${periodLabel(period)}`, supplierInvoiceNumber: "",
       invoiceDate: periodStart(period), ...dueIn(dueOn), currencyCode: baseCurrency.code, foreignOpenMinor: amountMinor, baseCarryingMinor: amountMinor,
     });
   }
+  // 3. Money recorded with a date ahead: its invoice, bill or payslip is settled already, and it is not in today's cash yet.
+  for (const { id, date, description, amountMinor, sourceType, sourceId } of aging.includeFutureDated ? movementsAfter(sqlite, asOfDate) : []) {
+    const item = {
+      href: journalSourceHref(businessId, sourceType, sourceId) ?? `/b/${businessId}/accounting/journal/${id}`, documentId: id, documentNumber: "",
+      invoiceDate: date, ...dueIn(date), currencyCode: baseCurrency.code, foreignOpenMinor: Math.abs(amountMinor), baseCarryingMinor: Math.abs(amountMinor),
+    };
+    if (amountMinor > 0) inflows.push({ ...item, customerId: "", customerName: description });
+    else outflows.push({ ...item, supplierId: "", supplierName: description, supplierInvoiceNumber: "" });
+  }
+  inflows.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   outflows.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
 
-  // 3. Construct Day-by-Day Timeline Ledger for the horizon
+  // 4. Construct Day-by-Day Timeline Ledger for the horizon
   // Day 0 captures overdue items + items due on asOfDate
   const dailyLedger: ForecastDayLedger[] = [];
   let runningCash = startingCashMinor;

@@ -2,6 +2,7 @@
 
 import { Fragment, useState } from "react";
 import { useRouter } from "next/navigation";
+import { AskApprover } from "@/components/documents/ask-approver";
 import { FormError } from "@/components/form-error";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
@@ -13,6 +14,7 @@ import Link from "@/components/ui/link";
 import { Select } from "@/components/ui/select";
 import { countLabel, formatMoney } from "@/core/format";
 import { toast } from "@/lib/toast";
+import { reachesApprovalLimit } from "@/modules/approvals/approval-constants";
 import { paySalariesAction } from "../actions/payroll-actions";
 import { PAY_METHOD_LABELS, PAY_METHODS, type PayMethod } from "../payroll-input";
 import { periodLabel } from "../payroll-periods";
@@ -23,7 +25,7 @@ import type { MonthRow } from "../services/payroll-month-service";
  * each, because they leave from different accounts and only one of them goes
  * into the bank's salary file.
  */
-export function PaySalariesDialog({ businessId, period, rows, currency, minorUnit, today, bankAccounts, lastPaidFrom, unpaidInMonth, onClose, onDone }: {
+export function PaySalariesDialog({ businessId, period, rows, currency, minorUnit, today, bankAccounts, lastPaidFrom, unpaidInMonth, approvalLimit, onClose, onDone }: {
   businessId: string;
   period: string;
   rows: MonthRow[];
@@ -34,6 +36,8 @@ export function PaySalariesDialog({ businessId, period, rows, currency, minorUni
   lastPaidFrom: Partial<Record<PayMethod, string>>;
   /** All of the month still to be paid, also what the list does not show. */
   unpaidInMonth: MonthRow[];
+  /** From this total on the person can only save drafts; null: never. */
+  approvalLimit: number | null;
   onClose: () => void;
   onDone: () => void;
 }) {
@@ -51,6 +55,9 @@ export function PaySalariesDialog({ businessId, period, rows, currency, minorUni
   const chosen = groups.filter((group) => !skipped.has(group.method));
   const totalOf = (list: MonthRow[]) => list.reduce((sum, row) => sum + row.toPayMinor, 0);
 
+  const total = totalOf(chosen.flatMap((group) => group.rows));
+  const needsApproval = reachesApprovalLimit(approvalLimit, total);
+
   // An address holds only so many payslips: more than that can be changed when it is the whole month of this way of paying.
   const formHref = (group: (typeof groups)[number]) => {
     const isAll = group.rows.length === unpaidInMonth.filter((row) => row.payMethod === group.method).length;
@@ -64,13 +71,17 @@ export function PaySalariesDialog({ businessId, period, rows, currency, minorUni
     const missing = chosen.find((group) => !accounts[group.method]);
     if (missing) return setError(`Choose the account for ${PAY_METHOD_LABELS[missing.method]}.`);
     setSaving(true);
-    const result = await paySalariesAction(businessId, { date, groups: chosen.map((group) => ({ bankAccountId: accounts[group.method], lines: group.rows.map((row) => ({ payslipId: row.payslip!.id, amountMinor: row.toPayMinor })) })) });
-    setSaving(false);
-    if (result.error || !result.ids) return setError(result.error ?? "The salaries could not be paid.");
+    const result = await paySalariesAction(businessId, { date, groups: chosen.map((group) => ({ bankAccountId: accounts[group.method], lines: group.rows.map((row) => ({ payslipId: row.payslip!.id, amountMinor: row.toPayMinor })) })) }, needsApproval ? "draft" : "post");
+    if (result.error || !result.ids) {
+      setSaving(false);
+      return setError(result.error ?? "The salaries could not be paid.");
+    }
+    // Paid: the button stays off until the next page is there, or a second click would pay again.
+    if (needsApproval) return router.push(result.ids.length > 1 ? `${base}?status=draft` : `${base}/${result.ids[0]}?notice=Draft saved`);
     // The bank wants the WPS file next; it is made on that payment.
     const wps = chosen.findIndex((group) => group.method === "wps");
-    if (wps >= 0) return router.push(`${base}/${result.ids[wps]}?notice=${encodeURIComponent(result.ids.length > 1 ? `${result.ids.length} payments recorded` : "Payment recorded")}`);
-    toast.success(result.ids.length > 1 ? `${result.ids.length} payments recorded` : "Payment recorded");
+    if (wps >= 0) return router.push(`${base}/${result.ids[wps]}?notice=${encodeURIComponent(result.ids.length > 1 ? `${result.ids.length} payments posted` : "Payment posted")}`);
+    toast.success(result.ids.length > 1 ? `${result.ids.length} payments posted` : "Payment posted");
     onDone();
   }
 
@@ -109,7 +120,8 @@ export function PaySalariesDialog({ businessId, period, rows, currency, minorUni
         </div>
         <div className="mt-5 flex justify-end gap-2">
           <Button press variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button press loading={saving} disabled={!chosen.length} onClick={() => void save()}>Pay <span className="money">{formatMoney(totalOf(chosen.flatMap((group) => group.rows)), currency, minorUnit)}</span></Button>
+          {needsApproval && <AskApprover />}
+          <Button press loading={saving} disabled={!chosen.length} onClick={() => void save()}>{needsApproval ? "Save draft" : <>Pay <span className="money">{formatMoney(total, currency, minorUnit)}</span></>}</Button>
         </div>
       </DialogContent>
     </DialogRoot>

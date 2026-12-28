@@ -59,7 +59,7 @@ export function OverviewChartsPanel({
   if (!data.canViewReports || !data.aging) {
     return (
       <PermissionDenied
-        module="financial reports"
+        module="reports"
         returnHref={`/b/${businessId}/overview`}
         returnLabel="Return to overview"
       />

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { z } from "zod";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessDb } from "@/core/db/business";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
@@ -45,6 +46,24 @@ function movementSql() {
     INNER JOIN bank_accounts ba ON ba.ledger_account_id = sp.bank_account_id
     INNER JOIN journal_entries je ON je.source_type = 'supplier_payment' AND je.source_id = sp.id
     WHERE sp.document_status = 'posted'
+    UNION ALL
+    SELECT 'customer_refund', cr.id, cr.refund_number, cr.date,
+      -(CASE WHEN cr.currency_code = ba.currency_code THEN cr.amount_minor ELSE cr.base_amount_minor END),
+      c.name, cr.description, cr.reference, je.id, ba.id
+    FROM customer_refunds cr
+    INNER JOIN customers c ON c.id = cr.customer_id
+    INNER JOIN bank_accounts ba ON ba.ledger_account_id = cr.bank_account_id
+    INNER JOIN journal_entries je ON je.source_type = 'customer_refund' AND je.source_id = cr.id
+    WHERE cr.document_status = 'posted'
+    UNION ALL
+    SELECT 'supplier_refund', sr.id, sr.refund_number, sr.date,
+      CASE WHEN sr.currency_code = ba.currency_code THEN sr.amount_minor ELSE sr.base_amount_minor END,
+      s.name, sr.description, sr.reference, je.id, ba.id
+    FROM supplier_refunds sr
+    INNER JOIN suppliers s ON s.id = sr.supplier_id
+    INNER JOIN bank_accounts ba ON ba.ledger_account_id = sr.bank_account_id
+    INNER JOIN journal_entries je ON je.source_type = 'supplier_refund' AND je.source_id = sr.id
+    WHERE sr.document_status = 'posted'
     UNION ALL
     SELECT 'bank_transaction', bt.id, bt.transaction_number, bt.date,
       CASE bt.type WHEN 'money_in' THEN bt.total_minor ELSE -bt.total_minor END,
@@ -218,6 +237,26 @@ export function confirmStatementMatch(
 ) {
   assertMutationPermission(businessId, userId, "banking", "edit");
   confirmStatementMatches(businessId, userId, statementLineId, [{ sourceType, sourceId }]);
+}
+
+const recordedFromLine = z.object({ statementLineId: z.string().min(1) });
+
+/**
+ * Money recorded from a statement line ("Record receipt" and "Record payment"
+ * put `statementLineId` in the form's input): the line is matched to it. Only
+ * when what was saved is posted on the line's account for exactly its amount;
+ * the person may have changed either, or kept a draft, and then the line stays
+ * to be matched by hand. Never throws: the money is saved already.
+ */
+export function matchRecordedLine(businessId: string, userId: string, input: unknown, sourceType: MatchSourceType, sourceIds: readonly string[]): boolean {
+  const line = recordedFromLine.safeParse(input);
+  if (!line.success) return false;
+  try {
+    confirmStatementMatches(businessId, userId, line.data.statementLineId, sourceIds.map((sourceId) => ({ sourceType, sourceId })));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Records which book entries a statement line clears. */

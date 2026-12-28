@@ -233,7 +233,7 @@ export function ImportDialog() {
                     onSelect={() => setDocumentStatus("posted")}
                     icon={<FileCheck2 />}
                     title="Posted (recommended)"
-                    description="Invoices and bills arrive posted, with their balances and payments."
+                    description="Sales and purchase invoices arrive posted, with their balances and payments."
                     className="p-2.5"
                   />
                   <ChoiceCard

@@ -67,7 +67,7 @@ for (const purchase of [false, true]) {
     }
     await expect(page).toHaveURL(new RegExp(`/${area}/invoices/[a-f0-9-]{36}(?:\\?.*)?$`));
     const invoiceId = new URL(page.url()).pathname.split("/").pop()!;
-    await page.getByRole("button", { name: /post invoice|post bill/i }).click();
+    await page.getByRole("button", { name: /post (purchase )?invoice/i }).click();
     await expect.poll(() => query<{ document_status: string }>(`SELECT document_status FROM ${purchase ? "purchase_invoices" : "sales_invoices"} WHERE id=?`, invoiceId).document_status).toBe("posted");
     const table = purchase ? "purchase_invoices" : "sales_invoices";
     const row = query<{ document_status: string; total_minor: number; order_id: string }>(`SELECT document_status,total_minor,${purchase ? "purchase_order_id" : "sales_order_id"} AS order_id FROM ${table} WHERE id=?`, invoiceId);
@@ -130,7 +130,7 @@ test("a valid direct Server Action payload works for a creator and is denied for
   const denied = await post("Acceptance RPC denied");
   // Refused either as an HTTP error or, since guards run inside the action's
   // try, as a normal response carrying the action's { error } result.
-  if (denied.status() === 200) expect(await denied.text()).toMatch(/permission|not permitted|not allowed/i);
+  if (denied.status() === 200) expect(await denied.text()).toMatch(/have the right|permission|not allowed/i);
   else expect([403, 500]).toContain(denied.status());
   expect(query<{ n: number }>("SELECT COUNT(*) n FROM customers WHERE name=?", "Acceptance RPC denied").n).toBe(0);
 });

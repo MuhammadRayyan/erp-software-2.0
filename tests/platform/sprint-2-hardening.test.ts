@@ -15,7 +15,7 @@ Object.assign(process.env, {
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
 const { getBusinessPaths } = await import("../../src/core/db/paths");
-const { createBusiness, getBusinessQuickKpis } = await import("../../src/core/businesses/business-service");
+const { createBusiness } = await import("../../src/core/businesses/business-service");
 const { createBusinessBackupStream, importBusinessBackup } = await import("../../src/core/businesses/backup-service");
 const {
   listTenantsWithStats,
@@ -41,13 +41,12 @@ const {
   listPurchaseInvoicesPaginated,
   savePurchaseInvoice,
 } = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
-const { createReceipt, listReceiptsPaginated } = await import("../../src/modules/receipts/receipt-service");
+const { listDocuments } = await import("../../src/modules/documents/lists/document-list-sources");
+const { createReceipt } = await import("../../src/modules/receipts/receipt-service");
 const {
   createSupplierPayment,
-  listSupplierPaymentsPaginated,
 } = await import("../../src/modules/supplier-payments/supplier-payment-service");
 const {
-  getDashboardCounts,
   getReceivablesAgingSummary,
 } = await import("../../src/modules/reports/report-service");
 const {
@@ -437,38 +436,30 @@ test("Sprint 2 hardening verification suite", async (t) => {
       });
     }
 
-    const rPage1 = listReceiptsPaginated(businessId, userId, { page: 1, pageSize: 25, sort: "amount_minor", dir: "desc" });
-    const rPage2 = listReceiptsPaginated(businessId, userId, { page: 2, pageSize: 25, sort: "amount_minor", dir: "desc" });
+    const rPage1 = listDocuments("receipts", businessId, userId, { page: 1, pageSize: 25, sort: "amount_minor", dir: "desc" });
+    const rPage2 = listDocuments("receipts", businessId, userId, { page: 2, pageSize: 25, sort: "amount_minor", dir: "desc" });
     assert.ok(rPage1.total > 60);
     assert.strictEqual(rPage1.rows.length, 25);
     assert.strictEqual(rPage2.rows.length, 25);
-    assert.ok(rPage1.summary.currencyTotals.some((c) => c.currencyCode === "USD"));
-    assert.ok(rPage1.summary.totalBaseAmountMinor > 0);
-    const rDateFiltered = listReceiptsPaginated(businessId, userId, { from: "2026-09-01", to: "2026-09-30" });
+    assert.ok(rPage1.currencies.some((c) => c.currencyCode === "USD"));
+    assert.ok(rPage1.currencies.every((c) => c.amounts.base > 0));
+    const rDateFiltered = listDocuments("receipts", businessId, userId, { from: "2026-09-01", to: "2026-09-30" });
     assert.strictEqual(rDateFiltered.rows.every((r) => r.date >= "2026-09-01" && r.date <= "2026-09-30"), true);
-    assert.strictEqual(rDateFiltered.summary.unfilteredTotal, rPage1.summary.unfilteredTotal);
+    assert.strictEqual(rDateFiltered.unfilteredTotal, rPage1.unfilteredTotal);
 
-    const pPage1 = listSupplierPaymentsPaginated(businessId, userId, { page: 1, pageSize: 25, sort: "date", dir: "asc" });
-    const pPage2 = listSupplierPaymentsPaginated(businessId, userId, { page: 2, pageSize: 25, sort: "date", dir: "asc" });
+    const pPage1 = listDocuments("payments", businessId, userId, { page: 1, pageSize: 25, sort: "date", dir: "asc" });
+    const pPage2 = listDocuments("payments", businessId, userId, { page: 2, pageSize: 25, sort: "date", dir: "asc" });
     assert.ok(pPage1.total > 60);
     assert.strictEqual(pPage1.rows.length, 25);
     assert.strictEqual(pPage2.rows.length, 25);
     for (let i = 1; i < pPage1.rows.length; i++) {
       assert.ok(pPage1.rows[i - 1].date <= pPage1.rows[i].date);
     }
-    const pSearch = listSupplierPaymentsPaginated(businessId, userId, { q: "PAY-REF-42" });
+    const pSearch = listDocuments("payments", businessId, userId, { q: "PAY-REF-42" });
     assert.strictEqual(pSearch.total, 1);
   });
 
-  await t.test("3. SQL getDashboardCounts, getReceivablesAgingSummary, getOverviewInvoiceMetrics, & getBusinessQuickKpis", () => {
-    const counts = getDashboardCounts(businessId, userId);
-    assert.strictEqual(counts.payments, counts.supplierPayments, "payments alias must match supplierPayments");
-    const directCustomerCount = (sqlite.prepare("SELECT COUNT(*) AS c FROM customers").get() as { c: number }).c;
-    const directInvoiceCount = (sqlite.prepare("SELECT COUNT(*) AS c FROM sales_invoices").get() as { c: number }).c;
-    assert.strictEqual(counts.customers, directCustomerCount);
-    assert.strictEqual(counts.salesInvoices, directInvoiceCount);
-    assert.ok(counts.bankAccounts >= 1 && counts.chartOfAccounts >= 1);
-
+  await t.test("3. SQL getReceivablesAgingSummary & getOverviewInvoiceMetrics", () => {
     // Aging bucket check with explicit due dates across all 4 buckets + partial receipt
     const b15 = createInvoice(
       businessId,
@@ -533,16 +524,11 @@ test("Sprint 2 hardening verification suite", async (t) => {
     assert.strictEqual(aging.totalMinor, expectedTotalMinor);
     assert.strictEqual(aging.totalCount, postedOpen.length);
 
-    // Overview SQL metrics + Quick KPIs
+    // Overview SQL metrics
     const overview = getOverviewInvoiceMetrics(businessId, userId, { from: "2026-06-01", to: "2026-06-30" });
     assert.strictEqual(overview.recentInvoices.length, 6, "recentInvoices must be capped at 6");
     assert.strictEqual(overview.outstandingBaseMinor, expectedTotalMinor);
     assert.strictEqual(overview.overdueCount, postedOpen.filter((i) => i.paymentStatus === "overdue").length);
-
-    const quickKpis = getBusinessQuickKpis(businessId, userId);
-    assert.strictEqual(quickKpis.outstandingReceivablesMinor, expectedTotalMinor);
-    assert.strictEqual(quickKpis.overdueCount, overview.overdueCount);
-    assert.strictEqual(quickKpis.overdueMinor, overview.overdueBaseMinor);
 
     // Overdue & legacy "unpaid" filter semantics in invoice-service
     const legacyUnpaid = listInvoicesPaginated(businessId, userId, { status: "unpaid" });

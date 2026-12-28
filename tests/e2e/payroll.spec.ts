@@ -54,7 +54,7 @@ test("a month of payroll: employee, advance, payslips, payment and WPS file", as
   await page.locator("#deductFrom").click();
   await page.getByRole("button", { name: "October 2026", exact: true }).click();
   await expect(page.getByText("5 months, October 2026 to February 2027.")).toBeVisible();
-  await page.getByRole("button", { name: "Record advance", exact: true }).click();
+  await page.getByRole("button", { name: "Give advance", exact: true }).click();
   await expect(page).toHaveURL(/\/payroll\/advances\/[a-f0-9-]{36}/);
   const advance = await page.request.get((await page.getByRole("link", { name: /PDF/ }).first().getAttribute("href"))!);
   expect(advance.headers()["content-type"]).toContain("application/pdf");

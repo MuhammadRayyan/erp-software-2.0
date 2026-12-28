@@ -32,6 +32,8 @@ interface SettingAccess {
   isPersonal?: boolean;
   /** Hidden while the platform admin has this feature off for the account (account-features.ts); its page guards itself too. */
   feature?: AccountFeatureKey;
+  /** Hidden while the approval process is switched off (approvals-switch.ts). */
+  requiresApprovals?: boolean;
   /** A page of this module rather than of Settings: whoever has the module sees it, with or without the settings module. */
   module?: ModuleKey;
 }
@@ -110,6 +112,7 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
             title: "Approval rules",
             tab: "approvals",
             keywords: "approval maker checker threshold spend limits workflow",
+            requiresApprovals: true,
           },
         ],
       },
@@ -404,6 +407,7 @@ interface VisibilityOptions {
   modules?: readonly ModuleKey[];
   /** The account's features; entries of a feature that is off are left out (absent: all on). */
   features?: Partial<AccountFeatures>;
+  approvalsEnabled?: boolean;
 }
 
 export function getVisibleSettingsGroups({
@@ -415,9 +419,11 @@ export function getVisibleSettingsGroups({
   hasSettingsModule = true,
   modules = [],
   features,
+  approvalsEnabled = false,
 }: VisibilityOptions): ResolvedSettingGroup[] {
   const canSee = (entry: SettingAccess) =>
     (!entry.feature || features?.[entry.feature] !== false) &&
+    (!entry.requiresApprovals || approvalsEnabled) &&
     (entry.module ? modules.includes(entry.module) : hasSettingsModule || entry.isPersonal) &&
     (!entry.requiresBackup || canBackUp || isAdmin || isSuperAdmin) &&
     (!entry.requiresAdmin || isAdmin || isSuperAdmin) &&

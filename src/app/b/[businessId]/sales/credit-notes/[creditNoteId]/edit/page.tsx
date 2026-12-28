@@ -3,12 +3,14 @@ import { PageHeader } from "@/components/page-header";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import { notFound } from "next/navigation";
 import { requireModule } from "@/core/permissions/require-module";
+import { approvalLimit } from "@/modules/approvals/approval-policy";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
 import { getSalesAccountOptions } from "@/modules/accounting/services/account-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { salesTaxCodesForEdit } from "@/modules/tax/uae-vat-config";
 import { listCustomers } from "@/modules/customers/customer-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
+import { keeping } from "@/modules/settlement/settlement-form-data";
 import { CreditNoteForm } from "@/modules/sales-credit-notes/credit-note-form";
 import { getCreditNote, listCreditableInvoiceAmounts } from "@/modules/sales-credit-notes/credit-note-service";
 import { listInvoices } from "@/modules/sales-invoices/invoice-service";
@@ -26,15 +28,17 @@ export default async function EditCreditNotePage({ params }: { params: Promise<{
   const record = getCreditNote(businessId, user.id, creditNoteId);
   if (!record || record.note.documentStatus === "void") notFound();
   const lineFields = getLineCustomFieldsForForm(businessId, user.id, "sales_credit_note_line", record.lines.map((line) => line.id));
-  const customers = listCustomers(businessId, user.id);
+  // What it uses is shown by name, also when it was made inactive since.
+  const customers = keeping(listCustomers(businessId, user.id), record.customer);
   const creditable = listCreditableInvoiceAmounts(businessId, user.id, creditNoteId);
   const invoices = listInvoices(businessId, user.id, { status: "document:posted" })
     .filter((invoice) => invoice.documentStatus === "posted")
     .map((invoice) => ({ ...invoice, balanceMinor: creditable.get(invoice.id) ?? 0 }))
     .filter((invoice) => invoice.balanceMinor > 0 || invoice.id === record.note.sourceInvoiceId);
-  const accounts = getSalesAccountOptions(businessId, user.id);
-  const taxes = salesTaxCodesForEdit(getActiveTaxCodes(businessId, user.id), record.lines.map((line) => line.taxCodeId));
-  const projects = listProjectOptions(businessId, user.id);
+  const accounts = getSalesAccountOptions(businessId, user.id, record.lines.map((line) => line.salesAccountId));
+  const taxCodeIds = record.lines.map((line) => line.taxCodeId);
+  const taxes = salesTaxCodesForEdit(getActiveTaxCodes(businessId, user.id, taxCodeIds), taxCodeIds);
+  const projects = listProjectOptions(businessId, user.id, [record.note.projectId, ...record.lines.map((line) => line.projectId)]);
   const currencySettings = getCurrencySettings(businessId, user.id);
   const minorUnits = new Map(currencySettings.currencies.map((currency) => [currency.code, currency.minor_unit]));
   return <div className="page-container">
@@ -57,7 +61,7 @@ export default async function EditCreditNotePage({ params }: { params: Promise<{
       salesAccounts={accounts.map(({ id, name }) => ({ id, name }))}
       taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
       projects={projects.map((project) => ({ id: project.id, code: project.code, name: project.name, customerId: project.customer_id }))}
-      currency={access.business.currency}
+      currency={access.business.currency} approvalLimit={approvalLimit(businessId, user.id, "sales_invoice")}
       initial={{
         // Preview totals with the VAT method the posted document was calculated with (D3).
         ...({ calculationVersion: record.note.documentStatus === "posted" ? record.note.calculationVersion : 2 } as object),

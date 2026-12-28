@@ -6,8 +6,9 @@ import { BookOpenText } from "lucide-react";
 import Link from "@/components/ui/link";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { DocumentViewActions } from "@/components/document-view-actions";
+import { AskApprover } from "@/components/documents/ask-approver";
 import { PostDocumentButton } from "@/components/documents/post-document-button";
-import { useActionPermission } from "@/components/permissions-provider";
+import { useActionPermission, useMayEditDocument } from "@/components/permissions-provider";
 import { toast } from "@/lib/toast";
 import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 
@@ -39,6 +40,7 @@ export function NoteDocumentViewActions({
   journalEntryId,
   emailDefaults,
   locked = false,
+  needsApproval,
   post,
   duplicate,
   voidNote,
@@ -54,6 +56,8 @@ export function NoteDocumentViewActions({
   emailDefaults?: DocumentEmailDefaults;
   /** Editing and voiding are blocked (credit notes: the e-invoice is queued with the module on, sent or accepted). */
   locked?: boolean;
+  /** A draft this person can't post alone (`draftNoteNeedsApprover`). */
+  needsApproval: boolean;
   post: () => Promise<Result>;
   duplicate: () => Promise<Result | undefined>;
   voidNote: () => Promise<Result>;
@@ -61,17 +65,19 @@ export function NoteDocumentViewActions({
 }) {
   const router = useRouter();
   const canViewAccounting = useActionPermission("view", "accounting");
+  const mayEdit = useMayEditDocument();
   const [emailOpen, setEmailOpen] = useState(false);
   const listHref = `/b/${businessId}${config.basePath}`;
   const lowerNoun = config.noun.toLowerCase();
 
   return (
     <>
+      {needsApproval && <AskApprover />}
       <DocumentViewActions
-        extraPrimaryActions={documentStatus === "draft" ? <PostDocumentButton label={`Post ${config.documentType.charAt(0).toLowerCase()}${config.documentType.slice(1)}`} success={`${config.noun} posted.`} action={post} /> : undefined}
+        extraPrimaryActions={documentStatus === "draft" && !needsApproval ? <PostDocumentButton label={`Post ${config.documentType.charAt(0).toLowerCase()}${config.documentType.slice(1)}`} success={`${config.noun} posted.`} action={post} /> : undefined}
         documentNumber={noteNumber}
         documentType={config.documentType}
-        editHref={documentStatus !== "void" && !locked ? `${listHref}/${noteId}/edit` : undefined}
+        editHref={documentStatus !== "void" && !locked && mayEdit(documentStatus) ? `${listHref}/${noteId}/edit` : undefined}
         pdfHref={`/api/businesses/${businessId}/documents/${config.kind}/${noteId}/pdf`}
         onEmail={emailDefaults ? () => { setEmailOpen(true); } : undefined}
         onDuplicate={async () => {

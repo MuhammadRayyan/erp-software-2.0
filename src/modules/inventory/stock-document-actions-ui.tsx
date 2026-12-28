@@ -8,7 +8,7 @@ import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { DocumentViewActions } from "@/components/document-view-actions";
-import { useActionPermission } from "@/components/permissions-provider";
+import { useActionPermission, useMayEditDocument } from "@/components/permissions-provider";
 import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 import type { InventoryDocumentStatus } from "./inventory-document";
 
@@ -20,7 +20,7 @@ export const invoiceActionOf = (kind: "delivery-note" | "goods-receipt", busines
   ? { href: `/b/${businessId}/sales/invoices/new?deliveryId=${documentId}`, label: "New sales invoice", module: "sales" }
   : { href: `/b/${businessId}/purchases/invoices/new?receiptId=${documentId}`, label: "New purchase invoice", module: "purchases" });
 
-/** List-row menu shared by delivery notes and goods receipts: edit a draft, invoice a posted one, download the PDF. */
+/** List-row menu shared by delivery notes and goods receipts: edit, invoice a posted one, download the PDF. */
 export function StockDocumentRowActions({
   number,
   documentStatus,
@@ -37,7 +37,7 @@ export function StockDocumentRowActions({
   /** Set while an invoice can be made from it. */
   invoiceAction?: InvoiceAction;
 }) {
-  const canEdit = documentStatus === "draft";
+  const canEdit = useMayEditDocument()(documentStatus) && documentStatus !== "void";
   const canEditPerm = useActionPermission("edit");
   const canExportPerm = useActionPermission("export");
   const canInvoice = useActionPermission("create", invoiceAction?.module) && Boolean(invoiceAction);
@@ -112,9 +112,7 @@ export function StockDocumentViewActions({
 }) {
   const router = useRouter();
   const [emailOpen, setEmailOpen] = useState(false);
-  // Saving a posted one posts it again.
-  const canPost = useActionPermission("post");
-  const canEdit = status === "draft" || (status === "posted" && canPost);
+  const canEdit = useMayEditDocument()(status) && status !== "void";
   const canInvoice = useActionPermission("create", invoiceAction?.module);
 
   return (

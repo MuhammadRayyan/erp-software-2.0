@@ -1,72 +1,89 @@
-/**
- * Labels and routes that differ between a customer receipt and a supplier
- * payment. Everything else about the two (form, list, header and row actions)
- * is shared and reads from here.
- */
-export type SettlementDocumentConfig = {
-  direction: "receipt" | "payment";
-  /** List path inside the business. */
+/** What the page of a receipt, payment or refund says and links to. */
+export type SettlementViewConfig = {
+  /** Its pages inside the business. */
   basePath: string;
   /** PDF document type. */
-  pdfType: "sales-receipt" | "supplier-payment";
-  /** Title-case name in buttons and dialogs ("Receipt", "Supplier Payment"). */
+  pdfType: "sales-receipt" | "supplier-payment" | "customer-refund" | "supplier-refund";
+  /** Its name in buttons and dialogs ("Receipt"). */
   documentType: string;
-  /** Short title-case noun for buttons ("Receipt", "Payment"). */
-  shortNoun: string;
-  /** Lower-case nouns for sentences and lists. */
+  /** The same inside a sentence. */
   noun: string;
-  nounPlural: string;
-  /** Longer lower-case name for messages ("receipt", "supplier payment"). */
-  longNoun: string;
-  longNounPlural: string;
   /** Toast after posting. */
   postedMessage: string;
-  party: "customer" | "supplier";
-  partyPath: "/customers" | "/suppliers";
-  /** What a settlement reopens when reversed ("invoices", "purchase invoices", "bill"). */
-  settledPlural: string;
-  settledShort: string;
-  storageKey: string;
-  exportFilename: string;
-  minWidth: string;
+  /** What voiding does to the documents it settles or pays back; their numbers follow. */
+  voidEffect: string;
 };
 
-export const RECEIPT_CONFIG: SettlementDocumentConfig = {
-  direction: "receipt",
+export const RECEIPT_CONFIG: SettlementViewConfig = {
   basePath: "/sales/receipts",
   pdfType: "sales-receipt",
   documentType: "Receipt",
-  shortNoun: "Receipt",
   noun: "receipt",
-  nounPlural: "receipts",
-  longNoun: "receipt",
-  longNounPlural: "receipts",
   postedMessage: "Receipt posted",
-  party: "customer",
-  partyPath: "/customers",
-  settledPlural: "invoices",
-  settledShort: "invoice",
-  storageKey: "sales-receipts",
-  exportFilename: "receipts",
-  minWidth: "min-w-table-xl",
+  voidEffect: "These invoices open again",
 };
 
-export const SUPPLIER_PAYMENT_CONFIG: SettlementDocumentConfig = {
-  direction: "payment",
+export const SUPPLIER_PAYMENT_CONFIG: SettlementViewConfig = {
   basePath: "/purchases/payments",
   pdfType: "supplier-payment",
   documentType: "Payment",
-  shortNoun: "Payment",
   noun: "payment",
-  nounPlural: "payments",
-  longNoun: "payment",
-  longNounPlural: "payments",
   postedMessage: "Payment posted",
-  party: "supplier",
-  partyPath: "/suppliers",
-  settledPlural: "purchase invoices",
-  settledShort: "bill",
-  storageKey: "purchase-payments",
-  exportFilename: "supplier-payments",
-  minWidth: "min-w-table-2xl",
+  voidEffect: "These purchase invoices open again",
 };
+
+const REFUND = {
+  documentType: "Refund",
+  noun: "refund",
+  postedMessage: "Refund posted",
+  voidEffect: "The credit comes back on",
+};
+
+export const REFUND_CONFIG: Record<"customer" | "supplier", SettlementViewConfig> = {
+  customer: { ...REFUND, basePath: "/sales/refunds", pdfType: "customer-refund" },
+  supplier: { ...REFUND, basePath: "/purchases/refunds", pdfType: "supplier-refund" },
+};
+
+/** Whose money a row of the Receipts or Payments list is, and the module that shows it. */
+export const MONEY_KINDS = [
+  { value: "customer", label: "Customer", plural: "Customers", module: "sales" },
+  { value: "supplier", label: "Supplier", plural: "Suppliers", module: "purchases" },
+  { value: "other", label: "Other", plural: "Other", module: "banking" },
+] as const;
+export type MoneyKind = (typeof MONEY_KINDS)[number]["value"];
+
+/**
+ * Whom a new receipt can come from and a new payment go to. What employees get
+ * and pay back stays in payroll's own lists: more people see the two lists
+ * here than may see pay.
+ */
+export const MONEY_FORM_KINDS = [...MONEY_KINDS, { value: "employee", label: "Employee", module: "payroll" }] as const;
+export type MoneyFormKind = (typeof MONEY_FORM_KINDS)[number]["value"];
+
+/** What differs between the Receipts and the Payments list. Column ids and storage keys are kept from when each held one kind. */
+export const MONEY_LISTS = {
+  receipts: {
+    basePath: "/sales/receipts",
+    noun: "receipt",
+    nounPlural: "receipts",
+    numberHeader: "Receipt",
+    partyHeader: "From",
+    accountHeader: "Paid into",
+    ids: { number: "receipt_number", party: "customer_name" },
+    storageKey: "sales-receipts",
+    /** The pages of each kind's documents. */
+    pages: { customer: "/sales/receipts", supplier: REFUND_CONFIG.supplier.basePath, other: "/banking/transactions" },
+  },
+  payments: {
+    basePath: "/purchases/payments",
+    noun: "payment",
+    nounPlural: "payments",
+    numberHeader: "Payment",
+    partyHeader: "To",
+    accountHeader: "Paid from",
+    ids: { number: "payment_number", party: "supplier_name" },
+    storageKey: "purchase-payments",
+    pages: { customer: REFUND_CONFIG.customer.basePath, supplier: "/purchases/payments", other: "/banking/transactions" },
+  },
+} as const satisfies Record<string, { pages: Record<MoneyKind, string>; [key: string]: unknown }>;
+export type MoneyListName = keyof typeof MONEY_LISTS;

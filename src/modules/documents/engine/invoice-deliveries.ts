@@ -1,25 +1,28 @@
 import "server-only";
 
 import type Database from "better-sqlite3";
+import { getBusinessDb } from "@/core/db/business";
 import { addMinor } from "@/modules/accounting/calculations/money";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { postedDeliveries, shareSourceLines } from "@/modules/documents/engine/delivery-shares";
 import { PURCHASE_FULFILMENT, type FulfilmentSide } from "@/modules/documents/engine/order-fulfilment";
-import { countedInvoiceWhere } from "@/modules/documents/engine/order-invoicing";
+import { debitNoteStockBlock, liveCopyOf } from "@/modules/documents/engine/invoice-notes";
+import { countedInvoiceWhere, notFullyCredited } from "@/modules/documents/engine/order-invoicing";
 import { goodsInvoiced, lineMatchKey, shareMinor, type EarlierGoods } from "@/modules/documents/engine/order-invoicing-math";
 
 /**
  * An invoice's delivery notes (a bill's goods receipts) when the invoice is
  * made, edited, deleted or voided. One rule for both sides; `FulfilmentSide`
- * names each side's tables.
+ * names each side's tables. Adding one to an invoice that is there already, or
+ * taking it off, is in delivery-links.ts.
  *
- * Either can be made from the other, and the older of the two (`MADE_FIRST`)
- * is the one the other was made from. A delivery that was there before its
- * invoice can name it while that is still a draft, keeps its own order, and
- * stays delivered when the invoice is deleted or voided.
+ * Either can be made from the other. A delivery that was there before its
+ * invoice was posted (`MADE_FIRST`) was not made from it: it can be on the
+ * draft, keeps its own order, and stays delivered when the invoice is deleted
+ * or voided.
  *
- * A delivery that moved stock and was made from the invoice locks it until it
- * is void. The others (drafts, void ones, free text only, or without "Update
+ * A delivery that moved stock and was made from the invoice locks its amounts
+ * and goods until it is void. The others (drafts, void ones, free text only, or without "Update
  * stock") don't, so their links follow the edit: the invoice's lines get new
  * ids when it is saved. An older delivery locks a bill too, because posting the
  * bill gave its stock the cost. A sales invoice puts nothing in stock, so an
@@ -31,31 +34,42 @@ type InvoiceLine = { id: string; item_id: string | null; description: string };
 export type Delivery = { id: string; number: string; /** The invoice it went back to (`returnDeliveries`), by its number. */ returnedTo?: string };
 
 const WORDS = {
-  delivery_notes: { source: "delivery_note", label: "delivery note", title: "Delivery note", invoice: "sales invoice", again: "invoice it again", party: "customer", partyColumn: "customer_id", olderLocks: false },
-  goods_receipts: { source: "goods_receipt", label: "goods receipt", title: "Goods receipt", invoice: "purchase invoice", again: "bill it again", party: "supplier", partyColumn: "supplier_id", olderLocks: true },
+  delivery_notes: { source: "delivery_note", label: "delivery note", title: "Delivery note", invoice: "sales invoice", invoiceSource: "sales_invoice", party: "customer", partyColumn: "customer_id", olderLocks: false },
+  goods_receipts: { source: "goods_receipt", label: "goods receipt", title: "Goods receipt", invoice: "purchase invoice", invoiceSource: "purchase_invoice", party: "supplier", partyColumn: "supplier_id", olderLocks: true },
 } as const;
 
-/** The delivery was there before its invoice, so the invoice was made from it (SQL on the deliveries `d` and invoices `si`). */
-const MADE_FIRST = "d.created_at < si.created_at";
+export const deliveryWords = (side: FulfilmentSide) => WORDS[side.documents];
 
-/** Why the invoice can't be edited because of its deliveries, or null. A draft is not in the books yet, so nothing locks it. */
+/**
+ * The delivery was there before its invoice was posted, so it was not made
+ * from it: only a posted invoice can be delivered (SQL on the deliveries `d`
+ * and invoices `si`).
+ */
+const MADE_FIRST = "(si.document_status IN ('draft', 'pending_approval') OR d.created_at < MAX(si.created_at, COALESCE(si.posted_at, si.created_at)))";
+
+const movedStock = (side: FulfilmentSide) => `EXISTS (SELECT 1 FROM inventory_movements m WHERE m.source_type = '${WORDS[side.documents].source}' AND m.source_id = d.id)`;
+
+/** The delivery's stock follows the invoice (SQL on `d` and `si`): the invoice keeps its amounts and goods, and the delivery can't be taken off it. */
+const holdsInvoice = (side: FulfilmentSide) =>
+  `(si.document_status = 'posted' AND d.document_status <> 'void' ${WORDS[side.documents].olderLocks ? "" : `AND NOT ${MADE_FIRST}`} AND ${movedStock(side)})`;
+
+/** Why the invoice's amounts and goods can't be edited because of its deliveries, or null (`invoice-edit-lock.ts`). A draft is not in the books yet, so nothing locks it. */
 export function deliveryEditLock(sqlite: Sqlite, side: FulfilmentSide, invoiceId: string): string | null {
   const words = WORDS[side.documents];
   const row = sqlite.prepare(`SELECT d.${side.documentNumber} AS number, ${MADE_FIRST} AS made_first FROM ${side.documents} d
-      INNER JOIN ${side.order.invoices} si ON si.id = d.${side.documentInvoice} AND si.document_status = 'posted'
-      WHERE d.${side.documentInvoice} = ? AND d.document_status <> 'void' ${words.olderLocks ? "" : `AND NOT (${MADE_FIRST})`}
-        AND EXISTS (SELECT 1 FROM inventory_movements m WHERE m.source_type = '${words.source}' AND m.source_id = d.id)
+      INNER JOIN ${side.order.invoices} si ON si.id = d.${side.documentInvoice}
+      WHERE si.id = ? AND ${holdsInvoice(side)}
       ORDER BY made_first, d.date, d.created_at, d.rowid LIMIT 1`).get(invoiceId) as { number: string; made_first: number } | undefined;
   if (!row) return null;
-  return `This ${words.invoice} can't be edited: ${words.label} ${row.number} moved its stock. ${row.made_first ? `Void this ${words.invoice} and make it again.` : `Void the ${words.label} first.`}`;
+  return `${words.title} ${row.number} moved stock for this ${words.invoice}. Only the due date, reference and wording can be changed. For the rest, ${row.made_first ? "make a corrected copy with Cancel or correct" : `void the ${words.label} first`}.`;
 }
 
 /**
  * An invoice can be made from the delivery: it is posted and on no invoice, or
  * only on a void one (SQL condition; `delivery` is the table's alias). One
- * credited in full still counts. A debit note doesn't take the goods off the
- * inventory account, so a second bill would count them twice; for a sales
- * invoice there is Re-issue, which takes the delivery notes along.
+ * credited in full still counts: its corrected copy takes the deliveries along.
+ * A debit note doesn't take goods off the inventory account, so a second bill
+ * would count them twice.
  */
 export function canBeInvoiced(side: FulfilmentSide, delivery: string) {
   return `(${delivery}.document_status = 'posted' AND NOT EXISTS (SELECT 1 FROM ${side.order.invoices} ci WHERE ci.id = ${delivery}.${side.documentInvoice} AND ci.document_status <> 'void'))`;
@@ -64,43 +78,75 @@ export function canBeInvoiced(side: FulfilmentSide, delivery: string) {
 /** The posted delivery a new invoice is made from, or why it can't be. */
 export function assertCanBeInvoiced(sqlite: Sqlite, side: FulfilmentSide, deliveryId: string): { number: string; partyId: string } {
   const words = WORDS[side.documents];
-  const { invoices, invoiceNumber, replaces } = side.order;
+  const { invoices, invoiceNumber } = side.order;
   const row = sqlite.prepare(`SELECT d.${side.documentNumber} AS number, d.document_status AS status, d.${words.partyColumn} AS partyId, ${canBeInvoiced(side, "d")} AS free,
-      si.${invoiceNumber} AS invoiceNumber, si.document_status AS invoiceStatus,
-      ${replaces ? `(SELECT r.${invoiceNumber} FROM ${invoices} r WHERE r.${replaces} = si.id AND r.document_status <> 'void' LIMIT 1)` : "NULL"} AS reissuedAs
+      si.id AS invoiceId, si.${invoiceNumber} AS invoiceNumber, si.document_status AS invoiceStatus
     FROM ${side.documents} d LEFT JOIN ${invoices} si ON si.id = d.${side.documentInvoice} WHERE d.id = ?`).get(deliveryId) as
-    | { number: string; status: string; partyId: string; free: number; invoiceNumber: string | null; invoiceStatus: string | null; reissuedAs: string | null }
+    | { number: string; status: string; partyId: string; free: number; invoiceId: string | null; invoiceNumber: string | null; invoiceStatus: string | null }
     | undefined;
   if (!row) throw new Error(`${words.title} not found.`);
   if (row.status === "draft") throw new Error(`Post ${words.label} ${row.number} first.`);
   if (row.status === "void") throw new Error(`${words.title} ${row.number} is void.`);
   if (!row.free) {
-    const freed = row.reissuedAs ? "" : row.invoiceStatus === "posted" ? ` Void that invoice to ${words.again}.` : row.invoiceStatus === "draft" ? ` Delete that draft to ${words.again}.` : "";
-    throw new Error(`${words.title} ${row.number} is already on ${words.invoice} ${row.invoiceNumber}${row.reissuedAs ? `, re-issued as ${row.reissuedAs}` : ""}.${freed}`);
+    const copy = liveCopyOf(sqlite, side.order, row.invoiceId!);
+    const freed = copy ? ""
+      : cancelledInvoiceOf(sqlite, side, deliveryId)?.canCopy ? ` That invoice is cancelled: make a corrected copy of it with Cancel or correct.`
+      : row.invoiceStatus === "posted" ? ` Use Cancel or correct on that invoice first.` : row.invoiceStatus === "draft" ? ` Delete that draft to invoice it again.` : "";
+    throw new Error(`${words.title} ${row.number} is already on ${words.invoice} ${row.invoiceNumber}${copy ? `, which has a corrected copy, ${copy.number}` : ""}.${freed}`);
   }
   return { number: row.number, partyId: row.partyId };
 }
 
-/** Links the delivery's lines to the invoice lines they became; a line that is linked stays as it is. */
-export function linkDeliveryLines(sqlite: Sqlite, side: FulfilmentSide, deliveryId: string, invoiceId: string) {
-  const lines = sqlite.prepare(`SELECT id, item_id, description FROM ${side.documentLines} WHERE ${side.documentLineParent} = ? ORDER BY position`).all(deliveryId) as InvoiceLine[];
-  const link = sqlite.prepare(`UPDATE ${side.documentLines} SET ${side.documentInvoiceLine} = COALESCE(${side.documentInvoiceLine}, ?) WHERE id = ?`);
-  for (const [lineId, invoiceLineId] of matchEditedLines(lines, invoiceLines(sqlite, side, invoiceId))) link.run(invoiceLineId, lineId);
+/**
+ * The invoice a delivery sits on that its notes cancel in full and that has no
+ * live copy, or null: the goods can only be invoiced again through that copy.
+ * `canCopy`: not while a debit note leaves the bill's stock where it was (see
+ * `canBeInvoiced`). `advice`: what to do, for the delivery's page.
+ */
+export function cancelledInvoiceOf(sqlite: Sqlite, side: FulfilmentSide, deliveryId: string): { canCopy: boolean; advice: string } | null {
+  const { order } = side;
+  const invoiceId = sqlite.prepare(`SELECT si.id FROM ${side.documents} d INNER JOIN ${order.invoices} si ON si.id = d.${side.documentInvoice}
+    WHERE d.id = ? AND d.document_status <> 'void' AND si.document_status = 'posted' AND NOT ${notFullyCredited(order)}`).pluck().get(deliveryId) as string | undefined;
+  if (!invoiceId || liveCopyOf(sqlite, order, invoiceId)) return null;
+  const canCopy = side.documents !== "goods_receipts" || !debitNoteStockBlock(sqlite, invoiceId);
+  return { canCopy, advice: `To invoice these goods again, ${canCopy ? "make a corrected copy of it" : "void its debit note, then use Cancel or correct on it"}.` };
 }
 
 /**
- * Puts a posted delivery on the invoice just made from it. Call inside the
- * transaction that saves the invoice, after its lines: it is checked again
- * here, so two people can't put one delivery on two invoices.
+ * Links the delivery's lines to the invoice lines they became; a line that is
+ * linked stays as it is. `sameGoods`: see `matchEditedLines`; lines the other
+ * deliveries fill already are passed over while there is another.
  */
-export function putOnInvoice(sqlite: Sqlite, side: FulfilmentSide, deliveryId: string, invoice: { id: string; partyId: string }): Delivery {
+export function linkDeliveryLines(sqlite: Sqlite, side: FulfilmentSide, deliveryId: string, invoiceId: string, sameGoods?: { full: ReadonlySet<string> }) {
+  const lines = sqlite.prepare(`SELECT id, item_id, description FROM ${side.documentLines} WHERE ${side.documentLineParent} = ? ORDER BY position`).all(deliveryId) as InvoiceLine[];
+  const link = sqlite.prepare(`UPDATE ${side.documentLines} SET ${side.documentInvoiceLine} = COALESCE(${side.documentInvoiceLine}, ?) WHERE id = ?`);
+  const all = invoiceLines(sqlite, side, invoiceId);
+  if (sameGoods) for (const [lineId, invoiceLineId] of matchEditedLines(lines, all.filter((line) => !sameGoods.full.has(line.id)), true)) link.run(invoiceLineId, lineId);
+  for (const [lineId, invoiceLineId] of matchEditedLines(lines, all, Boolean(sameGoods))) link.run(invoiceLineId, lineId);
+}
+
+/**
+ * Puts a posted delivery on the invoice just made from it, or on one that was
+ * there already (`sameGoods`: only lines for the same goods belong together).
+ * Call inside the transaction, after the invoice's lines are saved: it is
+ * checked again here, so two people can't put one delivery on two invoices.
+ */
+export function putOnInvoice(sqlite: Sqlite, side: FulfilmentSide, deliveryId: string, invoice: { id: string; partyId: string }, sameGoods = false): Delivery {
   const { number, partyId } = assertCanBeInvoiced(sqlite, side, deliveryId);
   if (partyId !== invoice.partyId) throw new Error(`${WORDS[side.documents].title} ${number} is from another ${WORDS[side.documents].party}.`);
+  const full = sameGoods ? fullLines(sqlite, side, invoice.id) : undefined;
   sqlite.prepare(`UPDATE ${side.documentLines} SET ${side.documentInvoiceLine} = NULL WHERE ${side.documentLineParent} = ?`).run(deliveryId);
   sqlite.prepare(`UPDATE ${side.documents} SET ${side.documentInvoice} = ? WHERE id = ?`).run(invoice.id, deliveryId);
   assertDeliveriesOfOrder(sqlite, side, invoice.id);
-  linkDeliveryLines(sqlite, side, deliveryId, invoice.id);
+  linkDeliveryLines(sqlite, side, deliveryId, invoice.id, full && { full });
   return { id: deliveryId, number };
+}
+
+/** The invoice's lines that its deliveries cover already. */
+function fullLines(sqlite: Sqlite, side: FulfilmentSide, invoiceId: string): Set<string> {
+  const lines = sqlite.prepare(`SELECT id, item_id, quantity_micros FROM ${side.order.invoiceLines} WHERE ${side.order.invoiceLineInvoice} = ? ORDER BY position`).all(invoiceId) as { id: string; item_id: string | null; quantity_micros: number }[];
+  const supplied = suppliedOnInvoice(sqlite, side, invoiceId, lines);
+  return new Set(lines.filter((line) => (supplied.get(line.id) ?? 0) >= line.quantity_micros).map((line) => line.id));
 }
 
 type OrderInvoice = { id: string; order_includes_tax: number };
@@ -181,16 +227,53 @@ export function itemsBilledAhead(sqlite: Sqlite, orderId: string | null, billId:
   return new Set(lines.flatMap((line) => (line.itemId && (invoiced.get(line.key)?.aheadMinor ?? 0) > 0 ? [line.itemId] : [])));
 }
 
-/** The bill a receipt is on, when it was made from the receipt and not the other way round. */
+/** The bill a receipt is on, unless the receipt was made from it. */
 export function billMadeFromReceipt(sqlite: Sqlite, receiptId: string) {
   return sqlite.prepare(`SELECT si.id, COALESCE(d.purchase_order_id, si.purchase_order_id) AS orderId FROM goods_receipts d
       INNER JOIN purchase_invoices si ON si.id = d.purchase_invoice_id WHERE d.id = ? AND ${MADE_FIRST}`).get(receiptId) as { id: string; orderId: string | null } | undefined;
 }
 
-/** Deliveries made from the invoice that are not void: they keep it from being voided. */
-export function hasDeliveriesMadeFrom(sqlite: Sqlite, side: FulfilmentSide, invoiceId: string) {
-  return Boolean(sqlite.prepare(`SELECT 1 FROM ${side.documents} d INNER JOIN ${side.order.invoices} si ON si.id = d.${side.documentInvoice}
-      WHERE si.id = ? AND d.document_status <> 'void' AND NOT (${MADE_FIRST}) LIMIT 1`).get(invoiceId));
+/**
+ * Why the invoice can't be voided because of its deliveries, or null: one made
+ * from it moved stock. Any other (a proof of delivery, a draft, one that was
+ * there first) comes off the invoice when it is voided (`releaseDeliveries`).
+ * `message` also says what to do.
+ */
+export function deliveryVoidBlock(sqlite: Sqlite, side: FulfilmentSide, invoiceId: string): { reason: string; message: string } | null {
+  const words = WORDS[side.documents];
+  const number = sqlite.prepare(`SELECT d.${side.documentNumber} FROM ${side.documents} d INNER JOIN ${side.order.invoices} si ON si.id = d.${side.documentInvoice}
+      WHERE si.id = ? AND d.document_status <> 'void' AND NOT ${MADE_FIRST} AND ${movedStock(side)} ORDER BY d.date, d.created_at, d.rowid LIMIT 1`).pluck().get(invoiceId) as string | undefined;
+  if (!number) return null;
+  const reason = `${words.title} ${number} moved stock for this ${words.invoice}.`;
+  return { reason, message: `${reason} Void the ${words.label} first.` };
+}
+
+export type InvoiceDelivery = { id: string; number: string; date: string; status: string; /** It can be taken off the invoice. */ removable: boolean };
+
+/** The deliveries on an invoice, void ones too, newest first. */
+export function listInvoiceDeliveries(sqlite: Sqlite, side: FulfilmentSide, invoiceId: string): InvoiceDelivery[] {
+  const rows = sqlite.prepare(`SELECT d.id, d.${side.documentNumber} AS number, d.date, d.document_status AS status,
+      (si.document_status <> 'void' AND d.document_status <> 'void' AND NOT ${holdsInvoice(side)}) AS removable
+    FROM ${side.documents} d INNER JOIN ${side.order.invoices} si ON si.id = d.${side.documentInvoice}
+    WHERE si.id = ? ORDER BY d.date DESC, d.created_at DESC, d.rowid DESC`).all(invoiceId) as (Omit<InvoiceDelivery, "removable"> & { removable: number })[];
+  return rows.map((row) => ({ ...row, removable: Boolean(row.removable) }));
+}
+
+/** Takes a delivery off its invoice. Only the link goes: it stays posted, on its own order if it has one. */
+export function takeOffInvoice(sqlite: Sqlite, side: FulfilmentSide, deliveryId: string, invoiceId: string): Delivery {
+  const words = WORDS[side.documents];
+  const row = sqlite.prepare(`SELECT d.${side.documentNumber} AS number, d.document_status AS status, ${holdsInvoice(side)} AS held, ${MADE_FIRST} AS madeFirst
+    FROM ${side.documents} d INNER JOIN ${side.order.invoices} si ON si.id = d.${side.documentInvoice} WHERE d.id = ? AND si.id = ?`).get(deliveryId, invoiceId) as { number: string; status: string; held: number; madeFirst: number } | undefined;
+  if (!row) throw new Error(`This ${words.label} is no longer on this ${words.invoice}.`);
+  if (row.status === "void") throw new Error(`${words.title} ${row.number} is void.`);
+  if (row.held) {
+    throw new Error(row.madeFirst
+      ? `${words.title} ${row.number} took its stock cost from this ${words.invoice}, so it stays on it. Use Cancel or correct on the ${words.invoice} to free it.`
+      : `${words.title} ${row.number} moved stock for this ${words.invoice}, so it stays on it. Void the ${words.label} instead.`);
+  }
+  sqlite.prepare(`UPDATE ${side.documentLines} SET ${side.documentInvoiceLine} = NULL WHERE ${side.documentLineParent} = ?`).run(deliveryId);
+  sqlite.prepare(`UPDATE ${side.documents} SET ${side.documentInvoice} = NULL WHERE id = ?`).run(deliveryId);
+  return { id: deliveryId, number: row.number };
 }
 
 /**
@@ -201,16 +284,16 @@ const orderKept = ({ documentOrder, order: o }: FulfilmentSide) => `COALESCE(${d
       (SELECT o.id FROM ${o.invoices} si INNER JOIN ${o.orders} o ON o.id = si.${o.invoiceOrder} WHERE si.id = @invoice AND o.${o.orderStatus} IN ('${o.open}', '${o.done}')))`;
 
 /**
- * A re-issue stands in for the invoice it replaced. When that is not void
+ * A corrected copy stands in for the invoice it replaced. When that is not void
  * (credited in full), its older deliveries go back to it, line for line: when
- * the re-issue is deleted or voided, or goes to another customer or order
+ * the copy is deleted or voided, or goes to another customer or order
  * (`next`), whose goods these are not. Left on no invoice, the goods could be
- * invoiced twice once the credit note is voided. Call before the lines change.
+ * invoiced twice once the credit note is voided. Received stock stays: a bill
+ * cancelled by a debit note never had any on it. Call before the lines change.
  */
 export function returnDeliveries(sqlite: Sqlite, side: FulfilmentSide, invoiceId: string, next?: { partyId: string; orderId: string | null }): Delivery[] {
   const { invoices, invoiceNumber, invoiceOrder, replaces } = side.order;
-  if (!replaces) return [];
-  const { partyColumn } = WORDS[side.documents];
+  const { partyColumn, olderLocks } = WORDS[side.documents];
   const original = sqlite.prepare(`WITH RECURSIVE replaced(id, step) AS (
         SELECT ${replaces}, 1 FROM ${invoices} WHERE id = ?
         UNION SELECT r.${replaces}, step + 1 FROM replaced INNER JOIN ${invoices} r ON r.id = replaced.id WHERE r.document_status = 'void')
@@ -219,7 +302,7 @@ export function returnDeliveries(sqlite: Sqlite, side: FulfilmentSide, invoiceId
   if (!original) return [];
   const onOther = (party: string, order: string) => `(d.${partyColumn} <> ${party} OR COALESCE(d.${side.documentOrder} <> ${order}, 0))`;
   const deliveries = sqlite.prepare(`SELECT d.id, d.${side.documentNumber} AS number FROM ${side.documents} d INNER JOIN ${invoices} si ON si.id = d.${side.documentInvoice}
-      WHERE si.id = @invoice AND d.document_status <> 'void' AND ${MADE_FIRST} AND NOT ${onOther("@party", "@order")} ${next ? `AND ${onOther("@nextParty", "@nextOrder")}` : ""}`)
+      WHERE si.id = @invoice AND d.document_status <> 'void' AND d.created_at < si.created_at AND NOT ${onOther("@party", "@order")} ${olderLocks ? `AND NOT ${movedStock(side)}` : ""} ${next ? `AND ${onOther("@nextParty", "@nextOrder")}` : ""}`)
     .all({ invoice: invoiceId, party: original.partyId, order: original.orderId, ...(next ? { nextParty: next.partyId, nextOrder: next.orderId } : {}) }) as Delivery[];
   moveLines(sqlite, side, deliveries, invoiceId, original.id);
   const move = sqlite.prepare(`UPDATE ${side.documents} SET ${side.documentInvoice} = ? WHERE id = ?`);
@@ -229,7 +312,7 @@ export function returnDeliveries(sqlite: Sqlite, side: FulfilmentSide, invoiceId
 
 /**
  * Lets go of an invoice's deliveries when it is deleted or voided (void ones
- * keep naming a void invoice). A re-issue gives them back; else what was
+ * keep naming a void invoice). A corrected copy gives them back; else what was
  * delivered stays, and can be invoiced again.
  */
 export function releaseDeliveries(sqlite: Sqlite, side: FulfilmentSide, invoiceId: string, kind: "deleted" | "voided"): Delivery[] {
@@ -246,7 +329,7 @@ export function releaseDeliveries(sqlite: Sqlite, side: FulfilmentSide, invoiceI
 }
 
 /**
- * An invoice is re-issued: its deliveries that are not void, drafts included,
+ * An invoice gets a corrected copy: its deliveries that are not void, drafts included,
  * go to the copy, line for line.
  */
 export function moveDeliveriesToInvoice(sqlite: Sqlite, side: FulfilmentSide, fromId: string, toId: string): Delivery[] {
@@ -275,6 +358,21 @@ export function logDeliveries(businessId: string, userId: string, side: Fulfilme
   }
 }
 
+/** Writes in the activity of the invoices themselves which deliveries came on them or went off them. */
+export function logOnInvoice(businessId: string, userId: string, side: FulfilmentSide, invoiceId: string, change: "added" | "removed", numbers: readonly string[], details?: Record<string, unknown>) {
+  if (!numbers.length) return;
+  const words = WORDS[side.documents];
+  const { invoices, invoiceNumber } = side.order;
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const number = sqlite.prepare(`SELECT ${invoiceNumber} FROM ${invoices} WHERE id = ?`).pluck().get(invoiceId) as string | undefined;
+  if (!number) return;
+  const names = `${words.label}${numbers.length > 1 ? "s" : ""} ${numbers.join(", ")}`;
+  recordActivity(businessId, {
+    userId, action: "updated", entityType: words.invoiceSource, entityId: invoiceId, entityNumber: number,
+    summary: change === "added" ? `Added ${names} to ${words.invoice} ${number}` : `Took ${names} off ${words.invoice} ${number}`, details, sqlite,
+  });
+}
+
 /** Refuses an invoice of one order beside a delivery of another: the goods would count on both. */
 export function assertDeliveriesOfOrder(sqlite: Sqlite, side: FulfilmentSide, invoiceId: string) {
   const o = side.order;
@@ -290,7 +388,7 @@ export function assertDeliveriesKeepParty(sqlite: Sqlite, side: FulfilmentSide, 
   const words = WORDS[side.documents];
   const row = sqlite.prepare(`SELECT ${side.documentNumber} AS number FROM ${side.documents}
       WHERE ${side.documentInvoice} = ? AND document_status <> 'void' AND ${words.partyColumn} <> ? ORDER BY date, created_at, rowid LIMIT 1`).get(invoiceId, partyId) as { number: string } | undefined;
-  if (row) throw new Error(`Cannot change the ${words.party}: ${words.label} ${row.number} belongs to this invoice. Void or delete it first.`);
+  if (row) throw new Error(`Cannot change the ${words.party}: ${words.label} ${row.number} belongs to this invoice. Take it off the invoice first.`);
 }
 
 function invoiceLines(sqlite: Sqlite, side: FulfilmentSide, invoiceId: string) {
@@ -301,9 +399,10 @@ function invoiceLines(sqlite: Sqlite, side: FulfilmentSide, invoiceId: string) {
  * The new line each old one became: the same item and wording (same place
  * first), then the same item, then the same place for a reworded free-text
  * line. An item split over fewer lines shares the one that is left; a line
- * that is gone maps to nothing.
+ * that is gone maps to nothing. `sameGoods`: `after` is another document, not
+ * the edited one, so the place of a reworded line says nothing.
  */
-export function matchEditedLines(before: readonly InvoiceLine[], after: readonly InvoiceLine[]): Map<string, string> {
+export function matchEditedLines(before: readonly InvoiceLine[], after: readonly InvoiceLine[], sameGoods = false): Map<string, string> {
   const matched = new Map<string, string>();
   const taken = new Set<string>();
   const same = (a: InvoiceLine, b: InvoiceLine) => a.item_id === b.item_id && a.description === b.description;
@@ -311,7 +410,7 @@ export function matchEditedLines(before: readonly InvoiceLine[], after: readonly
     (old, position) => (after[position] && same(old, after[position]) ? after[position] : undefined),
     (old) => after.find((line) => !taken.has(line.id) && same(old, line)),
     (old) => (old.item_id ? after.find((line) => !taken.has(line.id) && line.item_id === old.item_id) : undefined),
-    (old, position) => (!old.item_id && after[position] && !after[position].item_id && !taken.has(after[position].id) ? after[position] : undefined),
+    (old, position) => (!sameGoods && !old.item_id && after[position] && !after[position].item_id && !taken.has(after[position].id) ? after[position] : undefined),
     (old) => (old.item_id ? after.find((line) => line.item_id === old.item_id) : undefined),
   ];
   for (const rule of rules) {

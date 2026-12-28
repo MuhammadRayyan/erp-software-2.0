@@ -38,6 +38,17 @@ export function storedRateSnapshot(
   };
 }
 
+/**
+ * The rate fields of a copy (corrected or not) dated `date`: the original's
+ * while that is the rate of the same day, else blank, so the rate stored for
+ * `date` is taken (`resolveRateSnapshot`). A VAT document can't keep an older
+ * day's rate.
+ */
+export function correctedCopyRate(original: { exchangeRateSource: string; exchangeRateDate: string }, date: string) {
+  if (original.exchangeRateSource === "Base" || original.exchangeRateDate === date) return {};
+  return { exchangeRateToBase: "", exchangeRateDate: "", exchangeRateSource: "" as const };
+}
+
 function isVatRelevant(
   sqlite: Database.Database,
   taxCodeIds: readonly string[],
@@ -50,17 +61,34 @@ function isVatRelevant(
   return rows.some((row) => row.vat_category !== "out_of_scope");
 }
 
+type RateRequest = {
+  currencyCode: string;
+  exchangeRateToBase?: string | null;
+  exchangeRateDate?: string | null;
+  exchangeRateSource?: string | null;
+  relevantDate: string;
+  taxCodeIds?: readonly string[];
+  enforceVatPolicy?: boolean;
+};
+
+/**
+ * The rate of a posted document that is edited. With the same rate, tax date
+ * and tax codes it keeps the one it was posted with, also when that was
+ * changed in the rates list or the currency made inactive since.
+ */
+export function rateOfPostedEdit(
+  sqlite: Database.Database,
+  posted: { currencyCode: string; exchangeRateToBase: string; exchangeRateDate: string; exchangeRateSource: string; taxDate: string; taxCodeIds: readonly string[] },
+  input: RateRequest,
+): RateSnapshot {
+  const same = input.currencyCode === posted.currencyCode && input.exchangeRateToBase === posted.exchangeRateToBase && input.exchangeRateDate === posted.exchangeRateDate
+    && input.exchangeRateSource === posted.exchangeRateSource && input.relevantDate === posted.taxDate && (input.taxCodeIds ?? []).every((id) => posted.taxCodeIds.includes(id));
+  return same ? storedRateSnapshot(sqlite, posted) : resolveRateSnapshot(sqlite, input);
+}
+
 export function resolveRateSnapshot(
   sqlite: Database.Database,
-  input: {
-    currencyCode: string;
-    exchangeRateToBase?: string | null;
-    exchangeRateDate?: string | null;
-    exchangeRateSource?: string | null;
-    relevantDate: string;
-    taxCodeIds?: readonly string[];
-    enforceVatPolicy?: boolean;
-  },
+  input: RateRequest,
 ): RateSnapshot {
   const base = getBaseCurrency(sqlite);
   const currency = getCurrency(sqlite, input.currencyCode, true);

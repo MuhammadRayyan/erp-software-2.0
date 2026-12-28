@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Undo2, Wallet } from "lucide-react";
+import { AskApprover } from "@/components/documents/ask-approver";
 import { FormError } from "@/components/form-error";
 import { Button } from "@/components/ui/button";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -12,11 +13,12 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { actionErrorMessage } from "@/lib/action-result";
 import { toast } from "@/lib/toast";
+import { reachesApprovalLimit } from "@/modules/approvals/approval-constants";
 import { recordAdvanceRepaymentAction, voidAdvanceRepaymentAction } from "../actions/payroll-actions";
-import { amountText, readAmount } from "./money-text";
+import { amountOf, amountText, readAmount } from "./money-text";
 
 /** The employee hands the money back instead of having it deducted. */
-export function RecordRepaymentButton({ businessId, advanceId, balanceMinor, minorUnit, currency, today, bankAccounts }: {
+export function RecordRepaymentButton({ businessId, advanceId, balanceMinor, minorUnit, currency, today, bankAccounts, approvalLimit }: {
   businessId: string;
   advanceId: string;
   balanceMinor: number;
@@ -24,6 +26,8 @@ export function RecordRepaymentButton({ businessId, advanceId, balanceMinor, min
   currency: string;
   today: string;
   bankAccounts: { value: string; label: string }[];
+  /** From this amount on someone else has to record it; null: never. */
+  approvalLimit: number | null;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -60,13 +64,13 @@ export function RecordRepaymentButton({ businessId, advanceId, balanceMinor, min
           <div className="mt-5 space-y-4">
             <FormField label="Date" htmlFor="repayment-date" required><Input id="repayment-date" type="date" value={date} onChange={(event) => setDate(event.target.value)} /></FormField>
             <FormField label={`Amount (${currency})`} htmlFor="repayment-amount" required><Input id="repayment-amount" inputMode="decimal" className="money" value={amount} onChange={(event) => setAmount(event.target.value)} /></FormField>
-            <FormField label="Received in" htmlFor="repayment-account" required><Select id="repayment-account" value={bankAccountId} onValueChange={setBankAccountId} options={bankAccounts} placeholder="Choose an account" /></FormField>
+            <FormField label="Paid into" htmlFor="repayment-account" required><Select id="repayment-account" value={bankAccountId} onValueChange={setBankAccountId} options={bankAccounts} placeholder="Choose an account" /></FormField>
             <FormField label="Reference" htmlFor="repayment-reference"><Input id="repayment-reference" value={reference} onChange={(event) => setReference(event.target.value)} /></FormField>
             <FormError message={error} />
           </div>
           <div className="mt-5 flex justify-end gap-2">
             <Button press variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button press loading={saving} onClick={() => void save()}>Record repayment</Button>
+            {reachesApprovalLimit(approvalLimit, amountOf(amount, minorUnit)) ? <AskApprover /> : <Button press loading={saving} onClick={() => void save()}>Record repayment</Button>}
           </div>
         </DialogContent>
       </DialogRoot>

@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { withApprovals } from "../support/approvals";
 
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-cross-module-")),
@@ -64,7 +65,7 @@ test("Phase 0 quality changes applied across modules", async (t) => {
     assert.equal(getPurchaseInvoice(businessId, adminId, draft)?.invoice.documentStatus, "draft");
   });
 
-  await t.test("changing a posted bill's total follows the approval policy", () => {
+  await t.test("changing a posted bill's total follows the approval policy", () => withApprovals(() => {
     const id = savePurchaseInvoice(businessId, adminId, bill("200.00"), "post");
     saveApprovalRules(businessId, adminId, [{ entityType: "purchase_invoice", isEnabled: true, thresholdMinor: 0, requireCheckerSeparation: true }]);
     // Give the standard (non-approver) user purchase rights for this check.
@@ -75,7 +76,7 @@ test("Phase 0 quality changes applied across modules", async (t) => {
     savePurchaseInvoice(businessId, adminId, edit("250.00"), "post", id);
     assert.equal((sqlite.prepare("SELECT total_minor FROM purchase_invoices WHERE id = ?").get(id) as { total_minor: number }).total_minor, 26250);
     saveApprovalRules(businessId, adminId, [{ entityType: "purchase_invoice", isEnabled: false, thresholdMinor: 0, requireCheckerSeparation: true }]);
-  });
+  }));
 
   await t.test("debit notes: draft reference, then an amendment supersedes the journal", () => {
     const billId = savePurchaseInvoice(businessId, adminId, bill("500.00"), "post");
@@ -96,7 +97,7 @@ test("Phase 0 quality changes applied across modules", async (t) => {
     assert.equal(vat.v, -600);
   });
 
-  await t.test("receipts awaiting approval carry a draft reference; posting assigns the number", () => {
+  await t.test("receipts awaiting approval carry a draft reference; posting assigns the number", () => withApprovals(() => {
     const invoiceId = createInvoice(businessId, adminId, {
       customerId, invoiceDate: "2026-11-15", dueDate: "2026-12-15", currencyCode: "AED", exchangeRateToBase: "1", amountsIncludeTax: false,
       lines: [{ description: "Service", quantity: "1", unitPrice: "100.00", salesAccountId: settings.defaultSalesAccountId, taxCodeId: vatOut }],
@@ -112,7 +113,7 @@ test("Phase 0 quality changes applied across modules", async (t) => {
     const journal = sqlite.prepare("SELECT description FROM journal_entries WHERE source_type = 'receipt' AND source_id = ?").get(created.id) as { description: string } | undefined;
     assert.ok(journal);
     saveApprovalRules(businessId, adminId, [{ entityType: "receipt", isEnabled: false, thresholdMinor: 0, requireCheckerSeparation: true }]);
-  });
+  }));
 
   await t.test("fiscal counters of all posting-numbered documents cannot go backwards", () => {
     const s = getAccountingSettings(businessId, adminId);

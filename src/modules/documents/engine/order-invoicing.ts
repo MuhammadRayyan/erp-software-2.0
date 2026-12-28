@@ -7,6 +7,7 @@ import { normalizeDocumentDiscount } from "@/modules/accounting/calculations/doc
 import { isSelfAssessedVatCategory } from "@/modules/tax/uae-vat-config";
 import { pricedLinesToInput, type PricedLineInput, type StoredPricedLine } from "@/modules/documents/engine/document-prefill";
 import { documentCurrencyMinorUnit } from "@/modules/documents/engine/document-input-helpers";
+import { quoteFamilySql } from "@/modules/documents/engine/document-sql";
 import {
   computeOrderInvoicing,
   lineBaseMinor,
@@ -31,7 +32,7 @@ import {
  * come from order-invoicing-math (pure).
  *
  *  - Counted invoices: linked to the order, not void, not replaced by a live
- *    re-issue, not cancelled by credit (debit) notes for their full amount.
+ *    corrected copy, not cancelled by credit (debit) notes for their full amount.
  *  - Only posted invoices complete (close) the order; an order closed that way
  *    reopens when they no longer cover it. One closed by hand stays closed.
  */
@@ -48,6 +49,9 @@ export type OrderSide = {
   doneByInvoicing: string;
   orderLines: string;
   orderLineOrder: string;
+  party: "customer_id" | "supplier_id";
+  /** The quotes orders are made from; `column`: the order's link to its quote. */
+  quote: { table: "sales_quotes" | "purchase_quotes"; column: "sales_quote_id" | "purchase_quote_id" };
   invoices: string;
   invoiceNumber: "invoice_number" | "internal_number";
   invoiceOrder: string;
@@ -55,8 +59,8 @@ export type OrderSide = {
   quoteColumn: "quote_id" | null;
   invoiceLines: string;
   invoiceLineInvoice: string;
-  /** Re-issues point at the invoice they replace (sales only). */
-  replaces: string | null;
+  /** A corrected copy points at the invoice it replaces. */
+  replaces: string;
   /** Credit notes (sales) or debit notes (purchases) issued against an invoice. */
   notes: string;
   noteInvoice: string;
@@ -66,16 +70,16 @@ export type OrderSide = {
 
 export const SALES_ORDER_SIDE: OrderSide = {
   orders: "sales_orders", orderStatus: "document_status", open: "active", done: "completed", doneByInvoicing: "completed_by_invoicing",
-  orderLines: "sales_order_lines", orderLineOrder: "order_id",
+  orderLines: "sales_order_lines", orderLineOrder: "order_id", party: "customer_id", quote: { table: "sales_quotes", column: "sales_quote_id" },
   invoices: "sales_invoices", invoiceNumber: "invoice_number", invoiceOrder: "sales_order_id", quoteColumn: "quote_id", invoiceLines: "sales_invoice_lines", invoiceLineInvoice: "invoice_id",
   replaces: "replaces_invoice_id", notes: "sales_credit_notes", noteInvoice: "source_invoice_id", selfAssessable: false,
 };
 
 export const PURCHASE_ORDER_SIDE: OrderSide = {
   orders: "purchase_orders", orderStatus: "status", open: "issued", done: "closed", doneByInvoicing: "closed_by_invoicing",
-  orderLines: "purchase_order_lines", orderLineOrder: "purchase_order_id",
+  orderLines: "purchase_order_lines", orderLineOrder: "purchase_order_id", party: "supplier_id", quote: { table: "purchase_quotes", column: "purchase_quote_id" },
   invoices: "purchase_invoices", invoiceNumber: "internal_number", invoiceOrder: "purchase_order_id", quoteColumn: null, invoiceLines: "purchase_invoice_lines", invoiceLineInvoice: "purchase_invoice_id",
-  replaces: null, notes: "debit_notes", noteInvoice: "purchase_invoice_id", selfAssessable: true,
+  replaces: "replaces_invoice_id", notes: "debit_notes", noteInvoice: "purchase_invoice_id", selfAssessable: true,
 };
 
 type OrderHeaderRow = {
@@ -100,15 +104,15 @@ function loadOrder(sqlite: Sqlite, side: OrderSide, orderId: string) {
 }
 
 /**
- * The order's invoices that count (`si`): not void; not replaced by a re-issue
- * that is itself live (an original and its replacement would count twice);
+ * The order's invoices that count (`si`): not void; not replaced by a corrected
+ * copy that is itself live (an original and its copy would count twice);
  * and not cancelled by credit (debit) notes issued against it for its full
  * amount, like a void. A partial note (a discount, a return) does not change
  * what is invoiced: the order shows it as credited.
  */
 export function countedInvoiceWhere(side: OrderSide, ordersSql = "= ?") {
   return `si.${side.invoiceOrder} ${ordersSql} AND si.document_status <> 'void'
-      ${side.replaces ? `AND NOT EXISTS (SELECT 1 FROM ${side.invoices} r WHERE r.${side.replaces} = si.id AND r.document_status <> 'void' AND r.${side.invoiceOrder} = si.${side.invoiceOrder})` : ""}
+      AND NOT EXISTS (SELECT 1 FROM ${side.invoices} r WHERE r.${side.replaces} = si.id AND r.document_status <> 'void' AND r.${side.invoiceOrder} = si.${side.invoiceOrder})
       AND ${notFullyCredited(side)}`;
 }
 
@@ -145,11 +149,32 @@ export function firstLiveInvoice(sqlite: Sqlite, side: OrderSide, column: string
   return row?.number ?? null;
 }
 
+const upToThree = (numbers: readonly string[]) => [...numbers.slice(0, 3), ...(numbers.length > 3 ? [`${numbers.length - 3} more`] : [])].join(", ");
+
+/**
+ * The order that an invoice made from a quote's pro forma, delivery note or
+ * goods receipt belongs to, or the job would be invoiced beside its order: the
+ * one live order made from the quote, any revision, for the same customer
+ * (supplier). With several it is not guessed, and in another currency
+ * (`currencyCode`: the invoice's, when that is settled already) it can't take
+ * the invoice; `notice` then says so.
+ */
+export function liveOrderOfQuote(sqlite: Sqlite, side: OrderSide, quoteId: string | null, partyId: string, currencyCode?: string): { orderId: string | null; notice: string } {
+  const orders = quoteId
+    ? (sqlite.prepare(`SELECT id, order_number AS number, currency_code AS currency FROM ${side.orders}
+        WHERE ${side.quote.column} IN (${quoteFamilySql(side.quote.table)}) AND ${side.party} = ? AND ${side.orderStatus} IN ('${side.open}', '${side.done}') ORDER BY created_at, rowid`).all(quoteId, partyId) as { id: string; number: string; currency: string }[])
+    : [];
+  if (!orders.length) return { orderId: null, notice: "" };
+  if (orders.length > 1) return { orderId: null, notice: `This quote has several orders: ${upToThree(orders.map((order) => order.number))}. Choose the one this invoice is for.` };
+  const [order] = orders;
+  if (currencyCode && order.currency !== currencyCode) return { orderId: null, notice: `Order ${order.number} of this quote is in ${order.currency}, so this invoice does not count on it.` };
+  return { orderId: order.id, notice: "" };
+}
+
 /** The numbers of the order's invoices that count (or `only` some of them), oldest first: "INV-0004, INV-0007", at most three. */
 export function orderInvoiceNumbers(sqlite: Sqlite, side: OrderSide, orderId: string, only?: ReadonlySet<string>): string {
   const rows = sqlite.prepare(`SELECT si.id, si.${side.invoiceNumber} AS number FROM ${side.invoices} si WHERE ${countedInvoiceWhere(side)} ORDER BY si.created_at, si.rowid`).all(orderId) as { id: string; number: string }[];
-  const numbers = rows.filter((row) => !only || only.has(row.id)).map((row) => row.number);
-  return [...numbers.slice(0, 3), ...(numbers.length > 3 ? [`${numbers.length - 3} more`] : [])].join(", ");
+  return upToThree(rows.filter((row) => !only || only.has(row.id)).map((row) => row.number));
 }
 
 function orderInvoices(sqlite: Sqlite, side: OrderSide, order: OrderHeaderRow): InvoiceForOrder[] {

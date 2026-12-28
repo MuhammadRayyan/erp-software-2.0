@@ -4,9 +4,12 @@
  * Each run creates fresh customers / suppliers in AED or USD (USD with manual
  * rates on several dates so realized FX occurs) and applies ~25 random
  * operations: invoices / bills, receipts / payments with random (sometimes
- * over-) allocations, applying credit, refunds and their voids, removing
- * allocations, voiding payments / invoices, and credit / debit notes (sometimes
- * larger than the open balance so they carry credit). Business-rule rejections
+ * over-) allocations, applying credit, refunds of one or more credits, editing
+ * receipts, payments, refunds, invoices and notes, voiding refunds, removing
+ * allocations, voiding payments / invoices, credit / debit notes (sometimes
+ * larger than the open balance so they carry credit), and Cancel or correct on
+ * invoices and bills: by voiding or by a note, with or without a corrected copy,
+ * which is posted later. Some runs close their first days half way. Business-rule rejections
  * are counted; any other thrown error is a failure. Invariants are checked
  * after every operation; a failure prints the seed and the operation log.
  *
@@ -22,9 +25,9 @@
  * document it was already allocated to hit the UNIQUE(payment, document)
  * constraint as an SqliteError.
  *
- * Past as-of tie-out checks: voids reverse on business "today" (2026), before
- * these 2035 documents, so a past as-of date earlier than a voided document is
- * no longer checked once that void happens.
+ * Every other run is in the past (2025), where a void reverses today, long after
+ * what it voids; the others are in the future (2035), where it reverses on the
+ * document's own date. The tie-out is checked on past dates of both.
  */
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
@@ -43,19 +46,27 @@ const { getBusinessDb } = await import("../../src/core/db/business");
 const { saveExchangeRate } = await import("../../src/modules/currency/exchange-rate");
 const { createCustomer } = await import("../../src/modules/customers/customer-service");
 const { createSupplier } = await import("../../src/modules/suppliers/supplier-service");
-const { createInvoice, voidInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
-const { createReceipt, voidReceipt, receiptConfig } = await import("../../src/modules/receipts/receipt-service");
-const { savePurchaseInvoice, voidPurchaseInvoice } = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
-const { createSupplierPayment, voidSupplierPayment, supplierPaymentConfig } = await import("../../src/modules/supplier-payments/supplier-payment-service");
+const { createInvoice, updateInvoice, postInvoice, voidInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
+const { createReceipt, updateReceipt, voidReceipt, receiptConfig } = await import("../../src/modules/receipts/receipt-service");
+const { savePurchaseInvoice, postPurchaseInvoiceDoc, voidPurchaseInvoice } = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
+const { createSupplierPayment, updateSupplierPayment, voidSupplierPayment, supplierPaymentConfig } = await import("../../src/modules/supplier-payments/supplier-payment-service");
 const { saveCreditNote, voidCreditNote, creditableInvoiceAmount } = await import("../../src/modules/sales-credit-notes/credit-note-service");
 const { saveDebitNote, voidDebitNote, debitableBillAmount } = await import("../../src/modules/debit-notes/debit-note-service");
 const { getReceivablesAging, getPayablesAging } = await import("../../src/modules/reports/aging-service");
 const { getComparativeBalanceSheet, getTrialBalance } = await import("../../src/modules/reports/report-service");
 const { getOpenState } = await import("../../src/modules/settlement/settlement-service");
 const {
-  applyPartyCredit, createCustomerRefund, createSupplierRefund, getCreditState, getPartyCreditOverview,
+  applyPartyCredit, getCreditState, getPartyCreditOverview,
   removeCreditAllocation, voidCustomerRefund, voidSupplierRefund, getCreditActivity,
 } = await import("../../src/modules/settlement/party-credit-service");
+
+const { createRefund, updateRefund } = await import("../../src/modules/settlement/refund-service");
+
+const { cancelOrCorrectInvoice, getCancelPlan } = await import("../../src/modules/documents/engine/cancel-or-correct");
+const { setFinancialLockDate } = await import("../../src/modules/accounting/services/financial-lock-service");
+const { getCustomerAccountingSummary, getCustomerStatement } = await import("../../src/modules/reports/customer-statement-service");
+const { getSupplierAccountingSummary, getSupplierStatement } = await import("../../src/modules/reports/supplier-statement-service");
+const { getBusinessTodayIso } = await import("../../src/core/format");
 
 const { createBusiness } = await import("../../src/core/businesses/business-service");
 
@@ -79,7 +90,8 @@ function switchBusiness(id: string) {
       default_purchase_expense_account_id AS expense
     FROM business_accounting_settings WHERE id = 'default'
   `).get() as Settings;
-  for (const [rateDate, rateToBase] of USD_RATES) {
+  // Corrected copies of sales invoices are dated today.
+  for (const [rateDate, rateToBase] of [...USD_RATES, [getBusinessTodayIso(), "3.672500"]]) {
     saveExchangeRate(businessId, adminId, { currencyCode: "USD", rateDate, rateToBase, source: "Manual", sourceReference: "property test" });
   }
 }
@@ -115,13 +127,15 @@ const money = (minor: number) => (Math.max(1, Math.round(minor)) / 100).toFixed(
 
 // ---------------------------------------------------------------- dates & rates
 const DAY = 86_400_000;
-const START = Date.parse("2035-01-01T00:00:00Z");
+const YEARS = [2025, 2035];
+let start = 0;
 const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
-const USD_RATES: Array<[string, string]> = [
-  ["2035-01-01", "3.600000"], ["2035-02-15", "3.700000"], ["2035-04-01", "3.550000"],
-  ["2035-06-01", "3.680000"], ["2035-08-01", "3.620000"], ["2035-10-01", "3.750000"],
-  ["2035-11-15", "3.580000"],
+const DAY_RATES: Array<[string, string]> = [
+  ["01-01", "3.600000"], ["02-15", "3.700000"], ["04-01", "3.550000"],
+  ["06-01", "3.680000"], ["08-01", "3.620000"], ["10-01", "3.750000"],
+  ["11-15", "3.580000"],
 ];
+const USD_RATES = YEARS.flatMap((year) => DAY_RATES.map(([day, rate]): [string, string] => [`${year}-${day}`, rate]));
 function rateFields(currency: string, date: string): Record<string, string> {
   if (currency === "AED") return {};
   const [rateDate, rate] = [...USD_RATES].reverse().find(([d]) => d <= date) ?? USD_RATES[0];
@@ -136,7 +150,7 @@ function isUnexpected(error: unknown) {
   if (!(error instanceof Error)) return true;
   if (error.constructor !== Error) return true; // TypeError, RangeError, ZodError, SqliteError...
   if ((error as { code?: string }).code?.startsWith("SQLITE")) return true;
-  return /SQLITE|constraint|undefined|Cannot read|is not a function|journal entry could not be found|NaN|Infinity/i.test(error.message);
+  return /SQLITE|constraint|undefined|Cannot read|is not a function|journal entry could not be found|\bNaN\b|Infinity/i.test(error.message);
 }
 const normalize = (message: string) => message
   .replace(/\b[A-Z]{2,4}-?\d[\w-]*/g, "#")
@@ -146,7 +160,7 @@ const normalize = (message: string) => message
 // ---------------------------------------------------------------- run state
 type Side = "customer" | "supplier";
 type Doc = { side: Side; id: string; partyId: string; date: string; currency: string };
-type Source = { side: Side; kind: "payment" | "note"; id: string; partyId: string; date: string; currency: string; sourceDocId?: string };
+type Source = { side: Side; kind: "payment" | "note"; id: string; partyId: string; date: string; currency: string; sourceDocId?: string; rateDate?: string };
 type Refund = { side: Side; id: string };
 type Run = {
   index: number;
@@ -158,7 +172,6 @@ type Run = {
   cursor: number;
   log: string[];
   baseline: { ar: number; ap: number; bs: number; past: Map<string, { ar: number; ap: number }> };
-  pastEnabled: Map<string, boolean>;
 };
 
 const arGap = (asOf = "9999-12-30") => getReceivablesAging(businessId, adminId, asOf).tieOut.differenceMinor;
@@ -216,15 +229,13 @@ function fail(run: Run, invariant: string, detail: string, known = false) {
 
 function checkInvariants(run: Run) {
   const before = failuresInRun();
-  // (1) AR / AP aging tie-out unchanged at the far-future date, and at past dates
-  // while those are well defined (see `pastEnabled`).
+  // (1) AR / AP aging tie-out unchanged at the far-future date, and at past dates.
   const arReport = getReceivablesAging(businessId, adminId, "9999-12-30");
   const apReport = getPayablesAging(businessId, adminId, "9999-12-30");
   const ar = arReport.tieOut.differenceMinor; const ap = apReport.tieOut.differenceMinor;
   if (ar !== run.baseline.ar) fail(run, "1-ar-tieout", `AR gap ${run.baseline.ar} -> ${ar}`);
   if (ap !== run.baseline.ap) fail(run, "1-ap-tieout", `AP gap ${run.baseline.ap} -> ${ap}`);
   for (const [asOf, base] of run.baseline.past) {
-    if (!run.pastEnabled.get(asOf)) continue;
     const pa = arGap(asOf); const pp = apGap(asOf);
     if (pa !== base.ar) fail(run, "1-ar-tieout-past", `AR gap at ${asOf} ${base.ar} -> ${pa}`);
     if (pp !== base.ap) fail(run, "1-ap-tieout-past", `AP gap at ${asOf} ${base.ap} -> ${pp}`);
@@ -253,6 +264,14 @@ function checkInvariants(run: Run) {
     }
   }
 
+  // (7) an invoice is not open beside credit left on a note issued against it.
+  for (const note of run.sources.filter((source) => source.kind === "note")) {
+    const doc = run.docs.find((entry) => entry.side === note.side && entry.id === note.sourceDocId)!;
+    const state = getCreditState(sqlite, note.side, "note", note.id)!;
+    if (state.documentStatus !== "posted" || state.unallocatedMinor <= 0 || docStatus(doc).s !== "posted" || openOf(doc) <= 0) continue;
+    fail(run, "7-own-note-covers", `doc#${run.docs.indexOf(doc)} is open by ${openOf(doc)} while ${state.number} has ${state.unallocatedMinor} left`);
+  }
+
   // (4) the books balance.
   const tb = getTrialBalance(businessId, adminId);
   if (tb.debitMinor !== tb.creditMinor) fail(run, "4-trial-balance", `${tb.debitMinor} != ${tb.creditMinor}`);
@@ -275,6 +294,15 @@ function checkInvariants(run: Run) {
           false);
       }
 
+      // (8) the statement ends at what is open less the credit left, and in one currency that is the ledger.
+      const openForeign = docs.reduce((sum, d) => sum + openOf(d), 0);
+      const creditForeign = run.sources.filter((s) => s.side === side && s.partyId === partyId)
+        .map((s) => getCreditState(sqlite, side, s.kind, s.id)).filter((s) => s?.documentStatus === "posted").reduce((sum, s) => sum + s!.unallocatedMinor, 0);
+      const statement = (side === "customer" ? getCustomerStatement : getSupplierStatement)(businessId, adminId, partyId, run.currency).at(-1)?.balanceMinor ?? 0;
+      if (statement !== openForeign - creditForeign) fail(run, `8-statement-${side}`, `${side} ${partyId}: statement ${statement} != open ${openForeign} - credit ${creditForeign}`);
+      const { outstandingMinor } = (side === "customer" ? getCustomerAccountingSummary : getSupplierAccountingSummary)(businessId, adminId, partyId);
+      if (run.currency === "AED" && outstandingMinor !== ledger) fail(run, `8-outstanding-${side}`, `${side} ${partyId}: outstanding ${outstandingMinor} != ledger ${ledger}`);
+
       const overview = getPartyCreditOverview(businessId, adminId, side, partyId).totalBaseMinor;
       const agingCredit = -(side === "customer" ? arRows : apRows)
         .filter((row) => row.party_id === partyId && row.document_kind !== "invoice")
@@ -293,7 +321,7 @@ const failuresInRun = () => failureEvents;
 // ---------------------------------------------------------------- operations
 function nextDate(run: Run) {
   run.cursor += int(0, 6) * DAY;
-  if (chance(0.15)) return iso(Math.max(START, run.cursor - int(1, 25) * DAY)); // out of order
+  if (chance(0.15)) return iso(Math.max(start, run.cursor - int(1, 25) * DAY)); // out of order
   return iso(run.cursor);
 }
 let billCounter = 0;
@@ -301,25 +329,20 @@ const openOf = (doc: Doc) => getOpenState(sqlite, configFor(doc.side), doc.id).f
 const currencyOf = (run: Run) => run.currency;
 const randomSide = (): Side => (chance(0.55) ? "customer" : "supplier");
 
+const docInput = (side: Side, partyId: string, date: string, amount: string, rate: object, supplierNumber = `PROP-${SEED}-${++billCounter}`) => ({
+  ...(side === "customer" ? { customerId: partyId } : { supplierId: partyId, supplierInvoiceNumber: supplierNumber }),
+  invoiceDate: date, taxDate: date, dueDate: date, ...rate,
+  lines: [{ description: "Work", quantity: "1", unitPrice: amount, salesAccountId: settings.sales, expenseAccountId: settings.expense, taxCodeId: "tax-out-of-scope" }],
+}) as never;
+
 function createDoc(run: Run, side: Side) {
   const partyId = pick(run.parties[side])!;
   const cur = currencyOf(run);
   const date = nextDate(run);
   const amount = money(int(1_000, 200_000));
   run.log.push(`${side === "customer" ? "invoice" : "bill"}(${partyId.slice(0, 4)}, ${date}, ${amount})`);
-  let id: string;
-  if (side === "customer") {
-    id = createInvoice(businessId, adminId, {
-      customerId: partyId, invoiceDate: date, taxDate: date, dueDate: date, ...rateFields(cur, date),
-      lines: [{ description: "Work", quantity: "1", unitPrice: amount, salesAccountId: settings.sales, taxCodeId: "tax-out-of-scope" }],
-    } as never, "post") as unknown as string;
-  } else {
-    id = savePurchaseInvoice(businessId, adminId, {
-      supplierId: partyId, supplierInvoiceNumber: `PROP-${SEED}-${++billCounter}`, invoiceDate: date, taxDate: date, dueDate: date,
-      ...rateFields(cur, date),
-      lines: [{ description: "Supplies", quantity: "1", unitPrice: amount, expenseAccountId: settings.expense, taxCodeId: "tax-out-of-scope" }],
-    } as never, "post") as unknown as string;
-  }
+  const input = docInput(side, partyId, date, amount, rateFields(cur, date));
+  const id = (side === "customer" ? createInvoice(businessId, adminId, input, "post") : savePurchaseInvoice(businessId, adminId, input, "post")) as unknown as string;
   run.docs.push({ side, id, partyId, date, currency: cur });
   run.log[run.log.length - 1] += ` -> doc#${run.docs.length - 1}`;
 }
@@ -369,25 +392,46 @@ function applyCredit(run: Run) {
   return result;
 }
 
+/** One to three credits of the same party as this one, each with an amount (sometimes too much). */
+function refundLines(run: Run, source: Source) {
+  const others = chance(0.4) ? run.sources.filter((s) => s !== source && s.side === source.side && s.partyId === source.partyId && getCreditState(sqlite, s.side, s.kind, s.id)?.documentStatus === "posted") : [];
+  const sources = [source, ...others.slice(0, 2)];
+  const lines = sources.map((s) => {
+    const left = getCreditState(sqlite, s.side, s.kind, s.id)!.unallocatedMinor;
+    return { sourceKind: s.kind, sourceId: s.id, amount: money(chance(0.5) ? Math.max(1, left) : int(1, Math.max(1, Math.ceil(left * 1.1)))) };
+  }).filter((line, index) => index === 0 || line.amount !== "0.01");
+  return { lines, earliest: sources.map((s) => s.date).sort().at(-1)!, text: lines.map((line) => `src#${run.sources.findIndex((s) => s.id === line.sourceId)}:${line.amount}`).join(", ") };
+}
+
 function refund(run: Run) {
   const source = creditSource(run); if (!source) return false;
-  const state = getCreditState(sqlite, source.side, source.kind, source.id)!;
-  const date = chance(0.1) ? iso(Date.parse(`${source.date}T00:00:00Z`) - DAY) : [nextDate(run), source.date].sort().at(-1)!;
-  const amount = money(chance(0.5) ? Math.max(1, state.unallocatedMinor) : int(1, Math.max(1, Math.ceil(state.unallocatedMinor * 1.1))));
-  run.log.push(`refund(src#${run.sources.indexOf(source)}, ${date}, ${amount})`);
-  const input = { sourceKind: source.kind, sourceId: source.id, date, bankAccountId: settings.bank, amount, ...rateFields(source.currency, date) };
-  const created = source.side === "customer" ? createCustomerRefund(businessId, adminId, input as never) : createSupplierRefund(businessId, adminId, input as never);
-  run.refunds.push({ side: source.side, id: created.id });
+  const { lines, earliest, text } = refundLines(run, source);
+  const date = chance(0.1) ? iso(Date.parse(`${source.date}T00:00:00Z`) - DAY) : [nextDate(run), earliest].sort().at(-1)!;
+  run.log.push(`refund([${text}], ${date})`);
+  const { id } = createRefund(businessId, adminId, source.side, { date, bankAccountId: settings.bank, lines, ...rateFields(source.currency, date) } as never);
+  run.refunds.push({ side: source.side, id });
   run.log[run.log.length - 1] += ` -> ref#${run.refunds.length - 1}`;
+  return true;
+}
+
+function editRefund(run: Run) {
+  const target = pick(run.refunds); if (!target) return false;
+  const line = sqlite.prepare(target.side === "customer"
+    ? "SELECT COALESCE(credit_note_id, receipt_id) AS id FROM customer_refund_lines WHERE refund_id = ? ORDER BY position"
+    : "SELECT COALESCE(debit_note_id, supplier_payment_id) AS id FROM supplier_refund_lines WHERE refund_id = ? ORDER BY position").get(target.id) as { id: string };
+  const source = run.sources.find((s) => s.id === line.id)!;
+  const { lines, earliest, text } = refundLines(run, source);
+  const date = [nextDate(run), earliest].sort().at(-1)!;
+  run.log.push(`editRefund(ref#${run.refunds.indexOf(target)}, [${text}], ${date})`);
+  updateRefund(businessId, adminId, target.side, target.id, { date, bankAccountId: settings.bank, lines } as never);
   return true;
 }
 
 function voidRefund(run: Run) {
   const refund = pick(run.refunds); if (!refund) return false;
-  const row = sqlite.prepare(`SELECT date FROM ${refund.side === "customer" ? "customer_refunds" : "supplier_refunds"} WHERE id = ?`).get(refund.id) as { date: string };
   run.log.push(`voidRefund(ref#${run.refunds.indexOf(refund)})`);
   if (refund.side === "customer") voidCustomerRefund(businessId, adminId, refund.id); else voidSupplierRefund(businessId, adminId, refund.id);
-  return row.date;
+  return true;
 }
 
 function removeAllocation(run: Run) {
@@ -401,18 +445,32 @@ function removeAllocation(run: Run) {
   return true;
 }
 
+function editPayment(run: Run) {
+  const source = pick(run.sources.filter((s) => s.kind === "payment")); if (!source) return false;
+  const candidates = run.docs.filter((d) => d.side === source.side && d.partyId === source.partyId);
+  const allocations = candidates.filter(() => chance(0.4)).slice(0, 2).map((doc) => ({ invoiceId: doc.id, amount: money(int(1, Math.max(1, openOf(doc) + 5_000))) }));
+  const amount = money(allocations.reduce((sum, a) => sum + Math.round(Number(a.amount) * 100), 0) + int(0, 20_000));
+  const date = chance(0.5) ? source.date : nextDate(run);
+  run.log.push(`editPayment(src#${run.sources.indexOf(source)}, ${date}, ${amount}, [${allocations.map((a) => `doc#${run.docs.findIndex((d) => d.id === a.invoiceId)}:${a.amount}`).join(", ")}])`);
+  const input = { [source.side === "customer" ? "customerId" : "supplierId"]: source.partyId, date, bankAccountId: settings.bank, amount, allocations, ...rateFields(source.currency, source.rateDate ?? source.date) };
+  if (source.side === "customer") updateReceipt(businessId, adminId, source.id, input as never); else updateSupplierPayment(businessId, adminId, source.id, input as never);
+  source.rateDate ??= source.date;
+  source.date = date;
+  return true;
+}
+
 function voidPayment(run: Run) {
   const source = pick(run.sources.filter((s) => s.kind === "payment")); if (!source) return false;
   run.log.push(`voidPayment(src#${run.sources.indexOf(source)})`);
   if (source.side === "customer") voidReceipt(businessId, adminId, source.id); else voidSupplierPayment(businessId, adminId, source.id);
-  return source.date;
+  return true;
 }
 
 function voidDoc(run: Run) {
   const doc = pick(run.docs); if (!doc) return false;
   run.log.push(`voidDoc(doc#${run.docs.indexOf(doc)})`);
   if (doc.side === "customer") voidInvoice(businessId, adminId, doc.id); else voidPurchaseInvoice(businessId, adminId, doc.id);
-  return doc.date;
+  return true;
 }
 
 function createNote(run: Run) {
@@ -443,11 +501,73 @@ function createNote(run: Run) {
   return true;
 }
 
+/** Changes the total of an invoice or bill, a posted one or a corrected copy (which is posted with it half the time). */
+function editDoc(run: Run) {
+  const doc = pick(run.docs); if (!doc) return false;
+  const row = sqlite.prepare(`SELECT total_minor AS total, invoice_date AS date, exchange_rate_to_base AS rate, exchange_rate_date AS rateDate, exchange_rate_source AS source, ${doc.side === "customer" ? "NULL" : "supplier_invoice_number"} AS supplierNumber FROM ${docTable(doc.side)} WHERE id = ?`)
+    .get(doc.id) as { total: number; date: string; rate: string; rateDate: string; source: string; supplierNumber: string | null };
+  const amount = money(chance(0.6) ? row.total + int(1, 40_000) : row.total - int(1, 20_000));
+  const rate = doc.currency === "AED" ? {} : { currencyCode: "USD", exchangeRateToBase: row.rate, exchangeRateDate: row.rateDate, exchangeRateSource: row.source };
+  const intent = chance(0.5) ? "post" : "draft";
+  run.log.push(`editDoc(doc#${run.docs.indexOf(doc)}, ${amount}, ${intent}) [was ${row.total}]`);
+  const input = docInput(doc.side, doc.partyId, row.date, amount, rate, row.supplierNumber ?? undefined);
+  if (doc.side === "customer") updateInvoice(businessId, adminId, doc.id, input, intent); else savePurchaseInvoice(businessId, adminId, input, intent, doc.id);
+  return true;
+}
+
+/** Cancel or correct, in one of the ways its plan offers (or one it refuses). */
+function cancelOrCorrect(run: Run) {
+  const posted = run.docs.filter((doc) => docStatus(doc).s === "posted");
+  const doc = chance(0.95) && posted.length ? pick(posted) : pick(run.docs); if (!doc) return false;
+  const side = doc.side === "customer" ? "sales" : "purchases";
+  const { outcomes } = getCancelPlan(businessId, adminId, side, doc.id);
+  const { choice, way } = pick(outcomes.filter((outcome) => !outcome.blocked)) ?? outcomes[0];
+  run.log.push(`cancelOrCorrect(doc#${run.docs.indexOf(doc)}, ${choice}, ${way})`);
+  const { noteId, copyId } = cancelOrCorrectInvoice(businessId, adminId, side, doc.id, { choice, way, reason: "Property test" });
+  if (noteId) {
+    const { date } = getCreditState(sqlite, doc.side, "note", noteId)!;
+    run.sources.push({ side: doc.side, kind: "note", id: noteId, partyId: doc.partyId, date, currency: doc.currency, sourceDocId: doc.id });
+    run.log[run.log.length - 1] += ` -> src#${run.sources.length - 1}`;
+  }
+  if (copyId) {
+    run.docs.push({ ...doc, id: copyId, date: docStatus({ ...doc, id: copyId }).d });
+    run.log[run.log.length - 1] += ` -> doc#${run.docs.length - 1} (draft)`;
+  }
+  return true;
+}
+
+function postCopy(run: Run) {
+  const doc = pick(run.docs.filter((entry) => docStatus(entry).s === "draft")); if (!doc) return false;
+  run.log.push(`postCopy(doc#${run.docs.indexOf(doc)})`);
+  if (doc.side === "customer") postInvoice(businessId, adminId, doc.id); else postPurchaseInvoiceDoc(businessId, adminId, doc.id);
+  return true;
+}
+
+function editNote(run: Run) {
+  const source = pick(run.sources.filter((s) => s.kind === "note")); if (!source) return false;
+  const state = getCreditState(sqlite, source.side, "note", source.id)!;
+  const amount = money(chance(0.2) ? state.totalMinor : int(1, state.totalMinor + 2_000));
+  run.log.push(`editNote(src#${run.sources.indexOf(source)}, ${amount}) [was ${state.totalMinor}]`);
+  const lines = [{ description: "Changed", quantity: "1", unitPrice: amount, salesAccountId: settings.sales, expenseAccountId: settings.expense, taxCodeId: "tax-out-of-scope" }];
+  const { date } = state;
+  if (source.side === "customer") saveCreditNote(businessId, adminId, { customerId: source.partyId, sourceInvoiceId: source.sourceDocId!, date, reason: "Property test", lines } as never, "post", source.id);
+  else saveDebitNote(businessId, adminId, { supplierId: source.partyId, purchaseInvoiceId: source.sourceDocId!, date, currencyCode: source.currency, lines } as never, "post", source.id);
+  return true;
+}
+
+/** Closes the books up to a date of this run, or opens them again. */
+function closeBooks(run: Run) {
+  const date = chance(0.55) ? iso(run.cursor - int(0, 10) * DAY) : null;
+  run.log.push(`closeBooks(${date ?? "open"})`);
+  setFinancialLockDate(businessId, adminId, date);
+  return true;
+}
+
 function voidNote(run: Run) {
   const source = pick(run.sources.filter((s) => s.kind === "note")); if (!source) return false;
   run.log.push(`voidNote(src#${run.sources.indexOf(source)})`);
   if (source.side === "customer") voidCreditNote(businessId, adminId, source.id); else voidDebitNote(businessId, adminId, source.id);
-  return source.date;
+  return true;
 }
 
 const operations: Array<[string, number, (run: Run) => unknown]> = [
@@ -455,12 +575,19 @@ const operations: Array<[string, number, (run: Run) => unknown]> = [
   ["createPayment", 16, (run) => createPayment(run, randomSide())],
   ["applyCredit", 14, applyCredit],
   ["refund", 9, refund],
+  ["editRefund", 5, editRefund],
+  ["editPayment", 6, editPayment],
   ["voidRefund", 5, voidRefund],
   ["removeAllocation", 10, removeAllocation],
   ["voidPayment", 6, voidPayment],
   ["voidDoc", 5, voidDoc],
   ["createNote", 10, createNote],
   ["voidNote", 5, voidNote],
+  ["editNote", 5, editNote],
+  ["editDoc", 7, editDoc],
+  ["cancelOrCorrect", 9, cancelOrCorrect],
+  ["postCopy", 6, postCopy],
+  ["closeBooks", 2, closeBooks],
 ];
 const totalWeight = operations.reduce((sum, [, w]) => sum + w, 0);
 function pickOperation() {
@@ -468,8 +595,6 @@ function pickOperation() {
   for (const operation of operations) { roll -= operation[1]; if (roll < 0) return operation; }
   return operations[0];
 }
-/** Void operations post their reversal on business "today" (2026), before the 2035 documents. */
-const VOIDS = new Set(["voidRefund", "voidPayment", "voidDoc", "voidNote"]);
 
 // ---------------------------------------------------------------- driver
 test(`randomized party-credit operations keep the books tied out (seed ${SEED})`, { timeout: 600_000 }, () => {
@@ -479,6 +604,8 @@ test(`randomized party-credit operations keep the books tied out (seed ${SEED})`
   for (let index = 0; index < RUNS && Date.now() - started < BUDGET_MS; index++) {
     if (index % RUNS_PER_BUSINESS === 0) { if (index === 0) switchBusiness(businessId); else freshBusiness(); }
     runs++;
+    setFinancialLockDate(businessId, adminId, null);
+    start = Date.parse(`${YEARS[index % 2]}-01-01T00:00:00Z`);
     const currency = chance(0.5) ? "AED" : "USD";
     const tag = `${SEED}-${index}`;
     const run: Run = {
@@ -488,15 +615,13 @@ test(`randomized party-credit operations keep the books tied out (seed ${SEED})`
         supplier: [0, 1].map((n) => createSupplier(businessId, adminId, { name: `Prop S${n} ${tag}` } as never) as unknown as string),
       },
       docs: [], sources: [], refunds: [],
-      cursor: START + int(0, 300) * DAY,
+      cursor: start + int(0, 300) * DAY,
       log: [`run ${index} ${currency}`],
       baseline: { ar: arGap(), ap: apGap(), bs: bsImbalance(), past: new Map() },
-      pastEnabled: new Map(),
     };
     for (const offset of [5, 20, 45]) {
       const asOf = iso(run.cursor + offset * DAY);
       run.baseline.past.set(asOf, { ar: arGap(asOf), ap: apGap(asOf) });
-      run.pastEnabled.set(asOf, true);
     }
     for (let step = 0; step < OPS; step++) {
       const [name, , operation] = pickOperation();
@@ -506,11 +631,6 @@ test(`randomized party-credit operations keep the books tied out (seed ${SEED})`
         if (outcome === false) continue;
         executed++;
         opCounts.set(name, (opCounts.get(name) ?? 0) + 1);
-        // A void reverses on "today" (2026): a past as-of date before the voided
-        // document then sees the reversal but not the document. Stop checking it.
-        if (VOIDS.has(name) && typeof outcome === "string") {
-          for (const asOf of run.pastEnabled.keys()) if (outcome > asOf) run.pastEnabled.set(asOf, false);
-        }
       } catch (error) {
         if (run.log.length === logLength) run.log.push(`${name}(<setup>)`);
         run.log[run.log.length - 1] += ` !! ${(error as Error).message}`;

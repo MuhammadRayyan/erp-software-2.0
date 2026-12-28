@@ -1,8 +1,10 @@
+import { redirect } from "next/navigation";
 import { SettingsShell } from "@/components/settings-shell";
 import { SettingsTabs, type SettingsTab } from "@/components/settings-tabs";
 import { requireModule } from "@/core/permissions/require-module";
 import { listAccountBusinessesForInvite, listBusinessUsers } from "@/core/permissions/membership-service";
 import { listApprovalRules } from "@/modules/approvals/approval-policy";
+import { approvalsEnabled } from "@/modules/approvals/approvals-switch";
 import { UsersList } from "@/modules/permissions/users-list";
 import { ApprovalRulesClient } from "../approvals/approval-rules-client";
 
@@ -13,6 +15,9 @@ export default async function UsersPage({ params }: { params: Promise<{ business
   const { user, access } = await requireModule(businessId, "settings");
   const isAdmin = access.membership.role === "administrator";
   const tabs: SettingsTab[] = [];
+
+  // Without the approval rules there is nothing here for anyone else.
+  if (!isAdmin && !approvalsEnabled()) redirect(`/b/${businessId}/settings`);
 
   // Managing people is for administrators; everyone with settings access can see the approval rules.
   if (isAdmin) {
@@ -44,7 +49,7 @@ export default async function UsersPage({ params }: { params: Promise<{ business
     });
   }
 
-  tabs.push({
+  if (approvalsEnabled()) tabs.push({
     value: "approvals",
     label: "Approval rules",
     content: (

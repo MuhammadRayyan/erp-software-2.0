@@ -360,14 +360,14 @@ test("Granular Capabilities, Sub-Permissions & Extensibility Suite", async (t) =
       async () => {
         await requirePermission(businessId, repUserId, "sales", "approve");
       },
-      /PERMISSION_DENIED: Action 'approve' on module 'sales' is not permitted/
+      /PERMISSION_DENIED: You don't have the right to post in Sales & invoicing/
     );
 
     await assert.rejects(
       async () => {
         await requirePermission(businessId, repUserId, "sales", "delete");
       },
-      /PERMISSION_DENIED: Action 'delete' on module 'sales' is not permitted/
+      /PERMISSION_DENIED: You don't have the right to delete in Sales & invoicing/
     );
 
     // 8. Update membership to grant 'approve' and 'post'
@@ -396,7 +396,7 @@ test("Granular Capabilities, Sub-Permissions & Extensibility Suite", async (t) =
       async () => {
         await requirePermission(businessId, adminUserId, "reports", "delete");
       },
-      /PERMISSION_DENIED: Action 'delete' on module 'reports' is not permitted/
+      /PERMISSION_DENIED: You don't have the right to delete in Financial reports & VAT/
     );
 
     // 7B: Suspended user access must be completely revoked across guards

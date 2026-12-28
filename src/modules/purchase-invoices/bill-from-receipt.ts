@@ -2,10 +2,11 @@ import "server-only";
 
 import { getBusinessDb } from "@/core/db/business";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
-import { exchangeRateToInput, newRateInput } from "@/modules/documents/engine/document-input-helpers";
+import { newRateInput } from "@/modules/documents/engine/document-input-helpers";
 import { assertCanBeInvoiced } from "@/modules/documents/engine/invoice-deliveries";
 import { invoiceLinesFromDelivery } from "@/modules/documents/engine/invoice-from-delivery";
 import { PURCHASE_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
+import { liveOrderOfQuote, PURCHASE_ORDER_SIDE } from "@/modules/documents/engine/order-invoicing";
 import { getBaseCurrency } from "@/modules/currency/currency";
 import { getGoodsReceipt } from "@/modules/inventory/goods-receipt-service";
 import { getPurchaseOrder } from "@/modules/purchase-orders/purchase-order-service";
@@ -36,8 +37,12 @@ export function goodsReceiptBillInput(businessId: string, userId: string, receip
   const supplier = sqlite.prepare("SELECT id, is_active AS isActive, default_currency_code AS currencyCode FROM suppliers WHERE id = ?").get(receipt.supplier_id) as { id: string; isActive: number; currencyCode: string | null };
   if (!supplier.isActive) throw new Error("This supplier is inactive. Activate it first.");
 
-  const order = receipt.purchase_order_id ? getPurchaseOrder(businessId, userId, String(receipt.purchase_order_id)) : null;
-  const quote = !order && receipt.purchase_quote_id ? getPurchaseQuote(businessId, userId, String(receipt.purchase_quote_id)) : null;
+  const quoteId = String(receipt.purchase_quote_id ?? "");
+  // Made from the quote, and the order came later: the bill is that order's.
+  const ofQuote = receipt.purchase_order_id ? null : liveOrderOfQuote(sqlite, PURCHASE_ORDER_SIDE, quoteId, supplier.id);
+  const orderId = receipt.purchase_order_id ?? ofQuote?.orderId;
+  const order = orderId ? getPurchaseOrder(businessId, userId, String(orderId)) : null;
+  const quote = !order && quoteId ? getPurchaseQuote(businessId, userId, quoteId) : null;
   const header = order?.order ?? quote?.quote ?? null;
   const base = getBaseCurrency(sqlite);
   const currencyCode = header?.currencyCode ?? supplier.currencyCode ?? base.code;
@@ -57,17 +62,18 @@ export function goodsReceiptBillInput(businessId: string, userId: string, receip
       itemId: line.item_id, description: line.description, descriptionRich: line.description_rich, quantityMicros: line.quantity_micros,
       projectId: line.project_id, orderLineId: line.purchase_order_line_id, price: priceOf(line),
     })),
-  }, { order, quote: quote && { order: quote.quote, lines: quote.lines } }, currencyCode);
+  }, { order, quote: quote && { order: quote.quote, lines: quote.lines }, orderQuoteId: ofQuote?.orderId ? quoteId : undefined }, currencyCode);
 
   return {
     number,
-    notice,
+    notice: ofQuote?.notice || notice,
     /** In the receipt's order. */
     lines: billLines,
     initial: {
       supplierId: supplier.id,
       projectId,
-      ...(header ? exchangeRateToInput(header, "Base") : newRateInput(currencyCode, base.code)),
+      // Never the order's rate: a VAT invoice needs the rate of its own date.
+      ...newRateInput(currencyCode, base.code),
       reference: "",
       purchaseOrderId: order && (order.order.status === "issued" || order.order.status === "closed") ? order.order.id : "",
       amountsIncludeTax: Boolean(header?.amountsIncludeTax),

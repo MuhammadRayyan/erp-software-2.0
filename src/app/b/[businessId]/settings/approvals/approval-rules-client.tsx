@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ShieldCheck } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { CheckboxField } from "@/components/ui/checkbox-field";
+import { InfoTip } from "@/components/ui/info-tip";
 import { SaveBar } from "@/components/ui/save-bar";
 import { Input } from "@/components/ui/input";
 import { getCurrencyMinorUnit } from "@/core/format";
@@ -142,6 +143,7 @@ export function ApprovalRulesClient({
                 <div className="flex items-center gap-2">
                   <ShieldCheck className="size-4 text-primary" />
                   <span className="font-semibold text-sm">{cfg?.label ?? rule.entityType}</span>
+                  {cfg && "covers" in cfg && <InfoTip label={`What the ${cfg.label.toLowerCase()} rule covers`}>{cfg.covers}</InfoTip>}
                 </div>
                 <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
                   <CheckboxField

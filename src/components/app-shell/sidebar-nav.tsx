@@ -8,16 +8,11 @@ import { cn } from "@/lib/cn";
 import type { ModuleKey } from "@/core/permissions/permissions";
 import type { AccountFeatures } from "@/core/permissions/account-features";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { isNavItemAllowed, settingsNav, type NavItem } from "./nav-items";
+import { isNavItemActive, isNavItemAllowed, settingsNav, type NavItem } from "./nav-items";
 import { isCustomNavGroup, isNavPathVisible, type NavGroup } from "./nav-customization";
 import { navItemClassName, navItemIconClassName } from "./nav-link-styles";
 
 const NO_GROUPS: Record<string, boolean> = {};
-
-function isNavItemActive(item: NavItem, businessId: string, pathname: string): boolean {
-  const href = `/b/${businessId}${item.path}`;
-  return pathname === href || (item.path !== "/overview" && pathname.startsWith(`${href}/`));
-}
 
 function NavLink({
   businessId,
@@ -35,7 +30,7 @@ function NavLink({
 }) {
   const pathname = usePathname() ?? "";
   const href = `/b/${businessId}${item.path}`;
-  const active = isNavItemActive(item, businessId, pathname);
+  const active = isNavItemActive(item, pathname.slice(`/b/${businessId}`.length));
   const Icon = item.icon;
 
   const linkNode = (
@@ -106,7 +101,7 @@ export function SidebarNav({
           const showGroupHeader = Boolean(group.label && !(items.length === 1 && group.label === items[0].label));
           const isGroupCollapsed = !collapsed && showGroupHeader && Boolean(closedGroups[collapseKey]);
           // A collapsed group still shows the page you are on.
-          const shownItems = isGroupCollapsed ? items.filter((item) => isNavItemActive(item, businessId, pathname)) : items;
+          const shownItems = isGroupCollapsed ? items.filter((item) => isNavItemActive(item, pathname.slice(`/b/${businessId}`.length))) : items;
 
           return (
             <section key={group.key}>

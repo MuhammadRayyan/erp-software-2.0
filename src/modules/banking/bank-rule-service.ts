@@ -369,6 +369,20 @@ export function findMatchingBankRule(
   return null;
 }
 
+/**
+ * The tax code of a rule set to "No VAT": out of scope, so nothing reaches the
+ * VAT return. An exempt or zero-rated code also has 0% but is reported there.
+ */
+function noVatTaxCodeId(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], direction: "sales" | "purchases"): string {
+  const code = sqlite.prepare(`
+    SELECT id FROM tax_codes
+    WHERE is_active = 1 AND vat_category = 'out_of_scope' AND rate_basis_points = 0 AND direction IN ('both', ?)
+    ORDER BY direction = 'both' DESC, id = 'tax-no-vat' DESC, id LIMIT 1
+  `).get(direction) as { id: string } | undefined;
+  if (!code) throw new Error("There is no active tax code that is out of scope of VAT. Choose a tax code on the rule.");
+  return code.id;
+}
+
 export function applyBankRule(
   businessId: string,
   userId: string,
@@ -400,14 +414,7 @@ export function applyBankRule(
   const absAmount = Math.abs(line.amount_minor);
   const formattedAmount = minorToDecimalString(absAmount, line.currency_code);
 
-  // Fallback to a zero-rate/exempt tax code if no specific tax code is configured
-  let taxCodeId = rule.target_tax_code_id;
-  if (!taxCodeId) {
-    const defaultTax = context.sqlite.prepare(`
-      SELECT id FROM tax_codes WHERE is_active = 1 AND rate_basis_points = 0 ORDER BY id LIMIT 1
-    `).get() as { id: string } | undefined;
-    taxCodeId = defaultTax?.id || "tax-no-vat";
-  }
+  const taxCodeId = rule.target_tax_code_id || noVatTaxCodeId(context.sqlite, isMoneyIn ? "sales" : "purchases");
 
   const transactionId = saveBankTransaction(
     businessId,

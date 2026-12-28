@@ -1,4 +1,3 @@
-import type Database from "better-sqlite3";
 import { normalizeInvoiceStatusToken, type ListSortDir } from "@/lib/list-query-params";
 import { addDaysIso, businessDayStart, validIsoDate } from "@/core/dates";
 
@@ -15,18 +14,6 @@ export type InvoiceListSummary = {
   filteredTotal: number;
   overdueCount: number;
   currencyTotals: CurrencyBucketTotal[];
-};
-
-export type CashDocumentListSummary = {
-  unfilteredTotal: number;
-  filteredTotal: number;
-  postedCount: number;
-  totalBaseAmountMinor: number;
-  currencyTotals: Array<{
-    currencyCode: string;
-    currencyMinorUnit: number;
-    amountMinor: number;
-  }>;
 };
 
 export const DEFAULT_LIST_PAGE_SIZE = 50;
@@ -160,107 +147,6 @@ export function resolveSortSql(
   return defaultOrderBy;
 }
 
-export type CashDocumentFilters = {
-  q?: string;
-  status?: string;
-  from?: string;
-  to?: string;
-  sort?: string;
-  dir?: ListSortDir;
-  take?: number;
-  skip?: number;
-  page?: number;
-  pageSize?: number;
-};
-
-const VALID_CASH_DOC_STATUSES = new Set(["draft", "pending_approval", "posted", "void"]);
-
-/**
- * Shared SQLite query helper for Receipts and Supplier Payments (`rows` +
- * paginated DB-wide `summary`) so both modules share identical filtering,
- * sorting, and multi-currency aggregation semantics.
- */
-export function buildCashDocumentWhere(
-  filters: CashDocumentFilters | undefined,
-  cfg: { docAlias: string; numberCol: string; partyAlias: string },
-) {
-  const conditions: string[] = [];
-  const values: Array<string | number> = [];
-  const normalizedStatus = filters?.status && VALID_CASH_DOC_STATUSES.has(filters.status) ? filters.status : "";
-  if (normalizedStatus) {
-    conditions.push(`${cfg.docAlias}.document_status = ?`);
-    values.push(normalizedStatus);
-  }
-  const likePattern = buildLikePattern(filters?.q);
-  if (likePattern) {
-    conditions.push(
-      `(lower(${cfg.docAlias}.${cfg.numberCol}) LIKE ? ESCAPE '\\' OR lower(${cfg.partyAlias}.name) LIKE ? ESCAPE '\\' OR lower(a.name) LIKE ? ESCAPE '\\' OR lower(COALESCE(${cfg.docAlias}.reference, '')) LIKE ? ESCAPE '\\')`,
-    );
-    values.push(likePattern, likePattern, likePattern, likePattern);
-  }
-  const dateFrom = validIsoDate(filters?.from);
-  const dateTo = validIsoDate(filters?.to);
-  if (dateFrom) {
-    conditions.push(`${cfg.docAlias}.date >= ?`);
-    values.push(dateFrom);
-  }
-  if (dateTo) {
-    conditions.push(`${cfg.docAlias}.date <= ?`);
-    values.push(dateTo);
-  }
-  return {
-    where: conditions.length ? `WHERE ${conditions.join(" AND ")}` : "",
-    values,
-    isVoidFilter: normalizedStatus === "void",
-  };
-}
-
-export function queryCashDocumentSummary(
-  sqlite: Database.Database,
-  filters: CashDocumentFilters | undefined,
-  cfg: { tableName: string; docAlias: string; numberCol: string; partyTable: string; partyAlias: string; partyFk: string },
-): CashDocumentListSummary {
-  const { where, values, isVoidFilter } = buildCashDocumentWhere(filters, cfg);
-  const unfilteredRow = sqlite.prepare(`SELECT COUNT(*) AS total FROM ${cfg.tableName}`).get() as { total: number };
-  const summaryRows = sqlite
-    .prepare(`
-      SELECT
-        ${cfg.docAlias}.currency_code,
-        cur.minor_unit AS currency_minor_unit,
-        COUNT(*) AS row_count,
-        SUM(CASE WHEN ${cfg.docAlias}.document_status = 'posted' THEN 1 ELSE 0 END) AS posted_count,
-        SUM(CASE WHEN ? = 1 OR ${cfg.docAlias}.document_status <> 'void' THEN ${cfg.docAlias}.amount_minor ELSE 0 END) AS amount_minor,
-        SUM(CASE WHEN ? = 1 OR ${cfg.docAlias}.document_status <> 'void' THEN ${cfg.docAlias}.base_amount_minor ELSE 0 END) AS base_amount_minor
-      FROM ${cfg.tableName} ${cfg.docAlias}
-      INNER JOIN ${cfg.partyTable} ${cfg.partyAlias} ON ${cfg.partyAlias}.id = ${cfg.docAlias}.${cfg.partyFk}
-      INNER JOIN accounts a ON a.id = ${cfg.docAlias}.bank_account_id
-      INNER JOIN currencies cur ON cur.code = ${cfg.docAlias}.currency_code
-      ${where}
-      GROUP BY ${cfg.docAlias}.currency_code, cur.minor_unit
-      ORDER BY ${cfg.docAlias}.currency_code ASC
-    `)
-    .all(isVoidFilter ? 1 : 0, isVoidFilter ? 1 : 0, ...values) as Array<{
-    currency_code: string;
-    currency_minor_unit: number;
-    row_count: number;
-    posted_count: number;
-    amount_minor: number;
-    base_amount_minor: number;
-  }>;
-
-  return {
-    unfilteredTotal: unfilteredRow.total,
-    filteredTotal: summaryRows.reduce((s, r) => s + Number(r.row_count || 0), 0),
-    postedCount: summaryRows.reduce((s, r) => s + Number(r.posted_count || 0), 0),
-    totalBaseAmountMinor: summaryRows.reduce((s, r) => s + Number(r.base_amount_minor || 0), 0),
-    currencyTotals: summaryRows.map((row) => ({
-      currencyCode: row.currency_code,
-      currencyMinorUnit: row.currency_minor_unit,
-      amountMinor: Number(row.amount_minor || 0),
-    })),
-  };
-}
-
 /**
  * Shared SQLite CTE aggregating posted receipt and credit-note settlements
  * per sales invoice in both document currency and base carrying amount.
@@ -288,5 +174,3 @@ export const SALES_ALLOCATED_FOREIGN_EXPR = "COALESCE(ra.foreign_minor, 0) + COA
 /** Settled by receipts only (credit notes reduce the balance but are not payments). */
 export const SALES_PAID_FOREIGN_EXPR = "COALESCE(ra.foreign_minor, 0)";
 export const SALES_ALLOCATED_BASE_EXPR = "COALESCE(ra.base_minor, 0) + COALESCE(ca.base_minor, 0)";
-
-

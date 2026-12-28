@@ -98,6 +98,12 @@ export function journalSourceHref(businessId: string, sourceType: string, source
   if (sourceType === "supplier_payment" || sourceType === "supplier_payment_void") {
     return `/b/${businessId}/purchases/payments/${sourceId}`;
   }
+  if (sourceType === "customer_refund" || sourceType === "customer_refund_void") {
+    return `/b/${businessId}/sales/refunds/${sourceId}`;
+  }
+  if (sourceType === "supplier_refund" || sourceType === "supplier_refund_void") {
+    return `/b/${businessId}/purchases/refunds/${sourceId}`;
+  }
   if (sourceType === "delivery_note" || sourceType === "delivery_note_void") {
     return `/b/${businessId}/sales/delivery-notes/${sourceId}`;
   }
@@ -128,8 +134,8 @@ export function journalSourceHref(businessId: string, sourceType: string, source
   if (sourceType === "gratuity_accrual" || sourceType === "gratuity_accrual_reversal") {
     return `/b/${businessId}/payroll/end-of-service?tab=set-aside`;
   }
-  // Refunds and credit applications have no page; this route opens their source document.
-  if (/^(employee_advance_repayment|customer_refund|supplier_refund|receipt_credit_allocation|supplier_payment_credit_allocation|sales_credit_note_allocation|debit_note_allocation|receipt_allocation_removal|supplier_payment_allocation_removal)(_void)?$/.test(sourceType)) {
+  // Applied credit and advance repayments have no page; this route opens the document they came from.
+  if (/^(employee_advance_repayment|receipt_credit_allocation|supplier_payment_credit_allocation|sales_credit_note_allocation|debit_note_allocation|receipt_allocation_removal|supplier_payment_allocation_removal)(_void)?$/.test(sourceType)) {
     return `/b/${businessId}/sources/${sourceType}/${encodeURIComponent(sourceId)}`;
   }
   if (sourceType.startsWith("pdc_")) {

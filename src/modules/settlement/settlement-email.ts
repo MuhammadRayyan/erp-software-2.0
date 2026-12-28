@@ -8,9 +8,17 @@ import { getSupplierStatement } from "@/modules/reports/supplier-statement-servi
 
 type SettlementForEmail = { number: string; date: string; status: string; amountMinor: number; currencyCode: string; partyId: string; partyName: string; partyEmail: string | null };
 
+/** A refund is emailed as what it prints as: a payment to the customer, a receipt for the supplier's money. */
+const KINDS = {
+  receipt: { side: "customer", name: "Receipt", templateType: "receipt" },
+  "supplier-payment": { side: "supplier", name: "Payment", templateType: "supplier-payment" },
+  "customer-refund": { side: "customer", name: "Payment", templateType: "supplier-payment" },
+  "supplier-refund": { side: "supplier", name: "Receipt", templateType: "receipt" },
+} as const;
+
 /**
- * The email window's fields for a receipt (to the customer) or a payment (to
- * the supplier), or undefined when it can't be emailed: its message says the
+ * The email window's fields for a receipt, payment or refund (to its customer
+ * or supplier), or undefined when it can't be emailed: its message says the
  * money was received or paid, so only a posted one can. {{balance_due}} is
  * the party's account balance today in the document's currency.
  */
@@ -18,16 +26,17 @@ export function getSettlementEmailDefaults(
   businessId: string,
   userId: string,
   businessName: string,
-  kind: "receipt" | "supplier-payment",
+  kind: keyof typeof KINDS,
   document: SettlementForEmail,
 ): DocumentEmailDefaults | undefined {
-  if (document.status !== "posted" || !hasActionPermission(businessId, userId, kind === "receipt" ? "sales" : "purchases", "export")) return undefined;
+  const { side, name, templateType } = KINDS[kind];
+  if (document.status !== "posted" || !hasActionPermission(businessId, userId, side === "customer" ? "sales" : "purchases", "export")) return undefined;
   const { currencyCode } = document;
-  const statement = kind === "receipt" ? getCustomerStatement : getSupplierStatement;
+  const statement = side === "customer" ? getCustomerStatement : getSupplierStatement;
   const balanceMinor = statement(businessId, userId, document.partyId, { toDate: getBusinessTodayIso(), currencyCode }).at(-1)?.balanceMinor ?? 0;
   const to = document.partyEmail ?? "";
   const context = {
-    ...buildDocumentEmailContext(businessName, kind === "receipt" ? "Receipt" : "Payment", {
+    ...buildDocumentEmailContext(businessName, name, {
       currencyCode,
       documentNumber: document.number,
       documentDate: document.date,
@@ -37,5 +46,5 @@ export function getSettlementEmailDefaults(
     }, to),
     balance: `${formatMoney(Math.abs(balanceMinor), currencyCode)}${balanceMinor < 0 ? " in credit" : ""}`,
   };
-  return buildDocumentEmailDefaults(context, to, { businessId, userId, templateType: kind });
+  return buildDocumentEmailDefaults(context, to, { businessId, userId, templateType });
 }

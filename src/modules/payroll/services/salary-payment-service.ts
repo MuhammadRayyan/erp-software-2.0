@@ -9,6 +9,7 @@ import { allocateNumber } from "@/modules/accounting/services/numbering-service"
 import { listAmendmentHistory, supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { postTransaction, reverseTransaction } from "@/modules/accounting/services/posting-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { assertMayPostAlone } from "@/modules/approvals/approval-policy";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { releaseStatementMatchesForSource } from "@/modules/banking/matching-service";
 import { paySalariesInputSchema, salaryPaymentInputSchema, type PayMethod, type PaySalariesInput, type SalaryPaymentInput } from "../payroll-input";
@@ -20,7 +21,9 @@ import { payslipPaidSql } from "./payroll-sql";
  * payslips, each in full or in part. Posting: Dr Payroll Payable per employee,
  * Cr the account. One payment is one line on the bank's register, as a WPS or
  * bulk transfer is; "separately" makes one payment per employee instead, for
- * transfers the bank shows one by one.
+ * transfers the bank shows one by one. Like other money out it follows the
+ * approval rule of payments; payroll has no queue, so whoever needs approval
+ * saves a draft and someone who may post it does.
  */
 
 type Sqlite = ReturnType<typeof getBusinessDb>["sqlite"];
@@ -129,11 +132,11 @@ function postPayment(sqlite: Sqlite, id: string) {
   assertPayable(sqlite, lines, id);
   const bank = payrollBankLedger(sqlite, payment.bankAccountId);
   const payable = payrollPayableAccountId(sqlite);
+  // The ledger and the bank's register say which payslips, not whose: more people read them than may see salaries.
   postTransaction(sqlite, {
     sourceType: "salary_payment", sourceId: id, date: payment.date, description: `Salary payment ${payment.paymentNumber}`,
     lines: [
-      ...lines.map((line) => ({ accountId: payable, description: `Salary paid ${line.payslipNumber}${line.employeeCode ? ` (${line.employeeCode})` : ""}`, debitMinor: line.amountMinor, reference: payment.reference })),
-      // The bank's register shows this line, so it names no one.
+      ...lines.map((line) => ({ accountId: payable, description: `Salary paid ${line.payslipNumber}`, debitMinor: line.amountMinor, reference: payment.reference })),
       { accountId: bank.id, description: `Salary payment ${payment.paymentNumber}`, creditMinor: payment.totalMinor, reference: payment.reference },
     ],
   });
@@ -185,6 +188,7 @@ export function saveSalaryPayment(businessId: string, userId: string, input: Sal
         note = `; journal ${amendment.supersededEntryNumber} reversed by ${amendment.reversalEntryNumber} and posted again`;
       }
       assertPayable(sqlite, data.lines, id);
+      if (posted ? ledgerChanged : intent === "post") assertMayPostAlone(businessId, userId, "supplier_payment", posted ? Math.max(totalMinor, current.totalMinor) : totalMinor, sqlite, posted ? "salary payment" : undefined);
       sqlite.prepare("UPDATE salary_payments SET date = ?, bank_account_id = ?, total_minor = ?, reference = ?, notes = ?, updated_at = ? WHERE id = ?")
         .run(data.date, data.bankAccountId, totalMinor, data.reference, data.notes, now, id);
       setLines(sqlite, id, data.lines);
@@ -200,6 +204,8 @@ export function saveSalaryPayment(businessId: string, userId: string, input: Sal
     assertDateNotLocked(sqlite, data.date, "Salary payment");
     payrollBankLedger(sqlite, data.bankAccountId);
     assertPayable(sqlite, data.lines, "");
+    // One decision for all of it, also when each employee gets a payment of their own.
+    if (intent === "post") assertMayPostAlone(businessId, userId, "supplier_payment", addMinor(data.lines.map((line) => line.amountMinor)), sqlite);
     for (const lines of data.separately ? data.lines.map((line) => [line]) : [data.lines]) {
       assertDocumentCapacity(businessId, sqlite, "salary_payments");
       const id = randomUUID();
@@ -215,11 +221,14 @@ export function saveSalaryPayment(businessId: string, userId: string, input: Sal
   return ids;
 }
 
-/** Pays a month in one go: a payment from each account, all or none. */
-export function paySalaries(businessId: string, userId: string, input: PaySalariesInput): string[] {
+/** Pays a month in one go: a payment from each account, all or none; as drafts for someone who may not post them alone. */
+export function paySalaries(businessId: string, userId: string, input: PaySalariesInput, intent: "draft" | "post" = "post"): string[] {
   const { date, reference, groups } = paySalariesInputSchema.parse(input);
   const { sqlite } = getBusinessDb(businessId, userId);
-  return sqlite.transaction(() => groups.flatMap(({ bankAccountId, lines }) => saveSalaryPayment(businessId, userId, { date, reference, bankAccountId, lines }, "post"))).immediate();
+  return sqlite.transaction(() => {
+    if (intent === "post") assertMayPostAlone(businessId, userId, "supplier_payment", addMinor(groups.flatMap(({ lines }) => lines.map((line) => line.amountMinor))), sqlite);
+    return groups.flatMap(({ bankAccountId, lines }) => saveSalaryPayment(businessId, userId, { date, reference, bankAccountId, lines }, intent));
+  }).immediate();
 }
 
 /** The account salaries paid this way last left from. */
@@ -241,6 +250,7 @@ export function postDraftSalaryPayment(businessId: string, userId: string, id: s
     const payment = readPayment(sqlite, id);
     if (!payment) throw new Error("Salary payment not found.");
     if (payment.status !== "draft") throw new Error("Only a draft salary payment can be posted.");
+    assertMayPostAlone(businessId, userId, "supplier_payment", payment.totalMinor, sqlite);
     assertDateNotLocked(sqlite, payment.date, "Salary payment");
     postPayment(sqlite, id);
     const now = new Date().toISOString();

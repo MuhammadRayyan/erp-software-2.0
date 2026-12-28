@@ -8,10 +8,13 @@ import { notifyApproversInTransaction } from "@/modules/notifications/notificati
 
 import {
   APPROVAL_ENTITY_CONFIG,
+  approvalRuleTypeOf,
+  ASK_APPROVER_TO_POST,
   type ApprovalEntityType,
   type ApprovalEvaluation,
   type ApprovalRuleRecord,
 } from "./approval-constants";
+import { approvalsEnabled } from "./approvals-switch";
 
 export {
   APPROVAL_ENTITY_CONFIG,
@@ -20,13 +23,14 @@ export {
   type ApprovalRuleRecord,
 };
 
+/** The rule a document type follows (a refund: that of payments or receipts). */
 export function getApprovalRuleRow(
   sqlite: Database.Database,
   entityType: string,
 ): ApprovalRuleRecord | null {
   const row = sqlite
     .prepare("SELECT * FROM approval_rules WHERE entity_type = ?")
-    .get(entityType) as Record<string, unknown> | undefined;
+    .get(approvalRuleTypeOf(entityType)) as Record<string, unknown> | undefined;
   if (!row) return null;
   return {
     id: String(row.id),
@@ -48,6 +52,7 @@ export function evaluateApprovalRequirement(
 ): ApprovalEvaluation {
   const access = getBusinessAccess(businessId, userId);
   if (!access) throw new Error("BUSINESS_ACCESS_DENIED");
+  if (!approvalsEnabled()) return { requiresApproval: false, reason: "none", ruleEnabled: false, thresholdMinor: 0, requireCheckerSeparation: true };
 
   const sqlite = sqliteOverride ?? getBusinessDb(businessId, userId).sqlite;
   const rule = getApprovalRuleRow(sqlite, entityType);
@@ -95,6 +100,22 @@ export function evaluateApprovalRequirement(
     thresholdMinor,
     requireCheckerSeparation,
   };
+}
+
+/** From which amount in the base currency this person can't post alone: 0 for any amount, null when they always may. */
+export function approvalLimit(businessId: string, userId: string, entityType: ApprovalEntityType): number | null {
+  const { requiresApproval, reason, thresholdMinor } = evaluateApprovalRequirement(businessId, userId, entityType, Number.MAX_SAFE_INTEGER);
+  return !requiresApproval ? null : reason === "user_policy" ? 0 : thresholdMinor;
+}
+
+/**
+ * For what has no approval queue (other money, credit and debit notes): whoever
+ * needs approval saves a draft, and someone who doesn't posts it. `posted` names
+ * a posted document whose money is being changed: it can't wait for approval again.
+ */
+export function assertMayPostAlone(businessId: string, userId: string, entityType: ApprovalEntityType, baseAmountMinor: number, sqlite: Database.Database, posted?: string) {
+  if (!evaluateApprovalRequirement(businessId, userId, entityType, baseAmountMinor, sqlite).requiresApproval) return;
+  throw new Error(posted ? `This change to a posted ${posted} needs approval. Ask an approver to make it.` : ASK_APPROVER_TO_POST);
 }
 
 export function listApprovalRules(businessId: string, userId: string): ApprovalRuleRecord[] {
@@ -243,6 +264,8 @@ export function recordPendingApprovalInTransaction(
 ): { requestId: string; notifiedUserIds: string[] } {
   const access = getBusinessAccess(params.businessId, params.userId);
   if (!access) throw new Error("BUSINESS_ACCESS_DENIED");
+  // Every document that is sent for approval comes through here, so none can start to wait while nobody can approve it.
+  if (!approvalsEnabled()) throw new Error("This page is out of date. Reload it and try again.");
   const cfg = APPROVAL_ENTITY_CONFIG[params.entityType];
   const now = new Date().toISOString();
 

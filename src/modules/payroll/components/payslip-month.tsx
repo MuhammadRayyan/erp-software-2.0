@@ -50,7 +50,7 @@ const hasChanged = (row: MonthRow) => row.lastNetMinor !== null && Math.abs(row.
  * the panel where what is different this month is typed; the button above does
  * the next thing to do.
  */
-export function PayslipMonth({ businessId, month, currency, minorUnit, today, bankAccounts, lastPaidFrom, setsGratuityAside, serverSnapshot }: {
+export function PayslipMonth({ businessId, month, currency, minorUnit, today, bankAccounts, lastPaidFrom, approvalLimit, setsGratuityAside, serverSnapshot }: {
   businessId: string;
   month: PayrollMonth;
   currency: string;
@@ -58,6 +58,7 @@ export function PayslipMonth({ businessId, month, currency, minorUnit, today, ba
   today: string;
   bankAccounts: { value: string; label: string }[];
   lastPaidFrom: Partial<Record<PayMethod, string>>;
+  approvalLimit: number | null;
   /** Gratuity was booked for an earlier month, so it is offered for this one. */
   setsGratuityAside: boolean;
   serverSnapshot?: ColumnVisibility;
@@ -232,7 +233,7 @@ export function PayslipMonth({ businessId, month, currency, minorUnit, today, ba
       {openId && <MonthPaySheet key={openId} businessId={businessId} employeeId={openId} period={month.period} currency={currency} minorUnit={minorUnit} order={order} onOpen={setOpenId} onClose={closePanel} />}
       {dialog?.kind === "enter" && <EnterAmountsDialog businessId={businessId} period={month.period} items={month.items} rows={dialog.rows} minorUnit={minorUnit} currency={currency} onClose={close} onDone={done} />}
       {dialog?.kind === "post" && <PostMonthDialog businessId={businessId} period={month.period} date={month.date} rows={dialog.rows} withoutSalary={rows.filter((row) => row.status === "no_salary").map((row) => row.name)} currency={currency} minorUnit={minorUnit} setsGratuityAside={setsGratuityAside} onClose={close} onDone={done} />}
-      {dialog?.kind === "pay" && <PaySalariesDialog businessId={businessId} period={month.period} rows={dialog.rows} currency={currency} minorUnit={minorUnit} today={today} bankAccounts={bankAccounts} lastPaidFrom={lastPaidFrom} unpaidInMonth={all.filter((row) => row.toPayMinor > 0)} onClose={close} onDone={done} />}
+      {dialog?.kind === "pay" && <PaySalariesDialog businessId={businessId} period={month.period} rows={dialog.rows} currency={currency} minorUnit={minorUnit} today={today} bankAccounts={bankAccounts} lastPaidFrom={lastPaidFrom} approvalLimit={approvalLimit} unpaidInMonth={all.filter((row) => row.toPayMinor > 0)} onClose={close} onDone={done} />}
     </>
   );
 }

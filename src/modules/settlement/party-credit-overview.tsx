@@ -3,7 +3,7 @@
 import Link from "@/components/ui/link";
 import { useActionPermission } from "@/components/permissions-provider";
 import { formatDate, formatMoney } from "@/core/format";
-import { ApplyCreditDialog, RefundDialog, type OpenCreditDocument } from "./party-credit-panel";
+import { ApplyCreditDialog, RefundDialog, useCanRefund, type OpenCreditDocument } from "./party-credit-panel";
 
 type Side = "customer" | "supplier";
 
@@ -17,14 +17,15 @@ export type PartyCreditOverviewSource = {
   totalMinor: number;
   allocatedMinor: number;
   refundedMinor: number;
+  refunds: Array<{ id: string; refundNumber: string }>;
   unallocatedMinor: number;
   openDocuments: OpenCreditDocument[];
   bankAccounts: Array<{ id: string; name: string }>;
 };
 
 const paths = {
-  customer: { payment: "sales/receipts", note: "sales/credit-notes", module: "sales" as const, title: "Customer credit" },
-  supplier: { payment: "purchases/payments", note: "purchases/debit-notes", module: "purchases" as const, title: "Supplier credit" },
+  customer: { payment: "sales/receipts", note: "sales/credit-notes", refund: "sales/refunds", module: "sales" as const, title: "Customer credit" },
+  supplier: { payment: "purchases/payments", note: "purchases/debit-notes", refund: "purchases/refunds", module: "purchases" as const, title: "Supplier credit" },
 };
 
 /**
@@ -49,6 +50,7 @@ export function PartyCreditOverview({
 }) {
   const text = paths[side];
   const canPost = useActionPermission("post", text.module);
+  const canRefund = useCanRefund(text.module);
   if (sources.length === 0) return null;
   return (
     <section aria-label={text.title} className="data-panel mb-5">
@@ -80,11 +82,16 @@ export function PartyCreditOverview({
                   <td>{formatDate(source.date)}</td>
                   <td className="money text-right">{money(source.totalMinor)}</td>
                   <td className="money text-right">{source.allocatedMinor ? money(source.allocatedMinor) : "—"}</td>
-                  <td className="money text-right">{source.refundedMinor ? money(source.refundedMinor) : "—"}</td>
+                  <td className="money text-right">
+                    {source.refundedMinor ? money(source.refundedMinor) : "—"}
+                    {source.refunds.map((refund) => (
+                      <Link key={refund.id} href={`/b/${businessId}/${text.refund}/${refund.id}`} className="block text-xs text-primary hover:underline">{refund.refundNumber}</Link>
+                    ))}
+                  </td>
                   <td className="money text-right font-semibold">{money(source.unallocatedMinor)}</td>
                   <td className="text-right">
-                    {canPost && (
-                      <div className="flex justify-end gap-2">
+                    <div className="flex justify-end gap-2">
+                      {canPost && (
                         <ApplyCreditDialog
                           businessId={businessId}
                           side={side}
@@ -96,6 +103,8 @@ export function PartyCreditOverview({
                           unallocatedMinor={source.unallocatedMinor}
                           openDocuments={source.openDocuments}
                         />
+                      )}
+                      {canRefund && (
                         <RefundDialog
                           businessId={businessId}
                           side={side}
@@ -104,14 +113,13 @@ export function PartyCreditOverview({
                           sourceNumber={source.number}
                           sourceDate={source.date}
                           currencyCode={source.currencyCode}
-                          baseCurrencyCode={baseCurrencyCode}
                           minorUnit={source.minorUnit}
                           unallocatedMinor={source.unallocatedMinor}
                           bankAccounts={source.bankAccounts}
                           today={today}
                         />
-                      </div>
-                    )}
+                      )}
+                    </div>
                   </td>
                 </tr>
               );

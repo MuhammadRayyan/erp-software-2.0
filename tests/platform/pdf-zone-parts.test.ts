@@ -13,7 +13,7 @@ import { goldenContext, goldenDocuments } from "./fixtures/pdf-zone-golden-data"
 
 const parts = await import("../../src/modules/document-templates/layout/parts");
 const view = await import("../../src/modules/document-templates/layout/parts-view");
-const { IMAGES_CSS, NO_SPACE_AFTER_LAST_CSS, RICH_TEXT_CSS, renderLayoutDocument, renderBlockHtml, parseLayout } = await import("../../src/modules/document-templates/layout/layout-html");
+const { DETAIL_ROWS_CSS, IMAGES_CSS, NO_SPACE_AFTER_LAST_CSS, RICH_TEXT_CSS, renderLayoutDocument, renderBlockHtml, parseLayout } = await import("../../src/modules/document-templates/layout/layout-html");
 const { defaultSettings } = await import("../../src/modules/document-templates/template-settings");
 
 type Item = { type: string; props: Record<string, unknown> };
@@ -45,10 +45,10 @@ const asCaptured = <T extends { variant: object }>(ctx: T): T => ({ ...ctx, vari
 
 /**
  * The hashes were captured before sections and terms carried their (print-neutral) data-section / data-terms markers,
- * before the rules for headings and tables in formatted text (none here), and when row values sat at the top (now the middle).
+ * before the rules for headings and tables in formatted text (none here), before numbers and dates stayed on one line, and when row values sat at the top (now the middle).
  */
 function withoutMarkers(html: string): string {
-  let out = html.replace(/ data-section="[^"]*"/g, "").replace(RICH_TEXT_CSS, "").replace(IMAGES_CSS, "").replace(NO_SPACE_AFTER_LAST_CSS, "").replace(/\n\.l-items>tbody>tr>td\{vertical-align:middle\}/, "").replaceAll(' l-items"', '"');
+  let out = html.replace(/ data-section="[^"]*"/g, "").replace(RICH_TEXT_CSS, "").replace(IMAGES_CSS, "").replace(NO_SPACE_AFTER_LAST_CSS, "").replace(DETAIL_ROWS_CSS, "").replace(/<tr class="l-(keep|break)">/g, "<tr>").replace(/"l-stack l-(keep|break)"/g, '"l-stack"').replace(/\n\.l-items>tbody>tr>td\{vertical-align:middle\}/, "").replaceAll(' l-items"', '"');
   const open = "<div data-terms>";
   for (let at = out.indexOf(open); at >= 0; at = out.indexOf(open)) {
     // Remove the wrapper and its own closing tag (the matching </div>, counting nested divs).

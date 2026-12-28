@@ -1,0 +1,184 @@
+import "server-only";
+
+import type Database from "better-sqlite3";
+import { getBusinessDb } from "@/core/db/business";
+import { minorToDecimalString } from "@/core/format";
+import { evaluateApprovalRequirement } from "@/modules/approvals/approval-policy";
+import { convertDocumentLinesToBase } from "@/modules/currency/conversion";
+import { storedRateSnapshot } from "@/modules/currency/validation";
+import { notFullyCredited, PURCHASE_ORDER_SIDE, SALES_ORDER_SIDE, type OrderSide } from "@/modules/documents/engine/order-invoicing";
+
+/**
+ * The credit notes of a sales invoice and the debit notes of a purchase
+ * invoice: one set of rules for both sides.
+ *
+ * A note issued against an invoice takes back that invoice's sale (or cost) and
+ * VAT, whether or not its credit is still applied to it: when the invoice was
+ * paid, the credit stays on the note and no allocation points back. So what
+ * cancels an invoice is counted from the notes, not from the allocations.
+ *
+ * An invoice they cancel can have a corrected copy that stands in for it. Then
+ * the notes stay as they are while that copy is live, or both would count.
+ */
+
+type Sqlite = Database.Database;
+
+export type NoteSide = {
+  order: OrderSide;
+  notes: string;
+  /** The note's link to the invoice it is issued against. */
+  invoiceColumn: string;
+  numberColumn: string;
+  dateColumn: string;
+  allocations: string;
+  allocationNote: string;
+  allocationInvoice: string;
+  /** "Credit note" / "Debit note". */
+  label: string;
+  /** "invoice" / "purchase invoice". */
+  invoiceLabel: string;
+  party: string;
+  /** Whose approval rule a note follows: that of the invoice it takes back, or it would be a way to cancel one alone. */
+  approval: "sales_invoice" | "purchase_invoice";
+};
+
+export const SALES_NOTES: NoteSide = {
+  order: SALES_ORDER_SIDE,
+  notes: "sales_credit_notes", invoiceColumn: "source_invoice_id", numberColumn: "credit_note_number", dateColumn: "date",
+  allocations: "sales_credit_note_allocations", allocationNote: "credit_note_id", allocationInvoice: "sales_invoice_id",
+  label: "Credit note", invoiceLabel: "invoice", party: "customer", approval: "sales_invoice",
+};
+
+export const PURCHASE_NOTES: NoteSide = {
+  order: PURCHASE_ORDER_SIDE,
+  notes: "debit_notes", invoiceColumn: "purchase_invoice_id", numberColumn: "debit_note_number", dateColumn: "debit_note_date",
+  allocations: "debit_note_allocations", allocationNote: "debit_note_id", allocationInvoice: "purchase_invoice_id",
+  label: "Debit note", invoiceLabel: "purchase invoice", party: "supplier", approval: "purchase_invoice",
+};
+
+export type InvoiceNote = {
+  id: string;
+  number: string;
+  date: string;
+  status: string;
+  totalMinor: number;
+  /** What the note settles of this invoice; null when it is not applied to it. */
+  allocatedMinor: number | null;
+  /** Issued against this invoice, not only applied to it. */
+  issued: boolean;
+};
+
+type NoteMoney = Parameters<typeof storedRateSnapshot>[1];
+type NoteLines = Parameters<typeof convertDocumentLinesToBase>[0];
+
+/** A stored note's total in the base currency, as approval rules count it. Its `base_total_minor` is what it takes off the ledger, which follows the payments. */
+export const noteBaseTotal = (sqlite: Sqlite, note: NoteMoney, lines: NoteLines) => convertDocumentLinesToBase(lines, storedRateSnapshot(sqlite, note)).baseTotalMinor;
+
+/** Whether this person can't post the draft alone, for its page. */
+export function draftNoteNeedsApprover(businessId: string, userId: string, side: NoteSide, note: NoteMoney & { documentStatus: string }, lines: NoteLines): boolean {
+  if (note.documentStatus !== "draft") return false;
+  const { sqlite } = getBusinessDb(businessId, userId);
+  return evaluateApprovalRequirement(businessId, userId, side.approval, noteBaseTotal(sqlite, note, lines), sqlite).requiresApproval;
+}
+
+/** Every note issued against the invoice or applied to it, newest first, whatever its status. */
+export function listInvoiceNotes(sqlite: Sqlite, side: NoteSide, invoiceId: string): InvoiceNote[] {
+  const rows = sqlite.prepare(`
+    SELECT n.id, n.${side.numberColumn} AS number, n.${side.dateColumn} AS date, n.document_status AS status,
+      n.total_minor AS totalMinor, a.amount_minor AS allocatedMinor, COALESCE(n.${side.invoiceColumn} = ?, 0) AS issued
+    FROM ${side.notes} n
+    LEFT JOIN ${side.allocations} a ON a.${side.allocationNote} = n.id AND a.${side.allocationInvoice} = ?
+    WHERE n.id IN (
+      SELECT id FROM ${side.notes} WHERE ${side.invoiceColumn} = ?
+      UNION SELECT ${side.allocationNote} FROM ${side.allocations} WHERE ${side.allocationInvoice} = ?
+    )
+    ORDER BY n.${side.dateColumn} DESC, n.created_at DESC
+  `).all(invoiceId, invoiceId, invoiceId, invoiceId) as (Omit<InvoiceNote, "issued"> & { issued: number })[];
+  return rows.map((row) => ({ ...row, issued: Boolean(row.issued) }));
+}
+
+/** The posted notes that cancel the invoice: issued against it for its full amount; empty when they do not. */
+export function notesCancelling(notes: InvoiceNote[], invoiceTotalMinor: number): InvoiceNote[] {
+  const posted = notes.filter((note) => note.issued && note.status === "posted");
+  return invoiceTotalMinor > 0 && sumOf(posted) >= invoiceTotalMinor ? posted : [];
+}
+
+const sumOf = (notes: { totalMinor: number }[]) => notes.reduce((sum, note) => sum + note.totalMinor, 0);
+
+function postedNotesAgainst(sqlite: Sqlite, side: NoteSide, invoiceId: string) {
+  return sqlite.prepare(`SELECT ${side.numberColumn} AS number, total_minor AS totalMinor FROM ${side.notes}
+    WHERE ${side.invoiceColumn} = ? AND document_status = 'posted' ORDER BY ${side.dateColumn}, created_at`).all(invoiceId) as { number: string; totalMinor: number }[];
+}
+
+/** "Credit note CN-0004 is" / "Credit notes CN-0004, CN-0005 are": the notes with the verb that fits. */
+function named(side: NoteSide, notes: { number: string }[], one: string, many: string) {
+  const several = notes.length > 1;
+  return `${side.label}${several ? "s" : ""} ${notes.map((note) => note.number).join(", ")} ${several ? many : one}`;
+}
+
+/**
+ * Why the notes issued against the invoice stop it from being cancelled, or null:
+ * posted ones take part or all of it off already, and a draft could never be
+ * posted afterwards.
+ */
+export function noteVoidBlock(sqlite: Sqlite, side: NoteSide, invoice: { id: string; totalMinor: number }): string | null {
+  const notes = postedNotesAgainst(sqlite, side, invoice.id);
+  if (!notes.length) {
+    const draft = sqlite.prepare(`SELECT 1 FROM ${side.notes} WHERE ${side.invoiceColumn} = ? AND document_status = 'draft' LIMIT 1`).get(invoice.id);
+    return draft ? `This ${side.invoiceLabel} has a draft ${side.label.toLowerCase()}. Delete the draft first.` : null;
+  }
+  const state = sumOf(notes) >= invoice.totalMinor
+    ? `${named(side, notes, "already cancels", "already cancel")} this ${side.invoiceLabel}.`
+    : `${named(side, notes, "is", "are")} issued against this ${side.invoiceLabel}.`;
+  return `${state} Void ${notes.length > 1 ? "them" : "it"} first.`;
+}
+
+/** An edited invoice keeps the party its posted notes were issued to and a total no lower than what they took off. */
+export function assertNotesStillFit(
+  sqlite: Sqlite,
+  side: NoteSide,
+  invoiceId: string,
+  edited: { partyChanged: boolean; totalMinor: number; currencyCode: string; minorUnit: number },
+) {
+  const notes = postedNotesAgainst(sqlite, side, invoiceId);
+  if (!notes.length) return;
+  if (edited.partyChanged) {
+    throw new Error(`${named(side, notes, "is", "are")} issued against this ${side.invoiceLabel}, so its ${side.party} cannot change.`);
+  }
+  const notedMinor = sumOf(notes);
+  if (edited.totalMinor < notedMinor) {
+    throw new Error(`${named(side, notes, "takes", "take")} ${edited.currencyCode} ${minorToDecimalString(notedMinor, undefined, edited.minorUnit)} off this ${side.invoiceLabel}, so its total cannot be lower than that.`);
+  }
+}
+
+/** The live corrected copy that stands in for an invoice: its own, or the copy of a void one. */
+export function liveCopyOf(sqlite: Sqlite, { invoices, invoiceNumber, replaces }: OrderSide, invoiceId: string) {
+  return sqlite.prepare(`WITH RECURSIVE copies(id, status, step) AS (
+      SELECT id, document_status, 1 FROM ${invoices} WHERE ${replaces} = ?
+      UNION SELECT r.id, r.document_status, step + 1 FROM copies INNER JOIN ${invoices} r ON r.${replaces} = copies.id WHERE copies.status = 'void')
+    SELECT i.id, i.${invoiceNumber} AS number FROM copies INNER JOIN ${invoices} i ON i.id = copies.id
+    WHERE copies.status <> 'void' ORDER BY step, i.created_at DESC LIMIT 1`).get(invoiceId) as { id: string; number: string } | undefined;
+}
+
+/**
+ * After a posted note was voided or reduced (call inside its transaction):
+ * refuses when the invoice it was issued against would count again beside its
+ * corrected copy, the same sale (or cost) and its VAT twice.
+ */
+export function assertNoteNotNeeded(sqlite: Sqlite, { order }: NoteSide, invoiceId: string | null | undefined) {
+  if (!invoiceId) return;
+  const invoice = sqlite.prepare(`SELECT si.${order.invoiceNumber} AS number FROM ${order.invoices} si WHERE si.id = ? AND si.document_status = 'posted' AND ${notFullyCredited(order)}`).get(invoiceId) as { number: string } | undefined;
+  const copy = invoice && liveCopyOf(sqlite, order, invoiceId);
+  if (copy) throw new Error(`${invoice.number} has a corrected copy, ${copy.number}. Void or delete ${copy.number} first.`);
+}
+
+/**
+ * Why a debit note can't cancel the bill, or null. Every line with an item is
+ * booked on the inventory account, received or not, and so is what a goods
+ * receipt on it moved; a debit note takes neither off.
+ */
+export function debitNoteStockBlock(sqlite: Sqlite, billId: string): string | null {
+  const holds = sqlite.prepare(`SELECT 1 WHERE EXISTS (SELECT 1 FROM purchase_invoice_lines WHERE purchase_invoice_id = @bill AND item_id IS NOT NULL)
+    OR EXISTS (SELECT 1 FROM goods_receipts gr INNER JOIN inventory_movements m ON m.source_type = 'goods_receipt' AND m.source_id = gr.id WHERE gr.purchase_invoice_id = @bill AND gr.document_status <> 'void')`).get({ bill: billId });
+  return holds ? "It has inventory items, and a debit note can't take their cost off the inventory account. Reopen the closed period or VAT return, then void it." : null;
+}

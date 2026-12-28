@@ -499,6 +499,30 @@ test("a text shown as a table is one table with the tables in it", async ({ page
   await shot(page, "14-as-table-paper", true);
 });
 
+test("a list typed on a slow connection, before the editor is there", async ({ page }) => {
+  await page.goto(`/b/${demoBusinessId()}/sales/quotes/new`);
+  const line = page.getByRole("textbox", { name: "Line 1 description" });
+  await expect(line).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await page.route(/\/_next\/static\/chunks\//, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    await route.continue();
+  });
+  await line.click();
+  await page.keyboard.type("Includes");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("- pump");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("- motor");
+  // Typed while the editor loads: still the plain box.
+  await expect(line).toHaveValue("Includes\n- pump\n- motor");
+  await expect(line.locator("li")).toHaveText(["pump", "motor"]);
+  await expect(line.locator("p").first()).toHaveText("Includes");
+  await settle(page);
+  await page.keyboard.type(" 5 kW");
+  await expect(line.locator("li")).toHaveText(["pump", "motor 5 kW"]);
+});
+
 test("every document with line items has the same tools", async ({ page }) => {
   test.setTimeout(150_000);
   const errors: string[] = [];

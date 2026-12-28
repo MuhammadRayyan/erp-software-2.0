@@ -5,7 +5,7 @@ import { useCallback } from "react";
 import { FileClock, Send } from "lucide-react";
 import Link from "@/components/ui/link";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
-import { useActionPermission, useApprovalPolicy } from "@/components/permissions-provider";
+import { useActionPermission, useSubmitsForApproval } from "@/components/permissions-provider";
 import { deleteAction, TradeDocumentViewActions } from "@/components/documents/trade-document-view-actions";
 import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 import {
@@ -37,13 +37,14 @@ export function PurchaseOrderViewActions({
     amountsIncludeTax: boolean;
     amounts: { ordered: AmountBreakdown; invoiced: AmountBreakdown; inDraft: AmountBreakdown; remaining: AmountBreakdown };
     hasInvoices: boolean;
+    /** Nothing is made from it yet. */
+    revisable: boolean;
   };
 }) {
-  const { requiresApproval } = useApprovalPolicy();
   const canApprove = useActionPermission("approve");
   const canEdit = useActionPermission("edit");
   const canCreate = useActionPermission("create");
-  const mustSubmitForApproval = requiresApproval || !canApprove;
+  const mustSubmitForApproval = useSubmitsForApproval(canApprove);
   const b = `/b/${businessId}`;
   // Goods can still arrive once the order is billed in full (closed), while some are left to receive.
   const billable = (status === "issued" || status === "closed") && canCreate;
@@ -67,6 +68,7 @@ export function PurchaseOrderViewActions({
       kind="purchase-order"
       documentType="Purchase order"
       basePath="/purchases/orders"
+      status={status}
       editable={status === "draft" || status === "issued" || status === "closed"}
       emailDefaults={emailDefaults}
       duplicate={() => duplicatePurchaseOrderAction(businessId, orderId)}
@@ -81,7 +83,7 @@ export function PurchaseOrderViewActions({
       </>}
       close={status === "issued" ? {
         label: "Mark as completed",
-        description: "Nothing more is expected on this order. Bills and goods received stay.",
+        description: "Nothing more is expected on this order. Purchase invoices and goods received stay.",
         run: () => closePurchaseOrderAction(businessId, orderId),
         success: "Purchase order completed",
       } : undefined}
@@ -101,8 +103,8 @@ export function PurchaseOrderViewActions({
         run: () => issuePurchaseOrderAction(businessId, orderId, mustSubmitForApproval ? "submit_approval" : "issue"),
         success: (result) => (result.status === "pending_approval" ? "Purchase order submitted for approval" : "Purchase order issued"),
       } : undefined}
-      // Only the current, issued revision can be revised, and only while nothing is made from it yet.
-      revise={(status === "issued" || status === "closed") && !invoicing.hasInvoices && canCreate ? {
+      // Only the current, issued revision can be revised, and only while nothing is made from it yet; after that the order is edited.
+      revise={(status === "issued" || status === "closed") && invoicing.revisable && canCreate ? {
         run: async () => {
           const result = await createPurchaseOrderRevisionAction(businessId, orderId);
           return { error: result.error, id: result.orderId };

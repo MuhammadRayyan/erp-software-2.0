@@ -43,7 +43,7 @@ test.describe('Evaluation Suite E: Currency & Multi-Currency', () => {
     await expect(page.locator('#storedExchangeRate')).toHaveCount(0);
     
     // Automatically should have USD and exchange rate
-    await saveDraftThen(page, /Post Invoice|Post Bill/i);
+    await saveDraftThen(page, /Post (purchase )?invoice/i);
     await expect(page.getByText('POSTED').first()).toBeVisible({ timeout: 15000 });
 
     // Try to record a receipt against it

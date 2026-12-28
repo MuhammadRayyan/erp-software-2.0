@@ -284,7 +284,7 @@ test("each list needs view on its own module", async () => {
     }
   });
   assert.deepEqual(seen(await member({ accounting: ["view"] })), ["journal"]);
-  assert.deepEqual(seen(await member({ purchases: ["view"] })), ["purchase-quote", "purchase-order", "purchase-proforma", "debit-note", "goods-receipt"]);
+  assert.deepEqual(seen(await member({ purchases: ["view"] })), ["purchase-quote", "purchase-order", "purchase-proforma", "debit-note", "goods-receipt", "receipts", "payments"]);
   assert.deepEqual(seen(await member({ inventory: ["view"] })), ["delivery-note", "goods-receipt"]);
   assert.throws(() => listDocuments("sales-quote", b, randomUUID()), /./, "a stranger");
 });

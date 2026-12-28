@@ -20,6 +20,11 @@ export function addDaysIso(iso: string, days: number): string {
   return date.toISOString().slice(0, 10);
 }
 
+/** Calendar days from `from` to `to` (negative when `to` is earlier). */
+export function daysBetweenIso(from: string, to: string): number {
+  return Math.round((parseDateOnly(to).getTime() - parseDateOnly(from).getTime()) / 86_400_000);
+}
+
 /** `value` when it is a real YYYY-MM-DD date, otherwise undefined (for optional filters). */
 export function validIsoDate(value?: string | null): string | undefined {
   return value && isDateOnly(value) ? value : undefined;

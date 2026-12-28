@@ -14,6 +14,7 @@ import { formattedDescription } from "@/modules/documents/line-description";
 import { getDocumentFormExtras, getLineCustomFieldsForForm } from "@/modules/documents/document-form-extras";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
+import { keeping } from "@/modules/settlement/settlement-form-data";
 import { listActiveSuppliers } from "@/modules/suppliers/supplier-service";
 import type { DeliveryNoteInput } from "./delivery-note-input";
 import { getDeliverySourceLines } from "./delivery-note-service";
@@ -42,8 +43,11 @@ const SOURCES: Record<StockDocumentKind, { party: string; quote: SourceTable; or
   },
 };
 
+/** What a saved document uses: shown by name, also when it was made inactive since. */
+type UsedRecords = { party: { id: string; name: string }; projectId?: string; locationId?: string; lines: readonly { itemId?: string; projectId?: string }[] };
+
 /** Lists the form of either document picks from. `linked`: documents already linked, offered whatever their status. */
-export function getStockDocumentFormOptions(kind: StockDocumentKind, businessId: string, userId: string, linked: { quoteId?: string; orderId?: string; invoiceId?: string } = {}, documentId?: string) {
+export function getStockDocumentFormOptions(kind: StockDocumentKind, businessId: string, userId: string, linked: { quoteId?: string; orderId?: string; invoiceId?: string } = {}, documentId?: string, used?: UsedRecords) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const { party, quote, order, invoice } = SOURCES[kind];
   const links = (source: SourceTable, linkedId?: string) =>
@@ -53,11 +57,11 @@ export function getStockDocumentFormOptions(kind: StockDocumentKind, businessId:
       .all(...source.linkable, linkedId ?? "") as StockDocumentLinkOption[];
   const parties = kind === "delivery-note" ? listCustomers(businessId, userId) : listActiveSuppliers(businessId, userId);
   return {
-    parties: parties.map(({ id, name }) => ({ id, name })),
-    items: listInventoryItemOptions(businessId, userId).map(({ id, sku, name, salesPriceMinor, purchasePriceMinor }) => ({ id, sku, name, salesPriceMinor, purchasePriceMinor })),
-    locations: listInventoryLocations(businessId, userId, true).map(({ id, code, name }) => ({ id, code, name })),
+    parties: keeping(parties.map(({ id, name }) => ({ id, name })), used?.party),
+    items: listInventoryItemOptions(businessId, userId, used?.lines.map((line) => line.itemId || null)).map(({ id, sku, name, salesPriceMinor, purchasePriceMinor }) => ({ id, sku, name, salesPriceMinor, purchasePriceMinor })),
+    locations: listInventoryLocations(businessId, userId).filter((location) => location.is_active || location.id === used?.locationId).map(({ id, code, name }) => ({ id, code, name })),
     usesLocations: usesInventoryLocations(businessId, userId),
-    projects: listProjectOptions(businessId, userId),
+    projects: listProjectOptions(businessId, userId, used && [used.projectId || null, ...used.lines.map((line) => line.projectId || null)]),
     quotes: links(quote, linked.quoteId),
     orders: links(order, linked.orderId),
     invoices: links(invoice, linked.invoiceId),

@@ -82,6 +82,35 @@ test("a credit note prints its invoice and reason; a note alone does not make an
   assert.equal(getInvoice(businessId, adminId, invoiceId)!.paymentStatus === "partially_paid" || getInvoice(businessId, adminId, invoiceId)!.paymentStatus === "overdue", true);
 });
 
+test("a supplier who owes money: the list, its total and the page show the same figure below zero", async () => {
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime");
+  const { PathnameContext } = await import("next/dist/shared/lib/hooks-client-context.shared-runtime");
+  const { NuqsTestingAdapter } = await import("nuqs/adapters/testing");
+  const { PermissionsProvider } = await import("../../src/components/permissions-provider");
+  const { TooltipProvider } = await import("../../src/components/ui/tooltip");
+  const { SupplierTable } = await import("../../src/modules/suppliers/supplier-table");
+  const { cancelOrCorrectInvoice } = await import("../../src/modules/documents/engine/cancel-or-correct");
+
+  const [cancelled, owing] = [newSupplier("QA Below Cancelled"), newSupplier("QA Below Owing")];
+  const paidBill = id(bill(cancelled, "336.00", "QA-BELOW-1"));
+  createSupplierPayment(businessId, adminId, { supplierId: cancelled, purchaseInvoiceId: paidBill, date, bankAccountId: settings.bank, amount: "336.00" } as never);
+  cancelOrCorrectInvoice(businessId, adminId, "purchases", paidBill, { choice: "cancel", way: "void", reason: "Bought by mistake" } as never);
+  bill(owing, "100.00", "QA-BELOW-2");
+  assert.equal(getSupplierAccountingSummary(businessId, adminId, cancelled).outstandingMinor, -33_600);
+
+  const list = listSuppliersPaginated(businessId, adminId, { q: "QA Below", sort: "outstanding", dir: "asc" });
+  assert.equal(list.summary.totalOutstandingMinor, -23_600, "the total is what the rows add up to");
+  assert.deepEqual(list.rows.map((row) => row.name), ["QA Below Cancelled", "QA Below Owing"], "sorted by the figure shown");
+  const node = createElement(NuqsTestingAdapter, null, createElement(SupplierTable, { businessId, currency: "AED", suppliers: list.rows, summary: list.summary }));
+  const provider: Parameters<typeof PermissionsProvider>[0] = { capabilities: {} as never, isAdministrator: true, children: createElement(TooltipProvider, null, node) };
+  const text = renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: {} as never }, createElement(PathnameContext.Provider, { value: "/" }, createElement(PermissionsProvider, provider))))
+    .replaceAll("<!-- -->", "").replace(/<[^>]+>/g, " ").replace(/[\s\u00a0]+/g, " ");
+  assert.match(text, /QA Below Cancelled .*?[-−]AED 336\.00/);
+  assert.match(text, /Total outstanding: [-−]AED 236\.00/);
+});
+
 test("supplier list outstanding, supplier summary and statement agree with debit notes and refunds; payment paper shows the refund", () => {
   const supplierId = newSupplier("QA Outstanding Supplier");
   const b1 = bill(supplierId, "1000.00", "QA-OUT-1");

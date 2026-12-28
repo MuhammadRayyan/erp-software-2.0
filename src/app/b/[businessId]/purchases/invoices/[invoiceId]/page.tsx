@@ -12,6 +12,9 @@ import { hasActionPermission } from "@/core/permissions/permissions";
 import { formatDate, formatMoney, getCurrencyMinorUnit } from "@/core/format";
 import { getPurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { goodsReceiptLinesFromSource } from "@/modules/inventory/goods-receipt-service";
+import { getCorrectionLinks } from "@/modules/documents/engine/cancel-or-correct";
+import { deliveryLinkRights } from "@/modules/documents/engine/delivery-links";
+import { AddDeliveriesButton, RemoveDeliveryButton } from "@/modules/inventory/delivery-links-ui";
 import { PurchaseInvoiceViewActions } from "@/modules/purchase-invoices/purchase-invoice-view-actions";
 import { getLatestApprovalForEntity } from "@/modules/approvals/approval-service";
 import { DocumentApprovalBanner } from "@/components/approvals/document-approval-banner";
@@ -20,6 +23,7 @@ import { Callout } from "@/components/ui/callout";
 import { listCashPurchaseWarnings } from "@/modules/tax/cash-purchase-service";
 import { DocumentDetails } from "@/components/documents/document-details";
 import { RelatedDocuments } from "@/components/documents/related-documents";
+import { InvoiceCorrectionNotice, VoidInvoiceTotal } from "@/components/documents/invoice-correction-notice";
 import { proformaFlowStep, settlementFlowStep, withStepBefore } from "@/components/documents/flow-steps";
 import { DocumentJournalEntries } from "@/modules/accounting/components/document-journal-entries";
 import { Breadcrumbs } from "@/components/breadcrumbs";
@@ -44,6 +48,8 @@ export default async function PurchaseInvoiceViewPage({
   const sourceBill = record ? getBillScanForPurchaseInvoice(businessId, user.id, invoiceId) : null;
   if (!record) notFound();
   const { invoice, supplier } = record;
+  const deliveryRights = deliveryLinkRights(businessId, user.id, "goods-receipt", { documentStatus: invoice.documentStatus, cancelled: record.cancelledBy.length > 0 });
+  const corrections = getCorrectionLinks(businessId, user.id, "purchases", invoiceId);
   const currency = invoice.currencyCode;
   const cashWarning = listCashPurchaseWarnings(businessId, user.id).find((entry) => entry.sourceId === invoiceId)?.message;
   const canViewAccounting = hasActionPermission(businessId, user.id, "accounting", "view");
@@ -93,12 +99,6 @@ export default async function PurchaseInvoiceViewPage({
       totalMinor: invoice.totalMinor,
       balanceMinor: record.balanceMinor,
       goods: access.modules.includes("inventory") && record.goodsReceived !== null ? { done: record.goodsReceived, doneLabel: "Received" } : null,
-      detail:
-        invoice.documentStatus === "posted"
-          ? record.balanceMinor === 0
-            ? "Full settlement"
-            : `Balance: ${formatMoney(record.balanceMinor, currency)}`
-          : undefined,
     }),
   ];
 
@@ -135,17 +135,11 @@ export default async function PurchaseInvoiceViewPage({
           </p>
           <div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1">
             {invoice.documentStatus === "void" ? (
-              <>
-                <span className="money text-xl font-semibold line-through text-muted-foreground">{formatMoney(invoice.totalMinor, currency)}</span>
-                <span className="text-sm font-semibold text-danger">
-                  Voided · 0.00 balance
-                  {record.reversalJournal && canViewAccounting ? (
-                    <> (Reversal: <Link href={`/b/${businessId}/accounting/journal/${record.reversalJournal.id}`} className="underline hover:text-danger/80">{record.reversalJournal.entryNumber}</Link>)</>
-                  ) : (
-                    " (reversed)"
-                  )}
-                </span>
-              </>
+              <VoidInvoiceTotal
+                total={formatMoney(invoice.totalMinor, currency)}
+                reason={corrections.reason}
+                reversal={record.reversalJournal && canViewAccounting ? { number: record.reversalJournal.entryNumber, href: `/b/${businessId}/accounting/journal/${record.reversalJournal.id}` } : null}
+              />
             ) : (
               <>
                 <span className="money text-xl font-semibold">{formatMoney(invoice.totalMinor, currency)}</span>
@@ -165,11 +159,11 @@ export default async function PurchaseInvoiceViewPage({
           internalNumber={invoice.internalNumber}
           documentStatus={invoice.documentStatus}
           balanceMinor={record.balanceMinor}
-          totalMinor={invoice.totalMinor}
           journalEntryId={record.journal?.id ?? null}
           reversalJournalEntryId={record.reversalJournal?.id ?? null}
-          deliveryLocked={record.deliveryLock !== null}
-          goodsToReceive={invoice.documentStatus === "posted" && goodsReceiptLinesFromSource(businessId, user.id, { invoiceId }).length > 0}
+          cancelledState={record.cancelledBy.length === 0 ? "live" : corrections.replacedBy ? "corrected" : "cancelled"}
+          canAddDeliveries={deliveryRights.add}
+          goodsToReceive={invoice.documentStatus === "posted" && record.cancelledBy.length === 0 && goodsReceiptLinesFromSource(businessId, user.id, { invoiceId }).length > 0}
         />
       </PageHeader>
       <div className="mb-5">
@@ -181,6 +175,7 @@ export default async function PurchaseInvoiceViewPage({
         />
       </div>
 
+      <InvoiceCorrectionNotice cancelledBy={record.cancelledBy} noteLabel="debit note" notesPath={`/b/${businessId}/purchases/debit-notes`} invoicesPath={`/b/${businessId}/purchases/invoices`} links={corrections} />
       {cashWarning && <Callout tone="warning" className="mb-5">{cashWarning}</Callout>}
       {availableCredits.length > 0 && (
         <PartyCreditBanner
@@ -209,16 +204,17 @@ export default async function PurchaseInvoiceViewPage({
             title="Debit notes"
             numberLabel="Debit note"
             basePath={`/b/${businessId}/purchases/debit-notes`}
-            rows={record.debitNotes.map((note) => ({ id: note.id, number: note.debit_note_number, date: note.date, status: note.document_status, allocatedMinor: note.allocated_minor ?? undefined }))}
-            columns={["status", "allocated"]}
+            rows={record.debitNotes.map((note) => ({ ...note, amountMinor: note.totalMinor }))}
+            columns={["status", "amount", "allocated"]}
             currency={currency}
           />
           <RelatedDocuments
             title="Goods receipts"
             numberLabel="Goods receipt"
             basePath={`/b/${businessId}/purchases/goods-receipts`}
-            rows={record.goodsReceipts.map((receipt) => ({ id: receipt.id, number: receipt.receipt_number, date: receipt.date, status: receipt.document_status }))}
+            rows={record.goodsReceipts.map(({ removable, ...receipt }) => ({ ...receipt, action: removable && deliveryRights.remove ? <RemoveDeliveryButton businessId={businessId} kind="goods-receipt" invoiceId={invoiceId} delivery={receipt} /> : undefined }))}
             columns={["status"]}
+            actions={deliveryRights.add ? <AddDeliveriesButton businessId={businessId} kind="goods-receipt" invoiceId={invoiceId} /> : undefined}
           />
           <RelatedDocuments
             title="Payments"

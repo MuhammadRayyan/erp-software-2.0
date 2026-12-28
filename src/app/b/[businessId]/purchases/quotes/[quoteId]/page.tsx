@@ -66,6 +66,9 @@ export default async function PurchaseQuoteViewPage({
 
   // One order: a link to it; several: the flow strip lists them.
   const linkedOrder = record.linkedOrders.length === 1 ? record.linkedOrders[0] : undefined;
+  // Cancelled by its notes: shown as such on the strip, and left out of the total.
+  const invoiceRows = listPurchaseQuoteInvoices(businessId, user.id, quoteId);
+  const cancelled = new Set(invoiceRows.filter((invoice) => invoice.payment_status === "debited").map((invoice) => invoice.id));
   const flowSteps: FlowStep[] = [
     {
       key: "quote",
@@ -82,8 +85,8 @@ export default async function PurchaseQuoteViewPage({
           { key: "order", label: "Purchase order", href: (id) => `/b/${businessId}/purchases/orders/${id}`, listHref: `/b/${businessId}/purchases/orders`, plural: "Orders", doneStatuses: DONE_ORDER_STATUSES, emptyStatus: quote.documentStatus === "accepted" ? "Ready" : undefined, total: formatMoney(record.linkedOrders.filter((order) => order.currency_code === quote.currencyCode).reduce((sum, order) => sum + order.total_minor, 0), quote.currencyCode) }
         ),
     linkedDocumentsFlowStep(
-      record.linkedInvoices.map((invoice) => ({ id: invoice.id, number: invoice.internal_number, status: invoice.document_status, amount: formatMoney(invoice.total_minor, invoice.currency_code) })),
-      { key: "invoice", label: "Purchase invoice", href: (id) => `/b/${businessId}/purchases/invoices/${id}`, listHref: `/b/${businessId}/purchases/invoices`, plural: "Invoices", doneStatuses: DONE_INVOICE_STATUSES, total: formatMoney(record.linkedInvoices.filter((invoice) => invoice.currency_code === quote.currencyCode).reduce((sum, invoice) => sum + invoice.total_minor, 0), quote.currencyCode) }
+      record.linkedInvoices.map((invoice) => ({ id: invoice.id, number: invoice.internal_number, status: cancelled.has(invoice.id) ? "debited" : invoice.document_status, amount: formatMoney(invoice.total_minor, invoice.currency_code) })),
+      { key: "invoice", label: "Purchase invoice", href: (id) => `/b/${businessId}/purchases/invoices/${id}`, listHref: `/b/${businessId}/purchases/invoices`, plural: "Invoices", doneStatuses: DONE_INVOICE_STATUSES, total: formatMoney(record.linkedInvoices.filter((invoice) => invoice.currency_code === quote.currencyCode && !cancelled.has(invoice.id)).reduce((sum, invoice) => sum + invoice.total_minor, 0), quote.currencyCode) }
     ),
     {
       key: "receipt",
@@ -150,7 +153,7 @@ export default async function PurchaseQuoteViewPage({
       >
         <DocumentDetails flow={flowSteps}>
           <LinkedOrders businessId={businessId} side="purchases" rows={record.linkedOrders} />
-          <RelatedPurchaseInvoices businessId={businessId} rows={listPurchaseQuoteInvoices(businessId, user.id, quoteId)} showOrder />
+          <RelatedPurchaseInvoices businessId={businessId} rows={invoiceRows} showOrder />
           <LinkedProformas businessId={businessId} side="purchases" rows={proformas} />
         </DocumentDetails>
       </DocumentViewLayout>

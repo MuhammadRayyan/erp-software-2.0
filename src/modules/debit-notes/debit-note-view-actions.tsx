@@ -20,6 +20,7 @@ export function DebitNoteViewActions({
   documentStatus,
   journalEntryId,
   emailDefaults,
+  needsApproval,
 }: {
   businessId: string;
   noteId: string;
@@ -27,6 +28,7 @@ export function DebitNoteViewActions({
   documentStatus: DebitNoteStatus;
   journalEntryId: string | null;
   emailDefaults?: DocumentEmailDefaults;
+  needsApproval: boolean;
 }) {
   return (
     <NoteDocumentViewActions
@@ -37,6 +39,7 @@ export function DebitNoteViewActions({
       documentStatus={documentStatus}
       journalEntryId={journalEntryId}
       emailDefaults={emailDefaults}
+      needsApproval={needsApproval}
       post={() => postDraftDebitNoteAction(businessId, noteId)}
       duplicate={() => duplicateDebitNoteAction(businessId, noteId)}
       voidNote={() => voidDebitNoteAction(businessId, noteId)}

@@ -45,6 +45,7 @@ const richData = {
   ...invoiceDoc.data,
   revisedDate: "21 Aug 2026",
   supplyEmirate: "Dubai",
+  deliveryNotes: "DEL-0001",
   references: [{ label: "PO", value: "PO-77" }],
   companyWebsite: "golden.example",
   customerPhone: "+971 50 000 0000",
@@ -373,7 +374,7 @@ test("auto alignment: a logo dragged into the right zone prints right-aligned; a
   const parties = swapped.find((item) => item.type === "PartiesPart")!;
   assert.equal((parties.props.left as Page).find((child) => child.type === "DocumentDetails")!.props.align, "auto");
   const html = renderLayoutDocument(parts.expandPage({ content: swapped } as never), ctx);
-  assert.match(html, /justify-content:flex-start"><div><table class="l-kv"><tr><td class="l-label">Number/);
+  assert.match(html, /justify-content:flex-start"><div><table class="l-kv"><tr class="l-keep"><td class="l-label">Number/);
 });
 
 // ---------------------------------------------------------------- every render path prints a document's choices
@@ -563,6 +564,7 @@ test("each field is offered exactly where it changes what prints, for every docu
       ],
       ...(canPrint(type, "supplyDate") ? { supplyDate: "20 Aug 2026" } : {}),
       ...(canPrint(type, "supplyEmirate") ? { supplyEmirate: "Dubai" } : {}),
+      ...(canPrint(type, "deliveryNotes") ? { deliveryNotes: "DEL-0001" } : {}),
       ...(canPrint(type, "revisions") ? { revisedDate: "21 Aug 2026" } : {}),
       ...(canPrint(type, "foreign") ? { foreignDetail: "Rate: 1 USD = 3.6725 AED" } : {}),
       ...(canPrint(type, "reverseCharge") ? { reverseChargeNote: "Reverse charge applies" } : {}),

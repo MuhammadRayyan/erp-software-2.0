@@ -16,9 +16,10 @@ let loaded: EditorModule | null = null;
 const load = () => import("@/modules/document-sections/components/rich-line-editor").then((ready) => (loaded = ready));
 
 const FIELD = "w-full min-w-0 min-h-8 px-2 py-1.5 text-xs leading-snug";
-const TYPED_LIST: { marker: RegExp; tool: LineTool }[] = [
-  { marker: /^[-*•] $/, tool: "bullets" },
-  { marker: /^1[.)] $/, tool: "numbers" },
+/** What starts a list when typed, and what its lines begin with once there are more. */
+const TYPED_LIST: { marker: RegExp; item: RegExp; tool: LineTool }[] = [
+  { marker: /^[-*•] $/, item: /^[-*•] /, tool: "bullets" },
+  { marker: /^1[.)] $/, item: /^\d+[.)] /, tool: "numbers" },
 ];
 const SHORTCUTS: Record<string, LineTool> = { b: "bold", i: "italic", u: "underline" };
 
@@ -44,6 +45,7 @@ export function LineDescriptionField({ index, field, description, rich, invalid,
   const [focused, setFocused] = React.useState(false);
   const [editing, setEditing] = React.useState(loaded);
   const wanted = React.useRef(false);
+  const listing = React.useRef(false);
   // Where a click landed, so the caret goes there; reached with Tab it goes to the end.
   const pointer = React.useRef<{ left: number; top: number } | undefined>(undefined);
   const place = { "data-grid-row": String(index), "data-grid-col-id": "description" };
@@ -74,10 +76,13 @@ export function LineDescriptionField({ index, field, description, rich, invalid,
     const begin = () => {
       const from = wanted.current ? next() : null;
       if (!from) return;
-      said.current = "doc" in from ? description : from.text;
+      said.current = textBox()?.value ?? description;
       setStart(from);
     };
-    if (loaded) return begin();
+    if (loaded) {
+      setEditing(loaded);
+      return begin();
+    }
     void load().then((ready) => {
       setEditing(ready);
       begin();
@@ -90,14 +95,27 @@ export function LineDescriptionField({ index, field, description, rich, invalid,
   }
   function blur() {
     wanted.current = false;
+    listing.current = false;
     setFocused(false);
   }
   /** Goes on from the plain text as it is once the editor is there, with what was just asked of it. */
-  const format = (how: { tool?: LineTool; paste?: string; typed?: number }) =>
+  const format = (how: { tool?: LineTool; paste?: string }) =>
     open(() => {
       const box = textBox();
       return box && { text: box.value, from: box.selectionStart, to: box.selectionEnd, ...how };
     });
+  /** A list begun by typing its marker at `at`. On a slow connection more was typed before the editor is there: all of it, up to the caret, is the list. */
+  function startList({ tool, item }: (typeof TYPED_LIST)[number], at: number) {
+    if (listing.current) return;
+    listing.current = true;
+    open(() => {
+      listing.current = false;
+      const box = textBox();
+      if (!box || box.selectionEnd < at) return null;
+      const items = box.value.slice(at, box.selectionEnd).split("\n").map((line) => line.replace(item, "")).join("\n");
+      return { text: box.value.slice(0, at) + items + box.value.slice(box.selectionEnd), from: at, to: at + items.length, tool, typed: true };
+    });
+  }
 
   if (start && editing) {
     return (
@@ -168,8 +186,8 @@ export function LineDescriptionField({ index, field, description, rich, invalid,
           // Formatting the text no longer has is gone for good: it must not come back when the words happen to match again.
           if (rich) onChange({ description: box.value, rich: null });
           const line = box.value.slice(0, box.selectionStart).split("\n").at(-1) ?? "";
-          const list = editing && (event.nativeEvent as InputEvent).inputType === "insertText" ? TYPED_LIST.find(({ marker }) => marker.test(line)) : undefined;
-          if (list) format({ tool: list.tool, typed: line.length });
+          const list = (event.nativeEvent as InputEvent).inputType === "insertText" ? TYPED_LIST.find(({ marker }) => marker.test(line)) : undefined;
+          if (list) startList(list, box.selectionStart - line.length);
         }}
         onPaste={(event) => {
           if (!isListPaste(event.clipboardData)) return;

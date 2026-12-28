@@ -58,7 +58,7 @@ export default async function SupplierPaymentViewPage({
           documentNumber:
             record.allocations.length === 1
               ? record.allocations[0].internal_number
-              : `${record.allocations.length} bills`,
+              : `${record.allocations.length} invoices`,
           href:
             record.allocations.length === 1
               ? `/b/${businessId}/purchases/invoices/${record.allocations[0].invoice_id}`
@@ -73,17 +73,6 @@ export default async function SupplierPaymentViewPage({
       statusLabel: status,
       state: "current",
     },
-    ...(primaryJournal
-      ? [{
-          key: "journal",
-          label: "Journal",
-          documentNumber: primaryJournal.entry_number,
-          href: `/b/${businessId}/accounting/journal/${primaryJournal.id}`,
-          state: "completed" as const,
-        }]
-      : canViewAccounting && status !== "void"
-        ? [{ key: "journal", label: "Journal", state: "pending" as const }]
-        : []),
   ];
 
   const viewBundle = getDocumentViewData(
@@ -154,7 +143,7 @@ export default async function SupplierPaymentViewPage({
 
       {creditPanel && (
         <div className="no-print">
-          <PartyCreditPanel businessId={businessId} side="supplier" baseCurrencyCode={access.business.currency} today={getBusinessTodayIso()} {...creditPanel} />
+          <PartyCreditPanel businessId={businessId} side="supplier" today={getBusinessTodayIso()} {...creditPanel} />
         </div>
       )}
       <DocumentViewLayout
@@ -169,12 +158,10 @@ export default async function SupplierPaymentViewPage({
         <DocumentDetails flow={flowSteps}>
           {!creditPanel && (
             <SettlementAllocations
-              businessId={businessId}
-              side="purchases"
-              status={status}
+              documentLabel="Purchase invoice"
               currencyCode={String(payment.currency_code)}
               baseCurrencyCode={access.business.currency}
-              rows={record.allocations.map((allocation) => ({ id: allocation.id, invoiceId: allocation.invoice_id, invoiceNumber: allocation.internal_number, amountMinor: allocation.amount_minor, baseAmountMinor: allocation.base_carrying_amount_released }))}
+              rows={record.allocations.map((allocation) => ({ id: allocation.id, href: `/b/${businessId}/purchases/invoices/${allocation.invoice_id}`, number: allocation.internal_number, amountMinor: allocation.amount_minor, baseAmountMinor: allocation.base_carrying_amount_released }))}
             />
           )}
           <SettlementBanking businessId={businessId} status={status} banking={banking} canOpenBankAccount={canViewBanking} />

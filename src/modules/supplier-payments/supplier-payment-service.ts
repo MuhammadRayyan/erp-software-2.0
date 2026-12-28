@@ -1,18 +1,17 @@
 import { type SettlementConfig } from "@/modules/settlement/settlement-service";
+import { REFUND_LINES } from "@/modules/settlement/refund-sql";
+import { allocationEngine } from "@/modules/settlement/settlement-engine";
 import {
   applySettlementDocumentCredit,
   createSettlementDocument,
   deleteDraftSettlementDocument,
-  listSettlementDocuments,
-  listSettlementDocumentsPaginated,
   postPendingSettlementDocument,
   revertSettlementDocumentToDraft,
   submitOrPostDraftSettlementDocument,
   updateSettlementDocument,
   voidSettlementDocument,
-  type PaginatedSettlementList,
+  type SettlementCreditDefinition,
   type SettlementDocumentDefinition,
-  type SettlementListFilters,
 } from "@/modules/settlement/settlement-document-service";
 import { getBusinessDb } from "@/core/db/business";
 import { listAmendmentHistory } from "@/modules/accounting/services/posting-amendment-service";
@@ -56,7 +55,8 @@ export const supplierPaymentConfig: SettlementConfig = {
 };
 
 /** Supplier payments on the shared settlement commands: purchases permissions, payment approvals and activity wording. */
-const supplierPaymentDocument: SettlementDocumentDefinition<SupplierPaymentInput, ApplySupplierPaymentCreditInput> = {
+const supplierPaymentDocument: SettlementDocumentDefinition<SupplierPaymentInput> & SettlementCreditDefinition<ApplySupplierPaymentCreditInput> = {
+  engine: allocationEngine(supplierPaymentConfig),
   settlement: supplierPaymentConfig,
   module: "purchases",
   entityType: "supplier_payment",
@@ -64,6 +64,7 @@ const supplierPaymentDocument: SettlementDocumentDefinition<SupplierPaymentInput
   recordNoun: "payment",
   draftNoun: "payment",
   fallbackNumber: "Payment",
+  settledVerb: "settles",
   parseInput: (input) => {
     const data = supplierPaymentInputSchema.parse(input);
     // A single bill may come as `purchaseInvoiceId` (Record Payment sheet) or `invoiceId`.
@@ -77,15 +78,6 @@ const supplierPaymentDocument: SettlementDocumentDefinition<SupplierPaymentInput
   },
   // Not schema-validated (callers pass typed input), as before the commands were shared.
   parseCreditInput: (data) => ({ paymentId: data.paymentId, documentId: data.invoiceId, amount: data.amount }),
-  list: {
-    tableName: "supplier_payments",
-    docAlias: "sp",
-    numberCol: "payment_number",
-    partyTable: "suppliers",
-    partyAlias: "s",
-    partyFk: "supplier_id",
-    partyNameCol: "supplier_name",
-  },
 };
 
 export function createSupplierPayment(businessId: string, userId: string, input: SupplierPaymentInput) {
@@ -129,47 +121,6 @@ export function applySupplierPaymentCredit(
   return applySettlementDocumentCredit(businessId, userId, supplierPaymentDocument, data);
 }
 
-export type SupplierPaymentListFilters = SettlementListFilters;
-
-export type SupplierPaymentListRow = {
-  id: string;
-  payment_number: string;
-  date: string;
-  amount_minor: number;
-  base_amount_minor: number;
-  currency_code: string;
-  currency_minor_unit: number;
-  reference: string | null;
-  document_status: "draft" | "pending_approval" | "posted" | "void";
-  created_at: string;
-  supplier_id: string;
-  supplier_name: string;
-  bank_account_id: string;
-  bank_account_name: string;
-};
-
-/**
- * Paginated supplier-payment list result. The rows slice contains just the
- * rows for the requested page; `total` is the filtered count across matching rows.
- */
-export type PaginatedSupplierPayments = PaginatedSettlementList<SupplierPaymentListRow>;
-
-/**
- * Paginated list of supplier payments with SQL search, status/date filtering,
- * sorting, and DB-wide totals across all matching rows.
- */
-export function listSupplierPaymentsPaginated(
-  businessId: string,
-  userId: string,
-  filters: SupplierPaymentListFilters & { page?: number; pageSize?: number } = {},
-): PaginatedSupplierPayments {
-  return listSettlementDocumentsPaginated<SupplierPaymentListRow>(businessId, userId, supplierPaymentDocument, filters);
-}
-
-export function listAllSupplierPayments(businessId: string, userId: string, filters?: SupplierPaymentListFilters): SupplierPaymentListRow[] {
-  return listSettlementDocuments<SupplierPaymentListRow>(businessId, userId, supplierPaymentDocument, filters);
-}
-
 type SupplierPaymentDetailRecord = {
   id: string;
   payment_number: string;
@@ -195,6 +146,7 @@ type SupplierPaymentDetailRecord = {
   posted_at: string | null;
   voided_at: string | null;
   total_allocated_minor: number;
+  refunded_amount_minor: number;
   unallocated_amount_minor: number;
 };
 
@@ -246,13 +198,14 @@ export function getSupplierPayment(
 
   const totalAllocatedMinor = allocations.reduce((sum, a) => sum + a.amount_minor, 0);
   const refunded = sqlite.prepare(`
-    SELECT COALESCE(SUM(amount_minor), 0) AS total FROM supplier_refunds WHERE supplier_payment_id = ? AND document_status = 'posted'
+    SELECT COALESCE(SUM(amount_minor), 0) AS total FROM ${REFUND_LINES.supplier} WHERE supplier_payment_id = ? AND document_status = 'posted'
   `).get(paymentId) as { total: number };
   const unallocatedAmountMinor = Math.max(0, Number(payment.amount_minor) - totalAllocatedMinor - refunded.total);
 
   const detailRecord: SupplierPaymentDetailRecord = {
     ...payment,
     total_allocated_minor: totalAllocatedMinor,
+    refunded_amount_minor: refunded.total,
     unallocated_amount_minor: unallocatedAmountMinor,
   };
 
@@ -286,7 +239,7 @@ export function getSupplierUnallocatedCredit(
         WHERE spa.payment_id = sp.id
       ), 0) + COALESCE((
         SELECT SUM(sr.amount_minor)
-        FROM supplier_refunds sr
+        FROM ${REFUND_LINES.supplier} sr
         WHERE sr.supplier_payment_id = sp.id AND sr.document_status = 'posted'
       ), 0) AS total_allocated_minor
     FROM supplier_payments sp

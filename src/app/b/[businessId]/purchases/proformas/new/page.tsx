@@ -3,6 +3,7 @@ import { Breadcrumbs } from "@/components/breadcrumbs";
 import { NoticeToast } from "@/components/notice-toast";
 import { requireModule } from "@/core/permissions/require-module";
 import { getBusinessTodayIso } from "@/core/format";
+import { newRateInput } from "@/modules/documents/engine/document-input-helpers";
 import { orderLinesFromQuote } from "@/modules/documents/engine/document-prefill";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 import { defaultTermsSections } from "@/modules/document-sections/terms-options";
@@ -35,7 +36,6 @@ export default async function NewPurchaseProformaPage({
   const projectId = source?.projectId ?? (form.projects.some((project) => project.id === query.projectId) ? query.projectId! : "");
   const currencyCode = source?.currencyCode ?? form.suppliers.find((supplier) => supplier.id === supplierId)?.defaultCurrencyCode ?? access.business.currency;
   const minorUnit = currencySettings.currencies.find((currency) => currency.code === currencyCode)?.minor_unit ?? 2;
-  const isBase = currencyCode === access.business.currency;
 
   return (
     <div className="page-container">
@@ -50,10 +50,7 @@ export default async function NewPurchaseProformaPage({
         {...form}
         currency={access.business.currency}
         initial={{
-          currencyCode,
-          exchangeRateToBase: source?.exchangeRateToBase ?? (isBase ? "1" : ""),
-          exchangeRateDate: source?.exchangeRateDate ?? (isBase ? today : ""),
-          exchangeRateSource: (source?.exchangeRateSource as never) ?? (isBase ? "Base" : ""),
+          ...newRateInput(currencyCode, access.business.currency),
           supplierId,
           projectId,
           purchaseOrderId: order?.order.id ?? "",

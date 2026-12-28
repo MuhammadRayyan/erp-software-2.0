@@ -9,6 +9,7 @@ import { NoticeToast } from "@/components/notice-toast";
 import { StatusBadge } from "@/components/status-badge";
 import { getPdcMaturitySummary } from "@/modules/banking/pdc-service";
 import { listApprovalRequests } from "@/modules/approvals/approval-service";
+import { approvalsEnabled } from "@/modules/approvals/approvals-switch";
 import { requireUser } from "@/core/auth/session";
 import { getBusinessForUser } from "@/core/businesses/business-service";
 import { countLabel, formatDate, formatDateTime, formatMoney, getBusinessTodayIso } from "@/core/format";
@@ -111,7 +112,7 @@ export default async function OverviewPage({
           value: formatMoney(invoiceMetrics?.postedSalesBaseMinor ?? 0, currency),
           note: countLabel(invoiceMetrics?.postedSalesCount ?? 0, "posted invoice"),
           caption: periodLabel,
-          tooltip: "Sales invoices dated in the selected period.",
+          tooltip: "Sales invoices less credit notes, dated in the selected period.",
           href: `/b/${businessId}/sales/invoices`,
         },
         {
@@ -157,13 +158,13 @@ export default async function OverviewPage({
     ...(payablesDue ? [{
       id: "payables-due",
       icon: "payables" as const,
-      label: "Bills due (7 days)",
+      label: "Purchase invoices due (7 days)",
       value: formatMoney(payablesDue.dueBaseMinor, currency),
       note: payablesDue.overdueCount > 0
-        ? `${countLabel(payablesDue.dueCount, "bill")} · ${payablesDue.overdueCount} overdue`
-        : `${countLabel(payablesDue.dueCount, "bill")} due`,
+        ? `${countLabel(payablesDue.dueCount, "invoice")} · ${payablesDue.overdueCount} overdue`
+        : `${countLabel(payablesDue.dueCount, "invoice")} due`,
       caption: "as of today",
-      tooltip: "Unpaid bills due in the next 7 days, including overdue bills.",
+      tooltip: "Unpaid purchase invoices due in the next 7 days, including overdue ones.",
       href: `/b/${businessId}/purchases/invoices?status=unpaid`,
       attention: payablesDue.overdueCount > 0,
     }] : []),
@@ -202,7 +203,7 @@ export default async function OverviewPage({
     }] : []),
     // Approvals concern sales/purchase documents; users without either module
     // (e.g. warehouse-only) keep the "Module access required" state.
-    ...(!isChartView && (canViewSales || canViewPurchases) ? [{
+    ...(approvalsEnabled() && !isChartView && (canViewSales || canViewPurchases) ? [{
       id: "approvals",
       icon: "approvals" as const,
       label: "Approvals",
@@ -293,7 +294,7 @@ export default async function OverviewPage({
             </CustomizableSection>}
             <KpiCards cards={cards} />
             {canViewReports && <CustomizableSection id="financial-summary"><FinancialSummary businessId={businessId} userId={user.id} currency={currency} from={from} to={to} /></CustomizableSection>}
-            {!cards.length && !canViewReports && <PermissionDenied module="financial overview" returnHref={`/b/${businessId}/settings/profile`} returnLabel="Open your profile" />}
+            {!cards.length && !canViewReports && <PermissionDenied module="reports" returnHref={`/b/${businessId}/settings/profile`} returnLabel="Open your profile" />}
             <div className="flex flex-col gap-5 lg:flex-row">
               {canViewSales && <CustomizableSection id="recent-invoices" className="min-w-0 lg:flex-[2]"><section className="data-panel h-full">
                 <div className="flex h-12 items-center justify-between border-b border-border px-4">

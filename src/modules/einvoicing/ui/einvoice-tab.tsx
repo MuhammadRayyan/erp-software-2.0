@@ -143,7 +143,7 @@ function problemText(doc: PanelDocument, sourceType: SourceType) {
     const stage = doc.rejectionStage === "provider"
       ? "The provider refused it before sending it on. Correct the document, click Check again, then send it again."
       : sourceType === "sales_invoice"
-        ? "It was refused after it was sent, so it cannot be changed any more. Cancel it with a credit note and issue a corrected invoice."
+        ? "It was refused after it was sent, so it cannot be changed any more. Use Cancel or correct on the invoice."
         : "It was refused after it was sent, so it cannot be changed any more. Reverse it with a new invoice and issue a corrected credit note.";
     return { title: "Why it was rejected", text: stage };
   }
@@ -263,7 +263,8 @@ function EInvoiceTabContent({ businessId, panel, sourceType, sourceId, editHref 
                       ))}
                     </ul>
                   </div>
-                  <Button asChild size="sm" variant="secondary">
+                  {/* The document itself is posted by now, so changing it takes the right to post too. */}
+                  <Button asChild size="sm" variant="secondary" permission={group.fix.target === "document" ? ["edit", "post"] : undefined}>
                     <Link href={fixHref(businessId, group.fix, editHref)}>{meta.action}</Link>
                   </Button>
                 </div>

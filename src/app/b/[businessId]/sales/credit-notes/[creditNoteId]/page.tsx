@@ -6,7 +6,7 @@ import { NoticeToast } from "@/components/notice-toast";
 import { StatusBadge } from "@/components/status-badge";
 import { formatDate, formatMoney } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
-import { hasActionPermission } from "@/core/permissions/permissions";
+import { draftNoteNeedsApprover, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { getCreditNote } from "@/modules/sales-credit-notes/credit-note-service";
 import { CreditNoteViewActions } from "@/modules/sales-credit-notes/credit-note-view-actions";
 import { buildDocumentEmailContext, buildDocumentEmailDefaults } from "@/modules/email/email-defaults";
@@ -32,7 +32,6 @@ export default async function CreditNoteViewPage({ params, searchParams }: { par
   const currency = note.currencyCode;
   const linkedProjects = Array.from(new Map(lines.filter((line) => line.project).map((line) => [line.project!.id, line.project!] as const)).values());
   const creditPanel = getNoteCreditPanelData(businessId, user.id, "customer", creditNoteId);
-  const canViewAccounting = hasActionPermission(businessId, user.id, "accounting", "view");
 
   const flowSteps: FlowStep[] = [
     {
@@ -49,17 +48,6 @@ export default async function CreditNoteViewPage({ params, searchParams }: { par
       statusLabel: note.documentStatus,
       state: "current",
     },
-    ...(record.journal
-      ? [{
-          key: "journal",
-          label: "Journal",
-          documentNumber: record.journal.entryNumber,
-          href: canViewAccounting ? `/b/${businessId}/accounting/journal/${record.journal.id}` : undefined,
-          state: "completed" as const,
-        }]
-      : note.documentStatus !== "void"
-        ? [{ key: "journal", label: "Journal", state: "pending" as const }]
-        : []),
   ];
 
   const viewBundle = getDocumentViewData(
@@ -87,6 +75,7 @@ export default async function CreditNoteViewPage({ params, searchParams }: { par
   const emailDefaults = buildDocumentEmailDefaults(emailContext, customer.email ?? "", { businessId, userId: user.id });
 
   const eInvoice = getEInvoicePanel(businessId, user.id, "sales_credit_note", note.id);
+  const eInvoiceLock = eInvoiceSourceLock(businessId, user.id, "sales_credit_note", note.id);
   const eInvoiceTab = eInvoiceViewTab({ businessId, panel: eInvoice, sourceType: "sales_credit_note", sourceId: note.id, editHref: `/b/${businessId}/sales/credit-notes/${note.id}/edit` });
   return (
     <div className="page-container">
@@ -109,17 +98,18 @@ export default async function CreditNoteViewPage({ params, searchParams }: { par
               {customer.name}
             </Link>
           </p>
-          <p className="mt-1 text-sm text-muted-foreground">Credit date: {formatDate(note.date)} · Applied to <Link className="tabular text-primary hover:underline" href={`/b/${businessId}/sales/invoices/${invoice.id}`}>{invoice.invoiceNumber}</Link></p>
+          <p className="mt-1 text-sm text-muted-foreground">Credit date: {formatDate(note.date)} · For invoice <Link className="tabular text-primary hover:underline" href={`/b/${businessId}/sales/invoices/${invoice.id}`}>{invoice.invoiceNumber}</Link></p>
           {linkedProjects.length > 0 && <p className="mt-1 text-sm text-muted-foreground">Project: {linkedProjects.map((project, index) => <span key={project.id}>{index > 0 && ", "}<Link className="font-medium text-primary hover:underline" href={`/b/${businessId}/projects/${project.id}`}>{project.name}</Link></span>)}</p>}
-          <div className="mt-3 flex items-baseline gap-4"><span className="money text-xl font-semibold">{formatMoney(note.totalMinor, currency)}</span>{note.documentStatus === "posted" && creditPanel && creditPanel.unallocatedMinor > 0 ? <span className="text-sm text-muted-foreground">{formatMoney(creditPanel.unallocatedMinor, currency)} credit not yet used</span> : null}</div>
+          <p className="money mt-3 text-xl font-semibold">{formatMoney(note.totalMinor, currency)}</p>
+          {eInvoiceLock && note.documentStatus === "posted" && <p className="mt-2 text-sm text-muted-foreground">{eInvoiceLock}</p>}
         </>}
       >
-        <CreditNoteViewActions businessId={businessId} noteId={note.id} creditNoteNumber={note.creditNoteNumber} documentStatus={note.documentStatus} journalEntryId={record.journal?.id ?? null} emailDefaults={emailDefaults} eInvoiceLock={eInvoiceSourceLock(businessId, user.id, "sales_credit_note", note.id)} />
+        <CreditNoteViewActions businessId={businessId} noteId={note.id} creditNoteNumber={note.creditNoteNumber} documentStatus={note.documentStatus} journalEntryId={record.journal?.id ?? null} emailDefaults={emailDefaults} eInvoiceLock={eInvoiceLock} needsApproval={draftNoteNeedsApprover(businessId, user.id, SALES_NOTES, note, lines)} />
       </PageHeader>
       <EInvoiceAttentionNotice panel={eInvoice} />
       {creditPanel && (
         <div className="no-print">
-          <PartyCreditPanel businessId={businessId} side="customer" baseCurrencyCode={access.business.currency} today={getBusinessTodayIso()} {...creditPanel} />
+          <PartyCreditPanel businessId={businessId} side="customer" today={getBusinessTodayIso()} {...creditPanel} />
         </div>
       )}
 

@@ -4,7 +4,8 @@ import Link from "@/components/ui/link";
 import { useState, useTransition } from "react";
 import { Check, ExternalLink, MoreHorizontal, Plus, RotateCcw, Search, Sparkles, Wand2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useActionPermission } from "@/components/permissions-provider";
+import { useActionPermission, useApprovalPolicy } from "@/components/permissions-provider";
+import type { ActionKey } from "@/core/permissions/module-access";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -13,7 +14,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { formatDate, formatMoney, minorToDecimalString } from "@/core/format";
+import { formatDate, formatMoney } from "@/core/format";
 import {
   applyBankRuleAction,
   ignoreStatementLineAction,
@@ -21,10 +22,12 @@ import {
   resetStatementLineAction,
 } from "./actions";
 import { getSourceHref, type MatchCandidate } from "./matching-types";
+import { recordStatementLineHref } from "./statement-line-links";
 
 export function StatementLineActions({
   businessId,
   accountId,
+  ledgerAccountId,
   lineId,
   status,
   currency,
@@ -37,20 +40,24 @@ export function StatementLineActions({
 }: {
   businessId: string;
   accountId: string;
+  /** The account's ledger account, which receipts and payments name their bank by. */
+  ledgerAccountId: string;
   lineId: string;
   status: "unmatched" | "matched" | "created" | "ignored";
   currency: string;
   candidates: MatchCandidate[];
-  amountMinor?: number;
-  transactionDate?: string;
-  reference?: string | null;
-  description?: string;
+  amountMinor: number;
+  transactionDate: string;
+  reference: string | null;
+  description: string;
   matchedRule?: { id: string; name: string } | null;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [error, setError] = useState("");
   const [pending, startTransition] = useTransition();
   const canEdit = useActionPermission("edit");
+  // Money is posted as it is recorded, unless it can wait for approval (`useCanRecordPayment`, here for another module).
+  const recording: ActionKey[] = useApprovalPolicy().approvalsEnabled ? ["create"] : ["create", "post"];
   const router = useRouter();
 
   function run(action: () => Promise<{ error?: string }>) {
@@ -79,11 +86,9 @@ export function StatementLineActions({
     );
   }
 
-  const isMoneyIn = typeof amountMinor === "number" && amountMinor > 0;
-  const isMoneyOut = typeof amountMinor === "number" && amountMinor < 0;
-  const formattedAmount = typeof amountMinor === "number" ? minorToDecimalString(Math.abs(amountMinor), currency) : "";
-  const receiptHref = `/b/${businessId}/sales/receipts/new?bankAccountId=${accountId}&amount=${formattedAmount}&date=${transactionDate ?? ""}&reference=${encodeURIComponent(reference ?? "")}&description=${encodeURIComponent(description ?? "")}`;
-  const paymentHref = `/b/${businessId}/purchases/payments/new?bankAccountId=${accountId}&amount=${formattedAmount}&date=${transactionDate ?? ""}&reference=${encodeURIComponent(reference ?? "")}&description=${encodeURIComponent(description ?? "")}`;
+  const isMoneyIn = amountMinor > 0;
+  const isMoneyOut = amountMinor < 0;
+  const recordHref = recordStatementLineHref(businessId, { ledgerAccountId, currency }, { id: lineId, amountMinor, transactionDate, reference, description });
 
   return (
     <div className="min-w-55">
@@ -123,13 +128,13 @@ export function StatementLineActions({
 
         {isMoneyIn && (
           <Button press
-            permission="create"
-            permissionModule="sales"
+            permission={recording}
+            permissionModule="payments"
             asChild
             variant={matchedRule || candidates[0] ? "secondary" : "primary"}
             size="sm"
           >
-            <Link href={receiptHref}>
+            <Link href={recordHref}>
               <Plus className="size-3.5" /> Record receipt
             </Link>
           </Button>
@@ -137,13 +142,13 @@ export function StatementLineActions({
 
         {isMoneyOut && (
           <Button press
-            permission="create"
-            permissionModule="purchases"
+            permission={recording}
+            permissionModule="payments"
             asChild
             variant={matchedRule || candidates[0] ? "secondary" : "primary"}
             size="sm"
           >
-            <Link href={paymentHref}>
+            <Link href={recordHref}>
               <Plus className="size-3.5" /> Record payment
             </Link>
           </Button>
@@ -187,7 +192,7 @@ export function StatementLineActions({
             </DropdownMenuItem>
             <DropdownMenuItem permission="edit" permissionModule="settings" asChild>
               <Link
-                href={`/b/${businessId}/settings/bank-rules?create=1&matchText=${encodeURIComponent(description || "")}&direction=${isMoneyIn ? "money_in" : "money_out"}&bankAccountId=${accountId}`}
+                href={`/b/${businessId}/settings/bank-rules?create=1&matchText=${encodeURIComponent(description)}&direction=${isMoneyIn ? "money_in" : "money_out"}&bankAccountId=${accountId}`}
               >
                 <Sparkles className="size-4 text-primary" /> Create bank rule
               </Link>

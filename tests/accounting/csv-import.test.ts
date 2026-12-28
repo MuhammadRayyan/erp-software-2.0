@@ -309,7 +309,7 @@ test("rights, read-only accounts and other businesses", async () => {
   assert.throws(() => run("opening_balances", files.opening_balances, { user: settings }), /PERMISSION_DENIED/, "it also needs the right to post");
   assert.equal(run("customers", files.customers, { user: seller }).imported, true);
   assert.equal(run("inventory_items", files.inventory_items, { user: keeper }).imported, true);
-  assert.match(run("inventory_items", "Name,Opening quantity,Unit cost\nQ Item,1,1", { user: keeper }).rows[0].notes.join(), /permission to post/);
+  assert.match(run("inventory_items", "Name,Opening quantity,Unit cost\nQ Item,1,1", { user: keeper }).rows[0].notes.join(), /right to post in Inventory/);
 
   // One business's records neither block nor reach another's.
   const other = newBusiness("Neighbour LLC");

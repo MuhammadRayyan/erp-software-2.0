@@ -1,4 +1,5 @@
 import { minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
+import { compareNamesNumeric } from "@/lib/compare-text";
 
 export type SettlementOpenDocument = {
   id: string;
@@ -14,10 +15,14 @@ export type SettlementOpenDocument = {
   note?: string;
 };
 
-/**
- * Sorts open settlement documents chronologically in FIFO order (`dueDate ASC`, then `invoiceDate ASC`, then `documentNumber ASC`)
- * and allocates up to `totalAmountMinor` across open balances in the active currency.
- */
+/** Oldest first: by due date, then the document's date, then its number. The form lists them the way "Pay oldest first" fills them. */
+export function compareOldestFirst(a: SettlementOpenDocument, b: SettlementOpenDocument): number {
+  return (a.dueDate || a.invoiceDate).localeCompare(b.dueDate || b.invoiceDate)
+    || a.invoiceDate.localeCompare(b.invoiceDate)
+    || compareNamesNumeric(a.documentNumber, b.documentNumber);
+}
+
+/** Spreads up to `totalAmountMinor` over the open balances in the active currency, oldest first. */
 export function allocateFifo(
   documents: SettlementOpenDocument[],
   totalAmountMinor: number,
@@ -27,15 +32,7 @@ export function allocateFifo(
 
   const eligible = documents
     .filter((doc) => doc.balanceMinor > 0 && (!currencyCode || doc.currencyCode === currencyCode))
-    .sort((a, b) => {
-      const aDue = a.dueDate || a.invoiceDate || "";
-      const bDue = b.dueDate || b.invoiceDate || "";
-      const byDue = aDue.localeCompare(bDue);
-      if (byDue !== 0) return byDue;
-      const byDate = (a.invoiceDate || "").localeCompare(b.invoiceDate || "");
-      if (byDate !== 0) return byDate;
-      return a.documentNumber.localeCompare(b.documentNumber);
-    });
+    .sort(compareOldestFirst);
 
   let remainingMinor = totalAmountMinor;
   const nextAllocations: Record<string, string> = {};
@@ -67,6 +64,8 @@ export function computeAllocationTotals(
   allocations: Record<string, string> | undefined,
   documents: SettlementOpenDocument[],
   minorUnit: number,
+  /** Of the amount, paid back already. */
+  refundedMinor = 0,
 ) {
   const totalAmountMinor = safeParseMinorAmount(amountStr, minorUnit, "Amount");
   let totalAllocatedMinor = 0;
@@ -80,8 +79,8 @@ export function computeAllocationTotals(
     }
   }
 
-  const unallocatedMinor = Math.max(0, totalAmountMinor - totalAllocatedMinor);
-  const isOverAllocated = totalAllocatedMinor > totalAmountMinor && totalAmountMinor > 0;
+  const unallocatedMinor = Math.max(0, totalAmountMinor - totalAllocatedMinor - refundedMinor);
+  const isOverAllocated = totalAllocatedMinor + refundedMinor > totalAmountMinor && totalAmountMinor > 0;
 
   return {
     totalAmountMinor,

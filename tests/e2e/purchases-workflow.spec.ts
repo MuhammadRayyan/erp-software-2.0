@@ -65,7 +65,7 @@ test.describe('Purchases Deep Workflow Testing', () => {
     // On the Purchase Invoice form
     await expect(page.getByRole('button', { name: 'Save draft', exact: true })).toBeVisible({ timeout: 30000 });
     // Intentionally omit Due Date
-    await saveDraftThen(page, /Post Invoice|Post Bill/i);
+    await saveDraftThen(page, /Post (purchase )?invoice/i);
     
     // We should see a success marker (like POSTED status)
     await expect(page.getByText('POSTED').first()).toBeVisible();

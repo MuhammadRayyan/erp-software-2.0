@@ -45,17 +45,6 @@ export const directoryListParsers = {
   pageSize: parseAsInteger.withDefault(50),
 };
 
-export const cashDocumentListParsers = {
-  q: parseAsString.withDefault(""),
-  status: parseAsString.withDefault(""),
-  from: parseAsString.withDefault(""),
-  to: parseAsString.withDefault(""),
-  sort: parseAsString.withDefault(""),
-  dir: parseAsStringEnum<ListSortDir>([...LIST_SORT_DIRS]).withDefault("desc"),
-  page: parseAsInteger.withDefault(1),
-  pageSize: parseAsInteger.withDefault(50),
-};
-
 /** The e-invoice register: its own statuses, by customer. */
 export const eInvoiceListParsers = {
   q: parseAsString.withDefault(""),
@@ -87,7 +76,7 @@ export const logListParsers = {
 
 /**
  * Document lists paged by the server (quotes, orders, pro formas, notes,
- * stock documents, journal). The keys the browser state (`useUrlListState`)
+ * stock documents, receipts, payments, journal). The keys the browser state (`useUrlListState`)
  * has always used, so old links still apply.
  */
 export const documentListParsers = {
@@ -117,7 +106,6 @@ export const loadEInvoiceListParams = createLoader(eInvoiceListParsers);
 export const loadInvoiceListParams = createLoader(invoiceListParsers);
 export const loadPurchaseInvoiceListParams = createLoader(purchaseInvoiceListParsers);
 export const loadDirectoryListParams = createLoader(directoryListParsers);
-export const loadCashDocumentListParams = createLoader(cashDocumentListParsers);
 
 const ALLOWED_PAGE_SIZES = new Set([25, 50, 100, 200]);
 

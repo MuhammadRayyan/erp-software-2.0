@@ -4,8 +4,8 @@ import type { FlowStepDocument } from "./flow-step-documents-menu";
 type FulfillmentLine = { itemId: string | null; receivedMicros: number; remainingMicros: number };
 
 const WORDS = {
-  delivery: { done: "Delivered", partial: "Partially delivered", awaiting: "Awaiting delivery", over: "Over-delivered" },
-  receipt: { done: "Received", partial: "Partially received", awaiting: "Awaiting receipt", over: "Over-received" },
+  delivery: { done: "Delivered", partial: "Partially delivered", awaiting: "Awaiting delivery", over: "Over-delivered", many: "delivery notes" },
+  receipt: { done: "Received", partial: "Partially received", awaiting: "Awaiting receipt", over: "Over-received", many: "goods receipts" },
 } as const;
 
 /**
@@ -29,14 +29,14 @@ export function fulfillmentFlowStep(
   const words = WORDS[kind];
   const itemLines = lines.filter((line) => line.itemId);
   // Goods received for an item no longer on the order still show (as over-received).
-  // Free-text lines are not counted: their order is as far as its delivery notes (goods receipts) are.
+  // Free-text lines are not counted: only their notes are named.
   const counted = itemLines.length > 0 || surplusMicros > 0;
   if (!counted && documents.length === 0) return { key, label, documentNumber: "Not required", state: "skipped" };
   const links: Partial<FlowStep> = documents.length === 1 ? { href: documents[0].href } : documents.length > 1 ? { documents } : {};
   const over = surplusMicros > 0 ? { statusLabel: words.over } : {};
   if (!counted) {
     const posted = documents.some((document) => document.status === "posted");
-    return { key, label, documentNumber: posted ? words.done : words.awaiting, statusLabel: posted ? "Complete" : "Draft", state: posted ? "completed" : "pending", ...links };
+    return { key, label, documentNumber: documents.length === 1 ? documents[0].number : `${documents.length} ${words.many}`, statusLabel: posted ? undefined : "Draft", state: posted ? "completed" : "pending", ...links };
   }
   if (itemLines.every((line) => line.remainingMicros === 0)) return { key, label, documentNumber: words.done, statusLabel: "Complete", state: "completed", ...links, ...over };
   if (surplusMicros > 0 || itemLines.some((line) => line.receivedMicros > 0)) return { key, label, documentNumber: words.partial, statusLabel: "Partial", state: "pending", ...links, ...over };
@@ -85,21 +85,21 @@ export const DONE_ORDER_STATUSES = ["active", "completed", "issued", "closed"];
 export const DONE_INVOICE_STATUSES = ["posted"];
 
 /**
- * The last step of an invoice's flow: payment (receipts, payments and credit
+ * The last step of an invoice's flow, "Payment" when nothing is handed over: payment (receipts, payments and credit
  * allocations all count, through the balance) and, when the invoice has stock
  * to hand over, delivery or receipt of the goods.
  */
 export function settlementFlowStep({
   key,
-  label,
+  label: goodsLabel,
   documentStatus,
   paymentStatus,
   totalMinor,
   balanceMinor,
   goods,
-  detail,
 }: {
   key: string;
+  /** With goods to hand over: "Payment & delivery". */
   label: string;
   documentStatus: string;
   paymentStatus: string | null | undefined;
@@ -107,8 +107,8 @@ export function settlementFlowStep({
   balanceMinor: number;
   /** null when nothing physical is handed over (no stock lines, or inventory off). */
   goods: { done: boolean; doneLabel: string } | null;
-  detail?: string;
 }): FlowStep {
+  const label = goods ? goodsLabel : "Payment";
   if (documentStatus === "void") return { key, label, documentNumber: "Not required", state: "skipped" };
   const posted = documentStatus === "posted";
   const paid = posted && balanceMinor <= 0;
@@ -118,8 +118,8 @@ export function settlementFlowStep({
     key,
     label,
     documentNumber: paid && goods?.done ? `Paid & ${goods.doneLabel}` : payment,
-    statusLabel: paymentStatus ?? undefined,
-    detail,
+    // The rest of the payment's statuses is what the step says already.
+    statusLabel: paymentStatus === "overdue" ? paymentStatus : undefined,
     state: paid && goodsDone ? "completed" : "pending",
   };
 }

@@ -8,11 +8,12 @@ import { getBusinessTodayIso } from "@/core/format";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { parseQuantityToMicros } from "@/modules/accounting/calculations/money";
 import { allocateNumber, type NumberKind } from "@/modules/accounting/services/numbering-service";
-import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
+import { assertDateNotLocked, closedPeriodText } from "@/modules/accounting/services/financial-lock-service";
 import {
   assertInventoryPostingOrder,
   assertInventorySourceIsLatest,
   EDIT_INVENTORY_CHRONOLOGY_ERROR,
+  hasLaterMovements,
   VOID_INVENTORY_CHRONOLOGY_ERROR,
 } from "@/modules/inventory/inventory-chronology";
 import type { InventoryDocumentIntent, InventoryDocumentStatus } from "@/modules/inventory/inventory-document";
@@ -25,6 +26,8 @@ import { saveDocumentExtrasInTransaction } from "@/modules/documents/document-ex
 import type { DocumentExtras } from "@/modules/documents/document-extras-input";
 import { saveLineCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { logOnInvoice } from "./invoice-deliveries";
+import { PURCHASE_FULFILMENT, SALES_FULFILMENT } from "./order-fulfilment";
 
 /**
  * Config-driven engine for stock documents that move inventory at one
@@ -39,6 +42,8 @@ import { recordActivity } from "@/modules/activity-log/activity-log-service";
  * Lines may name an item or be free text. Only lines with an item move stock,
  * and only while the document updates stock; then a blank location means the
  * default one (forms show none while the business has a single location).
+ * A document that moves none is a proof of delivery: it is in no ledger, so a
+ * closed period doesn't hold it.
  *
  * Every exported command asserts its own permission on the document's scope
  * (module-access.ts): create/edit (plus post) on save, delete to void or
@@ -122,12 +127,22 @@ function prepareStockLines<Data extends StockInput, Line extends StockLineBase, 
   config: StockDocumentConfig<Data, Line, State>,
   sqlite: Sqlite,
   data: Data,
+  documentId?: string,
 ) {
-  const itemIds = new Set(
-    (sqlite.prepare("SELECT id FROM inventory_items WHERE is_active = 1").all() as { id: string }[]).map((item) => item.id),
+  const items = new Map(
+    (sqlite.prepare("SELECT id, name, is_active FROM inventory_items").all() as { id: string; name: string; is_active: number }[]).map((item) => [item.id, item]),
   );
+  // A line that is on the posted document already keeps its item, although that was made inactive since.
+  const posted = documentId
+    ? sqlite.prepare(`SELECT l.item_id AS itemId, l.quantity_micros AS quantityMicros FROM ${config.lines.table} l INNER JOIN ${config.table} d ON d.id = l.${config.lines.parentColumn}
+        WHERE d.id = ? AND d.document_status = 'posted' AND l.item_id IS NOT NULL`).all(documentId) as { itemId: string; quantityMicros: number }[]
+    : [];
   return data.lines.map((line, position): Line => {
-    if (line.itemId && !itemIds.has(line.itemId)) throw new Error("Choose an active inventory item.");
+    const item = items.get(line.itemId);
+    if (line.itemId && !item) throw new Error("Choose an active inventory item.");
+    const kept = posted.findIndex((old) => old.itemId === line.itemId && old.quantityMicros === parseQuantityToMicros(line.quantity));
+    if (kept >= 0) posted.splice(kept, 1);
+    else if (item && !item.is_active) throw new Error(`Line ${position + 1}: item ${item.name} is inactive. Choose another, or activate it first.`);
     return config.prepareLine(line, {
       id: randomUUID(),
       itemId: line.itemId || null,
@@ -160,12 +175,12 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
 
   sqlite.transaction(() => {
     config.validateHeader(sqlite, data, documentId);
-    const enteredLines = prepareStockLines(config, sqlite, data);
+    const enteredLines = prepareStockLines(config, sqlite, data, documentId);
     config.validateSources(sqlite, data, enteredLines, documentId);
     const lines = config.valueLines ? config.valueLines(sqlite, enteredLines, data, documentId) : enteredLines;
     const stockLines = data.updatesStock ? lines.filter((line): line is StockLine<Line> => Boolean(line.itemId)) : [];
     if (stockLines.length && !data.locationId) (data as StockInput).locationId = blankLocationId(sqlite, documentId ? { table: config.table, id: documentId } : undefined);
-    if (stockLines.length || data.locationId) assertActiveLocation(sqlite, data.locationId);
+    if (stockLines.length || data.locationId) assertUsableLocation(sqlite, data.locationId, documentId ? { table: config.table, id: documentId } : undefined);
 
     let number: string;
     let wasPosted = false;
@@ -182,9 +197,9 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
       wasPosted = current.document_status === "posted";
       shouldPost = wasPosted || intent === "post";
       if (wasPosted) {
-        assertDateNotLocked(sqlite, current.date, config.lockLabel);
+        movedStock = hasMovedStock(sqlite, config.sourceType, documentId);
+        if (movedStock) assertDateNotLocked(sqlite, current.date, config.lockLabel);
         assertInventorySourceIsLatest(sqlite, config.sourceType, documentId, EDIT_INVENTORY_CHRONOLOGY_ERROR);
-        movedStock = Boolean(sqlite.prepare("SELECT 1 FROM inventory_movements WHERE source_type = ? AND source_id = ? LIMIT 1").get(config.sourceType, documentId));
         postedState = config.loadPostedState?.(sqlite, documentId);
       }
     } else {
@@ -195,7 +210,7 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
       assertMutationPermission(businessId, userId, config.scope, "post");
       // Taking back what it moved needs the inventory right as much as moving it.
       if (stockLines.length || movedStock) assertMutationPermission(businessId, userId, "inventory", "post");
-      assertDateNotLocked(sqlite, data.date, config.lockLabel);
+      if (stockLines.length) assertDateNotLocked(sqlite, data.date, config.lockLabel);
       assertInventoryPostingOrder(
         sqlite,
         data.date,
@@ -209,6 +224,9 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
     }
 
     const header = config.headerColumns(data);
+    const side = config.table === "delivery_notes" ? SALES_FULFILMENT : PURCHASE_FULFILMENT;
+    const invoiceId = header[side.documentInvoice] as string | null;
+    const previousInvoiceId = documentId ? (sqlite.prepare(`SELECT ${side.documentInvoice} FROM ${config.table} WHERE id = ?`).pluck().get(documentId) as string | null) : null;
     markDocumentImagesUsed(sqlite, header.content_sections as string | null);
     const oldLineIds = (sqlite.prepare(`SELECT id FROM ${config.lines.table} WHERE ${config.lines.parentColumn} = ?`).all(id) as { id: string }[]).map((row) => row.id);
     if (documentId) {
@@ -243,6 +261,10 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
     }
     const action = shouldPost && !wasPosted ? "posted" : documentId ? "updated" : "created";
     logStockDocument(config, businessId, userId, sqlite, id, number, action, action === "posted" ? "Posted" : wasPosted ? "Updated posted" : documentId ? "Updated draft" : "Created draft");
+    if (previousInvoiceId !== invoiceId) {
+      if (previousInvoiceId) logOnInvoice(businessId, userId, side, previousInvoiceId, "removed", [number]);
+      if (invoiceId) logOnInvoice(businessId, userId, side, invoiceId, "added", [number]);
+    }
   }).immediate();
 
   return id;
@@ -259,7 +281,20 @@ function logStockDocument(
   });
 }
 
-function assertActiveLocation(sqlite: Sqlite, locationId: string) {
+const hasMovedStock = (sqlite: Sqlite, sourceType: string, documentId: string) =>
+  Boolean(sqlite.prepare("SELECT 1 FROM inventory_movements WHERE source_type = ? AND source_id = ? LIMIT 1").get(sourceType, documentId));
+
+/** Why a posted document can't be edited at all (saving posts its stock again), or null. */
+export function stockDocumentEditLock(sqlite: Sqlite, sourceType: "delivery_note" | "goods_receipt", document: { id: string; date: string; status: string }): string | null {
+  if (document.status !== "posted" || !hasMovedStock(sqlite, sourceType, document.id)) return null;
+  const closed = closedPeriodText(sqlite, document.date);
+  if (closed) return `${closed} This ${sourceType.replace("_", " ")} moved stock in it. An administrator can reopen the period in Settings.`;
+  return hasLaterMovements(sqlite, sourceType, document.id) ? EDIT_INVENTORY_CHRONOLOGY_ERROR : null;
+}
+
+/** Active, or the one the posted document `current` has already. */
+function assertUsableLocation(sqlite: Sqlite, locationId: string, current?: { table: string; id: string }) {
+  if (current && sqlite.prepare(`SELECT 1 FROM ${current.table} WHERE id = ? AND document_status = 'posted' AND location_id = ?`).get(current.id, locationId)) return;
   const location = sqlite.prepare("SELECT id FROM inventory_locations WHERE id = ? AND is_active = 1").get(locationId);
   if (!location) throw new Error("Choose an active inventory location.");
 }
@@ -281,8 +316,10 @@ export function voidStockDocument<Data extends StockInput, Line extends StockLin
       .get(documentId) as VoidHeader | undefined;
     if (!header) throw new Error(`${config.label} not found.`);
     if (header.document_status !== "posted") throw new Error(`Only a posted ${config.label} can be voided.`);
-    assertDateNotLocked(sqlite, header.date, `${config.lockLabel} void`);
-    assertDateNotLocked(sqlite, getBusinessTodayIso(), `${config.lockLabel} void`);
+    if (hasMovedStock(sqlite, config.sourceType, documentId)) {
+      assertDateNotLocked(sqlite, header.date, `${config.lockLabel} void`);
+      assertDateNotLocked(sqlite, getBusinessTodayIso(), `${config.lockLabel} void`);
+    }
     assertInventorySourceIsLatest(sqlite, config.sourceType, documentId, VOID_INVENTORY_CHRONOLOGY_ERROR);
 
     const lines = sqlite.prepare(`

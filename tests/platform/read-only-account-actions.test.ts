@@ -37,12 +37,13 @@ const PermissionActions = await import("../../src/modules/permissions/actions");
 const BankingActions = await import("../../src/modules/banking/actions");
 const ProjectActions = await import("../../src/modules/projects/actions");
 const CustomerActions = await import("../../src/modules/customers/actions");
-const PartyCreditActions = await import("../../src/modules/settlement/party-credit-actions");
+const RefundActions = await import("../../src/modules/settlement/refund-actions");
 const RecordPaymentActions = await import("../../src/modules/settlement/record-payment-actions");
 const BusinessActions = await import("../../src/app/businesses/actions");
 const SalesQuoteActions = await import("../../src/modules/sales-quotes/actions");
 const SalesOrderActions = await import("../../src/modules/sales-orders/actions");
 const InvoiceActions = await import("../../src/modules/sales-invoices/actions");
+const CancelActions = await import("../../src/modules/documents/cancel-or-correct-actions");
 const CreditNoteActions = await import("../../src/modules/sales-credit-notes/actions");
 const PurchaseQuoteActions = await import("../../src/modules/purchase-quotes/actions");
 const PurchaseOrderActions = await import("../../src/modules/purchase-orders/actions");
@@ -159,7 +160,7 @@ test("1b. guards that refuse inside other server actions come back as { error },
     ["project", await ProjectActions.createProjectAction(business.id, {})],
     ["project note", await ProjectActions.addProjectNoteAction(business.id, "p", {})],
     ["customer", await CustomerActions.createCustomerAction(business.id, {})],
-    ["refund void", await PartyCreditActions.voidPartyRefundAction(business.id, "customer", "r")],
+    ["refund void", await RefundActions.voidRefundAction(business.id, "customer", "r")],
     ["record payment", await RecordPaymentActions.getRecordPaymentContextAction(business.id, "receipt", "nope")],
     ["sales quote save", await SalesQuoteActions.saveSalesQuoteAction(business.id, null, {}, "draft")],
     ["sales quote convert", await SalesQuoteActions.convertSalesQuoteToOrderAction(business.id, "q")],
@@ -168,8 +169,9 @@ test("1b. guards that refuse inside other server actions come back as { error },
     ["sales order close", await SalesOrderActions.closeSalesOrderAction(business.id, "o")],
     ["invoice create", await InvoiceActions.createInvoiceAction(business.id, {}, "draft")],
     ["invoice update", await InvoiceActions.updateInvoiceAction(business.id, "i", {}, "draft")],
-    ["invoice reissue", await InvoiceActions.reissueInvoiceAction(business.id, "i", "Wrong address")],
-    ["invoice void", await InvoiceActions.voidInvoiceAction(business.id, "i")],
+    ["invoice corrected copy", await CancelActions.cancelOrCorrectInvoiceAction(business.id, "sales", "i", { choice: "copy", way: "void", reason: "Wrong address" })],
+    ["invoice void", await CancelActions.cancelOrCorrectInvoiceAction(business.id, "sales", "i", { choice: "cancel", way: "void" })],
+    ["bill debit note", await CancelActions.cancelOrCorrectInvoiceAction(business.id, "purchases", "i", { choice: "cancel", way: "note", reason: "Wrong address" })],
     ["credit note save", await CreditNoteActions.saveCreditNoteAction(business.id, null, {}, "draft")],
     ["credit note post", await CreditNoteActions.postDraftCreditNoteAction(business.id, "c")],
     ["purchase quote save", await PurchaseQuoteActions.savePurchaseQuoteAction(business.id, null, {}, "draft")],
@@ -339,12 +341,12 @@ test("6. the forbidden page names the plan when the account's modules leave the 
   const planText = textOf(await page(owner.id, "payroll"));
   assert.match(planText, /Not turned on for your account/);
   assert.match(planText, /Payroll isn't turned on for your account\./);
-  assert.doesNotMatch(planText, /Your role/);
+  assert.doesNotMatch(planText, /have the right/);
   assert.match(textOf(await page(owner.id, "einvoicing")), /E-invoicing isn't turned on for your account\./);
 
   // Allowed by the plan, missing from the person's role: the role message.
   const roleText = textOf(await page(staff.userId, "banking"));
-  assert.match(roleText, /Your role does not include access to banking\./);
+  assert.match(roleText, /You don't have the right to view Banking & accounts\./);
   // Several modules: the plan message only when the plan leaves out all of them.
   assert.equal(P.isExcludedByPlan("payroll,einvoicing", P.getBusinessAccess(business.id, owner.id)!.allowedModules), true);
   assert.equal(P.isExcludedByPlan("payroll,sales", P.getBusinessAccess(business.id, owner.id)!.allowedModules), false);

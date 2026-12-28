@@ -43,7 +43,7 @@ test.describe('Evaluation Suite D: Document Lifecycle Transitions', () => {
     await selectComboboxOption(page, page.getByLabel(/customer/i).first(), customerName);
     await expect(page.getByLabel(/customer/i).first()).not.toHaveAttribute('data-value', '');
     await selectComboboxOption(page, page.getByLabel(/Line 1 inventory item/i), itemName);
-    await saveDraftThen(page, /Post Invoice|Post Bill/i);
+    await saveDraftThen(page, /Post (purchase )?invoice/i);
     await expect(page.getByText('POSTED').first()).toBeVisible({ timeout: 15000 });
     
     // Create Delivery Note from Invoice
@@ -59,11 +59,9 @@ test.describe('Evaluation Suite D: Document Lifecycle Transitions', () => {
     await page.getByRole('row', { name: customerName }).first().getByRole('link').first().click();
     await expect(page.getByRole('heading', { name: /INV-/i })).toBeVisible({ timeout: 15000 });
 
-    // Edit action is hidden and direct /edit navigation is locked once a Delivery Note exists
-    const invoicePath = new URL(page.url()).pathname;
-    await expect(page.getByRole('link', { name: 'Edit', exact: true })).toHaveCount(0);
-    await page.goto(`${invoicePath}/edit`);
-    await expect(page.getByRole('heading', { name: /Locked invoice/i })).toBeVisible({ timeout: 15000 });
-    await expect(page.getByText(/This sales invoice can't be edited: delivery note .* moved its stock/i)).toBeVisible({ timeout: 15000 });
+    // Once a delivery note moved stock, the form opens and says that only the due date, reference and wording can change
+    await page.getByRole('link', { name: 'Edit', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Edit sales invoice' })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(/Delivery note .* moved stock for this sales invoice\. Only the due date, reference and wording can be changed\./)).toBeVisible({ timeout: 15000 });
   });
 });

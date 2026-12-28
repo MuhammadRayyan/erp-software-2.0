@@ -25,6 +25,7 @@ import {
   DoorOpen,
   ShieldCheck,
 } from "lucide-react";
+import { scopeModules } from "@/core/permissions/module-access";
 import type { ModuleKey } from "@/core/permissions/permissions";
 import type { AccountFeatureKey, AccountFeatures } from "@/core/permissions/account-features";
 
@@ -39,7 +40,14 @@ export type NavItem = {
   feature?: AccountFeatureKey;
   /** More words Ctrl+K finds it by. */
   keywords?: string;
+  /** Paths of other pages that belong to it: it is marked there too. */
+  also?: readonly string[];
 };
+
+/** Whether the page at `pagePath` (inside the business) is the item's own, or belongs to it. */
+export function isNavItemActive(item: NavItem, pagePath: string): boolean {
+  return [item.path, ...(item.also ?? [])].some((path) => pagePath === path || (path !== "/overview" && pagePath.startsWith(`${path}/`)));
+}
 
 /** Whether the account has what an item needs: its module (or one of its modules) and its feature. */
 export function isNavItemAllowed(item: NavItem, modules: readonly string[], features?: Partial<AccountFeatures>): boolean {
@@ -64,7 +72,7 @@ export const primaryNav: { label?: string; items: NavItem[] }[] = [
       { label: "Sales orders", path: "/sales/orders", icon: ShoppingCart, module: "sales" },
       { label: "Pro forma invoices", path: "/sales/proformas", icon: FileClock, module: "sales" },
       { label: "Sales invoices", path: "/sales/invoices", icon: ReceiptText, module: "sales" },
-      { label: "Receipts", path: "/sales/receipts", icon: Receipt, module: "sales" },
+      { label: "Receipts", path: "/sales/receipts", icon: Receipt, modules: scopeModules("payments"), also: ["/purchases/refunds"] },
       { label: "Sales credit notes", path: "/sales/credit-notes", icon: ReceiptText, module: "sales" },
       { label: "E-invoicing", path: "/einvoicing", icon: FileCode2, module: "einvoicing" },
       { label: "Delivery notes", path: "/sales/delivery-notes", icon: Truck, modules: ["sales", "inventory"] },
@@ -78,7 +86,7 @@ export const primaryNav: { label?: string; items: NavItem[] }[] = [
       { label: "Purchase orders", path: "/purchases/orders", icon: ShoppingCart, module: "purchases" },
       { label: "Supplier pro formas", path: "/purchases/proformas", icon: FileClock, module: "purchases" },
       { label: "Purchase invoices", path: "/purchases/invoices", icon: FileInput, module: "purchases" },
-      { label: "Payments", path: "/purchases/payments", icon: HandCoins, module: "purchases" },
+      { label: "Payments", path: "/purchases/payments", icon: HandCoins, modules: scopeModules("payments"), also: ["/sales/refunds"] },
       { label: "Debit notes", path: "/purchases/debit-notes", icon: ReceiptText, module: "purchases" },
       { label: "Goods receipts", path: "/purchases/goods-receipts", icon: PackageCheck, modules: ["purchases", "inventory"] },
     ],
@@ -87,7 +95,7 @@ export const primaryNav: { label?: string; items: NavItem[] }[] = [
     label: "Accounts",
     items: [
       { label: "Accounts", path: "/banking/accounts", icon: Banknote, module: "banking" },
-      { label: "Account transfers", path: "/banking/transactions", icon: ArrowRightLeft, module: "banking" },
+      { label: "Account transfers", path: "/banking/transactions", icon: ArrowRightLeft, module: "banking", also: ["/banking/transfers"] },
       { label: "Cheques", path: "/banking/pdcs", icon: ReceiptText, module: "banking" },
     ],
   },
@@ -115,8 +123,8 @@ export const primaryNav: { label?: string; items: NavItem[] }[] = [
   {
     label: "HR & payroll",
     items: [
-      { label: "Employees", path: "/payroll/employees", icon: Users, module: "payroll", keywords: "staff leave raise increment" },
-      { label: "Payslips", path: "/payroll/payslips", icon: ReceiptText, module: "payroll", keywords: "pay run payroll overtime bonus salary slip" },
+      { label: "Employees", path: "/payroll/employees", icon: Users, module: "payroll", keywords: "staff leave raise increment", also: ["/payroll/departments"] },
+      { label: "Payslips", path: "/payroll/payslips", icon: ReceiptText, module: "payroll", keywords: "pay run payroll overtime bonus salary slip", also: ["/payroll/items"] },
       { label: "Salary payments", path: "/payroll/payments", icon: Banknote, module: "payroll", keywords: "wps sif" },
       { label: "Advances", path: "/payroll/advances", icon: HandCoins, module: "payroll", keywords: "loan" },
       { label: "End of service", path: "/payroll/end-of-service", icon: DoorOpen, module: "payroll", keywords: "gratuity final settlement eosb" },

@@ -10,12 +10,14 @@ import { listProjectOptions } from "@/modules/projects/project-service";
 import { PurchaseInvoiceForm } from "@/modules/purchase-invoices/purchase-invoice-form";
 import { getPurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { listPurchaseOrders } from "@/modules/purchase-orders/purchase-order-service";
+import { keeping } from "@/modules/settlement/settlement-form-data";
 import { listActiveSuppliers } from "@/modules/suppliers/supplier-service";
 import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-service";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import Link from "@/components/ui/link";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
@@ -32,25 +34,18 @@ export default async function EditPurchaseInvoicePage({ params }: { params: Prom
     return (
       <div className="page-container">
         <PageHeader title="Pending approval" description="This purchase invoice is awaiting approval. Withdraw or reject it to draft before editing." />
-        <Button asChild><Link href={`/b/${businessId}/purchases/invoices/${invoiceId}`}>Return to bill</Link></Button>
+        <Button asChild><Link href={`/b/${businessId}/purchases/invoices/${invoiceId}`}>Return to purchase invoice</Link></Button>
       </div>
     );
   }
-  if (record.deliveryLock) {
-    return (
-      <div className="page-container">
-        <PageHeader title="Locked bill" description={record.deliveryLock} />
-        <Button asChild><Link href={`/b/${businessId}/purchases/invoices/${invoiceId}`}>Return to bill</Link></Button>
-      </div>
-    );
-  }
-  const suppliers = listActiveSuppliers(businessId, user.id);
-  const accounts = getExpenseAccountOptions(businessId, user.id);
-  const taxes = getActiveTaxCodes(businessId, user.id).filter((code) => code.vatCategory && ["purchases", "both"].includes(code.direction));
+  // What it uses is shown by name, also when it was made inactive since.
+  const suppliers = keeping(listActiveSuppliers(businessId, user.id), record.supplier);
+  const accounts = getExpenseAccountOptions(businessId, user.id, record.lines.map((line) => line.expenseAccountId));
+  const taxes = getActiveTaxCodes(businessId, user.id, record.lines.map((line) => line.taxCodeId)).filter((code) => code.vatCategory && ["purchases", "both"].includes(code.direction));
   // Orders it can be linked to: issued or closed ones, and the one it is already linked to.
   const orders = listPurchaseOrders(businessId, user.id, { withInvoicing: false }).filter((order) => order.status === "issued" || order.status === "closed" || order.id === record.invoice.purchaseOrderId);
-  const projects = listProjectOptions(businessId, user.id);
-  const items = listInventoryItemOptions(businessId, user.id);
+  const projects = listProjectOptions(businessId, user.id, [record.invoice.projectId, ...record.lines.map((line) => line.projectId)]);
+  const items = listInventoryItemOptions(businessId, user.id, record.lines.map((line) => line.itemId));
   const currencySettings = getCurrencySettings(businessId, user.id);
   const minorUnit = currencySettings.currencies.find((currency) => currency.code === record.invoice.currencyCode)?.minor_unit ?? 2;
   const lineCustomFields = listCustomFieldDefinitions(businessId, user.id, "purchase_invoice_line").map(({ id, name, fieldType, selectOptions, isRequired }) => ({ id, name, fieldType, selectOptions, isRequired }));
@@ -65,6 +60,7 @@ export default async function EditPurchaseInvoicePage({ params }: { params: Prom
         ]}
       />
       <PageHeader title="Edit purchase invoice" />
+      {record.editLock && <Callout className="mb-5">{record.editLock}</Callout>}
       <PurchaseInvoiceForm
         formExtras={getDocumentFormExtras(businessId, user.id, "purchase-invoice", invoiceId)} termsOptions={termsOptions}
         businessId={businessId}

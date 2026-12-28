@@ -4,7 +4,8 @@ import { getGeneralLedger } from "./report-service";
 import { getVatTransactionDetail } from "@/modules/tax/vat-report-service";
 import { emirateLabels, vatReportBuckets, type Emirate } from "@/modules/tax/uae-vat-config";
 import { validIsoDate } from "@/core/dates";
-import { addMinor, sumMinorRatios } from "@/modules/accounting/calculations/money";
+import { addMinor, splitMinorRatios } from "@/modules/accounting/calculations/money";
+import { listCashAllocationsOf } from "./cash-basis";
 import { listCashFlowEntries } from "./cash-flow-statement-service";
 import { listTradeLines } from "./trade-report-service";
 
@@ -175,119 +176,31 @@ export function getReportDrilldown(
       });
     }
 
-    // 2. Receipt allocations against sales invoices for this income account
-    if (account.type === "income") {
-      const receiptAllocs = sqlite
-        .prepare(`
-          SELECT r.id AS receipt_id, r.receipt_number, r.date, c.name AS customer_name,
-                 si.invoice_number, sil.net_amount_minor AS amountMinor,
-                 COALESCE(ra.base_carrying_amount_released, ra.amount_minor) AS allocatedMinor,
-                 si.total_minor AS totalMinor, sil.description AS line_description
-          FROM receipt_allocations ra
-          INNER JOIN receipts r ON r.id = ra.receipt_id AND r.document_status = 'posted'
-            AND r.date >= ? AND r.date <= ?
-          INNER JOIN customers c ON c.id = r.customer_id
-          INNER JOIN sales_invoices si ON si.id = ra.sales_invoice_id
-          INNER JOIN sales_invoice_lines sil ON sil.invoice_id = si.id AND sil.sales_account_id = ?
-          WHERE si.total_minor > 0
-          ORDER BY r.date, r.receipt_number
-        `)
-        .all(from, to, params.accountId) as Array<{
-          receipt_id: string;
-          receipt_number: string;
-          date: string;
-          customer_name: string;
-          invoice_number: string;
-          amountMinor: number;
-          allocatedMinor: number;
-          totalMinor: number;
-          line_description: string;
-        }>;
-
-      // Group by receipt + invoice to compute exact pro-rata cash recognized
-      const grouped = new Map<string, typeof receiptAllocs>();
-      for (const item of receiptAllocs) {
-        const key = `${item.receipt_id}:${item.invoice_number}`;
-        const list = grouped.get(key);
-        if (list) list.push(item);
-        else grouped.set(key, [item]);
-      }
-      for (const [key, group] of grouped.entries()) {
-        const recognizedMinor = sumMinorRatios(group);
-        if (recognizedMinor === 0) continue;
-        const first = group[0];
+    // 2. Receipts, payments and refunds, each for the part of its invoice or note on this account
+    for (const { sourceType, side, rows: lines } of listCashAllocationsOf(sqlite, params.accountId, from, to)) {
+      const groups = [...Map.groupBy(lines, (line) => `${line.documentId}:${line.settledId}`)];
+      const amounts = splitMinorRatios(groups.map(([, group]) => group));
+      groups.forEach(([key, group], index) => {
+        const amountMinor = amounts[index];
+        if (amountMinor === 0) return;
+        const [first] = group;
+        const debitMinor = side === "debit_total" ? amountMinor : 0;
+        const creditMinor = side === "credit_total" ? amountMinor : 0;
         rows.push({
-          id: `rcp-${key}`,
+          id: `${sourceType}-${key}`,
           date: first.date,
-          documentNumber: first.receipt_number,
-          sourceType: "receipt",
-          sourceLabel: "Receipt",
-          sourceHref: `/b/${businessId}/sales/receipts/${first.receipt_id}`,
+          documentNumber: first.documentNumber,
+          sourceType,
+          sourceLabel: journalSourceLabel(sourceType),
+          sourceHref: journalSourceHref(businessId, sourceType, first.documentId),
           journalHref: null,
-          partyOrAccount: first.customer_name,
-          description: `${first.invoice_number}: ${group.map((g) => g.line_description).join(", ")}`,
-          debitMinor: 0,
-          creditMinor: recognizedMinor,
-          netMinor: recognizedMinor,
+          partyOrAccount: first.partyName,
+          description: `${first.settledNumber}: ${[...new Set(group.map((line) => line.lineDescription))].join(", ")}`,
+          debitMinor,
+          creditMinor,
+          netMinor: account.type === "income" ? creditMinor - debitMinor : debitMinor - creditMinor,
         });
-      }
-    }
-
-    // 3. Supplier payment allocations against purchase invoices for this expense account
-    if (account.type === "expense") {
-      const paymentAllocs = sqlite
-        .prepare(`
-          SELECT sp.id AS payment_id, sp.payment_number, sp.date, s.name AS supplier_name,
-                 pi.internal_number, pil.net_amount_minor AS amountMinor,
-                 COALESCE(spa.base_carrying_amount_released, spa.amount_minor) AS allocatedMinor,
-                 pi.total_minor AS totalMinor, pil.description AS line_description
-          FROM supplier_payment_allocations spa
-          INNER JOIN supplier_payments sp ON sp.id = spa.payment_id AND sp.document_status = 'posted'
-            AND sp.date >= ? AND sp.date <= ?
-          INNER JOIN suppliers s ON s.id = sp.supplier_id
-          INNER JOIN purchase_invoices pi ON pi.id = spa.purchase_invoice_id
-          INNER JOIN purchase_invoice_lines pil ON pil.purchase_invoice_id = pi.id AND pil.expense_account_id = ?
-          WHERE pi.total_minor > 0
-          ORDER BY sp.date, sp.payment_number
-        `)
-        .all(from, to, params.accountId) as Array<{
-          payment_id: string;
-          payment_number: string;
-          date: string;
-          supplier_name: string;
-          internal_number: string;
-          amountMinor: number;
-          allocatedMinor: number;
-          totalMinor: number;
-          line_description: string;
-        }>;
-
-      const grouped = new Map<string, typeof paymentAllocs>();
-      for (const item of paymentAllocs) {
-        const key = `${item.payment_id}:${item.internal_number}`;
-        const list = grouped.get(key);
-        if (list) list.push(item);
-        else grouped.set(key, [item]);
-      }
-      for (const [key, group] of grouped.entries()) {
-        const recognizedMinor = sumMinorRatios(group);
-        if (recognizedMinor === 0) continue;
-        const first = group[0];
-        rows.push({
-          id: `pay-${key}`,
-          date: first.date,
-          documentNumber: first.payment_number,
-          sourceType: "supplier_payment",
-          sourceLabel: "Payment",
-          sourceHref: `/b/${businessId}/purchases/payments/${first.payment_id}`,
-          journalHref: null,
-          partyOrAccount: first.supplier_name,
-          description: `${first.internal_number}: ${group.map((g) => g.line_description).join(", ")}`,
-          debitMinor: recognizedMinor,
-          creditMinor: 0,
-          netMinor: recognizedMinor,
-        });
-      }
+      });
     }
 
     rows.sort((a, b) => a.date.localeCompare(b.date) || a.documentNumber.localeCompare(b.documentNumber));

@@ -317,6 +317,12 @@ export const accountingSettings = sqliteTable("business_accounting_settings", {
   bankTransferPrefix: text("bank_transfer_prefix").notNull().default("TRF-"),
   bankTransferNextNumber: integer("bank_transfer_next_number").notNull().default(1),
   bankTransferPadding: integer("bank_transfer_padding").notNull().default(4),
+  customerRefundPrefix: text("customer_refund_prefix").notNull().default("CRF-"),
+  customerRefundNextNumber: integer("customer_refund_next_number").notNull().default(1),
+  customerRefundPadding: integer("customer_refund_padding").notNull().default(4),
+  supplierRefundPrefix: text("supplier_refund_prefix").notNull().default("SRF-"),
+  supplierRefundNextNumber: integer("supplier_refund_next_number").notNull().default(1),
+  supplierRefundPadding: integer("supplier_refund_padding").notNull().default(4),
   debitNotePrefix: text("debit_note_prefix").notNull().default("DN-"),
   debitNoteNextNumber: integer("debit_note_next_number").notNull().default(1),
   debitNotePadding: integer("debit_note_padding").notNull().default(4),
@@ -647,7 +653,7 @@ export const salesInvoices = sqliteTable(
     calculationVersion: integer("calculation_version").notNull().default(2),
     /** Why the invoice was voided (e.g. rejected on the customer's portal). */
     voidReason: text("void_reason"),
-    /** The voided or credit-noted invoice this one was re-issued for. */
+    /** The voided or credit-noted invoice this one is the corrected copy of. */
     replacesInvoiceId: text("replaces_invoice_id"),
   },
   (table) => [
@@ -998,6 +1004,9 @@ export const purchaseInvoices = sqliteTable(
     updatedAt: text("updated_at").notNull(),
     postedAt: text("posted_at"),
     voidedAt: text("voided_at"),
+    voidReason: text("void_reason"),
+    /** The bill this one is the corrected copy of. */
+    replacesInvoiceId: text("replaces_invoice_id"),
     inboundEInvoiceDocumentId: text("inbound_einvoice_document_id"),
   
     amountsIncludeTax: integer("amounts_include_tax", { mode: "boolean" }).notNull().default(false),
@@ -1014,6 +1023,7 @@ export const purchaseInvoices = sqliteTable(
     unique("purchase_invoice_number_idx").on(table.internalNumber),
     index("purchase_invoice_supplier_idx").on(table.supplierId),
     index("purchase_invoice_order_idx").on(table.purchaseOrderId),
+    index("purchase_invoice_replaces_idx").on(table.replacesInvoiceId).where(sql`${table.replacesInvoiceId} IS NOT NULL`),
     index("purchase_invoice_project_idx").on(table.projectId),
     uniqueIndex("purchase_invoice_inbound_source_idx").on(table.inboundEInvoiceDocumentId).where(sql`${table.inboundEInvoiceDocumentId} IS NOT NULL`),
     index("purchase_invoice_supplier_document_idx").on(table.supplierId, table.supplierInvoiceNumber, table.documentStatus),
@@ -1035,8 +1045,8 @@ export const documentAttachments = sqliteTable(
     id: text("id").primaryKey(),
     documentType: text("document_type", {
       enum: [
-        "sales_quote", "sales_order", "sales_proforma", "sales_invoice", "sales_credit_note", "receipt",
-        "purchase_quote", "purchase_order", "purchase_proforma", "purchase_invoice", "debit_note", "supplier_payment",
+        "sales_quote", "sales_order", "sales_proforma", "sales_invoice", "sales_credit_note", "receipt", "customer_refund",
+        "purchase_quote", "purchase_order", "purchase_proforma", "purchase_invoice", "debit_note", "supplier_payment", "supplier_refund",
         "delivery_note", "goods_receipt", "manual_journal", "bank_transaction", "bank_transfer",
         "employee", "payslip", "employee_advance", "salary_payment",
       ],
@@ -1580,6 +1590,8 @@ export const bankTransactions = sqliteTable(
       enum: ["abu_dhabi", "dubai", "sharjah", "ajman", "umm_al_quwain", "ras_al_khaimah", "fujairah"],
     }),
     type: text("type", { enum: ["money_in", "money_out"] }).notNull(),
+    /** Who the money is from or for, as typed. */
+    contactName: text("contact_name"),
     reference: text("reference"),
     description: text("description").notNull(),
     totalMinor: integer("total_minor").notNull(),
@@ -2648,7 +2660,7 @@ function refundColumns() {
     realizedFxAmountMinor: integer("realized_fx_amount_minor").notNull().default(0),
     reference: text("reference"),
     description: text("description"),
-    documentStatus: text("document_status", { enum: ["posted", "void"] }).notNull().default("posted"),
+    documentStatus: text("document_status", { enum: ["draft", "pending_approval", "posted", "void"] }).notNull().default("posted"),
     createdBy: text("created_by").notNull(),
     createdAt: text("created_at").notNull(),
     postedAt: text("posted_at"),
@@ -2656,45 +2668,81 @@ function refundColumns() {
   };
 }
 
+function refundLineColumns() {
+  return {
+    id: text("id").primaryKey(),
+    amountMinor: integer("amount_minor").notNull(),
+    releasedCarryingAmountMinor: integer("released_carrying_amount_minor").notNull(),
+    realizedFxAmountMinor: integer("realized_fx_amount_minor").notNull().default(0),
+    position: integer("position").notNull(),
+  };
+}
+
 /**
- * Customer credit paid back out of a bank account. The credit comes from a
- * credit note or from the unallocated part of a receipt (exactly one is set).
+ * Customer credit paid back out of a bank account. The credit comes from
+ * credit notes and from the unallocated part of receipts: one line for each.
  */
 export const customerRefunds = sqliteTable(
   "customer_refunds",
   {
     ...refundColumns(),
     customerId: text("customer_id").notNull().references(() => customers.id),
-    creditNoteId: text("credit_note_id").references(() => salesCreditNotes.id),
-    receiptId: text("receipt_id").references(() => receipts.id),
   },
   (table) => [
     uniqueIndex("customer_refund_number_idx").on(table.refundNumber),
     index("customer_refund_customer_idx").on(table.customerId),
-    index("customer_refund_credit_note_idx").on(table.creditNoteId),
-    index("customer_refund_receipt_idx").on(table.receiptId),
-    check("customer_refund_one_source", sql`(${table.creditNoteId} IS NULL) <> (${table.receiptId} IS NULL)`),
+    index("customer_refund_status_date_idx").on(table.documentStatus, table.date),
+  ],
+);
+
+export const customerRefundLines = sqliteTable(
+  "customer_refund_lines",
+  {
+    ...refundLineColumns(),
+    refundId: text("refund_id").notNull().references(() => customerRefunds.id, { onDelete: "cascade" }),
+    creditNoteId: text("credit_note_id").references(() => salesCreditNotes.id),
+    receiptId: text("receipt_id").references(() => receipts.id),
+  },
+  (table) => [
+    uniqueIndex("customer_refund_line_note_idx").on(table.refundId, table.creditNoteId).where(sql`${table.creditNoteId} IS NOT NULL`),
+    uniqueIndex("customer_refund_line_payment_idx").on(table.refundId, table.receiptId).where(sql`${table.receiptId} IS NOT NULL`),
+    index("customer_refund_line_note_source_idx").on(table.creditNoteId).where(sql`${table.creditNoteId} IS NOT NULL`),
+    index("customer_refund_line_payment_source_idx").on(table.receiptId).where(sql`${table.receiptId} IS NOT NULL`),
+    check("customer_refund_line_one_source", sql`(${table.creditNoteId} IS NULL) <> (${table.receiptId} IS NULL)`),
   ],
 );
 
 /**
- * Supplier credit received back into a bank account. The credit comes from a
- * debit note or from the unallocated part of a supplier payment.
+ * Supplier credit received back into a bank account. The credit comes from
+ * debit notes and from the unallocated part of supplier payments.
  */
 export const supplierRefunds = sqliteTable(
   "supplier_refunds",
   {
     ...refundColumns(),
     supplierId: text("supplier_id").notNull().references(() => suppliers.id),
-    debitNoteId: text("debit_note_id").references(() => debitNotes.id),
-    supplierPaymentId: text("supplier_payment_id").references(() => supplierPayments.id),
   },
   (table) => [
     uniqueIndex("supplier_refund_number_idx").on(table.refundNumber),
     index("supplier_refund_supplier_idx").on(table.supplierId),
-    index("supplier_refund_debit_note_idx").on(table.debitNoteId),
-    index("supplier_refund_supplier_payment_idx").on(table.supplierPaymentId),
-    check("supplier_refund_one_source", sql`(${table.debitNoteId} IS NULL) <> (${table.supplierPaymentId} IS NULL)`),
+    index("supplier_refund_status_date_idx").on(table.documentStatus, table.date),
+  ],
+);
+
+export const supplierRefundLines = sqliteTable(
+  "supplier_refund_lines",
+  {
+    ...refundLineColumns(),
+    refundId: text("refund_id").notNull().references(() => supplierRefunds.id, { onDelete: "cascade" }),
+    debitNoteId: text("debit_note_id").references(() => debitNotes.id),
+    supplierPaymentId: text("supplier_payment_id").references(() => supplierPayments.id),
+  },
+  (table) => [
+    uniqueIndex("supplier_refund_line_note_idx").on(table.refundId, table.debitNoteId).where(sql`${table.debitNoteId} IS NOT NULL`),
+    uniqueIndex("supplier_refund_line_payment_idx").on(table.refundId, table.supplierPaymentId).where(sql`${table.supplierPaymentId} IS NOT NULL`),
+    index("supplier_refund_line_note_source_idx").on(table.debitNoteId).where(sql`${table.debitNoteId} IS NOT NULL`),
+    index("supplier_refund_line_payment_source_idx").on(table.supplierPaymentId).where(sql`${table.supplierPaymentId} IS NOT NULL`),
+    check("supplier_refund_line_one_source", sql`(${table.debitNoteId} IS NULL) <> (${table.supplierPaymentId} IS NULL)`),
   ],
 );
 

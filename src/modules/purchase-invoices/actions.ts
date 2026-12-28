@@ -5,7 +5,7 @@ import { actionFieldErrors } from "@/lib/action-result";
 import { redirect } from "next/navigation";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
 import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
-import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
+import { requireSavePermission, requirePermission, requirePostDraftPermission } from "@/core/permissions/require-module";
 import {
   APPROVALS_AND_OVERVIEW,
   actionErrorMessage,
@@ -21,7 +21,6 @@ import {
   getPurchaseInvoice,
   postPurchaseInvoiceDoc,
   savePurchaseInvoice,
-  voidPurchaseInvoice,
   batchPostPurchaseInvoices,
   batchVoidPurchaseInvoices,
   batchDeletePurchaseInvoices,
@@ -93,33 +92,18 @@ export async function deletePurchaseInvoiceAction(businessId: string, invoiceId:
   }
 }
 
-export async function voidPurchaseInvoiceAction(businessId: string, invoiceId: string) {
-  try {
-    const { user } = await requirePermission(businessId, "purchases", "delete");
-    voidPurchaseInvoice(businessId, user.id, invoiceId);
-    // The list is revalidated too (it shows the voided status).
-    revalidateBusinessDocument(businessId, SECTION, [invoiceId]);
-    return {};
-  } catch (error) {
-    return { error: actionErrorMessage(error, "The purchase invoice could not be voided.") };
-  }
-}
-
 export async function postPurchaseInvoiceAction(
   businessId: string,
   invoiceId: string,
   intent: "post" | "submit_approval" = "post",
 ): Promise<{ error?: string; documentStatus?: "draft" | "pending_approval" | "posted" | "void" }> {
   try {
-    const { user, access } = await requirePermission(businessId, "purchases", "edit");
-    if (intent !== "submit_approval" && !access.requiresApproval) {
-      await requirePermission(businessId, "purchases", "post");
-    }
+    const { user } = await requirePostDraftPermission(businessId, "purchases", intent);
     const documentStatus = postPurchaseInvoiceDoc(businessId, user.id, invoiceId, intent);
     revalidateBusinessDocument(businessId, SECTION, [invoiceId], APPROVALS_AND_OVERVIEW);
     return { documentStatus };
   } catch (error) {
-    return { error: actionErrorMessage(error, "The purchase bill could not be posted.") };
+    return { error: actionErrorMessage(error, "The purchase invoice could not be posted.") };
   }
 }
 
@@ -128,10 +112,7 @@ export async function batchPostPurchaseInvoicesAction(
   invoiceIds: string[],
   intent: "post" | "submit_approval" = "post",
 ): Promise<BatchPurchaseActionResult> {
-  const { user, access } = await requirePermission(businessId, "purchases", "edit");
-  if (intent !== "submit_approval" && !access.requiresApproval) {
-    await requirePermission(businessId, "purchases", "post");
-  }
+  const { user } = await requirePostDraftPermission(businessId, "purchases", intent);
   const result = batchPostPurchaseInvoices(businessId, user.id, invoiceIds, intent);
   revalidateBusinessDocument(businessId, SECTION, [], APPROVALS_AND_OVERVIEW);
   return result;

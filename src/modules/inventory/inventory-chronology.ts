@@ -79,8 +79,12 @@ export function assertInventorySourceIsLatest(
     throw new Error("Inventory chronology validation must run inside a database transaction.");
   }
 
-  if (sqlite.prepare(`SELECT 1 ${LATER_MOVEMENTS} LIMIT 1`).get(sourceType, sourceId)) throw new Error(message);
+  if (hasLaterMovements(sqlite, sourceType, sourceId)) throw new Error(message);
 }
+
+/** Whether stock moved after a document's own movements, so they can't be posted again. */
+export const hasLaterMovements = (sqlite: Database.Database, sourceType: string, sourceId: string) =>
+  Boolean(sqlite.prepare(`SELECT 1 ${LATER_MOVEMENTS} LIMIT 1`).get(sourceType, sourceId));
 
 /**
  * Items of a goods receipt that were used after it: a later movement took its

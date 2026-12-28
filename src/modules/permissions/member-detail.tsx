@@ -61,7 +61,8 @@ export type MemberDetailProps = {
   member: Member;
   allowedModules: ModuleKey[];
   copySources: CopySource[];
-  approvalTypes: ApprovalType[];
+  /** Null while the approval process is switched off: then there is nothing to show or set. */
+  approvalTypes: ApprovalType[] | null;
   /** Where it was opened from, when not the business's own Users & permissions (the account's page in the platform admin). */
   from?: { href: string; label: string; note?: string };
 };
@@ -186,7 +187,7 @@ export function MemberDetail({ businessId, member, allowedModules, copySources, 
               </tr>
             </thead>
             <tbody>
-              {approvalTypes.map((t) => {
+              {approvalTypes?.map((t) => {
                 const blocked = !isAdmin && alwaysApproval;
                 const active = member.status === "registered";
                 const can = active && (isAdmin || (!blocked && allowedModules.includes(t.module) && hasPermission(effectiveCaps, t.module, t.action)));
@@ -208,7 +209,7 @@ export function MemberDetail({ businessId, member, allowedModules, copySources, 
           </table>
         </ListTableCard>
         <p className="text-xs text-muted-foreground">
-          Approving comes from the Post or Approve permission. People who always need approval, or haven&apos;t signed in yet, can&apos;t approve.
+          Approving comes from the Post permission. People who always need approval, or haven&apos;t signed in yet, can&apos;t approve.
         </p>
       </div>
     </div>
@@ -250,7 +251,7 @@ export function MemberDetail({ businessId, member, allowedModules, copySources, 
         ariaLabel={`${member.name} sections`}
         tabs={[
           { value: "permissions", label: "Permissions", content: permissionsTab },
-          { value: "approvals", label: "Approvals", content: approvalsTab },
+          ...(approvalTypes ? [{ value: "approvals", label: "Approvals", content: approvalsTab }] : []),
         ]}
       />
       {!locked && (

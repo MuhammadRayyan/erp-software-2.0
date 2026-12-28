@@ -73,17 +73,6 @@ export default async function ReceiptViewPage({
       statusLabel: status,
       state: "current",
     },
-    ...(primaryJournal
-      ? [{
-          key: "journal",
-          label: "Journal",
-          documentNumber: primaryJournal.entry_number,
-          href: `/b/${businessId}/accounting/journal/${primaryJournal.id}`,
-          state: "completed" as const,
-        }]
-      : canViewAccounting && status !== "void"
-        ? [{ key: "journal", label: "Journal", state: "pending" as const }]
-        : []),
   ];
 
   const viewBundle = getDocumentViewData(
@@ -154,7 +143,7 @@ export default async function ReceiptViewPage({
 
       {creditPanel && (
         <div className="no-print">
-          <PartyCreditPanel businessId={businessId} side="customer" baseCurrencyCode={access.business.currency} today={getBusinessTodayIso()} {...creditPanel} />
+          <PartyCreditPanel businessId={businessId} side="customer" today={getBusinessTodayIso()} {...creditPanel} />
         </div>
       )}
       <DocumentViewLayout
@@ -169,12 +158,10 @@ export default async function ReceiptViewPage({
         <DocumentDetails flow={flowSteps}>
           {!creditPanel && (
             <SettlementAllocations
-              businessId={businessId}
-              side="sales"
-              status={status}
+              documentLabel="Sales invoice"
               currencyCode={String(receipt.currency_code)}
               baseCurrencyCode={access.business.currency}
-              rows={record.allocations.map((allocation) => ({ id: allocation.id, invoiceId: allocation.invoice_id, invoiceNumber: allocation.invoice_number, amountMinor: allocation.amount_minor, baseAmountMinor: allocation.base_carrying_amount_released }))}
+              rows={record.allocations.map((allocation) => ({ id: allocation.id, href: `/b/${businessId}/sales/invoices/${allocation.invoice_id}`, number: allocation.invoice_number, amountMinor: allocation.amount_minor, baseAmountMinor: allocation.base_carrying_amount_released }))}
             />
           )}
           <SettlementBanking businessId={businessId} status={status} banking={banking} canOpenBankAccount={canViewBanking} />

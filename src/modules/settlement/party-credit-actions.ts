@@ -4,14 +4,10 @@ import { actionErrorMessage } from "@/lib/action-result";
 import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/core/permissions/require-module";
 import { formatZodFieldErrors } from "@/lib/zod-errors";
-import { applyPartyCreditInputSchema, creditSourceKindSchema, partyRefundInputSchema } from "./party-credit-input";
+import { applyPartyCreditInputSchema, creditSourceKindSchema } from "./party-credit-input";
 import {
   applyPartyCredit,
-  createCustomerRefund,
-  createSupplierRefund,
   removeCreditAllocation,
-  voidCustomerRefund,
-  voidSupplierRefund,
   type PartySide,
 } from "./party-credit-service";
 
@@ -50,36 +46,6 @@ export async function applyPartyCreditAction(businessId: string, sideInput: Part
     return failure(error, "The credit could not be applied.");
   }
   revalidateCredit(businessId, side);
-  return {};
-}
-
-export async function createPartyRefundAction(businessId: string, sideInput: PartySide, input: unknown): Promise<PartyCreditActionResult> {
-  const side = sideOf(sideInput);
-  try {
-    const { user } = await requirePermission(businessId, moduleOf(side), "post");
-    const parsed = partyRefundInputSchema.safeParse(input);
-    if (!parsed.success) return { error: "Check the refund fields.", fieldErrors: formatZodFieldErrors(parsed.error) };
-    if (side === "customer") createCustomerRefund(businessId, user.id, parsed.data);
-    else createSupplierRefund(businessId, user.id, parsed.data);
-  } catch (error) {
-    return failure(error, "The refund could not be posted.");
-  }
-  revalidateCredit(businessId, side);
-  revalidatePath(`/b/${businessId}/banking`, "layout");
-  return {};
-}
-
-export async function voidPartyRefundAction(businessId: string, sideInput: PartySide, refundId: string): Promise<PartyCreditActionResult> {
-  const side = sideOf(sideInput);
-  try {
-    const { user } = await requirePermission(businessId, moduleOf(side), "delete");
-    if (side === "customer") voidCustomerRefund(businessId, user.id, refundId);
-    else voidSupplierRefund(businessId, user.id, refundId);
-  } catch (error) {
-    return failure(error, "The refund could not be voided.");
-  }
-  revalidateCredit(businessId, side);
-  revalidatePath(`/b/${businessId}/banking`, "layout");
   return {};
 }
 

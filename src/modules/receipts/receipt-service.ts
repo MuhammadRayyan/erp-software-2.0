@@ -1,18 +1,17 @@
 import { type SettlementConfig } from "@/modules/settlement/settlement-service";
+import { REFUND_LINES } from "@/modules/settlement/refund-sql";
+import { allocationEngine } from "@/modules/settlement/settlement-engine";
 import {
   applySettlementDocumentCredit,
   createSettlementDocument,
   deleteDraftSettlementDocument,
-  listSettlementDocuments,
-  listSettlementDocumentsPaginated,
   postPendingSettlementDocument,
   revertSettlementDocumentToDraft,
   submitOrPostDraftSettlementDocument,
   updateSettlementDocument,
   voidSettlementDocument,
-  type PaginatedSettlementList,
+  type SettlementCreditDefinition,
   type SettlementDocumentDefinition,
-  type SettlementListFilters,
 } from "@/modules/settlement/settlement-document-service";
 import { getBusinessDb } from "@/core/db/business";
 import { listAmendmentHistory } from "@/modules/accounting/services/posting-amendment-service";
@@ -63,7 +62,8 @@ export const receiptConfig: SettlementConfig = {
 };
 
 /** Receipts on the shared settlement commands: sales permissions, receipt approvals and activity wording. */
-const receiptDocument: SettlementDocumentDefinition<ReceiptInput, ApplyReceiptCreditInput> = {
+const receiptDocument: SettlementDocumentDefinition<ReceiptInput> & SettlementCreditDefinition<ApplyReceiptCreditInput> = {
+  engine: allocationEngine(receiptConfig),
   settlement: receiptConfig,
   module: "sales",
   entityType: "receipt",
@@ -71,19 +71,11 @@ const receiptDocument: SettlementDocumentDefinition<ReceiptInput, ApplyReceiptCr
   recordNoun: "payment receipt",
   draftNoun: "receipt",
   fallbackNumber: "Receipt",
+  settledVerb: "settles",
   parseInput: (input) => receiptInputSchema.parse(input),
   parseCreditInput: (input) => {
     const data = applyReceiptCreditInputSchema.parse(input);
     return { paymentId: data.receiptId, documentId: data.invoiceId, amount: data.amount };
-  },
-  list: {
-    tableName: "receipts",
-    docAlias: "r",
-    numberCol: "receipt_number",
-    partyTable: "customers",
-    partyAlias: "c",
-    partyFk: "customer_id",
-    partyNameCol: "customer_name",
   },
 };
 
@@ -128,47 +120,6 @@ export function applyReceiptCredit(
   return applySettlementDocumentCredit(businessId, userId, receiptDocument, input);
 }
 
-export type ReceiptListFilters = SettlementListFilters;
-
-export type ReceiptListRow = {
-  id: string;
-  receipt_number: string;
-  date: string;
-  amount_minor: number;
-  base_amount_minor: number;
-  currency_code: string;
-  currency_minor_unit: number;
-  reference: string | null;
-  document_status: "draft" | "pending_approval" | "posted" | "void";
-  created_at: string;
-  customer_id: string;
-  customer_name: string;
-  bank_account_id: string;
-  bank_account_name: string;
-};
-
-/**
- * Paginated receipt list result. The rows slice contains just the rows for
- * the requested page; `total` is the filtered count across matching rows.
- */
-export type PaginatedReceipts = PaginatedSettlementList<ReceiptListRow>;
-
-/**
- * Paginated list of receipts for the list page with SQL search, status/date
- * filtering, sorting, and DB-wide totals across all matching rows.
- */
-export function listReceiptsPaginated(
-  businessId: string,
-  userId: string,
-  filters: ReceiptListFilters & { page?: number; pageSize?: number } = {},
-): PaginatedReceipts {
-  return listSettlementDocumentsPaginated<ReceiptListRow>(businessId, userId, receiptDocument, filters);
-}
-
-export function listReceipts(businessId: string, userId: string, filters?: ReceiptListFilters): ReceiptListRow[] {
-  return listSettlementDocuments<ReceiptListRow>(businessId, userId, receiptDocument, filters);
-}
-
 type ReceiptDetailRecord = {
   id: string;
   receipt_number: string;
@@ -195,6 +146,7 @@ type ReceiptDetailRecord = {
   posted_at: string | null;
   voided_at: string | null;
   total_allocated_minor: number;
+  refunded_amount_minor: number;
   unallocated_amount_minor: number;
 };
 
@@ -242,7 +194,7 @@ export function getReceipt(businessId: string, userId: string, receiptId: string
 
   const totalAllocatedMinor = allocations.reduce((sum, a) => sum + a.amount_minor, 0);
   const refunded = sqlite.prepare(`
-    SELECT COALESCE(SUM(amount_minor), 0) AS total FROM customer_refunds WHERE receipt_id = ? AND document_status = 'posted'
+    SELECT COALESCE(SUM(amount_minor), 0) AS total FROM ${REFUND_LINES.customer} WHERE receipt_id = ? AND document_status = 'posted'
   `).get(receiptId) as { total: number };
   const unallocatedAmountMinor = Math.max(0, Number(rawReceipt.amount_minor) - totalAllocatedMinor - refunded.total);
 
@@ -250,6 +202,7 @@ export function getReceipt(businessId: string, userId: string, receiptId: string
     ...rawReceipt,
     bank_account_code: rawReceipt.bank_account_code ?? null,
     total_allocated_minor: totalAllocatedMinor,
+    refunded_amount_minor: refunded.total,
     unallocated_amount_minor: unallocatedAmountMinor,
   };
 
@@ -285,7 +238,7 @@ export function getCustomerUnallocatedCredit(
         WHERE ra.receipt_id = r.id
       ), 0) + COALESCE((
         SELECT SUM(cr.amount_minor)
-        FROM customer_refunds cr
+        FROM ${REFUND_LINES.customer} cr
         WHERE cr.receipt_id = r.id AND cr.document_status = 'posted'
       ), 0) AS allocated_minor
     FROM receipts r

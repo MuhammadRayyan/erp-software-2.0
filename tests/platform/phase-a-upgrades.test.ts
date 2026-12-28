@@ -15,12 +15,10 @@ const { getSystemDb } = await import("../../src/core/db/system");
 const { users } = await import("../../src/core/db/system-schema");
 const { eq } = await import("drizzle-orm");
 const {
-  getBusinessQuickKpis,
   getPinnedBusinessIdsForUser,
   setBusinessPinned,
 } = await import("../../src/core/businesses/business-service");
 const {
-  getDashboardCounts,
   getMonthlyFinancialTrend,
   getReceivablesAgingSummary,
 } = await import("../../src/modules/reports/report-service");
@@ -32,17 +30,6 @@ const { moduleForBusinessPath } = await import("../../src/core/permissions/modul
 const seeded = await seedDemoData();
 const businessId = seeded.business.id;
 const adminId = seeded.admin.id;
-
-test("1. getBusinessQuickKpis computes liquid balances, receivables, and employee counts", () => {
-  const kpis = getBusinessQuickKpis(businessId, adminId);
-  assert.ok(typeof kpis.liquidBalanceMinor === "number", "liquidBalanceMinor should be a number");
-  assert.ok(typeof kpis.outstandingReceivablesMinor === "number", "outstandingReceivablesMinor should be a number");
-  assert.ok(typeof kpis.overdueCount === "number", "overdueCount should be a number");
-  assert.ok(typeof kpis.activeEmployeesCount === "number", "activeEmployeesCount should be a number");
-
-  // In demo seed, there are invoices and bank balance
-  assert.ok(kpis.outstandingReceivablesMinor >= 0, "receivables should be non-negative");
-});
 
 test("2. Favorite / Pin business capability saves, queries, and toggles status", () => {
   // Initially not pinned
@@ -112,39 +99,6 @@ test("4. Password change validation rejects invalid passwords", () => {
   // Valid password change inputs
   const res3 = validatePasswordChange("demo12345", "securepassword123");
   assert.strictEqual(res3.valid, true);
-});
-
-test("5. getDashboardCounts contains all core and newly added modules", () => {
-  const counts = getDashboardCounts(businessId, adminId);
-
-  // Core sales & purchases
-  assert.ok(typeof counts.customers === "number");
-  assert.ok(typeof counts.salesQuotes === "number");
-  assert.ok(typeof counts.salesOrders === "number");
-  assert.ok(typeof counts.salesInvoices === "number");
-  assert.ok(typeof counts.salesCreditNotes === "number");
-  assert.ok(typeof counts.deliveryNotes === "number");
-  assert.ok(typeof counts.suppliers === "number");
-  assert.ok(typeof counts.purchaseOrders === "number");
-  assert.ok(typeof counts.purchaseInvoices === "number");
-  assert.ok(typeof counts.supplierPayments === "number");
-  assert.ok(typeof counts.payments === "number", "backwards compatible alias");
-  assert.ok(typeof counts.debitNotes === "number");
-  assert.ok(typeof counts.goodsReceipts === "number");
-
-  // Core banking & accounting
-  assert.ok(typeof counts.bankAccounts === "number");
-  assert.ok(typeof counts.receipts === "number");
-  assert.ok(typeof counts.journals === "number");
-  assert.ok(typeof counts.chartOfAccounts === "number");
-
-  // Newly added modules
-  assert.ok(typeof counts.inventoryItems === "number");
-  assert.ok(typeof counts.employees === "number");
-  assert.ok(typeof counts.payslips === "number");
-  assert.ok(typeof counts.payslipItems === "number", "payslipItems should be tracked");
-  assert.ok(typeof counts.projects === "number");
-  assert.ok(typeof counts.vatPeriods === "number");
 });
 
 test("6. getMonthlyFinancialTrend returns 6 months with revenue, expenses, and net calculations", () => {

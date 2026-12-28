@@ -167,6 +167,15 @@ export const advanceRepaymentInputSchema = z.object({
 });
 export type AdvanceRepaymentInput = z.input<typeof advanceRepaymentInputSchema>;
 
+/** Money an employee hands back for one or more advances. */
+export const advanceRepaymentsInputSchema = z.object({
+  date: date(),
+  bankAccountId: z.string().min(1, "Choose an account"),
+  reference: optionalText(200),
+  lines: z.array(z.object({ advanceId: z.string().min(1), amountMinor: amount() })).min(1, "Enter what is paid back").max(100),
+});
+export type AdvanceRepaymentsInput = z.input<typeof advanceRepaymentsInputSchema>;
+
 export const salaryPaymentInputSchema = z.object({
   id: z.string().optional(),
   date: date(),

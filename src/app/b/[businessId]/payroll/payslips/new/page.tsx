@@ -29,7 +29,7 @@ export default async function NewPayslipPage({ params, searchParams }: {
       {correctInstead ? (
         <Callout tone="warning">
           <p>{correctInstead.number} already paid more for this month than is due up to {formatDate(query.date!)}. Edit it so that it pays only the days up to then.</p>
-          <Button asChild size="sm" className="mt-3"><Link href={`/b/${businessId}/payroll/payslips/${correctInstead.id}/edit`}>Edit {correctInstead.number}</Link></Button>
+          <Button permission={["edit", "post"]} asChild size="sm" className="mt-3"><Link href={`/b/${businessId}/payroll/payslips/${correctInstead.id}/edit`}>Edit {correctInstead.number}</Link></Button>
         </Callout>
       ) : <PayslipForm {...form} />}
     </div>

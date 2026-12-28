@@ -1,7 +1,7 @@
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "node:crypto";
 import { cache } from "react";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, inArray, or } from "drizzle-orm";
 import { getBusinessDb } from "@/core/db/business";
 import { accounts, taxCodes } from "@/core/db/business-schema";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
@@ -193,11 +193,12 @@ export function updateTaxCode(
 
 // Push the is_active filter to SQL instead of JS to avoid a full table scan.
 // Also cached so repeated calls within the same request are free.
-export const getActiveTaxCodes = cache((businessId: string, userId: string) => {
+// `usedIds`: the codes on the document that is opened, shown by name although inactive.
+export const getActiveTaxCodes = cache((businessId: string, userId: string, usedIds: readonly string[] = []) => {
   return getBusinessDb(businessId, userId).db
     .select()
     .from(taxCodes)
-    .where(eq(taxCodes.isActive, true))
+    .where(or(eq(taxCodes.isActive, true), inArray(taxCodes.id, [...usedIds])))
     .orderBy(asc(taxCodes.rateBasisPoints), asc(taxCodes.name))
     .all();
 });

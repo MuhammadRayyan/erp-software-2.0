@@ -37,7 +37,7 @@ const { getDocumentViewData } = await import("../../src/modules/document-templat
 const quotes = await import("../../src/modules/sales-quotes/quote-service");
 const orders = await import("../../src/modules/sales-orders/sales-order-service");
 const invoices = await import("../../src/modules/sales-invoices/invoice-service");
-const reissue = await import("../../src/modules/sales-invoices/reissue-service");
+const reissue = await import("../support/reissue");
 const { createCustomer } = await import("../../src/modules/customers/customer-service");
 const { getBusinessTodayIso } = await import("../../src/core/format");
 
@@ -232,7 +232,7 @@ test("changing the template keeps the overrides and their base", () => {
 test("permissions: view-only refused, sales editor without Settings allowed, read-only account refused, purchases need purchases", async () => {
   const quoteId = newQuote();
   assert.throws(() => templates.setDocumentFieldOverrides(businessId, viewer, "sales-quote", quoteId, { "party.trn": false }), /PERMISSION_DENIED/);
-  assert.match(String((await as(viewer, () => setDocumentFieldOverridesAction(businessId, "sales-quote", quoteId, { "party.trn": false }))).error), /not permitted/);
+  assert.match(String((await as(viewer, () => setDocumentFieldOverridesAction(businessId, "sales-quote", quoteId, { "party.trn": false }))).error), /don't have the right to edit in/);
   assert.equal(choice("sales-quote", quoteId)!.overrides_json, null);
 
   // Edit on Sales is enough: no Settings access needed.
@@ -242,7 +242,7 @@ test("permissions: view-only refused, sales editor without Settings allowed, rea
 
   // A purchase document needs the purchases module (and has no customer TRN to hide).
   const purchaseOrderId = (sqlite.prepare("SELECT id FROM purchase_orders LIMIT 1").get() as { id: string }).id;
-  assert.throws(() => templates.setDocumentFieldOverrides(businessId, salesEditor, "purchase-order", purchaseOrderId, { "party.address": false }), /PERMISSION_DENIED.*purchases/);
+  assert.throws(() => templates.setDocumentFieldOverrides(businessId, salesEditor, "purchase-order", purchaseOrderId, { "party.address": false }), /PERMISSION_DENIED.*Purchases/);
   templates.setDocumentFieldOverrides(businessId, adminId, "purchase-order", purchaseOrderId, { "party.address": false, "party.trn": false });
   assert.deepEqual(fieldsOf("purchase-order", purchaseOrderId), { "party.address": false });
 

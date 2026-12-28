@@ -410,6 +410,36 @@ test("Bank Rules Engine & Auto-Categorization", async (suite) => {
     deleteBankRule(businessId, adminId, feeRuleId);
   });
 
+  await suite.test("4b. A rule with no tax code uses the out-of-scope code both ways and leaves the VAT return alone", () => {
+    const income = sqlite.prepare("SELECT id FROM accounts WHERE type = 'income' ORDER BY name LIMIT 1").get() as { id: string };
+    const rule = (name: string, direction: "money_in" | "money_out", targetAccountId: string) => createBankRule(businessId, adminId, {
+      name, direction, matchField: "description", matchType: "contains", matchText: name, targetAccountId, targetTaxCodeId: null, isActive: true,
+    });
+    const rules = [rule("PROFIT SHARE", "money_in", income.id), rule("CARD FEE", "money_out", expenseAccount.id)];
+    const csv = (rows: string[]) => ["Date,Description,Reference,Amount,ID", ...rows].join("\n");
+    const mapping = { date: "Date", valueDate: "", description: "Description", reference: "Reference", amount: "Amount", debit: "", credit: "", externalId: "ID" };
+    importBankStatement(businessId, adminId, bank.id, "no-vat.csv", csv(["2026-08-15,PROFIT SHARE AUG,PS-1,12.34,STMT-NOVAT-IN", "2026-08-15,CARD FEE AUG,CF-1,-5.00,STMT-NOVAT-OUT"]), mapping);
+    const lineOf = (id: string) => listStatementLines(businessId, adminId, bank.id).find((line) => line.external_id === id)!;
+
+    for (const [index, external] of ["STMT-NOVAT-IN", "STMT-NOVAT-OUT"].entries()) {
+      const { transactionId } = applyBankRule(businessId, adminId, rules[index], lineOf(external).id);
+      const entries = sqlite.prepare("SELECT vat_category, vat_amount_minor FROM tax_entries WHERE source_type = 'bank_transaction' AND source_id = ?").all(transactionId);
+      assert.deepEqual(entries, [{ vat_category: "out_of_scope", vat_amount_minor: 0 }], external);
+    }
+
+    // Without an out-of-scope code the rule says so; it never falls back to exempt or zero-rated.
+    importBankStatement(businessId, adminId, bank.id, "no-vat-2.csv", csv(["2026-08-16,PROFIT SHARE SEP,PS-2,1.00,STMT-NOVAT-NONE"]), mapping);
+    const active = sqlite.prepare("SELECT id FROM tax_codes WHERE vat_category = 'out_of_scope' AND is_active = 1").all() as { id: string }[];
+    sqlite.prepare("UPDATE tax_codes SET is_active = 0 WHERE vat_category = 'out_of_scope'").run();
+    try {
+      assert.throws(() => applyBankRule(businessId, adminId, rules[0], lineOf("STMT-NOVAT-NONE").id), /Choose a tax code on the rule/);
+      assert.equal(lineOf("STMT-NOVAT-NONE").match_status, "unmatched");
+    } finally {
+      for (const code of active) sqlite.prepare("UPDATE tax_codes SET is_active = 1 WHERE id = ?").run(code.id);
+    }
+    for (const id of rules) deleteBankRule(businessId, adminId, id);
+  });
+
   await suite.test("5. Voiding an auto-categorized Bank Transaction reverses GL and resets statement line", () => {
     // Take line1 from previous batch test
     const line1 = listStatementLines(businessId, adminId, bank.id).find((l) => l.external_id === "STMT-BATCH-1");

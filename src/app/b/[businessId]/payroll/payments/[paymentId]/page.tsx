@@ -13,6 +13,8 @@ import { requireModule } from "@/core/permissions/require-module";
 import { DocumentJournalEntries } from "@/modules/accounting/components/document-journal-entries";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import { getSourceBankingStatus } from "@/modules/banking/banking-report-service";
+import { reachesApprovalLimit } from "@/modules/approvals/approval-constants";
+import { approvalLimit } from "@/modules/approvals/approval-policy";
 import { PayrollViewActions } from "@/modules/payroll/components/payroll-view-actions";
 import { WpsFileButton } from "@/modules/payroll/components/wps-file-button";
 import { PAY_METHOD_LABELS } from "@/modules/payroll/payroll-input";
@@ -50,11 +52,11 @@ export default async function SalaryPaymentPage({ params, searchParams }: { para
           </>
         }
       >
-        <PayrollViewActions businessId={businessId} kind="payment" id={paymentId} number={payment.paymentNumber} status={payment.status}>
+        <PayrollViewActions businessId={businessId} kind="payment" id={paymentId} number={payment.paymentNumber} status={payment.status} needsApproval={reachesApprovalLimit(approvalLimit(businessId, user.id, "supplier_payment"), payment.totalMinor)}>
           {payment.status !== "void" && lines.some((line) => line.payMethod === "wps") && <WpsFileButton businessId={businessId} paymentId={paymentId} />}
         </PayrollViewActions>
       </PageHeader>
-      <div className="grid items-start gap-5 lg:grid-cols-[1.8fr_1fr]">
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 lg:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)]">
         <div className="space-y-5">
           <section aria-label="Employees" className="rounded-lg border border-border bg-surface-raised p-5">
             <h2 className="text-base font-semibold">{countLabel(lines.length, "payslip")}</h2>

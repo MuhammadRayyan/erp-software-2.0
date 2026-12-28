@@ -57,7 +57,7 @@ export default async function JournalPage({
         <EmptyState
           icon={<BookOpen className="mx-auto mb-3 size-7 text-muted-foreground" />}
           title="No journal entries yet"
-          description="Entries appear here when you post invoices, bills, receipts or payments."
+          description="Entries appear here when you post invoices, receipts or payments."
         />
       )}
     </div>

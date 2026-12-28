@@ -74,8 +74,8 @@ export const MODULE_DEFINITIONS: Record<ModuleKey, ModuleDefinition> = {
   },
   purchases: {
     key: "purchases",
-    label: "Purchases & bills",
-    description: "Suppliers, purchase quotes, purchase orders, bills, and debit notes",
+    label: "Purchases",
+    description: "Suppliers, purchase quotes, purchase orders, purchase invoices, and debit notes",
     actions: ["view", "create", "edit", "delete", "post", "approve", "export"],
   },
   banking: {
@@ -166,22 +166,44 @@ export function getEmptyCapabilities(): ModuleCapabilities {
 /**
  * What a permission check can name: a module, or a document two modules share.
  * Delivery notes belong to Sales and goods receipts to Purchases; people with
- * only Inventory (storekeepers) work with them too. "documents" is any of
- * them: what every document can have, such as the pictures in its sections.
+ * only Inventory (storekeepers) work with them too. "payments" is money in and
+ * out as listed under Receipts and Payments: customers' (sales), suppliers'
+ * (purchases) and other money (banking), where each person sees and records
+ * what their own modules allow. "documents" is any document: what every one
+ * can have, such as the pictures in its sections.
  */
-export type PermissionScope = ModuleKey | "delivery-notes" | "goods-receipts" | "documents";
+export type PermissionScope = ModuleKey | "delivery-notes" | "goods-receipts" | "payments" | "documents";
 const SHARED_SCOPES: Record<string, readonly ModuleKey[]> = {
   "delivery-notes": ["sales", "inventory"],
   "goods-receipts": ["purchases", "inventory"],
+  payments: ["sales", "purchases", "banking"],
   documents: ["sales", "purchases", "inventory"],
 };
 /** The modules of a scope; a right in any one of them is enough. */
 export const scopeModules = (scope: PermissionScope): readonly ModuleKey[] => SHARED_SCOPES[scope] ?? [scope as ModuleKey];
 
+/**
+ * Why something is refused, in the words people see in Users: "You don't have
+ * the right to post in Sales & invoicing. Ask an administrator." `scope` may
+ * be several modules, joined by commas as in the address of the refusal page.
+ */
+export function permissionRefusal(scope: string | undefined, action: ActionKey = "view"): string {
+  const modules = (scope ?? "").split(",").filter(Boolean).flatMap((entry) => scopeModules(entry as PermissionScope));
+  const names = [...new Set(modules.map((entry) => getModuleDefinition(entry)?.label ?? entry))];
+  const where = names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}` : names[0] ?? "this page";
+  // Approve and Post are one right, called Post in Users.
+  const right = getActionDefinition(action === "approve" ? "post" : action).label.toLowerCase();
+  return `You don't have the right to ${right === "view" ? "view" : `${right} in`} ${where}. Ask an administrator.`;
+}
+
 export function moduleForBusinessPath(pathname: string): { businessId: string; module: PermissionScope } | null {
-  const [, root, businessId, section, subsection] = pathname.split("/");
+  const [, root, businessId, section, subsection, page] = pathname.split("/");
   if (root !== "b" || !businessId) return null;
 
+  // The two money lists and their "new" page hold what three modules share; a receipt's or payment's own page is its module's.
+  if ((!page || page === "new") && (section === "sales" ? subsection === "receipts" : section === "purchases" && subsection === "payments")) {
+    return { businessId, module: "payments" };
+  }
   if (section === "customers") return { businessId, module: "sales" };
   if (section === "sales") {
     return { businessId, module: subsection === "delivery-notes" ? "delivery-notes" : "sales" };

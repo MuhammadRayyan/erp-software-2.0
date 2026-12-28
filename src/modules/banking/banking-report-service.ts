@@ -19,26 +19,11 @@ export function getBankTransactionHistory(
   // GL (base-currency) movement, which differs for a foreign-currency account.
   if (!bank) throw new Error("Bank account not found.");
   const conditions = ["je.status = 'posted'", "jl.account_id = ?", CURRENT_ENTRIES_SQL];
-  const values: (string | number)[] = [bank.ledger_account_id];
+  const values: string[] = [bank.ledger_account_id];
   const dateFrom = validIsoDate(filters.dateFrom);
   const dateTo = validIsoDate(filters.dateTo);
   if (dateFrom) { conditions.push("je.date >= ?"); values.push(dateFrom); }
   if (dateTo) { conditions.push("je.date <= ?"); values.push(dateTo); }
-  if (filters.sourceType) { conditions.push("je.source_type = ?"); values.push(filters.sourceType); }
-  if (filters.reconciled === "yes") conditions.push(`EXISTS (
-    SELECT 1 FROM bank_reconciliation_items bri INNER JOIN bank_reconciliations br
-      ON br.id = bri.reconciliation_id AND br.status = 'completed'
-    INNER JOIN bank_statement_lines reconciled_line ON reconciled_line.id = bri.statement_line_id
-    WHERE bri.journal_entry_id = je.id AND reconciled_line.bank_account_id = ?
-  )`);
-  if (filters.reconciled === "yes") values.push(bankAccountId);
-  if (filters.reconciled === "no") conditions.push(`NOT EXISTS (
-    SELECT 1 FROM bank_reconciliation_items bri INNER JOIN bank_reconciliations br
-      ON br.id = bri.reconciliation_id AND br.status = 'completed'
-    INNER JOIN bank_statement_lines reconciled_line ON reconciled_line.id = bri.statement_line_id
-    WHERE bri.journal_entry_id = je.id AND reconciled_line.bank_account_id = ?
-  )`);
-  if (filters.reconciled === "no") values.push(bankAccountId);
   const opening = dateFrom ? (sqlite.prepare(`
     SELECT COALESCE(SUM(${BANK_AMOUNT_SQL}), 0) AS balance_minor
     FROM journal_lines jl INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
@@ -52,6 +37,8 @@ export function getBankTransactionHistory(
         CASE je.source_type
           WHEN 'receipt' THEN (SELECT NULLIF(TRIM(r.description), '') FROM receipts r WHERE r.id = je.source_id)
           WHEN 'supplier_payment' THEN (SELECT NULLIF(TRIM(sp.description), '') FROM supplier_payments sp WHERE sp.id = je.source_id)
+          WHEN 'customer_refund' THEN (SELECT NULLIF(TRIM(cr.description), '') FROM customer_refunds cr WHERE cr.id = je.source_id)
+          WHEN 'supplier_refund' THEN (SELECT NULLIF(TRIM(sr.description), '') FROM supplier_refunds sr WHERE sr.id = je.source_id)
         END,
         je.description
       ) AS description,
@@ -73,10 +60,11 @@ export function getBankTransactionHistory(
     money_in_minor: number; money_out_minor: number; base_amount_minor: number; reconciled: number;
   }[];
   let running = opening;
+  // A filter leaves out rows, not their amounts: each row keeps the balance the account had after it.
   return rows.map((row) => {
     running += row.money_in_minor - row.money_out_minor;
     return { ...row, opening_balance_minor: opening, balance_minor: running };
-  });
+  }).filter((row) => (!filters.sourceType || row.source_type === filters.sourceType) && (!filters.reconciled || Boolean(row.reconciled) === (filters.reconciled === "yes")));
 }
 
 export function getAllBankTransactionsReport(
@@ -125,12 +113,13 @@ export function getReconciliationSummary(businessId: string, userId: string) {
 export function getSourceBankingStatus(
   businessId: string,
   userId: string,
-  sourceType: "receipt" | "supplier_payment" | "salary_payment" | "employee_advance",
+  sourceType: "receipt" | "supplier_payment" | "customer_refund" | "supplier_refund" | "salary_payment" | "employee_advance",
   sourceId: string,
 ) {
   const { sqlite } = getBusinessDb(businessId, userId);
-  // Receipts and payments keep the ledger account, payroll the bank account itself.
-  const [sourceTable, bankColumn] = ({ receipt: ["receipts", "ledger_account_id"], supplier_payment: ["supplier_payments", "ledger_account_id"], salary_payment: ["salary_payments", "id"], employee_advance: ["employee_advances", "id"] } as const)[sourceType];
+  const sourceTable = `${sourceType}s`;
+  // Receipts, payments and refunds keep the ledger account, payroll the bank account itself.
+  const bankColumn = sourceType === "salary_payment" || sourceType === "employee_advance" ? "id" : "ledger_account_id";
   return sqlite.prepare(`
     SELECT ba.id AS bank_account_id, ba.name AS bank_account_name,
       bsl.id AS statement_line_id, bsl.transaction_date AS statement_date,

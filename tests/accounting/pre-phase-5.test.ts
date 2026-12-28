@@ -22,6 +22,7 @@ const { resolveBetterAuthSecret } = await import("../../src/core/auth/auth-confi
 const { getDocumentPdfAccess } = await import(
   "../../src/core/permissions/document-pdf-access"
 );
+const { listDocuments } = await import("../../src/modules/documents/lists/document-list-sources");
 const { createInvoice, getInvoice, updateInvoice } = await import(
   "../../src/modules/sales-invoices/invoice-service"
 );
@@ -31,7 +32,6 @@ const { saveCreditNote } = await import(
 const {
   createReceipt,
   getReceipt,
-  listReceipts,
   voidReceipt,
 } = await import("../../src/modules/receipts/receipt-service");
 const { savePurchaseInvoice, getPurchaseInvoice } = await import(
@@ -40,7 +40,6 @@ const { savePurchaseInvoice, getPurchaseInvoice } = await import(
 const {
   createSupplierPayment,
   getSupplierPayment,
-  listAllSupplierPayments,
   voidSupplierPayment,
 } = await import("../../src/modules/supplier-payments/supplier-payment-service");
 const {
@@ -178,7 +177,7 @@ test("pre-Phase-5 service invariants", async (suite) => {
       reference: "REG-RECEIPT",
       description: "Lifecycle regression",
     });
-    assert.ok(listReceipts(businessId, adminId).some((entry) => entry.id === created.id));
+    assert.ok(listDocuments("receipts", businessId, adminId).rows.some((entry) => entry.id === created.id));
     assert.equal(getReceipt(businessId, adminId, created.id)?.journals.length, 1);
     assert.equal(getInvoice(businessId, adminId, invoiceId)?.balanceMinor, before! - 500);
     voidReceipt(businessId, adminId, created.id);
@@ -237,7 +236,7 @@ test("pre-Phase-5 service invariants", async (suite) => {
       reference: "REG-PAYMENT",
       description: "Lifecycle regression",
     });
-    assert.ok(listAllSupplierPayments(businessId, adminId).some((entry) => entry.id === payment.id));
+    assert.ok(listDocuments("payments", businessId, adminId).rows.some((entry) => entry.id === payment.id));
     assert.equal(getSupplierPayment(businessId, adminId, payment.id)?.journals.length, 1);
     assert.equal(
       getPurchaseInvoice(businessId, adminId, purchaseInvoiceId)?.balanceMinor,

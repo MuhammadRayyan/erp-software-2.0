@@ -9,7 +9,11 @@ import { login } from "./helpers/session";
 // `closingGuard` of src/components/ui/dialog.tsx).
 
 // The specs of a run share the demo business, and some count what is in it: these records go in a business of their own.
-let own: { businessId: string; databasePath: string; customerId: string; supplierId: string; bankAccountId: string; taxCodeId: string };
+let own: { businessId: string; databasePath: string; customerId: string; supplierId: string; bankAccountId: string; taxCodeId: string; employeeId: string; employeeName: string };
+
+// Named, because payroll refuses entries on the accounts it keeps, and one of those can come first in a list.
+const OPERATING_EXPENSES = "acct-operating-expenses-6000";
+const GENERAL_PURCHASES = "acct-purchases-6100";
 
 test.beforeAll(async () => {
   const { createBusiness } = await import("../../src/core/businesses/business-service");
@@ -19,19 +23,35 @@ test.beforeAll(async () => {
   const { saveBankAccount } = await import("../../src/modules/banking/bank-account-service");
   const { createCustomer } = await import("../../src/modules/customers/customer-service");
   const { createSupplier } = await import("../../src/modules/suppliers/supplier-service");
+  const { createSupplierPayment } = await import("../../src/modules/supplier-payments/supplier-payment-service");
+  const { saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
+  const { savePayslip } = await import("../../src/modules/payroll/services/payslip-service");
+  const { saveAdvance } = await import("../../src/modules/payroll/services/advance-service");
   const admin = (getSystemSqlite().prepare("SELECT id FROM user WHERE email = ?").get("admin@demo.local") as { id: string }).id;
   const { id: businessId } = createBusiness({ name: `Double click ${Date.now()}`, country: "United Arab Emirates", currency: "AED", financialYearStartMonth: 1 }, admin);
   // A transfer needs two accounts; a new business has none.
   saveBankAccount(businessId, admin, { name: "Current account", currencyCode: "AED" } as never);
   saveBankAccount(businessId, admin, { name: "Petty cash", currencyCode: "AED", isCashAccount: true } as never);
+  const { sqlite, paths } = getBusinessDb(businessId, admin);
+  const today = new Date().toISOString().slice(0, 10);
+  const BASIC = "item-basic-salary";
+  const employeeName = "Double click employee";
+  const savedEmployee = saveEmployee(businessId, admin, { name: employeeName, joiningDate: "2024-01-01", payItems: [{ itemId: BASIC, amountMinor: 900_000 }] } as never) as unknown;
+  const employeeId = typeof savedEmployee === "string" ? savedEmployee : (savedEmployee as { id: string }).id;
   own = {
+    employeeId,
+    employeeName,
     businessId,
-    databasePath: getBusinessDb(businessId, admin).paths.database,
+    databasePath: paths.database,
     customerId: createCustomer(businessId, admin, { name: "Double click customer", isActive: true }),
     supplierId: createSupplier(businessId, admin, { name: "Double click supplier", isActive: true }),
     bankAccountId: getBankAccountOptions(businessId, admin)[0].id,
     taxCodeId: "tax-out-of-scope",
   };
+  // Money to pay back, a payslip to pay and an advance to hand back, each enough for a second time.
+  createSupplierPayment(businessId, admin, { supplierId: own.supplierId, date: today, bankAccountId: own.bankAccountId, amount: "9000.00", allocations: [] } as never);
+  savePayslip(businessId, admin, { employeeId, period: today.slice(0, 7), date: today, autoPost: true, lines: [{ itemId: BASIC, type: "earnings", description: "Basic salary", accountId: sqlite.prepare("SELECT account_id FROM payslip_items WHERE id = ?").pluck().get(BASIC), amountMinor: 900_000 }] } as never);
+  saveAdvance(businessId, admin, { employeeId, date: today, amountMinor: 100_000, bankAccountId: sqlite.prepare("SELECT id FROM bank_accounts ORDER BY is_cash_account LIMIT 1").pluck().get(), deductFrom: "2035-01" } as never, "post");
 });
 
 function count(sql: string, mark: string) {
@@ -160,12 +180,46 @@ const OTHERS: Form[] = [
     fill: async (page, mark) => {
       await page.locator("#description").fill(mark);
       await selectComboboxByIndex(page, page.locator("#bankAccountId"), 1);
-      await selectComboboxByIndex(page, page.getByLabel("Line 1 account", { exact: true }), 1);
+      await selectComboboxOption(page, page.getByLabel("Line 1 account", { exact: true }), OPERATING_EXPENSES);
       await page.locator('[name="lines.0.description"]').fill(mark);
       await page.locator('[name="lines.0.amount"]').fill("10");
     },
-    button: "Post transaction",
+    button: "Post payment",
     saved: "SELECT count(*) AS n FROM bank_transactions WHERE description = ?",
+  },
+  {
+    name: "refund from a supplier",
+    path: "/sales/receipts/new?from=supplier",
+    fill: async (page, mark) => {
+      await selectComboboxOption(page, page.locator("#supplierId"), own.supplierId);
+      await selectComboboxOption(page, page.locator("#bankAccountId"), own.bankAccountId);
+      await page.locator("#amount").fill("5");
+      await page.locator("#reference").fill(mark);
+    },
+    button: "Post refund",
+    saved: "SELECT count(*) AS n FROM supplier_refunds WHERE reference = ?",
+  },
+  {
+    name: "payment to an employee",
+    path: "/purchases/payments/new?to=employee",
+    fill: async (page, mark) => {
+      await selectComboboxByIndex(page, page.locator("#bankAccountId"), 0);
+      await page.getByLabel(`Amount for ${own.employeeName}`).fill("5");
+      await showAndFill(page, "Reference", mark);
+    },
+    button: "Post payment",
+    saved: "SELECT count(*) AS n FROM salary_payments WHERE reference = ?",
+  },
+  {
+    name: "advance paid back by an employee",
+    path: "/sales/receipts/new?from=employee",
+    fill: async (page, mark) => {
+      await selectComboboxOption(page, page.locator("#employeeId"), own.employeeId);
+      await page.locator("#amount").fill("5");
+      await page.locator("#reference").fill(mark);
+    },
+    button: "Post receipt",
+    saved: "SELECT count(*) AS n FROM employee_advance_repayments WHERE reference = ?",
   },
   {
     name: "stock location",
@@ -189,9 +243,9 @@ const OTHERS: Form[] = [
     path: "/accounting/journal/new",
     fill: async (page, mark) => {
       await page.getByLabel("Narration").fill(mark);
-      await selectComboboxByIndex(page, page.getByLabel("Line 1 account"), 1);
+      await selectComboboxOption(page, page.getByLabel("Line 1 account"), OPERATING_EXPENSES);
       await page.getByLabel("Line 1 debit").fill("10");
-      await selectComboboxByIndex(page, page.getByLabel("Line 2 account"), 2);
+      await selectComboboxOption(page, page.getByLabel("Line 2 account"), GENERAL_PURCHASES);
       await page.getByLabel("Line 2 credit").fill("10");
     },
     button: "Post",
@@ -265,7 +319,7 @@ test("record receipt on an invoice: clicking until the panel is gone records one
   // Part of the balance, so a second receipt would not be refused for its amount.
   await panel.locator("#record-payment-amount").fill("10");
   await panel.locator("#record-payment-reference").fill(mark);
-  await keepClicking(panel.getByRole("button", { name: "Record receipt", exact: true }));
+  await keepClicking(panel.getByRole("button", { name: "Post receipt", exact: true }));
   await expect(panel).toBeHidden();
   await page.waitForTimeout(SECOND_SAVE_MS);
   expect(count(RECEIPT.saved, mark)).toBe(1);

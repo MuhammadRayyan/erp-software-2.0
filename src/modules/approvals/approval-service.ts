@@ -8,6 +8,8 @@ import {
   getApprovalRuleRow,
   type ApprovalEntityType,
 } from "./approval-policy";
+import { approvalRuleTypeOf } from "./approval-constants";
+import { approvalsEnabled } from "./approvals-switch";
 import {
   postPendingSalesInvoice,
   revertSalesInvoiceToDraft,
@@ -28,6 +30,27 @@ import {
   postPendingSupplierPayment,
   revertSupplierPaymentToDraft,
 } from "@/modules/supplier-payments/supplier-payment-service";
+
+import { postPendingRefund, revertRefundToDraft } from "@/modules/settlement/refund-service";
+
+type Decide = (businessId: string, userId: string, entityId: string) => unknown;
+
+/** What approving and rejecting do to each kind of document. */
+const DOCUMENTS: Record<ApprovalEntityType, { post: Decide; toDraft: Decide }> = {
+  sales_invoice: { post: postPendingSalesInvoice, toDraft: revertSalesInvoiceToDraft },
+  purchase_invoice: { post: postPendingPurchaseInvoice, toDraft: revertPurchaseInvoiceToDraft },
+  purchase_order: { post: issuePendingPurchaseOrder, toDraft: revertPurchaseOrderToDraft },
+  receipt: { post: postPendingReceipt, toDraft: revertReceiptToDraft },
+  supplier_payment: { post: postPendingSupplierPayment, toDraft: revertSupplierPaymentToDraft },
+  customer_refund: {
+    post: (businessId, userId, id) => postPendingRefund(businessId, userId, "customer", id),
+    toDraft: (businessId, userId, id) => revertRefundToDraft(businessId, userId, "customer", id),
+  },
+  supplier_refund: {
+    post: (businessId, userId, id) => postPendingRefund(businessId, userId, "supplier", id),
+    toDraft: (businessId, userId, id) => revertRefundToDraft(businessId, userId, "supplier", id),
+  },
+};
 
 export type ApprovalRequestStatus = "pending" | "approved" | "rejected" | "withdrawn";
 
@@ -105,7 +128,7 @@ function mapApprovalRow(
   const entityType = String(row.entity_type) as ApprovalEntityType;
   const cfg = APPROVAL_ENTITY_CONFIG[entityType];
   const requestedBy = String(row.requested_by);
-  const sep = separationByType.get(entityType) ?? true;
+  const sep = separationByType.get(approvalRuleTypeOf(entityType)) ?? true;
   const eligibility =
     String(row.status) === "pending"
       ? canUserApproveRequest(businessId, userId, entityType, requestedBy, sep)
@@ -143,6 +166,7 @@ export function listApprovalRequests(
 ): ApprovalRequestRecord[] {
   const access = getBusinessAccess(businessId, userId);
   if (!access) throw new Error("BUSINESS_ACCESS_DENIED");
+  if (!approvalsEnabled()) return [];
   const { sqlite } = getBusinessDb(businessId, userId);
 
   const ruleRows = sqlite
@@ -201,7 +225,7 @@ export function getLatestApprovalForEntity(
   entityId: string,
 ): ApprovalRequestRecord | null {
   const access = getBusinessAccess(businessId, userId);
-  if (!access) return null;
+  if (!access || !approvalsEnabled()) return null;
   const { sqlite } = getBusinessDb(businessId, userId);
   const row = sqlite
     .prepare(`
@@ -213,7 +237,7 @@ export function getLatestApprovalForEntity(
     .get(entityType, entityId) as Record<string, unknown> | undefined;
   if (!row) return null;
   const rule = getApprovalRuleRow(sqlite, entityType);
-  const separationByType = new Map([[entityType, rule ? rule.requireCheckerSeparation : true]]);
+  const separationByType = new Map([[approvalRuleTypeOf(entityType), rule ? rule.requireCheckerSeparation : true]]);
   return mapApprovalRow(businessId, userId, row, separationByType);
 }
 
@@ -275,22 +299,14 @@ export function approveDocumentRequest(
     }
 
     // Finalize the underlying document atomically (posts GL / VAT / inventory or issues operational doc)
-    if (entityType === "sales_invoice") {
-      postPendingSalesInvoice(businessId, userId, entityId);
-    } else if (entityType === "purchase_invoice") {
-      postPendingPurchaseInvoice(businessId, userId, entityId);
-    } else if (entityType === "purchase_order") {
-      issuePendingPurchaseOrder(businessId, userId, entityId);
+    DOCUMENTS[entityType].post(businessId, userId, entityId);
+    if (entityType === "purchase_order") {
       // Approval gave it its number in place of the draft reference.
       const issued = sqlite.prepare("SELECT order_number FROM purchase_orders WHERE id = ?").get(entityId) as { order_number: string } | undefined;
       if (issued && issued.order_number !== entityNumber) {
         entityNumber = issued.order_number;
         sqlite.prepare("UPDATE approval_requests SET entity_number = ? WHERE id = ?").run(entityNumber, requestId);
       }
-    } else if (entityType === "receipt") {
-      postPendingReceipt(businessId, userId, entityId);
-    } else if (entityType === "supplier_payment") {
-      postPendingSupplierPayment(businessId, userId, entityId);
     }
 
     notifyMakerDecisionInTransaction(sqlite, {
@@ -326,7 +342,7 @@ export function approveDocumentRequest(
     businessId,
     userId,
     updated,
-    new Map([[entityType, requireSeparation]]),
+    new Map([[approvalRuleTypeOf(entityType), requireSeparation]]),
   );
 }
 
@@ -388,17 +404,7 @@ export function rejectDocumentRequest(
       throw new Error("Approval request is no longer pending.");
     }
 
-    if (entityType === "sales_invoice") {
-      revertSalesInvoiceToDraft(businessId, userId, entityId);
-    } else if (entityType === "purchase_invoice") {
-      revertPurchaseInvoiceToDraft(businessId, userId, entityId);
-    } else if (entityType === "purchase_order") {
-      revertPurchaseOrderToDraft(businessId, userId, entityId);
-    } else if (entityType === "receipt") {
-      revertReceiptToDraft(businessId, userId, entityId);
-    } else if (entityType === "supplier_payment") {
-      revertSupplierPaymentToDraft(businessId, userId, entityId);
-    }
+    DOCUMENTS[entityType].toDraft(businessId, userId, entityId);
 
     notifyMakerDecisionInTransaction(sqlite, {
       businessId,
@@ -433,7 +439,7 @@ export function rejectDocumentRequest(
     businessId,
     userId,
     updated,
-    new Map([[entityType, requireSeparation]]),
+    new Map([[approvalRuleTypeOf(entityType), requireSeparation]]),
   );
 }
 
@@ -480,16 +486,8 @@ export function withdrawApprovalRequest(
       throw new Error("Only pending approval requests can be withdrawn.");
     }
 
-    const tableMap: Record<ApprovalEntityType, { table: string; statusCol: string }> = {
-      sales_invoice: { table: "sales_invoices", statusCol: "document_status" },
-      purchase_invoice: { table: "purchase_invoices", statusCol: "document_status" },
-      purchase_order: { table: "purchase_orders", statusCol: "status" },
-      receipt: { table: "receipts", statusCol: "document_status" },
-      supplier_payment: { table: "supplier_payments", statusCol: "document_status" },
-    };
-    const info = tableMap[entityType];
     sqlite
-      .prepare(`UPDATE ${info.table} SET ${info.statusCol} = 'draft' WHERE id = ? AND ${info.statusCol} = 'pending_approval'`)
+      .prepare(`UPDATE ${cfg.table} SET ${cfg.statusColumn} = 'draft' WHERE id = ? AND ${cfg.statusColumn} = 'pending_approval'`)
       .run(entityId);
   });
 }

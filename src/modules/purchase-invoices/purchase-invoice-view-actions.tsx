@@ -1,46 +1,55 @@
 "use client";
 
-import { StockDocumentMenuItem } from "@/modules/inventory/stock-document-menu-item";
+import { AddDeliveriesDialog } from "@/modules/inventory/delivery-links-ui";
+import { AddDeliveriesMenuItem, StockDocumentMenuItem } from "@/modules/inventory/stock-document-menu-item";
 import { useState } from "react";
 import Link from "@/components/ui/link";
-import { BookOpenText, CheckCircle2, CircleDollarSign } from "lucide-react";
+import { Ban, BookOpenText, CheckCircle2, CircleDollarSign } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
-import { deletePurchaseInvoiceAction, duplicatePurchaseInvoiceAction, postPurchaseInvoiceAction, voidPurchaseInvoiceAction } from "./actions";
+import { deletePurchaseInvoiceAction, duplicatePurchaseInvoiceAction, postPurchaseInvoiceAction } from "./actions";
 import type { PurchaseInvoiceStatus } from "./purchase-invoice-service";
 import { DocumentViewActions } from "@/components/document-view-actions";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
-import { useActionPermission, useApprovalPolicy } from "@/components/permissions-provider";
+import { useActionPermission, useCanRecordPayment, useMayEditDocument, useSubmitsForApproval } from "@/components/permissions-provider";
+import { CancelOrCorrectDialog } from "@/components/documents/cancel-or-correct-dialog";
 import { RecordPaymentSheet } from "@/components/documents/record-payment-sheet";
 import { actionErrorMessage } from "@/lib/action-result";
 
 export function PurchaseInvoiceViewActions({
-  businessId, invoiceId, internalNumber, documentStatus, balanceMinor, totalMinor, journalEntryId, reversalJournalEntryId, deliveryLocked = false, goodsToReceive
+  businessId, invoiceId, internalNumber, documentStatus, balanceMinor, journalEntryId, reversalJournalEntryId, cancelledState, canAddDeliveries, goodsToReceive
 }: {
-  businessId: string; invoiceId: string; internalNumber: string; documentStatus: PurchaseInvoiceStatus; balanceMinor: number; totalMinor?: number; journalEntryId: string | null; reversalJournalEntryId?: string | null; deliveryLocked?: boolean;
+  businessId: string; invoiceId: string; internalNumber: string; documentStatus: PurchaseInvoiceStatus; balanceMinor: number; journalEntryId: string | null; reversalJournalEntryId?: string | null;
+  /** Whether debit notes cancel it in full already, and whether it has its corrected copy. */
+  cancelledState: "live" | "cancelled" | "corrected";
+  /** Goods receipts can be put on it. */
+  canAddDeliveries: boolean;
   /** Something on the bill has not been received yet. */
   goodsToReceive: boolean;
 }) {
   const router = useRouter();
-  const { requiresApproval } = useApprovalPolicy();
   const canPost = useActionPermission("post");
   const canCreate = useActionPermission("create");
   const canEditPerm = useActionPermission("edit");
+  const canDelete = useActionPermission("delete");
   const canViewAccounting = useActionPermission("view", "accounting");
-  const mustSubmitForApproval = requiresApproval || !canPost;
+  const mustSubmitForApproval = useSubmitsForApproval(canPost);
   const [posting, setPosting] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
+  const [addDeliveriesOpen, setAddDeliveriesOpen] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
 
   // A paid bill can still be corrected (as a sales invoice can); the service refuses lowering it below what was paid.
-  const canEdit = documentStatus !== "void" && documentStatus !== "pending_approval" && !deliveryLocked;
-  const canVoid = documentStatus === "posted" && (totalMinor === undefined || balanceMinor === totalMinor);
-  const showDebitNote = documentStatus === "posted" && canCreate;
+  const canEdit = useMayEditDocument()(documentStatus) && cancelledState === "live" && documentStatus !== "void" && documentStatus !== "pending_approval";
+  // Cancelled in full, all that is left to make is its corrected copy; the dialog says what this person may do.
+  const showCancel = documentStatus === "posted" && (cancelledState === "live" ? canDelete || canPost : cancelledState === "cancelled" && canCreate);
+  const showDebitNote = documentStatus === "posted" && canCreate && cancelledState === "live";
   const showPost = documentStatus === "draft" && (mustSubmitForApproval ? canEditPerm : canPost);
-  const showRecordPayment = documentStatus === "posted" && balanceMinor > 0 && canCreate;
+  const showRecordPayment = useCanRecordPayment() && documentStatus === "posted" && balanceMinor > 0;
   const hasExtraPrimary = showPost || showRecordPayment;
-  const hasExtraActions = Boolean(goodsToReceive || showDebitNote || (canViewAccounting && (journalEntryId || reversalJournalEntryId)));
+  const hasExtraActions = Boolean(goodsToReceive || canAddDeliveries || showDebitNote || showCancel || (canViewAccounting && (journalEntryId || reversalJournalEntryId)));
 
   const handlePost = async () => {
     setPosting(true);
@@ -59,7 +68,7 @@ export function PurchaseInvoiceViewActions({
       );
       router.refresh();
     } catch (err) {
-      toast.error(actionErrorMessage(err, "Could not post the purchase bill. Try again."));
+      toast.error(actionErrorMessage(err, "Could not post the purchase invoice. Try again."));
     } finally {
       setPosting(false);
     }
@@ -69,23 +78,13 @@ export function PurchaseInvoiceViewActions({
     <>
     <DocumentViewActions
       documentNumber={internalNumber}
-      documentType="Bill"
+      documentType="Purchase invoice"
       editHref={canEdit ? `/b/${businessId}/purchases/invoices/${invoiceId}/edit` : undefined}
       pdfHref={`/api/businesses/${businessId}/documents/purchase-invoice/${invoiceId}/pdf`}
       onDuplicate={async () => {
         const result = await duplicatePurchaseInvoiceAction(businessId, invoiceId);
         if (result?.error) throw new Error(result.error);
       }}
-      onVoid={canVoid ? {
-        label: "Void",
-        description: "The purchase invoice is kept and its amounts are reversed. A purchase invoice with payments against it cannot be voided.",
-        action: async () => {
-          const result = await voidPurchaseInvoiceAction(businessId, invoiceId);
-          if (result.error) throw new Error(result.error);
-          toast.success("Purchase invoice voided");
-          router.refresh();
-        }
-      } : undefined}
       onDelete={documentStatus === "draft" ? {
         label: "Delete draft",
         description: "This permanently removes the draft.",
@@ -99,13 +98,13 @@ export function PurchaseInvoiceViewActions({
       extraPrimaryActions={
         hasExtraPrimary ? (
           <>
-            {documentStatus === "draft" && (
+            {showPost && (
               <Button permission={mustSubmitForApproval ? "edit" : "post"} onClick={handlePost} loading={posting} className="gap-1.5">
                 <CheckCircle2 className="size-4" />
-                {mustSubmitForApproval ? "Submit for approval" : "Post bill"}
+                {mustSubmitForApproval ? "Submit for approval" : "Post purchase invoice"}
               </Button>
             )}
-            {documentStatus === "posted" && balanceMinor > 0 && (
+            {showRecordPayment && (
               <Button press permission="create" variant="secondary" onClick={() => setPaymentOpen(true)}>
                 <CircleDollarSign className="size-4" /> Record payment
               </Button>
@@ -117,6 +116,7 @@ export function PurchaseInvoiceViewActions({
         hasExtraActions ? (
           <>
             {goodsToReceive && <StockDocumentMenuItem kind="goods-receipt" businessId={businessId} source={{ invoiceId }} />}
+            {canAddDeliveries && <AddDeliveriesMenuItem kind="goods-receipt" onSelect={() => setAddDeliveriesOpen(true)} />}
             {showDebitNote && (
               <DropdownMenuItem permission="create" asChild>
                 <Link href={`/b/${businessId}/purchases/debit-notes/new?invoiceId=${invoiceId}`}>
@@ -134,11 +134,14 @@ export function PurchaseInvoiceViewActions({
                 <Link href={`/b/${businessId}/accounting/journal/${reversalJournalEntryId}`}><BookOpenText className="size-4 text-danger" /> View reversal journal</Link>
               </DropdownMenuItem>
             )}
+            {showCancel && <DropdownMenuItem onSelect={() => setCancelOpen(true)}><Ban className="size-4" /> Cancel or correct</DropdownMenuItem>}
           </>
         ) : undefined
       }
     />
-    {documentStatus === "posted" && balanceMinor > 0 ? (
+    {cancelOpen && <CancelOrCorrectDialog businessId={businessId} side="purchases" invoiceId={invoiceId} invoiceNumber={internalNumber} onClose={() => setCancelOpen(false)} />}
+    {addDeliveriesOpen && <AddDeliveriesDialog businessId={businessId} kind="goods-receipt" invoiceId={invoiceId} onClose={() => setAddDeliveriesOpen(false)} />}
+    {showRecordPayment ? (
       <RecordPaymentSheet businessId={businessId} kind="payment" documentId={invoiceId} open={paymentOpen} onOpenChange={setPaymentOpen} />
     ) : null}
     </>

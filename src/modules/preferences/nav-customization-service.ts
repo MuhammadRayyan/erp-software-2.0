@@ -4,7 +4,9 @@ import { getBusinessDb } from "@/core/db/business";
 import { formDefaults } from "@/core/db/business-schema";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { approvalsEnabled } from "@/modules/approvals/approvals-switch";
 import {
+  APPROVAL_QUEUE_PATH,
   NAV_CUSTOMIZATION_FORM_TYPE,
   normalizeHiddenNavPaths,
   normalizeNavGroups,
@@ -30,9 +32,12 @@ export function getNavCustomization(businessId: string, userId: string): NavCust
   }
 }
 
+/** What the sidebar leaves out: what the business hid, and the approval queue while approvals are off. */
+export const hiddenNavPathsOf = ({ hiddenPaths }: NavCustomization): string[] => (approvalsEnabled() ? hiddenPaths : [...hiddenPaths, APPROVAL_QUEUE_PATH]);
+
 /** The hidden sidebar module/sub-module paths of a business. */
 export function getHiddenNavPaths(businessId: string, userId: string): string[] {
-  return getNavCustomization(businessId, userId).hiddenPaths;
+  return hiddenNavPathsOf(getNavCustomization(businessId, userId));
 }
 
 /** Save the sidebar setup of a business in `form_defaults` without modifying user `FORM_TYPES`. */

@@ -12,7 +12,9 @@ import { taxCodeUsableFor } from "@/modules/tax/uae-vat-config";
 import { listCustomers } from "@/modules/customers/customer-service";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
+import { newRateInput } from "@/modules/documents/engine/document-input-helpers";
 import { invoiceLinesFromOrder } from "@/modules/documents/engine/document-prefill";
+import { liveOrderOfQuote, SALES_ORDER_SIDE } from "@/modules/documents/engine/order-invoicing";
 import { getSalesQuote, listSalesQuotes } from "@/modules/sales-quotes/quote-service";
 import { getSalesOrder, listSalesOrders } from "@/modules/sales-orders/sales-order-service";
 import { deliveryNoteInvoiceInput } from "@/modules/sales-invoices/invoice-from-delivery-note";
@@ -48,7 +50,10 @@ export default async function NewInvoicePage({
   const termsOptions = getTermsSectionOptions(businessId, user.id);
 
   const sourceQuote = query.quoteId ? getSalesQuote(businessId, user.id, query.quoteId) : null;
-  const sourceOrder = query.orderId ? getSalesOrder(businessId, user.id, query.orderId) : null;
+  // A quote that is ordered is invoiced through its order.
+  const ofQuote = sourceQuote && !query.orderId ? liveOrderOfQuote(getBusinessDb(businessId, user.id).sqlite, SALES_ORDER_SIDE, sourceQuote.quote.id, sourceQuote.quote.customerId) : null;
+  const sourceOrderId = query.orderId || ofQuote?.orderId;
+  const sourceOrder = sourceOrderId ? getSalesOrder(businessId, user.id, sourceOrderId) : null;
   const quotes = listSalesQuotes(businessId, user.id, { onlyLatest: true });
   const orders = listSalesOrders(businessId, user.id, { onlyLatest: true, withInvoicing: false });
 
@@ -170,6 +175,7 @@ export default async function NewInvoicePage({
       <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
       <PageHeader title="New sales invoice" />
       {orderInvoiceable && !orderPart && <p className="mb-4 text-sm text-warning">{sourceOrder.order.orderNumber}: fully invoiced, so this invoice is above the order.</p>}
+      {ofQuote?.notice && <p className="mb-4 text-sm text-warning">{ofQuote.notice}</p>}
       {(deliveryError || fromDelivery?.notice) && <p className="mb-4 text-sm text-warning">{deliveryError || fromDelivery?.notice}</p>}
       {ready ? (
         <InvoiceForm termsOptions={termsOptions}
@@ -214,18 +220,8 @@ export default async function NewInvoicePage({
             sourceReference: entry.source_reference,
           }))}
           initial={{
-            currencyCode: documentCurrency,
-            exchangeRateToBase:
-              sourceOrder?.order.exchangeRateToBase ??
-              sourceQuote?.quote.exchangeRateToBase ??
-              (documentCurrency === access.business.currency ? "1" : ""),
-            exchangeRateDate:
-              sourceOrder?.order.exchangeRateDate ??
-              sourceQuote?.quote.exchangeRateDate ??
-              (documentCurrency === access.business.currency ? today : ""),
-            exchangeRateSource:
-              ((sourceOrder?.order.exchangeRateSource ?? sourceQuote?.quote.exchangeRateSource) as any) ??
-              (documentCurrency === access.business.currency ? "Base" : ""),
+            // Never the order's or quote's rate: a VAT invoice needs the rate of its own date.
+            ...newRateInput(documentCurrency, access.business.currency),
             salesOrderId: sourceOrder?.order.id ?? "",
             quoteId: sourceOrder?.order.salesQuoteId ?? sourceQuote?.quote.id ?? "",
             customerId: selectedCustomerId,

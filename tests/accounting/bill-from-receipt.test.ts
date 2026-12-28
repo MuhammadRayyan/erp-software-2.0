@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { afterEach } from "node:test";
+import { approvalTest } from "../support/approvals";
 
 // A purchase invoice made from a goods receipt: received quantities at the
 // order's prices, one receipt on one bill, and stock that takes the bill's
@@ -388,7 +389,7 @@ test("without an order: the receipt's cost, else the item's purchase price; pric
   assert.deepEqual([stockValue(item), gap()], [2_925, start + 2_200]);
 });
 
-test("foreign currency: the order's prices and rate, the quote's, or 0.00 to fill in", () => {
+test("foreign currency: the order's prices, the quote's, or 0.00 to fill in; the rate is that of the bill's day", () => {
   const usdSupplier = newSupplier("Dollar Supplier Inc", "USD");
   const item = newItem("Import");
   const start = gap();
@@ -396,7 +397,7 @@ test("foreign currency: the order's prices and rate, the quote's, or 0.00 to fil
   const orderId = newOrder([line], { supplierId: usdSupplier, ...USD });
   const receiptId = receive({ orderId }, ["2"]);
   const prefill = goodsReceiptBillInput(businessId, userId, receiptId);
-  assert.deepEqual([prefill.lines[0].unitPrice, prefill.initial.currencyCode, Number(prefill.initial.exchangeRateToBase)], ["10.00", "USD", 3.6725]);
+  assert.deepEqual([prefill.lines[0].unitPrice, prefill.initial.currencyCode, prefill.initial.exchangeRateToBase], ["10.00", "USD", ""]);
   // 2 x 10 less 10% = 18.00 USD at another rate than the order's: stock takes the bill's 66.60.
   billReceipt(receiptId, "post", { exchangeRateToBase: "3.700000", exchangeRateDate: yesterday, invoiceDate: yesterday });
   assert.deepEqual([stockValue(item), gap()], [6_660, start]);
@@ -428,7 +429,7 @@ test("free text and 'Update stock' off: links only, no lock and nothing revalued
   const receiptId = receive({ orderId }, ["1", "2"], { updatesStock: false });
   assert.deepEqual(linesOf(receiptId), [["1", "50.00"], ["2", "10.00"]]);
   const billId = billReceipt(receiptId);
-  assert.deepEqual([linkedLines(receiptId), stockValue(item), bills.getPurchaseInvoice(businessId, userId, billId)!.deliveryLock], [[0, 1], 0, null]);
+  assert.deepEqual([linkedLines(receiptId), stockValue(item), bills.getPurchaseInvoice(businessId, userId, billId)!.editLock], [[0, 1], 0, null]);
   // It can still be edited, and voiding it leaves the receipt.
   bills.savePurchaseInvoice(businessId, userId, billInput(billId, { reference: "Again" }), "post", billId);
   assert.deepEqual(linkedLines(receiptId), [0, 1]);
@@ -458,9 +459,9 @@ test("a draft bill can be edited, posted and deleted; posted it is locked, and v
   assert.equal(bills.postPurchaseInvoiceDoc(businessId, userId, billId), "posted");
   assert.deepEqual([stockValue(item), gap()], [2_400, start]);
   assert.equal(pluck("SELECT unit_cost_minor FROM goods_receipt_lines WHERE goods_receipt_id = ?", receiptId), 1_200);
-  const lock = `This purchase invoice can't be edited: goods receipt ${numberOf(receiptId)} moved its stock. Void this purchase invoice and make it again.`;
-  assert.equal(bills.getPurchaseInvoice(businessId, userId, billId)!.deliveryLock, lock);
-  assert.throws(() => bills.savePurchaseInvoice(businessId, userId, billInput(billId), "post", billId), { message: lock });
+  const lock = `Goods receipt ${numberOf(receiptId)} moved stock for this purchase invoice. Only the due date, reference and wording can be changed. For the rest, make a corrected copy with Cancel or correct.`;
+  assert.equal(bills.getPurchaseInvoice(businessId, userId, billId)!.editLock, lock);
+  assert.throws(() => bills.savePurchaseInvoice(businessId, userId, billInput(billId, { lines: formOfLines("13") }), "post", billId), { message: lock });
 
   bills.voidPurchaseInvoice(businessId, userId, billId);
   assert.deepEqual([billOf(receiptId), stockQuantity(item), status(orderId)[0]], [null, 20_000, "issued"]);
@@ -475,8 +476,8 @@ test("a receipt made from its bill still keeps the bill from being voided; a voi
   back("purchase_invoices", billId);
   const input = formData.newGoodsReceiptInput(businessId, userId, { invoiceId: billId });
   const receiptId = receipts.saveGoodsReceipt(businessId, userId, { ...input, locationId: location }, "post");
-  assert.throws(() => bills.voidPurchaseInvoice(businessId, userId, billId), /active goods receipts/);
-  assert.match(bills.getPurchaseInvoice(businessId, userId, billId)!.deliveryLock!, /Void the goods receipt first/);
+  assert.throws(() => bills.voidPurchaseInvoice(businessId, userId, billId), { message: `Goods receipt ${numberOf(receiptId)} moved stock for this purchase invoice. Void the goods receipt first.` });
+  assert.match(bills.getPurchaseInvoice(businessId, userId, billId)!.editLock!, /void the goods receipt first/);
   receipts.voidGoodsReceipt(businessId, userId, receiptId);
   bills.voidPurchaseInvoice(businessId, userId, billId);
 
@@ -487,7 +488,7 @@ test("a receipt made from its bill still keeps the bill from being voided; a voi
   assert.equal(billOf(voided), null);
 });
 
-test("approval: the link waits with the bill; approved it posts, returned to draft and deleted it frees the receipt", () => {
+approvalTest("approval: the link waits with the bill; approved it posts, returned to draft and deleted it frees the receipt", () => {
   const start = gap();
   const item = newItem("Approved");
   const submit = () => {
@@ -516,7 +517,7 @@ test("goods used before the bill, or received in a closed period, keep their cos
   const billId = billReceipt(receiptId, "post", dearer);
   // The item nobody used takes the bill's cost; the other one's 4.00 stays on the inventory account.
   assert.deepEqual([stockValue(used), stockValue(kept), gap() - start], [1_000, 2_400, 400]);
-  assert.match(lastActivity(billId), new RegExp(`stock value of goods receipt ${numberOf(receiptId)} not changed \\(difference AED 4\\.00\\): its goods were used before the bill$`));
+  assert.match(lastActivity(billId), new RegExp(`stock value of goods receipt ${numberOf(receiptId)} not changed \\(difference AED 4\\.00\\): its goods were used before the purchase invoice$`));
 
   // Another receipt of the item afterwards doesn't use it.
   const twice = newItem("Twice");
@@ -553,7 +554,7 @@ test("a bill with fewer goods than were received, or counted in another unit, do
   const part = receiveFree([{ itemId: item, description: "Boxed", quantity: "10" }]);
   const partBill = billReceipt(part, "post", { lines: formOf(part).lines.map((line) => ({ ...line, quantity: "6", unitPrice: "12" })) });
   assert.equal(stockValue(item), 20_000);
-  assert.match(lastActivity(partBill), /not changed \(difference AED -28\.00\): the bill has fewer goods than were received$/);
+  assert.match(lastActivity(partBill), /not changed \(difference AED -28\.00\): the purchase invoice has fewer goods than were received$/);
 });
 
 test("refusals: draft, void, already billed, other supplier, other order, inactive supplier", () => {
@@ -576,7 +577,7 @@ test("refusals: draft, void, already billed, other supplier, other order, inacti
   assert.throws(() => billReceipt(receiptId, "draft", { purchaseOrderId: newOrder([{ itemId: item, description: "Refused", quantity: "1" }]) }), { message: elsewhere });
   assert.equal(count(), before, "nothing was saved");
   const billId = billReceipt(receiptId, "draft");
-  const taken = `Goods receipt ${numberOf(receiptId)} is already on purchase invoice ${billNumber(billId)}. Delete that draft to bill it again.`;
+  const taken = `Goods receipt ${numberOf(receiptId)} is already on purchase invoice ${billNumber(billId)}. Delete that draft to invoice it again.`;
   assert.throws(open(receiptId), { message: taken });
   assert.throws(() => bills.savePurchaseInvoice(businessId, userId, { ...inTwoTabs, supplierInvoiceNumber: "TAB-2" } as never, "post"), { message: taken });
 
@@ -605,7 +606,7 @@ test("a bill debited in full still holds the receipt until it is void; the list 
   // A debit note takes nothing off the inventory account: a second bill would count the goods twice.
   const note = debit("100");
   assert.deepEqual(offered(), [false, false]);
-  assert.throws(() => goodsReceiptBillInput(businessId, userId, receiptId), { message: `Goods receipt ${numberOf(receiptId)} is already on purchase invoice ${billNumber(billId)}. Void that invoice to bill it again.` });
+  assert.throws(() => goodsReceiptBillInput(businessId, userId, receiptId), { message: `Goods receipt ${numberOf(receiptId)} is already on purchase invoice ${billNumber(billId)}. Use Cancel or correct on that invoice first.` });
   debitNotes.voidDebitNote(businessId, userId, note);
   bills.voidPurchaseInvoice(businessId, userId, billId);
   assert.deepEqual(offered(), [true, true]);

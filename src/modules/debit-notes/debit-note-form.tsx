@@ -40,16 +40,16 @@ const CONFIG: NoteDocumentFormConfig = {
   },
   invoice: {
     field: "purchaseInvoiceId",
-    label: "Apply to purchase bill",
+    label: "Apply to purchase invoice",
     required: false,
-    clearLabel: "Standalone (no bill)",
-    placeholder: "Choose a posted bill…",
-    searchPlaceholder: "Search purchase bill…",
-    emptyText: "No posted open bills for supplier.",
+    clearLabel: "Standalone (no invoice)",
+    placeholder: "Choose a posted invoice…",
+    searchPlaceholder: "Search purchase invoice…",
+    emptyText: "No posted open purchase invoices for supplier.",
     noPartyText: "Select a supplier first.",
     balanceWord: "debitable",
     maximumLabel: "Maximum debit",
-    maximumInfo: "Any part the bill no longer owes (for example, already paid) becomes supplier credit you can apply or have refunded.",
+    maximumInfo: "Any part the purchase invoice no longer owes (for example, already paid) becomes supplier credit you can apply or have refunded.",
   },
   dateLabel: "Debit note date",
   showTaxDate: true,
@@ -70,6 +70,7 @@ export function DebitNoteForm({
   taxCodes,
   projects,
   currency,
+  approvalLimit,
   initial,
   termsOptions = [],
   formExtras,
@@ -88,6 +89,7 @@ export function DebitNoteForm({
   taxCodes: TaxOption[];
   projects: ProjectOption[];
   currency: string;
+  approvalLimit: number | null;
   initial: DebitNoteInput;
 }) {
   return (
@@ -103,6 +105,7 @@ export function DebitNoteForm({
       taxCodes={taxCodes}
       projects={projects}
       currency={currency}
+      approvalLimit={approvalLimit}
       initial={initial}
       termsOptions={termsOptions}
       formExtras={formExtras}

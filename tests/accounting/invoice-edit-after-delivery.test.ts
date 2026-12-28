@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 
-// An invoice (bill) is locked by a delivery note (goods receipt) only while
-// that note is not void and moved stock. Editing it otherwise keeps the notes'
+// The amounts and goods of an invoice (bill) are locked by a delivery note
+// (goods receipt) only while that note is not void and moved stock. Editing it otherwise keeps the notes'
 // links to its lines, and what is left to deliver, right.
 
 const { seedDemoData } = await import("../../src/core/db/seed");
@@ -56,7 +56,7 @@ const deliver = (invoiceId: string, quantity: string, options: { stock?: boolean
 const links = (deliveryId: string) => sqlite.prepare(`SELECT dl.description AS note, il.description AS invoice, il.invoice_id AS invoiceId
   FROM delivery_note_lines dl LEFT JOIN sales_invoice_lines il ON il.id = dl.sales_invoice_line_id WHERE dl.delivery_note_id = ? ORDER BY dl.position`).all(deliveryId) as { note: string; invoice: string | null; invoiceId: string | null }[];
 const toDeliver = (itemId: string) => getInventoryItem(businessId, userId, itemId)!.toDeliverMicros;
-const lockOf = (invoiceId: string) => invoices.getInvoice(businessId, userId, invoiceId)!.deliveryLock;
+const lockOf = (invoiceId: string) => invoices.getInvoice(businessId, userId, invoiceId)!.editLock;
 
 // Stock to deliver from.
 receipts.saveGoodsReceipt(businessId, userId, { supplierId, date: today, locationId: location, lines: [valve, pump].map((itemId) => ({ itemId, description: "Opening", quantity: "100", unitCost: "10" })) } as never, "post");
@@ -65,7 +65,7 @@ test("a note that moved stock locks the invoice until it is void; then the edit 
   const invoiceId = invoice([{ itemId: valve, description: "Valve", quantity: "5" }]);
   const deliveryId = deliver(invoiceId, "2", { stock: true });
   const number = pluck<string>("SELECT delivery_number FROM delivery_notes WHERE id = ?", deliveryId);
-  const expected = `This sales invoice can't be edited: delivery note ${number} moved its stock. Void the delivery note first.`;
+  const expected = `Delivery note ${number} moved stock for this sales invoice. Only the due date, reference and wording can be changed. For the rest, void the delivery note first.`;
   assert.equal(lockOf(invoiceId), expected);
   assert.throws(() => edit(invoiceId, [{ itemId: valve, description: "Valve", quantity: "6" }]), { message: expected });
 
@@ -98,7 +98,7 @@ test("free text, stock not updated and drafts don't lock, and their links follow
   // The draft can still be posted; from then on the invoice is locked.
   const input = deliveries.deliveryNoteToInput(deliveries.getDeliveryNote(businessId, userId, draft)!);
   deliveries.saveDeliveryNote(businessId, userId, input, "post", draft);
-  assert.match(lockOf(invoiceId)!, /moved its stock/);
+  assert.match(lockOf(invoiceId)!, /moved stock for this sales invoice/);
 });
 
 test("two notes: one void, one that moved stock still locks", () => {
@@ -164,7 +164,7 @@ test("bills and goods receipts follow the same rule", () => {
 
   const locked = bill(lines);
   const moved = receive(locked, true);
-  assert.throws(() => editBill(locked, more), /This purchase invoice can't be edited: goods receipt .+ moved its stock\. Void the goods receipt first\./);
+  assert.throws(() => editBill(locked, more), /Goods receipt .+ moved stock for this purchase invoice\. .+ void the goods receipt first\./);
   receipts.voidGoodsReceipt(businessId, userId, moved);
   editBill(locked, more);
 

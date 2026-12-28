@@ -12,6 +12,8 @@ import { formatDate, formatMoney, getBusinessTodayIso, getBusinessDateIso } from
 import { requireModule } from "@/core/permissions/require-module";
 import { getPartyCreditOverview } from "@/modules/settlement/party-credit-service";
 import { PartyCreditOverview } from "@/modules/settlement/party-credit-overview";
+import { PartyRefunds } from "@/modules/settlement/party-refunds";
+import { listRefundsForParty } from "@/modules/settlement/refund-service";
 import { formatCustomFieldValue } from "@/modules/custom-fields/custom-field-display";
 import { getCustomFieldValuesForEntities, listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
 import { getCustomer } from "@/modules/customers/customer-service";
@@ -34,7 +36,7 @@ const TABS = ["overview", "transactions", "statement", "credit", "projects"] as 
 type Tab = (typeof TABS)[number];
 const TAB_LABELS: Record<Tab, string> = { overview: "Overview", transactions: "Transactions", statement: "Statement", credit: "Credit", projects: "Projects" };
 
-const DOCUMENT_VIEWS = ["invoices", "receipts", "credit-notes", "orders", "quotes"] as const;
+const DOCUMENT_VIEWS = ["invoices", "receipts", "credit-notes", "refunds", "orders", "quotes"] as const;
 type DocumentView = (typeof DOCUMENT_VIEWS)[number];
 
 export default async function CustomerPage({ params, searchParams }: {
@@ -71,7 +73,8 @@ export default async function CustomerPage({ params, searchParams }: {
       figures={[
         { label: "Outstanding", value: formatMoney(summary.outstandingMinor, currency), href: summary.outstandingMinor ? tabHref("statement") : undefined },
         { label: "Total invoiced", value: formatMoney(summary.totalInvoicedMinor, currency), href: tabHref("transactions") },
-        { label: "Total received", value: formatMoney(summary.totalReceivedMinor, currency), href: `${pageHref}?tab=transactions&view=receipts` },
+        { label: "Total received", value: formatMoney(summary.totalReceivedMinor - summary.totalRefundedMinor, currency), href: `${pageHref}?tab=transactions&view=receipts` },
+        { label: "Credit notes", value: formatMoney(summary.totalCreditedMinor, currency), href: `${pageHref}?tab=transactions&view=credit-notes` },
         { label: "Unused credit", value: formatMoney(credit.totalBaseMinor, currency), href: credit.sources.length ? tabHref("credit") : undefined },
       ]}
     />
@@ -83,7 +86,7 @@ export default async function CustomerPage({ params, searchParams }: {
       <PartyStatementPanel business={access.business} userId={user.id} side="customer" partyId={customerId} filters={query} />
     )}
     {tab === "credit" && (
-      <PartyCreditOverview businessId={businessId} side="customer" baseCurrencyCode={currency} today={getBusinessTodayIso()} totalBaseMinor={credit.totalBaseMinor} sources={credit.sources.map((source) => ({ kind: source.kind, sourceId: source.sourceId, number: source.number, date: source.date, currencyCode: source.currencyCode, minorUnit: source.minorUnit, totalMinor: source.totalMinor, allocatedMinor: source.allocatedMinor, refundedMinor: source.refundedMinor, unallocatedMinor: source.unallocatedMinor, openDocuments: source.openDocuments, bankAccounts: source.bankAccounts }))} />
+      <PartyCreditOverview businessId={businessId} side="customer" baseCurrencyCode={currency} today={getBusinessTodayIso()} totalBaseMinor={credit.totalBaseMinor} sources={credit.sources.map((source) => ({ kind: source.kind, sourceId: source.sourceId, number: source.number, date: source.date, currencyCode: source.currencyCode, minorUnit: source.minorUnit, totalMinor: source.totalMinor, allocatedMinor: source.allocatedMinor, refundedMinor: source.refundedMinor, refunds: source.refunds, unallocatedMinor: source.unallocatedMinor, openDocuments: source.openDocuments, bankAccounts: source.bankAccounts }))} />
     )}
     {tab === "projects" && <CustomerProjects businessId={businessId} userId={user.id} customerId={customerId} currency={currency} />}
   </div>;
@@ -128,16 +131,17 @@ function CustomerTransactions({ businessId, userId, customerId, customerName, pa
   const invoices = listInvoicesForCustomer(businessId, userId, customerId);
   const receipts = listReceiptsForCustomer(businessId, userId, customerId);
   const creditNotes = listCreditNotes(businessId, userId, { customerId });
+  const refunds = listRefundsForParty(businessId, userId, "customer", customerId);
   const orders = listSalesOrders(businessId, userId, { customerId, onlyLatest: true, withInvoicing: false });
   const quotes = listSalesQuotes(businessId, userId, { customerId, onlyLatest: true });
   const href = (key: DocumentView) => `${pageHref}?tab=transactions&view=${key}`;
   const base = `/b/${businessId}/sales`;
-  const counts: Record<DocumentView, number> = { invoices: invoices.length, receipts: receipts.length, "credit-notes": creditNotes.length, orders: orders.length, quotes: quotes.length };
+  const counts: Record<DocumentView, number> = { invoices: invoices.length, receipts: receipts.length, "credit-notes": creditNotes.length, refunds: refunds.length, orders: orders.length, quotes: quotes.length };
   // With no choice made, open the first kind of document this party has.
   const view: DocumentView = (DOCUMENT_VIEWS as readonly string[]).includes(requestedView ?? "")
     ? (requestedView as DocumentView)
     : DOCUMENT_VIEWS.find((key) => counts[key] > 0) ?? "invoices";
-  const labels: Record<DocumentView, string> = { invoices: "Invoices", receipts: "Receipts", "credit-notes": "Credit notes", orders: "Orders", quotes: "Quotes" };
+  const labels: Record<DocumentView, string> = { invoices: "Invoices", receipts: "Receipts", "credit-notes": "Credit notes", refunds: "Refunds", orders: "Orders", quotes: "Quotes" };
 
   return <>
     <PartySubNav ariaLabel="Transaction types" active={view} items={DOCUMENT_VIEWS.map((key) => ({ key, label: labels[key], count: counts[key], href: href(key) }))} />
@@ -175,6 +179,7 @@ function CustomerTransactions({ businessId, userId, customerId, customerName, pa
         { header: "Status", cell: (row) => <StatusBadge status={row.document_status} /> },
       ]}
     />}
+    {view === "refunds" && <PartyRefunds businessId={businessId} side="customer" partyName={customerName} rows={refunds} />}
     {view === "orders" && <PartyDocumentList
       label="Orders" rows={orders} emptyText="No sales orders"
       viewAllHref={`${base}/orders?customerId=${customerId}`}

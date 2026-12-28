@@ -4,7 +4,7 @@ import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { NoticeToast } from "@/components/notice-toast";
 import { requireModule } from "@/core/permissions/require-module";
-import { hasActionPermission } from "@/core/permissions/permissions";
+import { draftNoteNeedsApprover, PURCHASE_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { formatDate, formatMoney, getCurrencyMinorUnit } from "@/core/format";
 import { getDebitNote } from "@/modules/debit-notes/debit-note-service";
 import { StatusBadge } from "@/components/status-badge";
@@ -32,11 +32,10 @@ export default async function DebitNoteViewPage({
   const { user, access } = await requireModule(businessId, "purchases");
   const record = getDebitNote(businessId, user.id, debitNoteId);
   if (!record) notFound();
-  const { note, journal } = record;
+  const { note } = record;
   const currency = note.currencyCode;
   const currencyMinorUnit = getCurrencyMinorUnit(currency);
   const creditPanel = getNoteCreditPanelData(businessId, user.id, "supplier", debitNoteId);
-  const canViewAccounting = hasActionPermission(businessId, user.id, "accounting", "view");
 
   const flowSteps: FlowStep[] = [
     ...(note.purchaseInvoiceId
@@ -55,17 +54,6 @@ export default async function DebitNoteViewPage({
       statusLabel: note.documentStatus,
       state: "current" as const,
     },
-    ...(journal
-      ? [{
-          key: "journal",
-          label: "Journal",
-          documentNumber: journal.entryNumber,
-          href: canViewAccounting ? `/b/${businessId}/accounting/journal/${journal.id}` : undefined,
-          state: "completed" as const,
-        }]
-      : note.documentStatus !== "void"
-        ? [{ key: "journal", label: "Journal", state: "pending" as const }]
-        : []),
   ];
 
   const viewBundle = getDocumentViewData(
@@ -130,11 +118,12 @@ export default async function DebitNoteViewPage({
           documentStatus={note.documentStatus}
           journalEntryId={note.journalEntryId ?? null}
           emailDefaults={emailDefaults}
+          needsApproval={draftNoteNeedsApprover(businessId, user.id, PURCHASE_NOTES, note, record.lines)}
         />
       </PageHeader>
       {creditPanel && (
         <div className="no-print">
-          <PartyCreditPanel businessId={businessId} side="supplier" baseCurrencyCode={access.business.currency} today={getBusinessTodayIso()} {...creditPanel} />
+          <PartyCreditPanel businessId={businessId} side="supplier" today={getBusinessTodayIso()} {...creditPanel} />
         </div>
       )}
 

@@ -222,7 +222,7 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
     test.setTimeout(90000);
 
     // 1. Customer Receipts
-    await page.goto(`/b/${businessId}/sales/receipts`);
+    await page.goto(`/b/${businessId}/sales/receipts?type=customer`);
     const receiptLink = page.locator('table tbody tr a').first();
     if (await receiptLink.isVisible()) {
       await receiptLink.click();
@@ -279,7 +279,7 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
     }
 
     // 5. Supplier Payments
-    await page.goto(`/b/${businessId}/purchases/payments`);
+    await page.goto(`/b/${businessId}/purchases/payments?type=supplier`);
     const payLink = page.locator('table tbody tr a').first();
     if (await payLink.isVisible()) {
       await payLink.click();

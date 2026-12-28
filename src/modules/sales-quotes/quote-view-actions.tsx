@@ -46,6 +46,7 @@ export function SalesQuoteViewActions({
       kind="sales-quote"
       documentType="Sales quote"
       basePath="/sales/quotes"
+      status={status}
       editable={status === "draft" || status === "sent"}
       emailDefaults={emailDefaults}
       autoOpenEmail={autoOpenEmail}

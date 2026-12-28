@@ -1,4 +1,6 @@
 import type Database from "better-sqlite3";
+import { assertNotAfterVoidedRefund } from "./credit-sources";
+import { REFUND_LINES } from "./refund-sql";
 import { recordDocumentTemplateInTransaction } from "@/modules/document-templates/template-service";
 import { createHash, randomUUID } from "node:crypto";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
@@ -361,6 +363,36 @@ function postDeferredAllocationFx(
   }
 }
 
+/**
+ * What a waiting receipt or payment was recorded for may have changed since:
+ * each document must still be posted, belong to the same party and be open for
+ * its share. Returns the shares with what is open now.
+ */
+function checkPlannedAllocations(sqlite: any, config: SettlementConfig, payment: { id: string; party_id: string; document_status: string }) {
+  const planned = sqlite.prepare(`
+    SELECT a.id, a.${config.documentIdColumn} AS document_id, a.foreign_amount_allocated,
+      d.invoice_date AS document_date, d.${config.documentNumberColumn} AS document_number, d.document_status, d.${config.partyIdColumn} AS party_id
+    FROM ${config.allocationTable} a
+    INNER JOIN ${config.documentTable} d ON d.id = a.${config.documentIdColumn}
+    WHERE a.${config.allocationPaymentIdColumn} = ?
+  `).all(payment.id) as {
+    id: string; document_id: string; foreign_amount_allocated: number; document_date: string; document_number: string; document_status: string; party_id: string;
+  }[];
+  const noun = nounOf(config);
+  // Only a draft can be edited; one that waits for approval becomes a draft when it is rejected.
+  const edit = (then: string) => (payment.document_status === "draft" ? `Edit this ${noun}${then || " first"}.` : `Reject this ${noun}, then edit it${then}.`);
+  return planned.map((share) => {
+    const changed = share.document_status !== "posted" ? `is ${share.document_status === "void" ? "void" : "not posted"} now`
+      : share.party_id !== payment.party_id ? `belongs to another ${config.partyType} now` : null;
+    if (changed) throw new Error(`${share.document_number} ${changed}. ${edit(" and take the invoice off")}`);
+    const open = getOpenState(sqlite, config, share.document_id);
+    if (!open || share.foreign_amount_allocated > open.foreign_open_minor) {
+      throw new Error(`${share.document_number} no longer has enough open balance for this ${noun}. ${edit("")}`);
+    }
+    return { ...share, open };
+  });
+}
+
 export function postPendingSettlement(
   sqlite: any,
   config: SettlementConfig,
@@ -387,22 +419,7 @@ export function postPendingSettlement(
     // Re-verify planned allocations against current open balances and
     // recompute the carrying release: other settlements may have posted since
     // this one was created, which changes each document's carrying amount.
-    const plannedAllocations = sqlite.prepare(`
-      SELECT a.id, a.${config.documentIdColumn} AS document_id, a.foreign_amount_allocated,
-        a.base_carrying_amount_released, a.settlement_base_amount,
-        d.invoice_date AS document_date, d.${config.documentNumberColumn} AS document_number
-      FROM ${config.allocationTable} a
-      INNER JOIN ${config.documentTable} d ON d.id = a.${config.documentIdColumn}
-      WHERE a.${config.allocationPaymentIdColumn} = ?
-    `).all(paymentId) as {
-      id: string;
-      document_id: string;
-      foreign_amount_allocated: number;
-      base_carrying_amount_released: number;
-      settlement_base_amount: number;
-      document_date: string;
-      document_number: string;
-    }[];
+    const plannedAllocations = checkPlannedAllocations(sqlite, config, payment);
 
     const rate = resolveRateSnapshot(sqlite, {
       currencyCode: payment.currency_code,
@@ -425,10 +442,7 @@ export function postPendingSettlement(
     let fxNow = 0;
     const deferredAllocations: Array<{ id: string; deferredTo: string | null; documentNumber: string; realizedFxAmount: number }> = [];
     for (const alloc of plannedAllocations) {
-      const open = getOpenState(sqlite, config, alloc.document_id);
-      if (!open || alloc.foreign_amount_allocated > open.foreign_open_minor) {
-        throw new Error("A linked invoice no longer has enough open balance for this allocation.");
-      }
+      const { open } = alloc;
       const recalculated = calculateSettlementAllocation({
         foreignAmountAllocated: alloc.foreign_amount_allocated,
         foreignOpenBefore: open.foreign_open_minor,
@@ -536,17 +550,7 @@ export function submitOrPostDraftSettlement(
       payment.payment_number = (sqlite.prepare(`SELECT ${config.paymentNumberColumn} AS n FROM ${config.paymentTable} WHERE id = ?`).get(paymentId) as { n: string }).n;
     } else {
       assertDateNotLocked(sqlite, payment.date, config.partyType === "customer" ? "Receipt" : "Payment");
-      const plannedAllocations = sqlite.prepare(`
-        SELECT ${config.documentIdColumn} AS document_id, foreign_amount_allocated
-        FROM ${config.allocationTable}
-        WHERE ${config.allocationPaymentIdColumn} = ?
-      `).all(paymentId) as { document_id: string; foreign_amount_allocated: number }[];
-      for (const alloc of plannedAllocations) {
-        const open = getOpenState(sqlite, config, alloc.document_id);
-        if (!open || alloc.foreign_amount_allocated > open.foreign_open_minor) {
-          throw new Error("A linked invoice no longer has enough open balance for this allocation.");
-        }
-      }
+      checkPlannedAllocations(sqlite, config, payment);
       sqlite.prepare(`UPDATE ${config.paymentTable} SET document_status = 'pending_approval' WHERE id = ?`).run(paymentId);
     }
 
@@ -664,6 +668,7 @@ export function updateSettlement(
   if (posted && sqlite.prepare(`SELECT 1 FROM ${refunds.table} WHERE ${refunds.paymentColumn} = ? AND document_status = 'posted' LIMIT 1`).get(paymentId)) {
     throw new Error(`Part of this ${noun} was refunded. Void the refund first.`);
   }
+  if (posted) assertNotAfterVoidedRefund(sqlite, config.partyType, "payment", paymentId, data.date);
   if (moneyChanged) {
     const chequeColumn = config.partyType === "customer" ? "receipt_id" : "supplier_payment_id";
     const cheque = sqlite.prepare(`SELECT pdc_number AS number FROM post_dated_cheques WHERE ${chequeColumn} = ? AND status = 'cleared'`).get(paymentId) as { number: string } | undefined;
@@ -783,8 +788,8 @@ function creditAllocationSourceType(config: Pick<SettlementConfig, "partyType">)
 /** Where a party's refunds of payment credit are kept. */
 function refundSql(config: Pick<SettlementConfig, "partyType">) {
   return config.partyType === "customer"
-    ? { table: "customer_refunds", paymentColumn: "receipt_id", removalSourceType: "receipt_allocation_removal" }
-    : { table: "supplier_refunds", paymentColumn: "supplier_payment_id", removalSourceType: "supplier_payment_allocation_removal" };
+    ? { table: REFUND_LINES.customer, paymentColumn: "receipt_id", removalSourceType: "receipt_allocation_removal" }
+    : { table: REFUND_LINES.supplier, paymentColumn: "supplier_payment_id", removalSourceType: "supplier_payment_allocation_removal" };
 }
 
 /**
