@@ -458,7 +458,7 @@ test("a draft bill can be edited, posted and deleted; posted it is locked, and v
   assert.equal(bills.postPurchaseInvoiceDoc(businessId, userId, billId), "posted");
   assert.deepEqual([stockValue(item), gap()], [2_400, start]);
   assert.equal(pluck("SELECT unit_cost_minor FROM goods_receipt_lines WHERE goods_receipt_id = ?", receiptId), 1_200);
-  const lock = `This purchase invoice can't be edited: goods receipt ${numberOf(receiptId)} moved its stock. Void this purchase invoice and make it again.`;
+  const lock = `This purchase invoice can't be edited: goods receipt ${numberOf(receiptId)} moved its stock. Make a corrected copy of it with Cancel or correct.`;
   assert.equal(bills.getPurchaseInvoice(businessId, userId, billId)!.deliveryLock, lock);
   assert.throws(() => bills.savePurchaseInvoice(businessId, userId, billInput(billId), "post", billId), { message: lock });
 

@@ -2,10 +2,8 @@
 
 import { actionFieldErrors } from "@/lib/action-result";
 
-import { cancelInvoiceWithCreditNote } from "@/modules/sales-credit-notes/credit-note-service";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
 import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
-import { reissueInvoice } from "./reissue-service";
 
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -26,7 +24,6 @@ import {
   getInvoice,
   postInvoice,
   updateInvoice,
-  voidInvoice,
   batchPostInvoices,
   batchVoidInvoices,
   batchDeleteInvoices,
@@ -156,46 +153,6 @@ export async function duplicateInvoiceAction(businessId: string, invoiceId: stri
   copyDocumentTemplate(businessId, userId, "sales-invoice", invoiceId, duplicateId);
   copyHeaderCustomFields(businessId, userId, "sales-invoice", invoiceId, duplicateId);
   redirect(documentUrl(`${businessPath(businessId, SECTION)}/${duplicateId}`, { notice: "Invoice duplicated as draft" }));
-}
-
-export async function voidInvoiceAction(businessId: string, invoiceId: string) {
-  try {
-    const { user } = await requirePermission(businessId, "sales", "delete");
-    voidInvoice(businessId, user.id, invoiceId);
-    // The list is revalidated too (it shows the voided status).
-    revalidateBusinessDocument(businessId, SECTION, [invoiceId]);
-    return {};
-  } catch (error) {
-    return { error: actionErrorMessage(error, "The invoice could not be voided.") };
-  }
-}
-
-export async function cancelInvoiceWithCreditNoteAction(businessId: string, invoiceId: string): Promise<{ error?: string; creditNoteId?: string }> {
-  try {
-    const { user } = await requirePermission(businessId, "sales", "post");
-    const creditNoteId = cancelInvoiceWithCreditNote(businessId, user.id, invoiceId);
-    revalidateBusinessDocument(businessId, SECTION, [invoiceId], ["sales/credit-notes"]);
-    return { creditNoteId };
-  } catch (error) {
-    return { error: actionErrorMessage(error, "The invoice could not be cancelled.") };
-  }
-}
-
-const reissueReasonSchema = z.string().trim().min(1, "Enter why the invoice is re-issued.").max(300);
-
-/** Cancels a posted invoice (void, else full credit note) and opens its draft replacement. */
-export async function reissueInvoiceAction(businessId: string, invoiceId: string, reason: string) {
-  let newInvoiceId: string;
-  try {
-    const { user } = await requirePermission(businessId, "sales", "create");
-    const parsedReason = reissueReasonSchema.safeParse(reason);
-    if (!parsedReason.success) return { error: parsedReason.error.issues[0]?.message ?? "Enter a reason." };
-    ({ newInvoiceId } = reissueInvoice(businessId, user.id, invoiceId, parsedReason.data));
-  } catch (error) {
-    return { error: actionErrorMessage(error, "The invoice could not be re-issued.") };
-  }
-  revalidateBusinessDocument(businessId, SECTION, [invoiceId, newInvoiceId], ["sales/credit-notes", "sales/orders", "sales/quotes"]);
-  redirect(documentUrl(`${businessPath(businessId, SECTION)}/${newInvoiceId}`, { notice: "Replacement saved as draft" }));
 }
 
 export async function batchPostInvoicesAction(

@@ -12,6 +12,7 @@ import { hasActionPermission } from "@/core/permissions/permissions";
 import { formatDate, formatMoney, getCurrencyMinorUnit } from "@/core/format";
 import { getPurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { goodsReceiptLinesFromSource } from "@/modules/inventory/goods-receipt-service";
+import { getCorrectionLinks } from "@/modules/documents/engine/cancel-or-correct";
 import { deliveryLinkRights } from "@/modules/documents/engine/delivery-links";
 import { AddDeliveriesButton, RemoveDeliveryButton } from "@/modules/inventory/delivery-links-ui";
 import { PurchaseInvoiceViewActions } from "@/modules/purchase-invoices/purchase-invoice-view-actions";
@@ -22,7 +23,7 @@ import { Callout } from "@/components/ui/callout";
 import { listCashPurchaseWarnings } from "@/modules/tax/cash-purchase-service";
 import { DocumentDetails } from "@/components/documents/document-details";
 import { RelatedDocuments } from "@/components/documents/related-documents";
-import { CancelledWithNotes } from "@/components/documents/cancelled-with-notes";
+import { InvoiceCorrectionNotice } from "@/components/documents/invoice-correction-notice";
 import { proformaFlowStep, settlementFlowStep, withStepBefore } from "@/components/documents/flow-steps";
 import { DocumentJournalEntries } from "@/modules/accounting/components/document-journal-entries";
 import { Breadcrumbs } from "@/components/breadcrumbs";
@@ -48,6 +49,7 @@ export default async function PurchaseInvoiceViewPage({
   if (!record) notFound();
   const { invoice, supplier } = record;
   const deliveryRights = deliveryLinkRights(businessId, user.id, "goods-receipt", { documentStatus: invoice.documentStatus, cancelled: record.cancelledBy.length > 0 });
+  const corrections = getCorrectionLinks(businessId, user.id, "purchases", invoiceId);
   const currency = invoice.currencyCode;
   const cashWarning = listCashPurchaseWarnings(businessId, user.id).find((entry) => entry.sourceId === invoiceId)?.message;
   const canViewAccounting = hasActionPermission(businessId, user.id, "accounting", "view");
@@ -169,11 +171,10 @@ export default async function PurchaseInvoiceViewPage({
           internalNumber={invoice.internalNumber}
           documentStatus={invoice.documentStatus}
           balanceMinor={record.balanceMinor}
-          totalMinor={invoice.totalMinor}
           journalEntryId={record.journal?.id ?? null}
           reversalJournalEntryId={record.reversalJournal?.id ?? null}
           deliveryLocked={record.deliveryLock !== null}
-          hasDebitNotes={record.debitNotes.some((note) => note.issued && note.status !== "void")}
+          cancelledState={record.cancelledBy.length === 0 ? "live" : corrections.replacedBy ? "corrected" : "cancelled"}
           canAddDeliveries={deliveryRights.add}
           goodsToReceive={invoice.documentStatus === "posted" && goodsReceiptLinesFromSource(businessId, user.id, { invoiceId }).length > 0}
         />
@@ -187,11 +188,7 @@ export default async function PurchaseInvoiceViewPage({
         />
       </div>
 
-      {record.cancelledBy.length > 0 && (
-        <Callout className="mb-5">
-          <CancelledWithNotes notes={record.cancelledBy} noteLabel="debit note" basePath={`/b/${businessId}/purchases/debit-notes`} />
-        </Callout>
-      )}
+      <InvoiceCorrectionNotice cancelledBy={record.cancelledBy} noteLabel="debit note" notesPath={`/b/${businessId}/purchases/debit-notes`} invoicesPath={`/b/${businessId}/purchases/invoices`} links={corrections} />
       {cashWarning && <Callout tone="warning" className="mb-5">{cashWarning}</Callout>}
       {availableCredits.length > 0 && (
         <PartyCreditBanner

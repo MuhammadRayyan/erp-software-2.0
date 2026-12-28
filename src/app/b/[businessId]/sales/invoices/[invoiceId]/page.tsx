@@ -10,7 +10,7 @@ import { getInvoice } from "@/modules/sales-invoices/invoice-service";
 import { deliverableLines } from "@/modules/inventory/stock-document-form-data";
 import { deliveryLinkRights } from "@/modules/documents/engine/delivery-links";
 import { AddDeliveriesButton, RemoveDeliveryButton } from "@/modules/inventory/delivery-links-ui";
-import { canVoidInvoice, getInvoiceReissueLinks, getReissuePlan } from "@/modules/sales-invoices/reissue-service";
+import { getCorrectionLinks } from "@/modules/documents/engine/cancel-or-correct";
 import { DocumentStatusBadge, PaymentStatusBadge } from "@/modules/sales-invoices/invoice-status";
 import { InvoiceViewActions } from "@/modules/sales-invoices/invoice-view-actions";
 import { getLatestApprovalForEntity } from "@/modules/approvals/approval-service";
@@ -19,7 +19,7 @@ import { buildDocumentEmailContext, buildDocumentEmailDefaults } from "@/modules
 import type { FlowStep } from "@/components/documents/document-flow-stepper";
 import { DocumentDetails } from "@/components/documents/document-details";
 import { RelatedDocuments } from "@/components/documents/related-documents";
-import { CancelledWithNotes } from "@/components/documents/cancelled-with-notes";
+import { InvoiceCorrectionNotice } from "@/components/documents/invoice-correction-notice";
 import { proformaFlowStep, settlementFlowStep, withStepBefore } from "@/components/documents/flow-steps";
 import { DocumentJournalEntries } from "@/modules/accounting/components/document-journal-entries";
 import { Breadcrumbs } from "@/components/breadcrumbs";
@@ -43,7 +43,7 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
   if (!record) notFound();
   const { invoice, customer, lines } = record;
   const taxSettings = getTaxSettings(businessId, user.id);
-  const reissueLinks = getInvoiceReissueLinks(businessId, user.id, invoiceId);
+  const corrections = getCorrectionLinks(businessId, user.id, "sales", invoiceId);
   const deliveryRights = deliveryLinkRights(businessId, user.id, "delivery-note", { documentStatus: invoice.documentStatus, cancelled: record.cancelledBy.length > 0 });
   const currency = invoice.currencyCode;
   const canViewAccounting = hasActionPermission(businessId, user.id, "accounting", "view");
@@ -174,7 +174,7 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
           </div>
         </>}
       >
-        <InvoiceViewActions businessId={businessId} invoiceId={invoice.id} invoiceNumber={invoice.invoiceNumber} documentStatus={invoice.documentStatus} balanceMinor={record.balanceMinor} deliveryLocked={record.deliveryLock !== null} canAddDeliveries={deliveryRights.add} goodsToDeliver={invoice.documentStatus === "posted" && deliverableLines(businessId, user.id, { invoiceId }).length > 0} journalEntryId={record.journal?.id ?? null} reversalJournalEntryId={record.reversalJournal?.id ?? null} emailDefaults={emailDefaults} autoOpenEmail={composeEmail === "1"} hasCredits={record.creditNotes.some((note) => note.issued && note.status === "posted")} eInvoiceLock={eInvoiceSourceLock(businessId, user.id, "sales_invoice", invoice.id)} reissuePlan={invoice.documentStatus === "posted" ? getReissuePlan(businessId, user.id, invoice.id) : null} voidable={invoice.documentStatus === "posted" && canVoidInvoice(businessId, user.id, invoice.id)} />
+        <InvoiceViewActions businessId={businessId} invoiceId={invoice.id} invoiceNumber={invoice.invoiceNumber} documentStatus={invoice.documentStatus} balanceMinor={record.balanceMinor} deliveryLocked={record.deliveryLock !== null} canAddDeliveries={deliveryRights.add} goodsToDeliver={invoice.documentStatus === "posted" && deliverableLines(businessId, user.id, { invoiceId }).length > 0} journalEntryId={record.journal?.id ?? null} reversalJournalEntryId={record.reversalJournal?.id ?? null} emailDefaults={emailDefaults} autoOpenEmail={composeEmail === "1"} cancelledState={record.cancelledBy.length === 0 ? "live" : corrections.replacedBy ? "corrected" : "cancelled"} eInvoiceLock={eInvoiceSourceLock(businessId, user.id, "sales_invoice", invoice.id)} />
       </PageHeader>
       <div className="mb-5">
         <DocumentApprovalBanner
@@ -192,16 +192,7 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
           Check <Link href={`/b/${businessId}/settings/tax`} className="font-medium text-primary hover:underline">Settings → Tax</Link>, or use a no-VAT tax code.
         </Callout>
       )}
-      {(record.cancelledBy.length > 0 || reissueLinks.replacedBy || reissueLinks.replaces) && (
-        <Callout className="mb-5">
-          {record.cancelledBy.length > 0 && <CancelledWithNotes notes={record.cancelledBy} noteLabel="credit note" basePath={`/b/${businessId}/sales/credit-notes`} />}
-          {reissueLinks.replacedBy ? (
-            <>Re-issued as <Link href={`/b/${businessId}/sales/invoices/${reissueLinks.replacedBy.id}`} className="font-medium text-primary hover:underline">{reissueLinks.replacedBy.invoiceNumber}</Link>{reissueLinks.voidReason ? ` · ${reissueLinks.voidReason}` : ""}</>
-          ) : reissueLinks.replaces ? (
-            <>Replaces <Link href={`/b/${businessId}/sales/invoices/${reissueLinks.replaces.id}`} className="font-medium text-primary hover:underline">{reissueLinks.replaces.invoiceNumber}</Link>{reissueLinks.replaces.voidReason ? ` · ${reissueLinks.replaces.voidReason}` : ""}</>
-          ) : null}
-        </Callout>
-      )}
+      <InvoiceCorrectionNotice cancelledBy={record.cancelledBy} noteLabel="credit note" notesPath={`/b/${businessId}/sales/credit-notes`} invoicesPath={`/b/${businessId}/sales/invoices`} links={corrections} />
       <EInvoiceAttentionNotice panel={eInvoice} />
       {availableCredits.length > 0 && (
         <PartyCreditBanner

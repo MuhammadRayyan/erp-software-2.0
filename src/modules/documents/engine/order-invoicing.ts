@@ -55,8 +55,8 @@ export type OrderSide = {
   quoteColumn: "quote_id" | null;
   invoiceLines: string;
   invoiceLineInvoice: string;
-  /** Re-issues point at the invoice they replace (sales only). */
-  replaces: string | null;
+  /** A corrected copy points at the invoice it replaces. */
+  replaces: string;
   /** Credit notes (sales) or debit notes (purchases) issued against an invoice. */
   notes: string;
   noteInvoice: string;
@@ -75,7 +75,7 @@ export const PURCHASE_ORDER_SIDE: OrderSide = {
   orders: "purchase_orders", orderStatus: "status", open: "issued", done: "closed", doneByInvoicing: "closed_by_invoicing",
   orderLines: "purchase_order_lines", orderLineOrder: "purchase_order_id",
   invoices: "purchase_invoices", invoiceNumber: "internal_number", invoiceOrder: "purchase_order_id", quoteColumn: null, invoiceLines: "purchase_invoice_lines", invoiceLineInvoice: "purchase_invoice_id",
-  replaces: null, notes: "debit_notes", noteInvoice: "purchase_invoice_id", selfAssessable: true,
+  replaces: "replaces_invoice_id", notes: "debit_notes", noteInvoice: "purchase_invoice_id", selfAssessable: true,
 };
 
 type OrderHeaderRow = {
@@ -108,7 +108,7 @@ function loadOrder(sqlite: Sqlite, side: OrderSide, orderId: string) {
  */
 export function countedInvoiceWhere(side: OrderSide, ordersSql = "= ?") {
   return `si.${side.invoiceOrder} ${ordersSql} AND si.document_status <> 'void'
-      ${side.replaces ? `AND NOT EXISTS (SELECT 1 FROM ${side.invoices} r WHERE r.${side.replaces} = si.id AND r.document_status <> 'void' AND r.${side.invoiceOrder} = si.${side.invoiceOrder})` : ""}
+      AND NOT EXISTS (SELECT 1 FROM ${side.invoices} r WHERE r.${side.replaces} = si.id AND r.document_status <> 'void' AND r.${side.invoiceOrder} = si.${side.invoiceOrder})
       AND ${notFullyCredited(side)}`;
 }
 

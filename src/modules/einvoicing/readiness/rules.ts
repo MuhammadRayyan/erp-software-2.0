@@ -271,7 +271,7 @@ export function documentIssues(doc: CanonicalDocument, context: DocumentContext)
     for (const group of doc.vatBreakdown.filter((entry) => entry.category === "S" && entry.rate)) {
       const expected = new Decimal(group.taxableAmount).mul(group.rate!).div(100);
       if (expected.minus(group.taxAmount).abs().gt("0.02")) {
-        found.push(issue("VAT_ROUNDING", "vatBreakdown", `VAT ${group.taxAmount} differs from ${expected.toFixed(2)} (5% of ${group.taxableAmount}) by more than 0.02: this document predates per-rate VAT. Cancel it with a credit note and re-issue it.`, ["aligned-ibrp-s-09"], { target: "document" }));
+        found.push(issue("VAT_ROUNDING", "vatBreakdown", `VAT ${group.taxAmount} differs from ${expected.toFixed(2)} (5% of ${group.taxableAmount}) by more than 0.02: this document predates per-rate VAT. Use Cancel or correct on it to make a corrected copy.`, ["aligned-ibrp-s-09"], { target: "document" }));
       }
     }
   }

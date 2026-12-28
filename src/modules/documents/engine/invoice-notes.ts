@@ -90,10 +90,17 @@ function named(side: NoteSide, notes: { number: string }[], one: string, many: s
   return `${side.label}${several ? "s" : ""} ${notes.map((note) => note.number).join(", ")} ${several ? many : one}`;
 }
 
-/** Why the posted notes issued against the invoice stop it from being voided or re-issued, or null. */
+/**
+ * Why the notes issued against the invoice stop it from being cancelled, or null:
+ * posted ones take part or all of it off already, and a draft could never be
+ * posted afterwards.
+ */
 export function noteVoidBlock(sqlite: Sqlite, side: NoteSide, invoice: { id: string; totalMinor: number }): string | null {
   const notes = postedNotesAgainst(sqlite, side, invoice.id);
-  if (!notes.length) return null;
+  if (!notes.length) {
+    const draft = sqlite.prepare(`SELECT 1 FROM ${side.notes} WHERE ${side.invoiceColumn} = ? AND document_status = 'draft' LIMIT 1`).get(invoice.id);
+    return draft ? `This ${side.invoiceLabel} has a draft ${side.label.toLowerCase()}. Delete the draft first.` : null;
+  }
   const state = sumOf(notes) >= invoice.totalMinor
     ? `${named(side, notes, "already cancels", "already cancel")} this ${side.invoiceLabel}.`
     : `${named(side, notes, "is", "are")} issued against this ${side.invoiceLabel}.`;

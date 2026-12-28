@@ -50,7 +50,7 @@ import {
 } from "@/modules/shared/list-query-helpers";
 import { convertDocumentLinesToBase, minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
-import { resolveRateSnapshot } from "@/modules/currency/validation";
+import { correctedCopyRate, resolveRateSnapshot } from "@/modules/currency/validation";
 import { calculateLines, calculationVersionFor, totalsForLines, type StoredLine, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections } from "@/modules/accounting/services/document-line-calculator";
 import { getCustomerUnallocatedCredit, receiptConfig } from "@/modules/receipts/receipt-service";
 import { applySettlementCredit } from "@/modules/settlement/settlement-service";
@@ -1454,7 +1454,7 @@ export function duplicateInvoice(
   businessId: string,
   userId: string,
   invoiceId: string,
-  /** Re-issue keeps the original's order and quote; a plain duplicate starts unlinked. */
+  /** A corrected copy keeps the original's order and quote; a plain duplicate starts unlinked. */
   options: { links?: { salesOrderId: string; quoteId: string }; replacesInvoiceId?: string } = {},
 ) {
   assertMutationPermission(businessId, userId, "sales", "create");
@@ -1480,6 +1480,7 @@ export function duplicateInvoice(
       exchangeRateToBase: record.invoice.exchangeRateToBase,
       exchangeRateDate: record.invoice.currencyCode === baseCurrency.code ? today : record.invoice.exchangeRateDate,
       exchangeRateSource: record.invoice.exchangeRateSource as "Base" | "Manual" | "CBUAE",
+      ...(options.replacesInvoiceId ? correctedCopyRate(record.invoice, today) : {}),
       projectId: record.invoice.projectId ?? "",
       invoiceDate: today,
       taxDate: today,
@@ -1514,7 +1515,7 @@ export function duplicateInvoice(
   );
 }
 
-/** `keepDeliveries`: a re-issue, whose copy takes the delivery notes over. */
+/** `keepDeliveries`: a corrected copy takes the delivery notes over. */
 export function voidInvoice(businessId: string, userId: string, invoiceId: string, options: { reason?: string; keepDeliveries?: boolean } = {}) {
   assertMutationPermission(businessId, userId, "sales", "delete");
   const context = getBusinessDb(businessId, userId);

@@ -15,7 +15,7 @@ const { getBusinessDb } = await import("../../src/core/db/business");
 const { createCustomer } = await import("../../src/modules/customers/customer-service");
 const { createSupplier } = await import("../../src/modules/suppliers/supplier-service");
 const sales = await import("../../src/modules/sales-invoices/invoice-service");
-const reissue = await import("../../src/modules/sales-invoices/reissue-service");
+const reissue = await import("../support/reissue");
 const creditNotes = await import("../../src/modules/sales-credit-notes/credit-note-service");
 const purchases = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
 const debitNotes = await import("../../src/modules/debit-notes/debit-note-service");
@@ -70,16 +70,13 @@ test("a paid invoice cancelled by a credit note lists the note and says it is ca
   assert.equal(record.paymentStatus, "paid", "the status word stays as the owner decided");
 });
 
-test("an invoice its credit note cancels cannot be voided or re-issued once its receipt is gone", () => {
+test("an invoice its credit note cancels cannot be voided once its receipt is gone", () => {
   const { id, receiptId, noteId, number } = cancelledWithoutReceipt();
   voidReceipt(b, u, receiptId);
   const refusal = new RegExp(`Credit note ${number} already cancels this invoice\\. Void it first\\.$`);
   assert.throws(() => sales.voidInvoice(b, u, id), refusal);
   assert.equal(reissue.canVoidInvoice(b, u, id), false);
-  const plan = reissue.getReissuePlan(b, u, id);
-  assert.equal(plan.method, "blocked");
-  assert.match((plan as { why: string }).why, refusal);
-  assert.throws(() => reissue.reissueInvoice(b, u, id, "Wrong PO"), refusal);
+  assert.equal(reissue.getReissuePlan(b, u, id).method, "copy_only", "only a corrected copy is left to make");
   assert.match(sales.batchVoidInvoices(b, u, [id]).errors[0].error, refusal, "the list's batch void says the same");
   assert.equal(view(id).invoice.documentStatus, "posted");
 
@@ -108,13 +105,16 @@ test("an invoice with posted credit notes keeps its customer and does not go bel
   assert.equal(view(id).cancelledBy.length, 2, "now they cover all of it");
 });
 
-test("a draft credit note is listed but stops nothing, and a note applied from another invoice does not cancel this one", () => {
+test("a draft credit note is listed and has to be deleted before a void, and a note applied from another invoice does not cancel this one", () => {
   const drafted = invoice("50");
   const draft = credit(drafted, "50", "draft");
   assert.deepEqual(view(drafted).creditNotes.map((note) => [note.id, note.status]), [[draft, "draft"]]);
   assert.deepEqual(view(drafted).cancelledBy, []);
-  assert.equal(reissue.canVoidInvoice(b, u, drafted), true);
+  // Left behind on a void invoice it could never be posted (bills had this rule already).
+  assert.equal(reissue.canVoidInvoice(b, u, drafted), false);
+  assert.throws(() => sales.voidInvoice(b, u, drafted), /This invoice has a draft credit note\. Delete the draft first\./);
   creditNotes.deleteCreditNote(b, u, draft);
+  assert.equal(reissue.canVoidInvoice(b, u, drafted), true);
 
   const { id: source, noteId } = cancelledWithoutReceipt();
   const target = invoice("100");

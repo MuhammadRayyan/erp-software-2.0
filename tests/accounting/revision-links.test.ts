@@ -332,7 +332,7 @@ test("a quote with two direct invoices: one credited, the other voided, leaves t
 });
 
 test("Void is offered only when the server would accept it", async () => {
-  const { canVoidInvoice } = await import("../../src/modules/sales-invoices/reissue-service");
+  const { canVoidInvoice } = await import("../support/reissue");
   const plain = id(si.createInvoice(b, u, { customerId, invoiceDate: today, dueDate: today, lines: [{ ...sLine("100"), salesAccountId: income }] } as never, "post"));
   assert.equal(canVoidInvoice(b, u, plain), true);
   creditNotes.saveCreditNote(b, u, { customerId, sourceInvoiceId: plain, date: today, reason: "Discount", currencyCode: "AED", lines: [{ ...sLine("10"), salesAccountId: income }] } as never, "post");

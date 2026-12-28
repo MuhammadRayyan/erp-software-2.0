@@ -38,6 +38,16 @@ export function storedRateSnapshot(
   };
 }
 
+/**
+ * The rate fields of a corrected copy dated `date`: the original's while that
+ * is the rate of the same day, else blank, so the rate stored for `date` is
+ * taken (`resolveRateSnapshot`). A VAT document can't keep an older day's rate.
+ */
+export function correctedCopyRate(original: { exchangeRateSource: string; exchangeRateDate: string }, date: string) {
+  if (original.exchangeRateSource === "Base" || original.exchangeRateDate === date) return {};
+  return { exchangeRateToBase: "", exchangeRateDate: "", exchangeRateSource: undefined };
+}
+
 function isVatRelevant(
   sqlite: Database.Database,
   taxCodeIds: readonly string[],

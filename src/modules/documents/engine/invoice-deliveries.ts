@@ -6,7 +6,7 @@ import { addMinor } from "@/modules/accounting/calculations/money";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { postedDeliveries, shareSourceLines } from "@/modules/documents/engine/delivery-shares";
 import { PURCHASE_FULFILMENT, type FulfilmentSide } from "@/modules/documents/engine/order-fulfilment";
-import { countedInvoiceWhere } from "@/modules/documents/engine/order-invoicing";
+import { countedInvoiceWhere, notFullyCredited } from "@/modules/documents/engine/order-invoicing";
 import { goodsInvoiced, lineMatchKey, shareMinor, type EarlierGoods } from "@/modules/documents/engine/order-invoicing-math";
 
 /**
@@ -60,15 +60,15 @@ export function deliveryEditLock(sqlite: Sqlite, side: FulfilmentSide, invoiceId
       WHERE si.id = ? AND ${holdsInvoice(side)}
       ORDER BY made_first, d.date, d.created_at, d.rowid LIMIT 1`).get(invoiceId) as { number: string; made_first: number } | undefined;
   if (!row) return null;
-  return `This ${words.invoice} can't be edited: ${words.label} ${row.number} moved its stock. ${row.made_first ? `Void this ${words.invoice} and make it again.` : `Void the ${words.label} first.`}`;
+  return `This ${words.invoice} can't be edited: ${words.label} ${row.number} moved its stock. ${row.made_first ? `Make a corrected copy of it with Cancel or correct.` : `Void the ${words.label} first.`}`;
 }
 
 /**
  * An invoice can be made from the delivery: it is posted and on no invoice, or
  * only on a void one (SQL condition; `delivery` is the table's alias). One
- * credited in full still counts. A debit note doesn't take the goods off the
- * inventory account, so a second bill would count them twice; for a sales
- * invoice there is Re-issue, which takes the delivery notes along.
+ * credited in full still counts: its corrected copy takes the deliveries along.
+ * A debit note doesn't take goods off the inventory account, so a second bill
+ * would count them twice.
  */
 export function canBeInvoiced(side: FulfilmentSide, delivery: string) {
   return `(${delivery}.document_status = 'posted' AND NOT EXISTS (SELECT 1 FROM ${side.order.invoices} ci WHERE ci.id = ${delivery}.${side.documentInvoice} AND ci.document_status <> 'void'))`;
@@ -80,15 +80,19 @@ export function assertCanBeInvoiced(sqlite: Sqlite, side: FulfilmentSide, delive
   const { invoices, invoiceNumber, replaces } = side.order;
   const row = sqlite.prepare(`SELECT d.${side.documentNumber} AS number, d.document_status AS status, d.${words.partyColumn} AS partyId, ${canBeInvoiced(side, "d")} AS free,
       si.${invoiceNumber} AS invoiceNumber, si.document_status AS invoiceStatus,
-      ${replaces ? `(SELECT r.${invoiceNumber} FROM ${invoices} r WHERE r.${replaces} = si.id AND r.document_status <> 'void' LIMIT 1)` : "NULL"} AS reissuedAs
+      (SELECT r.${invoiceNumber} FROM ${invoices} r WHERE r.${replaces} = si.id AND r.document_status <> 'void' LIMIT 1) AS reissuedAs,
+      (si.document_status = 'posted' AND NOT ${notFullyCredited(side.order)}) AS cancelled, ${movedStock(side)} AS moved
     FROM ${side.documents} d LEFT JOIN ${invoices} si ON si.id = d.${side.documentInvoice} WHERE d.id = ?`).get(deliveryId) as
-    | { number: string; status: string; partyId: string; free: number; invoiceNumber: string | null; invoiceStatus: string | null; reissuedAs: string | null }
+    | { number: string; status: string; partyId: string; free: number; invoiceNumber: string | null; invoiceStatus: string | null; reissuedAs: string | null; cancelled: number | null; moved: number }
     | undefined;
   if (!row) throw new Error(`${words.title} not found.`);
   if (row.status === "draft") throw new Error(`Post ${words.label} ${row.number} first.`);
   if (row.status === "void") throw new Error(`${words.title} ${row.number} is void.`);
   if (!row.free) {
-    const freed = row.reissuedAs ? "" : row.invoiceStatus === "posted" ? ` Void that invoice to ${words.again}.` : row.invoiceStatus === "draft" ? ` Delete that draft to ${words.again}.` : "";
+    const freed = row.reissuedAs ? ""
+      // A bill's stock can't go to a copy while a debit note cancels it: see the note on `canBeInvoiced`.
+      : row.cancelled && !(row.moved && words.olderLocks) ? ` That invoice is cancelled: make a corrected copy of it with Cancel or correct.`
+      : row.invoiceStatus === "posted" ? ` Void that invoice to ${words.again}.` : row.invoiceStatus === "draft" ? ` Delete that draft to ${words.again}.` : "";
     throw new Error(`${words.title} ${row.number} is already on ${words.invoice} ${row.invoiceNumber}${row.reissuedAs ? `, re-issued as ${row.reissuedAs}` : ""}.${freed}`);
   }
   return { number: row.number, partyId: row.partyId };
@@ -270,12 +274,12 @@ const orderKept = ({ documentOrder, order: o }: FulfilmentSide) => `COALESCE(${d
  * (credited in full), its older deliveries go back to it, line for line: when
  * the re-issue is deleted or voided, or goes to another customer or order
  * (`next`), whose goods these are not. Left on no invoice, the goods could be
- * invoiced twice once the credit note is voided. Call before the lines change.
+ * invoiced twice once the credit note is voided. Received stock stays: a bill
+ * cancelled by a debit note never had any on it. Call before the lines change.
  */
 export function returnDeliveries(sqlite: Sqlite, side: FulfilmentSide, invoiceId: string, next?: { partyId: string; orderId: string | null }): Delivery[] {
   const { invoices, invoiceNumber, invoiceOrder, replaces } = side.order;
-  if (!replaces) return [];
-  const { partyColumn } = WORDS[side.documents];
+  const { partyColumn, olderLocks } = WORDS[side.documents];
   const original = sqlite.prepare(`WITH RECURSIVE replaced(id, step) AS (
         SELECT ${replaces}, 1 FROM ${invoices} WHERE id = ?
         UNION SELECT r.${replaces}, step + 1 FROM replaced INNER JOIN ${invoices} r ON r.id = replaced.id WHERE r.document_status = 'void')
@@ -284,7 +288,7 @@ export function returnDeliveries(sqlite: Sqlite, side: FulfilmentSide, invoiceId
   if (!original) return [];
   const onOther = (party: string, order: string) => `(d.${partyColumn} <> ${party} OR COALESCE(d.${side.documentOrder} <> ${order}, 0))`;
   const deliveries = sqlite.prepare(`SELECT d.id, d.${side.documentNumber} AS number FROM ${side.documents} d INNER JOIN ${invoices} si ON si.id = d.${side.documentInvoice}
-      WHERE si.id = @invoice AND d.document_status <> 'void' AND d.created_at < si.created_at AND NOT ${onOther("@party", "@order")} ${next ? `AND ${onOther("@nextParty", "@nextOrder")}` : ""}`)
+      WHERE si.id = @invoice AND d.document_status <> 'void' AND d.created_at < si.created_at AND NOT ${onOther("@party", "@order")} ${olderLocks ? `AND NOT ${movedStock(side)}` : ""} ${next ? `AND ${onOther("@nextParty", "@nextOrder")}` : ""}`)
     .all({ invoice: invoiceId, party: original.partyId, order: original.orderId, ...(next ? { nextParty: next.partyId, nextOrder: next.orderId } : {}) }) as Delivery[];
   moveLines(sqlite, side, deliveries, invoiceId, original.id);
   const move = sqlite.prepare(`UPDATE ${side.documents} SET ${side.documentInvoice} = ? WHERE id = ?`);
@@ -370,7 +374,7 @@ export function assertDeliveriesKeepParty(sqlite: Sqlite, side: FulfilmentSide, 
   const words = WORDS[side.documents];
   const row = sqlite.prepare(`SELECT ${side.documentNumber} AS number FROM ${side.documents}
       WHERE ${side.documentInvoice} = ? AND document_status <> 'void' AND ${words.partyColumn} <> ? ORDER BY date, created_at, rowid LIMIT 1`).get(invoiceId, partyId) as { number: string } | undefined;
-  if (row) throw new Error(`Cannot change the ${words.party}: ${words.label} ${row.number} belongs to this invoice. Void or delete it first.`);
+  if (row) throw new Error(`Cannot change the ${words.party}: ${words.label} ${row.number} belongs to this invoice. Take it off the invoice first.`);
 }
 
 function invoiceLines(sqlite: Sqlite, side: FulfilmentSide, invoiceId: string) {
