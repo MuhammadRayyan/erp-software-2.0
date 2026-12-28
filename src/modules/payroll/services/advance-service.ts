@@ -9,6 +9,7 @@ import { ensureOpeningBalanceEquityAccount, hasOpeningBalance } from "@/modules/
 import { listAmendmentHistory, supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { postTransaction, reverseTransaction } from "@/modules/accounting/services/posting-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { addMinor } from "@/modules/accounting/calculations/money";
 import { assertMayPostAlone } from "@/modules/approvals/approval-policy";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { releaseStatementMatchesForSource } from "@/modules/banking/matching-service";
@@ -244,7 +245,7 @@ export function saveAdvance(businessId: string, userId: string, input: AdvanceIn
       supersedePosting(sqlite, { sourceType: "employee_advance", documentId: id, documentLabel: "advance", documentNumber: current.advanceNumber, taxDate: current.date });
     }
     // One given before the books started moves no money now.
-    if (data.bankAccountId && (posted ? entryChanged : intent === "post")) assertMayPostAlone(businessId, userId, "supplier_payment", Math.max(data.amountMinor, posted ? current.amountMinor : 0), sqlite, posted ? "advance" : undefined);
+    if ((data.bankAccountId || (posted && current.bankAccountId)) && (posted ? entryChanged : intent === "post")) assertMayPostAlone(businessId, userId, "supplier_payment", Math.max(data.amountMinor, posted ? current.amountMinor : 0), sqlite, posted ? "advance" : undefined);
     let number = current?.advanceNumber;
     if (current) {
       sqlite.prepare(`UPDATE employee_advances SET employee_id = ?, date = ?, amount_minor = ?, monthly_deduction_minor = ?, deduct_from = ?, bank_account_id = ?,
@@ -341,6 +342,7 @@ export function recordAdvanceRepayment(businessId: string, userId: string, advan
     if (data.amountMinor > advance.balanceMinor) throw new Error("This is more than is left on the advance.");
     if (data.date < advance.date) throw new Error("The repayment is dated before the advance.");
     assertDateNotLocked(sqlite, data.date, "Advance repayment");
+    assertMayPostAlone(businessId, userId, "receipt", data.amountMinor, sqlite);
     const bank = payrollBankLedger(sqlite, data.bankAccountId);
     sqlite.prepare(`INSERT INTO employee_advance_repayments (id, advance_id, date, amount_minor, bank_account_id, reference, document_status, created_by, created_at)
       VALUES (?, ?, ?, ?, ?, ?, 'posted', ?, ?)`).run(id, advanceId, data.date, data.amountMinor, data.bankAccountId, data.reference, userId, new Date().toISOString());
@@ -360,7 +362,9 @@ export function recordAdvanceRepayment(businessId: string, userId: string, advan
 export function recordAdvanceRepayments(businessId: string, userId: string, input: AdvanceRepaymentsInput) {
   assertMutationPermission(businessId, userId, "payroll", "post");
   const { lines, ...repayment } = advanceRepaymentsInputSchema.parse(input);
-  getBusinessDb(businessId, userId).sqlite.transaction(() => {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  sqlite.transaction(() => {
+    assertMayPostAlone(businessId, userId, "receipt", addMinor(lines.map((line) => line.amountMinor)), sqlite);
     for (const { advanceId, amountMinor } of lines) recordAdvanceRepayment(businessId, userId, advanceId, { ...repayment, amountMinor });
   }).immediate();
 }

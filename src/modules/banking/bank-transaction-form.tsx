@@ -107,7 +107,7 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
     {other?.choice && (
       <MoneyKindSwitch
         choice={other.choice}
-        typed={() => ({ ...form.getValues(), reference: form.getValues("reference") ?? "", amount: totalMinor > 0 ? minorToDecimalString(totalMinor, currency) : "" })}
+        typed={() => ({ ...form.getValues(), reference: form.getValues("reference") ?? "", amount: totalMinor > 0 ? minorToDecimalString(totalMinor, currency) : "", currency })}
         onSwitch={draftRecovery.clearDraft}
       />
     )}

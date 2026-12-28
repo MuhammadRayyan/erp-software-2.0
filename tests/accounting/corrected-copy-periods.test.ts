@@ -15,7 +15,7 @@ const { createSupplier } = await import("../../src/modules/suppliers/supplier-se
 const { createCustomer } = await import("../../src/modules/customers/customer-service");
 const { saveCurrency, saveExchangeRate } = await import("../../src/modules/currency/exchange-rate");
 const { setFinancialLockDate } = await import("../../src/modules/accounting/services/financial-lock-service");
-const { createSupplierPayment } = await import("../../src/modules/supplier-payments/supplier-payment-service");
+const { createSupplierPayment, voidSupplierPayment } = await import("../../src/modules/supplier-payments/supplier-payment-service");
 const { createReceipt } = await import("../../src/modules/receipts/receipt-service");
 const { applyPartyCredit } = await import("../../src/modules/settlement/party-credit-service");
 const { getReceivablesAging, getPayablesAging } = await import("../../src/modules/reports/aging-service");
@@ -243,6 +243,32 @@ test("paid before it was cancelled: the note is refused too, and the money stays
   run("sales", copyId!, "cancel", "void");
   creditNotes.voidCreditNote(b, u, noteId!);
   assert.equal(invoices.getInvoice(b, u, id)!.balanceMinor, 0);
+});
+
+test("a debit note or payment voided before its bill is corrected: ageing at the old month's end still equals the ledger", () => {
+  const { voidDebitNote } = debitNotes;
+  for (const takeBack of [
+    (id: string) => voidDebitNote(b, u, debit(id, "400", { date: old })),
+    (id: string) => voidSupplierPayment(b, u, payment(id, "300.00")),
+  ]) {
+    const id = bill();
+    takeBack(id);
+    assert.equal(getPayablesAging(b, u, monthEnd).tieOut.differenceMinor, 0);
+    const { copyId } = run("purchases", id, "copy", "void");
+    assert.equal(getPayablesAging(b, u, monthEnd).tieOut.differenceMinor, 0, "with the copy a draft");
+    bills.postPurchaseInvoiceDoc(b, u, copyId!);
+    assert.equal(getPayablesAging(b, u, monthEnd).tieOut.differenceMinor, 0, "with the copy posted");
+  }
+});
+
+test("a copy that keeps the dates keeps the exchange rate, whatever was stored since", () => {
+  const before = addDaysIso(old, -5);
+  rate(before, "3.600000");
+  const id = bill({ currencyCode: "USD", exchangeRateToBase: "3.600000", exchangeRateDate: before, exchangeRateSource: "CBUAE" }, "1000", NO_VAT);
+  rate(old, "3.700000");
+  const { copyId } = run("purchases", id, "copy", "void");
+  assert.deepEqual(sqlite.prepare("SELECT exchange_rate_to_base AS rate, exchange_rate_date AS date, base_total_minor AS base FROM purchase_invoices WHERE id = ?").get(copyId!), { rate: "3.600000", date: before, base: 360_000 });
+  bills.deletePurchaseInvoice(b, u, copyId!);
 });
 
 test("a cancelled invoice with a live copy can't be made larger: the rest would count beside the copy", () => {

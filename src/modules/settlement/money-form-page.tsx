@@ -13,6 +13,7 @@ import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
 import { hasActionPermission, type BusinessAccess, type ModuleKey } from "@/core/permissions/permissions";
 import { requireModule } from "@/core/permissions/require-module";
+import { approvalLimit } from "@/modules/approvals/approval-policy";
 import { BankTransactionForm } from "@/modules/banking/bank-transaction-form";
 import { getBankTransactionFormData, newBankTransactionInput } from "@/modules/banking/bank-transaction-form-data";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
@@ -28,7 +29,7 @@ import { RefundForm } from "./refund-form";
 import { getRefundFormData } from "./refund-form-data";
 
 export type MoneyFormQuery = Partial<Record<
-  "from" | "to" | "invoiceId" | "customerId" | "supplierId" | "statementLineId" | "bankAccountId" | "amount" | "date" | "reference" | "description",
+  "from" | "to" | "invoiceId" | "customerId" | "supplierId" | "statementLineId" | "bankAccountId" | "amount" | "currency" | "date" | "reference" | "description",
   string
 >>;
 type Context = {
@@ -45,20 +46,24 @@ type Context = {
 /** A form, and the invoice it was opened from. */
 type Loaded = { form: ReactNode; invoice?: { number: string; href: string } };
 
-type FormOptions = { bankAccounts: { id: string; currencyCode?: string | null }[]; minorUnitOf: (code: string) => number };
+type FormOptions = { bankAccounts: { id: string; currencyCode?: string | null }[]; currencies: { code: string }[]; minorUnitOf: (code: string) => number };
 type OpenInvoice = { currencyCode: string; balanceMinor: number };
+
+/** The amount typed so far, unless it was in another currency. */
+const amountIn = (currencyCode: string, query: MoneyFormQuery) => (query.currency && query.currency !== currencyCode ? "" : query.amount ?? "");
 
 /** The fields every receipt, payment and refund starts with. */
 function startingValues({ baseCurrency, query, bank }: Context, options: FormOptions, invoice?: OpenInvoice) {
   const account = options.bankAccounts.find((entry) => entry.id === bank?.ledger_account_id);
-  // A foreign-currency account only settles its own currency, so the form starts in it.
-  const currencyCode = invoice?.currencyCode ?? account?.currencyCode ?? baseCurrency;
+  // A foreign-currency account only settles its own currency, so the form starts in it; else in the one typed so far.
+  const typed = options.currencies.find((entry) => entry.code === query.currency)?.code;
+  const currencyCode = invoice?.currencyCode ?? account?.currencyCode ?? typed ?? baseCurrency;
   const foreign = currencyCode !== baseCurrency;
   const date = query.date || getBusinessTodayIso();
   return {
     date,
     bankAccountId: account?.id ?? options.bankAccounts[0]?.id ?? "",
-    amount: invoice ? minorToCurrencyInput(invoice.balanceMinor, options.minorUnitOf(currencyCode)) : query.amount ?? "",
+    amount: invoice ? minorToCurrencyInput(invoice.balanceMinor, options.minorUnitOf(currencyCode)) : amountIn(currencyCode, query),
     currencyCode,
     exchangeRateToBase: foreign ? "" : "1",
     exchangeRateDate: foreign ? "" : date,
@@ -99,7 +104,8 @@ const refund = (side: "customer" | "supplier") => (context: Context): Loaded => 
 const other = (type: "money_in" | "money_out") => (context: Context): Loaded => {
   const { businessId, userId, baseCurrency, query, bank, choice, listHref } = context;
   const form = getBankTransactionFormData(businessId, userId);
-  const initial = newBankTransactionInput(businessId, userId, form, { ...query, type, bankAccountId: bank?.id });
+  const currency = form.bankAccounts.find((account) => account.id === bank?.id)?.currency_code ?? baseCurrency;
+  const initial = newBankTransactionInput(businessId, userId, form, { ...query, amount: amountIn(currency, query), type, bankAccountId: bank?.id });
   return { form: <BankTransactionForm businessId={businessId} currency={baseCurrency} {...form} initial={initial} other={{ choice, cancelHref: listHref }} /> };
 };
 
@@ -115,7 +121,7 @@ function advances({ businessId, userId, query, bank, choice, listHref }: Context
   const initial = {
     date: validIsoDate(query.date) ?? getBusinessTodayIso(),
     bankAccountId: (form.bankAccounts.find((account) => account.id === bank?.id) ?? form.bankAccounts[0])?.id ?? "",
-    amount: query.amount ?? "",
+    amount: amountIn(form.currency, query),
     reference: query.reference ?? "",
   };
   return { form: <AdvanceRepaymentForm businessId={businessId} {...form} initial={initial} choice={choice} cancelHref={listHref} /> };
@@ -134,8 +140,8 @@ const FORMS: Record<MoneyListName, { label: string; param: "from" | "to"; kinds:
 /** Receipts, payments and refunds are posted as they are saved, or sent for approval; other money and salaries can be kept as a draft. */
 function mayRecord(businessId: string, userId: string, access: BusinessAccess, list: MoneyListName, { value, module }: { value: MoneyFormKind; module: ModuleKey }) {
   const may = (action: "create" | "post") => hasActionPermission(businessId, userId, module, action);
-  // Payroll has no approval queue: a repayment is posted by whoever may post.
-  if (value === "employee") return may(list === "payments" ? "create" : "post");
+  // Payroll has no approval queue: salaries can be kept as a draft, a repayment is posted by whoever may post it alone.
+  if (value === "employee") return list === "payments" ? may("create") : may("post") && approvalLimit(businessId, userId, "receipt") !== 0;
   return may("create") && (value === "other" || access.requiresApproval || may("post"));
 }
 

@@ -278,6 +278,12 @@ test("what was typed goes along to the other kind, the bank account by either of
     const cash = initialOf(await newPage("receipts", { ...query, from: "other" }))! as { lines: { amount: string }[] } & Record<string, unknown>;
     assert.deepEqual([cash.type, cash.bankAccountId, cash.date, cash.taxDate, cash.reference, cash.description, cash.lines[0]!.amount], ["money_in", bank.id, LATER, LATER, "TT-7", "Deposit back", "42.50"]);
   }
+  // An amount typed in dollars never turns into dirhams.
+  for (const [list, kind, expected] of [["receipts", { from: "supplier" }, "42.50"], ["receipts", { from: "other" }, ""], ["receipts", { from: "employee" }, ""]] as const) {
+    const initial = initialOf(await newPage(list, { ...typed, currency: "USD", ...kind }))! as { amount?: string; lines?: { amount: string }[] };
+    assert.equal(Number(initial.lines?.length ? initial.lines[0]!.amount : initial.amount) || "", Number(expected) || "", `${kind.from} in dollars`);
+  }
+  assert.match(await form("receipts", { ...typed, currency: "USD", from: "supplier" }), /Amount received \((?:<!-- -->)?USD/);
   // A dollar account only takes dollars, so the form starts in them.
   assert.match(await form("receipts", { ...typed, bankAccountId: dollars.id }), /Amount received \((?:<!-- -->)?USD/);
 });
@@ -396,6 +402,17 @@ test("paying an employee follows the approval rule of payments: who needs approv
   assert.throws(() => postDraftAdvance(b, maker, waiting), asked);
   postDraftAdvance(b, u, waiting);
   assert.equal(getAdvance(b, u, waiting)!.advance.status, "posted");
+
+  // Changed into one given before the books started, a posted advance still needs someone else.
+  assert.throws(() => saveAdvance(b, maker, { id: waiting, employeeId: second.employeeId, date: DAY, amountMinor: 90_000, bankAccountId: "", deductFrom: "2035-01" } as never, "post"), /This change to a posted advance needs approval/);
+  // Money an employee hands back follows the rule of receipts, and the choice is not offered to who may not post it.
+  const { recordAdvanceRepayments } = await import("../../src/modules/payroll/services/advance-service");
+  assert.throws(() => recordAdvanceRepayments(b, maker, { date: LATER, bankAccountId: bank.id, reference: "", lines: [{ advanceId: waiting, amountMinor: 10_000 }] }), asked);
+  assert.ok(!kindsOf(await form("receipts", {}, await member({ sales: all, payroll: all }, { requiresApproval: true }))).some((label) => label.startsWith("Employee")));
+  // A whole month can be kept as drafts, one for each account.
+  const month = { date: LATER, reference: "", groups: [{ bankAccountId: bank.id, lines: [{ payslipId: second.id, amountMinor: 100_000 }] }] };
+  const [kept] = paySalaries(b, maker, month as never, "draft");
+  assert.equal(getSalaryPayment(b, u, kept!)!.payment.status, "draft");
 
   // The limit of the Payments rule counts for the whole payment, also when it is split per employee.
   const payer = await member({ payroll: all, purchases: all });

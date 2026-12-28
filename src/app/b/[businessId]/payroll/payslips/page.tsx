@@ -16,6 +16,7 @@ import { isPeriod } from "@/modules/payroll/payroll-periods";
 import { hasGratuitySetAside } from "@/modules/payroll/services/gratuity-accrual-service";
 import { listPayrollBankAccounts } from "@/modules/payroll/services/payroll-accounts";
 import { getPayrollMonth, workingPeriod } from "@/modules/payroll/services/payroll-month-service";
+import { approvalLimit } from "@/modules/approvals/approval-policy";
 import { lastPaidFrom } from "@/modules/payroll/services/salary-payment-service";
 import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
@@ -59,6 +60,7 @@ export default async function PayslipsPage({ params, searchParams }: {
       <PayslipMonth
         key={period} businessId={businessId} month={data} currency={currency.code} minorUnit={currency.minor_unit} today={today}
         bankAccounts={listPayrollBankAccounts(sqlite).map((account) => ({ value: account.id, label: account.name }))} lastPaidFrom={lastPaidFrom(sqlite)}
+        approvalLimit={approvalLimit(businessId, user.id, "supplier_payment")}
         setsGratuityAside={hasGratuitySetAside(sqlite)} serverSnapshot={snapshots["payroll-month"]}
       />
     </div>

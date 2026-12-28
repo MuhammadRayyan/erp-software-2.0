@@ -204,7 +204,7 @@ export function getReceivablesAging(
       INNER JOIN receipts r ON r.id = ra.receipt_id
       INNER JOIN sales_invoices i ON i.id = ra.sales_invoice_id
       WHERE r.date <= @asOf AND ${liveReceipt}
-        AND ${laterDateSql("i.invoice_date", "r.date")} <= @asOf
+        AND ${laterDateSql("i.invoice_date", "r.date")} <= @asOf AND ${liveInvoice}
     ),
     credit_alloc AS (
       SELECT scna.credit_note_id, scna.sales_invoice_id,
@@ -215,7 +215,7 @@ export function getReceivablesAging(
       INNER JOIN sales_credit_notes cn ON cn.id = scna.credit_note_id
       INNER JOIN sales_invoices i ON i.id = scna.sales_invoice_id
       WHERE cn.date <= @asOf AND ${liveCredit}
-        AND ${laterDateSql("i.invoice_date", "cn.date")} <= @asOf
+        AND ${laterDateSql("i.invoice_date", "cn.date")} <= @asOf AND ${liveInvoice}
     )
     SELECT 'invoice' AS document_kind, c.id AS party_id, c.name AS party_name, i.id AS document_id,
       i.invoice_number AS document_number, i.invoice_date AS document_date, COALESCE(NULLIF(i.due_date, ''), i.invoice_date) AS due_date,
@@ -282,7 +282,7 @@ export function getPayablesAging(
       INNER JOIN supplier_payments sp ON sp.id = spa.payment_id
       INNER JOIN purchase_invoices pi ON pi.id = spa.purchase_invoice_id
       WHERE sp.date <= @asOf AND ${livePayment}
-        AND ${laterDateSql("pi.invoice_date", "sp.date")} <= @asOf
+        AND ${laterDateSql("pi.invoice_date", "sp.date")} <= @asOf AND ${liveInvoice}
     ),
     debit_alloc AS (
       SELECT dna.debit_note_id, dna.purchase_invoice_id, dna.amount_minor AS foreign_minor,
@@ -292,7 +292,7 @@ export function getPayablesAging(
       INNER JOIN debit_notes dn ON dn.id = dna.debit_note_id
       INNER JOIN purchase_invoices pi ON pi.id = dna.purchase_invoice_id
       WHERE dn.debit_note_date <= @asOf AND ${liveDebit}
-        AND ${laterDateSql("pi.invoice_date", "dn.debit_note_date")} <= @asOf
+        AND ${laterDateSql("pi.invoice_date", "dn.debit_note_date")} <= @asOf AND ${liveInvoice}
     )
     SELECT 'invoice' AS document_kind, s.id AS party_id, s.name AS party_name, pi.id AS document_id,
       pi.internal_number AS document_number, pi.invoice_date AS document_date, COALESCE(NULLIF(pi.due_date, ''), pi.invoice_date) AS due_date,

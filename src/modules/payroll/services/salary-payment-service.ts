@@ -221,13 +221,13 @@ export function saveSalaryPayment(businessId: string, userId: string, input: Sal
   return ids;
 }
 
-/** Pays a month in one go: a payment from each account, all or none. */
-export function paySalaries(businessId: string, userId: string, input: PaySalariesInput): string[] {
+/** Pays a month in one go: a payment from each account, all or none; as drafts for someone who may not post them alone. */
+export function paySalaries(businessId: string, userId: string, input: PaySalariesInput, intent: "draft" | "post" = "post"): string[] {
   const { date, reference, groups } = paySalariesInputSchema.parse(input);
   const { sqlite } = getBusinessDb(businessId, userId);
   return sqlite.transaction(() => {
-    assertMayPostAlone(businessId, userId, "supplier_payment", addMinor(groups.flatMap(({ lines }) => lines.map((line) => line.amountMinor))), sqlite);
-    return groups.flatMap(({ bankAccountId, lines }) => saveSalaryPayment(businessId, userId, { date, reference, bankAccountId, lines }, "post"));
+    if (intent === "post") assertMayPostAlone(businessId, userId, "supplier_payment", addMinor(groups.flatMap(({ lines }) => lines.map((line) => line.amountMinor))), sqlite);
+    return groups.flatMap(({ bankAccountId, lines }) => saveSalaryPayment(businessId, userId, { date, reference, bankAccountId, lines }, intent));
   }).immediate();
 }
 

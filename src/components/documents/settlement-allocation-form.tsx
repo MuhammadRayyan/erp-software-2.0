@@ -160,17 +160,17 @@ const COPY = {
     dateLabel: "Payment date",
     invalidDate: "Enter a valid payment date",
     submitLabel: "Post payment",
-    allocSectionTitle: "Bills",
-    chooseCounterpartyHint: "Choose a supplier to see their unpaid bills.",
-    advanceTitle: "No open bills",
-    advanceHint: "This supplier has no open {currencyCode} bills. The whole amount stays on the payment as supplier credit.",
-    docNumberHeader: "Bill #",
-    docTotalHeader: "Bill total",
+    allocSectionTitle: "Purchase invoices",
+    chooseCounterpartyHint: "Choose a supplier to see their unpaid purchase invoices.",
+    advanceTitle: "No open purchase invoices",
+    advanceHint: "This supplier has no open {currencyCode} purchase invoices. The whole amount stays on the payment as supplier credit.",
+    docNumberHeader: "Invoice #",
+    docTotalHeader: "Invoice total",
     balanceHeader: "Open balance",
     allocationHeader: "Allocate amount",
-    entityNoun: "bills",
+    entityNoun: "purchase invoices",
     surplusNotice: "as supplier credit.",
-    allocatedLabel: "Allocated to bills",
+    allocatedLabel: "Allocated to purchase invoices",
     surplusTitle: "Supplier credit",
     exceedsHeaderNotice: "amount paid",
     amountMissingFifo: "Enter the amount paid first.",
@@ -574,7 +574,7 @@ export function SettlementAllocationForm({
       {choice && (
         <MoneyKindSwitch
           choice={choice}
-          typed={() => form.getValues()}
+          typed={() => ({ ...form.getValues(), currency: form.getValues("currencyCode") })}
           onSwitch={draftRecovery.clearDraft}
         />
       )}

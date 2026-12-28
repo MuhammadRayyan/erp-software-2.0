@@ -64,7 +64,7 @@ export default async function AdvancePage({ params, searchParams }: { params: Pr
       >
         <PayrollViewActions businessId={businessId} kind="advance" id={advanceId} number={advance.advanceNumber} status={advance.status} needsApproval={advance.bankAccountId !== null && reachesApprovalLimit(approvalLimit(businessId, user.id, "supplier_payment"), advance.amountMinor)} pdfHref={`/api/businesses/${businessId}/documents/employee-advance/${advanceId}/pdf`}>
           {advance.balanceMinor > 0 && (
-            <RecordRepaymentButton businessId={businessId} advanceId={advanceId} balanceMinor={advance.balanceMinor} currency={currency.code} minorUnit={currency.minor_unit} today={getBusinessTodayIso()}
+            <RecordRepaymentButton approvalLimit={approvalLimit(businessId, user.id, "receipt")} businessId={businessId} advanceId={advanceId} balanceMinor={advance.balanceMinor} currency={currency.code} minorUnit={currency.minor_unit} today={getBusinessTodayIso()}
               bankAccounts={listPayrollBankAccounts(sqlite).map((account) => ({ value: account.id, label: account.name }))} />
           )}
         </PayrollViewActions>

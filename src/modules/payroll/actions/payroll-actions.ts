@@ -405,12 +405,13 @@ export async function saveSalaryPaymentAction(businessId: string, input: unknown
 }
 
 /** Pays a month's salaries, one payment per account. */
-export async function paySalariesAction(businessId: string, input: unknown): Promise<ActionResult<{ ids: string[] }>> {
+export async function paySalariesAction(businessId: string, input: unknown, asked: unknown = "post"): Promise<ActionResult<{ ids: string[] }>> {
   try {
-    const { user } = await requirePermission(businessId, "payroll", "post");
+    const intent = intentSchema.parse(asked);
+    const { user } = await requirePermission(businessId, "payroll", intent === "post" ? "post" : "create");
     const parsed = paySalariesInputSchema.safeParse(input);
     if (!parsed.success) return zodActionError(parsed.error);
-    const ids = paySalaries(businessId, user.id, parsed.data);
+    const ids = paySalaries(businessId, user.id, parsed.data, intent);
     refreshMoney(businessId);
     return { ids };
   } catch (error) { return failed(error, "The salaries could not be paid."); }

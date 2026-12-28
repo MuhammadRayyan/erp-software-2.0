@@ -12,8 +12,8 @@ export type MoneyKindChoice = {
   options: { value: string; label: string }[];
 };
 
-/** What was typed so far that every kind has; it goes along to the other form. */
-export type MoneyTyped = { date: string; bankAccountId: string; amount: string; reference: string; description: string };
+/** What was typed so far; it goes along to the other form. What a form has no field for waits in the address for the next one. */
+export type MoneyTyped = { date: string; bankAccountId: string; reference: string; amount?: string; currency?: string; description?: string };
 
 export function MoneyKindSwitch({ choice, typed, onSwitch }: {
   choice: MoneyKindChoice;
@@ -30,8 +30,11 @@ export function MoneyKindSwitch({ choice, typed, onSwitch }: {
     if (next === value) return;
     setValue(next);
     const query = new URLSearchParams({ [choice.param]: next });
-    const { date, bankAccountId, amount, reference, description } = typed();
-    for (const [key, text] of Object.entries({ date, bankAccountId, amount, reference, description })) if (text) query.set(key, text);
+    const { date, bankAccountId, amount, currency, reference, description } = typed();
+    for (const [key, text] of Object.entries({ date, bankAccountId, amount, currency, reference, description })) {
+      const value = text ?? search.get(key);
+      if (value) query.set(key, value);
+    }
     const line = search.get("statementLineId");
     if (line) query.set("statementLineId", line);
     onSwitch?.();

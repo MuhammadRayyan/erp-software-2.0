@@ -30,7 +30,7 @@ export const APPROVAL_ENTITY_CONFIG = {
   },
   receipt: {
     label: "Receipt",
-    covers: "Refunds from suppliers and other money in too.",
+    covers: "Refunds from suppliers, other money in and advances paid back too.",
     module: "sales" as ModuleKey,
     defaultAction: "post" as ActionKey,
     detailUrl: (businessId: string, id: string) => `/b/${businessId}/sales/receipts/${id}`,

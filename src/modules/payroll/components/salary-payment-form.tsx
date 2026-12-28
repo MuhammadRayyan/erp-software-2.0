@@ -117,7 +117,7 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
 
   return (
     <div className="space-y-7">
-      {other?.choice && <MoneyKindSwitch choice={other.choice} typed={() => ({ date: values.date, bankAccountId: values.bankAccountId, amount: "", reference: values.reference, description: "" })} />}
+      {other?.choice && <MoneyKindSwitch choice={other.choice} typed={() => ({ date: values.date, bankAccountId: values.bankAccountId, reference: values.reference })} />}
       <FormError message={refusal?.message} attempt={refusal} reveal />
       <section className="border-b border-border pb-7">
         <div className="grid max-w-3xl gap-5 sm:grid-cols-2">

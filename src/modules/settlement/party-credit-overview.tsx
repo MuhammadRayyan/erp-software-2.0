@@ -3,7 +3,7 @@
 import Link from "@/components/ui/link";
 import { useActionPermission } from "@/components/permissions-provider";
 import { formatDate, formatMoney } from "@/core/format";
-import { ApplyCreditDialog, RefundDialog, type OpenCreditDocument } from "./party-credit-panel";
+import { ApplyCreditDialog, RefundDialog, useCanRefund, type OpenCreditDocument } from "./party-credit-panel";
 
 type Side = "customer" | "supplier";
 
@@ -50,7 +50,7 @@ export function PartyCreditOverview({
 }) {
   const text = paths[side];
   const canPost = useActionPermission("post", text.module);
-  const canCreate = useActionPermission("create", text.module);
+  const canRefund = useCanRefund(text.module);
   if (sources.length === 0) return null;
   return (
     <section aria-label={text.title} className="data-panel mb-5">
@@ -104,7 +104,7 @@ export function PartyCreditOverview({
                           openDocuments={source.openDocuments}
                         />
                       )}
-                      {canCreate && (
+                      {canRefund && (
                         <RefundDialog
                           businessId={businessId}
                           side={side}

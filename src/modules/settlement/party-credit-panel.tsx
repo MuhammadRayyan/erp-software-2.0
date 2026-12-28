@@ -13,7 +13,7 @@ import { FormError } from "@/components/form-error";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { StatusBadge } from "@/components/status-badge";
 import { DialogClose, DialogContent, DialogDescription, DialogRoot, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { useActionPermission } from "@/components/permissions-provider";
+import { useActionPermission, useApprovalPolicy } from "@/components/permissions-provider";
 import { formatDate, formatMoney, getBusinessDateIso } from "@/core/format";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { applyPartyCreditAction, removeCreditAllocationAction } from "./party-credit-actions";
@@ -75,7 +75,7 @@ export function PartyCreditPanel(props: PartyCreditPanelProps) {
   const text = copy[side];
   const router = useRouter();
   const canPost = useActionPermission("post", text.module);
-  const canCreate = useActionPermission("create", text.module);
+  const canRefund = useCanRefund(text.module);
   const canVoid = useActionPermission("delete", text.module);
   const [pending, startTransition] = useTransition();
   const [voidTarget, setVoidTarget] = useState<{ id: string; refundNumber: string } | null>(null);
@@ -96,10 +96,10 @@ export function PartyCreditPanel(props: PartyCreditPanelProps) {
             <p className="mt-0.5 text-muted-foreground">Unallocated <span className="money font-semibold text-foreground">{money(unallocatedMinor)}</span></p>
           )}
         </div>
-        {unallocatedMinor > 0 && (canPost || canCreate) && (
+        {unallocatedMinor > 0 && (canPost || canRefund) && (
           <div className="flex flex-wrap gap-2">
             {canPost && <ApplyCreditDialog {...props} />}
-            {canCreate && <RefundDialog {...props} />}
+            {canRefund && <RefundDialog {...props} />}
           </div>
         )}
       </div>
@@ -280,9 +280,17 @@ export function ApplyCreditDialog({ businessId, side, kind, sourceId, sourceNumb
   );
 }
 
+/** A refund is posted as it is saved, or sent for approval by whoever needs one. */
+export function useCanRefund(module: "sales" | "purchases") {
+  const { requiresApproval } = useApprovalPolicy();
+  const canPost = useActionPermission("post", module);
+  return useActionPermission("create", module) && (canPost || requiresApproval);
+}
+
 export function RefundDialog({ businessId, side, kind, sourceId, sourceNumber, sourceDate, currencyCode, minorUnit, unallocatedMinor, bankAccounts, today }: Pick<PartyCreditPanelProps, "businessId" | "side" | "kind" | "sourceId" | "sourceNumber" | "sourceDate" | "currencyCode" | "minorUnit" | "unallocatedMinor" | "bankAccounts" | "today">) {
   const text = copy[side];
   const router = useRouter();
+  const { requiresApproval } = useApprovalPolicy();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
   const [pending, startTransition] = useTransition();
@@ -356,7 +364,7 @@ export function RefundDialog({ businessId, side, kind, sourceId, sourceNumber, s
           </div>
           <div className="flex justify-end gap-2">
             <DialogClose asChild><Button press type="button" variant="ghost">Cancel</Button></DialogClose>
-            <Button type="submit" disabled={pending}>{pending && <LoaderCircle className="size-4 animate-spin" />} Post refund</Button>
+            <Button type="submit" disabled={pending}>{pending && <LoaderCircle className="size-4 animate-spin" />} {requiresApproval ? "Submit for approval" : "Post refund"}</Button>
           </div>
         </form>
       </DialogContent>
