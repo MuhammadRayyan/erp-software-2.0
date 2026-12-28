@@ -110,6 +110,8 @@ export const PRINT_FIELDS: readonly PrintField[] = [
   { key: "details.due", label: "Due or valid until", typeLabels: { "sales-receipt": "Account", "supplier-payment": "Account", payslip: "Pay period" }, group: "details", types: only("secondDate"), default: true, since: 1, targets: [prop(["DocumentDetails"], "showDue")], panel: "HeaderPart" },
   { key: "details.revised", label: "Revised date", group: "details", types: only("revisions"), default: true, since: 1, targets: [prop(["DocumentDetails"], "showRevised")], panel: "HeaderPart" },
   { key: "details.references", label: "References", typeLabels: { "customer-statement": "Period and total due", "supplier-statement": "Period and total due" }, group: "details", default: true, since: 1, targets: [prop(["DocumentDetails"], "showReferences")], panel: "HeaderPart" },
+  // Off wherever the page does not switch it on (FLAGS_OFF_UNLESS_SET), so older templates need no new version.
+  { key: "details.delivery-notes", label: "Delivery notes", group: "details", types: only("deliveryNotes"), default: false, since: 2, targets: [prop(["DocumentDetails"], "showDeliveryNotes")], panel: "HeaderPart" },
   // Customer
   { key: "party.address", label: "Customer address", group: "customer", default: true, since: 1, targets: [prop(["Party"], "showAddress")], panel: "PartiesPart" },
   { key: "party.email", label: "Customer email", group: "customer", default: true, since: 1, targets: [prop(["Party"], "showEmail")], panel: "PartiesPart" },

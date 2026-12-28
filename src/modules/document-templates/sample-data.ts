@@ -131,6 +131,7 @@ export function getSampleData(
     dueDate,
     dueLabel,
     references: referenceMap[documentType],
+    deliveryNotes: canPrint(documentType, "deliveryNotes") ? "DEL-0012, DEL-0015" : undefined,
     titleNote: documentType.endsWith("-proforma") ? "Not a tax invoice" : undefined,
     customerName: payslip ? "Sara Ahmed" : "Apex Global Technologies LLC",
     customerAddress: payslip ? "Site engineer • Projects" : "Office 12, Tech Park, Media City, Dubai",

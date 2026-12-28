@@ -474,7 +474,7 @@ test("a note made from the invoice still locks its edit and blocks its void", ()
   const input = formData.newDeliveryNoteInput(businessId, userId, { invoiceId });
   const deliveryId = deliveries.saveDeliveryNote(businessId, userId, { ...input, locationId: location }, "post");
   assert.match(invoiceOf(invoiceId).deliveryLock!, /Void the delivery note first/);
-  assert.throws(() => invoices.voidInvoice(businessId, userId, invoiceId), /active delivery notes/);
+  assert.throws(() => invoices.voidInvoice(businessId, userId, invoiceId), { message: `Delivery note ${numberOf(deliveryId)} moved stock for this sales invoice. Void the delivery note first.` });
   assert.equal(reissue.canVoidInvoice(businessId, userId, invoiceId), false);
 
   // Re-issued with a credit note, the copy takes it, line for line.

@@ -1,6 +1,7 @@
 "use client";
 
-import { StockDocumentMenuItem } from "@/modules/inventory/stock-document-menu-item";
+import { AddDeliveriesDialog } from "@/modules/inventory/delivery-links-ui";
+import { AddDeliveriesMenuItem, StockDocumentMenuItem } from "@/modules/inventory/stock-document-menu-item";
 import { useState } from "react";
 import Link from "@/components/ui/link";
 import { BookOpenText, CheckCircle2, CircleDollarSign, FileMinus2, FileX2, RotateCcw } from "lucide-react";
@@ -28,6 +29,7 @@ export function InvoiceViewActions({
   documentStatus,
   balanceMinor,
   deliveryLocked,
+  canAddDeliveries,
   goodsToDeliver,
   journalEntryId,
   reversalJournalEntryId,
@@ -45,6 +47,8 @@ export function InvoiceViewActions({
   balanceMinor: number;
   /** A delivery note made from it moved its stock: editing is blocked. */
   deliveryLocked?: boolean;
+  /** Delivery notes can be put on it. */
+  canAddDeliveries: boolean;
   /** Something on the invoice has not been delivered yet. */
   goodsToDeliver: boolean;
   journalEntryId: string | null;
@@ -57,7 +61,7 @@ export function InvoiceViewActions({
   eInvoiceLock?: string | null;
   /** How Re-issue would cancel this posted invoice; null or blocked hides it. */
   reissuePlan?: ReissuePlan | null;
-  /** The server would accept a void (nothing paid or credited, no delivery notes made from it, e-invoice, period or VAT lock). */
+  /** The server would accept a void (nothing paid or credited, no stock delivered from it, e-invoice, period or VAT lock). */
   voidable?: boolean;
 }) {
   const router = useRouter();
@@ -70,6 +74,7 @@ export function InvoiceViewActions({
   const [emailOpen, setEmailOpen] = useState(false);
   const [posting, setPosting] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
+  const [addDeliveriesOpen, setAddDeliveriesOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelPending, setCancelPending] = useState(false);
   const [cancelError, setCancelError] = useState("");
@@ -92,7 +97,7 @@ export function InvoiceViewActions({
   const showPost = documentStatus === "draft" && (mustSubmitForApproval ? canEditPerm : canPost);
   const showReceive = canReceive && canCreate;
   const hasExtraPrimary = showPost || showReceive;
-  const hasExtraActions = Boolean(goodsToDeliver || showCreditNote || showCancel || showReissue || (canViewAccounting && (journalEntryId || reversalJournalEntryId)));
+  const hasExtraActions = Boolean(goodsToDeliver || canAddDeliveries || showCreditNote || showCancel || showReissue || (canViewAccounting && (journalEntryId || reversalJournalEntryId)));
 
   const handlePost = async () => {
     setPosting(true);
@@ -171,6 +176,7 @@ export function InvoiceViewActions({
           hasExtraActions ? (
             <>
               {goodsToDeliver && <StockDocumentMenuItem kind="delivery-note" businessId={businessId} source={{ invoiceId }} />}
+              {canAddDeliveries && <AddDeliveriesMenuItem kind="delivery-note" onSelect={() => setAddDeliveriesOpen(true)} />}
               {showCreditNote && (
                 <DropdownMenuItem permission="create" asChild>
                   <Link href={`/b/${businessId}/sales/credit-notes/new?invoiceId=${invoiceId}`}>
@@ -255,6 +261,7 @@ export function InvoiceViewActions({
         defaults={emailDefaults}
         pdfAvailable
       />
+      {addDeliveriesOpen && <AddDeliveriesDialog businessId={businessId} kind="delivery-note" invoiceId={invoiceId} onClose={() => setAddDeliveriesOpen(false)} />}
       {showReceive ? (
         <RecordPaymentSheet businessId={businessId} kind="receipt" documentId={invoiceId} open={paymentOpen} onOpenChange={setPaymentOpen} />
       ) : null}

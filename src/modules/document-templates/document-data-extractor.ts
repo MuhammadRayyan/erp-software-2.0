@@ -220,6 +220,7 @@ export function buildDocumentTemplateData(
   let supplyDateLabel: string | undefined = undefined;
   // Sales invoices and credit notes: the emirate of supply (printedSupplyEmirate).
   let supplyEmirate: string | undefined = undefined;
+  let deliveryNotes: string | undefined = undefined;
   // Sales credit notes: the values Art. 60(1)(e) asks for (worked out once the title is known).
   let creditNoteValues: DocumentTemplateData["creditNoteValues"];
   let creditBasis: { note: NonNullable<ReturnType<typeof getCreditNote>>["note"]; invoice: NonNullable<ReturnType<typeof getCreditNote>>["invoice"]; foreign: boolean } | null = null;
@@ -286,6 +287,7 @@ export function buildDocumentTemplateData(
     dueValue = formatDate(record.invoice.dueDate);
     addReference("PO no.", record.invoice.reference);
     addReference("Order no.", record.linkedOrder?.order_number);
+    deliveryNotes = record.deliveryNotes.filter((note) => note.status === "posted").map((note) => note.number).reverse().join(", ") || undefined;
     foreignDetail = foreignCurrencyDetail({ currency, baseCurrency, rate: record.invoice.exchangeRateToBase, rateSource: { source: record.invoice.exchangeRateSource, date: record.invoice.exchangeRateDate }, baseTotalMinor: record.invoice.baseTotalMinor, baseTaxMinor: record.invoice.baseTaxMinor });
     subtotalMinor = record.invoice.subtotalMinor;
     documentDiscount = documentDiscountSummary(record.invoice, record.lines);
@@ -992,6 +994,7 @@ export function buildDocumentTemplateData(
     dueLabel: dueValue ? dueLabel : undefined,
     revisedDate: revisionDates ? formatDate(revisionDates.revisedDate) : undefined,
     references: references.length ? references : undefined,
+    deliveryNotes: printable("deliveryNotes", deliveryNotes),
     lines: rows,
     subtotalLabel,
     subtotal: formatMoney(subtotalMinor + (documentDiscount?.netMinor ?? 0), currency),

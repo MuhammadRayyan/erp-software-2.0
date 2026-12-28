@@ -1,6 +1,7 @@
 "use client";
 
-import { StockDocumentMenuItem } from "@/modules/inventory/stock-document-menu-item";
+import { AddDeliveriesDialog } from "@/modules/inventory/delivery-links-ui";
+import { AddDeliveriesMenuItem, StockDocumentMenuItem } from "@/modules/inventory/stock-document-menu-item";
 import { useState } from "react";
 import Link from "@/components/ui/link";
 import { BookOpenText, CheckCircle2, CircleDollarSign } from "lucide-react";
@@ -17,11 +18,13 @@ import { RecordPaymentSheet } from "@/components/documents/record-payment-sheet"
 import { actionErrorMessage } from "@/lib/action-result";
 
 export function PurchaseInvoiceViewActions({
-  businessId, invoiceId, internalNumber, documentStatus, balanceMinor, totalMinor, journalEntryId, reversalJournalEntryId, deliveryLocked = false, hasDebitNotes, goodsToReceive
+  businessId, invoiceId, internalNumber, documentStatus, balanceMinor, totalMinor, journalEntryId, reversalJournalEntryId, deliveryLocked = false, hasDebitNotes, canAddDeliveries, goodsToReceive
 }: {
   businessId: string; invoiceId: string; internalNumber: string; documentStatus: PurchaseInvoiceStatus; balanceMinor: number; totalMinor?: number; journalEntryId: string | null; reversalJournalEntryId?: string | null; deliveryLocked?: boolean;
   /** A debit note (draft or posted) is issued against the bill: it cannot be voided. */
   hasDebitNotes: boolean;
+  /** Goods receipts can be put on it. */
+  canAddDeliveries: boolean;
   /** Something on the bill has not been received yet. */
   goodsToReceive: boolean;
 }) {
@@ -34,6 +37,7 @@ export function PurchaseInvoiceViewActions({
   const mustSubmitForApproval = requiresApproval || !canPost;
   const [posting, setPosting] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
+  const [addDeliveriesOpen, setAddDeliveriesOpen] = useState(false);
 
   // A paid bill can still be corrected (as a sales invoice can); the service refuses lowering it below what was paid.
   const canEdit = documentStatus !== "void" && documentStatus !== "pending_approval" && !deliveryLocked;
@@ -42,7 +46,7 @@ export function PurchaseInvoiceViewActions({
   const showPost = documentStatus === "draft" && (mustSubmitForApproval ? canEditPerm : canPost);
   const showRecordPayment = documentStatus === "posted" && balanceMinor > 0 && canCreate;
   const hasExtraPrimary = showPost || showRecordPayment;
-  const hasExtraActions = Boolean(goodsToReceive || showDebitNote || (canViewAccounting && (journalEntryId || reversalJournalEntryId)));
+  const hasExtraActions = Boolean(goodsToReceive || canAddDeliveries || showDebitNote || (canViewAccounting && (journalEntryId || reversalJournalEntryId)));
 
   const handlePost = async () => {
     setPosting(true);
@@ -119,6 +123,7 @@ export function PurchaseInvoiceViewActions({
         hasExtraActions ? (
           <>
             {goodsToReceive && <StockDocumentMenuItem kind="goods-receipt" businessId={businessId} source={{ invoiceId }} />}
+            {canAddDeliveries && <AddDeliveriesMenuItem kind="goods-receipt" onSelect={() => setAddDeliveriesOpen(true)} />}
             {showDebitNote && (
               <DropdownMenuItem permission="create" asChild>
                 <Link href={`/b/${businessId}/purchases/debit-notes/new?invoiceId=${invoiceId}`}>
@@ -140,6 +145,7 @@ export function PurchaseInvoiceViewActions({
         ) : undefined
       }
     />
+    {addDeliveriesOpen && <AddDeliveriesDialog businessId={businessId} kind="goods-receipt" invoiceId={invoiceId} onClose={() => setAddDeliveriesOpen(false)} />}
     {documentStatus === "posted" && balanceMinor > 0 ? (
       <RecordPaymentSheet businessId={businessId} kind="payment" documentId={invoiceId} open={paymentOpen} onOpenChange={setPaymentOpen} />
     ) : null}

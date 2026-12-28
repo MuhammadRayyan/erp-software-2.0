@@ -77,6 +77,8 @@ export interface DocumentTemplateData {
   revisedDate?: string;
   /** Printed under the dates: the customer's PO number, our order number… (empty values left out). */
   references?: Array<{ label: string; value: string }>;
+  /** Sales invoices: the numbers of the delivery notes on it ("DEL-0001, DEL-0002"). */
+  deliveryNotes?: string;
   customerLabel?: string;
   customerName: string;
   customerAddress?: string;

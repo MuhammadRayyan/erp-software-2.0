@@ -23,6 +23,8 @@ export type DocumentCapability =
   | "supplyDate"
   /** The emirate of supply (what the VAT return reports it under). */
   | "supplyEmirate"
+  /** The numbers of the delivery notes on it. */
+  | "deliveryNotes"
   /** A revision's revised date. */
   | "revisions"
   /** The reverse-charge statement. */
@@ -49,7 +51,7 @@ export const DOCUMENT_CAPABILITIES: Record<string, ReadonlySet<DocumentCapabilit
   "sales-quote": new Set([...PRICED, ...SALES_TAX, "bankAccount", "revisions"]),
   "sales-order": new Set([...PRICED, ...SALES_TAX, "bankAccount", "revisions"]),
   "sales-proforma": new Set([...PRICED, ...SALES_TAX, "bankAccount"]),
-  "sales-invoice": new Set([...PRICED, ...SALES_TAX, "bankAccount", "supplyDate", "supplyEmirate", "reverseCharge"]),
+  "sales-invoice": new Set([...PRICED, ...SALES_TAX, "bankAccount", "supplyDate", "supplyEmirate", "deliveryNotes", "reverseCharge"]),
   "sales-credit-note": new Set([...PRICED, ...SALES_TAX, "supplyDate", "supplyEmirate", "reverseCharge"]),
   "delivery-note": new Set(ITEMS),
   "sales-receipt": new Set(SETTLEMENT),

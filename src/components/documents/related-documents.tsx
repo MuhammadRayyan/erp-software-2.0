@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import Link from "@/components/ui/link";
 import { StatusBadge } from "@/components/status-badge";
 import { formatDate, formatMoney } from "@/core/format";
@@ -13,6 +14,8 @@ export type RelatedDocumentRow = {
   allocatedMinor?: number | null;
   /** The document's own amount, in `currency`. */
   amountMinor?: number;
+  /** What can be done with the row, in a last column. */
+  action?: ReactNode;
 };
 
 type Column = "status" | "reference" | "allocated" | "amount";
@@ -28,6 +31,7 @@ export function RelatedDocuments({
   rows,
   columns,
   currency,
+  actions,
 }: {
   title: string;
   /** Header of the number column ("Receipt", "Credit note"). */
@@ -38,10 +42,13 @@ export function RelatedDocuments({
   columns: Column[];
   /** Required with the "allocated" and "amount" columns. */
   currency?: string;
+  /** Beside the title. */
+  actions?: ReactNode;
 }) {
   const has = (column: Column) => columns.includes(column);
+  const hasActions = rows.some((row) => row.action);
   return (
-    <DetailsSection title={title} hidden={!rows.length}>
+    <DetailsSection title={title} actions={actions} hidden={!rows.length}>
       <DetailsTable className="data-table min-w-table-sm">
         <thead>
           <tr>
@@ -51,6 +58,7 @@ export function RelatedDocuments({
             {has("reference") && <th>Reference</th>}
             {has("amount") && <th className="text-right!">Amount</th>}
             {has("allocated") && <th className="text-right!">Allocated</th>}
+            {hasActions && <th><span className="sr-only">Actions</span></th>}
           </tr>
         </thead>
         <tbody>
@@ -62,6 +70,7 @@ export function RelatedDocuments({
               {has("reference") && <td className="text-muted-foreground">{row.reference || "—"}</td>}
               {has("amount") && <td className="money text-right">{row.amountMinor != null && currency ? formatMoney(row.amountMinor, currency) : "—"}</td>}
               {has("allocated") && <td className="money text-right">{row.allocatedMinor != null && currency ? formatMoney(row.allocatedMinor, currency) : "—"}</td>}
+              {hasActions && <td className="text-right">{row.action}</td>}
             </tr>
           ))}
         </tbody>

@@ -3,7 +3,7 @@ import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { linkBillScanInTransaction } from "@/modules/bill-scans/bill-scan-links";
 import { syncPurchaseOrderBilling } from "@/modules/purchase-orders/order-billing";
-import { assertDeliveriesKeepParty, assertDeliveriesOfOrder, deliveryEditLock, hasDeliveriesMadeFrom, holdDeliveryLines, logDeliveries, moveDeliveriesToOrder, putOnInvoice, releaseDeliveries, type Delivery } from "@/modules/documents/engine/invoice-deliveries";
+import { assertDeliveriesKeepParty, assertDeliveriesOfOrder, deliveryEditLock, deliveryVoidBlock, holdDeliveryLines, listInvoiceDeliveries, logDeliveries, moveDeliveriesToOrder, putOnInvoice, releaseDeliveries, type Delivery } from "@/modules/documents/engine/invoice-deliveries";
 import { revalueReceiptsFromBill, type ReceiptRevaluation } from "@/modules/inventory/goods-receipt-service";
 import { PURCHASE_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { assertNotesStillFit, listInvoiceNotes, notesCancelling, noteVoidBlock, PURCHASE_NOTES } from "@/modules/documents/engine/invoice-notes";
@@ -497,7 +497,7 @@ export function getPurchaseInvoice(businessId: string, userId: string, invoiceId
       : undefined,
     /** Why a goods receipt stops the bill from being edited, or null. */
     deliveryLock: deliveryEditLock(context.sqlite, PURCHASE_FULFILMENT, invoiceId),
-    goodsReceipts: context.sqlite.prepare("SELECT id, receipt_number, date, document_status FROM goods_receipts WHERE purchase_invoice_id = ? ORDER BY date DESC, created_at DESC").all(invoiceId) as { id: string; receipt_number: string; date: string; document_status: string }[],
+    goodsReceipts: listInvoiceDeliveries(context.sqlite, PURCHASE_FULFILMENT, invoiceId),
     /** Debit notes issued against the bill or applied to it, drafts and voided ones too. */
     debitNotes,
     /** The posted debit notes that cancel it in full, paid or not; empty when it still stands. */
@@ -1015,9 +1015,8 @@ export function voidPurchaseInvoice(businessId: string, userId: string, invoiceI
   const noteBlock = noteVoidBlock(context.sqlite, PURCHASE_NOTES, invoice);
   if (noteBlock) throw new Error(noteBlock);
   if (paidForPurchaseInvoice(context.sqlite, invoiceId) > 0) throw new Error("Cannot void a purchase invoice that has payment allocations.");
-  if (hasDeliveriesMadeFrom(context.sqlite, PURCHASE_FULFILMENT, invoiceId)) {
-    throw new Error("Cannot void a purchase invoice that has active goods receipts. Void the goods receipts first.");
-  }
+  const deliveryBlock = deliveryVoidBlock(context.sqlite, PURCHASE_FULFILMENT, invoiceId);
+  if (deliveryBlock) throw new Error(deliveryBlock.message);
   if (context.sqlite.prepare("SELECT 1 FROM debit_notes WHERE purchase_invoice_id = ? AND document_status = 'draft' LIMIT 1").get(invoiceId)) {
     throw new Error("This purchase invoice has a draft debit note. Delete the draft first.");
   }
@@ -1030,7 +1029,7 @@ export function voidPurchaseInvoice(businessId: string, userId: string, invoiceI
     reverseTransaction(context.sqlite, { originalSourceType: "purchase_invoice", originalSourceId: invoiceId, reversalSourceType: "purchase_invoice_void", reversalSourceId: invoiceId, date: getBusinessTodayIso(), description: `Void Purchase Invoice ${invoice.internalNumber}` });
     reverseTaxEntries(context.sqlite, { originalSourceType: "purchase_invoice", sourceId: invoiceId, reversalSourceType: "purchase_invoice_void", taxDate: getBusinessTodayIso() });
     context.sqlite.prepare("UPDATE purchase_invoices SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?").run(now, now, invoiceId);
-    // Goods received before the bill stay received and can be billed again.
+    // What was received stays received and can be billed again.
     released = releaseDeliveries(context.sqlite, PURCHASE_FULFILMENT, invoiceId, "voided");
     // The order reopens when what is left no longer covers it.
     syncPurchaseOrderBilling(context.sqlite, invoice.purchaseOrderId);

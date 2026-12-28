@@ -7,7 +7,7 @@ import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
 import { copyCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
-import { hasDeliveriesMadeFrom, logDeliveries, moveDeliveriesToInvoice, type Delivery } from "@/modules/documents/engine/invoice-deliveries";
+import { deliveryVoidBlock, logDeliveries, moveDeliveriesToInvoice, type Delivery } from "@/modules/documents/engine/invoice-deliveries";
 import { noteVoidBlock, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { sourceLockReason } from "@/modules/documents/source-mutability";
@@ -22,7 +22,7 @@ import { allocatedForInvoice, duplicateInvoice, voidInvoice } from "./invoice-se
  * and a draft copy with a new number takes its place.
  *
  * The original is voided when it can be; when voiding is not allowed (filed
- * VAT period, locked period, reported e-invoice, delivery notes made from it)
+ * VAT period, locked period, reported e-invoice, stock delivered from it)
  * it is cancelled with a full credit note instead, which is the correction
  * those cases require. Its delivery notes go to the copy.
  */
@@ -69,7 +69,7 @@ function planFor(context: Db, invoice: typeof salesInvoices.$inferSelect): Reiss
 /** Why voidInvoice would refuse this invoice (besides payments and credit notes against it), or null. */
 function voidBlockerOf(context: Db, invoice: typeof salesInvoices.$inferSelect): string | null {
   return (
-    (hasDeliveriesMadeFrom(context.sqlite, SALES_FULFILMENT, invoice.id) ? "It has delivery notes." : null) ??
+    deliveryVoidBlock(context.sqlite, SALES_FULFILMENT, invoice.id)?.reason ??
     sourceLockReason(context.sqlite, "sales_invoice", invoice.id, "void", context.business.id) ??
     failureMessage(() => assertDateNotLocked(context.sqlite, invoice.invoiceDate, "Sales invoice void")) ??
     failureMessage(() => assertDateNotLocked(context.sqlite, getBusinessTodayIso(), "Sales invoice void")) ??

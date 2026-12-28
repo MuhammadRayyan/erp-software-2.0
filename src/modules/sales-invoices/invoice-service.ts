@@ -5,7 +5,7 @@ import { SALES_PROFORMA_SIDE, unlinkProformasOfInvoice } from "@/modules/proform
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { syncSalesOrderInvoicing } from "@/modules/sales-orders/order-invoicing";
 import { releaseSalesQuoteIfUnused } from "@/modules/documents/engine/order-invoicing";
-import { assertDeliveriesKeepParty, assertDeliveriesOfOrder, deliveryEditLock, hasDeliveriesMadeFrom, holdDeliveryLines, logDeliveries, moveDeliveriesToOrder, putOnInvoice, releaseDeliveries, returnDeliveries, suppliedOnInvoice, type Delivery } from "@/modules/documents/engine/invoice-deliveries";
+import { assertDeliveriesKeepParty, assertDeliveriesOfOrder, deliveryEditLock, deliveryVoidBlock, holdDeliveryLines, listInvoiceDeliveries, logDeliveries, moveDeliveriesToOrder, putOnInvoice, releaseDeliveries, returnDeliveries, suppliedOnInvoice, type Delivery } from "@/modules/documents/engine/invoice-deliveries";
 import { SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { assertNotesStillFit, listInvoiceNotes, notesCancelling, noteVoidBlock, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
@@ -729,7 +729,7 @@ export function getInvoice(businessId: string, userId: string, invoiceId: string
     reversalJournal: reversalJournal ? { id: reversalJournal.id, entryNumber: reversalJournal.entry_number } : null,
     /** Superseded versions and their reversals, oldest first (posted-invoice amendments). */
     amendmentJournals: listAmendmentHistory(context.sqlite, "sales_invoice", invoiceId),
-    deliveryNotes: context.sqlite.prepare("SELECT id, delivery_number, date, document_status FROM delivery_notes WHERE sales_invoice_id = ? ORDER BY date DESC, created_at DESC").all(invoiceId) as { id: string; delivery_number: string; date: string; document_status: string }[],
+    deliveryNotes: listInvoiceDeliveries(context.sqlite, SALES_FULFILMENT, invoiceId),
     /** Why a delivery note stops the invoice from being edited, or null. */
     deliveryLock: deliveryEditLock(context.sqlite, SALES_FULFILMENT, invoiceId),
     linkedOrder: header.invoice.salesOrderId
@@ -1526,9 +1526,8 @@ export function voidInvoice(businessId: string, userId: string, invoiceId: strin
   if (allocatedForInvoice(context.sqlite, invoiceId) > 0) {
     throw new Error("Cannot void an invoice that has receipt allocations.");
   }
-  if (hasDeliveriesMadeFrom(context.sqlite, SALES_FULFILMENT, invoiceId)) {
-    throw new Error("Cannot void an invoice that has active delivery notes. Void the delivery notes first.");
-  }
+  const deliveryBlock = deliveryVoidBlock(context.sqlite, SALES_FULFILMENT, invoiceId);
+  if (deliveryBlock) throw new Error(deliveryBlock.message);
   const now = new Date().toISOString();
   let released: Delivery[] = [];
   context.sqlite.transaction(() => {
@@ -1553,7 +1552,7 @@ export function voidInvoice(businessId: string, userId: string, invoiceId: strin
       .prepare("UPDATE sales_invoices SET document_status = 'void', voided_at = ?, void_reason = ?, updated_at = ? WHERE id = ?")
       .run(now, options.reason?.trim() || null, now, invoiceId);
     recordSourceVoided(context.sqlite, { businessId, userId, sourceType: "sales_invoice", sourceId: invoiceId });
-    // Goods delivered before the invoice stay delivered and can be invoiced again (a re-issue gives them back to a credited original).
+    // What was delivered stays delivered and can be invoiced again (a re-issue gives them back to a credited original).
     if (!options.keepDeliveries) released = releaseDeliveries(context.sqlite, SALES_FULFILMENT, invoiceId, "voided");
 
     // The order reopens when what is left no longer covers it.

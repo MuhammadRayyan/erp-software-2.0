@@ -12,6 +12,8 @@ import { hasActionPermission } from "@/core/permissions/permissions";
 import { formatDate, formatMoney, getCurrencyMinorUnit } from "@/core/format";
 import { getPurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { goodsReceiptLinesFromSource } from "@/modules/inventory/goods-receipt-service";
+import { deliveryLinkRights } from "@/modules/documents/engine/delivery-links";
+import { AddDeliveriesButton, RemoveDeliveryButton } from "@/modules/inventory/delivery-links-ui";
 import { PurchaseInvoiceViewActions } from "@/modules/purchase-invoices/purchase-invoice-view-actions";
 import { getLatestApprovalForEntity } from "@/modules/approvals/approval-service";
 import { DocumentApprovalBanner } from "@/components/approvals/document-approval-banner";
@@ -45,6 +47,7 @@ export default async function PurchaseInvoiceViewPage({
   const sourceBill = record ? getBillScanForPurchaseInvoice(businessId, user.id, invoiceId) : null;
   if (!record) notFound();
   const { invoice, supplier } = record;
+  const deliveryRights = deliveryLinkRights(businessId, user.id, "goods-receipt", { documentStatus: invoice.documentStatus, cancelled: record.cancelledBy.length > 0 });
   const currency = invoice.currencyCode;
   const cashWarning = listCashPurchaseWarnings(businessId, user.id).find((entry) => entry.sourceId === invoiceId)?.message;
   const canViewAccounting = hasActionPermission(businessId, user.id, "accounting", "view");
@@ -171,6 +174,7 @@ export default async function PurchaseInvoiceViewPage({
           reversalJournalEntryId={record.reversalJournal?.id ?? null}
           deliveryLocked={record.deliveryLock !== null}
           hasDebitNotes={record.debitNotes.some((note) => note.issued && note.status !== "void")}
+          canAddDeliveries={deliveryRights.add}
           goodsToReceive={invoice.documentStatus === "posted" && goodsReceiptLinesFromSource(businessId, user.id, { invoiceId }).length > 0}
         />
       </PageHeader>
@@ -224,8 +228,9 @@ export default async function PurchaseInvoiceViewPage({
             title="Goods receipts"
             numberLabel="Goods receipt"
             basePath={`/b/${businessId}/purchases/goods-receipts`}
-            rows={record.goodsReceipts.map((receipt) => ({ id: receipt.id, number: receipt.receipt_number, date: receipt.date, status: receipt.document_status }))}
+            rows={record.goodsReceipts.map(({ removable, ...receipt }) => ({ ...receipt, action: removable && deliveryRights.remove ? <RemoveDeliveryButton businessId={businessId} kind="goods-receipt" invoiceId={invoiceId} delivery={receipt} /> : undefined }))}
             columns={["status"]}
+            actions={deliveryRights.add ? <AddDeliveriesButton businessId={businessId} kind="goods-receipt" invoiceId={invoiceId} /> : undefined}
           />
           <RelatedDocuments
             title="Payments"

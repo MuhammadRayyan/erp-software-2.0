@@ -475,7 +475,7 @@ test("a receipt made from its bill still keeps the bill from being voided; a voi
   back("purchase_invoices", billId);
   const input = formData.newGoodsReceiptInput(businessId, userId, { invoiceId: billId });
   const receiptId = receipts.saveGoodsReceipt(businessId, userId, { ...input, locationId: location }, "post");
-  assert.throws(() => bills.voidPurchaseInvoice(businessId, userId, billId), /active goods receipts/);
+  assert.throws(() => bills.voidPurchaseInvoice(businessId, userId, billId), { message: `Goods receipt ${numberOf(receiptId)} moved stock for this purchase invoice. Void the goods receipt first.` });
   assert.match(bills.getPurchaseInvoice(businessId, userId, billId)!.deliveryLock!, /Void the goods receipt first/);
   receipts.voidGoodsReceipt(businessId, userId, receiptId);
   bills.voidPurchaseInvoice(businessId, userId, billId);
