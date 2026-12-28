@@ -4,6 +4,38 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## 2026-12-28 (One form for receipts and payments, refunds, delivery notes linked from the invoice, Cancel or correct; business schema v95)
+
+- **Record receipt** asks *Received from* customer, supplier or other; **Record payment** asks *Paid to* supplier, customer or other. The open documents of the one chosen are listed: invoices, purchase invoices, or the credit to pay back. What was typed comes along when the choice changes. *Other* is for owner's money, bank charges, deposits: a name and an account.
+- **Refunds are documents of their own.** Money back to a customer, or from a supplier, can take several receipts, payments and notes at once. Typing the amount spreads it over them, oldest first. A refund has a page, a number (*Settings → Numbering*), a PDF, email and attachments, can be edited and voided, and follows the approval rule of payments (to a customer) or receipts (from a supplier). The *Refund* buttons make the same record.
+- **The Receipts and Payments lists** hold all of it, with *From* or *To* and a filter by type. Everyone sees only the kinds they have the right to. Salary payments and advances stay in their own lists.
+- **Other money in and out** follows the approval rules of receipts and payments too: whoever needs approval saves a draft and asks an approver to post it. It has a PDF. Bank statement lines and bank rules are not affected.
+- **Bank reconciliation**: refunds are found and matched. Until now a refund on a statement kept the account from being reconciled.
+- **Add delivery notes** on a sales invoice and **Add goods receipts** on a purchase invoice: tick several and save. It only links them; amounts stay. It also works on a paid invoice and after the e-invoice was sent. *Remove* takes one off again. *Fields* can print the delivery note numbers on the invoice.
+- **Cancel or correct** replaces *Void*, *Cancel with credit note* and *Re-issue*, on sales and purchase invoices. It cancels the invoice, with a corrected draft copy if wanted, in the way that is allowed: it asks whether the customer has the invoice when both ways are open, and says what will happen and why. Also for paid invoices: the money becomes credit. A paid purchase invoice can be voided; its payment stays as supplier credit. The corrected copy of a purchase invoice keeps its dates while they are open, and counts once in that month and VAT return.
+- Voiding an invoice takes delivery notes without stock off it; before, they had to be voided first.
+- Customer and supplier pages list their refunds, and *Total received* is less refunds.
+- A transaction can name who it is from or for.
+- *Less: advance received* on the invoice PDF now says *Less: amount received*.
+
+Corrected on the way:
+- An invoice cancelled by a credit note could be voided as well once its receipt was removed, which took the sale and its VAT back twice. The same when the credit note of a re-issued invoice was voided.
+- A cancelled paid invoice did not show its credit note and offered to be cancelled again. It now says *Cancelled with credit note*, and no longer turns up as unpaid when the receipt is taken off.
+- A receipt or payment waiting for approval could be posted onto an invoice voided meanwhile.
+- A bank rule with *No VAT (0%)* recorded money in as an exempt sale, and failed on money out.
+- *Record receipt* and *Record payment* on a statement line opened with the first bank account instead of the statement's own.
+- The list behind a cash-basis profit and loss figure left refunds out.
+
+<details><summary>Technical</summary>
+
+- Migration 95: `customer_refund_lines` and `supplier_refund_lines` (every older refund gets its one line), refund statuses draft and pending approval, `customer_refund_*` and `supplier_refund_*` numbering, `bank_transactions.contact_name`, `purchase_invoices.replaces_invoice_id` and `void_reason`. Nothing posted changes. Read what a credit has left through `REFUND_LINES` (`settlement/refund-sql.ts`).
+- `settlement/refund-service.ts` with `settlement-engine.ts`: receipts, payments and refunds share permission, approval, activity and action code. `note-credit.ts` puts a note back on its own invoice when that opens again.
+- `documents/engine/`: `cancel-or-correct.ts`, `invoice-notes.ts` (notes of an invoice, one set of rules for both sides), `delivery-links.ts`.
+- The two lists are sources of the shared document list engine (a paged UNION); permission scope `payments`; new kinds of money are one entry in `money-form-page.tsx`.
+- `tests/accounting/customer-credit-property.test.ts` also cancels, corrects and refunds at random and compares ageing, statements and ledger after every step.
+
+</details>
+
 ## 2026-12-28 (HR & payroll rebuilt; business schema v94)
 
 - **Employees** have an *Employee ID* (given automatically, `EMP-0001`, or typed), a **department** chosen from a list or added while typing, nationality, date of birth, documents with expiry dates (Emirates ID, visa, passport…), a leaving date, and any set of salary items instead of four fixed boxes. Every field can be a column and is in the CSV; few are shown at first. The employee page shows each figure once, and its payslips, payments and advances have the same search, filters and columns as everywhere. Employees can be **imported from CSV**.
