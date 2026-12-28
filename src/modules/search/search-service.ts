@@ -10,8 +10,6 @@ type Source = {
   kind: string;
   scope: PermissionScope;
   path: string;
-  /** Its records have no page of their own: opens `path` itself. */
-  listOnly?: boolean;
   /** The columns searched, the first shown as the result's name. */
   columns: string[];
   table: string;
@@ -47,7 +45,10 @@ const SOURCES: Source[] = [
   document("Goods receipt", "goods-receipts", "/purchases/goods-receipts", "goods_receipts", "receipt_number", "suppliers", "date", { total: undefined }),
   { kind: "Item", scope: "inventory", path: "/inventory/items", table: "inventory_items", columns: ["name", "sku"], detail: "sku" },
   { kind: "Project", scope: "projects", path: "/projects", table: "projects", columns: ["name", "code"], detail: "code" },
-  { kind: "Employee", scope: "payroll", path: "/payroll/employees", listOnly: true, table: "employees", columns: ["name", "code"], detail: "code" },
+  { kind: "Employee", scope: "payroll", path: "/payroll/employees", table: "employees", columns: ["name", "code"], detail: "code" },
+  { kind: "Payslip", scope: "payroll", path: "/payroll/payslips", table: "payslips", columns: ["payslip_number"], party: "employees", date: "date" },
+  { kind: "Advance", scope: "payroll", path: "/payroll/advances", table: "employee_advances", columns: ["advance_number", "reference"], party: "employees", date: "date" },
+  { kind: "Salary payment", scope: "payroll", path: "/payroll/payments", table: "salary_payments", columns: ["payment_number", "reference"], date: "date" },
   { kind: "Cheque", scope: "banking", path: "/banking/pdcs", table: "post_dated_cheques", columns: ["cheque_number", "pdc_number", "reference"], date: "maturity_date", total: "amount_minor" },
   { kind: "Bank transaction", scope: "banking", path: "/banking/transactions", table: "bank_transactions", columns: ["transaction_number", "reference"], date: "date" },
   { kind: "Transfer", scope: "banking", path: "/banking/transfers", table: "bank_transfers", columns: ["transfer_number", "reference"], date: "date" },
@@ -102,7 +103,7 @@ export function searchBusiness(businessId: string, userId: string, text: string)
         kind: source.kind,
         label: row.name ?? "",
         detail: [row.detail, row.party, row.date ? formatDate(row.date) : null, row.total !== null && row.currency ? formatMoney(row.total, row.currency, row.minorUnit ?? undefined) : null].filter(Boolean).join(" · "),
-        path: source.listOnly ? source.path : `${source.path}/${row.id}`,
+        path: `${source.path}/${row.id}`,
       },
     }));
   });

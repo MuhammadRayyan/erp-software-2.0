@@ -1,3 +1,4 @@
+import { assertNotPayrollAccount } from "@/modules/payroll/services/payroll-control-accounts";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessDb } from "@/core/db/business";
@@ -507,6 +508,7 @@ export function recodeSelectedLines(
     ) {
       throw new Error("Cannot recode lines directly into accounts receivable or accounts payable control accounts.");
     }
+    assertNotPayrollAccount(sqlite, [targetAccountId]);
     if (foreignBankLedgers(sqlite, [targetAccountId]).size > 0) {
       throw new Error("Cannot recode lines into a foreign-currency bank account.");
     }

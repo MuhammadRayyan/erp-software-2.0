@@ -34,11 +34,13 @@ test("administrator payroll uses the shared footer and preserves input after val
   await login(page, "admin");
   await page.goto(`/b/${businessId()}/payroll/payslips/new`);
   await expect(page.getByRole("heading", { name: "New payslip", exact: true })).toBeVisible();
-  await page.getByLabel("Period Description").fill("Synthetic monthly payroll");
+  await page.getByRole("checkbox", { name: "Notes", exact: true }).check();
+  const notes = page.getByRole("textbox", { name: "Notes", exact: true });
+  await notes.fill("Synthetic monthly payroll");
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "Please select an employee" })).toBeVisible();
-  await expect(page.getByLabel("Period Description")).toHaveValue("Synthetic monthly payroll");
-  await expect(page.getByRole("button", { name: "Cancel", exact: true })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "Choose an employee" })).toBeVisible();
+  await expect(notes).toHaveValue("Synthetic monthly payroll");
+  await expect(page.getByRole("link", { name: "Cancel", exact: true })).toBeVisible();
 });
 
 test("mobile restricted overview stays within the viewport", async ({ page }) => {

@@ -64,6 +64,7 @@ export const TEMPLATE_DOCUMENT_TYPES = [
   "supplier-payment",
   "goods-receipt",
   "payslip",
+  "employee-advance",
   "customer-statement",
   "supplier-statement",
 ] as const;
@@ -358,6 +359,7 @@ const DOCUMENT_TABLES: Partial<Record<TemplateDocumentType, { table: string; num
   "sales-receipt": { table: "receipts", number: "receipt_number", entity: "receipt" },
   "supplier-payment": { table: "supplier_payments", number: "payment_number", entity: "supplier_payment" },
   payslip: { table: "payslips", number: "payslip_number", entity: "payslip" },
+  "employee-advance": { table: "employee_advances", number: "advance_number", entity: "employee_advance" },
 };
 
 /** Where a saved document lives. Statements are not saved: their look is their default template's. */

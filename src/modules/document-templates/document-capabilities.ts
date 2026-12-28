@@ -11,6 +11,10 @@ export type DocumentCapability =
   | "document"
   /** The transactions, balances and aging of a statement of account. */
   | "statement"
+  /** Earnings beside deductions, net pay, advances and payments. */
+  | "payslip"
+  /** About an employee: their ID and job under the name, not how to reach them, and no words meant for customers. */
+  | "employee"
   /** The second date line: due date, valid until, delivery date, the invoice a note corrects. */
   | "secondDate"
   /** VAT per line and in the totals. */
@@ -60,7 +64,8 @@ export const DOCUMENT_CAPABILITIES: Record<string, ReadonlySet<DocumentCapabilit
   "debit-note": new Set([...PRICED, "foreign", "supplyDate"]),
   "goods-receipt": new Set(ITEMS),
   "supplier-payment": new Set(SETTLEMENT),
-  payslip: new Set(["document", "secondDate", "amountInWords"]),
+  payslip: new Set(["document", "employee", "payslip", "secondDate", "amountInWords"]),
+  "employee-advance": new Set(["document", "employee", "secondDate", "amountInWords"]),
   "customer-statement": new Set(["statement", "buyerTrn", "bankAccount"]),
   "supplier-statement": new Set(["statement", "buyerTrn"]),
 };

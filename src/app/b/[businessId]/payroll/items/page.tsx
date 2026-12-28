@@ -1,38 +1,32 @@
+import { Breadcrumbs } from "@/components/breadcrumbs";
+import { getBusinessDb } from "@/core/db/business";
 import { requireModule } from "@/core/permissions/require-module";
+import { PayslipItemManager } from "@/modules/payroll/components/payslip-item-manager";
+import { listPayslipAccounts } from "@/modules/payroll/services/payroll-accounts";
+import { listPayslipItems } from "@/modules/payroll/services/payslip-item-service";
 import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
-import { listPayslipItems } from "@/modules/payroll/services/payroll-service";
-import { listAccounts } from "@/modules/accounting/services/account-service";
-import { ItemsClient } from "./items-client";
 
-export const metadata = {
-  title: "Payslip items - Payroll",
-};
+export const metadata = { title: "Payslip items" };
 
-export default async function PayslipItemsPage({
-  params,
-}: {
-  params: Promise<{ businessId: string }>;
-}) {
+export default async function PayslipItemsPage({ params }: { params: Promise<{ businessId: string }> }) {
   const { businessId } = await params;
   const { user } = await requireModule(businessId, "payroll");
-
   const items = listPayslipItems(businessId, user.id);
-  const accounts = listAccounts(businessId, user.id);
-  const columnSnapshots = decodeColumnSnapshots(listPreferences(businessId, user.id));
-
+  const accounts = listPayslipAccounts(getBusinessDb(businessId, user.id).sqlite, { forItems: true });
+  const suggested = (accountId?: string) => accounts.find((account) => account.id === accountId)?.id ?? "";
   return (
-    <div className="page-container space-y-6">
-      <ItemsClient
+    <div className="page-container max-w-5xl">
+      <Breadcrumbs businessId={businessId} items={[{ label: "Payslips", href: `/b/${businessId}/payroll/payslips` }, { label: "Payslip items" }]} />
+      <PayslipItemManager
         businessId={businessId}
         items={items}
-        serverSnapshot={columnSnapshots["payroll-items"]}
-        accounts={accounts.map((a) => ({
-          id: a.id,
-          name: a.name,
-          type: a.type,
-          subtype: a.subtype,
-        }))}
+        accounts={accounts}
+        suggestedAccounts={{
+          earnings: suggested(items.find((item) => item.kind === "basic")?.accountId),
+          deduction: suggested(items.find((item) => item.id === "item-other-deduction")?.accountId ?? "acct-payroll-deductions-4200"),
+        }}
+        serverSnapshot={decodeColumnSnapshots(listPreferences(businessId, user.id))["payroll-items"]}
       />
     </div>
   );

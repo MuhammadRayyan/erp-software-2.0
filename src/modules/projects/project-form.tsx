@@ -4,7 +4,7 @@ import { FormError } from "@/components/form-error";
 
 import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useForm } from "react-hook-form";
+import { useSaveForm } from "@/hooks/use-save-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -32,7 +32,7 @@ type CustomerOption = { id: string; name: string };
 export function ProjectForm({ businessId, projectId, customers, initial }: { businessId: string; projectId?: string; customers: CustomerOption[]; initial: ProjectInput }) {
   const router = useRouter();
   const [serverError, setServerError] = useState("");
-  const form = useForm<ProjectInput>({ resolver: zodResolver(projectInputSchema), defaultValues: initial });
+  const form = useSaveForm<ProjectInput>({ resolver: zodResolver(projectInputSchema), defaultValues: initial });
   const { register, control, handleSubmit, setError, setValue, formState: { errors, isSubmitting, isDirty, isSubmitSuccessful } } = form;
   useUnsavedChanges(isDirty && !isSubmitSuccessful);
   const cancelHref = projectId ? `/b/${businessId}/projects/${projectId}` : `/b/${businessId}/projects`;

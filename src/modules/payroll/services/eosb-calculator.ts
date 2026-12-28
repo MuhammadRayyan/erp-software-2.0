@@ -61,9 +61,11 @@ export function calculateUaeEosb(input: EosbCalculationInput): EosbCalculationRe
   const basicSalaryMinor = input.basicSalaryMinor;
   const unpaidLeaveDays = input.unpaidLeaveDays ?? 0;
   const unusedLeaveDays = input.unusedLeaveDays ?? 0;
-  if ([basicSalaryMinor, unpaidLeaveDays, unusedLeaveDays].some(value => !Number.isSafeInteger(value) || value < 0)) {
-    throw new Error("Salary and leave days must be non-negative safe integers.");
+  if (!Number.isSafeInteger(basicSalaryMinor) || [basicSalaryMinor, unpaidLeaveDays, unusedLeaveDays].some((value) => !Number.isFinite(value) || value < 0)) {
+    throw new Error("Salary and leave days can't be negative.");
   }
+  // Half days are allowed: amounts are worked out in hundredths of a day.
+  const hundredths = (days: number) => BigInt(Math.round(days * 100));
 
   // Calendar days difference (inclusive of start and end date)
   const msDiff = terminationUtc - joiningUtc;
@@ -104,23 +106,23 @@ export function calculateUaeEosb(input: EosbCalculationInput): EosbCalculationRe
     const daysOver5 = Math.max(0, netServiceDays - 5 * 365);
 
     // 21 days' basic wage per year for first 5 years
-    gratuityTier1Minor = roundMinorRatio(BigInt(daysInFirst5) * 21n * BigInt(basicSalaryMinor), 365n * 30n);
+    gratuityTier1Minor = roundMinorRatio(hundredths(daysInFirst5) * 21n * BigInt(basicSalaryMinor), 365n * 30n * 100n);
 
     // 30 days' basic wage per year beyond 5 years
     if (daysOver5 > 0) {
-      gratuityTier2Minor = roundMinorRatio(BigInt(daysOver5) * BigInt(basicSalaryMinor), 365n);
+      gratuityTier2Minor = roundMinorRatio(hundredths(daysOver5) * BigInt(basicSalaryMinor), 365n * 100n);
     }
 
     uncappedGratuityMinor = addMinor([gratuityTier1Minor, gratuityTier2Minor]);
   }
 
-  // Statutory maximum cap: 24 months basic salary (Article 51 clause 5)
+  // Statutory maximum cap: 24 months basic salary (Article 51 clause 6)
   const maxCapMinor = roundMinorRatio(BigInt(basicSalaryMinor) * 24n, 1n);
   const isCapped = uncappedGratuityMinor > maxCapMinor;
   const gratuityMinor = isCapped ? maxCapMinor : uncappedGratuityMinor;
 
   // Article 29: Leave Encashment on basic wage
-  const leaveEncashmentMinor = roundMinorRatio(BigInt(unusedLeaveDays) * BigInt(basicSalaryMinor), 30n);
+  const leaveEncashmentMinor = roundMinorRatio(hundredths(unusedLeaveDays) * BigInt(basicSalaryMinor), 30n * 100n);
 
   // Total final settlement
   const totalSettlementMinor = addMinor([gratuityMinor, leaveEncashmentMinor]);

@@ -4,6 +4,44 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## 2026-12-28 (HR & payroll rebuilt; business schema v94)
+
+- **Employees** have an *Employee ID* (given automatically, `EMP-0001`, or typed), a **department** chosen from a list or added while typing, nationality, date of birth, documents with expiry dates (Emirates ID, visa, passport…), a leaving date, and any set of salary items instead of four fixed boxes. Every field can be a column and is in the CSV; few are shown at first. The employee page shows each figure once, and its payslips, payments and advances have the same search, filters and columns as everywhere. Employees can be **imported from CSV**.
+- **Payslips is one place.** It opens on the month at hand with everyone employed in it. Pay is worked out live from the salary valid for that month, days of leave and advances due, so a raise or a new advance is always in it. A row opens a side panel for overtime, bonus, unpaid days, other pay or deductions and notes; *Enter amounts* does one item for many people, and a column can be pasted from a spreadsheet. One button does the next thing: *Post payslips*, then *Pay*. WPS, bank transfers and cash are paid in one step from an account each. Someone who joined or left in the month is paid for their days, the same month can't be paid twice, and what differs from last month can be filtered. *All months* shows the plain list.
+- **Salary history.** A salary is valid from a month on: a raise keeps the one before it and can be entered ahead, for one person or for several at once (a percentage or an amount). Starting in a month already posted, it offers to pay the difference with the next payslip. It says how the gratuity owed changes, and that paying less needs the employee's consent. Under it: every bonus and deduction with its month.
+- **Leave** on the employee: annual, sick, unpaid and other. What is left of the annual leave is worked out (30 days a year, two a month between six and twelve months). Unpaid days come off the pay of their month. When the month is posted already, the next payslip takes them off, or gives them back when the leave is deleted or changed. Unused days go into the final settlement.
+- **Advances**: given to one employee, taken back from the next payslip or in monthly amounts (500, 100 a month). The short form says in words what will be deducted and until when. The amount can be changed or left out for a month; what is left shows on the advance, the employee and the payslip. Money can be handed back too. The advance prints as a form with the employee's consent and a signature line, which the Labour Law asks for before deducting.
+- **Salary payments** (their own list, apart from *Purchases → Payments*): in full or in part, one line at the bank or one per employee when the bank shows them so. Payslips show *Unpaid*, *Partially paid* or *Paid*.
+- **WPS file** is made from a salary payment, so it holds what was really paid, with fixed and variable pay and days of leave. What is missing is listed with a link to put it right.
+- **End of service** is one entry: a list of everybody with their gratuity to date and what is set aside, a page per person for the final settlement, and a tab to set gratuity aside month by month, which can also be done while posting the payslips. UAE and GCC nationals under pension law are left out (tick box on the employee). Gratuity leaves out days of unpaid leave (Labour Law, Article 51), counts gratuity paid while still employed only once, and is kept for someone made inactive before being settled. Posting the final payslip records the last working day on the employee.
+- **Payslip PDF**: earnings beside deductions, net pay in words, the advances with what is left, how it was paid, and the year so far if wanted.
+- **Payslip items** and **Departments** are ordinary lists, opened from Payslips, Employees and Settings.
+- **Cash flow forecast** counts salaries still to be paid, by month, on the 1st of the next one.
+- **Payslips from before the update** show as paid as far as the old bank transactions to Payroll Payable had paid them, the newest ones as unpaid.
+- The ledger says who by the Employee ID, not the name, because more people read it than may see salaries.
+- Payroll Payable and Employee Advances can no longer be posted to by hand once payroll is used, so they always match what employees are owed and owe.
+
+Corrected on the way: *Other allowance* was posted to an income account; a month could be run twice; the WPS month came from the payslip's date; advances could be deducted without limit.
+
+<details><summary>Technical</summary>
+
+- Migration 93 adds `departments`, `employee_documents`, `employee_advances`, `employee_advance_repayments`, `salary_payments` and `salary_payment_lines`; `payslips.period` (YYYY-MM, read from the old text or the date; other text goes to the notes), `payslip_lines.advance_id` and `quantity_micros`, `payslip_items.kind` and `is_variable`. The four salary columns, the department text and `wps_enabled` of employees are moved and dropped. Nothing posted changes.
+- Migration 94 adds `employee_salaries` with `employee_salary_items`, `payroll_entries` (what is typed for a month), `employee_leave`, `employees.annual_leave_days` and `date_of_birth`, `payslips.salary_minor`, `paid_days` and `leave_micros` (what a payslip's salary was made from), `payslips.last_day` (final payslip), `payslip_lines.corrects_period`, and the payslip item *Salary Difference*. Dates that are no calendar date move to the notes.
+- `payroll-service.ts` is split by record under `src/modules/payroll/services/`. `pay-lines.ts` holds the whole calculation of a month's pay without the database; the month, a new payslip and the posting use the same lines (`payroll-month-service.ts`); `corrections.ts` works out what the next payslip makes up for. `docs/ARCHITECTURE.md`, *Payroll*.
+- `payslips.settled_minor`: what entries from before salary payments had paid, worked out from the balance of Payroll Payable by the migration and by the Manager.io import.
+- Shared: `MonthInput`; `useGuardedClose` (a dialog or panel asks before typed text is thrown away); `FormError` brings a message into view (`reveal`); document lists can be scoped to one employee (`employeeId`); `PartyTable` takes row menu entries, batch buttons and a CSV of all pages; settings entries can belong to a module; `employee-advance` is a printable document type; `payroll.attachments`.
+- `/payroll/eosb-calculator` and `/payroll/gratuity` lead to the new pages.
+
+## 2026-12-28 (A double click never saves twice)
+
+- Fixed: a second click on *Save*, *Post* or *Record* while the next page was opening saved a second record: two receipts, transfers, invoices, customers. The button now stays busy until the page is left, in every document, money, customer, supplier, item and project form and in *New business*. Panels and dialogs that close after saving (*Record receipt*, *Record payment*, *Refund*) take no more clicks while they close, and *Duplicate* on a document makes one copy. When a save is refused the button works again.
+
+<details><summary>Technical</summary>
+
+- `useSaveForm` (`src/hooks/use-save-form.ts`) replaces react-hook-form's `useForm` in these forms, and `closingGuard` (`src/components/ui/dialog.tsx`) is on every dialog and side panel; `tests/e2e/double-click-save.spec.ts` covers both.
+
+</details>
+
 ## 2026-12-28 (Formatted text and images on every document, sales invoice from a delivery note, purchase invoice from a goods receipt, row alignment on PDFs, account transfers; business schema v92)
 
 - **One kind of section, on every document with line items.** *Add section* adds a text at once, and tables are part of the text: the *Table* button asks for the size. Menus on the table insert, move, align and delete rows and columns; "+" along its edges adds one; borders are dragged. Under the *Table* button: header row, number rows, total row, merge and split cells, cell colour. Older table sections open as such a table, with their widths, numbering and totals.
@@ -1287,7 +1325,6 @@ Plan, decisions and research: [EINVOICING_PLAN.md](EINVOICING_PLAN.md) (section 
     11. Document revision lifecycle, active draft duplication guard, and clean rollback upon draft deletion.
   - Test suite status: 95/95 unit/integration assertions passing across 16 test suites; 58/58 Playwright end-to-end browser tests passing in Chromium. Zero TypeScript errors.
 
-
 ## Settings Hub, Business Profile, Localization & Numbering Overhaul (improvements-settings-v1)
 - **Centralized Settings Hub (`/settings`)**:
   - Replaced flat unorganized settings grid with a categorized 4-section architecture:
@@ -1432,7 +1469,6 @@ Plan, decisions and research: [EINVOICING_PLAN.md](EINVOICING_PLAN.md) (section 
 - **View Action Wiring**: Injected the "Email" dropdown button dynamically across `SalesQuoteViewActions`, `SalesOrderViewActions`, `PurchaseQuoteViewActions`, and `PurchaseOrderViewActions`.
 - **Database Schema Upgrades**: Appended `purchase_quote` and missing documents to the `sentEmailRelatedEntityTypes` schema Enum to correctly route Audit Logs and allow users to view sent email records per entity.
 
-
 ### Universal Revision Engine
 - **Centralized Engine (`src/core/versioning/revision-engine.ts`)**: Extracted custom revision logic into a highly robust, database-transactional engine that supports any document with headers and lines.
 - **Support for Orders**: Extended the `-R1`, `-R2` sequential revision numbering system to Sales Orders and Purchase Orders (e.g., `SO-XXXX-R1`, `PO-XXXX-R1`).
@@ -1444,7 +1480,6 @@ Plan, decisions and research: [EINVOICING_PLAN.md](EINVOICING_PLAN.md) (section 
 ### UI Reusability
 - **Order Revision Switchers**: Built `OrderRevisionSwitcher` components for both Sales and Purchase orders mimicking the exact visual functionality of the Quote Revision Switchers (dropdown histories, superseded banners, etc).
 - **Bug Fixes**: Removed deprecated `headers()` context usage in backend standalone testing and Next.js middleware deprecations.
-
 
 ## v2.3.0 — Purchase Quotes (RFQ) Module & Full Procurement Parity
 
@@ -1589,7 +1624,6 @@ Seeded demo accounts: `admin@demo.local / demo12345` (all modules) and `standard
 
 Runtime data (SQLite databases, attachments) lives under `data/` and is created by the migrate/seed scripts; it is intentionally absent from this archive. The `public/downloads/` folder is a delivery artifact for the hosted preview and can be deleted safely — the login page download link auto-hides when the archive file is not present.
 
-
 ## Modern Chart of Accounts & Dashboard Overhaul (2026-09-30)
 
 ### Remove Account Codes — Full Stack Elimination
@@ -1611,7 +1645,6 @@ Following the modern accounting software industry standard (e.g., Xero, FreeAgen
 - Overview page now shows: KPI cards -> Financial Summary (Balance Sheet / P&L) -> Recent Invoices -> Recent Emails.
 - Removed `getDashboardCounts` import from overview page (no longer needed there).
 
-
 ## 2026-10-26 — Verified release, operational access and current documentation
 
 - Application release `32df273e5eeecec3db15f95bd8ba8d0f1cc1cd93` merged/deployed through the protected PR and native ARM64 image pipeline. Source/browser/image gates, immutable digest promotion, serialized snapshot/migration/recovery and public revision verification are active.
@@ -1621,14 +1654,12 @@ Following the modern accounting software industry standard (e.g., Xero, FreeAgen
 - Updated README/current state/product context to Node 22/npm and the small closed rollout. Consolidated the dossier at the repository root; the docs copy is a compatibility link. Updated runbook/skill, evidence status and [next steps](history/NEXT_STEPS.md).
 - Repository remains public; tracked real-data backup cleanup and additional hardening/backlog remain owner-deferred. Remaining verification includes settled OCI entitlement and current-release Sentry ingestion/source maps/delivery. No reboot, new monitoring automation or deployment was performed by this documentation follow-up.
 
-
 ## 2026-10-26 — Isolated acceptance testing and repository organization
 
 - Passed 341 synthetic service/regression checks and eleven production-build browser scenarios covering access/action denial, sales/purchase settlement, payroll and keyboard/mobile/PDF behavior. Real Manager import fixtures were excluded from this round.
 - Added per-process service isolation, an isolated default browser suite, shared role-session reuse and current workflow selectors. The local CI change runs the expanded browser suite and collects its failure evidence.
 - Moved historical records to docs/history, old generated screenshots to ignored test output, and unused ZIP/Bun lock/inactive caches to ignored local archive. Existing business data and real Manager backups remain intact; quarantine does not reclaim disk space.
 - Updated [flow verification and cleanup evidence](history/FLOW_VERIFICATION_AND_CLEANUP_2026-10-26.md). Changes remain local and undeployed; optional hardening remains deferred.
-
 
 ## 2026-11-11 — Production Audit, Commercial Grid & Form Standardization, and Documentation Alignment
 

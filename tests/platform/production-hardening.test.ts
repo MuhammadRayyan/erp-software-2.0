@@ -21,7 +21,8 @@ const { createCustomer } = await import("../../src/modules/customers/customer-se
 const { savePurchaseInvoice, paidForPurchaseInvoice } = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
 const { saveDebitNote, voidDebitNote } = await import("../../src/modules/debit-notes/debit-note-service");
 const { getAccountsPayable } = await import("../../src/modules/reports/report-service");
-const { saveEmployee, savePayslip, postPayslipToLedger, voidPayslip, getPayslipWithLines } = await import("../../src/modules/payroll/services/payroll-service");
+const { saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
+const { savePayslip, postPayslipToLedger, voidPayslip, getPayslipWithLines } = await import("../../src/modules/payroll/services/payslip-service");
 const { calculateUaeEosb } = await import("../../src/modules/payroll/services/eosb-calculator");
 const { reconcileBusinessDatabase } = await import("../../src/core/db/reconciliation");
 const { addMinor, roundMinorRatio, sumMinorRatios } = await import("../../src/modules/accounting/calculations/money");
@@ -115,10 +116,14 @@ test("Production hardening: permissions, financial state, recovery and startup",
     reconcileBusinessDatabase(sqlite);
   });
 
-  await suite.test("payroll status cannot be forged; posted payroll is immutable and posting is idempotent", () => {
+  await suite.test("payroll status cannot be forged; posting is idempotent; editing posted payroll needs posting permission and posts it again", () => {
     const employeeId = saveEmployee(businessId, admin, { name: "Synthetic employee", isActive: true });
-    const input = { employeeId, date: "2026-10-25", lines: [{ type: "earnings" as const, description: "Salary", accountId: expense, amountMinor: 100000 }] };
-    assert.throws(() => savePayslip(businessId, admin, { ...input, documentStatus: "posted", autoPost: false }), /status is controlled/);
+    const input = { employeeId, period: "2026-10", date: "2026-10-25", lines: [{ type: "earnings" as const, description: "Salary", accountId: expense, amountMinor: 100000 }] };
+    // A status in the input is ignored: the payslip stays a draft and out of the ledger.
+    const forged = savePayslip(businessId, admin, { ...input, documentStatus: "posted", autoPost: false } as never);
+    assert.equal(getPayslipWithLines(businessId, admin, forged)?.payslip.documentStatus, "draft");
+    assert.equal(getPayslipWithLines(businessId, admin, forged)?.payslip.journalEntryId, null);
+    assert.equal((sqlite.prepare("SELECT COUNT(*) AS n FROM journal_entries WHERE source_id=?").get(forged) as { n: number }).n, 0);
     const id = savePayslip(businessId, admin, { ...input, autoPost: true });
     assert.equal(getPayslipWithLines(businessId, admin, id)?.payslip.documentStatus, "posted");
     assert.ok(getPayslipWithLines(businessId, admin, id)?.payslip.journalEntryId);
@@ -126,13 +131,29 @@ test("Production hardening: permissions, financial state, recovery and startup",
     assert.equal(count(), 1);
     postPayslipToLedger(businessId, admin, id);
     assert.equal(count(), 1);
-    assert.throws(() => savePayslip(businessId, admin, { ...input, id, autoPost: false }), /Posted payslips cannot be edited/);
+    const raised = { ...input, id, autoPost: false, lines: [{ ...input.lines[0], amountMinor: 120000 }] };
+    const stored = () => [getPayslipWithLines(businessId, admin, id), sqlite.prepare("SELECT * FROM journal_entries WHERE source_id=? ORDER BY id").all(id)];
+    const before = stored();
+    assert.throws(() => savePayslip(businessId, member({ payroll: ["view", "create", "edit"] }), raised), /PERMISSION_DENIED/);
+    assert.deepEqual(stored(), before);
+    savePayslip(businessId, member({ payroll: ["view", "edit", "post"] }), raised);
+    const edited = getPayslipWithLines(businessId, admin, id)!;
+    assert.equal(edited.payslip.documentStatus, "posted");
+    assert.equal(edited.payslip.netAmountMinor, 120000);
+    assert.notEqual(edited.payslip.journalEntryId, (before[0] as typeof edited).payslip.journalEntryId);
+    assert.equal(edited.amendmentJournals.length, 2);
+    // Old entry, its reversal and the new one together leave just the new amount.
+    const net = () => sqlite.prepare("SELECT SUM(l.debit_minor) - SUM(l.credit_minor) AS off, SUM(CASE WHEN l.account_id=? THEN l.debit_minor-l.credit_minor ELSE 0 END) AS expense FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id WHERE e.status='posted' AND (e.source_id=? OR e.source_id LIKE ? || ':%')").get(expense, id, id);
+    assert.deepEqual(net(), { off: 0, expense: 120000 });
     assert.throws(() => savePayslip(businessId, admin, { ...input, id: randomUUID() }), /not found/);
     reconcileBusinessDatabase(sqlite);
     voidPayslip(businessId, admin, id);
     assert.equal(getPayslipWithLines(businessId, admin, id)?.payslip.documentStatus, "void");
+    assert.deepEqual(net(), { off: 0, expense: 0 });
+    assert.throws(() => savePayslip(businessId, admin, raised), /voided/);
     reconcileBusinessDatabase(sqlite);
-    assert.throws(() => savePayslip(businessId, admin, { ...input, lines: [{ ...input.lines[0], amountMinor: Number.MAX_SAFE_INTEGER + 1 }] }), /non-negative/);
+    const amounts: [number, RegExp][] = [[-1, /non-negative/], [Number.MAX_SAFE_INTEGER + 1, /safe integer/], [0.5, /expected int/]];
+    for (const [amountMinor, message] of amounts) assert.throws(() => savePayslip(businessId, admin, { ...input, lines: [{ ...input.lines[0], amountMinor }] }), message);
   });
 
   await suite.test("AP aging and invoice detail both include posted debit notes and their reversals", () => {

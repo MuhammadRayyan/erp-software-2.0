@@ -13,6 +13,7 @@ import {
   type ResolvedSettingItem,
 } from "@/modules/settings/settings-registry";
 import type { AccountFeatures } from "@/core/permissions/account-features";
+import type { ModuleKey } from "@/core/permissions/module-access";
 
 function SettingRow({ item, showSections = false }: { item: ResolvedSettingItem; showSections?: boolean }) {
   const sections = showSections ? item.sections ?? [] : [];
@@ -58,6 +59,7 @@ export function SettingsHubClient({
   isSuperAdmin = false,
   isAdmin = true,
   canBackUp = false,
+  modules,
   features,
   initialQuery,
 }: {
@@ -66,14 +68,15 @@ export function SettingsHubClient({
   isSuperAdmin?: boolean;
   isAdmin?: boolean;
   canBackUp?: boolean;
+  modules: readonly ModuleKey[];
   features?: AccountFeatures;
   initialQuery?: string;
 }) {
   const [query, setQuery] = useState(initialQuery ?? "");
 
   const groups = useMemo(
-    () => getVisibleSettingsGroups({ businessId, vatRegistered, isAdmin, isSuperAdmin, canBackUp, hasSettingsModule: true, features }),
-    [businessId, vatRegistered, isSuperAdmin, isAdmin, canBackUp, features],
+    () => getVisibleSettingsGroups({ businessId, vatRegistered, isAdmin, isSuperAdmin, canBackUp, hasSettingsModule: true, modules, features }),
+    [businessId, vatRegistered, isSuperAdmin, isAdmin, canBackUp, modules, features],
   );
 
   const searching = query.trim().length > 0;

@@ -4,7 +4,8 @@ import { FormError } from "@/components/form-error";
 import Link from "@/components/ui/link";
 import { useMemo, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Controller, useForm } from "react-hook-form";
+import { Controller } from "react-hook-form";
+import { useSaveForm } from "@/hooks/use-save-form";
 import { Button } from "@/components/ui/button";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Input } from "@/components/ui/input";
@@ -37,7 +38,7 @@ export function SupplierForm({ businessId, supplierId, initial, customFields = [
     [customFields, customFieldValues],
   );
   const [customValues, setCustomValues] = useState<Record<string, string>>(initialCustomValues);
-  const form = useForm<SupplierInput>({
+  const form = useSaveForm<SupplierInput>({
     resolver: zodResolver(supplierInputSchema),
     // Validate on submit, then live as the user corrects fields. Blur validation
     // inserted error text that shifted the Save button mid-click.
@@ -63,7 +64,10 @@ export function SupplierForm({ businessId, supplierId, initial, customFields = [
       applyServerFieldErrors(setError, result.fieldErrors);
     }
     if (result.error) setServerError(result.error);
-    if (!result.error && !result.fieldErrors && result.supplierId && onCreated) onCreated(result.supplierId, values);
+    if (!result.error && !result.fieldErrors && result.supplierId && onCreated) {
+      onCreated(result.supplierId, values);
+      return true;
+    }
   }
   const cancelHref = supplierId ? `/b/${businessId}/suppliers/${supplierId}` : `/b/${businessId}/suppliers`;
   return (

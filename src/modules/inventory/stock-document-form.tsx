@@ -3,7 +3,8 @@
 import { saveAnswer } from "@/lib/action-result";
 import { useMemo, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Controller, useFieldArray, useForm, useWatch, type Control } from "react-hook-form";
+import { Controller, useFieldArray, useWatch, type Control } from "react-hook-form";
+import { useSaveForm } from "@/hooks/use-save-form";
 import { DocumentFormFooter } from "@/components/document-form-footer";
 import { DocumentLineTable, DocumentWorkspaceLayout, LineColumnsMenu, useDocumentColumnVisibility } from "@/components/documents";
 import { plainAmountMinor } from "@/components/documents/document-line-table";
@@ -134,7 +135,7 @@ export function StockDocumentForm({
   const config = CONFIG[kind];
   const { party, links, price } = config;
   const [serverError, setServerError] = useState("");
-  const form = useForm<any>({ resolver: zodResolver(config.schema as never), mode: "onSubmit", reValidateMode: "onChange", defaultValues: { ...initial, locationId: initial.locationId || locations[0]?.id || "" } });
+  const form = useSaveForm<any>({ resolver: zodResolver(config.schema as never), mode: "onSubmit", reValidateMode: "onChange", defaultValues: { ...initial, locationId: initial.locationId || locations[0]?.id || "" } });
   const { register, control, handleSubmit, reset, watch, setError, setValue, getValues, formState: { errors, isSubmitting, isDirty, isSubmitSuccessful } } = form;
   const keepsDraft = !documentId && !isPrefilled;
   const extras = useDocumentFormExtras(formExtras);

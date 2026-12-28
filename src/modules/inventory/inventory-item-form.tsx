@@ -5,7 +5,8 @@ import { FormError } from "@/components/form-error";
 
 import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useForm, useWatch, Controller } from "react-hook-form";
+import { useWatch, Controller } from "react-hook-form";
+import { useSaveForm } from "@/hooks/use-save-form";
 import { Button } from "@/components/ui/button";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Combobox } from "@/components/ui/combobox";
@@ -39,7 +40,7 @@ const ITEM_TYPE_OPTIONS = [
 
 export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAccounts, expenseAccounts, units, openingLocations, initial }: { businessId: string; itemId?: string; salesAccounts: AccountOption[]; assetAccounts: AccountOption[]; expenseAccounts: AccountOption[]; units: UnitOption[]; /** The active locations, default first; empty while the business has only one. */ openingLocations?: LocationOption[]; initial: InventoryItemInput }) {
   const [serverError, setServerError] = useState("");
-  const form = useForm<InventoryItemInput>({
+  const form = useSaveForm<InventoryItemInput>({
     resolver: zodResolver(inventoryItemInputSchema),
     // Validate on submit, then live as the user corrects fields. Blur validation
     // inserted error text that shifted the Save button mid-click.

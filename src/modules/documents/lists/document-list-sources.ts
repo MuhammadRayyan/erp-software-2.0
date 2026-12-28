@@ -13,6 +13,7 @@ import { canBeInvoiced } from "@/modules/documents/engine/invoice-deliveries";
 import { PURCHASE_FULFILMENT, SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { USES_LOCATIONS_SQL } from "@/modules/inventory/inventory-location-service";
 import type { StockDocumentRow } from "@/modules/inventory/stock-document-table";
+import { PAYROLL_LISTS } from "@/modules/payroll/payroll-list-sources";
 import { queryDocumentList, type DocumentListSource } from "./document-list-query";
 
 const CURRENCY_JOIN = "INNER JOIN currencies cur ON cur.code = d.currency_code";
@@ -312,6 +313,7 @@ export const DOCUMENT_LISTS = {
     side: "purchase", invoiceNumber: "internal_number", entity: "goods_receipt",
   }),
   journal: journalList,
+  ...PAYROLL_LISTS,
 } as const;
 
 export type DocumentListKind = keyof typeof DOCUMENT_LISTS;

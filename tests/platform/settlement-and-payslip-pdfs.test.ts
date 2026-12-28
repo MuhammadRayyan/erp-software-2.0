@@ -25,7 +25,8 @@ const { createReceipt, voidReceipt } = await import("../../src/modules/receipts/
 const { createSupplierPayment } = await import("../../src/modules/supplier-payments/supplier-payment-service");
 const { createCustomerRefund } = await import("../../src/modules/settlement/party-credit-service");
 const { saveExchangeRate } = await import("../../src/modules/currency/exchange-rate");
-const payroll = await import("../../src/modules/payroll/services/payroll-service");
+const { saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
+const { savePayslip } = await import("../../src/modules/payroll/services/payslip-service");
 const { getDocumentViewData } = await import("../../src/modules/document-templates/document-data-extractor");
 const { generateDocumentPdf } = await import("../../src/modules/document-templates/pdf-service");
 const { renderDocumentPdf } = await import("../../src/modules/document-templates/template-registry");
@@ -52,8 +53,9 @@ const sale = (amount: string, extra: object = {}) =>
 const bill = (amount: string, supplierInvoiceNumber: string) =>
   id(savePurchaseInvoice(businessId, userId, { supplierId, supplierInvoiceNumber, invoiceDate: DATE, dueDate: DATE, lines: [{ description: "Goods", quantity: "1", unitPrice: amount, expenseAccountId: "acct-purchases-6100", taxCodeId: "tax-out-of-scope" }] } as never, "post"));
 const receipt = (input: object) => id(createReceipt(businessId, userId, { customerId, date: DATE, bankAccountId: BANK, ...input } as never));
-const employeeId = payroll.saveEmployee(businessId, userId, { name: "Sara <b>Ahmed</b>", code: "EMP-014", designation: "Site engineer", basicSalaryMinor: 500_000, isActive: true } as never);
-const payslip = (lines: object[]) => payroll.savePayslip(businessId, userId, { employeeId, date: DATE, periodDescription: "May 2036", lines } as never);
+const { createDepartment } = await import("../../src/modules/payroll/services/department-service");
+const employeeId = saveEmployee(businessId, userId, { name: "Sara <b>Ahmed</b>", code: "EMP-014", designation: "Site engineer", departmentId: createDepartment(businessId, userId, "Projects"), payItems: [{ itemId: "item-basic-salary", amountMinor: 500_000 }] });
+const payslip = (lines: object[]) => savePayslip(businessId, userId, { employeeId, date: DATE, period: "2036-05", lines } as never);
 
 const view = (type: string, documentId: string) => getDocumentViewData(businessId, userId, "Biz", "AED", type, documentId, { toDate: "2036-12-31" });
 /** The HTML a document prints, as the paper view and Chromium get it. */
@@ -139,8 +141,10 @@ test("a payslip prints earnings, deductions and net pay", async () => {
   assert.deepEqual(amounts("payslip", full), ["Basic salary AED 5,000.00", "Salary advance -AED 500.00"], "earnings first");
   const html = page("payslip", full);
   const printed = text(html);
-  assert.match(printed, /Gross earnings AED 5,000\.00 Deductions -AED 500\.00 Net pay AED 4,500\.00/);
-  for (const expected of ["PAYSLIP", "EMPLOYEE", "Pay period : May 2036", "Employee ID : EMP-014", "Site engineer"]) assert.ok(printed.includes(expected), expected);
+  assert.match(printed, /Earnings Amount \(AED\) Deductions Amount \(AED\) Basic salary 5,000\.00 Salary advance 500\.00 Gross earnings 5,000\.00 Total deductions 500\.00/, "side by side, each with its total");
+  assert.match(printed, /Net pay AED 4,500\.00 AED Four Thousand Five Hundred Only/);
+  for (const expected of ["PAYSLIP", "EMPLOYEE", "Pay period : May 2036", "Employee ID : EMP-014", "Designation : Site engineer", "Department : Projects"]) assert.ok(printed.includes(expected), expected);
+  assert.ok(!/thank you for your business/i.test(printed), "that line is for customers");
   assert.ok(!printed.includes("[") && html.includes("Sara &lt;b&gt;Ahmed&lt;/b&gt;"));
   await print("payslip", full, "payslip");
 
@@ -150,6 +154,70 @@ test("a payslip prints earnings, deductions and net pay", async () => {
   // An imported payslip can hold a gross amount without lines.
   sqlite.prepare("DELETE FROM payslip_lines WHERE payslip_id = ?").run(gross);
   assert.deepEqual(amounts("payslip", gross), ["Salary AED 5,000.00"]);
+  assert.match(text(page("payslip", gross)), /Earnings Amount \(AED\) Salary 5,000\.00 Gross earnings 5,000\.00/);
+});
+
+test("a payslip prints the advance it takes back with what is left, and what was paid of it", async () => {
+  const { saveAdvance } = await import("../../src/modules/payroll/services/advance-service");
+  const { saveSalaryPayment } = await import("../../src/modules/payroll/services/salary-payment-service");
+  const bankAccountId = (sqlite.prepare("SELECT id FROM bank_accounts WHERE ledger_account_id = ?").get(BANK) as { id: string }).id;
+  const advance = saveAdvance(businessId, userId, { employeeId, date: "2036-04-20", amountMinor: 50_000, monthlyDeductionMinor: 10_000, deductFrom: "2036-05", bankAccountId }, "post");
+  const lines = [
+    { type: "earnings", itemId: "item-basic-salary", description: "Basic salary", accountId: "acct-purchases-6100", amountMinor: 500_000 },
+    { type: "deduction", itemId: "item-advance-deduction", description: "Advance", accountId: "acct-purchases-6100", amountMinor: 10_000, advanceId: advance },
+  ];
+  const id = savePayslip(businessId, userId, { employeeId, date: DATE, period: "2036-05", lines, autoPost: true } as never);
+  const unpaid = text(page("payslip", id));
+  assert.match(unpaid, /Advances Advance Given on Amount \(AED\) Deducted now Balance ADV-\d+ 20 Apr 2036 500\.00 100\.00 400\.00/);
+  assert.ok(!unpaid.includes("Paid from") && !unpaid.includes("Year to date"));
+  saveSalaryPayment(businessId, userId, { date: "2036-05-31", bankAccountId, lines: [{ payslipId: id, amountMinor: 400_000 }] }, "post");
+  assert.match(text(page("payslip", id)), /Payment Date Paid from Amount \(AED\) 31 May 2036 .+ 4,000\.00 Still to pay 900\.00/);
+  // The document's own fields: the year so far on, the advances off.
+  templates.setDocumentFieldOverrides(businessId, userId, "payslip", id, { "payslip.year-to-date": true, "payslip.advances": false });
+  const changed = text(page("payslip", id));
+  assert.match(changed, /Year to date Gross earnings \(AED\) Deductions Net pay 5,000\.00 100\.00 4,900\.00/);
+  assert.ok(!changed.includes("Given on"));
+  await print("payslip", id, "payslip-advance");
+  // Partly paid before salary payments were kept here: the printed payments still add up.
+  sqlite.prepare("UPDATE payslips SET settled_minor = 40000 WHERE id = ?").run(id);
+  assert.match(text(page("payslip", id)), /Paid earlier 400\.00 31 May 2036 .+ 4,000\.00 Still to pay 500\.00/);
+  sqlite.prepare("UPDATE payslips SET settled_minor = 0 WHERE id = ?").run(id);
+});
+
+test("an advance prints what the employee agrees to, with room to sign", async () => {
+  const { saveAdvance } = await import("../../src/modules/payroll/services/advance-service");
+  const bankAccountId = (sqlite.prepare("SELECT id FROM bank_accounts WHERE ledger_account_id = ?").get(BANK) as { id: string }).id;
+  const advance = (extra: object, intent: "draft" | "post" = "post") => saveAdvance(businessId, userId, { employeeId, date: DATE, amountMinor: 50_000, deductFrom: "2036-06", bankAccountId, ...extra } as never, intent);
+  const monthly = advance({ monthlyDeductionMinor: 10_000, reference: "Rent" });
+  const html = page("employee-advance", monthly);
+  const printed = text(html);
+  assert.ok(!html.includes("<b>Ahmed</b>"), "a name never becomes markup");
+  for (const expected of ["SALARY ADVANCE", "EMPLOYEE", "Employee ID : EMP-014", "Reference : Rent", "Five Hundred"]) assert.ok(printed.includes(expected), `${expected}: ${printed}`);
+  assert.match(printed, /I received this advance and agree that AED 100\.00 is deducted from my salary every month, starting with June 2036, until it is paid back in full\. No interest is charged\./);
+  assert.match(printed, /, signature Date/);
+  assert.ok(!/thank you for your business/i.test(printed) && !/\bVAT\b/.test(printed) && !printed.includes("Subtotal"));
+  // All at once, and a monthly amount as large as the advance, which is the same thing.
+  for (const id of [advance({}, "draft"), advance({ monthlyDeductionMinor: 50_000 })]) assert.match(text(page("employee-advance", id)), /agree that it is deducted from my salary, starting with June 2036\. No interest/);
+  // Given before the books started here: no account to name.
+  assert.ok(!text(page("employee-advance", advance({ bankAccountId: "" }))).includes("Paid from"));
+  await print("employee-advance", monthly, "advance");
+
+  // A custom HTML design written before advances existed still says who and what is agreed to; one that places them itself prints them once.
+  const { data } = view("employee-advance", monthly);
+  const old = text(`<body>${composeHtmlTemplate("<p>{{customerName}} {{customerAddress}}</p><p>{{notes}}</p>", data, {})}`);
+  assert.match(old, /Employee ID: EMP-014, Designation: Site engineer.*AED 100\.00 is deducted from my salary.*, signature: _+ Date: _+/);
+  const own = text(`<body>${composeHtmlTemplate("{{customerAddress}}|{{#each partyDetails}}{{this.value}};{{/each}}|{{notes}}|{{consent.text}}", data, {})}`);
+  assert.match(text(`<body>${composeHtmlTemplate("<p>{{notes}}</p><p>Not to be copied without our consent.</p>", data, {})}`), /AED 100\.00 is deducted/, "the word alone is not the field");
+  assert.match(own, /^[^|]*\|EMP-014;Site engineer;Projects;\|\|I received this advance/);
+
+  // No customer signs a payslip or an advance, on any design.
+  const { presetPage } = await import("../../src/modules/document-templates/layout/parts");
+  const slip = payslip([{ type: "earnings", description: "Basic", accountId: "acct-purchases-6100", amountMinor: 1 }]);
+  for (const [type, documentId] of [["payslip", slip], ["employee-advance", monthly]] as const) {
+    const { data: shown, settings, variant } = view(type, documentId);
+    const complete = { ...settings, templateType: "layout" as const, layout: presetPage("complete") as typeof settings.layout };
+    assert.ok(!/For customer/i.test(text(renderLayoutDocument(pageLayoutOf(onPage(complete))!, { data: shown, settings: complete, variant }))), type);
+  }
 });
 
 test("each records its template, offers the ones used for it, and keeps its own fields", async () => {

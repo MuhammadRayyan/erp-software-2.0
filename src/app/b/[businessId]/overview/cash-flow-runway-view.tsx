@@ -3,7 +3,7 @@
 import { Callout } from "@/components/ui/callout";
 import Link from "@/components/ui/link";
 import { AlertTriangle, ArrowRight, TrendingDown, TrendingUp, Wallet } from "lucide-react";
-import { formatMoney } from "@/core/format";
+import { countLabel, formatMoney } from "@/core/format";
 import type { CashFlowForecastOverview } from "@/modules/reports/cash-flow-forecast-service";
 
 /** Client-safe view of the 30-day cash runway summary rendered in Overview Charts. */
@@ -80,7 +80,7 @@ export function CashFlowRunwayView({
             -{formatMoney(summary.totalOutflowsMinor, currency)}
           </p>
           <span className="text-[11px] text-muted-foreground">
-            {outflowCount} supplier bills due
+            {countLabel(outflowCount, "payment")} due
           </span>
         </div>
 

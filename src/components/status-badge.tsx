@@ -36,6 +36,8 @@ const STATUS_TONES: Record<string, StatusTone> = {
   superseded: "neutral",
   inactive: "neutral",
   not_invoiced: "neutral",
+  not_made: "neutral",
+  no_salary: "warning",
   partly_invoiced: "warning",
   invoiced: "success",
 };

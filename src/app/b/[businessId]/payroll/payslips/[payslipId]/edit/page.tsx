@@ -1,55 +1,25 @@
-import { getBusinessDb } from "@/core/db/business";
-import { getBaseCurrency } from "@/modules/currency/currency";
 import { notFound, redirect } from "next/navigation";
+import { Breadcrumbs } from "@/components/breadcrumbs";
 import { PageHeader } from "@/components/page-header";
 import { requireModule } from "@/core/permissions/require-module";
-import {
-  getPayslipWithLines,
-  listEmployees,
-  listPayslipItems,
-} from "@/modules/payroll/services/payroll-service";
-import { listAccounts } from "@/modules/accounting/services/account-service";
-import { PayslipForm } from "../../payslip-form";
+import { PayslipForm } from "@/modules/payroll/components/payslip-form";
+import { editPayslipFormData } from "@/modules/payroll/components/payslip-form-data";
 
-export const metadata = {
-  title: "Edit payslip - Payroll",
-};
+export const metadata = { title: "Edit payslip" };
 
-export default async function EditPayslipPage({
-  params,
-}: {
-  params: Promise<{ businessId: string; payslipId: string }>;
-}) {
+export default async function EditPayslipPage({ params }: { params: Promise<{ businessId: string; payslipId: string }> }) {
   const { businessId, payslipId } = await params;
-  const { user, access } = await requireModule(businessId, "payroll");
-
-  const record = getPayslipWithLines(businessId, user.id, payslipId);
-  if (!record) notFound();
-
-  // If already posted, redirect to detail view with notice
-  if (record.payslip.documentStatus !== "draft") {
-    redirect(`/b/${businessId}/payroll/payslips/${payslipId}`);
-  }
-
-  const employees = listEmployees(businessId, user.id);
-  const items = listPayslipItems(businessId, user.id);
-  const accounts = listAccounts(businessId, user.id);
-
+  const { user } = await requireModule(businessId, "payroll");
+  const data = editPayslipFormData(businessId, user.id, payslipId);
+  if (!data) notFound();
+  const listHref = `/b/${businessId}/payroll/payslips`;
+  const { payslip } = data.record;
+  if (payslip.documentStatus === "void") redirect(`${listHref}/${payslipId}`);
   return (
-    <div className="page-container space-y-6">
-      <PageHeader
-        title={`Edit payslip ${record.payslip.payslipNumber}`}
-      />
-      <PayslipForm
-        businessId={businessId}
-        employees={employees}
-        items={items}
-        accounts={accounts.map((a) => ({ id: a.id, name: a.name, type: a.type }))}
-        currency={access.business.currency}
-        currencyMinorUnit={getBaseCurrency(getBusinessDb(businessId, user.id).sqlite).minor_unit}
-        initialPayslip={record.payslip}
-        initialLines={record.lines}
-      />
+    <div className="page-container">
+      <Breadcrumbs businessId={businessId} items={[{ label: "Payslips", href: listHref }, { label: payslip.payslipNumber, href: `${listHref}/${payslipId}` }, { label: "Edit" }]} />
+      <PageHeader title={`Edit ${payslip.payslipNumber}`} />
+      <PayslipForm {...data.form} />
     </div>
   );
 }

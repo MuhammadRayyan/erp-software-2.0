@@ -188,7 +188,7 @@ test("Pillar 1: line-level custom fields in Document Grid & PDF filter", async (
   await expect(page).toHaveURL(new RegExp(`/sales/invoices/${invoiceId}`));
 });
 
-test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export, and Payroll WPS .SIF export", async ({ page }) => {
+test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export", async ({ page }) => {
   const f = fixture();
   await login(page, "admin");
 
@@ -278,44 +278,6 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export, 
   const fafCsv = await fafRes.text();
   expect(fafCsv).toContain("CompanyName");
   expect(fafCsv).toContain(verifiedTrn);
-
-  // 3. Payroll WPS (.SIF) export dialog
-  await page.goto(`/b/${f.businessId}/settings/business-profile`);
-  await page.getByRole("checkbox", { name: /Payroll \(WPS\) details/i }).check();
-  await page.getByLabel(/MOL \/ MOHRE Establishment ID/i).fill("9988776655443");
-  await page.getByLabel(/WPS Bank Routing Code/i).fill("303100001");
-  await page.getByRole("button", { name: "Save changes", exact: true }).click();
-  await expect(page.getByText(/Business profile updated/i)).toBeVisible();
-
-  await page.goto(`/b/${f.businessId}/payroll/employees`);
-  // With no employees yet the empty state repeats the header's button.
-  await page.getByRole("button", { name: "New employee", exact: true }).first().click();
-  await page.getByLabel(/^Full name/).fill("Tariq WPS E2E");
-  await page.getByLabel("Basic Salary (AED)").fill("5000");
-  await page.getByLabel(/MOL \/ Labour Card ID/i).fill("12345678901234");
-  await page.getByLabel(/Bank Routing Code/i).fill("303100001");
-  await page.getByLabel(/Employee IBAN/i).fill("AE070331234567890123456");
-  await page.getByRole("button", { name: "Create employee", exact: true }).click();
-  await expect(page.getByText("Tariq WPS E2E")).toBeVisible();
-
-  await page.goto(`/b/${f.businessId}/payroll/payslips/new`);
-  await selectComboboxOption(page, page.locator("#employeeId"), "Tariq WPS E2E");
-  await page.getByLabel("Period Description").fill("E2E WPS Run");
-  await saveDraftThen(page, "Post payslip");
-  await expect(page).toHaveURL(/\/payroll\/payslips\/[a-f0-9-]{36}(?:\?.*)?$/);
-
-  await page.goto(`/b/${f.businessId}/payroll/payslips`);
-  await page.getByRole("button", { name: /Export WPS \(\.SIF\)/i }).click();
-  const wpsDialog = page.getByRole("dialog");
-  await expect(wpsDialog).toBeVisible();
-  await expect(wpsDialog.getByText("Ready to export", { exact: true })).toBeVisible();
-  const sifHref = await wpsDialog.getByRole("link", { name: /Download \.SIF File/i }).getAttribute("href");
-  expect(sifHref).toBeTruthy();
-  const sifRes = await page.request.get(sifHref!);
-  expect(sifRes.status()).toBe(200);
-  const sifText = await sifRes.text();
-  expect(sifText).toContain("EDR,");
-  expect(sifText).toContain("SCR,");
 });
 
 test("Pillar 3: selectable per-user approval policy, Maker submission, Approver notification & approval, Maker notification back", async ({ page }) => {

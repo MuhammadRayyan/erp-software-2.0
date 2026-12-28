@@ -66,6 +66,23 @@ function movementSql() {
     INNER JOIN bank_accounts source ON source.id = bt.from_bank_account_id
     INNER JOIN journal_entries je ON je.source_type = 'bank_transfer' AND je.source_id = bt.id
     WHERE bt.document_status = 'posted'
+    UNION ALL
+    -- Payroll: no names here, whoever matches the bank may not see salaries.
+    SELECT 'salary_payment', sp.id, sp.payment_number, sp.date, -sp.total_minor, NULL, je.description, sp.reference, je.id, sp.bank_account_id
+    FROM salary_payments sp
+    INNER JOIN journal_entries je ON je.source_type = 'salary_payment' AND je.source_id = sp.id
+    WHERE sp.document_status = 'posted'
+    UNION ALL
+    SELECT 'employee_advance', ea.id, ea.advance_number, ea.date, -ea.amount_minor, NULL, je.description, ea.reference, je.id, ea.bank_account_id
+    FROM employee_advances ea
+    INNER JOIN journal_entries je ON je.source_type = 'employee_advance' AND je.source_id = ea.id
+    WHERE ea.document_status = 'posted' AND ea.bank_account_id IS NOT NULL
+    UNION ALL
+    SELECT 'employee_advance_repayment', er.id, ea.advance_number, er.date, er.amount_minor, NULL, je.description, er.reference, je.id, er.bank_account_id
+    FROM employee_advance_repayments er
+    INNER JOIN employee_advances ea ON ea.id = er.advance_id
+    INNER JOIN journal_entries je ON je.source_type = 'employee_advance_repayment' AND je.source_id = er.id
+    WHERE er.document_status = 'posted'
   `;
 }
 

@@ -125,12 +125,12 @@ export function getReconciliationSummary(businessId: string, userId: string) {
 export function getSourceBankingStatus(
   businessId: string,
   userId: string,
-  sourceType: "receipt" | "supplier_payment",
+  sourceType: "receipt" | "supplier_payment" | "salary_payment" | "employee_advance",
   sourceId: string,
 ) {
   const { sqlite } = getBusinessDb(businessId, userId);
-  const sourceTable = sourceType === "receipt" ? "receipts" : "supplier_payments";
-  const idColumn = sourceType === "receipt" ? "r.id" : "r.id";
+  // Receipts and payments keep the ledger account, payroll the bank account itself.
+  const [sourceTable, bankColumn] = ({ receipt: ["receipts", "ledger_account_id"], supplier_payment: ["supplier_payments", "ledger_account_id"], salary_payment: ["salary_payments", "id"], employee_advance: ["employee_advances", "id"] } as const)[sourceType];
   return sqlite.prepare(`
     SELECT ba.id AS bank_account_id, ba.name AS bank_account_name,
       bsl.id AS statement_line_id, bsl.transaction_date AS statement_date,
@@ -140,9 +140,9 @@ export function getSourceBankingStatus(
         WHERE bri.statement_line_id = bsl.id
       ) THEN 1 ELSE 0 END AS reconciled
     FROM ${sourceTable} r
-    LEFT JOIN bank_accounts ba ON ba.ledger_account_id = r.bank_account_id
+    LEFT JOIN bank_accounts ba ON ba.${bankColumn} = r.bank_account_id
     LEFT JOIN bank_statement_match_items mi ON mi.source_type = ?
-      AND mi.source_id = ${idColumn} AND mi.bank_account_id = ba.id
+      AND mi.source_id = r.id AND mi.bank_account_id = ba.id
     LEFT JOIN bank_statement_lines bsl ON bsl.id = mi.statement_line_id
     WHERE r.id = ?
   `).get(sourceType, sourceId) as {

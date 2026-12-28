@@ -6,6 +6,7 @@ import {
   FileInput,
   FileText,
   History,
+  ListChecks,
   ListPlus,
   Mail,
   ReceiptText,
@@ -13,10 +14,12 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   UserRound,
+  Users,
   Wand2,
   type LucideIcon,
 } from "lucide-react";
 import type { AccountFeatureKey, AccountFeatures } from "@/core/permissions/account-features";
+import type { ModuleKey } from "@/core/permissions/module-access";
 
 type SettingBadgeTone = "info" | "success" | "neutral" | "warning";
 
@@ -29,6 +32,8 @@ interface SettingAccess {
   isPersonal?: boolean;
   /** Hidden while the platform admin has this feature off for the account (account-features.ts); its page guards itself too. */
   feature?: AccountFeatureKey;
+  /** A page of this module rather than of Settings: whoever has the module sees it, with or without the settings module. */
+  module?: ModuleKey;
 }
 
 /** A tab of a settings page, reached with `?tab=<tab>`. Listed so search can jump straight to it. */
@@ -46,7 +51,7 @@ interface SettingTabEntry extends SettingAccess {
 interface SettingPageEntry extends SettingAccess {
   id: string;
   title: string;
-  /** Path relative to `/b/[businessId]`, e.g. `/settings/business-profile` */
+  /** Path relative to `/b/[businessId]`, e.g. `/settings/business-profile`, or a module's own page */
   path: string;
   icon: LucideIcon;
   keywords: string;
@@ -254,6 +259,30 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
     ],
   },
   {
+    id: "payroll",
+    category: "HR & payroll",
+    shortLabel: "HR & payroll",
+    icon: Users,
+    items: [
+      {
+        id: "payslip-items",
+        title: "Payslip items",
+        path: "/payroll/items",
+        icon: ListChecks,
+        keywords: "payslip items payroll salary earnings allowances overtime bonus commission deductions accounts",
+        module: "payroll",
+      },
+      {
+        id: "departments",
+        title: "Departments",
+        path: "/payroll/departments",
+        icon: Building2,
+        keywords: "departments teams employees staff hr payroll",
+        module: "payroll",
+      },
+    ],
+  },
+  {
     id: "system",
     category: "Account & system",
     shortLabel: "Account",
@@ -371,6 +400,8 @@ interface VisibilityOptions {
   isSuperAdmin?: boolean;
   canBackUp?: boolean;
   hasSettingsModule?: boolean;
+  /** The user's modules; entries of any other module are left out. */
+  modules?: readonly ModuleKey[];
   /** The account's features; entries of a feature that is off are left out (absent: all on). */
   features?: Partial<AccountFeatures>;
 }
@@ -382,11 +413,12 @@ export function getVisibleSettingsGroups({
   isSuperAdmin = false,
   canBackUp = false,
   hasSettingsModule = true,
+  modules = [],
   features,
 }: VisibilityOptions): ResolvedSettingGroup[] {
   const canSee = (entry: SettingAccess) =>
     (!entry.feature || features?.[entry.feature] !== false) &&
-    (hasSettingsModule || entry.isPersonal) &&
+    (entry.module ? modules.includes(entry.module) : hasSettingsModule || entry.isPersonal) &&
     (!entry.requiresBackup || canBackUp || isAdmin || isSuperAdmin) &&
     (!entry.requiresAdmin || isAdmin || isSuperAdmin) &&
     (!entry.requiresSuperAdmin || isSuperAdmin);

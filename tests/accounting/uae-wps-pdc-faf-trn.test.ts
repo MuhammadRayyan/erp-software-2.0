@@ -13,9 +13,6 @@ Object.assign(process.env, {
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { closeAllBusinessConnections, getBusinessDb } = await import("../../src/core/db/business");
 const { reconcileBusinessDatabase } = await import("../../src/core/db/reconciliation");
-const { updateBusinessProfile } = await import("../../src/modules/business-profile/business-profile-service");
-const { saveEmployee, savePayslip, postPayslipToLedger } = await import("../../src/modules/payroll/services/payroll-service");
-const { generateWpsSifFile } = await import("../../src/modules/payroll/services/wps-service");
 const { createPdc, depositPdc, clearPdc, bouncePdc, cancelPdc, getPdc, getPdcMaturitySummary, updatePdc, deletePdc } = await import("../../src/modules/banking/pdc-service");
 const { getBusinessTodayIso } = await import("../../src/core/format");
 const { addDaysIso } = await import("../../src/core/dates");
@@ -71,63 +68,6 @@ test("UAE 15-digit TRN Luhn checksum verification & tax settings validation", ()
     }).success,
     true,
   );
-});
-
-test("UAE WPS (.SIF) generator validates MOHRE/IBAN fields and produces accurate EDR & SCR rows", () => {
-  const salaryExpense = sqlite.prepare("SELECT id FROM accounts WHERE type = 'expense' AND is_active = 1 LIMIT 1").get() as { id: string };
-  const empId = saveEmployee(businessId, adminId, {
-    name: "Tariq Al Mansoori",
-    code: "EMP-WPS-1",
-    basicSalaryMinor: 1000000,
-    molPersonId: "12345678901234",
-    bankRoutingCode: "303100001",
-    iban: "AE070331234567890123456",
-    wpsEnabled: true,
-    isActive: true,
-  });
-
-  const payDate = "2026-11-28";
-  const payslipId = savePayslip(businessId, adminId, {
-    employeeId: empId,
-    date: payDate,
-    periodDescription: "November 2026",
-    lines: [
-      { type: "earnings", description: "Basic Salary", accountId: salaryExpense.id, amountMinor: 1000000 },
-      { type: "earnings", description: "Overtime Bonus", accountId: salaryExpense.id, amountMinor: 150000 },
-    ],
-  });
-  postPayslipToLedger(businessId, adminId, payslipId);
-
-  // Missing employer MOL & routing initially -> invalid=false with clear employer error
-  const beforeProfile = generateWpsSifFile(businessId, adminId, { salaryMonth: "2026-11" });
-  assert.equal(beforeProfile.valid, false);
-  assert.ok(beforeProfile.errors.some((e) => e.scope === "employer"));
-
-  updateBusinessProfile(businessId, adminId, {
-    legalName: "Emberline Technical LLC",
-    tradingName: "Emberline",
-    molEstablishmentId: "9988776655443",
-    wpsBankRoutingCode: "303100001",
-    country: "United Arab Emirates",
-    countryCode: "AE",
-  });
-
-  const sif = generateWpsSifFile(businessId, adminId, {
-    salaryMonth: "2026-11",
-    employerReference: "NOV2026",
-  });
-  assert.equal(sif.valid, true, sif.errors.map((e) => e.message).join("; "));
-  assert.equal(sif.summary.edrCount, 1);
-  assert.equal(sif.summary.totalFixedMinor, 1000000);
-  assert.equal(sif.summary.totalVariableMinor, 150000);
-  assert.equal(sif.summary.totalSalaryMinor, 1150000);
-  assert.ok(sif.filename.endsWith(".SIF"));
-
-  const lines = sif.sifContent.trim().split(/\r?\n/);
-  assert.equal(lines.length, 2);
-  assert.ok(lines[0].startsWith("EDR,12345678901234,303100001,AE070331234567890123456,2026-11-01,2026-11-30,30,10000.00,1500.00,0"));
-  assert.ok(lines[1].startsWith("SCR,9988776655443,303100001,"));
-  assert.ok(lines[1].includes(",112026,1,11500.00,AED,NOV2026"));
 });
 
 test("Cheque lifecycle: deposit before clear/bounce, clearing date rules, receipt link, edit and delete", () => {
@@ -263,6 +203,7 @@ test("Cheque lifecycle: deposit before clear/bounce, clearing date rules, receip
     invalidPostedPayslips: 0,
     invalidPayslipTotals: 0,
     missingDocumentJournals: 0,
+    invalidSalaryPayments: 0,
   });
 });
 

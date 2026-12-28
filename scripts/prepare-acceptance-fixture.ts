@@ -6,7 +6,8 @@ import { createBusiness } from "../src/core/businesses/business-service";
 import { createCustomer } from "../src/modules/customers/customer-service";
 import { createSupplier } from "../src/modules/suppliers/supplier-service";
 import { getBankAccountOptions } from "../src/modules/accounting/services/account-service";
-import { saveEmployee, savePayslip } from "../src/modules/payroll/services/payroll-service";
+import { saveEmployee } from "../src/modules/payroll/services/employee-service";
+import { savePayslip } from "../src/modules/payroll/services/payslip-service";
 
 if (!process.env.ERP_DATA_DIR?.includes("erp-browser-") || !process.env.ERP_BROWSER_META) {
   throw new Error("Acceptance fixtures require isolated browser data.");
@@ -23,7 +24,7 @@ const customerId = createCustomer(meta.businessId, admin.id, { name: "Acceptance
 const supplierId = createSupplier(meta.businessId, admin.id, { name: "Acceptance flow supplier", isActive: true });
 const payrollExpense = (payroll.sqlite.prepare("SELECT id FROM accounts WHERE type='expense' AND is_active=1 LIMIT 1").get() as { id: string }).id;
 const payslipId = savePayslip(foreign.id, admin.id, {
-  employeeId, date: "2026-10-26", periodDescription: "Acceptance payroll", autoPost: false,
+  employeeId, date: "2026-10-26", period: "2026-10", autoPost: false,
   lines: [{ type: "earnings", description: "Synthetic salary", accountId: payrollExpense, amountMinor: 100000 }],
 });
 for (let i = 0; i < 45; i++) createCustomer(meta.businessId, admin.id, { name: `Acceptance long list ${String(i).padStart(2, "0")}`, isActive: true });

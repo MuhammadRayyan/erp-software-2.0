@@ -118,6 +118,12 @@ export function queryDocumentList<Row extends { id: string }>(
     .all(...lookup.params, ...params, ...(options.all ? [] : [info.pageSize, offset])) as Record<string, unknown>[];
   const rows = source.toRow ? raw.map(source.toRow) : (raw as unknown as Row[]);
 
+  // The list of one employee counts theirs alone.
+  const unfilteredTotal = () => {
+    const own = query.employeeId ? source.filters.employeeId : undefined;
+    return (sqlite.prepare(`SELECT COUNT(*) AS n FROM ${source.table} d ${own ? `${source.joins ?? ""} WHERE ${own}` : ""}`).get(...(own ? [query.employeeId] : [])) as { n: number }).n;
+  };
+
   const customFields = source.customFieldEntity ? listedCustomFields(businessId, userId, source.customFieldEntity) : [];
   const customValues = customFields.length && !options.all
     ? customFieldValuesForEntitiesInDb(sqlite, source.customFieldEntity!, rows.map((row) => row.id))
@@ -126,7 +132,7 @@ export function queryDocumentList<Row extends { id: string }>(
   return {
     rows: customValues ? rows.map((row) => ({ ...row, customValues: customValues.get(row.id) })) : rows,
     ...info,
-    unfilteredTotal: where ? (sqlite.prepare(`SELECT COUNT(*) AS n FROM ${source.table} d`).get() as { n: number }).n : total,
+    unfilteredTotal: where ? unfilteredTotal() : total,
     currencies: groups
       .filter((group) => group.counted > 0)
       .map((group) => ({

@@ -2,6 +2,8 @@ import { getBusinessDb } from "@/core/db/business";
 import { validIsoDate } from "@/core/dates";
 import { getBaseCurrency } from "@/modules/currency/currency";
 import { getBusinessTodayIso } from "@/core/format";
+import { periodLabel, periodStart } from "@/modules/payroll/payroll-periods";
+import { salariesDueByMonth } from "@/modules/payroll/services/salaries-due";
 import { getPayablesAging, getReceivablesAging, type AgingRow } from "./aging-service";
 
 export type CashFlowHorizon = 30 | 60 | 90;
@@ -36,6 +38,8 @@ type ForecastInflowItem = {
 };
 
 type ForecastOutflowItem = {
+  /** The month whose salaries it is; everything else is a supplier's bill. */
+  salaryPeriod?: string;
   documentId: string;
   documentNumber: string;
   supplierInvoiceNumber: string;
@@ -156,28 +160,28 @@ export function getCashFlowForecast(
 
   const startingCashMinor = accounts.reduce((sum, a) => sum + a.balance_minor, 0);
 
-  // 2. Open invoices and bills, from the aging reports: receipts, payments, credit and debit notes up to the
+  // 2. Open invoices and bills, and salaries still to be paid. The first two are from the aging reports: receipts, payments, credit and debit notes up to the
   // as-of date are off. From today on, a document dated ahead is money still to come or go, so it counts.
   const asOfTs = Date.parse(`${asOfDate}T00:00:00Z`);
   const aging = { includeFutureDated: asOfDate >= getBusinessTodayIso() };
+  const dueIn = (dueDate: string) => {
+    const daysFromAsOf = Math.floor((Date.parse(`${dueDate}T00:00:00Z`) - asOfTs) / 86_400_000);
+    return { dueDate, daysFromAsOf, isOverdue: daysFromAsOf < 0, ageBucket: forecastBucket(daysFromAsOf) };
+  };
   const openItems = (rows: AgingRow[]) =>
     rows
       .filter((row) => row.document_kind === "invoice" && row.foreign_open_minor > 0 && row.base_carrying_minor > 0)
       .map((row) => {
-        const daysFromAsOf = Math.floor((Date.parse(`${row.due_date}T00:00:00Z`) - asOfTs) / 86_400_000);
         return {
           row,
           item: {
             documentId: row.document_id,
             documentNumber: row.document_number,
             invoiceDate: row.document_date,
-            dueDate: row.due_date,
+            ...dueIn(row.due_date),
             currencyCode: row.currency_code,
             foreignOpenMinor: row.foreign_open_minor,
             baseCarryingMinor: row.base_carrying_minor,
-            daysFromAsOf,
-            isOverdue: daysFromAsOf < 0,
-            ageBucket: forecastBucket(daysFromAsOf),
           },
         };
       })
@@ -191,6 +195,13 @@ export function getCashFlowForecast(
   );
   const outflows: ForecastOutflowItem[] = openItems(getPayablesAging(businessId, userId, asOfDate, aging).rows)
     .map(({ row, item }) => ({ ...item, supplierId: row.party_id, supplierName: row.party_name, supplierInvoiceNumber: supplierNumbers.get(row.document_id) ?? "" }));
+  for (const { period, dueOn, amountMinor } of salariesDueByMonth(sqlite, asOfDate, aging)) {
+    outflows.push({
+      salaryPeriod: period, documentId: `salaries-${period}`, documentNumber: "", supplierId: "", supplierName: `Salaries, ${periodLabel(period)}`, supplierInvoiceNumber: "",
+      invoiceDate: periodStart(period), ...dueIn(dueOn), currencyCode: baseCurrency.code, foreignOpenMinor: amountMinor, baseCarryingMinor: amountMinor,
+    });
+  }
+  outflows.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
 
   // 3. Construct Day-by-Day Timeline Ledger for the horizon
   // Day 0 captures overdue items + items due on asOfDate

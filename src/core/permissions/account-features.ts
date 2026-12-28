@@ -43,6 +43,7 @@ export const ACCOUNT_FEATURES = [
   { key: "purchases.attachments", label: "Attachments", module: "purchases", defaultOn: true },
   { key: "inventory.attachments", label: "Attachments", module: "inventory", defaultOn: true },
   { key: "accounting.attachments", label: "Attachments", module: "accounting", defaultOn: true },
+  { key: "payroll.attachments", label: "Attachments", module: "payroll", defaultOn: true },
 ] as const satisfies readonly AccountFeatureDefinition[];
 
 export type AccountFeatureKey = (typeof ACCOUNT_FEATURES)[number]["key"];

@@ -18,6 +18,7 @@ const LABELS: Record<string, string> = {
   "purchase-payment": "Payment",
   payment: "Payment",
   payslip: "Payslip",
+  "employee-advance": "Employee advance",
   "customer-statement": "Statement of account",
   "supplier-statement": "Statement of account",
 };

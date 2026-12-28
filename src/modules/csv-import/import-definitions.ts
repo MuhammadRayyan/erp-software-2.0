@@ -1,6 +1,6 @@
 /** What each CSV import reads. Shared by the import dialog (labels, template) and the server. */
 
-export const IMPORT_TYPES = ["customers", "suppliers", "inventory_items", "opening_balances"] as const;
+export const IMPORT_TYPES = ["customers", "suppliers", "inventory_items", "employees", "opening_balances"] as const;
 export type ImportType = (typeof IMPORT_TYPES)[number];
 
 export const MAX_IMPORT_ROWS = 2_000;
@@ -10,7 +10,8 @@ export const IMPORT_TOO_LARGE = "The file must be 5 MB or smaller.";
 /** How a cell is read before it goes to the record's own form schema. */
 export type ImportFieldKind =
   | "text" | "multiline" | "amount" | "quantity" | "date" | "days" | "active"
-  | "country" | "itemType" | "unit" | "salesAccount" | "assetAccount" | "expenseAccount";
+  | "country" | "itemType" | "unit" | "salesAccount" | "assetAccount" | "expenseAccount"
+  | "salaryAmount" | "payMethod" | "department";
 
 export type ImportField = {
   /** The input field it fills. */
@@ -33,11 +34,14 @@ export type ImportDefinition = {
 };
 
 const STATUS: ImportField = { key: "isActive", label: "Status", kind: "active", headings: ["active"] };
+const EMAIL_HEADINGS = ["email id", "email address", "mail"];
+const PHONE_HEADINGS = ["phone number", "telephone", "tel", "mobile", "mobile phone", "mobile number", "contact number"];
+const NOTES_HEADINGS = ["note", "remarks"];
 
 const partyFields = (party: "Customer" | "Supplier", names: string[]): ImportField[] => [
   { key: "name", label: `${party} name`, kind: "text", required: true, headings: [party, "name", ...names, "display name", "contact name", "company name", "business name"] },
-  { key: "email", label: "Email", kind: "text", headings: ["email id", "email address", "mail"] },
-  { key: "phone", label: "Phone", kind: "text", headings: ["phone number", "telephone", "tel", "mobile", "mobile phone", "mobile number", "contact number"] },
+  { key: "email", label: "Email", kind: "text", headings: EMAIL_HEADINGS },
+  { key: "phone", label: "Phone", kind: "text", headings: PHONE_HEADINGS },
   { key: "trn", label: "TRN", kind: "text", headings: ["tax registration number", "trn number", "trn no", "vat number", "vat no", "vat registration number", "tax id", "tax number"] },
   { key: "addressLine1", label: "Address line 1", kind: "text", headings: ["address", "address 1", "billing address", "billing street", "street"] },
   { key: "addressLine2", label: "Address line 2", kind: "text", headings: ["address 2", "billing street 2", "billing address 2", "street 2"] },
@@ -65,7 +69,7 @@ export const IMPORT_DEFINITIONS: Record<ImportType, ImportDefinition> = {
     noun: "suppliers", singular: "supplier",
     fields: [
       ...partyFields("Supplier", ["vendor", "vendor name"]),
-      { key: "notes", label: "Notes", kind: "multiline", headings: ["note", "remarks"] },
+      { key: "notes", label: "Notes", kind: "multiline", headings: NOTES_HEADINGS },
       STATUS,
     ],
   },
@@ -87,6 +91,35 @@ export const IMPORT_DEFINITIONS: Record<ImportType, ImportDefinition> = {
       { key: "openingQuantity", label: "Opening quantity", kind: "quantity", headings: ["opening stock", "opening qty", "quantity on hand", "qty on hand", "stock on hand", "on hand", "quantity", "qty"] },
       { key: "openingUnitCost", label: "Opening unit cost", kind: "amount", headings: ["unit cost", "average cost", "avg cost", "opening cost", "opening rate"] },
       { key: "openingDate", label: "Opening date", kind: "date", headings: ["opening stock date", "as of date"] },
+      STATUS,
+    ],
+  },
+  employees: {
+    noun: "employees", singular: "employee",
+    fields: [
+      { key: "name", label: "Employee name", kind: "text", required: true, headings: ["employee", "name", "full name", "staff name", "worker name", "display name"] },
+      { key: "code", label: "Employee ID", kind: "text", headings: ["employee number", "employee no", "employee code", "emp id", "emp no", "emp code", "staff id", "staff number", "staff no", "staff code", "personnel number", "code", "id"] },
+      { key: "designation", label: "Designation", kind: "text", headings: ["job title", "position", "title", "role", "occupation", "profession"] },
+      { key: "department", label: "Department", kind: "department", headings: ["department name", "dept", "division", "section"] },
+      { key: "nationality", label: "Nationality", kind: "text", headings: ["citizenship"] },
+      { key: "joiningDate", label: "Joining date", kind: "date", headings: ["date of joining", "join date", "joined", "joined on", "doj", "hire date", "date of hire", "start date", "employment date"] },
+      { key: "phone", label: "Phone", kind: "text", headings: PHONE_HEADINGS },
+      { key: "email", label: "Email", kind: "text", headings: [...EMAIL_HEADINGS, "work email"] },
+      { key: "basicSalary", label: "Basic salary", kind: "salaryAmount", headings: ["basic", "basic pay", "basic wage"] },
+      { key: "housingAllowance", label: "Housing allowance", kind: "salaryAmount", headings: ["housing", "house rent allowance", "hra", "accommodation allowance", "accommodation"] },
+      { key: "transportAllowance", label: "Transport allowance", kind: "salaryAmount", headings: ["transport", "transportation allowance", "transportation", "conveyance allowance", "conveyance", "car allowance"] },
+      { key: "otherAllowance", label: "Other allowance", kind: "salaryAmount", headings: ["other allowances", "allowance", "allowances"] },
+      { key: "payMethod", label: "Paid by", kind: "payMethod", headings: ["pay method", "payment method", "payment mode", "mode of payment", "salary paid by"] },
+      { key: "iban", label: "IBAN", kind: "text", headings: ["iban number", "iban no", "account number", "account no", "bank account number", "bank account no", "bank account"] },
+      { key: "bankRoutingCode", label: "Bank routing code", kind: "text", headings: ["routing code", "routing number", "bank code", "agent id"] },
+      { key: "molPersonId", label: "MOHRE person ID", kind: "text", headings: ["mohre id", "mohre number", "mol id", "mol person id", "mol number", "mol no", "person id", "labour card number", "labour card no", "labour card", "labor card number", "labor card no", "labor card"] },
+      { key: "emiratesId", label: "Emirates ID", kind: "text", headings: ["emirates id number", "emirates id no", "eid", "eid number", "eid no"] },
+      { key: "emiratesIdExpiry", label: "Emirates ID expiry", kind: "date", headings: ["emirates id expiry date", "eid expiry", "eid expiry date"] },
+      { key: "passport", label: "Passport", kind: "text", headings: ["passport number", "passport no"] },
+      { key: "passportExpiry", label: "Passport expiry", kind: "date", headings: ["passport expiry date"] },
+      { key: "visa", label: "Visa", kind: "text", headings: ["visa number", "visa no", "residence visa", "residence visa number"] },
+      { key: "visaExpiry", label: "Visa expiry", kind: "date", headings: ["visa expiry date", "residence visa expiry"] },
+      { key: "notes", label: "Notes", kind: "multiline", headings: NOTES_HEADINGS },
       STATUS,
     ],
   },

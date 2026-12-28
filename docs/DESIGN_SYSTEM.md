@@ -156,6 +156,7 @@ All tabular interfaces across the application must use one of three canonical pa
   4. Custom sections above/below the lines and the Terms & conditions editor at the end, all from [useDocumentSectionSlots](../src/modules/document-sections/components/document-section-slots.tsx) (every commercial document; values `contentSections` / `termsSections`, input shape `documentSectionsShape`, storage `documentSectionColumns`).
   5. Bottom split (`lg:grid-cols-[1.25fr_0.75fr]`): [DocumentPricingOptions](../src/components/documents/document-column-toggles.tsx) (Default tax, Amounts are tax inclusive, Discount on total) and custom fields on the left; sticky `IsolatedDocumentTotals` on the right (Subtotal → Discount → Taxable amount → VAT → Total).
 - **Form actions** ([document-form-footer.tsx](../src/components/document-form-footer.tsx)): `DocumentFormFooter` is the end-of-form row used by every form — Cancel and the save button(s), right aligned in the page like the customer form, no sticky bar, no repeated total or status. Commercial documents use `DocumentSaveButton`: "Save draft" for drafts, "Save changes" for issued/posted documents; issuing, posting and submitting for approval happen on the document page. Documents without a post action on their page (delivery notes, goods receipts, stock adjustments, payslips aside) keep Save draft + Post buttons. Settings pages keep the pinned `SaveBar` (appears only with unsaved changes).
+- **A form that saves a record uses `useSaveForm`** ([use-save-form.ts](../src/hooks/use-save-form.ts)) instead of react-hook-form's `useForm`: the save buttons stay busy from the first click until the page is left, so a double click never makes two records, and work again when the save is refused. A form with its own busy state does the same: end it on a refusal, not on success. A dialog or side panel ignores clicks while it fades out (`closingGuard` in [dialog.tsx](../src/components/ui/dialog.tsx)), so one that closes after saving needs nothing more. `double-click-save.spec.ts` clicks through the forms.
 
 ### Paradigm C — Read-Only Detail & Financial Report Tables
 - Used by Document Paper Views (`DocumentViewLayout`), Activity Logs, Statements, Trial Balance / P&L / Balance Sheet, and HR Payroll EOSB breakdowns.
@@ -171,16 +172,19 @@ All tabular interfaces across the application must use one of three canonical pa
 - **FIFO Settlement Allocation** ([settlement-allocation-form.tsx](../src/components/documents/settlement-allocation-form.tsx) & [settlement-allocation-math.ts](../src/components/documents/settlement-allocation-math.ts)):
   - Shared by Receipts and Payments (`direction: "receipt" | "payment"`).
   - `allocateFifo()` orders open documents strictly by `dueDate ASC` → `invoiceDate ASC` → `documentNumber ASC`, filtered to active settlement currency, displaying exact **Allocated** vs. **Advance / Unallocated Surplus** vs. **Over-allocated** states cleanly.
-- **HR & Payroll Compliance**: Employee directories, Pay Run dialogs, Payslips, Salary Items, and EOSB previews follow Paradigm A/C semantics and must format all monetary cells using dynamic business currency (`formatMoney(minor, currency)`).
+- **HR & payroll**: employees, payslips, salary payments and advances are ordinary lists and pages (Paradigm A/C); amounts use the business currency (`formatMoney(minor, currency)`). A month of payslips is a list too: nothing is typed in it, a row opens a side panel ([month-pay-sheet.tsx](../src/modules/payroll/components/month-pay-sheet.tsx)), and one item for many people is a dialog. A salary payment is a table of ticked rows with a total under it: the page carries the first 40 rows and the browser draws the rest (`useRowLimit`), because every row has fields.
+- **A month** is chosen with `MonthInput` ([month-input.tsx](../src/components/ui/month-input.tsx)), never typed; it is stored as `YYYY-MM`.
+- **A message above a long form** whose Save is at the bottom: `<FormError reveal />` brings it into view.
+- **A dialog or side panel where people type a lot** closes through `useGuardedClose(dirty, onClose)` ([use-guarded-close.tsx](../src/hooks/use-guarded-close.tsx)): Escape, the backdrop and Cancel ask before anything typed is lost.
 
 ---
 
 ### Page or dialog for create/edit
 
-- **A page with its own URL** (`…/new`, `…/[id]/edit`) when the record is a document or a party, has more than one section or a line table, or takes more than a minute to fill in: quotes, orders, invoices, notes, receipts and payments, cheques, bank accounts and transactions, customers, suppliers, items, locations, projects, payslips. People need to reload, share the link and come back to it, and leaving with unsaved changes asks first.
-- **A dialog** for small reference data edited from its list, with a handful of fields and no sub-lists: employees, payroll items, bank rules, tax codes. Save closes the dialog and the list refreshes.
+- **A page with its own URL** (`…/new`, `…/[id]/edit`) when the record is a document or a party, has more than one section or a line table, or takes more than a minute to fill in: quotes, orders, invoices, notes, receipts and payments, cheques, bank accounts and transactions, customers, suppliers, items, locations, projects, employees, payslips, advances and salary payments. People need to reload, share the link and come back to it, and leaving with unsaved changes asks first.
+- **A dialog** for small reference data edited from its list, with a handful of fields and no sub-lists: departments, payslip items, a salary, a leave, bank rules, tax codes. Save closes the dialog and the list refreshes.
 - **An inline add row** above the list when an entry is only two or three fields: units of measure, payment terms.
-- **A side sheet or dialog** for a quick action on the record you are looking at that starts from it and returns to it: record payment, apply credit, pay run, WPS export, email.
+- **A side sheet or dialog** for a quick action on the record you are looking at that starts from it and returns to it: record payment, apply credit, repay an advance, WPS file, email.
 - **Never** put a document with a line table in a dialog, and never open a dialog on top of another dialog — open the page instead.
 
 ## 7. Wording

@@ -6,6 +6,7 @@ export function assertImportPermission(businessId: string, userId: string, type:
   if (type === "customers") return assertMutationPermission(businessId, userId, "sales", "create");
   if (type === "suppliers") return assertMutationPermission(businessId, userId, "purchases", "create");
   if (type === "inventory_items") return assertMutationPermission(businessId, userId, "inventory", "create");
+  if (type === "employees") return assertMutationPermission(businessId, userId, "payroll", "create");
   assertMutationPermission(businessId, userId, "settings", "edit");
   assertMutationPermission(businessId, userId, "accounting", "post");
 }

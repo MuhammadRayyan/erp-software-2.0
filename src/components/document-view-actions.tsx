@@ -92,6 +92,7 @@ export function DocumentViewActions({
   async function handleConfirm() {
     setPending(true);
     setError("");
+    let leaving = false;
     try {
       let res: void | { error?: string } = undefined;
       if (confirm === "duplicate" && onDuplicate) res = await onDuplicate();
@@ -104,10 +105,11 @@ export function DocumentViewActions({
       }
       setConfirm(null);
     } catch (err) {
-      if (isRedirectError(err)) return;
-      setError(actionErrorMessage(err, "Something went wrong. Try again."));
+      // Duplicate opens the copy: busy until then, or a second click would make another.
+      leaving = isRedirectError(err);
+      if (!leaving) setError(actionErrorMessage(err, "Something went wrong. Try again."));
     } finally {
-      setPending(false);
+      if (!leaving) setPending(false);
     }
   }
 

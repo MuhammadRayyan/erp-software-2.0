@@ -299,7 +299,7 @@ test("rights, read-only accounts and other businesses", async () => {
   const seller = await member("seller", { sales: ["view", "create"] });
   const keeper = await member("keeper", { inventory: ["view", "create"] });
   const settings = await member("settings", { settings: ["view", "edit"] });
-  const files: Record<ImportType, string> = { customers: "Name\nP Co", suppliers: "Name\nP Co", inventory_items: "Name\nP Item", opening_balances: `Account,Debit\n${cash},5` };
+  const files: Record<ImportType, string> = { customers: "Name\nP Co", suppliers: "Name\nP Co", inventory_items: "Name\nP Item", employees: "Name\nP Employee", opening_balances: `Account,Debit\n${cash},5` };
   for (const type of Object.keys(files) as ImportType[]) {
     for (const user of [viewer, type === "customers" ? keeper : seller]) {
       assert.throws(() => inspectImportFile(b, user, type, bytes(files[type])), /PERMISSION_DENIED/, type);

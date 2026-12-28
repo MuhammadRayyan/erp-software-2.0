@@ -185,6 +185,7 @@ const ACCOUNT_USAGE: { table: string; query: string; reason: string }[] = [
   { table: "stock_adjustments", query: "SELECT 1 FROM stock_adjustments WHERE account_id = ? LIMIT 1", reason: "stock adjustments use it" },
   { table: "payslip_items", query: "SELECT 1 FROM payslip_items WHERE account_id = ? LIMIT 1", reason: "payslip items use it" },
   { table: "payslip_lines", query: "SELECT 1 FROM payslip_lines WHERE account_id = ? LIMIT 1", reason: "payslips use it" },
+  { table: "employee_advances", query: "SELECT 1 FROM employee_advances WHERE account_id = ? LIMIT 1", reason: "employee advances use it" },
 ];
 
 export function deleteAccount(businessId: string, userId: string, accountId: string) {

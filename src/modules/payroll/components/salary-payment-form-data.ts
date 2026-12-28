@@ -1,0 +1,50 @@
+import "server-only";
+
+import { getBusinessDb } from "@/core/db/business";
+import { getBusinessTodayIso } from "@/core/format";
+import { getBaseCurrency } from "@/modules/currency/currency";
+import { listPayrollBankAccounts } from "../services/payroll-accounts";
+import type { PayMethod } from "../payroll-input";
+import { getSalaryPayment, lastPaidFrom, listUnpaidPayslips } from "../services/salary-payment-service";
+import type { PayableRow } from "./salary-payment-form";
+
+/**
+ * What the new and edit pages of a salary payment give the form: every payslip
+ * with something left to pay, and which are ticked. A new one ticks the asked
+ * payslips or month; opened on its own, the latest month still to be paid.
+ */
+export function salaryPaymentFormData(businessId: string, userId: string, options: { paymentId?: string; payslipIds?: string[]; month?: string; payMethod?: PayMethod; date?: string; bankAccountId?: string }) {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const currency = getBaseCurrency(sqlite);
+  const record = options.paymentId ? getSalaryPayment(businessId, userId, options.paymentId) : null;
+  if (options.paymentId && !record) return null;
+  const mine = new Map(record?.lines.map((line) => [line.payslipId, line]));
+  const today = getBusinessTodayIso();
+  const asked = new Set(options.payslipIds);
+  const unpaid = listUnpaidPayslips(businessId, userId);
+  const month = options.month ?? unpaid.find((row) => row.period <= today.slice(0, 7))?.period;
+  const wanted = (row: { id: string; period: string; payMethod: PayMethod }) => (record ? false : asked.size ? asked.has(row.id) : row.period === month && (!options.payMethod || row.payMethod === options.payMethod));
+  const rows: PayableRow[] = [
+    ...(record?.lines ?? []).map((line) => ({
+      payslipId: line.payslipId, payslipNumber: line.payslipNumber, period: line.period, employeeName: line.employeeName, employeeCode: line.employeeCode, department: null, payMethod: line.payMethod,
+      payableMinor: line.payableMinor, amountMinor: line.amountMinor, ticked: true,
+    })),
+    ...unpaid.filter((row) => !mine.has(row.id)).map((row) => ({
+      payslipId: row.id, payslipNumber: row.payslipNumber, period: row.period, employeeName: row.employeeName, employeeCode: row.employeeCode, department: row.department, payMethod: row.payMethod,
+      payableMinor: row.balanceMinor, amountMinor: row.balanceMinor, ticked: wanted(row),
+    })),
+  ];
+  // What was asked for comes first.
+  rows.sort((a, b) => Number(b.ticked) - Number(a.ticked));
+  const accounts = listPayrollBankAccounts(sqlite, record?.payment.bankAccountId);
+  // The account asked for, or the one salaries paid this way last left from.
+  const usual = options.bankAccountId || lastPaidFrom(sqlite)[rows.find((row) => row.ticked)?.payMethod ?? "wps"];
+  return {
+    payment: record?.payment ?? null,
+    form: {
+      businessId, paymentId: options.paymentId, status: record?.payment.status === "posted" ? "posted" as const : "draft" as const, rows, currency: currency.code, minorUnit: currency.minor_unit,
+      bankAccounts: accounts.map((account) => ({ value: account.id, label: account.name })),
+      initial: { date: record?.payment.date ?? options.date ?? today, bankAccountId: record?.payment.bankAccountId ?? (accounts.length === 1 ? accounts[0] : accounts.find((account) => account.id === usual))?.id ?? "", reference: record?.payment.reference ?? "", notes: record?.payment.notes ?? "" },
+    },
+  };
+}

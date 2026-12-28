@@ -5,7 +5,8 @@ import { FormError } from "@/components/form-error";
 
 import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Controller, useForm } from "react-hook-form";
+import { Controller } from "react-hook-form";
+import { useSaveForm } from "@/hooks/use-save-form";
 import { Button } from "@/components/ui/button";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Input } from "@/components/ui/input";
@@ -20,7 +21,7 @@ import { fieldErrorProps, applyServerFieldErrors, focusFirstInvalidField } from 
 
 export function InventoryLocationForm({ businessId, locationId, initial }: { businessId: string; locationId?: string; initial: InventoryLocationInput }) {
   const [serverError, setServerError] = useState("");
-  const form = useForm<InventoryLocationInput>({ resolver: zodResolver(inventoryLocationInputSchema), defaultValues: initial });
+  const form = useSaveForm<InventoryLocationInput>({ resolver: zodResolver(inventoryLocationInputSchema), defaultValues: initial });
   const { register, control, handleSubmit, setError, setValue, formState: { errors, isSubmitting, isDirty, isSubmitSuccessful } } = form;
   useUnsavedChanges(isDirty && !isSubmitSuccessful);
   async function save(values: InventoryLocationInput) { setServerError(""); const result = await saveInventoryLocationAction(businessId, locationId ?? null, values); if (result.fieldErrors) applyServerFieldErrors(setError, result.fieldErrors); if (result.error) setServerError(result.error); }
