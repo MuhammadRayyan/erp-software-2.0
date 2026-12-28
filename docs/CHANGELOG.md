@@ -4,6 +4,16 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## 2026-12-28 (A double click never saves twice)
+
+- Fixed: a second click on *Save*, *Post* or *Record* while the next page was opening saved a second record: two receipts, transfers, invoices, customers. The button now stays busy until the page is left, in every document, money, customer, supplier, item and project form and in *New business*. Panels and dialogs that close after saving (*Record receipt*, *Record payment*, *Refund*) take no more clicks while they close. When a save is refused the button works again.
+
+<details><summary>Technical</summary>
+
+- `useSaveForm` (`src/hooks/use-save-form.ts`) replaces react-hook-form's `useForm` in these forms, and `closingGuard` (`src/components/ui/dialog.tsx`) is on every dialog and side panel; `tests/e2e/double-click-save.spec.ts` covers both.
+
+</details>
+
 ## 2026-12-28 (Formatted text and images on every document, sales invoice from a delivery note, purchase invoice from a goods receipt, row alignment on PDFs, account transfers; business schema v92)
 
 - **One kind of section, on every document with line items.** *Add section* adds a text at once, and tables are part of the text: the *Table* button asks for the size. Menus on the table insert, move, align and delete rows and columns; "+" along its edges adds one; borders are dragged. Under the *Table* button: header row, number rows, total row, merge and split cells, cell colour. Older table sections open as such a table, with their widths, numbering and totals.

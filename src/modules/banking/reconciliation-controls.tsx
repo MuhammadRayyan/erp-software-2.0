@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CheckCircle2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useForm } from "react-hook-form";
+import { useSaveForm } from "@/hooks/use-save-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -16,7 +16,7 @@ import { FieldError } from "@/components/ui/field-error";
 import { applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
 
 export function ReconciliationStartForm({ businessId, accountId, initial }: { businessId: string; accountId: string; initial: ReconciliationInput }) {
-  const [serverError, setServerError] = useState(""); const form = useForm<ReconciliationInput>({ resolver: zodResolver(reconciliationInputSchema), defaultValues: initial });
+  const [serverError, setServerError] = useState(""); const form = useSaveForm<ReconciliationInput>({ resolver: zodResolver(reconciliationInputSchema), defaultValues: initial });
   const { register, handleSubmit, setError, formState: { errors, isSubmitting, isDirty, isSubmitSuccessful } } = form;
   useUnsavedChanges(isDirty && !isSubmitSuccessful);
   async function start(values: ReconciliationInput) { setServerError(""); const result = await startReconciliationAction(businessId, accountId, values); if (result.fieldErrors) applyServerFieldErrors(setError, result.fieldErrors); if (result.error) setServerError(result.error); }

@@ -5,7 +5,8 @@ import { FormError } from "@/components/form-error";
 
 import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Controller, useForm, useWatch } from "react-hook-form";
+import { Controller, useWatch } from "react-hook-form";
+import { useSaveForm } from "@/hooks/use-save-form";
 import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
@@ -71,7 +72,7 @@ export function StockAdjustmentForm({
   initial: StockAdjustmentInput;
 }) {
   const [serverError, setServerError] = useState("");
-  const form = useForm<StockAdjustmentInput>({
+  const form = useSaveForm<StockAdjustmentInput>({
     resolver: zodResolver(stockAdjustmentInputSchema),
     defaultValues: initial,
   });

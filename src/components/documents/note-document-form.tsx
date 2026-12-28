@@ -4,7 +4,8 @@ import { saveAnswer } from "@/lib/action-result";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Controller, useFieldArray, useForm, useWatch, type Control, type UseFormRegister, type UseFormSetValue } from "react-hook-form";
+import { Controller, useFieldArray, useWatch, type Control, type UseFormRegister, type UseFormSetValue } from "react-hook-form";
+import { useSaveForm } from "@/hooks/use-save-form";
 import { DraftRecoveryBanner } from "@/components/documents/draft-recovery-banner";
 import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
 import type { z } from "zod";
@@ -164,7 +165,7 @@ export function NoteDocumentForm({
       taxCodes[0]?.id ||
       ""
   );
-  const form = useForm<any>({
+  const form = useSaveForm<any>({
     resolver: zodResolver(schema),
     defaultValues: initial,
   });
