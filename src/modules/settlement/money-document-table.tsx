@@ -10,7 +10,7 @@ import { MONEY_KINDS, MONEY_LISTS, type MoneyListName } from "@/components/docum
 import { ExportCsvButton } from "@/components/export-csv-button";
 import { ClientListPagination } from "@/components/list-pagination";
 import { ActiveFiltersRow, DateRangeFilter, FilterChip, ListToolbar, SearchInput, ToolbarSelect } from "@/components/list-toolbar";
-import { useActionPermission } from "@/components/permissions-provider";
+import { useActionPermission, useStatusOptions } from "@/components/permissions-provider";
 import { StatusBadge, statusLabel } from "@/components/status-badge";
 import { TableTotalsBar, renderMultiCurrencyString } from "@/components/table-totals-bar";
 import { Button } from "@/components/ui/button";
@@ -29,7 +29,7 @@ import type { MoneyDocumentRow } from "@/modules/documents/lists/document-list-s
 import { batchMoneyDocumentsAction } from "./money-list-actions";
 
 type Cell = { row: { original: MoneyDocumentRow } };
-const STATUSES = ["posted", "pending_approval", "draft", "void"];
+const STATUSES = ["posted", "pending_approval", "draft", "void"].map((value) => ({ value, label: statusLabel(value) }));
 const kindOf = (row: MoneyDocumentRow) => MONEY_KINDS.find((kind) => kind.value === row.kind)!.label;
 
 /** The Receipts and Payments lists: money of customers, suppliers and others, each with its own page behind it. */
@@ -42,6 +42,7 @@ export function MoneyDocumentTable({ list, businessId, baseCurrency, page, serve
 }) {
   const config = MONEY_LISTS[list];
   const { density } = useTableDensity();
+  const statusOptions = useStatusOptions(STATUSES);
   const canView = { sales: useActionPermission("view", "sales"), purchases: useActionPermission("view", "purchases"), banking: useActionPermission("view", "banking") };
   const kinds = MONEY_KINDS.filter((kind) => canView[kind.module]);
   const { state, query, status, type, fromDate, toDate, sorting, setFilter, setPage, setPageSize, onSortingChange, resetFilters } = useUrlListState({ server: true });
@@ -155,7 +156,7 @@ export function MoneyDocumentTable({ list, businessId, baseCurrency, page, serve
           value={status}
           onChange={(value) => setFilter("status", value)}
           ariaLabel={`Filter ${config.nounPlural}`}
-          options={[{ value: "", label: "All statuses" }, ...STATUSES.map((value) => ({ value, label: statusLabel(value) }))]}
+          options={[{ value: "", label: "All statuses" }, ...statusOptions]}
         />
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
           <ExportCsvButton

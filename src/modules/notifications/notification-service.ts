@@ -10,6 +10,7 @@ import {
   type ActionKey,
   type ModuleKey,
 } from "@/core/permissions/permissions";
+import { approvalsEnabled } from "@/modules/approvals/approvals-switch";
 import {
   sendApprovalDecisionEmail,
   sendApprovalRequestedEmail,
@@ -271,6 +272,7 @@ export function notifyMakerDecisionInTransaction(
   return notificationId;
 }
 
+// Every notification so far is about an approval: while approvals are off there are none to show.
 export function listNotificationsForUser(
   businessId: string,
   userId: string,
@@ -278,6 +280,7 @@ export function listNotificationsForUser(
 ): NotificationRecord[] {
   const access = getBusinessAccess(businessId, userId);
   if (!access) throw new Error("BUSINESS_ACCESS_DENIED");
+  if (!approvalsEnabled()) return [];
   const { sqlite } = getBusinessDb(businessId, userId);
   const limit = Math.min(Math.max(options?.limit ?? 30, 1), 100);
 
@@ -291,7 +294,7 @@ export function listNotificationsForUser(
 
 export function getUnreadNotificationCount(businessId: string, userId: string): number {
   const access = getBusinessAccess(businessId, userId);
-  if (!access) return 0;
+  if (!access || !approvalsEnabled()) return 0;
   const { sqlite } = getBusinessDb(businessId, userId);
   const row = sqlite
     .prepare("SELECT COUNT(*) AS cnt FROM notifications WHERE recipient_user_id = ? AND is_read = 0")

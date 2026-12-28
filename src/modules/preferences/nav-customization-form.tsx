@@ -16,6 +16,7 @@ import { ListRowActions } from "@/components/list-row-actions";
 import { ReorderList } from "@/components/reorder-list";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import {
+  APPROVAL_QUEUE_PATH,
   completeNavGroups,
   getNavGroupLabel,
   getNavItemLabel,
@@ -28,6 +29,7 @@ import {
   type NavCustomization,
   type NavLayoutGroup,
 } from "@/components/app-shell/nav-customization";
+import { useApprovalPolicy } from "@/components/permissions-provider";
 import { sameOrder } from "@/components/reorder-list-model";
 import { saveNavCustomizationAction } from "@/modules/preferences/nav-customization-actions";
 
@@ -44,9 +46,13 @@ export function NavCustomizationForm({
   canEdit: boolean;
 }) {
   const router = useRouter();
+  const { approvalsEnabled } = useApprovalPolicy();
+  // The approval queue can't be arranged while approvals are off; saving puts it back in its default place.
+  const isOffered = (path: string) => approvalsEnabled || path !== APPROVAL_QUEUE_PATH;
+  const layoutOf = (layout: readonly NavLayoutGroup[] | null) => completeNavGroups(layout).map((group) => ({ ...group, items: group.items.filter(isOffered) }));
   const [saved, setSaved] = useState<NavCustomization>(initial);
   const [hiddenSet, setHiddenSet] = useState<Set<string>>(() => new Set(initial.hiddenPaths));
-  const [groups, setGroups] = useState<NavLayoutGroup[]>(() => completeNavGroups(initial.groups));
+  const [groups, setGroups] = useState<NavLayoutGroup[]>(() => layoutOf(initial.groups));
   const [saving, setSaving] = useState(false);
   const [groupDraft, setGroupDraft] = useState<{ key: string | null; label: string; error?: string } | null>(null);
   const focusItem = useRef<string | null>(null);
@@ -59,9 +65,10 @@ export function NavCustomizationForm({
   }, [groups]);
 
   const hiddenPaths = useMemo(() => normalizeHiddenNavPaths([...hiddenSet]), [hiddenSet]);
+  const hiddenCount = hiddenPaths.filter(isOffered).length;
   const totalCount = groups.reduce((count, group) => count + group.items.length, 0);
   const isDefaultLayout = normalizeNavGroups(groups) === null;
-  const dirty = !sameOrder(hiddenPaths, saved.hiddenPaths) || !sameNavGroups(groups, completeNavGroups(saved.groups));
+  const dirty = !sameOrder(hiddenPaths, saved.hiddenPaths) || !sameNavGroups(groups, layoutOf(saved.groups));
   useUnsavedChanges(dirty);
 
   const setShown = (paths: readonly string[], shown: boolean) => {
@@ -94,7 +101,7 @@ export function NavCustomizationForm({
   };
 
   // Its items go back to their default groups.
-  const deleteGroup = (key: string) => setGroups((current) => completeNavGroups(current.filter((group) => group.key !== key)));
+  const deleteGroup = (key: string) => setGroups((current) => layoutOf(current.filter((group) => group.key !== key)));
 
   const saveGroup = () => {
     if (!groupDraft) return;
@@ -112,7 +119,7 @@ export function NavCustomizationForm({
 
   const showSaved = (customization: NavCustomization) => {
     setHiddenSet(new Set(customization.hiddenPaths));
-    setGroups(completeNavGroups(customization.groups));
+    setGroups(layoutOf(customization.groups));
   };
 
   const handleSave = async () => {
@@ -140,19 +147,19 @@ export function NavCustomizationForm({
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <Check className="size-4 text-primary" />
           <span>
-            <strong className="font-semibold text-foreground">{totalCount - hiddenPaths.length}</strong> of{" "}
+            <strong className="font-semibold text-foreground">{totalCount - hiddenCount}</strong> of{" "}
             <strong className="font-semibold text-foreground">{totalCount}</strong> sections visible in
             navigation
           </span>
         </div>
         {canEdit && (
           <div className="flex flex-wrap items-center gap-2">
-            {hiddenPaths.length > 0 && (
+            {hiddenCount > 0 && (
               <Button type="button" variant="secondary" size="sm" disabled={saving} onClick={() => setHiddenSet(new Set())}>
                 Show all
               </Button>
             )}
-            {(hiddenPaths.length > 0 || !isDefaultLayout) && (
+            {(hiddenCount > 0 || !isDefaultLayout) && (
               <Button type="button" variant="secondary" size="sm" disabled={saving} onClick={() => showSaved({ hiddenPaths: [], groups: null })}>
                 Reset
               </Button>

@@ -70,6 +70,7 @@ type ShellProps = {
     isAdministrator?: boolean;
     requiresApproval?: boolean;
   };
+  approvalsEnabled?: boolean;
   unreadNotificationsCount?: number;
   pendingApprovalsCount?: number;
   /** Things to do per sidebar path. */
@@ -85,6 +86,7 @@ function buildCommands(
   hiddenNavPaths: readonly string[],
   isSuperAdmin: boolean,
   isAdministrator: boolean,
+  approvalsEnabled: boolean,
   requiresApproval: boolean,
   push: (path: string) => void,
 ): CommandItem[] {
@@ -124,6 +126,7 @@ function buildCommands(
     hasSettingsModule,
     modules,
     features,
+    approvalsEnabled,
   })) {
     settings.push({
       group: "Settings",
@@ -276,6 +279,7 @@ export function AppShell({
   hiddenNavPaths = [],
   navLayout = null,
   user,
+  approvalsEnabled = false,
   unreadNotificationsCount = 0,
   pendingApprovalsCount = 0,
   navCounts,
@@ -325,10 +329,11 @@ export function AppShell({
         hiddenNavPaths,
         isSuperAdmin,
         isAdministrator,
+        approvalsEnabled,
         requiresApproval,
         (path) => requestGuardedNavigation(path, () => router.push(path)),
       ),
-    [business, modules, features, capabilities, navGroups, hiddenNavPaths, isSuperAdmin, isAdministrator, requiresApproval, router],
+    [business, modules, features, capabilities, navGroups, hiddenNavPaths, isSuperAdmin, isAdministrator, approvalsEnabled, requiresApproval, router],
   );
 
   useEffect(() => {
@@ -419,10 +424,13 @@ export function AppShell({
               </Button>
             )}
             {isAdministrator ? <SetupChecklistButton businessId={business.id} /> : null}
-            <NotificationBell
-              businessId={business.id}
-              initialUnreadCount={unreadNotificationsCount}
-            />
+            {/* Every notification so far is about an approval. */}
+            {approvalsEnabled && (
+              <NotificationBell
+                businessId={business.id}
+                initialUnreadCount={unreadNotificationsCount}
+              />
+            )}
             <Button variant="ghost" size="icon" aria-label="Help" title="Help" onClick={() => setHelpOpen(true)}>
               <CircleHelp className="size-[18px]" />
             </Button>

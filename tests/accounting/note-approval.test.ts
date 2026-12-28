@@ -5,6 +5,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { approvalTest } from "../support/approvals";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -29,6 +30,7 @@ const { reconcileBusinessDatabase } = await import("../../src/core/db/reconcilia
 const { createAndAddBusinessUser } = await import("../../src/core/permissions/membership-service");
 const { getBusinessAccess } = await import("../../src/core/permissions/permissions");
 const { PermissionsProvider } = await import("../../src/components/permissions-provider");
+const { approvalsEnabled } = await import("../../src/modules/approvals/approvals-switch");
 const { TooltipProvider } = await import("../../src/components/ui/tooltip");
 const { createCustomer } = await import("../../src/modules/customers/customer-service");
 const { createSupplier } = await import("../../src/modules/suppliers/supplier-service");
@@ -117,7 +119,7 @@ test.afterEach(() => {
   for (const asOf of [DAY, LATER, "9999-12-30"]) assert.deepEqual([getReceivablesAging(b, u, asOf).tieOut.differenceMinor, getPayablesAging(b, u, asOf).tieOut.differenceMinor], [0, 0]);
 });
 
-test("whoever always needs approval saves a draft note, and an approver posts it", () => {
+approvalTest("whoever always needs approval saves a draft note, and an approver posts it", () => {
   for (const side of SIDES) {
     const s = books[side];
     const invoiceId = s.invoice("100.00");
@@ -135,7 +137,7 @@ test("whoever always needs approval saves a draft note, and an approver posts it
   }
 });
 
-test("a posted note keeps its amounts, lines and party unless an approver changes them; its wording and dates are free", () => {
+approvalTest("a posted note keeps its amounts, lines and party unless an approver changes them; its wording and dates are free", () => {
   for (const side of SIDES) {
     const s = books[side];
     const invoiceId = s.invoice("200.00");
@@ -161,7 +163,7 @@ test("a posted note keeps its amounts, lines and party unless an approver change
   books.purchases.note(clerk, "post", "", "30.00", alone, { supplierId: otherSupplier });
 });
 
-test("the project of the whole note counts as that of its lines, so new wording is still only wording", () => {
+approvalTest("the project of the whole note counts as that of its lines, so new wording is still only wording", () => {
   const projectId = pluck<string>("SELECT id FROM projects WHERE customer_id IS NULL AND status <> 'cancelled' LIMIT 1") ?? pluck<string>("SELECT id FROM projects WHERE status <> 'cancelled' LIMIT 1");
   const owner = pluck<string | null>("SELECT customer_id FROM projects WHERE id = ?", projectId) ?? customerId;
   const party: Record<Side, Extra> = { sales: { customerId: owner }, purchases: {} };
@@ -176,7 +178,7 @@ test("the project of the whole note counts as that of its lines, so new wording 
   }
 });
 
-test("by amount: each side by its own rule, on the total with VAT in the base currency, and the larger of the two for a change", () => {
+approvalTest("by amount: each side by its own rule, on the total with VAT in the base currency, and the larger of the two for a change", () => {
   for (const side of SIDES) {
     const s = books[side];
     rule(side === "sales" ? "purchases" : "sales", true);
@@ -208,7 +210,7 @@ test("by amount: each side by its own rule, on the total with VAT in the base cu
   }
 });
 
-test("Cancel or correct answers as before: it names the approver first, and lets everyone else through", () => {
+approvalTest("Cancel or correct answers as before: it names the approver first, and lets everyone else through", () => {
   for (const side of SIDES) {
     const s = books[side];
     const large = s.invoice("100.00");
@@ -233,7 +235,7 @@ const asUser = <T>(userId: string, run: () => Promise<T>): Promise<T> => {
 };
 const html = (userId: string, side: Side, node: ReactNode) => {
   const access = getBusinessAccess(b, userId)!;
-  const permissions: Parameters<typeof PermissionsProvider>[0] = { capabilities: access.capabilities, isAdministrator: access.membership.role === "administrator", requiresApproval: access.requiresApproval, children: createElement(TooltipProvider, null, node) };
+  const permissions: Parameters<typeof PermissionsProvider>[0] = { capabilities: access.capabilities, isAdministrator: access.membership.role === "administrator", approvalsEnabled: approvalsEnabled(), requiresApproval: access.requiresApproval, children: createElement(TooltipProvider, null, node) };
   return renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: {} as never },
     createElement(PathnameContext.Provider, { value: `/b/${b}/${side}/notes` },
       createElement(PathParamsContext.Provider, { value: { businessId: b } },
@@ -254,7 +256,7 @@ const actionsOf = (node: ReactNode): ReactNode => {
   return found[0];
 };
 
-test("the form and the draft's page: Save draft and who to ask instead of Post", async () => {
+approvalTest("the form and the draft's page: Save draft and who to ask instead of Post", async () => {
   for (const side of SIDES) {
     const s = books[side];
     const invoiceId = s.invoice("100.00");

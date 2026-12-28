@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { DocumentViewActions } from "@/components/document-view-actions";
 import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
-import { useActionPermission, useApprovalPolicy } from "@/components/permissions-provider";
+import { useActionPermission, useSubmitsForApproval } from "@/components/permissions-provider";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
 import { toast } from "@/lib/toast";
 import type { SettlementViewConfig } from "./settlement-document-config";
@@ -51,11 +51,10 @@ export function SettlementDocumentViewActions({
   reverse: () => Promise<{ error?: string }>;
 }) {
   const router = useRouter();
-  const { requiresApproval } = useApprovalPolicy();
   const canPost = useActionPermission("post");
   const canEdit = useActionPermission("edit");
   const canViewAccounting = useActionPermission("view", "accounting");
-  const mustSubmitForApproval = requiresApproval || !canPost;
+  const mustSubmitForApproval = useSubmitsForApproval(canPost);
   const showSubmitOrPost = status === "draft" && (mustSubmitForApproval ? canEdit : canPost);
   const [submitting, setSubmitting] = useState(false);
   const [emailOpen, setEmailOpen] = useState(false);

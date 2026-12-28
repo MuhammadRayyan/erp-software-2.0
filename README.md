@@ -80,6 +80,7 @@ Automated service/unit tests run in isolated temporary directories via [scripts/
 | `ERP_SMTP_ALLOW_PRIVATE_HOSTS` | `true` lets SMTP connect to private network addresses (off by default) |
 | `SENTRY_DSN` / `NEXT_PUBLIC_SENTRY_DSN` | Server / browser error reporting |
 | `ERP_BACKGROUND_JOBS` | `off` stops the background job runner |
+| `ERP_APPROVALS` | `on` brings back the approval process (rules, queue, "always needs approval"), which is hidden and without effect otherwise |
 | `ERP_EINVOICE_VALIDATION` | `inline` validates e-invoices in-process instead of in a worker |
 | `ERP_PINT_ARTEFACTS_DIR` | Location of the compiled PINT AE Schematron |
 | `ERP_SQLITE_SYNCHRONOUS` | `FULL` for SQLite `synchronous=FULL` (default NORMAL) |

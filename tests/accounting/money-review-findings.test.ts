@@ -5,6 +5,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { approvalTest } from "../support/approvals";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -31,6 +32,7 @@ const { reconcileBusinessDatabase } = await import("../../src/core/db/reconcilia
 const { createAndAddBusinessUser } = await import("../../src/core/permissions/membership-service");
 const { getBusinessAccess } = await import("../../src/core/permissions/permissions");
 const { PermissionsProvider } = await import("../../src/components/permissions-provider");
+const { approvalsEnabled } = await import("../../src/modules/approvals/approvals-switch");
 const { TooltipProvider } = await import("../../src/components/ui/tooltip");
 const { createCustomer } = await import("../../src/modules/customers/customer-service");
 const { createSupplier } = await import("../../src/modules/suppliers/supplier-service");
@@ -157,7 +159,7 @@ const asUser = <T>(userId: string, run: () => Promise<T>): Promise<T> => {
 };
 const html = (userId: string, node: ReactNode) => {
   const access = getBusinessAccess(b, userId)!;
-  const permissions: Parameters<typeof PermissionsProvider>[0] = { capabilities: access.capabilities, isAdministrator: access.membership.role === "administrator", requiresApproval: access.requiresApproval, children: createElement(TooltipProvider, null, node) };
+  const permissions: Parameters<typeof PermissionsProvider>[0] = { capabilities: access.capabilities, isAdministrator: access.membership.role === "administrator", approvalsEnabled: approvalsEnabled(), requiresApproval: access.requiresApproval, children: createElement(TooltipProvider, null, node) };
   return renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: {} as never },
     createElement(PathnameContext.Provider, { value: `/b/${b}` },
       createElement(SearchParamsContext.Provider, { value: new URLSearchParams() }, createElement(PermissionsProvider, permissions)))));
@@ -165,7 +167,7 @@ const html = (userId: string, node: ReactNode) => {
 
 // ---------------------------------------------------------------- 1. waiting money
 
-test("money that waits for approval is not posted onto an invoice that was voided or given to someone else meanwhile", async () => {
+approvalTest("money that waits for approval is not posted onto an invoice that was voided or given to someone else meanwhile", async () => {
   const maker = await member({ sales: ["view", "create", "edit"], purchases: ["view", "create", "edit"] }, { requiresApproval: true });
   for (const side of SIDES) {
     const s = books[side];
@@ -194,7 +196,7 @@ test("money that waits for approval is not posted onto an invoice that was voide
   }
 });
 
-test("a draft that waits is checked when it is sent for approval too, and one whose invoice was paid meanwhile says which", async () => {
+approvalTest("a draft that waits is checked when it is sent for approval too, and one whose invoice was paid meanwhile says which", async () => {
   const maker = await member({ sales: ["view", "create", "edit"] }, { requiresApproval: true });
   const s = books.customer;
   const who = s.party("Draft");
@@ -383,7 +385,7 @@ test("saving a foreign note again after its invoice opened books what it takes o
 
 // ---------------------------------------------------------------- 4. other money follows the approval rules
 
-test("other money follows the approval rules: payments for money out, receipts for money in", async () => {
+approvalTest("other money follows the approval rules: payments for money out, receipts for money in", async () => {
   const other = (type: "money_in" | "money_out", amount: string, userId: string, intent: "draft" | "post" = "post", extra: object = {}, id?: string) =>
     saveBankTransaction(b, userId, {
       bankAccountId: main.id, date: DAY, type, description: "Other",
@@ -424,7 +426,7 @@ test("other money follows the approval rules: payments for money out, receipts f
   assert.equal(statusOf("bank_transactions", applyBankRule(b, maker, ruleId, lineOf("Bank fee two")).transactionId), "posted");
 });
 
-test("whoever needs approval saves a draft: the form offers no Post and says who to ask", async () => {
+approvalTest("whoever needs approval saves a draft: the form offers no Post and says who to ask", async () => {
   const maker = await member({ banking: all }, { requiresApproval: true });
   const paymentPage = (userId: string, query: Record<string, string> = {}) => asUser(userId, async () => html(userId, await MoneyFormPage({ list: "payments", params: Promise.resolve({ businessId: b }), searchParams: Promise.resolve({ to: "other", ...query }) })));
   const bankingPage = (userId: string, query: Record<string, string> = {}) => asUser(userId, async () => html(userId, await NewBankTransactionPage({ params: Promise.resolve({ businessId: b }), searchParams: Promise.resolve(query) } as never)));

@@ -1,4 +1,5 @@
 import test from "node:test";
+import { withApprovals } from "../support/approvals";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -214,7 +215,7 @@ test("Tenant boundaries: business creation, suspension, archive, module limits, 
     assert.equal(E.getPlatformEmailView().hasPassword, true);
   });
 
-  await t.test("switching a user to Administrator and back keeps their Standard permissions", () => {
+  await t.test("switching a user to Administrator and back keeps their Standard permissions", () => withApprovals(() => {
     const member = M.listBusinessUsers(b1.id, t1.id).find((r) => r.user.id === staff.userId)!;
     M.updateMembership(b1.id, t1.id, member.membership.id, "standard", { sales: ["view", "create"], banking: ["view"] }, true);
     M.updateMembership(b1.id, t1.id, member.membership.id, "administrator", [...P.moduleKeys]);
@@ -229,7 +230,7 @@ test("Tenant boundaries: business creation, suspension, archive, module limits, 
     assert.equal(P.hasActionPermission(b1.id, staff.userId, "sales", "create"), true);
     assert.equal(P.hasActionPermission(b1.id, staff.userId, "sales", "delete"), false);
     assert.equal(P.getBusinessAccess(b1.id, staff.userId)?.requiresApproval, true);
-  });
+  }));
 
   await t.test("permission presets fill sensible defaults within the allowed modules", () => {
     const all = [...P.moduleKeys];

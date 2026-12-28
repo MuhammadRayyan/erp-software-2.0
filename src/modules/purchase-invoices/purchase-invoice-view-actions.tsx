@@ -13,7 +13,7 @@ import { deletePurchaseInvoiceAction, duplicatePurchaseInvoiceAction, postPurcha
 import type { PurchaseInvoiceStatus } from "./purchase-invoice-service";
 import { DocumentViewActions } from "@/components/document-view-actions";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
-import { useActionPermission, useApprovalPolicy } from "@/components/permissions-provider";
+import { useActionPermission, useCanRecordPayment, useSubmitsForApproval } from "@/components/permissions-provider";
 import { CancelOrCorrectDialog } from "@/components/documents/cancel-or-correct-dialog";
 import { RecordPaymentSheet } from "@/components/documents/record-payment-sheet";
 import { actionErrorMessage } from "@/lib/action-result";
@@ -30,13 +30,12 @@ export function PurchaseInvoiceViewActions({
   goodsToReceive: boolean;
 }) {
   const router = useRouter();
-  const { requiresApproval } = useApprovalPolicy();
   const canPost = useActionPermission("post");
   const canCreate = useActionPermission("create");
   const canEditPerm = useActionPermission("edit");
   const canDelete = useActionPermission("delete");
   const canViewAccounting = useActionPermission("view", "accounting");
-  const mustSubmitForApproval = requiresApproval || !canPost;
+  const mustSubmitForApproval = useSubmitsForApproval(canPost);
   const [posting, setPosting] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [addDeliveriesOpen, setAddDeliveriesOpen] = useState(false);
@@ -48,7 +47,7 @@ export function PurchaseInvoiceViewActions({
   const showCancel = documentStatus === "posted" && (cancelledState === "live" ? canDelete || canPost : cancelledState === "cancelled" && canCreate);
   const showDebitNote = documentStatus === "posted" && canCreate;
   const showPost = documentStatus === "draft" && (mustSubmitForApproval ? canEditPerm : canPost);
-  const showRecordPayment = documentStatus === "posted" && balanceMinor > 0 && canCreate;
+  const showRecordPayment = useCanRecordPayment() && documentStatus === "posted" && balanceMinor > 0;
   const hasExtraPrimary = showPost || showRecordPayment;
   const hasExtraActions = Boolean(goodsToReceive || canAddDeliveries || showDebitNote || showCancel || (canViewAccounting && (journalEntryId || reversalJournalEntryId)));
 
@@ -99,13 +98,13 @@ export function PurchaseInvoiceViewActions({
       extraPrimaryActions={
         hasExtraPrimary ? (
           <>
-            {documentStatus === "draft" && (
+            {showPost && (
               <Button permission={mustSubmitForApproval ? "edit" : "post"} onClick={handlePost} loading={posting} className="gap-1.5">
                 <CheckCircle2 className="size-4" />
                 {mustSubmitForApproval ? "Submit for approval" : "Post bill"}
               </Button>
             )}
-            {documentStatus === "posted" && balanceMinor > 0 && (
+            {showRecordPayment && (
               <Button press permission="create" variant="secondary" onClick={() => setPaymentOpen(true)}>
                 <CircleDollarSign className="size-4" /> Record payment
               </Button>
@@ -142,7 +141,7 @@ export function PurchaseInvoiceViewActions({
     />
     {cancelOpen && <CancelOrCorrectDialog businessId={businessId} side="purchases" invoiceId={invoiceId} invoiceNumber={internalNumber} onClose={() => setCancelOpen(false)} />}
     {addDeliveriesOpen && <AddDeliveriesDialog businessId={businessId} kind="goods-receipt" invoiceId={invoiceId} onClose={() => setAddDeliveriesOpen(false)} />}
-    {documentStatus === "posted" && balanceMinor > 0 ? (
+    {showRecordPayment ? (
       <RecordPaymentSheet businessId={businessId} kind="payment" documentId={invoiceId} open={paymentOpen} onOpenChange={setPaymentOpen} />
     ) : null}
     </>

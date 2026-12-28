@@ -9,6 +9,7 @@ import { NoticeToast } from "@/components/notice-toast";
 import { StatusBadge } from "@/components/status-badge";
 import { getPdcMaturitySummary } from "@/modules/banking/pdc-service";
 import { listApprovalRequests } from "@/modules/approvals/approval-service";
+import { approvalsEnabled } from "@/modules/approvals/approvals-switch";
 import { requireUser } from "@/core/auth/session";
 import { getBusinessForUser } from "@/core/businesses/business-service";
 import { countLabel, formatDate, formatDateTime, formatMoney, getBusinessTodayIso } from "@/core/format";
@@ -202,7 +203,7 @@ export default async function OverviewPage({
     }] : []),
     // Approvals concern sales/purchase documents; users without either module
     // (e.g. warehouse-only) keep the "Module access required" state.
-    ...(!isChartView && (canViewSales || canViewPurchases) ? [{
+    ...(approvalsEnabled() && !isChartView && (canViewSales || canViewPurchases) ? [{
       id: "approvals",
       icon: "approvals" as const,
       label: "Approvals",

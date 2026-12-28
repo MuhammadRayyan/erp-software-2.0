@@ -18,6 +18,7 @@ import { logger } from "@/core/logger";
 import { assertBackupDownload, assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { runInWorker } from "@/core/workers/run-in-worker";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { returnWaitingDocumentsToDraft } from "@/modules/approvals/approvals-switch";
 import { holdWaitingEInvoices } from "@/modules/einvoicing/outbox/unsent";
 import { streamBusinessCopy, type DatabaseSnapshot } from "./backup-service";
 
@@ -265,6 +266,7 @@ export async function restoreBusinessToPoint(businessId: string, userId: string,
     restored = new Database(prepared);
     migrateBusinessDatabase(restored, `restore point ${row.id}`);
     if (restored.pragma("integrity_check", { simple: true }) !== "ok") throw new Error("This restore point is damaged and can't be used.");
+    returnWaitingDocumentsToDraft(restored);
     const eInvoicesHeld = holdWaitingEInvoices(restored, { reason: "Business restored: not sent. Review before sending.", jobReason: "Cancelled: business restored to an earlier point", jobs: "sending" }).heldDocuments;
     const currency = (restored.prepare("SELECT base_currency_code AS code FROM business_currency_settings WHERE id = 'default'").get() as { code: string } | undefined)?.code ?? business.currency;
     if (!damaged) {

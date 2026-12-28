@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import { approvalTest } from "../support/approvals";
 
 // Editing a receipt or payment: the ledger ends up as if it had been recorded
 // that way, the old entry is reversed on its own date, and what a refund, a
@@ -266,7 +267,7 @@ test("a dollar account, and payments with exchange differences", () => {
   sound();
 });
 
-test("a posted one needs the right to post, and an approver where the rule says so", () => {
+approvalTest("a posted one needs the right to post, and an approver where the rule says so", () => {
   const who = customer("Rights");
   const { id } = receipts.createReceipt(b, u, terms(who, { amount: "100.00" }));
   const member = (sales: string[]) => {

@@ -5,7 +5,7 @@ import { useCallback } from "react";
 import { FileClock, Send } from "lucide-react";
 import Link from "@/components/ui/link";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
-import { useActionPermission, useApprovalPolicy } from "@/components/permissions-provider";
+import { useActionPermission, useSubmitsForApproval } from "@/components/permissions-provider";
 import { deleteAction, TradeDocumentViewActions } from "@/components/documents/trade-document-view-actions";
 import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 import {
@@ -39,11 +39,10 @@ export function PurchaseOrderViewActions({
     hasInvoices: boolean;
   };
 }) {
-  const { requiresApproval } = useApprovalPolicy();
   const canApprove = useActionPermission("approve");
   const canEdit = useActionPermission("edit");
   const canCreate = useActionPermission("create");
-  const mustSubmitForApproval = requiresApproval || !canApprove;
+  const mustSubmitForApproval = useSubmitsForApproval(canApprove);
   const b = `/b/${businessId}`;
   // Goods can still arrive once the order is billed in full (closed), while some are left to receive.
   const billable = (status === "issued" || status === "closed") && canCreate;

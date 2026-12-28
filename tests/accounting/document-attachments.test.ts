@@ -5,6 +5,7 @@ import { existsSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { withApprovals } from "../support/approvals";
 
 // Attachments on every document (2026-12-18): one service, one route pair and
 // one panel for quotes, orders, pro formas, invoices, credit notes, receipts,
@@ -167,12 +168,12 @@ const activity = (documentId: string) =>
 
 /** A receipt or supplier payment back in draft: made by the maker (pending approval), returned by the owner. */
 function draftReceipt() {
-  const receiptId = make.receipt(maker.userId);
+  const receiptId = withApprovals(() => make.receipt(maker.userId));
   rc.revertReceiptToDraft(b, owner, receiptId);
   return receiptId;
 }
 function draftSupplierPayment() {
-  const paymentId = make.supplier_payment(maker.userId);
+  const paymentId = withApprovals(() => make.supplier_payment(maker.userId));
   sp.revertSupplierPaymentToDraft(b, owner, paymentId);
   return paymentId;
 }

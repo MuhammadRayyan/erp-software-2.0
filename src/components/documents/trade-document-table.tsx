@@ -5,7 +5,7 @@ import Link from "@/components/ui/link";
 import { Download, FileEdit, MoreHorizontal } from "lucide-react";
 import { useTable, type RowSelectionState } from "@tanstack/react-table";
 import { serverListTableFeatures } from "@/components/ui/table-features";
-import { useActionPermission } from "@/components/permissions-provider";
+import { useActionPermission, useStatusOptions } from "@/components/permissions-provider";
 import { StatusBadge, statusLabel } from "@/components/status-badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ActiveFiltersRow, DateRangeFilter, FilterChip, ListToolbar, SearchInput, ToolbarSelect } from "@/components/list-toolbar";
@@ -109,6 +109,7 @@ export type TradeDocumentTableProps = { businessId: string; list: DocumentListPa
 
 export function TradeDocumentTable({ businessId, list, config, serverSnapshot }: TradeDocumentTableProps & { config: TradeDocumentTableConfig }) {
   const { density } = useTableDensity();
+  const statusOptions = useStatusOptions(config.statusOptions);
   const canEditPerm = useActionPermission("edit");
   const canExportPerm = useActionPermission("export");
   const canCreatePerm = useActionPermission("create");
@@ -346,7 +347,7 @@ export function TradeDocumentTable({ businessId, list, config, serverSnapshot }:
           value={status}
           onChange={(value) => setFilter("status", value)}
           ariaLabel="Filter by status"
-          options={[{ value: "", label: "All statuses" }, ...config.statusOptions]}
+          options={[{ value: "", label: "All statuses" }, ...statusOptions]}
         />
         {config.invoicingColumn && (
           <ToolbarSelect

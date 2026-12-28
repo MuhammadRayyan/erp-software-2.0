@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { approvalTest } from "../support/approvals";
 
 // Revisions and the documents linked to them: pro formas follow the current
 // revision, only the current revision changes, links to quotes are checked,
@@ -293,7 +294,7 @@ test("reopening an order its invoices already cover is refused; changing the cus
   assert.throws(() => order({ customerId: otherCustomer, salesQuoteId: q }, "draft", linked), /for another customer/);
 });
 
-test("cancelling a purchase order awaiting approval withdraws the request", () => {
+approvalTest("cancelling a purchase order awaiting approval withdraws the request", () => {
   const p = id(po.savePurchaseOrder(b, u, { supplierId, date: today, lines: [pLine("100")] } as never, "submit_approval"));
   assert.equal((sqlite.prepare("SELECT status FROM purchase_orders WHERE id = ?").get(p) as { status: string }).status, "pending_approval");
   po.cancelPurchaseOrder(b, u, p);

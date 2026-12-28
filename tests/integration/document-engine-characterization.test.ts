@@ -34,6 +34,7 @@ Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-doc-engine-")),
   BETTER_AUTH_SECRET: "document-engine-characterization-secret",
   NODE_ENV: "test",
+  ERP_APPROVALS: "on",
 });
 
 const SNAPSHOT = path.join(import.meta.dirname, "fixtures", "document-engine-characterization.snapshot.txt");

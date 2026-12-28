@@ -14,7 +14,7 @@ import type { DocumentStatus } from "./invoice-service";
 import { DocumentViewActions } from "@/components/document-view-actions";
 import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
-import { useActionPermission, useApprovalPolicy } from "@/components/permissions-provider";
+import { useActionPermission, useCanRecordPayment, useSubmitsForApproval } from "@/components/permissions-provider";
 import { CancelOrCorrectDialog } from "@/components/documents/cancel-or-correct-dialog";
 import { RecordPaymentSheet } from "@/components/documents/record-payment-sheet";
 import { actionErrorMessage } from "@/lib/action-result";
@@ -56,12 +56,11 @@ export function InvoiceViewActions({
   eInvoiceLock?: string | null;
 }) {
   const router = useRouter();
-  const { requiresApproval } = useApprovalPolicy();
   const canPost = useActionPermission("post");
   const canCreate = useActionPermission("create");
   const canEditPerm = useActionPermission("edit");
   const canViewAccounting = useActionPermission("view", "accounting");
-  const mustSubmitForApproval = requiresApproval || !canPost;
+  const mustSubmitForApproval = useSubmitsForApproval(canPost);
   const [emailOpen, setEmailOpen] = useState(false);
   const [posting, setPosting] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
@@ -74,7 +73,7 @@ export function InvoiceViewActions({
   // Cancelled in full, all that is left to make is its corrected copy; the dialog says what this person may do.
   const showCancel = documentStatus === "posted" && (cancelledState === "live" ? canDelete || canPost : cancelledState === "cancelled" && canCreate);
   const showPost = documentStatus === "draft" && (mustSubmitForApproval ? canEditPerm : canPost);
-  const showReceive = canReceive && canCreate;
+  const showReceive = useCanRecordPayment() && canReceive;
   const hasExtraPrimary = showPost || showReceive;
   const hasExtraActions = Boolean(goodsToDeliver || canAddDeliveries || showCreditNote || showCancel || (canViewAccounting && (journalEntryId || reversalJournalEntryId)));
 
@@ -127,13 +126,13 @@ export function InvoiceViewActions({
         extraPrimaryActions={
           hasExtraPrimary ? (
             <>
-              {documentStatus === "draft" && (
+              {showPost && (
                 <Button permission={mustSubmitForApproval ? "edit" : "post"} onClick={handlePost} loading={posting} className="gap-1.5">
                   <CheckCircle2 className="size-4" />
                   {mustSubmitForApproval ? "Submit for approval" : "Post invoice"}
                 </Button>
               )}
-              {canReceive && (
+              {showReceive && (
                 <Button press permission="create" variant="secondary" onClick={() => setPaymentOpen(true)}>
                   <CircleDollarSign className="mr-1.5 size-3.5" /> Record receipt
                 </Button>

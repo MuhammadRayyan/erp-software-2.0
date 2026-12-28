@@ -4,6 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { approvalTest } from "../support/approvals";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -302,7 +303,7 @@ test("both refunds match the bank statement and a reconciliation with them close
   assert.equal(matched("5"), "unmatched");
 });
 
-test("approval: a refund to a customer follows the rule of payments, one from a supplier the rule of receipts", async () => {
+approvalTest("approval: a refund to a customer follows the rule of payments, one from a supplier the rule of receipts", async () => {
   const both = ["view", "create", "edit", "delete"];
   const maker = await createAndAddBusinessUser(b, u, { name: "Maker", email: "maker@refunds.test", password: "password123", role: "standard", requiresApproval: true, capabilities: { sales: both, purchases: both } } as never);
   const clerk = await createAndAddBusinessUser(b, u, { name: "Clerk", email: "clerk@refunds.test", password: "password123", role: "standard", capabilities: { sales: [...both, "post"], purchases: [...both, "post"] } } as never);

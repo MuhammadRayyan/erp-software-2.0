@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import test, { afterEach } from "node:test";
+import { approvalTest } from "../support/approvals";
 
 // "Cancel or correct" on sales and purchase invoices: which way is offered and
 // why, what the dialog says will happen, and that afterwards the money, the
@@ -250,7 +251,7 @@ test("what changed meanwhile, or fails half way, changes nothing", () => {
   assert.deepEqual([statusOf(billId), pluck("SELECT COUNT(*) FROM supplier_payment_allocations WHERE payment_id = ?", paymentId), pluck("SELECT COUNT(*) FROM journal_entries")], ["posted", 1, before]);
 });
 
-test("rights and approval: nobody cancels alone what they could not have posted alone", async () => {
+approvalTest("rights and approval: nobody cancels alone what they could not have posted alone", async () => {
   const member = async (name: string, sales: string[], requiresApproval = false) =>
     (await createAndAddBusinessUser(b, u, { name, email: `${name}@cancel.test`, password: "password123", role: "standard", capabilities: { sales, purchases: sales }, requiresApproval } as never)).userId;
   const [viewer, voider, poster, bound] = [await member("viewer", ["view"]), await member("voider", ["view", "delete"]), await member("poster", ["view", "create", "edit", "post"]), await member("bound", ["view", "create", "edit", "post", "delete"], true)];
@@ -350,7 +351,7 @@ test("a corrected bill: same supplier number, order, receipts, fields and files;
   assert.ok(existsSync(path.join(paths.attachments, scanPath)));
 });
 
-test("settled by credit alone: nobody says money was received; receipts and payments waiting for approval are named", async () => {
+approvalTest("settled by credit alone: nobody says money was received; receipts and payments waiting for approval are named", async () => {
   const other = invoice();
   receipt(other, "105.00");
   const credited = creditNotes.saveCreditNote(b, u, { customerId, sourceInvoiceId: other, date: today, taxDate: today, currencyCode: "AED", lines: priced([{ ...work, unitPrice: "50" }], { salesAccountId: INCOME, taxCodeId: VAT }) } as never, "post");

@@ -4,7 +4,8 @@ import path from "node:path";
 
 type Role = "admin" | "warehouse" | "salesviewer" | "creator" | "settingsviewer" | "standard";
 type Cookies = Awaited<ReturnType<BrowserContext["cookies"]>>;
-const sessions = new Map<Role, Cookies>();
+/** By file: a spec with a server of its own has its own sessions. */
+const sessions = new Map<string, Cookies>();
 
 // Playwright starts a new worker after every failed test, which would empty the
 // in-memory cache and cascade into the login rate limit. Sessions are therefore
@@ -15,9 +16,9 @@ function sessionFile(role: Role) {
 }
 
 function cachedSession(role: Role): Cookies | undefined {
-  const cached = sessions.get(role);
-  if (cached) return cached;
   const file = sessionFile(role);
+  const cached = sessions.get(file ?? role);
+  if (cached) return cached;
   if (!file || !existsSync(file)) return undefined;
   return JSON.parse(readFileSync(file, "utf8")) as Cookies;
 }
@@ -25,13 +26,13 @@ function cachedSession(role: Role): Cookies | undefined {
 function storeSession(role: Role, cookies: Cookies | undefined) {
   const file = sessionFile(role);
   if (cookies) {
-    sessions.set(role, cookies);
+    sessions.set(file ?? role, cookies);
     if (file) {
       mkdirSync(path.dirname(file), { recursive: true });
       writeFileSync(file, JSON.stringify(cookies));
     }
   } else {
-    sessions.delete(role);
+    sessions.delete(file ?? role);
     if (file) rmSync(file, { force: true });
   }
 }
