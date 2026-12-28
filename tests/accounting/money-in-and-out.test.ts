@@ -257,7 +257,7 @@ test("a new receipt or payment starts with whose money it is, and shows the form
 
   const fromSupplier = await form("receipts", { from: "supplier" });
   assert.deepEqual(kindsOf(fromSupplier), ["Customer", "Supplier*", "Other"]);
-  for (const expected of ["Refund details", "What they owe us", "Paid into", "Amount received", "Post refund"]) assert.ok(fromSupplier.includes(expected), expected);
+  for (const expected of ["Refund details", "What they owe you", "Paid into", "Amount received", "Post refund"]) assert.ok(fromSupplier.includes(expected), expected);
   assert.ok(!fromSupplier.includes("Pay oldest first"));
   const toCustomer = await form("payments", { to: "customer" });
   for (const expected of ["Credit to pay back", "Paid from", "Amount paid"]) assert.ok(toCustomer.includes(expected), expected);

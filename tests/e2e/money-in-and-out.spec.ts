@@ -146,7 +146,7 @@ test.describe("Money in and out", () => {
     await page.locator('[name="lines.0.description"]').fill("Deposit");
     await page.locator('[name="lines.0.amount"]').fill("150");
     await shot(page, "other-payment-form");
-    await page.getByRole("button", { name: "Post transaction" }).click();
+    await page.getByRole("button", { name: "Post payment" }).click();
     await page.waitForURL(/\/banking\/transactions\/[0-9a-f-]{36}/);
     await expect(page.getByText(who).first()).toBeVisible();
     await shot(page, "other-payment-page");
