@@ -49,6 +49,7 @@ export function PartyCreditOverview({
 }) {
   const text = paths[side];
   const canPost = useActionPermission("post", text.module);
+  const canCreate = useActionPermission("create", text.module);
   if (sources.length === 0) return null;
   return (
     <section aria-label={text.title} className="data-panel mb-5">
@@ -83,8 +84,8 @@ export function PartyCreditOverview({
                   <td className="money text-right">{source.refundedMinor ? money(source.refundedMinor) : "—"}</td>
                   <td className="money text-right font-semibold">{money(source.unallocatedMinor)}</td>
                   <td className="text-right">
-                    {canPost && (
-                      <div className="flex justify-end gap-2">
+                    <div className="flex justify-end gap-2">
+                      {canPost && (
                         <ApplyCreditDialog
                           businessId={businessId}
                           side={side}
@@ -96,6 +97,8 @@ export function PartyCreditOverview({
                           unallocatedMinor={source.unallocatedMinor}
                           openDocuments={source.openDocuments}
                         />
+                      )}
+                      {canCreate && (
                         <RefundDialog
                           businessId={businessId}
                           side={side}
@@ -104,14 +107,13 @@ export function PartyCreditOverview({
                           sourceNumber={source.number}
                           sourceDate={source.date}
                           currencyCode={source.currencyCode}
-                          baseCurrencyCode={baseCurrencyCode}
                           minorUnit={source.minorUnit}
                           unallocatedMinor={source.unallocatedMinor}
                           bankAccounts={source.bankAccounts}
                           today={today}
                         />
-                      </div>
-                    )}
+                      )}
+                    </div>
                   </td>
                 </tr>
               );

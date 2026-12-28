@@ -31,9 +31,28 @@ export const APPROVAL_ENTITY_CONFIG = {
     defaultAction: "post" as ActionKey,
     detailUrl: (businessId: string, id: string) => `/b/${businessId}/sales/receipts/${id}`,
   },
+  customer_refund: {
+    label: "Customer refund",
+    module: "sales" as ModuleKey,
+    defaultAction: "post" as ActionKey,
+    detailUrl: (businessId: string, id: string) => `/b/${businessId}/sales/refunds/${id}`,
+  },
+  supplier_refund: {
+    label: "Supplier refund",
+    module: "purchases" as ModuleKey,
+    defaultAction: "post" as ActionKey,
+    detailUrl: (businessId: string, id: string) => `/b/${businessId}/purchases/refunds/${id}`,
+  },
 } as const;
 
 export type ApprovalEntityType = keyof typeof APPROVAL_ENTITY_CONFIG;
+
+/**
+ * Refunds have no rule of their own: money going out to a customer follows the
+ * rule of payments, money coming back from a supplier the rule of receipts.
+ */
+export const approvalRuleTypeOf = (entityType: string): string =>
+  entityType === "customer_refund" ? "supplier_payment" : entityType === "supplier_refund" ? "receipt" : entityType;
 
 export interface ApprovalRuleRecord {
   id: string;

@@ -15,6 +15,8 @@ const SOURCE_OPTIONS = [
   { value: "", label: "All sources" },
   { value: "receipt", label: "Receipts" },
   { value: "supplier_payment", label: "Payments" },
+  { value: "customer_refund", label: "Customer refunds" },
+  { value: "supplier_refund", label: "Supplier refunds" },
   { value: "bank_transaction", label: "Bank transactions" },
   { value: "bank_transfer", label: "Transfers" },
 ];

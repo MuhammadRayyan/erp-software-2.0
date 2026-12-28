@@ -37,7 +37,7 @@ const PermissionActions = await import("../../src/modules/permissions/actions");
 const BankingActions = await import("../../src/modules/banking/actions");
 const ProjectActions = await import("../../src/modules/projects/actions");
 const CustomerActions = await import("../../src/modules/customers/actions");
-const PartyCreditActions = await import("../../src/modules/settlement/party-credit-actions");
+const RefundActions = await import("../../src/modules/settlement/refund-actions");
 const RecordPaymentActions = await import("../../src/modules/settlement/record-payment-actions");
 const BusinessActions = await import("../../src/app/businesses/actions");
 const SalesQuoteActions = await import("../../src/modules/sales-quotes/actions");
@@ -159,7 +159,7 @@ test("1b. guards that refuse inside other server actions come back as { error },
     ["project", await ProjectActions.createProjectAction(business.id, {})],
     ["project note", await ProjectActions.addProjectNoteAction(business.id, "p", {})],
     ["customer", await CustomerActions.createCustomerAction(business.id, {})],
-    ["refund void", await PartyCreditActions.voidPartyRefundAction(business.id, "customer", "r")],
+    ["refund void", await RefundActions.voidRefundAction(business.id, "customer", "r")],
     ["record payment", await RecordPaymentActions.getRecordPaymentContextAction(business.id, "receipt", "nope")],
     ["sales quote save", await SalesQuoteActions.saveSalesQuoteAction(business.id, null, {}, "draft")],
     ["sales quote convert", await SalesQuoteActions.convertSalesQuoteToOrderAction(business.id, "q")],

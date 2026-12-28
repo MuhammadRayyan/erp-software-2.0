@@ -52,6 +52,8 @@ export function getBankTransactionHistory(
         CASE je.source_type
           WHEN 'receipt' THEN (SELECT NULLIF(TRIM(r.description), '') FROM receipts r WHERE r.id = je.source_id)
           WHEN 'supplier_payment' THEN (SELECT NULLIF(TRIM(sp.description), '') FROM supplier_payments sp WHERE sp.id = je.source_id)
+          WHEN 'customer_refund' THEN (SELECT NULLIF(TRIM(cr.description), '') FROM customer_refunds cr WHERE cr.id = je.source_id)
+          WHEN 'supplier_refund' THEN (SELECT NULLIF(TRIM(sr.description), '') FROM supplier_refunds sr WHERE sr.id = je.source_id)
         END,
         je.description
       ) AS description,
@@ -125,12 +127,11 @@ export function getReconciliationSummary(businessId: string, userId: string) {
 export function getSourceBankingStatus(
   businessId: string,
   userId: string,
-  sourceType: "receipt" | "supplier_payment",
+  sourceType: "receipt" | "supplier_payment" | "customer_refund" | "supplier_refund",
   sourceId: string,
 ) {
   const { sqlite } = getBusinessDb(businessId, userId);
-  const sourceTable = sourceType === "receipt" ? "receipts" : "supplier_payments";
-  const idColumn = sourceType === "receipt" ? "r.id" : "r.id";
+  const sourceTable = `${sourceType}s`;
   return sqlite.prepare(`
     SELECT ba.id AS bank_account_id, ba.name AS bank_account_name,
       bsl.id AS statement_line_id, bsl.transaction_date AS statement_date,
@@ -142,7 +143,7 @@ export function getSourceBankingStatus(
     FROM ${sourceTable} r
     LEFT JOIN bank_accounts ba ON ba.ledger_account_id = r.bank_account_id
     LEFT JOIN bank_statement_match_items mi ON mi.source_type = ?
-      AND mi.source_id = ${idColumn} AND mi.bank_account_id = ba.id
+      AND mi.source_id = r.id AND mi.bank_account_id = ba.id
     LEFT JOIN bank_statement_lines bsl ON bsl.id = mi.statement_line_id
     WHERE r.id = ?
   `).get(sourceType, sourceId) as {

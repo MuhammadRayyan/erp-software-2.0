@@ -3,8 +3,8 @@ import { requireModule } from "@/core/permissions/require-module";
 import { CREDIT_JOURNAL_SOURCE_TYPES, resolveCreditJournalSource } from "@/modules/settlement/party-credit-service";
 
 /**
- * Opens the document behind a refund or credit-application journal. Those
- * journals point at a refund or allocation, which has no page of its own.
+ * Opens the document behind a credit-application journal. Those journals
+ * point at an allocation, which has no page of its own.
  */
 export default async function CreditJournalSourcePage({ params }: { params: Promise<{ businessId: string; sourceType: string; sourceId: string }> }) {
   const { businessId, sourceType, sourceId } = await params;

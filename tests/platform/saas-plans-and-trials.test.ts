@@ -440,16 +440,19 @@ test("every insert into a capped document table checks the cap first (source sca
   const dynamicKnown: Record<string, string> = {
     "src/modules/documents/engine/document-sql.ts#table": "insertRow/insertLineRows themselves; their callers are checked below",
     "src/modules/settlement/settlement-service.ts#config.allocationTable": "allocation rows, not documents",
+    "src/modules/settlement/note-credit.ts#t.noteAllocationTable": "allocation rows, not documents",
+    "src/modules/settlement/refund-service.ts#t.refundLineTable": "refund lines",
     "src/core/versioning/revision-engine.ts#config.lineTable": "revision lines",
     "src/core/versioning/revision-engine.ts#config.headerTable": "revision header; createDocumentRevision's caller is checked below",
     "src/core/db/business-migrations.ts#MIGRATION_TABLE": "migration history",
     "src/core/db/business-migrations.ts#table": "v84 copies existing rows into the rebuilt tables",
+    "src/core/db/business-migrations.ts#lines": "v93 gives every existing refund its line",
     "src/core/db/migrations/runner.ts#MIGRATION_TABLE": "migration history",
   };
   // Owned by another change in flight; see the report for the call to add.
   const external: Record<string, string> = {
     "src/modules/settlement/settlement-service.ts#config.paymentTable": "receipts / supplier payments",
-    "src/modules/settlement/party-credit-service.ts#refundTable": "customer / supplier refunds",
+    "src/modules/settlement/refund-service.ts#t.refundTable": "customer / supplier refunds",
   };
   const checkedCalls: [string, string][] = [
     ["src/modules/documents/engine/trade-document-engine.ts", "insertRow(sqlite, config.table"],
@@ -506,9 +509,9 @@ test("every insert into a capped document table checks the cap first (source sca
 
 test("receipts, supplier payments and refunds check the cap", () => {
   const settlement = readFileSync("src/modules/settlement/settlement-service.ts", "utf8");
-  const credit = readFileSync("src/modules/settlement/party-credit-service.ts", "utf8");
+  const refunds = readFileSync("src/modules/settlement/refund-service.ts", "utf8");
   assert.ok(/assertDocumentCapacity\(/.test(settlement.slice(0, settlement.indexOf("INSERT INTO ${config.paymentTable}"))), "receipts and supplier payments");
-  assert.ok(/assertDocumentCapacity\(/.test(credit.slice(0, credit.indexOf("INSERT INTO ${refundTable}"))), "refunds");
+  assert.ok(/assertDocumentCapacity\(/.test(refunds.slice(0, refunds.indexOf("INSERT INTO ${t.refundTable}"))), "refunds");
 });
 
 // ------------------------------------------------------------------ watermark

@@ -8,6 +8,7 @@ import { notifyApproversInTransaction } from "@/modules/notifications/notificati
 
 import {
   APPROVAL_ENTITY_CONFIG,
+  approvalRuleTypeOf,
   type ApprovalEntityType,
   type ApprovalEvaluation,
   type ApprovalRuleRecord,
@@ -20,13 +21,14 @@ export {
   type ApprovalRuleRecord,
 };
 
+/** The rule a document type follows (a refund: that of payments or receipts). */
 export function getApprovalRuleRow(
   sqlite: Database.Database,
   entityType: string,
 ): ApprovalRuleRecord | null {
   const row = sqlite
     .prepare("SELECT * FROM approval_rules WHERE entity_type = ?")
-    .get(entityType) as Record<string, unknown> | undefined;
+    .get(approvalRuleTypeOf(entityType)) as Record<string, unknown> | undefined;
   if (!row) return null;
   return {
     id: String(row.id),

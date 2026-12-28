@@ -60,6 +60,7 @@ const { deleteManualJournal, saveManualJournal } = await import("../../src/modul
 const { deleteDraftBankTransaction, saveBankTransaction } = await import("../../src/modules/banking/bank-transaction-service");
 const { createBankTransfer } = await import("../../src/modules/banking/bank-transfer-service");
 const { saveBankAccount } = await import("../../src/modules/banking/bank-account-service");
+const { createCustomerRefund, createSupplierRefund } = await import("../../src/modules/settlement/refund-service");
 const { getBusinessTodayIso } = await import("../../src/core/format");
 
 type DocType = keyof typeof ATTACHMENT_DOCUMENTS;
@@ -120,6 +121,8 @@ const make = {
   sales_invoice: (intent: "draft" | "post" = "post") => id(si.createInvoice(b, owner, { customerId, invoiceDate: today, dueDate: today, currencyCode: "AED", lines: [{ description: "Work", quantity: "1", unitPrice: "100", salesAccountId: income, taxCodeId: vat5 }] } as never, intent)),
   sales_credit_note: () => id(cn.saveCreditNote(b, owner, { customerId, sourceInvoiceId: make.sales_invoice(), date: today, reason: "Returned", lines: [{ description: "Work", quantity: "1", unitPrice: "40", salesAccountId: income, taxCodeId: vat5 }] } as never, "draft")),
   receipt: (userId = owner) => rc.createReceipt(b, userId, { customerId, bankAccountId: bank, date: today, amount: "50.00", currencyCode: "AED" } as never).id,
+  customer_refund: () => createCustomerRefund(b, owner, { sourceKind: "payment", sourceId: make.receipt(), bankAccountId: bank, date: today, amount: "20.00" }).id,
+  supplier_refund: () => createSupplierRefund(b, owner, { sourceKind: "payment", sourceId: make.supplier_payment(), bankAccountId: bank, date: today, amount: "20.00" }).id,
   purchase_quote: () => id(pq.savePurchaseQuote(b, owner, { supplierId, date: today, lines: [pLine()] } as never, "draft")),
   purchase_order: () => id(po.savePurchaseOrder(b, owner, { supplierId, date: today, lines: [pLine()] } as never, "draft")),
   purchase_proforma: () => id(ppf.savePurchaseProforma(b, owner, { supplierId, date: today, lines: [pLine()] } as never, "draft")),
@@ -191,6 +194,8 @@ test("each document type takes, lists, serves and removes its own files, and log
     ["sales_invoice", make.sales_invoice()],
     ["sales_credit_note", make.sales_credit_note()],
     ["receipt", make.receipt()],
+    ["customer_refund", make.customer_refund()],
+    ["supplier_refund", make.supplier_refund()],
     ["purchase_quote", make.purchase_quote()],
     ["purchase_order", make.purchase_order()],
     ["purchase_proforma", make.purchase_proforma()],

@@ -1,0 +1,195 @@
+import type Database from "better-sqlite3";
+import { minorToDecimalString } from "@/core/format";
+import { getCurrency } from "@/modules/currency/currency";
+import { REFUND_LINES } from "./refund-sql";
+
+/**
+ * What a customer or supplier has left on each receipt, payment and note, and
+ * the names of the tables behind it. Read by party credit, refunds and the
+ * settlement engines, so it imports none of them.
+ */
+
+export type PartySide = "customer" | "supplier";
+export type CreditSourceKind = "payment" | "note";
+
+export const sideSql = {
+  customer: {
+    noteTable: "sales_credit_notes",
+    noteNumberColumn: "credit_note_number",
+    noteDateColumn: "date",
+    noteAllocationTable: "sales_credit_note_allocations",
+    noteAllocationColumn: "credit_note_id",
+    noteAllocationBaseExpr: "COALESCE(a.settlement_base_amount, a.base_carrying_amount_released)",
+    noteSourceColumn: "source_invoice_id",
+    noteFxSourceType: "sales_credit_note_allocation" as const,
+    noteEntityType: "sales_credit_note",
+    paymentTable: "receipts",
+    paymentNumberColumn: "receipt_number",
+    paymentAllocationTable: "receipt_allocations",
+    paymentAllocationColumn: "receipt_id",
+    paymentFxSourceType: "receipt_credit_allocation",
+    paymentRemovalSourceType: "receipt_allocation_removal",
+    paymentEntityType: "receipt",
+    partyColumn: "customer_id",
+    allocationDocumentColumn: "sales_invoice_id",
+    refundTable: "customer_refunds" as const,
+    refundLineTable: "customer_refund_lines",
+    refundNoteColumn: "credit_note_id",
+    refundPaymentColumn: "receipt_id",
+    documentTable: "sales_invoices",
+    documentNumberColumn: "invoice_number",
+    documentEntityType: "sales_invoice",
+    module: "sales" as const,
+  },
+  supplier: {
+    noteTable: "debit_notes",
+    noteNumberColumn: "debit_note_number",
+    noteDateColumn: "debit_note_date",
+    noteAllocationTable: "debit_note_allocations",
+    noteAllocationColumn: "debit_note_id",
+    noteAllocationBaseExpr: "a.settlement_base_amount",
+    noteSourceColumn: "purchase_invoice_id",
+    noteFxSourceType: "debit_note_allocation" as const,
+    noteEntityType: "debit_note",
+    paymentTable: "supplier_payments",
+    paymentNumberColumn: "payment_number",
+    paymentAllocationTable: "supplier_payment_allocations",
+    paymentAllocationColumn: "payment_id",
+    paymentFxSourceType: "supplier_payment_credit_allocation",
+    paymentRemovalSourceType: "supplier_payment_allocation_removal",
+    paymentEntityType: "supplier_payment",
+    partyColumn: "supplier_id",
+    allocationDocumentColumn: "purchase_invoice_id",
+    refundTable: "supplier_refunds" as const,
+    refundLineTable: "supplier_refund_lines",
+    refundNoteColumn: "debit_note_id",
+    refundPaymentColumn: "supplier_payment_id",
+    documentTable: "purchase_invoices",
+    documentNumberColumn: "internal_number",
+    documentEntityType: "purchase_invoice",
+    module: "purchases" as const,
+  },
+};
+
+/** SQL names for one source kind on one side. */
+export function sourceSql(side: PartySide, kind: CreditSourceKind) {
+  const t = sideSql[side];
+  return kind === "note"
+    ? {
+        table: t.noteTable,
+        numberColumn: t.noteNumberColumn,
+        dateColumn: t.noteDateColumn,
+        totalColumn: "total_minor",
+        baseTotalColumn: "base_total_minor",
+        allocationTable: t.noteAllocationTable,
+        allocationColumn: t.noteAllocationColumn,
+        allocationForeignExpr: "a.amount_minor",
+        allocationBaseExpr: t.noteAllocationBaseExpr,
+        refundColumn: t.refundNoteColumn,
+        fxSourceType: t.noteFxSourceType,
+        entityType: t.noteEntityType,
+      }
+    : {
+        table: t.paymentTable,
+        numberColumn: t.paymentNumberColumn,
+        dateColumn: "date",
+        totalColumn: "amount_minor",
+        baseTotalColumn: "base_amount_minor",
+        allocationTable: t.paymentAllocationTable,
+        allocationColumn: t.paymentAllocationColumn,
+        allocationForeignExpr: "COALESCE(a.foreign_amount_allocated, a.amount_minor)",
+        allocationBaseExpr: "COALESCE(a.settlement_base_amount, a.base_carrying_amount_released, a.amount_minor)",
+        refundColumn: t.refundPaymentColumn,
+        fxSourceType: t.paymentFxSourceType,
+        entityType: t.paymentEntityType,
+      };
+}
+
+type CreditRow = {
+  id: string;
+  number: string;
+  party_id: string;
+  date: string;
+  document_status: string;
+  currency_code: string;
+  total_minor: number;
+  base_total_minor: number;
+  allocated_minor: number;
+  allocated_base_minor: number;
+  refunded_minor: number;
+  refunded_base_minor: number;
+};
+
+export type CreditState = {
+  kind: CreditSourceKind;
+  sourceId: string;
+  number: string;
+  partyId: string;
+  date: string;
+  currencyCode: string;
+  documentStatus: string;
+  totalMinor: number;
+  baseTotalMinor: number;
+  allocatedMinor: number;
+  refundedMinor: number;
+  unallocatedMinor: number;
+  unallocatedBaseMinor: number;
+};
+
+/** A note's credit state; `noteId` is kept for existing callers. */
+export type NoteCreditState = CreditState & { noteId: string };
+
+function creditRows(sqlite: Database.Database, side: PartySide, kind: CreditSourceKind, where: string, params: unknown[], onlyOpen = false) {
+  const s = sourceSql(side, kind);
+  const t = sideSql[side];
+  const rows = `
+    SELECT n.id, n.${s.numberColumn} AS number, n.${t.partyColumn} AS party_id, n.${s.dateColumn} AS date,
+      n.document_status, n.currency_code, n.${s.totalColumn} AS total_minor, n.${s.baseTotalColumn} AS base_total_minor,
+      COALESCE((SELECT SUM(${s.allocationForeignExpr}) FROM ${s.allocationTable} a WHERE a.${s.allocationColumn} = n.id), 0) AS allocated_minor,
+      COALESCE((SELECT SUM(${s.allocationBaseExpr}) FROM ${s.allocationTable} a WHERE a.${s.allocationColumn} = n.id), 0) AS allocated_base_minor,
+      COALESCE((SELECT SUM(r.amount_minor) FROM ${REFUND_LINES[side]} r WHERE r.${s.refundColumn} = n.id AND r.document_status = 'posted'), 0) AS refunded_minor,
+      COALESCE((SELECT SUM(r.released_carrying_amount_minor) FROM ${REFUND_LINES[side]} r WHERE r.${s.refundColumn} = n.id AND r.document_status = 'posted'), 0) AS refunded_base_minor
+    FROM ${s.table} n
+    WHERE ${where}
+    ORDER BY n.${s.dateColumn}, n.created_at`;
+  return sqlite.prepare(onlyOpen ? `SELECT * FROM (${rows}) WHERE total_minor > allocated_minor + refunded_minor` : rows).all(...params) as CreditRow[];
+}
+
+function toState(kind: CreditSourceKind, row: CreditRow): CreditState {
+  return {
+    kind,
+    sourceId: row.id,
+    number: row.number,
+    partyId: row.party_id,
+    date: row.date,
+    currencyCode: row.currency_code,
+    documentStatus: row.document_status,
+    totalMinor: row.total_minor,
+    baseTotalMinor: row.base_total_minor,
+    allocatedMinor: row.allocated_minor,
+    refundedMinor: row.refunded_minor,
+    unallocatedMinor: Math.max(0, row.total_minor - row.allocated_minor - row.refunded_minor),
+    unallocatedBaseMinor: Math.max(0, row.base_total_minor - row.allocated_base_minor - row.refunded_base_minor),
+  };
+}
+
+export function getCreditState(sqlite: Database.Database, side: PartySide, kind: CreditSourceKind, sourceId: string): CreditState | null {
+  const row = creditRows(sqlite, side, kind, "n.id = ?", [sourceId])[0];
+  return row ? toState(kind, row) : null;
+}
+
+/**
+ * Posted receipts / payments and notes with something left on them, oldest
+ * first: one party's, or everybody's in the same two queries.
+ */
+export function listOpenCredits(sqlite: Database.Database, side: PartySide, partyId?: string): CreditState[] {
+  const where = `n.document_status = 'posted'${partyId ? ` AND n.${sideSql[side].partyColumn} = ?` : ""}`;
+  const params = partyId ? [partyId] : [];
+  return (["payment", "note"] as const)
+    .flatMap((kind) => creditRows(sqlite, side, kind, where, params, true).map((row) => toState(kind, row)))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.number.localeCompare(b.number));
+}
+
+export function formatMinor(sqlite: Database.Database, amountMinor: number, currencyCode: string) {
+  return `${currencyCode} ${minorToDecimalString(amountMinor, currencyCode, getCurrency(sqlite, currencyCode, false).minor_unit)}`;
+}

@@ -17,6 +17,7 @@ import { postingFingerprint, supersedePosting } from "@/modules/accounting/servi
 import { calculateLines, calculationVersionForNote, totalsForLines, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections, type StoredLine } from "@/modules/accounting/services/document-line-calculator";
 import { resolveRateSnapshot, storedRateSnapshot } from "@/modules/currency/validation";
 import { convertDocumentLinesToBase, convertToBase, proportionalCarryingRelease } from "@/modules/currency/conversion";
+import { undoSourceNoteFx } from "@/modules/settlement/note-credit";
 import { noteCreditInUse } from "@/modules/settlement/party-credit-service";
 import {
   replaceTaxEntries,
@@ -408,6 +409,7 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
         partyName: supplier.name, taxDate, direction: "purchases",
         supplyEmirate: null, sign: -1, rate,
       }, postingLines);
+      if (replace) undoSourceNoteFx(context.sqlite, "supplier", id, number, "edit");
       context.sqlite.prepare("DELETE FROM debit_note_allocations WHERE debit_note_id = ? AND purchase_invoice_id = ?").run(id, data.purchaseInvoiceId || "");
       if (data.purchaseInvoiceId && appliedMinor > 0) {
         context.sqlite.prepare(`
@@ -531,6 +533,7 @@ export function voidDebitNote(businessId: string, userId: string, noteId: string
     assertDateNotLocked(context.sqlite, getBusinessTodayIso(), "Debit note void");
     assertVatSourceUnlocked(context.sqlite, "debit_note", noteId, note.taxDate); 
     reverseTransaction(context.sqlite, { originalSourceType: "debit_note", originalSourceId: noteId, reversalSourceType: "debit_note_void", reversalSourceId: noteId, date: getBusinessTodayIso(), description: `Void Debit Note ${note.debitNoteNumber}` }); 
+    undoSourceNoteFx(context.sqlite, "supplier", noteId, note.debitNoteNumber, "void");
     reverseTaxEntries(context.sqlite, { originalSourceType: "debit_note", sourceId: noteId, reversalSourceType: "debit_note_void", taxDate: getBusinessTodayIso() }); 
     context.sqlite.prepare("UPDATE debit_notes SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?").run(now, now, noteId);
     syncPurchaseOrderOfBill(context.sqlite, note.purchaseInvoiceId);

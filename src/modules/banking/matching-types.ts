@@ -1,4 +1,4 @@
-export type MatchSourceType = "receipt" | "supplier_payment" | "bank_transaction" | "bank_transfer";
+export type MatchSourceType = "receipt" | "supplier_payment" | "customer_refund" | "supplier_refund" | "bank_transaction" | "bank_transfer";
 
 export type MatchSourceRef = { sourceType: MatchSourceType; sourceId: string };
 
@@ -19,6 +19,8 @@ export type MatchCandidate = {
 export function getSourceHref(businessId: string, sourceType: string, sourceId: string) {
   if (sourceType === "receipt") return `/b/${businessId}/sales/receipts/${sourceId}`;
   if (sourceType === "supplier_payment") return `/b/${businessId}/purchases/payments/${sourceId}`;
+  if (sourceType === "customer_refund") return `/b/${businessId}/sales/refunds/${sourceId}`;
+  if (sourceType === "supplier_refund") return `/b/${businessId}/purchases/refunds/${sourceId}`;
   if (sourceType === "bank_transaction") return `/b/${businessId}/banking/transactions/${sourceId}`;
   if (sourceType === "bank_transfer") return `/b/${businessId}/banking/transfers/${sourceId}`;
   return null;

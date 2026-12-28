@@ -129,7 +129,7 @@ export async function matchStatementLineAction(
 }
 
 const matchSourcesSchema = z.array(z.object({
-  sourceType: z.enum(["receipt", "supplier_payment", "bank_transaction", "bank_transfer"]),
+  sourceType: z.enum(["receipt", "supplier_payment", "customer_refund", "supplier_refund", "bank_transaction", "bank_transfer"]),
   sourceId: z.string().min(1),
 })).min(1).max(100);
 

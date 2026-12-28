@@ -1,5 +1,6 @@
 import { type SettlementConfig } from "@/modules/settlement/settlement-service";
 import { REFUND_LINES } from "@/modules/settlement/refund-sql";
+import { allocationEngine } from "@/modules/settlement/settlement-engine";
 import {
   applySettlementDocumentCredit,
   createSettlementDocument,
@@ -12,7 +13,9 @@ import {
   updateSettlementDocument,
   voidSettlementDocument,
   type PaginatedSettlementList,
+  type SettlementCreditDefinition,
   type SettlementDocumentDefinition,
+  type SettlementListDefinition,
   type SettlementListFilters,
 } from "@/modules/settlement/settlement-document-service";
 import { getBusinessDb } from "@/core/db/business";
@@ -57,7 +60,8 @@ export const supplierPaymentConfig: SettlementConfig = {
 };
 
 /** Supplier payments on the shared settlement commands: purchases permissions, payment approvals and activity wording. */
-const supplierPaymentDocument: SettlementDocumentDefinition<SupplierPaymentInput, ApplySupplierPaymentCreditInput> = {
+const supplierPaymentDocument: SettlementDocumentDefinition<SupplierPaymentInput> & SettlementCreditDefinition<ApplySupplierPaymentCreditInput> & SettlementListDefinition = {
+  engine: allocationEngine(supplierPaymentConfig),
   settlement: supplierPaymentConfig,
   module: "purchases",
   entityType: "supplier_payment",
@@ -65,6 +69,7 @@ const supplierPaymentDocument: SettlementDocumentDefinition<SupplierPaymentInput
   recordNoun: "payment",
   draftNoun: "payment",
   fallbackNumber: "Payment",
+  settledVerb: "settles",
   parseInput: (input) => {
     const data = supplierPaymentInputSchema.parse(input);
     // A single bill may come as `purchaseInvoiceId` (Record Payment sheet) or `invoiceId`.

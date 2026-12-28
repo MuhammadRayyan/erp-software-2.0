@@ -3,29 +3,32 @@ import { z } from "zod";
 import { requirePermission } from "@/core/permissions/require-module";
 import { runBatch, type BatchActionResult } from "@/modules/shared/batch";
 import { getBusinessDb } from "@/core/db/business";
-import type { ActionResult } from "@/lib/action-result";
+import { isRedirectError, type ActionResult } from "@/lib/action-result";
 import {
   APPROVALS_AND_OVERVIEW,
   actionErrorMessage,
   businessPath,
   documentUrl,
   revalidateBusinessDocument,
+  type RelatedDocumentPath,
 } from "@/modules/documents/engine/document-action-helpers";
 
 /**
- * Server-action bodies shared by receipts and supplier payments. The modules'
+ * Server-action bodies shared by receipts, supplier payments and refunds. The modules'
  * `actions.ts` ("use server") keep their exported actions and pass a
  * {@link SettlementActionTarget} plus the service command to run; permission
  * checks, messages and revalidated pages are those each action had before.
  */
 
 export type SettlementActionTarget = {
-  /** Permission module: "sales" for receipts, "purchases" for supplier payments. */
+  /** Permission module: "sales" for a customer's documents, "purchases" for a supplier's. */
   module: "sales" | "purchases";
   /** List section, e.g. `sales/receipts`. */
   section: string;
   /** The invoice list that shows what each settlement settled, e.g. `sales/invoices`. */
   invoices: string;
+  /** Other pages each change shows on: a refund's credits, party and bank account. */
+  related?: readonly RelatedDocumentPath[];
   schema: z.ZodType;
   /** Table and number column, for the document numbers in batch results. */
   table: string;
@@ -50,6 +53,16 @@ export type SettlementActionResult = {
   saved?: { id: string; number: string; documentStatus: string };
 };
 
+/** A refused permission (or a read-only account) is an answer to the form or dialog, not a crash. */
+async function permitted(businessId: string, module: SettlementActionTarget["module"], action: "create" | "edit" | "delete" | "post") {
+  try {
+    return { ...(await requirePermission(businessId, module, action)), error: undefined };
+  } catch (error) {
+    if (isRedirectError(error)) throw error;
+    return { error: actionErrorMessage(error, "You don't have access to do this.") };
+  }
+}
+
 type CreatedSettlement = { id: string; paymentNumber: string; documentStatus: string };
 
 export async function createSettlementDocumentAction<Data>(
@@ -59,7 +72,9 @@ export async function createSettlementDocumentAction<Data>(
   afterSave: "view" | "new" | "stay",
   create: (userId: string, data: Data) => CreatedSettlement,
 ): Promise<SettlementActionResult> {
-  const { user } = await requirePermission(businessId, target.module, "create");
+  const permission = await permitted(businessId, target.module, "create");
+  if (permission.error !== undefined) return { error: permission.error };
+  const { user } = permission;
   const parsed = target.schema.safeParse(input);
   if (!parsed.success) {
     return { error: target.messages.invalidInput, fieldErrors: z.flattenError(parsed.error).fieldErrors as Record<string, string[]> };
@@ -75,6 +90,7 @@ export async function createSettlementDocumentAction<Data>(
     target.invoices,
     ...APPROVALS_AND_OVERVIEW,
     ...(afterSave === "stay" ? [{ layout: target.invoices }] : []),
+    ...(target.related ?? []),
   ]);
   const notice = result.documentStatus === "pending_approval" ? target.messages.submittedNotice : target.messages.postedNotice;
   if (afterSave === "stay") {
@@ -94,7 +110,9 @@ export async function updateSettlementDocumentAction<Data>(
   input: unknown,
   update: (userId: string, data: Data) => void,
 ): Promise<SettlementActionResult> {
-  const { user } = await requirePermission(businessId, target.module, "edit");
+  const permission = await permitted(businessId, target.module, "edit");
+  if (permission.error !== undefined) return { error: permission.error };
+  const { user } = permission;
   const parsed = target.schema.safeParse(input);
   if (!parsed.success) {
     return { error: target.messages.invalidInput, fieldErrors: z.flattenError(parsed.error).fieldErrors as Record<string, string[]> };
@@ -105,7 +123,7 @@ export async function updateSettlementDocumentAction<Data>(
     return { error: actionErrorMessage(error, target.messages.updateFailed) };
   }
   // The invoices it settled before and settles now, and the statement line it may have been matched to.
-  revalidateBusinessDocument(businessId, target.section, [documentId], [{ layout: target.invoices }, { layout: "banking" }, ...APPROVALS_AND_OVERVIEW]);
+  revalidateBusinessDocument(businessId, target.section, [documentId], [{ layout: target.invoices }, { layout: "banking" }, ...APPROVALS_AND_OVERVIEW, ...(target.related ?? [])]);
   redirect(documentUrl(`${businessPath(businessId, target.section)}/${documentId}`, { notice: target.messages.updatedNotice }));
 }
 
@@ -115,11 +133,13 @@ export async function voidSettlementDocumentAction(
   documentId: string,
   run: (userId: string) => void,
 ): Promise<ActionResult> {
-  const { user } = await requirePermission(businessId, target.module, "delete");
+  const permission = await permitted(businessId, target.module, "delete");
+  if (permission.error !== undefined) return { error: permission.error };
+  const { user } = permission;
   try {
     run(user.id);
-    // A cheque cleared into the settlement reopens.
-    revalidateBusinessDocument(businessId, target.section, [documentId], [{ layout: "banking/pdcs" }]);
+    // The invoices it settled open again, and so does a cheque cleared into it.
+    revalidateBusinessDocument(businessId, target.section, [documentId], [{ layout: target.invoices }, { layout: "banking/pdcs" }, ...(target.related ?? [])]);
     return {};
   } catch (error) {
     return { error: actionErrorMessage(error, target.messages.voidFailed) };
@@ -133,13 +153,16 @@ export async function submitOrPostDraftSettlementDocumentAction(
   intent: "post" | "submit_approval",
   run: (userId: string) => { documentStatus: string },
 ): Promise<ActionResult<{ documentStatus: string }>> {
-  const { user, access } = await requirePermission(businessId, target.module, "edit");
+  const permission = await permitted(businessId, target.module, "edit");
+  if (permission.error !== undefined) return { error: permission.error };
+  const { user, access } = permission;
   if (intent !== "submit_approval" && !access.requiresApproval) {
-    await requirePermission(businessId, target.module, "post");
+    const post = await permitted(businessId, target.module, "post");
+    if (post.error !== undefined) return { error: post.error };
   }
   try {
     const result = run(user.id);
-    revalidateBusinessDocument(businessId, target.section, [documentId], [target.invoices, ...APPROVALS_AND_OVERVIEW]);
+    revalidateBusinessDocument(businessId, target.section, [documentId], [target.invoices, ...APPROVALS_AND_OVERVIEW, ...(target.related ?? [])]);
     return { documentStatus: result.documentStatus };
   } catch (error) {
     return { error: actionErrorMessage(error, target.messages.submitFailed) };
@@ -151,7 +174,9 @@ export async function deleteDraftSettlementDocumentAction(
   businessId: string,
   run: (userId: string) => void,
 ): Promise<ActionResult> {
-  const { user } = await requirePermission(businessId, target.module, "delete");
+  const permission = await permitted(businessId, target.module, "delete");
+  if (permission.error !== undefined) return { error: permission.error };
+  const { user } = permission;
   try {
     run(user.id);
     revalidateBusinessDocument(businessId, target.section, [], APPROVALS_AND_OVERVIEW);
@@ -177,6 +202,6 @@ export async function batchSettlementDocumentAction(
 ): Promise<BatchActionResult> {
   const { user } = await requirePermission(businessId, target.module, "delete");
   const result = runBatch(ids, (id) => run(user.id, id), documentNumber(target, businessId, user.id));
-  revalidateBusinessDocument(businessId, target.section, [], related);
+  revalidateBusinessDocument(businessId, target.section, [], [...related, ...(target.related ?? [])]);
   return result;
 }

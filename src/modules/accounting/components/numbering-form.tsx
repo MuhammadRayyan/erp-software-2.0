@@ -110,6 +110,12 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
           nextKey: "receiptDraftNextNumber",
           paddingKey: "receiptDraftPadding",
         },
+        {
+          label: "Customer refunds",
+          prefixKey: "customerRefundPrefix",
+          nextKey: "customerRefundNextNumber",
+          paddingKey: "customerRefundPadding",
+        },
       ],
     },
     {
@@ -187,6 +193,12 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
           prefixKey: "supplierPaymentDraftPrefix",
           nextKey: "supplierPaymentDraftNextNumber",
           paddingKey: "supplierPaymentDraftPadding",
+        },
+        {
+          label: "Supplier refunds",
+          prefixKey: "supplierRefundPrefix",
+          nextKey: "supplierRefundNextNumber",
+          paddingKey: "supplierRefundPadding",
         },
       ],
     },

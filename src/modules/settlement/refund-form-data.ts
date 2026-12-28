@@ -1,0 +1,60 @@
+import "server-only";
+import { getBusinessDb } from "@/core/db/business";
+import { minorToCurrencyInput } from "@/modules/currency/conversion";
+import { listCustomers } from "@/modules/customers/customer-service";
+import { listActiveSuppliers } from "@/modules/suppliers/supplier-service";
+import { getCreditState, listOpenCredits, type PartySide } from "./credit-sources";
+import { refundVersion, type RefundRecord } from "./refund-service";
+import { getSettlementFormOptions, keeping } from "./settlement-form-data";
+
+/**
+ * Everything a refund form chooses from: bank accounts and rates as the receipt
+ * form has them, the parties, and what each of them has left on every receipt,
+ * payment and note. `record` when one is edited: its own lines count as left
+ * again, since saving replaces them.
+ */
+export function getRefundFormData(businessId: string, userId: string, side: PartySide, baseCurrency: string, record?: RefundRecord) {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const refund = record?.refund;
+  const { minorUnitOf, ...options } = getSettlementFormOptions(businessId, userId, baseCurrency, refund);
+  const own = new Map((record?.lines ?? []).map((line) => [line.sourceId, line]));
+  const open = listOpenCredits(sqlite, side);
+  const listed = new Set(open.map((credit) => credit.sourceId));
+  // The credits of the edited refund that it used up, or that have gone since it was drafted.
+  const rest = [...own.values()].filter((line) => !listed.has(line.sourceId)).flatMap((line) => getCreditState(sqlite, side, line.kind, line.sourceId) ?? []);
+  const parties = side === "customer" ? listCustomers(businessId, userId) : listActiveSuppliers(businessId, userId);
+  return {
+    ...options,
+    minorUnitOf,
+    editing: refund && { id: refund.id, posted: refund.document_status === "posted", version: refundVersion(sqlite, side, refund.id) },
+    parties: keeping(parties.map(({ id, name }) => ({ id, name })), refund && { id: refund.party_id, name: refund.party_name }),
+    credits: [...rest, ...open].map((credit) => ({
+      kind: credit.kind,
+      sourceId: credit.sourceId,
+      partyId: credit.partyId,
+      number: credit.number,
+      date: credit.date,
+      totalMinor: credit.totalMinor,
+      leftMinor: (credit.documentStatus === "posted" ? credit.unallocatedMinor : 0) + (refund?.document_status === "posted" ? own.get(credit.sourceId)?.amountMinor ?? 0 : 0),
+      currencyCode: credit.currencyCode,
+      minorUnit: minorUnitOf(credit.currencyCode),
+    })),
+  };
+}
+
+/** A refund as the form's starting values. */
+export function refundToInput({ refund, lines }: RefundRecord, minorUnit: number) {
+  return {
+    partyId: refund.party_id,
+    date: refund.date,
+    bankAccountId: refund.bank_account_id,
+    amount: minorToCurrencyInput(refund.amount_minor, minorUnit),
+    currencyCode: refund.currency_code,
+    exchangeRateToBase: refund.exchange_rate_to_base,
+    exchangeRateDate: refund.exchange_rate_date,
+    exchangeRateSource: refund.exchange_rate_source as "Base" | "Manual" | "CBUAE",
+    reference: refund.reference ?? "",
+    description: refund.description ?? "",
+    lines: lines.map((line) => ({ sourceKind: line.kind, sourceId: line.sourceId, amount: minorToCurrencyInput(line.amountMinor, minorUnit) })),
+  };
+}

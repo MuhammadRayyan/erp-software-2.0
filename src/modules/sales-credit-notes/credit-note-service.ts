@@ -17,6 +17,7 @@ import { assertVatDateUnlocked, assertVatSourceUnlocked } from "@/modules/tax/ta
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
 import { creditNoteInputSchema, type CreditNoteInput } from "./credit-note-input";
 import { convertDocumentLinesToBase, convertToBase, minorToCurrencyInput,  proportionalCarryingRelease } from "@/modules/currency/conversion";
+import { undoSourceNoteFx } from "@/modules/settlement/note-credit";
 import { noteCreditInUse } from "@/modules/settlement/party-credit-service";
 import { storedRateSnapshot } from "@/modules/currency/validation";
 import { calculateLines, calculationVersionForNote, totalsForLines, type StoredLine, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections } from "@/modules/accounting/services/document-line-calculator";
@@ -405,6 +406,7 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
         partyName: customer.name, taxDate, direction: "sales",
         supplyEmirate: data.supplyEmirate || null, sign: -1, rate,
       }, postingLines);
+      if (replace) undoSourceNoteFx(context.sqlite, "customer", id, number, "edit");
       if (appliedMinor > 0) {
         context.sqlite.prepare(`INSERT INTO sales_credit_note_allocations (id, credit_note_id, sales_invoice_id, amount_minor, foreign_amount_allocated, base_carrying_amount_released, settlement_base_amount, realized_fx_amount) VALUES (?, ?, ?, ?, ?, ?, ?, 0) ON CONFLICT(credit_note_id, sales_invoice_id) DO UPDATE SET amount_minor = excluded.amount_minor, foreign_amount_allocated = excluded.foreign_amount_allocated, base_carrying_amount_released = excluded.base_carrying_amount_released, settlement_base_amount = excluded.settlement_base_amount, realized_fx_amount = 0`).run(randomUUID(), id, data.sourceInvoiceId, appliedMinor, appliedMinor, appliedCarryingMinor, appliedCarryingMinor);
       } else {
@@ -527,6 +529,7 @@ export function voidCreditNote(businessId: string, userId: string, noteId: strin
     assertDateNotLocked(context.sqlite, getBusinessTodayIso(), "Sales credit note void");
     assertVatSourceUnlocked(context.sqlite, "sales_credit_note", noteId, note.taxDate);
     reverseTransaction(context.sqlite, { originalSourceType: "sales_credit_note", originalSourceId: noteId, reversalSourceType: "sales_credit_note_void", reversalSourceId: noteId, date: getBusinessTodayIso(), description: `Void Sales Credit Note ${note.creditNoteNumber}` });
+    undoSourceNoteFx(context.sqlite, "customer", noteId, note.creditNoteNumber, "void");
     reverseTaxEntries(context.sqlite, { originalSourceType: "sales_credit_note", sourceId: noteId, reversalSourceType: "sales_credit_note_void", taxDate: getBusinessTodayIso() });
     context.sqlite.prepare("UPDATE sales_credit_notes SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?").run(now, now, noteId);
     recordSourceVoided(context.sqlite, { businessId, userId, sourceType: "sales_credit_note", sourceId: noteId });

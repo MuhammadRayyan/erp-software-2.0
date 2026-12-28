@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { exchangeRateInputShape } from "@/modules/currency/currency-input";
 import { positiveMoneySchema } from "@/core/validation/document-schemas";
 
 export const applyNoteCreditInputSchema = z.object({
@@ -20,23 +21,50 @@ export const applyPartyCreditInputSchema = z.object({
 
 export type ApplyPartyCreditInput = z.input<typeof applyPartyCreditInputSchema>;
 
+/** What a refund's date, account, rate and wording have in common, however its credits are given. */
+const refundHeaderShape = {
+  ...exchangeRateInputShape,
+  /** Without one, the currency of the credit it pays back. */
+  currencyCode: z.string().trim().toUpperCase().length(3).optional(),
+  date: z.iso.date("Enter a valid refund date"),
+  bankAccountId: z.string().trim().min(1, "Choose a Bank or Cash account"),
+  reference: z.string().trim().max(100).optional().default(""),
+  description: z.string().trim().max(300).optional().default(""),
+};
+
 /**
- * A refund of party credit. The credit comes from a note (`noteId`, or
- * `sourceKind: "note"` with `sourceId`) or from the unallocated part of a
- * receipt / supplier payment (`sourceKind: "payment"` with `sourceId`).
+ * A refund: one party's credit paid back, taken from one or more receipts /
+ * payments (`sourceKind: "payment"`) and notes (`"note"`). `amount`, when
+ * given, must be the sum of the lines.
+ */
+export const refundInputSchema = z.object({
+  ...refundHeaderShape,
+  partyId: z.string().trim().optional().default(""),
+  amount: positiveMoneySchema.optional(),
+  lines: z.array(z.object({
+    sourceKind: creditSourceKindSchema,
+    sourceId: z.string().trim().min(1, "Choose the credit to refund"),
+    amount: positiveMoneySchema,
+  })).min(1, "Choose the credit to refund"),
+  /** Of an edit: what the form was opened with (refund-service.ts, `refundVersion`). */
+  version: z.string().max(64).optional(),
+});
+
+export type RefundInput = z.input<typeof refundInputSchema>;
+export type RefundData = z.output<typeof refundInputSchema>;
+
+/**
+ * A refund of one credit, as the Refund button on a receipt, payment or note
+ * sends it. The credit is a note (`noteId`, or `sourceKind: "note"` with
+ * `sourceId`) or the unallocated part of a receipt / supplier payment.
  */
 export const partyRefundInputSchema = z.object({
+  ...refundHeaderShape,
   sourceKind: creditSourceKindSchema.optional().default("note"),
   sourceId: z.string().trim().optional().default(""),
   noteId: z.string().trim().optional().default(""),
-  date: z.iso.date("Enter a valid refund date"),
-  bankAccountId: z.string().trim().min(1, "Choose a Bank or Cash account"),
   amount: positiveMoneySchema,
-  exchangeRateToBase: z.string().trim().max(40).optional().default(""),
-  exchangeRateDate: z.union([z.literal(""), z.iso.date()]).optional().default(""),
-  exchangeRateSource: z.union([z.literal(""), z.enum(["Base", "Manual", "CBUAE"])]).optional().default(""),
-  reference: z.string().trim().max(100).optional().default(""),
-  description: z.string().trim().max(300).optional().default(""),
-}).refine((data) => Boolean(data.sourceId || data.noteId), { message: "Choose the credit to refund", path: ["sourceId"] });
+}).refine((data) => Boolean(data.sourceId || data.noteId), { message: "Choose the credit to refund", path: ["sourceId"] })
+  .transform(({ sourceKind, sourceId, noteId, amount, ...header }) => ({ ...header, amount, lines: [{ sourceKind, sourceId: sourceId || noteId, amount }] }));
 
 export type PartyRefundInput = z.input<typeof partyRefundInputSchema>;

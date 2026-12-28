@@ -46,6 +46,24 @@ function movementSql() {
     INNER JOIN journal_entries je ON je.source_type = 'supplier_payment' AND je.source_id = sp.id
     WHERE sp.document_status = 'posted'
     UNION ALL
+    SELECT 'customer_refund', cr.id, cr.refund_number, cr.date,
+      -(CASE WHEN cr.currency_code = ba.currency_code THEN cr.amount_minor ELSE cr.base_amount_minor END),
+      c.name, cr.description, cr.reference, je.id, ba.id
+    FROM customer_refunds cr
+    INNER JOIN customers c ON c.id = cr.customer_id
+    INNER JOIN bank_accounts ba ON ba.ledger_account_id = cr.bank_account_id
+    INNER JOIN journal_entries je ON je.source_type = 'customer_refund' AND je.source_id = cr.id
+    WHERE cr.document_status = 'posted'
+    UNION ALL
+    SELECT 'supplier_refund', sr.id, sr.refund_number, sr.date,
+      CASE WHEN sr.currency_code = ba.currency_code THEN sr.amount_minor ELSE sr.base_amount_minor END,
+      s.name, sr.description, sr.reference, je.id, ba.id
+    FROM supplier_refunds sr
+    INNER JOIN suppliers s ON s.id = sr.supplier_id
+    INNER JOIN bank_accounts ba ON ba.ledger_account_id = sr.bank_account_id
+    INNER JOIN journal_entries je ON je.source_type = 'supplier_refund' AND je.source_id = sr.id
+    WHERE sr.document_status = 'posted'
+    UNION ALL
     SELECT 'bank_transaction', bt.id, bt.transaction_number, bt.date,
       CASE bt.type WHEN 'money_in' THEN bt.total_minor ELSE -bt.total_minor END,
       NULL, bt.description, bt.reference, je.id, bt.bank_account_id

@@ -1,5 +1,6 @@
 import { type SettlementConfig } from "@/modules/settlement/settlement-service";
 import { REFUND_LINES } from "@/modules/settlement/refund-sql";
+import { allocationEngine } from "@/modules/settlement/settlement-engine";
 import {
   applySettlementDocumentCredit,
   createSettlementDocument,
@@ -12,7 +13,9 @@ import {
   updateSettlementDocument,
   voidSettlementDocument,
   type PaginatedSettlementList,
+  type SettlementCreditDefinition,
   type SettlementDocumentDefinition,
+  type SettlementListDefinition,
   type SettlementListFilters,
 } from "@/modules/settlement/settlement-document-service";
 import { getBusinessDb } from "@/core/db/business";
@@ -64,7 +67,8 @@ export const receiptConfig: SettlementConfig = {
 };
 
 /** Receipts on the shared settlement commands: sales permissions, receipt approvals and activity wording. */
-const receiptDocument: SettlementDocumentDefinition<ReceiptInput, ApplyReceiptCreditInput> = {
+const receiptDocument: SettlementDocumentDefinition<ReceiptInput> & SettlementCreditDefinition<ApplyReceiptCreditInput> & SettlementListDefinition = {
+  engine: allocationEngine(receiptConfig),
   settlement: receiptConfig,
   module: "sales",
   entityType: "receipt",
@@ -72,6 +76,7 @@ const receiptDocument: SettlementDocumentDefinition<ReceiptInput, ApplyReceiptCr
   recordNoun: "payment receipt",
   draftNoun: "receipt",
   fallbackNumber: "Receipt",
+  settledVerb: "settles",
   parseInput: (input) => receiptInputSchema.parse(input),
   parseCreditInput: (input) => {
     const data = applyReceiptCreditInputSchema.parse(input);

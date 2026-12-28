@@ -80,7 +80,8 @@ export function reconcileBusinessDatabase(sqlite: Database.Database) {
   for (const [table, source] of [
     ["sales_invoices", "sales_invoice"], ["purchase_invoices", "purchase_invoice"],
     ["sales_credit_notes", "sales_credit_note"], ["debit_notes", "debit_note"],
-    ["receipts", "receipt"], ["supplier_payments", "supplier_payment"], ["bank_transactions", "bank_transaction"],
+    ["receipts", "receipt"], ["supplier_payments", "supplier_payment"],
+    ["customer_refunds", "customer_refund"], ["supplier_refunds", "supplier_refund"], ["bank_transactions", "bank_transaction"],
     ["manual_journals", "manual_journal"],
   ]) {
     const tableExists = sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table);

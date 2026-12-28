@@ -1035,8 +1035,8 @@ export const documentAttachments = sqliteTable(
     id: text("id").primaryKey(),
     documentType: text("document_type", {
       enum: [
-        "sales_quote", "sales_order", "sales_proforma", "sales_invoice", "sales_credit_note", "receipt",
-        "purchase_quote", "purchase_order", "purchase_proforma", "purchase_invoice", "debit_note", "supplier_payment",
+        "sales_quote", "sales_order", "sales_proforma", "sales_invoice", "sales_credit_note", "receipt", "customer_refund",
+        "purchase_quote", "purchase_order", "purchase_proforma", "purchase_invoice", "debit_note", "supplier_payment", "supplier_refund",
         "delivery_note", "goods_receipt", "manual_journal", "bank_transaction", "bank_transfer",
       ],
     }).notNull(),

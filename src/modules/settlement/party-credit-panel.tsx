@@ -16,12 +16,8 @@ import { DialogClose, DialogContent, DialogDescription, DialogRoot, DialogTitle,
 import { useActionPermission } from "@/components/permissions-provider";
 import { formatDate, formatMoney, getBusinessDateIso } from "@/core/format";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
-import {
-  applyPartyCreditAction,
-  createPartyRefundAction,
-  removeCreditAllocationAction,
-  voidPartyRefundAction,
-} from "./party-credit-actions";
+import { applyPartyCreditAction, removeCreditAllocationAction } from "./party-credit-actions";
+import { createRefundAction, voidRefundAction } from "./refund-actions";
 
 type Side = "customer" | "supplier";
 type Kind = "payment" | "note";
@@ -36,7 +32,6 @@ export type PartyCreditPanelProps = {
   sourceNumber: string;
   sourceDate: string;
   currencyCode: string;
-  baseCurrencyCode: string;
   minorUnit: number;
   unallocatedMinor: number;
   today: string;
@@ -78,6 +73,7 @@ export function PartyCreditPanel(props: PartyCreditPanelProps) {
   const text = copy[side];
   const router = useRouter();
   const canPost = useActionPermission("post", text.module);
+  const canCreate = useActionPermission("create", text.module);
   const canVoid = useActionPermission("delete", text.module);
   const [pending, startTransition] = useTransition();
   const [voidTarget, setVoidTarget] = useState<{ id: string; refundNumber: string } | null>(null);
@@ -98,10 +94,10 @@ export function PartyCreditPanel(props: PartyCreditPanelProps) {
             <p className="mt-0.5 text-muted-foreground">Unallocated <span className="money font-semibold text-foreground">{money(unallocatedMinor)}</span></p>
           )}
         </div>
-        {unallocatedMinor > 0 && canPost && (
+        {unallocatedMinor > 0 && (canPost || canCreate) && (
           <div className="flex flex-wrap gap-2">
-            <ApplyCreditDialog {...props} />
-            <RefundDialog {...props} />
+            {canPost && <ApplyCreditDialog {...props} />}
+            {canCreate && <RefundDialog {...props} />}
           </div>
         )}
       </div>
@@ -133,7 +129,7 @@ export function PartyCreditPanel(props: PartyCreditPanelProps) {
                   <td>
                     Refund <span className="tabular font-medium">{row.refundNumber}</span> · {row.bankAccountName}
                     {row.reference ? <span className="text-muted-foreground"> · {row.reference}</span> : null}
-                    {row.documentStatus === "void" ? <span className="ml-2"><StatusBadge status="void" /></span> : null}
+                    {row.documentStatus !== "posted" ? <span className="ml-2"><StatusBadge status={row.documentStatus} /></span> : null}
                   </td>
                   <td>{formatDate(row.date)}</td>
                   <td className="money text-right">{money(row.amountMinor)}</td>
@@ -174,7 +170,7 @@ export function PartyCreditPanel(props: PartyCreditPanelProps) {
           const target = voidTarget;
           if (!target) return;
           startTransition(async () => {
-            const result = await voidPartyRefundAction(businessId, side, target.id);
+            const result = await voidRefundAction(businessId, side, target.id);
             if (result.error) {
               setConfirmError(result.error);
               return;
@@ -282,7 +278,7 @@ export function ApplyCreditDialog({ businessId, side, kind, sourceId, sourceNumb
   );
 }
 
-export function RefundDialog({ businessId, side, kind, sourceId, sourceNumber, sourceDate, currencyCode, baseCurrencyCode, minorUnit, unallocatedMinor, bankAccounts, today }: Pick<PartyCreditPanelProps, "businessId" | "side" | "kind" | "sourceId" | "sourceNumber" | "sourceDate" | "currencyCode" | "baseCurrencyCode" | "minorUnit" | "unallocatedMinor" | "bankAccounts" | "today">) {
+export function RefundDialog({ businessId, side, kind, sourceId, sourceNumber, sourceDate, currencyCode, minorUnit, unallocatedMinor, bankAccounts, today }: Pick<PartyCreditPanelProps, "businessId" | "side" | "kind" | "sourceId" | "sourceNumber" | "sourceDate" | "currencyCode" | "minorUnit" | "unallocatedMinor" | "bankAccounts" | "today">) {
   const text = copy[side];
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -292,10 +288,8 @@ export function RefundDialog({ businessId, side, kind, sourceId, sourceNumber, s
     date: today < sourceDate ? sourceDate : today,
     bankAccountId: bankAccounts[0]?.id ?? "",
     amount: minorToCurrencyInput(unallocatedMinor, minorUnit),
-    exchangeRateToBase: "",
     reference: "",
   });
-  const foreign = currencyCode !== baseCurrencyCode;
   const update = (key: keyof typeof form) => (event: React.ChangeEvent<HTMLInputElement>) =>
     setForm((current) => ({ ...current, [key]: event.target.value }));
   const id = (name: string) => `${name}-${sourceId}`;
@@ -316,23 +310,19 @@ export function RefundDialog({ businessId, side, kind, sourceId, sourceNumber, s
             event.preventDefault();
             setError("");
             startTransition(async () => {
-              const result = await createPartyRefundAction(businessId, side, {
-                sourceKind: kind,
-                sourceId,
+              const result = await createRefundAction(businessId, side, {
+                currencyCode,
+                lines: [{ sourceKind: kind, sourceId, amount: form.amount }],
                 date: form.date,
                 bankAccountId: form.bankAccountId,
-                amount: form.amount,
                 reference: form.reference,
-                ...(foreign && form.exchangeRateToBase.trim()
-                  ? { exchangeRateToBase: form.exchangeRateToBase.trim(), exchangeRateDate: form.date, exchangeRateSource: "Manual" }
-                  : {}),
-              });
-              if (result.error) {
-                setError(result.error);
+              }, "stay");
+              if (result.error || !result.saved) {
+                setError(result.error ?? "The refund could not be saved.");
                 return;
               }
               setOpen(false);
-              toast.success(text.refundDone);
+              toast.success(result.saved.documentStatus === "pending_approval" ? "Refund submitted for approval" : text.refundDone);
               router.refresh();
             });
           }}
@@ -357,12 +347,6 @@ export function RefundDialog({ businessId, side, kind, sourceId, sourceNumber, s
               <Label htmlFor={id("refundAmount")} required>Amount ({currencyCode}) · max {formatMoney(unallocatedMinor, currencyCode, minorUnit)}</Label>
               <Input id={id("refundAmount")} type="number" step={minorUnit > 0 ? (10 ** -minorUnit).toFixed(minorUnit) : "1"} className="money text-right" value={form.amount} onChange={update("amount")} required />
             </div>
-            {foreign && (
-              <div className="space-y-1.5">
-                <Label htmlFor={id("refundRate")}>Rate (1 {currencyCode} = ? {baseCurrencyCode})</Label>
-                <Input id={id("refundRate")} inputMode="decimal" value={form.exchangeRateToBase} onChange={update("exchangeRateToBase")} />
-              </div>
-            )}
             <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor={id("refundReference")}>Reference</Label>
               <Input id={id("refundReference")} maxLength={100} value={form.reference} onChange={update("reference")} />

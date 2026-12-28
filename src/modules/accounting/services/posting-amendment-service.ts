@@ -14,10 +14,12 @@ import { supersedeTaxEntries } from "@/modules/tax/tax-entry-service";
  */
 export type AmendableSourceType =
   | "sales_invoice" | "purchase_invoice" | "sales_credit_note" | "debit_note"
-  | "receipt" | "supplier_payment"
+  | "receipt" | "supplier_payment" | "customer_refund" | "supplier_refund"
   /** Exchange differences a receipt or payment booked beside its own entry; the id is the allocation's (or its removal's). */
   | "receipt_credit_allocation" | "supplier_payment_credit_allocation"
-  | "receipt_allocation_removal" | "supplier_payment_allocation_removal";
+  | "receipt_allocation_removal" | "supplier_payment_allocation_removal"
+  /** The same beside a credit or debit note, by allocation. */
+  | "sales_credit_note_allocation" | "debit_note_allocation";
 
 function revisionSourceId(documentId: string, revision: number) {
   return `${documentId}:${revision}`;

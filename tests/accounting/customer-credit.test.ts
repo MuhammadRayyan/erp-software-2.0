@@ -32,6 +32,7 @@ const {
   applyPartyCredit, createCustomerRefund, createSupplierRefund, getCreditState, getPartyCreditOverview,
   removeCreditAllocation, voidCustomerRefund, voidSupplierRefund, getCreditActivity, resolveCreditJournalSource,
 } = await import("../../src/modules/settlement/party-credit-service");
+const { journalSourceHref } = await import("../../src/modules/accounting/journal-source");
 const { getCreditableInvoiceAmount, listCreditableInvoiceAmounts } = await import("../../src/modules/sales-credit-notes/credit-note-service");
 const { getDebitableBillAmount, listDebitableBillAmounts } = await import("../../src/modules/debit-notes/debit-note-service");
 
@@ -279,12 +280,11 @@ test("the balance sheet shows customer credit balances as a liability and suppli
   assert.equal(total("asset"), total("liability") + total("equity") + before.retainedEarningsMinor[1], "still balances");
 });
 
-test("refund, credit-application and removal journals open their source document", () => {
+test("a refund journal opens the refund; credit-application and removal journals open their source document", () => {
   const customerId = newCustomer("Journal Links LLC");
   const receipt = createReceipt(businessId, adminId, { customerId, date: "2035-10-01", bankAccountId: settings.bank, amount: "500.00" });
   const refund = createCustomerRefund(businessId, adminId, { sourceKind: "payment", sourceId: receipt.id, date: "2035-10-02", bankAccountId: settings.bank, amount: "100.00" });
-  assert.deepEqual(resolveCreditJournalSource(businessId, adminId, "customer_refund", refund.id), { side: "customer", path: `sales/receipts/${receipt.id}` });
-  assert.deepEqual(resolveCreditJournalSource(businessId, adminId, "customer_refund_void", refund.id), { side: "customer", path: `sales/receipts/${receipt.id}` });
+  for (const type of ["customer_refund", "customer_refund_void"]) assert.equal(journalSourceHref(businessId, type, refund.id), `/b/${businessId}/sales/refunds/${refund.id}`);
 
   const invoiceId = invoice(customerId, "2035-10-03", "100.00");
   const applied = applyPartyCredit(businessId, adminId, "customer", { sourceKind: "payment", sourceId: receipt.id, documentId: invoiceId, amount: "100.00" });
@@ -292,7 +292,7 @@ test("refund, credit-application and removal journals open their source document
   removeCreditAllocation(businessId, adminId, "customer", "payment", applied.allocationId);
   // Still found through the removal log once the allocation row is gone.
   assert.equal(resolveCreditJournalSource(businessId, adminId, "receipt_credit_allocation_void", applied.allocationId)?.path, `sales/receipts/${receipt.id}`);
-  assert.equal(resolveCreditJournalSource(businessId, adminId, "customer_refund", "missing"), null);
+  assert.equal(resolveCreditJournalSource(businessId, adminId, "receipt_credit_allocation", "missing"), null);
   assert.equal(resolveCreditJournalSource(businessId, adminId, "sales_invoice", invoiceId), null);
 });
 

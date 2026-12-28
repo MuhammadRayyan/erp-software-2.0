@@ -1,15 +1,7 @@
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
-import {
-  applySettlementCredit,
-  createSettlement,
-  deleteDraftSettlement,
-  postPendingSettlement,
-  revertPendingSettlementToDraft,
-  submitOrPostDraftSettlement,
-  updateSettlement,
-  voidSettlement,
-  type SettlementConfig,
-} from "./settlement-service";
+import { applySettlementCredit, type SettlementConfig } from "./settlement-service";
+import { logReappliedCredit } from "./note-credit";
+import type { SettledLine, SettlementEngine, SettlementResult } from "./settlement-engine";
 import { evaluateApprovalRequirement, recordPendingApprovalInTransaction } from "@/modules/approvals/approval-policy";
 import { getBusinessDb, runImmediateTransaction } from "@/core/db/business";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
@@ -31,35 +23,37 @@ import {
 } from "@/modules/shared/list-query-helpers";
 
 /**
- * Commands and list queries shared by receipts and supplier payments.
+ * Commands shared by receipts, supplier payments and refunds, and the list
+ * queries of the first two.
  *
- * The settlement itself (allocations, FX, numbering, posting, void, credit)
- * lives in `settlement-service.ts` and is driven by a {@link SettlementConfig}.
- * This module adds what each document service wrapped around it: the
- * permission checks (sales or purchases), the approval policy, the activity
- * log entry and the list page queries. A receipt and a supplier payment differ
- * here only in names, which a {@link SettlementDocumentDefinition} carries.
+ * What the document does (allocations, FX, numbering, posting, void) is its
+ * {@link SettlementEngine}: settlement-service.ts for receipts and payments,
+ * refund-service.ts for refunds. This module adds what each document service
+ * wrapped around it: the permission checks (sales or purchases), the approval
+ * policy, the activity log entry and the list page queries. The documents
+ * differ here only in names, which a {@link SettlementDocumentDefinition}
+ * carries.
  *
  * What stays in the document services: input schemas, the detail page query
  * (receipts also show the invoice subject), the party's unallocated credit
  * and the per-party list, whose result shapes differ.
  *
  * Every exported command asserts its own permission; the receipt and
- * supplier payment services delegate to these.
+ * supplier payment services and the refund service delegate to these.
  */
 
 /** Input after the document's own schema (and normalisation), as `createSettlement` takes it. */
-type ParsedSettlementInput = Record<string, unknown> & DocumentExtras & { amount: string; currencyCode: string };
+type ParsedSettlementInput = Record<string, unknown> & DocumentExtras;
 
 /** Apply-credit input mapped to the settlement's terms. */
 type SettlementCreditInput = { paymentId: string; documentId: string; amount: string };
 
-export type SettlementDocumentDefinition<Input, CreditInput> = {
-  settlement: SettlementConfig;
-  /** Permission module: receipts are sales, supplier payments purchases. */
+export type SettlementDocumentDefinition<Input, Line extends SettledLine = SettledLine> = {
+  engine: SettlementEngine<Line>;
+  /** Permission module: a customer's documents are sales, a supplier's purchases. */
   module: "sales" | "purchases";
-  /** Approval and activity-log entity type. */
-  entityType: "receipt" | "supplier_payment";
+  /** Approval, attachment and activity-log entity type. */
+  entityType: "receipt" | "supplier_payment" | "customer_refund" | "supplier_refund";
   /** Activity details key for the party id. */
   partyKey: "customerId" | "supplierId";
   /** Activity wording for recording, submitting and voiding: "payment receipt" / "supplier payment". */
@@ -68,12 +62,22 @@ export type SettlementDocumentDefinition<Input, CreditInput> = {
   draftNoun: string;
   /** Entity number logged when a new settlement has none: "Receipt" / "Payment". */
   fallbackNumber: string;
+  /** Activity wording for what it was made for: a receipt "settles" invoices, a refund "pays back" credit. */
+  settledVerb: string;
   /** Parses (and normalises) create input; runs after the create permission check. */
   parseInput: (input: Input) => ParsedSettlementInput;
+};
+
+/** Receipts and payments can put unused money on another document later. */
+export type SettlementCreditDefinition<CreditInput> = {
+  settlement: SettlementConfig;
+  module: "sales" | "purchases";
   /** Maps (and validates, where the document does) apply-credit input; runs after the post permission check. */
   parseCreditInput: (input: CreditInput) => SettlementCreditInput;
-  list: SettlementListConfig;
 };
+
+/** What the list page of a receipt or payment asks for. */
+export type SettlementListDefinition = { entityType: "receipt" | "supplier_payment"; list: SettlementListConfig };
 
 type SettlementListConfig = {
   tableName: string;
@@ -86,12 +90,18 @@ type SettlementListConfig = {
   partyNameCol: string;
 };
 
+type Sqlite = ReturnType<typeof getBusinessDb>["sqlite"];
+
+/** An amount as typed in a form: "1500.00". */
+const plainAmount = (sqlite: Sqlite, amountMinor: number, currencyCode: string) =>
+  minorToDecimalString(amountMinor, currencyCode, getCurrency(sqlite, currencyCode, false).minor_unit);
+
 /** Decides posted vs pending approval for a settlement of `baseAmountMinor`; posting needs `post`. */
 function approvalStatusResolver(
   businessId: string,
   userId: string,
-  definition: Pick<SettlementDocumentDefinition<never, never>, "entityType" | "module">,
-  sqlite: ReturnType<typeof getBusinessDb>["sqlite"],
+  definition: Pick<SettlementDocumentDefinition<never>, "entityType" | "module">,
+  sqlite: Sqlite,
 ) {
   return (baseAmountMinor: number): "posted" | "pending_approval" => {
     const evalResult = evaluateApprovalRequirement(businessId, userId, definition.entityType, baseAmountMinor, sqlite);
@@ -103,11 +113,16 @@ function approvalStatusResolver(
   };
 }
 
+/** Refunds have no custom fields. */
+function saveCustomFields(sqlite: Sqlite, { entityType }: Pick<SettlementDocumentDefinition<never>, "entityType">, id: string, data: ParsedSettlementInput) {
+  if (data.customFields && (entityType === "receipt" || entityType === "supplier_payment")) saveCustomFieldValuesInTransaction(sqlite, entityType, id, data.customFields);
+}
+
 function recordPendingApproval(
   businessId: string,
   userId: string,
-  definition: Pick<SettlementDocumentDefinition<never, never>, "entityType">,
-  sqlite: ReturnType<typeof getBusinessDb>["sqlite"],
+  definition: Pick<SettlementDocumentDefinition<never>, "entityType">,
+  sqlite: Sqlite,
   settlement: { id: string; paymentNumber: string; amountMinor: number; baseAmountMinor: number; currencyCode: string },
 ) {
   recordPendingApprovalInTransaction(sqlite, {
@@ -123,10 +138,10 @@ function recordPendingApproval(
   });
 }
 
-export function createSettlementDocument<Input, CreditInput>(
+export function createSettlementDocument<Input, Line extends SettledLine>(
   businessId: string,
   userId: string,
-  definition: SettlementDocumentDefinition<Input, CreditInput>,
+  definition: SettlementDocumentDefinition<Input, Line>,
   input: Input,
 ) {
   assertMutationPermission(businessId, userId, definition.module, "create");
@@ -138,20 +153,21 @@ export function createSettlementDocument<Input, CreditInput>(
     assertMutationPermission(businessId, userId, definition.module, "post");
   }
 
-  let result!: ReturnType<typeof createSettlement>;
+  let result!: SettlementResult;
   context.sqlite.transaction(() => {
-    result = createSettlement(context.sqlite, definition.settlement, data, userId, {
+    result = definition.engine.create(context.sqlite, data as never, userId, {
       resolveStatus: approvalStatusResolver(businessId, userId, definition, context.sqlite),
       capBusinessId: businessId,
     });
 
-    if (data.customFields) saveCustomFieldValuesInTransaction(context.sqlite, definition.entityType, result.id, data.customFields);
+    saveCustomFields(context.sqlite, definition, result.id, data);
     if (result.documentStatus === "pending_approval") {
       recordPendingApproval(businessId, userId, definition, context.sqlite, result);
     }
   }).immediate();
 
   const number = result.paymentNumber || definition.fallbackNumber;
+  const amount = plainAmount(context.sqlite, result.amountMinor, result.currencyCode);
 
   recordActivity(businessId, {
     userId,
@@ -161,31 +177,31 @@ export function createSettlementDocument<Input, CreditInput>(
     entityNumber: number,
     summary:
       result.documentStatus === "pending_approval"
-        ? `Submitted ${definition.recordNoun} ${number} for approval (${data.currencyCode} ${data.amount})`
-        : `Recorded ${definition.recordNoun} ${number} for ${data.currencyCode} ${data.amount}`,
-    details: { [definition.partyKey]: data[definition.partyKey], amount: data.amount, currency: data.currencyCode, status: result.documentStatus },
+        ? `Submitted ${definition.recordNoun} ${number} for approval (${result.currencyCode} ${amount})`
+        : `Recorded ${definition.recordNoun} ${number} for ${result.currencyCode} ${amount}`,
+    details: { [definition.partyKey]: result.partyId, amount, currency: result.currencyCode, status: result.documentStatus },
   });
 
   return result;
 }
 
-/** Edits a draft or posted document (settlement-service.ts, `updateSettlement`). */
-export function updateSettlementDocument<Input, CreditInput>(
+/** Edits a draft or posted document. */
+export function updateSettlementDocument<Input, Line extends SettledLine>(
   businessId: string,
   userId: string,
-  definition: SettlementDocumentDefinition<Input, CreditInput>,
+  definition: SettlementDocumentDefinition<Input, Line>,
   paymentId: string,
   input: Input,
 ) {
   assertMutationPermission(businessId, userId, definition.module, "edit");
   const data = definition.parseInput(input);
   const { sqlite } = getBusinessDb(businessId, userId);
-  const { settlement } = definition;
+  const { engine } = definition;
   const updated = runImmediateTransaction(sqlite, () => {
-    const row = sqlite.prepare(`SELECT document_status FROM ${settlement.paymentTable} WHERE id = ?`).get(paymentId) as { document_status: string } | undefined;
+    const row = sqlite.prepare(`SELECT document_status FROM ${engine.table} WHERE id = ?`).get(paymentId) as { document_status: string } | undefined;
     if (row?.document_status === "posted") assertMutationPermission(businessId, userId, definition.module, "post");
-    if (data.customFields) saveCustomFieldValuesInTransaction(sqlite, definition.entityType, paymentId, data.customFields);
-    return updateSettlement(sqlite, settlement, paymentId, data as unknown as Parameters<typeof updateSettlement>[3], {
+    saveCustomFields(sqlite, definition, paymentId, data);
+    const result = engine.update(sqlite, paymentId, data as never, {
       // A posted document cannot go back to "pending approval", so whoever would need approval cannot change its money.
       assertMayChangePosted: (baseAmountMinor) => {
         if (evaluateApprovalRequirement(businessId, userId, definition.entityType, baseAmountMinor, sqlite).requiresApproval) {
@@ -193,13 +209,15 @@ export function updateSettlementDocument<Input, CreditInput>(
         }
       },
     });
+    logReappliedCredit(businessId, userId, sqlite, engine.side, result.reapplied);
+    return result.updated;
   });
 
   const { before, amendment, settled } = updated;
-  const minorUnit = getCurrency(sqlite, updated.currencyCode).minor_unit;
-  const list = (rows: { number: string; amountMinor: number }[]) => rows.map((row) => `${row.number} ${minorToDecimalString(row.amountMinor, updated.currencyCode, minorUnit)}`).join(", ") || "nothing";
-  const was = `${before.currency_code} ${minorToDecimalString(before.amount_minor, before.currency_code, getCurrency(sqlite, before.currency_code).minor_unit)}`;
-  const now = `${updated.currencyCode} ${data.amount}`;
+  const list = (rows: SettledLine[]) => rows.map((row) => `${row.number} ${plainAmount(sqlite, row.amountMinor, updated.currencyCode)}`).join(", ") || "nothing";
+  const was = `${before.currency_code} ${plainAmount(sqlite, before.amount_minor, before.currency_code)}`;
+  const amount = plainAmount(sqlite, updated.amountMinor, updated.currencyCode);
+  const now = `${updated.currencyCode} ${amount}`;
   const amountChanged = before.amount_minor !== updated.amountMinor || before.currency_code !== updated.currencyCode;
   recordActivity(businessId, {
     userId,
@@ -207,40 +225,40 @@ export function updateSettlementDocument<Input, CreditInput>(
     entityType: definition.entityType,
     entityId: paymentId,
     entityNumber: updated.paymentNumber,
-    summary: `Updated ${updated.documentStatus === "posted" ? "" : "draft "}${definition.draftNoun} ${updated.paymentNumber}${amountChanged ? ` from ${was} to ${now}` : ""}${amendment ? `; journal ${amendment.supersededEntryNumber} reversed by ${amendment.reversalEntryNumber} and posted again` : ""}${settled ? `; settles ${list(settled.after)} instead of ${list(settled.before)}` : ""}`,
-    details: { [definition.partyKey]: data[definition.partyKey], before: { partyId: before.party_id, date: before.date, bankAccountId: before.bank_account_id, amountMinor: before.amount_minor, currency: before.currency_code }, ...(settled ? { settled } : {}), amount: data.amount, currency: updated.currencyCode, date: data.date, bankAccountId: data.bankAccountId },
+    summary: `Updated ${updated.documentStatus === "posted" ? "" : "draft "}${definition.draftNoun} ${updated.paymentNumber}${amountChanged ? ` from ${was} to ${now}` : ""}${amendment ? `; journal ${amendment.supersededEntryNumber} reversed by ${amendment.reversalEntryNumber} and posted again` : ""}${settled ? `; ${definition.settledVerb} ${list(settled.after)} instead of ${list(settled.before)}` : ""}`,
+    details: { [definition.partyKey]: updated.partyId, before: { partyId: before.party_id, date: before.date, bankAccountId: before.bank_account_id, amountMinor: before.amount_minor, currency: before.currency_code }, ...(settled ? { settled } : {}), amount, currency: updated.currencyCode, date: data.date, bankAccountId: data.bankAccountId },
   });
   return updated;
 }
 
-export function postPendingSettlementDocument<Input, CreditInput>(
+export function postPendingSettlementDocument<Input, Line extends SettledLine>(
   businessId: string,
   userId: string,
-  definition: SettlementDocumentDefinition<Input, CreditInput>,
+  definition: SettlementDocumentDefinition<Input, Line>,
   paymentId: string,
 ) {
   assertMutationPermission(businessId, userId, definition.module, "post");
   const context = getBusinessDb(businessId, userId);
   runImmediateTransaction(context.sqlite, () => {
-    postPendingSettlement(context.sqlite, definition.settlement, paymentId);
+    definition.engine.postPending(context.sqlite, paymentId);
   });
 }
 
-export function revertSettlementDocumentToDraft<Input, CreditInput>(
+export function revertSettlementDocumentToDraft<Input, Line extends SettledLine>(
   businessId: string,
   userId: string,
-  definition: SettlementDocumentDefinition<Input, CreditInput>,
+  definition: SettlementDocumentDefinition<Input, Line>,
   paymentId: string,
 ) {
   assertMutationPermission(businessId, userId, definition.module, "post");
   const context = getBusinessDb(businessId, userId);
-  revertPendingSettlementToDraft(context.sqlite, definition.settlement, paymentId);
+  definition.engine.revertToDraft(context.sqlite, paymentId);
 }
 
-export function submitOrPostDraftSettlementDocument<Input, CreditInput>(
+export function submitOrPostDraftSettlementDocument<Input, Line extends SettledLine>(
   businessId: string,
   userId: string,
-  definition: SettlementDocumentDefinition<Input, CreditInput>,
+  definition: SettlementDocumentDefinition<Input, Line>,
   paymentId: string,
   intent: "post" | "submit_approval" = "post",
 ) {
@@ -248,9 +266,8 @@ export function submitOrPostDraftSettlementDocument<Input, CreditInput>(
   const context = getBusinessDb(businessId, userId);
   const resolveStatus = approvalStatusResolver(businessId, userId, definition, context.sqlite);
   const result = runImmediateTransaction(context.sqlite, () => {
-    const submitted = submitOrPostDraftSettlement(
+    const submitted = definition.engine.submitOrPostDraft(
       context.sqlite,
-      definition.settlement,
       paymentId,
       (baseAmountMinor) => (intent === "submit_approval" ? "pending_approval" : resolveStatus(baseAmountMinor)),
     );
@@ -277,17 +294,17 @@ export function submitOrPostDraftSettlementDocument<Input, CreditInput>(
   return result;
 }
 
-export function deleteDraftSettlementDocument<Input, CreditInput>(
+export function deleteDraftSettlementDocument<Input, Line extends SettledLine>(
   businessId: string,
   userId: string,
-  definition: SettlementDocumentDefinition<Input, CreditInput>,
+  definition: SettlementDocumentDefinition<Input, Line>,
   paymentId: string,
 ) {
   assertMutationPermission(businessId, userId, definition.module, "delete");
   const context = getBusinessDb(businessId, userId);
   let filesToRemove: string[] = [];
   const deleted = runImmediateTransaction(context.sqlite, () => {
-    const result = deleteDraftSettlement(context.sqlite, definition.settlement, paymentId);
+    const result = definition.engine.deleteDraft(context.sqlite, paymentId);
     context.sqlite.prepare("DELETE FROM custom_field_values WHERE entity_id = ?").run(paymentId);
     filesToRemove = detachDocumentAttachmentsInTransaction(context.sqlite, definition.entityType, paymentId);
     return result;
@@ -305,21 +322,22 @@ export function deleteDraftSettlementDocument<Input, CreditInput>(
   });
 }
 
-export function voidSettlementDocument<Input, CreditInput>(
+export function voidSettlementDocument<Input, Line extends SettledLine>(
   businessId: string,
   userId: string,
-  definition: SettlementDocumentDefinition<Input, CreditInput>,
+  definition: SettlementDocumentDefinition<Input, Line>,
   paymentId: string,
 ) {
   assertMutationPermission(businessId, userId, definition.module, "delete");
   const context = getBusinessDb(businessId, userId);
-  const { settlement } = definition;
+  const { engine } = definition;
   const payment = context.sqlite
-    .prepare(`SELECT ${settlement.paymentNumberColumn} AS number, ${settlement.partyIdColumn} AS party_id FROM ${settlement.paymentTable} WHERE id = ?`)
+    .prepare(`SELECT ${engine.numberColumn} AS number, ${engine.partyColumn} AS party_id FROM ${engine.table} WHERE id = ?`)
     .get(paymentId) as { number: string; party_id: string } | undefined;
 
   context.sqlite.transaction(() => {
-    voidSettlement(context.sqlite, settlement, paymentId);
+    const { reapplied } = engine.void(context.sqlite, paymentId);
+    logReappliedCredit(businessId, userId, context.sqlite, engine.side, reapplied);
   }).immediate();
 
   recordActivity(businessId, {
@@ -333,10 +351,10 @@ export function voidSettlementDocument<Input, CreditInput>(
   });
 }
 
-export function applySettlementDocumentCredit<Input, CreditInput>(
+export function applySettlementDocumentCredit<CreditInput>(
   businessId: string,
   userId: string,
-  definition: SettlementDocumentDefinition<Input, CreditInput>,
+  definition: SettlementCreditDefinition<CreditInput>,
   input: CreditInput,
 ) {
   assertMutationPermission(businessId, userId, definition.module, "post");
@@ -432,7 +450,7 @@ export function listSettlementDocuments<Row>(
 export function listSettlementDocumentsPaginated<Row extends { id: string }>(
   businessId: string,
   userId: string,
-  definition: Pick<SettlementDocumentDefinition<never, never>, "entityType" | "list">,
+  definition: SettlementListDefinition,
   filters: SettlementListFilters & { page?: number; pageSize?: number } = {},
 ): PaginatedSettlementList<Row> {
   const { sqlite } = getBusinessDb(businessId, userId);

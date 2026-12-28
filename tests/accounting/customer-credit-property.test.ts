@@ -4,7 +4,8 @@
  * Each run creates fresh customers / suppliers in AED or USD (USD with manual
  * rates on several dates so realized FX occurs) and applies ~25 random
  * operations: invoices / bills, receipts / payments with random (sometimes
- * over-) allocations, applying credit, refunds and their voids, removing
+ * over-) allocations, applying credit, refunds of one or more credits, editing
+ * receipts, payments and refunds, voiding refunds, removing
  * allocations, voiding payments / invoices, and credit / debit notes (sometimes
  * larger than the open balance so they carry credit). Business-rule rejections
  * are counted; any other thrown error is a failure. Invariants are checked
@@ -44,18 +45,20 @@ const { saveExchangeRate } = await import("../../src/modules/currency/exchange-r
 const { createCustomer } = await import("../../src/modules/customers/customer-service");
 const { createSupplier } = await import("../../src/modules/suppliers/supplier-service");
 const { createInvoice, voidInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
-const { createReceipt, voidReceipt, receiptConfig } = await import("../../src/modules/receipts/receipt-service");
+const { createReceipt, updateReceipt, voidReceipt, receiptConfig } = await import("../../src/modules/receipts/receipt-service");
 const { savePurchaseInvoice, voidPurchaseInvoice } = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
-const { createSupplierPayment, voidSupplierPayment, supplierPaymentConfig } = await import("../../src/modules/supplier-payments/supplier-payment-service");
+const { createSupplierPayment, updateSupplierPayment, voidSupplierPayment, supplierPaymentConfig } = await import("../../src/modules/supplier-payments/supplier-payment-service");
 const { saveCreditNote, voidCreditNote, creditableInvoiceAmount } = await import("../../src/modules/sales-credit-notes/credit-note-service");
 const { saveDebitNote, voidDebitNote, debitableBillAmount } = await import("../../src/modules/debit-notes/debit-note-service");
 const { getReceivablesAging, getPayablesAging } = await import("../../src/modules/reports/aging-service");
 const { getComparativeBalanceSheet, getTrialBalance } = await import("../../src/modules/reports/report-service");
 const { getOpenState } = await import("../../src/modules/settlement/settlement-service");
 const {
-  applyPartyCredit, createCustomerRefund, createSupplierRefund, getCreditState, getPartyCreditOverview,
+  applyPartyCredit, getCreditState, getPartyCreditOverview,
   removeCreditAllocation, voidCustomerRefund, voidSupplierRefund, getCreditActivity,
 } = await import("../../src/modules/settlement/party-credit-service");
+
+const { createRefund, updateRefund } = await import("../../src/modules/settlement/refund-service");
 
 const { createBusiness } = await import("../../src/core/businesses/business-service");
 
@@ -146,7 +149,7 @@ const normalize = (message: string) => message
 // ---------------------------------------------------------------- run state
 type Side = "customer" | "supplier";
 type Doc = { side: Side; id: string; partyId: string; date: string; currency: string };
-type Source = { side: Side; kind: "payment" | "note"; id: string; partyId: string; date: string; currency: string; sourceDocId?: string };
+type Source = { side: Side; kind: "payment" | "note"; id: string; partyId: string; date: string; currency: string; sourceDocId?: string; rateDate?: string };
 type Refund = { side: Side; id: string };
 type Run = {
   index: number;
@@ -369,16 +372,38 @@ function applyCredit(run: Run) {
   return result;
 }
 
+/** One to three credits of the same party as this one, each with an amount (sometimes too much). */
+function refundLines(run: Run, source: Source) {
+  const others = chance(0.4) ? run.sources.filter((s) => s !== source && s.side === source.side && s.partyId === source.partyId && getCreditState(sqlite, s.side, s.kind, s.id)?.documentStatus === "posted") : [];
+  const sources = [source, ...others.slice(0, 2)];
+  const lines = sources.map((s) => {
+    const left = getCreditState(sqlite, s.side, s.kind, s.id)!.unallocatedMinor;
+    return { sourceKind: s.kind, sourceId: s.id, amount: money(chance(0.5) ? Math.max(1, left) : int(1, Math.max(1, Math.ceil(left * 1.1)))) };
+  }).filter((line, index) => index === 0 || line.amount !== "0.01");
+  return { lines, earliest: sources.map((s) => s.date).sort().at(-1)!, text: lines.map((line) => `src#${run.sources.findIndex((s) => s.id === line.sourceId)}:${line.amount}`).join(", ") };
+}
+
 function refund(run: Run) {
   const source = creditSource(run); if (!source) return false;
-  const state = getCreditState(sqlite, source.side, source.kind, source.id)!;
-  const date = chance(0.1) ? iso(Date.parse(`${source.date}T00:00:00Z`) - DAY) : [nextDate(run), source.date].sort().at(-1)!;
-  const amount = money(chance(0.5) ? Math.max(1, state.unallocatedMinor) : int(1, Math.max(1, Math.ceil(state.unallocatedMinor * 1.1))));
-  run.log.push(`refund(src#${run.sources.indexOf(source)}, ${date}, ${amount})`);
-  const input = { sourceKind: source.kind, sourceId: source.id, date, bankAccountId: settings.bank, amount, ...rateFields(source.currency, date) };
-  const created = source.side === "customer" ? createCustomerRefund(businessId, adminId, input as never) : createSupplierRefund(businessId, adminId, input as never);
-  run.refunds.push({ side: source.side, id: created.id });
+  const { lines, earliest, text } = refundLines(run, source);
+  const date = chance(0.1) ? iso(Date.parse(`${source.date}T00:00:00Z`) - DAY) : [nextDate(run), earliest].sort().at(-1)!;
+  run.log.push(`refund([${text}], ${date})`);
+  const { id } = createRefund(businessId, adminId, source.side, { date, bankAccountId: settings.bank, lines, ...rateFields(source.currency, date) } as never);
+  run.refunds.push({ side: source.side, id });
   run.log[run.log.length - 1] += ` -> ref#${run.refunds.length - 1}`;
+  return true;
+}
+
+function editRefund(run: Run) {
+  const target = pick(run.refunds); if (!target) return false;
+  const line = sqlite.prepare(target.side === "customer"
+    ? "SELECT COALESCE(credit_note_id, receipt_id) AS id FROM customer_refund_lines WHERE refund_id = ? ORDER BY position"
+    : "SELECT COALESCE(debit_note_id, supplier_payment_id) AS id FROM supplier_refund_lines WHERE refund_id = ? ORDER BY position").get(target.id) as { id: string };
+  const source = run.sources.find((s) => s.id === line.id)!;
+  const { lines, earliest, text } = refundLines(run, source);
+  const date = [nextDate(run), earliest].sort().at(-1)!;
+  run.log.push(`editRefund(ref#${run.refunds.indexOf(target)}, [${text}], ${date})`);
+  updateRefund(businessId, adminId, target.side, target.id, { date, bankAccountId: settings.bank, lines } as never);
   return true;
 }
 
@@ -398,13 +423,45 @@ function removeAllocation(run: Run) {
   const application = chance(0.85) && others.length ? pick(others) : pick(activity.applications); if (!application) return false;
   run.log.push(`remove(src#${run.sources.indexOf(source)}, doc#${run.docs.findIndex((d) => d.id === application.documentId)}${application.isSource ? ", own source" : ""})`);
   removeCreditAllocation(businessId, adminId, source.side, source.kind, application.allocationId);
+  checkNotesCover(run, source.side, [application.documentId]);
+  return true;
+}
+
+/** The documents a payment is on; money coming off one lets its own note cover it, as far as its credit goes. */
+const documentsOf = (source: Source) => getCreditActivity(businessId, adminId, source.side, source.kind, source.id).applications.map((row) => row.documentId);
+function checkNotesCover(run: Run, side: Side, documentIds: string[]) {
+  for (const id of documentIds) {
+    const doc = run.docs.find((d) => d.side === side && d.id === id)!;
+    if (docStatus(doc).s !== "posted" || openOf(doc) <= 0) continue;
+    for (const note of run.sources.filter((s) => s.kind === "note" && s.sourceDocId === id)) {
+      const state = getCreditState(sqlite, note.side, "note", note.id)!;
+      if (state.documentStatus === "posted" && state.unallocatedMinor > 0) fail(run, "7-own-note-covers", `doc#${run.docs.indexOf(doc)} is open by ${openOf(doc)} while ${state.number} has ${state.unallocatedMinor} left`);
+    }
+  }
+}
+
+function editPayment(run: Run) {
+  const source = pick(run.sources.filter((s) => s.kind === "payment")); if (!source) return false;
+  const before = documentsOf(source);
+  const candidates = run.docs.filter((d) => d.side === source.side && d.partyId === source.partyId);
+  const allocations = candidates.filter(() => chance(0.4)).slice(0, 2).map((doc) => ({ invoiceId: doc.id, amount: money(int(1, Math.max(1, openOf(doc) + 5_000))) }));
+  const amount = money(allocations.reduce((sum, a) => sum + Math.round(Number(a.amount) * 100), 0) + int(0, 20_000));
+  const date = chance(0.5) ? source.date : nextDate(run);
+  run.log.push(`editPayment(src#${run.sources.indexOf(source)}, ${date}, ${amount}, [${allocations.map((a) => `doc#${run.docs.findIndex((d) => d.id === a.invoiceId)}:${a.amount}`).join(", ")}])`);
+  const input = { [source.side === "customer" ? "customerId" : "supplierId"]: source.partyId, date, bankAccountId: settings.bank, amount, allocations, ...rateFields(source.currency, source.rateDate ?? source.date) };
+  if (source.side === "customer") updateReceipt(businessId, adminId, source.id, input as never); else updateSupplierPayment(businessId, adminId, source.id, input as never);
+  source.rateDate ??= source.date;
+  source.date = date;
+  checkNotesCover(run, source.side, before);
   return true;
 }
 
 function voidPayment(run: Run) {
   const source = pick(run.sources.filter((s) => s.kind === "payment")); if (!source) return false;
   run.log.push(`voidPayment(src#${run.sources.indexOf(source)})`);
+  const documents = documentsOf(source);
   if (source.side === "customer") voidReceipt(businessId, adminId, source.id); else voidSupplierPayment(businessId, adminId, source.id);
+  checkNotesCover(run, source.side, documents);
   return source.date;
 }
 
@@ -455,6 +512,8 @@ const operations: Array<[string, number, (run: Run) => unknown]> = [
   ["createPayment", 16, (run) => createPayment(run, randomSide())],
   ["applyCredit", 14, applyCredit],
   ["refund", 9, refund],
+  ["editRefund", 5, editRefund],
+  ["editPayment", 6, editPayment],
   ["voidRefund", 5, voidRefund],
   ["removeAllocation", 10, removeAllocation],
   ["voidPayment", 6, voidPayment],

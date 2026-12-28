@@ -154,7 +154,7 @@ export default async function SupplierPaymentViewPage({
 
       {creditPanel && (
         <div className="no-print">
-          <PartyCreditPanel businessId={businessId} side="supplier" baseCurrencyCode={access.business.currency} today={getBusinessTodayIso()} {...creditPanel} />
+          <PartyCreditPanel businessId={businessId} side="supplier" today={getBusinessTodayIso()} {...creditPanel} />
         </div>
       )}
       <DocumentViewLayout
