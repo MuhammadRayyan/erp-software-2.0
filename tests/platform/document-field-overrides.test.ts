@@ -37,7 +37,7 @@ const { getDocumentViewData } = await import("../../src/modules/document-templat
 const quotes = await import("../../src/modules/sales-quotes/quote-service");
 const orders = await import("../../src/modules/sales-orders/sales-order-service");
 const invoices = await import("../../src/modules/sales-invoices/invoice-service");
-const reissue = await import("../../src/modules/sales-invoices/reissue-service");
+const reissue = await import("../support/reissue");
 const { createCustomer } = await import("../../src/modules/customers/customer-service");
 const { getBusinessTodayIso } = await import("../../src/core/format");
 

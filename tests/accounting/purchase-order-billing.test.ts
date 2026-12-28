@@ -171,9 +171,9 @@ test("the bill's Details tab lists its debit notes: posted with the amount used,
   debitNotes.voidDebitNote(businessId, userId, voided);
   const rows = new Map(bill(billId).debitNotes.map((row) => [row.id, row]));
   assert.equal(rows.size, 3);
-  assert.deepEqual([rows.get(posted)!.document_status, rows.get(posted)!.allocated_minor], ["posted", 10_500]);
-  assert.deepEqual([rows.get(draft)!.document_status, rows.get(draft)!.allocated_minor], ["draft", null]);
-  assert.equal(rows.get(voided)!.document_status, "void");
+  assert.deepEqual([rows.get(posted)!.status, rows.get(posted)!.allocatedMinor], ["posted", 10_500]);
+  assert.deepEqual([rows.get(draft)!.status, rows.get(draft)!.allocatedMinor], ["draft", null]);
+  assert.equal(rows.get(voided)!.status, "void");
   assert.deepEqual(bill(plainBill()).debitNotes, [], "another bill of the same supplier lists none");
 });
 

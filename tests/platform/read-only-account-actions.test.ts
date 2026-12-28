@@ -43,6 +43,7 @@ const BusinessActions = await import("../../src/app/businesses/actions");
 const SalesQuoteActions = await import("../../src/modules/sales-quotes/actions");
 const SalesOrderActions = await import("../../src/modules/sales-orders/actions");
 const InvoiceActions = await import("../../src/modules/sales-invoices/actions");
+const CancelActions = await import("../../src/modules/documents/cancel-or-correct-actions");
 const CreditNoteActions = await import("../../src/modules/sales-credit-notes/actions");
 const PurchaseQuoteActions = await import("../../src/modules/purchase-quotes/actions");
 const PurchaseOrderActions = await import("../../src/modules/purchase-orders/actions");
@@ -168,8 +169,9 @@ test("1b. guards that refuse inside other server actions come back as { error },
     ["sales order close", await SalesOrderActions.closeSalesOrderAction(business.id, "o")],
     ["invoice create", await InvoiceActions.createInvoiceAction(business.id, {}, "draft")],
     ["invoice update", await InvoiceActions.updateInvoiceAction(business.id, "i", {}, "draft")],
-    ["invoice reissue", await InvoiceActions.reissueInvoiceAction(business.id, "i", "Wrong address")],
-    ["invoice void", await InvoiceActions.voidInvoiceAction(business.id, "i")],
+    ["invoice corrected copy", await CancelActions.cancelOrCorrectInvoiceAction(business.id, "sales", "i", { choice: "copy", way: "void", reason: "Wrong address" })],
+    ["invoice void", await CancelActions.cancelOrCorrectInvoiceAction(business.id, "sales", "i", { choice: "cancel", way: "void" })],
+    ["bill debit note", await CancelActions.cancelOrCorrectInvoiceAction(business.id, "purchases", "i", { choice: "cancel", way: "note", reason: "Wrong address" })],
     ["credit note save", await CreditNoteActions.saveCreditNoteAction(business.id, null, {}, "draft")],
     ["credit note post", await CreditNoteActions.postDraftCreditNoteAction(business.id, "c")],
     ["purchase quote save", await PurchaseQuoteActions.savePurchaseQuoteAction(business.id, null, {}, "draft")],

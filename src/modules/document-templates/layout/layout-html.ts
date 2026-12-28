@@ -88,7 +88,7 @@ const textAlign = (value: unknown) => (value === "auto" ? "var(--l-align,left)" 
 const justify = (value: unknown) => (value === "auto" ? "var(--l-justify,flex-start)" : align(value) === "right" ? "flex-end" : align(value) === "center" ? "center" : "flex-start");
 
 /** Show switches a block prints off when they were never set; every other show switch prints on. */
-const FLAGS_OFF_UNLESS_SET: Record<string, readonly string[]> = { LineItems: ["showProject"], DocumentDetails: ["showSellerTrn"] };
+const FLAGS_OFF_UNLESS_SET: Record<string, readonly string[]> = { LineItems: ["showProject"], DocumentDetails: ["showSellerTrn", "showDeliveryNotes"] };
 
 /**
  * Whether a block's show switch is on: its stored value, else what the block
@@ -279,6 +279,7 @@ const documentDetails: BlockRenderer = (props, ctx) => {
     ...(on("showRevised") && data.revisedDate ? ([[str(props.revisedLabel, "Revised"), data.revisedDate]] as [string, string][]) : []),
     ...(on("showDue") && due ? ([[dueLabel, due]] as [string, string][]) : []),
     ...(on("showReferences") ? ((data.references ?? []).map((entry) => [entry.label, entry.value]) as [string, string][]) : []),
+    ...(on("showDeliveryNotes") && data.deliveryNotes ? ([["Delivery notes", data.deliveryNotes]] as [string, string][]) : []),
     ...(on("showSellerTrn") && data.sellerTrn ? ([["TRN", data.sellerTrn]] as [string, string][]) : []),
   ];
   return `<div style="display:flex;justify-content:${justify(props.align)}"><div>${labelRows(rows, props.labelStyle)}</div></div>`;

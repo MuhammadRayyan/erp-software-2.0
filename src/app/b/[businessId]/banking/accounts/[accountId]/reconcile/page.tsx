@@ -23,6 +23,7 @@ export default async function ReconcilePage({ params, searchParams }: { params: 
       {snapshot.reconciliation.status === "draft" ? <ReconciliationWorkspace
         businessId={businessId}
         accountId={accountId}
+        ledgerAccountId={account.ledger_account_id}
         currency={account.currency_code}
         statementLines={snapshot.unmatched.map((row) => ({ id: row.id, transactionDate: row.transaction_date, description: row.description, reference: row.reference, amountMinor: row.amount_minor }))}
         movements={listUnmatchedMovements(businessId, user.id, accountId, snapshot.reconciliation.statement_date)}

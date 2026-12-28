@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition, type ComponentType, type ReactNode } from "react";
+import { CancelOrCorrectDialog } from "@/components/documents/cancel-or-correct-dialog";
 import { RecordPaymentSheet } from "@/components/documents/record-payment-sheet";
 import Link from "@/components/ui/link";
 import { useRouter } from "next/navigation";
@@ -176,6 +177,7 @@ export function InvoiceListTable({
   const canEditPerm = useActionPermission("edit");
   const canExportPerm = useActionPermission("export");
   const canCreatePerm = useActionPermission("create");
+  const canDeletePerm = useActionPermission("delete");
   const mustSubmitForApproval = requiresApproval || !canPost;
   const { density } = useTableDensity();
 
@@ -204,6 +206,7 @@ export function InvoiceListTable({
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const clearSelection = () => setRowSelection({});
   const [paymentTarget, setPaymentTarget] = useState<{ businessId: string; documentId: string } | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<{ id: string; number: string } | null>(null);
   const [confirmModal, setConfirmModal] = useState<{
     type: "void" | "post" | "delete";
     open: boolean;
@@ -356,7 +359,8 @@ export function InvoiceListTable({
         const canPay = isPosted && inv.balanceMinor > 0;
         const links = isPosted ? (config.rowLinks ?? []) : [];
         const hasUpper = (canEdit && canEditPerm) || canExportPerm;
-        const hasLower = (canPay || links.length > 0) && canCreatePerm;
+        const canCancel = isPosted && (canDeletePerm || canPost);
+        const hasLower = ((canPay || links.length > 0) && canCreatePerm) || canCancel;
         if (!hasUpper && !hasLower) return null;
         return (
           <div className="flex items-center justify-end gap-1">
@@ -392,6 +396,11 @@ export function InvoiceListTable({
                     </Link>
                   </DropdownMenuItem>
                 ))}
+                {canCancel && (
+                  <DropdownMenuItem onSelect={() => setCancelTarget({ id: inv.id, number: inv.number })}>
+                    <Ban className="size-4 text-muted-foreground" /> Cancel or correct
+                  </DropdownMenuItem>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
@@ -400,7 +409,7 @@ export function InvoiceListTable({
     });
 
     return cols;
-  }, [businessId, canCreatePerm, canEditPerm, canExportPerm, config, extraColumns, isEditLocked, listHref]);
+  }, [businessId, canCreatePerm, canDeletePerm, canEditPerm, canExportPerm, canPost, config, extraColumns, isEditLocked, listHref]);
 
   const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: config.storageKey, businessId, serverSnapshot, columns });
 
@@ -731,6 +740,8 @@ export function InvoiceListTable({
           isPending={isPending || batchRunner.pending}
         />
       )}
+
+      {cancelTarget && <CancelOrCorrectDialog businessId={businessId} side={isCustomer ? "sales" : "purchases"} invoiceId={cancelTarget.id} invoiceNumber={cancelTarget.number} onClose={() => setCancelTarget(null)} />}
 
       {paymentTarget ? (
         <RecordPaymentSheet

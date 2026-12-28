@@ -17,6 +17,7 @@ import { formatDate, formatMoney, minorToDecimalString } from "@/core/format";
 import { journalSourceLabel } from "@/modules/accounting/journal-source";
 import { ignoreStatementLineAction, matchStatementLineToManyAction, resetStatementLineAction } from "./actions";
 import { getSourceHref, type MatchCandidate, type MatchSourceRef } from "./matching-types";
+import { recordStatementLineHref } from "./statement-line-links";
 
 export type WorkspaceStatementLine = {
   id: string;
@@ -48,6 +49,7 @@ function matches(query: string, ...values: (string | null | undefined)[]) {
 export function ReconciliationWorkspace({
   businessId,
   accountId,
+  ledgerAccountId,
   currency,
   statementLines,
   movements,
@@ -55,6 +57,8 @@ export function ReconciliationWorkspace({
 }: {
   businessId: string;
   accountId: string;
+  /** The account's ledger account, which receipts and payments name their bank by. */
+  ledgerAccountId: string;
   currency: string;
   statementLines: WorkspaceStatementLine[];
   movements: MatchCandidate[];
@@ -152,10 +156,7 @@ export function ReconciliationWorkspace({
   const money = (minor: number) => formatMoney(minor, currency);
   const amountTone = (minor: number) => (minor > 0 ? "text-success" : "text-foreground");
   const isMoneyIn = (selectedLine?.amountMinor ?? 0) > 0;
-  const lineAmountInput = selectedLine ? minorToDecimalString(Math.abs(selectedLine.amountMinor), currency) : "";
-  const prefill = selectedLine
-    ? `statementLineId=${selectedLine.id}&bankAccountId=${accountId}&amount=${lineAmountInput}&date=${selectedLine.transactionDate}&reference=${encodeURIComponent(selectedLine.reference ?? "")}&description=${encodeURIComponent(selectedLine.description)}`
-    : "";
+  const recordHref = selectedLine ? recordStatementLineHref(businessId, { ledgerAccountId, currency }, selectedLine) : "";
 
   return (
     <div className="space-y-6">
@@ -287,11 +288,11 @@ export function ReconciliationWorkspace({
                   <div className="flex flex-wrap gap-1.5">
                     {isMoneyIn ? (
                       <Button press permission="create" permissionModule="payments" asChild size="sm" variant="secondary">
-                        <Link href={`/b/${businessId}/sales/receipts/new?${prefill}`}><Plus className="size-3.5" /> Receipt</Link>
+                        <Link href={recordHref}><Plus className="size-3.5" /> Receipt</Link>
                       </Button>
                     ) : (
                       <Button press permission="create" permissionModule="payments" asChild size="sm" variant="secondary">
-                        <Link href={`/b/${businessId}/purchases/payments/new?${prefill}`}><Plus className="size-3.5" /> Payment</Link>
+                        <Link href={recordHref}><Plus className="size-3.5" /> Payment</Link>
                       </Button>
                     )}
                     <Button press permission="create" asChild size="sm" variant="secondary">

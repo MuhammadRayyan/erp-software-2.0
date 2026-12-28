@@ -25,6 +25,8 @@ import { saveDocumentExtrasInTransaction } from "@/modules/documents/document-ex
 import type { DocumentExtras } from "@/modules/documents/document-extras-input";
 import { saveLineCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { logOnInvoice } from "./invoice-deliveries";
+import { PURCHASE_FULFILMENT, SALES_FULFILMENT } from "./order-fulfilment";
 
 /**
  * Config-driven engine for stock documents that move inventory at one
@@ -209,6 +211,9 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
     }
 
     const header = config.headerColumns(data);
+    const side = config.table === "delivery_notes" ? SALES_FULFILMENT : PURCHASE_FULFILMENT;
+    const invoiceId = header[side.documentInvoice] as string | null;
+    const previousInvoiceId = documentId ? (sqlite.prepare(`SELECT ${side.documentInvoice} FROM ${config.table} WHERE id = ?`).pluck().get(documentId) as string | null) : null;
     markDocumentImagesUsed(sqlite, header.content_sections as string | null);
     const oldLineIds = (sqlite.prepare(`SELECT id FROM ${config.lines.table} WHERE ${config.lines.parentColumn} = ?`).all(id) as { id: string }[]).map((row) => row.id);
     if (documentId) {
@@ -243,6 +248,10 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
     }
     const action = shouldPost && !wasPosted ? "posted" : documentId ? "updated" : "created";
     logStockDocument(config, businessId, userId, sqlite, id, number, action, action === "posted" ? "Posted" : wasPosted ? "Updated posted" : documentId ? "Updated draft" : "Created draft");
+    if (previousInvoiceId !== invoiceId) {
+      if (previousInvoiceId) logOnInvoice(businessId, userId, side, previousInvoiceId, "removed", [number]);
+      if (invoiceId) logOnInvoice(businessId, userId, side, invoiceId, "added", [number]);
+    }
   }).immediate();
 
   return id;

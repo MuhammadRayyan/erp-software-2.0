@@ -394,7 +394,7 @@ test("document caps (dormant groundwork): 49 → 50 allowed, 51 refused, per typ
   invoices.deleteInvoice(businessId, owner, draft);
   assert.ok(newInvoice(), "a deleted draft makes room");
   assert.throws(() => newInvoice(), /DOCUMENT_LIMIT/);
-  const posted = one<{ id: string }>("SELECT id FROM sales_invoices WHERE document_status = 'posted' ORDER BY created_at DESC LIMIT 1").id;
+  const posted = one<{ id: string }>("SELECT id FROM sales_invoices si WHERE document_status = 'posted' AND NOT EXISTS (SELECT 1 FROM sales_credit_notes n WHERE n.source_invoice_id = si.id) ORDER BY created_at DESC LIMIT 1").id;
   invoices.voidInvoice(businessId, owner, posted);
   assert.throws(() => newInvoice(), /DOCUMENT_LIMIT/, "a void invoice still counts");
   // Editing an existing document is not creating one.

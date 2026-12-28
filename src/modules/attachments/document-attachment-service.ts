@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type Database from "better-sqlite3";
 import { getBusinessDb } from "@/core/db/business";
-import { ATTACHABLE_EXTENSIONS, cleanFileName, fileTypeOf, looksLikePdf, opensInBrowser, readStoredFile, removeStoredFile, writeStoredFile } from "@/core/files/stored-files";
+import { ATTACHABLE_EXTENSIONS, cleanFileName, copyStoredFile, fileTypeOf, looksLikePdf, opensInBrowser, readStoredFile, removeStoredFile, writeStoredFile } from "@/core/files/stored-files";
 import { logger } from "@/core/logger";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { hasAccountFeature } from "@/core/permissions/permissions";
@@ -259,6 +259,38 @@ export function detachDocumentAttachmentsInTransaction(sqlite: Database.Database
     sqlite.prepare("DELETE FROM bill_scans WHERE purchase_invoice_id = ?").run(documentId);
   }
   return rows.map((row) => row.storagePath);
+}
+
+/**
+ * Inside the transaction that makes a corrected copy of a document: the copy
+ * gets its own copies of the files (and of a purchase invoice's uploaded bill),
+ * so removing one never touches the other. `copied` collects the new files:
+ * remove them with {@link removeStoredFiles} when the transaction fails.
+ */
+export function copyDocumentAttachmentsInTransaction(sqlite: Database.Database, attachmentsRoot: string, documentType: AttachmentDocumentType, fromId: string, toId: string, copied: string[]) {
+  const target = attachmentDocument(documentType);
+  const copyFile = (from: string, to: string) => {
+    if (!copyStoredFile(attachmentsRoot, from, to)) return false;
+    copied.push(to);
+    return true;
+  };
+  const files = sqlite.prepare("SELECT id, storage_path AS storagePath FROM document_attachments WHERE document_type = ? AND document_id = ? ORDER BY created_at").all(documentType, fromId) as { id: string; storagePath: string }[];
+  const addFile = sqlite.prepare(`INSERT INTO document_attachments (id, document_type, document_id, original_name, storage_path, mime_type, size_bytes, uploaded_by, created_at)
+    SELECT ?, document_type, ?, original_name, ?, mime_type, size_bytes, uploaded_by, created_at FROM document_attachments WHERE id = ?`);
+  for (const file of files) {
+    const id = randomUUID();
+    const storagePath = path.posix.join("documents", target.folder, toId, id);
+    if (copyFile(file.storagePath, storagePath)) addFile.run(id, toId, storagePath, file.id);
+  }
+  if (documentType !== "purchase_invoice") return;
+  const bills = sqlite.prepare("SELECT id, storage_path AS storagePath FROM bill_scans WHERE purchase_invoice_id = ? ORDER BY created_at").all(fromId) as { id: string; storagePath: string }[];
+  const addBill = sqlite.prepare(`INSERT INTO bill_scans (id, original_name, storage_path, mime_type, size_bytes, status, extracted_json, error, model, purchase_invoice_id, uploaded_by, created_at, updated_at)
+    SELECT ?, original_name, ?, mime_type, size_bytes, status, extracted_json, error, model, ?, uploaded_by, created_at, ? FROM bill_scans WHERE id = ?`);
+  for (const bill of bills) {
+    const id = randomUUID();
+    const storagePath = path.posix.join("bill-scans", id);
+    if (copyFile(bill.storagePath, storagePath)) addBill.run(id, storagePath, toId, new Date().toISOString(), bill.id);
+  }
 }
 
 /** After a hard delete's transaction: deletes the files it detached (attachments root of that business). */

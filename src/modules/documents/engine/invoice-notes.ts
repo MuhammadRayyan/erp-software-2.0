@@ -1,0 +1,126 @@
+import "server-only";
+
+import type Database from "better-sqlite3";
+import { minorToDecimalString } from "@/core/format";
+
+/**
+ * The credit notes of a sales invoice and the debit notes of a purchase
+ * invoice: one set of rules for both sides.
+ *
+ * A note issued against an invoice takes back that invoice's sale (or cost) and
+ * VAT, whether or not its credit is still applied to it: when the invoice was
+ * paid, the credit stays on the note and no allocation points back. So what
+ * cancels an invoice is counted from the notes, not from the allocations.
+ */
+
+type Sqlite = Database.Database;
+
+export type NoteSide = {
+  notes: string;
+  /** The note's link to the invoice it is issued against. */
+  invoiceColumn: string;
+  numberColumn: string;
+  dateColumn: string;
+  allocations: string;
+  allocationNote: string;
+  allocationInvoice: string;
+  /** "Credit note" / "Debit note". */
+  label: string;
+  /** "invoice" / "purchase invoice". */
+  invoiceLabel: string;
+  party: string;
+};
+
+export const SALES_NOTES: NoteSide = {
+  notes: "sales_credit_notes", invoiceColumn: "source_invoice_id", numberColumn: "credit_note_number", dateColumn: "date",
+  allocations: "sales_credit_note_allocations", allocationNote: "credit_note_id", allocationInvoice: "sales_invoice_id",
+  label: "Credit note", invoiceLabel: "invoice", party: "customer",
+};
+
+export const PURCHASE_NOTES: NoteSide = {
+  notes: "debit_notes", invoiceColumn: "purchase_invoice_id", numberColumn: "debit_note_number", dateColumn: "debit_note_date",
+  allocations: "debit_note_allocations", allocationNote: "debit_note_id", allocationInvoice: "purchase_invoice_id",
+  label: "Debit note", invoiceLabel: "purchase invoice", party: "supplier",
+};
+
+export type InvoiceNote = {
+  id: string;
+  number: string;
+  date: string;
+  status: string;
+  totalMinor: number;
+  /** What the note settles of this invoice; null when it is not applied to it. */
+  allocatedMinor: number | null;
+  /** Issued against this invoice, not only applied to it. */
+  issued: boolean;
+};
+
+/** Every note issued against the invoice or applied to it, newest first, whatever its status. */
+export function listInvoiceNotes(sqlite: Sqlite, side: NoteSide, invoiceId: string): InvoiceNote[] {
+  const rows = sqlite.prepare(`
+    SELECT n.id, n.${side.numberColumn} AS number, n.${side.dateColumn} AS date, n.document_status AS status,
+      n.total_minor AS totalMinor, a.amount_minor AS allocatedMinor, COALESCE(n.${side.invoiceColumn} = ?, 0) AS issued
+    FROM ${side.notes} n
+    LEFT JOIN ${side.allocations} a ON a.${side.allocationNote} = n.id AND a.${side.allocationInvoice} = ?
+    WHERE n.id IN (
+      SELECT id FROM ${side.notes} WHERE ${side.invoiceColumn} = ?
+      UNION SELECT ${side.allocationNote} FROM ${side.allocations} WHERE ${side.allocationInvoice} = ?
+    )
+    ORDER BY n.${side.dateColumn} DESC, n.created_at DESC
+  `).all(invoiceId, invoiceId, invoiceId, invoiceId) as (Omit<InvoiceNote, "issued"> & { issued: number })[];
+  return rows.map((row) => ({ ...row, issued: Boolean(row.issued) }));
+}
+
+/** The posted notes that cancel the invoice: issued against it for its full amount; empty when they do not. */
+export function notesCancelling(notes: InvoiceNote[], invoiceTotalMinor: number): InvoiceNote[] {
+  const posted = notes.filter((note) => note.issued && note.status === "posted");
+  return invoiceTotalMinor > 0 && sumOf(posted) >= invoiceTotalMinor ? posted : [];
+}
+
+const sumOf = (notes: { totalMinor: number }[]) => notes.reduce((sum, note) => sum + note.totalMinor, 0);
+
+function postedNotesAgainst(sqlite: Sqlite, side: NoteSide, invoiceId: string) {
+  return sqlite.prepare(`SELECT ${side.numberColumn} AS number, total_minor AS totalMinor FROM ${side.notes}
+    WHERE ${side.invoiceColumn} = ? AND document_status = 'posted' ORDER BY ${side.dateColumn}, created_at`).all(invoiceId) as { number: string; totalMinor: number }[];
+}
+
+/** "Credit note CN-0004 is" / "Credit notes CN-0004, CN-0005 are": the notes with the verb that fits. */
+function named(side: NoteSide, notes: { number: string }[], one: string, many: string) {
+  const several = notes.length > 1;
+  return `${side.label}${several ? "s" : ""} ${notes.map((note) => note.number).join(", ")} ${several ? many : one}`;
+}
+
+/**
+ * Why the notes issued against the invoice stop it from being cancelled, or null:
+ * posted ones take part or all of it off already, and a draft could never be
+ * posted afterwards.
+ */
+export function noteVoidBlock(sqlite: Sqlite, side: NoteSide, invoice: { id: string; totalMinor: number }): string | null {
+  const notes = postedNotesAgainst(sqlite, side, invoice.id);
+  if (!notes.length) {
+    const draft = sqlite.prepare(`SELECT 1 FROM ${side.notes} WHERE ${side.invoiceColumn} = ? AND document_status = 'draft' LIMIT 1`).get(invoice.id);
+    return draft ? `This ${side.invoiceLabel} has a draft ${side.label.toLowerCase()}. Delete the draft first.` : null;
+  }
+  const state = sumOf(notes) >= invoice.totalMinor
+    ? `${named(side, notes, "already cancels", "already cancel")} this ${side.invoiceLabel}.`
+    : `${named(side, notes, "is", "are")} issued against this ${side.invoiceLabel}.`;
+  return `${state} Void ${notes.length > 1 ? "them" : "it"} first.`;
+}
+
+/** An edited invoice keeps the party its posted notes were issued to and a total no lower than what they took off. */
+export function assertNotesStillFit(
+  sqlite: Sqlite,
+  side: NoteSide,
+  invoiceId: string,
+  edited: { partyChanged: boolean; totalMinor: number; currencyCode: string; minorUnit: number },
+) {
+  const notes = postedNotesAgainst(sqlite, side, invoiceId);
+  if (!notes.length) return;
+  if (edited.partyChanged) {
+    throw new Error(`${named(side, notes, "is", "are")} issued against this ${side.invoiceLabel}, so its ${side.party} cannot change.`);
+  }
+  const notedMinor = sumOf(notes);
+  if (edited.totalMinor < notedMinor) {
+    throw new Error(`${named(side, notes, "takes", "take")} ${edited.currencyCode} ${minorToDecimalString(notedMinor, undefined, edited.minorUnit)} off this ${side.invoiceLabel}, so its total cannot be lower than that.`);
+  }
+}

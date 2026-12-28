@@ -1,6 +1,6 @@
 import "server-only";
 
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 /**
@@ -25,6 +25,16 @@ export function writeStoredFile(root: string, storagePath: string, data: Buffer)
 export function readStoredFile(root: string, storagePath: string): Buffer | null {
   const fullPath = storedFilePath(root, storagePath);
   return existsSync(fullPath) ? readFileSync(fullPath) : null;
+}
+
+/** Copies a stored file; false when it is gone from the disk. */
+export function copyStoredFile(root: string, fromPath: string, toPath: string): boolean {
+  const from = storedFilePath(root, fromPath);
+  if (!existsSync(from)) return false;
+  const to = storedFilePath(root, toPath);
+  mkdirSync(path.dirname(to), { recursive: true });
+  copyFileSync(from, to);
+  return true;
 }
 
 /** Deletes a stored file; a file already gone is not an error. */

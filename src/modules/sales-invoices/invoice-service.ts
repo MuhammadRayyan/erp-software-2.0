@@ -5,8 +5,9 @@ import { SALES_PROFORMA_SIDE, unlinkProformasOfInvoice } from "@/modules/proform
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { syncSalesOrderInvoicing } from "@/modules/sales-orders/order-invoicing";
 import { releaseSalesQuoteIfUnused } from "@/modules/documents/engine/order-invoicing";
-import { assertDeliveriesKeepParty, assertDeliveriesOfOrder, deliveryEditLock, hasDeliveriesMadeFrom, holdDeliveryLines, logDeliveries, moveDeliveriesToOrder, putOnInvoice, releaseDeliveries, returnDeliveries, suppliedOnInvoice, type Delivery } from "@/modules/documents/engine/invoice-deliveries";
+import { assertDeliveriesKeepParty, assertDeliveriesOfOrder, deliveryEditLock, deliveryVoidBlock, holdDeliveryLines, listInvoiceDeliveries, logDeliveries, moveDeliveriesToOrder, putOnInvoice, releaseDeliveries, returnDeliveries, suppliedOnInvoice, type Delivery } from "@/modules/documents/engine/invoice-deliveries";
 import { SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
+import { assertNotesStillFit, listInvoiceNotes, notesCancelling, noteVoidBlock, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessAccess } from "@/core/permissions/permissions";
 import { randomUUID } from "node:crypto";
@@ -49,7 +50,7 @@ import {
 } from "@/modules/shared/list-query-helpers";
 import { convertDocumentLinesToBase, minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
-import { resolveRateSnapshot } from "@/modules/currency/validation";
+import { correctedCopyRate, resolveRateSnapshot } from "@/modules/currency/validation";
 import { calculateLines, calculationVersionFor, totalsForLines, type StoredLine, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections } from "@/modules/accounting/services/document-line-calculator";
 import { getCustomerUnallocatedCredit, receiptConfig } from "@/modules/receipts/receipt-service";
 import { applySettlementCredit } from "@/modules/settlement/settlement-service";
@@ -680,22 +681,7 @@ export function getInvoice(businessId: string, userId: string, invoiceId: string
   const reversalJournal = context.sqlite
     .prepare("SELECT id, entry_number FROM journal_entries WHERE source_type = 'sales_invoice_void' AND source_id = ?")
     .get(invoiceId) as { id: string; entry_number: string } | undefined;
-  const creditNotes = context.sqlite
-    .prepare(`
-      SELECT scn.id, scn.credit_note_number, scn.date, scn.document_status,
-             scna.amount_minor AS allocated_minor
-      FROM sales_credit_note_allocations scna
-      INNER JOIN sales_credit_notes scn ON scn.id = scna.credit_note_id
-      WHERE scna.sales_invoice_id = ?
-      ORDER BY scn.date DESC, scn.created_at DESC
-    `)
-    .all(invoiceId) as {
-      id: string;
-      credit_note_number: string;
-      date: string;
-      document_status: DocumentStatus;
-      allocated_minor: number;
-    }[];
+  const creditNotes = listInvoiceNotes(context.sqlite, SALES_NOTES, invoiceId);
   const lineCustomFieldsMap = getCustomFieldValuesForEntities(
     businessId,
     userId,
@@ -735,18 +721,15 @@ export function getInvoice(businessId: string, userId: string, invoiceId: string
       allocatedMinor: receipt.allocated_minor,
       reference: receipt.reference,
     })),
-    creditNotes: creditNotes.map((note) => ({
-      id: note.id,
-      creditNoteNumber: note.credit_note_number,
-      date: note.date,
-      documentStatus: note.document_status,
-      allocatedMinor: note.allocated_minor,
-    })),
+    /** Credit notes issued against the invoice or applied to it, drafts and voided ones too. */
+    creditNotes,
+    /** The posted credit notes that cancel it in full, paid or not; empty when it still stands. */
+    cancelledBy: header.invoice.documentStatus === "posted" ? notesCancelling(creditNotes, header.invoice.totalMinor) : [],
     journal: journal ? { id: journal.id, entryNumber: journal.entry_number } : null,
     reversalJournal: reversalJournal ? { id: reversalJournal.id, entryNumber: reversalJournal.entry_number } : null,
     /** Superseded versions and their reversals, oldest first (posted-invoice amendments). */
     amendmentJournals: listAmendmentHistory(context.sqlite, "sales_invoice", invoiceId),
-    deliveryNotes: context.sqlite.prepare("SELECT id, delivery_number, date, document_status FROM delivery_notes WHERE sales_invoice_id = ? ORDER BY date DESC, created_at DESC").all(invoiceId) as { id: string; delivery_number: string; date: string; document_status: string }[],
+    deliveryNotes: listInvoiceDeliveries(context.sqlite, SALES_FULFILMENT, invoiceId),
     /** Why a delivery note stops the invoice from being edited, or null. */
     deliveryLock: deliveryEditLock(context.sqlite, SALES_FULFILMENT, invoiceId),
     linkedOrder: header.invoice.salesOrderId
@@ -1092,14 +1075,15 @@ export function updateInvoice(
   )) throw new Error("Posted document currency and exchange rate are immutable.");
   validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), customerId: data.customerId, customerFacing: true });
   const allocatedMinor = allocatedForInvoice(context.sqlite, invoiceId);
-  if (allocatedMinor > 0 && current.customerId !== data.customerId) {
-    throw new Error("Cannot change the customer after receipts have been allocated.");
-  }
   // Issued invoices keep the VAT rounding they were calculated with (D3); drafts move to the current method.
   const calculationVersion = calculationVersionFor(current);
   const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "income", taxDirection: "sales", supportItems: true, accountFieldOnLine: "salesAccountId", amountsIncludeTax: data.amountsIncludeTax, documentDiscount: documentDiscountOf(data), calculationVersion });
   const totals = totalsForLines(lines);
   const base = convertDocumentLinesToBase(lines, rate);
+  assertNotesStillFit(context.sqlite, SALES_NOTES, invoiceId, { partyChanged: current.customerId !== data.customerId, totalMinor: totals.totalMinor, currencyCode: rate.currencyCode, minorUnit: rate.currencyMinorUnit });
+  if (allocatedMinor > 0 && current.customerId !== data.customerId) {
+    throw new Error("Cannot change the customer after receipts have been allocated.");
+  }
   if (totals.totalMinor < allocatedMinor) {
     throw new Error(
       `Cannot reduce invoice ${current.invoiceNumber} to ${rate.currencyCode} ${minorToDecimalString(totals.totalMinor, undefined, rate.currencyMinorUnit)}: ${rate.currencyCode} ${minorToDecimalString(allocatedMinor, undefined, rate.currencyMinorUnit)} is already settled by receipts or credit notes. Remove those allocations first or issue a credit note instead.`,
@@ -1470,7 +1454,7 @@ export function duplicateInvoice(
   businessId: string,
   userId: string,
   invoiceId: string,
-  /** Re-issue keeps the original's order and quote; a plain duplicate starts unlinked. */
+  /** A corrected copy keeps the original's order and quote; a plain duplicate starts unlinked. */
   options: { links?: { salesOrderId: string; quoteId: string }; replacesInvoiceId?: string } = {},
 ) {
   assertMutationPermission(businessId, userId, "sales", "create");
@@ -1496,6 +1480,7 @@ export function duplicateInvoice(
       exchangeRateToBase: record.invoice.exchangeRateToBase,
       exchangeRateDate: record.invoice.currencyCode === baseCurrency.code ? today : record.invoice.exchangeRateDate,
       exchangeRateSource: record.invoice.exchangeRateSource as "Base" | "Manual" | "CBUAE",
+      ...(options.replacesInvoiceId ? correctedCopyRate(record.invoice, today) : {}),
       projectId: record.invoice.projectId ?? "",
       invoiceDate: today,
       taxDate: today,
@@ -1530,19 +1515,20 @@ export function duplicateInvoice(
   );
 }
 
-/** `keepDeliveries`: a re-issue, whose copy takes the delivery notes over. */
+/** `keepDeliveries`: a corrected copy takes the delivery notes over. */
 export function voidInvoice(businessId: string, userId: string, invoiceId: string, options: { reason?: string; keepDeliveries?: boolean } = {}) {
   assertMutationPermission(businessId, userId, "sales", "delete");
   const context = getBusinessDb(businessId, userId);
   const invoice = context.db.select().from(salesInvoices).where(eq(salesInvoices.id, invoiceId)).get();
   if (!invoice) throw new Error("Invoice not found.");
   if (invoice.documentStatus !== "posted") throw new Error("Only posted invoices can be voided.");
+  const noteBlock = noteVoidBlock(context.sqlite, SALES_NOTES, invoice);
+  if (noteBlock) throw new Error(noteBlock);
   if (allocatedForInvoice(context.sqlite, invoiceId) > 0) {
     throw new Error("Cannot void an invoice that has receipt allocations.");
   }
-  if (hasDeliveriesMadeFrom(context.sqlite, SALES_FULFILMENT, invoiceId)) {
-    throw new Error("Cannot void an invoice that has active delivery notes. Void the delivery notes first.");
-  }
+  const deliveryBlock = deliveryVoidBlock(context.sqlite, SALES_FULFILMENT, invoiceId);
+  if (deliveryBlock) throw new Error(deliveryBlock.message);
   const now = new Date().toISOString();
   let released: Delivery[] = [];
   context.sqlite.transaction(() => {
@@ -1567,7 +1553,7 @@ export function voidInvoice(businessId: string, userId: string, invoiceId: strin
       .prepare("UPDATE sales_invoices SET document_status = 'void', voided_at = ?, void_reason = ?, updated_at = ? WHERE id = ?")
       .run(now, options.reason?.trim() || null, now, invoiceId);
     recordSourceVoided(context.sqlite, { businessId, userId, sourceType: "sales_invoice", sourceId: invoiceId });
-    // Goods delivered before the invoice stay delivered and can be invoiced again (a re-issue gives them back to a credited original).
+    // What was delivered stays delivered and can be invoiced again (a re-issue gives them back to a credited original).
     if (!options.keepDeliveries) released = releaseDeliveries(context.sqlite, SALES_FULFILMENT, invoiceId, "voided");
 
     // The order reopens when what is left no longer covers it.

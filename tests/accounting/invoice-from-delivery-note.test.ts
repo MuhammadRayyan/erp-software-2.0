@@ -23,7 +23,7 @@ const quotes = await import("../../src/modules/sales-quotes/quote-service");
 const orders = await import("../../src/modules/sales-orders/sales-order-service");
 const { orderInvoiceLinesInput } = await import("../../src/modules/sales-orders/order-invoicing");
 const invoices = await import("../../src/modules/sales-invoices/invoice-service");
-const reissue = await import("../../src/modules/sales-invoices/reissue-service");
+const reissue = await import("../support/reissue");
 const { deliveryNoteInvoiceInput } = await import("../../src/modules/sales-invoices/invoice-from-delivery-note");
 const { invoiceInputSchema } = await import("../../src/modules/sales-invoices/invoice-input");
 const creditNotes = await import("../../src/modules/sales-credit-notes/credit-note-service");
@@ -474,7 +474,7 @@ test("a note made from the invoice still locks its edit and blocks its void", ()
   const input = formData.newDeliveryNoteInput(businessId, userId, { invoiceId });
   const deliveryId = deliveries.saveDeliveryNote(businessId, userId, { ...input, locationId: location }, "post");
   assert.match(invoiceOf(invoiceId).deliveryLock!, /Void the delivery note first/);
-  assert.throws(() => invoices.voidInvoice(businessId, userId, invoiceId), /active delivery notes/);
+  assert.throws(() => invoices.voidInvoice(businessId, userId, invoiceId), { message: `Delivery note ${numberOf(deliveryId)} moved stock for this sales invoice. Void the delivery note first.` });
   assert.equal(reissue.canVoidInvoice(businessId, userId, invoiceId), false);
 
   // Re-issued with a credit note, the copy takes it, line for line.
@@ -601,7 +601,7 @@ test("credited in full or in part, or re-issued before notes went along: not off
   creditNotes.cancelInvoiceWithCreditNote(businessId, userId, invoiceId);
   assert.equal(offered(deliveryId), false);
   const refusal = `Delivery note ${numberOf(deliveryId)} is already on sales invoice ${invoiceNumber(invoiceId)}`;
-  assert.throws(() => prefillOf(deliveryId), { message: `${refusal}. Void that invoice to invoice it again.` });
+  assert.throws(() => prefillOf(deliveryId), { message: `${refusal}. That invoice is cancelled: make a corrected copy of it with Cancel or correct.` });
 
   // As re-issues left it until now: the note on the credited original, the copy without it.
   const copy = invoices.duplicateInvoice(businessId, userId, invoiceId, { replacesInvoiceId: invoiceId });

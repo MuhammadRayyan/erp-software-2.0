@@ -288,12 +288,14 @@ export function BankAccountTransactionsTable({
 export function BankAccountImportedTable({
   businessId,
   accountId,
+  ledgerAccountId,
   currency,
   isCashAccount,
   lines,
 }: {
   businessId: string;
   accountId: string;
+  ledgerAccountId: string;
   currency: string;
   isCashAccount: boolean;
   lines: SerializedStatementLine[];
@@ -401,6 +403,7 @@ export function BankAccountImportedTable({
             <StatementLineActions
               businessId={businessId}
               accountId={accountId}
+              ledgerAccountId={ledgerAccountId}
               lineId={line.id}
               status={line.match_status}
               currency={currency}
@@ -415,7 +418,7 @@ export function BankAccountImportedTable({
         },
       },
     ],
-    [accountId, businessId, currency],
+    [accountId, ledgerAccountId, businessId, currency],
   );
 
   const { pagination, paginationInfo } = buildPagination(filtered.length);

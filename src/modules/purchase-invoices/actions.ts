@@ -21,7 +21,6 @@ import {
   getPurchaseInvoice,
   postPurchaseInvoiceDoc,
   savePurchaseInvoice,
-  voidPurchaseInvoice,
   batchPostPurchaseInvoices,
   batchVoidPurchaseInvoices,
   batchDeletePurchaseInvoices,
@@ -90,18 +89,6 @@ export async function deletePurchaseInvoiceAction(businessId: string, invoiceId:
     return {};
   } catch (error) {
     return { error: actionErrorMessage(error, "The purchase invoice could not be deleted.") };
-  }
-}
-
-export async function voidPurchaseInvoiceAction(businessId: string, invoiceId: string) {
-  try {
-    const { user } = await requirePermission(businessId, "purchases", "delete");
-    voidPurchaseInvoice(businessId, user.id, invoiceId);
-    // The list is revalidated too (it shows the voided status).
-    revalidateBusinessDocument(businessId, SECTION, [invoiceId]);
-    return {};
-  } catch (error) {
-    return { error: actionErrorMessage(error, "The purchase invoice could not be voided.") };
   }
 }
 
