@@ -344,13 +344,12 @@ test("the menu, the search and the addresses lead to no approvals", async () => 
 
 test("Users: no approval column, setting or tab, and saving a member keeps the mark", async () => {
   const users = await asUser(admin, () => page.users({ params: params() }));
-  // The word stands for a right in the permission table ("Approve"), never for the process.
-  assert.doesNotMatch(html(admin, "/settings/users", users), /approval/i);
+  assert.doesNotMatch(html(admin, "/settings/users", users), /approv/i);
   const row = () => listBusinessUsers(b, admin).find((entry) => entry.user.id === flagged)!;
   const { membership, standardCapabilities, standardRequiresApproval } = row();
   assert.equal(getMemberDetail(b, admin, membership.id)!.approvalTypes, null);
   const detail = html(admin, `/settings/users/${membership.id}`, await asUser(admin, () => page.member({ params: params({ membershipId: membership.id }) })));
-  assert.doesNotMatch(detail, /approval/i);
+  assert.doesNotMatch(detail, /approval|Approve/);
   assert.ok(detail.includes("member-role"));
   updateMembership(b, admin, membership.id, "standard", standardCapabilities, standardRequiresApproval);
   assert.equal(row().standardRequiresApproval, true);

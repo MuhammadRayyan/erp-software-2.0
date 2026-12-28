@@ -209,7 +209,7 @@ export function MemberDetail({ businessId, member, allowedModules, copySources, 
           </table>
         </ListTableCard>
         <p className="text-xs text-muted-foreground">
-          Approving comes from the Post or Approve permission. People who always need approval, or haven&apos;t signed in yet, can&apos;t approve.
+          Approving comes from the Post permission. People who always need approval, or haven&apos;t signed in yet, can&apos;t approve.
         </p>
       </div>
     </div>

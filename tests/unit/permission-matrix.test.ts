@@ -18,7 +18,7 @@ import {
   setRow,
 } from "@/modules/permissions/permission-matrix";
 
-test("columns map to each module's own actions; Approve covers post and approve", () => {
+test("columns map to each module's own actions; Post covers post and approve", () => {
   assert.deepEqual(columnActions("sales", "approve"), ["post", "approve"]);
   assert.deepEqual(columnActions("banking", "approve"), ["post"]);
   assert.deepEqual(columnActions("projects", "approve"), []);
@@ -28,7 +28,7 @@ test("columns map to each module's own actions; Approve covers post and approve"
   assert.deepEqual(extraActions("sales"), []);
 });
 
-test("ticking Approve sets whichever of post/approve the module defines; unticking clears both", () => {
+test("ticking Post sets whichever of post/approve the module defines; unticking clears both", () => {
   assert.deepEqual(setColumn("sales", [], "approve", true), ["view", "post", "approve"]);
   assert.deepEqual(setColumn("banking", ["view"], "approve", true), ["view", "post"]);
   assert.deepEqual(setColumn("sales", ["view", "post"], "approve", false), ["view"]);
@@ -69,7 +69,7 @@ test("Full access per row: ticked, part-ticked, empty; includes e-invoicing's ex
   assert.equal(rowState("reports", ["view"]), "indeterminate");
   assert.equal(rowState("reports", []), false);
   assert.equal(rowState("reports", undefined), false);
-  // Post alone counts as the Approve right on sales.
+  // The action post alone counts as the Post column on sales.
   assert.equal(rowState("sales", ["view", "create", "edit", "delete", "post", "export"]), true);
   assert.equal(rowState("einvoicing", ["view"]), "indeterminate");
   assert.equal(rowState("einvoicing", ["view", "submit", "configure"]), true);
