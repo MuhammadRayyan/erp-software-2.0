@@ -157,7 +157,7 @@ test.describe("switched on", () => {
     await expect(approvalSelect).toHaveAttribute("data-value", "rules");
     await selectComboboxOption(page, approvalSelect, "always");
     await page.getByRole("tab", { name: "Permissions", exact: true }).click();
-    await page.getByRole("checkbox", { name: "Purchases & bills: Full access", exact: true }).check();
+    await page.getByRole("checkbox", { name: "Purchases: Full access", exact: true }).check();
     await page.getByRole("button", { name: "Save changes", exact: true }).click();
     await expect(page.getByText(/Saved .* access/i)).toBeVisible();
 
@@ -299,7 +299,7 @@ test.describe("switched on", () => {
       .poll(() => query<{ document_status: string }>("SELECT document_status FROM sales_invoices WHERE id = ?", batchDraftId).document_status)
       .toBe("pending_approval");
 
-    // 8. Purchase invoice batch submit from list table when Maker requiresApproval=true shows "Submitted 1 draft bill for approval."
+    // 8. Purchase invoice batch submit from list table when Maker requiresApproval=true shows "Submitted 1 draft purchase invoice for approval"
     await page.goto(`/b/${f.businessId}/purchases/invoices/new`);
     await page.waitForLoadState("networkidle");
     await page.getByLabel(/^Supplier invoice no\./).fill(`SUP-BATCH-${Date.now()}`);
@@ -321,7 +321,7 @@ test.describe("switched on", () => {
     const batchBillBtn = page.getByRole("button", { name: /Submit for Approval \(1\)/i });
     await expect(batchBillBtn).toBeVisible();
     await batchBillBtn.click();
-    await expect(page.getByText(/Submitted 1 draft bill for approval/i)).toBeVisible();
+    await expect(page.getByText(/Submitted 1 draft purchase invoice for approval/i)).toBeVisible();
     await expect
       .poll(() => query<{ document_status: string }>("SELECT document_status FROM purchase_invoices WHERE id = ?", batchBillId).document_status)
       .toBe("pending_approval");

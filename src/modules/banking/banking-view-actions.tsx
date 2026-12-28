@@ -6,14 +6,14 @@ import { DocumentViewActions } from "@/components/document-view-actions";
 import { deleteDraftBankTransactionAction, voidBankTransactionAction, voidBankTransferAction } from "./actions";
 
 type BankingDocument =
-  | { kind: "transaction"; type: "money_in" | "money_out"; status: "draft" | "posted" | "void"; /** Where a deleted draft leads back to. */ accountId: string }
+  | { kind: "transaction"; type: "money_in" | "money_out"; status: "draft" | "posted" | "void"; /** Where a deleted draft leads back to. */ listHref: string }
   | { kind: "transfer"; status: "draft" | "posted" | "void" };
 
 /** Header actions of a bank transaction or transfer: edit or delete a draft, void a posted one. A transaction prints as a receipt or a payment. */
 export function BankingDocumentActions({ businessId, id, number, ...document }: { businessId: string; id: string; number: string } & BankingDocument) {
   const router = useRouter();
   const draft = document.kind === "transaction" && document.status === "draft" ? document : null;
-  const label = document.kind === "transaction" ? "Bank transaction" : "Bank transfer";
+  const label = document.kind === "transfer" ? "Bank transfer" : document.type === "money_in" ? "Receipt" : "Payment";
   const pdfHref = document.kind === "transaction" ? `/api/businesses/${businessId}/documents/${document.type === "money_in" ? "money-in" : "money-out"}/${id}/pdf` : undefined;
   if (!draft && !pdfHref && document.status !== "posted") return null;
 
@@ -39,8 +39,8 @@ export function BankingDocumentActions({ businessId, id, number, ...document }: 
         action: async () => {
           const result = await deleteDraftBankTransactionAction(businessId, id);
           if (result.error) return result;
-          toast.success("Draft bank transaction deleted");
-          router.push(`/b/${businessId}/banking/accounts/${draft.accountId}`);
+          toast.success(`Draft ${label.toLowerCase()} deleted`);
+          router.push(draft.listHref);
         },
       } : undefined}
     />

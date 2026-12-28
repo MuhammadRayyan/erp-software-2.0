@@ -2,38 +2,12 @@ import Link from "@/components/ui/link";
 import { formatDate, formatMoney } from "@/core/format";
 import { DetailsSection, DetailsTable } from "./document-details";
 
-/** One linked document on the Details tab, e.g. `{ label: "Sales invoice", number: "INV-0004", href }`. */
-export type DetailsLink = { key: string; label: string; number: string; href: string };
-
-/** A Details card of links to other documents (source documents, journals). Nothing without links. */
-export function DetailsLinks({ title, links }: { title: string; links: DetailsLink[] }) {
-  return (
-    <DetailsSection title={title} hidden={!links.length}>
-      <div className="flex flex-wrap gap-3">
-        {links.map((link) => (
-          <Link key={link.key} href={link.href} className="rounded-md border border-border bg-surface px-3 py-2 text-sm font-medium text-primary hover:underline">
-            {link.label}: <span className="tabular">{link.number}</span>
-          </Link>
-        ))}
-      </div>
-    </DetailsSection>
-  );
-}
-
 type SettlementStatus = "draft" | "pending_approval" | "posted" | "void";
-
-const allocationStatus: Record<SettlementStatus, string> = {
-  posted: "Active",
-  pending_approval: "Pending approval",
-  draft: "Draft",
-  void: "Released by reversal",
-};
 
 /** The invoices (or bills) a receipt or supplier payment settles, or the credits a refund pays back. Nothing without any. */
 export function SettlementAllocations({
   title = "Allocations",
   documentLabel,
-  status,
   currencyCode,
   baseCurrencyCode,
   rows,
@@ -41,7 +15,6 @@ export function SettlementAllocations({
   title?: string;
   /** Heading of the column that names the documents. */
   documentLabel: string;
-  status: SettlementStatus;
   currencyCode: string;
   baseCurrencyCode: string;
   rows: { id: string; href: string; number: string; amountMinor: number; baseAmountMinor: number }[];
@@ -55,7 +28,6 @@ export function SettlementAllocations({
             <th>{documentLabel}</th>
             <th className="text-right!">Amount</th>
             {foreign && <th className="text-right!">In {baseCurrencyCode}</th>}
-            <th>Status</th>
           </tr>
         </thead>
         <tbody>
@@ -68,7 +40,6 @@ export function SettlementAllocations({
               </td>
               <td className="money text-right">{formatMoney(row.amountMinor, currencyCode)}</td>
               {foreign && <td className="money text-right">{formatMoney(row.baseAmountMinor, baseCurrencyCode)}</td>}
-              <td>{allocationStatus[status]}</td>
             </tr>
           ))}
         </tbody>

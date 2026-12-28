@@ -80,7 +80,7 @@ export function PurchaseOrderViewActions({
       </>}
       close={status === "issued" ? {
         label: "Mark as completed",
-        description: "Nothing more is expected on this order. Bills and goods received stay.",
+        description: "Nothing more is expected on this order. Purchase invoices and goods received stay.",
         run: () => closePurchaseOrderAction(businessId, orderId),
         success: "Purchase order completed",
       } : undefined}

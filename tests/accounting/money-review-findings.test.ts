@@ -40,6 +40,7 @@ const invoices = await import("../../src/modules/sales-invoices/invoice-service"
 const bills = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
 const receipts = await import("../../src/modules/receipts/receipt-service");
 const payments = await import("../../src/modules/supplier-payments/supplier-payment-service");
+const { cancelOrCorrectInvoice } = await import("../../src/modules/documents/engine/cancel-or-correct");
 const { saveCreditNote, voidCreditNote } = await import("../../src/modules/sales-credit-notes/credit-note-service");
 const { saveDebitNote, voidDebitNote } = await import("../../src/modules/debit-notes/debit-note-service");
 const credit = await import("../../src/modules/settlement/party-credit-service");
@@ -432,12 +433,65 @@ approvalTest("whoever needs approval saves a draft: the form offers no Post and 
   const bankingPage = (userId: string, query: Record<string, string> = {}) => asUser(userId, async () => html(userId, await NewBankTransactionPage({ params: Promise.resolve({ businessId: b }), searchParams: Promise.resolve(query) } as never)));
   for (const page of [await paymentPage(maker), await bankingPage(maker), await bankingPage(maker, { type: "money_in" })]) {
     assert.ok(page.includes("Ask an approver to post this.") && page.includes("Save draft"));
-    assert.ok(!/Post (payment|transaction|receipt)/.test(page));
+    assert.ok(!/Post (payment|receipt)/.test(page));
   }
-  for (const page of [await paymentPage(u), await bankingPage(u)]) assert.ok(/Post (payment|transaction)/.test(page) && !page.includes("Ask an approver"));
+  for (const page of [await paymentPage(u), await bankingPage(u)]) assert.ok(/Post payment/.test(page) && !page.includes("Ask an approver"));
   importBankStatement(b, u, main.id, "form.csv", `Date,Description,Amount\n${DAY},Form fee,-12.00\n`, { date: "Date", description: "Description", amount: "Amount", dateFormat: "yyyy-mm-dd" } as never);
   const onLine = await bankingPage(maker, { accountId: main.id, statementLineId: pluck<string>("SELECT id FROM bank_statement_lines WHERE description = 'Form fee'") });
-  assert.ok(onLine.includes("Post transaction") && !onLine.includes("Ask an approver"));
+  assert.ok(onLine.includes("Post payment") && !onLine.includes("Ask an approver"));
+});
+
+// ---------------------------------------------------------------- the pages of cancelled invoices and of notes
+
+test("a void invoice says why, once; a cancelled one offers nothing more to make from it; a note says things once", async () => {
+  const text = (markup: string) => markup.replaceAll("<!-- -->", "").replace(/<[^>]+>/g, " ").replace(/[\s\u00a0]+/g, " ");
+  const pages = {
+    customer: { invoice: await import("../../src/app/b/[businessId]/sales/invoices/[invoiceId]/page"), note: await import("../../src/app/b/[businessId]/sales/credit-notes/[creditNoteId]/page"), noteKey: "creditNoteId", side: "sales", goods: "goodsToDeliver" },
+    supplier: { invoice: await import("../../src/app/b/[businessId]/purchases/invoices/[invoiceId]/page"), note: await import("../../src/app/b/[businessId]/purchases/debit-notes/[debitNoteId]/page"), noteKey: "debitNoteId", side: "purchases", goods: "goodsToReceive" },
+  } as const;
+  const open = (page: { default: unknown }, params: Record<string, string>, userId = u) =>
+    asUser(userId, () => (page.default as (input: object) => Promise<ReactNode>)({ params: Promise.resolve({ businessId: b, ...params }), searchParams: Promise.resolve({}) }));
+  /** The props of the element that has `key` among them. */
+  const propsWith = (node: ReactNode, key: string): Record<string, unknown> | undefined => {
+    if (Array.isArray(node)) return node.map((entry) => propsWith(entry, key)).find(Boolean);
+    const props = (node as { props?: Record<string, unknown> } | null)?.props;
+    return props && (key in props ? props : propsWith(props.children as ReactNode, key));
+  };
+  for (const side of SIDES) {
+    const s = books[side];
+    const p = pages[side];
+    const run = (id: string, choice: "cancel" | "copy", way: "void" | "note", reason: string) => cancelOrCorrectInvoice(b, u, p.side, id, { choice, way, reason } as never);
+    const who = s.party("Pages");
+
+    const alone = s.invoice(who, "100.00");
+    run(alone, "cancel", "void", "Entered twice");
+    const voided = text(html(u, await open(p.invoice, { invoiceId: alone })));
+    assert.match(voided, /AED 100\.00 Entered twice · Reversal JE-\d+/);
+    assert.ok(!/Voided|0\.00 balance|\(reversed\)/.test(voided), voided);
+
+    const wrong = s.invoice(who, "100.00");
+    const { copyId } = run(wrong, "copy", "void", "Wrong quantity");
+    const original = text(html(u, await open(p.invoice, { invoiceId: wrong })));
+    assert.equal(original.split("Wrong quantity").length - 1, 1, "the reason once, beside the corrected copy");
+    assert.match(original, /Corrected copy:/);
+    assert.match(text(html(u, await open(p.invoice, { invoiceId: copyId! }))), /Corrects \S+ · Wrong quantity/);
+    const clerk = await member({ [p.side]: ["view"] });
+    const theirs = text(html(clerk, await open(p.invoice, { invoiceId: alone }, clerk)));
+    assert.ok(theirs.includes("Entered twice") && !theirs.includes("Reversal"), "no journal for who may not open it");
+
+    const paid = s.invoice(who, "100.00");
+    s.pays(who, "100.00", [[paid, "100.00"]]);
+    const live = propsWith(await open(p.invoice, { invoiceId: paid }), "cancelledState")!;
+    assert.deepEqual([live.cancelledState, live[p.goods]], ["live", true], "goods can be handed over on a live one");
+    const noteId = s.note(who, paid, "100.00");
+    const cancelled = propsWith(await open(p.invoice, { invoiceId: paid }), "cancelledState")!;
+    assert.deepEqual([cancelled.cancelledState, cancelled[p.goods]], ["cancelled", false]);
+
+    const note = text(html(u, await open(p.note, { [p.noteKey]: noteId })));
+    assert.match(note, /Unallocated AED 100\.00/);
+    assert.ok(!/credit not yet used|Applied to/.test(note), note);
+    if (side === "customer") assert.match(note, /For invoice INV-/);
+  }
 });
 
 // ---------------------------------------------------------------- 5. several credits in dollars

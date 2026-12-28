@@ -47,7 +47,7 @@ export function SupplierTable({
         name: supplier.name,
         email: supplier.email,
         isActive: Boolean(supplier.is_active),
-        outstandingMinor: Math.max(0, supplier.total_purchased_minor - supplier.total_paid_minor),
+        outstandingMinor: supplier.total_purchased_minor - supplier.total_paid_minor,
       })),
     [suppliers],
   );

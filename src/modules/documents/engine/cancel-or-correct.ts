@@ -107,18 +107,19 @@ function loadInvoice(sqlite: Sqlite, side: InvoiceSide, invoiceId: string): Invo
   return row;
 }
 
-export type InvoiceLink = { id: string; number: string; reason: string | null };
+type InvoiceLink = { id: string; number: string };
+export type CorrectionLinks = { /** Why this one was voided. */ reason: string | null; replaces: (InvoiceLink & { reason: string | null }) | null; replacedBy: InvoiceLink | null };
 
-/** The invoice this one replaces and its corrected copy, each with why the original was voided, for the page. */
-export function getCorrectionLinks(businessId: string, userId: string, side: InvoiceSide, invoiceId: string): { replaces: InvoiceLink | null; replacedBy: InvoiceLink | null } {
+/** Why this invoice was voided, its corrected copy, and the invoice it replaces with why that one was voided, for the page. */
+export function getCorrectionLinks(businessId: string, userId: string, side: InvoiceSide, invoiceId: string): CorrectionLinks {
   const { sqlite } = getBusinessDb(businessId, userId);
   const o = SIDES[side].fulfilment.order;
   const own = sqlite.prepare(`SELECT void_reason AS reason, ${o.replaces} AS replacesId FROM ${o.invoices} WHERE id = ?`).get(invoiceId) as { reason: string | null; replacesId: string | null } | undefined;
   const replaces = own?.replacesId
-    ? (sqlite.prepare(`SELECT id, ${o.invoiceNumber} AS number, void_reason AS reason FROM ${o.invoices} WHERE id = ?`).get(own.replacesId) as InvoiceLink | undefined)
+    ? (sqlite.prepare(`SELECT id, ${o.invoiceNumber} AS number, void_reason AS reason FROM ${o.invoices} WHERE id = ?`).get(own.replacesId) as CorrectionLinks["replaces"])
     : undefined;
   const copy = liveCopyOf(sqlite, o, invoiceId);
-  return { replaces: replaces ?? null, replacedBy: copy ? { ...copy, reason: own?.reason ?? null } : null };
+  return { reason: own?.reason ?? null, replaces: replaces ?? null, replacedBy: copy ?? null };
 }
 
 const fails = (check: () => void) => failure(check) !== null;

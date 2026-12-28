@@ -78,8 +78,7 @@ const CONFIG: InvoiceListTableConfig = {
     payment: { id: "paymentStatus", header: "Payment status", label: "Payment status" },
     document: { id: "documentStatus", header: "Document status", label: "Document status" },
   },
-  renderPaymentStatus: (status) =>
-    status ? <PaymentStatusBadge status={status as PaymentStatus} /> : <span className="text-muted-foreground">—</span>,
+  renderPaymentStatus: (status) => <PaymentStatusBadge status={status as PaymentStatus} />,
   renderDocumentStatus: (status) => <DocumentStatusBadge status={status as DocumentStatus} />,
   statusFilterLabel: (token) => filterLabels[token] ?? token,
   payment: { kind: "receipt", label: "Record receipt" },

@@ -7,7 +7,7 @@ const positiveMoney = z.string().trim()
   .refine((value) => Number(value) > 0, "Amount must be greater than zero");
 
 export const bankTransactionInputSchema = z.object({
-  bankAccountId: z.string().uuid("Choose a Bank Account"),
+  bankAccountId: z.string().uuid("Choose a bank or cash account"),
   date: z.iso.date("Enter a valid transaction date"),
   taxDate: z.union([z.literal(""), z.iso.date("Enter a valid tax date")]).optional().default(""),
   supplyEmirate: z.union([z.literal(""), z.enum(emirates)]).optional().default(""),
@@ -18,13 +18,14 @@ export const bankTransactionInputSchema = z.object({
   description: z.string().trim().min(1, "Enter a description").max(300),
   statementLineId: optionalUuid,
   lines: z.array(z.object({
-    accountId: z.string().min(1, "Choose a counter account"),
+    accountId: z.string().min(1, "Choose an account"),
     taxCodeId: z.string().min(1, "Choose a tax code"),
     projectId: optionalUuid,
-    description: z.string().trim().min(1, "Enter a line description").max(300),
+    /** Empty: the line is for what the description above says. */
+    description: z.string().trim().max(300).optional().default(""),
     amount: positiveMoney,
   })).min(1, "Add at least one line").max(50),
-});
+}).transform((data) => ({ ...data, lines: data.lines.map((line) => ({ ...line, description: line.description || data.description })) }));
 
 export type BankTransactionInput = z.input<typeof bankTransactionInputSchema>;
 export type BankTransactionIntent = "draft" | "post";

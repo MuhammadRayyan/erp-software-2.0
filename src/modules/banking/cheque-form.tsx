@@ -150,11 +150,11 @@ export function ChequeForm({
           {fieldError(isReceivable ? "customerId" : "supplierId")}
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor="pdc-bank-account" required>Bank account</Label>
+          <Label htmlFor="pdc-bank-account" required>{isReceivable ? "Paid into" : "Paid from"}</Label>
           <Select
             searchable
             id="pdc-bank-account"
-            ariaLabel="Bank account"
+            ariaLabel={isReceivable ? "Paid into" : "Paid from"}
             value={bankAccountId}
             onValueChange={(v) => {
               setBankAccountId(v);

@@ -417,6 +417,39 @@ test("Chromium: a short document fills its one page; one longer than a page prin
   }
 });
 
+test("Chromium: the number and dates of a document stay on one line, and a long number never makes the page wider", { skip: !pdftotext }, async () => {
+  const { renderHtmlPage, pdfPageCount } = await import("../../src/modules/document-templates/html-templates/render");
+  const { preloadHtmlPdfRenderer, closeHtmlPdfBrowser } = await import("../../src/modules/document-templates/html-templates/browser-pool");
+  await preloadHtmlPdfRenderer();
+  const file = path.join(mkdtempSync(path.join(process.env.ERP_DATA_DIR!, "pdfs-")), "details.pdf");
+  /** The lines of the printed page as pdftotext lays them out, and the right edge of its last word (points). */
+  const print = async (preset: string, number: string, extra: Partial<Settings> = {}) => {
+    const data = { ...invoice(1), invoiceNumber: number, invoiceDate: "12 Dec 2026", dueDate: "11 Jan 2027", supplyDate: "10 Dec 2026", supplyEmirate: "Ras Al Khaimah", references: [{ label: "Supplier invoice no.", value: "SI-5521" }] } as Data;
+    const pdf = await renderHtmlPage(html(template(extra, preset), data));
+    writeFileSync(file, pdf);
+    assert.equal(pdfPageCount(pdf), 1);
+    const right = Math.max(...[...execFileSync(pdftotext!, ["-bbox", file, "-"]).toString().matchAll(/xMax="([\d.]+)"/g)].map((match) => Number(match[1])));
+    return { text: execFileSync(pdftotext!, ["-layout", file, "-"]).toString().replaceAll("\u00a0", " "), right };
+  };
+  const A4_WIDTH = 595.28;
+  try {
+    // The tightest places: a third of the header, and beside the customer's box.
+    for (const key of ["modern", "classic"]) {
+      const kept = "PI-2026-DXB-000054";
+      const { text } = await print(key, kept);
+      for (const value of [kept, "12 Dec 2026", "11 Jan 2027", "10 Dec 2026", "SI-5521"]) assert.ok(text.includes(value), `${key}: ${value} is broken\n${text}`);
+      // 25 characters: broken once, at a hyphen or where the column ends, and nothing leaves the page.
+      for (const [number, pieces] of [["PI-2026-DXB-000000000054X", /PI-2026-DXB-/], ["ABCDEFGHIJKLMNOPQRSTUVWXY", /ABCDEFGHIJK/]] as const) {
+        const { text, right } = await print(key, number, { fontSize: "large" });
+        assert.match(text, pieces, key);
+        assert.ok(right <= A4_WIDTH - 20, `${key}: ${number} reaches ${right}`);
+      }
+    }
+  } finally {
+    await closeHtmlPdfBrowser();
+  }
+});
+
 test("Chromium: a gap moves what follows down by exactly its size, is cut at a page break, and fits with the page fill", { skip: !pdftotext }, async () => {
   const { renderHtmlPage, pdfPageCount } = await import("../../src/modules/document-templates/html-templates/render");
   const { preloadHtmlPdfRenderer, closeHtmlPdfBrowser } = await import("../../src/modules/document-templates/html-templates/browser-pool");

@@ -45,7 +45,7 @@ export function PurchaseInvoiceViewActions({
   const canEdit = documentStatus !== "void" && documentStatus !== "pending_approval" && !deliveryLocked;
   // Cancelled in full, all that is left to make is its corrected copy; the dialog says what this person may do.
   const showCancel = documentStatus === "posted" && (cancelledState === "live" ? canDelete || canPost : cancelledState === "cancelled" && canCreate);
-  const showDebitNote = documentStatus === "posted" && canCreate;
+  const showDebitNote = documentStatus === "posted" && canCreate && cancelledState === "live";
   const showPost = documentStatus === "draft" && (mustSubmitForApproval ? canEditPerm : canPost);
   const showRecordPayment = useCanRecordPayment() && documentStatus === "posted" && balanceMinor > 0;
   const hasExtraPrimary = showPost || showRecordPayment;
@@ -68,7 +68,7 @@ export function PurchaseInvoiceViewActions({
       );
       router.refresh();
     } catch (err) {
-      toast.error(actionErrorMessage(err, "Could not post the purchase bill. Try again."));
+      toast.error(actionErrorMessage(err, "Could not post the purchase invoice. Try again."));
     } finally {
       setPosting(false);
     }
@@ -78,7 +78,7 @@ export function PurchaseInvoiceViewActions({
     <>
     <DocumentViewActions
       documentNumber={internalNumber}
-      documentType="Bill"
+      documentType="Purchase invoice"
       editHref={canEdit ? `/b/${businessId}/purchases/invoices/${invoiceId}/edit` : undefined}
       pdfHref={`/api/businesses/${businessId}/documents/purchase-invoice/${invoiceId}/pdf`}
       onDuplicate={async () => {
@@ -101,7 +101,7 @@ export function PurchaseInvoiceViewActions({
             {showPost && (
               <Button permission={mustSubmitForApproval ? "edit" : "post"} onClick={handlePost} loading={posting} className="gap-1.5">
                 <CheckCircle2 className="size-4" />
-                {mustSubmitForApproval ? "Submit for approval" : "Post bill"}
+                {mustSubmitForApproval ? "Submit for approval" : "Post purchase invoice"}
               </Button>
             )}
             {showRecordPayment && (

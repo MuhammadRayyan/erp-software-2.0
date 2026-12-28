@@ -192,7 +192,7 @@ test.describe('Full End-to-End QA & Architecture Verification Audit', () => {
     await page.getByLabel(/Line 1 unit price/i).fill('1000.00');
 
     // Post the invoice
-    await saveDraftThen(page, /Post Invoice|Post Bill/i);
+    await saveDraftThen(page, /Post (purchase )?invoice/i);
     await expect(page.getByText('POSTED').first()).toBeVisible({ timeout: 15000 });
 
     // Verify Relational & Accounting Integrity in Database
@@ -264,7 +264,7 @@ test.describe('Full End-to-End QA & Architecture Verification Audit', () => {
     await page.getByLabel(/Line 1 description/i).fill('Consulting and Professional Services');
     await page.getByLabel(/Line 1 unit price/i).fill('400.00');
 
-    await saveDraftThen(page, /Post Invoice|Post Bill/i);
+    await saveDraftThen(page, /Post (purchase )?invoice/i);
     await expect(page.getByText('POSTED').first()).toBeVisible({ timeout: 15000 });
 
     // Verify Bill persistence in SQLite

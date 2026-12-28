@@ -111,7 +111,7 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
       return setError(result.error ?? "The salary payment could not be saved.");
     }
     setDirty(false);
-    const notice = intent === "draft" ? "Draft saved" : paymentId ? "Salary payment updated" : result.ids.length > 1 ? `${result.ids.length} salary payments recorded` : "Salary payment recorded";
+    const notice = intent === "draft" ? "Draft saved" : paymentId ? "Salary payment updated" : result.ids.length > 1 ? `${result.ids.length} salary payments posted` : "Salary payment posted";
     router.push(result.ids.length > 1 ? `${base}?notice=${notice}` : `${base}/${result.ids[0]}?notice=${notice}`);
   }
 
@@ -136,7 +136,7 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
           <SearchInput value={query} onChange={setQuery} placeholder="Search employees…" ariaLabel="Search employees" />
           {periods.length > 1 && <ToolbarSelect value={period} onChange={setPeriod} ariaLabel="Filter by month" options={[{ value: "", label: "All months" }, ...periods.map((value) => ({ value, label: periodLabel(value) }))]} />}
           {methods.length > 1 && <ToolbarSelect value={method} onChange={setMethod} ariaLabel="Filter by how they are paid" options={[{ value: "", label: "WPS, bank and cash" }, ...methods.map((value) => ({ value, label: PAY_METHOD_LABELS[value] }))]} />}
-          {other && <Button press permission="create" permissionModule="payroll" asChild variant="ghost" size="sm" className="ml-auto"><Link href={`/b/${businessId}/payroll/advances/new`}>Give an advance</Link></Button>}
+          {other && <Button press permission="create" permissionModule="payroll" asChild variant="ghost" size="sm" className="ml-auto"><Link href={`/b/${businessId}/payroll/advances/new`}>Give advance</Link></Button>}
         </div>
         <div className="data-panel">
           <div className="overflow-x-auto">
@@ -193,7 +193,7 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
       <DocumentFormFooter cancelHref={other ? other.cancelHref : paymentId ? `${base}/${paymentId}` : base} status={status}>
         {needsApproval && <AskApprover />}
         {!posted && <Button press permission="save" permissionModule="payroll" type="button" variant={needsApproval ? "primary" : "secondary"} loading={saving === "draft"} disabled={Boolean(saving)} onClick={() => void save("draft")}>Save draft</Button>}
-        {!needsApproval && <Button press permission={["save", "post"]} permissionModule="payroll" type="button" loading={saving === "post"} disabled={Boolean(saving)} onClick={() => void save("post")}>{posted ? "Save changes" : "Record payment"}</Button>}
+        {!needsApproval && <Button press permission={["save", "post"]} permissionModule="payroll" type="button" loading={saving === "post"} disabled={Boolean(saving)} onClick={() => void save("post")}>{posted ? "Save changes" : "Post payment"}</Button>}
       </DocumentFormFooter>
     </div>
   );

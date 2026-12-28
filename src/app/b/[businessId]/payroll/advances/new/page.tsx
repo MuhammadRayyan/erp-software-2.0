@@ -4,7 +4,7 @@ import { requireModule } from "@/core/permissions/require-module";
 import { AdvanceForm } from "@/modules/payroll/components/advance-form";
 import { advanceFormData } from "@/modules/payroll/components/advance-form-data";
 
-export const metadata = { title: "New advance" };
+export const metadata = { title: "Give advance" };
 
 export default async function NewAdvancePage({ params, searchParams }: { params: Promise<{ businessId: string }>; searchParams: Promise<{ employeeId?: string }> }) {
   const { businessId } = await params;
@@ -13,8 +13,8 @@ export default async function NewAdvancePage({ params, searchParams }: { params:
   const { form } = advanceFormData(businessId, user.id, { employeeId })!;
   return (
     <div className="page-container">
-      <Breadcrumbs businessId={businessId} items={[{ label: "Advances", href: `/b/${businessId}/payroll/advances` }, { label: "New advance" }]} />
-      <PageHeader title="New advance" />
+      <Breadcrumbs businessId={businessId} items={[{ label: "Advances", href: `/b/${businessId}/payroll/advances` }, { label: "Give advance" }]} />
+      <PageHeader title="Give advance" />
       <AdvanceForm {...form} />
     </div>
   );

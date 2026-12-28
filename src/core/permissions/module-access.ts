@@ -74,8 +74,8 @@ export const MODULE_DEFINITIONS: Record<ModuleKey, ModuleDefinition> = {
   },
   purchases: {
     key: "purchases",
-    label: "Purchases & bills",
-    description: "Suppliers, purchase quotes, purchase orders, bills, and debit notes",
+    label: "Purchases",
+    description: "Suppliers, purchase quotes, purchase orders, purchase invoices, and debit notes",
     actions: ["view", "create", "edit", "delete", "post", "approve", "export"],
   },
   banking: {

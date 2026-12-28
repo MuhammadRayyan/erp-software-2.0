@@ -11,7 +11,7 @@ const LABELS: Record<string, string> = {
   "delivery-note": "Delivery note",
   "purchase-quote": "Quote request",
   "purchase-order": "Purchase order",
-  "purchase-invoice": "Bill",
+  "purchase-invoice": "Purchase invoice",
   "debit-note": "Debit note",
   "goods-receipt": "Goods receipt",
   "sales-receipt": "Receipt",

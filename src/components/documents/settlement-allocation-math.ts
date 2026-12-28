@@ -64,6 +64,8 @@ export function computeAllocationTotals(
   allocations: Record<string, string> | undefined,
   documents: SettlementOpenDocument[],
   minorUnit: number,
+  /** Of the amount, paid back already. */
+  refundedMinor = 0,
 ) {
   const totalAmountMinor = safeParseMinorAmount(amountStr, minorUnit, "Amount");
   let totalAllocatedMinor = 0;
@@ -77,8 +79,8 @@ export function computeAllocationTotals(
     }
   }
 
-  const unallocatedMinor = Math.max(0, totalAmountMinor - totalAllocatedMinor);
-  const isOverAllocated = totalAllocatedMinor > totalAmountMinor && totalAmountMinor > 0;
+  const unallocatedMinor = Math.max(0, totalAmountMinor - totalAllocatedMinor - refundedMinor);
+  const isOverAllocated = totalAllocatedMinor + refundedMinor > totalAmountMinor && totalAmountMinor > 0;
 
   return {
     totalAmountMinor,

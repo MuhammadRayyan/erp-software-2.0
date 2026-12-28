@@ -517,7 +517,7 @@ test("goods used before the bill, or received in a closed period, keep their cos
   const billId = billReceipt(receiptId, "post", dearer);
   // The item nobody used takes the bill's cost; the other one's 4.00 stays on the inventory account.
   assert.deepEqual([stockValue(used), stockValue(kept), gap() - start], [1_000, 2_400, 400]);
-  assert.match(lastActivity(billId), new RegExp(`stock value of goods receipt ${numberOf(receiptId)} not changed \\(difference AED 4\\.00\\): its goods were used before the bill$`));
+  assert.match(lastActivity(billId), new RegExp(`stock value of goods receipt ${numberOf(receiptId)} not changed \\(difference AED 4\\.00\\): its goods were used before the purchase invoice$`));
 
   // Another receipt of the item afterwards doesn't use it.
   const twice = newItem("Twice");
@@ -554,7 +554,7 @@ test("a bill with fewer goods than were received, or counted in another unit, do
   const part = receiveFree([{ itemId: item, description: "Boxed", quantity: "10" }]);
   const partBill = billReceipt(part, "post", { lines: formOf(part).lines.map((line) => ({ ...line, quantity: "6", unitPrice: "12" })) });
   assert.equal(stockValue(item), 20_000);
-  assert.match(lastActivity(partBill), /not changed \(difference AED -28\.00\): the bill has fewer goods than were received$/);
+  assert.match(lastActivity(partBill), /not changed \(difference AED -28\.00\): the purchase invoice has fewer goods than were received$/);
 });
 
 test("refusals: draft, void, already billed, other supplier, other order, inactive supplier", () => {
@@ -577,7 +577,7 @@ test("refusals: draft, void, already billed, other supplier, other order, inacti
   assert.throws(() => billReceipt(receiptId, "draft", { purchaseOrderId: newOrder([{ itemId: item, description: "Refused", quantity: "1" }]) }), { message: elsewhere });
   assert.equal(count(), before, "nothing was saved");
   const billId = billReceipt(receiptId, "draft");
-  const taken = `Goods receipt ${numberOf(receiptId)} is already on purchase invoice ${billNumber(billId)}. Delete that draft to bill it again.`;
+  const taken = `Goods receipt ${numberOf(receiptId)} is already on purchase invoice ${billNumber(billId)}. Delete that draft to invoice it again.`;
   assert.throws(open(receiptId), { message: taken });
   assert.throws(() => bills.savePurchaseInvoice(businessId, userId, { ...inTwoTabs, supplierInvoiceNumber: "TAB-2" } as never, "post"), { message: taken });
 

@@ -69,7 +69,7 @@ export default async function AdvancePage({ params, searchParams }: { params: Pr
           )}
         </PayrollViewActions>
       </PageHeader>
-      <div className="grid items-start gap-5 lg:grid-cols-[1.5fr_1fr]">
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
         <div className="space-y-5">
           <section aria-labelledby="advance-left" className="rounded-lg border border-border bg-surface-raised p-5">
             <h2 id="advance-left" className="text-base font-semibold">{posted ? <><span className="money">{money(advance.balanceMinor)}</span> left of <span className="money">{money(advance.amountMinor)}</span></> : <span className="money">{money(advance.amountMinor)}</span>}</h2>

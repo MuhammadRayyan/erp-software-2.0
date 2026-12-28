@@ -77,11 +77,6 @@ export function RefundView({ businessId, userId, access, side, refundId, notice 
       state: "completed",
     },
     { key: "refund", label: "Refund", documentNumber: number, statusLabel: status, state: "current" },
-    ...(journal
-      ? [{ key: "journal", label: "Journal", documentNumber: journal.entry_number, href: `/b/${businessId}/accounting/journal/${journal.id}`, state: "completed" as const }]
-      : canViewAccounting && status !== "void"
-        ? [{ key: "journal", label: "Journal", state: "pending" as const }]
-        : []),
   ];
 
   const viewBundle = getDocumentViewData(businessId, userId, access.business.name, base, text.document, refundId);
@@ -163,7 +158,6 @@ export function RefundView({ businessId, userId, access, side, refundId, notice 
           <SettlementAllocations
             title="Pays back"
             documentLabel="Credit"
-            status={status}
             currencyCode={currency}
             baseCurrencyCode={base}
             rows={credits.map(({ label, ...credit }) => ({ ...credit, number: `${label} ${credit.number}` }))}

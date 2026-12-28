@@ -85,21 +85,21 @@ export const DONE_ORDER_STATUSES = ["active", "completed", "issued", "closed"];
 export const DONE_INVOICE_STATUSES = ["posted"];
 
 /**
- * The last step of an invoice's flow: payment (receipts, payments and credit
+ * The last step of an invoice's flow, "Payment" when nothing is handed over: payment (receipts, payments and credit
  * allocations all count, through the balance) and, when the invoice has stock
  * to hand over, delivery or receipt of the goods.
  */
 export function settlementFlowStep({
   key,
-  label,
+  label: goodsLabel,
   documentStatus,
   paymentStatus,
   totalMinor,
   balanceMinor,
   goods,
-  detail,
 }: {
   key: string;
+  /** With goods to hand over: "Payment & delivery". */
   label: string;
   documentStatus: string;
   paymentStatus: string | null | undefined;
@@ -107,8 +107,8 @@ export function settlementFlowStep({
   balanceMinor: number;
   /** null when nothing physical is handed over (no stock lines, or inventory off). */
   goods: { done: boolean; doneLabel: string } | null;
-  detail?: string;
 }): FlowStep {
+  const label = goods ? goodsLabel : "Payment";
   if (documentStatus === "void") return { key, label, documentNumber: "Not required", state: "skipped" };
   const posted = documentStatus === "posted";
   const paid = posted && balanceMinor <= 0;
@@ -118,8 +118,8 @@ export function settlementFlowStep({
     key,
     label,
     documentNumber: paid && goods?.done ? `Paid & ${goods.doneLabel}` : payment,
-    statusLabel: paymentStatus ?? undefined,
-    detail,
+    // The rest of the payment's statuses is what the step says already.
+    statusLabel: paymentStatus === "overdue" ? paymentStatus : undefined,
     state: paid && goodsDone ? "completed" : "pending",
   };
 }

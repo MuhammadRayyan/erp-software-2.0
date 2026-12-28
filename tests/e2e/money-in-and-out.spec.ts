@@ -182,7 +182,7 @@ test.describe("Money in and out", () => {
     await expect(box).not.toBeChecked();
     await box.click();
     await shot(page, "employee-payment-form");
-    await page.getByRole("button", { name: "Record payment" }).click();
+    await page.getByRole("button", { name: "Post payment" }).click();
     await page.waitForURL(/\/payroll\/payments\/[0-9a-f-]{36}/);
     await expect(page.getByText(name).first()).toBeVisible();
     await page.goto(`${base}/purchases/payments?q=${encodeURIComponent(name)}`);

@@ -169,10 +169,10 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
           <div className="mt-1 text-xs text-muted-foreground">
             {summary.overdueOutflowsMinor > 0 ? (
               <span className="text-danger font-medium">
-                {formatMoney(summary.overdueOutflowsMinor, currency)} overdue bills
+                {formatMoney(summary.overdueOutflowsMinor, currency)} overdue purchase invoices
               </span>
             ) : (
-              <span>All bills current</span>
+              <span>No overdue purchase invoices</span>
             )}
           </div>
         </div>

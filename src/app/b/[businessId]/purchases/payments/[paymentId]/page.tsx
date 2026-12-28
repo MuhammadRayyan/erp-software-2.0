@@ -58,7 +58,7 @@ export default async function SupplierPaymentViewPage({
           documentNumber:
             record.allocations.length === 1
               ? record.allocations[0].internal_number
-              : `${record.allocations.length} bills`,
+              : `${record.allocations.length} invoices`,
           href:
             record.allocations.length === 1
               ? `/b/${businessId}/purchases/invoices/${record.allocations[0].invoice_id}`
@@ -73,17 +73,6 @@ export default async function SupplierPaymentViewPage({
       statusLabel: status,
       state: "current",
     },
-    ...(primaryJournal
-      ? [{
-          key: "journal",
-          label: "Journal",
-          documentNumber: primaryJournal.entry_number,
-          href: `/b/${businessId}/accounting/journal/${primaryJournal.id}`,
-          state: "completed" as const,
-        }]
-      : canViewAccounting && status !== "void"
-        ? [{ key: "journal", label: "Journal", state: "pending" as const }]
-        : []),
   ];
 
   const viewBundle = getDocumentViewData(
@@ -170,7 +159,6 @@ export default async function SupplierPaymentViewPage({
           {!creditPanel && (
             <SettlementAllocations
               documentLabel="Purchase invoice"
-              status={status}
               currencyCode={String(payment.currency_code)}
               baseCurrencyCode={access.business.currency}
               rows={record.allocations.map((allocation) => ({ id: allocation.id, href: `/b/${businessId}/purchases/invoices/${allocation.invoice_id}`, number: allocation.internal_number, amountMinor: allocation.amount_minor, baseAmountMinor: allocation.base_carrying_amount_released }))}

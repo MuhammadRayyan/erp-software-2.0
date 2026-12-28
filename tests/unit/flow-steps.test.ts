@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-const { fulfillmentFlowStep } = await import("../../src/components/documents/flow-steps");
+const { fulfillmentFlowStep, settlementFlowStep } = await import("../../src/components/documents/flow-steps");
 
 const opts = { key: "fulfillment", label: "Fulfillment", kind: "delivery" as const };
 const service = { itemId: null, receivedMicros: 0, remainingMicros: 0 };
@@ -46,4 +46,15 @@ test("the delivery notes / goods receipts: one opens directly, several open a li
   assert.deepEqual([one.href, one.documents], ["/dn/1", undefined]);
   const several = fulfillmentFlowStep([item(0, 1_000_000)], { ...opts, documents: [doc(1), doc(2)] });
   assert.deepEqual([several.documentNumber, several.href, several.documents?.map((d) => d.number)], ["Awaiting delivery", undefined, ["DN-1", "DN-2"]]);
+});
+
+test("the last step of an invoice says its payment once, and delivery only when there are goods", () => {
+  const step = (over: object = {}) => settlementFlowStep({ key: "s", label: "Payment & delivery", documentStatus: "posted", paymentStatus: "paid", totalMinor: 100, balanceMinor: 0, goods: null, ...over });
+  assert.deepEqual(step(), { key: "s", label: "Payment", documentNumber: "Paid", statusLabel: undefined, state: "completed" });
+  assert.deepEqual([step({ balanceMinor: 40, paymentStatus: "partially_paid" })].map((s) => [s.documentNumber, s.statusLabel, s.state]), [["Partially paid", undefined, "pending"]]);
+  assert.deepEqual([step({ balanceMinor: 100, paymentStatus: "overdue" })].map((s) => [s.documentNumber, s.statusLabel]), [["Pending", "overdue"]]);
+  const goods = step({ goods: { done: false, doneLabel: "Delivered" } });
+  assert.deepEqual([goods.label, goods.documentNumber, goods.state], ["Payment & delivery", "Paid", "pending"]);
+  assert.equal(step({ goods: { done: true, doneLabel: "Delivered" } }).documentNumber, "Paid & Delivered");
+  assert.deepEqual([step({ documentStatus: "void", paymentStatus: null }).state], ["skipped"]);
 });

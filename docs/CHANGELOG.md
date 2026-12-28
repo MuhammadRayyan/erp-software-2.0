@@ -18,6 +18,13 @@ Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.
 - Voiding an invoice takes delivery notes without stock off it; before, they had to be voided first.
 - Customer and supplier pages list their refunds, and *Total received* is less refunds.
 - A transaction can name who it is from or for.
+- *Other* asks for the account instead of filling in Sales or General expenses, and the description is typed once: a line left empty takes the one above. Its page leads back to Receipts or Payments, and says *Receipt posted* or *Payment posted*.
+- **One name for one thing.** The account is *Paid into* or *Paid from* everywhere, the button is *Post receipt*, *Post payment* or *Post refund*, also for employees and in the side panel, an advance is *given*, and a supplier's invoice is a *purchase invoice*, no longer a "bill". The refund window is the same for customers and suppliers.
+- The invoice lists say *Draft* or *Void* under *Payment*, where they showed a dash. *In AED* in Receipts and Payments shows by itself only when something is in another currency; under *Columns* it can be switched on.
+- A void invoice shows why it was voided, with a link to the entry that reversed it. An invoice cancelled in full no longer offers a new credit note, debit note, delivery note or goods receipt.
+- Pages say things once: the journal entry, linked documents and *Paid* are no longer repeated in Details, nor the unused credit on a credit note.
+- The menu marks where you are on refunds, transfers, payslip items and departments too.
+- Printed documents keep the number and the dates on one line.
 - *Less: advance received* on the invoice PDF now says *Less: amount received*.
 
 Corrected on the way:
@@ -36,6 +43,9 @@ Corrected on the way:
 - *Record receipt* and *Record payment* on a statement line marked the line as done only for *Other*. A receipt, payment, refund, salary payment or repayment of exactly that amount in that account is now matched to it too.
 - The name on *Other* money was missing in the VAT transactions report and the FTA audit file. That file also left out the supplier's TRN on debit notes and the customer's country on credit notes.
 - The *Balance* column of the bank transactions report was wrong as soon as *Source* or *Reconciled* was chosen.
+- On a phone, the pages of a salary payment and of an advance were cut off: *Attach file* and *Void* could not be reached.
+- Editing a receipt or payment counted money already refunded as credit that is still there. It could not be used twice: such a receipt or payment can't be changed until the refund is voided.
+- The suppliers list showed 0.00 for a supplier who owes you money. It now shows the same figure below zero as the supplier's page, and so does its total.
 - A foreign purchase invoice corrected after its payment was voided could leave the payables ageing apart from the ledger on the days between. Its copy is then dated today.
 
 <details><summary>Technical</summary>

@@ -534,7 +534,7 @@ function assertPurchaseOrderBillable(sqlite: any, orderId: string, bill: { suppl
   if (order.status === "cancelled") throw new Error(`Purchase order ${order.order_number} is cancelled.`);
   if (order.status === "draft" || order.status === "pending_approval") throw new Error(`Purchase order ${order.order_number} is a draft: issue it before billing it.`);
   if (order.status === "superseded") throw new Error(`Purchase order ${order.order_number} was replaced by a newer revision.`);
-  if (order.currency_code !== bill.currencyCode) throw new Error(`The bill must be in the order's currency (${order.currency_code}).`);
+  if (order.currency_code !== bill.currencyCode) throw new Error(`The purchase invoice must be in the order's currency (${order.currency_code}).`);
 }
 
 export function savePurchaseInvoice(
@@ -1236,7 +1236,7 @@ export function batchPostPurchaseInvoices(
       const record = getPurchaseInvoice(businessId, userId, id);
       if (!record) {
         result.failedCount++;
-        result.errors.push({ id, error: "Bill not found" });
+        result.errors.push({ id, error: "Purchase invoice not found" });
         continue;
       }
       billNumber = record.invoice.internalNumber;
@@ -1247,7 +1247,7 @@ export function batchPostPurchaseInvoices(
       }
       if (record.invoice.documentStatus === "void") {
         result.failedCount++;
-        result.errors.push({ id, number: billNumber, error: "Cannot post a void bill" });
+        result.errors.push({ id, number: billNumber, error: "A void purchase invoice cannot be posted" });
         continue;
       }
       const nextStatus = postPurchaseInvoiceDoc(businessId, userId, id, intent);
@@ -1273,7 +1273,7 @@ export function batchVoidPurchaseInvoices(businessId: string, userId: string, in
       const record = getPurchaseInvoice(businessId, userId, id);
       if (!record) {
         result.failedCount++;
-        result.errors.push({ id, error: "Bill not found" });
+        result.errors.push({ id, error: "Purchase invoice not found" });
         continue;
       }
       if (record.invoice.documentStatus === "void") {

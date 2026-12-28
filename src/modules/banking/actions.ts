@@ -7,6 +7,7 @@ import { z } from "zod";
 import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
 import { bankAccountFormSchema } from "./bank-account-input";
 import { saveBankAccount, setBankAccountsActive } from "./bank-account-service";
+import { RECEIPT_CONFIG, SUPPLIER_PAYMENT_CONFIG } from "@/components/documents/settlement-document-config";
 import type { BatchActionResult } from "@/modules/shared/batch";
 import { bankTransactionInputSchema } from "./bank-transaction-input";
 import { deleteDraftBankTransaction, saveBankTransaction, voidBankTransaction } from "./bank-transaction-service";
@@ -57,13 +58,15 @@ export async function saveBankTransactionAction(
   businessId: string, transactionId: string | null, intent: "draft" | "post", input: unknown,
 ): Promise<BankingActionResult> {
   let id: string;
+  let type: "money_in" | "money_out";
   try {
     const { user } = await requireSavePermission(businessId, "banking", transactionId, intent);
     const parsed = bankTransactionInputSchema.safeParse(input);
     if (!parsed.success) return { error: "Check the bank transaction fields.", fieldErrors: z.flattenError(parsed.error).fieldErrors as Record<string, string[]> };
+    type = parsed.data.type;
     id = saveBankTransaction(businessId, user.id, parsed.data, intent, transactionId ?? undefined);
   } catch (error) { return { error: actionErrorMessage(error, "The bank transaction could not be saved.") }; }
-  redirect(`/b/${businessId}/banking/transactions/${id}?notice=${intent === "post" ? "Bank transaction posted" : "Draft saved"}`);
+  redirect(`/b/${businessId}/banking/transactions/${id}?notice=${intent === "post" ? (type === "money_in" ? RECEIPT_CONFIG : SUPPLIER_PAYMENT_CONFIG).postedMessage : "Draft saved"}`);
 }
 
 export async function voidBankTransactionAction(businessId: string, transactionId: string) {

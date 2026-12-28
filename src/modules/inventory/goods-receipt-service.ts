@@ -414,9 +414,9 @@ export function revalueReceiptsFromBill(sqlite: Sqlite, invoiceId: string, added
         : goods.reduce((sum, line) => sum + line.valueMinor!, 0);
       const difference = billedMinor - goods.reduce((sum, line) => sum + line.stockValueMinor, 0);
       const reason = ahead.has(itemId) ? "part of its order was billed in advance"
-        : fewer ? "the bill has fewer goods than were received"
+        : fewer ? "the purchase invoice has fewer goods than were received"
         : closed ? "its date is in a closed period"
-        : used.has(itemId) ? "its goods were used before the bill" : null;
+        : used.has(itemId) ? "its goods were used before the purchase invoice" : null;
       if (reason) {
         if (difference) {
           result.keptMinor += difference;

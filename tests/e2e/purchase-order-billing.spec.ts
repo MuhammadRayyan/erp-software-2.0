@@ -35,7 +35,7 @@ async function saveAndPostBill(page: Page, supplierInvoiceNo: string) {
   await page.getByLabel(/^Supplier invoice no\./).fill(supplierInvoiceNo);
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(page).toHaveURL(/\/purchases\/invoices\/[a-f0-9-]{36}/);
-  await page.getByRole("button", { name: "Post bill" }).click();
+  await page.getByRole("button", { name: "Post purchase invoice" }).click();
   await expect(page.getByText("Posted").first()).toBeVisible();
 }
 

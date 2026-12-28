@@ -55,7 +55,7 @@ export function StatementReportPage({ business, userId, side, parties, partyId, 
       </form>
       {selected
         ? <PartyStatementPanel key={selected.id} business={business} userId={userId} side={side} partyId={selected.id} filters={filters} />
-        : <EmptyState title={`Choose a ${side}`} description={side === "customer" ? "The statement shows invoices, receipts, credits and the running balance." : "The statement shows bills, payments and the running balance."} />}
+        : <EmptyState title={`Choose a ${side}`} description={side === "customer" ? "The statement shows invoices, receipts, credits and the running balance." : "The statement shows purchase invoices, payments and the running balance."} />}
     </div>
   );
 }

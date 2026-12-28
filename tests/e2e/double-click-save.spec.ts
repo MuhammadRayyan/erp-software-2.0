@@ -184,7 +184,7 @@ const OTHERS: Form[] = [
       await page.locator('[name="lines.0.description"]').fill(mark);
       await page.locator('[name="lines.0.amount"]').fill("10");
     },
-    button: "Post transaction",
+    button: "Post payment",
     saved: "SELECT count(*) AS n FROM bank_transactions WHERE description = ?",
   },
   {
@@ -207,7 +207,7 @@ const OTHERS: Form[] = [
       await page.getByLabel(`Amount for ${own.employeeName}`).fill("5");
       await showAndFill(page, "Reference", mark);
     },
-    button: "Record payment",
+    button: "Post payment",
     saved: "SELECT count(*) AS n FROM salary_payments WHERE reference = ?",
   },
   {
@@ -319,7 +319,7 @@ test("record receipt on an invoice: clicking until the panel is gone records one
   // Part of the balance, so a second receipt would not be refused for its amount.
   await panel.locator("#record-payment-amount").fill("10");
   await panel.locator("#record-payment-reference").fill(mark);
-  await keepClicking(panel.getByRole("button", { name: "Record receipt", exact: true }));
+  await keepClicking(panel.getByRole("button", { name: "Post receipt", exact: true }));
   await expect(panel).toBeHidden();
   await page.waitForTimeout(SECOND_SAVE_MS);
   expect(count(RECEIPT.saved, mark)).toBe(1);

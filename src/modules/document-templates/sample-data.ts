@@ -85,7 +85,7 @@ export function getSampleData(
     "sales-order": ["Delivery date", "07 Sep 2026"],
     "purchase-order": ["Expected date", "07 Sep 2026"],
     "sales-credit-note": ["Invoice", "INV-2026-0040 (24 Aug 2026)"],
-    "debit-note": ["Bill", "BILL-2026-0031"],
+    "debit-note": ["Invoice", "PI-2026-0031"],
     "sales-receipt": ["Account", "Main bank account"],
     "supplier-payment": ["Paid from", "Main bank account"],
     payslip: ["Pay period", "August 2026"],

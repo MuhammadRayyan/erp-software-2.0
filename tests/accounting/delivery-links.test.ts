@@ -360,13 +360,13 @@ test("a receipt that can't take the posted bill's cost is refused with its reaso
     assert.throws(() => buys.add(billId, [receiptId]), { message: `Goods receipt ${nr(receiptId)} can't be added: its stock can't take the cost on this purchase invoice, because ${why}.` });
     assert.deepEqual([on(receiptId), stockValue(item), gap(), untouched("purchase", billId)], [null, ...before]);
   };
-  refused(bill([{ ...line, quantity: "1", unitPrice: "12" }]), "the bill has fewer goods than were received");
+  refused(bill([{ ...line, quantity: "1", unitPrice: "12" }]), "the purchase invoice has fewer goods than were received");
   const billId = bill([{ ...line, unitPrice: "12" }]);
   setFinancialLockDate(b, u, today);
   refused(billId, "its date is in a closed period");
   setFinancialLockDate(b, u, null);
   note([{ itemId: item, description: "Valve", quantity: "1" }], { updatesStock: true });
-  refused(billId, "its goods were used before the bill");
+  refused(billId, "its goods were used before the purchase invoice");
 
   // At the same cost there is nothing to change, so it goes on.
   const same = bill([{ ...line, unitPrice: "10" }]);

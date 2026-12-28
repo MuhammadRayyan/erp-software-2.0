@@ -123,7 +123,7 @@ export type InvoiceListTableConfig = {
     payment: ColumnText;
     document: ColumnText;
   };
-  renderPaymentStatus: (status: string | null) => ReactNode;
+  renderPaymentStatus: (status: string) => ReactNode;
   renderDocumentStatus: (status: string) => ReactNode;
   /** Text of the status filter chip for a "document:…" / "payment:…" token. */
   statusFilterLabel: (token: string) => string;
@@ -337,7 +337,8 @@ export function InvoiceListTable({
         id: payment.id,
         accessorFn: (row: InvoiceListRow) => row.paymentStatus,
         header: payment.header,
-        cell: ({ row }: any) => config.renderPaymentStatus(row.original.paymentStatus),
+        // Nothing is due on a draft or void one: its own status says why.
+        cell: ({ row }: any) => row.original.paymentStatus ? config.renderPaymentStatus(row.original.paymentStatus) : config.renderDocumentStatus(row.original.documentStatus),
       },
       {
         id: document.id,

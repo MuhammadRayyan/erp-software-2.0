@@ -23,7 +23,7 @@ import { Callout } from "@/components/ui/callout";
 import { listCashPurchaseWarnings } from "@/modules/tax/cash-purchase-service";
 import { DocumentDetails } from "@/components/documents/document-details";
 import { RelatedDocuments } from "@/components/documents/related-documents";
-import { InvoiceCorrectionNotice } from "@/components/documents/invoice-correction-notice";
+import { InvoiceCorrectionNotice, VoidInvoiceTotal } from "@/components/documents/invoice-correction-notice";
 import { proformaFlowStep, settlementFlowStep, withStepBefore } from "@/components/documents/flow-steps";
 import { DocumentJournalEntries } from "@/modules/accounting/components/document-journal-entries";
 import { Breadcrumbs } from "@/components/breadcrumbs";
@@ -99,12 +99,6 @@ export default async function PurchaseInvoiceViewPage({
       totalMinor: invoice.totalMinor,
       balanceMinor: record.balanceMinor,
       goods: access.modules.includes("inventory") && record.goodsReceived !== null ? { done: record.goodsReceived, doneLabel: "Received" } : null,
-      detail:
-        invoice.documentStatus === "posted"
-          ? record.balanceMinor === 0
-            ? "Full settlement"
-            : `Balance: ${formatMoney(record.balanceMinor, currency)}`
-          : undefined,
     }),
   ];
 
@@ -141,17 +135,11 @@ export default async function PurchaseInvoiceViewPage({
           </p>
           <div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1">
             {invoice.documentStatus === "void" ? (
-              <>
-                <span className="money text-xl font-semibold line-through text-muted-foreground">{formatMoney(invoice.totalMinor, currency)}</span>
-                <span className="text-sm font-semibold text-danger">
-                  Voided · 0.00 balance
-                  {record.reversalJournal && canViewAccounting ? (
-                    <> (Reversal: <Link href={`/b/${businessId}/accounting/journal/${record.reversalJournal.id}`} className="underline hover:text-danger/80">{record.reversalJournal.entryNumber}</Link>)</>
-                  ) : (
-                    " (reversed)"
-                  )}
-                </span>
-              </>
+              <VoidInvoiceTotal
+                total={formatMoney(invoice.totalMinor, currency)}
+                reason={corrections.reason}
+                reversal={record.reversalJournal && canViewAccounting ? { number: record.reversalJournal.entryNumber, href: `/b/${businessId}/accounting/journal/${record.reversalJournal.id}` } : null}
+              />
             ) : (
               <>
                 <span className="money text-xl font-semibold">{formatMoney(invoice.totalMinor, currency)}</span>
@@ -176,7 +164,7 @@ export default async function PurchaseInvoiceViewPage({
           deliveryLocked={record.deliveryLock !== null}
           cancelledState={record.cancelledBy.length === 0 ? "live" : corrections.replacedBy ? "corrected" : "cancelled"}
           canAddDeliveries={deliveryRights.add}
-          goodsToReceive={invoice.documentStatus === "posted" && goodsReceiptLinesFromSource(businessId, user.id, { invoiceId }).length > 0}
+          goodsToReceive={invoice.documentStatus === "posted" && record.cancelledBy.length === 0 && goodsReceiptLinesFromSource(businessId, user.id, { invoiceId }).length > 0}
         />
       </PageHeader>
       <div className="mb-5">

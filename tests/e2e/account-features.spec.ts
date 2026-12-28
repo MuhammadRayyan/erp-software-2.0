@@ -158,7 +158,7 @@ test.describe("Platform admin: accounts and features", () => {
     for (const [group, labels] of [
       ["PDFs", ["Print fields on each document", "Advanced PDF editor and HTML templates"]],
       ["Email", ["Email documents"]],
-      ["Purchases & bills", ["Scan bills with AI"]],
+      ["Purchases", ["Scan bills with AI"]],
     ] as const) {
       const groupBlock = featuresCard.locator("div.space-y-2").filter({ has: page.getByText(group, { exact: true }) });
       for (const label of labels) await expect(groupBlock.getByRole("checkbox", { name: label, exact: true })).toBeChecked();
@@ -175,7 +175,7 @@ test.describe("Platform admin: accounts and features", () => {
     await expect(page.getByRole("checkbox", { name: "Print fields on each document", exact: true })).toBeChecked();
 
     // A module switched off takes its feature with it (greyed and off).
-    await modulesCard.getByRole("checkbox", { name: "Purchases & bills" }).click();
+    await modulesCard.getByRole("checkbox", { name: "Purchases" }).click();
     await modulesCard.getByRole("button", { name: "Save", exact: true }).click();
     await expect(toast(page, "Modules saved")).toBeVisible();
     await expect(page.getByRole("checkbox", { name: "Scan bills with AI", exact: true })).not.toBeChecked();
