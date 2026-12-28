@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useTable, type RowSelectionState } from "@tanstack/react-table";
-import { Banknote, CheckCircle2, PencilLine } from "lucide-react";
+import { Banknote, CheckCircle2, PencilLine, Plus } from "lucide-react";
 import { BatchActionBar } from "@/components/batch-action-bar";
 import { selectionColumn } from "@/components/batch/selection-column";
 import { useColumns } from "@/components/columns-dropdown";
@@ -221,7 +221,7 @@ export function PayslipMonth({ businessId, month, currency, minorUnit, today, ba
           )}
           <ClientListPagination info={paginationInfo} onPageChange={setPage} onPageSizeChange={setPageSize} />
         </ListTableCard>
-      ) : <EmptyState title={`Nobody was employed in ${periodLabel(month.period)}`} />}
+      ) : <EmptyState title={`No employees in ${periodLabel(month.period)}`} action={<Button permission="create" asChild><Link href={`${base}/employees/new`}><Plus className="size-4" /> New employee</Link></Button>} />}
 
       <BatchActionBar selectedCount={selected.length} totalCount={rows.length} onClearSelection={() => setRowSelection({})} onSelectAll={() => setRowSelection(Object.fromEntries(rows.map((row) => [row.id, true])))}>
         {canType(selected).length > 0 && <Button permission="create" variant="secondary" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => setDialog({ kind: "enter", rows: canType(selected) })}><PencilLine className="size-3.5" /> Enter amounts</Button>}

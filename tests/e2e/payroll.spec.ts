@@ -98,7 +98,8 @@ test("a month of payroll: employee, advance, payslips, payment and WPS file", as
   const file = await page.request.get((await download.getAttribute("href"))!);
   expect(file.headers()["content-disposition"]).toMatch(/0000123456789\d{12}\.SIF/);
   const records = (await file.text()).trim().split(/\r?\n/);
-  expect(records.map((record) => record.slice(0, 3))).toEqual(["EDR", "SCR"]);
+  // Overtime is variable pay: a record of its own.
+  expect(records.map((record) => record.slice(0, 3))).toEqual(["EDR", "EVP", "SCR"]);
   expect(records[0]).toContain("12345678901234,303100001,AE070331234567890123456,2026-10-01,2026-10-31");
 
   // What is left of the advance shows on the employee; the cash worker is still to be paid.

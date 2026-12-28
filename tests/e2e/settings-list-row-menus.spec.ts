@@ -171,7 +171,6 @@ test.describe("Payroll lists: empty state vs no match", () => {
 
     for (const [path, title, button] of [
       ["employees", "No employees yet", "New employee"],
-      ["payslips", "No payslips yet", "Pay run"],
       ["payments", "No salary payments yet", "New salary payment"],
       ["advances", "No advances yet", "New advance"],
     ] as const) {
@@ -184,6 +183,11 @@ test.describe("Payroll lists: empty state vs no match", () => {
       const main = page.locator("main");
       await expect(main.getByRole("link", { name: button, exact: true })).toHaveCount(2);
     }
+    // Payslips open on a month: what is missing there is somebody to pay.
+    await page.goto(`/b/${business.id}/payroll/payslips?month=2026-10`);
+    await expect(page.getByText("No employees in October 2026", { exact: true })).toBeVisible();
+    await expect(page.locator("main").getByRole("link", { name: "New employee", exact: true })).toBeVisible();
+    await expect(page.locator("main").getByRole("button", { name: /Post payslips|Pay \(/ })).toHaveCount(0);
   });
 
   test("a search that matches nothing keeps the table's no-match card", async ({ page }) => {
