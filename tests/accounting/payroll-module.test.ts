@@ -10,7 +10,8 @@ import { getEmployee, listEmployeesPaginated, saveEmployee, setEmployeesActive }
 import { listPayslipItems, savePayslipItem } from "../../src/modules/payroll/services/payslip-item-service";
 import { getPayslipWithLines, postPayslipToLedger, savePayslip, voidPayslip } from "../../src/modules/payroll/services/payslip-service";
 import { getAdvance, saveAdvance } from "../../src/modules/payroll/services/advance-service";
-import { getPayRun, savePayRun } from "../../src/modules/payroll/services/pay-run-service";
+import { getPayrollMonth } from "../../src/modules/payroll/services/payroll-month-service";
+import { saveMonth } from "../support/payroll-month";
 import { calculateUaeEosb } from "../../src/modules/payroll/services/eosb-calculator";
 import { allocateNumber } from "../../src/modules/accounting/services/numbering-service";
 import { buildDocumentTemplateData } from "../../src/modules/document-templates/document-data-extractor";
@@ -62,7 +63,7 @@ test("UAE HR & Payroll Module Test Suite (Manager.io-Inspired)", async (t) => {
 
     // Check tables exist
     const tables = (context.sqlite.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as { name: string }[]).map((t) => t.name);
-    for (const table of ["payslip_items", "payslip_lines", "departments", "employee_pay_items", "employee_advances", "salary_payments"]) {
+    for (const table of ["payslip_items", "payslip_lines", "departments", "employee_salaries", "employee_salary_items", "payroll_entries", "employee_leave", "employee_advances", "salary_payments"]) {
       assert.ok(tables.includes(table), `${table} table must exist`);
     }
 
@@ -172,7 +173,7 @@ test("UAE HR & Payroll Module Test Suite (Manager.io-Inspired)", async (t) => {
     const updatedEmp2 = getEmployee(testBusinessId, testUserId, emp2Id);
     assert.equal(updatedEmp2?.isActive, false);
     assert.equal(updatedEmp2?.monthlySalaryMinor, 2000000, "deactivating keeps the salary");
-    assert.ok(!getPayRun(testBusinessId, testUserId, "2026-10").rows.some((row) => row.employeeId === emp2Id), "an inactive employee is not in the pay run");
+    assert.ok(!getPayrollMonth(testBusinessId, testUserId, "2026-10").rows.some((row) => row.employeeId === emp2Id), "an inactive employee is not paid");
 
     setEmployeesActive(testBusinessId, testUserId, [emp2Id], true);
     assert.equal(getEmployee(testBusinessId, testUserId, emp2Id)?.isActive, true);
@@ -352,22 +353,17 @@ test("UAE HR & Payroll Module Test Suite (Manager.io-Inspired)", async (t) => {
   });
 
   // -------------------------------------------------------------
-  // TEST 7: Batch Monthly Pay Run Generation
+  // TEST 7: A Month of Payslips
   // -------------------------------------------------------------
-  await t.test("7. Batch Pay Run Generation for Active Employees", () => {
-    const rows = getPayRun(testBusinessId, testUserId, "2026-11").rows;
-    assert.deepEqual(rows.map((row) => row.employeeId).sort(), [emp1Id, emp2Id].sort(), "every active employee is in the pay run");
-    const run = {
-      period: "2026-11",
-      date: "2026-11-30",
-      post: true,
-      rows: rows.map((row) => ({ employeeId: row.employeeId })),
-    };
-    const result = savePayRun(testBusinessId, testUserId, run);
+  await t.test("7. A Month of Payslips for Active Employees", () => {
+    const rows = getPayrollMonth(testBusinessId, testUserId, "2026-11").rows;
+    // Tariq has 2,000 of his advance deducted.
+    assert.deepEqual(rows.map((row) => [row.employeeId, row.netMinor]), [[emp2Id, 2000000], [emp1Id, 1600000]], "every active employee is in the month");
+    const result = saveMonth(testBusinessId, testUserId, "2026-11", [emp1Id, emp2Id]);
 
-    assert.deepEqual([result.created, result.updated, result.posted], [2, 0, 2]);
+    assert.deepEqual([result.made, result.posted], [2, 2]);
     assert.equal(result.payslipIds.length, 2);
-    assert.throws(() => savePayRun(testBusinessId, testUserId, run), /already has a posted payslip for this month/);
+    assert.throws(() => saveMonth(testBusinessId, testUserId, "2026-11", [emp1Id, emp2Id]), /already has a posted payslip for this month/);
 
     for (const id of result.payslipIds) {
       const p = getPayslipWithLines(testBusinessId, testUserId, id);
@@ -547,9 +543,9 @@ test("UAE HR & Payroll Module Test Suite (Manager.io-Inspired)", async (t) => {
   });
 
   // -------------------------------------------------------------
-  // TEST 11: Dynamic Account Resolution in Batch Pay Run
+  // TEST 11: The Accounts of a Month of Payslips
   // -------------------------------------------------------------
-  await t.test("11. Batch Pay Run Respects Configured Item Expense Accounts", () => {
+  await t.test("11. A Month of Payslips Uses the Account of Each Item", () => {
     // Create dedicated account for housing allowance
     createAccount(testBusinessId, testUserId, {
       name: "6110 - Housing Allowance Expense",
@@ -569,15 +565,10 @@ test("UAE HR & Payroll Module Test Suite (Manager.io-Inspired)", async (t) => {
       description: "Employee residential housing allowance",
     });
 
-    // Run batch pay run
-    const payRun = savePayRun(testBusinessId, testUserId, {
-      period: "2026-12",
-      date: "2026-12-31",
-      rows: [{ employeeId: emp1Id }],
-    });
-    assert.deepEqual([payRun.created, payRun.posted], [1, 0]);
+    const december = saveMonth(testBusinessId, testUserId, "2026-12", [emp1Id], { post: false });
+    assert.deepEqual([december.made, december.posted], [1, 0]);
 
-    const generatedSlip = getPayslipWithLines(testBusinessId, testUserId, payRun.payslipIds[0]);
+    const generatedSlip = getPayslipWithLines(testBusinessId, testUserId, december.payslipIds[0]);
     assert.ok(generatedSlip);
 
     const housingLine = generatedSlip.lines.find((l) => l.itemId === "item-housing-allowance");
@@ -585,7 +576,7 @@ test("UAE HR & Payroll Module Test Suite (Manager.io-Inspired)", async (t) => {
     assert.equal(
       housingLine.accountId,
       housingAcct.id,
-      "Batch payslip must use the item's configured GL account, not a hardcoded default"
+      "The payslip must use the item's configured GL account, not a hardcoded default"
     );
   });
 

@@ -1,14 +1,20 @@
 "use client";
 
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
+import { HandCoins, TrendingUp } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import Link from "@/components/ui/link";
 import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { formatDate, formatMoney, minorToDecimalString } from "@/core/format";
 import { cn } from "@/lib/cn";
 import type { CustomFieldColumn } from "@/modules/custom-fields/custom-field-display";
 import { PartyTable, type PartyTableConfig, type PartyTableExtraColumn } from "@/modules/shared/party-table";
-import { setEmployeesActiveAction } from "../actions/payroll-actions";
-import { PAY_METHOD_LABELS } from "../payroll-input";
+import { exportEmployeesAction, setEmployeesActiveAction } from "../actions/payroll-actions";
+import { EMPLOYEE_DOCUMENT_LABELS, EMPLOYEE_DOCUMENT_TYPES, PAY_METHOD_LABELS, type EmployeeDocumentType } from "../payroll-input";
 import type { EmployeeListRow, EmployeeListSummary } from "../services/employee-service";
+import { leaveDays } from "./money-text";
+import { RaiseSalariesDialog } from "./raise-salaries-dialog";
 
 const CONFIG: PartyTableConfig = {
   noun: "employee",
@@ -17,12 +23,73 @@ const CONFIG: PartyTableConfig = {
   internal: true,
   extraStatuses: [{ value: "expiring", label: "Documents expiring" }],
   setActive: setEmployeesActiveAction,
+  loadAll: exportEmployeesAction,
 };
 
-export function EmployeeTable({ businessId, currency, today, expiringBefore, employees, summary, departments, customFields, customValues, serverSnapshot, footer }: {
+/** Everything known about an employee, most of it offered in the column list only. */
+export function employeeColumns({ currency, today, expiringBefore }: { currency: string; today: string; expiringBefore: string }): PartyTableExtraColumn<EmployeeListRow>[] {
+  type Column = PartyTableExtraColumn<EmployeeListRow>;
+  const none = <span className="text-muted-foreground">—</span>;
+  const money = (id: string, label: string, of: (row: EmployeeListRow) => number | null, defaultHidden = false): Column => ({
+    id, label, numeric: true, defaultHidden,
+    cell: (row) => (of(row) ? <span className="money">{formatMoney(of(row)!, currency)}</span> : none),
+    csv: (row) => (of(row) === null ? "" : minorToDecimalString(of(row)!, currency)),
+  });
+  const text = (id: string, label: string, of: (row: EmployeeListRow) => string | null, defaultHidden = true): Column => ({ id, label, muted: true, defaultHidden, cell: (row) => of(row) || "—", csv: (row) => of(row) ?? "" });
+  const day = (id: string, label: string, of: (row: EmployeeListRow) => string | null): Column => ({ id, label, muted: true, defaultHidden: true, cell: (row) => (of(row) ? formatDate(of(row)!) : "—"), csv: (row) => of(row) ?? "" });
+  const expiry = (date: string) => <span className={cn("tabular", date < today ? "text-danger" : date <= expiringBefore ? "text-warning" : "text-muted-foreground")}>{formatDate(date)}</span>;
+  const documentLabel = (type: EmployeeDocumentType) => (type === "other" ? "Other document" : EMPLOYEE_DOCUMENT_LABELS[type]);
+  const document = (type: EmployeeDocumentType): Column => {
+    const of = (row: EmployeeListRow) => row.documents.filter((entry) => entry.type === type);
+    const list = (values: (string | null)[]) => values.filter(Boolean).join("; ");
+    return {
+      id: `document-${type}`, label: documentLabel(type), defaultHidden: true,
+      cell: (row) => (of(row).length
+        ? <span className="flex flex-col">{of(row).map((entry, index) => <span key={index} className="inline-flex gap-2">{entry.number && <span className="tabular">{entry.number}</span>}{entry.expiryDate && expiry(entry.expiryDate)}</span>)}</span>
+        : none),
+      csv: [
+        { header: documentLabel(type), accessorFn: (row) => list(of(row).map((entry) => entry.number)) },
+        { header: `${documentLabel(type)} expiry`, accessorFn: (row) => list(of(row).map((entry) => entry.expiryDate)) },
+      ],
+    };
+  };
+  return [
+    { id: "code", label: "Employee ID", cell: (row) => <span className="tabular">{row.code || "—"}</span>, csv: (row) => row.code ?? "" },
+    text("designation", "Designation", (row) => row.designation, false),
+    text("department", "Department", (row) => row.department, false),
+    text("nationality", "Nationality", (row) => row.nationality),
+    day("dateOfBirth", "Date of birth", (row) => row.dateOfBirth),
+    text("phone", "Phone", (row) => row.phone),
+    text("email", "Email", (row) => row.email),
+    text("address", "Address", (row) => row.address),
+    day("joiningDate", "Joined", (row) => row.joiningDate),
+    day("leavingDate", "Leaving date", (row) => row.leavingDate),
+    text("payMethod", "Paid by", (row) => PAY_METHOD_LABELS[row.payMethod]),
+    text("iban", "IBAN", (row) => row.iban),
+    text("bankRoutingCode", "Bank routing code", (row) => row.bankRoutingCode),
+    text("molPersonId", "MOHRE person ID", (row) => row.molPersonId),
+    ...EMPLOYEE_DOCUMENT_TYPES.map(document),
+    { id: "nextExpiry", label: "Next expiry", defaultHidden: true, cell: (row) => (row.nextExpiry ? expiry(row.nextExpiry) : none), csv: (row) => row.nextExpiry ?? "" },
+    money("basic", "Basic salary", (row) => row.basicSalaryMinor, true),
+    money("allowances", "Allowances", (row) => row.monthlySalaryMinor - row.basicSalaryMinor, true),
+    money("salary", "Monthly salary", (row) => row.monthlySalaryMinor),
+    money("due", "Salary due", (row) => row.salaryDueMinor),
+    money("advances", "Advances", (row) => row.advanceBalanceMinor, true),
+    { ...money("gratuity", "Gratuity to date", (row) => row.gratuityMinor, true), sortable: false },
+    { id: "leaveLeft", label: "Annual leave left", numeric: true, defaultHidden: true, sortable: false, cell: (row) => (row.leaveLeftMicros === null ? none : leaveDays(row.leaveLeftMicros)), csv: (row) => (row.leaveLeftMicros === null ? "" : leaveDays(row.leaveLeftMicros)) },
+    { id: "annualLeaveDays", label: "Annual leave days a year", numeric: true, defaultHidden: true, cell: (row) => row.annualLeaveDays, csv: (row) => String(row.annualLeaveDays) },
+    text("gratuityEligible", "Gets gratuity", (row) => (row.gratuityEligible ? "Yes" : "No")),
+    text("notes", "Notes", (row) => row.notes),
+  ];
+}
+
+export function EmployeeTable({ businessId, currency, minorUnit, today, nextPeriod, expiringBefore, employees, summary, departments, customFields, customValues, serverSnapshot, footer }: {
   businessId: string;
   currency: string;
+  minorUnit: number;
   today: string;
+  /** The first month nobody has a posted payslip for: when a raise starts, unless another month is chosen. */
+  nextPeriod: string;
   /** Documents expiring up to this date are marked. */
   expiringBefore: string;
   employees: EmployeeListRow[];
@@ -33,33 +100,21 @@ export function EmployeeTable({ businessId, currency, today, expiringBefore, emp
   serverSnapshot?: ColumnVisibility;
   footer?: ReactNode;
 }) {
-  const columns = useMemo<PartyTableExtraColumn<EmployeeListRow>[]>(() => {
-    const money = (id: string, label: string, of: (row: EmployeeListRow) => number): PartyTableExtraColumn<EmployeeListRow> => ({
-      id, label, numeric: true,
-      cell: (row) => (of(row) ? <span className="money">{formatMoney(of(row), currency)}</span> : <span className="text-muted-foreground">—</span>),
-      csv: (row) => minorToDecimalString(of(row), currency),
-    });
-    const plain = (id: string, label: string, of: (row: EmployeeListRow) => string | null): PartyTableExtraColumn<EmployeeListRow> => ({ id, label, muted: true, cell: (row) => of(row) || "—", csv: (row) => of(row) ?? "" });
-    return [
-      { id: "code", label: "Employee ID", cell: (row) => <span className="tabular">{row.code || "—"}</span>, csv: (row) => row.code ?? "" },
-      plain("designation", "Designation", (row) => row.designation),
-      plain("department", "Department", (row) => row.department),
-      { ...plain("payMethod", "Paid by", (row) => PAY_METHOD_LABELS[row.payMethod]), defaultHidden: true },
-      { ...plain("joiningDate", "Joined", (row) => (row.joiningDate ? formatDate(row.joiningDate) : null)), defaultHidden: true },
-      {
-        id: "nextExpiry", label: "Next expiry",
-        cell: (row) => (row.nextExpiry
-          ? <span className={cn(row.nextExpiry < today ? "text-danger" : row.nextExpiry <= expiringBefore ? "text-warning" : "text-muted-foreground")}>{formatDate(row.nextExpiry)}</span>
-          : <span className="text-muted-foreground">—</span>),
-        csv: (row) => row.nextExpiry ?? "",
-      },
-      money("salary", "Monthly salary", (row) => row.monthlySalaryMinor),
-      money("due", "Salary due", (row) => row.salaryDueMinor),
-      money("advances", "Advances", (row) => row.advanceBalanceMinor),
-    ];
-  }, [currency, expiringBefore, today]);
+  const [raising, setRaising] = useState<{ employeeIds: string[]; clear: () => void } | null>(null);
+  const columns = useMemo(() => employeeColumns({ currency, today, expiringBefore }), [currency, expiringBefore, today]);
+
+  const rowMenu = useMemo(() => function RowMenu(row: EmployeeListRow) {
+    const base = `/b/${businessId}/payroll`;
+    return (
+      <>
+        <DropdownMenuItem permission="edit" asChild><Link href={`${base}/employees/${row.id}?tab=salary`}><TrendingUp className="size-4 text-muted-foreground" /> Change salary</Link></DropdownMenuItem>
+        <DropdownMenuItem permission="create" asChild><Link href={`${base}/advances/new?employeeId=${row.id}`}><HandCoins className="size-4 text-muted-foreground" /> Give advance</Link></DropdownMenuItem>
+      </>
+    );
+  }, [businessId]);
 
   return (
+    <>
     <PartyTable
       businessId={businessId}
       rows={employees}
@@ -68,8 +123,11 @@ export function EmployeeTable({ businessId, currency, today, expiringBefore, emp
       extraMetrics={[
         { label: "Monthly salaries", value: formatMoney(summary.monthlySalaryMinor, currency) },
         { label: "Salary due", value: formatMoney(summary.salaryDueMinor, currency), tone: summary.salaryDueMinor > 0 ? "danger" : "default" },
-        { label: "Advances", value: formatMoney(summary.advanceBalanceMinor, currency) },
       ]}
+      rowMenu={rowMenu}
+      batchActions={(selected, clear) => (
+        <Button permission="edit" type="button" variant="secondary" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => setRaising({ employeeIds: selected.map((row) => row.id), clear })}><TrendingUp className="size-3.5" /> Raise salaries</Button>
+      )}
       summary={summary}
       customFields={customFields}
       customValues={customValues}
@@ -77,5 +135,7 @@ export function EmployeeTable({ businessId, currency, today, expiringBefore, emp
       footer={footer}
       departments={departments}
     />
+    {raising && <RaiseSalariesDialog businessId={businessId} employeeIds={raising.employeeIds} currency={currency} minorUnit={minorUnit} nextPeriod={nextPeriod} thisPeriod={today.slice(0, 7)} onClose={() => setRaising(null)} onDone={() => { raising.clear(); setRaising(null); }} />}
+    </>
   );
 }

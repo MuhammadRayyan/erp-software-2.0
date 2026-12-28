@@ -243,6 +243,19 @@ export function Combobox({
     setOpen(false);
   }
 
+  function runCreate() {
+    const query = search.trim();
+    suppressCloseAutoFocusRef.current = true;
+    // Before the action: a dialog it opens takes the focus from the field, and gives it back.
+    triggerRef.current?.focus({ preventScroll: true });
+    setOpen(false);
+    createAction?.onTrigger(query);
+  }
+
+  /** Something is typed and the list shows nothing for it. */
+  const nothingMatches = () =>
+    Boolean(search.trim()) && (!shouldVirtualize || filteredOptions.length === 0) && !contentRef.current?.querySelector("[cmdk-item]");
+
   function handleTabKey(event: React.KeyboardEvent) {
     if (event.key !== "Tab") return;
     let moved = false;
@@ -436,6 +449,11 @@ export function Combobox({
             }
           }}
           onKeyDown={(event) => {
+            if (event.key === "Enter" && createAction && event.target !== createButtonRef.current && !event.nativeEvent.isComposing && nothingMatches()) {
+              event.preventDefault();
+              runCreate();
+              return;
+            }
             if (event.key === "Tab") {
               if (
                 !event.shiftKey &&
@@ -546,12 +564,7 @@ export function Combobox({
                 <button
                   ref={createButtonRef}
                   type="button"
-                  onClick={() => {
-                    const query = search.trim();
-                    suppressCloseAutoFocusRef.current = true;
-                    setOpen(false);
-                    createAction.onTrigger(query);
-                  }}
+                  onClick={runCreate}
                   className="flex w-full items-center gap-2 rounded-[5px] px-2 py-1.5 text-left text-xs font-medium text-primary transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <Plus className="size-3.5 shrink-0" />

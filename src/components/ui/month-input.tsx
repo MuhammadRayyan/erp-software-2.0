@@ -22,6 +22,7 @@ export function MonthInput({
   ariaLabel,
   ariaInvalid,
   ariaDescribedBy,
+  allLabel,
   className,
 }: {
   id?: string;
@@ -31,6 +32,8 @@ export function MonthInput({
   ariaLabel?: string;
   ariaInvalid?: boolean;
   ariaDescribedBy?: string;
+  /** "All months": offered below the months, and shown while the value is empty (a filter). */
+  allLabel?: string;
   className?: string;
 }) {
   const [open, setOpen] = React.useState(false);
@@ -49,12 +52,12 @@ export function MonthInput({
           aria-controls={calendarId}
           id={id}
           disabled={disabled}
-          aria-label={ariaLabel ? `${ariaLabel}: ${chosen ? periodLabel(value) : "none"}` : undefined}
+          aria-label={ariaLabel ? `${ariaLabel}: ${chosen ? periodLabel(value) : allLabel ?? "none"}` : undefined}
           aria-invalid={ariaInvalid || undefined}
           aria-describedby={ariaDescribedBy}
           className={cn("flex h-9 w-full items-center justify-between gap-2 rounded-md px-3 text-left text-sm", controlSurface, controlFocusVisible, controlDisabled, controlInvalidVisible, className)}
         >
-          <span className={cn("truncate", !chosen && "text-muted-foreground")}>{chosen ? periodLabel(value) : "Choose a month"}</span>
+          <span className={cn("truncate", !chosen && !allLabel && "text-muted-foreground")}>{chosen ? periodLabel(value) : allLabel ?? "Choose a month"}</span>
           <CalendarDays className="size-4 shrink-0 text-muted-foreground" aria-hidden />
         </button>
       </PopoverTrigger>
@@ -86,6 +89,9 @@ export function MonthInput({
             );
           })}
         </div>
+        {allLabel && (
+          <button type="button" aria-pressed={!chosen} className="mt-2 w-full rounded-md border-t border-border px-2 py-1.5 text-sm hover:bg-surface-muted" onClick={() => { onValueChange(""); setOpen(false); }}>{allLabel}</button>
+        )}
       </PopoverContent>
     </Popover>
   );

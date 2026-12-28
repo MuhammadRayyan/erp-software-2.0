@@ -29,6 +29,7 @@ export default async function SettingsPage({
         isSuperAdmin={Boolean(user.isSuperAdmin)}
         isAdmin={access.membership.role === "administrator"}
         canBackUp={hasPermission(access.capabilities, "settings", "backup")}
+        modules={access.modules}
         features={access.features}
         initialQuery={queryParams.q}
       />

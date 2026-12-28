@@ -93,20 +93,12 @@ function buildCommands(
   for (const group of navGroups) {
     for (const item of group.items) {
       if (!isNavPathVisible(item.path, hiddenNavPaths) || !isNavItemAllowed(item, modules, features)) continue;
-      const extraKeywords =
-        item.path === "/tax/vat"
-          ? "vat tax fta form 201 accounting reports return"
-          : item.path === "/inventory/adjustments"
-            ? "stock adjustment count writeoff opening balance"
-            : item.path === "/accounting/fx-revaluation"
-              ? "foreign exchange currency unrealized gain loss revalue period end closing rate"
-              : "";
       navigation.push({
         group: "Navigation",
         label: item.label,
         hint: group.label ?? "Overview",
         icon: item.icon,
-        keywords: [group.label, item.label, item.path, extraKeywords].filter(Boolean).join(" "),
+        keywords: [group.label, item.label, item.path, item.keywords].filter(Boolean).join(" "),
         onSelect: go(item.path),
       });
     }
@@ -130,6 +122,7 @@ function buildCommands(
     isSuperAdmin,
     canBackUp: Boolean(capabilities && hasPermission(capabilities, "settings", "backup")),
     hasSettingsModule,
+    modules,
     features,
   })) {
     settings.push({

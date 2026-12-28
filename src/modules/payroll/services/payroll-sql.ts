@@ -19,11 +19,18 @@ export const advanceRepaidSql = (alias: string) => `COALESCE((
 
 export const advanceRecoveredSql = (alias: string) => `(${advanceDeductedSql(alias)} + ${advanceRepaidSql(alias)})`;
 
-/** Per employee: the monthly salary, salary not paid yet, and advances not recovered yet. */
+/** The salary of each employee valid in the month bound as @period: the latest that has started. */
+const SALARY_NOW_CTE = `salary_now AS (
+  SELECT s.employee_id, s.id FROM employee_salaries s
+  WHERE s.from_period = (SELECT MAX(x.from_period) FROM employee_salaries x WHERE x.employee_id = s.employee_id AND x.from_period <= @period)
+)`;
+
+/** Per employee: the salary valid in @period, salary not paid yet, and advances not recovered yet. */
 export const EMPLOYEE_MONEY_CTE = `
+  ${SALARY_NOW_CTE},
   monthly AS (
-    SELECT pay.employee_id, SUM(CASE WHEN item.type = 'earnings' THEN pay.amount_minor ELSE 0 END) AS amount
-    FROM employee_pay_items pay INNER JOIN payslip_items item ON item.id = pay.item_id GROUP BY pay.employee_id
+    SELECT salary_now.employee_id, SUM(CASE WHEN item.type = 'earnings' THEN pay.amount_minor ELSE 0 END) AS amount, SUM(CASE WHEN item.kind = 'basic' THEN pay.amount_minor ELSE 0 END) AS basic
+    FROM salary_now INNER JOIN employee_salary_items pay ON pay.salary_id = salary_now.id INNER JOIN payslip_items item ON item.id = pay.item_id GROUP BY salary_now.employee_id
   ),
   due AS (
     SELECT employee_id, SUM(amount) AS amount FROM (

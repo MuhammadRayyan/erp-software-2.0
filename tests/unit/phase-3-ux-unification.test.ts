@@ -48,7 +48,7 @@ test("settings registry entries define metadata and enforce RBAC/module visibili
   assert.ok(allEntries.length > 0);
   assert.equal(new Set(allEntries.map((e) => e.id)).size, allEntries.length, "Setting ids must be unique");
   for (const page of pages) {
-    assert.ok(page.path.startsWith("/settings"), `Expected /settings path for ${page.id}`);
+    assert.ok(page.path.startsWith(page.module ? `/${page.module}/` : "/settings"), `Expected /settings path for ${page.id}`);
   }
   for (const entry of allEntries) {
     assert.ok(entry.title.trim().length > 0, `Missing title for ${entry.id}`);
@@ -378,4 +378,23 @@ test("settings hub lists one entry per page; search also reaches each page's oth
   const member = getFlatSettingsItems({ businessId: "biz-1", isAdmin: false, hasSettingsModule: true });
   assert.ok(member.some((item) => item.id === "email"), "Members still reach email templates and signature");
   assert.ok(!member.some((item) => item.id === "email-connection"));
+});
+
+test("payslip items and departments are in Settings for whoever has payroll, and for nobody else", () => {
+  const ids = (options: Partial<Parameters<typeof getFlatSettingsItems>[0]>) => getFlatSettingsItems({ businessId: "biz-1", isAdmin: false, ...options }).map((item) => item.id);
+  const payroll = ["payslip-items", "departments"];
+  const listed = (options: Parameters<typeof ids>[0]) => payroll.filter((id) => ids(options).includes(id));
+  assert.deepEqual(listed({ hasSettingsModule: true, modules: ["settings", "payroll"] }), payroll);
+  assert.deepEqual(listed({ hasSettingsModule: true, modules: ["settings", "sales"] }), []);
+  assert.deepEqual(listed({ isAdmin: true, isSuperAdmin: true, modules: ["settings"] }), [], "an account without payroll has none, its administrator included");
+  assert.deepEqual(listed({ hasSettingsModule: true }), [], "left out when the modules are unknown");
+  // The pages belong to payroll, so the command palette offers them without the settings module.
+  assert.deepEqual(listed({ hasSettingsModule: false, modules: ["payroll"] }), payroll);
+
+  const group = getVisibleSettingsGroups({ businessId: "biz-1", modules: ["payroll"] }).find((entry) => entry.id === "payroll")!;
+  assert.deepEqual(group.items.map((item) => item.href), ["/b/biz-1/payroll/items", "/b/biz-1/payroll/departments"]);
+  assert.ok(matchesSettingQuery(group.items[0], "payslip overtime"));
+  assert.ok(matchesSettingQuery(group.items[1], "department"));
+  assert.ok(!getVisibleSettingsGroups({ businessId: "biz-1", modules: ["settings"] }).some((entry) => entry.id === "payroll"), "no empty group");
+  assert.deepEqual(moduleForBusinessPath("/b/biz-1/payroll/items"), { businessId: "biz-1", module: "payroll" });
 });

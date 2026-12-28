@@ -34,6 +34,7 @@ export type EmployeeFormValues = {
   code: string;
   designation: string;
   nationality: string;
+  dateOfBirth: string;
   departmentId: string;
   joiningDate: string;
   leavingDate: string;
@@ -45,6 +46,8 @@ export type EmployeeFormValues = {
   bankRoutingCode: string;
   iban: string;
   gratuityEligible: boolean;
+  /** Days, as typed. */
+  annualLeaveDays: string;
   notes: string;
   isActive: boolean;
   /** Amounts as typed. */
@@ -94,6 +97,7 @@ export function EmployeeForm({ businessId, employeeId, initial, departments: ini
   }
 
   async function submit(values: EmployeeFormValues) {
+    if (saved) return;
     setServerError("");
     const missing = firstMissingRequiredCustomField(customFields, custom);
     if (missing) return setServerError(`"${missing}" is required.`);
@@ -104,6 +108,7 @@ export function EmployeeForm({ businessId, employeeId, initial, departments: ini
       input = {
         ...values,
         id: employeeId,
+        annualLeaveDays: Number(values.annualLeaveDays.trim() || "x"),
         payItems: values.payItems.filter((row) => row.itemId).map((row) => ({ itemId: row.itemId, amountMinor: readAmount(row.amount, minorUnit, itemOf.get(row.itemId)?.name ?? "Amount") })),
         documents: showDocuments ? values.documents : [],
       };
@@ -172,55 +177,57 @@ export function EmployeeForm({ businessId, employeeId, initial, departments: ini
         </div>
       </section>
 
-      <section className="border-b border-border pb-7">
-        <h2 className="text-base font-semibold">Monthly salary</h2>
-        <div className="mt-5 max-w-xl">
-          <table className="line-item-table w-full">
-            <thead>
-              <tr>
-                <th>Item</th>
-                <th className="col-numeric w-40 text-right!">Amount ({currency})</th>
-                <th className="w-10"><span className="sr-only">Remove</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              {pay.fields.map((row, index) => (
-                <tr key={row.id}>
-                  <td>
-                    <FormSelect
-                      control={control}
-                      name={`payItems.${index}.itemId`}
-                      ariaLabel="Salary item"
-                      size="sm"
-                      options={items
-                        .filter((item) => item.id === payItems[index]?.itemId || !payItems.some((other) => other.itemId === item.id))
-                        .map((item) => ({ value: item.id, label: item.name, ...(item.type === "deduction" ? { badge: "Deduction" } : {}) }))}
-                    />
-                  </td>
-                  <td>
-                    <Input aria-label={`Amount, ${itemOf.get(payItems[index]?.itemId)?.name ?? "item"}`} inputMode="decimal" className="money h-8 text-right" {...register(`payItems.${index}.amount`)} />
-                  </td>
-                  <td className="text-center align-middle">
-                    <Button type="button" variant="ghost" size="sm" className="size-7 p-0 text-muted-foreground hover:bg-danger/10 hover:text-danger" aria-label="Remove item" onClick={() => pay.remove(index)}>
-                      <Trash2 className="size-3.5" />
-                    </Button>
-                  </td>
+      {!employeeId && (
+        <section className="border-b border-border pb-7">
+          <h2 className="text-base font-semibold">Monthly salary</h2>
+          <div className="mt-5 max-w-xl">
+            <table className="line-item-table w-full">
+              <thead>
+                <tr>
+                  <th>Item</th>
+                  <th className="col-numeric w-40 text-right!">Amount ({currency})</th>
+                  <th className="w-10"><span className="sr-only">Remove</span></th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-          <FieldError name="payItems" message={errors.payItems?.message ?? errors.payItems?.root?.message ?? (Array.isArray(errors.payItems) ? errors.payItems.find((row) => row?.itemId)?.itemId?.message : undefined)} />
-          <div className="mt-3 flex items-start justify-between gap-4">
-            <Button press type="button" variant="secondary" size="sm" onClick={() => pay.append({ itemId: "", amount: "" })}>
-              <Plus className="size-3.5" /> Add item
-            </Button>
-            <dl className="space-y-1 pr-12 text-right text-sm">
-              {deductions > 0 && <div className="flex justify-end gap-4 text-muted-foreground"><dt>Deductions</dt><dd className="money">-{formatMoney(deductions, currency, minorUnit)}</dd></div>}
-              <div className="flex justify-end gap-4 font-semibold"><dt>Total</dt><dd className="money">{formatMoney(earnings - deductions, currency, minorUnit)}</dd></div>
-            </dl>
+              </thead>
+              <tbody>
+                {pay.fields.map((row, index) => (
+                  <tr key={row.id}>
+                    <td>
+                      <FormSelect
+                        control={control}
+                        name={`payItems.${index}.itemId`}
+                        ariaLabel="Salary item"
+                        size="sm"
+                        options={items
+                          .filter((item) => item.id === payItems[index]?.itemId || !payItems.some((other) => other.itemId === item.id))
+                          .map((item) => ({ value: item.id, label: item.name, ...(item.type === "deduction" ? { badge: "Deduction" } : {}) }))}
+                      />
+                    </td>
+                    <td>
+                      <Input aria-label={`Amount, ${itemOf.get(payItems[index]?.itemId)?.name ?? "item"}`} inputMode="decimal" className="money h-8 text-right" {...register(`payItems.${index}.amount`)} />
+                    </td>
+                    <td className="text-center align-middle">
+                      <Button type="button" variant="ghost" size="sm" className="size-7 p-0 text-muted-foreground hover:bg-danger/10 hover:text-danger" aria-label="Remove item" onClick={() => pay.remove(index)}>
+                        <Trash2 className="size-3.5" />
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <FieldError name="payItems" message={errors.payItems?.message ?? errors.payItems?.root?.message ?? (Array.isArray(errors.payItems) ? errors.payItems.find((row) => row?.itemId)?.itemId?.message : undefined)} />
+            <div className="mt-3 flex items-start justify-between gap-4">
+              <Button press type="button" variant="secondary" size="sm" onClick={() => pay.append({ itemId: "", amount: "" })}>
+                <Plus className="size-3.5" /> Add item
+              </Button>
+              <dl className="space-y-1 pr-12 text-right text-sm">
+                {deductions > 0 && <div className="flex justify-end gap-4 text-muted-foreground"><dt>Deductions</dt><dd className="money">-{formatMoney(deductions, currency, minorUnit)}</dd></div>}
+                <div className="flex justify-end gap-4 font-semibold"><dt>Total</dt><dd className="money">{formatMoney(earnings - deductions, currency, minorUnit)}</dd></div>
+              </dl>
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      )}
 
       <section className="border-b border-border pb-7">
         <h2 className="text-base font-semibold">Payment</h2>
@@ -286,6 +293,9 @@ export function EmployeeForm({ businessId, employeeId, initial, departments: ini
               }}><Plus className="size-3.5" /> Add document</Button>
             </div>
           </RevealField>
+          <FormRevealField control={control} setValue={setValue} names={["dateOfBirth"]} label="Date of birth" contentClassName={FIELD_WIDTH.sm}>
+            <Input id="dateOfBirth" type="date" aria-label="Date of birth" {...register("dateOfBirth")} {...fieldErrorProps("dateOfBirth", errors.dateOfBirth)} />
+          </FormRevealField>
           <FormRevealField control={control} setValue={setValue} names={["address"]} label="Address" contentClassName={FIELD_WIDTH.lg}>
             <Textarea id="address" aria-label="Address" rows={2} {...register("address")} />
           </FormRevealField>
@@ -296,6 +306,9 @@ export function EmployeeForm({ businessId, employeeId, initial, departments: ini
           <FormRevealField control={control} setValue={setValue} names={["notes"]} label="Notes" contentClassName={FIELD_WIDTH.lg}>
             <Textarea id="notes" aria-label="Notes" rows={3} {...register("notes")} />
           </FormRevealField>
+          <FormField label="Annual leave, days a year" htmlFor="annualLeaveDays" className={FIELD_WIDTH.sm} info="30 calendar days is the least the law gives." error={errors.annualLeaveDays?.message}>
+            <Input id="annualLeaveDays" inputMode="numeric" className="tabular" {...register("annualLeaveDays", { validate: (value) => /^\d{1,3}$/.test(value.trim()) || "Enter the days a year" })} {...fieldErrorProps("annualLeaveDays", errors.annualLeaveDays)} />
+          </FormField>
           <div className="flex items-center gap-1.5">
             <Controller control={control} name="gratuityEligible" render={({ field }) => <CheckboxField checked={field.value} onCheckedChange={(value) => field.onChange(value === true)} label="Gets end-of-service gratuity" />} />
             <InfoTip label="About end-of-service gratuity">Untick it for UAE and GCC nationals, who come under pension law, and for staff in a savings scheme.</InfoTip>
@@ -318,7 +331,7 @@ export function EmployeeForm({ businessId, employeeId, initial, departments: ini
       )}
 
       <DocumentFormFooter cancelHref={cancelHref}>
-        <Button permission="save" type="submit" loading={isSubmitting}>{employeeId ? "Save changes" : "Save employee"}</Button>
+        <Button permission="save" type="submit" loading={isSubmitting || saved}>{employeeId ? "Save changes" : "Save employee"}</Button>
       </DocumentFormFooter>
     </form>
   );

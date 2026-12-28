@@ -45,8 +45,11 @@ export type PartyTableExtraColumn<T extends PartyTableRow> = {
   muted?: boolean;
   /** Offered in the column list, not shown until chosen. */
   defaultHidden?: boolean;
+  /** Off for figures the database can't order by. */
+  sortable?: boolean;
   cell: (row: T) => ReactNode;
-  csv: (row: T) => string;
+  /** Its value in the CSV, or several CSV columns of its own. */
+  csv: ((row: T) => string) | CsvColumn<T>[];
 };
 
 export type PartyTableConfig = {
@@ -60,6 +63,8 @@ export type PartyTableConfig = {
   internal?: boolean;
   /** Added to the status filter: value and label. */
   extraStatuses?: { value: string; label: string }[];
+  /** Every row the filters match, for a CSV of more than one page. */
+  loadAll?: (businessId: string, query: { q: string; status: string; departmentId: string; sort: string; dir: "asc" | "desc" }) => Promise<{ rows?: any[]; error?: string }>;
   /** Batch activate/deactivate server action. */
   setActive: (businessId: string, ids: string[], active: boolean) => Promise<BatchActionResult>;
 };
@@ -78,6 +83,8 @@ export function PartyTable<T extends PartyTableRow>({
   serverSnapshot,
   footer,
   departments,
+  rowMenu,
+  batchActions,
 }: {
   businessId: string;
   rows: T[];
@@ -91,6 +98,10 @@ export function PartyTable<T extends PartyTableRow>({
   footer?: ReactNode;
   /** Gives the list a department filter (employees). */
   departments?: { value: string; label: string }[];
+  /** More entries in a row's menu, after Edit. */
+  rowMenu?: (row: T) => ReactNode;
+  /** More buttons while rows are ticked. */
+  batchActions?: (selected: T[], clear: () => void) => ReactNode;
 }) {
   const { noun, plural, internal = false } = config;
   const nouns = useMemo(() => ({ one: noun, many: plural }), [noun, plural]);
@@ -98,6 +109,12 @@ export function PartyTable<T extends PartyTableRow>({
 
   const { density } = useTableDensity();
   const canEditPerm = useActionPermission("edit");
+  const canCreate = useActionPermission("create");
+  const canDelete = useActionPermission("delete");
+  const canExport = useActionPermission("export");
+  // Everyone may open a statement; without one, the menu is there only for who can use something in it.
+  const hasMenu = !internal || canEditPerm || canDelete || Boolean(rowMenu && canCreate);
+  const canSelect = canEditPerm || canDelete || canExport;
 
   const [, startTransition] = useTransition();
   const [urlState, setUrlState] = useQueryStates(directoryListParsers, {
@@ -130,7 +147,7 @@ export function PartyTable<T extends PartyTableRow>({
   const exportColumns = useMemo<CsvColumn<T>[]>(() => [
     { header: "Name", accessorKey: "name" },
     ...(internal ? [] : [{ header: "Email", accessorFn: (r: T) => r.email ?? "" }]),
-    ...extraColumns.map((column) => ({ header: column.label, accessorFn: column.csv })),
+    ...extraColumns.flatMap(({ label, csv }): CsvColumn<T>[] => (typeof csv === "function" ? [{ header: label, accessorFn: csv }] : csv)),
     { header: "Status", accessorFn: (r) => (r.isActive ? "Active" : "Inactive") },
   ], [extraColumns, internal]);
 
@@ -158,6 +175,7 @@ export function PartyTable<T extends PartyTableRow>({
       ...extraColumns.map((column) => ({
         accessorKey: column.id,
         header: column.label,
+        enableSorting: column.sortable !== false,
         meta: { numeric: column.numeric, className: column.muted ? "text-muted-foreground" : undefined, defaultHidden: column.defaultHidden },
         cell: ({ row }: any) => column.cell(row.original),
       })),
@@ -177,7 +195,7 @@ export function PartyTable<T extends PartyTableRow>({
         meta: { className: "text-muted-foreground" },
         cell: ({ row }: any) => formatCustomFieldValue(field.fieldType, row.original.customValues?.[field.id]),
       })),
-      {
+      ...(hasMenu ? [{
         id: "actions",
         header: () => <span className="sr-only">Actions</span>,
         meta: { className: "w-12 text-right" },
@@ -206,6 +224,7 @@ export function PartyTable<T extends PartyTableRow>({
                       </Link>
                     </DropdownMenuItem>
                   )}
+                  {rowMenu?.(party)}
                   {canEditPerm && <DropdownMenuSeparator />}
                   <RowActiveMenuItem id={party.id} active={party.isActive} noun={nouns} setActive={(ids, value) => config.setActive(businessId, ids, value)} />
                   <RowDeleteMenuItem onSelect={() => askDelete([party])} />
@@ -214,12 +233,12 @@ export function PartyTable<T extends PartyTableRow>({
             </div>
           );
         },
-      },
+      }] : []),
     ],
-    [askDelete, basePath, businessId, canEditPerm, config, customFields, extraColumns, internal, noun, nouns],
+    [askDelete, basePath, businessId, canEditPerm, config, customFields, extraColumns, hasMenu, internal, noun, nouns, rowMenu],
   );
 
-  const tableColumns = useMemo(() => [selectionColumn<T>((row) => row.name), ...columns], [columns]);
+  const tableColumns = useMemo(() => (canSelect ? [selectionColumn<T>((row) => row.name), ...columns] : columns), [canSelect, columns]);
 
   const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: plural, businessId, serverSnapshot, columns: tableColumns });
 
@@ -281,6 +300,7 @@ export function PartyTable<T extends PartyTableRow>({
             data={inputRows}
             totalCount={summary.filteredTotal}
             columns={exportColumns}
+            loadAll={config.loadAll && (() => config.loadAll!(businessId, { q: query, status: statusFilter, departmentId, sort: urlState.sort, dir: urlState.dir }))}
           />
           {dropdown}
         </div>
@@ -333,6 +353,7 @@ export function PartyTable<T extends PartyTableRow>({
         onSelectAll={() => table.toggleAllRowsSelected(true)}
         exportConfig={{ filename: plural, columns: exportColumns }}
       >
+        {batchActions?.(selected, () => setRowSelection({}))}
         <BatchActiveButtons
           selected={selected}
           isActive={(row) => row.isActive}

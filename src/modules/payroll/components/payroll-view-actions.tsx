@@ -15,19 +15,21 @@ type Status = "draft" | "posted" | "void";
 type Call = (businessId: string, id: string) => Promise<{ error?: string }>;
 
 const KINDS = {
-  payslip: { type: "Payslip", noun: "payslip", path: "payslips", post: postPayslipAction, void: voidPayslipAction, remove: deleteDraftPayslipAction, voidText: "Its journal entry is reversed and any advance it took back is owed again. This can't be undone." },
+  payslip: { type: "Payslip", noun: "payslip", path: "payslips", post: postPayslipAction, void: voidPayslipAction, remove: deleteDraftPayslipAction, voidText: "Its journal entry is reversed and any advance it deducted is owed again. This can't be undone." },
   advance: { type: "Advance", noun: "advance", path: "advances", post: postAdvanceAction, void: voidAdvanceAction, remove: deleteDraftAdvanceAction, voidText: "Its journal entry is reversed. This can't be undone." },
   payment: { type: "Salary payment", noun: "salary payment", path: "payments", post: postSalaryPaymentAction, void: voidSalaryPaymentAction, remove: deleteDraftSalaryPaymentAction, voidText: "Its journal entry is reversed and its payslips are unpaid again. This can't be undone." },
 } satisfies Record<string, { type: string; noun: string; path: string; post: Call; void: Call; remove: Call; voidText: string }>;
 
 /** The buttons of a payslip, an advance or a salary payment: edit, post, PDF, void, delete, and what each adds. */
-export function PayrollViewActions({ businessId, kind, id, number, status, pdfHref, payHref, children }: {
+export function PayrollViewActions({ businessId, kind, id, number, status, pdfHref, payHref, isFinal, children }: {
   businessId: string;
   kind: keyof typeof KINDS;
   id: string;
   number: string;
   status: Status;
   pdfHref?: string;
+  /** A final payslip, which put the leaving date on the employee. */
+  isFinal?: boolean;
   /** An unpaid payslip: where it is paid. */
   payHref?: string;
   /** More buttons, before the others. */
@@ -56,7 +58,7 @@ export function PayrollViewActions({ businessId, kind, id, number, status, pdfHr
           {status === "draft" && <PostDocumentButton label={`Post ${config.noun}`} success={`${config.type} posted`} action={() => config.post(businessId, id)} />}
         </>
       }
-      onVoid={status === "posted" ? { label: "Void", description: config.voidText, action: () => run(config.void, `${config.type} voided`) } : undefined}
+      onVoid={status === "posted" ? { label: "Void", description: `${config.voidText}${isFinal ? " The leaving date stays on the employee." : ""}`, action: () => run(config.void, `${config.type} voided`) } : undefined}
       onDelete={status === "draft" ? { label: "Delete draft", description: "This permanently removes the draft.", action: () => run(config.remove, "Draft deleted", () => router.push(listHref)) } : undefined}
     />
   );

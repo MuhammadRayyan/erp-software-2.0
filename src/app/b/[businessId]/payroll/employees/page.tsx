@@ -6,14 +6,17 @@ import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import Link from "@/components/ui/link";
 import { addDaysIso } from "@/core/dates";
+import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
 import { buildPreservedSearchParams, loadDirectoryListParams, sanitizePage, sanitizePageSize } from "@/lib/list-query-params";
 import { CsvImportButton } from "@/modules/csv-import/csv-import-button";
+import { getBaseCurrency } from "@/modules/currency/currency";
 import { getCustomFieldValuesForEntities, listedCustomFields } from "@/modules/custom-fields/custom-field-service";
 import { EmployeeTable } from "@/modules/payroll/components/employee-table";
 import { listDepartments } from "@/modules/payroll/services/department-service";
 import { EXPIRY_NOTICE_DAYS, listEmployeesPaginated } from "@/modules/payroll/services/employee-service";
+import { nextOpenPeriod } from "@/modules/payroll/services/salary-service";
 import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 
@@ -24,7 +27,7 @@ export default async function EmployeesPage({ params, searchParams }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { businessId } = await params;
-  const { user, access } = await requireModule(businessId, "payroll");
+  const { user } = await requireModule(businessId, "payroll");
   const query = await loadDirectoryListParams(searchParams);
   const pageSize = sanitizePageSize(query.pageSize, 50);
   const { rows, summary, ...pagination } = listEmployeesPaginated(businessId, user.id, { ...query, page: sanitizePage(query.page), pageSize });
@@ -33,6 +36,8 @@ export default async function EmployeesPage({ params, searchParams }: {
     ? Object.fromEntries(getCustomFieldValuesForEntities(businessId, user.id, "employee", rows.map((row) => row.id)))
     : {};
   const today = getBusinessTodayIso();
+  const { sqlite } = getBusinessDb(businessId, user.id);
+  const currency = getBaseCurrency(sqlite);
   const base = `/b/${businessId}/payroll`;
   const newEmployee = (
     <Button permission="create" asChild>
@@ -51,8 +56,10 @@ export default async function EmployeesPage({ params, searchParams }: {
       {summary.unfilteredTotal > 0 ? (
         <EmployeeTable
           businessId={businessId}
-          currency={access.business.currency}
+          currency={currency.code}
+          minorUnit={currency.minor_unit}
           today={today}
+          nextPeriod={nextOpenPeriod(sqlite)}
           expiringBefore={addDaysIso(today, EXPIRY_NOTICE_DAYS)}
           employees={rows}
           summary={summary}

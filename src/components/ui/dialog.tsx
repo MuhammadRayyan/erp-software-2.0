@@ -37,6 +37,11 @@ export function DialogContent({
           className,
         )}
         {...props}
+        onEscapeKeyDown={(event) => {
+          // Popovers keep their own list of open layers: Escape closes an open explanation or list first.
+          if (document.querySelector('[data-radix-popper-content-wrapper] [role="dialog"]')) event.preventDefault();
+          props.onEscapeKeyDown?.(event);
+        }}
       >
         <DialogPortalContainerContext.Provider value={portalContainer}>
           {children}

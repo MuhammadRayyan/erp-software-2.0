@@ -2,22 +2,35 @@
 
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
-import { SettingsListManager } from "@/components/settings-list-manager";
-import { countLabel } from "@/core/format";
+import Link from "@/components/ui/link";
+import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { createDepartmentAction, deleteDepartmentAction, renameDepartmentAction, setDepartmentsActiveAction } from "../actions/payroll-actions";
 import type { Department } from "../services/department-service";
+import { PayrollSetupTable } from "./payroll-setup-table";
 
-export function DepartmentManager({ businessId, departments }: { businessId: string; departments: Department[] }) {
+const nameOf = (row: Department) => row.name;
+
+export function DepartmentManager({ businessId, departments, serverSnapshot }: { businessId: string; departments: Department[]; serverSnapshot?: ColumnVisibility }) {
   return (
-    <SettingsListManager<Department, string>
-      items={departments}
-      getId={(row) => row.id}
-      getName={(row) => row.name}
+    <PayrollSetupTable<Department, string>
+      businessId={businessId}
+      title="Departments"
+      storageKey="payroll-departments"
+      serverSnapshot={serverSnapshot}
       noun={{ one: "department", many: "departments" }}
-      row={(row) => ({ title: row.name, description: row.employeeCount ? countLabel(row.employeeCount, "employee") : undefined })}
+      rows={departments}
+      columns={[{
+        accessorKey: "employeeCount", header: "Employees", meta: { numeric: true },
+        cell: ({ row: { original: row } }: { row: { original: Department } }) => (row.employeeCount
+          ? <Link href={`/b/${businessId}/payroll/employees?departmentId=${row.id}`} className="tabular text-primary hover:underline" aria-label={`Employees in ${row.name}: ${row.employeeCount}`}>{row.employeeCount}</Link>
+          : <span className="text-muted-foreground">—</span>),
+      }]}
+      searchText={nameOf}
+      csv={[{ header: "Employees", accessorKey: "employeeCount" }]}
+      minWidth="min-w-table-sm"
       editor={{
         empty: () => "",
-        fromItem: (row) => row.name,
+        fromItem: nameOf,
         render: (name, setName) => (
           <FormField label="Name" htmlFor="department-name" required>
             <Input id="department-name" autoFocus value={name} onChange={(event) => setName(() => event.target.value)} />
@@ -26,9 +39,8 @@ export function DepartmentManager({ businessId, departments }: { businessId: str
         validate: (name) => (name.trim() ? undefined : "Enter a department name"),
         save: (name, id) => (id ? renameDepartmentAction(businessId, id, name) : createDepartmentAction(businessId, name)),
       }}
-      isActive={(row) => row.isActive}
       setActive={(ids, active) => setDepartmentsActiveAction(businessId, ids, active)}
-      remove={{ run: (row) => deleteDepartmentAction(businessId, row.id), description: () => "This can't be undone." }}
+      remove={(row) => deleteDepartmentAction(businessId, row.id)}
     />
   );
 }

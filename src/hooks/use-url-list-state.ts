@@ -30,6 +30,7 @@ export type ClientListFilterKey =
   | "customerId"
   | "supplierId"
   | "projectId"
+  | "departmentId"
   | "accountId"
   | "direction"
   | "type"
@@ -115,6 +116,7 @@ export function useUrlListState(options?: {
       customerId: "",
       supplierId: "",
       projectId: "",
+      departmentId: "",
       accountId: "",
       direction: "",
       type: "",
@@ -150,6 +152,7 @@ export function useUrlListState(options?: {
     customerId: state.customerId,
     supplierId: state.supplierId,
     projectId: state.projectId,
+    departmentId: state.departmentId,
     accountId: state.accountId,
     direction: state.direction,
     type: state.type,

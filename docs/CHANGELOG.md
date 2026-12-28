@@ -4,6 +4,26 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## 2026-12-28 (HR & payroll made simpler: one month list, salary history, leave; business schema v92)
+
+- **Payslips is one place.** It opens on the month at hand with everyone employed in it. Pay is worked out live from the salary valid for that month, days of leave and advances due, so a raise or a new advance is always in it. A row opens a side panel for overtime, bonus, unpaid days, other pay or deductions and notes; *Enter amounts* does one item for many people, and a column can be pasted from a spreadsheet. One button does the next thing: *Post payslips*, then *Pay*. WPS, bank transfers and cash are paid in one step from an account each. *All months* shows the plain list. The separate pay run is gone.
+- **Salary history.** A salary is valid from a month on: a raise keeps the one before it and can be entered ahead, for one person or for several at once (a percentage or an amount). Starting in a month already posted, it offers to pay the difference with the next payslip. It says how the gratuity owed changes, and that paying less needs the employee's consent. Under it: every bonus and deduction with its month.
+- **Leave** on the employee: annual, sick, unpaid and other. What is left of the annual leave is worked out (30 days a year, two a month between six and twelve months). Unpaid days come off the pay of their month, and unused days go into the final settlement.
+- **End of service** is one entry: a list of everybody with their gratuity to date and what is set aside, a page per person for the final settlement, and a tab to set gratuity aside month by month, which can also be done while posting the payslips.
+- **Employees**: every field can be a column and is in the CSV, few are shown at first; date of birth. The employee page shows each figure once, and its payslips, payments and advances have the same search, filters and columns as everywhere.
+- **Advances**: a short form that says in words what will be deducted and until when; the page shows what is left as a bar.
+- **Payslip items** and **Departments** are ordinary lists, opened from Payslips, Employees and Settings.
+- Gratuity leaves out days of unpaid leave (Labour Law, Article 51), counts gratuity paid while still employed only once, and is kept for someone made inactive before being settled.
+
+<details><summary>Technical</summary>
+
+- Migration 92 adds `employee_salaries` with `employee_salary_items` (in place of `employee_pay_items`), `payroll_entries` (what is typed for a month), `employee_leave`, `employees.annual_leave_days` and `date_of_birth`, and the payslip item *Salary Difference*.
+- `pay-lines.ts` holds the whole calculation of a month's pay without the database; the month, a new payslip and the posting use the same lines (`payroll-month-service.ts`). `docs/ARCHITECTURE.md`, *Payroll*.
+- Shared: document lists can be scoped to one employee (`employeeId`), `PartyTable` takes row menu entries, batch buttons and a CSV of all pages, settings entries can belong to a module.
+- `/payroll/eosb-calculator` and `/payroll/gratuity` lead to the new pages.
+
+</details>
+
 ## 2026-12-27 (HR & payroll rebuilt; business schema v91)
 
 - **Employees** have an *Employee ID* (given automatically, `EMP-0001`, or typed), a **department** chosen from a list or added while typing, nationality, documents with expiry dates (Emirates ID, visa, passport…), a leaving date, and any set of salary items instead of four fixed boxes. Each has a page: salary due, advances, payslips, payments, gratuity to date, attachments. **Departments** have their own screen, and employees can be **imported from CSV**.

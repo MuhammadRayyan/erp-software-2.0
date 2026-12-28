@@ -8,7 +8,10 @@ import { addMinor } from "@/modules/accounting/calculations/money";
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
 import { postTransaction, reverseTransaction, type JournalLineInput } from "@/modules/accounting/services/posting-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { periodLabel } from "../payroll-periods";
 import { calculateUaeEosb } from "./eosb-calculator";
+import { basicOf } from "./pay-lines";
+import { readSalaries, salaryFor } from "./salary-service";
 
 /**
  * Monthly end-of-service gratuity (EOSB) accrual.
@@ -28,6 +31,7 @@ export const GRATUITY_EXPENSE_ACCOUNT_ID = "acct-gratuity-expense-6150";
 export const GRATUITY_PROVISION_ACCOUNT_ID = "acct-eosb-provision-2250";
 const SOURCE_TYPE = "gratuity_accrual";
 const REVERSAL_SOURCE_TYPE = "gratuity_accrual_reversal";
+const LOCK_LABEL = "Monthly gratuity entries";
 const PERIOD = /^(\d{4})-(0[1-9]|1[0-2])$/;
 
 export type GratuityAccrualLine = {
@@ -175,17 +179,20 @@ export function availableGratuityProvision(sqlite: Database.Database, employeeId
 export function isGratuityPayslipItem(sqlite: Database.Database, itemId: string | null | undefined) {
   if (!itemId) return false;
   const row = sqlite.prepare("SELECT name, kind FROM payslip_items WHERE id = ?").get(itemId) as { name: string; kind: string | null } | undefined;
-  return Boolean(row && (row.kind === "gratuity" || /gratuity|end[\s-]of[\s-]service|eosb/i.test(row.name)));
+  return Boolean(row && paysGratuity(row));
 }
+const paysGratuity = (item: { name: string; kind: string | null }) => item.kind === "gratuity" || /gratuity|end[\s-]of[\s-]service|eosb/i.test(item.name);
+
+export type GratuityPaid = { amount: number; settled: boolean };
 
 /**
  * Gratuity paid on posted payslips up to a date, since the employee joined (a
  * re-hired one starts again), and whether it settled their leaving: paid in the
  * month they left or later.
  */
-function gratuityPaidByEmployee(sqlite: Database.Database, throughDate: string) {
-  const items = (sqlite.prepare("SELECT id FROM payslip_items").pluck().all() as string[]).filter((id) => isGratuityPayslipItem(sqlite, id));
-  if (!items.length) return new Map<string, { amount: number; settled: boolean }>();
+export function gratuityPaidByEmployee(sqlite: Database.Database, throughDate: string) {
+  const items = (sqlite.prepare("SELECT id, name, kind FROM payslip_items").all() as { id: string; name: string; kind: string | null }[]).filter(paysGratuity).map((item) => item.id);
+  if (!items.length) return new Map<string, GratuityPaid>();
   const rows = sqlite.prepare(`
     SELECT p.employee_id AS id, SUM(l.amount_minor) AS amount, MAX(e.leaving_date IS NOT NULL AND p.period >= substr(e.leaving_date, 1, 7)) AS settled FROM payslip_lines l
     INNER JOIN payslips p ON p.id = l.payslip_id AND p.document_status = 'posted' AND p.date <= ?
@@ -195,12 +202,32 @@ function gratuityPaidByEmployee(sqlite: Database.Database, throughDate: string) 
   return new Map(rows.map((row) => [row.id, { amount: row.amount, settled: Boolean(row.settled) }]));
 }
 
-function computeLines(sqlite: Database.Database, period: string, accrualDate: string): GratuityAccrualLine[] {
-  const employees = sqlite.prepare(`
-    SELECT e.id, e.name, e.code, e.is_active, e.gratuity_eligible, e.joining_date, e.leaving_date, COALESCE((
-      SELECT SUM(pay.amount_minor) FROM employee_pay_items pay INNER JOIN payslip_items i ON i.id = pay.item_id AND i.kind = 'basic' WHERE pay.employee_id = e.id), 0) AS basic_salary_minor
-    FROM employees e ORDER BY e.name, e.id
-  `).all() as { id: string; name: string; code: string | null; is_active: number; gratuity_eligible: number; joining_date: string | null; leaving_date: string | null; basic_salary_minor: number | null }[];
+/** Days of unpaid leave on posted payslips since each employee joined: they are not service (Labour Law, Article 51(4)). */
+export function unpaidServiceDays(sqlite: Database.Database, throughPeriod: string) {
+  const rows = sqlite.prepare(`
+    SELECT p.employee_id AS id, SUM(l.quantity_micros) AS micros FROM payslip_lines l INNER JOIN payslip_items i ON i.id = l.item_id AND i.kind = 'unpaid_leave'
+    INNER JOIN payslips p ON p.id = l.payslip_id AND p.document_status = 'posted' AND p.period <= ? INNER JOIN employees e ON e.id = p.employee_id AND p.date >= COALESCE(e.joining_date, '')
+    WHERE l.quantity_micros > 0 GROUP BY p.employee_id
+  `).all(throughPeriod) as { id: string; micros: number }[];
+  return new Map(rows.map((row) => [row.id, row.micros / 1_000_000]));
+}
+
+/**
+ * What somebody entitled to gratuity is owed on a day: worked out to that day,
+ * or to the last one of someone who left, less what was paid before. A
+ * payslip that settles their leaving ends it, for whatever was agreed.
+ */
+export function gratuityOwed(employee: { joiningDate: string; leavingDate: string | null; basicSalaryMinor: number; unpaidDays?: number }, date: string, paid?: GratuityPaid) {
+  const left = employee.leavingDate !== null && employee.leavingDate <= date;
+  const eosb = calculateUaeEosb({ joiningDate: employee.joiningDate, terminationDate: left ? employee.leavingDate! : date, basicSalaryMinor: employee.basicSalaryMinor, unpaidLeaveDays: employee.unpaidDays });
+  return { left, eosb, owedMinor: paid?.settled ? 0 : Math.max(0, eosb.gratuityMinor - (paid?.amount ?? 0)) };
+}
+
+function computeLines(sqlite: Database.Database, period: string, accrualDate: string, daysToCome: ReadonlyMap<string, number> = new Map()): GratuityAccrualLine[] {
+  const employees = sqlite.prepare("SELECT id, name, code, is_active, gratuity_eligible, joining_date, leaving_date FROM employees ORDER BY name, id")
+    .all() as { id: string; name: string; code: string | null; is_active: number; gratuity_eligible: number; joining_date: string | null; leaving_date: string | null }[];
+  const salaries = readSalaries(sqlite);
+  const unpaidDays = unpaidServiceDays(sqlite, period);
   const provisionAccountId = existingProvisionAccountId(sqlite);
   const accrued = accruedByEmployee(sqlite, { beforePeriod: period });
   const drawn = drawdownsByEmployee(sqlite, provisionAccountId, { throughDate: accrualDate });
@@ -209,11 +236,14 @@ function computeLines(sqlite: Database.Database, period: string, accrualDate: st
   const lines: GratuityAccrualLine[] = [];
   for (const employee of employees) {
     const opening = (accrued.get(employee.id) ?? 0) - (drawn.get(employee.id) ?? 0);
-    const basic = Number(employee.basic_salary_minor ?? 0);
+    // The last basic salary they were on (Article 51(5)).
+    const lastPeriod = employee.leaving_date && employee.leaving_date < accrualDate ? employee.leaving_date.slice(0, 7) : period;
+    const basic = basicOf(salaryFor(salaries.get(employee.id) ?? [], lastPeriod)?.items ?? []);
     let liability = 0;
     let note: string | null = null;
-    if (!employee.is_active) {
-      note = "Inactive: provision released";
+    // Someone made inactive after leaving keeps what was set aside until it is settled; nothing new is set aside for them.
+    if (!employee.is_active && !(opening > 0 && employee.leaving_date && employee.leaving_date <= accrualDate)) {
+      note = "No longer active";
     } else if (!employee.gratuity_eligible) {
       note = "Not entitled to gratuity";
     } else if (!employee.joining_date) {
@@ -223,14 +253,11 @@ function computeLines(sqlite: Database.Database, period: string, accrualDate: st
     } else if (basic <= 0) {
       note = "No basic salary";
     } else {
-      // Someone who left earns no more: until a payslip settles it (for whatever was agreed), what is owed is their gratuity to that day.
-      const left = employee.leaving_date !== null && employee.leaving_date <= accrualDate;
-      const eosb = calculateUaeEosb({ joiningDate: employee.joining_date, terminationDate: left ? employee.leaving_date! : accrualDate, basicSalaryMinor: basic });
-      const already = paid.get(employee.id);
-      liability = !left ? eosb.gratuityMinor : already?.settled ? 0 : Math.max(0, eosb.gratuityMinor - (already?.amount ?? 0));
+      const { left, eosb, owedMinor } = gratuityOwed({ joiningDate: employee.joining_date, leavingDate: employee.leaving_date, basicSalaryMinor: basic, unpaidDays: (unpaidDays.get(employee.id) ?? 0) + (daysToCome.get(employee.id) ?? 0) }, accrualDate, paid.get(employee.id));
+      liability = owedMinor;
       if (left) note = `Left on ${formatDate(employee.leaving_date)}`;
       else if (!eosb.eligibleForGratuity) note = "Under one year of service";
-      else if (eosb.isCapped) note = "Capped at 24 months' basic salary";
+      else if (eosb.isCapped) note = "Limit of two years' basic salary";
     }
     const amount = liability - opening;
     // Employees with nothing booked and nothing to book are left out.
@@ -266,18 +293,19 @@ function laterPostedPeriod(sqlite: Database.Database, period: string) {
 
 function lockedReason(sqlite: Database.Database, date: string) {
   try {
-    assertDateNotLocked(sqlite, date, "Gratuity accruals");
+    assertDateNotLocked(sqlite, date, LOCK_LABEL);
     return null;
   } catch (error) {
     return error instanceof Error ? error.message : "The period is locked.";
   }
 }
 
-export function previewGratuityAccrual(businessId: string, userId: string, period: string): GratuityAccrualPreview {
+/** `daysToCome`: days of unpaid leave on payslips about to be posted, per employee. */
+export function previewGratuityAccrual(businessId: string, userId: string, period: string, daysToCome?: ReadonlyMap<string, number>): GratuityAccrualPreview {
   assertMutationPermission(businessId, userId, "payroll", "view");
   const { sqlite } = getBusinessDb(businessId, userId);
   const accrualDate = monthEndOf(period);
-  const lines = computeLines(sqlite, period, accrualDate);
+  const lines = computeLines(sqlite, period, accrualDate, daysToCome);
   const existing = postedRun(sqlite, period);
   return {
     period,
@@ -341,9 +369,9 @@ export function postGratuityAccrual(businessId: string, userId: string, period: 
   let result!: { id: string; totalAmountMinor: number; employeeCount: number; journalEntryId: string | null; replaced: boolean };
 
   sqlite.transaction(() => {
-    assertDateNotLocked(sqlite, accrualDate, "Gratuity accruals");
+    assertDateNotLocked(sqlite, accrualDate, LOCK_LABEL);
     const later = laterPostedPeriod(sqlite, period);
-    if (later) throw new Error(`The gratuity accrual for ${later} is already posted. Reverse later months before posting ${period}.`);
+    if (later) throw new Error(`Gratuity for ${periodLabel(later)} is set aside already. Undo later months before changing ${periodLabel(period)}.`);
 
     const lines = computeLines(sqlite, period, accrualDate);
     const totalAmountMinor = addMinor(lines.map((line) => line.amountMinor));
@@ -401,7 +429,7 @@ export function postGratuityAccrual(businessId: string, userId: string, period: 
       entityId: runId,
       entityNumber: period,
       summary: `${existing ? "Re-posted" : "Posted"} gratuity accrual for ${period}`,
-      details: { period, accrualDate, totalAmountMinor, employees: lines.length },
+      details: { period, accrualDate, employees: lines.length },
       sqlite,
     });
     result = { id: runId, totalAmountMinor, employeeCount: lines.length, journalEntryId, replaced: Boolean(existing) };
@@ -417,10 +445,15 @@ export function reverseGratuityAccrual(businessId: string, userId: string, perio
   const accrualDate = monthEndOf(period);
   sqlite.transaction(() => {
     const run = postedRun(sqlite, period);
-    if (!run) throw new Error(`No posted gratuity accrual for ${period}.`);
-    assertDateNotLocked(sqlite, accrualDate, "Gratuity accrual reversal");
+    if (!run) throw new Error(`No gratuity is set aside for ${periodLabel(period)}.`);
+    assertDateNotLocked(sqlite, accrualDate, LOCK_LABEL);
     const later = laterPostedPeriod(sqlite, period);
-    if (later) throw new Error(`The gratuity accrual for ${later} is posted. Reverse later months first.`);
+    if (later) throw new Error(`Gratuity for ${periodLabel(later)} is set aside. Undo later months first.`);
+    // What a final payslip already drew can't be taken back from under it.
+    const held = provisionByEmployee(sqlite);
+    const short = (sqlite.prepare("SELECT l.employee_id AS id, l.amount_minor AS amount, e.name FROM gratuity_accrual_lines l INNER JOIN employees e ON e.id = l.employee_id WHERE l.accrual_id = ?").all(run.id) as { id: string; amount: number; name: string }[])
+      .find((line) => line.amount > 0 && (held.get(line.id) ?? 0) < line.amount);
+    if (short) throw new Error(`A payslip of ${short.name} already paid gratuity out of this month. Void that payslip first, or use Update.`);
     reverseRun(sqlite, run, period, accrualDate, userId);
     recordActivity(businessId, {
       userId,
@@ -429,13 +462,13 @@ export function reverseGratuityAccrual(businessId: string, userId: string, perio
       entityId: run.id,
       entityNumber: period,
       summary: `Reversed gratuity accrual for ${period}`,
-      details: { period, totalAmountMinor: run.total_amount_minor },
+      details: { period },
       sqlite,
     });
   }).immediate();
 }
 
-export function listGratuityAccruals(businessId: string, userId: string, limit = 24): GratuityAccrualRun[] {
+export function listGratuityAccruals(businessId: string, userId: string): GratuityAccrualRun[] {
   assertMutationPermission(businessId, userId, "payroll", "view");
   const { sqlite } = getBusinessDb(businessId, userId);
   const rows = sqlite.prepare(`
@@ -444,8 +477,7 @@ export function listGratuityAccruals(businessId: string, userId: string, limit =
       (SELECT COUNT(*) FROM gratuity_accrual_lines l WHERE l.accrual_id = a.id) AS employee_count
     FROM gratuity_accruals a LEFT JOIN journal_entries je ON je.id = a.journal_entry_id
     ORDER BY a.period DESC, a.created_at DESC
-    LIMIT ?
-  `).all(limit) as {
+  `).all() as {
     id: string; period: string; accrual_date: string; status: "posted" | "reversed"; total_amount_minor: number;
     journal_entry_id: string | null; entry_number: string | null; created_at: string; reversed_at: string | null; employee_count: number;
   }[];
@@ -463,15 +495,19 @@ export function listGratuityAccruals(businessId: string, userId: string, limit =
   }));
 }
 
-/** Per-employee provision subledger (accruals less drawdowns); ties to the provision GL account. */
+/** What the accounts hold for each employee: monthly entries less what payslips drew. */
+export function provisionByEmployee(sqlite: Database.Database, provisionAccountId = existingProvisionAccountId(sqlite)) {
+  const balances = accruedByEmployee(sqlite);
+  for (const [id, drawn] of drawdownsByEmployee(sqlite, provisionAccountId)) balances.set(id, (balances.get(id) ?? 0) - drawn);
+  return balances;
+}
+
+/** The same with its total, which ties to the provision GL account. */
 export function getGratuityProvisionBalances(businessId: string, userId: string) {
   assertMutationPermission(businessId, userId, "payroll", "view");
   const { sqlite } = getBusinessDb(businessId, userId);
   const provisionAccountId = existingProvisionAccountId(sqlite);
-  const accrued = accruedByEmployee(sqlite);
-  const drawn = drawdownsByEmployee(sqlite, provisionAccountId);
-  const ids = new Set([...accrued.keys(), ...drawn.keys()]);
-  const balances = [...ids].map((employeeId) => ({ employeeId, balanceMinor: (accrued.get(employeeId) ?? 0) - (drawn.get(employeeId) ?? 0) }));
+  const balances = [...provisionByEmployee(sqlite, provisionAccountId)].map(([employeeId, balanceMinor]) => ({ employeeId, balanceMinor }));
   const gl = provisionAccountId
     ? (sqlite.prepare(`
         SELECT COALESCE(SUM(jl.credit_minor - jl.debit_minor), 0) AS balance
@@ -481,3 +517,6 @@ export function getGratuityProvisionBalances(businessId: string, userId: string)
     : 0;
   return { provisionAccountId, balances, subledgerMinor: addMinor(balances.map((row) => row.balanceMinor)), glMinor: gl };
 }
+
+/** Whether this business sets gratuity aside month by month. */
+export const hasGratuitySetAside = (sqlite: Database.Database) => Boolean(sqlite.prepare("SELECT 1 FROM gratuity_accruals WHERE status = 'posted' LIMIT 1").get());

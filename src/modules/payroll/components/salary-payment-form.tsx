@@ -84,6 +84,8 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
   };
 
   async function save(intent: "draft" | "post") {
+    // Stays on after a save, until the next page is there.
+    if (saving) return;
     setError("");
     if (!values.bankAccountId) return setError("Choose the account it is paid from.");
     if (!chosen.length) return setError("Tick at least one employee.");

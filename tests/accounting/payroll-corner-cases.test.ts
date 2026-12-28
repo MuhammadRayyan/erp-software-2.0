@@ -19,13 +19,14 @@ const { saveBankAccount } = await import("../../src/modules/banking/bank-account
 const { saveBankTransaction, voidBankTransaction } = await import("../../src/modules/banking/bank-transaction-service");
 const { setFinancialLockDate } = await import("../../src/modules/accounting/services/financial-lock-service");
 const { getEmployee, saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
-const { getPayslipWithLines, savePayslip } = await import("../../src/modules/payroll/services/payslip-service");
+const { getPayslipWithLines, deleteDraftPayslip, savePayslip } = await import("../../src/modules/payroll/services/payslip-service");
 const { savePayslipItem } = await import("../../src/modules/payroll/services/payslip-item-service");
 const { getAdvance, saveAdvance, voidAdvance } = await import("../../src/modules/payroll/services/advance-service");
 const { listUnpaidPayslips, saveSalaryPayment, getSalaryPayment } = await import("../../src/modules/payroll/services/salary-payment-service");
-const { getPayRun, savePayRun } = await import("../../src/modules/payroll/services/pay-run-service");
-const { listEmployeesForSettlement } = await import("../../src/modules/payroll/services/employee-service");
-const { salaryPaymentFormData } = await import("../../src/modules/payroll/components/salary-payment-form-data");
+const { getMonthPay, getPayrollMonth, saveEntries, savePayrollMonth } = await import("../../src/modules/payroll/services/payroll-month-service");
+const { listEmployeeSalaries, previewSalaryDifference, saveSalary } = await import("../../src/modules/payroll/services/salary-service");
+const { getSettlement } = await import("../../src/modules/payroll/services/end-of-service-service");
+const { saveMonth } = await import("../support/payroll-month");const { salaryPaymentFormData } = await import("../../src/modules/payroll/components/salary-payment-form-data");
 const { editPayslipFormData } = await import("../../src/modules/payroll/components/payslip-form-data");
 const { setPayslipItemsActive } = await import("../../src/modules/payroll/services/payslip-item-service");
 const { postGratuityAccrual, previewGratuityAccrual } = await import("../../src/modules/payroll/services/gratuity-accrual-service");
@@ -49,12 +50,15 @@ function books(name: string) {
   const itemAccount = (id: string) => sqlite.prepare("SELECT account_id FROM payslip_items WHERE id = ?").pluck().get(id) as string;
   const line = (itemId: string, amountMinor: number, type: "earnings" | "deduction" = "earnings") => ({ itemId, type, description: itemId, accountId: itemAccount(itemId), amountMinor });
   const employee = (who: string, basic: number, extra: object = {}) => saveEmployee(b, u, { name: who, joiningDate: "2024-01-01", payItems: [{ itemId: BASIC, amountMinor: basic }], ...extra } as never);
-  const run = (period: string, employeeId: string, extra: object = {}, options: object = {}) => savePayRun(b, u, { period, date: `${period}-28`, post: true, rows: [{ employeeId, extras: {}, advances: {}, ...extra }], ...options } as never);
+  const post = (period: string, employeeId: string, options: object = {}) => saveMonth(b, u, period, [employeeId], options);
+  const type = (period: string, employeeId: string, entries: object) => saveEntries(b, u, { period, rows: [{ employeeId, ...entries }] });
+  const row = (period: string, employeeId: string) => getPayrollMonth(b, u, period).rows.find((entry) => entry.employeeId === employeeId)!;
+  const extras = (period: string) => getPayrollMonth(b, u, period).rows.filter((entry) => entry.isExtra);
   const clean = () => assert.ok(Object.values(reconcileBusinessDatabase(sqlite)).every((count) => count === 0), JSON.stringify(reconcileBusinessDatabase(sqlite)));
-  return { b, sqlite, bankAccountId, account, line, itemAccount, employee, run, clean };
+  return { b, sqlite, bankAccountId, account, line, itemAccount, employee, post, type, row, extras, clean };
 }
 /** The payslip the form offers, saved as offered. */
-function saveOffered(b: string, form: ReturnType<typeof newPayslipFormData>) {
+function saveOffered(b: string, form: ReturnType<typeof newPayslipFormData>["form"]) {
   const { initial, initialDefaults } = form;
   return savePayslip(b, u, {
     employeeId: initial.employeeId, period: initial.period, date: initial.date, leavingDate: initialDefaults!.leavingDate, autoPost: true,
@@ -68,11 +72,11 @@ test("a final payslip records the last working day: no more salary, and gratuity
   postGratuityAccrual(b, u, "2026-02");
   const expense = previewGratuityAccrual(b, u, "2026-02").lines[0].liabilityMinor;
   // He leaves earlier than his record said: the day typed in the calculator counts.
-  const form = newPayslipFormData(b, u, { employeeId: leo, period: "2026-03", date: "2026-03-15", final: true, gratuityMinor: 2_250_000 });
+  const form = newPayslipFormData(b, u, { employeeId: leo, period: "2026-03", date: "2026-03-15", final: true, gratuityMinor: 2_250_000 }).form;
   assert.deepEqual(form.initial.lines.map((row) => [row.itemId, row.amount]), [[BASIC, "4838.71"], ["item-eosb-gratuity", "22500.00"]], "15 of 31 days");
   saveOffered(b, form);
   assert.equal(getEmployee(b, u, leo)!.leavingDate, "2026-03-15");
-  assert.deepEqual(getPayRun(b, u, "2026-04").rows, [], "not in the next pay run");
+  assert.deepEqual(getPayrollMonth(b, u, "2026-04").rows, [], "not paid the month after");
 
   const march = previewGratuityAccrual(b, u, "2026-03");
   assert.ok(expense > 0 && march.lines.every((row) => row.liabilityMinor === 0 && /^Left on 15 Mar 2026$/.test(row.note!)), JSON.stringify(march.lines));
@@ -91,53 +95,53 @@ test("someone who left and was not settled is still owed their gratuity to that 
   assert.equal(july.liabilityMinor, april.liabilityMinor);
 });
 
-test("the final payslip leaves out a salary the pay run already paid", () => {
-  const { b, employee, run } = books("Paid already LLC");
+test("the final payslip leaves out a salary already paid with the month", () => {
+  const { b, employee, post } = books("Paid already LLC");
   const id = employee("Noa", 1_000_000);
-  run("2026-03", id);
-  const final = (date: string) => newPayslipFormData(b, u, { employeeId: id, period: "2026-03", date, final: true, gratuityMinor: 500_000 }).initial.lines.map((row) => [row.type, row.itemId, row.amount]);
+  post("2026-03", id);
+  const final = (date: string) => newPayslipFormData(b, u, { employeeId: id, period: "2026-03", date, final: true, gratuityMinor: 500_000 }).form.initial.lines.map((row) => [row.type, row.itemId, row.amount]);
   assert.deepEqual(final("2026-03-31"), [["earnings", "item-eosb-gratuity", "5000.00"]]);
   assert.deepEqual(final("2026-03-15"), [["earnings", "item-eosb-gratuity", "5000.00"], ["deduction", UNPAID, "5161.29"]], "and takes back the 16 days after the last one");
 });
 
-test("a bonus paid apart does not take the place of the salary in the pay run", () => {
-  const { b, line, employee, run, clean } = books("Bonus LLC");
+test("a bonus paid apart does not take the place of the salary, and is not paid with it again", () => {
+  const { b, line, employee, post, type, row, clean, extras } = books("Bonus LLC");
   const ali = employee("Ali", 200_000);
+  type("2026-05", ali, { items: { [BONUS]: { amountMinor: 5_000 } } });
   const bonus = savePayslip(b, u, { employeeId: ali, period: "2026-05", date: "2026-05-10", lines: [line(BONUS, 5_000)], autoPost: true } as never);
-  const [row] = getPayRun(b, u, "2026-05").rows;
-  assert.deepEqual([row.payslip, row.salaryMinor, row.otherPayslips], [null, 200_000, 1]);
-  assert.equal(run("2026-05", ali).posted, 1);
+  const before = row("2026-05", ali);
+  assert.deepEqual([before.payslip, before.salaryMinor, before.netMinor, extras("2026-05").length], [null, 200_000, 200_000, 1]);
+  assert.equal(post("2026-05", ali).posted, 1);
   assert.deepEqual(listUnpaidPayslips(b, u).map((payslip) => payslip.netMinor).sort(), [200_000, 5_000]);
-  const [after] = getPayRun(b, u, "2026-05").rows;
-  assert.ok(after.payslip && after.payslip.id !== bonus && after.otherPayslips === 1);
-  assert.throws(() => run("2026-05", ali), /already has a posted payslip/);
+  const after = row("2026-05", ali);
+  assert.ok(after.payslip && after.payslip.id !== bonus && extras("2026-05").length === 1);
+  assert.throws(() => post("2026-05", ali), /already has a posted payslip/);
   // Someone who left, with only a bonus in the month, is not offered a salary.
   const gone = employee("Gone", 300_000, { isActive: false });
   savePayslip(b, u, { employeeId: gone, period: "2026-05", date: "2026-05-11", lines: [line(BONUS, 7_000)], autoPost: true } as never);
-  assert.ok(!getPayRun(b, u, "2026-05").rows.some((entry) => entry.employeeId === gone));
+  assert.equal(row("2026-05", gone), undefined);
   clean();
 });
 
-test("the date on the pay run is the date its payslips get, drafts too", () => {
-  const { b, sqlite, employee, run } = books("Dates LLC");
-  const id = employee("Dina", 100_000);
-  run("2026-01", id, {}, { post: false, date: "2026-01-25" });
-  assert.equal(getPayRun(b, u, "2026-01").date, "2026-01-25");
-  run("2026-01", id, {}, { date: "2026-02-05" });
-  assert.equal(sqlite.prepare("SELECT date FROM payslips").pluck().get(), "2026-02-05");
-  assert.equal(sqlite.prepare("SELECT date FROM journal_entries WHERE source_type = 'payslip'").pluck().get(), "2026-02-05");
+test("the payslips a month makes get the date asked for; one made before keeps its own", () => {
+  const { sqlite, employee, post } = books("Dates LLC");
+  const [dina, omar] = [employee("Dina", 100_000), employee("Omar", 100_000)];
+  post("2026-01", dina, { post: false, date: "2026-01-25" });
+  post("2026-01", dina, { date: "2026-02-05" });
+  post("2026-01", omar, { date: "2026-02-05" });
+  for (const dates of ["SELECT date FROM payslips ORDER BY date", "SELECT date FROM journal_entries WHERE source_type = 'payslip' ORDER BY date"]) assert.deepEqual(sqlite.prepare(dates).pluck().all(), ["2026-01-25", "2026-02-05"]);
 });
 
-test("unpaid leave: the same in the form and the pay run, and a month away pays nothing whatever its length", () => {
-  const { b, employee, run } = books("Leave LLC");
+test("unpaid leave: the same in the form and the month, and a month away pays nothing whatever its length", () => {
+  const { b, employee, type, row } = books("Leave LLC");
   const una = employee("Una", 100_000);
-  const net = (period: string, days: number) => { run(period, una, { unpaidDaysMicros: days * 1_000_000 }, { post: false }); return getPayRun(b, u, period).rows[0].payslip!.netMinor; };
+  const net = (period: string, days: number) => { type(period, una, { unpaidDaysMicros: days * 1_000_000 }); return row(period, una).netMinor; };
   assert.deepEqual([net("2026-01", 31), net("2026-02", 28), net("2026-04", 30), net("2026-03", 30), net("2026-05", 1), net("2026-06", 0.5)], [0, 0, 0, 0, 96_667, 98_333]);
-  const { leave } = newPayslipFormData(b, u, { employeeId: una, period: "2026-07" }).initialDefaults!;
+  const { leave } = newPayslipFormData(b, u, { employeeId: una, period: "2026-07" }).form.initialDefaults!;
   assert.deepEqual([30, 3, 31].map((days) => unpaidLeaveMinor(leave, days)), [100_000, 10_000, 100_000]);
   // Joined on the 20th of a 31-day month: 12 days, and being away for them takes off exactly those.
   const late = employee("Late", 310_000, { joiningDate: "2026-08-20" });
-  const joined = newPayslipFormData(b, u, { employeeId: late, period: "2026-08" }).initialDefaults!;
+  const joined = newPayslipFormData(b, u, { employeeId: late, period: "2026-08" }).form.initialDefaults!;
   assert.equal(unpaidLeaveMinor(joined.leave, 12), 120_000);
   assert.equal(unpaidLeaveMinor(joined.leave, 1), 10_333);
 });
@@ -200,15 +204,20 @@ test("a loan booked by hand before payroll kept the account is taken over, not c
   clean();
 });
 
-test("someone who may create but not edit makes a pay run, and can't change a draft", async () => {
-  const { b, employee, run } = books("Clerks LLC");
-  const ids = [employee("One", 100_000), employee("Two", 100_000)];
-  const clerk = await M.createAndAddBusinessUser(b, u, { name: "Clerk", email: "clerk@corners.test", password: "password123", role: "standard", capabilities: { payroll: ["view", "create"] } } as never);
-  const rows = (id: string) => [{ employeeId: id, extras: {}, advances: {} }];
-  assert.equal(savePayRun(b, clerk.userId, { period: "2026-01", date: "2026-01-31", rows: rows(ids[0]) } as never).created, 1);
-  assert.throws(() => savePayRun(b, clerk.userId, { period: "2026-01", date: "2026-01-31", rows: rows(ids[0]) } as never), /PERMISSION_DENIED/);
-  assert.throws(() => savePayRun(b, clerk.userId, { period: "2026-01", date: "2026-01-31", rows: rows(ids[1]), post: true } as never), /PERMISSION_DENIED/);
-  assert.equal(run("2026-01", ids[0]).updated, 1);
+test("someone who may create but not edit makes payslips and types amounts, and can't post, change a payslip or a salary", async () => {
+  const { b, line, employee } = books("Clerks LLC");
+  const [one, two] = [employee("One", 100_000), employee("Two", 100_000)];
+  const clerk = (await M.createAndAddBusinessUser(b, u, { name: "Clerk", email: "clerk@corners.test", password: "password123", role: "standard", capabilities: { payroll: ["view", "create"] } } as never)).userId;
+  const { made, payslipIds: [id] } = saveMonth(b, clerk, "2026-01", [one], { post: false });
+  assert.equal(made, 1);
+  saveEntries(b, clerk, { period: "2026-01", rows: [{ employeeId: two, items: { [BONUS]: { amountMinor: 1_000 } } }] });
+  for (const change of [
+    () => savePayslip(b, clerk, { id, employeeId: one, period: "2026-01", date: "2026-01-31", lines: [line(BASIC, 1)] } as never),
+    () => saveMonth(b, clerk, "2026-01", [one]),
+    () => saveMonth(b, clerk, "2026-01", [two]),
+    () => saveSalary(b, clerk, { employeeId: one, fromPeriod: "2026-02", items: [{ itemId: BASIC, amountMinor: 1 }] }),
+  ]) assert.throws(change, /PERMISSION_DENIED/);
+  assert.deepEqual([saveMonth(b, clerk, "2026-01", [one], { post: false }).made, saveMonth(b, u, "2026-01", [one, two]).posted], [0, 2], "a draft already there is left as it is");
 });
 
 test("Employee IDs given out never repeat one typed in another case", () => {
@@ -229,59 +238,53 @@ test("the month in a text, however it is written", () => {
 test("someone not entitled to gratuity gets none on a final payslip, whatever the link says", () => {
   const { b, employee } = books("Nationals LLC");
   const id = employee("Aisha", 300_000, { joiningDate: "2020-01-01", gratuityEligible: false });
-  assert.equal(listEmployeesForSettlement(b, u).find((row) => row.id === id)!.gratuityEligible, false);
-  const lines = newPayslipFormData(b, u, { employeeId: id, period: "2026-03", date: "2026-03-31", final: true, gratuityMinor: 1_648_356, leaveMinor: 50_000 }).initial.lines;
+  assert.equal(getSettlement(b, u, id)!.gratuityEligible, false);
+  const lines = newPayslipFormData(b, u, { employeeId: id, period: "2026-03", date: "2026-03-31", final: true, gratuityMinor: 1_648_356, leaveMinor: 50_000 }).form.initial.lines;
   assert.deepEqual(lines.map((row) => row.itemId), [BASIC, "item-leave-salary"]);
 });
 
-test("a pay run opened before someone else saved the month can't undo their work", () => {
-  const { b, employee } = books("Two people LLC");
+test("two people on one month: each keeps what the other typed, and nobody posts a figure they did not see", () => {
+  const { b, employee, type, row } = books("Two people LLC");
   const id = employee("Una", 500_000);
-  const row = (extra: object) => ({ employeeId: id, extras: {}, advances: {}, ...extra });
-  const opened = getPayRun(b, u, "2026-03").rows[0];
-  const save = (rows: object[], post = false) => savePayRun(b, u, { period: "2026-03", date: "2026-03-31", rows, post } as never);
-  save([row({ seen: opened.seen, extras: { "item-overtime-pay": 80_000 }, unpaidDaysMicros: 2_000_000 })]);
-  assert.throws(() => save([row({ seen: opened.seen })], true), /payslip of Una was changed by someone else/);
-  const [now] = getPayRun(b, u, "2026-03").rows;
-  assert.equal(now.payslip!.netMinor, 500_000 + 80_000 - 33_333);
-  assert.equal(save([row({ seen: now.seen, extras: { "item-overtime-pay": 80_000 }, unpaidDaysMicros: now.unpaidDaysMicros })], true).posted, 1);
-  assert.throws(() => save([row({ seen: now.seen })]), /changed by someone else/);
+  const seen = row("2026-03", id).netMinor;
+  type("2026-03", id, { items: { "item-overtime-pay": { amountMinor: 80_000 } } });
+  type("2026-03", id, { unpaidDaysMicros: 2_000_000 });
+  const post = (netMinor: number) => savePayrollMonth(b, u, { period: "2026-03", date: "2026-03-31", rows: [{ employeeId: id, netMinor }] });
+  assert.throws(() => post(seen), /pay of Una changed since this page was opened, to AED.5,466\.67/);
+  assert.equal(post(500_000 + 80_000 - 33_333).posted, 1);
+  assert.throws(() => type("2026-03", id, { unpaidDaysMicros: 0 }), /already has a payslip/);
 });
 
-test("a draft made before a raise offers the new salary, and unpaid leave comes off the salary it pays", () => {
-  const { b, line, employee } = books("Raises LLC");
+test("a draft made by hand before a raise keeps its pay and says so; without it the month pays the new salary", () => {
+  const { b, line, employee, type, row } = books("Raises LLC");
   const id = employee("Rania", 500_000);
-  const period = "2026-03";
-  const save = (extra: object) => { savePayRun(b, u, { period, date: "2026-03-31", rows: [{ employeeId: id, extras: {}, advances: {}, ...extra }] } as never); return getPayRun(b, u, period).rows[0]; };
-  assert.equal(save({}).newSalary, null);
-  // A line written by hand on the draft is not part of the salary.
-  const draftId = getPayRun(b, u, period).rows[0].payslip!.id;
-  savePayslip(b, u, { id: draftId, employeeId: id, period, date: "2026-03-31", lines: [line(BASIC, 500_000), { type: "earnings", description: "Air ticket", accountId: line(BASIC, 1).accountId, amountMinor: 90_000 }] } as never);
-  const current = getEmployee(b, u, id)!;
-  saveEmployee(b, u, { ...current, payItems: [{ itemId: BASIC, amountMinor: 600_000 }], documents: [] } as never);
-  const [row] = getPayRun(b, u, period).rows;
-  assert.deepEqual([row.salaryMinor, row.newSalary!.salaryMinor], [590_000, 690_000]);
-  assert.equal(save({ unpaidDaysMicros: 1_000_000 }).payslip!.netMinor, 590_000 - 16_667);
-  const changed = save({ unpaidDaysMicros: 1_000_000, newSalary: true });
-  assert.deepEqual([changed.payslip!.netMinor, changed.newSalary], [690_000 - 20_000, null]);
+  const ticket = { type: "earnings", description: "Air ticket", accountId: line(BASIC, 1).accountId, amountMinor: 90_000 };
+  const draftId = savePayslip(b, u, { employeeId: id, period: "2026-03", date: "2026-03-31", lines: [line(BASIC, 500_000), ticket] } as never);
+  assert.deepEqual([row("2026-03", id).status, row("2026-03", id).netMinor, row("2026-03", id).note], ["draft", 590_000, null]);
+  saveSalary(b, u, { employeeId: id, fromPeriod: "2026-03", items: [{ itemId: BASIC, amountMinor: 600_000 }] });
+  assert.deepEqual([row("2026-03", id).netMinor, row("2026-02", id).netMinor, row("2026-04", id).netMinor], [590_000, 500_000, 600_000]);
+  assert.match(row("2026-03", id).note!, /made before these changes: Basic Salary/);
+  assert.throws(() => type("2026-03", id, { unpaidDaysMicros: 1_000_000 }), /already has a draft payslip/);
+  deleteDraftPayslip(b, u, draftId);
+  type("2026-03", id, { unpaidDaysMicros: 1_000_000 });
+  assert.deepEqual([row("2026-03", id).netMinor, row("2026-03", id).note], [600_000 - 20_000, null]);
 });
 
-test("a posted month keeps showing what each advance took and what was owed before it", () => {
-  const { b, bankAccountId, employee } = books("Advances shown LLC");
+test("a posted month keeps showing what the advances took, and each payslip what was left after it", () => {
+  const { b, bankAccountId, employee, post, row } = books("Advances shown LLC");
   const id = employee("Ali", 500_000);
   const give = (amountMinor: number, monthlyDeductionMinor: number | null) => saveAdvance(b, u, { employeeId: id, date: "2026-01-02", amountMinor, monthlyDeductionMinor, deductFrom: "2026-01", bankAccountId } as never, "post");
   give(50_000, null); give(50_000, 10_000);
-  const shown = (period: string) => getPayRun(b, u, period).rows[0].advances.map((advance) => [advance.deductionMinor, advance.balanceMinor]);
-  const post = (period: string) => savePayRun(b, u, { period, date: `${period}-28`, post: true, rows: getPayRun(b, u, period).rows.map((row) => ({ employeeId: row.employeeId, seen: row.seen, extras: {}, advances: Object.fromEntries(row.advances.map((advance) => [advance.id, advance.deductionMinor])) })) } as never);
-  assert.deepEqual(shown("2026-01"), [[50_000, 50_000], [10_000, 50_000]]);
-  post("2026-01"); post("2026-02");
-  assert.deepEqual([shown("2026-01"), shown("2026-02"), shown("2026-03")], [[[50_000, 50_000], [10_000, 50_000]], [[10_000, 40_000]], [[10_000, 30_000]]]);
+  assert.deepEqual(getMonthPay(b, u, id, "2026-01").advances.map((advance) => [advance.deductionMinor, advance.balanceMinor]), [[50_000, 50_000], [10_000, 50_000]]);
+  const slips = ["2026-01", "2026-02"].map((period) => post(period, id).payslipIds[0]);
+  assert.deepEqual(["2026-01", "2026-02", "2026-03"].map((period) => [row(period, id).advancesMinor, row(period, id).netMinor]), [[60_000, 440_000], [10_000, 490_000], [10_000, 490_000]]);
+  assert.deepEqual(slips.map((slip) => getPayslipWithLines(b, u, slip)!.advances.map((advance) => [advance.deductedMinor, advance.balanceAfterMinor])), [[[50_000, 0], [10_000, 40_000]], [[10_000, 30_000]]]);
 });
 
 test("a new salary payment ticks the latest month still to be paid, not years of old ones", () => {
-  const { b, employee, run } = books("Ticks LLC");
+  const { b, employee, post } = books("Ticks LLC");
   const id = employee("Ali", 100_000);
-  for (const period of ["2026-01", "2026-02", "2036-01"]) run(period, id);
+  for (const period of ["2026-01", "2026-02", "2036-01"]) post(period, id);
   const ticked = (options: object) => salaryPaymentFormData(b, u, options as never)!.form.rows.filter((row) => row.ticked).map((row) => row.period);
   assert.deepEqual([ticked({}), ticked({ month: "2026-01" })], [["2026-02"], ["2026-01"]]);
 });
@@ -292,33 +295,34 @@ test("a payslip keeps an item that was switched off since", () => {
   setPayslipItemsActive(b, u, [UNPAID], false);
   const { items } = editPayslipFormData(b, u, id)!.form;
   assert.ok(items.some((item) => item.id === UNPAID && item.kind === "unpaid_leave"));
-  assert.ok(!newPayslipFormData(b, u, {}).items.some((item) => item.id === UNPAID));
+  assert.ok(!newPayslipFormData(b, u, {}).form.items.some((item) => item.id === UNPAID));
 });
 
 test("what a final payslip takes back: only what was posted, once, and less the days already taken off", () => {
-  const { b, line, employee, run, clean } = books("Take back LLC");
-  const settle = (id: string, date = "2026-03-15") => newPayslipFormData(b, u, { employeeId: id, period: "2026-03", date, final: true, gratuityMinor: 1_000_000 });
-  const deductions = (form: ReturnType<typeof settle>) => form.initial.lines.filter((row) => row.type === "deduction").map((row) => row.amount);
-  // A draft of the month was not paid: it offers the salary up to the last day itself, and nothing is taken twice.
+  const { b, employee, post, type, row, clean, extras } = books("Take back LLC");
+  const settle = (id: string, date = "2026-03-15") => newPayslipFormData(b, u, { employeeId: id, period: "2026-03", date, final: true, gratuityMinor: 1_000_000 }).form;
+  const deductions = (form: ReturnType<typeof settle>) => form.initial.lines.filter((line) => line.type === "deduction").map((line) => line.amount);
+  // A draft of the month was not paid: nothing is taken back, and it says that it is out of date.
   const draft = employee("Draft", 1_000_000);
-  run("2026-03", draft, {}, { post: false });
+  const { payslipIds: [draftId] } = post("2026-03", draft, { post: false });
   assert.deepEqual(deductions(settle(draft)), []);
   saveOffered(b, settle(draft));
-  const [row] = getPayRun(b, u, "2026-03").rows.filter((entry) => entry.employeeId === draft);
-  assert.equal(row.newSalary!.salaryMinor, 483_871);
-  savePayRun(b, u, { period: "2026-03", date: "2026-03-31", post: true, rows: [{ employeeId: draft, seen: row.seen, newSalary: true, extras: {}, advances: {} }] } as never);
-  assert.equal(listUnpaidPayslips(b, u).filter((payslip) => payslip.employeeId === draft).reduce((sum, payslip) => sum + payslip.netMinor, 0), 483_871 + 1_000_000);
+  assert.deepEqual([row("2026-03", draft).netMinor, extras("2026-03").length], [1_000_000, 1]);
+  assert.match(row("2026-03", draft).note!, /Basic Salary \(15 of 31 days\)/);
+  deleteDraftPayslip(b, u, draftId);
+  post("2026-03", draft);
+  assert.deepEqual(listUnpaidPayslips(b, u).map((payslip) => payslip.netMinor).sort(), [1_000_000, 483_871]);
   // The days after the last one were already unpaid leave.
   const away = employee("Away", 1_000_000);
-  run("2026-03", away, { unpaidDaysMicros: 16_000_000 });
+  type("2026-03", away, { unpaidDaysMicros: 16_000_000 });
+  post("2026-03", away);
   assert.deepEqual(deductions(settle(away)), []);
   // A second final payslip, for something forgotten.
   const twice = employee("Twice", 1_000_000);
-  run("2026-03", twice);
+  post("2026-03", twice);
   assert.deepEqual(deductions(settle(twice)), ["5161.29"]);
   saveOffered(b, settle(twice));
   assert.deepEqual(deductions(settle(twice)), []);
-  assert.ok(line(BASIC, 1).accountId);
   clean();
 });
 
@@ -342,64 +346,65 @@ test("re-hired: gratuity counts from the new joining date; a settlement below th
   clean();
 });
 
-test("someone on commission only is not paid twice, and normal pay that changes monthly starts in its column", () => {
-  const { b, employee } = books("Commission LLC");
+test("someone on commission only is not paid twice, and normal pay that changes monthly starts in its box", () => {
+  const { b, employee, post, type, row, extras } = books("Commission LLC");
   const seller = saveEmployee(b, u, { name: "Seller" } as never);
-  const save = (employeeId: string, extra: object, post = false) => savePayRun(b, u, { period: "2026-03", date: "2026-03-31", post, rows: [{ employeeId, advances: {}, extras: {}, ...extra }] } as never);
-  const row = (employeeId: string) => getPayRun(b, u, "2026-03").rows.find((entry) => entry.employeeId === employeeId)!;
-  save(seller, { extras: { [BONUS]: 500_000 } });
-  assert.deepEqual([row(seller).payslip?.netMinor, row(seller).otherPayslips, row(seller).extras], [500_000, 0, { [BONUS]: 500_000 }]);
-  assert.equal(save(seller, { extras: { [BONUS]: 500_000 } }, true).updated, 1);
-  assert.throws(() => save(seller, { extras: { [BONUS]: 500_000 } }, true), /already has a posted payslip/);
+  const commission = (amountMinor: number) => type("2026-03", seller, { items: { [BONUS]: { amountMinor } } });
+  assert.equal(row("2026-03", seller).status, "no_salary");
+  commission(500_000);
+  assert.deepEqual([row("2026-03", seller).status, row("2026-03", seller).netMinor, row("2026-03", seller).items], ["not_made", 500_000, { [BONUS]: 500_000 }]);
+  post("2026-03", seller);
+  assert.deepEqual([row("2026-03", seller).status, extras("2026-03").length], ["unpaid", 0]);
+  assert.throws(() => post("2026-03", seller), /already has a posted payslip/);
+  assert.throws(() => commission(1), /already has a payslip/);
 
   const fixed = employee("Regular bonus", 500_000, { payItems: [{ itemId: BASIC, amountMinor: 500_000 }, { itemId: BONUS, amountMinor: 100_000 }] });
-  assert.deepEqual([row(fixed).salaryMinor, row(fixed).extras], [500_000, { [BONUS]: 100_000 }]);
-  save(fixed, { extras: row(fixed).extras });
-  assert.deepEqual([row(fixed).payslip!.netMinor, row(fixed).salaryMinor, row(fixed).newSalary], [600_000, 500_000, null]);
+  const shown = () => { const { salaryMinor, additionsMinor, netMinor } = row("2026-03", fixed); return [salaryMinor, additionsMinor, netMinor, getMonthPay(b, u, fixed, "2026-03").boxes.find((box) => box.id === BONUS)!.amountMinor]; };
+  assert.deepEqual(shown(), [500_000, 100_000, 600_000, 100_000]);
+  type("2026-03", fixed, { items: { [BONUS]: { amountMinor: 0 } } });
+  assert.deepEqual(shown(), [500_000, 0, 500_000, 0], "none this month");
+  type("2026-03", fixed, { items: { [BONUS]: { amountMinor: 100_000 } } });
+  saveSalary(b, u, { employeeId: fixed, fromPeriod: "2026-03", items: [{ itemId: BASIC, amountMinor: 500_000 }, { itemId: BONUS, amountMinor: 120_000 }] });
+  assert.deepEqual(shown(), [500_000, 120_000, 620_000, 120_000], "typed back to the usual amount, it follows the salary again");
 });
 
-test("saving a draft from the pay run leaves alone what nobody touched there", () => {
-  const { b, line, employee } = books("Untouched LLC");
-  const id = employee("Ali", 300_000);
+test("a payslip drafted by hand is what the month shows and posts, line for line", () => {
+  const { b, line, itemAccount, employee, post, row } = books("Untouched LLC");
+  const [agreed, absent] = [employee("Agreed", 300_000), employee("Absent", 300_000)];
   const unpaid = (amountMinor: number, description: string, days: number | null) => ({ ...line(UNPAID, amountMinor, "deduction"), description, quantityMicros: days === null ? null : days * 1_000_000 });
-  const ticket = "item-other-allowance";
-  const save = (lines: object[]) => { const draft = getPayRun(b, u, "2026-03").rows[0].payslip; return savePayslip(b, u, { id: draft?.id, employeeId: id, period: "2026-03", date: "2026-03-31", lines } as never); };
-  const through = () => {
-    const [row] = getPayRun(b, u, "2026-03").rows;
-    assert.equal(row.newSalary, null, "no salary changed");
-    savePayRun(b, u, { period: "2026-03", date: "2026-03-31", rows: [{ employeeId: id, seen: row.seen, extras: {}, unpaidDaysMicros: row.unpaidDaysMicros, advances: {} }] } as never);
-    const { payslip, lines } = getPayslipWithLines(b, u, getPayRun(b, u, "2026-03").rows[0].payslip!.id)!;
-    return [payslip.netAmountMinor, lines.filter((entry) => entry.type === "deduction").map((entry) => entry.description)];
-  };
-  save([line(BASIC, 300_000), line(ticket, 150_000), unpaid(20_000, "Two days, as agreed", 2)]);
-  assert.deepEqual(through(), [430_000, ["Two days, as agreed"]], "a one-off allowance is not monthly pay, and the agreed amount stays");
-  save([line(BASIC, 300_000), unpaid(60_000, "Absence", null)]);
-  assert.deepEqual(through(), [240_000, ["Absence"]], "leave entered as an amount stays");
-  // The leaving date came later: a day still costs a thirtieth of the salary the draft pays.
-  save([line(BASIC, 300_000)]);
-  saveEmployee(b, u, { ...getEmployee(b, u, id)!, documents: [], leavingDate: "2026-03-15" } as never);
-  const [row] = getPayRun(b, u, "2026-03").rows;
-  assert.deepEqual([row.leave.monthlyMinor, row.leave.days, unpaidLeaveMinor(row.leave, 1)], [300_000, 31, 10_000]);
+  const draft = (employeeId: string, lines: object[]) => savePayslip(b, u, { employeeId, period: "2026-03", date: "2026-03-20", notes: "Keep me", lines } as never);
+  const id = draft(agreed, [line(BASIC, 300_000), line("item-other-allowance", 150_000), { ...line("item-overtime-pay", 6_000), description: "Overtime, 12 hours" }, { itemId: null, type: "earnings", description: "Site visit", accountId: itemAccount(BASIC), amountMinor: 4_000 }, unpaid(20_000, "Two days, as agreed", 2)]);
+  const before = getPayslipWithLines(b, u, id)!;
+  assert.deepEqual([row("2026-03", agreed).netMinor, row("2026-03", agreed).unpaidDaysMicros, row("2026-03", agreed).note], [440_000, 2_000_000, null]);
+  draft(absent, [line(BASIC, 300_000), unpaid(60_000, "Absence", null)]);
+  assert.deepEqual([row("2026-03", absent).netMinor, row("2026-03", absent).unpaidDaysMicros, row("2026-03", absent).note], [240_000, 0, null], "leave entered as an amount stays");
+  assert.deepEqual([post("2026-03", agreed).payslipIds, post("2026-03", absent).made], [[id], 0]);
+  const after = getPayslipWithLines(b, u, id)!;
+  assert.deepEqual(after.lines, before.lines);
+  assert.deepEqual([after.payslip.documentStatus, after.payslip.date, after.payslip.notes], ["posted", "2026-03-20", "Keep me"]);
+  // The leaving date came later: a day of leave typed on the payslip still costs a thirtieth of the salary.
+  saveEmployee(b, u, { ...getEmployee(b, u, agreed)!, documents: [], leavingDate: "2026-03-15" } as never);
+  assert.equal(unpaidLeaveMinor(editPayslipFormData(b, u, id)!.form.initialDefaults!.leave, 1), 10_000);
 });
 
 test("one leaver's final payslip keeps its date and does not move everyone else's", () => {
   const { b, sqlite, employee } = books("One leaver LLC");
   const [amy, leo] = [employee("Amy", 300_000), employee("Leo", 300_000)];
-  const form = newPayslipFormData(b, u, { employeeId: leo, period: "2026-03", date: "2026-03-10", final: true, gratuityMinor: 100_000 });
+  const form = newPayslipFormData(b, u, { employeeId: leo, period: "2026-03", date: "2026-03-10", final: true, gratuityMinor: 100_000 }).form;
   savePayslip(b, u, { employeeId: leo, period: "2026-03", date: "2026-03-10", leavingDate: "2026-03-10", lines: form.initial.lines.map((row) => ({ itemId: row.itemId, type: row.type, description: row.description, accountId: row.accountId, amountMinor: Math.round(Number(row.amount) * 100) })) } as never);
-  const run = getPayRun(b, u, "2026-03");
-  assert.deepEqual([run.date, run.rows.map((row) => [row.name, row.ownDate])], ["2026-03-31", [["Amy", null], ["Leo", "2026-03-10"]]]);
-  savePayRun(b, u, { period: "2026-03", date: run.date, post: true, rows: [amy, leo].map((employeeId) => ({ employeeId, extras: {}, advances: {} })) } as never);
+  const month = getPayrollMonth(b, u, "2026-03");
+  assert.deepEqual([month.date, month.rows.map((row) => [row.name, row.payslip?.date])], ["2026-03-31", [["Amy", undefined], ["Leo", "2026-03-10"]]]);
+  saveMonth(b, u, "2026-03", [amy, leo]);
   assert.deepEqual(sqlite.prepare("SELECT p.date FROM payslips p INNER JOIN employees e ON e.id = p.employee_id ORDER BY e.name").pluck().all(), ["2026-03-31", "2026-03-10"]);
 });
 
 test("voiding an old bank entry: salaries it had paid are owed again, a loan now kept as an advance is refused", () => {
-  const { b, sqlite, bankAccountId, employee, run, account, clean } = books("Old entries LLC");
+  const { b, sqlite, bankAccountId, employee, post, account, clean } = books("Old entries LLC");
   const out = (accountId: string, amount: string) => saveBankTransaction(b, u, { bankAccountId, date: "2026-01-05", type: "money_out", description: "Old", lines: [{ accountId, taxCodeId: "tax-out-of-scope", description: "Old", amount }] } as never, "post") as unknown as string;
   const salary = out("acct-payroll-payable-2200", "1000");
   const loan = out(ADVANCES, "1000");
   const ali = employee("Ali", 60_000);
-  run("2026-01", ali); run("2026-02", ali);
+  post("2026-01", ali); post("2026-02", ali);
   settlePayslipsFromLedger(sqlite);
   assert.deepEqual(listUnpaidPayslips(b, u).map((payslip) => [payslip.period, payslip.balanceMinor]), [["2026-02", 20_000]]);
   const advance = saveAdvance(b, u, { employeeId: ali, date: "2026-01-05", amountMinor: 60_000, deductFrom: "2026-04" } as never, "post");
@@ -425,5 +430,27 @@ test("a new payslip knows an item that was switched off but is still part of the
   const { b, employee } = books("Switched off LLC");
   const id = employee("Ali", 100_000, { payItems: [{ itemId: BASIC, amountMinor: 100_000 }, { itemId: "item-other-allowance", amountMinor: 10_000 }] });
   setPayslipItemsActive(b, u, ["item-other-allowance"], false);
-  assert.deepEqual(newPayslipFormData(b, u, { employeeId: id }).initialDefaults!.inactiveItems.map((item) => item.id), ["item-other-allowance"]);
+  assert.deepEqual(newPayslipFormData(b, u, { employeeId: id }).form.initialDefaults!.inactiveItems.map((item) => item.id), ["item-other-allowance"]);
+});
+
+test("a salary corrected without an allowance owes no difference for months that already paid more", () => {
+  const { b, employee, post, row } = books("Allowance gone LLC");
+  const HOUSING = "item-housing-allowance";
+  const id = employee("Ali", 500_000, { payItems: [{ itemId: BASIC, amountMinor: 500_000 }, { itemId: HOUSING, amountMinor: 200_000 }] });
+  post("2026-01", id);
+  // 7,000 was paid for January; 5,500 all in is less.
+  const input = { id: listEmployeeSalaries(b, u, id)[0].id, employeeId: id, fromPeriod: "2024-01", items: [{ itemId: BASIC, amountMinor: 550_000 }], payDifference: true };
+  assert.equal(previewSalaryDifference(b, u, input), null);
+  saveSalary(b, u, input);
+  assert.equal(row("2026-02", id).netMinor, 550_000);
+});
+
+test("the first salary of someone already paid by hand adds no difference that was not shown", () => {
+  const { b, line, row } = books("First salary LLC");
+  const id = saveEmployee(b, u, { name: "Sam", joiningDate: "2026-01-01" } as never);
+  savePayslip(b, u, { employeeId: id, period: "2026-01", date: "2026-01-31", lines: [line(BASIC, 500_000)], autoPost: true } as never);
+  const input = { employeeId: id, fromPeriod: "2026-01", items: [{ itemId: BASIC, amountMinor: 600_000 }], payDifference: true };
+  const shown = previewSalaryDifference(b, u, input)?.amountMinor ?? 0;
+  saveSalary(b, u, input);
+  assert.deepEqual([row("2026-02", id).salaryMinor, row("2026-02", id).additionsMinor], [600_000, shown]);
 });

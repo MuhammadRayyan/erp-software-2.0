@@ -126,7 +126,7 @@ export function journalSourceHref(businessId: string, sourceType: string, source
     return `/b/${businessId}/accounting/fx-revaluation?run=${sourceId}`;
   }
   if (sourceType === "gratuity_accrual" || sourceType === "gratuity_accrual_reversal") {
-    return `/b/${businessId}/payroll/gratuity`;
+    return `/b/${businessId}/payroll/end-of-service?tab=set-aside`;
   }
   // Refunds and credit applications have no page; this route opens their source document.
   if (/^(employee_advance_repayment|customer_refund|supplier_refund|receipt_credit_allocation|supplier_payment_credit_allocation|sales_credit_note_allocation|debit_note_allocation|receipt_allocation_removal|supplier_payment_allocation_removal)(_void)?$/.test(sourceType)) {

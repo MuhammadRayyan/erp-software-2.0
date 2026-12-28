@@ -2924,6 +2924,9 @@ export const employees = sqliteTable(
     iban: text("iban"),
     /** Off for UAE and GCC nationals (pension law instead) and staff in a savings scheme. */
     gratuityEligible: integer("gratuity_eligible", { mode: "boolean" }).notNull().default(true),
+    /** Days of annual leave a year. */
+    annualLeaveDays: integer("annual_leave_days").notNull().default(30),
+    dateOfBirth: text("date_of_birth"),
     notes: text("notes"),
     isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
     createdAt: text("created_at").notNull(),
@@ -2957,6 +2960,10 @@ export const payslips = sqliteTable(
     notes: text("notes"),
     /** What entries from before salary payments existed here had paid of it; 0 for every newer payslip. */
     settledMinor: integer("settled_minor").notNull().default(0),
+    /** The monthly salary it was made for; empty when it holds no salary. */
+    salaryMinor: integer("salary_minor"),
+    /** Final payslip: the last working day. */
+    lastDay: text("last_day"),
     journalEntryId: text("journal_entry_id").references(() => journalEntries.id),
     createdBy: text("created_by").notNull(),
     createdAt: text("created_at").notNull(),
@@ -2996,20 +3003,84 @@ export const payslipItems = sqliteTable(
   ],
 );
 
-/** What an employee is paid (or has deducted) every month. */
-export const employeePayItems = sqliteTable(
-  "employee_pay_items",
+/** What an employee is paid every month from a month on; the latest one that has started is valid. */
+export const employeeSalaries = sqliteTable(
+  "employee_salaries",
   {
     id: text("id").primaryKey(),
     employeeId: text("employee_id").notNull().references(() => employees.id, { onDelete: "cascade" }),
+    /** "2026-12" */
+    fromPeriod: text("from_period").notNull(),
+    reason: text("reason"),
+    /** What payslips already posted fall short of it is paid with the next one. */
+    payDifference: integer("pay_difference", { mode: "boolean" }).notNull().default(false),
+    createdBy: text("created_by"),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => [uniqueIndex("employee_salary_period_idx").on(table.employeeId, table.fromPeriod), check("employee_salary_pay_difference", sql`${table.payDifference} IN (0, 1)`)],
+);
+
+export const employeeSalaryItems = sqliteTable(
+  "employee_salary_items",
+  {
+    id: text("id").primaryKey(),
+    salaryId: text("salary_id").notNull().references(() => employeeSalaries.id, { onDelete: "cascade" }),
     itemId: text("item_id").notNull().references(() => payslipItems.id),
     amountMinor: integer("amount_minor").notNull(),
     position: integer("position").notNull().default(0),
   },
   (table) => [
-    uniqueIndex("employee_pay_item_unique_idx").on(table.employeeId, table.itemId),
-    index("employee_pay_item_item_idx").on(table.itemId),
-    check("employee_pay_item_amount", sql`${table.amountMinor} >= 0`),
+    uniqueIndex("employee_salary_item_unique_idx").on(table.salaryId, table.itemId),
+    index("employee_salary_item_item_idx").on(table.itemId),
+    check("employee_salary_item_amount", sql`${table.amountMinor} >= 0`),
+  ],
+);
+
+/** Typed for one month only: an amount of a payslip item, days of unpaid leave, or another deduction of an advance. */
+export const payrollEntries = sqliteTable(
+  "payroll_entries",
+  {
+    id: text("id").primaryKey(),
+    employeeId: text("employee_id").notNull().references(() => employees.id, { onDelete: "cascade" }),
+    period: text("period").notNull(),
+    itemId: text("item_id").references(() => payslipItems.id),
+    advanceId: text("advance_id").references(() => employeeAdvances.id, { onDelete: "cascade" }),
+    amountMinor: integer("amount_minor").notNull().default(0),
+    quantityMicros: integer("quantity_micros"),
+    note: text("note"),
+    createdBy: text("created_by").notNull(),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("payroll_entry_item_idx").on(table.period, table.employeeId, table.itemId).where(sql`${table.itemId} IS NOT NULL`),
+    uniqueIndex("payroll_entry_advance_idx").on(table.period, table.employeeId, table.advanceId).where(sql`${table.advanceId} IS NOT NULL`),
+    index("payroll_entry_employee_idx").on(table.employeeId),
+    check("payroll_entry_amount", sql`${table.amountMinor} >= 0`),
+    check("payroll_entry_target", sql`(${table.itemId} IS NULL) <> (${table.advanceId} IS NULL)`),
+  ],
+);
+
+/** Days away. A row of type "balance" says how many days of annual leave were left on its date. */
+export const employeeLeave = sqliteTable(
+  "employee_leave",
+  {
+    id: text("id").primaryKey(),
+    employeeId: text("employee_id").notNull().references(() => employees.id, { onDelete: "cascade" }),
+    type: text("type").notNull(),
+    fromDate: text("from_date").notNull(),
+    toDate: text("to_date").notNull(),
+    daysMicros: integer("days_micros").notNull(),
+    notes: text("notes"),
+    createdBy: text("created_by").notNull(),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => [
+    index("employee_leave_employee_idx").on(table.employeeId, table.fromDate),
+    index("employee_leave_type_date_idx").on(table.type, table.toDate),
+    check("employee_leave_type", sql`${table.type} IN ('annual', 'sick', 'unpaid', 'other', 'balance')`),
   ],
 );
 

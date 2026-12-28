@@ -169,7 +169,7 @@ All tabular interfaces across the application must use one of three canonical pa
 - **FIFO Settlement Allocation** ([settlement-allocation-form.tsx](../src/components/documents/settlement-allocation-form.tsx) & [settlement-allocation-math.ts](../src/components/documents/settlement-allocation-math.ts)):
   - Shared by Receipts and Payments (`direction: "receipt" | "payment"`).
   - `allocateFifo()` orders open documents strictly by `dueDate ASC` → `invoiceDate ASC` → `documentNumber ASC`, filtered to active settlement currency, displaying exact **Allocated** vs. **Advance / Unallocated Surplus** vs. **Over-allocated** states cleanly.
-- **HR & payroll**: employees, payslips, salary payments and advances are ordinary lists and pages (Paradigm A/C); amounts use the business currency (`formatMoney(minor, currency)`). The pay run and a salary payment are one table of ticked rows with a total and the actions under it: the page carries the first 40 rows and the browser draws the rest (`useRowLimit`), because every row has fields.
+- **HR & payroll**: employees, payslips, salary payments and advances are ordinary lists and pages (Paradigm A/C); amounts use the business currency (`formatMoney(minor, currency)`). A month of payslips is a list too: nothing is typed in it, a row opens a side panel ([month-pay-sheet.tsx](../src/modules/payroll/components/month-pay-sheet.tsx)), and one item for many people is a dialog. A salary payment is a table of ticked rows with a total under it: the page carries the first 40 rows and the browser draws the rest (`useRowLimit`), because every row has fields.
 - **A month** is chosen with `MonthInput` ([month-input.tsx](../src/components/ui/month-input.tsx)), never typed; it is stored as `YYYY-MM`.
 - **A message above a long form** whose Save is at the bottom: `<FormError reveal />` brings it into view.
 
@@ -177,8 +177,8 @@ All tabular interfaces across the application must use one of three canonical pa
 
 ### Page or dialog for create/edit
 
-- **A page with its own URL** (`…/new`, `…/[id]/edit`) when the record is a document or a party, has more than one section or a line table, or takes more than a minute to fill in: quotes, orders, invoices, notes, receipts and payments, cheques, bank accounts and transactions, customers, suppliers, items, locations, projects, employees, payslips, advances and salary payments, and the pay run. People need to reload, share the link and come back to it, and leaving with unsaved changes asks first.
-- **A dialog** for small reference data edited from its list, with a handful of fields and no sub-lists: departments, payslip items, bank rules, tax codes. Save closes the dialog and the list refreshes.
+- **A page with its own URL** (`…/new`, `…/[id]/edit`) when the record is a document or a party, has more than one section or a line table, or takes more than a minute to fill in: quotes, orders, invoices, notes, receipts and payments, cheques, bank accounts and transactions, customers, suppliers, items, locations, projects, employees, payslips, advances and salary payments. People need to reload, share the link and come back to it, and leaving with unsaved changes asks first.
+- **A dialog** for small reference data edited from its list, with a handful of fields and no sub-lists: departments, payslip items, a salary, a leave, bank rules, tax codes. Save closes the dialog and the list refreshes.
 - **An inline add row** above the list when an entry is only two or three fields: units of measure, payment terms.
 - **A side sheet or dialog** for a quick action on the record you are looking at that starts from it and returns to it: record payment, apply credit, repay an advance, WPS file, email.
 - **Never** put a document with a line table in a dialog, and never open a dialog on top of another dialog — open the page instead.

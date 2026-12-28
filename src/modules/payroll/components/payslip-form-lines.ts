@@ -1,4 +1,4 @@
-import type { PayslipDraftLine } from "../services/payslip-service";
+import type { PayslipDraftLine } from "../services/pay-lines";
 import { amountText } from "./money-text";
 
 /** A payslip line as the form edits it: the amount as typed. */

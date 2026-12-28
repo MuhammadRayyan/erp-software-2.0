@@ -3,7 +3,9 @@ import { validIsoDate } from "@/core/dates";
 import { isPeriod } from "./payroll-periods";
 
 /** What the app itself uses a payslip item for; any other item is ordinary. */
-export type PayslipItemKind = "basic" | "overtime" | "bonus" | "gratuity" | "leave_salary" | "advance" | "unpaid_leave";
+export type PayslipItemKind = "basic" | "overtime" | "bonus" | "gratuity" | "leave_salary" | "salary_difference" | "advance" | "unpaid_leave";
+/** Whether "Changes monthly" is the owner's choice: payroll counts on what the other built-in items are. */
+export const canChangeMonthly = (kind: PayslipItemKind | null) => kind === null || kind === "overtime" || kind === "bonus";
 
 export const PAY_METHODS = ["wps", "bank", "cash"] as const;
 export type PayMethod = (typeof PAY_METHODS)[number];
@@ -21,6 +23,10 @@ const optionalText = (max: number) => z.string().trim().max(max).nullish().trans
 const period = z.string().refine(isPeriod, "Choose a month");
 const amount = (message = "Enter an amount") => z.number().int().safe().positive(message);
 
+/** What someone is paid every month, one amount per payslip item. */
+const salaryItems = z.array(z.object({ itemId: z.string().min(1, "Choose an item"), amountMinor: z.number().int().safe().min(0) })).max(40)
+  .refine((rows) => new Set(rows.map((row) => row.itemId)).size === rows.length, "Each salary item can be used once");
+
 export const departmentNameSchema = z.string().trim().min(1, "Enter a department name").max(80);
 
 export const employeeInputSchema = z.object({
@@ -33,6 +39,7 @@ export const employeeInputSchema = z.object({
   address: optionalText(500),
   designation: optionalText(120),
   nationality: optionalText(80),
+  dateOfBirth: optionalDate,
   departmentId: optionalText(80),
   joiningDate: optionalDate,
   leavingDate: optionalDate,
@@ -44,15 +51,60 @@ export const employeeInputSchema = z.object({
   notes: optionalText(2_000),
   isActive: z.boolean().default(true),
   documents: z.array(z.object({ type: z.enum(EMPLOYEE_DOCUMENT_TYPES), number: optionalText(80), expiryDate: optionalDate })).max(30).default([]),
-  payItems: z.array(z.object({ itemId: z.string().min(1, "Choose an item"), amountMinor: z.number().int().safe().min(0) })).max(40).default([]),
+  /** The salary a new employee starts with. Later ones are salary changes (salary-service.ts). */
+  payItems: salaryItems.default([]),
+  annualLeaveDays: z.number().int().min(0, "Enter the days a year").max(365).default(30),
 }).superRefine((employee, context) => {
   if (employee.joiningDate && employee.leavingDate && employee.leavingDate < employee.joiningDate) {
     context.addIssue({ code: "custom", path: ["leavingDate"], message: "The leaving date is before the joining date" });
   }
-  const items = employee.payItems.map((row) => row.itemId);
-  if (new Set(items).size !== items.length) context.addIssue({ code: "custom", path: ["payItems"], message: "Each salary item can be used once" });
 });
 export type EmployeeInput = z.input<typeof employeeInputSchema>;
+
+export const salaryInputSchema = z.object({
+  /** Corrects a salary entered before. */
+  id: z.string().optional(),
+  employeeId: z.string().min(1),
+  /** The first month it is paid for. */
+  fromPeriod: period,
+  reason: optionalText(200),
+  items: salaryItems.refine((rows) => rows.some((row) => row.amountMinor > 0), "Enter at least one amount"),
+  /** Pay what months already posted fall short by with the next payslip. */
+  payDifference: z.boolean().default(false),
+});
+export type SalaryInput = z.input<typeof salaryInputSchema>;
+
+/** The same raise for several employees: a new basic salary each. */
+export const raiseInputSchema = z.object({
+  fromPeriod: period,
+  reason: optionalText(200),
+  payDifference: z.boolean().default(false),
+  rows: z.array(z.object({ employeeId: z.string().min(1), basicMinor: amount("Enter a basic salary for every employee") })).min(1, "Choose at least one employee").max(500)
+    .refine((rows) => new Set(rows.map((row) => row.employeeId)).size === rows.length, "An employee is in the list twice"),
+});
+export type RaiseInput = z.input<typeof raiseInputSchema>;
+
+export const LEAVE_TYPES = ["annual", "sick", "unpaid", "other"] as const;
+export type LeaveType = (typeof LEAVE_TYPES)[number];
+export const LEAVE_TYPE_LABELS: Record<LeaveType | "balance", string> = { annual: "Annual leave", sick: "Sick leave", unpaid: "Unpaid leave", other: "Other paid leave", balance: "Balance" };
+
+export const leaveInputSchema = z.object({
+  id: z.string().optional(),
+  employeeId: z.string().min(1, "Choose an employee"),
+  /** "balance": the days left on `fromDate`, from which the balance counts on. */
+  type: z.enum([...LEAVE_TYPES, "balance"]),
+  fromDate: date(),
+  toDate: date(),
+  /** In millionths; half days are allowed. */
+  daysMicros: z.number().int().safe().min(-400_000_000).max(400_000_000),
+  notes: optionalText(500),
+}).superRefine((leave, context) => {
+  if (leave.type === "balance") return;
+  if (leave.toDate < leave.fromDate) return context.addIssue({ code: "custom", path: ["toDate"], message: "The last day is before the first" });
+  const most = (Date.parse(leave.toDate) - Date.parse(leave.fromDate)) / 86_400_000 + 1;
+  if (leave.daysMicros <= 0 || leave.daysMicros > most * 1_000_000) context.addIssue({ code: "custom", path: ["daysMicros"], message: `Enter up to ${most} ${most === 1 ? "day" : "days"}` });
+});
+export type LeaveInput = z.input<typeof leaveInputSchema>;
 
 export const payslipItemInputSchema = z.object({
   id: z.string().optional(),
@@ -128,22 +180,39 @@ export const salaryPaymentInputSchema = z.object({
 });
 export type SalaryPaymentInput = z.input<typeof salaryPaymentInputSchema>;
 
-export const payRunInputSchema = z.object({
+/** What is typed for one month. Only what is named changes; an amount equal to what the app works out by itself is not kept. */
+export const payrollEntriesInputSchema = z.object({
   period,
-  date: date(),
   rows: z.array(z.object({
     employeeId: z.string().min(1),
-    /** The payslip the screen was opened with (PayRunRow.seen): saving over one changed since is refused. */
-    seen: z.string().max(120).optional(),
-    /** Take the employee's salary as it is now, for a draft made before it changed. */
-    newSalary: z.boolean().default(false),
-    /** Payslip item → amount, for the items that change every month. */
-    extras: z.record(z.string(), z.number().int().safe().min(0)).default({}),
+    /** Payslip item → amount for the month, with a few words for the payslip. */
+    items: z.record(z.string(), z.object({ amountMinor: z.number().int().safe().min(0), note: optionalText(120) })).default({}),
     /** Days of unpaid leave, in millionths: the pay of those days is taken off. */
-    unpaidDaysMicros: z.number().int().min(0).max(31_000_000, "A month has at most 31 days").default(0),
-    /** Advance → amount taken back; one left out is not deducted. */
+    unpaidDaysMicros: z.number().int().min(0).max(31_000_000, "A month has at most 31 days").nullish(),
+    /** Advance → amount deducted; 0 skips the month. */
     advances: z.record(z.string(), z.number().int().safe().min(0)).default({}),
-  })).min(1, "Choose at least one employee").max(2_000),
-  post: z.boolean().default(false),
+  })).min(1, "Choose at least one employee").max(2_000).refine((rows) => new Set(rows.map((row) => row.employeeId)).size === rows.length, "An employee is in the list twice"),
 });
-export type PayRunInput = z.input<typeof payRunInputSchema>;
+export type PayrollEntriesInput = z.input<typeof payrollEntriesInputSchema>;
+
+export const payrollMonthInputSchema = z.object({
+  period,
+  /** The date of the payslips it makes; a draft keeps its own. */
+  date: date(),
+  /** Net pay as the screen showed it: a change made meanwhile is not posted unseen. */
+  rows: z.array(z.object({ employeeId: z.string().min(1), /** A further payslip of theirs, already a draft. */ payslipId: z.string().optional(), netMinor: z.number().int().safe() })).min(1, "Choose at least one employee").max(2_000)
+    .refine((rows) => new Set(rows.map((row) => row.payslipId ?? row.employeeId)).size === rows.length, "An employee is in the list twice"),
+  /** Off: they stay drafts. */
+  post: z.boolean().default(true),
+  /** Book the gratuity earned in the month as well. */
+  setGratuityAside: z.boolean().default(false),
+});
+export type PayrollMonthInput = z.input<typeof payrollMonthInputSchema>;
+
+export const paySalariesInputSchema = z.object({
+  date: date(),
+  reference: optionalText(200),
+  /** One salary payment each, so that WPS, transfers and cash can leave from different accounts. */
+  groups: z.array(z.object({ bankAccountId: z.string().min(1, "Choose the account it is paid from"), lines: z.array(z.object({ payslipId: z.string().min(1), amountMinor: amount() })).min(1).max(2_000) })).min(1, "Choose at least one payslip").max(10),
+});
+export type PaySalariesInput = z.input<typeof paySalariesInputSchema>;

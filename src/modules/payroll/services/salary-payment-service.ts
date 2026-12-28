@@ -11,7 +11,7 @@ import { postTransaction, reverseTransaction } from "@/modules/accounting/servic
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { releaseStatementMatchesForSource } from "@/modules/banking/matching-service";
-import { salaryPaymentInputSchema, type PayMethod, type SalaryPaymentInput } from "../payroll-input";
+import { paySalariesInputSchema, salaryPaymentInputSchema, type PayMethod, type PaySalariesInput, type SalaryPaymentInput } from "../payroll-input";
 import { payrollBankLedger, payrollPayableAccountId } from "./payroll-accounts";
 import { payslipPaidSql } from "./payroll-sql";
 
@@ -215,6 +215,25 @@ export function saveSalaryPayment(businessId: string, userId: string, input: Sal
   return ids;
 }
 
+/** Pays a month in one go: a payment from each account, all or none. */
+export function paySalaries(businessId: string, userId: string, input: PaySalariesInput): string[] {
+  const { date, reference, groups } = paySalariesInputSchema.parse(input);
+  const { sqlite } = getBusinessDb(businessId, userId);
+  return sqlite.transaction(() => groups.flatMap(({ bankAccountId, lines }) => saveSalaryPayment(businessId, userId, { date, reference, bankAccountId, lines }, "post"))).immediate();
+}
+
+/** The account salaries paid this way last left from. */
+export function lastPaidFrom(sqlite: Sqlite): Partial<Record<PayMethod, string>> {
+  const rows = sqlite.prepare(`
+    SELECT payMethod, bankAccountId FROM (
+      SELECT e.pay_method AS payMethod, sp.bank_account_id AS bankAccountId, ROW_NUMBER() OVER (PARTITION BY e.pay_method ORDER BY sp.date DESC, sp.rowid DESC) AS place
+      FROM salary_payments sp INNER JOIN salary_payment_lines l ON l.payment_id = sp.id INNER JOIN payslips p ON p.id = l.payslip_id INNER JOIN employees e ON e.id = p.employee_id
+      WHERE sp.document_status = 'posted' AND sp.id IN (SELECT id FROM salary_payments WHERE document_status = 'posted' ORDER BY date DESC, rowid DESC LIMIT 12)
+    ) WHERE place = 1
+  `).all() as { payMethod: PayMethod; bankAccountId: string }[];
+  return Object.fromEntries(rows.map((row) => [row.payMethod, row.bankAccountId]));
+}
+
 export function postDraftSalaryPayment(businessId: string, userId: string, id: string) {
   assertMutationPermission(businessId, userId, "payroll", "post");
   const { sqlite } = getBusinessDb(businessId, userId);
@@ -266,16 +285,4 @@ export function deleteDraftSalaryPayment(businessId: string, userId: string, id:
     log(businessId, userId, sqlite, "deleted", { id, number: payment.paymentNumber, employees }, "Deleted draft");
   }).immediate();
   removeStoredFiles(paths.attachments, files);
-}
-
-export type EmployeePaymentRow = { id: string; paymentNumber: string; date: string; accountName: string; period: string; payslipId: string; payslipNumber: string; amountMinor: number };
-
-/** What an employee was paid, newest first. */
-export function listEmployeePayments(businessId: string, userId: string, employeeId: string): EmployeePaymentRow[] {
-  assertMutationPermission(businessId, userId, "payroll", "view");
-  return getBusinessDb(businessId, userId).sqlite.prepare(`
-    SELECT sp.id, sp.payment_number AS paymentNumber, sp.date, ba.name AS accountName, p.period, p.id AS payslipId, p.payslip_number AS payslipNumber, l.amount_minor AS amountMinor
-    FROM salary_payment_lines l INNER JOIN salary_payments sp ON sp.id = l.payment_id AND sp.document_status = 'posted' INNER JOIN payslips p ON p.id = l.payslip_id INNER JOIN bank_accounts ba ON ba.id = sp.bank_account_id
-    WHERE p.employee_id = ? ORDER BY sp.date DESC, sp.rowid DESC
-  `).all(employeeId) as EmployeePaymentRow[];
 }

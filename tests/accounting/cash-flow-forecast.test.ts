@@ -239,7 +239,7 @@ test("salaries still to be paid count as money going out, by month and never mor
   const { sqlite } = getBusinessDb(businessId, userId);
   const { saveBankAccount } = await import("../../src/modules/banking/bank-account-service");
   const { saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
-  const { savePayRun } = await import("../../src/modules/payroll/services/pay-run-service");
+  const { saveMonth } = await import("../support/payroll-month");
   const { listUnpaidPayslips, saveSalaryPayment, voidSalaryPayment } = await import("../../src/modules/payroll/services/salary-payment-service");
   const { saveManualJournal } = await import("../../src/modules/accounting/services/manual-journal-service");
   const { getCashFlowForecast } = await import("../../src/modules/reports/cash-flow-forecast-service");
@@ -248,7 +248,7 @@ test("salaries still to be paid count as money going out, by month and never mor
   // An old way of paying, from before payroll kept the account: the ledger owes 1,000 less than the payslips say.
   const expense = (sqlite.prepare("SELECT id FROM accounts WHERE type = 'expense' LIMIT 1").get() as { id: string }).id;
   saveManualJournal(businessId, userId, { date: "2026-09-30", lines: [{ accountId: "acct-payroll-payable-2200", debit: "1000" }, { accountId: expense, credit: "1000" }] } as never, "post");
-  for (const period of ["2026-09", "2026-10"]) savePayRun(businessId, userId, { period, date: `${period}-30`, post: true, rows: staff.map((employeeId) => ({ employeeId, extras: {}, advances: {} })) } as never);
+  for (const period of ["2026-09", "2026-10"]) saveMonth(businessId, userId, period, staff, { date: `${period}-30` });
   const salaries = (asOfDate: string) => getCashFlowForecast(businessId, userId, { asOfDate, horizonDays: 30 }).outflows.map((item) => [item.supplierName, item.dueDate, item.baseCarryingMinor, item.isOverdue]);
 
   assert.deepEqual(salaries("2026-10-31"), [["Salaries, September 2026", "2026-10-01", 500_000, true], ["Salaries, October 2026", "2026-11-01", 600_000, false]]);

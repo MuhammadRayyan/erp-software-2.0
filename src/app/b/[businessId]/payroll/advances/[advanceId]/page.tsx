@@ -11,6 +11,7 @@ import { getBusinessDb } from "@/core/db/business";
 import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { requireModule } from "@/core/permissions/require-module";
+import { cn } from "@/lib/cn";
 import { DocumentJournalEntries } from "@/modules/accounting/components/document-journal-entries";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import { getSourceBankingStatus } from "@/modules/banking/banking-report-service";
@@ -20,7 +21,7 @@ import { PayrollViewActions } from "@/modules/payroll/components/payroll-view-ac
 import { periodLabel } from "@/modules/payroll/payroll-periods";
 import { getAdvance } from "@/modules/payroll/services/advance-service";
 import { listPayrollBankAccounts } from "@/modules/payroll/services/payroll-accounts";
-import { PartyDetailsCard, PartyFigures } from "@/modules/shared/party-page";
+import { PartyDetailsCard } from "@/modules/shared/party-page";
 
 export const metadata = { title: "Advance" };
 
@@ -38,7 +39,10 @@ export default async function AdvancePage({ params, searchParams }: { params: Pr
   const canViewAccounting = hasActionPermission(businessId, user.id, "accounting", "view");
   const [files] = attachmentsTab(businessId, user.id, access, "employee_advance", advanceId);
   const repayments = history.filter((event) => event.kind === "repayment");
-  const status = advance.status === "posted" ? (advance.balanceMinor > 0 ? "open" : "settled") : advance.status;
+  const posted = advance.status === "posted";
+  const recovered = advance.deductedMinor + advance.repaidMinor;
+  const repaidPercent = Math.floor((recovered / advance.amountMinor) * 100);
+  const status = posted ? (advance.balanceMinor > 0 ? "open" : "settled") : advance.status;
 
   return (
     <div className="page-container">
@@ -63,16 +67,16 @@ export default async function AdvancePage({ params, searchParams }: { params: Pr
           )}
         </PayrollViewActions>
       </PageHeader>
-      <PartyFigures label="Advance figures" figures={[
-        { label: "Given", value: money(advance.amountMinor) },
-        { label: "Taken back", value: money(advance.deductedMinor + advance.repaidMinor) },
-        { label: "Left", value: money(advance.balanceMinor) },
-      ]} />
       <div className="grid items-start gap-5 lg:grid-cols-[1.5fr_1fr]">
         <div className="space-y-5">
-          <section aria-label="Taken back" className="rounded-lg border border-border bg-surface-raised p-5">
-            <h2 className="text-base font-semibold">Taken back</h2>
-            {history.length > 0 ? (
+          <section aria-labelledby="advance-left" className="rounded-lg border border-border bg-surface-raised p-5">
+            <h2 id="advance-left" className="text-base font-semibold">{posted ? <><span className="money">{money(advance.balanceMinor)}</span> left of <span className="money">{money(advance.amountMinor)}</span></> : <span className="money">{money(advance.amountMinor)}</span>}</h2>
+            {posted && (
+              <div role="progressbar" aria-label="Repaid" aria-valuemin={0} aria-valuemax={100} aria-valuenow={repaidPercent} aria-valuetext={`${money(recovered)} repaid`} className="mt-3 h-1.5 overflow-hidden rounded-full bg-border">
+                <div className={cn("h-full rounded-full", advance.balanceMinor > 0 ? "bg-primary" : "bg-success")} style={{ width: `${repaidPercent}%` }} />
+              </div>
+            )}
+            {history.length > 0 && (
               <div className="mt-4">
                 <DetailsTable>
                   <thead><tr><th>Date</th><th>From</th><th className="text-right!">Amount</th><th className="text-right!">Left</th><th><span className="sr-only">Actions</span></th></tr></thead>
@@ -93,7 +97,7 @@ export default async function AdvancePage({ params, searchParams }: { params: Pr
                   </tbody>
                 </DetailsTable>
               </div>
-            ) : <p className="mt-3 text-sm text-muted-foreground">Nothing yet</p>}
+            )}
           </section>
           {files?.content}
         </div>
@@ -101,8 +105,8 @@ export default async function AdvancePage({ params, searchParams }: { params: Pr
           <PartyDetailsCard title="Details" details={[
             { label: "Paid from", value: advance.bankAccountName ?? "Given earlier" },
             { label: "Reference", value: advance.reference },
-            { label: "Each month", value: advance.monthlyDeductionMinor ? money(advance.monthlyDeductionMinor) : "All at once" },
-            { label: "From the salary of", value: periodLabel(advance.deductFrom) },
+            { label: "Deducted each month", value: advance.monthlyDeductionMinor ? money(advance.monthlyDeductionMinor) : "All at once" },
+            { label: "Starts in", value: periodLabel(advance.deductFrom) },
             ...(advance.notes ? [{ label: "Notes", value: advance.notes, wide: true }] : []),
           ]} />
           <SettlementBanking businessId={businessId} status={advance.status} banking={advance.bankAccountId ? getSourceBankingStatus(businessId, user.id, "employee_advance", advanceId) : undefined} canOpenBankAccount={hasActionPermission(businessId, user.id, "banking", "view")} />

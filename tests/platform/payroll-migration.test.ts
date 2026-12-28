@@ -5,9 +5,10 @@ import path from "node:path";
 import test from "node:test";
 import type Database from "better-sqlite3";
 
-// v91 on a business that used the old payroll: nothing posted changes, no pay
-// is lost, months are read from whatever was typed, and payslips already paid
-// by bank transactions show as paid.
+// v91 and v92 on a business that used the old payroll: nothing posted changes,
+// no pay is lost, months are read from whatever was typed, payslips already
+// paid by bank transactions show as paid, and the one salary kept until v91
+// becomes the first of the dated ones.
 
 Object.assign(process.env, { ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-payroll-migration-")), BETTER_AUTH_SECRET: "payroll-migration-test-secret", NODE_ENV: "test" });
 
@@ -15,10 +16,11 @@ const { seedDemoData } = await import("../../src/core/db/seed");
 const { createBusiness } = await import("../../src/core/businesses/business-service");
 const { getBusinessDb } = await import("../../src/core/db/business");
 const { reconcileBusinessDatabase } = await import("../../src/core/db/reconciliation");
-const { migrateBusinessDatabase, migratePayrollRework } = await import("../../src/core/db/business-migrations");
+const { migrateBusinessDatabase, migrateDatedSalaries, migratePayrollRework } = await import("../../src/core/db/business-migrations");
 const { postTransaction } = await import("../../src/modules/accounting/services/posting-service");
 const { getEmployee, saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
-const { getPayRun } = await import("../../src/modules/payroll/services/pay-run-service");
+const { getPayrollMonth } = await import("../../src/modules/payroll/services/payroll-month-service");
+const { listEmployeeSalaries } = await import("../../src/modules/payroll/services/salary-service");
 const { getPayslipWithLines, voidPayslip } = await import("../../src/modules/payroll/services/payslip-service");
 const { listUnpaidPayslips } = await import("../../src/modules/payroll/services/salary-payment-service");
 const { salariesDueByMonth } = await import("../../src/modules/payroll/services/salaries-due");
@@ -29,8 +31,24 @@ const b = createBusiness({ name: "Old payroll LLC", country: "United Arab Emirat
 const { sqlite } = getBusinessDb(b, u);
 const at = "2026-12-01T00:00:00.000Z";
 
+/** Everything v92 added taken away again. */
+function downgradeToV91(db: Database.Database) {
+  db.pragma("foreign_keys = OFF");
+  db.exec(`
+    DROP TABLE payroll_entries; DROP TABLE employee_leave; DROP TABLE employee_salary_items; DROP TABLE employee_salaries;
+    ALTER TABLE employees DROP COLUMN annual_leave_days; ALTER TABLE employees DROP COLUMN date_of_birth;
+    DELETE FROM payslip_items WHERE id = 'item-salary-difference';
+    CREATE TABLE employee_pay_items (id TEXT PRIMARY KEY NOT NULL, employee_id TEXT NOT NULL REFERENCES employees(id) ON DELETE CASCADE, item_id TEXT NOT NULL REFERENCES payslip_items(id),
+      amount_minor INTEGER NOT NULL CHECK (amount_minor >= 0), position INTEGER NOT NULL DEFAULT 0);
+    CREATE UNIQUE INDEX employee_pay_item_unique_idx ON employee_pay_items (employee_id, item_id);
+    DELETE FROM schema_migrations WHERE version >= 92;
+  `);
+  db.pragma("foreign_keys = ON");
+}
+
 /** The payroll tables as v90 left them. */
 function downgradeToV90(db: Database.Database) {
+  downgradeToV91(db);
   db.pragma("foreign_keys = OFF");
   db.exec(`
     DROP TABLE salary_payment_lines; DROP TABLE salary_payments; DROP TABLE employee_advance_repayments; DROP TABLE employee_documents; DROP TABLE employee_pay_items;
@@ -91,9 +109,9 @@ migrateBusinessDatabase(sqlite, b);
 test("nothing posted changes, and running it again changes nothing", () => {
   assert.equal(books(), before);
   assert.deepEqual(sqlite.pragma("foreign_key_check"), []);
-  const dump = () => JSON.stringify(["employees", "employee_pay_items", "departments", "payslips", "payslip_items", "business_accounting_settings"].map((table) => sqlite.prepare(`SELECT * FROM ${table} ORDER BY 1`).all()));
+  const dump = () => JSON.stringify(["employees", "employee_salaries", "employee_salary_items", "departments", "payslips", "payslip_items", "business_accounting_settings"].map((table) => sqlite.prepare(`SELECT * FROM ${table} ORDER BY 1`).all()));
   const once = dump();
-  sqlite.transaction(() => migratePayrollRework(sqlite))();
+  sqlite.transaction(() => { migratePayrollRework(sqlite); migrateDatedSalaries(sqlite); })();
   assert.equal(dump(), once);
   assert.ok(Object.values(reconcileBusinessDatabase(sqlite)).every((count) => count === 0));
 });
@@ -114,7 +132,7 @@ test("the month comes from what was typed; other words stay as a note", () => {
     ["1", "2026-09", null], ["2", "2026-09", null], ["3", "2026-10", null],
     ["4", "2026-11", "Salary for November 2026\nHand over in person"], ["5", "2026-12", "Final settlement (3 yrs)"], ["6", "2026-11", null],
   ]);
-  assert.equal(getPayRun(b, u, "2026-12").rows.find((row) => row.employeeId === "e1")!.payslip, null, "December is still to be made");
+  assert.equal(getPayrollMonth(b, u, "2026-12").rows.find((row) => row.employeeId === "e1")!.payslip, null, "December is still to be made");
 });
 
 test("payslips paid by the old bank transactions show as paid, the newest are still owed", () => {
@@ -123,4 +141,43 @@ test("payslips paid by the old bank transactions show as paid, the newest are st
   assert.deepEqual(["1", "2", "3", "6"].map((id) => getPayslipWithLines(b, u, id)!.payslip.payStatus), ["paid", "paid", "partially_paid", "unpaid"]);
   assert.deepEqual(salariesDueByMonth(sqlite, "2026-12-31"), [{ period: "2026-11", dueOn: "2026-12-01", amountMinor: 180_000 }, { period: "2026-10", dueOn: "2026-11-01", amountMinor: 60_000 }]);
   assert.throws(() => voidPayslip(b, u, "1"), /paid before salary payments were kept here/);
+});
+
+test("v92: everyone's one salary becomes their first, from the month they joined or else the month they were entered", () => {
+  const c = createBusiness({ name: "One salary LLC", country: "United Arab Emirates", currency: "AED", financialYearStartMonth: 1 }, u).id;
+  const db = getBusinessDb(c, u).sqlite;
+  const staff: [id: string, joined: string | null, pay: [item: string, amountMinor: number][]][] = [
+    ["whole", "2024-03-15", [["item-basic-salary", 500_050], ["item-housing-allowance", 100_000], ["item-other-deduction", 2_500]]],
+    ["undated", null, [["item-basic-salary", 300_000], ["item-transport-allowance", 0]]],
+    ["ahead", "2027-02-01", [["item-basic-salary", 200_000]]],
+    ["typed", "15/03/2024", [["item-other-allowance", 70_000]]],
+    ["zeros", "2024-03-15", [["item-basic-salary", 0]]],
+    ["nothing", "2024-03-15", []],
+  ];
+  downgradeToV91(db);
+  for (const [id, joined, pay] of staff) {
+    db.prepare("INSERT INTO employees (id, name, joining_date, created_at, updated_at) VALUES (?, ?, ?, ?, ?)").run(id, id, joined, at, at);
+    pay.forEach(([itemId, amountMinor], index) => db.prepare("INSERT INTO employee_pay_items VALUES (?, ?, ?, ?, ?)").run(`${id}-${index}`, id, itemId, amountMinor, index + 1));
+  }
+  migrateBusinessDatabase(db, c);
+
+  const salaries = (id: string) => listEmployeeSalaries(c, u, id).map((salary) => [salary.fromPeriod, Object.fromEntries(salary.items.map((item) => [item.itemId, item.amountMinor]))]);
+  assert.deepEqual(staff.map(([id]) => salaries(id)), [
+    [["2024-03", { "item-basic-salary": 500_050, "item-housing-allowance": 100_000, "item-other-deduction": 2_500 }]],
+    [["2026-12", { "item-basic-salary": 300_000 }]],
+    [["2026-12", { "item-basic-salary": 200_000 }]],
+    [["2026-12", { "item-other-allowance": 70_000 }]],
+    [], [],
+  ]);
+  assert.equal(db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'employee_pay_items'").get(), undefined);
+  assert.equal(db.prepare("SELECT kind FROM payslip_items WHERE id = 'item-salary-difference'").pluck().get(), "salary_difference");
+  assert.deepEqual(db.prepare("SELECT DISTINCT annual_leave_days AS days, date_of_birth AS born FROM employees").all(), [{ days: 30, born: null }]);
+  // March 2024, 17 of 31 days: 2,742.21 and 548.39, less 25.00.
+  assert.deepEqual(getPayrollMonth(c, u, "2024-03").rows.filter((row) => row.employeeId === "whole").map((row) => row.netMinor), [274_221 + 54_839 - 2_500]);
+
+  const dump = () => JSON.stringify(["employees", "employee_salaries", "employee_salary_items", "payslip_items"].map((table) => db.prepare(`SELECT * FROM ${table} ORDER BY 1`).all()));
+  const once = dump();
+  db.transaction(() => migrateDatedSalaries(db))();
+  assert.equal(dump(), once, "running it again changes nothing");
+  assert.deepEqual(db.pragma("foreign_key_check"), []);
 });

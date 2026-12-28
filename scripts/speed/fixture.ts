@@ -16,7 +16,7 @@ const { buildSyntheticManagerBackup } = await import("../../tests/support/synthe
 const { saveAdvance } = await import("../../src/modules/payroll/services/advance-service");
 const { createDepartment } = await import("../../src/modules/payroll/services/department-service");
 const { saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
-const { getPayRun, savePayRun } = await import("../../src/modules/payroll/services/pay-run-service");
+const { getPayrollMonth, savePayrollMonth } = await import("../../src/modules/payroll/services/payroll-month-service");
 const { listUnpaidPayslips, saveSalaryPayment } = await import("../../src/modules/payroll/services/salary-payment-service");
 
 const { business, admin } = await seedDemoData();
@@ -42,8 +42,8 @@ function payStaff(businessId: string, userId: string) {
     } as never)).filter((_, index) => index % 3 === 0).forEach((employeeId) => saveAdvance(businessId, userId, { employeeId, date: "2024-01-02", amountMinor: 200_000, monthlyDeductionMinor: 10_000, deductFrom: "2024-01", bankAccountId } as never, "post"));
     for (let month = 0; month < 24; month += 1) {
       const period = `${2024 + Math.floor(month / 12)}-${String(month % 12 + 1).padStart(2, "0")}`;
-      const rows = getPayRun(businessId, userId, period).rows.map(({ employeeId, advances }) => ({ employeeId, extras: {}, advances: Object.fromEntries(advances.map((advance) => [advance.id, advance.deductionMinor])) }));
-      savePayRun(businessId, userId, { period, date: `${period}-28`, post: true, rows });
+      const rows = getPayrollMonth(businessId, userId, period).rows.map(({ employeeId, netMinor }) => ({ employeeId, netMinor }));
+      savePayrollMonth(businessId, userId, { period, date: `${period}-28`, rows });
       if (month === 23) break;
       saveSalaryPayment(businessId, userId, { date: `${period}-28`, bankAccountId, lines: listUnpaidPayslips(businessId, userId).map((payslip) => ({ payslipId: payslip.id, amountMinor: payslip.balanceMinor })) } as never, "post");
     }

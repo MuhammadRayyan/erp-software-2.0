@@ -9,15 +9,14 @@ import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { saveCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
 import { runBatch } from "@/modules/shared/batch";
 import { buildLikePattern, resolvePage, resolveSortSql } from "@/modules/shared/list-query-helpers";
-import { employeeInputSchema, type EmployeeDocumentType, type EmployeeInput, type PayMethod } from "../payroll-input";
-import { calculateUaeEosb } from "./eosb-calculator";
-import { availableGratuityProvision } from "./gratuity-accrual-service";
+import { EMPLOYEE_DOCUMENT_TYPES, employeeInputSchema, type EmployeeDocumentType, type EmployeeInput, type PayMethod } from "../payroll-input";
+import { gratuityOwed, gratuityPaidByEmployee, unpaidServiceDays } from "./gratuity-accrual-service";
+import { leaveBalances } from "./leave-service";
+import type { SalaryItem } from "./pay-lines";
 import { EMPLOYEE_MONEY_CTE } from "./payroll-sql";
+import { readSalaries, salaryFor, thisPeriod, writeSalary, type Salary } from "./salary-service";
 
 type Sqlite = ReturnType<typeof getBusinessDb>["sqlite"];
-
-/** One thing an employee is paid, or has deducted, every month. */
-type EmployeePayItem = { itemId: string; name: string; type: "earnings" | "deduction"; kind: string | null; accountId: string; amountMinor: number };
 
 export interface EmployeeRecord {
   id: string;
@@ -29,6 +28,7 @@ export interface EmployeeRecord {
   address: string | null;
   designation: string | null;
   nationality: string | null;
+  dateOfBirth: string | null;
   departmentId: string | null;
   departmentName: string | null;
   joiningDate: string | null;
@@ -39,11 +39,15 @@ export interface EmployeeRecord {
   iban: string | null;
   /** Off: no gratuity is worked out or accrued. */
   gratuityEligible: boolean;
+  annualLeaveDays: number;
   notes: string | null;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
-  payItems: EmployeePayItem[];
+  /** The salary valid in the month asked for, this one unless said otherwise. */
+  payItems: SalaryItem[];
+  /** The month their first salary starts, while that is still to come. */
+  firstSalary: string | null;
   /** Basic salary: what gratuity and leave are worked out on. */
   basicSalaryMinor: number;
   /** Everything earned in a normal month. */
@@ -51,40 +55,30 @@ export interface EmployeeRecord {
 }
 
 const EMPLOYEE_COLUMNS = `
-  e.id, e.code, e.name, e.email, e.phone, e.address, e.designation, e.nationality, e.department_id AS departmentId, d.name AS departmentName,
+  e.id, e.code, e.name, e.email, e.phone, e.address, e.designation, e.nationality, e.date_of_birth AS dateOfBirth, e.department_id AS departmentId, d.name AS departmentName,
   e.joining_date AS joiningDate, e.leaving_date AS leavingDate, e.pay_method AS payMethod, e.mol_person_id AS molPersonId,
-  e.bank_routing_code AS bankRoutingCode, e.iban, e.gratuity_eligible AS gratuityEligible, e.notes, e.is_active AS isActive, e.created_at AS createdAt, e.updated_at AS updatedAt`;
+  e.bank_routing_code AS bankRoutingCode, e.iban, e.gratuity_eligible AS gratuityEligible, e.annual_leave_days AS annualLeaveDays, e.notes, e.is_active AS isActive, e.created_at AS createdAt, e.updated_at AS updatedAt`;
 
-type EmployeeRow = Omit<EmployeeRecord, "isActive" | "gratuityEligible" | "payItems" | "basicSalaryMinor" | "monthlySalaryMinor"> & { isActive: number; gratuityEligible: number };
+type EmployeeRow = Omit<EmployeeRecord, "isActive" | "gratuityEligible" | "payItems" | "firstSalary" | "basicSalaryMinor" | "monthlySalaryMinor"> & { isActive: number; gratuityEligible: number };
 
-function withPay(row: EmployeeRow, payItems: EmployeePayItem[]): EmployeeRecord {
-  const sum = (items: EmployeePayItem[]) => items.reduce((total, item) => total + item.amountMinor, 0);
+function withPay(row: EmployeeRow, salaries: readonly Salary[] = [], period: string): EmployeeRecord {
+  const payItems = salaryFor(salaries, period)?.items ?? [];
+  const sum = (items: SalaryItem[]) => items.reduce((total, item) => total + item.amountMinor, 0);
   return {
     ...row,
     isActive: Boolean(row.isActive),
     gratuityEligible: Boolean(row.gratuityEligible),
     payItems,
+    firstSalary: salaries[0] && salaries[0].fromPeriod > period ? salaries[0].fromPeriod : null,
     basicSalaryMinor: sum(payItems.filter((item) => item.kind === "basic")),
     monthlySalaryMinor: sum(payItems.filter((item) => item.type === "earnings")),
   };
 }
 
-/** The monthly pay of the given employees, or of all of them, in one query. */
-function readPayItems(sqlite: Sqlite, employeeId?: string) {
-  const rows = sqlite.prepare(`
-    SELECT pay.employee_id AS employeeId, pay.item_id AS itemId, i.name, i.type, i.kind, i.account_id AS accountId, pay.amount_minor AS amountMinor
-    FROM employee_pay_items pay INNER JOIN payslip_items i ON i.id = pay.item_id
-    ${employeeId ? "WHERE pay.employee_id = ?" : ""}
-    ORDER BY i.type DESC, pay.position, i.position
-  `).all(...(employeeId ? [employeeId] : [])) as (EmployeePayItem & { employeeId: string })[];
-  const byEmployee = new Map<string, EmployeePayItem[]>();
-  for (const { employeeId: id, ...item } of rows) byEmployee.set(id, [...(byEmployee.get(id) ?? []), item]);
-  return byEmployee;
-}
-
-export function readEmployee(sqlite: Sqlite, employeeId: string): EmployeeRecord | null {
+/** An employee with the salary of a month, this one unless said otherwise. */
+export function readEmployee(sqlite: Sqlite, employeeId: string, period = thisPeriod()): EmployeeRecord | null {
   const row = sqlite.prepare(`SELECT ${EMPLOYEE_COLUMNS} FROM employees e LEFT JOIN departments d ON d.id = e.department_id WHERE e.id = ?`).get(employeeId) as EmployeeRow | undefined;
-  return row ? withPay(row, readPayItems(sqlite, employeeId).get(employeeId) ?? []) : null;
+  return row ? withPay(row, readSalaries(sqlite, employeeId).get(employeeId), period) : null;
 }
 
 export function getEmployee(businessId: string, userId: string, employeeId: string) {
@@ -92,13 +86,14 @@ export function getEmployee(businessId: string, userId: string, employeeId: stri
   return readEmployee(getBusinessDb(businessId, userId).sqlite, employeeId);
 }
 
-/** Every employee with their pay, by name. For the pay run and calculations, not for lists on a page. */
-export function readEmployees(sqlite: Sqlite, options: { activeOnly?: boolean } = {}): EmployeeRecord[] {
-  const pay = readPayItems(sqlite);
+/** Every employee with the salary of a month, by name. For the month's payslips and calculations, not for lists on a page. */
+export function readEmployees(sqlite: Sqlite, options: { activeOnly?: boolean; period?: string } = {}): EmployeeRecord[] {
+  const salaries = readSalaries(sqlite);
+  const period = options.period ?? thisPeriod();
   return (sqlite.prepare(`
     SELECT ${EMPLOYEE_COLUMNS} FROM employees e LEFT JOIN departments d ON d.id = e.department_id
     ${options.activeOnly ? "WHERE e.is_active = 1" : ""} ORDER BY e.name COLLATE NOCASE, e.id
-  `).all() as EmployeeRow[]).map((row) => withPay(row, pay.get(row.id) ?? []));
+  `).all() as EmployeeRow[]).map((row) => withPay(row, salaries.get(row.id), period));
 }
 
 export type EmployeeOption = { id: string; name: string; code: string | null; designation: string | null; isActive: boolean };
@@ -111,17 +106,6 @@ export function listEmployeeOptions(businessId: string, userId: string, include?
   `).all(include ?? "") as (Omit<EmployeeOption, "isActive"> & { isActive: number })[]).map((row) => ({ ...row, isActive: Boolean(row.isActive) }));
 }
 
-/** What the end-of-service calculator starts from: every employee, those who left too. */
-export function listEmployeesForSettlement(businessId: string, userId: string) {
-  assertMutationPermission(businessId, userId, "payroll", "view");
-  return (getBusinessDb(businessId, userId).sqlite.prepare(`WITH ${EMPLOYEE_MONEY_CTE}
-    SELECT e.id, e.name, e.code, e.joining_date AS joiningDate, e.leaving_date AS leavingDate, e.gratuity_eligible AS gratuityEligible, COALESCE(advanced.amount, 0) AS advanceBalanceMinor, COALESCE((
-      SELECT SUM(pay.amount_minor) FROM employee_pay_items pay INNER JOIN payslip_items i ON i.id = pay.item_id AND i.kind = 'basic' WHERE pay.employee_id = e.id), 0) AS basicSalaryMinor
-    FROM employees e LEFT JOIN advanced ON advanced.employee_id = e.id ORDER BY e.is_active DESC, e.name COLLATE NOCASE
-  `).all() as { id: string; name: string; code: string | null; joiningDate: string | null; leavingDate: string | null; gratuityEligible: number; advanceBalanceMinor: number; basicSalaryMinor: number }[])
-    .map((row) => ({ ...row, gratuityEligible: Boolean(row.gratuityEligible) }));
-}
-
 export type EmployeeListRow = {
   id: string;
   name: string;
@@ -129,22 +113,39 @@ export type EmployeeListRow = {
   code: string | null;
   designation: string | null;
   department: string | null;
+  nationality: string | null;
+  dateOfBirth: string | null;
+  phone: string | null;
+  address: string | null;
   payMethod: PayMethod;
+  iban: string | null;
+  bankRoutingCode: string | null;
+  molPersonId: string | null;
   joiningDate: string | null;
+  leavingDate: string | null;
+  notes: string | null;
   isActive: boolean;
+  gratuityEligible: boolean;
+  annualLeaveDays: number;
+  documents: { type: EmployeeDocumentType; number: string | null; expiryDate: string | null }[];
   /** The first of the employee's documents to expire. */
   nextExpiry: string | null;
+  basicSalaryMinor: number;
   monthlySalaryMinor: number;
   salaryDueMinor: number;
   advanceBalanceMinor: number;
+  /** End-of-service gratuity earned so far; null when none is due. */
+  gratuityMinor: number | null;
+  /** Annual leave left, in millionths of a day; null when it can't be told. */
+  leaveLeftMicros: number | null;
 };
 export type EmployeeListQuery = { q?: string; status?: string; departmentId?: string; sort?: string; dir?: ListSortDir; page?: number; pageSize?: number };
 /** A document counts as expiring this many days ahead: time to renew a visa or an Emirates ID. */
 export const EXPIRY_NOTICE_DAYS = 60;
 export type EmployeeListSummary = { unfilteredTotal: number; filteredTotal: number; activeCount: number; monthlySalaryMinor: number; salaryDueMinor: number; advanceBalanceMinor: number };
 
-/** One page of employees, with what each is paid, owed and owes. */
-export function listEmployeesPaginated(businessId: string, userId: string, query: EmployeeListQuery = {}) {
+/** One page of employees (all of them for a CSV), with what each is paid, owed and owes. */
+export function listEmployeesPaginated(businessId: string, userId: string, query: EmployeeListQuery = {}, options: { all?: boolean } = {}) {
   assertMutationPermission(businessId, userId, "payroll", "view");
   const { sqlite } = getBusinessDb(businessId, userId);
   const conditions: string[] = [];
@@ -160,28 +161,46 @@ export function listEmployeesPaginated(businessId: string, userId: string, query
   }
   const pattern = buildLikePattern(query.q);
   if (pattern) {
-    conditions.push("lower(CONCAT_WS(' ', e.name, e.code, e.designation, d.name, e.email, e.phone)) LIKE ? ESCAPE '\\'");
+    conditions.push(`lower(CONCAT_WS(' ', e.name, e.code, e.designation, d.name, e.nationality, e.email, e.phone, e.iban, e.mol_person_id,
+      (SELECT group_concat(x.number, ' ') FROM employee_documents x WHERE x.employee_id = e.id))) LIKE ? ESCAPE '\\'`);
     values.push(pattern);
   }
   const from = `FROM employees e LEFT JOIN departments d ON d.id = e.department_id
     LEFT JOIN monthly ON monthly.employee_id = e.id LEFT JOIN due ON due.employee_id = e.id LEFT JOIN advanced ON advanced.employee_id = e.id
     ${conditions.length ? `WHERE ${conditions.join(" AND ")}` : ""}`;
+  const now = { period: thisPeriod() };
   const summary = sqlite.prepare(`WITH ${EMPLOYEE_MONEY_CTE}
     SELECT COUNT(*) AS filteredTotal, COALESCE(SUM(e.is_active), 0) AS activeCount,
       COALESCE(SUM(CASE WHEN e.is_active = 1 THEN monthly.amount END), 0) AS monthlySalaryMinor,
       COALESCE(SUM(due.amount), 0) AS salaryDueMinor, COALESCE(SUM(advanced.amount), 0) AS advanceBalanceMinor ${from}`)
-    .get(...values) as Omit<EmployeeListSummary, "unfilteredTotal">;
+    .get(...values, now) as Omit<EmployeeListSummary, "unfilteredTotal">;
   const { offset, ...info } = resolvePage(summary.filteredTotal, query);
-  const rows = (sqlite.prepare(`WITH ${EMPLOYEE_MONEY_CTE}
-    SELECT e.id, e.name, e.email, e.code, e.designation, d.name AS department, e.pay_method AS payMethod, e.joining_date AS joiningDate, e.is_active AS isActive,
-      (SELECT MIN(x.expiry_date) FROM employee_documents x WHERE x.employee_id = e.id) AS nextExpiry, COALESCE(monthly.amount, 0) AS monthlySalaryMinor, COALESCE(due.amount, 0) AS salaryDueMinor, COALESCE(advanced.amount, 0) AS advanceBalanceMinor
+  const text = (column: string) => `e.${column} COLLATE NOCASE`;
+  const found = sqlite.prepare(`WITH ${EMPLOYEE_MONEY_CTE}
+    SELECT e.id, e.name, e.email, e.code, e.designation, d.name AS department, e.nationality, e.date_of_birth AS dateOfBirth, e.phone, e.address, e.pay_method AS payMethod, e.iban, e.bank_routing_code AS bankRoutingCode, e.mol_person_id AS molPersonId,
+      e.joining_date AS joiningDate, e.leaving_date AS leavingDate, e.gratuity_eligible AS gratuityEligible, e.annual_leave_days AS annualLeaveDays, e.created_at AS createdAt, e.notes, e.is_active AS isActive,
+      (SELECT json_group_array(json_object('type', x.type, 'number', x.number, 'expiryDate', x.expiry_date) ORDER BY x.position, x.rowid) FROM employee_documents x WHERE x.employee_id = e.id) AS documents,
+      (SELECT MIN(x.expiry_date) FROM employee_documents x WHERE x.employee_id = e.id) AS nextExpiry,
+      COALESCE(monthly.basic, 0) AS basicSalaryMinor, COALESCE(monthly.amount, 0) AS monthlySalaryMinor, COALESCE(due.amount, 0) AS salaryDueMinor, COALESCE(advanced.amount, 0) AS advanceBalanceMinor
     ${from}
     ORDER BY ${resolveSortSql(query.sort, query.dir, {
-      name: "e.name COLLATE NOCASE", code: "e.code COLLATE NOCASE", designation: "e.designation COLLATE NOCASE", department: "d.name COLLATE NOCASE",
-      payMethod: "e.pay_method", joiningDate: "e.joining_date", salary: "COALESCE(monthly.amount, 0)", due: "COALESCE(due.amount, 0)", advances: "COALESCE(advanced.amount, 0)", status: "e.is_active",
+      name: text("name"), code: text("code"), designation: text("designation"), department: "d.name COLLATE NOCASE", nationality: text("nationality"), dateOfBirth: "e.date_of_birth", phone: "e.phone", email: text("email"), address: text("address"),
+      payMethod: "e.pay_method", iban: "e.iban", bankRoutingCode: "e.bank_routing_code", molPersonId: "e.mol_person_id", joiningDate: "e.joining_date", leavingDate: "e.leaving_date", notes: text("notes"),
+      basic: "COALESCE(monthly.basic, 0)", allowances: "COALESCE(monthly.amount, 0) - COALESCE(monthly.basic, 0)", salary: "COALESCE(monthly.amount, 0)", annualLeaveDays: "e.annual_leave_days", gratuityEligible: "e.gratuity_eligible", due: "COALESCE(due.amount, 0)", advances: "COALESCE(advanced.amount, 0)", status: "e.is_active",
       nextExpiry: "(SELECT MIN(x.expiry_date) FROM employee_documents x WHERE x.employee_id = e.id)",
+      ...Object.fromEntries(EMPLOYEE_DOCUMENT_TYPES.map((type) => [`document-${type}`, `(SELECT x.number FROM employee_documents x WHERE x.employee_id = e.id AND x.type = '${type}' ORDER BY x.position, x.rowid LIMIT 1) COLLATE NOCASE`])),
     }, "e.name COLLATE NOCASE, e.id")}
-    LIMIT ? OFFSET ?`).all(...values, info.pageSize, offset) as (Omit<EmployeeListRow, "isActive"> & { isActive: number })[]).map((row) => ({ ...row, isActive: Boolean(row.isActive) }));
+    ${options.all ? "" : "LIMIT ? OFFSET ?"}`).all(...values, ...(options.all ? [] : [info.pageSize, offset]), now) as (Omit<EmployeeListRow, "isActive" | "gratuityEligible" | "documents" | "gratuityMinor" | "leaveLeftMicros"> & { isActive: number; gratuityEligible: number; createdAt: string; documents: string })[];
+  const leave = leaveBalances(sqlite, found);
+  const gratuity = gratuityToDate(sqlite, found.map((row) => ({ ...row, gratuityEligible: Boolean(row.gratuityEligible) })));
+  const rows = found.map(({ gratuityEligible, documents, ...row }): EmployeeListRow => ({
+    ...row,
+    isActive: Boolean(row.isActive),
+    gratuityEligible: Boolean(gratuityEligible),
+    documents: JSON.parse(documents) as EmployeeListRow["documents"],
+    gratuityMinor: gratuity.get(row.id) ?? null,
+    leaveLeftMicros: leave.get(row.id)?.leftMicros ?? null,
+  }));
   const { unfilteredTotal } = sqlite.prepare("SELECT COUNT(*) AS unfilteredTotal FROM employees").get() as { unfilteredTotal: number };
   return { rows, ...info, summary: { ...summary, unfilteredTotal } satisfies EmployeeListSummary };
 }
@@ -194,21 +213,23 @@ export function listEmployeeDocuments(businessId: string, userId: string, employ
   return getBusinessDb(businessId, userId).sqlite.prepare("SELECT id, type, number, expiry_date AS expiryDate FROM employee_documents WHERE employee_id = ? ORDER BY position, rowid").all(employeeId) as EmployeeDocument[];
 }
 
-/** The headline figures of an employee's page. */
-export function getEmployeeFigures(businessId: string, userId: string, employeeId: string) {
+/** The gratuity each employee is owed today, as End of service has it; those who get none, or whose it can't be told, are left out. */
+function gratuityToDate(sqlite: Sqlite, employees: readonly Pick<EmployeeRecord, "id" | "gratuityEligible" | "joiningDate" | "leavingDate" | "basicSalaryMinor">[]) {
+  const today = getBusinessTodayIso();
+  const paid = gratuityPaidByEmployee(sqlite, "9999-12-31");
+  const unpaidDays = unpaidServiceDays(sqlite, "9999-12");
+  return new Map(employees.flatMap(({ id, gratuityEligible, joiningDate, leavingDate, basicSalaryMinor }) => (gratuityEligible && joiningDate && joiningDate <= today && basicSalaryMinor > 0
+    ? [[id, gratuityOwed({ joiningDate, leavingDate, basicSalaryMinor, unpaidDays: unpaidDays.get(id) }, today, paid.get(id)).owedMinor] as const] : [])));
+}
+
+/** What is still to be settled with an employee: salary, advances, leave, gratuity. */
+export function getEmployeeBalances(businessId: string, userId: string, employee: EmployeeRecord) {
   assertMutationPermission(businessId, userId, "payroll", "view");
   const { sqlite } = getBusinessDb(businessId, userId);
-  const employee = readEmployee(sqlite, employeeId);
-  if (!employee) throw new Error("Employee not found.");
   const money = sqlite.prepare(`WITH ${EMPLOYEE_MONEY_CTE}
     SELECT COALESCE((SELECT amount FROM due WHERE employee_id = @id), 0) AS salaryDueMinor, COALESCE((SELECT amount FROM advanced WHERE employee_id = @id), 0) AS advanceBalanceMinor`)
-    .get({ id: employeeId }) as { salaryDueMinor: number; advanceBalanceMinor: number };
-  const today = getBusinessTodayIso();
-  const until = employee.leavingDate ?? today;
-  const gratuity = employee.gratuityEligible && employee.joiningDate && employee.joiningDate <= until && employee.basicSalaryMinor > 0
-    ? calculateUaeEosb({ joiningDate: employee.joiningDate, terminationDate: until, basicSalaryMinor: employee.basicSalaryMinor })
-    : null;
-  return { ...money, gratuity, gratuityProvisionMinor: availableGratuityProvision(sqlite, employeeId).availableMinor };
+    .get({ id: employee.id, period: thisPeriod() }) as { salaryDueMinor: number; advanceBalanceMinor: number };
+  return { ...money, gratuityMinor: gratuityToDate(sqlite, [employee]).get(employee.id) ?? null, leaveLeftMicros: leaveBalances(sqlite, [employee]).get(employee.id)?.leftMicros ?? null };
 }
 
 function assertCodeFree(sqlite: Sqlite, code: string, exceptId: string) {
@@ -216,7 +237,7 @@ function assertCodeFree(sqlite: Sqlite, code: string, exceptId: string) {
   if (taken) throw new Error(`Employee ID ${code} is already used by ${taken.name}.`);
 }
 
-/** Creates an employee, or saves all fields of one. */
+/** Creates an employee with a first salary, or saves all fields of one; later salaries are entered with saveSalary. */
 export function saveEmployee(businessId: string, userId: string, input: EmployeeInput, customFieldValues?: Record<string, string>): string {
   assertSavePermission(businessId, userId, "payroll", input.id, "draft");
   const data = employeeInputSchema.parse(input);
@@ -224,7 +245,7 @@ export function saveEmployee(businessId: string, userId: string, input: Employee
   const id = data.id || randomUUID();
   const now = new Date().toISOString();
   sqlite.transaction(() => {
-    const current = data.id ? sqlite.prepare("SELECT code, department_id AS departmentId FROM employees WHERE id = ?").get(id) as { code: string | null; departmentId: string | null } | undefined : undefined;
+    const current = data.id ? sqlite.prepare("SELECT code, department_id AS departmentId, joining_date AS joiningDate FROM employees WHERE id = ?").get(id) as { code: string | null; departmentId: string | null; joiningDate: string | null } | undefined : undefined;
     if (data.id && !current) throw new Error("Employee not found.");
     if (data.code && data.code !== current?.code) assertCodeFree(sqlite, data.code, id);
     const code = data.code ?? (current ? null : allocateNumber(sqlite, "employee"));
@@ -233,25 +254,23 @@ export function saveEmployee(businessId: string, userId: string, input: Employee
       if (!department) throw new Error("The department no longer exists. Choose another one.");
     }
     const values = [
-      code, data.name, data.email, data.phone, data.address, data.designation, data.nationality, data.departmentId, data.joiningDate, data.leavingDate,
-      data.payMethod, data.molPersonId, data.bankRoutingCode, data.iban?.replace(/\s+/g, "").toUpperCase() ?? null, data.gratuityEligible ? 1 : 0, data.notes, data.isActive ? 1 : 0, now,
+      code, data.name, data.email, data.phone, data.address, data.designation, data.nationality, data.dateOfBirth, data.departmentId, data.joiningDate, data.leavingDate,
+      data.payMethod, data.molPersonId, data.bankRoutingCode, data.iban?.replace(/\s+/g, "").toUpperCase() ?? null, data.gratuityEligible ? 1 : 0, data.annualLeaveDays, data.notes, data.isActive ? 1 : 0, now,
     ];
     if (current) {
-      sqlite.prepare(`UPDATE employees SET code = ?, name = ?, email = ?, phone = ?, address = ?, designation = ?, nationality = ?, department_id = ?, joining_date = ?, leaving_date = ?,
-        pay_method = ?, mol_person_id = ?, bank_routing_code = ?, iban = ?, gratuity_eligible = ?, notes = ?, is_active = ?, updated_at = ? WHERE id = ?`).run(...values, id);
+      sqlite.prepare(`UPDATE employees SET code = ?, name = ?, email = ?, phone = ?, address = ?, designation = ?, nationality = ?, date_of_birth = ?, department_id = ?, joining_date = ?, leaving_date = ?,
+        pay_method = ?, mol_person_id = ?, bank_routing_code = ?, iban = ?, gratuity_eligible = ?, annual_leave_days = ?, notes = ?, is_active = ?, updated_at = ? WHERE id = ?`).run(...values, id);
     } else {
-      sqlite.prepare(`INSERT INTO employees (code, name, email, phone, address, designation, nationality, department_id, joining_date, leaving_date,
-        pay_method, mol_person_id, bank_routing_code, iban, gratuity_eligible, notes, is_active, updated_at, id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(...values, id, now);
+      sqlite.prepare(`INSERT INTO employees (code, name, email, phone, address, designation, nationality, date_of_birth, department_id, joining_date, leaving_date,
+        pay_method, mol_person_id, bank_routing_code, iban, gratuity_eligible, annual_leave_days, notes, is_active, updated_at, id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(...values, id, now);
     }
-    sqlite.prepare("DELETE FROM employee_pay_items WHERE employee_id = ?").run(id);
-    const itemExists = sqlite.prepare("SELECT kind FROM payslip_items WHERE id = ?");
-    const addItem = sqlite.prepare("INSERT INTO employee_pay_items (id, employee_id, item_id, amount_minor, position) VALUES (?, ?, ?, ?, ?)");
-    data.payItems.filter((row) => row.amountMinor > 0).forEach((row, index) => {
-      const item = itemExists.get(row.itemId) as { kind: string | null } | undefined;
-      if (!item) throw new Error("A salary item no longer exists. Choose another one.");
-      if (item.kind === "advance") throw new Error("Record an advance under Advances: it is then deducted from the salary by itself.");
-      addItem.run(randomUUID(), id, row.itemId, row.amountMinor, index + 1);
-    });
+    // A corrected joining date moves the salary they started with.
+    if (current && data.joiningDate && current.joiningDate !== data.joiningDate) {
+      sqlite.prepare(`UPDATE employee_salaries SET from_period = @to WHERE employee_id = @id AND from_period = (SELECT MIN(from_period) FROM employee_salaries WHERE employee_id = @id)
+        AND from_period = COALESCE(@from, from_period) AND NOT EXISTS (SELECT 1 FROM employee_salaries WHERE employee_id = @id AND from_period <= @to AND from_period <> COALESCE(@from, ''))`)
+        .run({ id, to: data.joiningDate.slice(0, 7), from: current.joiningDate?.slice(0, 7) ?? null });
+    }
+    if (!current && data.payItems.some((row) => row.amountMinor > 0)) writeSalary(sqlite, userId, { employeeId: id, fromPeriod: data.joiningDate?.slice(0, 7) ?? thisPeriod(), items: data.payItems });
     sqlite.prepare("DELETE FROM employee_documents WHERE employee_id = ?").run(id);
     const addDocument = sqlite.prepare("INSERT INTO employee_documents (id, employee_id, type, number, expiry_date, position) VALUES (?, ?, ?, ?, ?, ?)");
     data.documents.filter((row) => row.number || row.expiryDate).forEach((row, index) => addDocument.run(randomUUID(), id, row.type, row.number, row.expiryDate, index + 1));

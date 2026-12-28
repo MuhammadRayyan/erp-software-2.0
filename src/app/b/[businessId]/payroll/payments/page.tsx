@@ -4,6 +4,7 @@ import { LiveRefresh } from "@/components/live-refresh";
 import { NoticeToast } from "@/components/notice-toast";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
+import { InfoTip } from "@/components/ui/info-tip";
 import Link from "@/components/ui/link";
 import { requireModule } from "@/core/permissions/require-module";
 import { loadDocumentListParams } from "@/lib/list-query-params";
@@ -27,7 +28,9 @@ export default async function SalaryPaymentsPage({ params, searchParams }: {
     <div className="page-container">
       <LiveRefresh />
       <NoticeToast message={typeof notice === "string" ? notice : undefined} />
-      <PageHeader title="Salary payments">{add}</PageHeader>
+      <PageHeader title="Salary payments" badges={
+        <InfoTip label="How salary payments work">A payment takes the salaries off Payroll Payable, what you owe your staff, and out of the bank or cash account you choose. The cost was booked by the payslips already. One payment can hold many employees, and the WPS file for the bank is made from it.</InfoTip>
+      }>{add}</PageHeader>
       {list.unfilteredTotal ? (
         <SalaryPaymentList businessId={businessId} currency={access.business.currency} list={list} serverSnapshot={decodeColumnSnapshots(listPreferences(businessId, user.id))["payroll-payments"]} />
       ) : (

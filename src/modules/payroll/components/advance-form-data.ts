@@ -3,6 +3,7 @@ import "server-only";
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
 import { getBaseCurrency } from "@/modules/currency/currency";
+import { shiftPeriod } from "../payroll-periods";
 import { getAdvance } from "../services/advance-service";
 import { listEmployeeOptions } from "../services/employee-service";
 import { listPayrollBankAccounts } from "../services/payroll-accounts";
@@ -17,17 +18,25 @@ export function advanceFormData(businessId: string, userId: string, options: { a
   if (options.advanceId && !advance) return null;
   const accounts = listPayrollBankAccounts(sqlite, advance?.bankAccountId);
   const today = getBusinessTodayIso();
+  const deductFrom = advance?.deductFrom ?? today.slice(0, 7);
+  const usual = advance ? undefined : accounts.length === 1 ? accounts[0].id
+    : sqlite.prepare("SELECT bank_account_id FROM employee_advances WHERE document_status = 'posted' AND bank_account_id IS NOT NULL ORDER BY posted_at DESC, rowid DESC LIMIT 1").pluck().get();
   const initial: AdvanceFormValues = advance
     ? {
       employeeId: advance.employeeId, date: advance.date, amount: amountText(advance.amountMinor, currency.minor_unit), bankAccountId: advance.bankAccountId ?? "",
-      repay: advance.monthlyDeductionMinor ? "monthly" : "next", monthly: amountText(advance.monthlyDeductionMinor, currency.minor_unit), deductFrom: advance.deductFrom,
-      reference: advance.reference ?? "", notes: advance.notes ?? "",
+      monthly: amountText(advance.monthlyDeductionMinor, currency.minor_unit), deductFrom: "", reference: advance.reference ?? "", notes: advance.notes ?? "",
     }
-    : { employeeId: options.employeeId ?? "", date: today, amount: "", bankAccountId: accounts.length === 1 ? accounts[0].id : "", repay: "next", monthly: "", deductFrom: today.slice(0, 7), reference: "", notes: "" };
+    : {
+      employeeId: options.employeeId ?? "", date: today, amount: "", bankAccountId: accounts.find((account) => account.id === usual)?.id ?? "",
+      monthly: "", deductFrom: "", reference: "", notes: "",
+    };
+  // A posted payslip takes nothing more, so the next deduction waits for the month after it.
+  const paid = sqlite.prepare("SELECT employee_id AS id, MAX(period) AS period FROM payslips WHERE period >= ? AND document_status = 'posted' GROUP BY employee_id").all(deductFrom) as { id: string; period: string }[];
   return {
     advance,
     form: {
       businessId, advanceId: options.advanceId, status: advance?.status === "posted" ? "posted" as const : "draft" as const, initial, currency: currency.code, minorUnit: currency.minor_unit,
+      deductFrom, recoveredMinor: advance ? advance.deductedMinor + advance.repaidMinor : 0, nextSalary: Object.fromEntries(paid.map((row) => [row.id, shiftPeriod(row.period, 1)])),
       employees: listEmployeeOptions(businessId, userId, advance?.employeeId ?? options.employeeId).map((row) => ({ value: row.id, label: row.name, description: [row.code, row.designation].filter(Boolean).join(" · ") || undefined })),
       bankAccounts: accounts.map((account) => ({ value: account.id, label: account.name })),
     },

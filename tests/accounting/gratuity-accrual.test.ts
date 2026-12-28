@@ -13,6 +13,7 @@ Object.assign(process.env, {
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
 const { saveEmployee, setEmployeesActive } = await import("../../src/modules/payroll/services/employee-service");
+const { deleteSalary, listEmployeeSalaries, saveSalary } = await import("../../src/modules/payroll/services/salary-service");
 const { savePayslip, voidPayslip } = await import("../../src/modules/payroll/services/payslip-service");
 const { calculateUaeEosb } = await import("../../src/modules/payroll/services/eosb-calculator");
 const {
@@ -92,15 +93,24 @@ test("re-running a month replaces its accrual instead of duplicating it", () => 
   assert.equal(accrualJournals(), 1);
   assert.equal(provisionGl(), janAli + janChen);
 
+  // A raise that starts next month does not reach it.
+  const salary = (fromPeriod: string, amountMinor: number, id?: string) => saveSalary(businessId, adminId, { id, employeeId: ali, fromPeriod, items: [{ itemId: "item-basic-salary", amountMinor }] });
+  const raise = salary("2035-02", 1_300_000);
+  postGratuityAccrual(businessId, adminId, "2035-01");
+  assert.equal(provisionGl(), janAli + janChen);
+  assert.equal(previewGratuityAccrual(businessId, adminId, "2035-02").lines.find((line) => line.employeeId === ali)!.liabilityMinor, eosb("2033-01-01", "2035-02-28", 1_300_000));
+  deleteSalary(businessId, adminId, raise);
+
   // A salary correction is picked up by re-running the same month.
-  saveEmployee(businessId, adminId, { id: ali, name: "Ali Hassan", code: "GR-1", joiningDate: "2033-01-01", payItems: [{ itemId: "item-basic-salary", amountMinor: 1_100_000 }] });
+  const [first] = listEmployeeSalaries(businessId, adminId, ali);
+  salary("2033-01", 1_100_000, first.id);
   const corrected = eosb("2033-01-01", "2035-01-31", 1_100_000);
   postGratuityAccrual(businessId, adminId, "2035-01");
   const after = sqlite.prepare("SELECT journal_entry_id FROM gratuity_accruals WHERE period = '2035-01' AND status = 'posted'").get() as { journal_entry_id: string };
   assert.equal(after.journal_entry_id, before.journal_entry_id, "the same journal is rewritten");
   assert.equal(accrualJournals(), 1);
   assert.equal(provisionGl(), corrected + janChen);
-  saveEmployee(businessId, adminId, { id: ali, name: "Ali Hassan", code: "GR-1", joiningDate: "2033-01-01", payItems: [{ itemId: "item-basic-salary", amountMinor: 1_000_000 }] });
+  salary("2033-01", 1_000_000, first.id);
   postGratuityAccrual(businessId, adminId, "2035-01");
   assert.equal(provisionGl(), janAli + janChen);
   assert.equal((sqlite.prepare("SELECT COUNT(*) AS c FROM gratuity_accruals WHERE period = '2035-01'").get() as { c: number }).c, 1);
@@ -117,8 +127,8 @@ test("the next month books only the increase over the provision already booked",
   assert.equal(provisionGl(), febAli + febChen);
   assertTiedAndBalanced();
 
-  assert.throws(() => postGratuityAccrual(businessId, adminId, "2035-01"), /Reverse later months/);
-  assert.throws(() => reverseGratuityAccrual(businessId, adminId, "2035-01"), /Reverse later months/);
+  assert.throws(() => postGratuityAccrual(businessId, adminId, "2035-01"), /Undo later months/);
+  assert.throws(() => reverseGratuityAccrual(businessId, adminId, "2035-01"), /Undo later months/);
 });
 
 test("a month can be reversed and re-posted, and lock dates are respected", () => {

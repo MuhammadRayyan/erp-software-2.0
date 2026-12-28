@@ -527,7 +527,7 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
                   <tr key={item.documentId}>
                     <td>
                       <Link
-                        href={item.salaryPeriod ? `/b/${businessId}/payroll/run?month=${item.salaryPeriod}` : `/b/${businessId}/suppliers/${item.supplierId}`}
+                        href={item.salaryPeriod ? `/b/${businessId}/payroll/payslips?month=${item.salaryPeriod}` : `/b/${businessId}/suppliers/${item.supplierId}`}
                         className="font-medium text-primary hover:underline"
                       >
                         {item.supplierName}

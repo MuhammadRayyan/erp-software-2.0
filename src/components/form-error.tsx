@@ -2,6 +2,9 @@
 
 import { useEffect, useRef } from "react";
 
+/** The top bar (56 px) and some air: a message under it can't be read. */
+const TOP_BAR = 72;
+
 /**
  * `reveal`: for a message above a long form whose Save is at the bottom. It is
  * brought into view, so a refused save never looks like nothing happened
@@ -15,7 +18,7 @@ export function FormError({ message, reveal = false, attempt }: { message?: stri
       const element = ref.current;
       if (!element || document.activeElement?.getAttribute("aria-invalid") === "true") return;
       const box = element.getBoundingClientRect();
-      if (box.top < 0 || box.bottom > window.innerHeight) element.scrollIntoView({ block: "center", behavior: "smooth" });
+      if (box.top < TOP_BAR || box.bottom > window.innerHeight) element.scrollIntoView({ block: "center", behavior: "smooth" });
     });
     return () => window.cancelAnimationFrame(frame);
   }, [message, reveal, attempt]);

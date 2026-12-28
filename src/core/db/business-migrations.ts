@@ -494,6 +494,11 @@ export const businessMigrations = [
     name: "payroll_departments_advances_and_salary_payments",
     up: migratePayrollRework,
   },
+  {
+    version: 92,
+    name: "payroll_dated_salaries_month_entries_and_leave",
+    up: migrateDatedSalaries,
+  },
   // New migrations go here.
 ] satisfies readonly SqliteMigration[];
 
@@ -751,6 +756,121 @@ export function migratePayrollRework(sqlite: Database.Database) {
   }
   addNumberSeries(sqlite, "employee_advance", ["ADV-", "EADV-", "LOAN-"]);
   addNumberSeries(sqlite, "salary_payment", ["SAL-", "SALPAY-", "WAGE-"]);
+}
+
+/**
+ * v92: HR & payroll, second round (owner's test notes, 2026-12-28).
+ *  - employee_salaries with their items: a salary is valid from a month on, so
+ *    a raise keeps what was paid before it, and can be entered ahead. The one
+ *    salary kept until now (employee_pay_items) becomes the first.
+ *    pay_difference: what payslips already posted fall short of it is paid with
+ *    the next one.
+ *  - payroll_entries: what is typed for one month only (overtime, a bonus,
+ *    days of unpaid leave, another deduction of an advance). A payslip is worked
+ *    out from salary, entries and advances until it is posted.
+ *  - employee_leave: days away; unpaid ones come off the month's pay. A row of
+ *    type "balance" says how many days of annual leave were left on a date.
+ *  - employees.annual_leave_days (30 by law) and date_of_birth, which the
+ *    labour contract must state.
+ *  - A payslip item for the difference a backdated raise leaves.
+ *    payslips.salary_minor: the monthly salary a payslip was made for, which that
+ *    difference is worked out against (empty when it holds no salary).
+ *  - payslips.last_day: the last working day on a final payslip, kept on the
+ *    employee once it is posted.
+ *  - A joining or leaving date that is no date moves to the notes.
+ */
+export function migrateDatedSalaries(sqlite: Database.Database) {
+  const now = new Date().toISOString();
+  sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS "employee_salaries" (
+      "id" TEXT PRIMARY KEY NOT NULL,
+      "employee_id" TEXT NOT NULL REFERENCES "employees"("id") ON DELETE CASCADE,
+      "from_period" TEXT NOT NULL,
+      "reason" TEXT,
+      "pay_difference" INTEGER NOT NULL DEFAULT 0 CHECK (pay_difference IN (0, 1)),
+      "created_by" TEXT,
+      "created_at" TEXT NOT NULL,
+      "updated_at" TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS "employee_salary_period_idx" ON "employee_salaries" ("employee_id", "from_period");
+    CREATE TABLE IF NOT EXISTS "employee_salary_items" (
+      "id" TEXT PRIMARY KEY NOT NULL,
+      "salary_id" TEXT NOT NULL REFERENCES "employee_salaries"("id") ON DELETE CASCADE,
+      "item_id" TEXT NOT NULL REFERENCES "payslip_items"("id"),
+      "amount_minor" INTEGER NOT NULL CHECK (amount_minor >= 0),
+      "position" INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS "employee_salary_item_unique_idx" ON "employee_salary_items" ("salary_id", "item_id");
+    CREATE INDEX IF NOT EXISTS "employee_salary_item_item_idx" ON "employee_salary_items" ("item_id");
+
+    CREATE TABLE IF NOT EXISTS "payroll_entries" (
+      "id" TEXT PRIMARY KEY NOT NULL,
+      "employee_id" TEXT NOT NULL REFERENCES "employees"("id") ON DELETE CASCADE,
+      "period" TEXT NOT NULL,
+      "item_id" TEXT REFERENCES "payslip_items"("id"),
+      "advance_id" TEXT REFERENCES "employee_advances"("id") ON DELETE CASCADE,
+      "amount_minor" INTEGER NOT NULL DEFAULT 0 CHECK (amount_minor >= 0),
+      "quantity_micros" INTEGER,
+      "note" TEXT,
+      "created_by" TEXT NOT NULL,
+      "created_at" TEXT NOT NULL,
+      "updated_at" TEXT NOT NULL,
+      CHECK ((item_id IS NULL) <> (advance_id IS NULL))
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS "payroll_entry_item_idx" ON "payroll_entries" ("period", "employee_id", "item_id") WHERE item_id IS NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS "payroll_entry_advance_idx" ON "payroll_entries" ("period", "employee_id", "advance_id") WHERE advance_id IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS "payroll_entry_employee_idx" ON "payroll_entries" ("employee_id");
+
+    CREATE TABLE IF NOT EXISTS "employee_leave" (
+      "id" TEXT PRIMARY KEY NOT NULL,
+      "employee_id" TEXT NOT NULL REFERENCES "employees"("id") ON DELETE CASCADE,
+      "type" TEXT NOT NULL CHECK (type IN ('annual', 'sick', 'unpaid', 'other', 'balance')),
+      "from_date" TEXT NOT NULL,
+      "to_date" TEXT NOT NULL,
+      "days_micros" INTEGER NOT NULL,
+      "notes" TEXT,
+      "created_by" TEXT NOT NULL,
+      "created_at" TEXT NOT NULL,
+      "updated_at" TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS "employee_leave_employee_idx" ON "employee_leave" ("employee_id", "from_date");
+    CREATE INDEX IF NOT EXISTS "employee_leave_type_date_idx" ON "employee_leave" ("type", "to_date");
+  `);
+  addColumnIfMissing(sqlite, "employees", "annual_leave_days", "INTEGER NOT NULL DEFAULT 30");
+  addColumnIfMissing(sqlite, "employees", "date_of_birth", "TEXT");
+  addColumnIfMissing(sqlite, "payslips", "last_day", "TEXT");
+
+  // Every list works out service and leave from these: one text that is no date would stop them all.
+  for (const [column, label] of [["joining_date", "Joining date"], ["leaving_date", "Leaving date"]] as const) {
+    sqlite.prepare(`UPDATE employees SET notes = trim(? || ': ' || ${column} || char(10) || COALESCE(notes, ''), char(10)), ${column} = NULL WHERE ${column} IS NOT NULL AND trim(${column}) <> '' AND date(${column}) IS NOT ${column}`).run(label);
+    sqlite.exec(`UPDATE employees SET ${column} = NULL WHERE trim(${column}) = ''`);
+  }
+
+  if (sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'employee_pay_items'").get()) {
+    // Valid from the month they joined; without that date, from their first payslip or the month they were entered here.
+    sqlite.exec(`
+      INSERT INTO employee_salaries (id, employee_id, from_period, created_at, updated_at)
+        SELECT lower(hex(randomblob(16))), e.id, COALESCE(substr(e.joining_date, 1, 7), MIN(substr(e.created_at, 1, 7), COALESCE((SELECT MIN(p.period) FROM payslips p WHERE p.employee_id = e.id), '9999-12'))), e.created_at, '${now}'
+        FROM employees e WHERE EXISTS (SELECT 1 FROM employee_pay_items pay WHERE pay.employee_id = e.id AND pay.amount_minor > 0);
+      INSERT INTO employee_salary_items (id, salary_id, item_id, amount_minor, position)
+        SELECT pay.id, s.id, pay.item_id, pay.amount_minor, pay.position FROM employee_pay_items pay INNER JOIN employee_salaries s ON s.employee_id = pay.employee_id WHERE pay.amount_minor > 0;
+      DROP TABLE employee_pay_items;
+    `);
+  }
+
+  if (!(sqlite.prepare("PRAGMA table_info(payslips)").all() as { name: string }[]).some((column) => column.name === "salary_minor")) {
+    addColumnIfMissing(sqlite, "payslips", "salary_minor", "INTEGER");
+    // The one salary known until now is the one they were made for.
+    sqlite.exec(`
+      UPDATE payslips SET salary_minor = (SELECT NULLIF(SUM(x.amount_minor), 0) FROM employee_salaries s INNER JOIN employee_salary_items x ON x.salary_id = s.id INNER JOIN payslip_items i ON i.id = x.item_id AND i.type = 'earnings' WHERE s.employee_id = payslips.employee_id)
+      WHERE EXISTS (SELECT 1 FROM payslip_lines l LEFT JOIN payslip_items i ON i.id = l.item_id WHERE l.payslip_id = payslips.id AND l.type = 'earnings' AND (l.item_id IS NULL OR i.kind = 'basic'));
+    `);
+  }
+
+  sqlite.prepare(`
+    INSERT OR IGNORE INTO payslip_items (id, name, type, account_id, kind, is_active, position, created_at, updated_at)
+    SELECT 'item-salary-difference', 'Salary Difference', 'earnings', account_id, 'salary_difference', 1, 6, ?, ? FROM payslip_items WHERE id = 'item-basic-salary'
+  `).run(now, now);
 }
 
 /**

@@ -120,6 +120,8 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
   const advanceItem = items.find((item) => item.kind === "advance");
 
   async function save() {
+    // Stays on after a save, until the next page is there.
+    if (saving) return;
     setError("");
     if (!employeeId) return setError("Choose an employee.");
     let input;
@@ -253,7 +255,7 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
             <Input id="date" type="date" value={date} onChange={(event) => { setDirty(true); setDate(event.target.value); }} />
           </FormField>
           {leavingDate && (
-            <FormField label="Last working day" htmlFor="leavingDate" info="Saved on the employee too, so later pay runs leave them out.">
+            <FormField label="Last working day" htmlFor="leavingDate" info="Saved on the employee too, so later months leave them out.">
               <Input id="leavingDate" type="date" value={leavingDate} readOnly />
             </FormField>
           )}

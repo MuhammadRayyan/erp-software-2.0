@@ -7,17 +7,20 @@ import { actionErrorMessage, type ActionResult } from "@/lib/action-result";
 import { zodActionError } from "@/lib/zod-errors";
 import { runBatch, type BatchActionResult } from "@/modules/shared/batch";
 import {
-  advanceInputSchema, advanceRepaymentInputSchema, departmentNameSchema, employeeInputSchema, payRunInputSchema, payslipInputSchema, payslipItemInputSchema, salaryPaymentInputSchema,
+  advanceInputSchema, advanceRepaymentInputSchema, departmentNameSchema, employeeInputSchema, leaveInputSchema, paySalariesInputSchema, payrollEntriesInputSchema, payrollMonthInputSchema, payslipInputSchema,
+  payslipItemInputSchema, raiseInputSchema, salaryInputSchema, salaryPaymentInputSchema,
 } from "../payroll-input";
 import { isPeriod } from "../payroll-periods";
 import { deleteDraftAdvance, postDraftAdvance, recordAdvanceRepayment, saveAdvance, voidAdvance, voidAdvanceRepayment } from "../services/advance-service";
 import { createDepartment, deleteDepartment, renameDepartment, setDepartmentsActive } from "../services/department-service";
-import { saveEmployee, setEmployeesActive } from "../services/employee-service";
+import { listEmployeesPaginated, saveEmployee, setEmployeesActive, type EmployeeListRow } from "../services/employee-service";
 import { postGratuityAccrual, reverseGratuityAccrual } from "../services/gratuity-accrual-service";
-import { savePayRun, type PayRunResult } from "../services/pay-run-service";
+import { deleteLeave, saveLeave } from "../services/leave-service";
+import { getMonthPay, previewMonthGratuity, saveEntries, savePayrollMonth, type GratuityToSetAside, type MonthPayDetail, type MonthResult } from "../services/payroll-month-service";
 import { deletePayslipItem, movePayslipItem, savePayslipItem, setPayslipItemsActive } from "../services/payslip-item-service";
 import { deleteDraftPayslip, getPayslipDefaults, postPayslipToLedger, savePayslip, voidPayslip } from "../services/payslip-service";
-import { deleteDraftSalaryPayment, postDraftSalaryPayment, saveSalaryPayment, voidSalaryPayment } from "../services/salary-payment-service";
+import { deleteDraftSalaryPayment, paySalaries, postDraftSalaryPayment, saveSalaryPayment, voidSalaryPayment } from "../services/salary-payment-service";
+import { deleteSalary, getRaiseBasis, previewSalaryDifference, raiseSalaries, saveSalary, type RaiseBasis, type SalaryDifference } from "../services/salary-service";
 
 /** Payroll screens show each other's figures (paid, owed, balances), so a change refreshes them all. */
 const refresh = (businessId: string) => revalidatePath(`/b/${businessId}/payroll`, "layout");
@@ -44,6 +47,15 @@ export async function saveEmployeeAction(businessId: string, input: unknown, cus
     refresh(businessId);
     return { id };
   } catch (error) { return failed(error, "The employee could not be saved."); }
+}
+
+/** Every employee the list's filters match, for its CSV (the page holds one page). */
+export async function exportEmployeesAction(businessId: string, query: unknown): Promise<{ rows?: EmployeeListRow[]; error?: string }> {
+  try {
+    const { user } = await requirePermission(businessId, "payroll", "export");
+    const parsed = z.object({ q: z.string().max(200), status: z.string().max(20), departmentId: z.string().max(80), sort: z.string().max(40), dir: z.enum(["asc", "desc"]) }).partial().safeParse(query);
+    return { rows: listEmployeesPaginated(businessId, user.id, parsed.success ? parsed.data : {}, { all: true }).rows };
+  } catch (error) { return failed(error, "The list couldn't be exported. Try again."); }
 }
 
 export async function setEmployeesActiveAction(businessId: string, ids: string[], active: boolean): Promise<BatchActionResult> {
@@ -91,6 +103,77 @@ export async function deleteDepartmentAction(businessId: string, id: string): Pr
   } catch (error) { return failed(error, "The department could not be deleted."); }
 }
 
+// Salaries and leave
+
+export async function saveSalaryAction(businessId: string, input: unknown): Promise<ActionResult> {
+  try {
+    const { user } = await requirePermission(businessId, "payroll", "edit");
+    const parsed = salaryInputSchema.safeParse(input);
+    if (!parsed.success) return zodActionError(parsed.error);
+    saveSalary(businessId, user.id, parsed.data);
+    refresh(businessId);
+    return {};
+  } catch (error) { return failed(error, "The salary could not be saved."); }
+}
+
+/** What a raise for several employees starts from in the chosen month. */
+export async function getRaiseBasisAction(businessId: string, employeeIds: string[], fromPeriod: string): Promise<ActionResult<{ rows: RaiseBasis[] }>> {
+  try {
+    const { user } = await requirePermission(businessId, "payroll", "view");
+    if (!isPeriod(fromPeriod)) return { error: "Choose a month." };
+    return { rows: getRaiseBasis(businessId, user.id, z.array(z.string()).max(500).parse(employeeIds), fromPeriod) };
+  } catch (error) { return failed(error, "The salaries could not be read."); }
+}
+
+/** One raise for several employees. */
+export async function raiseSalariesAction(businessId: string, input: unknown): Promise<ActionResult> {
+  try {
+    const { user } = await requirePermission(businessId, "payroll", "edit");
+    const parsed = raiseInputSchema.safeParse(input);
+    if (!parsed.success) return zodActionError(parsed.error);
+    raiseSalaries(businessId, user.id, parsed.data);
+    refresh(businessId);
+    return {};
+  } catch (error) { return failed(error, "The salaries could not be saved."); }
+}
+
+/** What a salary starting in a month already posted leaves to pay; null for nothing, or while the form is not complete. */
+export async function previewSalaryDifferenceAction(businessId: string, input: unknown): Promise<{ difference: SalaryDifference | null }> {
+  const { user } = await requirePermission(businessId, "payroll", "view");
+  const parsed = salaryInputSchema.safeParse(input);
+  if (!parsed.success) return { difference: null };
+  try { return { difference: previewSalaryDifference(businessId, user.id, parsed.data) }; } catch { return { difference: null }; }
+}
+
+export async function deleteSalaryAction(businessId: string, id: string): Promise<ActionResult> {
+  try {
+    const { user } = await requirePermission(businessId, "payroll", "edit");
+    deleteSalary(businessId, user.id, id);
+    refresh(businessId);
+    return {};
+  } catch (error) { return failed(error, "The salary could not be deleted."); }
+}
+
+export async function saveLeaveAction(businessId: string, input: unknown): Promise<ActionResult> {
+  try {
+    const { user } = await requireInputSavePermission(businessId, "payroll", input);
+    const parsed = leaveInputSchema.safeParse(input);
+    if (!parsed.success) return zodActionError(parsed.error);
+    saveLeave(businessId, user.id, parsed.data);
+    refresh(businessId);
+    return {};
+  } catch (error) { return failed(error, "The leave could not be saved."); }
+}
+
+export async function deleteLeaveAction(businessId: string, id: string): Promise<ActionResult> {
+  try {
+    const { user } = await requirePermission(businessId, "payroll", "edit");
+    deleteLeave(businessId, user.id, id);
+    refresh(businessId);
+    return {};
+  } catch (error) { return failed(error, "The leave could not be deleted."); }
+}
+
 // Payslip items
 
 export async function savePayslipItemAction(businessId: string, input: unknown): Promise<ActionResult<{ id: string }>> {
@@ -129,7 +212,7 @@ export async function deletePayslipItemAction(businessId: string, id: string): P
   } catch (error) { return failed(error, "The payslip item could not be deleted."); }
 }
 
-// Payslips and the pay run
+// Payslips and the month
 
 /** What a payslip for this employee and month starts with. */
 export async function getPayslipDefaultsAction(businessId: string, employeeId: string, period: string, excludePayslipId?: string): Promise<ActionResult<{ defaults: ReturnType<typeof getPayslipDefaults> }>> {
@@ -199,15 +282,39 @@ export async function batchDeleteDraftPayslipsAction(businessId: string, ids: st
   return result;
 }
 
-export async function savePayRunAction(businessId: string, input: unknown): Promise<ActionResult<{ result: PayRunResult }>> {
+/** One person's pay for a month, for the side panel. */
+export async function getMonthPayAction(businessId: string, employeeId: string, period: string): Promise<ActionResult<{ pay: MonthPayDetail }>> {
+  try {
+    const { user } = await requirePermission(businessId, "payroll", "view");
+    return { pay: getMonthPay(businessId, user.id, employeeId, period) };
+  } catch (error) { return failed(error, "The pay could not be read."); }
+}
+
+export async function saveEntriesAction(businessId: string, input: unknown): Promise<ActionResult> {
   try {
     const { user } = await requirePermission(businessId, "payroll", "create");
-    const parsed = payRunInputSchema.safeParse(input);
+    const parsed = payrollEntriesInputSchema.safeParse(input);
     if (!parsed.success) return zodActionError(parsed.error);
-    const result = savePayRun(businessId, user.id, parsed.data);
+    saveEntries(businessId, user.id, parsed.data);
+    refresh(businessId);
+    return {};
+  } catch (error) { return failed(error, "The amounts could not be saved."); }
+}
+
+export async function previewMonthGratuityAction(businessId: string, period: string): Promise<{ gratuity: GratuityToSetAside | null }> {
+  const { user } = await requirePermission(businessId, "payroll", "view");
+  try { return { gratuity: isPeriod(period) ? previewMonthGratuity(businessId, user.id, period) : null }; } catch { return { gratuity: null }; }
+}
+
+export async function savePayrollMonthAction(businessId: string, input: unknown): Promise<ActionResult<{ result: MonthResult }>> {
+  try {
+    const { user } = await requirePermission(businessId, "payroll", "create");
+    const parsed = payrollMonthInputSchema.safeParse(input);
+    if (!parsed.success) return zodActionError(parsed.error);
+    const result = savePayrollMonth(businessId, user.id, parsed.data);
     refreshMoney(businessId);
     return { result };
-  } catch (error) { return failed(error, "The payslips could not be saved."); }
+  } catch (error) { return failed(error, "The payslips could not be made."); }
 }
 
 // Advances
@@ -283,6 +390,18 @@ export async function saveSalaryPaymentAction(businessId: string, input: unknown
   } catch (error) { return failed(error, "The salary payment could not be saved."); }
 }
 
+/** Pays a month's salaries, one payment per account. */
+export async function paySalariesAction(businessId: string, input: unknown): Promise<ActionResult<{ ids: string[] }>> {
+  try {
+    const { user } = await requirePermission(businessId, "payroll", "post");
+    const parsed = paySalariesInputSchema.safeParse(input);
+    if (!parsed.success) return zodActionError(parsed.error);
+    const ids = paySalaries(businessId, user.id, parsed.data);
+    refreshMoney(businessId);
+    return { ids };
+  } catch (error) { return failed(error, "The salaries could not be paid."); }
+}
+
 export async function postSalaryPaymentAction(businessId: string, id: string): Promise<ActionResult> {
   try {
     const { user } = await requirePermission(businessId, "payroll", "post");
@@ -318,7 +437,7 @@ export async function postGratuityAccrualAction(businessId: string, period: stri
     const { replaced } = postGratuityAccrual(businessId, user.id, period);
     refreshMoney(businessId);
     return { replaced };
-  } catch (error) { return failed(error, "The gratuity accrual could not be posted."); }
+  } catch (error) { return failed(error, "The gratuity could not be set aside."); }
 }
 
 export async function reverseGratuityAccrualAction(businessId: string, period: string): Promise<ActionResult> {
@@ -327,5 +446,5 @@ export async function reverseGratuityAccrualAction(businessId: string, period: s
     reverseGratuityAccrual(businessId, user.id, period);
     refreshMoney(businessId);
     return {};
-  } catch (error) { return failed(error, "The gratuity accrual could not be reversed."); }
+  } catch (error) { return failed(error, "This month could not be undone."); }
 }

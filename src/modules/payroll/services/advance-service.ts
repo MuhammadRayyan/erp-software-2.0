@@ -46,7 +46,7 @@ export type AdvanceRecord = {
   notes: string | null;
   status: AdvanceStatus;
   createdAt: string;
-  /** Taken back by posted payslips. */
+  /** Deducted by posted payslips. */
   deductedMinor: number;
   /** Paid back in money. */
   repaidMinor: number;
@@ -109,12 +109,6 @@ export function getAdvance(businessId: string, userId: string, id: string) {
   return { advance, history, amendmentJournals: listAmendmentHistory(sqlite, "employee_advance", id) };
 }
 
-export function listEmployeeAdvances(businessId: string, userId: string, employeeId: string): AdvanceRecord[] {
-  assertMutationPermission(businessId, userId, "payroll", "view");
-  return (getBusinessDb(businessId, userId).sqlite.prepare(`${ADVANCE_SELECT} WHERE a.employee_id = ? ORDER BY a.date DESC, a.rowid DESC`)
-    .all(employeeId) as Omit<AdvanceRecord, "balanceMinor">[]).map(withBalance);
-}
-
 export type OpenAdvance = {
   id: string;
   advanceNumber: string;
@@ -122,7 +116,7 @@ export type OpenAdvance = {
   date: string;
   amountMinor: number;
   accountId: string;
-  /** What a payslip can still take back. */
+  /** What a payslip can still deduct. */
   balanceMinor: number;
   /** What the agreed monthly deduction takes from this month's salary; 0 before its first month. */
   proposedMinor: number;
@@ -162,7 +156,7 @@ export function assertAdvanceDeduction(sqlite: Sqlite, input: { advanceId: strin
   if (advance.status !== "posted") throw new Error(`Advance ${advance.number} is ${advance.status === "void" ? "void" : "still a draft"}. Remove its line.`);
   if (advance.date > input.date) throw new Error(`Advance ${advance.number} was given on ${formatDate(advance.date)}, after this payslip's date. Remove its line, or date the payslip later.`);
   const balance = openAdvances(sqlite, { period: "9999-12", employeeId: input.employeeId, excludePayslipId: input.excludePayslipId }).find((row) => row.id === input.advanceId)?.balanceMinor ?? 0;
-  if (input.amountMinor > balance) throw new Error(`Advance ${advance.number} has less left than this payslip takes back. Lower the deduction.`);
+  if (input.amountMinor > balance) throw new Error(`Advance ${advance.number} has less left than this payslip deducts. Lower the deduction.`);
   return advance.accountId;
 }
 
@@ -240,11 +234,11 @@ export function saveAdvance(businessId: string, userId: string, input: AdvanceIn
       assertDateNotLocked(sqlite, current.date, "Advance");
       const recovered = current.deductedMinor + current.repaidMinor;
       if (data.employeeId !== current.employeeId && (recovered || onPayslips(sqlite, id).length)) throw new Error("Part of this advance is already on a payslip or repaid, so it stays with this employee.");
-      if (data.amountMinor < recovered) throw new Error("More than this amount has already been taken back.");
+      if (data.amountMinor < recovered) throw new Error("More than this amount is repaid already.");
       const first = sqlite.prepare(`SELECT MIN(date) AS date FROM (
         SELECT p.date FROM payslip_lines l INNER JOIN payslips p ON p.id = l.payslip_id AND p.document_status <> 'void' WHERE l.advance_id = @id
         UNION ALL SELECT date FROM employee_advance_repayments WHERE advance_id = @id AND document_status = 'posted')`).get({ id }) as { date: string | null };
-      if (first.date && data.date > first.date) throw new Error(`Part of this advance was taken back on ${formatDate(first.date)}, so it can't be dated later.`);
+      if (first.date && data.date > first.date) throw new Error(`Part of this advance was repaid on ${formatDate(first.date)}, so it can't be dated later.`);
       if (current.date !== data.date || current.amountMinor !== data.amountMinor || current.bankAccountId !== data.bankAccountId) releaseStatementMatchesForSource(sqlite, "employee_advance", id, RECONCILED);
       supersedePosting(sqlite, { sourceType: "employee_advance", documentId: id, documentLabel: "advance", documentNumber: current.advanceNumber, taxDate: current.date });
     }

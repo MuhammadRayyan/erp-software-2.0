@@ -15,6 +15,7 @@ import { TableTotalsBar } from "@/components/table-totals-bar";
 import { Button } from "@/components/ui/button";
 import { DataTable, ListTableCard } from "@/components/ui/data-table";
 import Link from "@/components/ui/link";
+import { MonthInput } from "@/components/ui/month-input";
 import { serverListTableFeatures } from "@/components/ui/table-features";
 import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { useTableDensity } from "@/components/use-table-density";
@@ -27,18 +28,26 @@ import { batchDeleteDraftPayslipsAction, batchPostPayslipsAction, batchVoidPaysl
 import type { PayslipListRow } from "../payroll-list-sources";
 import { periodLabel } from "../payroll-periods";
 
+/** Another month of the payslips page, with the search and filters that both lists have. */
+export function monthHref(base: string, month: string, state: { q: string; status: string; departmentId: string }) {
+  const kept = Object.entries({ q: state.q, status: state.status, departmentId: state.departmentId }).filter(([, value]) => value);
+  return `${base}/payslips?${new URLSearchParams([["month", month], ...kept])}`;
+}
+
 const NOUN = { one: "payslip", many: "payslips" };
 const STATUSES = ["draft", "unpaid", "partially_paid", "paid", "void"];
 
-export function PayslipTable({ businessId, currency, list, serverSnapshot }: {
+/** Every payslip; with `employeeId`, those of one employee, on their page. */
+export function PayslipTable({ businessId, currency, list, serverSnapshot, employeeId }: {
   businessId: string;
   currency: string;
   list: DocumentListPage<PayslipListRow>;
   serverSnapshot?: ColumnVisibility;
+  employeeId?: string;
 }) {
   const router = useRouter();
   const { density } = useTableDensity();
-  const { state, query, status, type: period, fromDate, toDate, sorting, setFilter, setPage, setPageSize, onSortingChange, resetFilters } = useUrlListState({ server: true });
+  const { state, query, status, type: period, departmentId, fromDate, toDate, sorting, setFilter, setPage, setPageSize, onSortingChange, resetFilters } = useUrlListState({ server: true });
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const base = `/b/${businessId}/payroll`;
 
@@ -52,15 +61,15 @@ export function PayslipTable({ businessId, currency, list, serverSnapshot }: {
       { accessorKey: "number", header: "Payslip", enableHiding: false, cell: ({ row }: any) => <Link href={`${base}/payslips/${row.original.id}`} className="tabular font-medium text-primary hover:underline">{row.original.number}</Link> },
       { accessorKey: "period", header: "Month", cell: ({ row }: any) => periodLabel(row.original.period) },
       { accessorKey: "date", header: "Date", cell: ({ row }: any) => formatDate(row.original.date) },
-      { accessorKey: "employeeName", header: "Employee", cell: ({ row }: any) => <Link href={`${base}/employees/${row.original.employeeId}`} className="hover:text-primary hover:underline">{row.original.employeeName}</Link> },
+      ...(employeeId ? [] : [{ accessorKey: "employeeName", header: "Employee", cell: ({ row }: any) => <Link href={`${base}/employees/${row.original.employeeId}`} className="hover:text-primary hover:underline">{row.original.employeeName}</Link> }]),
       money("grossMinor", "Gross"),
       money("deductionsMinor", "Deductions", "-"),
       money("netMinor", "Net pay"),
       money("balanceMinor", "To pay"),
       { accessorKey: "status", header: "Status", cell: ({ row }: any) => <StatusBadge status={row.original.status} /> },
     ];
-  }, [base, currency]);
-  const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: "payroll-payslips", businessId, serverSnapshot, columns });
+  }, [base, currency, employeeId]);
+  const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: employeeId ? "employee-payslips" : "payroll-payslips", businessId, serverSnapshot, columns });
   const table = useTable({
     features: serverListTableFeatures,
     data: list.rows,
@@ -92,18 +101,22 @@ export function PayslipTable({ businessId, currency, list, serverSnapshot }: {
     <>
       <ListToolbar>
         <SearchInput value={query} onChange={(value) => setFilter("q", value)} placeholder="Search payslips…" ariaLabel="Search payslips" />
-        <ToolbarSelect value={period} onChange={(value) => setFilter("type", value)} ariaLabel="Filter by month" options={[{ value: "", label: "All months" }, ...list.options.periods.map((option) => ({ value: option.value, label: periodLabel(option.value) }))]} />
+        {/* On the payslips page a month is a page of its own, with everyone in it. */}
+        {!employeeId ? <MonthInput ariaLabel="Month" className="w-44" allLabel="All months" value="" onValueChange={(month) => { if (month) router.push(monthHref(base, month, state)); }} />
+          : <ToolbarSelect value={period} onChange={(value) => setFilter("type", value)} ariaLabel="Filter by month" options={[{ value: "", label: "All months" }, ...list.options.periods.map((option) => ({ value: option.value, label: periodLabel(option.value) }))]} />}
         <StatusFilterSelect value={status} onChange={(value) => setFilter("status", value)} options={[{ value: "", label: "All statuses" }, ...STATUSES.map((value) => ({ value, label: statusLabel(value) }))]} />
+        {!employeeId && list.options.departments.length > 0 && <ToolbarSelect value={departmentId} onChange={(value) => setFilter("departmentId", value)} ariaLabel="Filter by department" options={[{ value: "", label: "All departments" }, ...list.options.departments]} />}
         <DateRangeFilter fromDate={fromDate} toDate={toDate} onFromChange={(value) => setFilter("from", value)} onToChange={(value) => setFilter("to", value)} />
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
           <ExportCsvButton size="sm" filename={`payslips-${getBusinessTodayIso()}.csv`} data={list.rows} totalCount={list.total} columns={csv}
-            loadAll={() => exportDocumentListAction(businessId, "payslip", state) as Promise<{ rows?: PayslipListRow[]; error?: string }>} />
+            loadAll={() => exportDocumentListAction(businessId, "payslip", { ...state, ...(employeeId ? { employeeId } : {}) }) as Promise<{ rows?: PayslipListRow[]; error?: string }>} />
           {dropdown}
         </div>
       </ListToolbar>
-      {(query || status || period || fromDate || toDate) && (
+      {(query || status || period || departmentId || fromDate || toDate) && (
         <ActiveFiltersRow onClearAll={resetFilters}>
           {period && <FilterChip onRemove={() => setFilter("type", "")}>Month: {periodLabel(period)}</FilterChip>}
+          {departmentId && <FilterChip onRemove={() => setFilter("departmentId", "")}>Department: {list.options.departments.find((option) => option.value === departmentId)?.label ?? "—"}</FilterChip>}
           {status && <FilterChip onRemove={() => setFilter("status", "")}>Status: {statusLabel(status)}</FilterChip>}
           {fromDate && <FilterChip onRemove={() => setFilter("from", "")}>From: {formatDate(fromDate)}</FilterChip>}
           {toDate && <FilterChip onRemove={() => setFilter("to", "")}>To: {formatDate(toDate)}</FilterChip>}

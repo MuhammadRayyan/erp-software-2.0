@@ -3,7 +3,7 @@ import { getBusinessDb } from "@/core/db/business";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { runBatch } from "@/modules/shared/batch";
-import { payslipItemInputSchema, type PayslipItemInput, type PayslipItemKind } from "../payroll-input";
+import { canChangeMonthly, payslipItemInputSchema, type PayslipItemInput, type PayslipItemKind } from "../payroll-input";
 import { assertPayslipAccounts } from "./payroll-accounts";
 
 export interface PayslipItemRecord {
@@ -46,16 +46,21 @@ export function savePayslipItem(businessId: string, userId: string, input: Paysl
   const id = data.id || `item-${randomUUID().slice(0, 8)}`;
   const now = new Date().toISOString();
   sqlite.transaction(() => {
-    const current = data.id ? sqlite.prepare("SELECT type, kind, is_variable AS isVariable, is_active AS isActive, account_id AS accountId FROM payslip_items WHERE id = ?").get(id) as
-      { type: string; kind: PayslipItemKind | null; isVariable: number; isActive: number; accountId: string } | undefined : undefined;
+    const current = data.id ? sqlite.prepare("SELECT name, type, kind, is_variable AS isVariable, is_active AS isActive, account_id AS accountId FROM payslip_items WHERE id = ?").get(id) as
+      { name: string; type: string; kind: PayslipItemKind | null; isVariable: number; isActive: number; accountId: string } | undefined : undefined;
     if (data.id && !current) throw new Error("Payslip item not found.");
     if (current?.kind && data.type !== current.type) throw new Error("This item is used by payroll itself, so it stays an " + (current.type === "earnings" ? "earning." : "deduction."));
+    if (current?.name !== data.name || current.type !== data.type) {
+      const taken = readPayslipItems(sqlite).find((item) => item.id !== id && item.type === data.type && item.name.toLowerCase() === data.name.toLowerCase());
+      if (taken) throw new Error(`There is already ${data.type === "earnings" ? "an earning" : "a deduction"} called ${taken.name}.${taken.isActive ? "" : " It is inactive: activate it instead."}`);
+    }
     if (current?.accountId !== data.accountId) assertPayslipAccounts(sqlite, [data.accountId], { advanceItem: current?.kind === "advance" });
     if (current?.kind === "advance") {
       const account = sqlite.prepare("SELECT type FROM accounts WHERE id = ?").get(data.accountId) as { type: string };
       if (account.type !== "asset") throw new Error("Advances are money owed to the business: choose an asset account.");
     }
     const variable = data.isVariable ?? Boolean(current?.isVariable);
+    if (current && variable !== Boolean(current.isVariable) && !canChangeMonthly(current.kind)) throw new Error(`${current.name} is used by payroll itself, so "Changes monthly" can't be changed.`);
     const active = data.isActive ?? (current ? Boolean(current.isActive) : true);
     if (current) {
       sqlite.prepare("UPDATE payslip_items SET name = ?, type = ?, account_id = ?, description = ?, is_variable = ?, is_active = ?, updated_at = ? WHERE id = ?")
@@ -114,7 +119,7 @@ export function deletePayslipItem(businessId: string, userId: string, id: string
     const item = sqlite.prepare("SELECT name, kind FROM payslip_items WHERE id = ?").get(id) as { name: string; kind: string | null } | undefined;
     if (!item) throw new Error("Payslip item not found.");
     if (item.kind) throw new Error(`${item.name} is used by payroll itself, so it can't be deleted.`);
-    const used = sqlite.prepare("SELECT 1 FROM payslip_lines WHERE item_id = ? UNION ALL SELECT 1 FROM employee_pay_items WHERE item_id = ? LIMIT 1").get(id, id);
+    const used = sqlite.prepare("SELECT 1 FROM payslip_lines WHERE item_id = ? UNION ALL SELECT 1 FROM employee_salary_items WHERE item_id = ? UNION ALL SELECT 1 FROM payroll_entries WHERE item_id = ? LIMIT 1").get(id, id, id);
     if (used) throw new Error(`${item.name} is on payslips or an employee's salary, so it can't be deleted. Make it inactive instead.`);
     sqlite.prepare("DELETE FROM payslip_items WHERE id = ?").run(id);
     recordActivity(businessId, {

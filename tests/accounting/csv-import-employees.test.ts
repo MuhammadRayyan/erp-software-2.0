@@ -19,6 +19,7 @@ const { importCsv, inspectImportFile } = await import("../../src/modules/csv-imp
 const { IMPORT_DEFINITIONS, matchHeadings } = await import("../../src/modules/csv-import/import-definitions");
 const { createDepartment, setDepartmentsActive } = await import("../../src/modules/payroll/services/department-service");
 const { listEmployeeDocuments, readEmployees, saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
+const { listEmployeeSalaries } = await import("../../src/modules/payroll/services/salary-service");
 const { deletePayslipItem } = await import("../../src/modules/payroll/services/payslip-item-service");
 
 const seeded = await seedDemoData();
@@ -59,7 +60,7 @@ test("columns match their usual headings and the template's own", () => {
 test("a preview leaves nothing behind; the import saves pay, documents and departments", () => {
   const b = newBusiness("Staff LLC");
   const site = createDepartment(b, owner, "Site team");
-  const before = () => [count(b, "employees"), count(b, "departments"), count(b, "employee_pay_items"), count(b, "employee_documents"), count(b, "activity_logs"), nextNumber(b)];
+  const before = () => [count(b, "employees"), count(b, "departments"), count(b, "employee_salaries"), count(b, "employee_salary_items"), count(b, "employee_documents"), count(b, "activity_logs"), nextNumber(b)];
   const start = before();
   const preview = run(b, FULL, { commit: false });
   assert.deepEqual([preview.added, preview.skipped, preview.problems, preview.imported], [4, 0, 0, false], JSON.stringify(notes(preview)));
@@ -73,6 +74,7 @@ test("a preview leaves nothing behind; the import saves pay, documents and depar
     ["E-7", "Technician", site, "Pakistan", "2024-01-15", "+971 50 111 2222", "ali@x.ae", "wps", "AE070331234567890123456", "203320101", "10000000000001", "Night shift\nSpeaks Urdu", true],
   );
   assert.deepEqual(ali.payItems.map(({ itemId, amountMinor }) => [itemId, amountMinor]), [["item-basic-salary", 300_050], ["item-housing-allowance", 100_000], ["item-other-allowance", 25_000]]);
+  assert.deepEqual(listEmployeeSalaries(b, owner, ali.id).map((salary) => [salary.fromPeriod, salary.monthlyMinor]), [["2024-01", 425_050]], "paid from the month he joined");
   assert.deepEqual(listEmployeeDocuments(b, owner, ali.id).map(({ type, number, expiryDate }) => [type, number, expiryDate]), [["emirates_id", "784-1990-1234567-1", "2027-05-01"], ["passport", "AB123", "2030-12-31"]]);
 
   const arabic = staff.get("محمد أحمد")!;

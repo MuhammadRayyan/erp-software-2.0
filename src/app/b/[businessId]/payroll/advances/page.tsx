@@ -3,6 +3,7 @@ import { EmptyState } from "@/components/empty-state";
 import { LiveRefresh } from "@/components/live-refresh";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
+import { InfoTip } from "@/components/ui/info-tip";
 import Link from "@/components/ui/link";
 import { requireModule } from "@/core/permissions/require-module";
 import { loadDocumentListParams } from "@/lib/list-query-params";
@@ -24,7 +25,9 @@ export default async function AdvancesPage({ params, searchParams }: {
   return (
     <div className="page-container">
       <LiveRefresh />
-      <PageHeader title="Advances">{add}</PageHeader>
+      <PageHeader title="Advances" badges={
+        <InfoTip label="How advances work">Money given to an employee ahead of the salary is not a cost: they owe it to you, so it is kept under Employee Advances. Each payslip deducts what was agreed until nothing is left. By itself the app never deducts more than half of the pay, the most the Labour Law allows.</InfoTip>
+      }>{add}</PageHeader>
       {list.unfilteredTotal ? (
         <AdvanceList businessId={businessId} currency={access.business.currency} list={list} serverSnapshot={decodeColumnSnapshots(listPreferences(businessId, user.id))["payroll-advances"]} />
       ) : (

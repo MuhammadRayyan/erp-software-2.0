@@ -1,68 +1,112 @@
 "use client";
 
+import { useRouter } from "next/navigation";
+import { ArrowDown, ArrowUp } from "lucide-react";
+import type { SimpleListFilter } from "@/components/simple-list";
 import { Badge } from "@/components/ui/badge";
 import { CheckboxField } from "@/components/ui/checkbox-field";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { FormField } from "@/components/ui/form-field";
 import { InfoTip } from "@/components/ui/info-tip";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import { SettingsListManager } from "@/components/settings-list-manager";
+import type { ColumnVisibility } from "@/components/use-column-visibility";
+import { useUrlListState } from "@/hooks/use-url-list-state";
+import { toast } from "@/lib/toast";
 import { deletePayslipItemAction, movePayslipItemAction, savePayslipItemAction, setPayslipItemsActiveAction } from "../actions/payroll-actions";
+import { canChangeMonthly } from "../payroll-input";
 import type { PayslipItemRecord } from "../services/payslip-item-service";
+import { PayrollSetupTable } from "./payroll-setup-table";
 
-type Draft = { name: string; type: "earnings" | "deduction"; accountId: string; isVariable: boolean; builtIn: boolean };
+type Type = PayslipItemRecord["type"];
+type Draft = {
+  name: string; type: Type; accountId: string; isVariable: boolean; kind: PayslipItemRecord["kind"];
+  /** Until the owner picks an account, the suggested one follows the type. */
+  accountChosen: boolean;
+};
+type Cell = { row: { original: PayslipItemRecord } };
 
-export function PayslipItemManager({ businessId, items, accounts, defaultAccountId }: {
+const TYPES = [{ value: "earnings", label: "Earning" }, { value: "deduction", label: "Deduction" }];
+const typeLabel = (item: PayslipItemRecord) => (item.type === "earnings" ? "Earning" : "Deduction");
+const variableLabel = (item: PayslipItemRecord) => (item.isVariable ? "Yes" : "—");
+const searchText = (item: PayslipItemRecord) => `${item.name} ${item.accountName}`;
+const FILTERS: SimpleListFilter<PayslipItemRecord>[] = [{ key: "type", label: "Type", all: "All types", options: TYPES, matches: (item, value) => item.type === value }];
+const COLUMNS = [
+  { id: "type", accessorFn: typeLabel, header: "Type", cell: ({ row: { original: item } }: Cell) => <Badge tone={item.type === "earnings" ? "success" : "warning"}>{typeLabel(item)}</Badge> },
+  { accessorKey: "accountName", header: "Account" },
+  { id: "variable", accessorFn: variableLabel, header: "Changes monthly", cell: ({ row: { original: item } }: Cell) => <span className={item.isVariable ? undefined : "text-muted-foreground"}>{variableLabel(item)}</span> },
+];
+
+export function PayslipItemManager({ businessId, items, accounts, suggestedAccounts, serverSnapshot }: {
   businessId: string;
   items: PayslipItemRecord[];
   accounts: { id: string; name: string }[];
-  defaultAccountId: string;
+  suggestedAccounts: Record<Type, string>;
+  serverSnapshot?: ColumnVisibility;
 }) {
+  const router = useRouter();
+  const { state } = useUrlListState();
+  // Moving swaps an item with its neighbour, which must be the one shown next to it.
+  const inOrder = !state.sort && !state.q && !state.status;
+
+  async function move(item: PayslipItemRecord, direction: "up" | "down") {
+    const result = await movePayslipItemAction(businessId, item.id, direction);
+    if (result.error) return toast.error(result.error);
+    router.refresh();
+  }
+
   return (
-    <SettingsListManager<PayslipItemRecord, Draft>
-      items={items}
-      getId={(item) => item.id}
-      getName={(item) => item.name}
+    <PayrollSetupTable<PayslipItemRecord, Draft>
+      businessId={businessId}
+      title="Payslip items"
+      storageKey="payroll-items"
+      serverSnapshot={serverSnapshot}
       noun={{ one: "payslip item", many: "payslip items" }}
-      row={(item) => ({
-        title: item.name,
-        description: item.accountName,
-        badges: (
+      rows={items}
+      columns={COLUMNS}
+      searchText={searchText}
+      filters={FILTERS}
+      csv={[{ header: "Type", accessorFn: typeLabel }, { header: "Account", accessorKey: "accountName" }, { header: "Changes monthly", accessorFn: (item) => (item.isVariable ? "Yes" : "No") }]}
+      minWidth="min-w-table-md"
+      menu={(item) => {
+        if (!inOrder) return null;
+        const side = items.filter((other) => other.type === item.type);
+        return (
           <>
-            <Badge tone={item.type === "earnings" ? "success" : "warning"} className="text-xs">{item.type === "earnings" ? "Earning" : "Deduction"}</Badge>
-            {item.isVariable && <Badge tone="info" className="text-xs">Changes monthly</Badge>}
+            <DropdownMenuItem disabled={side[0].id === item.id} onSelect={() => void move(item, "up")}><ArrowUp className="size-4 text-muted-foreground" /> Move up</DropdownMenuItem>
+            <DropdownMenuItem disabled={side.at(-1)!.id === item.id} onSelect={() => void move(item, "down")}><ArrowDown className="size-4 text-muted-foreground" /> Move down</DropdownMenuItem>
           </>
-        ),
-      })}
+        );
+      }}
       editor={{
-        empty: () => ({ name: "", type: "earnings", accountId: defaultAccountId, isVariable: false, builtIn: false }),
-        fromItem: (item) => ({ name: item.name, type: item.type, accountId: item.accountId, isVariable: item.isVariable, builtIn: Boolean(item.kind) }),
+        empty: () => ({ name: "", type: "earnings", accountId: suggestedAccounts.earnings, isVariable: false, kind: null, accountChosen: false }),
+        fromItem: (item) => ({ name: item.name, type: item.type, accountId: item.accountId, isVariable: item.isVariable, kind: item.kind, accountChosen: true }),
         render: (draft, setDraft) => (
           <>
             <FormField label="Name" htmlFor="payslip-item-name" required>
               <Input id="payslip-item-name" autoFocus value={draft.name} onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} />
             </FormField>
             <FormField label="Type" htmlFor="payslip-item-type" required>
-              <Select id="payslip-item-type" value={draft.type} disabled={draft.builtIn} onValueChange={(type) => setDraft((current) => ({ ...current, type: type as Draft["type"] }))}
-                options={[{ value: "earnings", label: "Earning" }, { value: "deduction", label: "Deduction" }]} />
+              <Select id="payslip-item-type" value={draft.type} disabled={Boolean(draft.kind)} onValueChange={(type) => setDraft((current) => ({ ...current, type: type as Type, ...(current.accountChosen ? {} : { accountId: suggestedAccounts[type as Type] }) }))} options={TYPES} />
             </FormField>
             <FormField label="Account" htmlFor="payslip-item-account" required>
-              <Select id="payslip-item-account" searchable value={draft.accountId} onValueChange={(accountId) => setDraft((current) => ({ ...current, accountId }))}
+              <Select id="payslip-item-account" searchable value={draft.accountId} onValueChange={(accountId) => setDraft((current) => ({ ...current, accountId, accountChosen: true }))}
                 options={accounts.map((account) => ({ value: account.id, label: account.name }))} />
             </FormField>
-            <div className="flex items-center gap-1.5">
-              <CheckboxField checked={draft.isVariable} onCheckedChange={(checked) => setDraft((current) => ({ ...current, isVariable: checked === true }))} label="Changes every month" />
-              <InfoTip label="About items that change every month">It gets its own column in the pay run, and counts as variable pay in the WPS file. Overtime and bonuses are like this; a housing allowance is not.</InfoTip>
-            </div>
+            {canChangeMonthly(draft.kind) && (
+              <div className="flex items-center gap-1.5">
+                <CheckboxField checked={draft.isVariable} onCheckedChange={(checked) => setDraft((current) => ({ ...current, isVariable: checked === true }))} label="Changes monthly" />
+                <InfoTip label="About items that change monthly">You type the amount for each month, and it counts as variable pay in the WPS file. Overtime and bonuses are like this; a housing allowance is not.</InfoTip>
+              </div>
+            )}
           </>
         ),
         validate: (draft) => (!draft.name.trim() ? "Enter a name" : !draft.accountId ? "Choose an account" : undefined),
         save: ({ name, type, accountId, isVariable }, id) => savePayslipItemAction(businessId, { id: id ?? undefined, name, type, accountId, isVariable }),
       }}
-      isActive={(item) => item.isActive}
       setActive={(ids, active) => setPayslipItemsActiveAction(businessId, ids, active)}
-      move={(item, direction) => movePayslipItemAction(businessId, item.id, direction)}
-      remove={{ run: (item) => deletePayslipItemAction(businessId, item.id), description: () => "This can't be undone." }}
+      remove={(item) => deletePayslipItemAction(businessId, item.id)}
+      canRemove={(item) => !item.kind}
     />
   );
 }

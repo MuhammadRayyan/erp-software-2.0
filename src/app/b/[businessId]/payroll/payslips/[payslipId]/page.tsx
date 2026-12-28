@@ -54,7 +54,7 @@ export default async function PayslipPage({ params, searchParams }: {
         }
       >
         <PayrollViewActions
-          businessId={businessId} kind="payslip" id={payslipId} number={payslip.payslipNumber} status={payslip.documentStatus}
+          businessId={businessId} kind="payslip" id={payslipId} number={payslip.payslipNumber} status={payslip.documentStatus} isFinal={payslip.lastDay !== null}
           pdfHref={`/api/businesses/${businessId}/documents/payslip/${payslipId}/pdf`}
           payHref={payslip.balanceMinor > 0 ? `${base}/payments/new?payslips=${payslipId}` : undefined}
         />
@@ -85,7 +85,7 @@ export default async function PayslipPage({ params, searchParams }: {
           {advances.length > 0 && (
             <DetailsSection title="Advances">
               <DetailsTable>
-                <thead><tr><th>Advance</th><th>Given</th><th className="text-right!">Amount</th><th className="text-right!">Taken back here</th><th className="text-right!">Left after it</th></tr></thead>
+                <thead><tr><th>Advance</th><th>Given</th><th className="text-right!">Amount</th><th className="text-right!">Deducted here</th><th className="text-right!">Left</th></tr></thead>
                 <tbody>
                   {advances.map((advance) => (
                     <tr key={advance.id}>

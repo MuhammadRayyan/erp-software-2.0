@@ -96,6 +96,9 @@ export const documentListParsers = {
   customerId: parseAsString.withDefault(""),
   supplierId: parseAsString.withDefault(""),
   projectId: parseAsString.withDefault(""),
+  /** Set by the page of an employee, whose lists hold only their own rows. */
+  employeeId: parseAsString.withDefault(""),
+  departmentId: parseAsString.withDefault(""),
   invoicing: parseAsString.withDefault(""),
   type: parseAsString.withDefault(""),
   from: parseAsString.withDefault(""),
@@ -105,7 +108,7 @@ export const documentListParsers = {
   page: parseAsInteger.withDefault(1),
   pageSize: parseAsInteger.withDefault(50),
 };
-export const DOCUMENT_LIST_FILTERS = ["status", "customerId", "supplierId", "projectId", "invoicing", "type", "from", "to"] as const;
+export const DOCUMENT_LIST_FILTERS = ["status", "customerId", "supplierId", "projectId", "employeeId", "departmentId", "invoicing", "type", "from", "to"] as const;
 export type DocumentListQuery = Partial<Record<"q" | "sort" | (typeof DOCUMENT_LIST_FILTERS)[number], string>> & { dir?: ListSortDir; page?: number; pageSize?: number };
 
 export const loadDocumentListParams = createLoader(documentListParsers);

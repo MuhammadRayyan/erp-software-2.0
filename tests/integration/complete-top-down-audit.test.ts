@@ -77,7 +77,7 @@ const { getBankTransaction } = await import("../../src/modules/banking/bank-tran
 // UAE HR & Payroll
 const { createDepartment } = await import("../../src/modules/payroll/services/department-service");
 const { getEmployee, saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
-const { savePayRun } = await import("../../src/modules/payroll/services/pay-run-service");
+const { saveMonth } = await import("../support/payroll-month");
 const { getPayslipWithLines } = await import("../../src/modules/payroll/services/payslip-service");
 const { calculateUaeEosb } = await import("../../src/modules/payroll/services/eosb-calculator");
 
@@ -883,7 +883,7 @@ test("Complete Top-Down ERP Architecture, Workflow & Financial Audit", async (su
   // --------------------------------------------------------------------------
   // Phase 6: UAE Payroll, Ledger Posting & Federal EOSB Gratuity
   // --------------------------------------------------------------------------
-  await suite.test("Phase 6: UAE HR & Payroll - Employee, Batch Pay Run, Ledger Post & EOSB Gratuity", () => {
+  await suite.test("Phase 6: UAE HR & Payroll - Employee, Month of Payslips, Ledger Post & EOSB Gratuity", () => {
     // 6.1 Save Employee with complete compensation structure
     const empId = saveEmployee(businessId, userId, {
       name: "Tariq Mansoor Al Falasi",
@@ -905,17 +905,11 @@ test("Complete Top-Down ERP Architecture, Workflow & Financial Audit", async (su
     assert.equal(employee?.basicSalaryMinor, 18_000_00);
     assert.equal(employee?.monthlySalaryMinor, 26_000_00);
 
-    // 6.2 Generate Batch Pay Run for June 2026
-    const payRunResult = savePayRun(businessId, userId, {
-      period: "2026-06",
-      date: "2026-06-30",
-      post: true,
-      rows: [{ employeeId: empId }],
-    });
-    assert.deepEqual([payRunResult.created, payRunResult.updated, payRunResult.posted], [1, 0, 1]);
-    assert.equal(payRunResult.payslipIds.length, 1);
+    // 6.2 Post the payslips of June 2026
+    const june = saveMonth(businessId, userId, "2026-06", [empId]);
+    assert.deepEqual([june.made, june.posted, june.payslipIds.length], [1, 1, 1]);
 
-    const payslipRecord = getPayslipWithLines(businessId, userId, payRunResult.payslipIds[0]);
+    const payslipRecord = getPayslipWithLines(businessId, userId, june.payslipIds[0]);
     assert.ok(payslipRecord);
     assert.equal(payslipRecord.payslip.documentStatus, "posted");
     assert.equal(payslipRecord.payslip.netAmountMinor, 26_000_00); // 18k + 6k + 2k = 26k AED

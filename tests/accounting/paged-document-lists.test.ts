@@ -38,7 +38,7 @@ const { saveCurrency, saveExchangeRate } = await import("../../src/modules/curre
 const { saveManualJournal } = await import("../../src/modules/accounting/services/manual-journal-service");
 const { saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
 const { saveAdvance } = await import("../../src/modules/payroll/services/advance-service");
-const { savePayRun } = await import("../../src/modules/payroll/services/pay-run-service");
+const { saveMonth } = await import("../support/payroll-month");
 const { listUnpaidPayslips, saveSalaryPayment } = await import("../../src/modules/payroll/services/salary-payment-service");
 const { getOrderInvoicing, listOrderInvoicing, SALES_ORDER_SIDE } = await import("../../src/modules/documents/engine/order-invoicing");
 const { DOCUMENT_LISTS, listDocuments } = await import("../../src/modules/documents/lists/document-list-sources");
@@ -102,8 +102,8 @@ const draftJournal = saveManualJournal(b, u, { date: day(9), narration: "Paged 1
 const bankAccountId = pluck<string>("SELECT id FROM bank_accounts WHERE is_active = 1 AND currency_code = 'AED' LIMIT 1");
 const staff = Array.from({ length: 30 }, (_, n) => saveEmployee(b, u, { name: `Worker ${String(n % 20).padStart(2, "0")}`, payMethod: n % 2 ? "wps" : "cash", payItems: [{ itemId: "item-basic-salary", amountMinor: 200_000 + (n % 4) * 10_000 }] } as never));
 staff.forEach((employeeId, n) => saveAdvance(b, u, { employeeId, date: day((n % 6) + 1), amountMinor: 10_000 * ((n % 3) + 1), deductFrom: "2026-11", bankAccountId } as never, n % 5 ? "post" : "draft"));
-savePayRun(b, u, { period: "2026-09", date: "2026-09-30", post: true, rows: staff.map((employeeId) => ({ employeeId, extras: {}, advances: {} })) } as never);
-savePayRun(b, u, { period: "2026-10", date: day(9), post: false, rows: staff.slice(0, 5).map((employeeId) => ({ employeeId, extras: {}, advances: {} })) } as never);
+saveMonth(b, u, "2026-09", staff);
+saveMonth(b, u, "2026-10", staff.slice(0, 5), { date: day(9), post: false });
 listUnpaidPayslips(b, u).forEach((payslip, n) => { if (n < 28) saveSalaryPayment(b, u, { date: day((n % 4) + 1), bankAccountId, lines: [{ payslipId: payslip.id, amountMinor: n % 3 ? payslip.balanceMinor : 50_000 }] } as never, n % 7 ? "post" : "draft"); });
 
 const kinds = Object.keys(DOCUMENT_LISTS) as Kind[];

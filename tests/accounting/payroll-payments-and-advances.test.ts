@@ -19,7 +19,8 @@ const items = await import("../../src/modules/payroll/services/payslip-item-serv
 const payslips = await import("../../src/modules/payroll/services/payslip-service");
 const advances = await import("../../src/modules/payroll/services/advance-service");
 const payments = await import("../../src/modules/payroll/services/salary-payment-service");
-const payRun = await import("../../src/modules/payroll/services/pay-run-service");
+const months = await import("../../src/modules/payroll/services/payroll-month-service");
+const { saveMonth } = await import("../support/payroll-month");
 const { saveBankTransaction } = await import("../../src/modules/banking/bank-transaction-service");
 const { saveManualJournal } = await import("../../src/modules/accounting/services/manual-journal-service");
 const { getOpeningBalances, saveOpeningBalances } = await import("../../src/modules/accounting/services/opening-balances-service");
@@ -106,52 +107,38 @@ test("an advance leaves the bank and is owed by the employee", () => {
 });
 
 let january: string[] = [];
-test("the pay run fills in salaries, monthly items and the advance due, and never pays a month twice", () => {
-  const run = payRun.getPayRun(businessId, userId, "2031-01");
-  const row = run.rows.find((entry) => entry.employeeId === ali)!;
-  assert.equal(row.salaryMinor, 200_000);
-  assert.deepEqual(row.advances.map((entry) => [entry.balanceMinor, entry.deductionMinor]), [[50_000, 10_000]]);
-  assert.ok(run.columns.some((column) => column.itemId === OVERTIME && column.type === "earnings") && run.columns.some((column) => column.itemId === UNPAID && column.type === "deduction"));
-  assert.throws(() => payRun.savePayRun(businessId, userId, { period: "2031-01", date: "2031-01-31", rows: [{ employeeId: noPay }] }), /No Salary Yet has no salary set/);
-  // All or none: one bad row leaves nothing behind.
-  assert.throws(() => payRun.savePayRun(businessId, userId, { period: "2031-01", date: "2031-01-31", rows: [{ employeeId: ali }, { employeeId: noPay }] }), /no salary set/);
-  assert.equal(payRun.getPayRun(businessId, userId, "2031-01").rows.filter((entry) => entry.payslip).length, 0);
+test("the month fills in salaries, what was typed and the advance due, and is never paid twice", () => {
+  const shown = (id: string) => months.getPayrollMonth(businessId, userId, "2031-01").rows.find((entry) => entry.employeeId === id)!;
+  assert.deepEqual([shown(ali).salaryMinor, shown(ali).advancesMinor, shown(ali).netMinor], [200_000, 10_000, 190_000]);
+  assert.deepEqual(months.getMonthPay(businessId, userId, ali, "2031-01").advances.map((entry) => [entry.balanceMinor, entry.deductionMinor]), [[50_000, 10_000]]);
+  const { items: offered } = months.getPayrollMonth(businessId, userId, "2031-01");
+  assert.ok(offered.some((item) => item.id === OVERTIME && item.type === "earnings") && offered.some((item) => item.id === UNPAID && item.type === "deduction"));
+  assert.equal(shown(noPay).status, "no_salary");
+  // All or none: one without a salary leaves nothing behind.
+  assert.throws(() => saveMonth(businessId, userId, "2031-01", [ali, noPay]), /No Salary Yet has no salary/);
+  assert.equal(shown(ali).payslip, null);
 
-  january = payRun.savePayRun(businessId, userId, { period: "2031-01", date: "2031-01-31", rows: [
-    { employeeId: ali, extras: { [OVERTIME]: 5_000, "item-other-deduction": 2_000 }, advances: { [advance500]: 10_000 } },
-    { employeeId: sara, extras: { [BONUS]: 20_000 } },
-  ] }).payslipIds;
-  const saved = payslips.getPayslipWithLines(businessId, userId, january[0])!;
-  assert.deepEqual([saved.payslip.grossAmountMinor, saved.payslip.deductionsMinor, saved.payslip.netAmountMinor, saved.payslip.payStatus], [205_000, 12_000, 193_000, "draft"]);
-  assert.deepEqual(saved.advances.map((entry) => [entry.amountMinor, entry.deductedMinor, entry.balanceAfterMinor]), [[50_000, 10_000, 40_000]]);
-  // Nothing is posted yet, so the advance is still whole; a second draft would not be offered the same money.
-  assert.equal(advances.getAdvance(businessId, userId, advance500)!.advance.balanceMinor, 50_000);
-
-  // Running it again updates the drafts instead of adding payslips, and posts them.
-  const again = payRun.savePayRun(businessId, userId, { period: "2031-01", date: "2031-01-31", post: true, rows: [
-    { employeeId: ali, extras: { [OVERTIME]: 7_000 }, advances: { [advance500]: 10_000 } },
-    { employeeId: sara, extras: { [BONUS]: 20_000 } },
+  const type = (overtime: number, other: number) => months.saveEntries(businessId, userId, { period: "2031-01", rows: [
+    { employeeId: ali, items: { [OVERTIME]: { amountMinor: overtime }, "item-other-deduction": { amountMinor: other } } }, { employeeId: sara, items: { [BONUS]: { amountMinor: 20_000 } } },
   ] });
-  assert.deepEqual([again.created, again.updated, again.posted], [0, 2, 2]);
-  assert.deepEqual(again.payslipIds, january);
-  assert.equal(payslips.getPayslipWithLines(businessId, userId, january[0])!.payslip.netAmountMinor, 197_000);
-  assert.throws(() => payRun.savePayRun(businessId, userId, { period: "2031-01", date: "2031-01-31", rows: [{ employeeId: ali }] }), /already has a posted payslip/);
+  type(5_000, 2_000);
+  assert.deepEqual([shown(ali).salaryMinor, shown(ali).additionsMinor, shown(ali).deductionsMinor, shown(ali).netMinor, shown(sara).netMinor], [200_000, 5_000, 12_000, 193_000, 320_000]);
+  // Typed again it replaces what was there.
+  type(7_000, 0);
+  assert.equal(shown(ali).netMinor, 197_000);
+  assert.equal(advances.getAdvance(businessId, userId, advance500)!.advance.balanceMinor, 50_000, "nothing is posted yet");
+
+  const result = saveMonth(businessId, userId, "2031-01", [ali, sara]);
+  january = result.payslipIds;
+  assert.deepEqual([result.made, result.posted], [2, 2]);
+  const saved = payslips.getPayslipWithLines(businessId, userId, january[0])!;
+  assert.deepEqual([saved.payslip.grossAmountMinor, saved.payslip.deductionsMinor, saved.payslip.netAmountMinor, saved.payslip.payStatus], [207_000, 10_000, 197_000, "unpaid"]);
+  assert.deepEqual(saved.advances.map((entry) => [entry.amountMinor, entry.deductedMinor, entry.balanceAfterMinor]), [[50_000, 10_000, 40_000]]);
+  assert.throws(() => saveMonth(businessId, userId, "2031-01", [ali]), /already has a posted payslip/);
+  assert.throws(() => type(1, 1), /Ali Khan already has a payslip for January 2031/);
   assert.equal(advances.getAdvance(businessId, userId, advance500)!.advance.balanceMinor, 40_000);
   assert.equal(balance(ADVANCES), 40_000);
   assertTied();
-});
-
-test("a line written by hand on a draft survives the pay run", () => {
-  const id = payslips.savePayslip(businessId, userId, { employeeId: sara, period: "2031-02", date: "2031-02-28", notes: "Keep me", lines: [
-    { itemId: BASIC, type: "earnings", description: "Basic", accountId: "acct-salaries-expense-6100", amountMinor: 300_000 },
-    { itemId: null, type: "earnings", description: "Site visit", accountId: "acct-salaries-expense-6100", amountMinor: 4_000 },
-    { itemId: OVERTIME, type: "earnings", description: "Overtime, 12 hours", accountId: "acct-salaries-expense-6100", amountMinor: 6_000 },
-  ] });
-  payRun.savePayRun(businessId, userId, { period: "2031-02", date: "2031-02-28", rows: [{ employeeId: sara, extras: { [OVERTIME]: 8_000 } }] });
-  const saved = payslips.getPayslipWithLines(businessId, userId, id)!;
-  assert.deepEqual(saved.lines.map((line) => [line.description, line.amountMinor]), [["Basic", 300_000], ["Site visit", 4_000], ["Overtime, 12 hours", 8_000]]);
-  assert.equal(saved.payslip.notes, "Keep me");
-  payslips.deleteDraftPayslip(businessId, userId, id);
 });
 
 let paymentId = "";
@@ -225,7 +212,7 @@ test("an advance can't be taken back twice, from someone else, or without saying
   assert.equal(advances.getAdvance(businessId, userId, advance500)!.advance.balanceMinor, 0);
   assertTied();
   assert.throws(() => advances.voidAdvance(businessId, userId, advance500), /is deducted on PS-/);
-  assert.throws(() => advances.saveAdvance(businessId, userId, { id: advance500, employeeId: ali, date: "2031-01-10", amountMinor: 49_999, deductFrom: "2031-01", bankAccountId: bank.id }, "post"), /already been taken back/);
+  assert.throws(() => advances.saveAdvance(businessId, userId, { id: advance500, employeeId: ali, date: "2031-01-10", amountMinor: 49_999, deductFrom: "2031-01", bankAccountId: bank.id }, "post"), /More than this amount is repaid already/);
   // Voiding the payslip gives the balance back.
   payslips.voidPayslip(businessId, userId, first);
   assert.equal(advances.getAdvance(businessId, userId, advance500)!.advance.balanceMinor, 40_000);
@@ -236,9 +223,14 @@ test("skipping a month, changing the amount and clearing the rest leave no doubl
   const offered = (period: string) => payslips.getPayslipDefaults(businessId, userId, ali, period).lines.find((line) => line.advanceId)?.amountMinor ?? 0;
   assert.equal(offered("2030-12"), 0, "before its first month");
   assert.equal(offered("2031-02"), 10_000);
-  payRun.savePayRun(businessId, userId, { period: "2031-02", date: "2031-02-28", post: true, rows: [{ employeeId: ali, advances: { [advance500]: 0 } }] });
+  const post = (period: string, deduct: number) => {
+    months.saveEntries(businessId, userId, { period, rows: [{ employeeId: ali, advances: { [advance500]: deduct } }] });
+    assert.equal(offered(period), deduct);
+    saveMonth(businessId, userId, period, [ali]);
+  };
+  post("2031-02", 0);
   assert.equal(offered("2031-03"), 10_000, "a skipped month is not added to the next");
-  payRun.savePayRun(businessId, userId, { period: "2031-03", date: "2031-03-31", post: true, rows: [{ employeeId: ali, advances: { [advance500]: 35_000 } }] });
+  post("2031-03", 35_000);
   assert.equal(offered("2031-04"), 5_000, "only what is left");
   const { history } = advances.getAdvance(businessId, userId, advance500)!;
   assert.deepEqual(history.map((event) => [event.kind, event.amountMinor, event.balanceMinor]), [["payslip", 10_000, 40_000], ["payslip", 35_000, 5_000]]);
@@ -263,27 +255,34 @@ test("an advance larger than the pay: half of it by itself, all of it when asked
   const big = advances.saveAdvance(businessId, userId, { employeeId: sara, date: "2031-02-05", amountMinor: 1_000_000, deductFrom: "2031-02", bankAccountId: bank.id }, "post");
   const defaults = payslips.getPayslipDefaults(businessId, userId, sara, "2031-02");
   assert.equal(defaults.lines.find((line) => line.advanceId === big)!.amountMinor, 150_000, "the law allows deductions up to half of the wage");
-  const { payslipIds } = payRun.savePayRun(businessId, userId, { period: "2031-02", date: "2031-02-28", post: true, rows: [{ employeeId: sara, advances: { [big]: 300_000 } }] });
+  const type = (period: string, amountMinor: number) => months.saveEntries(businessId, userId, { period, rows: [{ employeeId: sara, advances: { [big]: amountMinor } }] });
+  type("2031-02", 300_000);
+  const { payslipIds } = saveMonth(businessId, userId, "2031-02", [sara]);
   const record = payslips.getPayslipWithLines(businessId, userId, payslipIds[0])!;
   assert.deepEqual([record.payslip.netAmountMinor, record.payslip.payStatus], [0, "paid"]);
   assert.ok(!payments.listUnpaidPayslips(businessId, userId).some((row) => row.id === payslipIds[0]));
-  assert.throws(() => payRun.savePayRun(businessId, userId, { period: "2031-03", date: "2031-03-31", rows: [{ employeeId: sara, advances: { [big]: 300_001 } }] }), /more than the pay/);
+  assert.throws(() => type("2031-03", 700_001), /has less left than that/);
+  type("2031-03", 300_001);
+  assert.match(months.getPayrollMonth(businessId, userId, "2031-03").rows.find((row) => row.employeeId === sara)!.note!, /more than the pay/);
+  assert.throws(() => saveMonth(businessId, userId, "2031-03", [sara]), /more than the pay/);
   assertTied();
 });
 
 test("unpaid leave is entered in days and takes off a thirtieth of the pay for each", () => {
   const id = employees.saveEmployee(businessId, userId, { name: "Leave Taker", payItems: pay(200_000, 100_000) });
-  const run = (days: number, post = false) => payRun.savePayRun(businessId, userId, { period: "2031-07", date: "2031-07-31", post, rows: [{ employeeId: id, unpaidDaysMicros: days * 1_000_000 }] }).payslipIds[0];
-  const slip = run(3);
-  const read = () => payslips.getPayslipWithLines(businessId, userId, slip)!;
-  assert.deepEqual(read().lines.at(-1), { ...read().lines.at(-1), description: "Unpaid Leave / Absence (3 days)", amountMinor: 30_000, quantityMicros: 3_000_000, type: "deduction" });
-  assert.equal(payRun.getPayRun(businessId, userId, "2031-07").rows.find((row) => row.employeeId === id)!.unpaidDaysMicros, 3_000_000);
-  run(1.5);
-  assert.deepEqual([read().lines.length, read().payslip.netAmountMinor], [3, 285_000], "the days are changed, not added");
-  run(0, true);
-  assert.equal(read().payslip.netAmountMinor, 300_000);
-  assert.throws(() => payRun.savePayRun(businessId, userId, { period: "2031-08", date: "2031-08-31", rows: [{ employeeId: id, unpaidDaysMicros: 32_000_000 }] }), /31 days/);
-  assert.throws(() => payRun.savePayRun(businessId, userId, { period: "2031-08", date: "2031-08-31", rows: [{ employeeId: id, extras: { [UNPAID]: 5_000 } }] }), /entered in days/);
+  const net = (days: number) => {
+    months.saveEntries(businessId, userId, { period: "2031-07", rows: [{ employeeId: id, unpaidDaysMicros: days * 1_000_000 }] });
+    const row = months.getPayrollMonth(businessId, userId, "2031-07").rows.find((entry) => entry.employeeId === id)!;
+    assert.equal(row.unpaidDaysMicros, days * 1_000_000);
+    return row.netMinor;
+  };
+  assert.deepEqual([net(1.5), net(0), net(3)], [285_000, 300_000, 270_000], "the days are changed, not added");
+  const { lines } = payslips.getPayslipWithLines(businessId, userId, saveMonth(businessId, userId, "2031-07", [id]).payslipIds[0])!;
+  assert.equal(lines.length, 3);
+  assert.deepEqual(lines.at(-1), { ...lines.at(-1), description: "Unpaid Leave / Absence (3 days)", amountMinor: 30_000, quantityMicros: 3_000_000, type: "deduction" });
+  const type = (entry: object) => months.saveEntries(businessId, userId, { period: "2031-08", rows: [{ employeeId: id, ...entry }] });
+  assert.throws(() => type({ unpaidDaysMicros: 32_000_000 }), /31 days/);
+  assert.throws(() => type({ items: { [UNPAID]: { amountMinor: 5_000 } } }), /entered in days/);
   assertTied();
 });
 
@@ -303,11 +302,11 @@ test("what the screens point out about deductions", () => {
 
 test("joining or leaving in the month pays the days worked; before and after it, nobody", () => {
   const joiner = employees.saveEmployee(businessId, userId, { name: "New Joiner", joiningDate: "2031-06-16", leavingDate: "2031-08-10", payItems: pay(310_000) });
-  const row = (period: string) => payRun.getPayRun(businessId, userId, period).rows.find((entry) => entry.employeeId === joiner);
+  const row = (period: string) => months.getPayrollMonth(businessId, userId, period).rows.find((entry) => entry.employeeId === joiner);
   assert.equal(row("2031-05"), undefined);
-  assert.deepEqual([row("2031-06")!.salaryMinor, row("2031-06")!.note], [155_000, "15 of 30 days"]);
-  assert.deepEqual([row("2031-07")!.salaryMinor, row("2031-07")!.note], [310_000, null]);
-  assert.deepEqual([row("2031-08")!.salaryMinor, row("2031-08")!.note], [100_000, "10 of 31 days"]);
+  assert.deepEqual([row("2031-06")!.salaryMinor, row("2031-06")!.days], [155_000, "15 of 30 days"]);
+  assert.deepEqual([row("2031-07")!.salaryMinor, row("2031-07")!.days], [310_000, null]);
+  assert.deepEqual([row("2031-08")!.salaryMinor, row("2031-08")!.days], [100_000, "10 of 31 days"]);
   assert.equal(row("2031-09"), undefined);
   assert.throws(() => employees.saveEmployee(businessId, userId, { name: "Backwards", joiningDate: "2031-06-16", leavingDate: "2031-06-01" }), /before the joining date/);
   employees.setEmployeesActive(businessId, userId, [joiner], false);
@@ -316,7 +315,7 @@ test("joining or leaving in the month pays the days worked; before and after it,
 
 test("other allowances are an expense, never a deduction's income account", () => {
   const id = employees.saveEmployee(businessId, userId, { name: "Extra Pay", payItems: [...pay(100_000), { itemId: OTHER, amountMinor: 10_000 }] });
-  const { payslipIds } = payRun.savePayRun(businessId, userId, { period: "2031-05", date: "2031-05-31", post: true, rows: [{ employeeId: id }] });
+  const { payslipIds } = saveMonth(businessId, userId, "2031-05", [id]);
   const lines = payslips.getPayslipWithLines(businessId, userId, payslipIds[0])!.lines;
   assert.deepEqual(lines.map((line) => [line.description, line.type, line.accountId]), [["Basic Salary", "earnings", "acct-salaries-expense-6100"], ["Other Allowance", "earnings", "acct-salaries-expense-6100"]]);
 });
