@@ -138,7 +138,7 @@ test("removing an allocation reopens the invoice and returns the money to the re
     customerId, date: "2035-03-05", bankAccountId: settings.bank, amount: "1000.00",
     allocations: [{ invoiceId: first, amount: "400.00" }, { invoiceId: second, amount: "600.00" }],
   });
-  assert.throws(() => voidInvoice(businessId, adminId, second), /receipt allocations/);
+  assert.throws(() => voidInvoice(businessId, adminId, second), /Receipts or credit are applied to it/);
 
   const allocation = getCreditActivity(businessId, adminId, "customer", "payment", receipt.id).applications.find((row) => row.documentId === second)!;
   removeCreditAllocation(businessId, adminId, "customer", "payment", allocation.allocationId);

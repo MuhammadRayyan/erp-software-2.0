@@ -211,7 +211,7 @@ test("a draft: notes made after it are not made from it, so posting, voiding and
   sales.add(invoiceId, [later]);
   invoices.postInvoice(b, u, invoiceId);
   sqlite.prepare("UPDATE sales_invoices SET posted_at = ? WHERE id = ?").run(stamp(), invoiceId);
-  assert.deepEqual([invoices.getInvoice(b, u, invoiceId)!.deliveryLock, removable(invoiceId, later), reissue.canVoidInvoice(b, u, invoiceId)], [null, true, true]);
+  assert.deepEqual([invoices.getInvoice(b, u, invoiceId)!.editLock, removable(invoiceId, later), reissue.canVoidInvoice(b, u, invoiceId)], [null, true, true]);
   invoices.voidInvoice(b, u, invoiceId);
   assert.equal(on(later), null);
   const again = invoice([{ itemId: item, description: "Lamp", quantity: "2" }]);

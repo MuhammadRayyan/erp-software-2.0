@@ -24,7 +24,7 @@ import { assertNotAfterVoidedRefund } from "@/modules/settlement/credit-sources"
 import { coverWithSourceNotes, undoSourceNoteFx } from "@/modules/settlement/note-credit";
 import { noteCreditInUse } from "@/modules/settlement/party-credit-service";
 import { storedRateSnapshot } from "@/modules/currency/validation";
-import { calculateLines, calculationVersionForNote, totalsForLines, type StoredLine, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections } from "@/modules/accounting/services/document-line-calculator";
+import { calculateLines, postedLinesOf, calculationVersionForNote, totalsForLines, type StoredLine, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections } from "@/modules/accounting/services/document-line-calculator";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { postingFingerprint, supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { assertSourceMutable } from "@/modules/documents/source-mutability";
@@ -242,8 +242,12 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
     throw new Error(`This credit note must use the linked ${invoice.currencyCode} invoice currency.`);
   }
   const rate = storedRateSnapshot(context.sqlite, invoice);
-  validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), customerId: data.customerId, customerFacing: true });
-  const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "income", taxDirection: "sales", supportItems: false, accountFieldOnLine: "salesAccountId", amountsIncludeTax: data.amountsIncludeTax, documentDiscount: documentDiscountOf(data), calculationVersion });
+  // What the invoice has can be taken back, in full or in part, and a posted note keeps what it has.
+  const takesBack = postedLinesOf(context.sqlite, "sales_invoice_lines", invoice.id);
+  const postedLines = postedLinesOf(context.sqlite, "sales_credit_note_lines", existingNote?.documentStatus === "posted" ? noteId : null);
+  const keptProjectIds = [invoice.projectId, existingNote?.documentStatus === "posted" ? existingNote.projectId : null, ...[...takesBack, ...postedLines].map((line) => line.projectId)];
+  validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), customerId: data.customerId, customerFacing: true, keptProjectIds });
+  const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "income", taxDirection: "sales", supportItems: false, accountFieldOnLine: "salesAccountId", amountsIncludeTax: data.amountsIncludeTax, documentDiscount: documentDiscountOf(data), calculationVersion, postedLines, takesBack });
   // Credit notes do not move stock, so items are not "supported" by the calculator;
   // the item reference is still stored for the e-invoice line (name, unit, type).
   lines.forEach((line, index) => { line.itemId = data.lines[index]?.itemId || null; });

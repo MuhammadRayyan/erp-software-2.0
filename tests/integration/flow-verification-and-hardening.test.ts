@@ -499,7 +499,7 @@ test("System Flow Hardening, Validation, Linkage & Money Flow Verification", asy
           "post",
         );
       },
-      /delivery note DN-9999 moved its stock/,
+      /Delivery note DN-9999 moved stock for this sales invoice/,
       "Must forbid editing invoice after a delivery note moved its stock",
     );
   });
@@ -950,7 +950,7 @@ test("System Flow Hardening, Validation, Linkage & Money Flow Verification", asy
     // Invariant guard: Paid invoice CANNOT be voided
     assert.throws(
       () => voidInvoice(businessId, userId, invId),
-      /allocations|cannot void/i,
+      /applied to it\. Use Cancel or correct/,
       "Cannot void an invoice that has payment allocations"
     );
 
@@ -1014,7 +1014,7 @@ test("System Flow Hardening, Validation, Linkage & Money Flow Verification", asy
     // Invariant guard: Paid bill CANNOT be voided
     assert.throws(
       () => voidPurchaseInvoice(businessId, userId, billId),
-      /allocations|cannot void/i,
+      /applied to it\. Use Cancel or correct/,
       "Cannot void a purchase invoice that has payment allocations"
     );
 

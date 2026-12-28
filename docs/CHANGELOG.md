@@ -29,6 +29,11 @@ Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.
 
 Corrected on the way:
 - An invoice cancelled by a credit note could be voided as well once its receipt was removed, which took the sale and its VAT back twice. The same when the credit note of a re-issued invoice was voided.
+- An invoice, bill or note couldn't be voided, cancelled, corrected or edited any more once an account, VAT code, item, supplier or project on it had been made inactive. What was posted keeps what it uses, and the form shows it by name; quantities and prices can be changed too. A document that does not use it yet needs an active one. Part of an invoice can be credited at the VAT rate it was sold with. Refusals name the line and what is inactive.
+- In a closed period, or with goods in stock, an invoice or bill couldn't be opened to change even the due date. The due date, reference and wording can now always be changed; the form says in one line what is held and what to do for the rest. Only an e-invoice that was sent still holds everything.
+- Delivery notes and goods receipts that move no stock are no longer held by a closed period.
+- *Void* for ticked invoices also voided invoices that were emailed to the customer. Emailed and paid ones are now left out, with *Use Cancel or correct on INV-…*; bills that were paid say the same.
+- *Edit* was missing in the lists for paid and part-paid invoices and for posted delivery notes and goods receipts. Lists and pages now offer it alike, and where an e-invoice locks a document, its page says so.
 - A cancelled paid invoice did not show its credit note and offered to be cancelled again. It now says *Cancelled with credit note*, and no longer turns up as unpaid when the receipt is taken off.
 - A receipt or payment waiting for approval could be posted onto an invoice voided meanwhile.
 - A bank rule with *No VAT (0%)* recorded money in as an exempt sale, and failed on money out.

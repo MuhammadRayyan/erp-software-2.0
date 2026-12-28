@@ -21,8 +21,8 @@ import { goodsInvoiced, lineMatchKey, shareMinor, type EarlierGoods } from "@/mo
  * draft, keeps its own order, and stays delivered when the invoice is deleted
  * or voided.
  *
- * A delivery that moved stock and was made from the invoice locks it until it
- * is void. The others (drafts, void ones, free text only, or without "Update
+ * A delivery that moved stock and was made from the invoice locks its amounts
+ * and goods until it is void. The others (drafts, void ones, free text only, or without "Update
  * stock") don't, so their links follow the edit: the invoice's lines get new
  * ids when it is saved. An older delivery locks a bill too, because posting the
  * bill gave its stock the cost. A sales invoice puts nothing in stock, so an
@@ -49,11 +49,11 @@ const MADE_FIRST = "(si.document_status IN ('draft', 'pending_approval') OR d.cr
 
 const movedStock = (side: FulfilmentSide) => `EXISTS (SELECT 1 FROM inventory_movements m WHERE m.source_type = '${WORDS[side.documents].source}' AND m.source_id = d.id)`;
 
-/** The delivery's stock follows the invoice (SQL on `d` and `si`): the invoice can't be edited, and the delivery can't be taken off it. */
+/** The delivery's stock follows the invoice (SQL on `d` and `si`): the invoice keeps its amounts and goods, and the delivery can't be taken off it. */
 const holdsInvoice = (side: FulfilmentSide) =>
   `(si.document_status = 'posted' AND d.document_status <> 'void' ${WORDS[side.documents].olderLocks ? "" : `AND NOT ${MADE_FIRST}`} AND ${movedStock(side)})`;
 
-/** Why the invoice can't be edited because of its deliveries, or null. A draft is not in the books yet, so nothing locks it. */
+/** Why the invoice's amounts and goods can't be edited because of its deliveries, or null (`invoice-edit-lock.ts`). A draft is not in the books yet, so nothing locks it. */
 export function deliveryEditLock(sqlite: Sqlite, side: FulfilmentSide, invoiceId: string): string | null {
   const words = WORDS[side.documents];
   const row = sqlite.prepare(`SELECT d.${side.documentNumber} AS number, ${MADE_FIRST} AS made_first FROM ${side.documents} d
@@ -61,7 +61,7 @@ export function deliveryEditLock(sqlite: Sqlite, side: FulfilmentSide, invoiceId
       WHERE si.id = ? AND ${holdsInvoice(side)}
       ORDER BY made_first, d.date, d.created_at, d.rowid LIMIT 1`).get(invoiceId) as { number: string; made_first: number } | undefined;
   if (!row) return null;
-  return `This ${words.invoice} can't be edited: ${words.label} ${row.number} moved its stock. ${row.made_first ? `Make a corrected copy of it with Cancel or correct.` : `Void the ${words.label} first.`}`;
+  return `${words.title} ${row.number} moved stock for this ${words.invoice}. Only the due date, reference and wording can be changed. For the rest, ${row.made_first ? "make a corrected copy with Cancel or correct" : `void the ${words.label} first`}.`;
 }
 
 /**

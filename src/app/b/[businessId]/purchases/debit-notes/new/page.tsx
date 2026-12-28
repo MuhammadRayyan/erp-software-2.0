@@ -11,6 +11,7 @@ import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-servic
 import { debitNoteLinesFromBill } from "@/modules/documents/engine/document-prefill";
 import { listPurchaseInvoices } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { debitableSourceBill, listDebitableBillAmounts } from "@/modules/debit-notes/debit-note-service";
+import { keeping } from "@/modules/settlement/settlement-form-data";
 import { listActiveSuppliers } from "@/modules/suppliers/supplier-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
 import { DebitNoteForm } from "@/modules/debit-notes/debit-note-form";
@@ -35,13 +36,15 @@ export default async function NewDebitNotePage({
   const formDefaults = getFormDefaults(businessId, user.id, "debit-note");
 
   const sourceInvoice = debitableSourceBill(businessId, user.id, query.invoiceId);
-  const suppliers = listActiveSuppliers(businessId, user.id);
-  const expenseAccounts = getExpenseAccountOptions(businessId, user.id);
-  const taxCodes = getActiveTaxCodes(businessId, user.id).filter(
+  // What the bill uses is shown by name, also when it was made inactive since.
+  const usedLines = sourceInvoice?.lines ?? [];
+  const suppliers = keeping(listActiveSuppliers(businessId, user.id), sourceInvoice?.supplier);
+  const expenseAccounts = getExpenseAccountOptions(businessId, user.id, usedLines.map((line) => line.expenseAccountId));
+  const taxCodes = getActiveTaxCodes(businessId, user.id, usedLines.map((line) => line.taxCodeId)).filter(
     (code) => code.vatCategory && ["purchases", "both"].includes(code.direction),
   );
   const settings = getAccountingSettings(businessId, user.id);
-  const projects = listProjectOptions(businessId, user.id);
+  const projects = listProjectOptions(businessId, user.id, [sourceInvoice?.invoice.projectId ?? null, ...usedLines.map((line) => line.projectId)]);
   const allInvoices = listPurchaseInvoices(businessId, user.id, { status: "document:posted" });
   // Paid bills can be debited too: the part above the open balance becomes supplier credit.
   const debitable = listDebitableBillAmounts(businessId, user.id);

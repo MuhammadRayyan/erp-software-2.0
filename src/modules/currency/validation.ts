@@ -61,17 +61,34 @@ function isVatRelevant(
   return rows.some((row) => row.vat_category !== "out_of_scope");
 }
 
+type RateRequest = {
+  currencyCode: string;
+  exchangeRateToBase?: string | null;
+  exchangeRateDate?: string | null;
+  exchangeRateSource?: string | null;
+  relevantDate: string;
+  taxCodeIds?: readonly string[];
+  enforceVatPolicy?: boolean;
+};
+
+/**
+ * The rate of a posted document that is edited. With the same rate, tax date
+ * and tax codes it keeps the one it was posted with, also when that was
+ * changed in the rates list or the currency made inactive since.
+ */
+export function rateOfPostedEdit(
+  sqlite: Database.Database,
+  posted: { currencyCode: string; exchangeRateToBase: string; exchangeRateDate: string; exchangeRateSource: string; taxDate: string; taxCodeIds: readonly string[] },
+  input: RateRequest,
+): RateSnapshot {
+  const same = input.currencyCode === posted.currencyCode && input.exchangeRateToBase === posted.exchangeRateToBase && input.exchangeRateDate === posted.exchangeRateDate
+    && input.exchangeRateSource === posted.exchangeRateSource && input.relevantDate === posted.taxDate && (input.taxCodeIds ?? []).every((id) => posted.taxCodeIds.includes(id));
+  return same ? storedRateSnapshot(sqlite, posted) : resolveRateSnapshot(sqlite, input);
+}
+
 export function resolveRateSnapshot(
   sqlite: Database.Database,
-  input: {
-    currencyCode: string;
-    exchangeRateToBase?: string | null;
-    exchangeRateDate?: string | null;
-    exchangeRateSource?: string | null;
-    relevantDate: string;
-    taxCodeIds?: readonly string[];
-    enforceVatPolicy?: boolean;
-  },
+  input: RateRequest,
 ): RateSnapshot {
   const base = getBaseCurrency(sqlite);
   const currency = getCurrency(sqlite, input.currencyCode, true);

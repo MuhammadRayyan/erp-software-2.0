@@ -20,7 +20,7 @@ export const invoiceActionOf = (kind: "delivery-note" | "goods-receipt", busines
   ? { href: `/b/${businessId}/sales/invoices/new?deliveryId=${documentId}`, label: "New sales invoice", module: "sales" }
   : { href: `/b/${businessId}/purchases/invoices/new?receiptId=${documentId}`, label: "New purchase invoice", module: "purchases" });
 
-/** List-row menu shared by delivery notes and goods receipts: edit a draft, invoice a posted one, download the PDF. */
+/** List-row menu shared by delivery notes and goods receipts: edit, invoice a posted one, download the PDF. */
 export function StockDocumentRowActions({
   number,
   documentStatus,
@@ -37,7 +37,7 @@ export function StockDocumentRowActions({
   /** Set while an invoice can be made from it. */
   invoiceAction?: InvoiceAction;
 }) {
-  const canEdit = documentStatus === "draft";
+  const canEdit = useMayEditDocument()(documentStatus) && documentStatus !== "void";
   const canEditPerm = useActionPermission("edit");
   const canExportPerm = useActionPermission("export");
   const canInvoice = useActionPermission("create", invoiceAction?.module) && Boolean(invoiceAction);

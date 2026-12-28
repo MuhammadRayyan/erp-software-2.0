@@ -65,7 +65,7 @@ const CONFIG: InvoiceListTableConfig = {
   voidDialog: {
     title: "Void selected purchase invoices",
     description:
-      "Posted purchase invoices are kept and their amounts are reversed. Drafts are not affected; delete them separately. Purchase invoices with payments against them cannot be voided.",
+      "Posted purchase invoices are kept and their amounts are reversed. Drafts are not affected; delete them separately. For those that were paid, use Cancel or correct on the purchase invoice.",
     confirmLabel: "Void purchase invoices",
     itemLabel: "purchase invoices",
   },

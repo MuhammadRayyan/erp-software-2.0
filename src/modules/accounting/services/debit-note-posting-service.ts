@@ -1,6 +1,6 @@
 ﻿import type Database from "better-sqlite3";
 import { addMinor } from "../calculations/money";
-import { addAmount, addProjectAmount, ProjectAmount } from "./posting-helpers";
+import { addAmount, addProjectAmount, keptAccountIds, ProjectAmount } from "./posting-helpers";
 import { convertDocumentLinesToBase } from "@/modules/currency/conversion";
 import type { RateSnapshot } from "@/modules/currency/validation";
 import { postTransaction, type JournalLineInput } from "./posting-service";
@@ -10,7 +10,7 @@ type PostedDebitNote = {
   /** What AP releases (the bill's remaining carrying for the settled part, plus any excess); defaults to the note's base total. */
   baseCarryingAmountReleased?: number;
 };
-type PostedDebitNoteLine = { expenseAccountId: string; taxCodeId: string; projectId?: string | null; itemId?: string | null; netAmountMinor: number; taxAmountMinor: number; grossAmountMinor: number };
+type PostedDebitNoteLine = { expenseAccountId: string; taxCodeId: string; projectId?: string | null; itemId?: string | null; netAmountMinor: number; taxAmountMinor: number; grossAmountMinor: number; /** It was on the bill or the posted note already, so what it uses may be inactive since. */ kept?: boolean };
 
 function buildJournalForDebitNote(sqlite: Database.Database, note: PostedDebitNote, noteLines: PostedDebitNoteLine[]) {
   const convertedLines = convertDocumentLinesToBase(noteLines, note.rate).lines;
@@ -73,5 +73,5 @@ function buildJournalForDebitNote(sqlite: Database.Database, note: PostedDebitNo
 export function postDebitNote(sqlite: Database.Database, note: PostedDebitNote, noteLines: PostedDebitNoteLine[], replace = false) {
   const lineTotal = addMinor(noteLines.map((line) => line.grossAmountMinor));
   if (lineTotal !== note.totalMinor) throw new Error("Debit note total does not match its lines.");
-  return postTransaction(sqlite, { sourceType: "debit_note", sourceId: note.id, date: note.date, description: `Debit Note ${note.debitNoteNumber}`, lines: buildJournalForDebitNote(sqlite, note, noteLines), replace });
+  return postTransaction(sqlite, { sourceType: "debit_note", sourceId: note.id, date: note.date, description: `Debit Note ${note.debitNoteNumber}`, lines: buildJournalForDebitNote(sqlite, note, noteLines), keptAccountIds: keptAccountIds(sqlite, noteLines.map((line) => ({ ...line, accountId: line.expenseAccountId }))), replace });
 }

@@ -25,7 +25,6 @@ export function InvoiceViewActions({
   invoiceNumber,
   documentStatus,
   balanceMinor,
-  deliveryLocked,
   canAddDeliveries,
   goodsToDeliver,
   journalEntryId,
@@ -40,8 +39,6 @@ export function InvoiceViewActions({
   invoiceNumber: string;
   documentStatus: DocumentStatus;
   balanceMinor: number;
-  /** A delivery note made from it moved its stock: editing is blocked. */
-  deliveryLocked?: boolean;
   /** Delivery notes can be put on it. */
   canAddDeliveries: boolean;
   /** Something on the invoice has not been delivered yet. */
@@ -67,7 +64,7 @@ export function InvoiceViewActions({
   const [addDeliveriesOpen, setAddDeliveriesOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const canReceive = documentStatus === "posted" && balanceMinor > 0;
-  const canEdit = useMayEditDocument()(documentStatus) && cancelledState === "live" && documentStatus !== "void" && documentStatus !== "pending_approval" && !deliveryLocked && !eInvoiceLock;
+  const canEdit = useMayEditDocument()(documentStatus) && cancelledState === "live" && documentStatus !== "void" && documentStatus !== "pending_approval" && !eInvoiceLock;
   const canDelete = useActionPermission("delete");
   const showCreditNote = documentStatus === "posted" && canCreate && cancelledState === "live";
   // Cancelled in full, all that is left to make is its corrected copy; the dialog says what this person may do.

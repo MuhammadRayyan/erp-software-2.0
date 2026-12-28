@@ -4,8 +4,9 @@ import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/mod
 import { returnChequesOfCopy } from "@/modules/banking/invoice-cheques";
 import { linkBillScanInTransaction } from "@/modules/bill-scans/bill-scan-links";
 import { syncPurchaseOrderBilling } from "@/modules/purchase-orders/order-billing";
-import { assertDeliveriesKeepParty, assertDeliveriesOfOrder, deliveryEditLock, deliveryVoidBlock, holdDeliveryLines, listInvoiceDeliveries, logDeliveries, moveDeliveriesToOrder, putOnInvoice, releaseDeliveries, returnDeliveries, type Delivery } from "@/modules/documents/engine/invoice-deliveries";
+import { assertDeliveriesKeepParty, assertDeliveriesOfOrder, deliveryVoidBlock, holdDeliveryLines, listInvoiceDeliveries, logDeliveries, moveDeliveriesToOrder, putOnInvoice, releaseDeliveries, returnDeliveries, type Delivery } from "@/modules/documents/engine/invoice-deliveries";
 import { revalueReceiptsFromBill, type ReceiptRevaluation } from "@/modules/inventory/goods-receipt-service";
+import { assertInvoiceEditable, invoiceEditLock } from "@/modules/documents/engine/invoice-edit-lock";
 import { PURCHASE_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { notFullyCredited, PURCHASE_ORDER_SIDE } from "@/modules/documents/engine/order-invoicing";
 import { assertNoteNotNeeded, assertNotesStillFit, listInvoiceNotes, notesCancelling, noteVoidBlock, PURCHASE_NOTES } from "@/modules/documents/engine/invoice-notes";
@@ -25,6 +26,7 @@ import { postPurchaseInvoice } from "@/modules/accounting/services/purchase-invo
 import {
   describeAmendment,
   listAmendmentHistory,
+  keepLineIds,
   postingFingerprint,
   supersedePosting,
   type DocumentSnapshot,
@@ -47,8 +49,8 @@ import {
 } from "@/modules/shared/list-query-helpers";
 import { convertDocumentLinesToBase, minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
-import { correctedCopyRate, resolveRateSnapshot } from "@/modules/currency/validation";
-import { calculateLines, calculationVersionFor, totalsForLines, type StoredLine, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections } from "@/modules/accounting/services/document-line-calculator";
+import { correctedCopyRate, rateOfPostedEdit, resolveRateSnapshot } from "@/modules/currency/validation";
+import { calculateLines, calculationVersionFor, postedLinesOf, totalsForLines, type StoredLine, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections } from "@/modules/accounting/services/document-line-calculator";
 import { getSupplierUnallocatedCredit, supplierPaymentConfig, type SupplierUnallocatedPrepayment } from "@/modules/supplier-payments/supplier-payment-service";
 import { coverWithSourceNotes } from "@/modules/settlement/note-credit";
 import { applySettlementCredit } from "@/modules/settlement/settlement-service";
@@ -511,8 +513,8 @@ export function getPurchaseInvoice(businessId: string, userId: string, invoiceId
     linkedQuote: header.invoice.purchaseOrderId
       ? (context.sqlite.prepare("SELECT pq.id, pq.quote_number, pq.document_status FROM purchase_quotes pq INNER JOIN purchase_orders po ON po.purchase_quote_id = pq.id WHERE po.id = ?").get(header.invoice.purchaseOrderId) as { id: string; quote_number: string; document_status: string } | undefined)
       : undefined,
-    /** Why a goods receipt stops the bill from being edited, or null. */
-    deliveryLock: deliveryEditLock(context.sqlite, PURCHASE_FULFILMENT, invoiceId),
+    /** Why only its due date, reference and wording can be edited, or null. */
+    editLock: invoiceEditLock(context.sqlite, PURCHASE_FULFILMENT, header.invoice),
     goodsReceipts: listInvoiceDeliveries(context.sqlite, PURCHASE_FULFILMENT, invoiceId),
     /** Debit notes issued against the bill or applied to it, drafts and voided ones too. */
     debitNotes,
@@ -537,6 +539,13 @@ function assertPurchaseOrderBillable(sqlite: any, orderId: string, bill: { suppl
   if (order.currency_code !== bill.currencyCode) throw new Error(`The purchase invoice must be in the order's currency (${order.currency_code}).`);
 }
 
+/** What a posted bill has, for its edit and its corrected copy: its supplier, accounts, tax codes, items and projects may be inactive since. */
+function postedVersionOf(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], invoiceId: string | null | undefined) {
+  const lines = postedLinesOf(sqlite, "purchase_invoice_lines", invoiceId);
+  const header = invoiceId ? (sqlite.prepare("SELECT supplier_id AS supplierId, project_id AS projectId FROM purchase_invoices WHERE id = ?").get(invoiceId) as { supplierId: string; projectId: string | null } | undefined) : undefined;
+  return { lines, supplierId: header?.supplierId, projectIds: [header?.projectId, ...lines.map((line) => line.projectId)] };
+}
+
 export function savePurchaseInvoice(
   businessId: string,
   userId: string,
@@ -555,17 +564,16 @@ export function savePurchaseInvoice(
     : purchaseInvoiceInputSchema).parse(input);
   const context = getBusinessDb(businessId, userId);
   const supplier = context.db.select().from(suppliers).where(eq(suppliers.id, data.supplierId)).get();
-  if (!supplier || !supplier.isActive) throw new Error("Choose an active supplier.");
   const currentHeader = invoiceId
     ? context.db.select().from(purchaseInvoices).where(eq(purchaseInvoices.id, invoiceId)).get()
     : undefined;
-  if (currentHeader?.documentStatus === "posted") {
-    assertDateNotLocked(context.sqlite, currentHeader.invoiceDate, "Purchase invoice");
-  }
+  // The posted bill itself, or for a corrected copy the one it replaces: what that uses may be inactive since.
+  const posted = postedVersionOf(context.sqlite, currentHeader?.documentStatus === "posted" ? invoiceId : currentHeader ? currentHeader.replacesInvoiceId : options?.replacesInvoiceId);
+  if (!supplier || (!supplier.isActive && supplier.id !== posted.supplierId)) throw new Error("Choose an active supplier.");
   // Posted bills keep their VAT rounding method (D3); drafts and new bills use the current one.
   const calculationVersion = calculationVersionFor(currentHeader);
   const taxDate = data.taxDate || data.invoiceDate;
-  const resolvedRate = resolveRateSnapshot(context.sqlite, {
+  const rateInput = {
     currencyCode: input.currencyCode ?? supplier.defaultCurrencyCode ?? data.currencyCode,
     exchangeRateToBase: data.exchangeRateToBase,
     exchangeRateDate: data.exchangeRateDate,
@@ -573,7 +581,10 @@ export function savePurchaseInvoice(
     relevantDate: taxDate,
     taxCodeIds: data.lines.map((line) => line.taxCodeId),
     enforceVatPolicy: true,
-  });
+  };
+  const resolvedRate = currentHeader?.documentStatus === "posted"
+    ? rateOfPostedEdit(context.sqlite, { ...currentHeader, taxCodeIds: posted.lines.map((line) => line.taxCodeId) }, rateInput)
+    : resolveRateSnapshot(context.sqlite, rateInput);
   // Base-currency documents carry their tax date as the (meaningless) rate
   // date. Keep the posted snapshot so a posted document's date can be amended.
   const rate = currentHeader?.documentStatus === "posted" && resolvedRate.exchangeRateSource === "Base"
@@ -586,9 +597,9 @@ export function savePurchaseInvoice(
     || currentHeader.exchangeRateDate !== rate.exchangeRateDate
     || currentHeader.exchangeRateSource !== rate.exchangeRateSource
   )) throw new Error("Posted document currency and exchange rate are immutable.");
-  validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId) });
+  validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), keptProjectIds: posted.projectIds });
   if (data.purchaseOrderId) assertPurchaseOrderBillable(context.sqlite, data.purchaseOrderId, { supplierId: data.supplierId, currencyCode: rate.currencyCode, keptLinkOf: currentHeader?.purchaseOrderId === data.purchaseOrderId });
-  const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "expense", taxDirection: "purchases", supportItems: true, accountFieldOnLine: "expenseAccountId", amountsIncludeTax: data.amountsIncludeTax, documentDiscount: documentDiscountOf(data), calculationVersion });
+  const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "expense", taxDirection: "purchases", supportItems: true, accountFieldOnLine: "expenseAccountId", amountsIncludeTax: data.amountsIncludeTax, documentDiscount: documentDiscountOf(data), calculationVersion, postedLines: posted.lines });
   const amounts = totalsForLines(lines);
   const base = convertDocumentLinesToBase(lines, rate);
   const now = new Date().toISOString();
@@ -624,31 +635,40 @@ export function savePurchaseInvoice(
         })),
       }
     : null;
+  const postingBefore = previousLines.map((line) => ({
+    id: line.id,
+    accountId: line.expenseAccountId,
+    taxCodeId: line.taxCodeId,
+    projectId: effectiveProjectId(line.projectId, currentHeader!.projectId),
+    itemId: line.itemId,
+    netAmountMinor: line.netAmountMinor,
+    taxAmountMinor: line.taxAmountMinor,
+  }));
+  const postingAfter = lines.map((line) => ({
+    accountId: line.expenseAccountId,
+    taxCodeId: line.taxCodeId,
+    projectId: effectiveProjectId(line.projectId, data.projectId),
+    itemId: line.itemId,
+    netAmountMinor: line.netAmountMinor,
+    taxAmountMinor: line.taxAmountMinor,
+  }));
   const postingChanged = Boolean(isPostedAmendment && currentHeader) && postingFingerprint({
     partyId: currentHeader!.supplierId,
     date: currentHeader!.invoiceDate,
     taxDate: currentHeader!.taxDate,
-    lines: previousLines.map((line) => ({
-      accountId: line.expenseAccountId,
-      taxCodeId: line.taxCodeId,
-      projectId: effectiveProjectId(line.projectId, currentHeader!.projectId),
-      itemId: line.itemId,
-      netAmountMinor: line.netAmountMinor,
-      taxAmountMinor: line.taxAmountMinor,
-    })),
+    lines: postingBefore,
   }) !== postingFingerprint({
     partyId: data.supplierId,
     date: data.invoiceDate,
     taxDate,
-    lines: lines.map((line) => ({
-      accountId: line.expenseAccountId,
-      taxCodeId: line.taxCodeId,
-      projectId: effectiveProjectId(line.projectId, data.projectId),
-      itemId: line.itemId,
-      netAmountMinor: line.netAmountMinor,
-      taxAmountMinor: line.taxAmountMinor,
-    })),
+    lines: postingAfter,
   });
+  // The order is linked by its field only; a number typed in the reference never links.
+  const effectivePurchaseOrderId = data.purchaseOrderId || ("purchaseOrderId" in input ? null : currentHeader?.purchaseOrderId) || null;
+  const inClosedPeriod = isPostedAmendment && assertInvoiceEditable(context.sqlite, PURCHASE_FULFILMENT, currentHeader!, {
+    postingChanged, before: previousLines, after: lines, orderChanged: (currentHeader!.purchaseOrderId ?? null) !== effectivePurchaseOrderId,
+  });
+  if (inClosedPeriod) keepLineIds(lines, postingBefore, postingAfter);
   let amendment: ReturnType<typeof supersedePosting> | null = null;
   let repostedEntryNumber: string | null = null;
   const approvalEval =
@@ -689,14 +709,10 @@ export function savePurchaseInvoice(
       if (current.documentStatus === "pending_approval" && !options?.bypassApprovalPolicy) {
         throw new Error("This purchase invoice is pending approval. Withdraw or reject it to draft before editing.");
       }
-      if (current.documentStatus === "posted") {
+      if (postingChanged) {
         assertDateNotLocked(context.sqlite, current.invoiceDate, "Purchase invoice");
         assertVatSourceUnlocked(context.sqlite, "purchase_invoice", invoiceId, current.taxDate);
       }
-      const deliveryLock = deliveryEditLock(context.sqlite, PURCHASE_FULFILMENT, invoiceId);
-      if (deliveryLock) throw new Error(deliveryLock);
-      // The order is linked by its field only; a number typed in the reference never links.
-      const effectivePurchaseOrderId = data.purchaseOrderId || ("purchaseOrderId" in input ? null : current.purchaseOrderId) || null;
       returnedReceipts = returnDeliveries(context.sqlite, PURCHASE_FULFILMENT, invoiceId, { partyId: data.supplierId, orderId: effectivePurchaseOrderId });
       assertDeliveriesKeepParty(context.sqlite, PURCHASE_FULFILMENT, invoiceId, data.supplierId);
       const paidMinor = paidForPurchaseInvoice(context.sqlite, invoiceId);
@@ -791,8 +807,10 @@ export function savePurchaseInvoice(
     }
     if (shouldPost) {
       finalStatus = "posted";
-      assertDateNotLocked(context.sqlite, data.invoiceDate, "Purchase invoice");
-      assertVatDateUnlocked(context.sqlite, taxDate, lines.map((line) => line.taxCodeId));
+      if (!replace || postingChanged) {
+        assertDateNotLocked(context.sqlite, data.invoiceDate, "Purchase invoice");
+        assertVatDateUnlocked(context.sqlite, taxDate, lines.map((line) => line.taxCodeId));
+      }
       const postingLines = lines.map((line) => ({ ...line, projectId: effectiveProjectId(line.projectId, data.projectId) }));
       if (replace && postingChanged) {
         amendment = supersedePosting(context.sqlite, {
@@ -806,13 +824,16 @@ export function savePurchaseInvoice(
       if (!replace || postingChanged) {
         repostedEntryNumber = postPurchaseInvoice(context.sqlite, { id, internalNumber, supplierId: data.supplierId, invoiceDate: data.invoiceDate, totalMinor: amounts.totalMinor, rate }, postingLines).entryNumber;
       }
-      replaceTaxEntries(context.sqlite, {
-        sourceType: "purchase_invoice", sourceId: id, sourceNumber: internalNumber,
-        partyName: supplier.name, taxDate, direction: "purchases", rate,
-      }, postingLines);
+      // In a closed period the VAT return keeps the rows it was made from.
+      if (!inClosedPeriod) {
+        replaceTaxEntries(context.sqlite, {
+          sourceType: "purchase_invoice", sourceId: id, sourceNumber: internalNumber,
+          partyName: supplier.name, taxDate, direction: "purchases", rate,
+        }, postingLines);
+      }
       context.sqlite.prepare("UPDATE purchase_invoices SET document_status = 'posted', posted_at = COALESCE(posted_at, ?) WHERE id = ?").run(now, id);
       if (!replace) revaluations = revalueReceiptsFromBill(context.sqlite, id);
-      else {
+      else if (!inClosedPeriod) {
         assertNoteNotNeeded(context.sqlite, PURCHASE_NOTES, id);
         // A higher total is covered by what its own debit notes have left.
         coverWithSourceNotes(businessId, userId, context.sqlite, supplierPaymentConfig, [id]);
@@ -1062,7 +1083,7 @@ export function voidPurchaseInvoice(businessId: string, userId: string, invoiceI
   if (invoice.documentStatus !== "posted") throw new Error("Only posted purchase invoices can be voided.");
   const noteBlock = noteVoidBlock(context.sqlite, PURCHASE_NOTES, invoice);
   if (noteBlock) throw new Error(noteBlock);
-  if (paidForPurchaseInvoice(context.sqlite, invoiceId) > 0) throw new Error("Cannot void a purchase invoice that has payment allocations.");
+  if (paidForPurchaseInvoice(context.sqlite, invoiceId) > 0) throw new Error(`Payments or credit are applied to it. Use Cancel or correct on ${invoice.internalNumber}.`);
   const deliveryBlock = deliveryVoidBlock(context.sqlite, PURCHASE_FULFILMENT, invoiceId);
   if (deliveryBlock) throw new Error(deliveryBlock.message);
   const now = new Date().toISOString();

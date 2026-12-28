@@ -159,7 +159,7 @@ test("60%, 40% and 10% pro formas on an order, advances received, then one tax i
   assert.equal(ledgerTotal(), 0, "ledger balanced");
 
   // Voiding the invoice is refused while advances are applied.
-  assert.throws(() => si.voidInvoice(b, u, invoiceId), /receipt allocations/);
+  assert.throws(() => si.voidInvoice(b, u, invoiceId), /Receipts or credit are applied to it/);
   // Order invoicing never counts pro formas: the order is invoiced by its invoice alone.
   assert.equal(sO(orderId).invoicing.amounts.invoiced.total, 6_300_000);
 });

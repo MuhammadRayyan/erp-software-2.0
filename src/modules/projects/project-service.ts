@@ -177,7 +177,8 @@ export function listProjects(businessId: string, userId: string, customerId?: st
   }));
 }
 
-export const listProjectOptions = cache((businessId: string, userId: string) => {
+/** Projects for a picker, without the cancelled ones. `usedIds`: those on the document that is opened, always shown. */
+export const listProjectOptions = cache((businessId: string, userId: string, usedIds: readonly (string | null)[] = []) => {
   const { sqlite } = getBusinessDb(businessId, userId);
   const rows = sqlite.prepare(`
     SELECT p.id, p.code, p.name, p.customer_id, p.status,
@@ -187,9 +188,9 @@ export const listProjectOptions = cache((businessId: string, userId: string) => 
         WHERE pc.project_id = p.id
       ) AS associated_customer_ids
     FROM projects p
-    WHERE p.is_active = 1 AND p.status <> 'cancelled'
+    WHERE (p.is_active = 1 AND p.status <> 'cancelled') OR p.id IN (SELECT value FROM json_each(?))
     ORDER BY CASE p.status WHEN 'active' THEN 0 WHEN 'draft' THEN 1 WHEN 'on_hold' THEN 2 ELSE 3 END, p.code
-  `).all() as {
+  `).all(JSON.stringify(usedIds)) as {
     id: string;
     code: string;
     name: string;

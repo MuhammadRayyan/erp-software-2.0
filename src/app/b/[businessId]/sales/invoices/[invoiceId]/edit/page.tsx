@@ -5,6 +5,7 @@ import { getTermsSectionOptions } from "@/modules/document-sections/terms-settin
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
 import { requireModule } from "@/core/permissions/require-module";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
 import { getSalesAccountOptions } from "@/modules/accounting/services/account-service";
@@ -14,8 +15,9 @@ import { listCustomers } from "@/modules/customers/customer-service";
 import { getCustomFieldValuesForEntities, listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
 import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
+import { keeping } from "@/modules/settlement/settlement-form-data";
 import { InvoiceForm } from "@/modules/sales-invoices/invoice-form";
-import { eInvoiceHintsActive } from "@/modules/einvoicing/einvoice-service";
+import { eInvoiceHintsActive, eInvoiceSourceLock } from "@/modules/einvoicing/einvoice-service";
 import { getInvoice } from "@/modules/sales-invoices/invoice-service";
 import { listSalesQuotes } from "@/modules/sales-quotes/quote-service";
 import { listSalesOrders } from "@/modules/sales-orders/sales-order-service";
@@ -37,14 +39,17 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ bu
   if (record.invoice.documentStatus === "pending_approval") {
     return <div className="page-container"><PageHeader title="Pending approval" description="This sales invoice is awaiting approval. Withdraw or reject it to draft before editing." /><Button asChild><Link href={`/b/${businessId}/sales/invoices/${invoiceId}`}>Return to invoice</Link></Button></div>;
   }
-  if (record.deliveryLock) {
-    return <div className="page-container"><PageHeader title="Locked invoice" description={record.deliveryLock} /><Button asChild><Link href={`/b/${businessId}/sales/invoices/${invoiceId}`}>Return to invoice</Link></Button></div>;
+  const eInvoiceLock = eInvoiceSourceLock(businessId, user.id, "sales_invoice", invoiceId);
+  if (eInvoiceLock) {
+    return <div className="page-container"><PageHeader title="Locked invoice" description={eInvoiceLock} /><Button asChild><Link href={`/b/${businessId}/sales/invoices/${invoiceId}`}>Return to invoice</Link></Button></div>;
   }
-  const customers = listCustomers(businessId, user.id);
-  const salesAccounts = getSalesAccountOptions(businessId, user.id);
-  const taxCodes = salesTaxCodesForEdit(getActiveTaxCodes(businessId, user.id), record.lines.map((line) => line.taxCodeId));
-  const projects = listProjectOptions(businessId, user.id);
-  const items = listInventoryItemOptions(businessId, user.id);
+  // What it uses is shown by name, also when it was made inactive since.
+  const customers = keeping(listCustomers(businessId, user.id), record.customer);
+  const salesAccounts = getSalesAccountOptions(businessId, user.id, record.lines.map((line) => line.salesAccountId));
+  const taxCodeIds = record.lines.map((line) => line.taxCodeId);
+  const taxCodes = salesTaxCodesForEdit(getActiveTaxCodes(businessId, user.id, taxCodeIds), taxCodeIds);
+  const projects = listProjectOptions(businessId, user.id, [record.invoice.projectId, ...record.lines.map((line) => line.projectId)]);
+  const items = listInventoryItemOptions(businessId, user.id, record.lines.map((line) => line.itemId));
   const quotes = listSalesQuotes(businessId, user.id, { onlyLatest: true });
   const orders = listSalesOrders(businessId, user.id, { onlyLatest: true, withInvoicing: false });
   const currencySettings = getCurrencySettings(businessId, user.id);
@@ -64,6 +69,7 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ bu
       ]}
     />
     <PageHeader title="Edit sales invoice" />
+    {record.editLock && <Callout className="mb-5">{record.editLock}</Callout>}
     <InvoiceForm termsOptions={termsOptions}
       eInvoicingActive={eInvoiceHintsActive(businessId, user.id)}
       businessId={businessId}

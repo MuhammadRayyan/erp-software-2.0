@@ -11,6 +11,8 @@ export function validateProjectReferences(
     lineProjectIds?: (string | null | undefined)[];
     customerId?: string | null;
     customerFacing?: boolean;
+    /** Projects the posted document has already: they may be cancelled since. */
+    keptProjectIds?: readonly (string | null | undefined)[];
   },
 ) {
   const ids = [...new Set([
@@ -30,7 +32,7 @@ export function validateProjectReferences(
     }[];
   if (rows.length !== ids.length) throw new Error("Selected project could not be found.");
   for (const project of rows) {
-    if (!project.is_active || project.status === "cancelled") throw new Error("Project is cancelled.");
+    if ((!project.is_active || project.status === "cancelled") && !input.keptProjectIds?.includes(project.id)) throw new Error("Project is cancelled.");
     if (input.customerFacing && input.customerId) {
       const hasCustomerConstraint = Boolean(project.customer_id) || Boolean(
         sqlite.prepare("SELECT 1 FROM project_customers WHERE project_id = ? LIMIT 1").get(project.id)
