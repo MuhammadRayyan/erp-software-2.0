@@ -331,7 +331,8 @@ export type MonthResult = { made: number; posted: number; payslipIds: string[] }
 /** Makes the payslips of the given employees as the month shows them, and posts them, all or none. */
 export function savePayrollMonth(businessId: string, userId: string, input: PayrollMonthInput): MonthResult {
   const data = payrollMonthInputSchema.parse(input);
-  assertMutationPermission(businessId, userId, "payroll", data.post ? "post" : "create");
+  if (data.post) assertMutationPermission(businessId, userId, "payroll", "post");
+  else assertMutationPermission(businessId, userId, "payroll", "create");
   const { sqlite } = getBusinessDb(businessId, userId);
   const result: MonthResult = { made: 0, posted: 0, payslipIds: [] };
   sqlite.transaction(() => {
