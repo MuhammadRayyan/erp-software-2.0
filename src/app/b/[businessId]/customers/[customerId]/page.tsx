@@ -74,6 +74,7 @@ export default async function CustomerPage({ params, searchParams }: {
         { label: "Outstanding", value: formatMoney(summary.outstandingMinor, currency), href: summary.outstandingMinor ? tabHref("statement") : undefined },
         { label: "Total invoiced", value: formatMoney(summary.totalInvoicedMinor, currency), href: tabHref("transactions") },
         { label: "Total received", value: formatMoney(summary.totalReceivedMinor - summary.totalRefundedMinor, currency), href: `${pageHref}?tab=transactions&view=receipts` },
+        { label: "Credit notes", value: formatMoney(summary.totalCreditedMinor, currency), href: `${pageHref}?tab=transactions&view=credit-notes` },
         { label: "Unused credit", value: formatMoney(credit.totalBaseMinor, currency), href: credit.sources.length ? tabHref("credit") : undefined },
       ]}
     />

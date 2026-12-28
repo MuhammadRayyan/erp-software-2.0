@@ -51,6 +51,9 @@ Corrected on the way:
 - A delivery note or goods receipt could not be saved any more once its quote was revised or cancelled.
 - *New revision* was offered on an order with a delivery note or goods receipt and then refused. It is no longer offered there: edit the order.
 - *Convert to order* in the quote list made the quote's validity date the delivery date of the order.
+- An order without inventory items said *Delivered* and *Complete* after its first delivery note, however little was on it. It now names the notes.
+- The customer page has *Credit notes*, like *Debit notes* on the supplier page, so its figures add up.
+- A message such as *Draft saved* came back when the page was loaded again.
 
 <details><summary>Technical</summary>
 

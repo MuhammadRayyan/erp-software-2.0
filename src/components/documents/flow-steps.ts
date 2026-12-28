@@ -4,8 +4,8 @@ import type { FlowStepDocument } from "./flow-step-documents-menu";
 type FulfillmentLine = { itemId: string | null; receivedMicros: number; remainingMicros: number };
 
 const WORDS = {
-  delivery: { done: "Delivered", partial: "Partially delivered", awaiting: "Awaiting delivery", over: "Over-delivered" },
-  receipt: { done: "Received", partial: "Partially received", awaiting: "Awaiting receipt", over: "Over-received" },
+  delivery: { done: "Delivered", partial: "Partially delivered", awaiting: "Awaiting delivery", over: "Over-delivered", many: "delivery notes" },
+  receipt: { done: "Received", partial: "Partially received", awaiting: "Awaiting receipt", over: "Over-received", many: "goods receipts" },
 } as const;
 
 /**
@@ -29,14 +29,14 @@ export function fulfillmentFlowStep(
   const words = WORDS[kind];
   const itemLines = lines.filter((line) => line.itemId);
   // Goods received for an item no longer on the order still show (as over-received).
-  // Free-text lines are not counted: their order is as far as its delivery notes (goods receipts) are.
+  // Free-text lines are not counted: only their notes are named.
   const counted = itemLines.length > 0 || surplusMicros > 0;
   if (!counted && documents.length === 0) return { key, label, documentNumber: "Not required", state: "skipped" };
   const links: Partial<FlowStep> = documents.length === 1 ? { href: documents[0].href } : documents.length > 1 ? { documents } : {};
   const over = surplusMicros > 0 ? { statusLabel: words.over } : {};
   if (!counted) {
     const posted = documents.some((document) => document.status === "posted");
-    return { key, label, documentNumber: posted ? words.done : words.awaiting, statusLabel: posted ? "Complete" : "Draft", state: posted ? "completed" : "pending", ...links };
+    return { key, label, documentNumber: documents.length === 1 ? documents[0].number : `${documents.length} ${words.many}`, statusLabel: posted ? undefined : "Draft", state: posted ? "completed" : "pending", ...links };
   }
   if (itemLines.every((line) => line.remainingMicros === 0)) return { key, label, documentNumber: words.done, statusLabel: "Complete", state: "completed", ...links, ...over };
   if (surplusMicros > 0 || itemLines.some((line) => line.receivedMicros > 0)) return { key, label, documentNumber: words.partial, statusLabel: "Partial", state: "pending", ...links, ...over };

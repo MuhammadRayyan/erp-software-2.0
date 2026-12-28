@@ -17,7 +17,7 @@ test("an order of description lines follows its delivery notes", () => {
   const note = (status: string) => ({ id: "d", number: "DN-1", href: "/dn", status });
   assert.equal(fulfillmentFlowStep([service], { ...opts, documents: [note("draft")] }).state, "pending");
   const done = fulfillmentFlowStep([service], { ...opts, documents: [note("posted")] });
-  assert.deepEqual([done.documentNumber, done.state, done.href], ["Delivered", "completed", "/dn"]);
+  assert.deepEqual([done.documentNumber, done.state, done.href], ["DN-1", "completed", "/dn"]);
 });
 
 test("item lines drive awaiting, partial and complete", () => {

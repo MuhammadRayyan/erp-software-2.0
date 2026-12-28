@@ -61,7 +61,7 @@ export function AddDeliveriesDialog({ businessId, kind, invoiceId, onClose }: { 
     try {
       const result = await addDeliveriesToInvoiceAction(businessId, kind, invoiceId, [...ticked]);
       if (result.error) return setError(result.error);
-      toast.success(`${ticked.size} ${ticked.size === 1 ? copy.one : copy.many} added`);
+      toast.success(`${ticked.size} ${ticked.size === 1 ? copy.one : copy.many} added. The amounts stay as they are.`);
       broadcastLiveRefresh();
       onClose();
       router.refresh();

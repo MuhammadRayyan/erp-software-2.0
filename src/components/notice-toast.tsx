@@ -14,7 +14,8 @@ export function NoticeToast({ message }: { message?: string }) {
     const url = new URL(window.location.href);
     if (url.searchParams.has("notice")) {
       url.searchParams.delete("notice");
-      window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+      // Without Next's own history state, or its router would keep the old address and bring the message back.
+      window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
     }
   }, [message]);
   return null;
