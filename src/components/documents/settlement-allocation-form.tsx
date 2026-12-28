@@ -673,7 +673,7 @@ export function SettlementAllocationForm({
           </div>
 
           <div className="space-y-1.5">
-            <div className="flex items-center gap-1.5">
+            <div className="mb-0.5 flex items-center gap-1.5">
               <Label htmlFor="reference">Reference</Label>
               <InfoTip label="About reference">Cheque or transfer number.</InfoTip>
             </div>
