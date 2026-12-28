@@ -47,7 +47,8 @@ type ResolveStatus = (baseAmountMinor: number) => "posted" | "pending_approval";
  * (refund-service.ts). Permission, approval, activity and attachments are
  * added once for all of them by settlement-document-service.ts. Every command
  * runs inside the caller's transaction. A command that takes money off
- * documents returns the credit notes that took its place.
+ * documents, or gives a note credit back, returns the credit notes that cover
+ * their own invoice again.
  */
 export type SettlementEngine<Line extends SettledLine = SettledLine> = {
   side: "customer" | "supplier";

@@ -12,6 +12,8 @@ import { formatDate, formatMoney, getBusinessTodayIso, getBusinessDateIso } from
 import { requireModule } from "@/core/permissions/require-module";
 import { getPartyCreditOverview } from "@/modules/settlement/party-credit-service";
 import { PartyCreditOverview } from "@/modules/settlement/party-credit-overview";
+import { PartyRefunds } from "@/modules/settlement/party-refunds";
+import { listRefundsForParty } from "@/modules/settlement/refund-service";
 import { formatCustomFieldValue } from "@/modules/custom-fields/custom-field-display";
 import { getCustomFieldValuesForEntities, listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
 import { listDebitNotes } from "@/modules/debit-notes/debit-note-service";
@@ -30,7 +32,7 @@ const TABS = ["overview", "transactions", "statement", "credit"] as const;
 type Tab = (typeof TABS)[number];
 const TAB_LABELS: Record<Tab, string> = { overview: "Overview", transactions: "Transactions", statement: "Statement", credit: "Credit" };
 
-const DOCUMENT_VIEWS = ["invoices", "payments", "debit-notes", "orders", "quotes"] as const;
+const DOCUMENT_VIEWS = ["invoices", "payments", "debit-notes", "refunds", "orders", "quotes"] as const;
 type DocumentView = (typeof DOCUMENT_VIEWS)[number];
 
 export default async function SupplierPage({ params, searchParams }: {
@@ -118,16 +120,17 @@ function SupplierTransactions({ businessId, userId, supplierId, supplierName, pa
   const invoices = listPurchaseInvoices(businessId, userId, { supplierId });
   const payments = listSupplierPayments(businessId, userId, supplierId);
   const debitNotes = listDebitNotes(businessId, userId, { supplierId });
+  const refunds = listRefundsForParty(businessId, userId, "supplier", supplierId);
   const orders = listPurchaseOrders(businessId, userId, { supplierId, withInvoicing: false }).filter((order) => order.status !== "superseded");
   const quotes = listPurchaseQuotes(businessId, userId, { supplierId, onlyLatest: true });
   const href = (key: DocumentView) => `${pageHref}?tab=transactions&view=${key}`;
   const base = `/b/${businessId}/purchases`;
-  const counts: Record<DocumentView, number> = { invoices: invoices.length, payments: payments.length, "debit-notes": debitNotes.length, orders: orders.length, quotes: quotes.length };
+  const counts: Record<DocumentView, number> = { invoices: invoices.length, payments: payments.length, "debit-notes": debitNotes.length, refunds: refunds.length, orders: orders.length, quotes: quotes.length };
   // With no choice made, open the first kind of document this party has.
   const view: DocumentView = (DOCUMENT_VIEWS as readonly string[]).includes(requestedView ?? "")
     ? (requestedView as DocumentView)
     : DOCUMENT_VIEWS.find((key) => counts[key] > 0) ?? "invoices";
-  const labels: Record<DocumentView, string> = { invoices: "Purchase invoices", payments: "Payments", "debit-notes": "Debit notes", orders: "Orders", quotes: "Quotes" };
+  const labels: Record<DocumentView, string> = { invoices: "Purchase invoices", payments: "Payments", "debit-notes": "Debit notes", refunds: "Refunds", orders: "Orders", quotes: "Quotes" };
 
   return <>
     <PartySubNav ariaLabel="Transaction types" active={view} items={DOCUMENT_VIEWS.map((key) => ({ key, label: labels[key], count: counts[key], href: href(key) }))} />
@@ -165,6 +168,7 @@ function SupplierTransactions({ businessId, userId, supplierId, supplierName, pa
         { header: "Status", cell: (row) => <StatusBadge status={row.document_status} /> },
       ]}
     />}
+    {view === "refunds" && <PartyRefunds businessId={businessId} side="supplier" partyName={supplierName} rows={refunds} />}
     {view === "orders" && <PartyDocumentList
       label="Orders" rows={orders} emptyText="No purchase orders"
       viewAllHref={`${base}/orders?supplierId=${supplierId}`}

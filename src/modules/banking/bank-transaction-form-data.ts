@@ -6,6 +6,7 @@ import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-servic
 import { listProjects } from "@/modules/projects/project-service";
 import { listBankAccounts } from "./bank-account-service";
 import type { BankTransactionInput } from "./bank-transaction-input";
+import { bankTransactionApprovalLimits } from "./bank-transaction-service";
 import { getStatementLine } from "./statement-service";
 
 /** Everything the money in / money out form chooses from. */
@@ -15,6 +16,7 @@ export function getBankTransactionFormData(businessId: string, userId: string) {
     counterAccounts: listAccounts(businessId, userId).map((a) => ({ id: a.id, name: a.name, type: a.type, subtype: a.subtype })),
     taxCodes: getActiveTaxCodes(businessId, userId).filter((code) => code.vatCategory),
     projects: listProjects(businessId, userId).filter((p) => p.status !== "cancelled").map((p) => ({ id: p.id, code: p.code, name: p.name })),
+    approvalLimits: bankTransactionApprovalLimits(businessId, userId),
   };
 }
 

@@ -17,7 +17,9 @@ import { assertVatDateUnlocked, assertVatSourceUnlocked } from "@/modules/tax/ta
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
 import { creditNoteInputSchema, type CreditNoteInput } from "./credit-note-input";
 import { convertDocumentLinesToBase, convertToBase, minorToCurrencyInput,  proportionalCarryingRelease } from "@/modules/currency/conversion";
-import { undoSourceNoteFx } from "@/modules/settlement/note-credit";
+import { receiptConfig } from "@/modules/receipts/receipt-service";
+import { assertNotAfterVoidedRefund } from "@/modules/settlement/credit-sources";
+import { coverWithSourceNotes, undoSourceNoteFx } from "@/modules/settlement/note-credit";
 import { noteCreditInUse } from "@/modules/settlement/party-credit-service";
 import { storedRateSnapshot } from "@/modules/currency/validation";
 import { calculateLines, calculationVersionForNote, totalsForLines, type StoredLine, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections } from "@/modules/accounting/services/document-line-calculator";
@@ -289,6 +291,7 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
       if (current.documentStatus === "posted" && noteCreditInUse(context.sqlite, "customer", noteId, current.sourceInvoiceId)) {
         throw new Error("This credit note's credit has been applied to another invoice or refunded. Void the refund or remove that application before editing it.");
       }
+      if (current.documentStatus === "posted") assertNotAfterVoidedRefund(context.sqlite, "customer", "note", noteId, data.date);
       number = current.creditNoteNumber; shouldPost = current.documentStatus === "posted" || intent === "post"; replace = current.documentStatus === "posted";
       previousTaxDate = current.taxDate;
       context.sqlite.prepare(`
@@ -414,6 +417,8 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
       }
       context.sqlite.prepare("UPDATE sales_credit_notes SET document_status = 'posted', posted_at = COALESCE(posted_at, ?) WHERE id = ?").run(now, id);
       recordEInvoiceAtPosting(context.sqlite, { businessId, userId, sourceType: "sales_credit_note", sourceId: id, reason: replace ? "amended" : "posted" });
+      // Made smaller, it leaves the invoice open for what another of its notes has left.
+      if (replace) coverWithSourceNotes(businessId, userId, context.sqlite, receiptConfig, [data.sourceInvoiceId]);
       // An invoice credited in full no longer counts towards its order.
       syncSalesOrderOfInvoice(context.sqlite, data.sourceInvoiceId);
     }
@@ -533,6 +538,7 @@ export function voidCreditNote(businessId: string, userId: string, noteId: strin
     reverseTaxEntries(context.sqlite, { originalSourceType: "sales_credit_note", sourceId: noteId, reversalSourceType: "sales_credit_note_void", taxDate: getBusinessTodayIso() });
     context.sqlite.prepare("UPDATE sales_credit_notes SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?").run(now, now, noteId);
     recordSourceVoided(context.sqlite, { businessId, userId, sourceType: "sales_credit_note", sourceId: noteId });
+    coverWithSourceNotes(businessId, userId, context.sqlite, receiptConfig, [note.sourceInvoiceId]);
     syncSalesOrderOfInvoice(context.sqlite, note.sourceInvoiceId);
 
     recordActivity(businessId, {

@@ -90,6 +90,8 @@ export function supersedePosting(
     documentLabel: string;
     documentNumber: string;
     taxDate: string;
+    /** Where the reversal goes when it can't be on the original's own date, which is in a closed period. */
+    reversalDate?: string;
   },
 ) {
   if (!sqlite.inTransaction) throw new Error("Amending a posting must run inside a database transaction.");
@@ -113,7 +115,7 @@ export function supersedePosting(
     originalSourceId: revisionId,
     reversalSourceType: amendmentType,
     reversalSourceId: revisionId,
-    date: original.date,
+    date: input.reversalDate ?? original.date,
     description: `Amendment ${revision}: reverse ${input.documentLabel} ${input.documentNumber} (${original.entry_number})`,
   });
 

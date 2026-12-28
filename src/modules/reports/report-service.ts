@@ -1,6 +1,6 @@
 import { addMinor, sumMinorRatios } from "@/modules/accounting/calculations/money";
-import { REFUND_LINES } from "@/modules/settlement/refund-sql";
 import { getPayablesAging, getReceivablesAging } from "./aging-service";
+import { listCashAllocations, type CashAllocationRow } from "./cash-basis";
 import { getBusinessDb } from "@/core/db/business";
 import { SALES_ALLOCATED_BASE_EXPR, SALES_ALLOCATED_CTE } from "@/modules/shared/list-query-helpers";
 import { getBusinessTodayIso } from "@/core/format";
@@ -429,7 +429,6 @@ export function getReceivablesAgingSummary(businessId: string, userId: string): 
   };
 }
 
-type CashAllocationRow = { id: string; name: string; type: string; subtype: string; amountMinor: number; allocatedMinor: number; totalMinor: number };
 function cashAllocationTotals(rows: CashAllocationRow[], side: "debit_total" | "credit_total") {
   const groups = new Map<string, CashAllocationRow[]>();
   for (const row of rows) {
@@ -483,77 +482,11 @@ export function getProfitAndLoss(
         credit_total: number;
       }[];
 
-    // 2–5. Documents settled in cash in the date range, spread over their lines
-    // pro rata (line amount / document total × base amount settled). Only P&L
-    // accounts count: a bill line for a stock item (Inventory asset) counts as
-    // that item's cost of sales when paid. Non-recoverable VAT is part of the
-    // cost, as on the accrual basis. Refunds of credit / debit notes reverse
-    // the income or cost they carried.
-    const allocated = (sql: string) => sqlite.prepare(sql).all(from, to) as CashAllocationRow[];
-    const lineAccount = (alias: string, accountColumn: string) => `CASE WHEN ${alias}.item_id IS NOT NULL AND acct_line.type NOT IN ('income', 'expense') THEN ii.cost_of_sales_account_id ELSE ${alias}.${accountColumn} END`;
-    const purchaseLineAmount = (alias: string) => `${alias}.net_amount_minor + CASE WHEN COALESCE(tc.is_recoverable, 0) = 0 THEN ${alias}.tax_amount_minor ELSE 0 END`;
-    const settledBase = (alias: string, docAlias: string) => `CASE WHEN ${alias}.base_carrying_amount_released > 0 THEN ${alias}.base_carrying_amount_released ELSE CAST(ROUND(${alias}.amount_minor * 1.0 * ${docAlias}.base_total_minor / ${docAlias}.total_minor) AS INTEGER) END`;
-
-    // 2. Cash collected on sales invoices via receipts
-    const invoiceReceiptRows = cashAllocationTotals(allocated(`
-        SELECT a.id, a.name, a.type, a.subtype,
-               sil.net_amount_minor AS amountMinor, ${settledBase("ra", "si")} AS allocatedMinor, si.total_minor AS totalMinor
-        FROM receipt_allocations ra
-        INNER JOIN receipts r ON r.id = ra.receipt_id
-          AND r.document_status = 'posted'
-          AND r.date >= ? AND r.date <= ?
-        INNER JOIN sales_invoices si ON si.id = ra.sales_invoice_id
-        INNER JOIN sales_invoice_lines sil ON sil.invoice_id = si.id
-        INNER JOIN accounts a ON a.id = sil.sales_account_id
-        WHERE si.total_minor > 0 AND a.type IN ('income', 'expense')
-      `), "credit_total");
-
-    // 3. Cash refunded to customers on credit notes (reduces the income)
-    const customerRefundRows = cashAllocationTotals(allocated(`
-        SELECT a.id, a.name, a.type, a.subtype,
-               cnl.net_amount_minor AS amountMinor, cr.released_carrying_amount_minor AS allocatedMinor, cn.total_minor AS totalMinor
-        FROM ${REFUND_LINES.customer} cr
-        INNER JOIN sales_credit_notes cn ON cn.id = cr.credit_note_id
-        INNER JOIN sales_credit_note_lines cnl ON cnl.credit_note_id = cn.id
-        INNER JOIN accounts a ON a.id = cnl.sales_account_id
-        WHERE cr.document_status = 'posted' AND cr.date >= ? AND cr.date <= ?
-          AND cn.total_minor > 0 AND a.type IN ('income', 'expense')
-      `), "debit_total");
-
-    // 4. Cash paid on purchase invoices via supplier payments
-    const billPaymentRows = cashAllocationTotals(allocated(`
-        SELECT a.id, a.name, a.type, a.subtype,
-               ${purchaseLineAmount("pil")} AS amountMinor, ${settledBase("spa", "pi")} AS allocatedMinor, pi.total_minor AS totalMinor
-        FROM supplier_payment_allocations spa
-        INNER JOIN supplier_payments sp ON sp.id = spa.payment_id
-          AND sp.document_status = 'posted'
-          AND sp.date >= ? AND sp.date <= ?
-        INNER JOIN purchase_invoices pi ON pi.id = spa.purchase_invoice_id
-        INNER JOIN purchase_invoice_lines pil ON pil.purchase_invoice_id = pi.id
-        INNER JOIN accounts acct_line ON acct_line.id = pil.expense_account_id
-        LEFT JOIN inventory_items ii ON ii.id = pil.item_id
-        LEFT JOIN tax_codes tc ON tc.id = pil.tax_code_id
-        INNER JOIN accounts a ON a.id = ${lineAccount("pil", "expense_account_id")}
-        WHERE pi.total_minor > 0 AND a.type IN ('income', 'expense')
-      `), "debit_total");
-
-    // 5. Cash refunded by suppliers on debit notes (reduces the cost)
-    const supplierRefundRows = cashAllocationTotals(allocated(`
-        SELECT a.id, a.name, a.type, a.subtype,
-               ${purchaseLineAmount("dnl")} AS amountMinor, sr.released_carrying_amount_minor AS allocatedMinor, dn.total_minor AS totalMinor
-        FROM ${REFUND_LINES.supplier} sr
-        INNER JOIN debit_notes dn ON dn.id = sr.debit_note_id
-        INNER JOIN debit_note_lines dnl ON dnl.debit_note_id = dn.id
-        INNER JOIN accounts acct_line ON acct_line.id = dnl.expense_account_id
-        LEFT JOIN inventory_items ii ON ii.id = dnl.item_id
-        LEFT JOIN tax_codes tc ON tc.id = dnl.tax_code_id
-        INNER JOIN accounts a ON a.id = ${lineAccount("dnl", "expense_account_id")}
-        WHERE sr.document_status = 'posted' AND sr.date >= ? AND sr.date <= ?
-          AND dn.total_minor > 0 AND a.type IN ('income', 'expense')
-      `), "credit_total");
+    // 2–5. Documents settled in cash, spread over their lines (cash-basis.ts)
+    const settledRows = listCashAllocations(sqlite, from, to).flatMap(({ side, rows }) => cashAllocationTotals(rows, side));
 
     const map = new Map<string, { id: string; name: string; type: string; subtype: string; debit_total: number; credit_total: number }>();
-    for (const r of [...directRows, ...invoiceReceiptRows, ...customerRefundRows, ...billPaymentRows, ...supplierRefundRows]) {
+    for (const r of [...directRows, ...settledRows]) {
       const existing = map.get(r.id);
       if (existing) {
         existing.debit_total = addMinor([existing.debit_total, r.debit_total]);
