@@ -29,30 +29,30 @@ const allocationStatus: Record<SettlementStatus, string> = {
   void: "Released by reversal",
 };
 
-/** The invoices (or bills) a receipt or supplier payment settles. Nothing without allocations. */
+/** The invoices (or bills) a receipt or supplier payment settles, or the credits a refund pays back. Nothing without any. */
 export function SettlementAllocations({
-  businessId,
-  side,
+  title = "Allocations",
+  documentLabel,
   status,
   currencyCode,
   baseCurrencyCode,
   rows,
 }: {
-  businessId: string;
-  side: "sales" | "purchases";
+  title?: string;
+  /** Heading of the column that names the documents. */
+  documentLabel: string;
   status: SettlementStatus;
   currencyCode: string;
   baseCurrencyCode: string;
-  rows: { id: string; invoiceId: string; invoiceNumber: string; amountMinor: number; baseAmountMinor: number }[];
+  rows: { id: string; href: string; number: string; amountMinor: number; baseAmountMinor: number }[];
 }) {
   const foreign = currencyCode !== baseCurrencyCode;
-  const basePath = side === "purchases" ? "/purchases/invoices" : "/sales/invoices";
   return (
-    <DetailsSection title="Allocations" hidden={!rows.length}>
+    <DetailsSection title={title} hidden={!rows.length}>
       <DetailsTable className="data-table min-w-table-md">
         <thead>
           <tr>
-            <th>{side === "purchases" ? "Purchase invoice" : "Sales invoice"}</th>
+            <th>{documentLabel}</th>
             <th className="text-right!">Amount</th>
             {foreign && <th className="text-right!">In {baseCurrencyCode}</th>}
             <th>Status</th>
@@ -62,8 +62,8 @@ export function SettlementAllocations({
           {rows.map((row) => (
             <tr key={row.id}>
               <td>
-                <Link href={`/b/${businessId}${basePath}/${row.invoiceId}`} className="tabular font-medium text-primary hover:underline">
-                  {row.invoiceNumber}
+                <Link href={row.href} className="tabular font-medium text-primary hover:underline">
+                  {row.number}
                 </Link>
               </td>
               <td className="money text-right">{formatMoney(row.amountMinor, currencyCode)}</td>
@@ -78,7 +78,7 @@ export function SettlementAllocations({
 }
 
 /**
- * Where a receipt or supplier payment stands in banking: its bank account,
+ * Where a receipt, supplier payment or refund stands in banking: its bank account,
  * statement match and reconciliation. Left out when the money is not in a
  * bank account, or for a draft that has not been matched.
  */

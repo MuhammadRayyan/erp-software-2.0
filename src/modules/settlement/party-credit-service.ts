@@ -377,7 +377,7 @@ function listOpenDocumentsForCredit(businessId: string, userId: string, side: Pa
 type OpenDocument = { id: string; number: string; date: string; openMinor: number };
 
 export type PartyCreditOverview = {
-  sources: Array<CreditState & { minorUnit: number; openDocuments: OpenDocument[]; bankAccounts: Array<{ id: string; name: string }> }>;
+  sources: Array<CreditState & { minorUnit: number; refunds: Array<{ id: string; refundNumber: string }>; openDocuments: OpenDocument[]; bankAccounts: Array<{ id: string; name: string }> }>;
   /** Available credit in base currency (carrying value). */
   totalBaseMinor: number;
 };
@@ -386,6 +386,11 @@ export type PartyCreditOverview = {
 export function getPartyCreditOverview(businessId: string, userId: string, side: PartySide, partyId: string): PartyCreditOverview {
   const { sqlite } = getBusinessDb(businessId, userId);
   const credits = listPartyCredits(businessId, userId, side, partyId);
+  const t = sideSql[side];
+  const refunds = sqlite.prepare(`
+    SELECT id, refund_number AS refundNumber, COALESCE(${t.refundNoteColumn}, ${t.refundPaymentColumn}) AS sourceId
+    FROM ${REFUND_LINES[side]} WHERE ${t.partyColumn} = ? AND document_status = 'posted' ORDER BY date, refund_number
+  `).all(partyId) as { id: string; refundNumber: string; sourceId: string }[];
   const openByCurrency = new Map<string, OpenDocument[]>();
   const banksByCurrency = new Map<string, Array<{ id: string; name: string }>>();
   for (const code of new Set(credits.map((credit) => credit.currencyCode))) {
@@ -397,6 +402,7 @@ export function getPartyCreditOverview(businessId: string, userId: string, side:
     return {
       ...state,
       minorUnit: getCurrency(sqlite, state.currencyCode).minor_unit,
+      refunds: refunds.filter((refund) => refund.sourceId === state.sourceId).map(({ id, refundNumber }) => ({ id, refundNumber })),
       openDocuments: (openByCurrency.get(state.currencyCode) ?? []).filter((document) => !applied.has(document.id)),
       bankAccounts: banksByCurrency.get(state.currencyCode) ?? [],
     };
@@ -439,6 +445,9 @@ const sourcePaths = {
   supplier: { payment: "purchases/payments", note: "purchases/debit-notes" },
 };
 
+/** The page of a receipt, payment, credit note or debit note, under the business. */
+export const creditSourcePath = (side: PartySide, kind: CreditSourceKind, id: string) => `${sourcePaths[side][kind]}/${id}`;
+
 /**
  * The document behind a credit-application or allocation-removal journal (a receipt, payment, credit note or debit note), as a path under the
  * business; null when it cannot be found. Allocations may have been removed
@@ -448,7 +457,7 @@ export function resolveCreditJournalSource(businessId: string, userId: string, s
   const { sqlite } = getBusinessDb(businessId, userId);
   const type = sourceType.replace(/_void$/, "");
   const path = (side: PartySide, kind: CreditSourceKind, id: string | null | undefined) =>
-    id ? { side, path: `${sourcePaths[side][kind]}/${id}` } : null;
+    id ? { side, path: creditSourcePath(side, kind, id) } : null;
   const one = <T,>(query: string, ...params: unknown[]) => sqlite.prepare(query).get(...params) as T | undefined;
 
   if (type === "receipt_allocation_removal" || type === "supplier_payment_allocation_removal") {

@@ -4,6 +4,8 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
 // A refund is a document like a receipt or payment: several credits in one,
 // edited and voided the same way, approved by the rules of payments (money out
@@ -475,4 +477,58 @@ test("a bill debited in full stays settled when its payment is taken off", () =>
   payments.voidSupplierPayment(b, u, payment.id);
   assert.deepEqual([owedOnBill(owing), left("supplier", "note", note)], [0, 0]);
   assert.match(summaries(owing).at(-1)!, /because money was taken off it$/);
+});
+
+test("a refund's page links its party, what it pays back, the bank account, its journal and the PDF, and offers what its status allows", async () => {
+  const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime");
+  const { PathnameContext, SearchParamsContext } = await import("next/dist/shared/lib/hooks-client-context.shared-runtime");
+  const { PermissionsProvider } = await import("../../src/components/permissions-provider");
+  const { TooltipProvider } = await import("../../src/components/ui/tooltip");
+  const { getBusinessAccess } = await import("../../src/core/permissions/permissions");
+  const { RefundView } = await import("../../src/modules/settlement/refund-view");
+  const both = ["view", "create", "edit", "delete", "post", "export"];
+  const seller = (await createAndAddBusinessUser(b, u, { name: "Seller", email: "seller@refunds.test", password: "password123", role: "standard", capabilities: { sales: both } } as never)).userId;
+  const page = (side: "customer" | "supplier", refundId: string, userId = u, tab = "") => {
+    const access = getBusinessAccess(b, userId)!;
+    const root = side === "customer" ? "sales" : "purchases";
+    const permissions: Parameters<typeof PermissionsProvider>[0] = {
+      capabilities: access.capabilities,
+      isAdministrator: access.membership.role === "administrator",
+      children: createElement(TooltipProvider, null, createElement(RefundView, { businessId: b, userId, access, side, refundId })),
+    };
+    return renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: {} as never },
+      createElement(PathnameContext.Provider, { value: `/b/${b}/${root}/refunds/${refundId}` },
+        createElement(SearchParamsContext.Provider, { value: new URLSearchParams(tab) },
+          createElement(PermissionsProvider, permissions)))));
+  };
+
+  const who = customer("Page");
+  const receipt = pays(who, "300.00");
+  const paid = invoice(who, "200.00");
+  pays(who, "200.00", [paid]);
+  const note = creditNote(who, paid, "200.00");
+  const made = refund("customer", [from("payment", receipt.id, "100.00"), from("note", note, "50.00")]);
+  const html = page("customer", made.id);
+  const hrefs = (markup: string) => new Set([...markup.matchAll(/href="([^"]+)"/g)].map((match) => match[1].replace(`/b/${b}/`, "")));
+  for (const href of [`customers/${who}`, `sales/receipts/${receipt.id}`, `sales/credit-notes/${note}`, "purchases/payments", `sales/refunds/${made.id}/edit`, `/api/businesses/${b}/documents/customer-refund/${made.id}/pdf`]) assert.ok(hrefs(html).has(href), href);
+  assert.match(html, new RegExp(`${made.refundNumber}[\\s\\S]*AED.150\\.00[\\s\\S]*PAID TO`));
+  assert.match(html, />\s*Email</);
+
+  const details = page("customer", made.id, u, "tab=operations");
+  for (const expected of ["Pays back", "2 credits", "Credit note ", "Refunds main", "Not matched", "Journal entry"]) assert.ok(details.includes(expected), expected);
+  assert.ok([...hrefs(details)].some((href) => href.startsWith("accounting/journal/")));
+
+  // Someone with sales only: back to the customer, no journal and no link to the bank account.
+  const theirs = page("customer", made.id, seller, "tab=operations");
+  assert.ok(!hrefs(theirs).has("purchases/payments") && ![...hrefs(theirs)].some((href) => /^(accounting|banking)\//.test(href)));
+
+  refunds.voidRefund(b, u, "customer", made.id);
+  const voided = page("customer", made.id);
+  assert.ok(!hrefs(voided).has(`sales/refunds/${made.id}/edit`) && !/>\s*Email</.test(voided), "a void refund is not edited or emailed");
+
+  const them = supplier("Page");
+  const back = refund("supplier", [from("payment", paysSupplier(them, "70.00").id, "70.00")]);
+  const supplierPage = page("supplier", back.id);
+  assert.ok(hrefs(supplierPage).has(`suppliers/${them}`) && hrefs(supplierPage).has("sales/receipts") && supplierPage.includes("RECEIVED FROM"));
+  assert.throws(() => page("customer", back.id), /NEXT_HTTP_ERROR_FALLBACK;404|NEXT_NOT_FOUND/, "a supplier refund has no page under Sales");
 });

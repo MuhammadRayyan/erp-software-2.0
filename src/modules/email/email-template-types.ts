@@ -72,12 +72,12 @@ export const SUPPORTED_TEMPLATE_TYPES: { type: string; name: string; description
   {
     type: "receipt",
     name: "Receipt",
-    description: "Confirmation of received payment sent to customers.",
+    description: "Confirmation of received payment sent to customers, and to suppliers who paid you back.",
   },
   {
     type: "supplier-payment",
     name: "Payment",
-    description: "Sent to a supplier when you have paid them.",
+    description: "Sent to a supplier when you have paid them, and to a customer you refunded.",
   },
 ];
 

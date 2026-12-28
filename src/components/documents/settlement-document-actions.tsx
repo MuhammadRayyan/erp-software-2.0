@@ -11,13 +11,13 @@ import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email
 import { useActionPermission, useApprovalPolicy } from "@/components/permissions-provider";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
 import { toast } from "@/lib/toast";
-import type { SettlementDocumentConfig } from "./settlement-document-config";
+import type { SettlementDocumentConfig, SettlementViewConfig } from "./settlement-document-config";
 import { actionErrorMessage } from "@/lib/action-result";
 
 const cap = (value: string) => value[0].toUpperCase() + value.slice(1);
 
 /**
- * Header actions of a receipt or supplier payment: submit for approval or
+ * Header actions of a receipt, supplier payment or refund: submit for approval or
  * post a draft, delete a draft, void a posted one, open its journal.
  */
 export function SettlementDocumentViewActions({
@@ -27,19 +27,22 @@ export function SettlementDocumentViewActions({
   documentNumber,
   status,
   journalEntryId,
+  listHref = `/b/${businessId}${config.basePath}`,
   reopensDocuments = [],
   emailDefaults,
   submitOrPost,
   deleteDraft,
   reverse,
 }: {
-  config: SettlementDocumentConfig;
+  config: SettlementViewConfig;
   businessId: string;
   documentId: string;
   documentNumber: string;
   status: "draft" | "pending_approval" | "posted" | "void";
   journalEntryId?: string | null;
-  /** Documents this one settles; voiding it opens them again. */
+  /** Where a deleted draft leads back to. */
+  listHref?: string;
+  /** Documents this one settles or pays back; voiding it opens them again. */
   reopensDocuments?: string[];
   /** Without defaults (not posted) there is no email action. */
   emailDefaults?: DocumentEmailDefaults;
@@ -98,7 +101,7 @@ export function SettlementDocumentViewActions({
                 if (res.error) throw new Error(res.error);
                 broadcastLiveRefresh();
                 toast.success(`Draft ${config.longNoun} deleted`);
-                router.push(`/b/${businessId}${config.basePath}`);
+                router.push(listHref);
               },
             }
           : undefined
@@ -117,7 +120,7 @@ export function SettlementDocumentViewActions({
           ? {
               label: "Void",
               description: reopensDocuments.length
-                ? `Records an opposite entry dated today. These ${config.settledPlural} open again: ${reopensDocuments.join(", ")}.`
+                ? `Records an opposite entry dated today. ${config.voidEffect}: ${reopensDocuments.join(", ")}.`
                 : "Records an opposite entry dated today.",
               action: async () => {
                 const res = await reverse();

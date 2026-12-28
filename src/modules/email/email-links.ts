@@ -42,6 +42,9 @@ export function getRelatedDocumentPath(
       return `/b/${businessId}/sales/refunds/${entityId}`;
     case "supplier_refund":
       return `/b/${businessId}/purchases/refunds/${entityId}`;
+    case "money_in":
+    case "money_out":
+      return `/b/${businessId}/banking/transactions/${entityId}`;
     case "customer_statement":
       return `/b/${businessId}/customers/${entityId}?tab=statement`;
     case "supplier_statement":

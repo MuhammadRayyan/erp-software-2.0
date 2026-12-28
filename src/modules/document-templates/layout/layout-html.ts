@@ -286,6 +286,8 @@ const documentDetails: BlockRenderer = (props, ctx) => {
 
 const party: BlockRenderer = (props, ctx) => {
   const { data } = ctx;
+  // Money in or out of a bank account need not name anyone.
+  if (!data.customerName) return `<div class="l-empty">${escapeHtml(ctx.variant.partyLabel)} (no name on this document)</div>`;
   const color = safeColor(props.color, accent(ctx));
   const title = (ctx.data.statement ? "" : str(props.title).trim()) || ctx.variant.partyLabel;
   const on = (key: string) => shownFlag("Party", props, key);

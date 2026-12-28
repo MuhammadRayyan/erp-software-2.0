@@ -47,6 +47,7 @@ const copy = {
     module: "sales" as const,
     documentLabel: "invoice",
     documentPath: "sales/invoices",
+    refundPath: "sales/refunds",
     refundTitle: "Refund customer",
     refundDescription: "Pays the credit back to the customer from a bank or cash account.",
     refundDone: "Refund posted.",
@@ -56,6 +57,7 @@ const copy = {
     module: "purchases" as const,
     documentLabel: "purchase invoice",
     documentPath: "purchases/invoices",
+    refundPath: "purchases/refunds",
     refundTitle: "Record supplier refund",
     refundDescription: "Records money the supplier paid back into a bank or cash account.",
     refundDone: "Supplier refund recorded.",
@@ -127,7 +129,7 @@ export function PartyCreditPanel(props: PartyCreditPanelProps) {
               {props.refunds.map((row) => (
                 <tr key={`r-${row.id}`}>
                   <td>
-                    Refund <span className="tabular font-medium">{row.refundNumber}</span> · {row.bankAccountName}
+                    Refund <Link className="tabular text-primary hover:underline" href={`/b/${businessId}/${text.refundPath}/${row.id}`}>{row.refundNumber}</Link> · {row.bankAccountName}
                     {row.reference ? <span className="text-muted-foreground"> · {row.reference}</span> : null}
                     {row.documentStatus !== "posted" ? <span className="ml-2"><StatusBadge status={row.documentStatus} /></span> : null}
                   </td>

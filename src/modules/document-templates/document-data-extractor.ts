@@ -32,6 +32,8 @@ import { getDeliveryNote } from "@/modules/inventory/delivery-note-service";
 import { getDebitNote } from "@/modules/debit-notes/debit-note-service";
 import { getReceipt } from "@/modules/receipts/receipt-service";
 import { getSupplierPayment } from "@/modules/supplier-payments/supplier-payment-service";
+import { getRefund } from "@/modules/settlement/refund-service";
+import { getBankTransaction } from "@/modules/banking/bank-transaction-service";
 import { getCustomer } from "@/modules/customers/customer-service";
 import { getSupplier } from "@/modules/suppliers/supplier-service";
 import { getPayslipWithLines } from "@/modules/payroll/services/payroll-service";
@@ -80,6 +82,11 @@ function printableDocumentSections(header: { contentSections?: unknown; termsSec
   };
 }
 
+/** A line that is only an amount: of a receipt, payment, refund or payslip. */
+const amountLine = (description: string, amountMinor: number, currency: string, note?: string) => ({
+  description, note, quantity: "1", unitPrice: formatMoney(amountMinor, currency), amount: formatMoney(amountMinor, currency),
+});
+
 /**
  * Lines of a receipt / supplier payment: what it settled, what was refunded
  * from it, and the credit still left (amount − allocated − refunded).
@@ -94,9 +101,7 @@ function settlementRows(input: {
   currency: string;
   formatDate: (value: string) => string;
 }) {
-  const line = (description: string, amountMinor: number, note?: string) => ({
-    description, note, quantity: "1", unitPrice: formatMoney(amountMinor, input.currency), amount: formatMoney(amountMinor, input.currency),
-  });
+  const line = (description: string, amountMinor: number, note?: string) => amountLine(description, amountMinor, input.currency, note);
   if (!input.allocations.length && !input.refunds.length) return [line(input.emptyLabel, input.totalMinor)];
   const refundedMinor = input.refunds.reduce((sum, r) => sum + Number(r.amount_minor), 0);
   const creditMinor = input.totalMinor - input.allocatedMinor - refundedMinor;
@@ -844,6 +849,51 @@ export function buildDocumentTemplateData(
       currency,
     });
     if (record.payment.description !== rows[0].description) docNotes = record.payment.description || undefined;
+  } else if (documentType === "customer-refund" || documentType === "supplier-refund") {
+    // Money out to a customer prints as a payment, money back from a supplier as a receipt (document-capabilities.ts).
+    const toCustomer = documentType === "customer-refund";
+    const record = getRefund(businessId, userId, toCustomer ? "customer" : "supplier", documentId);
+    if (!record) throw new Error("Refund not found");
+    const { refund } = record;
+    currency = refund.currency_code;
+    title = toCustomer ? "PAYMENT" : "RECEIPT";
+    number = refund.refund_number;
+    status = refund.document_status;
+    partyLabel = toCustomer ? "PAID TO" : "RECEIVED FROM";
+    partyName = refund.party_name;
+    const party = toCustomer ? getCustomer(businessId, userId, refund.party_id) : getSupplier(businessId, userId, refund.party_id);
+    partyAddress = (party && formatPartyAddress(party)) || undefined;
+    partyEmail = party?.email || undefined;
+    partyPhone = party?.phone || undefined;
+    dateLabel = formatDate(refund.date);
+    addReference("Reference", refund.reference);
+    dueLabel = toCustomer ? "Paid from" : "Account";
+    dueValue = refund.bank_account_name;
+    foreignDetail = foreignCurrencyDetail({ currency, baseCurrency, rate: refund.exchange_rate_to_base, rateSource: { source: refund.exchange_rate_source, date: refund.exchange_rate_date }, baseTotalMinor: refund.base_amount_minor, realizedFxMinor: refund.realized_fx_amount_minor });
+    subtotalMinor = totalMinor = refund.amount_minor;
+    const note = toCustomer ? "Credit note" : "Debit note";
+    rows = record.lines.map((line) => amountLine(`${line.kind === "note" ? note : "Overpayment on"} ${line.number}`, line.amountMinor, currency));
+    docNotes = refund.description || undefined;
+  } else if (documentType === "money-in" || documentType === "money-out") {
+    const moneyIn = documentType === "money-in";
+    const record = getBankTransaction(businessId, userId, documentId);
+    if (!record || record.transaction.type !== (moneyIn ? "money_in" : "money_out")) throw new Error("Bank transaction not found");
+    const { transaction } = record;
+    currency = String(transaction.currency_code ?? baseCurrency);
+    title = moneyIn ? "RECEIPT" : "PAYMENT";
+    number = String(transaction.transaction_number);
+    status = String(transaction.document_status);
+    partyLabel = moneyIn ? "RECEIVED FROM" : "PAID TO";
+    partyName = String(transaction.contact_name ?? "");
+    dateLabel = formatDate(String(transaction.date));
+    addReference("Reference", transaction.reference);
+    dueLabel = moneyIn ? "Account" : "Paid from";
+    dueValue = String(transaction.bank_account_name);
+    foreignDetail = foreignCurrencyDetail({ currency, baseCurrency, rate: transaction.exchange_rate_to_base, rateSource: { source: transaction.exchange_rate_source, date: transaction.exchange_rate_date ?? transaction.date }, baseTotalMinor: Number(transaction.base_total_minor) });
+    subtotalMinor = totalMinor = Number(transaction.total_minor);
+    // What was paid, VAT included; the accounts behind the lines are ours to know.
+    rows = record.lines.map((line) => amountLine(String(line.description), Number(line.gross_amount_minor), currency));
+    if (transaction.description !== rows[0]?.description) docNotes = String(transaction.description);
   } else if (documentType === "payslip") {
     const record = getPayslipWithLines(businessId, userId, documentId);
     if (!record) throw new Error("Payslip not found");
@@ -869,7 +919,7 @@ export function buildDocumentTemplateData(
     if (record.payslip.deductionsMinor > 0) deductionsMinor = record.payslip.deductionsMinor;
     taxMinor = 0;
     totalMinor = record.payslip.netAmountMinor;
-    const payLine = (description: string, amountMinor: number, sign = "") => ({ description, quantity: "1", unitPrice: formatMoney(amountMinor, currency), amount: `${sign}${formatMoney(amountMinor, currency)}` });
+    const payLine = (description: string, amountMinor: number, sign = "") => ({ ...amountLine(description, amountMinor, currency), amount: `${sign}${formatMoney(amountMinor, currency)}` });
     const of = (type: string, sign?: string) => record.lines.filter((line) => line.type === type).map((line) => payLine(line.description, line.amountMinor, sign));
     const earnings = of("earnings");
     rows = [...(earnings.length || !record.payslip.grossAmountMinor ? earnings : [payLine("Salary", record.payslip.grossAmountMinor)]), ...of("deduction", "-")];

@@ -69,8 +69,22 @@ export const DOCUMENT_CAPABILITIES: Record<string, ReadonlySet<DocumentCapabilit
 const TYPE_ALIASES: Record<string, string> = { receipt: "sales-receipt", "purchase-payment": "supplier-payment", payment: "supplier-payment" };
 export const canonicalDocumentType = (documentType: string): string => (Object.hasOwn(TYPE_ALIASES, documentType) ? TYPE_ALIASES[documentType] : documentType);
 
+/**
+ * Documents that print with another type's templates, wording and fields, so
+ * that nobody has a second design to look after: money going out prints as a
+ * payment, money coming in as a receipt.
+ */
+const PRINTS_AS: Record<string, string> = {
+  "customer-refund": "supplier-payment",
+  "supplier-refund": "sales-receipt",
+  "money-out": "supplier-payment",
+  "money-in": "sales-receipt",
+};
+/** The type whose templates a document prints with: its own, for all but the ones above. */
+export const templateTypeOf = (documentType: string): string => (Object.hasOwn(PRINTS_AS, documentType) ? PRINTS_AS[documentType] : documentType);
+
 /** Whether a document type with templates can print something (unknown types: false). */
-export const canPrint = (documentType: string, capability: DocumentCapability) => DOCUMENT_CAPABILITIES[documentType]?.has(capability) ?? false;
+export const canPrint = (documentType: string, capability: DocumentCapability) => DOCUMENT_CAPABILITIES[templateTypeOf(documentType)]?.has(capability) ?? false;
 
 /** The document types with templates that can print something. */
 export const typesThatPrint = (capability: DocumentCapability): string[] => Object.keys(DOCUMENT_CAPABILITIES).filter((type) => canPrint(type, capability));

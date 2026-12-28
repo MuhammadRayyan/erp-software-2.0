@@ -17,14 +17,15 @@ export type PartyCreditOverviewSource = {
   totalMinor: number;
   allocatedMinor: number;
   refundedMinor: number;
+  refunds: Array<{ id: string; refundNumber: string }>;
   unallocatedMinor: number;
   openDocuments: OpenCreditDocument[];
   bankAccounts: Array<{ id: string; name: string }>;
 };
 
 const paths = {
-  customer: { payment: "sales/receipts", note: "sales/credit-notes", module: "sales" as const, title: "Customer credit" },
-  supplier: { payment: "purchases/payments", note: "purchases/debit-notes", module: "purchases" as const, title: "Supplier credit" },
+  customer: { payment: "sales/receipts", note: "sales/credit-notes", refund: "sales/refunds", module: "sales" as const, title: "Customer credit" },
+  supplier: { payment: "purchases/payments", note: "purchases/debit-notes", refund: "purchases/refunds", module: "purchases" as const, title: "Supplier credit" },
 };
 
 /**
@@ -81,7 +82,12 @@ export function PartyCreditOverview({
                   <td>{formatDate(source.date)}</td>
                   <td className="money text-right">{money(source.totalMinor)}</td>
                   <td className="money text-right">{source.allocatedMinor ? money(source.allocatedMinor) : "—"}</td>
-                  <td className="money text-right">{source.refundedMinor ? money(source.refundedMinor) : "—"}</td>
+                  <td className="money text-right">
+                    {source.refundedMinor ? money(source.refundedMinor) : "—"}
+                    {source.refunds.map((refund) => (
+                      <Link key={refund.id} href={`/b/${businessId}/${text.refund}/${refund.id}`} className="block text-xs text-primary hover:underline">{refund.refundNumber}</Link>
+                    ))}
+                  </td>
                   <td className="money text-right font-semibold">{money(source.unallocatedMinor)}</td>
                   <td className="text-right">
                     <div className="flex justify-end gap-2">

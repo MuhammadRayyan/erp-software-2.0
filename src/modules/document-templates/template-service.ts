@@ -5,7 +5,7 @@ import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { createHash, randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { getBusinessDb } from "@/core/db/business";
-import { canPrint } from "./document-capabilities";
+import { canPrint, templateTypeOf } from "./document-capabilities";
 import { TYPE_LABELS } from "./template-labels";
 import { PAGE_MODEL, normalizeTemplateSettings, pageModelOf, presetPage, presetByKey } from "./layout/parts";
 import { logger } from "@/core/logger";
@@ -45,6 +45,10 @@ import {
  * all-documents default → Standard. Title and labels are per document type
  * inside the template (settingsForDocumentType), and so are the few fields
  * with a default of their own on a type (print-fields.ts applyTypeFields).
+ *
+ * A refund, and money in or out of a bank account, print with the templates of
+ * payments or receipts (templateTypeOf). Their recorded template and field
+ * choices are kept under that type, by their own document id.
  */
 
 /** Document types that print with templates. */
@@ -261,8 +265,9 @@ function settingsOf(sqlite: Database.Database, templateId: string, documentType:
  * choices (field-overrides.ts). Every print path comes through here: the
  * single PDF, the batch worker, the email attachment and the paper view.
  */
-export function getDocumentTemplateSettings(businessId: string, userId: string, documentType: string, documentId: string): TemplateSettings {
+export function getDocumentTemplateSettings(businessId: string, userId: string, requestedType: string, documentId: string): TemplateSettings {
   const { sqlite } = getBusinessDb(businessId, userId);
+  const documentType = templateTypeOf(requestedType);
   const choice = choiceRowOf(sqlite, documentType, documentId);
   const settings = settingsOf(sqlite, choice?.template_id ?? defaultTemplateId(sqlite, documentType), documentType);
   return applyOverrides(settings, overridesOf(choice, { businessId, documentType, documentId }));
@@ -271,12 +276,14 @@ export function getDocumentTemplateSettings(businessId: string, userId: string, 
 /** Settings a new document of a type would print with (its default template). */
 export function getTemplateSettings(businessId: string, userId: string, documentType: string = "sales-invoice"): TemplateSettings {
   const { sqlite } = getBusinessDb(businessId, userId);
-  return settingsOf(sqlite, defaultTemplateId(sqlite, documentType), documentType);
+  const type = templateTypeOf(documentType);
+  return settingsOf(sqlite, defaultTemplateId(sqlite, type), type);
 }
 
 /** Templates offered on a document of this type, and the one it uses. */
-export function getDocumentTemplateOptions(businessId: string, userId: string, documentType: string, documentId?: string | null) {
+export function getDocumentTemplateOptions(businessId: string, userId: string, requestedType: string, documentId?: string | null) {
   const { sqlite } = getBusinessDb(businessId, userId);
+  const documentType = templateTypeOf(requestedType);
   if (!isTemplateDocumentType(documentType)) return { templates: [], selectedId: null as string | null };
   const defaultId = defaultTemplateId(sqlite, documentType);
   const templates = (sqlite.prepare("SELECT id, name, is_builtin, document_types, created_by, settings_json FROM document_templates ORDER BY is_builtin DESC, name COLLATE NOCASE").all() as TemplateRow[])
@@ -296,11 +303,12 @@ export function getDocumentTemplateOptions(businessId: string, userId: string, d
  */
 export function recordDocumentTemplateInTransaction(
   sqlite: Database.Database,
-  documentType: string,
+  requestedType: string,
   documentId: string,
   sources: { documentType: string; documentId: string | null | undefined }[] = [],
   options: { copyFieldOverrides?: boolean } = {},
 ) {
+  const documentType = templateTypeOf(requestedType);
   if (!isTemplateDocumentType(documentType) || choiceOf(sqlite, documentType, documentId)) return;
   let templateId: string | null = null;
   let overridesJson: string | null = null;
@@ -342,7 +350,7 @@ function setChoice(sqlite: Database.Database, documentType: string, documentId: 
     .run(documentType, documentId, templateId, new Date().toISOString());
 }
 
-const DOCUMENT_TABLES: Partial<Record<TemplateDocumentType, { table: string; number: string; entity: string }>> = {
+const DOCUMENT_TABLES: Record<string, { table: string; number: string; entity: string } | undefined> = {
   "sales-invoice": { table: "sales_invoices", number: "invoice_number", entity: "sales_invoice" },
   "sales-quote": { table: "sales_quotes", number: "quote_number", entity: "sales_quote" },
   "sales-order": { table: "sales_orders", number: "order_number", entity: "sales_order" },
@@ -357,13 +365,15 @@ const DOCUMENT_TABLES: Partial<Record<TemplateDocumentType, { table: string; num
   "goods-receipt": { table: "goods_receipts", number: "receipt_number", entity: "goods_receipt" },
   "sales-receipt": { table: "receipts", number: "receipt_number", entity: "receipt" },
   "supplier-payment": { table: "supplier_payments", number: "payment_number", entity: "supplier_payment" },
+  "customer-refund": { table: "customer_refunds", number: "refund_number", entity: "customer_refund" },
+  "supplier-refund": { table: "supplier_refunds", number: "refund_number", entity: "supplier_refund" },
   payslip: { table: "payslips", number: "payslip_number", entity: "payslip" },
 };
 
-/** Where a saved document lives. Statements are not saved: their look is their default template's. */
-function savedDocument(documentType: TemplateDocumentType) {
+/** Where a saved document lives. A statement is not saved and a bank transaction has no choices of its own: their look is their default template's. */
+function savedDocument(documentType: string) {
   const target = DOCUMENT_TABLES[documentType];
-  if (!target) throw new Error("A statement prints with its default template. Change it in Settings > PDF templates.");
+  if (!target) throw new Error("This document prints with its default template. Change it in Settings > PDF templates.");
   return target;
 }
 
@@ -372,13 +382,14 @@ function savedDocument(documentType: TemplateDocumentType) {
  * template only changes how it looks, never its amounts or ledger. Needs edit
  * permission on the document's module; recorded in the activity log.
  */
-export function changeDocumentTemplate(businessId: string, userId: string, documentType: string, documentId: string, templateId: string) {
+export function changeDocumentTemplate(businessId: string, userId: string, requestedType: string, documentId: string, templateId: string) {
+  const documentType = templateTypeOf(requestedType);
   assertType(documentType);
-  const documentModule = getDocumentPdfModule(documentType);
+  const documentModule = getDocumentPdfModule(requestedType);
   if (!documentModule) throw new Error("This document type has no templates.");
   assertMutationPermission(businessId, userId, documentModule, "edit");
   const { sqlite } = getBusinessDb(businessId, userId);
-  const target = savedDocument(documentType);
+  const target = savedDocument(requestedType);
   const document = sqlite.prepare(`SELECT ${target.number} AS number FROM ${target.table} WHERE id = ?`).get(documentId) as
     | { number: string | null }
     | undefined;
@@ -428,7 +439,8 @@ function templateStamp(sqlite: Database.Database, templateId: string): string | 
 }
 
 /** A document's field choices and its template's last change. Types without templates have none. */
-export function getDocumentFieldOverrides(businessId: string, userId: string, documentType: string, documentId: string): DocumentFieldOverridesState {
+export function getDocumentFieldOverrides(businessId: string, userId: string, requestedType: string, documentId: string): DocumentFieldOverridesState {
+  const documentType = templateTypeOf(requestedType);
   if (!isTemplateDocumentType(documentType)) return { overrides: null, templateId: null, templateStamp: null, templateFields: {}, templateOptions: {}, templateGaps: {} };
   const { sqlite } = getBusinessDb(businessId, userId);
   const choice = choiceRowOf(sqlite, documentType, documentId);
@@ -461,21 +473,22 @@ export function getDocumentFieldOverrides(businessId: string, userId: string, do
 export function setDocumentFieldOverrides(
   businessId: string,
   userId: string,
-  documentType: string,
+  requestedType: string,
   documentId: string,
   fields: Record<string, unknown> | null,
   options?: Record<string, unknown> | null,
   gaps?: Record<string, unknown> | null,
 ) {
+  const documentType = templateTypeOf(requestedType);
   assertType(documentType);
-  const documentModule = getDocumentPdfModule(documentType);
+  const documentModule = getDocumentPdfModule(requestedType);
   if (!documentModule) throw new Error("This document type has no templates.");
   assertMutationPermission(businessId, userId, documentModule, "edit"); // also refuses a read-only account
   const choosing = [fields, options, gaps].some((choices) => Boolean(choices && Object.keys(choices).length > 0));
   // Print fields switched off for the account: a reset back to the template (null or no choices) is still allowed.
   if (choosing) assertAccountFeature(businessId, userId, "pdf.print_fields");
   const { sqlite } = getBusinessDb(businessId, userId);
-  const target = savedDocument(documentType);
+  const target = savedDocument(requestedType);
   const document = sqlite.prepare(`SELECT ${target.number} AS number FROM ${target.table} WHERE id = ?`).get(documentId) as
     | { number: string | null }
     | undefined;
@@ -520,7 +533,7 @@ export function setDocumentFieldOverrides(
     .immediate();
 
   const reset = Object.keys(after).length === 0 && Object.keys(optionsAfter).length === 0 && Object.keys(gapsAfter).length === 0;
-  const changes = describeFieldChoiceChanges(before, after, documentType, { before: optionsBefore, after: optionsAfter }, { before: gapsBefore, after: gapsAfter, labels });
+  const changes = describeFieldChoiceChanges(before, after, requestedType, { before: optionsBefore, after: optionsAfter }, { before: gapsBefore, after: gapsAfter, labels });
   const hadChoices = [before, optionsBefore, gapsBefore].some((choices) => Object.keys(choices).length > 0);
   if (!changes && !(reset && hadChoices)) return; // saved again unchanged (the base is re-stamped), nothing to record
   recordActivity(businessId, {

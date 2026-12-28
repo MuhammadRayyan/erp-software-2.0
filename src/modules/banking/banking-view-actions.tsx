@@ -6,20 +6,22 @@ import { DocumentViewActions } from "@/components/document-view-actions";
 import { deleteDraftBankTransactionAction, voidBankTransactionAction, voidBankTransferAction } from "./actions";
 
 type BankingDocument =
-  | { kind: "transaction"; status: "draft" | "posted" | "void"; /** Where a deleted draft leads back to. */ accountId: string }
+  | { kind: "transaction"; type: "money_in" | "money_out"; status: "draft" | "posted" | "void"; /** Where a deleted draft leads back to. */ accountId: string }
   | { kind: "transfer"; status: "draft" | "posted" | "void" };
 
-/** Header actions of a bank transaction or transfer: edit or delete a draft, void a posted one. */
+/** Header actions of a bank transaction or transfer: edit or delete a draft, void a posted one. A transaction prints as a receipt or a payment. */
 export function BankingDocumentActions({ businessId, id, number, ...document }: { businessId: string; id: string; number: string } & BankingDocument) {
   const router = useRouter();
   const draft = document.kind === "transaction" && document.status === "draft" ? document : null;
   const label = document.kind === "transaction" ? "Bank transaction" : "Bank transfer";
-  if (!draft && document.status !== "posted") return null;
+  const pdfHref = document.kind === "transaction" ? `/api/businesses/${businessId}/documents/${document.type === "money_in" ? "money-in" : "money-out"}/${id}/pdf` : undefined;
+  if (!draft && !pdfHref && document.status !== "posted") return null;
 
   return (
     <DocumentViewActions
       documentNumber={number}
       documentType={label}
+      pdfHref={pdfHref}
       editHref={draft ? `/b/${businessId}/banking/transactions/${id}/edit` : undefined}
       onVoid={document.status === "posted" ? {
         label: "Void",

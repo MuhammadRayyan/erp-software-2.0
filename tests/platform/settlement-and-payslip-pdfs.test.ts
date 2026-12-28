@@ -23,7 +23,13 @@ const { createInvoice } = await import("../../src/modules/sales-invoices/invoice
 const { savePurchaseInvoice } = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
 const { createReceipt, voidReceipt } = await import("../../src/modules/receipts/receipt-service");
 const { createSupplierPayment } = await import("../../src/modules/supplier-payments/supplier-payment-service");
-const { createCustomerRefund } = await import("../../src/modules/settlement/party-credit-service");
+const { createCustomerRefund, getPartyCreditOverview } = await import("../../src/modules/settlement/party-credit-service");
+const refunds = await import("../../src/modules/settlement/refund-service");
+const { getSettlementEmailDefaults } = await import("../../src/modules/settlement/settlement-email");
+const { saveCreditNote } = await import("../../src/modules/sales-credit-notes/credit-note-service");
+const { saveBankTransaction, voidBankTransaction } = await import("../../src/modules/banking/bank-transaction-service");
+const { fieldLabel, PRINT_FIELDS } = await import("../../src/modules/document-templates/print-fields");
+const { createAndAddBusinessUser } = await import("../../src/core/permissions/membership-service");
 const { saveExchangeRate } = await import("../../src/modules/currency/exchange-rate");
 const payroll = await import("../../src/modules/payroll/services/payroll-service");
 const { getDocumentViewData } = await import("../../src/modules/document-templates/document-data-extractor");
@@ -128,6 +134,113 @@ test("a payment names the supplier's own invoice numbers, ours under them", asyn
     assert.equal(view(alias, paymentId).templatePicker.selectedId, templates.BUILTIN_TEMPLATE_ID);
   }
   await print("purchase-payment", paymentId, "payment");
+});
+
+const recordedTemplate = (type: string, documentId: string) => sqlite.prepare("SELECT template_id FROM document_template_choices WHERE document_type = ? AND document_id = ?").pluck().get(type, documentId);
+
+test("a refund to a customer prints as a payment, one line per credit it pays back", async () => {
+  const advance = receipt({ amount: "80.00" });
+  const cancelled = sale("200.00");
+  receipt({ amount: "200.00", allocations: [{ invoiceId: cancelled, amount: "200.00" }] });
+  const noteId = id(saveCreditNote(businessId, userId, { customerId, sourceInvoiceId: cancelled, date: DATE, reason: "Cancelled", lines: [{ description: "Work", quantity: "1", unitPrice: "200.00", salesAccountId: "acct-sales-4000", taxCodeId: "tax-out-of-scope" }] } as never, "post"));
+  const refundId = refunds.createRefund(businessId, userId, "customer", {
+    date: DATE, bankAccountId: BANK, reference: "TT-R1", description: "Order cancelled",
+    lines: [{ sourceKind: "payment", sourceId: advance, amount: "80.00" }, { sourceKind: "note", sourceId: noteId, amount: "20.50" }],
+  } as never).id;
+  assert.deepEqual(amounts("customer-refund", refundId), [
+    `Overpayment on ${view("sales-receipt", advance).number} AED 80.00`,
+    `Credit note ${view("sales-credit-note", noteId).number} AED 20.50`,
+  ]);
+  const printed = text(page("customer-refund", refundId));
+  for (const expected of ["PAYMENT", "PAID TO", "Paid from :", "Reference : TT-R1", "Total paid AED 100.50", "Order cancelled", "ar@sons.example"]) assert.ok(printed.includes(expected), expected);
+  assert.ok(!page("customer-refund", refundId).includes("<script"), "names are escaped");
+  await print("customer-refund", refundId, "customer-refund");
+
+  // The Payment templates and fields, chosen for this refund alone; no design of its own.
+  assert.equal(recordedTemplate("supplier-payment", refundId), templates.BUILTIN_TEMPLATE_ID);
+  const payments = templates.createDocumentTemplate(businessId, userId, { name: "Payments only", documentTypes: ["supplier-payment"], preset: "two-boxes" });
+  assert.deepEqual(view("customer-refund", refundId).templatePicker.templates.map((template) => template.name), ["Standard", "Payments only"]);
+  templates.changeDocumentTemplate(businessId, userId, "customer-refund", refundId, payments);
+  templates.setDocumentFieldOverrides(businessId, userId, "customer-refund", refundId, { "details.references": false, "lines.quantity": false });
+  const { templatePicker } = view("customer-refund", refundId);
+  assert.deepEqual([templatePicker.documentType, templatePicker.module, templatePicker.selectedId, templatePicker.fieldOverrides?.fields], ["customer-refund", "sales", payments, { "details.references": false }]);
+  assert.ok(!text(page("customer-refund", refundId)).includes("TT-R1"));
+  const address = PRINT_FIELDS.find((field) => field.key === "party.address")!;
+  assert.deepEqual(["customer-refund", "supplier-refund"].map((type) => fieldLabel(address, type)), ["Customer address", "Supplier address"]);
+  const logged = sqlite.prepare("SELECT summary FROM activity_logs WHERE entity_type = 'customer_refund' AND entity_id = ?").pluck().all(refundId) as string[];
+  assert.ok(logged.includes("PDF fields changed: References hidden") && logged.some((line) => line.includes("Payments only")), logged.join(" | "));
+  // A template that is deleted, or no longer used for payments, lets it go back to the default.
+  templates.deleteDocumentTemplate(businessId, userId, payments);
+  assert.equal(view("customer-refund", refundId).templatePicker.selectedId, templates.BUILTIN_TEMPLATE_ID);
+
+  // The credit names the refund that took from it.
+  assert.deepEqual(getPartyCreditOverview(businessId, userId, "customer", customerId).sources.find((source) => source.sourceId === noteId)?.refunds, [{ id: refundId, refundNumber: view("customer-refund", refundId).number }]);
+
+  const email = getSettlementEmailDefaults(businessId, userId, "Biz", "customer-refund", { number: "CRF-1", date: DATE, status: "posted", amountMinor: 10_050, currencyCode: "AED", partyId: customerId, partyName: "Sons", partyEmail: "ar@sons.example" })!;
+  assert.deepEqual([email.to, email.subject], ["ar@sons.example", "Payment CRF-1 from Biz"]);
+  assert.match(email.messageHtml.replace(/&nbsp;|\u00a0/g, " "), /We have paid you AED 100\.50/);
+
+  refunds.voidRefund(businessId, userId, "customer", refundId);
+  assert.match(page("customer-refund", refundId), /data-watermark[^>]*>.*VOID/s);
+  assert.equal(amounts("customer-refund", refundId).length, 2, "a void refund still says what it paid back");
+  // One side's refund is not found on the other.
+  assert.throws(() => view("supplier-refund", refundId), /Refund not found/);
+});
+
+test("a refund from a supplier prints as a receipt, in its own currency", async () => {
+  const advance = id(createSupplierPayment(businessId, userId, { supplierId, date: DATE, bankAccountId: BANK, amount: "100.00", ...usd } as never));
+  const refundId = refunds.createRefund(businessId, userId, "supplier", { date: DATE, bankAccountId: BANK, ...usd, lines: [{ sourceKind: "payment", sourceId: advance, amount: "40.00" }] } as never).id;
+  assert.deepEqual(amounts("supplier-refund", refundId), [`Overpayment on ${view("supplier-payment", advance).number} USD 40.00`]);
+  const printed = text(page("supplier-refund", refundId));
+  for (const expected of ["RECEIPT", "RECEIVED FROM", "Gulf Supplies LLC", "Account :", "Total received USD 40.00", "Rate: 1 USD = 3.672500 AED", "AED 146.90", "+971 4 111 2222"]) assert.ok(printed.includes(expected), expected);
+  assert.equal(recordedTemplate("sales-receipt", refundId), templates.BUILTIN_TEMPLATE_ID);
+  assert.equal(getSettlementEmailDefaults(businessId, userId, "Biz", "supplier-refund", { number: "SRF-1", date: DATE, status: "posted", amountMinor: 4_000, currencyCode: "USD", partyId: supplierId, partyName: "Gulf", partyEmail: null })!.subject, "Receipt SRF-1 from Biz");
+  await print("supplier-refund", refundId, "supplier-refund");
+});
+
+test("money in prints as a receipt and money out as a payment, with the name when there is one", async () => {
+  const bankAccountId = sqlite.prepare("SELECT id FROM bank_accounts WHERE ledger_account_id = ?").pluck().get(BANK) as string;
+  const vat = sqlite.prepare("SELECT id FROM tax_codes WHERE rate_basis_points = 500 AND direction IN ('purchases', 'both') AND vat_category = 'standard' AND is_active = 1").pluck().get() as string;
+  const movement = (type: "money_in" | "money_out", description: string, lines: object[], intent: "draft" | "post" = "post") =>
+    saveBankTransaction(businessId, userId, { bankAccountId, date: DATE, type, description, reference: "FT-9", lines } as never, intent);
+  const paid = movement("money_out", "Office move", [
+    { accountId: "acct-purchases-6100", taxCodeId: vat, description: "Transport", amount: "105.00" },
+    { accountId: "acct-purchases-6100", taxCodeId: "tax-out-of-scope", description: "Municipality fee", amount: "20.00" },
+  ]);
+  assert.deepEqual(amounts("money-out", paid), ["Transport AED 105.00", "Municipality fee AED 20.00"], "each line with its VAT");
+  let printed = text(page("money-out", paid));
+  for (const expected of ["PAYMENT", "Paid from :", "Reference : FT-9", "Total paid AED 125.00", "Office move"]) assert.ok(printed.includes(expected), expected);
+  assert.ok(!printed.includes("PAID TO"), "nobody named, no heading for a name");
+  sqlite.prepare("UPDATE bank_transactions SET contact_name = ? WHERE id = ?").run(HOSTILE, paid);
+  printed = text(page("money-out", paid));
+  assert.ok(printed.includes("PAID TO") && printed.includes("&amp; Sons") && !page("money-out", paid).includes("<script"));
+  await print("money-out", paid, "money-out");
+
+  // A draft; the description prints once when it is the line.
+  const received = movement("money_in", "Bank interest", [{ accountId: "acct-sales-4000", taxCodeId: "tax-out-of-scope", description: "Bank interest", amount: "7.35" }], "draft");
+  assert.deepEqual(amounts("money-in", received), ["Bank interest AED 7.35"]);
+  assert.equal(view("money-in", received).data.notes, undefined);
+  assert.match(text(page("money-in", received)), /RECEIPT.*Total received AED 7\.35/s);
+  assert.throws(() => view("money-out", received), /Bank transaction not found/, "money in is no payment");
+  await print("money-in", received, "money-in");
+  voidBankTransaction(businessId, userId, paid);
+  assert.match(page("money-out", paid), /data-watermark[^>]*>.*VOID/s);
+
+  // Nothing is chosen for one of them: the look is the Payment and Receipt default.
+  assert.throws(() => templates.changeDocumentTemplate(businessId, userId, "money-out", paid, templates.BUILTIN_TEMPLATE_ID), /default template/);
+});
+
+test("printing a refund or bank money needs the export right of its own module", async () => {
+  const member = async (capabilities: object) => (await createAndAddBusinessUser(businessId, userId, { name: "Clerk", email: `clerk-${Object.keys(capabilities)[0]}@pdf.example`, password: "Password123!", role: "standard", capabilities } as never)).userId;
+  const banker = await member({ banking: ["view", "export"] });
+  const refundId = sqlite.prepare("SELECT id FROM customer_refunds LIMIT 1").pluck().get() as string;
+  const moneyId = sqlite.prepare("SELECT id FROM bank_transactions WHERE type = 'money_in' LIMIT 1").pluck().get() as string;
+  const pdf = (person: string, type: string, documentId: string) => generateDocumentPdf(businessId, person, "Biz", "AED", type, documentId);
+  await assert.rejects(pdf(banker, "customer-refund", refundId), /PERMISSION_DENIED(?!: An authorized actor)/);
+  assert.ok((await pdf(banker, "money-in", moneyId)).pdf.length > 1000);
+  const seller = await member({ sales: ["view", "export"] });
+  assert.ok((await pdf(seller, "customer-refund", refundId)).pdf.length > 1000);
+  await assert.rejects(pdf(seller, "money-in", moneyId), /PERMISSION_DENIED(?!: An authorized actor)/);
 });
 
 test("a payslip prints earnings, deductions and net pay", async () => {

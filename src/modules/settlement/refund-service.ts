@@ -9,6 +9,7 @@ import { allocateNumber } from "@/modules/accounting/services/numbering-service"
 import { listAmendmentHistory, supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { postTransaction, reverseTransaction, type JournalLineInput } from "@/modules/accounting/services/posting-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { recordDocumentTemplateInTransaction } from "@/modules/document-templates/template-service";
 import { assertBankAcceptsCurrency } from "@/modules/banking/bank-currency";
 import { assertSourceNotReconciled, releaseStatementMatchesForSource } from "@/modules/banking/matching-service";
 import { convertToBase, parseCurrencyAmountToMinor, proportionalCarryingRelease } from "@/modules/currency/conversion";
@@ -54,10 +55,10 @@ type RefundRow = {
 };
 
 type RefundShare = { kind: CreditSourceKind; sourceId: string; amountMinor: number };
-/** A line as stored, with the number of the credit it takes from. */
-type RefundLine = RefundShare & { number: string };
+/** A line as stored, with the number of the credit it takes from and the part of its value that is gone with it. */
+type RefundLine = RefundShare & { number: string; carryingMinor: number };
 type RefundTerms = { partyId: string; date: string; bankAccountId: string; rate: RateSnapshot; shares: RefundShare[] };
-type PlannedLine = RefundLine & { baseMinor: number; carryingMinor: number; fxMinor: number };
+type PlannedLine = RefundLine & { baseMinor: number; fxMinor: number };
 
 function readRefund(sqlite: Database.Database, side: PartySide, refundId: string): RefundRow {
   const t = sideSql[side];
@@ -74,7 +75,7 @@ function readLines(sqlite: Database.Database, side: PartySide, refundId: string)
   const t = sideSql[side];
   return sqlite.prepare(`
     SELECT CASE WHEN l.${t.refundNoteColumn} IS NULL THEN 'payment' ELSE 'note' END AS kind,
-      COALESCE(l.${t.refundNoteColumn}, l.${t.refundPaymentColumn}) AS sourceId, l.amount_minor AS amountMinor,
+      COALESCE(l.${t.refundNoteColumn}, l.${t.refundPaymentColumn}) AS sourceId, l.amount_minor AS amountMinor, l.released_carrying_amount_minor AS carryingMinor,
       COALESCE(n.${t.noteNumberColumn}, p.${t.paymentNumberColumn}) AS number
     FROM ${t.refundLineTable} l
     LEFT JOIN ${t.noteTable} n ON n.id = l.${t.refundNoteColumn}
@@ -264,6 +265,7 @@ function refundEngine(side: PartySide): SettlementEngine<RefundLine> {
         plan.baseMinor, plan.carryingMinor, plan.fxMinor,
         data.reference || null, data.description || null, status, userId, now, status === "posted" ? now : null,
       );
+      recordDocumentTemplateInTransaction(sqlite, `${side}-refund`, id);
       insertLines(sqlite, side, id, plan.lines);
       if (status === "posted") postRefund(sqlite, side, { id, number }, terms, plan);
       return resultOf(readRefund(sqlite, side, id));

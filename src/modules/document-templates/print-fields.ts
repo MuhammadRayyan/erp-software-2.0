@@ -23,7 +23,7 @@ import { MAX_NESTING, hideBlock, isHidden, layoutItems, parseLayout, showBlock, 
 import { BLOCK_SPECS } from "./layout/part-fields";
 import { childIds, isPartType, pageIds, partProps, replaceBlockAt, slotsOf, walkBlocks, type BlockVisit, type PartType } from "./layout/parts";
 import { insertOrdered, matches, setBlockShown } from "./layout/parts-view";
-import { typesThatPrint, type DocumentCapability } from "./document-capabilities";
+import { templateTypeOf, typesThatPrint, type DocumentCapability } from "./document-capabilities";
 import { ROW_ALIGN_DEFAULT, ROW_PADDING_DEFAULT, ROW_PADDING_MAX, type TemplateSettings } from "./template-settings";
 
 /** The registry version templates and document choices are stamped with. */
@@ -252,7 +252,7 @@ export const PART_BLOCK: Partial<Record<PartType, string>> = {
   TermsPart: "Terms",
 };
 
-const PURCHASE_TYPES = new Set(["purchase-quote", "purchase-order", "purchase-proforma", "purchase-invoice", "debit-note", "goods-receipt", "supplier-payment", "supplier-statement"]);
+const PURCHASE_TYPES = new Set(["supplier-refund", "purchase-quote", "purchase-order", "purchase-proforma", "purchase-invoice", "debit-note", "goods-receipt", "supplier-payment", "supplier-statement"]);
 
 /** Who a document type is addressed to. */
 const partyWord = (documentType?: string | null) => (documentType === "payslip" ? "Employee" : documentType && PURCHASE_TYPES.has(documentType) ? "Supplier" : "Customer");
@@ -260,7 +260,7 @@ const partyWord = (documentType?: string | null) => (documentType === "payslip" 
 /** A field's name for a document type (the customer is the supplier on purchase documents, the date of supply their tax date). */
 export function fieldLabel(field: PrintField, documentType?: string | null): string {
   if (!documentType) return field.label;
-  return field.typeLabels?.[documentType] ?? (PURCHASE_TYPES.has(documentType) ? field.purchaseLabel : undefined) ?? field.label.replace(/^Customer/, partyWord(documentType));
+  return field.typeLabels?.[templateTypeOf(documentType)] ?? (PURCHASE_TYPES.has(documentType) ? field.purchaseLabel : undefined) ?? field.label.replace(/^Customer/, partyWord(documentType));
 }
 
 /** A group's name for a document type (the customer is the supplier on purchase documents). */
@@ -295,7 +295,7 @@ export function fieldGroupSummaries(fields: readonly PrintField[], shown: (key: 
 export const printFieldByKey = (key: string, registry: readonly PrintField[] = PRINT_FIELDS) => registry.find((field) => field.key === key);
 
 /** Whether a field can print on a document type (null: any type). */
-export const fieldForType = (field: PrintField, documentType: string | null | undefined) => !documentType || !field.types || field.types.includes(documentType);
+export const fieldForType = (field: PrintField, documentType: string | null | undefined) => !documentType || !field.types || field.types.includes(templateTypeOf(documentType));
 
 /** Whether a field can print on any of these document types (null: all documents). */
 export const fieldForTypes = (field: PrintField, documentTypes: readonly string[] | null) => !documentTypes || !field.types || documentTypes.some((type) => field.types!.includes(type));

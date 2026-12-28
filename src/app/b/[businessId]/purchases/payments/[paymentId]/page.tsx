@@ -169,12 +169,11 @@ export default async function SupplierPaymentViewPage({
         <DocumentDetails flow={flowSteps}>
           {!creditPanel && (
             <SettlementAllocations
-              businessId={businessId}
-              side="purchases"
+              documentLabel="Purchase invoice"
               status={status}
               currencyCode={String(payment.currency_code)}
               baseCurrencyCode={access.business.currency}
-              rows={record.allocations.map((allocation) => ({ id: allocation.id, invoiceId: allocation.invoice_id, invoiceNumber: allocation.internal_number, amountMinor: allocation.amount_minor, baseAmountMinor: allocation.base_carrying_amount_released }))}
+              rows={record.allocations.map((allocation) => ({ id: allocation.id, href: `/b/${businessId}/purchases/invoices/${allocation.invoice_id}`, number: allocation.internal_number, amountMinor: allocation.amount_minor, baseAmountMinor: allocation.base_carrying_amount_released }))}
             />
           )}
           <SettlementBanking businessId={businessId} status={status} banking={banking} canOpenBankAccount={canViewBanking} />
