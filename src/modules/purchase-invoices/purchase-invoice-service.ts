@@ -870,7 +870,7 @@ export function savePurchaseInvoice(
     recordActivity(businessId, { userId, action: "updated", entityType: "purchase_proforma", entityId: proformaId, entityNumber: proformaNumber, summary: `Copied supplier pro forma ${proformaNumber} to a purchase invoice`, details: { purchaseInvoiceId: id }, sqlite: context.sqlite });
   }
   logDeliveries(businessId, userId, PURCHASE_FULFILMENT, billedReceipts, (receipt) => `Added ${receipt} to purchase invoice ${recordedNumber}`, { purchaseInvoiceId: id });
-  logDeliveries(businessId, userId, PURCHASE_FULFILMENT, returnedReceipts, (receipt, returnedTo) => `Moved ${receipt} back to purchase invoice ${returnedTo}: its re-issue ${recordedNumber} is for another supplier or order`);
+  logDeliveries(businessId, userId, PURCHASE_FULFILMENT, returnedReceipts, (receipt, returnedTo) => `Moved ${receipt} back to purchase invoice ${returnedTo}: its corrected copy ${recordedNumber} is for another supplier or order`);
   const formattedTotal = minorToCurrencyInput(amounts.totalMinor, rate.currencyMinorUnit);
   if (beforeSnapshot) {
     const change = describeAmendment(beforeSnapshot, {
@@ -942,12 +942,16 @@ function keptStockValueNote(revaluations: readonly ReceiptRevaluation[], rate: {
     `; stock value of goods receipt ${entry.number} not changed${entry.keptMinor ? ` (difference ${rate.baseCurrencyCode} ${minorToDecimalString(entry.keptMinor, undefined, rate.baseMinorUnit)})` : ""}: ${entry.kept}`).join("");
 }
 
+/** Neither the bill's own date nor its VAT date is in a closed period or VAT return. */
+export const billDatesOpen = (sqlite: ReturnType<typeof getBusinessDb>["sqlite"], bill: { invoiceDate: string; taxDate: string }) =>
+  !isDateLocked(sqlite, bill.invoiceDate) && !isVatDateLocked(sqlite, bill.taxDate);
+
 export function duplicatePurchaseInvoice(
   businessId: string,
   userId: string,
   invoiceId: string,
-  /** A corrected copy stands for the same bill: it keeps the supplier's number and, while they are open, its dates. */
-  options: { replacesInvoiceId?: string; purchaseOrderId?: string } = {},
+  /** A corrected copy stands for the same bill: it keeps the supplier's number, and its dates (`keepDates`) when the bill is reversed on them. */
+  options: { replacesInvoiceId?: string; purchaseOrderId?: string; keepDates?: boolean } = {},
 ) {
   assertMutationPermission(businessId, userId, "purchases", "create");
   const record = getPurchaseInvoice(businessId, userId, invoiceId);
@@ -958,8 +962,8 @@ export function duplicatePurchaseInvoice(
   const minorUnit = getCurrency(context.sqlite, record.invoice.currencyCode).minor_unit;
   const today = getBusinessTodayIso();
   const corrects = Boolean(options.replacesInvoiceId);
-  const keepsDates = corrects && !isDateLocked(context.sqlite, record.invoice.invoiceDate) && !isVatDateLocked(context.sqlite, record.invoice.taxDate);
-  const taxDate = keepsDates ? record.invoice.taxDate : today;
+  const { keepDates = false } = options;
+  const taxDate = keepDates ? record.invoice.taxDate : today;
   const rawTerms = (record.supplier as any)?.paymentTermsDays;
   const dueDays = (rawTerms !== null && rawTerms !== undefined) ? Number(rawTerms) : 30;
   const dueDate = addDaysIso(getBusinessTodayIso(), dueDays);
@@ -974,9 +978,9 @@ export function duplicatePurchaseInvoice(
     ...(corrects ? correctedCopyRate(record.invoice, taxDate) : {}),
     // Every other bill has a number of its own: typed before the copy can be posted.
     supplierInvoiceNumber: corrects ? record.invoice.supplierInvoiceNumber : "",
-    invoiceDate: keepsDates ? record.invoice.invoiceDate : today,
+    invoiceDate: keepDates ? record.invoice.invoiceDate : today,
     taxDate,
-    dueDate: keepsDates ? record.invoice.dueDate : dueDate,
+    dueDate: keepDates ? record.invoice.dueDate : dueDate,
     // A plain copy keeps the reference and starts without the order (link it again if it is another part of it).
     reference: record.invoice.reference ?? "",
     purchaseOrderId: options.purchaseOrderId ?? "",
@@ -1031,11 +1035,16 @@ export function deletePurchaseInvoice(businessId: string, userId: string, invoic
     entityNumber: invoice.internalNumber,
     summary: `Deleted draft purchase invoice ${invoice.internalNumber}`,
   });
-  logDeliveries(businessId, userId, PURCHASE_FULFILMENT, released, (receipt, returnedTo) => (returnedTo ? `Moved ${receipt} back to purchase invoice ${returnedTo} from its deleted re-issue ${invoice.internalNumber}` : `Took ${receipt} off deleted draft purchase invoice ${invoice.internalNumber}`));
+  logDeliveries(businessId, userId, PURCHASE_FULFILMENT, released, (receipt, returnedTo) => (returnedTo ? `Moved ${receipt} back to purchase invoice ${returnedTo} from its deleted corrected copy ${invoice.internalNumber}` : `Took ${receipt} off deleted draft purchase invoice ${invoice.internalNumber}`));
 }
 
-/** `keepDeliveries`: a corrected copy takes the goods receipts over. */
-export function voidPurchaseInvoice(businessId: string, userId: string, invoiceId: string, options: { reason?: string; keepDeliveries?: boolean } = {}) {
+/**
+ * Voids a posted bill: its journal and VAT are reversed today. `onItsDates`: on
+ * its own dates instead, because a corrected copy takes its place there and the
+ * bill would count twice in that month and VAT return. `keepDeliveries`: that
+ * copy takes the goods receipts over.
+ */
+export function voidPurchaseInvoice(businessId: string, userId: string, invoiceId: string, options: { reason?: string; keepDeliveries?: boolean; onItsDates?: boolean } = {}) {
   assertMutationPermission(businessId, userId, "purchases", "delete");
   const context = getBusinessDb(businessId, userId);
   const invoice = context.db.select().from(purchaseInvoices).where(eq(purchaseInvoices.id, invoiceId)).get();
@@ -1052,8 +1061,8 @@ export function voidPurchaseInvoice(businessId: string, userId: string, invoiceI
     assertDateNotLocked(context.sqlite, invoice.invoiceDate, "Purchase invoice void");
     assertDateNotLocked(context.sqlite, getBusinessTodayIso(), "Purchase invoice void");
     assertVatSourceUnlocked(context.sqlite, "purchase_invoice", invoiceId, invoice.taxDate);
-    reverseTransaction(context.sqlite, { originalSourceType: "purchase_invoice", originalSourceId: invoiceId, reversalSourceType: "purchase_invoice_void", reversalSourceId: invoiceId, date: getBusinessTodayIso(), description: `Void Purchase Invoice ${invoice.internalNumber}` });
-    reverseTaxEntries(context.sqlite, { originalSourceType: "purchase_invoice", sourceId: invoiceId, reversalSourceType: "purchase_invoice_void", taxDate: getBusinessTodayIso() });
+    reverseTransaction(context.sqlite, { originalSourceType: "purchase_invoice", originalSourceId: invoiceId, reversalSourceType: "purchase_invoice_void", reversalSourceId: invoiceId, date: options.onItsDates ? invoice.invoiceDate : getBusinessTodayIso(), description: `Void Purchase Invoice ${invoice.internalNumber}` });
+    reverseTaxEntries(context.sqlite, { originalSourceType: "purchase_invoice", sourceId: invoiceId, reversalSourceType: "purchase_invoice_void", taxDate: options.onItsDates ? invoice.taxDate : getBusinessTodayIso() });
     context.sqlite.prepare("UPDATE purchase_invoices SET document_status = 'void', voided_at = ?, void_reason = ?, updated_at = ? WHERE id = ?").run(now, options.reason?.trim() || null, now, invoiceId);
     // What was received stays received and can be billed again.
     if (!options.keepDeliveries) released = releaseDeliveries(context.sqlite, PURCHASE_FULFILMENT, invoiceId, "voided");
@@ -1070,7 +1079,7 @@ export function voidPurchaseInvoice(businessId: string, userId: string, invoiceI
     summary: `Voided purchase invoice ${invoice.internalNumber}${options.reason?.trim() ? ` (${options.reason.trim()})` : ""}`,
     details: { supplierId: invoice.supplierId, supplierInvoiceNumber: invoice.supplierInvoiceNumber },
   });
-  logDeliveries(businessId, userId, PURCHASE_FULFILMENT, released, (receipt, returnedTo) => (returnedTo ? `Moved ${receipt} back to purchase invoice ${returnedTo} from its voided re-issue ${invoice.internalNumber}` : `Took ${receipt} off voided purchase invoice ${invoice.internalNumber}`));
+  logDeliveries(businessId, userId, PURCHASE_FULFILMENT, released, (receipt, returnedTo) => (returnedTo ? `Moved ${receipt} back to purchase invoice ${returnedTo} from its voided corrected copy ${invoice.internalNumber}` : `Took ${receipt} off voided purchase invoice ${invoice.internalNumber}`));
 }
 
 function buildPurchaseInvoiceInputFromRecord(

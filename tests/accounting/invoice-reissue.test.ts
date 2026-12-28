@@ -134,7 +134,7 @@ test("An invoice its credit note cancelled already gets a copy, once", () => {
   const { newInvoiceId, creditNoteId } = reissue.reissueInvoice(businessId, userId, original, "x");
   assert.equal(creditNoteId, null, "no second credit note");
   const { invoiceNumber } = invoices.getInvoice(businessId, userId, newInvoiceId)!.invoice;
-  assert.throws(() => reissue.reissueInvoice(businessId, userId, original, "x"), new RegExp(`was already re-issued as ${invoiceNumber}\\.`));
+  assert.throws(() => reissue.reissueInvoice(businessId, userId, original, "x"), new RegExp(`already has a corrected copy, ${invoiceNumber}\\.`));
 });
 
 test("Posting a draft credit note from its page keeps its line custom fields", () => {

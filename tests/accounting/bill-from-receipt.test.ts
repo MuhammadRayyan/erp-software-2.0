@@ -605,7 +605,7 @@ test("a bill debited in full still holds the receipt until it is void; the list 
   // A debit note takes nothing off the inventory account: a second bill would count the goods twice.
   const note = debit("100");
   assert.deepEqual(offered(), [false, false]);
-  assert.throws(() => goodsReceiptBillInput(businessId, userId, receiptId), { message: `Goods receipt ${numberOf(receiptId)} is already on purchase invoice ${billNumber(billId)}. Void that invoice to bill it again.` });
+  assert.throws(() => goodsReceiptBillInput(businessId, userId, receiptId), { message: `Goods receipt ${numberOf(receiptId)} is already on purchase invoice ${billNumber(billId)}. Use Cancel or correct on that invoice first.` });
   debitNotes.voidDebitNote(businessId, userId, note);
   bills.voidPurchaseInvoice(businessId, userId, billId);
   assert.deepEqual(offered(), [true, true]);

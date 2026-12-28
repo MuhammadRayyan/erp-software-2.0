@@ -25,7 +25,7 @@ export function DetailsSection({
   title: string;
   actions?: ReactNode;
   hidden?: boolean;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   if (hidden) return null;
   return (
@@ -34,7 +34,7 @@ export function DetailsSection({
         <h2 className="text-sm font-semibold">{title}</h2>
         {actions}
       </div>
-      <div className="mt-3">{children}</div>
+      {children && <div className="mt-3">{children}</div>}
     </section>
   );
 }

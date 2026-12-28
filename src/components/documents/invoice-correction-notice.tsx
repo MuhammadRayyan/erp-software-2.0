@@ -5,7 +5,7 @@ import type { InvoiceLink } from "@/modules/documents/engine/cancel-or-correct";
 
 /**
  * At the top of a sales or purchase invoice: the notes that cancel it in full,
- * its corrected copy, or the invoice it replaces, with the reason.
+ * its corrected copy, or the invoice it corrects, with the reason.
  */
 export function InvoiceCorrectionNotice({ cancelledBy, noteLabel, notesPath, invoicesPath, links: { replaces, replacedBy } }: {
   cancelledBy: { id: string; number: string }[];
@@ -15,7 +15,7 @@ export function InvoiceCorrectionNotice({ cancelledBy, noteLabel, notesPath, inv
   invoicesPath: string;
   links: { replaces: InvoiceLink | null; replacedBy: InvoiceLink | null };
 }) {
-  const line = replacedBy ? { label: "Re-issued as", ...replacedBy } : replaces ? { label: "Replaces", ...replaces } : null;
+  const line = replacedBy ? { label: "Corrected copy:", ...replacedBy } : replaces ? { label: "Corrects", ...replaces } : null;
   if (!cancelledBy.length && !line) return null;
   return (
     <Callout className="mb-5">

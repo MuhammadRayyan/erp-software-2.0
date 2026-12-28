@@ -76,7 +76,7 @@ test.describe("Cancel or correct", () => {
     await page.goto(`${s.base}/sales/invoices/${id}`);
     const number = (await page.locator("h1.page-title").textContent())!.trim();
     let dialog = await openDialog(page);
-    await expect(dialog).toContainText("payment was received");
+    await expect(dialog).toContainText("receipts or credit are applied to it");
     await expect(dialog.getByText("Does the customer have this invoice?")).toHaveCount(0);
     await shot(page, "cancel-paid");
     await dialog.getByLabel("Reason").fill("Ordered twice");
@@ -93,7 +93,7 @@ test.describe("Cancel or correct", () => {
     await dialog.getByLabel("Reason").fill("Wrong price");
     await dialog.getByRole("button", { name: "Make corrected copy" }).click();
     await page.waitForURL((url) => /\/sales\/invoices\/[0-9a-f-]{36}/.test(url.pathname) && !url.pathname.includes(id));
-    await expect(page.getByText("Replaces")).toBeVisible();
+    await expect(page.getByText(/^Corrects /)).toBeVisible();
     await expect(page.getByRole("link", { name: number })).toBeVisible();
     await shot(page, "corrected-copy");
   });
@@ -104,9 +104,9 @@ test.describe("Cancel or correct", () => {
     s.payment(id);
     await page.goto(`${s.base}/purchases/invoices/${id}`);
     const dialog = await openDialog(page);
-    await expect(dialog).toContainText("AED 525.00 paid stays as supplier credit.");
+    await expect(dialog).toContainText("AED 525.00 already applied to it stays as supplier credit.");
     await shot(page, "cancel-paid-bill");
-    await dialog.getByRole("button", { name: "Void bill" }).click();
+    await dialog.getByRole("button", { name: "Void purchase invoice" }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(page.getByText("Void", { exact: true }).first()).toBeVisible();
   });

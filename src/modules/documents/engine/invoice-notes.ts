@@ -2,6 +2,7 @@ import "server-only";
 
 import type Database from "better-sqlite3";
 import { minorToDecimalString } from "@/core/format";
+import { notFullyCredited, PURCHASE_ORDER_SIDE, SALES_ORDER_SIDE, type OrderSide } from "@/modules/documents/engine/order-invoicing";
 
 /**
  * The credit notes of a sales invoice and the debit notes of a purchase
@@ -11,11 +12,15 @@ import { minorToDecimalString } from "@/core/format";
  * VAT, whether or not its credit is still applied to it: when the invoice was
  * paid, the credit stays on the note and no allocation points back. So what
  * cancels an invoice is counted from the notes, not from the allocations.
+ *
+ * An invoice they cancel can have a corrected copy that stands in for it. Then
+ * the notes stay as they are while that copy is live, or both would count.
  */
 
 type Sqlite = Database.Database;
 
 export type NoteSide = {
+  order: OrderSide;
   notes: string;
   /** The note's link to the invoice it is issued against. */
   invoiceColumn: string;
@@ -32,12 +37,14 @@ export type NoteSide = {
 };
 
 export const SALES_NOTES: NoteSide = {
+  order: SALES_ORDER_SIDE,
   notes: "sales_credit_notes", invoiceColumn: "source_invoice_id", numberColumn: "credit_note_number", dateColumn: "date",
   allocations: "sales_credit_note_allocations", allocationNote: "credit_note_id", allocationInvoice: "sales_invoice_id",
   label: "Credit note", invoiceLabel: "invoice", party: "customer",
 };
 
 export const PURCHASE_NOTES: NoteSide = {
+  order: PURCHASE_ORDER_SIDE,
   notes: "debit_notes", invoiceColumn: "purchase_invoice_id", numberColumn: "debit_note_number", dateColumn: "debit_note_date",
   allocations: "debit_note_allocations", allocationNote: "debit_note_id", allocationInvoice: "purchase_invoice_id",
   label: "Debit note", invoiceLabel: "purchase invoice", party: "supplier",
@@ -123,4 +130,36 @@ export function assertNotesStillFit(
   if (edited.totalMinor < notedMinor) {
     throw new Error(`${named(side, notes, "takes", "take")} ${edited.currencyCode} ${minorToDecimalString(notedMinor, undefined, edited.minorUnit)} off this ${side.invoiceLabel}, so its total cannot be lower than that.`);
   }
+}
+
+/** The live corrected copy that stands in for an invoice: its own, or the copy of a void one. */
+export function liveCopyOf(sqlite: Sqlite, { invoices, invoiceNumber, replaces }: OrderSide, invoiceId: string) {
+  return sqlite.prepare(`WITH RECURSIVE copies(id, status, step) AS (
+      SELECT id, document_status, 1 FROM ${invoices} WHERE ${replaces} = ?
+      UNION SELECT r.id, r.document_status, step + 1 FROM copies INNER JOIN ${invoices} r ON r.${replaces} = copies.id WHERE copies.status = 'void')
+    SELECT i.id, i.${invoiceNumber} AS number FROM copies INNER JOIN ${invoices} i ON i.id = copies.id
+    WHERE copies.status <> 'void' ORDER BY step, i.created_at DESC LIMIT 1`).get(invoiceId) as { id: string; number: string } | undefined;
+}
+
+/**
+ * After a posted note was voided or reduced (call inside its transaction):
+ * refuses when the invoice it was issued against would count again beside its
+ * corrected copy, the same sale (or cost) and its VAT twice.
+ */
+export function assertNoteNotNeeded(sqlite: Sqlite, { order }: NoteSide, invoiceId: string | null | undefined) {
+  if (!invoiceId) return;
+  const invoice = sqlite.prepare(`SELECT si.${order.invoiceNumber} AS number FROM ${order.invoices} si WHERE si.id = ? AND si.document_status = 'posted' AND ${notFullyCredited(order)}`).get(invoiceId) as { number: string } | undefined;
+  const copy = invoice && liveCopyOf(sqlite, order, invoiceId);
+  if (copy) throw new Error(`${invoice.number} has a corrected copy, ${copy.number}. Void or delete ${copy.number} first.`);
+}
+
+/**
+ * Why a debit note can't cancel the bill, or null. Every line with an item is
+ * booked on the inventory account, received or not, and so is what a goods
+ * receipt on it moved; a debit note takes neither off.
+ */
+export function debitNoteStockBlock(sqlite: Sqlite, billId: string): string | null {
+  const holds = sqlite.prepare(`SELECT 1 WHERE EXISTS (SELECT 1 FROM purchase_invoice_lines WHERE purchase_invoice_id = @bill AND item_id IS NOT NULL)
+    OR EXISTS (SELECT 1 FROM goods_receipts gr INNER JOIN inventory_movements m ON m.source_type = 'goods_receipt' AND m.source_id = gr.id WHERE gr.purchase_invoice_id = @bill AND gr.document_status <> 'void')`).get({ bill: billId });
+  return holds ? "It has inventory items, and a debit note can't take their cost off the inventory account. Reopen the closed period or VAT return, then void it." : null;
 }

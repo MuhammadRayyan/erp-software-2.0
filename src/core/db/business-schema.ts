@@ -643,7 +643,7 @@ export const salesInvoices = sqliteTable(
     calculationVersion: integer("calculation_version").notNull().default(2),
     /** Why the invoice was voided (e.g. rejected on the customer's portal). */
     voidReason: text("void_reason"),
-    /** The voided or credit-noted invoice this one was re-issued for. */
+    /** The voided or credit-noted invoice this one is the corrected copy of. */
     replacesInvoiceId: text("replaces_invoice_id"),
   },
   (table) => [
@@ -995,7 +995,7 @@ export const purchaseInvoices = sqliteTable(
     postedAt: text("posted_at"),
     voidedAt: text("voided_at"),
     voidReason: text("void_reason"),
-    /** The bill this one was re-issued from. */
+    /** The bill this one is the corrected copy of. */
     replacesInvoiceId: text("replaces_invoice_id"),
     inboundEInvoiceDocumentId: text("inbound_einvoice_document_id"),
   

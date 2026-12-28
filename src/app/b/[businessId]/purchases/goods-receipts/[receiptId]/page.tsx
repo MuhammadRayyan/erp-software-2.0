@@ -1,7 +1,10 @@
 import { notFound } from "next/navigation";
+import { getBusinessDb } from "@/core/db/business";
 import { requireModule } from "@/core/permissions/require-module";
 import { DocumentJournalEntries } from "@/modules/accounting/components/document-journal-entries";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
+import { cancelledInvoiceOf } from "@/modules/documents/engine/invoice-deliveries";
+import { PURCHASE_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { getGoodsReceipt } from "@/modules/inventory/goods-receipt-service";
 import { GoodsReceiptViewActions } from "@/modules/inventory/goods-receipt-view-actions";
@@ -39,6 +42,7 @@ export default async function GoodsReceiptPage({
         { key: "order", label: "Purchase order", id: document.purchase_order_id, number: document.order_number, path: "purchases/orders" },
         { key: "invoice", label: "Purchase invoice", id: document.purchase_invoice_id, number: document.internal_number, path: "purchases/invoices" },
       ]}
+      cancelledInvoice={cancelledInvoiceOf(getBusinessDb(businessId, user.id).sqlite, PURCHASE_FULFILMENT, receiptId)}
       notice={notice}
       actions={<GoodsReceiptViewActions businessId={businessId} receiptId={receiptId} number={number} status={status} canBeInvoiced={Boolean(document.can_be_invoiced)} />}
       view={getDocumentViewData(businessId, user.id, access.business.name, access.business.currency, "goods-receipt", receiptId)}

@@ -19,7 +19,7 @@ import type { CancelChoice, CancelPlan, InvoiceSide } from "@/modules/documents/
 
 const CONFIRM = {
   sales: { void: "Void invoice", note: "Issue credit note" },
-  purchases: { void: "Void bill", note: "Issue debit note" },
+  purchases: { void: "Void purchase invoice", note: "Issue debit note" },
 } as const;
 
 /**

@@ -31,7 +31,7 @@ import {
  * come from order-invoicing-math (pure).
  *
  *  - Counted invoices: linked to the order, not void, not replaced by a live
- *    re-issue, not cancelled by credit (debit) notes for their full amount.
+ *    corrected copy, not cancelled by credit (debit) notes for their full amount.
  *  - Only posted invoices complete (close) the order; an order closed that way
  *    reopens when they no longer cover it. One closed by hand stays closed.
  */
@@ -100,8 +100,8 @@ function loadOrder(sqlite: Sqlite, side: OrderSide, orderId: string) {
 }
 
 /**
- * The order's invoices that count (`si`): not void; not replaced by a re-issue
- * that is itself live (an original and its replacement would count twice);
+ * The order's invoices that count (`si`): not void; not replaced by a corrected
+ * copy that is itself live (an original and its copy would count twice);
  * and not cancelled by credit (debit) notes issued against it for its full
  * amount, like a void. A partial note (a discount, a return) does not change
  * what is invoiced: the order shows it as credited.
