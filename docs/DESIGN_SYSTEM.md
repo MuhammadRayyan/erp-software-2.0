@@ -174,6 +174,7 @@ All tabular interfaces across the application must use one of three canonical pa
 - **HR & payroll**: employees, payslips, salary payments and advances are ordinary lists and pages (Paradigm A/C); amounts use the business currency (`formatMoney(minor, currency)`). A month of payslips is a list too: nothing is typed in it, a row opens a side panel ([month-pay-sheet.tsx](../src/modules/payroll/components/month-pay-sheet.tsx)), and one item for many people is a dialog. A salary payment is a table of ticked rows with a total under it: the page carries the first 40 rows and the browser draws the rest (`useRowLimit`), because every row has fields.
 - **A month** is chosen with `MonthInput` ([month-input.tsx](../src/components/ui/month-input.tsx)), never typed; it is stored as `YYYY-MM`.
 - **A message above a long form** whose Save is at the bottom: `<FormError reveal />` brings it into view.
+- **A dialog or side panel where people type a lot** closes through `useGuardedClose(dirty, onClose)` ([use-guarded-close.tsx](../src/hooks/use-guarded-close.tsx)): Escape, the backdrop and Cancel ask before anything typed is lost.
 
 ---
 
