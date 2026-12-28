@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { DocumentViewActions } from "@/components/document-view-actions";
 import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
-import { useActionPermission, useSubmitsForApproval } from "@/components/permissions-provider";
+import { useActionPermission, useMayEditDocument, useSubmitsForApproval } from "@/components/permissions-provider";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
 import { toast } from "@/lib/toast";
 import type { SettlementViewConfig } from "./settlement-document-config";
@@ -52,6 +52,7 @@ export function SettlementDocumentViewActions({
 }) {
   const router = useRouter();
   const canPost = useActionPermission("post");
+  const mayEdit = useMayEditDocument();
   const canEdit = useActionPermission("edit");
   const canViewAccounting = useActionPermission("view", "accounting");
   const mustSubmitForApproval = useSubmitsForApproval(canPost);
@@ -79,7 +80,7 @@ export function SettlementDocumentViewActions({
     <DocumentViewActions
       documentNumber={documentNumber}
       documentType={config.documentType}
-      editHref={status === "draft" || (status === "posted" && canPost) ? `/b/${businessId}${config.basePath}/${documentId}/edit` : undefined}
+      editHref={(status === "draft" || status === "posted") && mayEdit(status) ? `/b/${businessId}${config.basePath}/${documentId}/edit` : undefined}
       pdfHref={`/api/businesses/${businessId}/documents/${config.pdfType}/${documentId}/pdf`}
       onEmail={emailDefaults ? () => { setEmailOpen(true); } : undefined}
       extraPrimaryActions={

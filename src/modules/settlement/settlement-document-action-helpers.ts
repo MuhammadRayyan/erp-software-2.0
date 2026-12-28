@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { requirePermission } from "@/core/permissions/require-module";
+import { requirePermission, requirePostDraftPermission } from "@/core/permissions/require-module";
 import { runBatch, type BatchActionResult } from "@/modules/shared/batch";
 import { getBusinessDb } from "@/core/db/business";
 import { matchRecordedLine } from "@/modules/banking/matching-service";
@@ -58,7 +58,7 @@ export type SettlementActionResult = {
 };
 
 /** A refused permission (or a read-only account) is an answer to the form or dialog, not a crash. */
-async function permitted(businessId: string, module: SettlementActionTarget["module"], action: "create" | "edit" | "delete" | "post") {
+async function permitted(businessId: string, module: SettlementActionTarget["module"], action: "create" | "edit" | "delete") {
   try {
     return { ...(await requirePermission(businessId, module, action)), error: undefined };
   } catch (error) {
@@ -155,18 +155,13 @@ export async function submitOrPostDraftSettlementDocumentAction(
   intent: "post" | "submit_approval",
   run: (userId: string) => { documentStatus: string },
 ): Promise<ActionResult<{ documentStatus: string }>> {
-  const permission = await permitted(businessId, target.module, "edit");
-  if (permission.error !== undefined) return { error: permission.error };
-  const { user, access } = permission;
-  if (intent !== "submit_approval" && !access.requiresApproval) {
-    const post = await permitted(businessId, target.module, "post");
-    if (post.error !== undefined) return { error: post.error };
-  }
   try {
+    const { user } = await requirePostDraftPermission(businessId, target.module, intent);
     const result = run(user.id);
     revalidateBusinessDocument(businessId, target.section, [documentId], [target.invoices, ...APPROVALS_AND_OVERVIEW, ...(target.related ?? [])]);
     return { documentStatus: result.documentStatus };
   } catch (error) {
+    if (isRedirectError(error)) throw error;
     return { error: actionErrorMessage(error, target.messages.submitFailed) };
   }
 }

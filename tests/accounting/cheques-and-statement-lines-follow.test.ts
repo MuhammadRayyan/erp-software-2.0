@@ -208,4 +208,11 @@ test("salaries and an advance paid back are matched too; a draft salary payment 
   const repaid = statementLine("150.00");
   await run(() => recordAdvanceRepaymentsAction(b, { date: ago(3), bankAccountId: bankId, reference: "", lines: [{ advanceId, amountMinor: 15_000 }], statementLineId: repaid }));
   isNow(repaid, "employee_advance_repayment");
+
+  // Two advances handed back in one transfer.
+  saveAdvance(b, user, { employeeId: people[0], date: ago(9), amountMinor: 20_000, monthlyDeductionMinor: null, deductFrom: today.slice(0, 7), bankAccountId: bankId }, "post");
+  const second = sqlite.prepare("SELECT id FROM employee_advances WHERE id <> ?").pluck().get(advanceId) as string;
+  const both = statementLine("120.00");
+  await run(() => recordAdvanceRepaymentsAction(b, { date: ago(3), bankAccountId: bankId, reference: "", lines: [{ advanceId, amountMinor: 5_000 }, { advanceId: second, amountMinor: 7_000 }], statementLineId: both }));
+  isNow(both, "multiple");
 });

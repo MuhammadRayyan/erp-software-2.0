@@ -322,20 +322,22 @@ export function previewGratuityAccrual(businessId: string, userId: string, perio
   };
 }
 
+/**
+ * One entry line for all that is set aside and one for all that is released:
+ * the ledger is read by more people than may see salaries. Whose it is stays
+ * in `gratuity_accrual_lines`.
+ */
 function buildJournalLines(lines: GratuityAccrualLine[], accounts: ReturnType<typeof resolveGratuityAccounts>, period: string): JournalLineInput[] {
+  const setAside = addMinor(lines.map((line) => Math.max(0, line.amountMinor)));
+  const released = addMinor(lines.map((line) => Math.max(0, -line.amountMinor)));
   const journal: JournalLineInput[] = [];
-  for (const line of lines) {
-    if (line.amountMinor === 0) continue;
-    const amount = Math.abs(line.amountMinor);
-    // The ledger is read by more people than may see salaries.
-    const who = line.employeeCode ?? "no Employee ID";
-    if (line.amountMinor > 0) {
-      journal.push({ accountId: accounts.expenseAccountId, description: `Gratuity accrual ${period}: ${who}`, debitMinor: amount, reference: period });
-      journal.push({ accountId: accounts.provisionAccountId, description: `EOSB provision ${period}: ${who}`, creditMinor: amount, reference: period });
-    } else {
-      journal.push({ accountId: accounts.provisionAccountId, description: `EOSB provision released ${period}: ${who}`, debitMinor: amount, reference: period });
-      journal.push({ accountId: accounts.expenseAccountId, description: `Gratuity accrual released ${period}: ${who}`, creditMinor: amount, reference: period });
-    }
+  if (setAside) {
+    journal.push({ accountId: accounts.expenseAccountId, description: `Gratuity accrual ${period}`, debitMinor: setAside, reference: period });
+    journal.push({ accountId: accounts.provisionAccountId, description: `EOSB provision ${period}`, creditMinor: setAside, reference: period });
+  }
+  if (released) {
+    journal.push({ accountId: accounts.provisionAccountId, description: `EOSB provision released ${period}`, debitMinor: released, reference: period });
+    journal.push({ accountId: accounts.expenseAccountId, description: `Gratuity accrual released ${period}`, creditMinor: released, reference: period });
   }
   return journal;
 }

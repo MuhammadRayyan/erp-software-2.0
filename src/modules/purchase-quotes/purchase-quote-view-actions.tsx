@@ -42,6 +42,7 @@ export function PurchaseQuoteViewActions({
       kind="purchase-quote"
       documentType="Purchase quote"
       basePath="/purchases/quotes"
+      status={status}
       editable={status === "draft" || status === "sent"}
       emailDefaults={emailDefaults}
       duplicate={() => duplicatePurchaseQuoteAction(businessId, quoteId)}

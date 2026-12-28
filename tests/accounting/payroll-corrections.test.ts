@@ -319,8 +319,8 @@ test("the ledger names no employee: more people read it than may see salaries", 
   postGratuityAccrual(b, u, JAN);
   final(zebedee, "2026-02-15");
   const texts = sqlite.prepare("SELECT description FROM journal_lines UNION ALL SELECT description FROM journal_entries").pluck().all() as string[];
-  assert.ok(texts.length > 15 && texts.some((text) => text.includes("EMP-0001")));
-  assert.deepEqual(texts.filter((text) => text.includes("Zebedee")), []);
+  assert.ok(texts.length > 15 && texts.some((text) => text.includes("PS-0001")));
+  assert.deepEqual(texts.filter((text) => /Zebedee|EMP-/.test(text)), []);
 });
 
 /** Repeatable numbers from a seed. */

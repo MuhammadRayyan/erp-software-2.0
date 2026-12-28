@@ -377,10 +377,7 @@ export async function recordAdvanceRepaymentsAction(businessId: string, input: u
     const { user } = await requirePermission(businessId, "payroll", "post");
     const parsed = advanceRepaymentsInputSchema.safeParse(input);
     if (!parsed.success) return zodActionError(parsed.error);
-    const { lines, ...money } = parsed.data;
-    // One advance is the usual case, and only that one says which repayment it made.
-    if (lines.length === 1) matchRecordedLine(businessId, user.id, input, "employee_advance_repayment", [recordAdvanceRepayment(businessId, user.id, lines[0].advanceId, { ...money, amountMinor: lines[0].amountMinor })]);
-    else recordAdvanceRepayments(businessId, user.id, parsed.data);
+    matchRecordedLine(businessId, user.id, input, "employee_advance_repayment", recordAdvanceRepayments(businessId, user.id, parsed.data));
     refreshMoney(businessId);
     return {};
   } catch (error) { return failed(error, "The repayment could not be recorded."); }

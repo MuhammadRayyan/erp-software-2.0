@@ -9,7 +9,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { PostDocumentButton } from "@/components/documents/post-document-button";
 import { ListRowActions } from "@/components/list-row-actions";
-import { useActionPermission } from "@/components/permissions-provider";
+import { useActionPermission, useMayEditDocument } from "@/components/permissions-provider";
 import { toast } from "@/lib/toast";
 import { deleteManualJournalAction, postManualJournalAction, voidManualJournalAction } from "../manual-journal-actions";
 import type { ManualJournalStatus } from "../manual-journal-input";
@@ -30,7 +30,7 @@ export function ManualJournalActions({ businessId, journalId, number, status, va
   const canDelete = useActionPermission("delete");
   const canPost = useActionPermission("post");
   const listHref = `/b/${businessId}/accounting/journal`;
-  const editPermission = status === "posted" ? (["edit", "post"] as const) : (["edit"] as const);
+  const canEdit = useMayEditDocument()(status) && status !== "void";
 
   async function run() {
     setPending(true);
@@ -75,8 +75,7 @@ export function ManualJournalActions({ businessId, journalId, number, status, va
         <ListRowActions
           name={number}
           editHref={`${listHref}/${journalId}/edit`}
-          canEdit={status !== "void"}
-          editPermission={[...editPermission]}
+          canEdit={canEdit}
           onDelete={() => setConfirm("delete")}
           canDelete={status === "draft"}
           deletePermission="delete"
@@ -84,8 +83,8 @@ export function ManualJournalActions({ businessId, journalId, number, status, va
         />
       ) : (
         <div className="flex flex-wrap gap-2">
-          {status !== "void" && (
-            <Button permission={[...editPermission]} variant={status === "draft" ? "secondary" : "primary"} asChild>
+          {canEdit && (
+            <Button permission="edit" variant={status === "draft" ? "secondary" : "primary"} asChild>
               <Link href={`${listHref}/${journalId}/edit`}><Pencil className="size-4" /> Edit</Link>
             </Button>
           )}

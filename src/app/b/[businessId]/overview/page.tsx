@@ -294,7 +294,7 @@ export default async function OverviewPage({
             </CustomizableSection>}
             <KpiCards cards={cards} />
             {canViewReports && <CustomizableSection id="financial-summary"><FinancialSummary businessId={businessId} userId={user.id} currency={currency} from={from} to={to} /></CustomizableSection>}
-            {!cards.length && !canViewReports && <PermissionDenied module="financial overview" returnHref={`/b/${businessId}/settings/profile`} returnLabel="Open your profile" />}
+            {!cards.length && !canViewReports && <PermissionDenied module="reports" returnHref={`/b/${businessId}/settings/profile`} returnLabel="Open your profile" />}
             <div className="flex flex-col gap-5 lg:flex-row">
               {canViewSales && <CustomizableSection id="recent-invoices" className="min-w-0 lg:flex-[2]"><section className="data-panel h-full">
                 <div className="flex h-12 items-center justify-between border-b border-border px-4">

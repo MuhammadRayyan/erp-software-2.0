@@ -5,7 +5,7 @@ import Link from "@/components/ui/link";
 import { Download, FileEdit, MoreHorizontal } from "lucide-react";
 import { useTable, type RowSelectionState } from "@tanstack/react-table";
 import { serverListTableFeatures } from "@/components/ui/table-features";
-import { useActionPermission, useStatusOptions } from "@/components/permissions-provider";
+import { useActionPermission, useMayEditDocument, useStatusOptions } from "@/components/permissions-provider";
 import { StatusBadge, statusLabel } from "@/components/status-badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ActiveFiltersRow, DateRangeFilter, FilterChip, ListToolbar, SearchInput, ToolbarSelect } from "@/components/list-toolbar";
@@ -110,7 +110,7 @@ export type TradeDocumentTableProps = { businessId: string; list: DocumentListPa
 export function TradeDocumentTable({ businessId, list, config, serverSnapshot }: TradeDocumentTableProps & { config: TradeDocumentTableConfig }) {
   const { density } = useTableDensity();
   const statusOptions = useStatusOptions(config.statusOptions);
-  const canEditPerm = useActionPermission("edit");
+  const mayEdit = useMayEditDocument();
   const canExportPerm = useActionPermission("export");
   const canCreatePerm = useActionPermission("create");
   const canCreateDelivery = useActionPermission("create", "delivery-notes");
@@ -249,11 +249,11 @@ export function TradeDocumentTable({ businessId, list, config, serverSnapshot }:
         enableSorting: false,
         cell: ({ row }: any) => {
           const doc: TradeDocumentRow = row.original;
-          const canEdit = !config.lockedStatuses.includes(doc.status);
+          const canEdit = !config.lockedStatuses.includes(doc.status) && mayEdit(doc.status);
           const links = doc.status === config.rowLinksStatus
             ? config.rowLinks.filter((link) => (link.permissionModule === "delivery-notes" ? canCreateDelivery : link.permissionModule === "goods-receipts" ? canCreateReceipt : canCreatePerm))
             : [];
-          const hasUpper = (canEdit && canEditPerm) || canExportPerm;
+          const hasUpper = canEdit || canExportPerm;
           if (!hasUpper && links.length === 0) return null;
           return (
             <div className="flex items-center justify-end gap-1">
@@ -291,7 +291,7 @@ export function TradeDocumentTable({ businessId, list, config, serverSnapshot }:
         },
       },
     ],
-    [Noun, PartyLabel, businessId, canCreateDelivery, canCreateReceipt, canCreatePerm, canEditPerm, canExportPerm, config, list.customFields, listHref, statusColumnId],
+    [Noun, PartyLabel, businessId, canCreateDelivery, canCreateReceipt, canCreatePerm, canExportPerm, config, list.customFields, listHref, mayEdit, statusColumnId],
   );
 
   const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: config.storageKey, businessId, serverSnapshot, columns });

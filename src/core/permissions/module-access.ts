@@ -182,6 +182,20 @@ const SHARED_SCOPES: Record<string, readonly ModuleKey[]> = {
 /** The modules of a scope; a right in any one of them is enough. */
 export const scopeModules = (scope: PermissionScope): readonly ModuleKey[] => SHARED_SCOPES[scope] ?? [scope as ModuleKey];
 
+/**
+ * Why something is refused, in the words people see in Users: "You don't have
+ * the right to post in Sales & invoicing. Ask an administrator." `scope` may
+ * be several modules, joined by commas as in the address of the refusal page.
+ */
+export function permissionRefusal(scope: string | undefined, action: ActionKey = "view"): string {
+  const modules = (scope ?? "").split(",").filter(Boolean).flatMap((entry) => scopeModules(entry as PermissionScope));
+  const names = [...new Set(modules.map((entry) => getModuleDefinition(entry)?.label ?? entry))];
+  const where = names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}` : names[0] ?? "this page";
+  // Approve and Post are one right, called Post in Users.
+  const right = getActionDefinition(action === "approve" ? "post" : action).label.toLowerCase();
+  return `You don't have the right to ${right === "view" ? "view" : `${right} in`} ${where}. Ask an administrator.`;
+}
+
 export function moduleForBusinessPath(pathname: string): { businessId: string; module: PermissionScope } | null {
   const [, root, businessId, section, subsection, page] = pathname.split("/");
   if (root !== "b" || !businessId) return null;

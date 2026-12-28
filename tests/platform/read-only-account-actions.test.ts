@@ -341,12 +341,12 @@ test("6. the forbidden page names the plan when the account's modules leave the 
   const planText = textOf(await page(owner.id, "payroll"));
   assert.match(planText, /Not turned on for your account/);
   assert.match(planText, /Payroll isn't turned on for your account\./);
-  assert.doesNotMatch(planText, /Your role/);
+  assert.doesNotMatch(planText, /have the right/);
   assert.match(textOf(await page(owner.id, "einvoicing")), /E-invoicing isn't turned on for your account\./);
 
   // Allowed by the plan, missing from the person's role: the role message.
   const roleText = textOf(await page(staff.userId, "banking"));
-  assert.match(roleText, /Your role does not include access to banking\./);
+  assert.match(roleText, /You don't have the right to view Banking & accounts\./);
   // Several modules: the plan message only when the plan leaves out all of them.
   assert.equal(P.isExcludedByPlan("payroll,einvoicing", P.getBusinessAccess(business.id, owner.id)!.allowedModules), true);
   assert.equal(P.isExcludedByPlan("payroll,sales", P.getBusinessAccess(business.id, owner.id)!.allowedModules), false);

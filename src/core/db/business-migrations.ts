@@ -931,6 +931,7 @@ export function migrateDatedSalaries(sqlite: Database.Database) {
  *  - Money in and money out can name who it is from or for.
  *  - A bill can be re-issued as a sales invoice can: it remembers which bill it
  *    replaces and why that one was voided.
+ *  - Payroll entries stop naming people (`clearNamesFromPayrollEntries`).
  * No invoice or credit note row changes, so the e-invoice locks do not apply.
  */
 export function migrateRefundDocuments(sqlite: Database.Database) {
@@ -1004,6 +1005,64 @@ export function migrateRefundDocuments(sqlite: Database.Database) {
   addColumnIfMissing(sqlite, "purchase_invoices", "replaces_invoice_id", "TEXT");
   addColumnIfMissing(sqlite, "purchase_invoices", "void_reason", "TEXT");
   sqlite.exec("CREATE INDEX IF NOT EXISTS purchase_invoice_replaces_idx ON purchase_invoices (replaces_invoice_id) WHERE replaces_invoice_id IS NOT NULL");
+  clearNamesFromPayrollEntries(sqlite);
+}
+
+/**
+ * Payroll entries posted before v95 say who earned what: by full name until
+ * v92, by Employee ID after, and with whatever was typed on a payslip line.
+ * More people read the ledger than may see salaries, so these texts become what
+ * the app writes now, the document's number and the pay item's own name.
+ * Only texts change: no date, account, amount or line.
+ */
+function clearNamesFromPayrollEntries(sqlite: Database.Database) {
+  const PAYROLL = "(je.source_type LIKE 'payslip%' OR je.source_type LIKE 'employee_advance%' OR je.source_type LIKE 'salary_payment%' OR je.source_type LIKE 'gratuity_accrual%')";
+  const numbers = (sql: string) => new Map((sqlite.prepare(sql).all() as { id: string; number: string }[]).map((row) => [row.id, row.number]));
+  const payslips = numbers("SELECT id, payslip_number AS number FROM payslips");
+  const advances = numbers("SELECT id, advance_number AS number FROM employee_advances UNION ALL SELECT r.id, a.advance_number FROM employee_advance_repayments r INNER JOIN employee_advances a ON a.id = r.advance_id");
+  const documents = new Set([...payslips.values(), ...advances.values()]);
+  // "Payroll Deductions" is what the Manager.io import calls the ones it brings in.
+  const items = sqlite.prepare("SELECT name, type FROM (SELECT name, type FROM payslip_items UNION SELECT 'Payroll Deductions', 'deduction') ORDER BY length(name) DESC").all() as { name: string; type: string }[];
+  const payslipLines = new Map<string, { type: string; description: string; item: string }[]>();
+  for (const { payslipId, ...line } of sqlite.prepare("SELECT l.payslip_id AS payslipId, l.type, l.description, i.name AS item FROM payslip_lines l INNER JOIN payslip_items i ON i.id = l.item_id ORDER BY length(l.description) DESC").all() as { payslipId: string; type: string; description: string; item: string }[]) {
+    payslipLines.set(payslipId, [...(payslipLines.get(payslipId) ?? []), line]);
+  }
+  // An edited document's earlier entries carry its id and a revision.
+  const documentId = (sourceId: string) => sourceId.replace(/:\d+$/, "");
+  /** "PS-0001 (EMP-0001)" → "PS-0001": the longest number that exists, for prefixes with a bracket of their own. */
+  const numberOf = (text: string) => {
+    for (let end = text.length; end > 0; end = text.lastIndexOf(" (", end - 1)) if (documents.has(text.slice(0, end))) return text.slice(0, end);
+    return text.split(" (")[0];
+  };
+  const payItem = (sourceId: string, type: string, text: string) =>
+    payslipLines.get(documentId(sourceId))?.find((line) => line.type === type && text.startsWith(`${line.description} (`))?.item
+    // The payslip was changed since: what the app writes itself starts with the item's name.
+    ?? items.find(({ name, type: itemType }) => itemType === type && text.startsWith(name) && !/^[\p{L}\p{N}]/u.test(text.slice(name.length)))?.name
+    ?? (type === "earnings" ? "Other pay" : "Other deduction");
+  const lineText = (sourceId: string, text: string) => {
+    const [, sign, pay] = /^\[(Earnings|Deduction)\] ([\s\S]*)$/.exec(text) ?? [];
+    if (sign) {
+      const provision = / - (?:from EOSB provision|in excess of provision)$/.exec(pay)?.[0] ?? "";
+      return `[${sign}] ${payItem(sourceId, sign.toLowerCase(), pay)} (${payslips.get(documentId(sourceId)) ?? "payslip"})${provision}`;
+    }
+    if (text.startsWith("Net Salary Payable (")) return `Net Salary Payable (${payslips.get(documentId(sourceId)) ?? "payslip"})`;
+    const [, start, number] = /^(Salary paid |Advance |Repayment of (?!employee advance ))([\s\S]*)$/.exec(text) ?? [];
+    if (start) return `${start}${numberOf(number)}`;
+    return /^(?:Gratuity accrual|EOSB provision)(?: released)? \d{4}-\d{2}(?=: )/.exec(text)?.[0] ?? text;
+  };
+  const setLine = sqlite.prepare("UPDATE journal_lines SET description = ? WHERE id = ?");
+  for (const line of sqlite.prepare(`SELECT jl.id, jl.description, je.source_id AS sourceId FROM journal_lines jl INNER JOIN journal_entries je ON je.id = jl.journal_entry_id WHERE ${PAYROLL}`).all() as { id: string; description: string; sourceId: string }[]) {
+    const reversal = line.description.startsWith("Reversal: ") ? "Reversal: " : "";
+    const text = reversal + lineText(line.sourceId, line.description.slice(reversal.length));
+    if (text !== line.description) setLine.run(text, line.id);
+  }
+  const setEntry = sqlite.prepare("UPDATE journal_entries SET description = ? WHERE id = ?");
+  for (const entry of sqlite.prepare(`SELECT je.id, je.description, je.source_id AS sourceId FROM journal_entries je WHERE je.source_type IN ('payslip', 'payslip_superseded', 'payslip_void')`).all() as { id: string; description: string; sourceId: string }[]) {
+    const number = payslips.get(documentId(entry.sourceId)) ?? "payslip";
+    const [month, superseded] = [/, [A-Z][a-z]+ \d{4}(?=$| \(superseded )/, / \(superseded by amendment \d+\)$/].map((part) => part.exec(entry.description)?.[0] ?? "");
+    const text = entry.description.startsWith("Payroll: ") ? `Payroll: ${number}${month}${superseded}` : entry.description.startsWith("Reverse Payslip ") ? `Reverse Payslip ${number}` : entry.description;
+    if (text !== entry.description) setEntry.run(text, entry.id);
+  }
 }
 
 /**

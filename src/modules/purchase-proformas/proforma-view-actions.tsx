@@ -55,6 +55,7 @@ export function PurchaseProformaViewActions({
       kind="purchase-proforma"
       documentType="Supplier pro forma"
       basePath="/purchases/proformas"
+      status={status}
       editable={status === "draft" || status === "sent"}
       emailDefaults={emailDefaults}
       autoOpenEmail={autoOpenEmail}

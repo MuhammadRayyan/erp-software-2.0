@@ -72,8 +72,11 @@ export function PaySalariesDialog({ businessId, period, rows, currency, minorUni
     if (missing) return setError(`Choose the account for ${PAY_METHOD_LABELS[missing.method]}.`);
     setSaving(true);
     const result = await paySalariesAction(businessId, { date, groups: chosen.map((group) => ({ bankAccountId: accounts[group.method], lines: group.rows.map((row) => ({ payslipId: row.payslip!.id, amountMinor: row.toPayMinor })) })) }, needsApproval ? "draft" : "post");
-    setSaving(false);
-    if (result.error || !result.ids) return setError(result.error ?? "The salaries could not be paid.");
+    if (result.error || !result.ids) {
+      setSaving(false);
+      return setError(result.error ?? "The salaries could not be paid.");
+    }
+    // Paid: the button stays off until the next page is there, or a second click would pay again.
     if (needsApproval) return router.push(result.ids.length > 1 ? `${base}?status=draft` : `${base}/${result.ids[0]}?notice=Draft saved`);
     // The bank wants the WPS file next; it is made on that payment.
     const wps = chosen.findIndex((group) => group.method === "wps");

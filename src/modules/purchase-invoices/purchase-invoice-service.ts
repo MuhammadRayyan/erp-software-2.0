@@ -11,7 +11,7 @@ import { notFullyCredited, PURCHASE_ORDER_SIDE } from "@/modules/documents/engin
 import { assertNoteNotNeeded, assertNotesStillFit, listInvoiceNotes, notesCancelling, noteVoidBlock, PURCHASE_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { linkProformaToInvoice, PURCHASE_PROFORMA_SIDE, unlinkProformasOfInvoice } from "@/modules/proformas/proforma-engine";
 import { assignLineUnits } from "@/modules/units-of-measure/line-units";
-import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
+import { assertMutationPermission, assertPostDraftPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessAccess } from "@/core/permissions/permissions";
 import { getPurchaseSettlement } from "./purchase-balance";
 import { randomUUID } from "node:crypto";
@@ -543,9 +543,9 @@ export function savePurchaseInvoice(
   input: PurchaseInvoiceInput,
   intent: PurchaseInvoiceIntent,
   invoiceId?: string,
-  options?: { bypassApprovalPolicy?: boolean; /** A copy waits, as a draft, for its own supplier invoice number. */ withoutSupplierNumber?: boolean; /** A corrected copy: the bill it replaces. */ replacesInvoiceId?: string },
+  options?: { bypassApprovalPolicy?: boolean; /** A draft posted as it was saved: nothing in `input` is new. */ asSaved?: boolean; /** A copy waits, as a draft, for its own supplier invoice number. */ withoutSupplierNumber?: boolean; /** A corrected copy: the bill it replaces. */ replacesInvoiceId?: string },
 ) {
-  if (options?.bypassApprovalPolicy) {
+  if (options?.bypassApprovalPolicy || (options?.asSaved && invoiceId)) {
     assertMutationPermission(businessId, userId, "purchases", "post");
   } else {
     assertSavePermission(businessId, userId, "purchases", invoiceId, "draft");
@@ -1137,9 +1137,11 @@ export function postPurchaseInvoiceDoc(
   invoiceId: string,
   intent: "post" | "submit_approval" = "post",
 ): PurchaseInvoiceStatus {
-  assertMutationPermission(businessId, userId, "purchases", "edit");
+  const context = getBusinessDb(businessId, userId);
   const record = getPurchaseInvoice(businessId, userId, invoiceId);
   if (!record) throw new Error("Purchase invoice not found.");
+  const forApproval = intent === "submit_approval" || evaluateApprovalRequirement(businessId, userId, "purchase_invoice", record.invoice.baseTotalMinor, context.sqlite).requiresApproval;
+  assertPostDraftPermission(businessId, userId, "purchases", forApproval);
   if (record.invoice.documentStatus === "posted") return "posted";
   if (record.invoice.documentStatus === "void") throw new Error("A void purchase invoice cannot be posted.");
   if (record.invoice.documentStatus === "pending_approval") {
@@ -1147,28 +1149,8 @@ export function postPurchaseInvoiceDoc(
   }
   if (!record.invoice.supplierInvoiceNumber) throw new Error("Enter the supplier invoice number first.");
 
-  const context = getBusinessDb(businessId, userId);
-  const evalResult =
-    intent === "submit_approval"
-      ? { requiresApproval: true }
-      : evaluateApprovalRequirement(
-          businessId,
-          userId,
-          "purchase_invoice",
-          record.invoice.baseTotalMinor,
-          context.sqlite,
-        );
-  if (!evalResult.requiresApproval) {
-    assertMutationPermission(businessId, userId, "purchases", "post");
-  }
-  savePurchaseInvoice(
-    businessId,
-    userId,
-    buildPurchaseInvoiceInputFromRecord(context, record),
-    evalResult.requiresApproval ? "submit_approval" : "post",
-    invoiceId,
-  );
-  return evalResult.requiresApproval ? "pending_approval" : "posted";
+  savePurchaseInvoice(businessId, userId, buildPurchaseInvoiceInputFromRecord(context, record), forApproval ? "submit_approval" : "post", invoiceId, { asSaved: !forApproval });
+  return forApproval ? "pending_approval" : "posted";
 }
 
 export function postPendingPurchaseInvoice(businessId: string, userId: string, invoiceId: string) {
@@ -1219,10 +1201,7 @@ export function batchPostPurchaseInvoices(
 ): BatchPurchaseActionResult {
   const access = getBusinessAccess(businessId, userId);
   if (!access) throw new Error("BUSINESS_ACCESS_DENIED");
-  assertMutationPermission(businessId, userId, "purchases", "edit");
-  if (intent !== "submit_approval" && !access.requiresApproval) {
-    assertMutationPermission(businessId, userId, "purchases", "post");
-  }
+  assertPostDraftPermission(businessId, userId, "purchases", intent === "submit_approval" || access.requiresApproval);
   const result: BatchPurchaseActionResult = {
     successCount: 0,
     postedCount: 0,

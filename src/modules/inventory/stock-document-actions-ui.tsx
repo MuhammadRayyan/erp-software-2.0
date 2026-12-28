@@ -8,7 +8,7 @@ import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { DocumentViewActions } from "@/components/document-view-actions";
-import { useActionPermission } from "@/components/permissions-provider";
+import { useActionPermission, useMayEditDocument } from "@/components/permissions-provider";
 import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 import type { InventoryDocumentStatus } from "./inventory-document";
 
@@ -112,9 +112,7 @@ export function StockDocumentViewActions({
 }) {
   const router = useRouter();
   const [emailOpen, setEmailOpen] = useState(false);
-  // Saving a posted one posts it again.
-  const canPost = useActionPermission("post");
-  const canEdit = status === "draft" || (status === "posted" && canPost);
+  const canEdit = useMayEditDocument()(status) && status !== "void";
   const canInvoice = useActionPermission("create", invoiceAction?.module);
 
   return (

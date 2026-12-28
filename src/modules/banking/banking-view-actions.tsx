@@ -3,13 +3,15 @@
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
 import { DocumentViewActions } from "@/components/document-view-actions";
-import { deleteDraftBankTransactionAction, voidBankTransactionAction, voidBankTransferAction } from "./actions";
+import { AskApprover } from "@/components/documents/ask-approver";
+import { PostDocumentButton } from "@/components/documents/post-document-button";
+import { deleteDraftBankTransactionAction, postDraftBankTransactionAction, voidBankTransactionAction, voidBankTransferAction } from "./actions";
 
 type BankingDocument =
-  | { kind: "transaction"; type: "money_in" | "money_out"; status: "draft" | "posted" | "void"; /** Where a deleted draft leads back to. */ accountId: string }
+  | { kind: "transaction"; type: "money_in" | "money_out"; status: "draft" | "posted" | "void"; /** Where a deleted draft leads back to. */ accountId: string; /** A draft this person may not post alone. */ needsApproval: boolean }
   | { kind: "transfer"; status: "draft" | "posted" | "void" };
 
-/** Header actions of a bank transaction or transfer: edit or delete a draft, void a posted one. A transaction prints as a receipt or a payment. */
+/** Header actions of a bank transaction or transfer: edit, post or delete a draft, void a posted one. A transaction prints as a receipt or a payment. */
 export function BankingDocumentActions({ businessId, id, number, ...document }: { businessId: string; id: string; number: string } & BankingDocument) {
   const router = useRouter();
   const draft = document.kind === "transaction" && document.status === "draft" ? document : null;
@@ -23,6 +25,9 @@ export function BankingDocumentActions({ businessId, id, number, ...document }: 
       documentType={label}
       pdfHref={pdfHref}
       editHref={draft ? `/b/${businessId}/banking/transactions/${id}/edit` : undefined}
+      extraPrimaryActions={draft && (draft.needsApproval
+        ? <AskApprover />
+        : <PostDocumentButton label={draft.type === "money_in" ? "Post receipt" : "Post payment"} success={`${label} posted`} action={() => postDraftBankTransactionAction(businessId, id)} />)}
       onVoid={document.status === "posted" ? {
         label: "Void",
         description: "Its amounts are reversed in your books. Items in a completed reconciliation can’t be voided.",

@@ -132,11 +132,11 @@ function postPayment(sqlite: Sqlite, id: string) {
   assertPayable(sqlite, lines, id);
   const bank = payrollBankLedger(sqlite, payment.bankAccountId);
   const payable = payrollPayableAccountId(sqlite);
+  // The ledger and the bank's register say which payslips, not whose: more people read them than may see salaries.
   postTransaction(sqlite, {
     sourceType: "salary_payment", sourceId: id, date: payment.date, description: `Salary payment ${payment.paymentNumber}`,
     lines: [
-      ...lines.map((line) => ({ accountId: payable, description: `Salary paid ${line.payslipNumber}${line.employeeCode ? ` (${line.employeeCode})` : ""}`, debitMinor: line.amountMinor, reference: payment.reference })),
-      // The bank's register shows this line, so it names no one.
+      ...lines.map((line) => ({ accountId: payable, description: `Salary paid ${line.payslipNumber}`, debitMinor: line.amountMinor, reference: payment.reference })),
       { accountId: bank.id, description: `Salary payment ${payment.paymentNumber}`, creditMinor: payment.totalMinor, reference: payment.reference },
     ],
   });

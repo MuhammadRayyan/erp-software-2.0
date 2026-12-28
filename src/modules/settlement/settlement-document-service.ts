@@ -1,4 +1,4 @@
-import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
+import { assertMutationPermission, assertPostDraftPermission } from "@/core/permissions/mutation-permissions";
 import { applySettlementCredit, type SettlementConfig } from "./settlement-service";
 import { logReappliedCredit } from "./note-credit";
 import type { SettledLine, SettlementEngine, SettlementResult } from "./settlement-engine";
@@ -233,15 +233,13 @@ export function submitOrPostDraftSettlementDocument<Input, Line extends SettledL
   paymentId: string,
   intent: "post" | "submit_approval" = "post",
 ) {
-  assertMutationPermission(businessId, userId, definition.module, "edit");
   const context = getBusinessDb(businessId, userId);
-  const resolveStatus = approvalStatusResolver(businessId, userId, definition, context.sqlite);
   const result = runImmediateTransaction(context.sqlite, () => {
-    const submitted = definition.engine.submitOrPostDraft(
-      context.sqlite,
-      paymentId,
-      (baseAmountMinor) => (intent === "submit_approval" ? "pending_approval" : resolveStatus(baseAmountMinor)),
-    );
+    const submitted = definition.engine.submitOrPostDraft(context.sqlite, paymentId, (baseAmountMinor) => {
+      const forApproval = intent === "submit_approval" || evaluateApprovalRequirement(businessId, userId, definition.entityType, baseAmountMinor, context.sqlite).requiresApproval;
+      assertPostDraftPermission(businessId, userId, definition.module, forApproval);
+      return forApproval ? "pending_approval" : "posted";
+    });
 
     if (submitted.documentStatus === "pending_approval") {
       recordPendingApproval(businessId, userId, definition, context.sqlite, submitted);

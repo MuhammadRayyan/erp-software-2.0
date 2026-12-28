@@ -56,6 +56,7 @@ export function SalesProformaViewActions({
       kind="sales-proforma"
       documentType="Pro forma invoice"
       basePath="/sales/proformas"
+      status={status}
       editable={status === "draft" || status === "sent"}
       emailDefaults={emailDefaults}
       autoOpenEmail={autoOpenEmail}

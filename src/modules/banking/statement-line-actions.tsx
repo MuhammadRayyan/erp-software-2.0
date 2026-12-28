@@ -4,7 +4,8 @@ import Link from "@/components/ui/link";
 import { useState, useTransition } from "react";
 import { Check, ExternalLink, MoreHorizontal, Plus, RotateCcw, Search, Sparkles, Wand2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useActionPermission } from "@/components/permissions-provider";
+import { useActionPermission, useApprovalPolicy } from "@/components/permissions-provider";
+import type { ActionKey } from "@/core/permissions/module-access";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -55,6 +56,8 @@ export function StatementLineActions({
   const [error, setError] = useState("");
   const [pending, startTransition] = useTransition();
   const canEdit = useActionPermission("edit");
+  // Money is posted as it is recorded, unless it can wait for approval (`useCanRecordPayment`, here for another module).
+  const recording: ActionKey[] = useApprovalPolicy().approvalsEnabled ? ["create"] : ["create", "post"];
   const router = useRouter();
 
   function run(action: () => Promise<{ error?: string }>) {
@@ -125,7 +128,7 @@ export function StatementLineActions({
 
         {isMoneyIn && (
           <Button press
-            permission="create"
+            permission={recording}
             permissionModule="payments"
             asChild
             variant={matchedRule || candidates[0] ? "secondary" : "primary"}
@@ -139,7 +142,7 @@ export function StatementLineActions({
 
         {isMoneyOut && (
           <Button press
-            permission="create"
+            permission={recording}
             permissionModule="payments"
             asChild
             variant={matchedRule || candidates[0] ? "secondary" : "primary"}

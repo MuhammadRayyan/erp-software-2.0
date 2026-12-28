@@ -15,6 +15,7 @@ import { postBankTransaction } from "./bank-transaction-posting";
 import { replaceTaxEntries, reverseTaxEntries } from "@/modules/tax/tax-entry-service";
 import { assertVatDateUnlocked, assertVatSourceUnlocked } from "@/modules/tax/tax-lock-service";
 import { recordMatchItems, releaseStatementMatchesForSource } from "./matching-service";
+import { reachesApprovalLimit } from "@/modules/approvals/approval-constants";
 import { approvalLimit, assertMayPostAlone } from "@/modules/approvals/approval-policy";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { afterOldEntryVoided, assertNotPayrollAccount } from "@/modules/payroll/services/payroll-control-accounts";
@@ -125,14 +126,20 @@ export function bankTransactionApprovalLimits(businessId: string, userId: string
   return { money_in: approvalLimit(businessId, userId, approvalRuleOf.money_in), money_out: approvalLimit(businessId, userId, approvalRuleOf.money_out) };
 }
 
+/** Whether someone else has to post this draft, as `saveBankTransaction` decides it. */
+export const draftBankTransactionNeedsApprover = (businessId: string, userId: string, transaction: Record<string, unknown>) =>
+  !transaction.statement_line_id && reachesApprovalLimit(bankTransactionApprovalLimits(businessId, userId)[transaction.type as "money_in" | "money_out"], Number(transaction.base_total_minor));
+
 export function saveBankTransaction(
   businessId: string,
   userId: string,
   input: BankTransactionInput,
   intent: BankTransactionIntent,
   transactionId?: string,
+  options?: { /** A draft posted as it was saved: nothing in `input` is new. */ asSaved?: boolean },
 ) {
-  assertSavePermission(businessId, userId, "banking", transactionId, intent);
+  if (options?.asSaved && transactionId) assertMutationPermission(businessId, userId, "banking", "post");
+  else assertSavePermission(businessId, userId, "banking", transactionId, intent);
   const data = bankTransactionInputSchema.parse(input);
   const context = getBusinessDb(businessId, userId);
   const id = transactionId ?? randomUUID();
@@ -285,6 +292,15 @@ export function bankTransactionToInput(record: NonNullable<ReturnType<typeof get
       amount: minorToDecimalString(Number(line.gross_amount_minor), String(transaction.currency_code ?? "AED")),
     })),
   };
+}
+
+/** Posts a draft as it was saved (from its page). */
+export function postDraftBankTransaction(businessId: string, userId: string, transactionId: string) {
+  assertMutationPermission(businessId, userId, "banking", "post");
+  const record = getBankTransaction(businessId, userId, transactionId);
+  if (!record) throw new Error("Bank transaction not found.");
+  if (record.transaction.document_status !== "draft") throw new Error("Only a draft bank transaction can be posted.");
+  return saveBankTransaction(businessId, userId, bankTransactionToInput(record), "post", transactionId, { asSaved: true });
 }
 
 export function voidBankTransaction(businessId: string, userId: string, transactionId: string) {

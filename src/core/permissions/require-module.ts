@@ -13,7 +13,8 @@ import {
 } from "./permissions";
 import { getSystemDb } from "@/core/db/system";
 import { users } from "@/core/db/system-schema";
-import { assertMutationPermission, assertSavePermission } from "./mutation-permissions";
+import { permissionRefusal } from "./module-access";
+import { assertMutationPermission, assertPostDraftPermission, assertSavePermission } from "./mutation-permissions";
 import type { AccountFeatureKey } from "./account-features";
 
 export async function requireModule(businessId: string, module: PermissionScope) {
@@ -100,9 +101,7 @@ export async function requirePermission(
   // the account's own message, as domain commands give it.
   if (!allowed && access.readOnly && !READ_ONLY_ACTIONS.includes(action)) throw accountReadOnlyError(access.account);
   if (!allowed) {
-    throw new Error(
-      `PERMISSION_DENIED: Action '${action}' on module '${targetModule}' is not permitted.`
-    );
+    throw new Error(`PERMISSION_DENIED: ${permissionRefusal(targetModule, action)}`);
   }
 
   if (!currentUser) {
@@ -124,6 +123,14 @@ export async function requireSavePermission(businessId: string, module: Permissi
   const user = await requireUser();
   assertSavePermission(businessId, user.id, module, id, intent);
   return { user, access: getBusinessAccess(businessId, user.id)! };
+}
+
+/** Posting a draft from its page or a list: `assertPostDraftPermission` for the signed-in person. A rule on the amount is up to the service. */
+export async function requirePostDraftPermission(businessId: string, module: PermissionScope, intent: string) {
+  const user = await requireUser();
+  const access = getBusinessAccess(businessId, user.id);
+  assertPostDraftPermission(businessId, user.id, module, intent === "submit_approval" || Boolean(access?.requiresApproval));
+  return { user, access: access! };
 }
 
 export async function requireMutationPermission(businessId: string, module: PermissionScope, ...actions: ActionKey[]) {

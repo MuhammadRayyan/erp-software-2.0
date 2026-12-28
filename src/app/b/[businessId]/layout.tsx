@@ -63,10 +63,10 @@ export default async function BusinessLayout({ children, params }: { children: R
 
   const routeAction = pathname.split("/").includes("edit") ? "edit" : pathname.split("/").includes("new") ? "create" : null;
   const isTransferNew = /\/transfers\/new(?:\/|$)/.test(pathname);
-  const canOpenForm = !requirement || !routeAction || (
-    hasActionPermission(businessId, user.id, requirement.module, requirement.module === "settings" ? "edit" : routeAction)
-    && (!isTransferNew || hasActionPermission(businessId, user.id, requirement.module, "post"))
-  );
+  // What the form on this page asks for and this person may not do; a transfer is posted as it is saved.
+  const missingRight = requirement && routeAction
+    ? [requirement.module === "settings" ? "edit" : routeAction, ...(isTransferNew ? ["post"] : [])].find((action) => !hasActionPermission(businessId, user.id, requirement.module, action))
+    : undefined;
 
   // touchBusiness has its own in-memory throttle to prevent DB thrashing
   touchBusiness(businessId, user.id);
@@ -149,10 +149,10 @@ export default async function BusinessLayout({ children, params }: { children: R
         features={access.features}
       >
         <OptionalFieldsProvider asTickBoxes={getOptionalFieldsAsTickBoxes(businessId, user.id)}>
-        {canOpenForm ? children : (
+        {!missingRight ? children : (
           <PermissionDenied
             module={requirement?.module}
-            action={routeAction ?? undefined}
+            action={missingRight}
             returnHref={`/b/${businessId}/overview`}
             returnLabel="Return to overview"
             readOnlyMessage={access.readOnly ? accountReadOnlyMessage(access.account) : undefined}

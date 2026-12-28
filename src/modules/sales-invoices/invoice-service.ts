@@ -9,7 +9,7 @@ import { notFullyCredited, releaseSalesQuoteIfUnused, SALES_ORDER_SIDE } from "@
 import { assertDeliveriesKeepParty, assertDeliveriesOfOrder, deliveryEditLock, deliveryVoidBlock, holdDeliveryLines, listInvoiceDeliveries, logDeliveries, moveDeliveriesToOrder, putOnInvoice, releaseDeliveries, returnDeliveries, suppliedOnInvoice, type Delivery } from "@/modules/documents/engine/invoice-deliveries";
 import { SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { assertNoteNotNeeded, assertNotesStillFit, listInvoiceNotes, notesCancelling, noteVoidBlock, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
-import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
+import { assertMutationPermission, assertPostDraftPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessAccess } from "@/core/permissions/permissions";
 import { randomUUID } from "node:crypto";
 import { asc, eq } from "drizzle-orm";
@@ -1032,9 +1032,9 @@ export function updateInvoice(
   input: InvoiceInput,
   intent: InvoiceSaveIntent,
   customFieldValues?: Record<string, string>,
-  options?: { bypassApprovalPolicy?: boolean },
+  options?: { bypassApprovalPolicy?: boolean; /** A draft posted as it was saved: nothing in `input` is new. */ asSaved?: boolean },
 ) {
-  if (options?.bypassApprovalPolicy) {
+  if (options?.bypassApprovalPolicy || options?.asSaved) {
     assertMutationPermission(businessId, userId, "sales", "post");
   } else {
     assertSavePermission(businessId, userId, "sales", invoiceId, "draft");
@@ -1632,37 +1632,19 @@ export function postInvoice(
   invoiceId: string,
   intent: "post" | "submit_approval" = "post",
 ): DocumentStatus {
-  assertMutationPermission(businessId, userId, "sales", "edit");
+  const context = getBusinessDb(businessId, userId);
   const record = getInvoice(businessId, userId, invoiceId);
   if (!record) throw new Error("Invoice not found.");
+  const forApproval = intent === "submit_approval" || evaluateApprovalRequirement(businessId, userId, "sales_invoice", record.invoice.baseTotalMinor, context.sqlite).requiresApproval;
+  assertPostDraftPermission(businessId, userId, "sales", forApproval);
   if (record.invoice.documentStatus === "posted") return "posted";
   if (record.invoice.documentStatus === "void") throw new Error("A void invoice cannot be posted.");
   if (record.invoice.documentStatus === "pending_approval") {
     throw new Error("This invoice is pending approval and must be finalized through the approval queue.");
   }
 
-  const context = getBusinessDb(businessId, userId);
-  const evalResult =
-    intent === "submit_approval"
-      ? { requiresApproval: true }
-      : evaluateApprovalRequirement(
-          businessId,
-          userId,
-          "sales_invoice",
-          record.invoice.baseTotalMinor,
-          context.sqlite,
-        );
-  if (!evalResult.requiresApproval) {
-    assertMutationPermission(businessId, userId, "sales", "post");
-  }
-  updateInvoice(
-    businessId,
-    userId,
-    invoiceId,
-    buildInvoiceInputFromRecord(context, record),
-    evalResult.requiresApproval ? "submit_approval" : "post",
-  );
-  return evalResult.requiresApproval ? "pending_approval" : "posted";
+  updateInvoice(businessId, userId, invoiceId, buildInvoiceInputFromRecord(context, record), forApproval ? "submit_approval" : "post", undefined, { asSaved: !forApproval });
+  return forApproval ? "pending_approval" : "posted";
 }
 
 export function postPendingSalesInvoice(businessId: string, userId: string, invoiceId: string) {
@@ -1714,10 +1696,7 @@ export function batchPostInvoices(
 ): BatchActionResult {
   const access = getBusinessAccess(businessId, userId);
   if (!access) throw new Error("BUSINESS_ACCESS_DENIED");
-  assertMutationPermission(businessId, userId, "sales", "edit");
-  if (intent !== "submit_approval" && !access.requiresApproval) {
-    assertMutationPermission(businessId, userId, "sales", "post");
-  }
+  assertPostDraftPermission(businessId, userId, "sales", intent === "submit_approval" || access.requiresApproval);
   const result: BatchActionResult = {
     successCount: 0,
     postedCount: 0,

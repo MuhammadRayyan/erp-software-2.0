@@ -13,6 +13,7 @@ import { listDocuments } from "@/modules/documents/lists/document-list-sources";
 import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 import { MoneyDocumentTable } from "./money-document-table";
+import { moneyKinds } from "./money-rights";
 
 /** The Receipts or Payments page. It lists the kinds the person's modules let them see. */
 export async function MoneyListPage({ list, params, searchParams }: {
@@ -24,7 +25,8 @@ export async function MoneyListPage({ list, params, searchParams }: {
   const { user, access } = await requireModule(businessId, "payments");
   const config = MONEY_LISTS[list];
   const page = listDocuments(list, businessId, user.id, await loadDocumentListParams(searchParams));
-  const record = (
+  // Offered to whoever the form opens for.
+  const record = moneyKinds(businessId, user.id, access, list).allowed.length > 0 && (
     <Button permission="create" asChild>
       <Link href={`/b/${businessId}${config.basePath}/new`}>
         <Plus className="size-4" /> Record {config.noun}

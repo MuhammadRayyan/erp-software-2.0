@@ -3,7 +3,7 @@ import "server-only";
 import type { ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
 import type { MoneyKindChoice } from "@/components/documents/money-kind-switch";
-import { MONEY_FORM_KINDS, MONEY_LISTS, type MoneyFormKind, type MoneyListName } from "@/components/documents/settlement-document-config";
+import { MONEY_LISTS, type MoneyFormKind, type MoneyListName } from "@/components/documents/settlement-document-config";
 import { PageHeader } from "@/components/page-header";
 import { PermissionDenied } from "@/components/permission-denied";
 import Link from "@/components/ui/link";
@@ -11,9 +11,7 @@ import { accountReadOnlyMessage } from "@/core/admin/plans";
 import { validIsoDate } from "@/core/dates";
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
-import { hasActionPermission, type BusinessAccess, type ModuleKey } from "@/core/permissions/permissions";
 import { requireModule } from "@/core/permissions/require-module";
-import { approvalLimit } from "@/modules/approvals/approval-policy";
 import { BankTransactionForm } from "@/modules/banking/bank-transaction-form";
 import { getBankTransactionFormData, newBankTransactionInput } from "@/modules/banking/bank-transaction-form-data";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
@@ -25,6 +23,7 @@ import { ReceiptForm } from "@/modules/receipts/receipt-form";
 import { getReceiptFormData } from "@/modules/receipts/receipt-form-data";
 import { SupplierPaymentForm } from "@/modules/supplier-payments/supplier-payment-form";
 import { getSupplierPaymentFormData } from "@/modules/supplier-payments/supplier-payment-form-data";
+import { missingMoneyRight, moneyKinds } from "./money-rights";
 import { RefundForm } from "./refund-form";
 import { getRefundFormData } from "./refund-form-data";
 
@@ -128,22 +127,15 @@ function advances({ businessId, userId, query, bank, choice, listHref }: Context
 }
 
 /**
- * What a new receipt or payment can be, in the order the kinds are offered.
- * Adding a kind is one entry here (and, for a new sort of document, its line
- * in `MONEY_KINDS` or `MONEY_FORM_KINDS`); it loads only when it is chosen.
+ * The form of each kind of new receipt or payment. Adding a kind is one entry
+ * here and its place in `money-rights.ts` (and, for a new sort of document,
+ * its line in `MONEY_KINDS` or `MONEY_FORM_KINDS`); it loads only when it is
+ * chosen.
  */
-const FORMS: Record<MoneyListName, { label: string; param: "from" | "to"; kinds: Partial<Record<MoneyFormKind, (context: Context) => Loaded>> }> = {
+const FORMS: Record<MoneyListName, { label: string; param: "from" | "to"; kinds: Record<MoneyFormKind, (context: Context) => Loaded> }> = {
   receipts: { label: "Received from", param: "from", kinds: { customer: receipt, supplier: refund("supplier"), employee: advances, other: other("money_in") } },
   payments: { label: "Paid to", param: "to", kinds: { supplier: payment, customer: refund("customer"), employee: salaries, other: other("money_out") } },
 };
-
-/** Receipts, payments and refunds are posted as they are saved, or sent for approval; other money and salaries can be kept as a draft. */
-function mayRecord(businessId: string, userId: string, access: BusinessAccess, list: MoneyListName, { value, module }: { value: MoneyFormKind; module: ModuleKey }) {
-  const may = (action: "create" | "post") => hasActionPermission(businessId, userId, module, action);
-  // Payroll has no approval queue: salaries can be kept as a draft, a repayment is posted by whoever may post it alone.
-  if (value === "employee") return list === "payments" ? may("create") : may("post") && approvalLimit(businessId, userId, "receipt") !== 0;
-  return may("create") && (value === "other" || access.requiresApproval || may("post"));
-}
 
 /** The page of a new receipt or payment, for whichever kind the address names. */
 export async function MoneyFormPage({ list, params, searchParams }: {
@@ -156,19 +148,18 @@ export async function MoneyFormPage({ list, params, searchParams }: {
   const { user, access } = await requireModule(businessId, "payments");
   const config = MONEY_LISTS[list];
   const { label, param, kinds } = FORMS[list];
-  const offered = (Object.keys(kinds) as MoneyFormKind[]).map((value) => MONEY_FORM_KINDS.find((kind) => kind.value === value)!);
-  const allowed = offered.filter((kind) => mayRecord(businessId, user.id, access, list, kind));
+  const { offered, allowed } = moneyKinds(businessId, user.id, access, list);
   const asked = offered.find((kind) => kind.value === query[param]);
   const kind = asked ? allowed.find((entry) => entry === asked) : allowed[0];
   if (!kind) {
-    return <PermissionDenied module={asked?.module ?? "payments"} action="create" returnHref={`/b/${businessId}/overview`} returnLabel="Return to overview" readOnlyMessage={access.readOnly ? accountReadOnlyMessage(access.account) : undefined} />;
+    return <PermissionDenied {...missingMoneyRight(businessId, user.id, asked ? [asked] : offered)} returnHref={`/b/${businessId}/overview`} returnLabel="Return to overview" readOnlyMessage={access.readOnly ? accountReadOnlyMessage(access.account) : undefined} />;
   }
 
   const bank = query.bankAccountId
     ? getBusinessDb(businessId, user.id).sqlite.prepare("SELECT id, ledger_account_id FROM bank_accounts WHERE ? IN (id, ledger_account_id)").get(query.bankAccountId) as Context["bank"]
     : undefined;
   const listHref = `/b/${businessId}${config.basePath}`;
-  const { form, invoice } = kinds[kind.value]!({
+  const { form, invoice } = kinds[kind.value]({
     businessId,
     userId: user.id,
     baseCurrency: access.business.currency,

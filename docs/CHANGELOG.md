@@ -37,10 +37,15 @@ Corrected on the way:
 - The name on *Other* money was missing in the VAT transactions report and the FTA audit file. That file also left out the supplier's TRN on debit notes and the customer's country on credit notes.
 - The *Balance* column of the bank transactions report was wrong as soon as *Source* or *Reconciled* was chosen.
 - A foreign purchase invoice corrected after its payment was voided could leave the payables ageing apart from the ledger on the days between. Its copy is then dated today.
+- Anyone who may read the ledger could see what each employee earns, by name on older payslips, by Employee ID or a typed note on newer ones. Ledger entries of payslips, salary payments, advances and gratuity now only say which document and which pay item, also those already posted. Gratuity is one line for the month. Figures are unchanged.
+- Someone with the right to post but not to edit saw *Post* on invoices, orders, receipts, payments, refunds and notes and was always refused. Posting a draft as it was saved now only takes the right to post; changing it still takes the right to edit.
+- A draft of other money can be posted from its page (*Post receipt*, *Post payment*). Before, one had to open *Edit* for it.
+- *Record receipt* and *Record payment* on the lists are shown only to people who may record one, and *Edit* on a posted document only to people who may save the change.
+- Refusals say which right is missing in the words used in *Users*: "You don't have the right to post in Sales & invoicing. Ask an administrator."
 
 <details><summary>Technical</summary>
 
-- Migration 95: `customer_refund_lines` and `supplier_refund_lines` (every older refund gets its one line), refund statuses draft and pending approval, `customer_refund_*` and `supplier_refund_*` numbering, `bank_transactions.contact_name`, `purchase_invoices.replaces_invoice_id` and `void_reason`. Nothing posted changes. Read what a credit has left through `REFUND_LINES` (`settlement/refund-sql.ts`).
+- Migration 95: `customer_refund_lines` and `supplier_refund_lines` (every older refund gets its one line), refund statuses draft and pending approval, `customer_refund_*` and `supplier_refund_*` numbering, `bank_transactions.contact_name`, `purchase_invoices.replaces_invoice_id` and `void_reason`. Nothing posted changes, except the texts of payroll entries, which no longer say whose they are. Read what a credit has left through `REFUND_LINES` (`settlement/refund-sql.ts`).
 - `settlement/refund-service.ts` with `settlement-engine.ts`: receipts, payments and refunds share permission, approval, activity and action code. `note-credit.ts` puts a note back on its own invoice when that opens again.
 - `documents/engine/`: `cancel-or-correct.ts`, `invoice-notes.ts` (notes of an invoice, one set of rules for both sides), `delivery-links.ts`.
 - The two lists are sources of the shared document list engine (a paged UNION); permission scope `payments`; new kinds of money are one entry in `money-form-page.tsx`.
@@ -63,7 +68,7 @@ Corrected on the way:
 - **Payslip items** and **Departments** are ordinary lists, opened from Payslips, Employees and Settings.
 - **Cash flow forecast** counts salaries still to be paid, by month, on the 1st of the next one.
 - **Payslips from before the update** show as paid as far as the old bank transactions to Payroll Payable had paid them, the newest ones as unpaid.
-- The ledger says who by the Employee ID, not the name, because more people read it than may see salaries.
+- The ledger does not name employees, because more people read it than may see salaries. (It still showed the Employee ID and typed notes until v95.)
 - Payroll Payable and Employee Advances can no longer be posted to by hand once payroll is used, so they always match what employees are owed and owe.
 
 Corrected on the way: *Other allowance* was posted to an income account; a month could be run twice; the WPS month came from the payslip's date; advances could be deducted without limit.
