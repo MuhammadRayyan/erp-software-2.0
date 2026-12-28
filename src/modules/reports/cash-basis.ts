@@ -62,8 +62,8 @@ const PAYSLIPS_WITHOUT_PAYMENT = `
  * again); each line gets the paid part of the row up to its end, less that up
  * to its start, less what earlier payments gave it. So the lines of a payment
  * add up to exactly what it paid, and the payments of a payslip to its lines.
- * The list shows a payment once, not a row for each employee: more people read
- * it than may see salaries, and a year of them is long.
+ * The list shows a payment once and names no employee: more people read it than
+ * may see salaries, and a year of them is long.
  */
 function salaries(sourceType: "salary_payment" | "payslip", type: "earnings" | "deduction", paid: string): Source {
   const upTo = (minor: string, paidMinor: string) => `CAST((2 * (${minor}) * (${paidMinor}) + paid.net) / (2 * paid.net) AS INTEGER)`;
@@ -76,11 +76,10 @@ function salaries(sourceType: "salary_payment" | "payslip", type: "earnings" | "
       FROM (SELECT *, CASE type WHEN 'earnings' THEN amount_minor ELSE -amount_minor END AS signed FROM payslip_lines WHERE payslip_id IN (SELECT payslip_id FROM paid))
     )
     SELECT ${ACCOUNT}, ${type === "earnings" ? "" : "-"}((${share("paid.before + paid.amount")}) - (${share("paid.before")})) AS amountMinor, 1 AS allocatedMinor, 1 AS totalMinor
-      ${extra(", paid.document_id AS documentId, paid.number AS documentNumber, paid.date AS date, CASE paid.payslips WHEN 1 THEN COALESCE(e.code, '') ELSE '' END AS partyName, paid.document_id AS settledId, CASE paid.payslips WHEN 1 THEN p.payslip_number ELSE paid.payslips || ' payslips' END AS settledNumber, line.description AS lineDescription, line.position AS position")}
+      ${extra(", paid.document_id AS documentId, paid.number AS documentNumber, paid.date AS date, '' AS partyName, paid.document_id AS settledId, CASE paid.payslips WHEN 1 THEN p.payslip_number ELSE paid.payslips || ' payslips' END AS settledNumber, line.description AS lineDescription, line.position AS position")}
     FROM paid
     INNER JOIN line ON line.payslip_id = paid.payslip_id AND line.type = '${type}'
     INNER JOIN payslips p ON p.id = paid.payslip_id
-    INNER JOIN employees e ON e.id = p.employee_id
     INNER JOIN accounts a ON a.id = line.account_id
     WHERE ${where}` };
 }
