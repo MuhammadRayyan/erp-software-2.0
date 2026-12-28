@@ -251,21 +251,21 @@ test("the name on other money is kept, edited, listed, printed and optional", ()
 
 test("a new receipt or payment starts with whose money it is, and shows the form of that kind", async () => {
   const receipt = await form("receipts");
-  assert.deepEqual(kindsOf(receipt), ["Customer*", "Supplier", "Other"]);
+  assert.deepEqual(kindsOf(receipt), ["Customer*", "Supplier", "Employee", "Other"]);
   assert.match(receipt, /Received from[\s\S]*Receipt details/);
-  assert.deepEqual(kindsOf(await form("payments")), ["Supplier*", "Customer", "Other"]);
+  assert.deepEqual(kindsOf(await form("payments")), ["Supplier*", "Customer", "Employee", "Other"]);
 
   const fromSupplier = await form("receipts", { from: "supplier" });
-  assert.deepEqual(kindsOf(fromSupplier), ["Customer", "Supplier*", "Other"]);
+  assert.deepEqual(kindsOf(fromSupplier), ["Customer", "Supplier*", "Employee", "Other"]);
   for (const expected of ["Refund details", "What they owe you", "Paid into", "Amount received", "Post refund"]) assert.ok(fromSupplier.includes(expected), expected);
   assert.ok(!fromSupplier.includes("Pay oldest first"));
   const toCustomer = await form("payments", { to: "customer" });
   for (const expected of ["Credit to pay back", "Paid from", "Amount paid"]) assert.ok(toCustomer.includes(expected), expected);
 
   const cash = await form("payments", { to: "other" });
-  assert.deepEqual(kindsOf(cash), ["Supplier", "Customer", "Other*"]);
+  assert.deepEqual(kindsOf(cash), ["Supplier", "Customer", "Employee", "Other*"]);
   assert.ok(/<label[^>]*>Name</.test(cash) && cash.includes("Payment details") && !cash.includes('id="type"'));
-  assert.deepEqual(kindsOf(await form("receipts", { from: "employee" })), ["Customer*", "Supplier", "Other"], "an unknown kind is the first");
+  assert.deepEqual(kindsOf(await form("receipts", { from: "landlord" })), ["Customer*", "Supplier", "Employee", "Other"], "an unknown kind is the first");
 });
 
 test("what was typed goes along to the other kind, the bank account by either of its ids", async () => {
@@ -308,6 +308,102 @@ test("a kind the person may not record is not offered; with one left there is no
   assert.match(asks, /Submit for approval/);
   assert.match(await form("receipts", { from: "supplier" }, maker), /Submit for approval/);
   assert.match(await form("receipts", {}, await member({ sales: ["view"], banking: ["view"] })), /Action permission required/);
+});
+
+test("employees: unpaid payslips are paid and advances handed back, for people with payroll rights only, and never in the two lists", async () => {
+  const { saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
+  const { savePayslip } = await import("../../src/modules/payroll/services/payslip-service");
+  const { saveSalaryPayment, listUnpaidPayslips } = await import("../../src/modules/payroll/services/salary-payment-service");
+  const { getAdvance, listOpenAdvances, recordAdvanceRepayments, saveAdvance } = await import("../../src/modules/payroll/services/advance-service");
+  const BASIC = "item-basic-salary";
+  const worker = idOf(saveEmployee(b, u, { name: "Private Worker", joiningDate: "2024-01-01", payItems: [{ itemId: BASIC, amountMinor: 300_000 }] } as never));
+  const payslipId = idOf(savePayslip(b, u, {
+    employeeId: worker, period: DAY.slice(0, 7), date: DAY, autoPost: true,
+    lines: [{ itemId: BASIC, type: "earnings", description: "Basic salary", accountId: pluck("SELECT account_id FROM payslip_items WHERE id = ?", BASIC), amountMinor: 300_000 }],
+  } as never));
+  const give = (amountMinor: number, date: string) => saveAdvance(b, u, { employeeId: worker, date, amountMinor, bankAccountId: bank.id, deductFrom: "2035-01" } as never, "post");
+  const [older, newer] = [give(50_000, DAY), give(20_000, LATER)];
+
+  const pay = await form("payments", { to: "employee", bankAccountId: bank.ledger, date: LATER, reference: "TT-9" });
+  assert.deepEqual(kindsOf(pay), ["Supplier", "Customer", "Employee*", "Other"]);
+  for (const expected of ["Private Worker", "Give an advance", `value="${LATER}"`, "TT-9", "Record payment"]) assert.ok(pay.includes(expected), expected);
+  assert.ok(!/data-state="checked"[^>]*aria-label="Pay |aria-label="Pay [^"]*"[^>]*data-state="checked"/.test(pay), "nobody is ticked for them");
+  const repay = await form("receipts", { from: "employee" });
+  assert.deepEqual(kindsOf(repay), ["Customer", "Supplier", "Employee*", "Other"]);
+  for (const expected of ["Advances to pay back", "Paid into", "Post receipt"]) assert.ok(repay.includes(expected), expected);
+  assert.ok(!repay.includes("Currency") && !repay.includes("Submit for approval"));
+
+  // Two advances at once, all or none.
+  const repayment = (lines: { advanceId: string; amountMinor: number }[]) => recordAdvanceRepayments(b, u, { date: "2026-03-25", bankAccountId: bank.id, reference: "TT-10", lines });
+  assert.throws(() => repayment([{ advanceId: older, amountMinor: 50_000 }, { advanceId: newer, amountMinor: 20_001 }]), /more than is left/);
+  assert.equal(listOpenAdvances(b, u).filter((row) => row.employeeId === worker).length, 2, "nothing was recorded");
+  repayment([{ advanceId: older, amountMinor: 50_000 }, { advanceId: newer, amountMinor: 5_000 }]);
+  assert.deepEqual(listOpenAdvances(b, u).filter((row) => row.employeeId === worker).map((row) => [row.id, row.balanceMinor]), [[newer, 15_000]]);
+  assert.equal(getAdvance(b, u, older)!.advance.balanceMinor, 0);
+  const paid = saveSalaryPayment(b, u, { date: LATER, bankAccountId: bank.id, reference: "", notes: "", lines: [{ payslipId, amountMinor: 300_000 }] } as never, "post");
+  assert.ok(!listUnpaidPayslips(b, u).some((row) => row.id === payslipId));
+
+  // Pay stays in payroll: not in the lists, their totals, their CSV or their filter.
+  for (const list of ["receipts", "payments"] as const) {
+    const page = listDocuments(list, b, u, { pageSize: 200 });
+    assert.ok(!JSON.stringify(page).includes("Private Worker") && !page.rows.some((row) => [older, newer, ...paid].includes(row.id)), list);
+    assert.ok(page.rows.every((row) => ["customer", "supplier", "other"].includes(row.kind)));
+  }
+  // Without payroll rights there is no such choice, and the address does not open it.
+  const cashier = await member({ sales: all, purchases: all, banking: all });
+  assert.deepEqual(kindsOf(await form("payments", {}, cashier)), ["Supplier*", "Customer", "Other"]);
+  for (const [list, query] of [["payments", { to: "employee" }], ["receipts", { from: "employee" }]] as const) {
+    const refused = await form(list, query, cashier);
+    assert.match(refused, /Action permission required/);
+    assert.ok(!refused.includes("Private Worker"));
+  }
+  assert.throws(() => recordAdvanceRepayments(b, cashier, { date: LATER, bankAccountId: bank.id, reference: "", lines: [{ advanceId: newer, amountMinor: 1 }] }), /PERMISSION_DENIED/);
+  // Creating without posting: salaries can be drafted, a repayment can't be recorded.
+  const clerk = await member({ purchases: all, sales: all, payroll: ["view", "create"] });
+  assert.deepEqual(kindsOf(await form("payments", {}, clerk)), ["Supplier*", "Customer", "Employee"]);
+  assert.deepEqual(kindsOf(await form("receipts", {}, clerk)), ["Customer*", "Supplier"]);
+});
+
+test("paying an employee follows the approval rule of payments: who needs approval drafts, an approver posts", async () => {
+  const { saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
+  const { savePayslip } = await import("../../src/modules/payroll/services/payslip-service");
+  const { getSalaryPayment, paySalaries, postDraftSalaryPayment, saveSalaryPayment } = await import("../../src/modules/payroll/services/salary-payment-service");
+  const { getAdvance, postDraftAdvance, saveAdvance } = await import("../../src/modules/payroll/services/advance-service");
+  const { saveApprovalRule } = await import("../../src/modules/approvals/approval-policy");
+  const BASIC = "item-basic-salary";
+  const payslipOf = (name: string) => {
+    const employeeId = idOf(saveEmployee(b, u, { name, joiningDate: "2024-01-01", payItems: [{ itemId: BASIC, amountMinor: 100_000 }] } as never));
+    const id = idOf(savePayslip(b, u, { employeeId, period: DAY.slice(0, 7), date: DAY, autoPost: true, lines: [{ itemId: BASIC, type: "earnings", description: "Basic salary", accountId: pluck("SELECT account_id FROM payslip_items WHERE id = ?", BASIC), amountMinor: 100_000 }] } as never));
+    return { employeeId, id };
+  };
+  const [first, second] = [payslipOf("Approval One"), payslipOf("Approval Two")];
+  const pay = (userId: string, payslips: string[], intent: "draft" | "post", extra: object = {}) => saveSalaryPayment(b, userId, { date: LATER, bankAccountId: bank.id, reference: "", notes: "", lines: payslips.map((payslipId) => ({ payslipId, amountMinor: 100_000 })), ...extra } as never, intent);
+  const asked = /Ask an approver to post this\./;
+
+  const maker = await member({ payroll: all, purchases: all }, { requiresApproval: true });
+  assert.throws(() => pay(maker, [first.id], "post"), asked);
+  assert.throws(() => paySalaries(b, maker, { date: LATER, reference: "", groups: [{ bankAccountId: bank.id, lines: [{ payslipId: first.id, amountMinor: 100_000 }] }] } as never), asked);
+  const [draft] = pay(maker, [first.id], "draft");
+  assert.throws(() => postDraftSalaryPayment(b, maker, draft!), asked);
+  assert.equal(getSalaryPayment(b, u, draft!)!.payment.status, "draft");
+  postDraftSalaryPayment(b, u, draft!);
+  assert.equal(getSalaryPayment(b, u, draft!)!.payment.status, "posted");
+  assert.throws(() => saveSalaryPayment(b, maker, { id: draft, date: "2026-03-26", bankAccountId: bank.id, reference: "", notes: "", lines: [{ payslipId: first.id, amountMinor: 90_000 }] } as never, "post"), asked);
+
+  const advance = (userId: string, intent: "draft" | "post", bankAccountId = bank.id) => saveAdvance(b, userId, { employeeId: second.employeeId, date: DAY, amountMinor: 10_000, bankAccountId, deductFrom: "2035-01" } as never, intent);
+  assert.throws(() => advance(maker, "post"), asked);
+  const waiting = advance(maker, "draft");
+  assert.throws(() => postDraftAdvance(b, maker, waiting), asked);
+  postDraftAdvance(b, u, waiting);
+  assert.equal(getAdvance(b, u, waiting)!.advance.status, "posted");
+
+  // The limit of the Payments rule counts for the whole payment, also when it is split per employee.
+  const payer = await member({ payroll: all, purchases: all });
+  const third = payslipOf("Approval Three");
+  saveApprovalRule(b, u, { entityType: "supplier_payment", isEnabled: true, thresholdMinor: 150_000, requireCheckerSeparation: true } as never);
+  assert.throws(() => pay(payer, [second.id, third.id], "post", { separately: true }), asked);
+  assert.equal(pay(payer, [second.id], "post").length, 1);
+  saveApprovalRule(b, u, { entityType: "supplier_payment", isEnabled: false, thresholdMinor: 0, requireCheckerSeparation: true } as never);
 });
 
 test("a refund is edited in the same form, its own share counted as left", async () => {

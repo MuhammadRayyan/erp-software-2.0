@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { DocumentFormFooter } from "@/components/document-form-footer";
+import { MoneyKindSwitch, type MoneyKindChoice } from "@/components/documents/money-kind-switch";
 import { FormError } from "@/components/form-error";
 import { SearchInput, ToolbarSelect } from "@/components/list-toolbar";
 import { Button } from "@/components/ui/button";
@@ -11,6 +12,7 @@ import { CheckboxField } from "@/components/ui/checkbox-field";
 import { FIELD_WIDTH, FormField } from "@/components/ui/form-field";
 import { InfoTip } from "@/components/ui/info-tip";
 import { Input } from "@/components/ui/input";
+import Link from "@/components/ui/link";
 import { RevealField } from "@/components/ui/reveal-field";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
@@ -32,7 +34,7 @@ export type PayableRow = {
   ticked: boolean;
 };
 
-export function SalaryPaymentForm({ businessId, paymentId, status = "draft", initial, rows, bankAccounts, currency, minorUnit }: {
+export function SalaryPaymentForm({ businessId, paymentId, status = "draft", initial, rows, bankAccounts, currency, minorUnit, other }: {
   businessId: string;
   paymentId?: string;
   status?: "draft" | "posted";
@@ -41,6 +43,8 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
   bankAccounts: { value: string; label: string }[];
   currency: string;
   minorUnit: number;
+  /** Set when it stands on the page of a new payment, as what is paid to employees. */
+  other?: { choice?: MoneyKindChoice; cancelHref: string };
 }) {
   const router = useRouter();
   const [values, setValues] = useState(initial);
@@ -108,6 +112,7 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
 
   return (
     <div className="space-y-7">
+      {other?.choice && <MoneyKindSwitch choice={other.choice} typed={() => ({ date: values.date, bankAccountId: values.bankAccountId, amount: "", reference: values.reference, description: "" })} />}
       <FormError message={refusal?.message} attempt={refusal} reveal />
       <section className="border-b border-border pb-7">
         <div className="grid max-w-3xl gap-5 sm:grid-cols-2">
@@ -126,6 +131,7 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
           <SearchInput value={query} onChange={setQuery} placeholder="Search employees…" ariaLabel="Search employees" />
           {periods.length > 1 && <ToolbarSelect value={period} onChange={setPeriod} ariaLabel="Filter by month" options={[{ value: "", label: "All months" }, ...periods.map((value) => ({ value, label: periodLabel(value) }))]} />}
           {methods.length > 1 && <ToolbarSelect value={method} onChange={setMethod} ariaLabel="Filter by how they are paid" options={[{ value: "", label: "WPS, bank and cash" }, ...methods.map((value) => ({ value, label: PAY_METHOD_LABELS[value] }))]} />}
+          {other && <Button press permission="create" permissionModule="payroll" asChild variant="ghost" size="sm" className="ml-auto"><Link href={`/b/${businessId}/payroll/advances/new`}>Give an advance</Link></Button>}
         </div>
         <div className="data-panel">
           <div className="overflow-x-auto">
@@ -179,9 +185,9 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
         </RevealField>
       </section>
 
-      <DocumentFormFooter cancelHref={paymentId ? `${base}/${paymentId}` : base} status={status}>
-        {!posted && <Button press permission="save" type="button" variant="secondary" loading={saving === "draft"} disabled={Boolean(saving)} onClick={() => void save("draft")}>Save draft</Button>}
-        <Button press permission={["save", "post"]} type="button" loading={saving === "post"} disabled={Boolean(saving)} onClick={() => void save("post")}>{posted ? "Save changes" : "Record payment"}</Button>
+      <DocumentFormFooter cancelHref={other ? other.cancelHref : paymentId ? `${base}/${paymentId}` : base} status={status}>
+        {!posted && <Button press permission="save" permissionModule="payroll" type="button" variant="secondary" loading={saving === "draft"} disabled={Boolean(saving)} onClick={() => void save("draft")}>Save draft</Button>}
+        <Button press permission={["save", "post"]} permissionModule="payroll" type="button" loading={saving === "post"} disabled={Boolean(saving)} onClick={() => void save("post")}>{posted ? "Save changes" : "Record payment"}</Button>
       </DocumentFormFooter>
     </div>
   );

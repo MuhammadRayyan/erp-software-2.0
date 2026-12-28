@@ -77,8 +77,8 @@ export type SettlementSubmitPayload = {
   allocations: { invoiceId: string; amount: string }[];
 } & DocumentExtras;
 
-/** Receipts and payments settle invoices and bills; a refund pays back what is left on receipts, payments and notes. */
-export type SettlementFormKind = "customer_receipt" | "supplier_payment" | "customer_refund" | "supplier_refund";
+/** Receipts and payments settle invoices and bills; a refund pays back what is left on receipts, payments and notes, an employee what is left of advances. */
+export type SettlementFormKind = "customer_receipt" | "supplier_payment" | "customer_refund" | "supplier_refund" | "advance_repayment";
 
 const CUSTOMER = {
   module: "sales",
@@ -98,6 +98,15 @@ const SUPPLIER = {
   counterpartyEmpty: "No suppliers found.",
   chooseCounterparty: "Choose a supplier",
 } as const;
+const EMPLOYEE = {
+  module: "payroll",
+  counterpartyFieldId: "employeeId",
+  counterpartyLabel: "Employee",
+  counterpartyPlaceholder: "Choose an employee…",
+  counterpartySearch: "Search employees…",
+  counterpartyEmpty: "No employees found.",
+  chooseCounterparty: "Choose an employee",
+} as const;
 const MONEY_IN = { bankLabel: "Paid into", amountLabel: "Amount received", totalLabel: "Total received" };
 const MONEY_OUT = { bankLabel: "Paid from", amountLabel: "Amount paid", totalLabel: "Total paid" };
 const REFUND = {
@@ -116,8 +125,7 @@ type RefundCopy = {
   tooMuch: (amount: string, party: string) => string;
   noCredit: (party: string, currencyCode: string) => string;
   /** The note that makes credit, and its form for this party. */
-  note: string;
-  noteHref: (partyId: string) => string;
+  remedy?: { note: string; href: (partyId: string) => string };
 };
 
 const COPY = {
@@ -176,8 +184,7 @@ const COPY = {
     refund: {
       tooMuch: (amount, party) => `${amount} is more than ${party} owes you.`,
       noCredit: (party, currencyCode) => `${party} owes you nothing in ${currencyCode}.`,
-      note: "debit note",
-      noteHref: (partyId) => `/purchases/debit-notes/new?supplierId=${partyId}`,
+      remedy: { note: "debit note", href: (partyId) => `/purchases/debit-notes/new?supplierId=${partyId}` },
     } satisfies RefundCopy as RefundCopy,
   },
   customer_refund: {
@@ -189,8 +196,23 @@ const COPY = {
     refund: {
       tooMuch: (amount, party) => `${amount} is more than you owe ${party}.`,
       noCredit: (party, currencyCode) => `You owe ${party} nothing in ${currencyCode}.`,
-      note: "credit note",
-      noteHref: (partyId) => `/sales/credit-notes/new?customerId=${partyId}`,
+      remedy: { note: "credit note", href: (partyId) => `/sales/credit-notes/new?customerId=${partyId}` },
+    } satisfies RefundCopy as RefundCopy,
+  },
+  advance_repayment: {
+    ...EMPLOYEE,
+    ...MONEY_IN,
+    ...REFUND,
+    sectionTitle: "Receipt details",
+    dateLabel: "Receipt date",
+    invalidDate: "Enter a valid receipt date",
+    submitLabel: "Post receipt",
+    allocSectionTitle: "Advances to pay back",
+    chooseCounterpartyHint: "Choose an employee to see their advances.",
+    allocationHeader: "Paid back",
+    refund: {
+      tooMuch: (amount, party) => `${amount} is more than ${party} owes you.`,
+      noCredit: (party) => `${party} has no advance to pay back.`,
     } satisfies RefundCopy as RefundCopy,
   },
 } as const;
@@ -301,11 +323,13 @@ export function SettlementAllocationForm({
 }: SettlementAllocationFormProps) {
   const router = useRouter();
   const copy = COPY[kind];
-  // A refund takes the whole amount from the credits: the amount and the lines always say the same.
+  // A refund takes the whole amount from the credits (a repayment from the advances): the amount and the lines always say the same.
   const { refund } = copy;
   const { requiresApproval } = useApprovalPolicy();
   const canPost = useActionPermission("post", copy.module);
-  const mustSubmitForApproval = requiresApproval || !canPost;
+  // Payroll is in the base currency and has no approval queue.
+  const isPayroll = copy.module === "payroll";
+  const mustSubmitForApproval = !isPayroll && (requiresApproval || !canPost);
   const [counterpartyList, setCounterpartyList] = useState(counterparties);
   useEffect(() => {
     setCounterpartyList(counterparties);
@@ -531,6 +555,8 @@ export function SettlementAllocationForm({
     }
     if (result.error) setServerError(result.error);
     if (result.error || result.fieldErrors) draftRecovery.preserveDraft(values);
+    // Saved, for a form that opens the next page itself; the others were redirected (see `useSaveForm`).
+    return !result.error && !result.fieldErrors;
   }
 
   const today = getBusinessTodayIso();
@@ -600,7 +626,7 @@ export function SettlementAllocationForm({
             <FieldError name="bankAccountId" message={errors.bankAccountId?.message} />
           </div>
 
-          <DocumentCurrencyFields
+          {!isPayroll && <DocumentCurrencyFields
             baseCurrencyCode={currency}
             currencies={currencies}
             rates={rates}
@@ -617,7 +643,7 @@ export function SettlementAllocationForm({
               }
               setValue(field, val, { shouldDirty: true });
             }}
-          />
+          />}
 
           <div className="space-y-1.5">
             <Label htmlFor="date" required>{copy.dateLabel}</Label>
@@ -656,9 +682,9 @@ export function SettlementAllocationForm({
 
           {extras.headerFields}
 
-          <FormRevealField control={form.control} setValue={form.setValue} names={["description"]} label="Description" className="md:col-span-2" contentClassName={FIELD_WIDTH.lg}>
+          {!isPayroll && <FormRevealField control={form.control} setValue={form.setValue} names={["description"]} label="Description" className="md:col-span-2" contentClassName={FIELD_WIDTH.lg}>
             <Input id="description" aria-label="Description" {...register("description")} />
-          </FormRevealField>
+          </FormRevealField>}
         </div>
       </section>
 
@@ -709,8 +735,8 @@ export function SettlementAllocationForm({
           </div>
         ) : refund && filteredDocuments.length === 0 ? (
           <Callout tone="warning" icon={Coins} className="mt-4">
-            {refund.noCredit(counterpartyName, currencyCode)}{" "}
-            <Link href={`/b/${businessId}${refund.noteHref(counterpartyId)}`} className="font-medium text-primary hover:underline">Make a {refund.note}</Link> first.
+            {refund.noCredit(counterpartyName, currencyCode)}
+            {refund.remedy && <>{" "}<Link href={`/b/${businessId}${refund.remedy.href(counterpartyId)}`} className="font-medium text-primary hover:underline">Make a {refund.remedy.note}</Link> first.</>}
           </Callout>
         ) : !refund && filteredDocuments.length === 0 ? (
           <Callout tone="warning" icon={Coins} className="mt-4">
@@ -883,8 +909,8 @@ export function SettlementAllocationForm({
 
         {refund && counterpartyId && filteredDocuments.length > 0 && totalAmountMinor > totalCreditMinor && (
           <Callout tone="danger" icon={AlertTriangle} role="alert" className="mt-3">
-            {refund.tooMuch(formatMoney(totalAmountMinor, currencyCode, minorUnit), counterpartyName)}{" "}
-            <Link href={`/b/${businessId}${refund.noteHref(counterpartyId)}`} className="font-medium text-primary hover:underline">Make a {refund.note}</Link> for the rest first.
+            {refund.tooMuch(formatMoney(totalAmountMinor, currencyCode, minorUnit), counterpartyName)}
+            {refund.remedy && <>{" "}<Link href={`/b/${businessId}${refund.remedy.href(counterpartyId)}`} className="font-medium text-primary hover:underline">Make a {refund.remedy.note}</Link> for the rest first.</>}
           </Callout>
         )}
         {!refund && isOverAllocated && (

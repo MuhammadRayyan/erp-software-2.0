@@ -12,8 +12,9 @@ import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { releaseStatementMatchesForSource } from "@/modules/banking/matching-service";
 import { recordDocumentTemplateInTransaction } from "@/modules/document-templates/template-service";
-import { advanceInputSchema, advanceRepaymentInputSchema, type AdvanceInput, type AdvanceRepaymentInput } from "../payroll-input";
+import { advanceInputSchema, advanceRepaymentInputSchema, advanceRepaymentsInputSchema, type AdvanceInput, type AdvanceRepaymentInput, type AdvanceRepaymentsInput } from "../payroll-input";
 import { periodEnd } from "../payroll-periods";
+import { assertMayPayOut } from "./pay-approval";
 import { employeeAdvancesAccountId, payrollBankLedger } from "./payroll-accounts";
 import { advanceDeductedSql, advanceRecoveredSql, advanceRepaidSql } from "./payroll-sql";
 
@@ -242,6 +243,8 @@ export function saveAdvance(businessId: string, userId: string, input: AdvanceIn
       if (current.date !== data.date || current.amountMinor !== data.amountMinor || current.bankAccountId !== data.bankAccountId) releaseStatementMatchesForSource(sqlite, "employee_advance", id, RECONCILED);
       supersedePosting(sqlite, { sourceType: "employee_advance", documentId: id, documentLabel: "advance", documentNumber: current.advanceNumber, taxDate: current.date });
     }
+    // One given before the books started moves no money now.
+    if (data.bankAccountId && (posted ? entryChanged : intent === "post")) assertMayPayOut(businessId, userId, sqlite, Math.max(data.amountMinor, posted ? current.amountMinor : 0));
     let number = current?.advanceNumber;
     if (current) {
       sqlite.prepare(`UPDATE employee_advances SET employee_id = ?, date = ?, amount_minor = ?, monthly_deduction_minor = ?, deduct_from = ?, bank_account_id = ?,
@@ -271,6 +274,7 @@ export function postDraftAdvance(businessId: string, userId: string, id: string)
     const advance = readAdvance(sqlite, id);
     if (!advance) throw new Error("Advance not found.");
     if (advance.status !== "draft") throw new Error("Only a draft advance can be posted.");
+    if (advance.bankAccountId) assertMayPayOut(businessId, userId, sqlite, advance.amountMinor);
     assertDateNotLocked(sqlite, advance.date, "Advance");
     postAdvance(sqlite, id);
     const now = new Date().toISOString();
@@ -350,6 +354,21 @@ export function recordAdvanceRepayment(businessId: string, userId: string, advan
     log(businessId, userId, sqlite, "updated", { id: advanceId, number: advance.advanceNumber, employeeId: advance.employeeId }, "Recorded a repayment of");
   }).immediate();
   return id;
+}
+
+/** Money handed back for several advances, all or none; each advance keeps its own repayment. */
+export function recordAdvanceRepayments(businessId: string, userId: string, input: AdvanceRepaymentsInput) {
+  assertMutationPermission(businessId, userId, "payroll", "post");
+  const { lines, ...repayment } = advanceRepaymentsInputSchema.parse(input);
+  getBusinessDb(businessId, userId).sqlite.transaction(() => {
+    for (const { advanceId, amountMinor } of lines) recordAdvanceRepayment(businessId, userId, advanceId, { ...repayment, amountMinor });
+  }).immediate();
+}
+
+/** Every advance still owed, oldest first: what an employee can hand money back for. */
+export function listOpenAdvances(businessId: string, userId: string): OpenAdvance[] {
+  assertMutationPermission(businessId, userId, "payroll", "view");
+  return openAdvances(getBusinessDb(businessId, userId).sqlite, { period: "9999-12", until: "9999-12-31" });
 }
 
 /** The advance a repayment belongs to: a repayment has no page of its own. */

@@ -12,6 +12,7 @@ import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { releaseStatementMatchesForSource } from "@/modules/banking/matching-service";
 import { paySalariesInputSchema, salaryPaymentInputSchema, type PayMethod, type PaySalariesInput, type SalaryPaymentInput } from "../payroll-input";
+import { assertMayPayOut } from "./pay-approval";
 import { payrollBankLedger, payrollPayableAccountId } from "./payroll-accounts";
 import { payslipPaidSql } from "./payroll-sql";
 
@@ -185,6 +186,7 @@ export function saveSalaryPayment(businessId: string, userId: string, input: Sal
         note = `; journal ${amendment.supersededEntryNumber} reversed by ${amendment.reversalEntryNumber} and posted again`;
       }
       assertPayable(sqlite, data.lines, id);
+      if (posted ? ledgerChanged : intent === "post") assertMayPayOut(businessId, userId, sqlite, posted ? Math.max(totalMinor, current.totalMinor) : totalMinor);
       sqlite.prepare("UPDATE salary_payments SET date = ?, bank_account_id = ?, total_minor = ?, reference = ?, notes = ?, updated_at = ? WHERE id = ?")
         .run(data.date, data.bankAccountId, totalMinor, data.reference, data.notes, now, id);
       setLines(sqlite, id, data.lines);
@@ -200,6 +202,8 @@ export function saveSalaryPayment(businessId: string, userId: string, input: Sal
     assertDateNotLocked(sqlite, data.date, "Salary payment");
     payrollBankLedger(sqlite, data.bankAccountId);
     assertPayable(sqlite, data.lines, "");
+    // One decision for all of it, also when each employee gets a payment of their own.
+    if (intent === "post") assertMayPayOut(businessId, userId, sqlite, addMinor(data.lines.map((line) => line.amountMinor)));
     for (const lines of data.separately ? data.lines.map((line) => [line]) : [data.lines]) {
       assertDocumentCapacity(businessId, sqlite, "salary_payments");
       const id = randomUUID();
@@ -219,7 +223,10 @@ export function saveSalaryPayment(businessId: string, userId: string, input: Sal
 export function paySalaries(businessId: string, userId: string, input: PaySalariesInput): string[] {
   const { date, reference, groups } = paySalariesInputSchema.parse(input);
   const { sqlite } = getBusinessDb(businessId, userId);
-  return sqlite.transaction(() => groups.flatMap(({ bankAccountId, lines }) => saveSalaryPayment(businessId, userId, { date, reference, bankAccountId, lines }, "post"))).immediate();
+  return sqlite.transaction(() => {
+    assertMayPayOut(businessId, userId, sqlite, addMinor(groups.flatMap(({ lines }) => lines.map((line) => line.amountMinor))));
+    return groups.flatMap(({ bankAccountId, lines }) => saveSalaryPayment(businessId, userId, { date, reference, bankAccountId, lines }, "post"));
+  }).immediate();
 }
 
 /** The account salaries paid this way last left from. */
@@ -241,6 +248,7 @@ export function postDraftSalaryPayment(businessId: string, userId: string, id: s
     const payment = readPayment(sqlite, id);
     if (!payment) throw new Error("Salary payment not found.");
     if (payment.status !== "draft") throw new Error("Only a draft salary payment can be posted.");
+    assertMayPayOut(businessId, userId, sqlite, payment.totalMinor);
     assertDateNotLocked(sqlite, payment.date, "Salary payment");
     postPayment(sqlite, id);
     const now = new Date().toISOString();

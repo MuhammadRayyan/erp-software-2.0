@@ -7,11 +7,11 @@ import { actionErrorMessage, type ActionResult } from "@/lib/action-result";
 import { zodActionError } from "@/lib/zod-errors";
 import { runBatch, type BatchActionResult } from "@/modules/shared/batch";
 import {
-  advanceInputSchema, advanceRepaymentInputSchema, departmentNameSchema, employeeInputSchema, leaveInputSchema, paySalariesInputSchema, payrollEntriesInputSchema, payrollMonthInputSchema, payslipInputSchema,
+  advanceInputSchema, advanceRepaymentInputSchema, advanceRepaymentsInputSchema, departmentNameSchema, employeeInputSchema, leaveInputSchema, paySalariesInputSchema, payrollEntriesInputSchema, payrollMonthInputSchema, payslipInputSchema,
   payslipItemInputSchema, raiseInputSchema, salaryInputSchema, salaryPaymentInputSchema,
 } from "../payroll-input";
 import { isPeriod } from "../payroll-periods";
-import { deleteDraftAdvance, postDraftAdvance, recordAdvanceRepayment, saveAdvance, voidAdvance, voidAdvanceRepayment } from "../services/advance-service";
+import { deleteDraftAdvance, postDraftAdvance, recordAdvanceRepayment, recordAdvanceRepayments, saveAdvance, voidAdvance, voidAdvanceRepayment } from "../services/advance-service";
 import { createDepartment, deleteDepartment, renameDepartment, setDepartmentsActive } from "../services/department-service";
 import { listEmployeesPaginated, saveEmployee, setEmployeesActive, type EmployeeListRow } from "../services/employee-service";
 import { postGratuityAccrual, reverseGratuityAccrual } from "../services/gratuity-accrual-service";
@@ -365,6 +365,18 @@ export async function recordAdvanceRepaymentAction(businessId: string, advanceId
     const parsed = advanceRepaymentInputSchema.safeParse(input);
     if (!parsed.success) return zodActionError(parsed.error);
     recordAdvanceRepayment(businessId, user.id, advanceId, parsed.data);
+    refreshMoney(businessId);
+    return {};
+  } catch (error) { return failed(error, "The repayment could not be recorded."); }
+}
+
+/** The receipt form's way: one or more advances of an employee at once. */
+export async function recordAdvanceRepaymentsAction(businessId: string, input: unknown): Promise<ActionResult> {
+  try {
+    const { user } = await requirePermission(businessId, "payroll", "post");
+    const parsed = advanceRepaymentsInputSchema.safeParse(input);
+    if (!parsed.success) return zodActionError(parsed.error);
+    recordAdvanceRepayments(businessId, user.id, parsed.data);
     refreshMoney(businessId);
     return {};
   } catch (error) { return failed(error, "The repayment could not be recorded."); }
