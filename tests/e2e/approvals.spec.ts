@@ -6,7 +6,8 @@ import Database from "better-sqlite3";
 import { selectComboboxOption } from "./helpers/combobox";
 import { saveDraftThen } from "./helpers/document-actions";
 import { login } from "./helpers/session";
-import { SERVER_COMMAND, serverEnv } from "./server-env";
+import config from "../../playwright.config";
+import { browserServerTmpDir } from "./browser-data-dir";
 
 // The approval process is put away unless the server runs with
 // ERP_APPROVALS=on (src/modules/approvals/approvals-switch.ts). The server all
@@ -30,7 +31,7 @@ test.describe("switched off", () => {
   // A rule for every document and a member marked "always needs approval", as an older business has them.
   const mark = (on: 0 | 1) => {
     withDatabase(fixture().databasePath, (db) => db.prepare("UPDATE approval_rules SET is_enabled = ?, threshold_minor = 0").run(on));
-    withDatabase(path.join(process.env.ERP_DATA_DIR!, "system.sqlite"), (db) => db.prepare("UPDATE business_memberships SET requires_approval = ? WHERE user_id = (SELECT id FROM user WHERE email = 'standard@demo.local')").run(on));
+    withDatabase(path.join(process.env.ERP_DATA_DIR!, "system", "system.sqlite"), (db) => db.prepare("UPDATE business_memberships SET requires_approval = ? WHERE user_id = (SELECT id FROM user WHERE email = 'standard@demo.local')").run(on));
   };
   test.beforeAll(() => mark(1));
   test.afterAll(() => mark(0));
@@ -79,7 +80,7 @@ test.describe("switched off", () => {
     });
   }
 
-  test("a marked member posts an invoice and a receipt at once; one that waited opens as a draft", async ({ page }) => {
+  test("a marked member posts an invoice and a receipt at once", async ({ page }) => {
     const f = fixture();
     await login(page, "standard");
     await page.goto(`/b/${f.businessId}/sales/invoices/new`);
@@ -94,26 +95,36 @@ test.describe("switched off", () => {
     await expect(page.getByText("Posted", { exact: true }).first()).toBeVisible();
     await page.getByRole("button", { name: "Record receipt", exact: true }).click();
     await page.getByRole("dialog").getByRole("button", { name: /^(Record|Post) receipt$/ }).click();
-    await expect(page.getByText(/^Receipt recorded/)).toBeVisible();
+    await expect(page.getByText(/^Receipt posted/)).toBeVisible();
     const invoiceId = new URL(page.url()).pathname.split("/").pop()!;
-    expect(query<{ s: string }>("SELECT r.document_status AS s FROM receipts r INNER JOIN receipt_allocations a ON a.receipt_id = r.id WHERE a.invoice_id = ?", invoiceId).s).toBe("posted");
+    expect(query<{ s: string }>("SELECT r.document_status AS s FROM receipts r INNER JOIN receipt_allocations a ON a.receipt_id = r.id WHERE a.sales_invoice_id = ?", invoiceId).s).toBe("posted");
   });
 });
 
 test.describe("switched on", () => {
   const port = Number(process.env.ERP_BROWSER_PORT ?? 3310) + 100;
+  const baseURL = `http://localhost:${port}`;
   const shared = { data: process.env.ERP_BROWSER_DATA_DIR!, meta: process.env.ERP_BROWSER_META! };
   let server: ChildProcess | undefined;
-  test.use({ baseURL: `http://localhost:${port}` });
+  test.use({ baseURL });
 
   test.beforeAll(async () => {
     test.setTimeout(180_000);
     const root = path.join(shared.data, "approvals-on");
     mkdirSync(root, { recursive: true });
-    server = spawn("sh", ["-c", SERVER_COMMAND(port)], { env: { ...process.env, ...serverEnv(root, port), ERP_APPROVALS: "on" }, stdio: "ignore", detached: true });
     process.env.ERP_BROWSER_DATA_DIR = root;
     process.env.ERP_BROWSER_META = path.join(root, "fixture.json");
-    await expect.poll(() => fetch(`http://localhost:${port}/api/health`).then((response) => response.ok, () => false), { timeout: 170_000, intervals: [500] }).toBe(true);
+    // The shared server's own command and settings, on other data and another port.
+    const { command, env } = config.webServer as { command: string; env: Record<string, string> };
+    server = spawn("sh", ["-c", command.replace(/-p \d+$/, `-p ${port}`)], {
+      env: {
+        ...process.env, ...env, ERP_APPROVALS: "on",
+        ERP_DATA_DIR: root, TMPDIR: browserServerTmpDir(root), ERP_BROWSER_META: process.env.ERP_BROWSER_META,
+        APP_DOMAIN: `localhost:${port}`, BETTER_AUTH_URL: baseURL, BETTER_AUTH_TRUSTED_ORIGINS: baseURL,
+      },
+      stdio: "ignore", detached: true,
+    });
+    await expect.poll(() => fetch(`${baseURL}/api/health`).then((response) => response.ok, () => false), { timeout: 170_000, intervals: [500] }).toBe(true);
   });
   test.afterAll(() => {
     // The whole group: the shell, npm and the server.
@@ -122,7 +133,7 @@ test.describe("switched on", () => {
     process.env.ERP_BROWSER_META = shared.meta;
   });
 
-  test("switched on: selectable per-user approval policy, Maker submission, Approver notification & approval, Maker notification back", async ({ page }) => {
+  test("selectable per-user approval policy, Maker submission, Approver notification & approval, Maker notification back", async ({ page }) => {
     const f = fixture();
 
     // 1. Standard user initially has "Can proceed without approval": the form saves a draft
