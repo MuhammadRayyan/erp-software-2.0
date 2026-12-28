@@ -770,7 +770,7 @@ export function saveTemplateSettings(businessId: string, userId: string, documen
 }
 
 /**
- * A copy of a document (duplicate, re-issue) keeps the template of the one it
+ * A copy of a document (duplicate, corrected copy) keeps the template of the one it
  * was copied from, and its own field choices.
  */
 export function copyDocumentTemplate(businessId: string, userId: string, documentType: string, fromId: string, toId: string) {

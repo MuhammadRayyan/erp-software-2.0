@@ -1,8 +1,11 @@
 import { notFound } from "next/navigation";
+import { getBusinessDb } from "@/core/db/business";
 import { requireModule } from "@/core/permissions/require-module";
 import { DocumentJournalEntries } from "@/modules/accounting/components/document-journal-entries";
 import { getCustomer } from "@/modules/customers/customer-service";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
+import { cancelledInvoiceOf } from "@/modules/documents/engine/invoice-deliveries";
+import { SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { getDeliveryNote } from "@/modules/inventory/delivery-note-service";
 import { DeliveryNoteViewActions } from "@/modules/inventory/delivery-note-view-actions";
@@ -57,6 +60,7 @@ export default async function DeliveryNotePage({
         { key: "order", label: "Sales order", id: document.sales_order_id, number: document.order_number, path: "sales/orders" },
         { key: "invoice", label: "Sales invoice", id: document.sales_invoice_id, number: document.invoice_number, path: "sales/invoices" },
       ]}
+      cancelledInvoice={cancelledInvoiceOf(getBusinessDb(businessId, user.id).sqlite, SALES_FULFILMENT, deliveryId)}
       notice={notice}
       actions={<DeliveryNoteViewActions businessId={businessId} deliveryId={deliveryId} number={number} status={status} canBeInvoiced={Boolean(document.can_be_invoiced)} emailDefaults={emailDefaults} />}
       view={view}

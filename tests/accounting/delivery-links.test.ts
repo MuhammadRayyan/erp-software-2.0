@@ -316,7 +316,7 @@ test("receipts on a posted bill: their stock takes the bill's cost, to the fils 
   assert.equal(activity(billId), `Added goods receipts ${three.map(nr).join(", ")} to purchase invoice ${nr(billId)}`);
 
   // Its stock has the bill's cost now, so it stays until the bill is void; then it is free again.
-  assert.throws(() => buys.remove(billId, three[0]), { message: `Goods receipt ${nr(three[0])} took its stock cost from this purchase invoice, so it stays on it. Void the purchase invoice to free it.` });
+  assert.throws(() => buys.remove(billId, three[0]), { message: `Goods receipt ${nr(three[0])} took its stock cost from this purchase invoice, so it stays on it. Use Cancel or correct on the purchase invoice to free it.` });
   bills.voidPurchaseInvoice(b, u, billId);
   assert.deepEqual(three.map(on), [null, null, null]);
 
@@ -394,4 +394,18 @@ test("bills: another order's receipt, a cancelled bill, and receipts without sto
   const cancelled = bill([line]);
   debitNotes.saveDebitNote(b, u, { supplierId, purchaseInvoiceId: cancelled, date: today, currencyCode: "AED", lines: [{ ...line, expenseAccountId: EXPENSE, taxCodeId: VAT_IN, discountType: "none", discountValue: "0" }] } as never, "post");
   assert.throws(() => buys.add(cancelled, [proof]), /This purchase invoice is cancelled by debit note/);
+});
+
+test("Details: the part with the button shows before the first note is on the invoice, and nothing without the button", async () => {
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { RelatedDocuments } = await import("../../src/components/documents/related-documents");
+  const html = (rows: { id: string; number: string; date: string }[], actions?: string) => renderToStaticMarkup(createElement(RelatedDocuments, { title: "Delivery notes", numberLabel: "Delivery note", basePath: "/x", rows, columns: [], actions }));
+  assert.equal(html([]), "");
+  assert.match(html([], "Add delivery notes"), /<h2[^>]*>Delivery notes<\/h2>Add delivery notes<\/div><\/section>$/, "title and button only");
+  assert.match(html([{ id: "a", number: "DEL-1", date: "2026-01-01" }], "Add delivery notes"), /Add delivery notes<\/div><div[^>]*>.*<table.*DEL-1/);
+
+  // The page gives the button to the invoices that can take notes.
+  const add = (documentStatus: string, cancelled = false) => deliveryLinkRights(b, u, "delivery-note", { documentStatus, cancelled }).add;
+  assert.deepEqual([add("draft"), add("posted"), add("pending_approval"), add("void"), add("posted", true)], [true, true, false, false, false]);
 });

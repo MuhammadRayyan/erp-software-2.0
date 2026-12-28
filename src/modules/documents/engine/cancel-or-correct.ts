@@ -15,12 +15,12 @@ import { copyCustomFieldValuesInTransaction } from "@/modules/custom-fields/cust
 import { cancelPurchaseInvoiceWithDebitNote } from "@/modules/debit-notes/debit-note-service";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
 import { deliveryVoidBlock, deliveryWords, logDeliveries, moveDeliveriesToInvoice, type Delivery } from "@/modules/documents/engine/invoice-deliveries";
-import { listInvoiceNotes, notesCancelling, noteVoidBlock, PURCHASE_NOTES, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
+import { debitNoteStockBlock, listInvoiceNotes, liveCopyOf, notesCancelling, noteVoidBlock, PURCHASE_NOTES, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { assertQuoteLinkable } from "@/modules/documents/engine/document-sql";
 import { PURCHASE_FULFILMENT, SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { sourceLockReason } from "@/modules/documents/source-mutability";
 import { eInvoicingAllowedForAccount } from "@/modules/einvoicing/account-module";
-import { duplicatePurchaseInvoice, paidForPurchaseInvoice, voidPurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
+import { billDatesOpen, duplicatePurchaseInvoice, paidForPurchaseInvoice, voidPurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { cancelInvoiceWithCreditNote } from "@/modules/sales-credit-notes/credit-note-service";
 import { allocatedForInvoice, duplicateInvoice, voidInvoice } from "@/modules/sales-invoices/invoice-service";
 import { removeCreditAllocation } from "@/modules/settlement/party-credit-service";
@@ -39,6 +39,10 @@ import { assertVatDateUnlocked, assertVatSourceUnlocked, assertVoidInSameVatPeri
  *    on it comes off first and stays as supplier credit. After that a debit
  *    note takes its place, but not for stock: it doesn't take goods off the
  *    inventory account.
+ *  - The copy and the original are never both in the books of one month: a
+ *    voided bill's copy keeps the bill's dates while those are open, and the
+ *    bill is reversed on them, as an edit would do. Any other copy is dated
+ *    today, like the void or the note that cancels its original.
  *  - A corrected copy is a draft with a new number that points at the invoice
  *    it replaces and takes over its order, deliveries, custom fields and
  *    template, and a bill's own number and files too. An invoice that notes
@@ -53,11 +57,13 @@ type Sqlite = Database.Database;
 const SIDES = {
   sales: {
     fulfilment: SALES_FULFILMENT, notes: SALES_NOTES, module: "sales", source: "sales_invoice", template: "sales-invoice",
-    invoice: "sales invoice", party: "customer", note: "credit note", copy: "corrected invoice", another: "another invoice", received: "received",
+    invoice: "sales invoice", party: "customer", note: "credit note", another: "another invoice",
+    waiting: { payments: "receipts", number: "receipt_number", allocations: "receipt_allocations", payment: "receipt_id", invoice: "sales_invoice_id", label: "Receipt" },
   },
   purchases: {
     fulfilment: PURCHASE_FULFILMENT, notes: PURCHASE_NOTES, module: "purchases", source: "purchase_invoice", template: "purchase-invoice",
-    invoice: "purchase invoice", party: "supplier", note: "debit note", copy: "corrected bill", another: "another bill", received: "paid",
+    invoice: "purchase invoice", party: "supplier", note: "debit note", another: "another purchase invoice",
+    waiting: { payments: "supplier_payments", number: "payment_number", allocations: "supplier_payment_allocations", payment: "payment_id", invoice: "purchase_invoice_id", label: "Payment" },
   },
 } as const;
 
@@ -100,13 +106,6 @@ function loadInvoice(sqlite: Sqlite, side: InvoiceSide, invoiceId: string): Invo
   return row;
 }
 
-/** The live corrected copy of an invoice. */
-function copyOf(sqlite: Sqlite, side: InvoiceSide, invoiceId: string) {
-  const o = SIDES[side].fulfilment.order;
-  return sqlite.prepare(`SELECT id, ${o.invoiceNumber} AS number FROM ${o.invoices} WHERE ${o.replaces} = ? AND document_status <> 'void' ORDER BY created_at DESC LIMIT 1`)
-    .get(invoiceId) as { id: string; number: string } | undefined;
-}
-
 export type InvoiceLink = { id: string; number: string; reason: string | null };
 
 /** The invoice this one replaces and its corrected copy, each with why the original was voided, for the page. */
@@ -117,7 +116,7 @@ export function getCorrectionLinks(businessId: string, userId: string, side: Inv
   const replaces = own?.replacesId
     ? (sqlite.prepare(`SELECT id, ${o.invoiceNumber} AS number, void_reason AS reason FROM ${o.invoices} WHERE id = ?`).get(own.replacesId) as InvoiceLink | undefined)
     : undefined;
-  const copy = copyOf(sqlite, side, invoiceId);
+  const copy = liveCopyOf(sqlite, o, invoiceId);
   return { replaces: replaces ?? null, replacedBy: copy ? { ...copy, reason: own?.reason ?? null } : null };
 }
 
@@ -145,7 +144,7 @@ function voidObstacle(businessId: string, userId: string, sqlite: Sqlite, side: 
   if (side === "purchases") {
     if (stock) return { because: "its goods are in stock", stop: stock.message };
   } else {
-    if (settledMinor > 0) return { because: "payment was received" };
+    if (settledMinor > 0) return { because: "receipts or credit are applied to it" };
     if (sourceLockReason(sqlite, "sales_invoice", invoice.id, "void", businessId)) {
       const status = sqlite.prepare("SELECT status FROM einvoice_documents WHERE source_type = 'sales_invoice' AND source_id = ?").pluck().get(invoice.id);
       return { because: status === "Held" ? "its e-invoice is on hold" : status === "Failed" ? "its e-invoice may have been sent" : "its e-invoice was sent" };
@@ -157,7 +156,7 @@ function voidObstacle(businessId: string, userId: string, sqlite: Sqlite, side: 
   if (fails(() => assertVatSourceUnlocked(sqlite, source, invoice.id, invoice.taxDate))) return { because: "its VAT return is finalized" };
   if (side === "sales" && fails(() => assertVoidInSameVatPeriod(sqlite, source, invoice.id, invoice.taxDate, today))) return { because: "its VAT is in another VAT period" };
   if (!may("delete")) return { because: "you don't have the right to void it", ...(side === "purchases" ? { stop: noRight("void purchase invoices") } : {}) };
-  if (side === "purchases" && settledMinor > 0 && !may("post")) return { because: "it is paid", stop: noRight("take payments off a purchase invoice") };
+  if (side === "purchases" && settledMinor > 0 && !may("post")) return { because: "payments or credit are applied to it", stop: noRight("take payments off a purchase invoice") };
   return null;
 }
 
@@ -167,9 +166,8 @@ function noteObstacle(businessId: string, userId: string, sqlite: Sqlite, side: 
   const later = (date: string) => (date > getBusinessTodayIso() ? date : getBusinessTodayIso());
   const o = fulfilment.order;
   if (invoice.totalMinor <= 0) return { message: `Its total is zero, so there is nothing for a ${note} to take off.` };
-  if (side === "purchases" && putsGoodsInStock(sqlite, invoice.id)) {
-    return { message: "It put goods in stock, and a debit note can't take them off the inventory account. Reopen the period to void it." };
-  }
+  const stock = side === "purchases" && debitNoteStockBlock(sqlite, invoice.id);
+  if (stock) return { message: stock };
   const closed = failure(() => assertDateNotLocked(sqlite, later(invoice.invoiceDate), side === "sales" ? "Credit notes" : "Debit notes"));
   if (closed) return { message: closed };
   const taxCodes = sqlite.prepare(`SELECT DISTINCT tax_code_id FROM ${o.invoiceLines} WHERE ${o.invoiceLineInvoice} = ?`).pluck().all(invoice.id) as string[];
@@ -181,21 +179,17 @@ function noteObstacle(businessId: string, userId: string, sqlite: Sqlite, side: 
   return null;
 }
 
-/** The bill has stock lines, or a goods receipt on it moved stock. */
-function putsGoodsInStock(sqlite: Sqlite, billId: string) {
-  return Boolean(sqlite.prepare(`SELECT 1 WHERE EXISTS (SELECT 1 FROM purchase_invoice_lines WHERE purchase_invoice_id = @bill AND item_id IS NOT NULL)
-    OR EXISTS (SELECT 1 FROM goods_receipts gr INNER JOIN inventory_movements m ON m.source_type = 'goods_receipt' AND m.source_id = gr.id WHERE gr.purchase_invoice_id = @bill AND gr.document_status <> 'void')`).get({ bill: billId }));
-}
+/** The copy keeps the bill's dates, and the void that goes with it is on them too. */
+const keepsDates = (sqlite: Sqlite, side: InvoiceSide, way: CancelWay, invoice: InvoiceRow) => side === "purchases" && way === "void" && billDatesOpen(sqlite, invoice);
 
-/** Why no corrected copy can be made, or null. */
-function copyObstacle(businessId: string, userId: string, sqlite: Sqlite, side: InvoiceSide, invoice: InvoiceRow): string | null {
+/** Why no corrected copy can be made this way, or null. */
+function copyObstacle(businessId: string, userId: string, sqlite: Sqlite, side: InvoiceSide, way: CancelWay, invoice: InvoiceRow): string | null {
   const { module, fulfilment, invoice: label } = SIDES[side];
-  const copy = copyOf(sqlite, side, invoice.id);
-  if (copy) return `${invoice.number} was already re-issued as ${copy.number}.`;
+  const copy = liveCopyOf(sqlite, fulfilment.order, invoice.id);
+  if (copy) return `${invoice.number} already has a corrected copy, ${copy.number}.`;
   if (!hasActionPermission(businessId, userId, module, "create")) return noRight(`create ${label}s`);
   const today = getBusinessTodayIso();
-  // Sales copies are dated today; a bill's keeps its date while that is open.
-  if (side === "purchases" || Object.keys(correctedCopyRate(invoice, today)).length === 0) return null;
+  if (keepsDates(sqlite, side, way, invoice) || Object.keys(correctedCopyRate(invoice, today)).length === 0) return null;
   const o = fulfilment.order;
   const taxCodeIds = sqlite.prepare(`SELECT DISTINCT tax_code_id FROM ${o.invoiceLines} WHERE ${o.invoiceLineInvoice} = ?`).pluck().all(invoice.id) as string[];
   return fails(() => resolveRateSnapshot(sqlite, { currencyCode: invoice.currencyCode, relevantDate: today, taxCodeIds, enforceVatPolicy: true }))
@@ -203,10 +197,11 @@ function copyObstacle(businessId: string, userId: string, sqlite: Sqlite, side: 
     : null;
 }
 
+const deliverySentence = (side: InvoiceSide, numbers: readonly string[], one: string, many: string) => namedSentence(deliveryWords(SIDES[side].fulfilment).title, numbers, one, many);
+
 /** "Delivery note DEL-0001 …" with the verb that fits; at most three are named. */
-function deliverySentence(side: InvoiceSide, numbers: readonly string[], one: string, many: string) {
+function namedSentence(title: string, numbers: readonly string[], one: string, many: string) {
   if (!numbers.length) return [];
-  const { title } = deliveryWords(SIDES[side].fulfilment);
   if (numbers.length === 1) return [`${title} ${numbers[0]} ${one}`];
   const named = numbers.length > 3 ? `${numbers.slice(0, 3).join(", ")} and ${numbers.length - 3} more` : `${numbers.slice(0, -1).join(", ")} and ${numbers.at(-1)}`;
   return [`${title}s ${named} ${many}`];
@@ -230,17 +225,16 @@ function planFor(businessId: string, userId: string, sqlite: Sqlite, side: Invoi
   const deliveries = sqlite.prepare(`SELECT ${s.fulfilment.documentNumber} FROM ${s.fulfilment.documents} WHERE ${live} ORDER BY date, created_at, rowid`).pluck().all(invoice.id) as string[];
   const toCopy = deliverySentence(side, deliveries, "goes to the copy.", "go to the copy.");
   const opens = "A draft copy with a new number opens for you to correct and post.";
-  const noCopy = copyObstacle(businessId, userId, sqlite, side, invoice);
 
   // Cancelled in full already: a copy is all that is left to make.
   const cancelledBy = notesCancelling(listInvoiceNotes(sqlite, s.notes, invoice.id), invoice.totalMinor);
   if (cancelledBy.length) {
     const names = cancelledBy.map((note) => note.number).join(", ");
-    const inStock = side === "purchases" && putsGoodsInStock(sqlite, invoice.id)
-      ? `The goods of ${number} are still on the inventory account, so a copy would count them twice. Void debit note ${names} first, then cancel or correct ${number}.`
+    const inStock = side === "purchases" && debitNoteStockBlock(sqlite, invoice.id)
+      ? `The cost of the inventory items on ${number} is still on the inventory account, so a copy would count it twice. Void debit note${cancelledBy.length > 1 ? "s" : ""} ${names} first, then use Cancel or correct on ${number}.`
       : null;
-    const blocked = noCopy ?? inStock;
-    return { question: null, outcomes: [{ choice: "copy", way: "none", lines: blocked ? [] : [`${number} stays cancelled with ${s.note} ${names}. ${opens}`, ...toCopy], blocked, reasonRequired: true }] };
+    const blocked = copyObstacle(businessId, userId, sqlite, side, "none", invoice) ?? inStock;
+    return { question: null, outcomes: [{ choice: "copy", way: "none", lines: blocked ? [] : [`${number} stays cancelled with ${s.note}${cancelledBy.length > 1 ? "s" : ""} ${names}. ${opens}`, ...toCopy], blocked, reasonRequired: true }] };
   }
   const noteBlock = noteVoidBlock(sqlite, s.notes, invoice);
   if (noteBlock) return refused(noteBlock.includes("issued against") ? `${noteBlock.slice(0, -1)}, or make a new ${s.note} for the rest.` : noteBlock);
@@ -259,11 +253,12 @@ function planFor(businessId: string, userId: string, sqlite: Sqlite, side: Invoi
   const ways: CancelWay[] = noVoid ? ["note"] : asks ? ["void", "note"] : ["void"];
 
   const settled = (choice: CancelChoice, way: CancelWay) => settledMinor <= 0 ? [] : [
-    `${money(settledMinor)} ${s.received} ${way === "void" ? "stays as" : "becomes"} ${s.party} credit. You can ${side === "sales" ? "refund it or use it" : "use it"} on ${choice === "copy" ? `the ${s.copy}` : s.another}${side === "sales" ? "" : ", or record a refund"}.`,
+    `${money(settledMinor)} already applied to it ${way === "void" ? "stays as" : "becomes"} ${s.party} credit. You can ${side === "sales" ? "refund it or use it" : "use it"} on ${choice === "copy" ? "the corrected copy" : s.another}${side === "sales" ? "" : ", or record a refund"}.`,
   ];
+  const waiting = waitingFor(sqlite, side, invoice);
   const cantVoid = noVoid ? `${number} can't be voided, because ${noVoid.because}.` : "";
   const outcome = (choice: CancelChoice, way: CancelWay): CancelOutcome => {
-    const blocked = (way === "note" ? noNote?.message : null) ?? (choice === "copy" ? noCopy : null) ?? null;
+    const blocked = (way === "note" ? noNote?.message : null) ?? (choice === "copy" ? copyObstacle(businessId, userId, sqlite, side, way, invoice) : null) ?? null;
     if (blocked) return { choice, way, lines: cantVoid ? [cantVoid] : [], blocked, reasonRequired: false };
     const first = way === "void"
       ? `${number} is voided: it stays in the list, and its amounts are reversed.`
@@ -271,10 +266,10 @@ function planFor(businessId: string, userId: string, sqlite: Sqlite, side: Invoi
     const goods = choice === "copy" ? toCopy
       : way === "note" ? deliverySentence(side, deliveries, `stays on it. To invoice the goods again, make a corrected copy.`, `stay on it. To invoice the goods again, make a corrected copy.`)
       : invoice.replacesId ? deliverySentence(side, deliveries, "comes off it.", "come off it.")
-      : deliverySentence(side, deliveries, `comes off it and can be ${side === "sales" ? "invoiced" : "billed"} again.`, `come off it and can be ${side === "sales" ? "invoiced" : "billed"} again.`);
+      : deliverySentence(side, deliveries, `comes off it and can be invoiced again.`, `come off it and can be invoiced again.`);
     return {
       choice, way,
-      lines: [first, ...settled(choice, way), ...goods, ...(choice === "copy" ? [opens] : [])],
+      lines: [first, ...settled(choice, way), ...waiting, ...goods, ...(choice === "copy" ? [opens] : [])],
       blocked: null,
       reasonRequired: choice === "copy" || way === "note",
     };
@@ -283,6 +278,14 @@ function planFor(businessId: string, userId: string, sqlite: Sqlite, side: Invoi
     question: asks ? { yes: wasEmailed(sqlite, invoice.id) } : null,
     outcomes: (["cancel", "copy"] as const).flatMap((choice) => ways.map((way) => outcome(choice, way))),
   };
+}
+
+/** Receipts (payments) on the invoice that wait for approval: they can't be posted once it is cancelled. */
+function waitingFor(sqlite: Sqlite, side: InvoiceSide, invoice: InvoiceRow): string[] {
+  const { payments, number, allocations, payment, invoice: column, label } = SIDES[side].waiting;
+  const numbers = sqlite.prepare(`SELECT DISTINCT p.${number} FROM ${allocations} a INNER JOIN ${payments} p ON p.id = a.${payment}
+    WHERE a.${column} = ? AND p.document_status = 'pending_approval' ORDER BY p.date, p.created_at`).pluck().all(invoice.id) as string[];
+  return namedSentence(label, numbers, `is waiting for approval and can't be posted until ${invoice.number} is taken off it.`, `are waiting for approval and can't be posted until ${invoice.number} is taken off them.`);
 }
 
 const wasEmailed = (sqlite: Sqlite, invoiceId: string) =>
@@ -320,14 +323,19 @@ export function cancelOrCorrectInvoice(
       if (outcome.blocked) throw new Error(outcome.blocked);
       if (outcome.reasonRequired && !reason) throw new Error("Enter a reason.");
 
+      const onOriginalDates = input.choice === "copy" && keepsDates(sqlite, side, input.way, invoice);
       if (input.way === "void") {
-        if (side === "purchases") takePaymentsOff(businessId, userId, sqlite, invoiceId);
-        (side === "sales" ? voidInvoice : voidPurchaseInvoice)(businessId, userId, invoiceId, { reason, keepDeliveries: input.choice === "copy" });
+        const options = { reason, keepDeliveries: input.choice === "copy" };
+        if (side === "sales") voidInvoice(businessId, userId, invoiceId, options);
+        else {
+          takePaymentsOff(businessId, userId, sqlite, invoiceId);
+          voidPurchaseInvoice(businessId, userId, invoiceId, { ...options, onItsDates: onOriginalDates });
+        }
       } else if (input.way === "note") {
         noteId = (side === "sales" ? cancelInvoiceWithCreditNote : cancelPurchaseInvoiceWithDebitNote)(businessId, userId, invoiceId, { reason });
       }
       if (input.choice === "copy") {
-        copyId = makeCopy(businessId, userId, sqlite, side, invoice);
+        copyId = makeCopy(businessId, userId, sqlite, side, invoice, onOriginalDates);
         moved = moveDeliveriesToInvoice(sqlite, s.fulfilment, invoiceId, copyId);
         copyCustomFieldValuesInTransaction(sqlite, s.source, invoiceId, copyId);
         copyDocumentTemplate(businessId, userId, s.template, invoiceId, copyId);
@@ -348,10 +356,10 @@ export function cancelOrCorrectInvoice(
       entityType: s.source,
       entityId: invoiceId,
       entityNumber: invoice.number,
-      summary: `Re-issued ${s.invoice} ${invoice.number} as ${copyNumber} (${reason})`,
+      summary: `Made corrected copy ${copyNumber} of ${s.invoice} ${invoice.number} (${reason})`,
       details: { method: input.way, newInvoiceId: copyId, noteId },
     });
-    logDeliveries(businessId, userId, s.fulfilment, moved, (name) => `Moved ${name} from ${s.invoice} ${invoice.number} to its re-issue ${copyNumber}`, { invoiceId: copyId });
+    logDeliveries(businessId, userId, s.fulfilment, moved, (name) => `Moved ${name} from ${s.invoice} ${invoice.number} to its corrected copy ${copyNumber}`, { invoiceId: copyId });
   }
   return { noteId, copyId };
 }
@@ -368,9 +376,9 @@ function takePaymentsOff(businessId: string, userId: string, sqlite: Sqlite, bil
  * (the original stops counting there). An order or quote that is no longer in
  * force takes no invoice, so that link is left out.
  */
-function makeCopy(businessId: string, userId: string, sqlite: Sqlite, side: InvoiceSide, invoice: InvoiceRow): string {
+function makeCopy(businessId: string, userId: string, sqlite: Sqlite, side: InvoiceSide, invoice: InvoiceRow, keepDates: boolean): string {
   const orderId = invoice.orderOpen ? invoice.orderId ?? "" : "";
-  if (side === "purchases") return duplicatePurchaseInvoice(businessId, userId, invoice.id, { replacesInvoiceId: invoice.id, purchaseOrderId: orderId });
+  if (side === "purchases") return duplicatePurchaseInvoice(businessId, userId, invoice.id, { replacesInvoiceId: invoice.id, purchaseOrderId: orderId, keepDates });
   const quoteOpen = invoice.quoteId && !fails(() => assertQuoteLinkable(sqlite, { table: "sales_quotes", id: invoice.quoteId!, partyColumn: "customer_id", partyId: invoice.partyId }));
   return duplicateInvoice(businessId, userId, invoice.id, { links: { salesOrderId: orderId, quoteId: quoteOpen ? invoice.quoteId! : "" }, replacesInvoiceId: invoice.id });
 }

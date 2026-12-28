@@ -679,7 +679,7 @@ test("status words: one label per status, the same vocabulary in toasts, refusal
   assert.equal(refusal("send", "Accepted"), "This e-invoice can't be sent: it is \"Delivered\".");
   assert.equal(lockMessage("sales_invoice", "Ready"), null);
   assert.match(lockMessage("sales_credit_note", "Queued")!, /^This credit note's e-invoice is being sent\. Cancel sending first/);
-  assert.match(lockMessage("sales_invoice", "Accepted")!, /delivered as an e-invoice .* Correct it with a credit note/);
+  assert.match(lockMessage("sales_invoice", "Accepted")!, /delivered as an e-invoice .* Use Cancel or correct on the invoice/);
   assert.match(lockMessage("sales_invoice", "Failed")!, /^Sending this invoice's e-invoice did not work yet and is tried again\. The provider may have it already, so the invoice cannot be changed\./);
 });
 

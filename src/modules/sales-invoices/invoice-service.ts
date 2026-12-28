@@ -754,7 +754,7 @@ function quoteOfOrder(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], orderI
  * issued (active, or completed: an order can be invoiced above its amount, as
  * in Manager), not a draft, a replaced revision or cancelled, and in the
  * invoice's currency. An invoice already on the order (being edited or posted)
- * or the re-issue of one keeps its link whatever the order's state.
+ * or the corrected copy of one keeps its link whatever the order's state.
  */
 function assertOrderLinkable(
   sqlite: ReturnType<typeof getBusinessDb>["sqlite"],
@@ -781,7 +781,7 @@ export function createInvoice(
   input: InvoiceInput,
   intent: InvoiceSaveIntent,
   customFieldValues?: Record<string, string>,
-  /** Re-issue: the invoice this one replaces. */
+  /** Corrected copy: the invoice this one replaces. */
   options: { replacesInvoiceId?: string } = {},
 ) {
   assertSavePermission(businessId, userId, "sales", undefined, "draft");
@@ -1412,7 +1412,7 @@ export function updateInvoice(
     summary: `${action === "posted" ? "Posted" : shouldSubmitApproval ? "Submitted for approval" : "Updated"} sales invoice ${documentNumber}${documentNumber !== current.invoiceNumber ? ` (draft ${current.invoiceNumber})` : ""} for ${rate.currencyCode} ${formattedTotal}`,
     details: { customerId: data.customerId, totalMinor: totals.totalMinor, currency: rate.currencyCode, status: finalStatus },
   });
-  logDeliveries(businessId, userId, SALES_FULFILMENT, returnedDeliveries, (note, returnedTo) => `Moved ${note} back to sales invoice ${returnedTo}: its re-issue ${documentNumber} is for another customer or order`);
+  logDeliveries(businessId, userId, SALES_FULFILMENT, returnedDeliveries, (note, returnedTo) => `Moved ${note} back to sales invoice ${returnedTo}: its corrected copy ${documentNumber} is for another customer or order`);
 }
 
 export function deleteInvoice(businessId: string, userId: string, invoiceId: string) {
@@ -1428,7 +1428,7 @@ export function deleteInvoice(businessId: string, userId: string, invoiceId: str
     assertSourceMutable(context.sqlite, "sales_invoice", invoiceId, "delete", { businessId, userId });
     // Pro formas copied to this draft forget it (before the row goes: they point at it).
     unlinkProformasOfInvoice(context.sqlite, SALES_PROFORMA_SIDE, invoiceId);
-    // So do delivery notes: the goods stay delivered and can be invoiced again (a re-issue gives them back to a credited original).
+    // So do delivery notes: the goods stay delivered and can be invoiced again (a corrected copy gives them back to a credited original).
     released = releaseDeliveries(context.sqlite, SALES_FULFILMENT, invoiceId, "deleted");
     filesToRemove = detachDocumentAttachmentsInTransaction(context.sqlite, "sales_invoice", invoiceId);
     context.db.delete(salesInvoices).where(eq(salesInvoices.id, invoiceId)).run();
@@ -1447,7 +1447,7 @@ export function deleteInvoice(businessId: string, userId: string, invoiceId: str
     entityNumber: invoice.invoiceNumber,
     summary: `Deleted draft sales invoice ${invoice.invoiceNumber}`,
   });
-  logDeliveries(businessId, userId, SALES_FULFILMENT, released, (note, returnedTo) => (returnedTo ? `Moved ${note} back to sales invoice ${returnedTo} from its deleted re-issue ${invoice.invoiceNumber}` : `Took ${note} off deleted draft sales invoice ${invoice.invoiceNumber}`));
+  logDeliveries(businessId, userId, SALES_FULFILMENT, released, (note, returnedTo) => (returnedTo ? `Moved ${note} back to sales invoice ${returnedTo} from its deleted corrected copy ${invoice.invoiceNumber}` : `Took ${note} off deleted draft sales invoice ${invoice.invoiceNumber}`));
 }
 
 export function duplicateInvoice(
@@ -1468,7 +1468,7 @@ export function duplicateInvoice(
   const rawTerms = (record.customer as any)?.paymentTermsDays;
   const dueDays = (rawTerms !== null && rawTerms !== undefined) ? Number(rawTerms) : 30;
   const dueDate = addDaysIso(getBusinessTodayIso(), dueDays);
-  // The customer's PO number carries over; the order link only on a re-issue.
+  // The customer's PO number carries over; the order link only on a corrected copy.
   const reference = record.invoice.reference ?? "";
 
   return createInvoice(
@@ -1553,7 +1553,7 @@ export function voidInvoice(businessId: string, userId: string, invoiceId: strin
       .prepare("UPDATE sales_invoices SET document_status = 'void', voided_at = ?, void_reason = ?, updated_at = ? WHERE id = ?")
       .run(now, options.reason?.trim() || null, now, invoiceId);
     recordSourceVoided(context.sqlite, { businessId, userId, sourceType: "sales_invoice", sourceId: invoiceId });
-    // What was delivered stays delivered and can be invoiced again (a re-issue gives them back to a credited original).
+    // What was delivered stays delivered and can be invoiced again (a corrected copy gives them back to a credited original).
     if (!options.keepDeliveries) released = releaseDeliveries(context.sqlite, SALES_FULFILMENT, invoiceId, "voided");
 
     // The order reopens when what is left no longer covers it.
@@ -1570,7 +1570,7 @@ export function voidInvoice(businessId: string, userId: string, invoiceId: strin
     summary: `Voided sales invoice ${invoice.invoiceNumber}${options.reason?.trim() ? ` (${options.reason.trim()})` : ""}`,
     details: { customerId: invoice.customerId },
   });
-  logDeliveries(businessId, userId, SALES_FULFILMENT, released, (note, returnedTo) => (returnedTo ? `Moved ${note} back to sales invoice ${returnedTo} from its voided re-issue ${invoice.invoiceNumber}` : `Took ${note} off voided sales invoice ${invoice.invoiceNumber}`));
+  logDeliveries(businessId, userId, SALES_FULFILMENT, released, (note, returnedTo) => (returnedTo ? `Moved ${note} back to sales invoice ${returnedTo} from its voided corrected copy ${invoice.invoiceNumber}` : `Took ${note} off voided sales invoice ${invoice.invoiceNumber}`));
 }
 
 function buildInvoiceInputFromRecord(

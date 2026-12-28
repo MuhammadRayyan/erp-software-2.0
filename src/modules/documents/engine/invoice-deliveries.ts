@@ -6,6 +6,7 @@ import { addMinor } from "@/modules/accounting/calculations/money";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { postedDeliveries, shareSourceLines } from "@/modules/documents/engine/delivery-shares";
 import { PURCHASE_FULFILMENT, type FulfilmentSide } from "@/modules/documents/engine/order-fulfilment";
+import { debitNoteStockBlock, liveCopyOf } from "@/modules/documents/engine/invoice-notes";
 import { countedInvoiceWhere, notFullyCredited } from "@/modules/documents/engine/order-invoicing";
 import { goodsInvoiced, lineMatchKey, shareMinor, type EarlierGoods } from "@/modules/documents/engine/order-invoicing-math";
 
@@ -77,25 +78,38 @@ export function canBeInvoiced(side: FulfilmentSide, delivery: string) {
 /** The posted delivery a new invoice is made from, or why it can't be. */
 export function assertCanBeInvoiced(sqlite: Sqlite, side: FulfilmentSide, deliveryId: string): { number: string; partyId: string } {
   const words = WORDS[side.documents];
-  const { invoices, invoiceNumber, replaces } = side.order;
+  const { invoices, invoiceNumber } = side.order;
   const row = sqlite.prepare(`SELECT d.${side.documentNumber} AS number, d.document_status AS status, d.${words.partyColumn} AS partyId, ${canBeInvoiced(side, "d")} AS free,
-      si.${invoiceNumber} AS invoiceNumber, si.document_status AS invoiceStatus,
-      (SELECT r.${invoiceNumber} FROM ${invoices} r WHERE r.${replaces} = si.id AND r.document_status <> 'void' LIMIT 1) AS reissuedAs,
-      (si.document_status = 'posted' AND NOT ${notFullyCredited(side.order)}) AS cancelled, ${movedStock(side)} AS moved
+      si.id AS invoiceId, si.${invoiceNumber} AS invoiceNumber, si.document_status AS invoiceStatus
     FROM ${side.documents} d LEFT JOIN ${invoices} si ON si.id = d.${side.documentInvoice} WHERE d.id = ?`).get(deliveryId) as
-    | { number: string; status: string; partyId: string; free: number; invoiceNumber: string | null; invoiceStatus: string | null; reissuedAs: string | null; cancelled: number | null; moved: number }
+    | { number: string; status: string; partyId: string; free: number; invoiceId: string | null; invoiceNumber: string | null; invoiceStatus: string | null }
     | undefined;
   if (!row) throw new Error(`${words.title} not found.`);
   if (row.status === "draft") throw new Error(`Post ${words.label} ${row.number} first.`);
   if (row.status === "void") throw new Error(`${words.title} ${row.number} is void.`);
   if (!row.free) {
-    const freed = row.reissuedAs ? ""
-      // A bill's stock can't go to a copy while a debit note cancels it: see the note on `canBeInvoiced`.
-      : row.cancelled && !(row.moved && words.olderLocks) ? ` That invoice is cancelled: make a corrected copy of it with Cancel or correct.`
-      : row.invoiceStatus === "posted" ? ` Void that invoice to ${words.again}.` : row.invoiceStatus === "draft" ? ` Delete that draft to ${words.again}.` : "";
-    throw new Error(`${words.title} ${row.number} is already on ${words.invoice} ${row.invoiceNumber}${row.reissuedAs ? `, re-issued as ${row.reissuedAs}` : ""}.${freed}`);
+    const copy = liveCopyOf(sqlite, side.order, row.invoiceId!);
+    const freed = copy ? ""
+      : cancelledInvoiceOf(sqlite, side, deliveryId)?.canCopy ? ` That invoice is cancelled: make a corrected copy of it with Cancel or correct.`
+      : row.invoiceStatus === "posted" ? ` Use Cancel or correct on that invoice first.` : row.invoiceStatus === "draft" ? ` Delete that draft to ${words.again}.` : "";
+    throw new Error(`${words.title} ${row.number} is already on ${words.invoice} ${row.invoiceNumber}${copy ? `, which has a corrected copy, ${copy.number}` : ""}.${freed}`);
   }
   return { number: row.number, partyId: row.partyId };
+}
+
+/**
+ * The invoice a delivery sits on that its notes cancel in full and that has no
+ * live copy, or null: the goods can only be invoiced again through that copy.
+ * `canCopy`: not while a debit note leaves the bill's stock where it was (see
+ * `canBeInvoiced`). `advice`: what to do, for the delivery's page.
+ */
+export function cancelledInvoiceOf(sqlite: Sqlite, side: FulfilmentSide, deliveryId: string): { canCopy: boolean; advice: string } | null {
+  const { order } = side;
+  const invoiceId = sqlite.prepare(`SELECT si.id FROM ${side.documents} d INNER JOIN ${order.invoices} si ON si.id = d.${side.documentInvoice}
+    WHERE d.id = ? AND d.document_status <> 'void' AND si.document_status = 'posted' AND NOT ${notFullyCredited(order)}`).pluck().get(deliveryId) as string | undefined;
+  if (!invoiceId || liveCopyOf(sqlite, order, invoiceId)) return null;
+  const canCopy = side.documents !== "goods_receipts" || !debitNoteStockBlock(sqlite, invoiceId);
+  return { canCopy, advice: `To invoice these goods again, ${canCopy ? "make a corrected copy of it" : "void its debit note, then use Cancel or correct on it"}.` };
 }
 
 /**
@@ -254,7 +268,7 @@ export function takeOffInvoice(sqlite: Sqlite, side: FulfilmentSide, deliveryId:
   if (row.status === "void") throw new Error(`${words.title} ${row.number} is void.`);
   if (row.held) {
     throw new Error(row.madeFirst
-      ? `${words.title} ${row.number} took its stock cost from this ${words.invoice}, so it stays on it. Void the ${words.invoice} to free it.`
+      ? `${words.title} ${row.number} took its stock cost from this ${words.invoice}, so it stays on it. Use Cancel or correct on the ${words.invoice} to free it.`
       : `${words.title} ${row.number} moved stock for this ${words.invoice}, so it stays on it. Void the ${words.label} instead.`);
   }
   sqlite.prepare(`UPDATE ${side.documentLines} SET ${side.documentInvoiceLine} = NULL WHERE ${side.documentLineParent} = ?`).run(deliveryId);
@@ -270,9 +284,9 @@ const orderKept = ({ documentOrder, order: o }: FulfilmentSide) => `COALESCE(${d
       (SELECT o.id FROM ${o.invoices} si INNER JOIN ${o.orders} o ON o.id = si.${o.invoiceOrder} WHERE si.id = @invoice AND o.${o.orderStatus} IN ('${o.open}', '${o.done}')))`;
 
 /**
- * A re-issue stands in for the invoice it replaced. When that is not void
+ * A corrected copy stands in for the invoice it replaced. When that is not void
  * (credited in full), its older deliveries go back to it, line for line: when
- * the re-issue is deleted or voided, or goes to another customer or order
+ * the copy is deleted or voided, or goes to another customer or order
  * (`next`), whose goods these are not. Left on no invoice, the goods could be
  * invoiced twice once the credit note is voided. Received stock stays: a bill
  * cancelled by a debit note never had any on it. Call before the lines change.
@@ -298,7 +312,7 @@ export function returnDeliveries(sqlite: Sqlite, side: FulfilmentSide, invoiceId
 
 /**
  * Lets go of an invoice's deliveries when it is deleted or voided (void ones
- * keep naming a void invoice). A re-issue gives them back; else what was
+ * keep naming a void invoice). A corrected copy gives them back; else what was
  * delivered stays, and can be invoiced again.
  */
 export function releaseDeliveries(sqlite: Sqlite, side: FulfilmentSide, invoiceId: string, kind: "deleted" | "voided"): Delivery[] {
@@ -315,7 +329,7 @@ export function releaseDeliveries(sqlite: Sqlite, side: FulfilmentSide, invoiceI
 }
 
 /**
- * An invoice is re-issued: its deliveries that are not void, drafts included,
+ * An invoice gets a corrected copy: its deliveries that are not void, drafts included,
  * go to the copy, line for line.
  */
 export function moveDeliveriesToInvoice(sqlite: Sqlite, side: FulfilmentSide, fromId: string, toId: string): Delivery[] {

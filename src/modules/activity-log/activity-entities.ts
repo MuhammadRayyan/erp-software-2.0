@@ -105,6 +105,7 @@ const ACTIVITY_ACTIONS: Record<string, { label: string; tone: Tone }> = {
   restored: { label: "Restored", tone: "info" },
   voided: { label: "Voided", tone: "danger" },
   cancelled: { label: "Cancelled", tone: "danger" },
+  reissued: { label: "Corrected", tone: "info" },
   deleted: { label: "Deleted", tone: "danger" },
   settings_changed: { label: "Settings changed", tone: "neutral" },
   viewed: { label: "Viewed", tone: "neutral" },

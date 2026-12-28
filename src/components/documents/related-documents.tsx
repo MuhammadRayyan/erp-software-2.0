@@ -22,7 +22,8 @@ type Column = "status" | "reference" | "allocated" | "amount";
 
 /**
  * A Details-tab card listing documents made from or settled against this one
- * (credit and debit notes, receipts, payments, deliveries). Nothing when empty.
+ * (credit and debit notes, receipts, payments, deliveries). Nothing when empty,
+ * or only the title and `actions` when there are some.
  */
 export function RelatedDocuments({
   title,
@@ -48,8 +49,8 @@ export function RelatedDocuments({
   const has = (column: Column) => columns.includes(column);
   const hasActions = rows.some((row) => row.action);
   return (
-    <DetailsSection title={title} actions={actions} hidden={!rows.length}>
-      <DetailsTable className="data-table min-w-table-sm">
+    <DetailsSection title={title} actions={actions} hidden={!rows.length && !actions}>
+      {rows.length > 0 && <DetailsTable className="data-table min-w-table-sm">
         <thead>
           <tr>
             <th>{numberLabel}</th>
@@ -74,7 +75,7 @@ export function RelatedDocuments({
             </tr>
           ))}
         </tbody>
-      </DetailsTable>
+      </DetailsTable>}
     </DetailsSection>
   );
 }

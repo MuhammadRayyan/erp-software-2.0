@@ -480,7 +480,7 @@ test("a note made from the invoice still locks its edit and blocks its void", ()
   // Re-issued with a credit note, the copy takes it, line for line.
   const { newInvoiceId, method } = reissue.reissueInvoice(businessId, userId, invoiceId, "Wrong address");
   assert.deepEqual([method, invoiceOn(deliveryId), linkedLines(deliveryId)], ["credit_note", newInvoiceId, [0]]);
-  assert.equal(lastActivity(deliveryId), `Moved delivery note ${numberOf(deliveryId)} from sales invoice ${invoiceNumber(invoiceId)} to its re-issue ${invoiceNumber(newInvoiceId)}`);
+  assert.equal(lastActivity(deliveryId), `Moved delivery note ${numberOf(deliveryId)} from sales invoice ${invoiceNumber(invoiceId)} to its corrected copy ${invoiceNumber(newInvoiceId)}`);
 });
 
 test("re-issued: every note goes to the copy, drafts too, and what is to deliver stays the same", () => {
@@ -547,7 +547,7 @@ test("a credit-note re-issue undone: the original has its notes again, so the go
     const lastNumber = invoiceNumber(last);
     if (undo === "delete") invoices.deleteInvoice(businessId, userId, last);
     else invoices.voidInvoice(businessId, userId, last);
-    assert.equal(lastActivity(deliveryId), `Moved delivery note ${numberOf(deliveryId)} back to sales invoice ${invoiceNumber(original)} from its ${undo === "delete" ? "deleted" : "voided"} re-issue ${lastNumber}`);
+    assert.equal(lastActivity(deliveryId), `Moved delivery note ${numberOf(deliveryId)} back to sales invoice ${invoiceNumber(original)} from its ${undo === "delete" ? "deleted" : "voided"} corrected copy ${lastNumber}`);
     assert.deepEqual([invoiceOn(deliveryId), linkedLines(deliveryId), offered(deliveryId)], [original, [0, 1], false]);
     creditNotes.voidCreditNote(businessId, userId, creditNoteId);
     assert.deepEqual([offered(deliveryId), toDeliver(a), toDeliver(b)], [false, 0, 0]);
@@ -581,7 +581,7 @@ test("a re-issue for another customer or order: its notes go back to the credite
     const { copy } = reissueWithCreditNote(original);
     invoices.updateInvoice(businessId, userId, copy, inputOf(copy, change), "draft");
     assert.deepEqual([invoiceOn(deliveryId), linkedLines(deliveryId), orderOf(deliveryId), offered(deliveryId)], [moves ? original : copy, [0], orderId, false]);
-    if (moves) assert.equal(lastActivity(deliveryId), `Moved delivery note ${numberOf(deliveryId)} back to sales invoice ${invoiceNumber(original)}: its re-issue ${invoiceNumber(copy)} is for another customer or order`);
+    if (moves) assert.equal(lastActivity(deliveryId), `Moved delivery note ${numberOf(deliveryId)} back to sales invoice ${invoiceNumber(original)}: its corrected copy ${invoiceNumber(copy)} is for another customer or order`);
     invoices.deleteInvoice(businessId, userId, copy);
     assert.equal(invoiceOn(deliveryId), original);
     deliveries.voidDeliveryNote(businessId, userId, deliveryId);
@@ -606,7 +606,7 @@ test("credited in full or in part, or re-issued before notes went along: not off
   // As re-issues left it until now: the note on the credited original, the copy without it.
   const copy = invoices.duplicateInvoice(businessId, userId, invoiceId, { replacesInvoiceId: invoiceId });
   assert.equal(offered(deliveryId), false);
-  assert.throws(() => prefillOf(deliveryId), { message: `${refusal}, re-issued as ${invoiceNumber(copy)}.` });
+  assert.throws(() => prefillOf(deliveryId), { message: `${refusal}, which has a corrected copy, ${invoiceNumber(copy)}.` });
 });
 
 test("refusals: draft, void, other customer, other order, two tabs, inactive records", () => {
