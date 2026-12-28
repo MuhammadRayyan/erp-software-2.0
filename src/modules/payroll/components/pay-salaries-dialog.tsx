@@ -2,7 +2,9 @@
 
 import { Fragment, useState } from "react";
 import { useRouter } from "next/navigation";
+import { AskApprover } from "@/components/documents/ask-approver";
 import { FormError } from "@/components/form-error";
+import { useApprovalPolicy } from "@/components/permissions-provider";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -38,6 +40,7 @@ export function PaySalariesDialog({ businessId, period, rows, currency, minorUni
   onDone: () => void;
 }) {
   const router = useRouter();
+  const { requiresApproval } = useApprovalPolicy();
   const [date, setDate] = useState(today);
   const [accounts, setAccounts] = useState<Partial<Record<PayMethod, string>>>(() => Object.fromEntries(PAY_METHODS.map((method) => {
     const last = lastPaidFrom[method];
@@ -109,7 +112,7 @@ export function PaySalariesDialog({ businessId, period, rows, currency, minorUni
         </div>
         <div className="mt-5 flex justify-end gap-2">
           <Button press variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button press loading={saving} disabled={!chosen.length} onClick={() => void save()}>Pay <span className="money">{formatMoney(totalOf(chosen.flatMap((group) => group.rows)), currency, minorUnit)}</span></Button>
+          {requiresApproval ? <AskApprover /> : <Button press loading={saving} disabled={!chosen.length} onClick={() => void save()}>Pay <span className="money">{formatMoney(totalOf(chosen.flatMap((group) => group.rows)), currency, minorUnit)}</span></Button>}
         </div>
       </DialogContent>
     </DialogRoot>

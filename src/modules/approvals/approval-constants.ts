@@ -3,12 +3,14 @@ import type { ActionKey, ModuleKey } from "@/core/permissions/module-access";
 export const APPROVAL_ENTITY_CONFIG = {
   sales_invoice: {
     label: "Sales invoice",
+    covers: "Sales credit notes too.",
     module: "sales" as ModuleKey,
     defaultAction: "post" as ActionKey,
     detailUrl: (businessId: string, id: string) => `/b/${businessId}/sales/invoices/${id}`,
   },
   purchase_invoice: {
     label: "Purchase invoice",
+    covers: "Debit notes too.",
     module: "purchases" as ModuleKey,
     defaultAction: "post" as ActionKey,
     detailUrl: (businessId: string, id: string) => `/b/${businessId}/purchases/invoices/${id}`,
@@ -21,12 +23,14 @@ export const APPROVAL_ENTITY_CONFIG = {
   },
   supplier_payment: {
     label: "Payment",
+    covers: "Refunds to customers, other money out, salaries and employee advances too.",
     module: "purchases" as ModuleKey,
     defaultAction: "post" as ActionKey,
     detailUrl: (businessId: string, id: string) => `/b/${businessId}/purchases/payments/${id}`,
   },
   receipt: {
     label: "Receipt",
+    covers: "Refunds from suppliers and other money in too.",
     module: "sales" as ModuleKey,
     defaultAction: "post" as ActionKey,
     detailUrl: (businessId: string, id: string) => `/b/${businessId}/sales/receipts/${id}`,

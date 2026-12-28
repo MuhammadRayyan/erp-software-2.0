@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { Banknote } from "lucide-react";
+import { AskApprover } from "@/components/documents/ask-approver";
 import { DocumentViewActions } from "@/components/document-view-actions";
 import { PostDocumentButton } from "@/components/documents/post-document-button";
 import { Button } from "@/components/ui/button";
@@ -21,7 +22,7 @@ const KINDS = {
 } satisfies Record<string, { type: string; noun: string; path: string; post: Call; void: Call; remove: Call; voidText: string }>;
 
 /** The buttons of a payslip, an advance or a salary payment: edit, post, PDF, void, delete, and what each adds. */
-export function PayrollViewActions({ businessId, kind, id, number, status, pdfHref, payHref, isFinal, children }: {
+export function PayrollViewActions({ businessId, kind, id, number, status, pdfHref, payHref, isFinal, needsApproval, children }: {
   businessId: string;
   kind: keyof typeof KINDS;
   id: string;
@@ -30,6 +31,8 @@ export function PayrollViewActions({ businessId, kind, id, number, status, pdfHr
   pdfHref?: string;
   /** A final payslip, which put the leaving date on the employee. */
   isFinal?: boolean;
+  /** A draft this person may not post alone. */
+  needsApproval?: boolean;
   /** An unpaid payslip: where it is paid. */
   payHref?: string;
   /** More buttons, before the others. */
@@ -55,7 +58,8 @@ export function PayrollViewActions({ businessId, kind, id, number, status, pdfHr
         <>
           {children}
           {payHref && <Button permission="create" asChild><Link href={payHref}><Banknote className="size-4" /> Pay</Link></Button>}
-          {status === "draft" && <PostDocumentButton label={`Post ${config.noun}`} success={`${config.type} posted`} action={() => config.post(businessId, id)} />}
+          {status === "draft" && needsApproval && <AskApprover />}
+          {status === "draft" && !needsApproval && <PostDocumentButton label={`Post ${config.noun}`} success={`${config.type} posted`} action={() => config.post(businessId, id)} />}
         </>
       }
       onVoid={status === "posted" ? { label: "Void", description: `${config.voidText}${isFinal ? " The leaving date stays on the employee." : ""}`, action: () => run(config.void, `${config.type} voided`) } : undefined}

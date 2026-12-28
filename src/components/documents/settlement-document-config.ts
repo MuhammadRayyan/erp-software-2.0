@@ -62,6 +62,14 @@ export const MONEY_KINDS = [
 ] as const;
 export type MoneyKind = (typeof MONEY_KINDS)[number]["value"];
 
+/**
+ * Whom a new receipt can come from and a new payment go to. What employees get
+ * and pay back stays in payroll's own lists: more people see the two lists
+ * here than may see pay.
+ */
+export const MONEY_FORM_KINDS = [...MONEY_KINDS, { value: "employee", label: "Employee", module: "payroll" }] as const;
+export type MoneyFormKind = (typeof MONEY_FORM_KINDS)[number]["value"];
+
 /** What differs between the Receipts and the Payments list. Column ids and storage keys are kept from when each held one kind. */
 export const MONEY_LISTS = {
   receipts: {

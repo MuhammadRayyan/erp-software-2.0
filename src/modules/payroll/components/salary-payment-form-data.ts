@@ -2,6 +2,7 @@ import "server-only";
 
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
+import { approvalLimit } from "@/modules/approvals/approval-policy";
 import { getBaseCurrency } from "@/modules/currency/currency";
 import { listPayrollBankAccounts } from "../services/payroll-accounts";
 import type { PayMethod } from "../payroll-input";
@@ -11,9 +12,10 @@ import type { PayableRow } from "./salary-payment-form";
 /**
  * What the new and edit pages of a salary payment give the form: every payslip
  * with something left to pay, and which are ticked. A new one ticks the asked
- * payslips or month; opened on its own, the latest month still to be paid.
+ * payslips or month; opened on its own, the latest month still to be paid;
+ * on the page of a new payment, no one.
  */
-export function salaryPaymentFormData(businessId: string, userId: string, options: { paymentId?: string; payslipIds?: string[]; month?: string; payMethod?: PayMethod; date?: string; bankAccountId?: string }) {
+export function salaryPaymentFormData(businessId: string, userId: string, options: { paymentId?: string; payslipIds?: string[]; month?: string; payMethod?: PayMethod; date?: string; bankAccountId?: string; reference?: string; /** Nobody ticked: the person picks. */ untouched?: boolean }) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const currency = getBaseCurrency(sqlite);
   const record = options.paymentId ? getSalaryPayment(businessId, userId, options.paymentId) : null;
@@ -23,7 +25,7 @@ export function salaryPaymentFormData(businessId: string, userId: string, option
   const asked = new Set(options.payslipIds);
   const unpaid = listUnpaidPayslips(businessId, userId);
   const month = options.month ?? unpaid.find((row) => row.period <= today.slice(0, 7))?.period;
-  const wanted = (row: { id: string; period: string; payMethod: PayMethod }) => (record ? false : asked.size ? asked.has(row.id) : row.period === month && (!options.payMethod || row.payMethod === options.payMethod));
+  const wanted = (row: { id: string; period: string; payMethod: PayMethod }) => (record || options.untouched ? false : asked.size ? asked.has(row.id) : row.period === month && (!options.payMethod || row.payMethod === options.payMethod));
   const rows: PayableRow[] = [
     ...(record?.lines ?? []).map((line) => ({
       payslipId: line.payslipId, payslipNumber: line.payslipNumber, period: line.period, employeeName: line.employeeName, employeeCode: line.employeeCode, department: null, payMethod: line.payMethod,
@@ -42,9 +44,9 @@ export function salaryPaymentFormData(businessId: string, userId: string, option
   return {
     payment: record?.payment ?? null,
     form: {
-      businessId, paymentId: options.paymentId, status: record?.payment.status === "posted" ? "posted" as const : "draft" as const, rows, currency: currency.code, minorUnit: currency.minor_unit,
+      businessId, paymentId: options.paymentId, status: record?.payment.status === "posted" ? "posted" as const : "draft" as const, rows, currency: currency.code, minorUnit: currency.minor_unit, approvalLimit: approvalLimit(businessId, userId, "supplier_payment"),
       bankAccounts: accounts.map((account) => ({ value: account.id, label: account.name })),
-      initial: { date: record?.payment.date ?? options.date ?? today, bankAccountId: record?.payment.bankAccountId ?? (accounts.length === 1 ? accounts[0] : accounts.find((account) => account.id === usual))?.id ?? "", reference: record?.payment.reference ?? "", notes: record?.payment.notes ?? "" },
+      initial: { date: record?.payment.date ?? options.date ?? today, bankAccountId: record?.payment.bankAccountId ?? (accounts.length === 1 ? accounts[0] : accounts.find((account) => account.id === usual))?.id ?? "", reference: record?.payment.reference ?? options.reference ?? "", notes: record?.payment.notes ?? "" },
     },
   };
 }

@@ -17,6 +17,8 @@ import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import { getSourceBankingStatus } from "@/modules/banking/banking-report-service";
 import { getBaseCurrency } from "@/modules/currency/currency";
 import { RecordRepaymentButton, VoidRepaymentButton } from "@/modules/payroll/components/advance-repayment";
+import { reachesApprovalLimit } from "@/modules/approvals/approval-constants";
+import { approvalLimit } from "@/modules/approvals/approval-policy";
 import { PayrollViewActions } from "@/modules/payroll/components/payroll-view-actions";
 import { periodLabel } from "@/modules/payroll/payroll-periods";
 import { getAdvance } from "@/modules/payroll/services/advance-service";
@@ -60,7 +62,7 @@ export default async function AdvancePage({ params, searchParams }: { params: Pr
           </>
         }
       >
-        <PayrollViewActions businessId={businessId} kind="advance" id={advanceId} number={advance.advanceNumber} status={advance.status} pdfHref={`/api/businesses/${businessId}/documents/employee-advance/${advanceId}/pdf`}>
+        <PayrollViewActions businessId={businessId} kind="advance" id={advanceId} number={advance.advanceNumber} status={advance.status} needsApproval={advance.bankAccountId !== null && reachesApprovalLimit(approvalLimit(businessId, user.id, "supplier_payment"), advance.amountMinor)} pdfHref={`/api/businesses/${businessId}/documents/employee-advance/${advanceId}/pdf`}>
           {advance.balanceMinor > 0 && (
             <RecordRepaymentButton businessId={businessId} advanceId={advanceId} balanceMinor={advance.balanceMinor} currency={currency.code} minorUnit={currency.minor_unit} today={getBusinessTodayIso()}
               bankAccounts={listPayrollBankAccounts(sqlite).map((account) => ({ value: account.id, label: account.name }))} />

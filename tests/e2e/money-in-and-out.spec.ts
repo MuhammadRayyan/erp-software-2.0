@@ -154,4 +154,49 @@ test.describe("Money in and out", () => {
     await expect(page.locator("tbody tr", { hasText: who })).toBeVisible();
     await shot(page, "payments-list-other");
   });
+
+  test("an employee is paid from Payments, and the payment stays under payroll", async ({ page }) => {
+    test.setTimeout(120_000);
+    const { getBusinessDb } = await import("../../src/core/db/business");
+    const { getSystemSqlite } = await import("../../src/core/db/system");
+    const { saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
+    const { savePayslip } = await import("../../src/modules/payroll/services/payslip-service");
+    const { saveAdvance } = await import("../../src/modules/payroll/services/advance-service");
+    const businessId = demoBusinessId();
+    const admin = (getSystemSqlite().prepare("SELECT id FROM user WHERE email = ?").get("admin@demo.local") as { id: string }).id;
+    const { sqlite } = getBusinessDb(businessId, admin);
+    const name = `Paid Worker ${Date.now()}`;
+    const BASIC = "item-basic-salary";
+    const saved = saveEmployee(businessId, admin, { name, joiningDate: "2024-01-01", payItems: [{ itemId: BASIC, amountMinor: 300_000 }] } as never) as unknown;
+    const employeeId = typeof saved === "string" ? saved : (saved as { id: string }).id;
+    savePayslip(businessId, admin, { employeeId, period: "2026-11", date: "2026-11-30", autoPost: true, lines: [{ itemId: BASIC, type: "earnings", description: "Basic salary", accountId: sqlite.prepare("SELECT account_id FROM payslip_items WHERE id = ?").pluck().get(BASIC), amountMinor: 300_000 }] } as never);
+    const bankAccountId = sqlite.prepare("SELECT id FROM bank_accounts WHERE is_active = 1 AND currency_code = 'AED' ORDER BY is_cash_account LIMIT 1").pluck().get() as string;
+    saveAdvance(businessId, admin, { employeeId, date: "2026-12-01", amountMinor: 60_000, bankAccountId, deductFrom: "2027-01" } as never, "post");
+
+    const base = `/b/${businessId}`;
+    await page.goto(`${base}/purchases/payments/new`);
+    await kind(page, "Paid to", "Employee").click();
+    await expect(page).toHaveURL(/to=employee/);
+    await page.getByLabel("Search employees").fill(name);
+    const box = page.getByRole("checkbox", { name: `Pay ${name}`, exact: false });
+    await expect(box).not.toBeChecked();
+    await box.click();
+    await shot(page, "employee-payment-form");
+    await page.getByRole("button", { name: "Record payment" }).click();
+    await page.waitForURL(/\/payroll\/payments\/[0-9a-f-]{36}/);
+    await expect(page.getByText(name).first()).toBeVisible();
+    await page.goto(`${base}/purchases/payments?q=${encodeURIComponent(name)}`);
+    await expect(page.locator("tbody tr", { hasText: name })).toHaveCount(0);
+
+    // Part of the advance comes back in cash.
+    await page.goto(`${base}/sales/receipts/new?from=employee`);
+    await selectComboboxOption(page, page.locator("#employeeId"), name);
+    await page.getByLabel(/^Amount received/).fill("250");
+    await expect(page.getByLabel(/^Paid back for /)).toHaveValue("250.00");
+    await shot(page, "employee-repayment-form");
+    await page.getByRole("button", { name: "Post receipt" }).click();
+    await page.waitForURL(/\/payroll\/employees\/[0-9a-f-]{36}\?tab=advances/);
+    await expect(page.getByText("AED 350.00").first()).toBeVisible();
+    await shot(page, "employee-advances");
+  });
 });

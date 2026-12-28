@@ -2,6 +2,7 @@ import "server-only";
 
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
+import { approvalLimit } from "@/modules/approvals/approval-policy";
 import { getBaseCurrency } from "@/modules/currency/currency";
 import { shiftPeriod } from "../payroll-periods";
 import { getAdvance } from "../services/advance-service";
@@ -35,7 +36,7 @@ export function advanceFormData(businessId: string, userId: string, options: { a
   return {
     advance,
     form: {
-      businessId, advanceId: options.advanceId, status: advance?.status === "posted" ? "posted" as const : "draft" as const, initial, currency: currency.code, minorUnit: currency.minor_unit,
+      businessId, advanceId: options.advanceId, status: advance?.status === "posted" ? "posted" as const : "draft" as const, initial, currency: currency.code, minorUnit: currency.minor_unit, approvalLimit: approvalLimit(businessId, userId, "supplier_payment"),
       deductFrom, recoveredMinor: advance ? advance.deductedMinor + advance.repaidMinor : 0, nextSalary: Object.fromEntries(paid.map((row) => [row.id, shiftPeriod(row.period, 1)])),
       employees: listEmployeeOptions(businessId, userId, advance?.employeeId ?? options.employeeId).map((row) => ({ value: row.id, label: row.name, description: [row.code, row.designation].filter(Boolean).join(" · ") || undefined })),
       bankAccounts: accounts.map((account) => ({ value: account.id, label: account.name })),
