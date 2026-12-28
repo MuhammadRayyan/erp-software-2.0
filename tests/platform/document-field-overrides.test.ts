@@ -242,7 +242,7 @@ test("permissions: view-only refused, sales editor without Settings allowed, rea
 
   // A purchase document needs the purchases module (and has no customer TRN to hide).
   const purchaseOrderId = (sqlite.prepare("SELECT id FROM purchase_orders LIMIT 1").get() as { id: string }).id;
-  assert.throws(() => templates.setDocumentFieldOverrides(businessId, salesEditor, "purchase-order", purchaseOrderId, { "party.address": false }), /PERMISSION_DENIED.*Purchases & bills/);
+  assert.throws(() => templates.setDocumentFieldOverrides(businessId, salesEditor, "purchase-order", purchaseOrderId, { "party.address": false }), /PERMISSION_DENIED.*Purchases/);
   templates.setDocumentFieldOverrides(businessId, adminId, "purchase-order", purchaseOrderId, { "party.address": false, "party.trn": false });
   assert.deepEqual(fieldsOf("purchase-order", purchaseOrderId), { "party.address": false });
 

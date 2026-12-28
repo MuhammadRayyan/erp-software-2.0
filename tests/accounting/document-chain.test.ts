@@ -44,20 +44,19 @@ const { getCustomerStatement } = await import("../../src/modules/reports/custome
 const { cancelOrCorrectInvoice } = await import("../../src/modules/documents/engine/cancel-or-correct");
 const { saveEmailTemplate } = await import("../../src/modules/email/email-template-service");
 const { getDocumentViewData } = await import("../../src/modules/document-templates/document-data-extractor");
-const APP = "../../src/app/b/[businessId]";
 const PAGES = {
-  newInvoice: (await import(`${APP}/sales/invoices/new/page`)).default,
-  newBill: (await import(`${APP}/purchases/invoices/new/page`)).default,
-  newOrder: (await import(`${APP}/sales/orders/new/page`)).default,
-  newPurchaseOrder: (await import(`${APP}/purchases/orders/new/page`)).default,
-  newProforma: (await import(`${APP}/sales/proformas/new/page`)).default,
-  newSupplierProforma: (await import(`${APP}/purchases/proformas/new/page`)).default,
-  newCreditNote: (await import(`${APP}/sales/credit-notes/new/page`)).default,
-  invoice: (await import(`${APP}/sales/invoices/[invoiceId]/page`)).default,
-  order: (await import(`${APP}/sales/orders/[orderId]/page`)).default,
-  purchaseOrder: (await import(`${APP}/purchases/orders/[orderId]/page`)).default,
-  quote: (await import(`${APP}/sales/quotes/[quoteId]/page`)).default,
-  purchaseQuote: (await import(`${APP}/purchases/quotes/[quoteId]/page`)).default,
+  newInvoice: (await import("../../src/app/b/[businessId]/sales/invoices/new/page")).default,
+  newBill: (await import("../../src/app/b/[businessId]/purchases/invoices/new/page")).default,
+  newOrder: (await import("../../src/app/b/[businessId]/sales/orders/new/page")).default,
+  newPurchaseOrder: (await import("../../src/app/b/[businessId]/purchases/orders/new/page")).default,
+  newProforma: (await import("../../src/app/b/[businessId]/sales/proformas/new/page")).default,
+  newSupplierProforma: (await import("../../src/app/b/[businessId]/purchases/proformas/new/page")).default,
+  newCreditNote: (await import("../../src/app/b/[businessId]/sales/credit-notes/new/page")).default,
+  invoice: (await import("../../src/app/b/[businessId]/sales/invoices/[invoiceId]/page")).default,
+  order: (await import("../../src/app/b/[businessId]/sales/orders/[orderId]/page")).default,
+  purchaseOrder: (await import("../../src/app/b/[businessId]/purchases/orders/[orderId]/page")).default,
+  quote: (await import("../../src/app/b/[businessId]/sales/quotes/[quoteId]/page")).default,
+  purchaseQuote: (await import("../../src/app/b/[businessId]/purchases/quotes/[quoteId]/page")).default,
 };
 
 const seeded = await seedDemoData();
