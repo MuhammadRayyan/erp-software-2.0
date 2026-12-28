@@ -5,7 +5,7 @@ import { rmSync } from "node:fs";
 import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
 import { z } from "zod";
 import { getMembershipRow, getUserRow } from "@/core/db/access-rows";
-import { closeBusinessConnection, getBusinessDb, openBusinessDatabase } from "@/core/db/business";
+import { closeBusinessConnection, openBusinessDatabase } from "@/core/db/business";
 import { getBusinessPaths } from "@/core/db/paths";
 import { businesses, memberships, userBusinessPreferences, users } from "@/core/db/system-schema";
 import { getSystemDb, getSystemSqlite } from "@/core/db/system";
@@ -16,12 +16,6 @@ import { recordAuditEvent, withAuditEvent } from "@/core/admin/audit-service";
 import { businessInputSchema, type BusinessInput } from "./business-input";
 import { BUSINESS_LIST_PREFERENCE_KEYS, BUSINESS_POSITION_PREFERENCE } from "./business-list-preferences";
 import { synchronizeBusinessBaseCurrency } from "@/modules/currency/exchange-rate";
-import {
-  SALES_ALLOCATED_BASE_EXPR,
-  SALES_ALLOCATED_CTE,
-  SALES_ALLOCATED_FOREIGN_EXPR,
-} from "@/modules/shared/list-query-helpers";
-import { getBusinessTodayIso } from "@/core/format";
 import { logger } from "@/core/logger";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { countUnsentEInvoices } from "@/modules/einvoicing/outbox/unsent";
@@ -539,97 +533,6 @@ export function deleteBusiness(businessId: string, userId: string) {
   closeBusinessConnection(business.directoryKey);
 }
 
-
-export type BusinessQuickKpis = {
-  liquidBalanceMinor: number;
-  outstandingReceivablesMinor: number;
-  overdueCount: number;
-  overdueMinor: number;
-  activeEmployeesCount: number;
-};
-
-export function getBusinessQuickKpis(businessId: string, userId: string): BusinessQuickKpis {
-  try {
-    const { sqlite } = getBusinessDb(businessId, userId);
-
-    // 1. Bank & Cash balance from posted journal lines
-    let liquidBalanceMinor = 0;
-    try {
-      const bankRow = sqlite
-        .prepare(`
-          SELECT COALESCE(SUM(jl.debit_minor - jl.credit_minor), 0) AS balance_minor
-          FROM journal_lines jl
-          INNER JOIN journal_entries je ON je.id = jl.journal_entry_id AND je.status = 'posted'
-          INNER JOIN accounts a ON a.id = jl.account_id
-          WHERE a.subtype IN ('bank', 'cash')
-        `)
-        .get() as { balance_minor: number } | undefined;
-      liquidBalanceMinor = bankRow?.balance_minor ?? 0;
-    } catch {
-      liquidBalanceMinor = 0;
-    }
-
-    // 2. Open / Outstanding Receivables and Overdue Invoices
-    let outstandingReceivablesMinor = 0;
-    let overdueCount = 0;
-    let overdueMinor = 0;
-    try {
-      const businessToday = getBusinessTodayIso();
-      const arRow = sqlite
-        .prepare(`
-          WITH ${SALES_ALLOCATED_CTE}
-          SELECT
-            COALESCE(SUM(i.base_total_minor - (${SALES_ALLOCATED_BASE_EXPR})), 0) AS outstanding_minor,
-            COALESCE(SUM(CASE
-              WHEN (i.total_minor - (${SALES_ALLOCATED_FOREIGN_EXPR})) > 0 AND i.due_date < @today
-              THEN 1 ELSE 0 END), 0) AS overdue_count,
-            COALESCE(SUM(CASE
-              WHEN (i.total_minor - (${SALES_ALLOCATED_FOREIGN_EXPR})) > 0 AND i.due_date < @today
-              THEN (i.base_total_minor - (${SALES_ALLOCATED_BASE_EXPR})) ELSE 0 END), 0) AS overdue_minor
-          FROM sales_invoices i
-          LEFT JOIN receipt_alloc ra ON ra.invoice_id = i.id
-          LEFT JOIN credit_alloc ca ON ca.invoice_id = i.id
-          WHERE i.document_status = 'posted'
-            AND (i.base_total_minor - (${SALES_ALLOCATED_BASE_EXPR})) > 0
-        `)
-        .get({ today: businessToday }) as
-        | { outstanding_minor: number; overdue_count: number; overdue_minor: number }
-        | undefined;
-      outstandingReceivablesMinor = Number(arRow?.outstanding_minor ?? 0);
-      overdueCount = Number(arRow?.overdue_count ?? 0);
-      overdueMinor = Number(arRow?.overdue_minor ?? 0);
-    } catch {
-      // fallback
-    }
-
-    // 3. Active Employees count
-    let activeEmployeesCount = 0;
-    try {
-      const empRow = sqlite
-        .prepare(`SELECT COUNT(*) as c FROM employees WHERE is_active = 1`)
-        .get() as { c: number } | undefined;
-      activeEmployeesCount = empRow?.c ?? 0;
-    } catch {
-      activeEmployeesCount = 0;
-    }
-
-    return {
-      liquidBalanceMinor,
-      outstandingReceivablesMinor,
-      overdueCount,
-      overdueMinor,
-      activeEmployeesCount,
-    };
-  } catch {
-    return {
-      liquidBalanceMinor: 0,
-      outstandingReceivablesMinor: 0,
-      overdueCount: 0,
-      overdueMinor: 0,
-      activeEmployeesCount: 0,
-    };
-  }
-}
 
 export function getPinnedBusinessIdsForUser(userId: string): Set<string> {
   try {

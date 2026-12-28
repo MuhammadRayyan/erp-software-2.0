@@ -15,7 +15,7 @@ Object.assign(process.env, {
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
 const { getBusinessPaths } = await import("../../src/core/db/paths");
-const { createBusiness, getBusinessQuickKpis } = await import("../../src/core/businesses/business-service");
+const { createBusiness } = await import("../../src/core/businesses/business-service");
 const { createBusinessBackupStream, importBusinessBackup } = await import("../../src/core/businesses/backup-service");
 const {
   listTenantsWithStats,
@@ -47,7 +47,6 @@ const {
   createSupplierPayment,
 } = await import("../../src/modules/supplier-payments/supplier-payment-service");
 const {
-  getDashboardCounts,
   getReceivablesAgingSummary,
 } = await import("../../src/modules/reports/report-service");
 const {
@@ -460,15 +459,7 @@ test("Sprint 2 hardening verification suite", async (t) => {
     assert.strictEqual(pSearch.total, 1);
   });
 
-  await t.test("3. SQL getDashboardCounts, getReceivablesAgingSummary, getOverviewInvoiceMetrics, & getBusinessQuickKpis", () => {
-    const counts = getDashboardCounts(businessId, userId);
-    assert.strictEqual(counts.payments, counts.supplierPayments, "payments alias must match supplierPayments");
-    const directCustomerCount = (sqlite.prepare("SELECT COUNT(*) AS c FROM customers").get() as { c: number }).c;
-    const directInvoiceCount = (sqlite.prepare("SELECT COUNT(*) AS c FROM sales_invoices").get() as { c: number }).c;
-    assert.strictEqual(counts.customers, directCustomerCount);
-    assert.strictEqual(counts.salesInvoices, directInvoiceCount);
-    assert.ok(counts.bankAccounts >= 1 && counts.chartOfAccounts >= 1);
-
+  await t.test("3. SQL getReceivablesAgingSummary & getOverviewInvoiceMetrics", () => {
     // Aging bucket check with explicit due dates across all 4 buckets + partial receipt
     const b15 = createInvoice(
       businessId,
@@ -533,16 +524,11 @@ test("Sprint 2 hardening verification suite", async (t) => {
     assert.strictEqual(aging.totalMinor, expectedTotalMinor);
     assert.strictEqual(aging.totalCount, postedOpen.length);
 
-    // Overview SQL metrics + Quick KPIs
+    // Overview SQL metrics
     const overview = getOverviewInvoiceMetrics(businessId, userId, { from: "2026-06-01", to: "2026-06-30" });
     assert.strictEqual(overview.recentInvoices.length, 6, "recentInvoices must be capped at 6");
     assert.strictEqual(overview.outstandingBaseMinor, expectedTotalMinor);
     assert.strictEqual(overview.overdueCount, postedOpen.filter((i) => i.paymentStatus === "overdue").length);
-
-    const quickKpis = getBusinessQuickKpis(businessId, userId);
-    assert.strictEqual(quickKpis.outstandingReceivablesMinor, expectedTotalMinor);
-    assert.strictEqual(quickKpis.overdueCount, overview.overdueCount);
-    assert.strictEqual(quickKpis.overdueMinor, overview.overdueBaseMinor);
 
     // Overdue & legacy "unpaid" filter semantics in invoice-service
     const legacyUnpaid = listInvoicesPaginated(businessId, userId, { status: "unpaid" });

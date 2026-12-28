@@ -1,5 +1,4 @@
 import { formatMoney } from "@/core/format";
-import { REFUND_LINES } from "@/modules/settlement/refund-sql";
 import { randomUUID } from "node:crypto";
 import { insertAccountRow } from "./account-group-service";
 import { addDaysIso } from "@/core/dates";
@@ -10,6 +9,7 @@ import { assertMutationPermission } from "@/core/permissions/mutation-permission
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { convertToBase, validateExchangeRate } from "@/modules/currency/conversion";
 import { getBaseCurrency } from "@/modules/currency/currency";
+import { getPayablesAging, getReceivablesAging, type AgingRow } from "@/modules/reports/aging-service";
 import { assertDateNotLocked } from "./financial-lock-service";
 import { postTransaction, reverseTransaction, type JournalLineInput } from "./posting-service";
 
@@ -17,9 +17,8 @@ import { postTransaction, reverseTransaction, type JournalLineInput } from "./po
  * Unrealized FX revaluation.
  *
  * At a period end every open foreign-currency monetary balance is restated at
- * the closing rate: open sales and purchase invoices, unapplied customer
- * receipts and supplier payments, and foreign-currency bank balances. One
- * journal posts the differences against Unrealized FX Gain/Loss on the
+ * the closing rate: open sales and purchase invoices, what is left on receipts,
+ * payments and notes, and foreign-currency bank balances. One journal posts the differences against Unrealized FX Gain/Loss on the
  * revaluation date, and an automatic reversal posts on the next day.
  *
  * Because the revaluation is reversed, document carrying amounts (the AR/AP
@@ -111,92 +110,27 @@ function unrealizedFxAccount(sqlite: Sqlite, create: boolean) {
 type Exposure = Omit<FxRevaluationLine, "rateToBase" | "revaluedBaseMinor" | "adjustmentMinor" | "currencyMinorUnit" | "accountName">;
 
 /**
- * Open foreign-currency balances as of `date`. A settlement counts once both
- * documents exist (the later of the payment and invoice dates), matching the
- * date the ledger books an applied credit.
+ * Open foreign-currency balances as of `date`. Documents and credits are those
+ * of the ageing reports, which agree with the ledger on every date: what notes
+ * settled is off, and what notes still hold is in.
  */
-function openExposures(sqlite: Sqlite, date: string): Exposure[] {
+function openExposures(businessId: string, userId: string, sqlite: Sqlite, date: string): Exposure[] {
   const base = getBaseCurrency(sqlite).code;
   const { ar, ap } = controlAccounts(sqlite);
-  const params = { date, base };
-  const receivables = sqlite.prepare(`
-    SELECT * FROM (
-      SELECT i.id AS source_id, i.invoice_number AS source_number, i.customer_id AS party_id,
-        c.name AS party_name, i.currency_code,
-        i.total_minor
-          - COALESCE((SELECT SUM(ra.foreign_amount_allocated) FROM receipt_allocations ra
-              INNER JOIN receipts r ON r.id = ra.receipt_id AND r.document_status = 'posted'
-              WHERE ra.sales_invoice_id = i.id AND MAX(r.date, i.invoice_date) <= @date), 0)
-          - COALESCE((SELECT SUM(scna.foreign_amount_allocated) FROM sales_credit_note_allocations scna
-              INNER JOIN sales_credit_notes scn ON scn.id = scna.credit_note_id AND scn.document_status = 'posted'
-              WHERE scna.sales_invoice_id = i.id AND MAX(scn.date, i.invoice_date) <= @date), 0) AS foreign_open,
-        i.base_total_minor
-          - COALESCE((SELECT SUM(ra.base_carrying_amount_released) FROM receipt_allocations ra
-              INNER JOIN receipts r ON r.id = ra.receipt_id AND r.document_status = 'posted'
-              WHERE ra.sales_invoice_id = i.id AND MAX(r.date, i.invoice_date) <= @date), 0)
-          - COALESCE((SELECT SUM(scna.base_carrying_amount_released) FROM sales_credit_note_allocations scna
-              INNER JOIN sales_credit_notes scn ON scn.id = scna.credit_note_id AND scn.document_status = 'posted'
-              WHERE scna.sales_invoice_id = i.id AND MAX(scn.date, i.invoice_date) <= @date), 0) AS carrying
-      FROM sales_invoices i INNER JOIN customers c ON c.id = i.customer_id
-      WHERE i.document_status = 'posted' AND i.currency_code <> @base AND i.invoice_date <= @date
-    ) WHERE foreign_open > 0 ORDER BY currency_code, source_number
-  `).all(params) as RawExposure[];
-  const customerCredits = sqlite.prepare(`
-    SELECT * FROM (
-      SELECT r.id AS source_id, r.receipt_number AS source_number, r.customer_id AS party_id,
-        c.name AS party_name, r.currency_code,
-        r.amount_minor - COALESCE((SELECT SUM(ra.foreign_amount_allocated) FROM receipt_allocations ra
-          INNER JOIN sales_invoices i ON i.id = ra.sales_invoice_id
-          WHERE ra.receipt_id = r.id AND MAX(r.date, i.invoice_date) <= @date), 0)
-          - COALESCE((SELECT SUM(cr.amount_minor) FROM ${REFUND_LINES.customer} cr
-            WHERE cr.receipt_id = r.id AND cr.document_status = 'posted' AND cr.date <= @date), 0) AS foreign_open,
-        r.base_amount_minor - COALESCE((SELECT SUM(ra.settlement_base_amount) FROM receipt_allocations ra
-          INNER JOIN sales_invoices i ON i.id = ra.sales_invoice_id
-          WHERE ra.receipt_id = r.id AND MAX(r.date, i.invoice_date) <= @date), 0)
-          - COALESCE((SELECT SUM(cr.released_carrying_amount_minor) FROM ${REFUND_LINES.customer} cr
-            WHERE cr.receipt_id = r.id AND cr.document_status = 'posted' AND cr.date <= @date), 0) AS carrying
-      FROM receipts r INNER JOIN customers c ON c.id = r.customer_id
-      WHERE r.document_status = 'posted' AND r.currency_code <> @base AND r.date <= @date
-    ) WHERE foreign_open > 0 ORDER BY currency_code, source_number
-  `).all(params) as RawExposure[];
-  const payables = sqlite.prepare(`
-    SELECT * FROM (
-      SELECT pi.id AS source_id, pi.internal_number AS source_number, pi.supplier_id AS party_id,
-        s.name AS party_name, pi.currency_code,
-        pi.total_minor - COALESCE((SELECT SUM(spa.foreign_amount_allocated) FROM supplier_payment_allocations spa
-          INNER JOIN supplier_payments sp ON sp.id = spa.payment_id AND sp.document_status = 'posted'
-          WHERE spa.purchase_invoice_id = pi.id AND MAX(sp.date, pi.invoice_date) <= @date), 0) AS foreign_open,
-        pi.base_total_minor - COALESCE((SELECT SUM(spa.base_carrying_amount_released) FROM supplier_payment_allocations spa
-          INNER JOIN supplier_payments sp ON sp.id = spa.payment_id AND sp.document_status = 'posted'
-          WHERE spa.purchase_invoice_id = pi.id AND MAX(sp.date, pi.invoice_date) <= @date), 0) AS carrying
-      FROM purchase_invoices pi INNER JOIN suppliers s ON s.id = pi.supplier_id
-      WHERE pi.document_status = 'posted' AND pi.currency_code <> @base AND pi.invoice_date <= @date
-    ) WHERE foreign_open > 0 ORDER BY currency_code, source_number
-  `).all(params) as RawExposure[];
-  const supplierCredits = sqlite.prepare(`
-    SELECT * FROM (
-      SELECT sp.id AS source_id, sp.payment_number AS source_number, sp.supplier_id AS party_id,
-        s.name AS party_name, sp.currency_code,
-        sp.amount_minor - COALESCE((SELECT SUM(spa.foreign_amount_allocated) FROM supplier_payment_allocations spa
-          INNER JOIN purchase_invoices pi ON pi.id = spa.purchase_invoice_id
-          WHERE spa.payment_id = sp.id AND MAX(sp.date, pi.invoice_date) <= @date), 0)
-          - COALESCE((SELECT SUM(sr.amount_minor) FROM ${REFUND_LINES.supplier} sr
-            WHERE sr.supplier_payment_id = sp.id AND sr.document_status = 'posted' AND sr.date <= @date), 0) AS foreign_open,
-        sp.base_amount_minor - COALESCE((SELECT SUM(spa.settlement_base_amount) FROM supplier_payment_allocations spa
-          INNER JOIN purchase_invoices pi ON pi.id = spa.purchase_invoice_id
-          WHERE spa.payment_id = sp.id AND MAX(sp.date, pi.invoice_date) <= @date), 0)
-          - COALESCE((SELECT SUM(sr.released_carrying_amount_minor) FROM ${REFUND_LINES.supplier} sr
-            WHERE sr.supplier_payment_id = sp.id AND sr.document_status = 'posted' AND sr.date <= @date), 0) AS carrying
-      FROM supplier_payments sp INNER JOIN suppliers s ON s.id = sp.supplier_id
-      WHERE sp.document_status = 'posted' AND sp.currency_code <> @base AND sp.date <= @date
-    ) WHERE foreign_open > 0 ORDER BY currency_code, source_number
-  `).all(params) as RawExposure[];
+  const documents = (rows: AgingRow[], accountId: string, invoiceType: string, invoiceKind: FxRevaluationKind, creditKind: FxRevaluationKind): Exposure[] =>
+    rows.filter((row) => row.foreign_open_minor !== 0).map((row) => {
+      // The ageing lists credits as negative amounts.
+      const [kind, sourceType, sign] = row.document_kind === "invoice" ? [invoiceKind, invoiceType, 1] as const : [creditKind, CREDIT_TYPES[row.document_kind], -1] as const;
+      return {
+        kind, sourceType, sourceId: row.document_id, sourceNumber: row.document_number, partyId: row.party_id, partyName: row.party_name, accountId,
+        currencyCode: row.currency_code, foreignOpenMinor: sign * row.foreign_open_minor, carryingBaseMinor: sign * row.base_carrying_minor,
+      };
+    }).sort((one, other) => Number(one.kind === creditKind) - Number(other.kind === creditKind) || one.currencyCode.localeCompare(other.currencyCode) || one.sourceNumber.localeCompare(other.sourceNumber));
   // Bank balances come straight from the ledger: the bank-currency amount and
   // the base carrying value (which already includes earlier revaluation pairs).
   const banks = sqlite.prepare(`
     SELECT * FROM (
-      SELECT ba.id AS source_id, ba.name AS source_number, NULL AS party_id, NULL AS party_name,
-        ba.currency_code, ba.ledger_account_id,
+      SELECT ba.id, ba.name, ba.currency_code, ba.ledger_account_id,
         COALESCE((SELECT SUM(COALESCE(jl.currency_amount_minor, 0)) FROM journal_lines jl
           INNER JOIN journal_entries je ON je.id = jl.journal_entry_id AND je.status = 'posted'
           WHERE jl.account_id = ba.ledger_account_id AND je.date <= @date), 0) AS foreign_open,
@@ -204,28 +138,21 @@ function openExposures(sqlite: Sqlite, date: string): Exposure[] {
           INNER JOIN journal_entries je ON je.id = jl.journal_entry_id AND je.status = 'posted'
           WHERE jl.account_id = ba.ledger_account_id AND je.date <= @date), 0) AS carrying
       FROM bank_accounts ba WHERE ba.currency_code <> @base
-    ) WHERE foreign_open <> 0 OR carrying <> 0 ORDER BY currency_code, source_number
-  `).all(params) as (RawExposure & { ledger_account_id: string })[];
+    ) WHERE foreign_open <> 0 OR carrying <> 0 ORDER BY currency_code, name
+  `).all({ date, base }) as { id: string; name: string; currency_code: string; ledger_account_id: string; foreign_open: number; carrying: number }[];
 
-  const map = (rows: RawExposure[], kind: FxRevaluationKind, sourceType: string, accountId: (row: RawExposure) => string): Exposure[] =>
-    rows.map((row) => ({
-      kind, sourceType, sourceId: row.source_id, sourceNumber: row.source_number,
-      partyId: row.party_id, partyName: row.party_name, accountId: accountId(row),
-      currencyCode: row.currency_code, foreignOpenMinor: row.foreign_open, carryingBaseMinor: row.carrying,
-    }));
   return [
-    ...map(receivables, "receivable", "sales_invoice", () => ar),
-    ...map(customerCredits, "customer_credit", "receipt", () => ar),
-    ...map(payables, "payable", "purchase_invoice", () => ap),
-    ...map(supplierCredits, "supplier_credit", "supplier_payment", () => ap),
-    ...map(banks, "bank", "bank_account", (row) => (row as RawExposure & { ledger_account_id: string }).ledger_account_id),
+    ...documents(getReceivablesAging(businessId, userId, date, { foreignOnly: true }).rows, ar, "sales_invoice", "receivable", "customer_credit"),
+    ...documents(getPayablesAging(businessId, userId, date, { foreignOnly: true }).rows, ap, "purchase_invoice", "payable", "supplier_credit"),
+    ...banks.map((bank): Exposure => ({
+      kind: "bank", sourceType: "bank_account", sourceId: bank.id, sourceNumber: bank.name, partyId: null, partyName: null, accountId: bank.ledger_account_id,
+      currencyCode: bank.currency_code, foreignOpenMinor: bank.foreign_open, carryingBaseMinor: bank.carrying,
+    })),
   ];
 }
 
-type RawExposure = {
-  source_id: string; source_number: string; party_id: string | null; party_name: string | null;
-  currency_code: string; foreign_open: number; carrying: number;
-};
+/** The journal source type of each document that leaves a credit. */
+const CREDIT_TYPES = { receipt: "receipt", credit_note: "sales_credit_note", payment: "supplier_payment", debit_note: "debit_note" } as const;
 
 /**
  * The adjustment is the signed debit to the balance-sheet account: an asset
@@ -251,7 +178,7 @@ function normalizeRates(rates: Record<string, string>) {
   return normalized;
 }
 
-function computeFxRevaluation(sqlite: Sqlite, date: string, inputRates: Record<string, string>): FxRevaluationPreview {
+function computeFxRevaluation(businessId: string, userId: string, sqlite: Sqlite, date: string, inputRates: Record<string, string>): FxRevaluationPreview {
   const revaluationDate = isoDate.parse(date);
   const rates = normalizeRates(inputRates);
   const base = getBaseCurrency(sqlite);
@@ -261,7 +188,7 @@ function computeFxRevaluation(sqlite: Sqlite, date: string, inputRates: Record<s
     .map((row) => [row.id, row.name]));
   const missing = new Set<string>();
   const lines: FxRevaluationLine[] = [];
-  for (const exposure of openExposures(sqlite, revaluationDate)) {
+  for (const exposure of openExposures(businessId, userId, sqlite, revaluationDate)) {
     const minorUnit = currencies.get(exposure.currencyCode) ?? 2;
     const rate = rates[exposure.currencyCode];
     if (!rate) {
@@ -302,7 +229,7 @@ export function getFxRevaluationRateDefaults(businessId: string, userId: string,
   const { sqlite } = getBusinessDb(businessId, userId);
   const revaluationDate = isoDate.parse(date);
   const base = getBaseCurrency(sqlite);
-  const exposed = new Set(openExposures(sqlite, revaluationDate).map((row) => row.currencyCode));
+  const exposed = new Set(openExposures(businessId, userId, sqlite, revaluationDate).map((row) => row.currencyCode));
   const currencies = sqlite.prepare(`
     SELECT code, name, minor_unit FROM currencies WHERE code <> ? AND (is_active = 1) ORDER BY code
   `).all(base.code) as { code: string; name: string; minor_unit: number }[];
@@ -324,7 +251,7 @@ export function getFxRevaluationRateDefaults(businessId: string, userId: string,
 export function previewFxRevaluation(businessId: string, userId: string, input: FxRevaluationInput) {
   const data = fxRevaluationInputSchema.parse(input);
   const { sqlite } = getBusinessDb(businessId, userId);
-  return computeFxRevaluation(sqlite, data.date, data.rates);
+  return computeFxRevaluation(businessId, userId, sqlite, data.date, data.rates);
 }
 
 export function postFxRevaluation(businessId: string, userId: string, input: FxRevaluationInput) {
@@ -336,7 +263,7 @@ export function postFxRevaluation(businessId: string, userId: string, input: FxR
   let preview!: FxRevaluationPreview;
   let revaluationNumber = "";
   sqlite.transaction(() => {
-    preview = computeFxRevaluation(sqlite, data.date, data.rates);
+    preview = computeFxRevaluation(businessId, userId, sqlite, data.date, data.rates);
     assertDateNotLocked(sqlite, preview.date, "FX revaluation");
     assertDateNotLocked(sqlite, preview.reversalDate, "FX revaluation reversal");
     if (preview.missingRates.length) {

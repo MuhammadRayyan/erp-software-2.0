@@ -5,6 +5,7 @@ import { z } from "zod";
 import { requireInputSavePermission, requirePermission } from "@/core/permissions/require-module";
 import { actionErrorMessage, type ActionResult } from "@/lib/action-result";
 import { zodActionError } from "@/lib/zod-errors";
+import { matchRecordedLine } from "@/modules/banking/matching-service";
 import { runBatch, type BatchActionResult } from "@/modules/shared/batch";
 import {
   advanceInputSchema, advanceRepaymentInputSchema, advanceRepaymentsInputSchema, departmentNameSchema, employeeInputSchema, leaveInputSchema, paySalariesInputSchema, payrollEntriesInputSchema, payrollMonthInputSchema, payslipInputSchema,
@@ -376,7 +377,10 @@ export async function recordAdvanceRepaymentsAction(businessId: string, input: u
     const { user } = await requirePermission(businessId, "payroll", "post");
     const parsed = advanceRepaymentsInputSchema.safeParse(input);
     if (!parsed.success) return zodActionError(parsed.error);
-    recordAdvanceRepayments(businessId, user.id, parsed.data);
+    const { lines, ...money } = parsed.data;
+    // One advance is the usual case, and only that one says which repayment it made.
+    if (lines.length === 1) matchRecordedLine(businessId, user.id, input, "employee_advance_repayment", [recordAdvanceRepayment(businessId, user.id, lines[0].advanceId, { ...money, amountMinor: lines[0].amountMinor })]);
+    else recordAdvanceRepayments(businessId, user.id, parsed.data);
     refreshMoney(businessId);
     return {};
   } catch (error) { return failed(error, "The repayment could not be recorded."); }
@@ -399,6 +403,7 @@ export async function saveSalaryPaymentAction(businessId: string, input: unknown
     const parsed = salaryPaymentInputSchema.safeParse(input);
     if (!parsed.success) return zodActionError(parsed.error);
     const ids = saveSalaryPayment(businessId, user.id, parsed.data, intentSchema.parse(intent));
+    matchRecordedLine(businessId, user.id, input, "salary_payment", ids);
     refreshMoney(businessId);
     return { ids };
   } catch (error) { return failed(error, "The salary payment could not be saved."); }

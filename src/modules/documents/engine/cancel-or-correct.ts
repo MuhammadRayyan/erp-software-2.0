@@ -9,6 +9,7 @@ import { assertDateNotLocked, isDateLocked } from "@/modules/accounting/services
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { evaluateApprovalRequirement } from "@/modules/approvals/approval-policy";
 import { copyDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
+import { moveChequesToCopy, openChequesOf } from "@/modules/banking/invoice-cheques";
 import { getCurrency } from "@/modules/currency/currency";
 import { correctedCopyRate, resolveRateSnapshot } from "@/modules/currency/validation";
 import { copyCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
@@ -44,8 +45,8 @@ import { assertVatDateUnlocked, assertVatSourceUnlocked, assertVoidInSameVatPeri
  *    bill is reversed on them, as an edit would do. Any other copy is dated
  *    today, like the void or the note that cancels its original.
  *  - A corrected copy is a draft with a new number that points at the invoice
- *    it replaces and takes over its order, deliveries, custom fields and
- *    template, and a bill's own number and files too. An invoice that notes
+ *    it replaces and takes over its order, deliveries, cheques not cleared yet,
+ *    custom fields and template, and a bill's own number and files too. An invoice that notes
  *    cancelled already can still get one.
  *
  * The plan is what the dialog shows; the command works it out again and runs
@@ -179,8 +180,15 @@ function noteObstacle(businessId: string, userId: string, sqlite: Sqlite, side: 
   return null;
 }
 
-/** The copy keeps the bill's dates, and the void that goes with it is on them too. */
-const keepsDates = (sqlite: Sqlite, side: InvoiceSide, way: CancelWay, invoice: InvoiceRow) => side === "purchases" && way === "void" && billDatesOpen(sqlite, invoice);
+/**
+ * The copy keeps the bill's dates, and the void that goes with it is on them
+ * too. Not after a payment or note on it with an exchange difference was
+ * voided: that difference is in the books until the day of that void, so taking
+ * the bill out before it leaves the ledger and the ageing apart in between.
+ */
+const keepsDates = (sqlite: Sqlite, side: InvoiceSide, way: CancelWay, invoice: InvoiceRow) => side === "purchases" && way === "void" && billDatesOpen(sqlite, invoice)
+  && !sqlite.prepare(`SELECT 1 FROM supplier_payment_allocations a INNER JOIN supplier_payments p ON p.id = a.payment_id WHERE a.purchase_invoice_id = @bill AND p.document_status = 'void' AND a.realized_fx_amount <> 0
+    UNION ALL SELECT 1 FROM debit_note_allocations a INNER JOIN debit_notes n ON n.id = a.debit_note_id WHERE a.purchase_invoice_id = @bill AND n.document_status = 'void' AND a.realized_fx_amount <> 0 LIMIT 1`).get({ bill: invoice.id });
 
 /** Why no corrected copy can be made this way, or null. */
 function copyObstacle(businessId: string, userId: string, sqlite: Sqlite, side: InvoiceSide, way: CancelWay, invoice: InvoiceRow): string | null {
@@ -223,7 +231,11 @@ function planFor(businessId: string, userId: string, sqlite: Sqlite, side: Invoi
   if (invoice.status !== "posted") return refused(`Only a posted ${s.invoice} can be cancelled or corrected.`);
   const live = `${s.fulfilment.documentInvoice} = ? AND document_status <> 'void'`;
   const deliveries = sqlite.prepare(`SELECT ${s.fulfilment.documentNumber} FROM ${s.fulfilment.documents} WHERE ${live} ORDER BY date, created_at, rowid`).pluck().all(invoice.id) as string[];
-  const toCopy = deliverySentence(side, deliveries, "goes to the copy.", "go to the copy.");
+  const cheques = openChequesOf(sqlite, s.fulfilment.documentInvoice, invoice.id).map((cheque) => cheque.number);
+  const toCopy = [
+    ...deliverySentence(side, deliveries, "goes to the copy.", "go to the copy."),
+    ...namedSentence("Cheque", cheques, "goes to the copy.", "go to the copy."),
+  ];
   const opens = "A draft copy with a new number opens for you to correct and post.";
 
   // Cancelled in full already: a copy is all that is left to make.
@@ -337,6 +349,7 @@ export function cancelOrCorrectInvoice(
       if (input.choice === "copy") {
         copyId = makeCopy(businessId, userId, sqlite, side, invoice, onOriginalDates);
         moved = moveDeliveriesToInvoice(sqlite, s.fulfilment, invoiceId, copyId);
+        moveChequesToCopy(businessId, userId, sqlite, s.fulfilment.documentInvoice, invoice, { id: copyId, number: loadInvoice(sqlite, side, copyId).number });
         copyCustomFieldValuesInTransaction(sqlite, s.source, invoiceId, copyId);
         copyDocumentTemplate(businessId, userId, s.template, invoiceId, copyId);
         // The supplier's own bill belongs to the copy as well.

@@ -79,7 +79,7 @@ function receipt(context: Context): Loaded {
   const invoice = form.invoices.find((entry) => entry.id === query.invoiceId);
   const initial = { ...startingValues(context, { ...form, minorUnitOf }, invoice), customerId: invoice?.customerId ?? query.customerId ?? "", invoiceId: invoice?.id ?? "" };
   return {
-    form: <ReceiptForm businessId={businessId} {...form} choice={choice} initial={initial} />,
+    form: <ReceiptForm businessId={businessId} {...form} choice={choice} initial={initial} statementLineId={query.statementLineId} />,
     invoice: invoice && { number: invoice.invoiceNumber, href: `/b/${businessId}/sales/invoices/${invoice.id}` },
   };
 }
@@ -90,15 +90,15 @@ function payment(context: Context): Loaded {
   const invoice = form.invoices.find((entry) => entry.id === query.invoiceId);
   const initial = { ...startingValues(context, { ...form, minorUnitOf }, invoice), supplierId: invoice?.supplierId ?? query.supplierId ?? "", purchaseInvoiceId: invoice?.id ?? "" };
   return {
-    form: <SupplierPaymentForm businessId={businessId} {...form} choice={choice} initial={initial} />,
+    form: <SupplierPaymentForm businessId={businessId} {...form} choice={choice} initial={initial} statementLineId={query.statementLineId} />,
     invoice: invoice && { number: invoice.internalNumber, href: `/b/${businessId}/purchases/invoices/${invoice.id}` },
   };
 }
 
 const refund = (side: "customer" | "supplier") => (context: Context): Loaded => {
-  const { businessId, userId, baseCurrency, choice } = context;
+  const { businessId, userId, baseCurrency, query, choice } = context;
   const { minorUnitOf, ...form } = getRefundFormData(businessId, userId, side, baseCurrency);
-  return { form: <RefundForm businessId={businessId} side={side} {...form} choice={choice} initial={{ ...startingValues(context, { ...form, minorUnitOf }), partyId: "", lines: [] }} /> };
+  return { form: <RefundForm businessId={businessId} side={side} {...form} choice={choice} initial={{ ...startingValues(context, { ...form, minorUnitOf }), partyId: "", lines: [] }} statementLineId={query.statementLineId} /> };
 };
 
 const other = (type: "money_in" | "money_out") => (context: Context): Loaded => {
@@ -112,7 +112,7 @@ const other = (type: "money_in" | "money_out") => (context: Context): Loaded => 
 /** What employees are owed: their unpaid payslips, saved as a salary payment. */
 function salaries({ businessId, userId, query, bank, choice, listHref }: Context): Loaded {
   const { form } = salaryPaymentFormData(businessId, userId, { date: validIsoDate(query.date), bankAccountId: bank?.id, reference: query.reference, untouched: true })!;
-  return { form: <SalaryPaymentForm {...form} other={{ choice, cancelHref: listHref }} /> };
+  return { form: <SalaryPaymentForm {...form} other={{ choice, cancelHref: listHref, statementLineId: query.statementLineId }} /> };
 }
 
 /** What employees pay back: their open advances. */
@@ -124,7 +124,7 @@ function advances({ businessId, userId, query, bank, choice, listHref }: Context
     amount: amountIn(form.currency, query),
     reference: query.reference ?? "",
   };
-  return { form: <AdvanceRepaymentForm businessId={businessId} {...form} initial={initial} choice={choice} cancelHref={listHref} /> };
+  return { form: <AdvanceRepaymentForm businessId={businessId} {...form} initial={initial} choice={choice} cancelHref={listHref} statementLineId={query.statementLineId} /> };
 }
 
 /**

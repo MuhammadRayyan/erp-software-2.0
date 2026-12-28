@@ -1,6 +1,7 @@
 import { formattedDescription, storedFormattedDescription } from "@/modules/documents/line-description";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
+import { returnChequesOfCopy } from "@/modules/banking/invoice-cheques";
 import { linkBillScanInTransaction } from "@/modules/bill-scans/bill-scan-links";
 import { syncPurchaseOrderBilling } from "@/modules/purchase-orders/order-billing";
 import { assertDeliveriesKeepParty, assertDeliveriesOfOrder, deliveryEditLock, deliveryVoidBlock, holdDeliveryLines, listInvoiceDeliveries, logDeliveries, moveDeliveriesToOrder, putOnInvoice, releaseDeliveries, returnDeliveries, type Delivery } from "@/modules/documents/engine/invoice-deliveries";
@@ -1028,6 +1029,7 @@ export function deletePurchaseInvoice(businessId: string, userId: string, invoic
     unlinkProformasOfInvoice(context.sqlite, PURCHASE_PROFORMA_SIDE, invoiceId);
     // So do goods receipts: the goods stay received and can be billed again.
     released = releaseDeliveries(context.sqlite, PURCHASE_FULFILMENT, invoiceId, "deleted");
+    returnChequesOfCopy(businessId, userId, context.sqlite, "purchase_invoice_id", { id: invoiceId, number: invoice.internalNumber, replacesId: invoice.replacesInvoiceId });
     context.db.delete(purchaseInvoices).where(eq(purchaseInvoices.id, invoiceId)).run();
     // The order reopens when what is left no longer covers it.
     syncPurchaseOrderBilling(context.sqlite, invoice.purchaseOrderId);

@@ -69,6 +69,8 @@ export type AgingOptions = {
    * meaningful and should not be shown.
    */
   includeFutureDated?: boolean;
+  /** Only documents in another currency than the base one, for the FX revaluation; no tie-out either. */
+  foreignOnly?: boolean;
 };
 
 function resolveAsOfDate(value?: string | null) {
@@ -81,6 +83,8 @@ function liveAtSql(alias: string, voidSourceType: string) {
     (SELECT MIN(vje.date) FROM journal_entries vje WHERE vje.source_type = '${voidSourceType}' AND vje.source_id = ${alias}.id),
     '0000-00-00') > @asOf))`;
 }
+
+const currencySql = (alias: string, options: AgingOptions) => (options.foreignOnly ? `AND ${alias}.currency_code <> (SELECT code FROM currencies WHERE is_base = 1)` : "");
 
 function laterDateSql(a: string, b: string) {
   return `CASE WHEN ${a} > ${b} THEN ${a} ELSE ${b} END`;
@@ -227,7 +231,7 @@ export function getReceivablesAging(
         - COALESCE((SELECT SUM(released_minor) FROM receipt_alloc WHERE sales_invoice_id = i.id), 0)
         - COALESCE((SELECT SUM(released_minor) FROM credit_alloc WHERE sales_invoice_id = i.id), 0) AS base_carrying_minor
     FROM sales_invoices i INNER JOIN customers c ON c.id = i.customer_id
-    WHERE i.invoice_date <= @asOf AND ${liveInvoice}
+    WHERE i.invoice_date <= @asOf AND ${liveInvoice} ${currencySql("i", options)}
     UNION ALL
     SELECT 'receipt', c.id, c.name, r.id, r.receipt_number, r.date, r.date, r.currency_code,
       -(r.amount_minor - COALESCE((SELECT SUM(foreign_minor) FROM receipt_alloc WHERE receipt_id = r.id), 0)
@@ -235,7 +239,7 @@ export function getReceivablesAging(
       -(r.base_amount_minor - COALESCE((SELECT SUM(settlement_minor) FROM receipt_alloc WHERE receipt_id = r.id), 0)
         - COALESCE((SELECT SUM(base_minor) FROM refund_use WHERE receipt_id = r.id), 0))
     FROM receipts r INNER JOIN customers c ON c.id = r.customer_id
-    WHERE r.date <= @asOf AND ${liveReceipt}
+    WHERE r.date <= @asOf AND ${liveReceipt} ${currencySql("r", options)}
     UNION ALL
     SELECT 'credit_note', c.id, c.name, cn.id, cn.credit_note_number, cn.date, cn.date, cn.currency_code,
       -(cn.total_minor - COALESCE((SELECT SUM(foreign_minor) FROM credit_alloc WHERE credit_note_id = cn.id), 0)
@@ -243,7 +247,7 @@ export function getReceivablesAging(
       -(cn.base_total_minor - COALESCE((SELECT SUM(settlement_minor) FROM credit_alloc WHERE credit_note_id = cn.id), 0)
         - COALESCE((SELECT SUM(base_minor) FROM refund_use WHERE credit_note_id = cn.id), 0))
     FROM sales_credit_notes cn INNER JOIN customers c ON c.id = cn.customer_id
-    WHERE cn.date <= @asOf AND ${liveCredit}
+    WHERE cn.date <= @asOf AND ${liveCredit} ${currencySql("cn", options)}
   `).all({ asOf: cutoff }) as RawRow[];
 
   const open = rows
@@ -304,7 +308,7 @@ export function getPayablesAging(
         - COALESCE((SELECT SUM(released_minor) FROM payment_alloc WHERE purchase_invoice_id = pi.id), 0)
         - COALESCE((SELECT SUM(released_minor) FROM debit_alloc WHERE purchase_invoice_id = pi.id), 0) AS base_carrying_minor
     FROM purchase_invoices pi INNER JOIN suppliers s ON s.id = pi.supplier_id
-    WHERE pi.invoice_date <= @asOf AND ${liveInvoice}
+    WHERE pi.invoice_date <= @asOf AND ${liveInvoice} ${currencySql("pi", options)}
     UNION ALL
     SELECT 'payment', s.id, s.name, sp.id, sp.payment_number, sp.date, sp.date, sp.currency_code,
       -(sp.amount_minor - COALESCE((SELECT SUM(foreign_minor) FROM payment_alloc WHERE payment_id = sp.id), 0)
@@ -312,7 +316,7 @@ export function getPayablesAging(
       -(sp.base_amount_minor - COALESCE((SELECT SUM(settlement_minor) FROM payment_alloc WHERE payment_id = sp.id), 0)
         - COALESCE((SELECT SUM(base_minor) FROM refund_use WHERE supplier_payment_id = sp.id), 0))
     FROM supplier_payments sp INNER JOIN suppliers s ON s.id = sp.supplier_id
-    WHERE sp.date <= @asOf AND ${livePayment}
+    WHERE sp.date <= @asOf AND ${livePayment} ${currencySql("sp", options)}
     UNION ALL
     SELECT 'debit_note', s.id, s.name, dn.id, dn.debit_note_number, dn.debit_note_date, dn.debit_note_date, dn.currency_code,
       -(dn.total_minor - COALESCE((SELECT SUM(foreign_minor) FROM debit_alloc WHERE debit_note_id = dn.id), 0)
@@ -320,7 +324,7 @@ export function getPayablesAging(
       -(dn.base_total_minor - COALESCE((SELECT SUM(settlement_minor) FROM debit_alloc WHERE debit_note_id = dn.id), 0)
         - COALESCE((SELECT SUM(base_minor) FROM refund_use WHERE debit_note_id = dn.id), 0))
     FROM debit_notes dn INNER JOIN suppliers s ON s.id = dn.supplier_id
-    WHERE dn.debit_note_date <= @asOf AND ${liveDebit}
+    WHERE dn.debit_note_date <= @asOf AND ${liveDebit} ${currencySql("dn", options)}
   `).all({ asOf: cutoff }) as RawRow[];
 
   const open = rows

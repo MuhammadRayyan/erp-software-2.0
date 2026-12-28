@@ -34,8 +34,8 @@ const shared = {
 
 const TARGETS = {
   // A refund shows on the receipts and notes it pays back, on its party, in the bank account and in the list of money the same way.
-  customer: { ...shared, module: "sales", section: "sales/refunds", invoices: "sales/invoices", table: "customer_refunds", related: ["purchases/payments", { layout: "sales" }, { layout: "customers" }, { layout: "banking" }] },
-  supplier: { ...shared, module: "purchases", section: "purchases/refunds", invoices: "purchases/invoices", table: "supplier_refunds", related: ["sales/receipts", { layout: "purchases" }, { layout: "suppliers" }, { layout: "banking" }] },
+  customer: { ...shared, module: "sales", section: "sales/refunds", invoices: "sales/invoices", source: "customer_refund", table: "customer_refunds", related: ["purchases/payments", { layout: "sales" }, { layout: "customers" }, { layout: "banking" }] },
+  supplier: { ...shared, module: "purchases", section: "purchases/refunds", invoices: "purchases/invoices", source: "supplier_refund", table: "supplier_refunds", related: ["sales/receipts", { layout: "purchases" }, { layout: "suppliers" }, { layout: "banking" }] },
 } satisfies Record<PartySide, SettlementActionTarget>;
 
 /** The side comes from the browser. */

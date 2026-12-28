@@ -3,6 +3,8 @@ import { z } from "zod";
 import { requirePermission } from "@/core/permissions/require-module";
 import { runBatch, type BatchActionResult } from "@/modules/shared/batch";
 import { getBusinessDb } from "@/core/db/business";
+import { matchRecordedLine } from "@/modules/banking/matching-service";
+import type { MatchSourceType } from "@/modules/banking/matching-types";
 import { isRedirectError, type ActionResult } from "@/lib/action-result";
 import {
   APPROVALS_AND_OVERVIEW,
@@ -30,6 +32,8 @@ export type SettlementActionTarget = {
   /** Other pages each change shows on: a refund's credits, party and bank account. */
   related?: readonly RelatedDocumentPath[];
   schema: z.ZodType;
+  /** What a bank statement line calls it. */
+  source: MatchSourceType;
   /** Table and number column, for the document numbers in batch results. */
   table: string;
   numberColumn: string;
@@ -85,11 +89,13 @@ export async function createSettlementDocumentAction<Data>(
   } catch (error) {
     return { error: actionErrorMessage(error, target.messages.createFailed) };
   }
+  const fromStatement = matchRecordedLine(businessId, user.id, input, target.source, [result.id]);
   // "stay" (the Record Payment sheet on an invoice) also refreshes every invoice page.
   revalidateBusinessDocument(businessId, target.section, [], [
     target.invoices,
     ...APPROVALS_AND_OVERVIEW,
     ...(afterSave === "stay" ? [{ layout: target.invoices }] : []),
+    ...(fromStatement ? [{ layout: "banking" }] : []),
     ...(target.related ?? []),
   ]);
   const notice = result.documentStatus === "pending_approval" ? target.messages.submittedNotice : target.messages.postedNotice;

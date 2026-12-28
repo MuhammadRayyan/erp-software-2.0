@@ -48,7 +48,7 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
   /** From this total on the person can only save a draft (`approvalLimit` of the approval policy); null: never. */
   approvalLimit: number | null;
   /** Set when it stands on the page of a new payment, as what is paid to employees. */
-  other?: { choice?: MoneyKindChoice; cancelHref: string };
+  other?: { choice?: MoneyKindChoice; cancelHref: string; /** The bank statement line it is recorded from. */ statementLineId?: string };
 }) {
   const router = useRouter();
   const [values, setValues] = useState(initial);
@@ -105,7 +105,7 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
       return setError(actionErrorMessage(problem, "Check the amounts."));
     }
     setSaving(intent);
-    const result = await saveSalaryPaymentAction(businessId, { id: paymentId, date: values.date, bankAccountId: values.bankAccountId, reference: showReference ? values.reference : "", notes: showNotes ? values.notes : "", lines, separately: !paymentId && separately }, intent);
+    const result = await saveSalaryPaymentAction(businessId, { id: paymentId, date: values.date, bankAccountId: values.bankAccountId, reference: showReference ? values.reference : "", notes: showNotes ? values.notes : "", lines, separately: !paymentId && separately, statementLineId: other?.statementLineId }, intent);
     if (result.error || !result.ids) {
       setSaving(null);
       return setError(result.error ?? "The salary payment could not be saved.");

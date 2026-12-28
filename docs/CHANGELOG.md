@@ -27,6 +27,16 @@ Corrected on the way:
 - A bank rule with *No VAT (0%)* recorded money in as an exempt sale, and failed on money out.
 - *Record receipt* and *Record payment* on a statement line opened with the first bank account instead of the statement's own.
 - The list behind a cash-basis profit and loss figure left refunds out.
+- The cash-basis profit and loss left salaries out. They now count on the day they are paid, with the deductions on the payslip. An advance counts when a payslip takes it back, not when it is given.
+- The cash flow forecast forgot money recorded with a date ahead, such as salaries for next week: the payslip was paid and the money still in the bank. It now goes out, or comes in, on its day.
+- The FX revaluation still counted a foreign purchase invoice that a debit note had cancelled, and left out what is left on credit and debit notes. It now takes the same open documents as the ageing.
+- *Posted sales* on the Overview counted a corrected invoice twice. It is now less credit notes, and an invoice cancelled in full is not counted.
+- *Bank & cash* on the Overview included money dated in the future, unlike the Financial summary below it.
+- A cheque held or deposited for an invoice stayed on it when the invoice was corrected, so the copy stayed open after the cheque cleared. It now goes to the copy, on both sides; the window says so.
+- *Record receipt* and *Record payment* on a statement line marked the line as done only for *Other*. A receipt, payment, refund, salary payment or repayment of exactly that amount in that account is now matched to it too.
+- The name on *Other* money was missing in the VAT transactions report and the FTA audit file. That file also left out the supplier's TRN on debit notes and the customer's country on credit notes.
+- The *Balance* column of the bank transactions report was wrong as soon as *Source* or *Reconciled* was chosen.
+- A foreign purchase invoice corrected after its payment was voided could leave the payables ageing apart from the ledger on the days between. Its copy is then dated today.
 
 <details><summary>Technical</summary>
 
@@ -34,6 +44,7 @@ Corrected on the way:
 - `settlement/refund-service.ts` with `settlement-engine.ts`: receipts, payments and refunds share permission, approval, activity and action code. `note-credit.ts` puts a note back on its own invoice when that opens again.
 - `documents/engine/`: `cancel-or-correct.ts`, `invoice-notes.ts` (notes of an invoice, one set of rules for both sides), `delivery-links.ts`.
 - The two lists are sources of the shared document list engine (a paged UNION); permission scope `payments`; new kinds of money are one entry in `money-form-page.tsx`.
+- `tests/accounting/figures-across-modules.test.ts` and `cheques-and-statement-lines-follow.test.ts` compare the same money across reports, lists and ledger.
 - `tests/accounting/customer-credit-property.test.ts` also cancels, corrects and refunds at random and compares ageing, statements and ledger after every step.
 
 </details>

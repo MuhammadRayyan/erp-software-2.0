@@ -172,6 +172,7 @@ export function getAccountsPayable(businessId: string, userId: string, asOfDate?
     .map((row) => ({ ...row, supplier_id: row.party_id, supplier_name: row.party_name }));
 }
 
+/** Bank and cash at the end of today: money dated ahead has not moved yet. */
 export function getBankBalance(businessId: string, userId: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const row = sqlite
@@ -180,118 +181,10 @@ export function getBankBalance(businessId: string, userId: string) {
       FROM journal_lines jl
       INNER JOIN journal_entries je ON je.id = jl.journal_entry_id AND je.status = 'posted'
       INNER JOIN accounts a ON a.id = jl.account_id
-      WHERE a.subtype IN ('bank', 'cash')
+      WHERE a.subtype IN ('bank', 'cash') AND je.date <= ?
     `)
-    .get() as { balance_minor: number };
+    .get(getBusinessTodayIso()) as { balance_minor: number };
   return row.balance_minor;
-}
-
-
-export function getDashboardCounts(businessId: string, userId: string) {
-  const { sqlite } = getBusinessDb(businessId, userId);
-
-  const safeCount = (query: string) => {
-    try {
-      const result = sqlite.prepare(query).get() as { c: number } | undefined;
-      return result?.c ?? 0;
-    } catch {
-      return 0;
-    }
-  };
-
-  try {
-    const row = sqlite
-      .prepare(`
-        SELECT
-          (SELECT COUNT(*) FROM customers) AS customers,
-          (SELECT COUNT(*) FROM sales_quotes WHERE document_status <> 'superseded') AS salesQuotes,
-          (SELECT COUNT(*) FROM sales_orders WHERE document_status <> 'superseded') AS salesOrders,
-          (SELECT COUNT(*) FROM sales_proformas) AS salesProformas,
-          (SELECT COUNT(*) FROM sales_invoices) AS salesInvoices,
-          (SELECT COUNT(*) FROM sales_credit_notes) AS salesCreditNotes,
-          (SELECT COUNT(*) FROM delivery_notes) AS deliveryNotes,
-          (SELECT COUNT(*) FROM suppliers) AS suppliers,
-          (SELECT COUNT(*) FROM purchase_quotes WHERE document_status <> 'superseded') AS purchaseQuotes,
-          (SELECT COUNT(*) FROM purchase_orders WHERE status <> 'superseded') AS purchaseOrders,
-          (SELECT COUNT(*) FROM purchase_proformas) AS purchaseProformas,
-          (SELECT COUNT(*) FROM purchase_invoices) AS purchaseInvoices,
-          (SELECT COUNT(*) FROM supplier_payments) AS supplierPayments,
-          (SELECT COUNT(*) FROM debit_notes) AS debitNotes,
-          (SELECT COUNT(*) FROM goods_receipts) AS goodsReceipts,
-          (SELECT COUNT(*) FROM inventory_items) AS inventoryItems,
-          (SELECT COUNT(*) FROM accounts WHERE subtype IN ('bank', 'cash')) AS bankAccounts,
-          (SELECT COUNT(*) FROM receipts) AS receipts,
-          (SELECT COUNT(*) FROM journal_entries) AS journals,
-          (SELECT COUNT(*) FROM accounts) AS chartOfAccounts,
-          (SELECT COUNT(*) FROM employees WHERE is_active = 1) AS employees,
-          (SELECT COUNT(*) FROM payslips) AS payslips,
-          (SELECT COUNT(*) FROM payslip_items) AS payslipItems,
-          (SELECT COUNT(*) FROM projects) AS projects,
-          (SELECT COUNT(*) FROM vat_periods) AS vatPeriods
-      `)
-      .get() as {
-      customers: number;
-      salesQuotes: number;
-      salesOrders: number;
-      salesProformas: number;
-      salesInvoices: number;
-      salesCreditNotes: number;
-      deliveryNotes: number;
-      suppliers: number;
-      purchaseQuotes: number;
-      purchaseOrders: number;
-      purchaseProformas: number;
-      purchaseInvoices: number;
-      supplierPayments: number;
-      debitNotes: number;
-      goodsReceipts: number;
-      inventoryItems: number;
-      bankAccounts: number;
-      receipts: number;
-      journals: number;
-      chartOfAccounts: number;
-      employees: number;
-      payslips: number;
-      payslipItems: number;
-      projects: number;
-      vatPeriods: number;
-    };
-
-    return {
-      ...row,
-      payments: row.supplierPayments,
-    };
-  } catch {
-    const supplierPayments = safeCount("SELECT COUNT(*) as c FROM supplier_payments");
-    return {
-      customers: safeCount("SELECT COUNT(*) as c FROM customers"),
-      salesQuotes: safeCount("SELECT COUNT(*) as c FROM sales_quotes WHERE document_status <> 'superseded'"),
-      salesOrders: safeCount("SELECT COUNT(*) as c FROM sales_orders WHERE document_status <> 'superseded'"),
-      salesProformas: safeCount("SELECT COUNT(*) as c FROM sales_proformas"),
-      salesInvoices: safeCount("SELECT COUNT(*) as c FROM sales_invoices"),
-      salesCreditNotes: safeCount("SELECT COUNT(*) as c FROM sales_credit_notes"),
-      deliveryNotes: safeCount("SELECT COUNT(*) as c FROM delivery_notes"),
-      suppliers: safeCount("SELECT COUNT(*) as c FROM suppliers"),
-      purchaseQuotes: safeCount("SELECT COUNT(*) as c FROM purchase_quotes WHERE document_status <> 'superseded'"),
-      purchaseOrders: safeCount("SELECT COUNT(*) as c FROM purchase_orders WHERE status <> 'superseded'"),
-      purchaseProformas: safeCount("SELECT COUNT(*) as c FROM purchase_proformas"),
-      purchaseInvoices: safeCount("SELECT COUNT(*) as c FROM purchase_invoices"),
-      supplierPayments,
-      payments: supplierPayments,
-      debitNotes: safeCount("SELECT COUNT(*) as c FROM debit_notes"),
-      goodsReceipts: safeCount("SELECT COUNT(*) as c FROM goods_receipts"),
-      inventoryItems: safeCount("SELECT COUNT(*) as c FROM inventory_items"),
-      bankAccounts: safeCount("SELECT COUNT(*) as c FROM accounts WHERE subtype IN ('bank', 'cash')"),
-      receipts: safeCount("SELECT COUNT(*) as c FROM receipts"),
-      journals: safeCount("SELECT COUNT(*) as c FROM journal_entries"),
-      chartOfAccounts: safeCount("SELECT COUNT(*) as c FROM accounts"),
-      employees: safeCount("SELECT COUNT(*) as c FROM employees WHERE is_active = 1"),
-      payslips: safeCount("SELECT COUNT(*) as c FROM payslips"),
-      payslipItems: safeCount("SELECT COUNT(*) as c FROM payslip_items"),
-      projects: safeCount("SELECT COUNT(*) as c FROM projects"),
-      vatPeriods: safeCount("SELECT COUNT(*) as c FROM vat_periods"),
-    };
-  }
 }
 
 export type MonthlyFinancialTrend = {

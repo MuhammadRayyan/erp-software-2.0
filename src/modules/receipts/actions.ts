@@ -23,6 +23,7 @@ const RECEIPTS = {
   /** The invoice list shows what each receipt settled. */
   invoices: "sales/invoices",
   schema: receiptInputSchema,
+  source: "receipt",
   table: "receipts",
   numberColumn: "receipt_number",
   messages: {

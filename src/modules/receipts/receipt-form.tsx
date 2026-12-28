@@ -37,6 +37,7 @@ export function ReceiptForm({
   editing,
   formExtras,
   choice,
+  statementLineId,
 }: {
   businessId: string;
   currency: string;
@@ -49,6 +50,8 @@ export function ReceiptForm({
   editing?: { id: string; posted: boolean; version: string };
   formExtras?: DocumentFormExtras;
   choice?: MoneyKindChoice;
+  /** The bank statement line it is recorded from. */
+  statementLineId?: string;
 }) {
   const documents = useMemo(
     () => invoices.map((invoice) => ({ ...invoice, documentNumber: invoice.invoiceNumber, counterpartyId: invoice.customerId })),
@@ -78,7 +81,7 @@ export function ReceiptForm({
       draftStorageKey={editing || initial.customerId || initial.invoiceId ? null : `erp-draft:${businessId}:receipt:new`}
       onSubmitAction={async (payload) => {
         const { singleDocumentId, ...fields } = settlementPayloadFields(payload);
-        const input = { ...fields, customerId: payload.counterpartyId, invoiceId: singleDocumentId };
+        const input = { ...fields, customerId: payload.counterpartyId, invoiceId: singleDocumentId, statementLineId };
         const result = editing ? await updateReceiptAction(businessId, editing.id, { ...input, version: editing.version }) : await createReceiptAction(businessId, input);
         return result ?? {};
       }}

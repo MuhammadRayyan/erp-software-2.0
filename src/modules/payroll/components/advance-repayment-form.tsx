@@ -11,7 +11,7 @@ import { readAmount } from "./money-text";
 export type RepayableAdvance = { id: string; advanceNumber: string; employeeId: string; date: string; amountMinor: number; balanceMinor: number };
 
 /** Money an employee hands back: the receipt form, with their open advances in place of invoices. */
-export function AdvanceRepaymentForm({ businessId, currency, minorUnit, employees, advances, bankAccounts, initial, choice, cancelHref }: {
+export function AdvanceRepaymentForm({ businessId, currency, minorUnit, employees, advances, bankAccounts, initial, choice, cancelHref, statementLineId }: {
   businessId: string;
   currency: string;
   minorUnit: number;
@@ -21,6 +21,8 @@ export function AdvanceRepaymentForm({ businessId, currency, minorUnit, employee
   initial: { date: string; bankAccountId: string; amount: string; reference: string };
   choice?: MoneyKindChoice;
   cancelHref: string;
+  /** The bank statement line it is recorded from. */
+  statementLineId?: string;
 }) {
   const router = useRouter();
   const documents = useMemo(
@@ -44,7 +46,7 @@ export function AdvanceRepaymentForm({ businessId, currency, minorUnit, employee
       initial={formInitial}
       onSubmitAction={async ({ counterpartyId, date, bankAccountId, reference, allocations }) => {
         const lines = allocations.map(({ invoiceId, amount }) => ({ advanceId: invoiceId, amountMinor: readAmount(amount, minorUnit, "The amount") }));
-        const result = await recordAdvanceRepaymentsAction(businessId, { date, bankAccountId, reference, lines });
+        const result = await recordAdvanceRepaymentsAction(businessId, { date, bankAccountId, reference, lines, statementLineId });
         if (!result.error) router.push(`/b/${businessId}/payroll/employees/${counterpartyId}?tab=advances&notice=Repayment recorded`);
         return result;
       }}

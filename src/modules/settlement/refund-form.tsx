@@ -23,7 +23,7 @@ export type CreditOption = {
 };
 
 /** A refund: the receipt and payment form, with the party's credits in place of open invoices. */
-export function RefundForm({ businessId, side, currency, parties, credits, bankAccounts, currencies, rates, initial, editing, choice }: {
+export function RefundForm({ businessId, side, currency, parties, credits, bankAccounts, currencies, rates, initial, editing, choice, statementLineId }: {
   businessId: string;
   side: "customer" | "supplier";
   currency: string;
@@ -35,6 +35,8 @@ export function RefundForm({ businessId, side, currency, parties, credits, bankA
   initial: RefundInput;
   editing?: { id: string; posted: boolean; version: string };
   choice?: MoneyKindChoice;
+  /** The bank statement line it is recorded from. */
+  statementLineId?: string;
 }) {
   const documents = useMemo(
     () => credits.map(({ sourceId, number, partyId, date, leftMinor, ...credit }) => ({ ...credit, id: sourceId, documentNumber: number, counterpartyId: partyId, invoiceDate: date, dueDate: "", balanceMinor: leftMinor })),
@@ -66,6 +68,7 @@ export function RefundForm({ businessId, side, currency, parties, credits, bankA
         const input = {
           ...fields,
           partyId: payload.counterpartyId,
+          statementLineId,
           lines: allocations.map(({ invoiceId, amount }) => ({ sourceKind: credits.find((credit) => credit.sourceId === invoiceId)?.kind, sourceId: invoiceId, amount })),
         };
         return (editing ? await updateRefundAction(businessId, side, editing.id, { ...input, version: editing.version }) : await createRefundAction(businessId, side, input)) ?? {};

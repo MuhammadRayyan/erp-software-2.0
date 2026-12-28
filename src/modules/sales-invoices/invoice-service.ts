@@ -3,8 +3,9 @@ import { assertQuoteLinkable } from "@/modules/documents/engine/document-sql";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { SALES_PROFORMA_SIDE, unlinkProformasOfInvoice } from "@/modules/proformas/proforma-engine";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
+import { returnChequesOfCopy } from "@/modules/banking/invoice-cheques";
 import { syncSalesOrderInvoicing } from "@/modules/sales-orders/order-invoicing";
-import { releaseSalesQuoteIfUnused } from "@/modules/documents/engine/order-invoicing";
+import { notFullyCredited, releaseSalesQuoteIfUnused, SALES_ORDER_SIDE } from "@/modules/documents/engine/order-invoicing";
 import { assertDeliveriesKeepParty, assertDeliveriesOfOrder, deliveryEditLock, deliveryVoidBlock, holdDeliveryLines, listInvoiceDeliveries, logDeliveries, moveDeliveriesToOrder, putOnInvoice, releaseDeliveries, returnDeliveries, suppliedOnInvoice, type Delivery } from "@/modules/documents/engine/invoice-deliveries";
 import { SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { assertNoteNotNeeded, assertNotesStillFit, listInvoiceNotes, notesCancelling, noteVoidBlock, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
@@ -495,7 +496,9 @@ type OverviewRecentInvoice = {
 };
 
 export type OverviewInvoiceMetrics = {
+  /** Invoices less credit notes, each by its own date: a corrected invoice counts once. */
   postedSalesBaseMinor: number;
+  /** Without those that credit notes cancelled in full. */
   postedSalesCount: number;
   outstandingBaseMinor: number;
   openCount: number;
@@ -537,11 +540,12 @@ export function getOverviewInvoiceMetrics(
         COALESCE(SUM(CASE
           WHEN (@from IS NULL OR invoice_date >= @from)
            AND (@to IS NULL OR invoice_date <= @to)
-          THEN base_total_minor ELSE 0 END), 0) AS postedSalesBaseMinor,
-        COALESCE(SUM(CASE
-          WHEN (@from IS NULL OR invoice_date >= @from)
-           AND (@to IS NULL OR invoice_date <= @to)
-          THEN 1 ELSE 0 END), 0) AS postedSalesCount,
+          THEN base_total_minor ELSE 0 END), 0)
+          - COALESCE((SELECT SUM(cn.base_total_minor) FROM sales_credit_notes cn
+              WHERE cn.document_status = 'posted' AND (@from IS NULL OR cn.date >= @from) AND (@to IS NULL OR cn.date <= @to)), 0) AS postedSalesBaseMinor,
+        (SELECT COUNT(*) FROM sales_invoices si
+          WHERE si.document_status = 'posted' AND (@from IS NULL OR si.invoice_date >= @from) AND (@to IS NULL OR si.invoice_date <= @to)
+            AND ${notFullyCredited(SALES_ORDER_SIDE)}) AS postedSalesCount,
         COALESCE(SUM(base_balance_minor), 0) AS outstandingBaseMinor,
         COALESCE(SUM(CASE WHEN foreign_balance_minor > 0 THEN 1 ELSE 0 END), 0) AS openCount,
         COALESCE(SUM(CASE WHEN foreign_balance_minor > 0 AND due_date < @today THEN base_balance_minor ELSE 0 END), 0) AS overdueBaseMinor,
@@ -1436,6 +1440,7 @@ export function deleteInvoice(businessId: string, userId: string, invoiceId: str
     unlinkProformasOfInvoice(context.sqlite, SALES_PROFORMA_SIDE, invoiceId);
     // So do delivery notes: the goods stay delivered and can be invoiced again (a corrected copy gives them back to a credited original).
     released = releaseDeliveries(context.sqlite, SALES_FULFILMENT, invoiceId, "deleted");
+    returnChequesOfCopy(businessId, userId, context.sqlite, "sales_invoice_id", { id: invoiceId, number: invoice.invoiceNumber, replacesId: invoice.replacesInvoiceId });
     filesToRemove = detachDocumentAttachmentsInTransaction(context.sqlite, "sales_invoice", invoiceId);
     context.db.delete(salesInvoices).where(eq(salesInvoices.id, invoiceId)).run();
 

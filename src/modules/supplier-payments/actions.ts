@@ -23,6 +23,7 @@ const PAYMENTS = {
   /** The purchase invoice list shows what each payment settled. */
   invoices: "purchases/invoices",
   schema: supplierPaymentInputSchema,
+  source: "supplier_payment",
   table: "supplier_payments",
   numberColumn: "payment_number",
   messages: {

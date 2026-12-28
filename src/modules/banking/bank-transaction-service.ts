@@ -209,7 +209,7 @@ export function saveBankTransaction(
         date: data.date, type: data.type, totalMinor, description: data.description,
       }, lines);
       replaceTaxEntries(context.sqlite, {
-        sourceType: "bank_transaction", sourceId: id, sourceNumber: transactionNumber,
+        sourceType: "bank_transaction", sourceId: id, sourceNumber: transactionNumber, partyName: data.contactName || null,
         taxDate, direction: data.type === "money_in" ? "sales" : "purchases",
         supplyEmirate: data.supplyEmirate || null,
         ...(bankCurrency.isBase ? {} : { rate }),

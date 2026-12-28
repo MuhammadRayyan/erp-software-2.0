@@ -112,7 +112,7 @@ export default async function OverviewPage({
           value: formatMoney(invoiceMetrics?.postedSalesBaseMinor ?? 0, currency),
           note: countLabel(invoiceMetrics?.postedSalesCount ?? 0, "posted invoice"),
           caption: periodLabel,
-          tooltip: "Sales invoices dated in the selected period.",
+          tooltip: "Sales invoices less credit notes, dated in the selected period.",
           href: `/b/${businessId}/sales/invoices`,
         },
         {

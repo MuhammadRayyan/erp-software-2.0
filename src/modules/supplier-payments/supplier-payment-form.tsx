@@ -37,6 +37,7 @@ export function SupplierPaymentForm({
   editing,
   formExtras,
   choice,
+  statementLineId,
 }: {
   businessId: string;
   currency: string;
@@ -49,6 +50,8 @@ export function SupplierPaymentForm({
   editing?: { id: string; posted: boolean; version: string };
   formExtras?: DocumentFormExtras;
   choice?: MoneyKindChoice;
+  /** The bank statement line it is recorded from. */
+  statementLineId?: string;
 }) {
   const documents = useMemo(
     () => invoices.map((invoice) => ({ ...invoice, documentNumber: invoice.internalNumber, counterpartyId: invoice.supplierId })),
@@ -78,7 +81,7 @@ export function SupplierPaymentForm({
       draftStorageKey={editing || initial.supplierId || (initial.purchaseInvoiceId || initial.invoiceId) ? null : `erp-draft:${businessId}:supplier-payment:new`}
       onSubmitAction={async (payload) => {
         const { singleDocumentId, ...fields } = settlementPayloadFields(payload);
-        const input = { ...fields, supplierId: payload.counterpartyId, purchaseInvoiceId: singleDocumentId, invoiceId: singleDocumentId };
+        const input = { ...fields, supplierId: payload.counterpartyId, purchaseInvoiceId: singleDocumentId, invoiceId: singleDocumentId, statementLineId };
         const result = editing ? await updateSupplierPaymentAction(businessId, editing.id, { ...input, version: editing.version }) : await createSupplierPaymentAction(businessId, input);
         return result ?? {};
       }}

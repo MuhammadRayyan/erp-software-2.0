@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { z } from "zod";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessDb } from "@/core/db/business";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
@@ -236,6 +237,26 @@ export function confirmStatementMatch(
 ) {
   assertMutationPermission(businessId, userId, "banking", "edit");
   confirmStatementMatches(businessId, userId, statementLineId, [{ sourceType, sourceId }]);
+}
+
+const recordedFromLine = z.object({ statementLineId: z.string().min(1) });
+
+/**
+ * Money recorded from a statement line ("Record receipt" and "Record payment"
+ * put `statementLineId` in the form's input): the line is matched to it. Only
+ * when what was saved is posted on the line's account for exactly its amount;
+ * the person may have changed either, or kept a draft, and then the line stays
+ * to be matched by hand. Never throws: the money is saved already.
+ */
+export function matchRecordedLine(businessId: string, userId: string, input: unknown, sourceType: MatchSourceType, sourceIds: readonly string[]): boolean {
+  const line = recordedFromLine.safeParse(input);
+  if (!line.success) return false;
+  try {
+    confirmStatementMatches(businessId, userId, line.data.statementLineId, sourceIds.map((sourceId) => ({ sourceType, sourceId })));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Records which book entries a statement line clears. */
