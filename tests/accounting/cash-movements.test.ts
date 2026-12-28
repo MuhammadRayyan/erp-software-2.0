@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-// Money in & out: every bank transaction and transfer of every account in one
+// Account transfers: every bank transaction and transfer of every account in one
 // list, a transfer once, amounts in the currency of the account they left.
 
 Object.assign(process.env, {

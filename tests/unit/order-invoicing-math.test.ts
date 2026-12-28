@@ -6,11 +6,14 @@ import {
   orderLinesLeft,
   lineBaseMinor,
   parsePositiveNumber,
+  planInvoiceForQuantities,
   planOrderInvoice,
   OrderInvoicingError,
+  type EarlierGoods,
   type InvoiceForOrder,
   type OrderLineForInvoicing,
 } from "../../src/modules/documents/engine/order-invoicing-math";
+import { priceDocumentLines } from "../../src/modules/accounting/calculations/document-pricing";
 
 const Q = 10_000; // one unit of quantity (4 decimals)
 const AED = { minorUnit: 2, amountsIncludeTax: false, documentDiscount: { type: "none" as const, value: "0" } };
@@ -169,4 +172,82 @@ test("the rest after a variation is the new line; a part of it too, until it is 
   assert.deepEqual([plan.lines.length, plan.subtotalMinor], [2, 650_000], "more than is left on the lines: every line takes a share");
   plan = planOrderInvoice(lines, varied, invoicing, { mode: "remaining" }, { ...AED, leftPerLine: null });
   assert.equal(plan.lines.length, 2, "unknown: an even share of every line");
+});
+
+test("goods received in parts: every invoice bills the received quantities, and the last one lands on the order to the fil", () => {
+  // Repeatable pseudo-random orders: line and total discounts of every kind, prices with and without VAT, broken quantities.
+  let seed = 11;
+  const random = (below: number) => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let value = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
+    return ((value ^ (value >>> 14)) >>> 0) % below;
+  };
+  const pick = <T,>(values: readonly T[]) => values[random(values.length)];
+  type Billed = { line: OrderLineForInvoicing; quantityMicros: number; unitPriceMinor: number; discountType: OrderLineForInvoicing["discountType"]; discountValue: string };
+  const baseOf = (row: Billed) => lineBaseMinor(row.quantityMicros, row.unitPriceMinor, row.discountType, row.discountValue, 2);
+  for (let run = 0; run < 400; run += 1) {
+    const amountsIncludeTax = random(3) === 0;
+    const documentDiscount = pick([{ type: "none" as const, value: "0" }, { type: "percentage" as const, value: "7.5" }, { type: "fixed" as const, value: "5.01" }]);
+    const lines = Array.from({ length: 1 + random(3) }, (_, index) => {
+      const discountType = pick(["none", "percentage", "fixed"] as const);
+      const rateBasisPoints = pick([500, 0]);
+      return line(`L${index}`, 2 + random(20) + pick([0, 0, 0.5, 0.3333]), 500 + random(20_000), {
+        matchKey: `item:${index}`, discountType, discountValue: { none: "0", percentage: "12.5", fixed: "3.33" }[discountType], rateBasisPoints, vatGroupKey: `${rateBasisPoints}`,
+      });
+    });
+    const total = (rows: readonly Billed[], discount: typeof documentDiscount) => priceDocumentLines(
+      rows.map((row) => ({ baseMinor: baseOf(row), rateBasisPoints: row.line.rateBasisPoints, selfAssessed: false, groupKey: row.line.vatGroupKey })),
+      { amountsIncludeTax, calculationVersion: 2, discount, minorUnit: 2 },
+    );
+    const whole = total(lines.map((row) => ({ ...row, line: row })), documentDiscount);
+    const open = new Map(lines.map((row) => [row.id, row.quantityMicros]));
+    const invoices: InvoiceForOrder[] = [];
+    const billed: Billed[] = [];
+    const earlier: EarlierGoods[] = [];
+    for (let step = 0; [...open.values()].some((quantity) => quantity > 0); step += 1) {
+      const parts = lines.flatMap((row) => {
+        const quantityMicros = step > 2 ? open.get(row.id)! : Math.min(open.get(row.id)!, random(5) * Q);
+        return quantityMicros ? [{ orderLineId: row.id, quantityMicros }] : [];
+      });
+      if (!parts.length) continue;
+      for (const part of parts) open.set(part.orderLineId, open.get(part.orderLineId)! - part.quantityMicros);
+      const left = orderLinesLeft(lines.map((row) => ({ key: row.matchKey!, baseMinor: baseOf({ ...row, line: row }) })), billed.map((row) => ({ key: row.line.matchKey!, baseMinor: baseOf(row) })));
+      const plan = planInvoiceForQuantities(lines, whole, computeOrderInvoicing(whole, invoices), parts, { minorUnit: 2, amountsIncludeTax, documentDiscount, leftPerLine: left, earlier });
+      assert.deepEqual(plan.lines.map((row) => [row.orderLineId, row.quantityMicros]), parts.map((part) => [part.orderLineId, part.quantityMicros]), `run ${run}`);
+      const rows = plan.lines.map((row) => ({ ...row, line: lines.find((entry) => entry.id === row.orderLineId)! }));
+      billed.push(...rows);
+      earlier.push(...rows.map((row) => ({
+        key: row.line.matchKey!, lines: [{ quantityMicros: row.quantityMicros, amountMinor: baseOf(row), receivedMicros: row.quantityMicros }],
+        worthMinor: Math.round((baseOf({ ...row.line, line: row.line }) * row.quantityMicros) / row.line.quantityMicros),
+      })));
+      assert.equal(plan.advanceMinor, 0);
+      invoices.push({ id: String(step), subtotalMinor: total(rows, plan.documentDiscount as typeof documentDiscount).subtotalMinor, taxMinor: 0, posted: true });
+    }
+    assert.equal(invoices.reduce((sum, invoice) => sum + invoice.subtotalMinor, 0), whole.subtotalMinor, `run ${run}`);
+  }
+});
+
+test("goods received after an advance: the received quantity at a lower price, never by more than the advance; a changed price is no advance", () => {
+  const ten = line("L1", 10, 1_000, { matchKey: "item:a" }); // 100.00
+  const plan = (quantity: number, earlier: EarlierGoods["lines"], invoicedMinor: number) => {
+    const invoicing = computeOrderInvoicing({ subtotalMinor: 10_000 }, invoicedMinor ? [posted("I", invoicedMinor)] : []);
+    const { lines, advanceMinor } = planInvoiceForQuantities([ten], { subtotalMinor: 10_000, totalMinor: 10_500 }, invoicing, [{ orderLineId: "L1", quantityMicros: quantity * Q }],
+      { ...AED, leftPerLine: null, earlier: earlier.map((goods) => ({ key: "item:a", lines: [goods], worthMinor: (goods.receivedMicros / Q) * 1_000 })) });
+    return [lines[0].quantityMicros / Q, lines[0].unitPriceMinor, advanceMinor];
+  };
+  // Received and invoiced at another price: the rest stays at the ordered price.
+  for (const price of [1_050, 1_200, 1_700, 800]) assert.deepEqual(plan(4, [{ quantityMicros: 6 * Q, amountMinor: 6 * price, receivedMicros: 6 * Q }], 6 * price), [4, 1_000, 0], String(price));
+  // 50% in advance, as 5 of 10 or as 10 at half the price; then in parts, the advance comes off the last goods.
+  const half = { quantityMicros: 5 * Q, amountMinor: 5_000, receivedMicros: 0 };
+  assert.deepEqual(plan(10, [half], 5_000), [10, 500, 5_000]);
+  assert.deepEqual(plan(10, [{ ...half, quantityMicros: 10 * Q }], 5_000), [10, 500, 5_000]);
+  assert.deepEqual(plan(4, [half], 5_000), [4, 1_000, 0]);
+  const four = { quantityMicros: 4 * Q, amountMinor: 4_000, receivedMicros: 4 * Q };
+  const rest = plan(6, [half, four], 9_000);
+  assert.deepEqual([rest[0], rest[2]], [6, 5_000]);
+  // The advance is used up: goods above the order are invoiced in full.
+  assert.deepEqual(plan(2, [half, four, { quantityMicros: 6 * Q, amountMinor: 1_000, receivedMicros: 6 * Q }], 10_000), [2, 1_000, 0]);
+  // Invoiced beyond what came, at a higher price: it covers those goods, no more.
+  assert.throws(() => plan(4, [{ quantityMicros: 10 * Q, amountMinor: 12_000, receivedMicros: 6 * Q }], 12_000), /already invoiced/);
 });

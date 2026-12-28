@@ -1,8 +1,10 @@
+import { formattedDescription, storedFormattedDescription } from "@/modules/documents/line-description";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { linkBillScanInTransaction } from "@/modules/bill-scans/bill-scan-links";
 import { syncPurchaseOrderBilling } from "@/modules/purchase-orders/order-billing";
-import { assertDeliveriesKeepParty, deliveryEditLock, holdDeliveryLines, moveDeliveriesToOrder } from "@/modules/documents/engine/invoice-deliveries";
+import { assertDeliveriesKeepParty, assertDeliveriesOfOrder, deliveryEditLock, hasDeliveriesMadeFrom, holdDeliveryLines, logDeliveries, moveDeliveriesToOrder, putOnInvoice, releaseDeliveries, type Delivery } from "@/modules/documents/engine/invoice-deliveries";
+import { revalueReceiptsFromBill, type ReceiptRevaluation } from "@/modules/inventory/goods-receipt-service";
 import { PURCHASE_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { linkProformaToInvoice, PURCHASE_PROFORMA_SIDE, unlinkProformasOfInvoice } from "@/modules/proformas/proforma-engine";
 import { assignLineUnits } from "@/modules/units-of-measure/line-units";
@@ -108,6 +110,7 @@ function insertLines(
     id: line.id,
     purchaseInvoiceId: invoiceId,
     description: line.description,
+    descriptionRich: storedFormattedDescription(line),
     quantityMicros: line.quantityMicros,
     unitPriceMinor: line.unitPriceMinor,
     discountType: (line.discountType as "none" | "percentage" | "fixed") || "none",
@@ -649,6 +652,8 @@ export function savePurchaseInvoice(
   }
   let finalStatus = "draft" as PurchaseInvoiceStatus;
   let copiedProforma: { id: string; number: string } | null = null;
+  let billedReceipts: Delivery[] = [];
+  let revaluations: ReceiptRevaluation[] = [];
   runImmediateTransaction(context.sqlite, () => {
     let internalNumber: string;
     let shouldPost = intent === "post" && !approvalEval.requiresApproval;
@@ -731,6 +736,8 @@ export function savePurchaseInvoice(
     insertLines(context.db, id, lines);
     relinkDeliveries();
     moveDeliveriesToOrder(context.sqlite, PURCHASE_FULFILMENT, id, previousOrderId, effectiveOrderId);
+    assertDeliveriesOfOrder(context.sqlite, PURCHASE_FULFILMENT, id);
+    if (!invoiceId && data.goodsReceiptId) billedReceipts = [putOnInvoice(context.sqlite, PURCHASE_FULFILMENT, data.goodsReceiptId, { id, partyId: data.supplierId })];
     applyChosenLineUnits(context.sqlite, id, data.lines);
     saveLineCustomFieldValuesInTransaction(
       context.sqlite,
@@ -785,6 +792,7 @@ export function savePurchaseInvoice(
         partyName: supplier.name, taxDate, direction: "purchases", rate,
       }, postingLines);
       context.sqlite.prepare("UPDATE purchase_invoices SET document_status = 'posted', posted_at = COALESCE(posted_at, ?) WHERE id = ?").run(now, id);
+      if (!replace) revaluations = revalueReceiptsFromBill(context.sqlite, id);
 
       if (!invoiceId && data.applyAvailablePrepayment) {
         const availablePrepayments: SupplierUnallocatedPrepayment[] = getSupplierUnallocatedCredit(businessId, userId, data.supplierId)
@@ -844,6 +852,7 @@ export function savePurchaseInvoice(
     const { id: proformaId, number: proformaNumber } = copiedProforma;
     recordActivity(businessId, { userId, action: "updated", entityType: "purchase_proforma", entityId: proformaId, entityNumber: proformaNumber, summary: `Copied supplier pro forma ${proformaNumber} to a purchase invoice`, details: { purchaseInvoiceId: id }, sqlite: context.sqlite });
   }
+  logDeliveries(businessId, userId, PURCHASE_FULFILMENT, billedReceipts, (receipt) => `Added ${receipt} to purchase invoice ${recordedNumber}`, { purchaseInvoiceId: id });
   const formattedTotal = minorToCurrencyInput(amounts.totalMinor, rate.currencyMinorUnit);
   if (beforeSnapshot) {
     const change = describeAmendment(beforeSnapshot, {
@@ -901,11 +910,17 @@ export function savePurchaseInvoice(
     entityType: "purchase_invoice",
     entityId: id,
     entityNumber: recordedNumber || data.supplierInvoiceNumber,
-    summary: `${action === "posted" ? "Posted" : finalStatus === "pending_approval" ? "Submitted for approval" : action === "created" ? "Created draft" : "Updated"} purchase invoice ${recordedNumber || data.supplierInvoiceNumber} for ${rate.currencyCode} ${formattedTotal}`,
-    details: { supplierId: data.supplierId, totalMinor: amounts.totalMinor, currency: rate.currencyCode, supplierInvoiceNumber: data.supplierInvoiceNumber, status: finalStatus },
+    summary: `${action === "posted" ? "Posted" : finalStatus === "pending_approval" ? "Submitted for approval" : action === "created" ? "Created draft" : "Updated"} purchase invoice ${recordedNumber || data.supplierInvoiceNumber} for ${rate.currencyCode} ${formattedTotal}${keptStockValueNote(revaluations, rate)}`,
+    details: { supplierId: data.supplierId, totalMinor: amounts.totalMinor, currency: rate.currencyCode, supplierInvoiceNumber: data.supplierInvoiceNumber, status: finalStatus, ...(revaluations.length ? { stockValue: revaluations } : {}) },
   });
 
   return id;
+}
+
+/** Goods received before the bill that did not take its cost: which receipt, how much stays on the inventory account, and why. */
+function keptStockValueNote(revaluations: readonly ReceiptRevaluation[], rate: { baseCurrencyCode: string; baseMinorUnit: number }) {
+  return revaluations.filter((entry) => entry.kept).map((entry) =>
+    `; stock value of goods receipt ${entry.number} not changed${entry.keptMinor ? ` (difference ${rate.baseCurrencyCode} ${minorToDecimalString(entry.keptMinor, undefined, rate.baseMinorUnit)})` : ""}: ${entry.kept}`).join("");
 }
 
 export function duplicatePurchaseInvoice(businessId: string, userId: string, invoiceId: string) {
@@ -944,6 +959,7 @@ export function duplicatePurchaseInvoice(businessId: string, userId: string, inv
     lines: record.lines.map((line) => ({
       itemId: line.itemId ?? "",
       description: line.description,
+      ...formattedDescription(line),
       quantity: quantityMicrosToInput(line.quantityMicros),
       unitPrice: minorToCurrencyInput(line.unitPriceMinor, minorUnit),
       discountType: ((line as any).discountType as any) || "none",
@@ -964,11 +980,14 @@ export function deletePurchaseInvoice(businessId: string, userId: string, invoic
   if (!invoice) throw new Error("Purchase invoice not found.");
   if (invoice.documentStatus !== "draft") throw new Error("Only draft purchase invoices can be deleted.");
   let filesToRemove: string[] = [];
+  let released: Delivery[] = [];
   context.sqlite.transaction(() => {
     // The draft's attachments and uploaded bill go with it.
     filesToRemove = detachDocumentAttachmentsInTransaction(context.sqlite, "purchase_invoice", invoiceId);
     // Supplier pro formas copied to this draft forget it (before the row goes: they point at it).
     unlinkProformasOfInvoice(context.sqlite, PURCHASE_PROFORMA_SIDE, invoiceId);
+    // So do goods receipts: the goods stay received and can be billed again.
+    released = releaseDeliveries(context.sqlite, PURCHASE_FULFILMENT, invoiceId, "deleted");
     context.db.delete(purchaseInvoices).where(eq(purchaseInvoices.id, invoiceId)).run();
     // The order reopens when what is left no longer covers it.
     syncPurchaseOrderBilling(context.sqlite, invoice.purchaseOrderId);
@@ -983,6 +1002,7 @@ export function deletePurchaseInvoice(businessId: string, userId: string, invoic
     entityNumber: invoice.internalNumber,
     summary: `Deleted draft purchase invoice ${invoice.internalNumber}`,
   });
+  logDeliveries(businessId, userId, PURCHASE_FULFILMENT, released, (receipt) => `Took ${receipt} off deleted draft purchase invoice ${invoice.internalNumber}`);
 }
 
 export function voidPurchaseInvoice(businessId: string, userId: string, invoiceId: string) {
@@ -992,13 +1012,14 @@ export function voidPurchaseInvoice(businessId: string, userId: string, invoiceI
   if (!invoice) throw new Error("Purchase invoice not found.");
   if (invoice.documentStatus !== "posted") throw new Error("Only posted purchase invoices can be voided.");
   if (paidForPurchaseInvoice(context.sqlite, invoiceId) > 0) throw new Error("Cannot void a purchase invoice that has payment allocations.");
-  if (context.sqlite.prepare("SELECT 1 FROM goods_receipts WHERE purchase_invoice_id = ? AND document_status != 'void' LIMIT 1").get(invoiceId)) {
+  if (hasDeliveriesMadeFrom(context.sqlite, PURCHASE_FULFILMENT, invoiceId)) {
     throw new Error("Cannot void a purchase invoice that has active goods receipts. Void the goods receipts first.");
   }
   if (context.sqlite.prepare("SELECT 1 FROM debit_notes WHERE purchase_invoice_id = ? AND document_status != 'void' LIMIT 1").get(invoiceId)) {
     throw new Error("Cannot void a purchase invoice that has active debit notes. Void the debit notes first.");
   }
   const now = new Date().toISOString();
+  let released: Delivery[] = [];
   context.sqlite.transaction(() => {
     assertDateNotLocked(context.sqlite, invoice.invoiceDate, "Purchase invoice void");
     assertDateNotLocked(context.sqlite, getBusinessTodayIso(), "Purchase invoice void");
@@ -1006,6 +1027,8 @@ export function voidPurchaseInvoice(businessId: string, userId: string, invoiceI
     reverseTransaction(context.sqlite, { originalSourceType: "purchase_invoice", originalSourceId: invoiceId, reversalSourceType: "purchase_invoice_void", reversalSourceId: invoiceId, date: getBusinessTodayIso(), description: `Void Purchase Invoice ${invoice.internalNumber}` });
     reverseTaxEntries(context.sqlite, { originalSourceType: "purchase_invoice", sourceId: invoiceId, reversalSourceType: "purchase_invoice_void", taxDate: getBusinessTodayIso() });
     context.sqlite.prepare("UPDATE purchase_invoices SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?").run(now, now, invoiceId);
+    // Goods received before the bill stay received and can be billed again.
+    released = releaseDeliveries(context.sqlite, PURCHASE_FULFILMENT, invoiceId, "voided");
     // The order reopens when what is left no longer covers it.
     syncPurchaseOrderBilling(context.sqlite, invoice.purchaseOrderId);
   }).immediate();
@@ -1019,6 +1042,7 @@ export function voidPurchaseInvoice(businessId: string, userId: string, invoiceI
     summary: `Voided purchase invoice ${invoice.internalNumber}`,
     details: { supplierId: invoice.supplierId, supplierInvoiceNumber: invoice.supplierInvoiceNumber },
   });
+  logDeliveries(businessId, userId, PURCHASE_FULFILMENT, released, (receipt) => `Took ${receipt} off voided purchase invoice ${invoice.internalNumber}`);
 }
 
 function buildPurchaseInvoiceInputFromRecord(
@@ -1047,6 +1071,7 @@ function buildPurchaseInvoiceInputFromRecord(
     lines: record.lines.map((line) => ({
       itemId: line.itemId ?? "",
       description: line.description,
+      ...formattedDescription(line),
       quantity: quantityMicrosToInput(line.quantityMicros),
       unitPrice: minorToCurrencyInput(line.unitPriceMinor, minorUnit),
       discountType: (line.discountType ?? "none") as any,

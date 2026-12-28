@@ -166,12 +166,14 @@ export function getEmptyCapabilities(): ModuleCapabilities {
 /**
  * What a permission check can name: a module, or a document two modules share.
  * Delivery notes belong to Sales and goods receipts to Purchases; people with
- * only Inventory (storekeepers) work with them too.
+ * only Inventory (storekeepers) work with them too. "documents" is any of
+ * them: what every document can have, such as the pictures in its sections.
  */
-export type PermissionScope = ModuleKey | "delivery-notes" | "goods-receipts";
+export type PermissionScope = ModuleKey | "delivery-notes" | "goods-receipts" | "documents";
 const SHARED_SCOPES: Record<string, readonly ModuleKey[]> = {
   "delivery-notes": ["sales", "inventory"],
   "goods-receipts": ["purchases", "inventory"],
+  documents: ["sales", "purchases", "inventory"],
 };
 /** The modules of a scope; a right in any one of them is enough. */
 export const scopeModules = (scope: PermissionScope): readonly ModuleKey[] => SHARED_SCOPES[scope] ?? [scope as ModuleKey];

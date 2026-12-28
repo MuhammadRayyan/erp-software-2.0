@@ -10,6 +10,7 @@ import {
   type CanonicalAllowance, type CanonicalLine, type CanonicalVat,
   type CanonicalVatBreakdown,
 } from "@/modules/einvoicing/domain/canonical";
+import { lineTitle } from "@/modules/documents/line-description";
 import { cleanIdentifier, cleanMultilineText, cleanText, truncateText } from "@/modules/einvoicing/domain/text";
 import type { EInvoiceSettings } from "@/modules/einvoicing/settings-service";
 import { printedBankDetails } from "@/modules/document-templates/bank-details";
@@ -137,10 +138,9 @@ export function linePricing(
   return { netPrice, allowanceMinor: allowanceMinor.toNumber() };
 }
 
-/** IBT-153: the item's name, else the first non-blank line of the description (at most 200 characters). */
+/** IBT-153: the item's name, else the first line of the description (at most 200 characters). */
 function itemName(line: Pick<LineRow, "description" | "item_name">) {
-  const firstLine = (line.description ?? "").split(/\r?\n/).map((part) => cleanText(part)).find(Boolean);
-  return truncateText(cleanText(line.item_name) ?? firstLine ?? "", 200);
+  return truncateText(cleanText(line.item_name) ?? cleanText(lineTitle(line.description)) ?? "", 200);
 }
 
 /**

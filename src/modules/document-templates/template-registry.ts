@@ -1,5 +1,6 @@
 import { isTrialBusiness } from "@/core/permissions/account-state";
 import { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
+import { embedDocumentImages } from "@/modules/document-images/document-image-service";
 import type { ReportPrint } from "@/modules/reports/report-prints";
 import { companyDetails } from "./company-details";
 import { resolveDocumentVariant } from "./document-variant";
@@ -52,10 +53,10 @@ export async function renderDocumentPdf(
 
   // Custom HTML has no way to loop over a statement: it prints on the default page.
   if (template.templateType === "custom-html" && template.customHtml.trim() && !data.statement) {
-    return renderHtmlTemplate(template.customHtml, data, template);
+    return renderHtmlTemplate(template.customHtml, data, template, (html) => embedDocumentImages(html, businessId));
   }
 
   // An empty custom HTML template prints the default page.
   const settings = onPage(template);
-  return renderHtmlPage(renderLayoutDocument(pageLayoutOf(settings)!, { data, variant: resolveDocumentVariant(documentType, settings, data), settings }));
+  return renderHtmlPage(embedDocumentImages(renderLayoutDocument(pageLayoutOf(settings)!, { data, variant: resolveDocumentVariant(documentType, settings, data), settings }), businessId));
 }

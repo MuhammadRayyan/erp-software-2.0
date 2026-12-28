@@ -11,6 +11,7 @@ import { requireModule } from "@/core/permissions/require-module";
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { formatDate, formatMoney, getCurrencyMinorUnit } from "@/core/format";
 import { getPurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
+import { goodsReceiptLinesFromSource } from "@/modules/inventory/goods-receipt-service";
 import { PurchaseInvoiceViewActions } from "@/modules/purchase-invoices/purchase-invoice-view-actions";
 import { getLatestApprovalForEntity } from "@/modules/approvals/approval-service";
 import { DocumentApprovalBanner } from "@/components/approvals/document-approval-banner";
@@ -168,6 +169,7 @@ export default async function PurchaseInvoiceViewPage({
           journalEntryId={record.journal?.id ?? null}
           reversalJournalEntryId={record.reversalJournal?.id ?? null}
           deliveryLocked={record.deliveryLock !== null}
+          goodsToReceive={invoice.documentStatus === "posted" && goodsReceiptLinesFromSource(businessId, user.id, { invoiceId }).length > 0}
         />
       </PageHeader>
       <div className="mb-5">

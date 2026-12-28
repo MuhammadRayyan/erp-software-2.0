@@ -1,3 +1,4 @@
+import { formattedDescription } from "@/modules/documents/line-description";
 import { PageHeader } from "@/components/page-header";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import { notFound } from "next/navigation";
@@ -77,6 +78,7 @@ export default async function EditCreditNotePage({ params }: { params: Promise<{
         einvoiceReasonCode: (record.note.eInvoiceReasonCode ?? "") as any,
         lines: record.lines.map((line) => ({
           description: line.description,
+          ...formattedDescription(line),
           quantity: quantityMicrosToInput(line.quantityMicros),
           unitPrice: minorToCurrencyInput(line.unitPriceMinor, minorUnits.get(record.note.currencyCode) ?? 2),
           discountType: ((line as any).discountType as "none" | "percentage" | "fixed") || "none",

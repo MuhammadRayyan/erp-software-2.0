@@ -28,6 +28,7 @@ export function InvoiceViewActions({
   documentStatus,
   balanceMinor,
   deliveryLocked,
+  goodsToDeliver,
   journalEntryId,
   reversalJournalEntryId,
   emailDefaults,
@@ -42,8 +43,10 @@ export function InvoiceViewActions({
   invoiceNumber: string;
   documentStatus: DocumentStatus;
   balanceMinor: number;
-  /** A delivery note moved its stock: editing is blocked. */
+  /** A delivery note made from it moved its stock: editing is blocked. */
   deliveryLocked?: boolean;
+  /** Something on the invoice has not been delivered yet. */
+  goodsToDeliver: boolean;
   journalEntryId: string | null;
   reversalJournalEntryId?: string | null;
   emailDefaults: DocumentEmailDefaults;
@@ -54,7 +57,7 @@ export function InvoiceViewActions({
   eInvoiceLock?: string | null;
   /** How Re-issue would cancel this posted invoice; null or blocked hides it. */
   reissuePlan?: ReissuePlan | null;
-  /** The server would accept a void (nothing paid or credited, no delivery notes, e-invoice, period or VAT lock). */
+  /** The server would accept a void (nothing paid or credited, no delivery notes made from it, e-invoice, period or VAT lock). */
   voidable?: boolean;
 }) {
   const router = useRouter();
@@ -89,7 +92,7 @@ export function InvoiceViewActions({
   const showPost = documentStatus === "draft" && (mustSubmitForApproval ? canEditPerm : canPost);
   const showReceive = canReceive && canCreate;
   const hasExtraPrimary = showPost || showReceive;
-  const hasExtraActions = Boolean(documentStatus === "posted" || showCreditNote || showCancel || showReissue || (canViewAccounting && (journalEntryId || reversalJournalEntryId)));
+  const hasExtraActions = Boolean(goodsToDeliver || showCreditNote || showCancel || showReissue || (canViewAccounting && (journalEntryId || reversalJournalEntryId)));
 
   const handlePost = async () => {
     setPosting(true);
@@ -167,7 +170,7 @@ export function InvoiceViewActions({
         extraActions={
           hasExtraActions ? (
             <>
-              {documentStatus === "posted" && <StockDocumentMenuItem kind="delivery-note" businessId={businessId} source={{ invoiceId }} />}
+              {goodsToDeliver && <StockDocumentMenuItem kind="delivery-note" businessId={businessId} source={{ invoiceId }} />}
               {showCreditNote && (
                 <DropdownMenuItem permission="create" asChild>
                   <Link href={`/b/${businessId}/sales/credit-notes/new?invoiceId=${invoiceId}`}>

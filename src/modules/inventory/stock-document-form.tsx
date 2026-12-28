@@ -1,5 +1,6 @@
 "use client";
 
+import { saveAnswer } from "@/lib/action-result";
 import { useMemo, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useFieldArray, useForm, useWatch, type Control } from "react-hook-form";
@@ -140,7 +141,7 @@ export function StockDocumentForm({
   useUnsavedChanges((isDirty || extras.dirty) && !isSubmitSuccessful, { draftKept: keepsDraft });
   const draftRecovery = useFormDraftRecovery({ storageKey: `erp-draft:${businessId}:${kind}:new`, enabled: keepsDraft, watch, reset, isDirty, isSubmitSuccessful });
   const { fields, append, remove, insert, move } = useFieldArray({ control, name: "lines" });
-  const sectionSlots = useDocumentSectionSlots({ control, setValue, termsOptions });
+  const sectionSlots = useDocumentSectionSlots({ control, setValue, getValues, termsOptions });
   const columns = useDocumentColumnVisibility({ lines: initial.lines, discounts: false, lineTaxCodes: false });
   const [pricesShown, setPricesShown] = useState(!price.optional);
   const plainPrice = useMemo(() => ({ field: price.field, label: price.label, shown: pricesShown }), [price, pricesShown]);
@@ -169,10 +170,11 @@ export function StockDocumentForm({
 
   async function save(values: any, intent: "draft" | "post") {
     setServerError("");
+    if (sectionSlots.busy) return setServerError(sectionSlots.busy);
     const missing = extras.missingRequired();
     if (missing) return setServerError(`"${missing}" is required.`);
     draftRecovery.clearDraft();
-    const result = await config.save(businessId, documentId ?? null, { ...values, ...extras.payload(), ...(usesLocations && values.updatesStock ? {} : { locationId: "" }) }, intent);
+    const result = await saveAnswer(config.save(businessId, documentId ?? null, { ...values, ...extras.payload(), ...(usesLocations && values.updatesStock ? {} : { locationId: "" }) }, intent));
     if (!result) return;
     draftRecovery.preserveDraft(values);
     if (result.fieldErrors) applyServerFieldErrors(setError, result.fieldErrors);

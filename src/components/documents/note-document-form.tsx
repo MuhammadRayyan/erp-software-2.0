@@ -1,5 +1,6 @@
 "use client";
 
+import { saveAnswer } from "@/lib/action-result";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -188,7 +189,7 @@ export function NoteDocumentForm({
     isSubmitSuccessful,
   });
   const { fields, append, remove, insert, move } = useFieldArray({ control, name: "lines" });
-  const sectionSlots = useDocumentSectionSlots({ control, setValue, termsOptions });
+  const sectionSlots = useDocumentSectionSlots({ control, setValue, getValues, termsOptions });
   const colVis = useDocumentColumnVisibility({ lineTaxCodes: true, lines: initial.lines });
 
   function duplicateLine(index: number) {
@@ -254,6 +255,7 @@ export function NoteDocumentForm({
 
   async function save(values: any, intent: "draft" | "post") {
     setServerError("");
+    if (sectionSlots.busy) return setServerError(sectionSlots.busy);
     const missing = extras.missingRequired();
     if (missing) {
       setServerError(`"${missing}" is required.`);
@@ -265,7 +267,7 @@ export function NoteDocumentForm({
       return;
     }
     draftRecovery.clearDraft();
-    const result = await onSave({ ...values, ...extras.payload() }, intent);
+    const result = await saveAnswer(onSave({ ...values, ...extras.payload() }, intent));
     if (result.fieldErrors || result.error) draftRecovery.preserveDraft(values);
     applyServerFieldErrors(setError, result.fieldErrors);
     const sectionError = sectionServerError(result.fieldErrors);

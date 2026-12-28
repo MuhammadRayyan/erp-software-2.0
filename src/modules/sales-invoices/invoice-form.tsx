@@ -1,5 +1,6 @@
 "use client";
 
+import { saveAnswer } from "@/lib/action-result";
 import { sectionFormError, sectionServerError, useDocumentSectionSlots } from "@/modules/document-sections/components/document-section-slots";
 import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
 import { useRouter } from "next/navigation";
@@ -142,7 +143,7 @@ export function InvoiceForm({
     isSubmitSuccessful,
   });
   const { fields, append, remove, insert, move } = useFieldArray({ control, name: "lines" });
-  const sectionSlots = useDocumentSectionSlots({ control, setValue, termsOptions });
+  const sectionSlots = useDocumentSectionSlots({ control, setValue, getValues, termsOptions });
   const colVis = useDocumentColumnVisibility({ lines: initial.lines });
 
   function duplicateLine(index: number) {
@@ -243,6 +244,7 @@ export function InvoiceForm({
 
   async function save(values: InvoiceInput, intent: InvoiceSaveIntent, afterSave: "view" | "new" | "email" = "view") {
     setServerError("");
+    if (sectionSlots.busy) return setServerError(sectionSlots.busy);
     const missingCustomField = firstMissingRequiredCustomField(customFields, customValues);
     if (missingCustomField) {
       setServerError(`"${missingCustomField}" is required.`);
@@ -257,7 +259,7 @@ export function InvoiceForm({
     draftRecovery.clearDraft();
 
     if (onDefaultSave) {
-      const result = await onDefaultSave(values, customValues);
+      const result = await saveAnswer(Promise.resolve(onDefaultSave(values, customValues)));
       if (result?.fieldErrors || result?.error) {
         draftRecovery.preserveDraft(values);
       }
@@ -273,9 +275,9 @@ export function InvoiceForm({
       return;
     }
 
-    const result = invoiceId
-      ? await updateInvoiceAction(businessId, invoiceId, values, intent, customValues)
-      : await createInvoiceAction(businessId, values, intent, customValues, afterSave);
+    const result = await saveAnswer(invoiceId
+      ? updateInvoiceAction(businessId, invoiceId, values, intent, customValues)
+      : createInvoiceAction(businessId, values, intent, customValues, afterSave));
     if (result.fieldErrors || result.error) {
       draftRecovery.preserveDraft(values);
     }

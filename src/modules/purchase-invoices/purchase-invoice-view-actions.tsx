@@ -17,9 +17,11 @@ import { RecordPaymentSheet } from "@/components/documents/record-payment-sheet"
 import { actionErrorMessage } from "@/lib/action-result";
 
 export function PurchaseInvoiceViewActions({
-  businessId, invoiceId, internalNumber, documentStatus, balanceMinor, totalMinor, journalEntryId, reversalJournalEntryId, deliveryLocked = false
+  businessId, invoiceId, internalNumber, documentStatus, balanceMinor, totalMinor, journalEntryId, reversalJournalEntryId, deliveryLocked = false, goodsToReceive
 }: {
   businessId: string; invoiceId: string; internalNumber: string; documentStatus: PurchaseInvoiceStatus; balanceMinor: number; totalMinor?: number; journalEntryId: string | null; reversalJournalEntryId?: string | null; deliveryLocked?: boolean;
+  /** Something on the bill has not been received yet. */
+  goodsToReceive: boolean;
 }) {
   const router = useRouter();
   const { requiresApproval } = useApprovalPolicy();
@@ -38,7 +40,7 @@ export function PurchaseInvoiceViewActions({
   const showPost = documentStatus === "draft" && (mustSubmitForApproval ? canEditPerm : canPost);
   const showRecordPayment = documentStatus === "posted" && balanceMinor > 0 && canCreate;
   const hasExtraPrimary = showPost || showRecordPayment;
-  const hasExtraActions = Boolean(documentStatus === "posted" || showDebitNote || (canViewAccounting && (journalEntryId || reversalJournalEntryId)));
+  const hasExtraActions = Boolean(goodsToReceive || showDebitNote || (canViewAccounting && (journalEntryId || reversalJournalEntryId)));
 
   const handlePost = async () => {
     setPosting(true);
@@ -114,7 +116,7 @@ export function PurchaseInvoiceViewActions({
       extraActions={
         hasExtraActions ? (
           <>
-            {documentStatus === "posted" && <StockDocumentMenuItem kind="goods-receipt" businessId={businessId} source={{ invoiceId }} />}
+            {goodsToReceive && <StockDocumentMenuItem kind="goods-receipt" businessId={businessId} source={{ invoiceId }} />}
             {showDebitNote && (
               <DropdownMenuItem permission="create" asChild>
                 <Link href={`/b/${businessId}/purchases/debit-notes/new?invoiceId=${invoiceId}`}>

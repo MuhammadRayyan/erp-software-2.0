@@ -81,26 +81,17 @@ test("document lines are dragged by their number; Escape puts a line back", asyn
   expect(await texts()).toEqual(["First", "Third", "Second"]);
 });
 
-test("custom sections and their rows are dragged", async ({ page }) => {
+test("custom sections are dragged", async ({ page }) => {
   await openDemoBusiness(page);
-  await page.goto(`/b/${demoBusinessId()}/sales/quotes/new`);
+  await page.goto(`/b/${demoBusinessId()}/sales/orders/new`);
   for (const [index, title] of ["Scope", "Exclusions"].entries()) {
     await page.getByRole("button", { name: "Add section" }).click();
-    await page.getByRole("menuitem", { name: "Table" }).click();
     await page.getByRole("textbox", { name: "Section title" }).nth(index).fill(title);
   }
   const titles = () => page.getByRole("textbox", { name: "Section title" }).evaluateAll((elements) => elements.map((element) => (element as HTMLInputElement).value));
   const cards = page.locator("[data-section-kind]");
   await drag(page, cards.nth(1).locator("[data-drag-handle]").first(), cards.nth(0).locator("[data-drag-handle]").first(), () => shot(page, "drag-section-held"));
   expect(await titles()).toEqual(["Exclusions", "Scope"]);
-
-  const table = cards.nth(0);
-  await table.getByRole("textbox", { name: /^Row 1, / }).first().fill("one");
-  await table.getByRole("textbox", { name: /^Row 2, / }).first().fill("two");
-  const rows = table.locator("[role=rowgroup] > [role=row]");
-  await rows.nth(1).hover();
-  await drag(page, rows.nth(1).locator("[data-drag-handle]"), rows.nth(0));
-  await expect(table.getByRole("textbox", { name: /^Row 1, / }).first()).toHaveValue("two");
 });
 
 test("my businesses are put in order from their menu, and stay so", async ({ page }) => {

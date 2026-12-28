@@ -11,8 +11,9 @@ import { notFullyCredited, PURCHASE_ORDER_SIDE, SALES_ORDER_SIDE, type OrderSide
  *    or else to the order of the invoice (bill) it was made from, if that
  *    invoice is not void. One with neither belongs to its invoice alone.
  *  - Only posted ones count. Their lines are pooled by item and given to the
- *    order's lines in turn (by position), each up to its quantity; what is
- *    left over is the surplus (over-delivered / over-received).
+ *    order's lines, each up to its quantity: first to the line a goods
+ *    receipt's line names, then in turn (by position); what is left over is
+ *    the surplus (over-delivered / over-received).
  *  - There are no quantity limits: more can be delivered or received than
  *    was ordered or invoiced (as in Manager).
  *
@@ -31,6 +32,11 @@ export type FulfilmentSide = {
   documentNumber: "delivery_number" | "receipt_number";
   documentOrder: "sales_order_id" | "purchase_order_id";
   documentInvoice: "sales_invoice_id" | "purchase_invoice_id";
+  documentInvoiceLine: "sales_invoice_line_id" | "purchase_invoice_line_id";
+  /** Only a goods receipt's line names the order line it is for. */
+  documentOrderLine: "purchase_order_line_id" | null;
+  documentQuote: "sales_quote_id" | "purchase_quote_id";
+  quote: { table: string; lineTable: string; lineParent: string; selfAssessable: boolean };
 };
 
 export const SALES_FULFILMENT: FulfilmentSide = {
@@ -41,6 +47,10 @@ export const SALES_FULFILMENT: FulfilmentSide = {
   documentNumber: "delivery_number",
   documentOrder: "sales_order_id",
   documentInvoice: "sales_invoice_id",
+  documentInvoiceLine: "sales_invoice_line_id",
+  documentOrderLine: null,
+  documentQuote: "sales_quote_id",
+  quote: { table: "sales_quotes", lineTable: "sales_quote_lines", lineParent: "quote_id", selfAssessable: false },
 };
 
 export const PURCHASE_FULFILMENT: FulfilmentSide = {
@@ -51,31 +61,39 @@ export const PURCHASE_FULFILMENT: FulfilmentSide = {
   documentNumber: "receipt_number",
   documentOrder: "purchase_order_id",
   documentInvoice: "purchase_invoice_id",
+  documentInvoiceLine: "purchase_invoice_line_id",
+  documentOrderLine: "purchase_order_line_id",
+  documentQuote: "purchase_quote_id",
+  quote: { table: "purchase_quotes", lineTable: "purchase_quote_lines", lineParent: "quote_id", selfAssessable: true },
 };
 
 export type FulfilmentLine = { id: string; itemId: string | null; quantityMicros: number };
 
 /**
  * Gives pooled quantities per item to lines in the order given: each stock
- * line takes up to its quantity. Returns what each line took and what is left
+ * line takes up to its quantity, first of what names it (`named`: line id →
+ * quantity, part of the pool). Returns what each line took and what is left
  * over in total (the surplus). Lines without an item take nothing.
  */
-export function allocateFulfilment(lines: readonly FulfilmentLine[], pool: ReadonlyMap<string, number>) {
+export function allocateFulfilment(lines: readonly FulfilmentLine[], pool: ReadonlyMap<string, number>, named: ReadonlyMap<string, number> = new Map()) {
   const left = new Map(pool);
-  const doneByLine = new Map<string, number>();
-  for (const line of lines) {
+  const doneByLine = new Map(lines.map((line) => [line.id, 0]));
+  const give = (line: FulfilmentLine, most: number) => {
+    const done = doneByLine.get(line.id)!;
     const available = line.itemId ? Math.max(0, left.get(line.itemId) ?? 0) : 0;
-    const done = Math.min(Math.max(0, line.quantityMicros), available);
-    doneByLine.set(line.id, done);
-    if (line.itemId) left.set(line.itemId, available - done);
-  }
+    const given = Math.min(Math.max(0, line.quantityMicros - done), available, most);
+    doneByLine.set(line.id, done + given);
+    if (line.itemId) left.set(line.itemId, available - given);
+  };
+  for (const line of lines) give(line, named.get(line.id) ?? 0);
+  for (const line of lines) give(line, Infinity);
   let surplusMicros = 0;
   for (const quantity of left.values()) surplusMicros += Math.max(0, quantity);
   return { doneByLine, surplusMicros };
 }
 
 /** Each posted delivery note (goods receipt) with the order it counts on, or null (`x.id`, `x.order_id`, `x.invoice_id`). */
-function postedDocumentsOf(side: FulfilmentSide) {
+export function postedDocumentsOf(side: FulfilmentSide) {
   return `SELECT d.id, d.${side.documentInvoice} AS invoice_id, COALESCE(d.${side.documentOrder}, inv.${side.order.invoiceOrder}) AS order_id
     FROM ${side.documents} d
     LEFT JOIN ${side.order.invoices} inv ON inv.id = d.${side.documentInvoice} AND inv.document_status <> 'void'
@@ -89,11 +107,14 @@ function openOrderWhere(side: FulfilmentSide) {
 }
 
 type GroupedLine = FulfilmentLine & { parentId: string };
+type PoolRow = { parent_id: string; item_id: string; micros: number; /** The line these goods name. */ line_id?: string | null };
 
 /** Pools (parent → item → quantity) and lines grouped by parent, allocated per parent. */
-function allocateByParent(lines: readonly GroupedLine[], pools: readonly { parent_id: string; item_id: string; micros: number }[]) {
+function allocateByParent(lines: readonly GroupedLine[], pools: readonly PoolRow[]) {
   const poolByParent = new Map<string, Map<string, number>>();
+  const named = new Map<string, number>();
   for (const row of pools) {
+    if (row.line_id) named.set(row.line_id, row.micros);
     const pool = poolByParent.get(row.parent_id) ?? new Map<string, number>();
     pool.set(row.item_id, (pool.get(row.item_id) ?? 0) + row.micros);
     poolByParent.set(row.parent_id, pool);
@@ -103,7 +124,7 @@ function allocateByParent(lines: readonly GroupedLine[], pools: readonly { paren
   const doneByLine = new Map<string, number>();
   const surplusByParent = new Map<string, number>();
   for (const parentId of new Set([...linesByParent.keys(), ...poolByParent.keys()])) {
-    const result = allocateFulfilment(linesByParent.get(parentId) ?? [], poolByParent.get(parentId) ?? new Map());
+    const result = allocateFulfilment(linesByParent.get(parentId) ?? [], poolByParent.get(parentId) ?? new Map(), named);
     for (const [lineId, done] of result.doneByLine) doneByLine.set(lineId, done);
     surplusByParent.set(parentId, result.surplusMicros);
   }
@@ -123,11 +144,13 @@ function fulfilOrders(sqlite: Sqlite, side: FulfilmentSide, orderWhere: string, 
       WHERE ${orderWhere} ${itemFilter}
       ORDER BY l.${o.orderLineOrder}, l.position`).all(...params, ...(itemId ? [itemId] : [])) as { id: string; parent_id: string; item_id: string | null; quantity_micros: number }[])
     .map((row) => ({ id: row.id, parentId: row.parent_id, itemId: row.item_id, quantityMicros: row.quantity_micros }));
-  const pools = sqlite.prepare(`SELECT x.order_id AS parent_id, dl.item_id, SUM(dl.quantity_micros) AS micros
+  // A goods receipt's line counts on the order line it names, as far as that goes.
+  const pools = sqlite.prepare(`SELECT x.order_id AS parent_id, dl.item_id, ${side.documentOrderLine ? "nl.id" : "NULL"} AS line_id, SUM(dl.quantity_micros) AS micros
       FROM (${postedDocumentsOf(side)}) x
       INNER JOIN ${side.documentLines} dl ON dl.${side.documentLineParent} = x.id AND dl.item_id IS NOT NULL
+      ${side.documentOrderLine ? `LEFT JOIN ${o.orderLines} nl ON nl.id = dl.${side.documentOrderLine} AND nl.item_id = dl.item_id AND nl.${o.orderLineOrder} = x.order_id` : ""}
       WHERE x.order_id IN (SELECT o.id FROM ${o.orders} o WHERE ${orderWhere}) ${itemId ? "AND dl.item_id = ?" : ""}
-      GROUP BY x.order_id, dl.item_id`).all(...params, ...(itemId ? [itemId] : [])) as { parent_id: string; item_id: string; micros: number }[];
+      GROUP BY 1, 2, 3`).all(...params, ...(itemId ? [itemId] : [])) as PoolRow[];
   return { lines, ...allocateByParent(lines, pools) };
 }
 
@@ -177,6 +200,32 @@ export function itemOrderLinesFulfilment(sqlite: Sqlite, side: FulfilmentSide, i
   return fulfilOrders(sqlite, side, `o.${side.order.orderStatus} <> 'superseded'`, [], itemId).doneByLine;
 }
 
+/**
+ * What their own deliveries (receipts) brought of the item lines of the
+ * invoices matching `invoiceWhere` (on `si`). One linked to an order too
+ * counts on both.
+ */
+function supplyInvoices(sqlite: Sqlite, side: FulfilmentSide, invoiceWhere: string, itemId?: string) {
+  const o = side.order;
+  const itemParams = itemId ? [itemId] : [];
+  const lines = (sqlite.prepare(`SELECT il.id, il.${o.invoiceLineInvoice} AS parent_id, il.item_id, il.quantity_micros
+      FROM ${o.invoiceLines} il INNER JOIN ${o.invoices} si ON si.id = il.${o.invoiceLineInvoice}
+      WHERE ${invoiceWhere} AND il.item_id IS NOT NULL ${itemId ? "AND il.item_id = ?" : ""}
+      ORDER BY il.${o.invoiceLineInvoice}, il.position`).all(...itemParams) as { id: string; parent_id: string; item_id: string; quantity_micros: number }[])
+    .map((row) => ({ id: row.id, parentId: row.parent_id, itemId: row.item_id, quantityMicros: row.quantity_micros }));
+  const pools = sqlite.prepare(`SELECT x.invoice_id AS parent_id, dl.item_id, SUM(dl.quantity_micros) AS micros
+      FROM (${postedDocumentsOf(side)}) x
+      INNER JOIN ${side.documentLines} dl ON dl.${side.documentLineParent} = x.id AND dl.item_id IS NOT NULL
+      WHERE x.invoice_id IN (SELECT si.id FROM ${o.invoices} si WHERE ${invoiceWhere}) ${itemId ? "AND dl.item_id = ?" : ""}
+      GROUP BY x.invoice_id, dl.item_id`).all(...itemParams) as { parent_id: string; item_id: string; micros: number }[];
+  return { lines, doneByLine: allocateByParent(lines, pools).doneByLine };
+}
+
+/** Delivered quantity of every line of an item's invoices, for the item page. Keyed by invoice line id. */
+export function itemInvoiceLinesSupply(sqlite: Sqlite, side: FulfilmentSide, itemId: string) {
+  return supplyInvoices(sqlite, side, "si.document_status <> 'void'", itemId).doneByLine;
+}
+
 /** A line still expecting goods: an open order's line, or a line of a posted invoice (bill) without an order. */
 export type OutstandingLine = {
   lineId: string;
@@ -210,22 +259,9 @@ export function outstandingLines(sqlite: Sqlite, side: FulfilmentSide, itemId?: 
   const orders = fulfilOrders(sqlite, side, openOrderWhere(side), [], itemId);
   add("order", orders.lines, orders.doneByLine);
 
-  const o = side.order;
   // Not credited (debited) in full: a cancelled invoice expects no delivery.
-  const invoiceWhere = `si.document_status = 'posted' AND si.${o.invoiceOrder} IS NULL AND ${notFullyCredited(o)}`;
-  const itemParams = itemId ? [itemId] : [];
-  const invoiceLines = (sqlite.prepare(`SELECT il.id, il.${o.invoiceLineInvoice} AS parent_id, il.item_id, il.quantity_micros
-      FROM ${o.invoiceLines} il INNER JOIN ${o.invoices} si ON si.id = il.${o.invoiceLineInvoice}
-      WHERE ${invoiceWhere} AND il.item_id IS NOT NULL ${itemId ? "AND il.item_id = ?" : ""}
-      ORDER BY il.${o.invoiceLineInvoice}, il.position`).all(...itemParams) as { id: string; parent_id: string; item_id: string; quantity_micros: number }[])
-    .map((row) => ({ id: row.id, parentId: row.parent_id, itemId: row.item_id, quantityMicros: row.quantity_micros }));
-  // An invoice without an order: every delivery linked to it (one linked to an order too counts on both).
-  const invoicePools = sqlite.prepare(`SELECT x.invoice_id AS parent_id, dl.item_id, SUM(dl.quantity_micros) AS micros
-      FROM (${postedDocumentsOf(side)}) x
-      INNER JOIN ${side.documentLines} dl ON dl.${side.documentLineParent} = x.id AND dl.item_id IS NOT NULL
-      WHERE x.invoice_id IN (SELECT si.id FROM ${o.invoices} si WHERE ${invoiceWhere}) ${itemId ? "AND dl.item_id = ?" : ""}
-      GROUP BY x.invoice_id, dl.item_id`).all(...itemParams) as { parent_id: string; item_id: string; micros: number }[];
-  add("invoice", invoiceLines, allocateByParent(invoiceLines, invoicePools).doneByLine);
+  const invoices = supplyInvoices(sqlite, side, `si.document_status = 'posted' AND si.${side.order.invoiceOrder} IS NULL AND ${notFullyCredited(side.order)}`, itemId);
+  add("invoice", invoices.lines, invoices.doneByLine);
   return result;
 }
 

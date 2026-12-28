@@ -1,3 +1,4 @@
+import { formattedDescription, storedFormattedDescription } from "@/modules/documents/line-description";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { getInvoice } from "@/modules/sales-invoices/invoice-service";
 import { syncSalesOrderOfInvoice } from "@/modules/sales-orders/order-invoicing";
@@ -138,6 +139,7 @@ function insertLines(
     id: line.id,
     creditNoteId: noteId,
     description: line.description,
+    descriptionRich: storedFormattedDescription(line),
     quantityMicros: line.quantityMicros,
     unitPriceMinor: line.unitPriceMinor,
     discountType: (line.discountType as "none" | "percentage" | "fixed") || "none",
@@ -455,6 +457,7 @@ function creditNoteInputOf(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], r
     lines: lines.map((line) => ({
       itemId: line.itemId ?? "",
       description: line.description,
+      ...formattedDescription(line),
       quantity: quantityMicrosToInput(line.quantityMicros),
       unitPrice: minorToCurrencyInput(line.unitPriceMinor, rate.currencyMinorUnit),
       discountType: ((line as any).discountType as any) || "none",
@@ -596,6 +599,7 @@ export function cancelInvoiceWithCreditNote(businessId: string, userId: string, 
     lines: lines.map((line) => ({
       itemId: line.itemId ?? "",
       description: line.description,
+      ...formattedDescription(line),
       quantity: quantityMicrosToInput(line.quantityMicros),
       unitPrice: minorToCurrencyInput(line.unitPriceMinor, rate.currencyMinorUnit),
       discountType: line.discountType,

@@ -309,7 +309,7 @@ test("a document's row height, page fill and spacing print the same in the paper
   assert.equal(paper, single);
   assert.ok(single.includes('<tr class="l-fill">') && single.includes(".l-table td{padding:9px 6px;") && single.includes('style="margin-top:calc(10px + 36pt)"'));
   // The popover reads the template's values and the document's own.
-  assert.deepEqual(view.templatePicker.templateOptions, { rowPadding: 5, pageFill: "none" });
+  assert.deepEqual(view.templatePicker.templateOptions, { rowPadding: 5, rowAlign: "middle", pageFill: "none" });
   assert.deepEqual(view.templatePicker.fieldOverrides?.options, { rowPadding: 9, pageFill: "lines" });
   assert.deepEqual(view.templatePicker.fieldOverrides?.gaps, { [totals]: 36 });
   templates.setDocumentFieldOverrides(businessId, userId, type, docId, null, null);

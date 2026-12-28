@@ -35,7 +35,7 @@ type Data = import("../../src/modules/document-templates/types").DocumentTemplat
 type Item = { type: string; props: Record<string, unknown> };
 
 const profile = { tradingName: "Fill Trading", legalName: "Fill Trading LLC", taxId: "100123456700003", addressLine1: "Office 4", city: "Dubai", country: "UAE" } as never;
-const sample = getSampleData("sales-invoice", "Fill", profile, "AED");
+const sample = { ...getSampleData("sales-invoice", "Fill", profile, "AED"), contentSections: undefined };
 /** A short invoice (no terms) with `n` lines. */
 const invoice = (n: number): Data => ({
   ...sample,
@@ -79,7 +79,7 @@ test("unset, 5 and Off print exactly as before; each option changes the page", (
     }
   }
   const css = (rowPadding?: unknown) => layoutCss({ ...defaultSettings, rowPadding } as Settings);
-  assert.match(css(), /\.l-table td\{padding:5px 6px;vertical-align:top\}/);
+  assert.match(css(), /\.l-table td\{padding:5px 6px;vertical-align:middle\}/);
   assert.equal(css(5), css());
   // What Compact and Roomy printed.
   assert.match(css(2), /\.l-table td\{padding:2px 6px;/);
@@ -93,6 +93,18 @@ test("unset, 5 and Off print exactly as before; each option changes the page", (
   assert.match(css(-4), /\.l-table td\{padding:0px 6px;/);
   assert.match(css(8.6), /\.l-table td\{padding:9px 6px;/);
   for (const bad of ["9", null, Number.NaN, {}]) assert.equal(css(bad), css(), String(bad));
+});
+
+test("row alignment: the middle unless the template or the document says top or bottom", () => {
+  const css = (rowAlign?: unknown) => layoutCss({ ...defaultSettings, rowAlign } as Settings);
+  for (const value of ["top", "middle", "bottom"]) assert.match(css(value), new RegExp(`\\.l-table td\\{padding:5px 6px;vertical-align:${value}\\}`));
+  for (const bad of ["sideways", 3, null, "top;color:red"]) assert.equal(css(bad), css(), String(bad));
+  assert.equal(css("middle"), css());
+  const top = F.withPrintOption(template(), "rowAlign", "top");
+  assert.equal(top.rowAlign, "top");
+  assert.equal(Object.hasOwn(F.withPrintOption(top, "rowAlign", "middle"), "rowAlign"), false, "the default is stored as unset");
+  assert.equal(O.applyOverrides(top, { v: 1, fields: {}, options: { rowAlign: "bottom" }, base: null }).rowAlign, "bottom", "a document's own choice");
+  assert.deepEqual(O.prunePrintOptions({ rowAlign: "top" }, { settings: top }), {});
 });
 
 test("spare space in the line table: an empty row of the table's own columns, before the totals in the table", () => {
@@ -130,8 +142,8 @@ test("spare space falls back above the footer when the line table sits in column
 
 test("stored and chosen values: unknown ones read as unset and never throw; a document's options apply over its template", () => {
   for (const bad of [25, -1, 2.5, "9", null]) {
-    const parsed = templateSettingsSchema.parse({ ...defaultSettings, rowPadding: bad, pageFill: 3 });
-    assert.deepEqual([parsed.rowPadding, parsed.pageFill], [undefined, undefined], String(bad));
+    const parsed = templateSettingsSchema.parse({ ...defaultSettings, rowPadding: bad, pageFill: 3, rowAlign: bad });
+    assert.deepEqual([parsed.rowPadding, parsed.pageFill, parsed.rowAlign], [undefined, undefined, undefined], String(bad));
   }
   assert.equal(templateSettingsSchema.parse({ ...defaultSettings, rowPadding: 9 }).rowPadding, 9);
   // Row height as it was first saved (Compact / Normal / Roomy) reads as its padding.

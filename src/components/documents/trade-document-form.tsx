@@ -1,5 +1,6 @@
 "use client";
 
+import { saveAnswer } from "@/lib/action-result";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -188,7 +189,7 @@ export function TradeDocumentForm({
     isSubmitSuccessful,
   });
   const { fields, append, remove, insert, move } = useFieldArray({ control, name: "lines" });
-  const sectionSlots = useDocumentSectionSlots({ control, setValue, termsOptions });
+  const sectionSlots = useDocumentSectionSlots({ control, setValue, getValues, termsOptions });
   const colVis = useDocumentColumnVisibility({ lineTaxCodes: false, lines: initial.lines });
 
   const currencyCode = useWatch({ control, name: "currencyCode" }) || currency;
@@ -248,6 +249,7 @@ export function TradeDocumentForm({
 
   async function save(values: any, intent: TradeDocumentSaveIntent) {
     setServerError("");
+    if (sectionSlots.busy) return setServerError(sectionSlots.busy);
     const missing = extras.missingRequired();
     if (missing) {
       setServerError(`"${missing}" is required.`);
@@ -259,7 +261,7 @@ export function TradeDocumentForm({
       return;
     }
     draftRecovery.clearDraft();
-    const result = await onSave({ ...values, ...extras.payload() }, intent);
+    const result = await saveAnswer(onSave({ ...values, ...extras.payload() }, intent));
     if (result.fieldErrors || result.error) draftRecovery.preserveDraft(values);
     if (result.fieldErrors) {
       applyServerFieldErrors(setError, result.fieldErrors);

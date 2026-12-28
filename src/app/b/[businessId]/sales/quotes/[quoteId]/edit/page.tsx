@@ -17,6 +17,7 @@ import { Breadcrumbs } from "@/components/breadcrumbs";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
+import { formattedDescription } from "@/modules/documents/line-description";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
 import { getDocumentFormExtras } from "@/modules/documents/document-form-extras";
 
@@ -79,7 +80,7 @@ export default async function EditQuotePage({ params }: { params: Promise<{ busi
         amountsIncludeTax: record.quote.amountsIncludeTax ?? false,
         ...documentDiscountInputOf(record.quote),
         ...documentSectionsInputOf(record.quote),
-        lines: record.lines.map((line: any) => ({ itemId: line.itemId ?? "", description: line.description, quantity: quantityMicrosToInput(line.quantityMicros), unitPrice: minorToCurrencyInput(line.unitPriceMinor, documentMinorUnit), discountType: line.discountType ?? "none", discountValue: line.discountValue ?? "0", taxCodeId: line.taxCodeId, projectId: line.projectId ?? "", customFields: line.customFields ?? {} })),
+        lines: record.lines.map((line: any) => ({ itemId: line.itemId ?? "", description: line.description, ...formattedDescription(line), quantity: quantityMicrosToInput(line.quantityMicros), unitPrice: minorToCurrencyInput(line.unitPriceMinor, documentMinorUnit), discountType: line.discountType ?? "none", discountValue: line.discountValue ?? "0", taxCodeId: line.taxCodeId, projectId: line.projectId ?? "", customFields: line.customFields ?? {} })),
       }}
     />
   </div>;

@@ -1,5 +1,6 @@
 "use client";
 
+import { saveAnswer } from "@/lib/action-result";
 import { sectionFormError, sectionServerError, useDocumentSectionSlots } from "@/modules/document-sections/components/document-section-slots";
 import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
 import { SUPPLIER_CREATED_EVENT, type SupplierCreatedDetail } from "@/modules/suppliers/supplier-events";
@@ -164,7 +165,7 @@ export function PurchaseInvoiceForm({
     isSubmitSuccessful,
   });
   const { fields, append, remove, insert, move } = useFieldArray({ control, name: "lines" });
-  const sectionSlots = useDocumentSectionSlots({ control, setValue, termsOptions });
+  const sectionSlots = useDocumentSectionSlots({ control, setValue, getValues, termsOptions });
   const colVis = useDocumentColumnVisibility({ lineTaxCodes: false, lines: initial.lines });
 
   function duplicateLine(index: number) {
@@ -235,6 +236,7 @@ export function PurchaseInvoiceForm({
 
   async function save(values: PurchaseInvoiceInput, intent: PurchaseInvoiceIntent, afterSave: "view" | "new" = "view") {
     setServerError("");
+    if (sectionSlots.busy) return setServerError(sectionSlots.busy);
     const missing = extras.missingRequired();
     if (missing) {
       setServerError(`"${missing}" is required.`);
@@ -246,13 +248,13 @@ export function PurchaseInvoiceForm({
       return;
     }
     draftRecovery.clearDraft();
-    const result = await savePurchaseInvoiceAction(
+    const result = await saveAnswer(savePurchaseInvoiceAction(
       businessId,
       invoiceId ?? null,
       { ...values, ...extras.payload() },
       intent,
       afterSave,
-    );
+    ));
     if (result.fieldErrors || result.error) {
       draftRecovery.preserveDraft(values);
     }

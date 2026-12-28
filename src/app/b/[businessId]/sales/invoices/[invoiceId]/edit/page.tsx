@@ -1,3 +1,4 @@
+import { formattedDescription } from "@/modules/documents/line-description";
 import { PageHeader } from "@/components/page-header";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 
@@ -107,6 +108,7 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ bu
         lines: record.lines.map((line: any) => ({
           itemId: line.itemId ?? "",
           description: line.description,
+          ...formattedDescription(line),
           quantity: quantityMicrosToInput(line.quantityMicros),
           unitPrice: minorToCurrencyInput(line.unitPriceMinor, documentMinorUnit),
           discountType: line.discountType ?? "none",

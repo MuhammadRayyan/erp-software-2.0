@@ -35,6 +35,10 @@ type TemplateWording = z.infer<typeof wordingSchema>;
 export const ROW_PADDING_DEFAULT = 5;
 export const ROW_PADDING_MAX = 24;
 
+/** Where the text of a table row sits when another cell of the row is taller. Unset: the middle. */
+export const ROW_ALIGNS = ["top", "middle", "bottom"] as const;
+export const ROW_ALIGN_DEFAULT = "middle";
+
 /**
  * Row height before it was a number (commit c40b4899, 2026-12-18): Compact,
  * Normal and Roomy as row padding. Normal is the default (unset). Read once
@@ -77,10 +81,12 @@ export const templateSettingsSchema = z.object({
    * Page templates (and a document's own choice, field-overrides.ts): the space above and below
    * the text of each table row, in px (unset = 5; the header row keeps 5), and how a one-page
    * document fills its page: its line table stretching down to the totals, or the footer pushed
-   * to the bottom (unset = off; layout/layout-html.ts). An unknown stored value reads as unset.
+   * to the bottom (unset = off; layout/layout-html.ts), and where a row's values sit beside a longer
+   * description (unset = the middle). An unknown stored value reads as unset.
    */
   rowPadding: z.number().int().min(0).max(ROW_PADDING_MAX).optional().catch(undefined),
   pageFill: z.enum(["none", "lines", "footer"]).optional().catch(undefined),
+  rowAlign: z.enum(ROW_ALIGNS).optional().catch(undefined),
 
   // Branding & Assets
   logoUrl: z.string().nullable().optional(),

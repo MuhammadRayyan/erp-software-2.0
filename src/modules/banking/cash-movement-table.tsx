@@ -57,7 +57,7 @@ export function CashMovementTable({ businessId, rows, accounts, serverSnapshot }
       serverSnapshot={serverSnapshot}
       rows={rows}
       columns={columns}
-      noun="money in and out"
+      noun="account transfers"
       searchText={searchText}
       filters={filters}
       dateOf={dateOf}

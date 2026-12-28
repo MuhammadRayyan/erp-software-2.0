@@ -1,3 +1,4 @@
+import { formattedDescription } from "@/modules/documents/line-description";
 import { notFound } from "next/navigation";
 import Link from "@/components/ui/link";
 import { PageHeader } from "@/components/page-header";
@@ -68,6 +69,7 @@ export default async function EditPurchaseProformaPage({ params }: { params: Pro
           lines: record.lines.map((line) => ({
             itemId: line.itemId ?? "",
             description: line.description,
+            ...formattedDescription(line),
             quantity: quantityMicrosToInput(line.quantityMicros),
             unitPrice: minorToCurrencyInput(line.unitPriceMinor, minorUnit),
             discountType: (line.discountType ?? "none") as "none",

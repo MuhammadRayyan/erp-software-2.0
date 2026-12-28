@@ -3,8 +3,9 @@ import { z } from "zod";
 import { getBusinessDb } from "@/core/db/business";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { sanitizeRichDoc, type RichDoc } from "./rich-text";
+import { richDocSchema } from "./sections";
 
-/** A terms & conditions section kept in Settings and offered on quotes. */
+/** A terms & conditions section kept in Settings and offered on documents. */
 export type TermsSectionSetting = {
   id: string;
   name: string;
@@ -27,7 +28,7 @@ const toSetting = (row: Row): TermsSectionSetting => ({
 
 export const termsSectionSettingInputSchema = z.object({
   name: z.string().trim().min(1, "Enter a name").max(200),
-  defaultBody: z.unknown().transform((value) => sanitizeRichDoc(value)),
+  defaultBody: richDocSchema,
   defaultOn: z.boolean().default(false),
 });
 export type TermsSectionSettingInput = z.input<typeof termsSectionSettingInputSchema>;
@@ -96,7 +97,7 @@ export function deleteTermsSectionSetting(businessId: string, userId: string, id
   sqlite.prepare("DELETE FROM document_terms_sections WHERE id = ?").run(id);
 }
 
-/** The active sections a quote form offers as tick-chips, in Settings order. */
+/** The active sections a document form offers as tick-chips, in Settings order. */
 export function getTermsSectionOptions(businessId: string, userId: string) {
   return listTermsSectionSettings(businessId, userId, { activeOnly: true }).map(({ id, name, defaultBody, defaultOn }) => ({ id, name, defaultBody, defaultOn }));
 }

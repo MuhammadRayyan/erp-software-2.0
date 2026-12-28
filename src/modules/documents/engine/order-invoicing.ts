@@ -5,7 +5,7 @@ import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
 import { minorToDecimalString } from "@/core/format";
 import { normalizeDocumentDiscount } from "@/modules/accounting/calculations/document-pricing";
 import { isSelfAssessedVatCategory } from "@/modules/tax/uae-vat-config";
-import { pricedLinesToInput, type StoredPricedLine } from "@/modules/documents/engine/document-prefill";
+import { pricedLinesToInput, type PricedLineInput, type StoredPricedLine } from "@/modules/documents/engine/document-prefill";
 import { documentCurrencyMinorUnit } from "@/modules/documents/engine/document-input-helpers";
 import {
   computeOrderInvoicing,
@@ -13,11 +13,15 @@ import {
   lineMatchKey,
   orderLinesLeft,
   parsePositiveNumber,
+  planInvoiceForQuantities,
   planOrderInvoice,
+  type EarlierGoods,
   type InvoiceForOrder,
   type OrderInvoiceMode,
   type OrderInvoicing,
   type OrderLineForInvoicing,
+  type PlannedInvoiceLine,
+  type ReceivedPart,
 } from "@/modules/documents/engine/order-invoicing-math";
 
 /**
@@ -102,7 +106,7 @@ function loadOrder(sqlite: Sqlite, side: OrderSide, orderId: string) {
  * amount, like a void. A partial note (a discount, a return) does not change
  * what is invoiced: the order shows it as credited.
  */
-function countedInvoiceWhere(side: OrderSide, ordersSql = "= ?") {
+export function countedInvoiceWhere(side: OrderSide, ordersSql = "= ?") {
   return `si.${side.invoiceOrder} ${ordersSql} AND si.document_status <> 'void'
       ${side.replaces ? `AND NOT EXISTS (SELECT 1 FROM ${side.invoices} r WHERE r.${side.replaces} = si.id AND r.document_status <> 'void' AND r.${side.invoiceOrder} = si.${side.invoiceOrder})` : ""}
       AND ${notFullyCredited(side)}`;
@@ -139,6 +143,13 @@ export function firstLiveInvoice(sqlite: Sqlite, side: OrderSide, column: string
     WHERE si.${column} = ? AND si.document_status <> 'void' AND ${notFullyCredited(side)}
     ${onlyDirect ? `AND si.${side.invoiceOrder} IS NULL` : ""} LIMIT 1`).get(documentId) as { number: string } | undefined;
   return row?.number ?? null;
+}
+
+/** The numbers of the order's invoices that count (or `only` some of them), oldest first: "INV-0004, INV-0007", at most three. */
+export function orderInvoiceNumbers(sqlite: Sqlite, side: OrderSide, orderId: string, only?: ReadonlySet<string>): string {
+  const rows = sqlite.prepare(`SELECT si.id, si.${side.invoiceNumber} AS number FROM ${side.invoices} si WHERE ${countedInvoiceWhere(side)} ORDER BY si.created_at, si.rowid`).all(orderId) as { id: string; number: string }[];
+  const numbers = rows.filter((row) => !only || only.has(row.id)).map((row) => row.number);
+  return [...numbers.slice(0, 3), ...(numbers.length > 3 ? [`${numbers.length - 3} more`] : [])].join(", ");
 }
 
 function orderInvoices(sqlite: Sqlite, side: OrderSide, order: OrderHeaderRow): InvoiceForOrder[] {
@@ -326,41 +337,94 @@ export function orderInvoiceLinesInput(sqlite: Sqlite, side: OrderSide, source: 
   });
 }
 
+/** A document that is not an order: its tables, and that its purchase lines can be self-assessed. */
+type OtherDocument = { table: string; lineTable: string; lineParent: string; selfAssessable: boolean };
+type InvoicingContext = { invoicing: OrderInvoicing; minorUnit: number; leftPerLine: readonly number[] | null };
+
+/** Its header, read as an order nothing is invoiced of yet. */
+function loadUninvoicedDocument(sqlite: Sqlite, document: OtherDocument, id: string): { header: OrderHeaderRow; context: InvoicingContext } {
+  const header = sqlite.prepare(`SELECT id, document_status AS status, 0 AS done_by_invoicing, currency_code, subtotal_minor, tax_minor, total_minor,
+      base_subtotal_minor, base_tax_minor, amounts_include_tax, document_discount_type, document_discount_value
+    FROM ${document.table} WHERE id = ?`).get(id) as OrderHeaderRow | undefined;
+  if (!header) throw new Error("Document not found.");
+  return {
+    header,
+    context: {
+      invoicing: computeOrderInvoicing({ subtotalMinor: header.subtotal_minor, taxMinor: header.total_minor - header.subtotal_minor }, []),
+      minorUnit: documentCurrencyMinorUnit(sqlite, header.currency_code),
+      leftPerLine: null,
+    },
+  };
+}
+
 /**
  * The same for a document that is not an order and has no invoices of its own
  * (a pro forma invoice without an order): its lines are planned as if nothing
  * were invoiced yet.
  */
-export function documentInvoiceLinesInput(
-  sqlite: Sqlite,
-  document: { table: string; lineTable: string; lineParent: string; selfAssessable: boolean },
-  source: OrderForInvoice,
-  choice: OrderInvoiceChoice,
-) {
-  const header = sqlite.prepare(`SELECT id, document_status AS status, 0 AS done_by_invoicing, currency_code, subtotal_minor, tax_minor, total_minor,
-      base_subtotal_minor, base_tax_minor, amounts_include_tax, document_discount_type, document_discount_value
-    FROM ${document.table} WHERE id = ?`).get(source.order.id) as OrderHeaderRow | undefined;
-  if (!header) throw new Error("Document not found.");
-  return plannedInvoiceLinesInput(sqlite, document, header, source, choice, {
-    invoicing: computeOrderInvoicing({ subtotalMinor: header.subtotal_minor, taxMinor: header.total_minor - header.subtotal_minor }, []),
-    minorUnit: documentCurrencyMinorUnit(sqlite, header.currency_code),
-    leftPerLine: null,
+export function documentInvoiceLinesInput(sqlite: Sqlite, document: OtherDocument, source: OrderForInvoice, choice: OrderInvoiceChoice) {
+  const { header, context } = loadUninvoicedDocument(sqlite, document, source.order.id);
+  return plannedInvoiceLinesInput(sqlite, document, header, source, choice, context);
+}
+
+/**
+ * The lines (and discount on the total) of an invoice for goods received on an
+ * order: see `planInvoiceForQuantities`. `part` says which of the parts a line
+ * is for.
+ */
+export function receivedInvoiceLinesInput(sqlite: Sqlite, side: OrderSide, source: OrderForInvoice, parts: readonly ReceivedPart[], earlier: readonly EarlierGoods[]) {
+  const order = loadOrder(sqlite, side, source.order.id);
+  if (!order) throw new Error("Order not found.");
+  const minorUnit = documentCurrencyMinorUnit(sqlite, order.currency_code);
+  return receivedLinesInput(sqlite, { lineTable: side.orderLines, lineParent: side.orderLineOrder, selfAssessable: side.selfAssessable }, order, source, parts, earlier, {
+    invoicing: invoicingOf(sqlite, side, order).invoicing,
+    minorUnit,
+    leftPerLine: linesLeftOnOrder(sqlite, side, order, source.lines, minorUnit),
   });
 }
 
-function plannedInvoiceLinesInput(
-  sqlite: Sqlite,
-  document: { lineTable: string; lineParent: string; selfAssessable: boolean },
-  order: OrderHeaderRow,
-  source: OrderForInvoice,
-  choice: OrderInvoiceChoice,
-  context: { invoicing: OrderInvoicing; minorUnit: number; leftPerLine: readonly number[] | null },
-) {
-  const { invoicing, minorUnit } = context;
+/** The same for goods received on a document without invoices of its own (a quote). */
+export function documentReceivedLinesInput(sqlite: Sqlite, document: OtherDocument, source: OrderForInvoice, parts: readonly ReceivedPart[]) {
+  const { header, context } = loadUninvoicedDocument(sqlite, document, source.order.id);
+  return receivedLinesInput(sqlite, document, header, source, parts, [], context);
+}
+
+function receivedLinesInput(sqlite: Sqlite, document: { lineTable: string; lineParent: string; selfAssessable: boolean }, order: OrderHeaderRow, source: OrderForInvoice, parts: readonly ReceivedPart[], earlier: readonly EarlierGoods[], context: InvoicingContext) {
+  const plan = planInvoiceForQuantities(linesForInvoicing(sqlite, document, order.id, source.lines), { subtotalMinor: order.subtotal_minor, totalMinor: order.total_minor }, context.invoicing, parts, {
+    minorUnit: context.minorUnit,
+    amountsIncludeTax: Boolean(order.amounts_include_tax),
+    documentDiscount: normalizeDocumentDiscount(order.document_discount_type, order.document_discount_value),
+    leftPerLine: context.leftPerLine,
+    earlier,
+  });
+  const inputs = new Map(pricedLinesToInput(source.lines, source.order.currencyCode, { minorUnit: context.minorUnit }).map((input, index) => [source.lines[index].id, input]));
+  return {
+    lines: plan.lines.map((line) => ({ part: line.part, input: withPlannedAmounts({ ...inputs.get(line.orderLineId)!, discountType: line.discountType }, line, source.order.currencyCode, context.minorUnit) })),
+    ...discountInput(plan.documentDiscount),
+    /** What an advance took off, and what the lines come to before VAT. */
+    advanceMinor: plan.advanceMinor,
+    subtotalMinor: plan.subtotalMinor,
+  };
+}
+
+const discountInput = (discount: { type: "none" | "percentage" | "fixed"; value: string }) => ({
+  documentDiscountType: discount.type,
+  documentDiscountValue: discount.type === "none" ? "" : discount.value,
+});
+
+const withPlannedAmounts = (input: PricedLineInput, planned: PlannedInvoiceLine, currencyCode: string, minorUnit: number): PricedLineInput => ({
+  ...input,
+  quantity: quantityMicrosToInput(planned.quantityMicros),
+  unitPrice: minorToDecimalString(planned.unitPriceMinor, currencyCode, minorUnit),
+  discountValue: input.discountType === "none" ? "0" : planned.discountValue,
+});
+
+/** Stored lines with what the invoicing maths needs: rates, VAT grouping and the key that finds them on invoices. */
+function linesForInvoicing(sqlite: Sqlite, document: { lineTable: string; lineParent: string; selfAssessable: boolean }, documentId: string, lines: OrderForInvoice["lines"]): OrderLineForInvoicing[] {
   const rates = new Map((sqlite.prepare(`SELECT ol.id, tc.rate_basis_points, tc.vat_category FROM ${document.lineTable} ol
-      INNER JOIN tax_codes tc ON tc.id = ol.tax_code_id WHERE ol.${document.lineParent} = ?`).all(order.id) as { id: string; rate_basis_points: number; vat_category: string | null }[])
+      INNER JOIN tax_codes tc ON tc.id = ol.tax_code_id WHERE ol.${document.lineParent} = ?`).all(documentId) as { id: string; rate_basis_points: number; vat_category: string | null }[])
     .map((row) => [row.id, row]));
-  const lines: OrderLineForInvoicing[] = source.lines.map((line) => {
+  return lines.map((line) => {
     const rate = rates.get(line.id);
     const rateBasisPoints = rate?.rate_basis_points ?? 0;
     const selfAssessed = document.selfAssessable && isSelfAssessedVatCategory(rate?.vat_category ?? "");
@@ -373,8 +437,21 @@ function plannedInvoiceLinesInput(
       rateBasisPoints,
       selfAssessed,
       vatGroupKey: `${rate?.vat_category ?? ""}|${rateBasisPoints}|${selfAssessed ? "self" : "charged"}`,
+      matchKey: lineMatchKey(line.itemId, line.description),
     };
   });
+}
+
+function plannedInvoiceLinesInput(
+  sqlite: Sqlite,
+  document: { lineTable: string; lineParent: string; selfAssessable: boolean },
+  order: OrderHeaderRow,
+  source: OrderForInvoice,
+  choice: OrderInvoiceChoice,
+  context: InvoicingContext,
+) {
+  const { invoicing, minorUnit } = context;
+  const lines = linesForInvoicing(sqlite, document, order.id, source.lines);
   // The same plain-number rule as the dialog: "40", "12.5", "5,000.00" (not "1e3", "40%" or text).
   const number = parsePositiveNumber(String(choice.value ?? "").slice(0, 40)) ?? Number.NaN;
   const discount = normalizeDocumentDiscount(order.document_discount_type, order.document_discount_value);
@@ -389,19 +466,12 @@ function plannedInvoiceLinesInput(
   const inputs = pricedLinesToInput(source.lines, source.order.currencyCode, { minorUnit });
   const inputLines = source.lines.flatMap((line, index) => {
     const part = planned.get(line.id);
-    if (!part) return [];
-    return [{
-      ...inputs[index],
-      quantity: quantityMicrosToInput(part.quantityMicros),
-      unitPrice: minorToDecimalString(part.unitPriceMinor, source.order.currencyCode, minorUnit),
-      discountValue: inputs[index].discountType === "none" ? inputs[index].discountValue : part.discountValue,
-    }];
+    return part ? [withPlannedAmounts(inputs[index], part, source.order.currencyCode, minorUnit)] : [];
   });
   return {
     /** What the invoice comes to: net, VAT and total. */
     preview: { net: plan.subtotalMinor, vat: plan.totalMinor - plan.subtotalMinor, total: plan.totalMinor },
     lines: inputLines,
-    documentDiscountType: plan.documentDiscount.type,
-    documentDiscountValue: plan.documentDiscount.type === "none" ? "" : plan.documentDiscount.value,
+    ...discountInput(plan.documentDiscount),
   };
 }

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { itemIdField, lineCustomFieldsSchema, projectIdField, quantitySchema } from "@/core/validation/document-schemas";
 import { DOCUMENT_TERMS_MAX, documentSectionsShape } from "@/modules/document-sections/sections";
 import { documentHeaderCustomFieldsShape } from "@/modules/documents/document-extras-input";
-import { LINE_DESCRIPTION_MAX } from "@/modules/documents/line-limits";
+import { lineDescriptionShape } from "@/modules/documents/line-description";
 
 /** What delivery notes and goods receipts share: any line a quote or invoice can have, an item only where stock is tracked. */
 export const optionalUuid = z.union([z.literal(""), z.string().uuid()]).optional().default("");
@@ -23,7 +23,7 @@ export const stockDocumentHeaderShape = {
 
 export const stockDocumentLineShape = {
   itemId: itemIdField,
-  description: z.string().trim().max(LINE_DESCRIPTION_MAX, `Keep the description under ${LINE_DESCRIPTION_MAX.toLocaleString("en")} characters`),
+  ...lineDescriptionShape,
   quantity: quantitySchema,
   projectId: projectIdField,
   customFields: lineCustomFieldsSchema,

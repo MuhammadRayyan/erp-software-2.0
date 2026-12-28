@@ -1,7 +1,10 @@
+import type { RichDoc } from "@/modules/document-sections/rich-text";
 import type { ContentSection, DocumentTermsSection } from "@/modules/document-sections/sections";
 
 interface DocumentTemplateLine {
   description: string;
+  /** The description with its formatting (lists, bold…), printed in its place. */
+  descriptionRich?: RichDoc;
   /** A second, smaller line under the description (e.g. the invoice's subject on a receipt). */
   note?: string;
   quantity: string;
@@ -110,9 +113,11 @@ export interface DocumentTemplateData {
   totalInWords?: string;
   notes?: string;
   terms?: string;
-  /** Custom tables and text blocks printed above or below the line items (quotes). */
+  /** Custom tables and text blocks printed above or below the line items. */
   contentSections?: ContentSection[];
-  /** Terms & conditions sections (quotes); printed in place of notes and terms. */
+  /** Where the pictures in the sections are read from (section-images.ts); set when there are any. */
+  imagesPath?: string;
+  /** Terms & conditions sections; printed in place of the plain terms. */
   termsSections?: DocumentTermsSection[];
   /** Foreign-currency documents: the exchange rate and the totals (and VAT) in the base currency. */
   foreignDetail?: string;

@@ -13,7 +13,7 @@ import { goldenContext, goldenDocuments } from "./fixtures/pdf-zone-golden-data"
 
 const parts = await import("../../src/modules/document-templates/layout/parts");
 const view = await import("../../src/modules/document-templates/layout/parts-view");
-const { renderLayoutDocument, renderBlockHtml, parseLayout } = await import("../../src/modules/document-templates/layout/layout-html");
+const { IMAGES_CSS, NO_SPACE_AFTER_LAST_CSS, RICH_TEXT_CSS, renderLayoutDocument, renderBlockHtml, parseLayout } = await import("../../src/modules/document-templates/layout/layout-html");
 const { defaultSettings } = await import("../../src/modules/document-templates/template-settings");
 
 type Item = { type: string; props: Record<string, unknown> };
@@ -43,9 +43,12 @@ const KNOWN: Record<string, (html: string) => string> = {
 const { getSampleData } = await import("../../src/modules/document-templates/sample-data");
 const asCaptured = <T extends { variant: object }>(ctx: T): T => ({ ...ctx, variant: { ...ctx.variant, showBank: true } });
 
-/** The hashes were captured before sections and terms carried their (print-neutral) data-section / data-terms markers. */
+/**
+ * The hashes were captured before sections and terms carried their (print-neutral) data-section / data-terms markers,
+ * before the rules for headings and tables in formatted text (none here), and when row values sat at the top (now the middle).
+ */
 function withoutMarkers(html: string): string {
-  let out = html.replace(/ data-section="[^"]*"/g, "");
+  let out = html.replace(/ data-section="[^"]*"/g, "").replace(RICH_TEXT_CSS, "").replace(IMAGES_CSS, "").replace(NO_SPACE_AFTER_LAST_CSS, "").replace(/(\.l-table td\{padding:\d+px 6px;vertical-align:)middle\}/, "$1top}");
   const open = "<div data-terms>";
   for (let at = out.indexOf(open); at >= 0; at = out.indexOf(open)) {
     // Remove the wrapper and its own closing tag (the matching </div>, counting nested divs).
