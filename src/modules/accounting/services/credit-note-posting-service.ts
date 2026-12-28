@@ -3,7 +3,7 @@ import { addMinor } from "../calculations/money";
 import { convertDocumentLinesToBase } from "@/modules/currency/conversion";
 import type { RateSnapshot } from "@/modules/currency/validation";
 import { postTransaction, type JournalLineInput } from "./posting-service";
-import { addProjectAmount, addAmount, type ProjectAmount } from "./posting-helpers";
+import { addProjectAmount, addAmount, keptAccountIds, type ProjectAmount } from "./posting-helpers";
 
 type PostedCreditNote = {
   id: string;
@@ -21,6 +21,8 @@ type PostedCreditLine = {
   projectId?: string | null;
   netAmountMinor: number;
   taxAmountMinor: number;
+  /** It was on the invoice or the posted note already, so what it uses may be inactive since. */
+  kept?: boolean;
 };
 
 function buildJournalForCreditNote(
@@ -157,6 +159,7 @@ export function postCreditNote(
     date: note.date,
     description: `Sales Credit Note ${note.creditNoteNumber}`,
     lines: buildJournalForCreditNote(sqlite, note, noteLines),
+    keptAccountIds: keptAccountIds(sqlite, noteLines.map((line) => ({ ...line, accountId: line.salesAccountId }))),
     replace,
   });
 }

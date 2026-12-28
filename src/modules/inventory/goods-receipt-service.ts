@@ -19,6 +19,7 @@ import {
   type StockDocumentConfig,
   type StockDocumentHeader,
   type StockLine,
+  stockDocumentEditLock,
 } from "@/modules/documents/engine/stock-document-engine";
 import { billMadeFromReceipt, canBeInvoiced, itemsBilledAhead, linkDeliveryLines, suppliedOnInvoice } from "@/modules/documents/engine/invoice-deliveries";
 import { isDateLocked } from "@/modules/accounting/services/financial-lock-service";
@@ -26,7 +27,7 @@ import type { InventoryDocumentIntent } from "./inventory-document";
 import { itemsUsedSinceReceipt } from "./inventory-chronology";
 import { USES_LOCATIONS_SQL } from "./inventory-location-service";
 import { goodsReceiptInputSchema, type GoodsReceiptInput } from "./goods-receipt-input";
-import { assertInvoiceOfOrder, assertLinkedDocument, assertLinkedInvoice, matchSourceLines } from "./stock-document-links";
+import { assertInvoiceOfOrder, assertLinkedDocument, assertLinkedInvoice, matchSourceLines, postedProjectIds } from "./stock-document-links";
 import { documentSectionColumns, documentSectionsInputOf } from "@/modules/document-sections/sections";
 import {
   getStockBalance,
@@ -243,9 +244,10 @@ const goodsReceiptDocument: StockDocumentConfig<GoodsReceiptData, StoredLine, { 
     ...documentSectionColumns(data),
   }),
   validateHeader(sqlite, data, documentId) {
+    // Active, or the supplier the posted receipt has already.
     const supplier = sqlite
-      .prepare("SELECT id FROM suppliers WHERE id = ? AND is_active = 1")
-      .get(data.supplierId);
+      .prepare("SELECT id FROM suppliers WHERE id = @id AND (is_active = 1 OR id = (SELECT supplier_id FROM goods_receipts WHERE id = @receipt AND document_status = 'posted'))")
+      .get({ id: data.supplierId, receipt: documentId ?? null });
     if (!supplier) throw new Error("Choose an active supplier.");
     const linked = { party: "supplier_id", partyId: data.supplierId } as const;
     if (data.purchaseQuoteId) assertLinkedDocument(sqlite, { ...linked, id: data.purchaseQuoteId, table: "purchase_quotes", status: "document_status", allowed: ["draft", "sent", "accepted"], label: "purchase quote" });
@@ -256,6 +258,7 @@ const goodsReceiptDocument: StockDocumentConfig<GoodsReceiptData, StoredLine, { 
     validateProjectReferences(sqlite, {
       headerProjectId: data.projectId,
       lineProjectIds: data.lines.map((line) => line.projectId),
+      keptProjectIds: postedProjectIds(sqlite, "goods_receipts", documentId),
     });
   },
   prepareLine: (line, base) => ({
@@ -349,7 +352,7 @@ export function getGoodsReceipt(businessId: string, userId: string, receiptId: s
   `).all(receiptId) as Record<string, unknown>[];
   const customFields = customFieldValuesForEntitiesInDb(sqlite, "goods_receipt_line", lines.map((line) => String(line.id)));
   for (const line of lines) line.customFields = customFields.get(String(line.id)) ?? {};
-  return { receipt, lines };
+  return { receipt, lines, editLock: stockDocumentEditLock(sqlite, "goods_receipt", { id: receiptId, date: String(receipt.date), status: String(receipt.document_status) }) };
 }
 
 export function saveGoodsReceipt(

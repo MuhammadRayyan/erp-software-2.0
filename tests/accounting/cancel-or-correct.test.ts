@@ -14,7 +14,7 @@ const { getBusinessDb } = await import("../../src/core/db/business");
 const { getBusinessTodayIso } = await import("../../src/core/format");
 const { addDaysIso } = await import("../../src/core/dates");
 const { reconcileBusinessDatabase } = await import("../../src/core/db/reconciliation");
-const { createSupplier, updateSupplier } = await import("../../src/modules/suppliers/supplier-service");
+const { createSupplier } = await import("../../src/modules/suppliers/supplier-service");
 const { createCustomer } = await import("../../src/modules/customers/customer-service");
 const { createAndAddBusinessUser } = await import("../../src/core/permissions/membership-service");
 const { saveInventoryItem } = await import("../../src/modules/inventory/inventory-item-service");
@@ -244,10 +244,12 @@ test("what changed meanwhile, or fails half way, changes nothing", () => {
 
   const billId = bill();
   const paymentId = payment(billId, "105.00");
-  updateSupplier(b, u, supplierId, { name: "Cancel Supplier", isActive: false } as never);
+  // The void goes through, the copy does not.
+  const setCategory = (category: string | null) => sqlite.prepare("UPDATE tax_codes SET vat_category = ? WHERE id = ?").run(category, VAT_IN);
+  setCategory(null);
   const before = pluck("SELECT COUNT(*) FROM journal_entries");
-  assert.throws(() => run("purchases", billId, "copy", "void", "Wrong price"), /Choose an active supplier/);
-  updateSupplier(b, u, supplierId, { name: "Cancel Supplier", isActive: true } as never);
+  assert.throws(() => run("purchases", billId, "copy", "void", "Wrong price"), /needs a VAT category/);
+  setCategory("standard");
   assert.deepEqual([statusOf(billId), pluck("SELECT COUNT(*) FROM supplier_payment_allocations WHERE payment_id = ?", paymentId), pluck("SELECT COUNT(*) FROM journal_entries")], ["posted", 1, before]);
 });
 

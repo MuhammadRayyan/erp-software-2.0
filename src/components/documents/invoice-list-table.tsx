@@ -361,7 +361,8 @@ export function InvoiceListTable({
         const canEdit =
           inv.documentStatus !== "void" &&
           inv.documentStatus !== "pending_approval" &&
-          (inv.documentStatus === "draft" || inv.balanceMinor === inv.totalMinor) &&
+          // Saving a posted one posts it again.
+          (inv.documentStatus === "draft" || canPost) &&
           !isEditLocked?.(inv);
         const isPosted = inv.documentStatus === "posted";
         const canPay = isPosted && inv.balanceMinor > 0 && canRecordPayment;

@@ -83,6 +83,8 @@ export type NoteDocumentTableProps = {
 export function NoteDocumentTable({ businessId, list, config, serverSnapshot, eInvoiceStatuses = null }: NoteDocumentTableProps & { config: NoteDocumentTableConfig }) {
   const { density } = useTableDensity();
   const canEditPerm = useActionPermission("edit");
+  // Saving a posted one posts it again.
+  const canPost = useActionPermission("post");
   const canExportPerm = useActionPermission("export");
   const listState = useUrlListState({ server: true });
   const { state, query, status, projectId, fromDate, toDate, sorting, setFilter, setPage, setPageSize, onSortingChange, resetFilters } = listState;
@@ -174,7 +176,7 @@ export function NoteDocumentTable({ businessId, list, config, serverSnapshot, eI
         cell: ({ row }: any) => {
           const note: NoteDocumentRow = row.original;
           // An e-invoice that is queued (module on), sent or accepted locks the note (credit notes only have one).
-          const canEdit = note.status !== "void" && !eInvoiceLocksSource(eInvoiceStatuses?.[note.id]);
+          const canEdit = (note.status === "draft" || (note.status === "posted" && canPost)) && !eInvoiceLocksSource(eInvoiceStatuses?.[note.id]);
           const hasUpper = (canEdit && canEditPerm) || canExportPerm;
           const invoiceLink = config.invoice && note.invoiceId ? config.invoice : null;
           const hasLower = Boolean(invoiceLink);
@@ -217,7 +219,7 @@ export function NoteDocumentTable({ businessId, list, config, serverSnapshot, eI
         },
       },
     ],
-    [businessId, canEditPerm, canExportPerm, config, eInvoiceStatuses, ids, list.customFields, listHref],
+    [businessId, canEditPerm, canExportPerm, canPost, config, eInvoiceStatuses, ids, list.customFields, listHref],
   );
 
   const csvColumns = useMemo(

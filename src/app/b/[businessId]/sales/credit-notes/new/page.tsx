@@ -9,6 +9,7 @@ import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-servic
 import { taxCodeUsableFor } from "@/modules/tax/uae-vat-config";
 import { listCustomers } from "@/modules/customers/customer-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
+import { keeping } from "@/modules/settlement/settlement-form-data";
 import { CreditNoteForm } from "@/modules/sales-credit-notes/credit-note-form";
 import { listInvoices } from "@/modules/sales-invoices/invoice-service";
 import { creditableSourceInvoice, listCreditableInvoiceAmounts } from "@/modules/sales-credit-notes/credit-note-service";
@@ -25,7 +26,6 @@ export default async function NewCreditNotePage({ params, searchParams }: { para
   const { user, access } = await requireModule(businessId, "sales");
   const termsOptions = getTermsSectionOptions(businessId, user.id);
   const formDefaults = getFormDefaults(businessId, user.id, "sales-credit-note");
-  const customers = listCustomers(businessId, user.id);
   // Paid invoices can be credited too: the part above the open balance becomes customer credit.
   const creditable = listCreditableInvoiceAmounts(businessId, user.id);
   const invoices = listInvoices(businessId, user.id, { status: "document:posted" })
@@ -33,9 +33,12 @@ export default async function NewCreditNotePage({ params, searchParams }: { para
     .map((invoice) => ({ ...invoice, balanceMinor: creditable.get(invoice.id) ?? 0 }))
     .filter((invoice) => invoice.balanceMinor > 0);
   const selected = creditableSourceInvoice(businessId, user.id, query.invoiceId);
-  const accounts = getSalesAccountOptions(businessId, user.id);
-  const taxes = getActiveTaxCodes(businessId, user.id).filter((code) => code.vatCategory && taxCodeUsableFor(code, "sales"));
-  const projects = listProjectOptions(businessId, user.id);
+  // What the invoice uses is shown by name, also when it was made inactive since.
+  const usedLines = selected?.lines ?? [];
+  const customers = keeping(listCustomers(businessId, user.id), selected?.customer);
+  const accounts = getSalesAccountOptions(businessId, user.id, usedLines.map((line) => line.salesAccountId));
+  const taxes = getActiveTaxCodes(businessId, user.id, usedLines.map((line) => line.taxCodeId)).filter((code) => code.vatCategory && taxCodeUsableFor(code, "sales"));
+  const projects = listProjectOptions(businessId, user.id, [selected?.invoice.projectId ?? null, ...usedLines.map((line) => line.projectId)]);
   const currencySettings = getCurrencySettings(businessId, user.id);
   const minorUnits = new Map(currencySettings.currencies.map((currency) => [currency.code, currency.minor_unit]));
   const defaultTax =

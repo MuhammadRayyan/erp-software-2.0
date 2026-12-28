@@ -47,6 +47,12 @@ export function isDateLocked(sqlite: Database.Database, date: string): boolean {
   return Boolean(lockDate && date <= lockDate);
 }
 
+/** "The financial period on or before … is closed.", or null while the date is open. */
+export function closedPeriodText(sqlite: Database.Database, date: string): string | null {
+  const lockDate = lockDateOf(sqlite);
+  return lockDate && date <= lockDate ? `The financial period on or before ${formatDate(lockDate)} is closed.` : null;
+}
+
 /**
  * The date for an entry nobody chose the date of: the one that belongs to it,
  * or when that is in a closed period today (the first open day, if that is later).

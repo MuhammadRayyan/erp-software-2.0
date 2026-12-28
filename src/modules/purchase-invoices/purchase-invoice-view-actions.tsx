@@ -19,9 +19,9 @@ import { RecordPaymentSheet } from "@/components/documents/record-payment-sheet"
 import { actionErrorMessage } from "@/lib/action-result";
 
 export function PurchaseInvoiceViewActions({
-  businessId, invoiceId, internalNumber, documentStatus, balanceMinor, journalEntryId, reversalJournalEntryId, deliveryLocked = false, cancelledState, canAddDeliveries, goodsToReceive
+  businessId, invoiceId, internalNumber, documentStatus, balanceMinor, journalEntryId, reversalJournalEntryId, cancelledState, canAddDeliveries, goodsToReceive
 }: {
-  businessId: string; invoiceId: string; internalNumber: string; documentStatus: PurchaseInvoiceStatus; balanceMinor: number; journalEntryId: string | null; reversalJournalEntryId?: string | null; deliveryLocked?: boolean;
+  businessId: string; invoiceId: string; internalNumber: string; documentStatus: PurchaseInvoiceStatus; balanceMinor: number; journalEntryId: string | null; reversalJournalEntryId?: string | null;
   /** Whether debit notes cancel it in full already, and whether it has its corrected copy. */
   cancelledState: "live" | "cancelled" | "corrected";
   /** Goods receipts can be put on it. */
@@ -42,7 +42,7 @@ export function PurchaseInvoiceViewActions({
   const [cancelOpen, setCancelOpen] = useState(false);
 
   // A paid bill can still be corrected (as a sales invoice can); the service refuses lowering it below what was paid.
-  const canEdit = documentStatus !== "void" && documentStatus !== "pending_approval" && !deliveryLocked;
+  const canEdit = documentStatus !== "void" && documentStatus !== "pending_approval";
   // Cancelled in full, all that is left to make is its corrected copy; the dialog says what this person may do.
   const showCancel = documentStatus === "posted" && (cancelledState === "live" ? canDelete || canPost : cancelledState === "cancelled" && canCreate);
   const showDebitNote = documentStatus === "posted" && canCreate;

@@ -19,6 +19,8 @@ export type TaxPostingLine = {
   projectId?: string | null;
   netAmountMinor: number;
   taxAmountMinor: number;
+  /** It was on the posted document already, so its tax code may be inactive since. */
+  kept?: boolean;
 };
 
 type TaxDocument = {
@@ -112,7 +114,7 @@ export function replaceTaxEntries(
 
   for (const line of lines) {
     const code = codeById.get(line.taxCodeId)!;
-    if (!code.is_active) throw new Error(`Tax code ${code.name} is inactive.`);
+    if (!code.is_active && !line.kept) throw new Error(`Tax code ${code.name} is inactive.`);
     if (!code.vat_category) {
       insertReview(sqlite, {
         sourceType: document.sourceType,

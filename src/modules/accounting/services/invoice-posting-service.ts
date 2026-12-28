@@ -4,7 +4,7 @@ import { convertDocumentLinesToBase } from "@/modules/currency/conversion";
 import type { RateSnapshot } from "@/modules/currency/validation";
 import { postTransaction, type JournalLineInput } from "./posting-service";
 
-import { addProjectAmount, type ProjectAmount } from "./posting-helpers";
+import { addProjectAmount, keptAccountIds, type ProjectAmount } from "./posting-helpers";
 
 type PostedInvoice = {
   id: string;
@@ -21,6 +21,8 @@ type PostedInvoiceLine = {
   projectId?: string | null;
   netAmountMinor: number;
   taxAmountMinor: number;
+  /** It was on the posted document already, so what it uses may be inactive since. */
+  kept?: boolean;
 };
 
 function requiredSettings(sqlite: Database.Database) {
@@ -119,6 +121,7 @@ export function postSalesInvoice(
     date: invoice.invoiceDate,
     description: `Sales Invoice ${invoice.invoiceNumber}`,
     lines: buildJournalForSalesInvoice(sqlite, invoice, invoiceLines),
+    keptAccountIds: keptAccountIds(sqlite, invoiceLines.map((line) => ({ ...line, accountId: line.salesAccountId }))),
     replace,
   });
 }

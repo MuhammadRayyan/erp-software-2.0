@@ -22,11 +22,12 @@ import {
   type StockDocumentConfig,
   type StockDocumentHeader,
   type StockLine,
+  stockDocumentEditLock,
 } from "@/modules/documents/engine/stock-document-engine";
 import { deliveryNoteInputSchema, type DeliveryNoteInput } from "./delivery-note-input";
 import { canBeInvoiced, suppliedOnInvoice } from "@/modules/documents/engine/invoice-deliveries";
 import { SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
-import { assertInvoiceOfOrder, assertLinkedDocument, assertLinkedInvoice, matchSourceLines } from "./stock-document-links";
+import { assertInvoiceOfOrder, assertLinkedDocument, assertLinkedInvoice, matchSourceLines, postedProjectIds } from "./stock-document-links";
 import type { InventoryDocumentIntent } from "./inventory-document";
 import { USES_LOCATIONS_SQL } from "./inventory-location-service";
 import {
@@ -231,6 +232,7 @@ const deliveryNoteDocument: StockDocumentConfig<DeliveryNoteData, StoredLine> = 
       lineProjectIds: data.lines.map((line) => line.projectId),
       customerId: data.customerId,
       customerFacing: true,
+      keptProjectIds: postedProjectIds(sqlite, "delivery_notes", documentId),
     });
   },
   prepareLine: (line, base, sqlite, data) => ({
@@ -294,7 +296,8 @@ export function getDeliveryNote(businessId: string, userId: string, deliveryId: 
     FROM journal_entries
     WHERE source_type = 'delivery_note' AND source_id = ?
   `).get(deliveryId) as { id: string; entry_number: string } | undefined;
-  return { delivery, lines, journal: journal ?? null, currencyMinorUnit: currencyMinorUnitOf(sqlite, delivery.currency_code as string | null) };
+  const editLock = stockDocumentEditLock(sqlite, "delivery_note", { id: deliveryId, date: String(delivery.date), status: String(delivery.document_status) });
+  return { delivery, lines, editLock, journal: journal ?? null, currencyMinorUnit: currencyMinorUnitOf(sqlite, delivery.currency_code as string | null) };
 }
 
 export function saveDeliveryNote(

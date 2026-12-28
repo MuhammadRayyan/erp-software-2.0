@@ -339,7 +339,7 @@ test("Deep Audit Verification: Core Math, Allocations, Invariants & Security", a
     // 8. Test Void Safety: Cannot void invoice while allocations exist
     assert.throws(
       () => voidInvoice(businessId, userId, invoiceId),
-      /allocations/i
+      /Receipts or credit are applied to it/
     );
   });
 
@@ -505,7 +505,7 @@ test("Deep Audit Verification: Core Math, Allocations, Invariants & Security", a
     // Guard check: Cannot void bill with payment allocations
     assert.throws(
       () => voidPurchaseInvoice(businessId, userId, billId),
-      /Cannot void a purchase invoice that has payment allocations/i
+      /Payments or credit are applied to it/
     );
 
     const tb = getTrialBalance(businessId, userId);

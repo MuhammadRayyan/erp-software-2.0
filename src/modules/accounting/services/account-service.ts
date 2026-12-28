@@ -230,12 +230,14 @@ function defaultFirst<T extends { id: string }>(accounts: T[], defaultId: string
   return index > 0 ? [accounts[index], ...accounts.slice(0, index), ...accounts.slice(index + 1)] : accounts;
 }
 
-export function getSalesAccountOptions(businessId: string, userId: string) {
-  return defaultFirst(
-    listAccounts(businessId, userId).filter((account) => account.isActive && account.type === "income"),
-    defaultLineAccountIds(businessId, userId).sales,
-  );
+/** Active accounts of a type, the default first. `usedIds`: those on the document that is opened, which come last when they are inactive. */
+function lineAccountOptions(businessId: string, userId: string, type: "income" | "expense", defaultId: string | null, usedIds: readonly string[]) {
+  const accounts = listAccounts(businessId, userId).filter((account) => account.type === type);
+  return [...defaultFirst(accounts.filter((account) => account.isActive), defaultId), ...accounts.filter((account) => !account.isActive && usedIds.includes(account.id))];
 }
+
+export const getSalesAccountOptions = (businessId: string, userId: string, usedIds: readonly string[] = []) =>
+  lineAccountOptions(businessId, userId, "income", defaultLineAccountIds(businessId, userId).sales, usedIds);
 
 /**
  * Active Bank/Cash ledgers. `currencyCode` is the currency of the bank account
@@ -255,12 +257,8 @@ export function getBankAccountOptions(businessId: string, userId: string) {
     .map((account) => ({ ...account, name: namesByLedger.get(account.id)?.join(" / ") ?? account.name, currencyCode: currencyByLedger.get(account.id) ?? null }));
 }
 
-export function getExpenseAccountOptions(businessId: string, userId: string) {
-  return defaultFirst(
-    listAccounts(businessId, userId).filter((account) => account.isActive && account.type === "expense"),
-    defaultLineAccountIds(businessId, userId).purchase,
-  );
-}
+export const getExpenseAccountOptions = (businessId: string, userId: string, usedIds: readonly string[] = []) =>
+  lineAccountOptions(businessId, userId, "expense", defaultLineAccountIds(businessId, userId).purchase, usedIds);
 
 export function getAssetAccountOptions(businessId: string, userId: string) {
   return listAccounts(businessId, userId).filter(

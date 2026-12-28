@@ -173,7 +173,6 @@ export default async function PurchaseInvoiceViewPage({
           balanceMinor={record.balanceMinor}
           journalEntryId={record.journal?.id ?? null}
           reversalJournalEntryId={record.reversalJournal?.id ?? null}
-          deliveryLocked={record.deliveryLock !== null}
           cancelledState={record.cancelledBy.length === 0 ? "live" : corrections.replacedBy ? "corrected" : "cancelled"}
           canAddDeliveries={deliveryRights.add}
           goodsToReceive={invoice.documentStatus === "posted" && goodsReceiptLinesFromSource(businessId, user.id, { invoiceId }).length > 0}

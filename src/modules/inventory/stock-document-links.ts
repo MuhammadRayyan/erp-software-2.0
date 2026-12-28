@@ -67,3 +67,11 @@ export function matchSourceLines<Line extends { itemId: string | null }>(
     if (!kept) (line[key] as string | null) = (line.itemId && rows.find((row) => row.item_id === line.itemId)?.id) || null;
   }
 }
+
+/** The projects a posted document has already: they may be cancelled since (`validateProjectReferences`). */
+export function postedProjectIds(sqlite: Database.Database, table: "delivery_notes" | "goods_receipts", documentId: string | undefined): string[] {
+  if (!documentId) return [];
+  const line = table === "delivery_notes" ? { table: "delivery_note_lines", parent: "delivery_note_id" } : { table: "goods_receipt_lines", parent: "goods_receipt_id" };
+  return sqlite.prepare(`SELECT project_id FROM ${table} WHERE id = @id AND document_status = 'posted' AND project_id IS NOT NULL
+    UNION SELECT l.project_id FROM ${line.table} l INNER JOIN ${table} d ON d.id = l.${line.parent} WHERE d.id = @id AND d.document_status = 'posted' AND l.project_id IS NOT NULL`).pluck().all({ id: documentId }) as string[];
+}

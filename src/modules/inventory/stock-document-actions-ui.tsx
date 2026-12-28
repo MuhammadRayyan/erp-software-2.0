@@ -20,7 +20,10 @@ export const invoiceActionOf = (kind: "delivery-note" | "goods-receipt", busines
   ? { href: `/b/${businessId}/sales/invoices/new?deliveryId=${documentId}`, label: "New sales invoice", module: "sales" }
   : { href: `/b/${businessId}/purchases/invoices/new?receiptId=${documentId}`, label: "New purchase invoice", module: "purchases" });
 
-/** List-row menu shared by delivery notes and goods receipts: edit a draft, invoice a posted one, download the PDF. */
+/** A draft, and a posted one for who may post: saving that posts it again. The same in the lists and on the page. */
+const canEditStockDocument = (status: string, canPost: boolean) => status === "draft" || (status === "posted" && canPost);
+
+/** List-row menu shared by delivery notes and goods receipts: edit, invoice a posted one, download the PDF. */
 export function StockDocumentRowActions({
   number,
   documentStatus,
@@ -37,7 +40,7 @@ export function StockDocumentRowActions({
   /** Set while an invoice can be made from it. */
   invoiceAction?: InvoiceAction;
 }) {
-  const canEdit = documentStatus === "draft";
+  const canEdit = canEditStockDocument(documentStatus, useActionPermission("post"));
   const canEditPerm = useActionPermission("edit");
   const canExportPerm = useActionPermission("export");
   const canInvoice = useActionPermission("create", invoiceAction?.module) && Boolean(invoiceAction);
@@ -112,9 +115,7 @@ export function StockDocumentViewActions({
 }) {
   const router = useRouter();
   const [emailOpen, setEmailOpen] = useState(false);
-  // Saving a posted one posts it again.
-  const canPost = useActionPermission("post");
-  const canEdit = status === "draft" || (status === "posted" && canPost);
+  const canEdit = canEditStockDocument(status, useActionPermission("post"));
   const canInvoice = useActionPermission("create", invoiceAction?.module);
 
   return (

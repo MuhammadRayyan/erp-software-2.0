@@ -50,16 +50,21 @@ function vatSourceDate(sqlite: Database.Database, sourceType: string, sourceId: 
   };
 }
 
+/** Whether a posted source is in a finalized VAT return. */
+export function isVatSourceLocked(sqlite: Database.Database, sourceType: string, sourceId: string, fallbackTaxDate: string): boolean {
+  const lockedThrough = lockDate(sqlite);
+  if (!lockedThrough) return false;
+  const { taxDate, affectsVat } = vatSourceDate(sqlite, sourceType, sourceId, fallbackTaxDate);
+  return affectsVat && taxDate <= lockedThrough;
+}
+
 export function assertVatSourceUnlocked(
   sqlite: Database.Database,
   sourceType: string,
   sourceId: string,
   fallbackTaxDate: string,
 ) {
-  const lockedThrough = lockDate(sqlite);
-  if (!lockedThrough) return;
-  const { taxDate, affectsVat } = vatSourceDate(sqlite, sourceType, sourceId, fallbackTaxDate);
-  if (affectsVat && taxDate <= lockedThrough) throw lockedError(lockedThrough);
+  if (isVatSourceLocked(sqlite, sourceType, sourceId, fallbackTaxDate)) throw lockedError(lockDate(sqlite)!);
 }
 
 /** The VAT period row covering a date, if one was set up. */

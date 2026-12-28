@@ -23,7 +23,7 @@ import { sourceLockReason } from "@/modules/documents/source-mutability";
 import { eInvoicingAllowedForAccount } from "@/modules/einvoicing/account-module";
 import { billDatesOpen, duplicatePurchaseInvoice, paidForPurchaseInvoice, voidPurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { cancelInvoiceWithCreditNote } from "@/modules/sales-credit-notes/credit-note-service";
-import { allocatedForInvoice, duplicateInvoice, voidInvoice } from "@/modules/sales-invoices/invoice-service";
+import { allocatedForInvoice, duplicateInvoice, voidInvoice, wasEmailed } from "@/modules/sales-invoices/invoice-service";
 import { removeCreditAllocation } from "@/modules/settlement/party-credit-service";
 import { assertVatDateUnlocked, assertVatSourceUnlocked, assertVoidInSameVatPeriod } from "@/modules/tax/tax-lock-service";
 
@@ -299,9 +299,6 @@ function waitingFor(sqlite: Sqlite, side: InvoiceSide, invoice: InvoiceRow): str
     WHERE a.${column} = ? AND p.document_status = 'pending_approval' ORDER BY p.date, p.created_at`).pluck().all(invoice.id) as string[];
   return namedSentence(label, numbers, `is waiting for approval and can't be posted until ${invoice.number} is taken off it.`, `are waiting for approval and can't be posted until ${invoice.number} is taken off them.`);
 }
-
-const wasEmailed = (sqlite: Sqlite, invoiceId: string) =>
-  Boolean(sqlite.prepare("SELECT 1 FROM sent_emails WHERE related_entity_type = 'sales_invoice' AND related_entity_id = ? AND status IN ('sent', 'delivered') LIMIT 1").get(invoiceId));
 
 /**
  * Cancels a posted invoice in the way the plan offers, and makes its corrected

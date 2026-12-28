@@ -1,12 +1,12 @@
 import type Database from "better-sqlite3";
 import { addMinor } from "../calculations/money";
-import { addAmount, addProjectAmount, ProjectAmount } from "./posting-helpers";
+import { addAmount, addProjectAmount, keptAccountIds, ProjectAmount } from "./posting-helpers";
 import { convertDocumentLinesToBase } from "@/modules/currency/conversion";
 import type { RateSnapshot } from "@/modules/currency/validation";
 import { postTransaction, type JournalLineInput } from "./posting-service";
 
 type PostedPurchaseInvoice = { id: string; internalNumber: string; supplierId: string; invoiceDate: string; totalMinor: number; rate: RateSnapshot };
-type PostedPurchaseInvoiceLine = { expenseAccountId: string; taxCodeId: string; projectId?: string | null; itemId?: string | null; netAmountMinor: number; taxAmountMinor: number; grossAmountMinor: number };
+type PostedPurchaseInvoiceLine = { expenseAccountId: string; taxCodeId: string; projectId?: string | null; itemId?: string | null; netAmountMinor: number; taxAmountMinor: number; grossAmountMinor: number; /** It was on the posted document already, so what it uses may be inactive since. */ kept?: boolean };
 
 
 
@@ -57,5 +57,5 @@ function buildJournalForPurchaseInvoice(sqlite: Database.Database, invoice: Post
 export function postPurchaseInvoice(sqlite: Database.Database, invoice: PostedPurchaseInvoice, invoiceLines: PostedPurchaseInvoiceLine[], replace = false) {
   const lineTotal = addMinor(invoiceLines.map((line) => line.grossAmountMinor));
   if (lineTotal !== invoice.totalMinor) throw new Error("Purchase invoice total does not match its lines.");
-  return postTransaction(sqlite, { sourceType: "purchase_invoice", sourceId: invoice.id, date: invoice.invoiceDate, description: `Purchase Invoice ${invoice.internalNumber}`, lines: buildJournalForPurchaseInvoice(sqlite, invoice, invoiceLines), replace });
+  return postTransaction(sqlite, { sourceType: "purchase_invoice", sourceId: invoice.id, date: invoice.invoiceDate, description: `Purchase Invoice ${invoice.internalNumber}`, lines: buildJournalForPurchaseInvoice(sqlite, invoice, invoiceLines), keptAccountIds: keptAccountIds(sqlite, invoiceLines.map((line) => ({ ...line, accountId: line.expenseAccountId }))), replace });
 }

@@ -31,12 +31,15 @@ export function listInventoryItems(
   businessId: string,
   userId: string,
   /** `withOutstanding: false` for pickers (skips working out what is still to receive and deliver). */
-  options?: { activeOnly?: boolean; search?: string; withOutstanding?: boolean },
+  options?: { activeOnly?: boolean; /** Inactive items to list all the same. */ usedIds?: readonly (string | null)[]; search?: string; withOutstanding?: boolean },
 ) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const conditions: string[] = [];
   const values: string[] = [];
-  if (options?.activeOnly) conditions.push("i.is_active = 1");
+  if (options?.activeOnly) {
+    conditions.push("(i.is_active = 1 OR i.id IN (SELECT value FROM json_each(?)))");
+    values.push(JSON.stringify(options.usedIds ?? []));
+  }
   if (options?.search?.trim()) {
     conditions.push("(i.name LIKE ? OR i.sku LIKE ?)");
     values.push(`%${options.search.trim()}%`, `%${options.search.trim()}%`);
@@ -68,8 +71,9 @@ export function listInventoryItems(
   }>;
 }
 
-export const listInventoryItemOptions = cache((businessId: string, userId: string) => {
-  return listInventoryItems(businessId, userId, { activeOnly: true, withOutstanding: false }).map((row) => ({
+/** Active items for a picker. `usedIds`: those on the document that is opened, shown by name although inactive. */
+export const listInventoryItemOptions = cache((businessId: string, userId: string, usedIds: readonly (string | null)[] = []) => {
+  return listInventoryItems(businessId, userId, { activeOnly: true, usedIds, withOutstanding: false }).map((row) => ({
     id: String(row.id), sku: row.sku as string | null, name: String(row.name), unitName: String(row.unit_name),
     salesPriceMinor: row.sales_price_minor as number | null, purchasePriceMinor: row.purchase_price_minor as number | null,
     salesAccountId: String(row.sales_account_id), inventoryAssetAccountId: String(row.inventory_asset_account_id),

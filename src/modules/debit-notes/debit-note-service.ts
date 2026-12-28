@@ -14,7 +14,7 @@ import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/mod
 import { DebitNoteInput } from "./debit-note-input";
 import { allocateDocumentNumber, assignFiscalNumberAtPosting } from "@/modules/accounting/services/numbering-service";
 import { postingFingerprint, supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
-import { calculateLines, calculationVersionForNote, totalsForLines, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections, type StoredLine } from "@/modules/accounting/services/document-line-calculator";
+import { calculateLines, postedLinesOf, calculationVersionForNote, totalsForLines, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections, type StoredLine } from "@/modules/accounting/services/document-line-calculator";
 import { resolveRateSnapshot, storedRateSnapshot } from "@/modules/currency/validation";
 import { convertDocumentLinesToBase, convertToBase, proportionalCarryingRelease } from "@/modules/currency/conversion";
 import { assertMayPostAlone } from "@/modules/approvals/approval-policy";
@@ -235,6 +235,9 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
     accountFieldOnLine: "expenseAccountId",
     amountsIncludeTax: data.amountsIncludeTax ?? false, documentDiscount: documentDiscountOf(data),
     calculationVersion,
+    // What the bill has can be taken back, in full or in part, and a posted note keeps what it has.
+    postedLines: postedLinesOf(context.sqlite, "debit_note_lines", existingNote?.documentStatus === "posted" ? noteId : null),
+    takesBack: postedLinesOf(context.sqlite, "purchase_invoice_lines", data.purchaseInvoiceId),
   });
   const totals = totalsForLines(lines);
   const amounts = totals;
