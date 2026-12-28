@@ -66,6 +66,7 @@ export function PurchaseOrderViewActions({
       kind="purchase-order"
       documentType="Purchase order"
       basePath="/purchases/orders"
+      status={status}
       editable={status === "draft" || status === "issued" || status === "closed"}
       emailDefaults={emailDefaults}
       duplicate={() => duplicatePurchaseOrderAction(businessId, orderId)}

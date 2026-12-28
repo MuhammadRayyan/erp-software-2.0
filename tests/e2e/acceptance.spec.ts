@@ -130,7 +130,7 @@ test("a valid direct Server Action payload works for a creator and is denied for
   const denied = await post("Acceptance RPC denied");
   // Refused either as an HTTP error or, since guards run inside the action's
   // try, as a normal response carrying the action's { error } result.
-  if (denied.status() === 200) expect(await denied.text()).toMatch(/permission|not permitted|not allowed/i);
+  if (denied.status() === 200) expect(await denied.text()).toMatch(/have the right|permission|not allowed/i);
   else expect([403, 500]).toContain(denied.status());
   expect(query<{ n: number }>("SELECT COUNT(*) n FROM customers WHERE name=?", "Acceptance RPC denied").n).toBe(0);
 });

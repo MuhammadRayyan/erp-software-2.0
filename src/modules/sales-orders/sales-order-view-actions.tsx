@@ -61,6 +61,7 @@ export function SalesOrderViewActions({
       kind="sales-order"
       documentType="Sales order"
       basePath="/sales/orders"
+      status={status}
       editable={status === "draft" || status === "active" || status === "completed"}
       emailDefaults={emailDefaults}
       duplicate={() => duplicateSalesOrderAction(businessId, orderId)}

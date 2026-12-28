@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
 import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
 import { redirect } from "next/navigation";
-import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
+import { requireSavePermission, requirePermission, requirePostDraftPermission } from "@/core/permissions/require-module";
 import { purchaseOrderInputSchema } from "./purchase-order-input";
 import { cancelPurchaseOrder, closePurchaseOrder, reopenPurchaseOrder, makePurchaseOrderRevisionCurrent, createPurchaseOrderRevision, deletePurchaseOrder, getPurchaseOrder, issuePurchaseOrder, purchaseOrderStatus, previewBillFromPurchaseOrder, savePurchaseOrder, type PurchaseOrderIntent } from "./purchase-order-service";
 import type { OrderInvoiceChoice } from "@/modules/documents/engine/order-invoicing";
@@ -75,10 +75,7 @@ export async function issuePurchaseOrderAction(
   intent: "issue" | "submit_approval" = "issue",
 ): Promise<{ error?: string; status?: "draft" | "pending_approval" | "issued" | "closed" | "cancelled" | "superseded" }> {
   try {
-    const { user, access } = await requirePermission(businessId, "purchases", "edit");
-    if (intent !== "submit_approval" && !access.requiresApproval) {
-      await requirePermission(businessId, "purchases", "approve");
-    }
+    const { user } = await requirePostDraftPermission(businessId, "purchases", intent);
     const status = issuePurchaseOrder(businessId, user.id, orderId, intent);
     revalidateDocumentPaths(ordersPath(businessId), orderId);
     revalidatePath(`/b/${businessId}/approvals`);

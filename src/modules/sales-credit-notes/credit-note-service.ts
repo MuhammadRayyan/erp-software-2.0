@@ -225,8 +225,9 @@ export function getCreditNote(businessId: string, userId: string, noteId: string
   };
 }
 
-export function saveCreditNote(businessId: string, userId: string, input: CreditNoteInput, intent: CreditNoteIntent, noteId?: string) {
-  assertSavePermission(businessId, userId, "sales", noteId, intent);
+export function saveCreditNote(businessId: string, userId: string, input: CreditNoteInput, intent: CreditNoteIntent, noteId?: string, options?: { /** A draft posted as it was saved: nothing in `input` is new. */ asSaved?: boolean }) {
+  if (options?.asSaved && noteId) assertMutationPermission(businessId, userId, "sales", "post");
+  else assertSavePermission(businessId, userId, "sales", noteId, intent);
   let data = creditNoteInputSchema.parse(input);
   const context = getBusinessDb(businessId, userId);
   const existingNote = noteId ? context.db.select().from(salesCreditNotes).where(eq(salesCreditNotes.id, noteId)).get() : undefined;
@@ -500,7 +501,7 @@ export function postDraftCreditNote(businessId: string, userId: string, noteId: 
   if (!record) throw new Error("Credit note not found.");
   if (record.note.documentStatus !== "draft") throw new Error("Only a draft credit note can be posted.");
   const input = creditNoteInputOf(getBusinessDb(businessId, userId).sqlite, record, { date: record.note.date, taxDate: record.note.taxDate ?? record.note.date });
-  return saveCreditNote(businessId, userId, input, "post", noteId);
+  return saveCreditNote(businessId, userId, input, "post", noteId, { asSaved: true });
 }
 
 export function deleteCreditNote(businessId: string, userId: string, noteId: string) {

@@ -28,6 +28,10 @@ Corrected on the way:
 - *Record receipt* and *Record payment* on a statement line opened with the first bank account instead of the statement's own.
 - The list behind a cash-basis profit and loss figure left refunds out.
 - Anyone who may read the ledger could see what each employee earns, by name on older payslips, by Employee ID or a typed note on newer ones. Ledger entries of payslips, salary payments, advances and gratuity now only say which document and which pay item, also those already posted. Gratuity is one line for the month. Figures are unchanged.
+- Someone with the right to post but not to edit saw *Post* on invoices, orders, receipts, payments, refunds and notes and was always refused. Posting a draft as it was saved now only takes the right to post; changing it still takes the right to edit.
+- A draft of other money can be posted from its page (*Post receipt*, *Post payment*). Before, one had to open *Edit* for it.
+- *Record receipt* and *Record payment* on the lists are shown only to people who may record one, and *Edit* on a posted document only to people who may save the change.
+- Refusals say which right is missing in the words used in *Users*: "You don't have the right to post in Sales & invoicing. Ask an administrator."
 
 <details><summary>Technical</summary>
 

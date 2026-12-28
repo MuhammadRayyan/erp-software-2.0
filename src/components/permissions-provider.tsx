@@ -152,9 +152,23 @@ export function useActionPermission(action?: ActionKey | ActionKey[], moduleOver
   return check(action, moduleOverride);
 }
 
-export function DocumentWorkflowPermissions({ status, children }: { status?: string; children: React.ReactNode }) {
+/** Saving a posted document posts it again, and an issued one is issued again: that takes the right to do so, besides `edit`. */
+const rightToSaveIn = (status?: string) => {
   const normalized = status?.toLowerCase();
-  const workflow = normalized === "posted" ? "post" : normalized === "sent" || normalized === "issued" || normalized === "active" ? "approve" : undefined;
+  return normalized === "posted" ? "post" : normalized === "sent" || normalized === "issued" || normalized === "active" ? "approve" : undefined;
+};
+
+/** Whether this person may save changes to a document in the given status: Edit is offered only then, on its page and in its list. */
+export function useMayEditDocument() {
+  const check = usePermissionChecker();
+  return useCallback((status?: string) => {
+    const right = rightToSaveIn(status);
+    return check(right ? ["edit", right] : "edit");
+  }, [check]);
+}
+
+export function DocumentWorkflowPermissions({ status, children }: { status?: string; children: React.ReactNode }) {
+  const workflow = rightToSaveIn(status);
   const allowed = useActionPermission(workflow);
   return <DocumentWorkflowContext.Provider value={workflow}>
     {allowed ? children : <p role="status" className="text-sm text-muted-foreground">You don’t have permission to change this document. Ask an administrator.</p>}

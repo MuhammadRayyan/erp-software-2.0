@@ -263,7 +263,8 @@ function EInvoiceTabContent({ businessId, panel, sourceType, sourceId, editHref 
                       ))}
                     </ul>
                   </div>
-                  <Button asChild size="sm" variant="secondary">
+                  {/* The document itself is posted by now, so changing it takes the right to post too. */}
+                  <Button asChild size="sm" variant="secondary" permission={group.fix.target === "document" ? ["edit", "post"] : undefined}>
                     <Link href={fixHref(businessId, group.fix, editHref)}>{meta.action}</Link>
                   </Button>
                 </div>

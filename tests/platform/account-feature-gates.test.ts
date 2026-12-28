@@ -157,7 +157,7 @@ test("the plan page names a feature that is off, and does not claim one that is 
   const text = textOf(await page("email.send_documents"));
   assert.match(text, /Not turned on for your account/);
   assert.match(text, /Email documents isn't turned on for your account\./);
-  assert.doesNotMatch(text, /Your role/);
+  assert.doesNotMatch(text, /have the right/);
   // A feature that is on, or a made-up one, is not called "not in your plan".
   assert.doesNotMatch(textOf(await page("pdf.print_fields")), /Not turned on for your account/);
   assert.doesNotMatch(textOf(await page("made.up")), /Not turned on for your account/);

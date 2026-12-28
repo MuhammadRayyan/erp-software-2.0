@@ -1,6 +1,7 @@
 import Link from "@/components/ui/link";
 import { ShieldX } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { permissionRefusal } from "@/core/permissions/module-access";
 
 export function PermissionDenied({
   module,
@@ -54,7 +55,7 @@ export function PermissionDenied({
         </span>
         <h1 className="mt-4 text-xl font-semibold">{action ? "Action permission required" : "Module access required"}</h1>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
-          {action ? `Your role does not allow you to ${action} records in ${module ?? "this module"}.` : `Your role does not include access to ${module ?? "this module"}.`} Ask a business administrator to update your permissions.
+          {permissionRefusal(module, action)}
         </p>
         <Button asChild className="mt-5"><Link href={returnHref}>{returnLabel}</Link></Button>
       </div>

@@ -1,5 +1,5 @@
 import { READ_ONLY_ACTIONS } from "@/core/admin/plans";
-import { hasPermission } from "./module-access";
+import { hasPermission, permissionRefusal } from "./module-access";
 import { accountReadOnlyError, getBusinessAccess, hasActionPermission, type ActionKey, type BusinessAccess, type PermissionScope } from "./permissions";
 
 /**
@@ -17,7 +17,7 @@ export function assertMutationPermission(
   if (actions.some((action) => !READ_ONLY_ACTIONS.includes(action))) assertAccountWritable(businessId, userId);
   for (const action of actions) {
     if (!hasActionPermission(businessId, userId, module, action)) {
-      throw new Error(`PERMISSION_DENIED: You do not have permission to ${action} records in ${module}.`);
+      throw new Error(`PERMISSION_DENIED: ${permissionRefusal(module, action)}`);
     }
   }
 }
@@ -36,6 +36,15 @@ export function assertSavePermission(
   if (intent === "post" || intent === "issue") {
     assertMutationPermission(businessId, userId, module, intent === "issue" ? "approve" : "post");
   }
+}
+
+/**
+ * Posting (or issuing) a draft as it was saved takes `post` and no more: it is
+ * how someone posts what others typed. Handing it to an approver, while
+ * approvals are on, is part of making it and takes `edit`.
+ */
+export function assertPostDraftPermission(businessId: string, userId: string, module: PermissionScope, forApproval: boolean) {
+  assertMutationPermission(businessId, userId, module, forApproval ? "edit" : "post");
 }
 
 /** Administrators, and people with Settings › "Back up and restore". */

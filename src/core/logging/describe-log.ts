@@ -23,7 +23,7 @@ const CAUSES: Array<[RegExp, string]> = [
   [/Invalid login|authentication failed|EAUTH|535/i, "The email server refused the sign-in."],
   [/Cannot read propert|is not a function|undefined is not|null is not/i, "A program fault (some expected data was missing). Send the details to support."],
   [/out of memory|heap/i, "The server ran low on memory."],
-  [/PERMISSION_DENIED|not allowed|permission/i, "The person did not have permission for this."],
+  [/PERMISSION_DENIED|not allowed|permission|have the right to/i, "The person did not have permission for this."],
 ];
 
 const KIND: Array<[RegExp, string]> = [

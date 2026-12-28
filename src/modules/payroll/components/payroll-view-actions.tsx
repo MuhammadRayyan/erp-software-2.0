@@ -5,6 +5,7 @@ import { Banknote } from "lucide-react";
 import { AskApprover } from "@/components/documents/ask-approver";
 import { DocumentViewActions } from "@/components/document-view-actions";
 import { PostDocumentButton } from "@/components/documents/post-document-button";
+import { useMayEditDocument } from "@/components/permissions-provider";
 import { Button } from "@/components/ui/button";
 import Link from "@/components/ui/link";
 import { toast } from "@/lib/toast";
@@ -39,6 +40,7 @@ export function PayrollViewActions({ businessId, kind, id, number, status, pdfHr
   children?: React.ReactNode;
 }) {
   const router = useRouter();
+  const mayEdit = useMayEditDocument();
   const config = KINDS[kind];
   const listHref = `/b/${businessId}/payroll/${config.path}`;
   const run = async (call: Call, done: string, next?: () => void) => {
@@ -52,7 +54,7 @@ export function PayrollViewActions({ businessId, kind, id, number, status, pdfHr
     <DocumentViewActions
       documentNumber={number}
       documentType={config.type}
-      editHref={status === "void" ? undefined : `${listHref}/${id}/edit`}
+      editHref={status !== "void" && mayEdit(status) ? `${listHref}/${id}/edit` : undefined}
       pdfHref={pdfHref}
       extraPrimaryActions={
         <>

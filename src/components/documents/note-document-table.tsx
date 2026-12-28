@@ -5,7 +5,7 @@ import Link from "@/components/ui/link";
 import { Download, FileEdit, FileText, MoreHorizontal } from "lucide-react";
 import { useTable } from "@tanstack/react-table";
 import { serverListTableFeatures } from "@/components/ui/table-features";
-import { useActionPermission } from "@/components/permissions-provider";
+import { useActionPermission, useMayEditDocument } from "@/components/permissions-provider";
 import { StatusBadge, statusLabel } from "@/components/status-badge";
 import { ActiveFiltersRow, DateRangeFilter, FilterChip, ListToolbar, SearchInput, ToolbarSelect } from "@/components/list-toolbar";
 import { Button } from "@/components/ui/button";
@@ -82,7 +82,7 @@ export type NoteDocumentTableProps = {
 
 export function NoteDocumentTable({ businessId, list, config, serverSnapshot, eInvoiceStatuses = null }: NoteDocumentTableProps & { config: NoteDocumentTableConfig }) {
   const { density } = useTableDensity();
-  const canEditPerm = useActionPermission("edit");
+  const mayEdit = useMayEditDocument();
   const canExportPerm = useActionPermission("export");
   const listState = useUrlListState({ server: true });
   const { state, query, status, projectId, fromDate, toDate, sorting, setFilter, setPage, setPageSize, onSortingChange, resetFilters } = listState;
@@ -174,8 +174,8 @@ export function NoteDocumentTable({ businessId, list, config, serverSnapshot, eI
         cell: ({ row }: any) => {
           const note: NoteDocumentRow = row.original;
           // An e-invoice that is queued (module on), sent or accepted locks the note (credit notes only have one).
-          const canEdit = note.status !== "void" && !eInvoiceLocksSource(eInvoiceStatuses?.[note.id]);
-          const hasUpper = (canEdit && canEditPerm) || canExportPerm;
+          const canEdit = note.status !== "void" && mayEdit(note.status) && !eInvoiceLocksSource(eInvoiceStatuses?.[note.id]);
+          const hasUpper = canEdit || canExportPerm;
           const invoiceLink = config.invoice && note.invoiceId ? config.invoice : null;
           const hasLower = Boolean(invoiceLink);
           if (!hasUpper && !hasLower) return null;
@@ -217,7 +217,7 @@ export function NoteDocumentTable({ businessId, list, config, serverSnapshot, eI
         },
       },
     ],
-    [businessId, canEditPerm, canExportPerm, config, eInvoiceStatuses, ids, list.customFields, listHref],
+    [businessId, canExportPerm, config, eInvoiceStatuses, ids, list.customFields, listHref, mayEdit],
   );
 
   const csvColumns = useMemo(

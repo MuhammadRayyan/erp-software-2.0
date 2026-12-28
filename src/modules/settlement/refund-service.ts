@@ -454,7 +454,6 @@ export function updateRefund(businessId: string, userId: string, side: PartySide
 }
 
 export function submitOrPostDraftRefund(businessId: string, userId: string, side: PartySide, refundId: string, intent: "post" | "submit_approval" = "post") {
-  assertMutationPermission(businessId, userId, sideSql[side].module, "edit");
   const result = submitOrPostDraftSettlementDocument(businessId, userId, refundDocument[side], refundId, intent);
   if (result.documentStatus === "posted") logPosted(businessId, userId, side, refundId);
   return result;

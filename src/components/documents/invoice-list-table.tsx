@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import { debounce, useQueryStates } from "nuqs";
 import { toast } from "@/lib/toast";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
-import { useActionPermission, useCanRecordPayment, useStatusOptions, useSubmitsForApproval } from "@/components/permissions-provider";
+import { useActionPermission, useCanRecordPayment, useMayEditDocument, useStatusOptions, useSubmitsForApproval } from "@/components/permissions-provider";
 import { MoreHorizontal, FileEdit, Download, CircleDollarSign, CheckCircle2, FileArchive, Ban } from "lucide-react";
 import { useTable, type RowSelectionState } from "@tanstack/react-table";
 import { serverListTableFeatures } from "@/components/ui/table-features";
@@ -180,7 +180,7 @@ export function InvoiceListTable({
 }) {
   const router = useRouter();
   const canPost = useActionPermission("post");
-  const canEditPerm = useActionPermission("edit");
+  const mayEdit = useMayEditDocument();
   const canExportPerm = useActionPermission("export");
   const canCreatePerm = useActionPermission("create");
   const canDeletePerm = useActionPermission("delete");
@@ -362,11 +362,12 @@ export function InvoiceListTable({
           inv.documentStatus !== "void" &&
           inv.documentStatus !== "pending_approval" &&
           (inv.documentStatus === "draft" || inv.balanceMinor === inv.totalMinor) &&
-          !isEditLocked?.(inv);
+          !isEditLocked?.(inv) &&
+          mayEdit(inv.documentStatus);
         const isPosted = inv.documentStatus === "posted";
         const canPay = isPosted && inv.balanceMinor > 0 && canRecordPayment;
         const links = isPosted ? (config.rowLinks ?? []) : [];
-        const hasUpper = (canEdit && canEditPerm) || canExportPerm;
+        const hasUpper = canEdit || canExportPerm;
         const canCancel = isPosted && (canDeletePerm || canPost);
         const hasLower = ((canPay || links.length > 0) && canCreatePerm) || canCancel;
         if (!hasUpper && !hasLower) return null;
@@ -417,7 +418,7 @@ export function InvoiceListTable({
     });
 
     return cols;
-  }, [businessId, canCreatePerm, canDeletePerm, canEditPerm, canExportPerm, canPost, canRecordPayment, config, extraColumns, isEditLocked, listHref]);
+  }, [businessId, canCreatePerm, canDeletePerm, canExportPerm, canPost, canRecordPayment, config, extraColumns, isEditLocked, listHref, mayEdit]);
 
   const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: config.storageKey, businessId, serverSnapshot, columns });
 

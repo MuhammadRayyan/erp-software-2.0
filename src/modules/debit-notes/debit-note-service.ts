@@ -194,8 +194,9 @@ export function listDebitNotes(
   });
 }
 
-export function saveDebitNote(businessId: string, userId: string, data: DebitNoteInput, intent: DebitNoteIntent, noteId?: string) {
-  assertSavePermission(businessId, userId, "purchases", noteId, intent);
+export function saveDebitNote(businessId: string, userId: string, data: DebitNoteInput, intent: DebitNoteIntent, noteId?: string, options?: { /** A draft posted as it was saved: nothing in `data` is new. */ asSaved?: boolean }) {
+  if (options?.asSaved && noteId) assertMutationPermission(businessId, userId, "purchases", "post");
+  else assertSavePermission(businessId, userId, "purchases", noteId, intent);
   const context = getBusinessDb(businessId, userId);
   const existingNote = noteId ? context.db.select().from(debitNotes).where(eq(debitNotes.id, noteId)).get() : undefined;
   if (existingNote?.documentStatus === "posted") {
@@ -503,7 +504,7 @@ export function postDraftDebitNote(businessId: string, userId: string, noteId: s
   if (!record) throw new Error("Debit note not found.");
   if (record.note.documentStatus !== "draft") throw new Error("Only a draft debit note can be posted.");
   const input = debitNoteInputOf(getBusinessDb(businessId, userId).sqlite, record, { date: record.note.debitNoteDate, taxDate: record.note.taxDate ?? record.note.debitNoteDate });
-  return saveDebitNote(businessId, userId, input, "post", noteId);
+  return saveDebitNote(businessId, userId, input, "post", noteId, { asSaved: true });
 }
 
 export function deleteDebitNote(businessId: string, userId: string, noteId: string) {

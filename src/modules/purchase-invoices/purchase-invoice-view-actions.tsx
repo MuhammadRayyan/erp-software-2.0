@@ -13,7 +13,7 @@ import { deletePurchaseInvoiceAction, duplicatePurchaseInvoiceAction, postPurcha
 import type { PurchaseInvoiceStatus } from "./purchase-invoice-service";
 import { DocumentViewActions } from "@/components/document-view-actions";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
-import { useActionPermission, useCanRecordPayment, useSubmitsForApproval } from "@/components/permissions-provider";
+import { useActionPermission, useCanRecordPayment, useMayEditDocument, useSubmitsForApproval } from "@/components/permissions-provider";
 import { CancelOrCorrectDialog } from "@/components/documents/cancel-or-correct-dialog";
 import { RecordPaymentSheet } from "@/components/documents/record-payment-sheet";
 import { actionErrorMessage } from "@/lib/action-result";
@@ -42,7 +42,7 @@ export function PurchaseInvoiceViewActions({
   const [cancelOpen, setCancelOpen] = useState(false);
 
   // A paid bill can still be corrected (as a sales invoice can); the service refuses lowering it below what was paid.
-  const canEdit = documentStatus !== "void" && documentStatus !== "pending_approval" && !deliveryLocked;
+  const canEdit = useMayEditDocument()(documentStatus) && documentStatus !== "void" && documentStatus !== "pending_approval" && !deliveryLocked;
   // Cancelled in full, all that is left to make is its corrected copy; the dialog says what this person may do.
   const showCancel = documentStatus === "posted" && (cancelledState === "live" ? canDelete || canPost : cancelledState === "cancelled" && canCreate);
   const showDebitNote = documentStatus === "posted" && canCreate;

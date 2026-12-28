@@ -9,7 +9,7 @@ import { bankAccountFormSchema } from "./bank-account-input";
 import { saveBankAccount, setBankAccountsActive } from "./bank-account-service";
 import type { BatchActionResult } from "@/modules/shared/batch";
 import { bankTransactionInputSchema } from "./bank-transaction-input";
-import { deleteDraftBankTransaction, saveBankTransaction, voidBankTransaction } from "./bank-transaction-service";
+import { deleteDraftBankTransaction, postDraftBankTransaction, saveBankTransaction, voidBankTransaction } from "./bank-transaction-service";
 import { bankTransferInputSchema } from "./bank-transfer-input";
 import { createBankTransfer, voidBankTransfer } from "./bank-transfer-service";
 import { csvMappingSchema } from "./csv-import";
@@ -64,6 +64,18 @@ export async function saveBankTransactionAction(
     id = saveBankTransaction(businessId, user.id, parsed.data, intent, transactionId ?? undefined);
   } catch (error) { return { error: actionErrorMessage(error, "The bank transaction could not be saved.") }; }
   redirect(`/b/${businessId}/banking/transactions/${id}?notice=${intent === "post" ? "Bank transaction posted" : "Draft saved"}`);
+}
+
+/** Posts a draft from its page. */
+export async function postDraftBankTransactionAction(businessId: string, transactionId: string): Promise<{ error?: string }> {
+  try {
+    const { user } = await requirePermission(businessId, "banking", "post");
+    postDraftBankTransaction(businessId, user.id, transactionId);
+  } catch (error) { return { error: actionErrorMessage(error, "The bank transaction could not be posted.") }; }
+  revalidatePath(`/b/${businessId}/banking`, "layout");
+  revalidatePath(`/b/${businessId}/sales/receipts`);
+  revalidatePath(`/b/${businessId}/purchases/payments`);
+  return {};
 }
 
 export async function voidBankTransactionAction(businessId: string, transactionId: string) {

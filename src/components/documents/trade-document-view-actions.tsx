@@ -9,6 +9,7 @@ import { DocumentViewActions } from "@/components/document-view-actions";
 import { MakeRevisionCurrentButton } from "@/components/documents/make-revision-current-button";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
 import type { ActionKey } from "@/core/permissions/module-access";
+import { useMayEditDocument } from "@/components/permissions-provider";
 import { toast } from "@/lib/toast";
 import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 import { actionErrorMessage, isRedirectError } from "@/lib/action-result";
@@ -57,6 +58,7 @@ export function TradeDocumentViewActions({
   kind,
   documentType,
   basePath,
+  status,
   editable,
   emailDefaults,
   autoOpenEmail,
@@ -81,6 +83,8 @@ export function TradeDocumentViewActions({
   documentType: string;
   /** List path inside the business, e.g. "/sales/quotes". */
   basePath: string;
+  status: string;
+  /** Its status allows changes; whether this person may make them is checked here. */
   editable: boolean;
   emailDefaults: DocumentEmailDefaults;
   autoOpenEmail?: boolean;
@@ -103,6 +107,7 @@ export function TradeDocumentViewActions({
   convert?: { label: string; run: () => Promise<Result & { href?: string }>; success?: string };
 }) {
   const router = useRouter();
+  const mayEdit = useMayEditDocument();
   const [emailOpen, setEmailOpen] = useState(false);
   const [pending, setPending] = useState<"issue" | "revise" | "convert" | null>(null);
   const listHref = `/b/${businessId}${basePath}`;
@@ -154,7 +159,7 @@ export function TradeDocumentViewActions({
       <DocumentViewActions
         documentNumber={documentNumber}
         documentType={documentType}
-        editHref={editable ? `${listHref}/${documentId}/edit` : undefined}
+        editHref={editable && mayEdit(status) ? `${listHref}/${documentId}/edit` : undefined}
         pdfHref={`/api/businesses/${businessId}/documents/${kind}/${documentId}/pdf`}
         onEmail={() => setEmailOpen(true)}
         autoOpenEmail={autoOpenEmail}

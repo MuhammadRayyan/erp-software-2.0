@@ -14,7 +14,7 @@ import type { DocumentStatus } from "./invoice-service";
 import { DocumentViewActions } from "@/components/document-view-actions";
 import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
-import { useActionPermission, useCanRecordPayment, useSubmitsForApproval } from "@/components/permissions-provider";
+import { useActionPermission, useCanRecordPayment, useMayEditDocument, useSubmitsForApproval } from "@/components/permissions-provider";
 import { CancelOrCorrectDialog } from "@/components/documents/cancel-or-correct-dialog";
 import { RecordPaymentSheet } from "@/components/documents/record-payment-sheet";
 import { actionErrorMessage } from "@/lib/action-result";
@@ -67,7 +67,7 @@ export function InvoiceViewActions({
   const [addDeliveriesOpen, setAddDeliveriesOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const canReceive = documentStatus === "posted" && balanceMinor > 0;
-  const canEdit = documentStatus !== "void" && documentStatus !== "pending_approval" && !deliveryLocked && !eInvoiceLock;
+  const canEdit = useMayEditDocument()(documentStatus) && documentStatus !== "void" && documentStatus !== "pending_approval" && !deliveryLocked && !eInvoiceLock;
   const canDelete = useActionPermission("delete");
   const showCreditNote = documentStatus === "posted" && canCreate;
   // Cancelled in full, all that is left to make is its corrected copy; the dialog says what this person may do.

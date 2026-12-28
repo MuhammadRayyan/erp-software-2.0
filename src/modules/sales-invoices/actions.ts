@@ -7,7 +7,7 @@ import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
 
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { requirePermission, requireSavePermission } from "@/core/permissions/require-module";
+import { requirePermission, requirePostDraftPermission, requireSavePermission } from "@/core/permissions/require-module";
 import {
   APPROVALS_AND_OVERVIEW,
   actionErrorMessage,
@@ -116,10 +116,7 @@ export async function postInvoiceAction(
   intent: "post" | "submit_approval" = "post",
 ): Promise<InvoiceActionResult> {
   try {
-    const { user, access } = await requirePermission(businessId, "sales", "edit");
-    if (intent !== "submit_approval" && !access.requiresApproval) {
-      await requirePermission(businessId, "sales", "post");
-    }
+    const { user } = await requirePostDraftPermission(businessId, "sales", intent);
     const documentStatus = postInvoice(businessId, user.id, invoiceId, intent);
     revalidateBusinessDocument(businessId, SECTION, [invoiceId], APPROVALS_AND_OVERVIEW);
     return { documentStatus };
@@ -160,10 +157,7 @@ export async function batchPostInvoicesAction(
   invoiceIds: string[],
   intent: "post" | "submit_approval" = "post",
 ): Promise<BatchActionResult> {
-  const { user, access } = await requirePermission(businessId, "sales", "edit");
-  if (intent !== "submit_approval" && !access.requiresApproval) {
-    await requirePermission(businessId, "sales", "post");
-  }
+  const { user } = await requirePostDraftPermission(businessId, "sales", intent);
   const result = batchPostInvoices(businessId, user.id, invoiceIds, intent);
   revalidateBusinessDocument(businessId, SECTION, [], APPROVALS_AND_OVERVIEW);
   return result;

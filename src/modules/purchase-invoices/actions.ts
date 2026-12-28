@@ -5,7 +5,7 @@ import { actionFieldErrors } from "@/lib/action-result";
 import { redirect } from "next/navigation";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
 import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
-import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
+import { requireSavePermission, requirePermission, requirePostDraftPermission } from "@/core/permissions/require-module";
 import {
   APPROVALS_AND_OVERVIEW,
   actionErrorMessage,
@@ -98,10 +98,7 @@ export async function postPurchaseInvoiceAction(
   intent: "post" | "submit_approval" = "post",
 ): Promise<{ error?: string; documentStatus?: "draft" | "pending_approval" | "posted" | "void" }> {
   try {
-    const { user, access } = await requirePermission(businessId, "purchases", "edit");
-    if (intent !== "submit_approval" && !access.requiresApproval) {
-      await requirePermission(businessId, "purchases", "post");
-    }
+    const { user } = await requirePostDraftPermission(businessId, "purchases", intent);
     const documentStatus = postPurchaseInvoiceDoc(businessId, user.id, invoiceId, intent);
     revalidateBusinessDocument(businessId, SECTION, [invoiceId], APPROVALS_AND_OVERVIEW);
     return { documentStatus };
@@ -115,10 +112,7 @@ export async function batchPostPurchaseInvoicesAction(
   invoiceIds: string[],
   intent: "post" | "submit_approval" = "post",
 ): Promise<BatchPurchaseActionResult> {
-  const { user, access } = await requirePermission(businessId, "purchases", "edit");
-  if (intent !== "submit_approval" && !access.requiresApproval) {
-    await requirePermission(businessId, "purchases", "post");
-  }
+  const { user } = await requirePostDraftPermission(businessId, "purchases", intent);
   const result = batchPostPurchaseInvoices(businessId, user.id, invoiceIds, intent);
   revalidateBusinessDocument(businessId, SECTION, [], APPROVALS_AND_OVERVIEW);
   return result;
