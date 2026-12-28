@@ -1000,12 +1000,17 @@ export function buildDocumentTemplateData(
   }
   // Money received on or before the invoice's date is deducted under the total and the balance is
   // shown. It may be an advance or an ordinary receipt, so the line only says that it was received.
+  // So is credit used on it from a credit note on another invoice: the corrected copy of a paid
+  // invoice was paid, whatever date the copy has. A credit note on the invoice itself is its own document.
   if (documentType === "sales-invoice") {
-    const received = getBusinessDb(businessId, userId).sqlite.prepare(`SELECT COALESCE(SUM(ra.amount_minor), 0) AS amount
-      FROM receipt_allocations ra
-      INNER JOIN receipts r ON r.id = ra.receipt_id AND r.document_status = 'posted'
-      INNER JOIN sales_invoices si ON si.id = ra.sales_invoice_id
-      WHERE ra.sales_invoice_id = ? AND r.date <= si.invoice_date`).get(documentId) as { amount: number };
+    const received = getBusinessDb(businessId, userId).sqlite.prepare(`SELECT
+        COALESCE((SELECT SUM(ra.amount_minor) FROM receipt_allocations ra
+          INNER JOIN receipts r ON r.id = ra.receipt_id AND r.document_status = 'posted'
+          WHERE ra.sales_invoice_id = si.id AND r.date <= si.invoice_date), 0)
+        + COALESCE((SELECT SUM(a.amount_minor) FROM sales_credit_note_allocations a
+          INNER JOIN sales_credit_notes n ON n.id = a.credit_note_id AND n.document_status = 'posted'
+          WHERE a.sales_invoice_id = si.id AND n.source_invoice_id <> si.id AND (n.date <= si.invoice_date OR n.source_invoice_id = si.replaces_invoice_id)), 0) AS amount
+      FROM sales_invoices si WHERE si.id = ?`).get(documentId) as { amount: number };
     if (received.amount > 0) {
       extraTotals = [
         { label: "Less: amount received", value: `-${formatMoney(received.amount, currency)}` },

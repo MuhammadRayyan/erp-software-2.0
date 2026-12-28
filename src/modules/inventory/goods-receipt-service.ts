@@ -26,7 +26,7 @@ import type { InventoryDocumentIntent } from "./inventory-document";
 import { itemsUsedSinceReceipt } from "./inventory-chronology";
 import { USES_LOCATIONS_SQL } from "./inventory-location-service";
 import { goodsReceiptInputSchema, type GoodsReceiptInput } from "./goods-receipt-input";
-import { assertInvoiceOfOrder, assertLinkedDocument, assertLinkedInvoice, matchSourceLines } from "./stock-document-links";
+import { assertInvoiceOfOrder, assertLinkedDocument, assertLinkedInvoice, assertLinkedQuote, matchSourceLines } from "./stock-document-links";
 import { documentSectionColumns, documentSectionsInputOf } from "@/modules/document-sections/sections";
 import {
   getStockBalance,
@@ -248,7 +248,7 @@ const goodsReceiptDocument: StockDocumentConfig<GoodsReceiptData, StoredLine, { 
       .get(data.supplierId);
     if (!supplier) throw new Error("Choose an active supplier.");
     const linked = { party: "supplier_id", partyId: data.supplierId } as const;
-    if (data.purchaseQuoteId) assertLinkedDocument(sqlite, { ...linked, id: data.purchaseQuoteId, table: "purchase_quotes", status: "document_status", allowed: ["draft", "sent", "accepted"], label: "purchase quote" });
+    if (data.purchaseQuoteId) assertLinkedQuote(sqlite, { ...linked, id: data.purchaseQuoteId, table: "purchase_quotes", label: "purchase quote" }, { table: "goods_receipts", column: "purchase_quote_id", id: documentId });
     // A closed order still takes goods (closed when its bills cover it, before everything arrived).
     if (data.purchaseOrderId) assertLinkedDocument(sqlite, { ...linked, id: data.purchaseOrderId, table: "purchase_orders", status: "status", allowed: ["issued", "closed"], label: "purchase order" });
     if (data.purchaseInvoiceId) assertLinkedInvoice(sqlite, { ...linked, id: data.purchaseInvoiceId, table: "purchase_invoices", label: "purchase invoice" }, { table: "goods_receipts", column: "purchase_invoice_id", id: documentId });

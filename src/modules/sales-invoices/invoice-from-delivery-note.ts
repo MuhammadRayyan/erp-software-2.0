@@ -8,7 +8,7 @@ import { assertQuoteLinkable } from "@/modules/documents/engine/document-sql";
 import { assertCanBeInvoiced } from "@/modules/documents/engine/invoice-deliveries";
 import { invoiceLinesFromDelivery } from "@/modules/documents/engine/invoice-from-delivery";
 import { SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
-import { firstLiveInvoice, SALES_ORDER_SIDE } from "@/modules/documents/engine/order-invoicing";
+import { firstLiveInvoice, liveOrderOfQuote, SALES_ORDER_SIDE } from "@/modules/documents/engine/order-invoicing";
 import { getDeliveryNote } from "@/modules/inventory/delivery-note-service";
 import { getSalesOrder } from "@/modules/sales-orders/sales-order-service";
 import { getSalesQuote } from "@/modules/sales-quotes/quote-service";
@@ -51,8 +51,12 @@ export function deliveryNoteInvoiceInput(businessId: string, userId: string, del
   const customer = sqlite.prepare("SELECT is_active AS isActive, default_currency_code AS currencyCode FROM customers WHERE id = ?").get(customerId) as { isActive: number; currencyCode: string | null };
   if (!customer.isActive) throw new Error("This customer is inactive. Activate it first.");
 
-  const order = note.sales_order_id ? getSalesOrder(businessId, userId, String(note.sales_order_id)) : null;
-  const quote = !order && note.sales_quote_id ? getSalesQuote(businessId, userId, String(note.sales_quote_id)) : null;
+  const quoteId = String(note.sales_quote_id ?? "");
+  // Made from the quote, and the order came later: the invoice is that order's.
+  const ofQuote = note.sales_order_id ? null : liveOrderOfQuote(sqlite, SALES_ORDER_SIDE, quoteId, customerId);
+  const orderId = note.sales_order_id ?? ofQuote?.orderId;
+  const order = orderId ? getSalesOrder(businessId, userId, String(orderId)) : null;
+  const quote = !note.sales_order_id && quoteId ? getSalesQuote(businessId, userId, quoteId) : null;
   const header = order?.order ?? quote?.quote ?? null;
   const base = getBaseCurrency(sqlite);
   // A note always names a currency, but only its prices say that it was chosen.
@@ -71,17 +75,16 @@ export function deliveryNoteInvoiceInput(businessId: string, userId: string, del
     lines: noteLines.map((line) => ({
       itemId: line.item_id, description: line.description, descriptionRich: line.description_rich, quantityMicros: line.quantity_micros, projectId: line.project_id, price: priceOf(line),
     })),
-  }, { order, quote: quote && { order: quote.quote, lines: quote.lines } }, currencyCode, { nameInvoices: true });
+  }, { order, quote: quote && { order: quote.quote, lines: quote.lines }, orderQuoteId: ofQuote?.orderId ? quoteId : undefined }, currencyCode, { nameInvoices: true });
 
-  // Through an order made from it as much as straight from the quote.
-  const quoteInvoice = quote && firstLiveInvoice(sqlite, SALES_ORDER_SIDE, "quote_id", quote.quote.id);
+  // Through an order made from it as much as straight from the quote; the order itself knows its own.
+  const quoteInvoice = quote && firstLiveInvoice(sqlite, SALES_ORDER_SIDE, "quote_id", quote.quote.id, Boolean(order));
   const linkedOrder = order && (order.order.documentStatus === "active" || order.order.documentStatus === "completed") ? order.order : null;
-  const quoteId = String(note.sales_quote_id ?? "");
   const { termsSections, ...sections } = documentSectionsInputOf(order?.order ?? { subject: note.subject as string | null, contentSections: note.content_sections, termsSections: quote?.quote.termsSections });
   const itemNames = new Map(noteLines.map((line) => [line.item_id, line.item_name ?? ""]));
   return {
     number,
-    notice: quoteInvoice ? `${quote.quote.quoteNumber} is already on sales invoice ${quoteInvoice}.` : notice,
+    notice: ofQuote?.notice || (quoteInvoice ? `${quote.quote.quoteNumber} is already on sales invoice ${quoteInvoice}.` : notice),
     /** In the note's order. An invoice line needs a text; a note's line can have an item alone. */
     lines: lines.map((line) => ({ ...line, description: line.description || itemNames.get(line.itemId) || "" })),
     initial: {

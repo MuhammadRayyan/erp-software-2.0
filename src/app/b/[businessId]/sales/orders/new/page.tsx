@@ -6,6 +6,7 @@ import { listCustomers } from "@/modules/customers/customer-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
 import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-service";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
+import { newRateInput } from "@/modules/documents/engine/document-input-helpers";
 import { orderLinesFromQuote } from "@/modules/documents/engine/document-prefill";
 import { getSalesQuote, listSalesQuotes } from "@/modules/sales-quotes/quote-service";
 import { SalesOrderForm } from "@/modules/sales-orders/sales-order-form";
@@ -113,15 +114,13 @@ export default async function NewOrderPage({
           sourceReference: rate.source_reference,
         }))}
         initial={{
-          currencyCode: documentCurrency,
-          exchangeRateToBase: sourceQuote?.quote.exchangeRateToBase ?? (documentCurrency === access.business.currency ? "1" : ""),
-          exchangeRateDate: sourceQuote?.quote.exchangeRateDate ?? (documentCurrency === access.business.currency ? today : ""),
-          exchangeRateSource: (sourceQuote?.quote.exchangeRateSource as any) ?? (documentCurrency === access.business.currency ? "Base" : ""),
+          ...newRateInput(documentCurrency, access.business.currency),
           salesQuoteId: sourceQuote?.quote.id ?? "",
           customerId,
           projectId,
           date: today,
-          expectedDate: sourceQuote?.quote.expiryDate ?? "",
+          // How long the quote was valid says nothing about the delivery.
+          expectedDate: "",
           // The customer's PO number comes with their order (as when a quote is converted); the quote is linked as the order's quote.
           reference: "",
           amountsIncludeTax: sourceQuote ? Boolean(sourceQuote.quote.amountsIncludeTax) : Boolean(formDefaults.amountsIncludeTax),

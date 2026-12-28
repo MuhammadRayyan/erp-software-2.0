@@ -354,7 +354,7 @@ test("a quote's prices, and a notice when it is already invoiced, also through a
   const loose = deliver({ quoteId: converted }, ["1"]);
   const orderId = newOrder([line], { salesQuoteId: converted });
   const throughOrder = invoiceOrder(orderId, "100");
-  assert.equal(noticeOf(loose), `${pluck("SELECT quote_number FROM sales_quotes WHERE id = ?", converted)} is already on sales invoice ${invoiceNumber(throughOrder)}.`);
+  assert.deepEqual([noticeOf(loose), formOf(loose).salesOrderId], [`${order(orderId).order.orderNumber}: fully invoiced on ${invoiceNumber(throughOrder)}, so this invoice is above the order.`, orderId], "it belongs to the quote's order");
 
   // Replaced by a revision, the quote keeps its prices but can't be linked any more.
   const old = newQuote([line]);

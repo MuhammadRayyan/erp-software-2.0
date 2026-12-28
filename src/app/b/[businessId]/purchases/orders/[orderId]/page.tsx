@@ -8,7 +8,7 @@ import { requireModule } from "@/core/permissions/require-module";
 import { formatDate, formatMoney } from "@/core/format";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
 import { buildDocumentEmailContext, buildDocumentEmailDefaults } from "@/modules/email/email-defaults";
-import { getPurchaseOrder, listPurchaseOrderRevisions } from "@/modules/purchase-orders/purchase-order-service";
+import { getPurchaseOrder, isPurchaseOrderRevisable, listPurchaseOrderRevisions } from "@/modules/purchase-orders/purchase-order-service";
 import { PurchaseOrderViewActions } from "@/modules/purchase-orders/purchase-order-view-actions";
 import { getLatestApprovalForEntity } from "@/modules/approvals/approval-service";
 import { DocumentApprovalBanner } from "@/components/approvals/document-approval-banner";
@@ -80,9 +80,10 @@ export default async function PurchaseOrderViewPage({
       state: "current",
     },
     {
+      // One cancelled by its notes is shown as such and left out of the total: a corrected copy stands for it.
       ...linkedDocumentsFlowStep(
-        record.relatedInvoices.map((invoice) => ({ id: invoice.id, number: invoice.internal_number, status: invoice.document_status, amount: formatMoney(invoice.total_minor, invoice.currency_code) })),
-        { key: "invoice", label: "Purchase invoice", href: (id) => `/b/${businessId}/purchases/invoices/${id}`, listHref: `/b/${businessId}/purchases/invoices`, plural: "Invoices", doneStatuses: DONE_INVOICE_STATUSES, emptyStatus: "Not invoiced", total: formatMoney(record.relatedInvoices.filter((invoice) => invoice.currency_code === currency).reduce((sum, invoice) => sum + invoice.total_minor, 0), currency) }
+        record.relatedInvoices.map((invoice) => ({ id: invoice.id, number: invoice.internal_number, status: invoice.payment_status === "debited" ? "debited" : invoice.document_status, amount: formatMoney(invoice.total_minor, invoice.currency_code) })),
+        { key: "invoice", label: "Purchase invoice", href: (id) => `/b/${businessId}/purchases/invoices/${id}`, listHref: `/b/${businessId}/purchases/invoices`, plural: "Invoices", doneStatuses: DONE_INVOICE_STATUSES, emptyStatus: "Not invoiced", total: formatMoney(record.relatedInvoices.filter((invoice) => invoice.currency_code === currency && invoice.payment_status !== "debited").reduce((sum, invoice) => sum + invoice.total_minor, 0), currency) }
       ),
       // Partly invoiced stays pending until the invoices cover the order.
       ...(invoicing.status === "partly_invoiced" ? { statusLabel: "partly_invoiced", state: "pending" as const } : {}),
@@ -153,7 +154,7 @@ export default async function PurchaseOrderViewPage({
           status={order.status}
           closedByHand={order.status === "closed" && !order.closedByInvoicing}
           emailDefaults={emailDefaults}
-          invoicing={{ currencyCode: currency, minorUnit: record.currencyMinorUnit, amountsIncludeTax: Boolean(order.amountsIncludeTax), amounts: invoicing.amounts, hasInvoices: record.relatedInvoices.some((invoice) => invoice.payment_status !== "debited") }}
+          invoicing={{ currencyCode: currency, minorUnit: record.currencyMinorUnit, amountsIncludeTax: Boolean(order.amountsIncludeTax), amounts: invoicing.amounts, hasInvoices: record.relatedInvoices.some((invoice) => invoice.payment_status !== "debited"), revisable: isPurchaseOrderRevisable(businessId, user.id, orderId) }}
         />
       </PageHeader>
       <div className="mb-5">

@@ -63,7 +63,7 @@ import { assignLineUnits } from "@/modules/units-of-measure/line-units";
 import { sellerSnapshot, customerSnapshot } from "@/modules/shared/document-party-snapshot";
 import { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
 import { evaluateApprovalRequirement, recordPendingApprovalInTransaction } from "@/modules/approvals/approval-policy";
-import { addDaysIso, validIsoDate } from "@/core/dates";
+import { addDaysIso, daysBetweenIso, validIsoDate } from "@/core/dates";
 
 export type DocumentStatus = "draft" | "pending_approval" | "posted" | "void";
 export type PaymentStatus = "unpaid" | "partially_paid" | "paid" | "overdue";
@@ -1478,7 +1478,8 @@ export function duplicateInvoice(
   const today = getBusinessTodayIso();
   const rawTerms = (record.customer as any)?.paymentTermsDays;
   const dueDays = (rawTerms !== null && rawTerms !== undefined) ? Number(rawTerms) : 30;
-  const dueDate = addDaysIso(getBusinessTodayIso(), dueDays);
+  // A corrected copy has as many days as its original; a plain duplicate the customer's terms.
+  const dueDate = addDaysIso(today, options.replacesInvoiceId ? Math.max(0, daysBetweenIso(record.invoice.invoiceDate, record.invoice.dueDate)) : dueDays);
   // The customer's PO number carries over; the order link only on a corrected copy.
   const reference = record.invoice.reference ?? "";
 
@@ -1491,7 +1492,7 @@ export function duplicateInvoice(
       exchangeRateToBase: record.invoice.exchangeRateToBase,
       exchangeRateDate: record.invoice.currencyCode === baseCurrency.code ? today : record.invoice.exchangeRateDate,
       exchangeRateSource: record.invoice.exchangeRateSource as "Base" | "Manual" | "CBUAE",
-      ...(options.replacesInvoiceId ? correctedCopyRate(record.invoice, today) : {}),
+      ...correctedCopyRate(record.invoice, today),
       projectId: record.invoice.projectId ?? "",
       invoiceDate: today,
       taxDate: today,

@@ -12,8 +12,8 @@ type LinkedDocument = {
   party: "customer_id" | "supplier_id";
   partyId: string;
   status: "document_status" | "status";
-  /** Statuses it can be linked in. */
-  allowed: readonly string[];
+  /** Statuses it can be linked in; null: any. */
+  allowed: readonly string[] | null;
   /** Said as "Choose a sales order for the selected customer." */
   label: string;
 };
@@ -22,7 +22,21 @@ export function assertLinkedDocument(sqlite: Database.Database, link: LinkedDocu
   const row = sqlite.prepare(`SELECT ${link.party} AS party, ${link.status} AS status FROM ${link.table} WHERE id = ?`).get(link.id) as { party: string; status: string } | undefined;
   const who = link.party === "customer_id" ? "customer" : "supplier";
   if (!row || row.party !== link.partyId) throw new Error(`Choose a ${link.label} for the selected ${who}.`);
-  if (!link.allowed.includes(row.status)) throw new Error(`This ${link.label} is ${row.status.replaceAll("_", " ")} and can't be linked.`);
+  if (link.allowed && !link.allowed.includes(row.status)) throw new Error(`This ${link.label} is ${row.status.replaceAll("_", " ")} and can't be linked.`);
+}
+
+/**
+ * A quote can be linked while it is open. The one the delivery note (goods
+ * receipt) `documentId` has already stays, also once it is revised or
+ * cancelled: the goods went out on it.
+ */
+export function assertLinkedQuote(
+  sqlite: Database.Database,
+  link: Pick<LinkedDocument, "id" | "table" | "party" | "partyId" | "label">,
+  document: { table: "delivery_notes" | "goods_receipts"; column: "sales_quote_id" | "purchase_quote_id"; id: string | undefined },
+) {
+  const kept = document.id && sqlite.prepare(`SELECT 1 FROM ${document.table} WHERE id = ? AND ${document.column} = ?`).get(document.id, link.id);
+  assertLinkedDocument(sqlite, { ...link, status: "document_status", allowed: kept ? null : ["draft", "sent", "accepted"] });
 }
 
 /**

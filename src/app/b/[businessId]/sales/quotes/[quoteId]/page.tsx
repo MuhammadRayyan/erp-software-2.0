@@ -46,6 +46,9 @@ export default async function QuoteViewPage({ params, searchParams }: { params: 
 
   // One order: a link to it; several: the flow strip lists them.
   const linkedOrder = record.linkedOrders.length === 1 ? record.linkedOrders[0] : undefined;
+  // Cancelled by its notes: shown as such on the strip, and left out of the total.
+  const invoiceRows = listSalesQuoteInvoices(businessId, user.id, quoteId);
+  const cancelled = new Set(invoiceRows.filter((invoice) => invoice.payment_status === "credited").map((invoice) => invoice.id));
   const flowSteps: FlowStep[] = [
     {
       key: "quote",
@@ -62,8 +65,8 @@ export default async function QuoteViewPage({ params, searchParams }: { params: 
           { key: "order", label: "Sales order", href: (id) => `/b/${businessId}/sales/orders/${id}`, listHref: `/b/${businessId}/sales/orders`, plural: "Orders", doneStatuses: DONE_ORDER_STATUSES, emptyStatus: quote.documentStatus === "accepted" ? "Ready" : undefined, total: formatMoney(record.linkedOrders.filter((order) => order.currency_code === quote.currencyCode).reduce((sum, order) => sum + order.total_minor, 0), quote.currencyCode) }
         ),
     linkedDocumentsFlowStep(
-      record.linkedInvoices.map((invoice) => ({ id: invoice.id, number: invoice.invoice_number, status: invoice.document_status, amount: formatMoney(invoice.total_minor, invoice.currency_code) })),
-      { key: "invoice", label: "Sales invoice", href: (id) => `/b/${businessId}/sales/invoices/${id}`, listHref: `/b/${businessId}/sales/invoices`, plural: "Invoices", doneStatuses: DONE_INVOICE_STATUSES, total: formatMoney(record.linkedInvoices.filter((invoice) => invoice.currency_code === quote.currencyCode).reduce((sum, invoice) => sum + invoice.total_minor, 0), quote.currencyCode) }
+      record.linkedInvoices.map((invoice) => ({ id: invoice.id, number: invoice.invoice_number, status: cancelled.has(invoice.id) ? "credited" : invoice.document_status, amount: formatMoney(invoice.total_minor, invoice.currency_code) })),
+      { key: "invoice", label: "Sales invoice", href: (id) => `/b/${businessId}/sales/invoices/${id}`, listHref: `/b/${businessId}/sales/invoices`, plural: "Invoices", doneStatuses: DONE_INVOICE_STATUSES, total: formatMoney(record.linkedInvoices.filter((invoice) => invoice.currency_code === quote.currencyCode && !cancelled.has(invoice.id)).reduce((sum, invoice) => sum + invoice.total_minor, 0), quote.currencyCode) }
     ),
     {
       key: "settlement",
@@ -135,7 +138,7 @@ export default async function QuoteViewPage({ params, searchParams }: { params: 
       >
         <DocumentDetails flow={flowSteps}>
           <LinkedOrders businessId={businessId} side="sales" rows={record.linkedOrders.map((order) => ({ ...order, status: order.document_status }))} />
-          <RelatedSalesInvoices businessId={businessId} rows={listSalesQuoteInvoices(businessId, user.id, quoteId)} showOrder />
+          <RelatedSalesInvoices businessId={businessId} rows={invoiceRows} showOrder />
           <LinkedProformas businessId={businessId} side="sales" rows={proformas} />
         </DocumentDetails>
       </DocumentViewLayout>

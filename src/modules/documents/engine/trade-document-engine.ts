@@ -763,7 +763,8 @@ export function createTradeDocumentRevision(config: TradeDocumentConfig, busines
   if (status === "superseded" || !isCurrentRevision(source)) throw new Error(`Only the current revision can be revised. Make ${number} current first.`);
   config.assertRevisable?.(sqlite, sourceDocumentId);
   const linked = config.liveDownstream?.(sqlite, sourceDocumentId);
-  if (linked) throw new Error(`${label(config)} ${number} is linked to ${linked}. Cancel or delete it before creating a revision.`);
+  // An order can always be edited; a quote with an order can't.
+  if (linked) throw new Error(`${label(config)} ${number} is linked to ${linked}. ${config.editClosed ? "Edit the order instead." : "Cancel or delete it before creating a revision."}`);
   // A revision is a new row of the same type: it counts toward the plan's cap.
   assertDocumentCapacity(businessId, sqlite, config.table);
   const newId = runImmediateTransaction(sqlite, () => {
@@ -882,7 +883,7 @@ export function makeTradeDocumentRevisionCurrent(config: TradeDocumentConfig, bu
         throw new Error(`${currentNumber} is pending approval. Withdraw or reject it first.`);
       }
       const linked = config.liveDownstream?.(sqlite, current.id as string);
-      if (linked) throw new Error(`${currentNumber} is linked to ${linked}. Cancel or delete it first.`);
+      if (linked) throw new Error(`${currentNumber} is linked to ${linked}. Void, cancel or delete it first.`);
       const now = new Date().toISOString();
       const live = revisable.includes(currentStatus);
       sqlite.prepare(`
