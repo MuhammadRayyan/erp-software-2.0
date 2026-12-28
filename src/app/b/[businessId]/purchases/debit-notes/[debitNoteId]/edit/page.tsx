@@ -5,6 +5,7 @@ import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { requireModule } from "@/core/permissions/require-module";
+import { approvalLimit } from "@/modules/approvals/approval-policy";
 import { getExpenseAccountOptions } from "@/modules/accounting/services/account-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { listActiveSuppliers } from "@/modules/suppliers/supplier-service";
@@ -92,7 +93,7 @@ export default async function EditDebitNotePage({
           name: p.name,
           supplierId: null,
         }))}
-        currency={access.business.currency}
+        currency={access.business.currency} approvalLimit={approvalLimit(businessId, user.id, "purchase_invoice")}
         initial={{
           // Preview totals with the VAT method the posted document was calculated with (D3).
           ...({ calculationVersion: record.note.documentStatus === "posted" ? record.note.calculationVersion : 2 } as object),

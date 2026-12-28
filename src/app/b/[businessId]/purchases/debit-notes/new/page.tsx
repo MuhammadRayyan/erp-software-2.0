@@ -4,6 +4,7 @@ import Link from "@/components/ui/link";
 import { Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { requireModule } from "@/core/permissions/require-module";
+import { approvalLimit } from "@/modules/approvals/approval-policy";
 import { getExpenseAccountOptions } from "@/modules/accounting/services/account-service";
 import { getAccountingSettings } from "@/modules/accounting/services/accounting-settings-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
@@ -127,7 +128,7 @@ export default async function NewDebitNotePage({
             name: p.name,
             supplierId: null,
           }))}
-          currency={access.business.currency}
+          currency={access.business.currency} approvalLimit={approvalLimit(businessId, user.id, "purchase_invoice")}
           initial={{
             currencyCode: documentCurrency,
             exchangeRateToBase:

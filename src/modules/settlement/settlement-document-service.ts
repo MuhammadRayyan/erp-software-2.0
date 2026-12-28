@@ -2,7 +2,7 @@ import { assertMutationPermission } from "@/core/permissions/mutation-permission
 import { applySettlementCredit, type SettlementConfig } from "./settlement-service";
 import { logReappliedCredit } from "./note-credit";
 import type { SettledLine, SettlementEngine, SettlementResult } from "./settlement-engine";
-import { evaluateApprovalRequirement, recordPendingApprovalInTransaction } from "@/modules/approvals/approval-policy";
+import { assertMayPostAlone, evaluateApprovalRequirement, recordPendingApprovalInTransaction } from "@/modules/approvals/approval-policy";
 import { getBusinessDb, runImmediateTransaction } from "@/core/db/business";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
@@ -178,11 +178,7 @@ export function updateSettlementDocument<Input, Line extends SettledLine>(
     saveCustomFields(sqlite, definition, paymentId, data);
     const result = engine.update(sqlite, paymentId, data as never, {
       // A posted document cannot go back to "pending approval", so whoever would need approval cannot change its money.
-      assertMayChangePosted: (baseAmountMinor) => {
-        if (evaluateApprovalRequirement(businessId, userId, definition.entityType, baseAmountMinor, sqlite).requiresApproval) {
-          throw new Error(`This change to a posted ${definition.draftNoun} needs approval. Ask an approver to make it.`);
-        }
-      },
+      assertMayChangePosted: (baseAmountMinor) => assertMayPostAlone(businessId, userId, definition.entityType, baseAmountMinor, sqlite, definition.draftNoun),
     });
     logReappliedCredit(businessId, userId, sqlite, engine.side, result.reapplied);
     return result.updated;

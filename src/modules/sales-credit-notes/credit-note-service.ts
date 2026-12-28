@@ -1,7 +1,8 @@
 import { formattedDescription, storedFormattedDescription } from "@/modules/documents/line-description";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { getInvoice } from "@/modules/sales-invoices/invoice-service";
-import { assertNoteNotNeeded, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
+import { assertMayPostAlone } from "@/modules/approvals/approval-policy";
+import { assertNoteNotNeeded, noteBaseTotal, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { syncSalesOrderOfInvoice } from "@/modules/sales-orders/order-invoicing";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "node:crypto";
@@ -278,6 +279,7 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
 
   context.sqlite.transaction(() => {
     const oldLineIds = noteId ? (context.sqlite.prepare("SELECT id FROM sales_credit_note_lines WHERE credit_note_id = ?").all(noteId) as { id: string }[]).map((row) => row.id) : [];
+    if (intent === "post" && existingNote?.documentStatus !== "posted") assertMayPostAlone(businessId, userId, SALES_NOTES.approval, base.baseTotalMinor, context.sqlite);
     let number: string; let shouldPost = intent === "post"; let replace = false; let postingChanged = true; let previousTaxDate: string | null = null;
     if (noteId) {
       const current = context.db.select().from(salesCreditNotes).where(eq(salesCreditNotes.id, noteId)).get();
@@ -319,17 +321,19 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
         now, noteId
       );
       if (current.documentStatus === "posted") {
-        const previousLines = context.sqlite.prepare("SELECT sales_account_id, tax_code_id, project_id, net_amount_minor, tax_amount_minor FROM sales_credit_note_lines WHERE credit_note_id = ?").all(noteId) as { sales_account_id: string; tax_code_id: string; project_id: string | null; net_amount_minor: number; tax_amount_minor: number }[];
-        const before = postingFingerprint({
-          partyId: current.customerId, date: current.date, taxDate: current.taxDate, supplyEmirate: current.supplyEmirate,
-          lines: previousLines.map((line) => ({ accountId: line.sales_account_id, taxCodeId: line.tax_code_id, projectId: line.project_id, netAmountMinor: line.net_amount_minor, taxAmountMinor: line.tax_amount_minor })),
-        });
-        const after = postingFingerprint({
+        const previousLines = context.sqlite.prepare("SELECT sales_account_id AS accountId, tax_code_id AS taxCodeId, project_id AS projectId, net_amount_minor AS netAmountMinor, tax_amount_minor AS taxAmountMinor, gross_amount_minor AS grossAmountMinor FROM sales_credit_note_lines WHERE credit_note_id = ?").all(noteId) as { accountId: string; taxCodeId: string; projectId: string | null; netAmountMinor: number; taxAmountMinor: number; grossAmountMinor: number }[];
+        const dates = { date: current.date, taxDate: current.taxDate, supplyEmirate: current.supplyEmirate };
+        const before = { partyId: current.customerId, ...dates, lines: previousLines.map((line) => ({ ...line, projectId: effectiveProjectId(line.projectId, current.projectId) })) };
+        const after = {
           partyId: data.customerId, date: data.date, taxDate, supplyEmirate: data.supplyEmirate || null,
           lines: lines.map((line) => ({ accountId: line.salesAccountId, taxCodeId: line.taxCodeId, projectId: effectiveProjectId(line.projectId, data.projectId), netAmountMinor: line.netAmountMinor, taxAmountMinor: line.taxAmountMinor })),
-        });
+        };
+        // Whoever needs approval to post it can change its wording and dates, not its customer, amounts or lines.
+        if (postingFingerprint(before) !== postingFingerprint({ ...after, ...dates })) {
+          assertMayPostAlone(businessId, userId, SALES_NOTES.approval, Math.max(base.baseTotalMinor, noteBaseTotal(context.sqlite, current, previousLines)), context.sqlite, "credit note");
+        }
         // What AR releases depends on the invoice's state too (e.g. a receipt on it was voided since), as on a debit note.
-        postingChanged = before !== after || current.baseTotalMinor !== baseCarryingAmountReleased;
+        postingChanged = postingFingerprint(before) !== postingFingerprint(after) || current.baseTotalMinor !== baseCarryingAmountReleased;
       }
       context.sqlite.prepare("DELETE FROM sales_credit_note_lines WHERE credit_note_id = ?").run(noteId);
       context.sqlite.prepare("UPDATE sales_credit_notes SET calculation_version = ? WHERE id = ?").run(calculationVersion, noteId);

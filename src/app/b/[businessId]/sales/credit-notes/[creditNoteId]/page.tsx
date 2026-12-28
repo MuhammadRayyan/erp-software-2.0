@@ -6,6 +6,7 @@ import { NoticeToast } from "@/components/notice-toast";
 import { StatusBadge } from "@/components/status-badge";
 import { formatDate, formatMoney } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
+import { draftNoteNeedsApprover, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { getCreditNote } from "@/modules/sales-credit-notes/credit-note-service";
 import { CreditNoteViewActions } from "@/modules/sales-credit-notes/credit-note-view-actions";
@@ -114,7 +115,7 @@ export default async function CreditNoteViewPage({ params, searchParams }: { par
           <div className="mt-3 flex items-baseline gap-4"><span className="money text-xl font-semibold">{formatMoney(note.totalMinor, currency)}</span>{note.documentStatus === "posted" && creditPanel && creditPanel.unallocatedMinor > 0 ? <span className="text-sm text-muted-foreground">{formatMoney(creditPanel.unallocatedMinor, currency)} credit not yet used</span> : null}</div>
         </>}
       >
-        <CreditNoteViewActions businessId={businessId} noteId={note.id} creditNoteNumber={note.creditNoteNumber} documentStatus={note.documentStatus} journalEntryId={record.journal?.id ?? null} emailDefaults={emailDefaults} eInvoiceLock={eInvoiceSourceLock(businessId, user.id, "sales_credit_note", note.id)} />
+        <CreditNoteViewActions businessId={businessId} noteId={note.id} creditNoteNumber={note.creditNoteNumber} documentStatus={note.documentStatus} journalEntryId={record.journal?.id ?? null} emailDefaults={emailDefaults} eInvoiceLock={eInvoiceSourceLock(businessId, user.id, "sales_credit_note", note.id)} needsApproval={draftNoteNeedsApprover(businessId, user.id, SALES_NOTES, note, lines)} />
       </PageHeader>
       <EInvoiceAttentionNotice panel={eInvoice} />
       {creditPanel && (

@@ -4,6 +4,7 @@ import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { NoticeToast } from "@/components/notice-toast";
 import { requireModule } from "@/core/permissions/require-module";
+import { draftNoteNeedsApprover, PURCHASE_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { formatDate, formatMoney, getCurrencyMinorUnit } from "@/core/format";
 import { getDebitNote } from "@/modules/debit-notes/debit-note-service";
@@ -130,6 +131,7 @@ export default async function DebitNoteViewPage({
           documentStatus={note.documentStatus}
           journalEntryId={note.journalEntryId ?? null}
           emailDefaults={emailDefaults}
+          needsApproval={draftNoteNeedsApprover(businessId, user.id, PURCHASE_NOTES, note, record.lines)}
         />
       </PageHeader>
       {creditPanel && (

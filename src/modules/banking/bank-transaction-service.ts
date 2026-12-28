@@ -15,7 +15,7 @@ import { postBankTransaction } from "./bank-transaction-posting";
 import { replaceTaxEntries, reverseTaxEntries } from "@/modules/tax/tax-entry-service";
 import { assertVatDateUnlocked, assertVatSourceUnlocked } from "@/modules/tax/tax-lock-service";
 import { recordMatchItems, releaseStatementMatchesForSource } from "./matching-service";
-import { evaluateApprovalRequirement } from "@/modules/approvals/approval-policy";
+import { approvalLimit, assertMayPostAlone } from "@/modules/approvals/approval-policy";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { afterOldEntryVoided, assertNotPayrollAccount } from "@/modules/payroll/services/payroll-control-accounts";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
@@ -120,13 +120,9 @@ function insertLines(sqlite: Sqlite, transactionId: string, lines: StoredLine[])
  */
 const approvalRuleOf = { money_in: "receipt", money_out: "supplier_payment" } as const;
 
-/** From which amount in the base currency this person can't post other money alone: 0 for any amount, null when they always may. */
+/** The `approvalLimit` of each kind, for the form. */
 export function bankTransactionApprovalLimits(businessId: string, userId: string) {
-  const limitOf = (type: keyof typeof approvalRuleOf) => {
-    const { requiresApproval, reason, thresholdMinor } = evaluateApprovalRequirement(businessId, userId, approvalRuleOf[type], Number.MAX_SAFE_INTEGER);
-    return !requiresApproval ? null : reason === "user_policy" ? 0 : thresholdMinor;
-  };
-  return { money_in: limitOf("money_in"), money_out: limitOf("money_out") };
+  return { money_in: approvalLimit(businessId, userId, approvalRuleOf.money_in), money_out: approvalLimit(businessId, userId, approvalRuleOf.money_out) };
 }
 
 export function saveBankTransaction(
@@ -177,9 +173,7 @@ export function saveBankTransaction(
     if (data.statementLineId) validateStatementLine(context.sqlite, data.statementLineId,
       data.bankAccountId, data.type, totalMinor, transactionId);
     // On a statement line the money has moved already, so recording it needs nobody's approval.
-    if (intent === "post" && !data.statementLineId && evaluateApprovalRequirement(businessId, userId, approvalRuleOf[data.type], baseTotalMinor, context.sqlite).requiresApproval) {
-      throw new Error("Ask an approver to post this.");
-    }
+    if (intent === "post" && !data.statementLineId) assertMayPostAlone(businessId, userId, approvalRuleOf[data.type], baseTotalMinor, context.sqlite);
     const transactionNumber = current?.transaction_number ?? allocateNumber(context.sqlite, "bankTransaction");
     if (current) {
       context.sqlite.prepare("DELETE FROM bank_transaction_lines WHERE bank_transaction_id = ?").run(id);

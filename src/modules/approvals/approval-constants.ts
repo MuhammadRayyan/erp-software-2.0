@@ -54,6 +54,13 @@ export type ApprovalEntityType = keyof typeof APPROVAL_ENTITY_CONFIG;
 export const approvalRuleTypeOf = (entityType: string): string =>
   entityType === "customer_refund" ? "supplier_payment" : entityType === "supplier_refund" ? "receipt" : entityType;
 
+/** What someone reads who can only save a draft, on the form, on the draft's page and when posting is refused. */
+export const ASK_APPROVER_TO_POST = "Ask an approver to post this.";
+
+/** Whether an amount in the base currency reaches the limit a form got from `approvalLimit`; null: not known yet, so only a limit of 0 counts. */
+export const reachesApprovalLimit = (limit: number | null, baseTotalMinor: number | null) =>
+  limit !== null && (limit === 0 || (baseTotalMinor !== null && baseTotalMinor >= limit));
+
 export interface ApprovalRuleRecord {
   id: string;
   entityType: string;

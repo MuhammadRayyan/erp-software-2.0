@@ -17,7 +17,8 @@ import { postingFingerprint, supersedePosting } from "@/modules/accounting/servi
 import { calculateLines, calculationVersionForNote, totalsForLines, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections, type StoredLine } from "@/modules/accounting/services/document-line-calculator";
 import { resolveRateSnapshot, storedRateSnapshot } from "@/modules/currency/validation";
 import { convertDocumentLinesToBase, convertToBase, proportionalCarryingRelease } from "@/modules/currency/conversion";
-import { assertNoteNotNeeded, debitNoteStockBlock, PURCHASE_NOTES } from "@/modules/documents/engine/invoice-notes";
+import { assertMayPostAlone } from "@/modules/approvals/approval-policy";
+import { assertNoteNotNeeded, debitNoteStockBlock, noteBaseTotal, PURCHASE_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { supplierPaymentConfig } from "@/modules/supplier-payments/supplier-payment-service";
 import { assertNotAfterVoidedRefund } from "@/modules/settlement/credit-sources";
 import { coverWithSourceNotes, undoSourceNoteFx } from "@/modules/settlement/note-credit";
@@ -314,6 +315,7 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
   const baseReleasedMinor = appliedBaseMinor + excessBaseMinor;
 
   context.sqlite.transaction(() => {
+    if (intent === "post" && existingNote?.documentStatus !== "posted") assertMayPostAlone(businessId, userId, PURCHASE_NOTES.approval, base.baseTotalMinor, context.sqlite);
     let oldLineIds: string[] = [];
     let number: string;
     let shouldPost = intent === "post";
@@ -343,14 +345,18 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
       previousTaxDate = current.taxDate;
       if (replace) {
         // An edit that changes nothing in the ledger keeps the existing posting.
-        const previousLines = context.sqlite.prepare("SELECT expense_account_id, tax_code_id, project_id, net_amount_minor, tax_amount_minor FROM debit_note_lines WHERE debit_note_id = ?").all(noteId) as { expense_account_id: string; tax_code_id: string; project_id: string | null; net_amount_minor: number; tax_amount_minor: number }[];
-        postingChanged = postingFingerprint({
-          partyId: current.supplierId, date: current.debitNoteDate, taxDate: current.taxDate,
-          lines: previousLines.map((line) => ({ accountId: line.expense_account_id, taxCodeId: line.tax_code_id, projectId: line.project_id, netAmountMinor: line.net_amount_minor, taxAmountMinor: line.tax_amount_minor })),
-        }) !== postingFingerprint({
+        const previousLines = context.sqlite.prepare("SELECT expense_account_id AS accountId, tax_code_id AS taxCodeId, project_id AS projectId, net_amount_minor AS netAmountMinor, tax_amount_minor AS taxAmountMinor, gross_amount_minor AS grossAmountMinor FROM debit_note_lines WHERE debit_note_id = ?").all(noteId) as { accountId: string; taxCodeId: string; projectId: string | null; netAmountMinor: number; taxAmountMinor: number; grossAmountMinor: number }[];
+        const dates = { date: current.debitNoteDate, taxDate: current.taxDate };
+        const before = { partyId: current.supplierId, ...dates, lines: previousLines.map((line) => ({ ...line, projectId: effectiveProjectId(line.projectId, current.projectId) })) };
+        const after = {
           partyId: data.supplierId, date: data.date, taxDate,
           lines: lines.map((line: any) => ({ accountId: line.expenseAccountId, taxCodeId: line.taxCodeId, projectId: effectiveProjectId(line.projectId || null, data.projectId || null), netAmountMinor: line.netAmountMinor, taxAmountMinor: line.taxAmountMinor })),
-        });
+        };
+        // Whoever needs approval to post it can change its wording and dates, not its supplier, amounts or lines.
+        if (postingFingerprint(before) !== postingFingerprint({ ...after, ...dates })) {
+          assertMayPostAlone(businessId, userId, PURCHASE_NOTES.approval, Math.max(base.baseTotalMinor, noteBaseTotal(context.sqlite, current, previousLines)), context.sqlite, "debit note");
+        }
+        postingChanged = postingFingerprint(before) !== postingFingerprint(after);
         // What AP releases depends on the bill's state too (e.g. it was paid since).
         if (!postingChanged && current.baseTotalMinor !== baseReleasedMinor) postingChanged = true;
       }

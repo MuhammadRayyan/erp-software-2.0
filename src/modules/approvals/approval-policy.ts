@@ -9,6 +9,7 @@ import { notifyApproversInTransaction } from "@/modules/notifications/notificati
 import {
   APPROVAL_ENTITY_CONFIG,
   approvalRuleTypeOf,
+  ASK_APPROVER_TO_POST,
   type ApprovalEntityType,
   type ApprovalEvaluation,
   type ApprovalRuleRecord,
@@ -97,6 +98,22 @@ export function evaluateApprovalRequirement(
     thresholdMinor,
     requireCheckerSeparation,
   };
+}
+
+/** From which amount in the base currency this person can't post alone: 0 for any amount, null when they always may. */
+export function approvalLimit(businessId: string, userId: string, entityType: ApprovalEntityType): number | null {
+  const { requiresApproval, reason, thresholdMinor } = evaluateApprovalRequirement(businessId, userId, entityType, Number.MAX_SAFE_INTEGER);
+  return !requiresApproval ? null : reason === "user_policy" ? 0 : thresholdMinor;
+}
+
+/**
+ * For what has no approval queue (other money, credit and debit notes): whoever
+ * needs approval saves a draft, and someone who doesn't posts it. `posted` names
+ * a posted document whose money is being changed: it can't wait for approval again.
+ */
+export function assertMayPostAlone(businessId: string, userId: string, entityType: ApprovalEntityType, baseAmountMinor: number, sqlite: Database.Database, posted?: string) {
+  if (!evaluateApprovalRequirement(businessId, userId, entityType, baseAmountMinor, sqlite).requiresApproval) return;
+  throw new Error(posted ? `This change to a posted ${posted} needs approval. Ask an approver to make it.` : ASK_APPROVER_TO_POST);
 }
 
 export function listApprovalRules(businessId: string, userId: string): ApprovalRuleRecord[] {

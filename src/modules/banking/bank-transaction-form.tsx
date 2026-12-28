@@ -22,6 +22,8 @@ import { emirateLabels, emirates, isSelfAssessedVatCategory } from "@/modules/ta
 import { FormSelect } from "@/components/ui/select";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
+import { AskApprover } from "@/components/documents/ask-approver";
+import { reachesApprovalLimit } from "@/modules/approvals/approval-constants";
 import { MoneyKindSwitch, type MoneyKindChoice } from "@/components/documents/money-kind-switch";
 import { DraftRecoveryBanner } from "@/components/documents/draft-recovery-banner";
 import { FieldError } from "@/components/ui/field-error";
@@ -81,7 +83,7 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
   }, 0);
   const limit = initial.statementLineId ? null : approvalLimits[type];
   // The base value of a foreign amount is worked out by the server, which then refuses to post it.
-  const needsApproval = limit !== null && (limit === 0 || (currency === baseCurrency && totalMinor >= limit));
+  const needsApproval = reachesApprovalLimit(limit, currency === baseCurrency ? totalMinor : null);
   async function save(values: BankTransactionInput) {
     setServerError("");
     draftRecovery.clearDraft();
@@ -210,7 +212,7 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
       <div className="mt-4 flex justify-end"><div className="min-w-64 border-t border-border pt-3 text-sm"><div className="flex justify-between gap-6"><span className="text-muted-foreground">Total{currency !== baseCurrency ? ` (${currency}, converted to ${baseCurrency} at the saved rate)` : ""}</span><span className="money font-semibold">{formatMoney(totalMinor, currency)}</span></div></div></div>
     </section>
     <DocumentFormFooter cancelHref={other ? other.cancelHref : transactionId ? `/b/${businessId}/banking/transactions/${transactionId}` : `/b/${businessId}/banking/accounts/${initial.bankAccountId}`}><div className="flex flex-wrap items-center justify-end gap-2">
-      {needsApproval && <p className="text-[13px] text-muted-foreground">Ask an approver to post this.</p>}
+      {needsApproval && <AskApprover />}
       <Button press permission={"save"} permissionModule="banking" type="submit" variant={needsApproval ? "primary" : "secondary"} disabled={isSubmitting || !!initial.statementLineId} onClick={() => setIntent("draft")}>Save draft</Button>
       {!needsApproval && <Button permission={["save", "post"]} permissionModule="banking" type="submit" loading={isSubmitting} onClick={() => setIntent("post")}>{other ? (type === "money_in" ? "Post receipt" : "Post payment") : "Post transaction"}</Button>}
     </div></DocumentFormFooter>

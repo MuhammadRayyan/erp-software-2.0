@@ -3,6 +3,7 @@ import { PageHeader } from "@/components/page-header";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import { notFound } from "next/navigation";
 import { requireModule } from "@/core/permissions/require-module";
+import { approvalLimit } from "@/modules/approvals/approval-policy";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
 import { getSalesAccountOptions } from "@/modules/accounting/services/account-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
@@ -57,7 +58,7 @@ export default async function EditCreditNotePage({ params }: { params: Promise<{
       salesAccounts={accounts.map(({ id, name }) => ({ id, name }))}
       taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
       projects={projects.map((project) => ({ id: project.id, code: project.code, name: project.name, customerId: project.customer_id }))}
-      currency={access.business.currency}
+      currency={access.business.currency} approvalLimit={approvalLimit(businessId, user.id, "sales_invoice")}
       initial={{
         // Preview totals with the VAT method the posted document was calculated with (D3).
         ...({ calculationVersion: record.note.documentStatus === "posted" ? record.note.calculationVersion : 2 } as object),
