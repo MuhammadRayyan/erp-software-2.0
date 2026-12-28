@@ -327,7 +327,8 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
           partyId: data.customerId, date: data.date, taxDate, supplyEmirate: data.supplyEmirate || null,
           lines: lines.map((line) => ({ accountId: line.salesAccountId, taxCodeId: line.taxCodeId, projectId: effectiveProjectId(line.projectId, data.projectId), netAmountMinor: line.netAmountMinor, taxAmountMinor: line.taxAmountMinor })),
         });
-        postingChanged = before !== after;
+        // What AR releases depends on the invoice's state too (e.g. a receipt on it was voided since), as on a debit note.
+        postingChanged = before !== after || current.baseTotalMinor !== baseCarryingAmountReleased;
       }
       context.sqlite.prepare("DELETE FROM sales_credit_note_lines WHERE credit_note_id = ?").run(noteId);
       context.sqlite.prepare("UPDATE sales_credit_notes SET calculation_version = ? WHERE id = ?").run(calculationVersion, noteId);

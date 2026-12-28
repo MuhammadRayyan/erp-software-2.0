@@ -365,6 +365,22 @@ test("a rounding booked before the month was closed is replaced in an open one",
   }
 });
 
+test("saving a foreign note again after its invoice opened books what it takes off now", () => {
+  for (const side of SIDES) {
+    const s = books[side];
+    for (const voided of [0, 1, 2, 3]) {
+      const who = s.party("Saved again");
+      const target = s.invoice(who, "1.76", usd("3.672500"));
+      const paid = ["0.41", "0.35", "0.50", "0.50"].map((amount) => s.pays(who, amount, [[target, amount]], usd("3.700000")));
+      const note = s.note(who, target, "1.76");
+      s.voidPayment(paid[voided]);
+      s.note(who, target, "1.76", note);
+      assert.equal(s.owed(target), 0);
+      sound();
+    }
+  }
+});
+
 // ---------------------------------------------------------------- 4. other money follows the approval rules
 
 test("other money follows the approval rules: payments for money out, receipts for money in", async () => {
