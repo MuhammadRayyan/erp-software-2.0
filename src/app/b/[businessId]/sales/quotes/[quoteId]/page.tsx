@@ -27,9 +27,8 @@ import { LinkedOrders } from "@/components/documents/linked-orders";
 import { RelatedSalesInvoices } from "@/components/documents/related-sales-invoices";
 import { listSalesProformasFor } from "@/modules/sales-proformas/proforma-service";
 
-export default async function QuoteViewPage({ params, searchParams }: { params: Promise<{ businessId: string; quoteId: string }>; searchParams: Promise<{ composeEmail?: string }> }) {
+export default async function QuoteViewPage({ params }: { params: Promise<{ businessId: string; quoteId: string }> }) {
   const { businessId, quoteId } = await params;
-  const { composeEmail } = await searchParams;
   const { user, access } = await requireModule(businessId, "sales");
   const record = getSalesQuote(businessId, user.id, quoteId);
   if (!record) notFound();
@@ -143,7 +142,6 @@ export default async function QuoteViewPage({ params, searchParams }: { params: 
           quoteNumber={quote.quoteNumber}
           documentStatus={quote.documentStatus}
           emailDefaults={emailDefaults}
-          autoOpenEmail={composeEmail === "1"}
           hasOrders={hasOrders}
           state={record.state}
           invoicing={{ currencyCode: currency, minorUnit: record.currencyMinorUnit, amountsIncludeTax: quote.amountsIncludeTax, amounts: invoicing.amounts, invoices: invoices.map((invoice) => ({ number: invoice.number, href: `${b}/sales/invoices/${invoice.id}` })) }}

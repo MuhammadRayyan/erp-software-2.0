@@ -39,9 +39,8 @@ import { AmendedBadge, PostingHistory } from "@/components/documents/posting-his
 import { LinkedProformas } from "@/modules/proformas/linked-proformas";
 import { listSalesProformasFor } from "@/modules/sales-proformas/proforma-service";
 
-export default async function InvoiceViewPage({ params, searchParams }: { params: Promise<{ businessId: string; invoiceId: string }>; searchParams: Promise<{ composeEmail?: string }> }) {
+export default async function InvoiceViewPage({ params }: { params: Promise<{ businessId: string; invoiceId: string }> }) {
   const { businessId, invoiceId } = await params;
-  const { composeEmail } = await searchParams;
   const { user, access } = await requireModule(businessId, "sales");
   const record = getInvoice(businessId, user.id, invoiceId);
   if (!record) notFound();
@@ -167,7 +166,7 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
           {eInvoiceLock && invoice.documentStatus === "posted" && record.cancelledBy.length === 0 && <p className="mt-2 text-sm text-muted-foreground">{eInvoiceLock}</p>}
         </>}
       >
-        <InvoiceViewActions businessId={businessId} invoiceId={invoice.id} invoiceNumber={invoice.invoiceNumber} documentStatus={invoice.documentStatus} balanceMinor={record.balanceMinor} canAddDeliveries={deliveryRights.add} goodsToDeliver={invoice.documentStatus === "posted" && record.cancelledBy.length === 0 && deliverableLines(businessId, user.id, { invoiceId }).length > 0} journalEntryId={record.journal?.id ?? null} reversalJournalEntryId={record.reversalJournal?.id ?? null} emailDefaults={emailDefaults} autoOpenEmail={composeEmail === "1"} cancelledState={record.cancelledBy.length === 0 ? "live" : corrections.replacedBy ? "corrected" : "cancelled"} eInvoiceLock={eInvoiceLock} />
+        <InvoiceViewActions businessId={businessId} invoiceId={invoice.id} invoiceNumber={invoice.invoiceNumber} documentStatus={invoice.documentStatus} balanceMinor={record.balanceMinor} canAddDeliveries={deliveryRights.add} goodsToDeliver={invoice.documentStatus === "posted" && record.cancelledBy.length === 0 && deliverableLines(businessId, user.id, { invoiceId }).length > 0} journalEntryId={record.journal?.id ?? null} reversalJournalEntryId={record.reversalJournal?.id ?? null} emailDefaults={emailDefaults} cancelledState={record.cancelledBy.length === 0 ? "live" : corrections.replacedBy ? "corrected" : "cancelled"} eInvoiceLock={eInvoiceLock} />
       </PageHeader>
       <div className="mb-5">
         <DocumentApprovalBanner

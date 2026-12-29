@@ -1,17 +1,9 @@
 "use client";
 
 import type { NoteVoidLock } from "@/modules/documents/engine/note-edit-lock";
-import { NoteDocumentViewActions, type NoteDocumentViewConfig } from "@/components/documents/note-document-view-actions";
+import { NoteDocumentViewActions } from "@/components/documents/note-document-view-actions";
 import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
-import { deleteCreditNoteAction, voidCreditNoteAction, postDraftCreditNoteAction } from "./actions";
 import type { CreditNoteStatus } from "./credit-note-service";
-
-const CONFIG: NoteDocumentViewConfig = {
-  kind: "sales-credit-note",
-  basePath: "/sales/credit-notes",
-  documentType: "Credit note",
-  noun: "Credit note",
-};
 
 export function CreditNoteViewActions({
   businessId,
@@ -37,7 +29,7 @@ export function CreditNoteViewActions({
 }) {
   return (
     <NoteDocumentViewActions
-      config={CONFIG}
+      kind="sales-credit-note"
       businessId={businessId}
       noteId={noteId}
       noteNumber={creditNoteNumber}
@@ -47,9 +39,6 @@ export function CreditNoteViewActions({
       locked={Boolean(eInvoiceLock)}
       needsApproval={needsApproval}
       voidLock={voidLock}
-      post={() => postDraftCreditNoteAction(businessId, noteId)}
-      voidNote={() => voidCreditNoteAction(businessId, noteId)}
-      deleteDraft={() => deleteCreditNoteAction(businessId, noteId)}
     />
   );
 }

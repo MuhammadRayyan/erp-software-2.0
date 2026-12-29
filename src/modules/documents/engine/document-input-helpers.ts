@@ -1,5 +1,6 @@
 import type Database from "better-sqlite3";
 import { getBusinessTodayIso, getCurrencyMinorUnit } from "@/core/format";
+import { addDaysIso, daysBetweenIso } from "@/core/dates";
 import { getCurrency } from "@/modules/currency/currency";
 import { correctedCopyRate } from "@/modules/currency/validation";
 import type { PricedLineInput } from "./document-prefill";
@@ -43,6 +44,11 @@ export function defaultInvoiceLineAccountId(sqlite: Database.Database, direction
 }
 
 /** Stored lines → form input lines: see document-prefill.ts. */
+/** "Valid until" of a copy made today: as many days as the original had; none stays none. */
+export function sameValidity(date: string, validUntil: string | null | undefined): string {
+  return validUntil ? addDaysIso(getBusinessTodayIso(), Math.max(0, daysBetweenIso(date, validUntil))) : "";
+}
+
 export { pricedLinesToInput } from "./document-prefill";
 
 /** Invoice lines from an order: every line starts on the given account (item lines post to the item's). */

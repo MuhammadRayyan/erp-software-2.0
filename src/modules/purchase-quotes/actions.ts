@@ -32,6 +32,7 @@ import {
   documentCurrencyMinorUnit,
   exchangeRateToInput,
   pricedLinesToInput,
+  sameValidity,
   recordStatus,
   revalidateDocumentPaths,
   sourceAlreadyUsed,
@@ -184,7 +185,7 @@ export async function duplicatePurchaseQuoteAction(businessId: string, quoteId: 
       ...documentDiscountInputOf(quote),
       ...documentSectionsInputOf(quote),
       date: getBusinessTodayIso(),
-      expiryDate: "",
+      expiryDate: sameValidity(quote.quoteDate, quote.expiryDate),
       // The supplier's number belongs to one paper of his, not to its copy.
       reference: "",
       notes: quote.notes || "",

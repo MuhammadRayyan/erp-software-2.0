@@ -1,6 +1,6 @@
 import { assertUnchanged } from "@/modules/shared/record-version";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
-import { assertSavePermission, assertMutationPermission } from "@/core/permissions/mutation-permissions";
+import { assertPostDraftPermission, assertSavePermission, assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
 import {
@@ -253,8 +253,11 @@ export function saveStockAdjustment(
   input: StockAdjustmentInput,
   intent: InventoryDocumentIntent,
   adjustmentId?: string,
+  /** A draft posted from its page as it was saved: that takes the right to post and no more. */
+  asSaved = false,
 ) {
-  assertSavePermission(businessId, userId, "inventory", adjustmentId, intent);
+  if (asSaved) assertPostDraftPermission(businessId, userId, "inventory", false);
+  else assertSavePermission(businessId, userId, "inventory", adjustmentId, intent);
   const data = stockAdjustmentInputSchema.parse(input);
   const context = getBusinessDb(businessId, userId);
   const quantityDelta = parseSignedQuantity(data.quantityChange);
@@ -432,6 +435,14 @@ export function saveStockAdjustment(
   }).immediate();
 
   return id;
+}
+
+/** Posts a draft as it was saved (from its page or its list). */
+export function postDraftStockAdjustment(businessId: string, userId: string, adjustmentId: string) {
+  const record = getStockAdjustment(businessId, userId, adjustmentId);
+  if (!record) throw new Error("Stock adjustment not found.");
+  if (record.adjustment.document_status !== "draft") throw new Error("Only a draft stock adjustment can be posted.");
+  return saveStockAdjustment(businessId, userId, stockAdjustmentToInput(record), "post", adjustmentId, true);
 }
 
 export function voidStockAdjustment(

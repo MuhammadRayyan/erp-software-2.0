@@ -15,15 +15,13 @@ const CONFIG: TradeDocumentTableConfig = {
   noun: "pro forma",
   listName: "supplier pro formas",
   expectedDateLabel: "Valid until",
+  referenceLabel: "Supplier pro forma no.",
   statusColumnId: "documentStatus",
   statusOptions: [
     { value: "draft", label: "Draft" },
     { value: "sent", label: "Recorded" },
     { value: "cancelled", label: "Cancelled" },
   ],
-  lockedStatuses: ["cancelled"],
-  rowLinksStatus: "sent",
-  rowLinks: [],
   totalLabel: "Amount asked",
   expectedDateHidden: true,
   extraColumns: [

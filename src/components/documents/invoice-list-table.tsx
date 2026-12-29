@@ -1,8 +1,8 @@
 "use client";
 
-import { CANCEL_OR_CORRECT } from "@/lib/undo-words";
-import { DetourLink } from "@/components/detour-link";
-import { useMemo, useState, useTransition, type ComponentType, type ReactNode } from "react";
+import { DocumentRowMenu, DocumentRowMenus } from "@/components/documents/use-document-steps";
+import { PartyLink } from "@/components/documents/party-link";
+import { useMemo, useState, useTransition, type ReactNode } from "react";
 import { CancelOrCorrectDialog } from "@/components/documents/cancel-or-correct-dialog";
 import { RecordPaymentSheet } from "@/components/documents/record-payment-sheet";
 import Link from "@/components/ui/link";
@@ -10,8 +10,8 @@ import { useRouter } from "next/navigation";
 import { debounce, useQueryStates } from "nuqs";
 import { toast } from "@/lib/toast";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
-import { useActionPermission, useCanRecordPayment, useMayEditDocument, useStatusOptions, useSubmitsForApproval } from "@/components/permissions-provider";
-import { MoreHorizontal, FileEdit, Download, CircleDollarSign, CheckCircle2, Ban } from "lucide-react";
+import { useActionPermission, useStatusOptions, useSubmitsForApproval } from "@/components/permissions-provider";
+import { CheckCircle2, Ban } from "lucide-react";
 import { useTable, type RowSelectionState } from "@tanstack/react-table";
 import { serverListTableFeatures } from "@/components/ui/table-features";
 import { useColumns } from "@/components/columns-dropdown";
@@ -20,7 +20,6 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DownloadZipButton } from "@/components/batch/download-zip-button";
 import { DataTable, ListTableCard } from "@/components/ui/data-table";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { formatDate, formatMoney, minorToDecimalString, getBusinessTodayIso } from "@/core/format";
 import type { InvoiceListSummary } from "@/modules/shared/list-query-helpers";
 import type { BatchActionResult } from "@/modules/shared/batch";
@@ -51,6 +50,7 @@ const DOCUMENT_STATUSES = [
 export type InvoiceListRow = {
   id: string;
   number: string;
+  partyId: string;
   partyName: string;
   partyEmail?: string | null;
   /** The supplier's own invoice number (purchase bills only). */
@@ -71,14 +71,6 @@ export type InvoiceListRow = {
 
 /** A column's id (kept from before, so saved column choices and sort links still apply), header, and its name in the Columns chooser when that differs. */
 type ColumnText = { id: string; header: string; label?: string };
-
-/** A "make something from this" link in the row menu of a posted invoice (e.g. Debit Note). */
-type InvoiceListRowLink = {
-  label: string;
-  /** Path inside the business. */
-  href: (row: InvoiceListRow) => string;
-  icon: ComponentType<{ className?: string }>;
-};
 
 /** A column a module adds after the document status column (e-invoice status, custom fields). */
 export type InvoiceListExtraColumn = {
@@ -130,8 +122,7 @@ export type InvoiceListTableConfig = {
   renderDocumentStatus: (status: string) => ReactNode;
   /** Text of the status filter chip for a "document:…" / "payment:…" token. */
   statusFilterLabel: (token: string) => string;
-  payment: { kind: "receipt" | "payment"; label: string };
-  rowLinks?: InvoiceListRowLink[];
+  payment: { kind: "receipt" | "payment" };
   totals: { totalLabel: string; balanceLabel: string; overdueValue: (count: number) => string };
   postedToast: (count: number) => string;
   voidDialog: { title: string; description: string; confirmLabel: string; itemLabel: string };
@@ -183,12 +174,7 @@ export function InvoiceListTable({
 }) {
   const router = useRouter();
   const canPost = useActionPermission("post");
-  const mayEdit = useMayEditDocument();
-  const canExportPerm = useActionPermission("export");
-  const canCreatePerm = useActionPermission("create");
-  const canDeletePerm = useActionPermission("delete");
   const mustSubmitForApproval = useSubmitsForApproval(canPost);
-  const canRecordPayment = useCanRecordPayment();
   const documentStatuses = useStatusOptions(DOCUMENT_STATUSES);
   const { density } = useTableDensity();
 
@@ -278,6 +264,7 @@ export function InvoiceListTable({
         accessorFn: (row: InvoiceListRow) => row.partyName,
         header: party.header,
         meta: { name: true },
+        cell: ({ row }: any) => <PartyLink businessId={businessId} party={config.party} id={row.original.partyId} name={row.original.partyName} />,
       },
     ];
 
@@ -362,68 +349,11 @@ export function InvoiceListTable({
       header: () => <span className="sr-only">Actions</span>,
       meta: { className: "w-12 text-right" },
       enableSorting: false,
-      cell: ({ row }: any) => {
-        const inv: InvoiceListRow = row.original;
-        const canEdit =
-          inv.documentStatus !== "void" &&
-          inv.documentStatus !== "pending_approval" &&
-          !isEditLocked?.(inv) &&
-          mayEdit(inv.documentStatus);
-        const isPosted = inv.documentStatus === "posted";
-        const canPay = isPosted && inv.balanceMinor > 0 && canRecordPayment;
-        const links = isPosted ? (config.rowLinks ?? []) : [];
-        const hasUpper = canEdit || canExportPerm;
-        const canCancel = isPosted && (canDeletePerm || canPost);
-        const hasLower = ((canPay || links.length > 0) && canCreatePerm) || canCancel;
-        if (!hasUpper && !hasLower) return null;
-        return (
-          <div className="flex items-center justify-end gap-1">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-foreground" aria-label={`Actions for ${inv.number}`}>
-                  <MoreHorizontal className="size-4" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-48">
-                {canEdit && (
-                  <DropdownMenuItem permission="edit" asChild>
-                    <DetourLink href={`${listHref}/${inv.id}/edit`}>
-                      <FileEdit className="size-4 text-muted-foreground" /> Edit {config.noun.one}
-                    </DetourLink>
-                  </DropdownMenuItem>
-                )}
-                <DropdownMenuItem permission="export" asChild>
-                  <a href={`/api/businesses/${businessId}/documents/${config.pdfKind}/${inv.id}/pdf`} target="_blank" rel="noreferrer">
-                    <Download className="size-4 text-muted-foreground" /> Download PDF
-                  </a>
-                </DropdownMenuItem>
-                {hasUpper && hasLower && <DropdownMenuSeparator />}
-                {canPay && (
-                  <DropdownMenuItem permission="create" onSelect={() => setPaymentTarget({ businessId, documentId: inv.id })}>
-                    <CircleDollarSign className="size-4 text-muted-foreground" /> {config.payment.label}
-                  </DropdownMenuItem>
-                )}
-                {links.map((link) => (
-                  <DropdownMenuItem key={link.label} permission="create" asChild>
-                    <Link href={`/b/${businessId}${link.href(inv)}`}>
-                      <link.icon className="size-4 text-muted-foreground" /> {link.label}
-                    </Link>
-                  </DropdownMenuItem>
-                ))}
-                {canCancel && (
-                  <DropdownMenuItem onSelect={() => setCancelTarget({ id: inv.id, number: inv.number })}>
-                    <Ban className="size-4 text-muted-foreground" /> {CANCEL_OR_CORRECT}
-                  </DropdownMenuItem>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        );
-      },
+      cell: ({ row }: any) => <DocumentRowMenu row={{ ...row.original, status: row.original.documentStatus }} />,
     });
 
     return cols;
-  }, [businessId, canCreatePerm, canDeletePerm, canExportPerm, canPost, canRecordPayment, config, extraColumns, isEditLocked, listHref, mayEdit]);
+  }, [businessId, config, extraColumns, listHref]);
 
   const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: config.storageKey, businessId, serverSnapshot, columns });
 
@@ -538,7 +468,13 @@ export function InvoiceListTable({
     });
 
   return (
-    <>
+    <DocumentRowMenus<InvoiceListRow & { status: string }>
+      businessId={businessId}
+      kind={config.pdfKind}
+      without={(inv) => [...(inv.balanceMinor > 0 ? [] : ["pay" as const]), ...(isEditLocked?.(inv) ? ["edit" as const] : [])]}
+      onPay={(inv) => setPaymentTarget({ businessId, documentId: inv.id })}
+      onCorrect={(inv) => setCancelTarget({ id: inv.id, number: inv.number })}
+    >
       <ListToolbar>
         <SearchInput
           value={query}
@@ -728,6 +664,6 @@ export function InvoiceListTable({
           onOpenChange={(open) => !open && setPaymentTarget(null)}
         />
       ) : null}
-    </>
+    </DocumentRowMenus>
   );
 }

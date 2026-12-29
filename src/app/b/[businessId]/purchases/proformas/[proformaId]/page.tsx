@@ -18,13 +18,10 @@ import { DetailsSection, DocumentDetails } from "@/components/documents/document
 
 export default async function PurchaseProformaViewPage({
   params,
-  searchParams,
 }: {
   params: Promise<{ businessId: string; proformaId: string }>;
-  searchParams: Promise<{ composeEmail?: string }>;
 }) {
   const { businessId, proformaId } = await params;
-  const { composeEmail } = await searchParams;
   const { user, access } = await requireModule(businessId, "purchases");
   const record = getPurchaseProforma(businessId, user.id, proformaId);
   if (!record) notFound();
@@ -76,7 +73,6 @@ export default async function PurchaseProformaViewPage({
           proformaNumber={proforma.proformaNumber}
           documentStatus={proforma.documentStatus}
           emailDefaults={emailDefaults}
-          autoOpenEmail={composeEmail === "1"}
           reopen={record.state.reopen}
           invoicing={{
             noun: basis.noun,

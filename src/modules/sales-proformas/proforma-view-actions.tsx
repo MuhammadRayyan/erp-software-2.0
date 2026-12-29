@@ -1,34 +1,23 @@
 "use client";
 
 import { useCallback } from "react";
-import { Send } from "lucide-react";
-import { useActionPermission } from "@/components/permissions-provider";
-import { deleteAction, TradeDocumentViewActions } from "@/components/documents/trade-document-view-actions";
+import { TradeDocumentViewActions } from "@/components/documents/trade-document-view-actions";
 import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 import { ALREADY_MADE, AlreadyMade, type NamedDocument } from "@/components/documents/already-made";
 import { ConvertOrderDialog } from "@/components/documents/convert-order-dialog";
 import type { AmountBreakdown, OrderInvoiceMode } from "@/modules/documents/engine/order-invoicing-math";
-import {
-  cancelSalesProformaAction,
-  copySalesProformaToInvoiceAction,
-  deleteSalesProformaAction,
-  duplicateSalesProformaAction,
-  issueSalesProformaAction,
-  reopenSalesProformaAction,
-  previewSalesProformaInvoiceAction,
-} from "./actions";
+import { copySalesProformaToInvoiceAction, previewSalesProformaInvoiceAction } from "./actions";
 import type { SalesProformaStatus } from "./proforma-service";
 import { saveAnswer } from "@/lib/action-result";
 
 export function SalesProformaViewActions({
-  businessId, proformaId, proformaNumber, documentStatus, emailDefaults, autoOpenEmail, reopen, invoicing,
+  businessId, proformaId, proformaNumber, documentStatus, emailDefaults, reopen, invoicing,
 }: {
   businessId: string;
   proformaId: string;
   proformaNumber: string;
   documentStatus: SalesProformaStatus;
   emailDefaults: DocumentEmailDefaults;
-  autoOpenEmail?: boolean;
   /** Cancelled: what Reopen makes it. */
   reopen: "issued" | "draft" | null;
   invoicing: {
@@ -44,9 +33,6 @@ export function SalesProformaViewActions({
     initial: { mode: OrderInvoiceMode; value: string; amountIncludesVat: boolean };
   };
 }) {
-  const canCreate = useActionPermission("create");
-  const canApprove = useActionPermission("approve");
-  const status = documentStatus;
   const b = `/b/${businessId}`;
   const preview = useCallback(
     (choice: Parameters<typeof previewSalesProformaInvoiceAction>[2]) => previewSalesProformaInvoiceAction(businessId, proformaId, choice),
@@ -63,29 +49,13 @@ export function SalesProformaViewActions({
       documentId={proformaId}
       documentNumber={proformaNumber}
       kind="sales-proforma"
-      basePath="/sales/proformas"
-      status={status}
-      editable={status === "draft" || status === "sent"}
+      status={documentStatus}
       emailDefaults={emailDefaults}
-      autoOpenEmail={autoOpenEmail}
-      duplicate={() => duplicateSalesProformaAction(businessId, proformaId)}
-      reopen={reopen ? { run: () => reopenSalesProformaAction(businessId, proformaId), success: "Pro forma invoice reopened", permission: reopen === "issued" ? "approve" : "edit" } : undefined}
-      cancel={status === "draft" || status === "sent" ? {
-        label: "Cancel pro forma",
-        description: "The pro forma invoice will be kept as cancelled.",
-        run: () => cancelSalesProformaAction(businessId, proformaId),
-        success: "Pro forma invoice cancelled",
-      } : undefined}
-      remove={deleteAction(status, "pro forma invoice", () => deleteSalesProformaAction(businessId, proformaId))}
-      issue={status === "draft" && canApprove ? {
-        label: "Issue pro forma",
-        icon: Send,
-        permission: "approve",
-        run: () => issueSalesProformaAction(businessId, proformaId),
-        success: () => "Pro forma invoice issued",
-      } : undefined}
-      extraButtons={status === "sent" && canCreate ? (
+      without={[!reopen && "reopen"]}
+      reopenPermission={reopen === "issued" ? "approve" : "edit"}
+      invoiceButton={(
         <ConvertOrderDialog
+          key="invoice"
           currencyCode={invoicing.currencyCode}
           minorUnit={invoicing.minorUnit}
           amountsIncludeTax={invoicing.amountsIncludeTax}
@@ -98,7 +68,7 @@ export function SalesProformaViewActions({
           triggerLabel="Copy to invoice"
           successMessage="Sales invoice created"
         />
-      ) : undefined}
+      )}
     />
   );
 }

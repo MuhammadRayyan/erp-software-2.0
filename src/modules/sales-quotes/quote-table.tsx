@@ -1,6 +1,5 @@
 "use client";
 
-import { FileText, ShoppingCart } from "lucide-react";
 import { statusLabel } from "@/lib/status-label";
 import { TradeDocumentTable, type TradeDocumentTableConfig, type TradeDocumentTableProps } from "@/components/documents/trade-document-table";
 
@@ -12,6 +11,7 @@ const CONFIG: TradeDocumentTableConfig = {
   noun: "quote",
   listName: "sales quotes",
   expectedDateLabel: "Valid until",
+  referenceLabel: "Customer reference",
   statusColumnId: "documentStatus",
   statusOptions: [
     { value: "draft", label: "Draft" },
@@ -21,11 +21,6 @@ const CONFIG: TradeDocumentTableConfig = {
     { value: "rejected", label: statusLabel("rejected") },
     { value: "superseded", label: statusLabel("superseded") },
     { value: "cancelled", label: "Cancelled" },
-  ],
-  lockedStatuses: ["rejected", "cancelled", "superseded"],
-  rowLinks: [
-    { label: "Convert to order", icon: ShoppingCart, href: (row) => `/sales/orders/new?quoteId=${row.id}` },
-    { label: "Convert to invoice", icon: FileText, href: (row) => `/sales/invoices/new?quoteId=${row.id}` },
   ],
   totalLabel: "Total quoted value",
   countMetric: { label: "Accepted", tone: "success" },

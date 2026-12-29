@@ -1,7 +1,7 @@
 "use server";
 
 import { goodsReceiptInputSchema } from "./goods-receipt-input";
-import { deleteGoodsReceipt, saveGoodsReceipt, voidGoodsReceipt, type InventoryDocumentIntent } from "./goods-receipt-service";
+import { deleteGoodsReceipt, saveGoodsReceipt, postDraftGoodsReceipt, voidGoodsReceipt, type InventoryDocumentIntent } from "./goods-receipt-service";
 import { saveStockDocumentAction, stockDocumentCommandAction } from "@/modules/documents/engine/document-action-helpers";
 
 const target = (businessId: string) => ({
@@ -18,6 +18,11 @@ export async function saveGoodsReceiptAction(
   intent: InventoryDocumentIntent
 ) {
   return saveStockDocumentAction(target(businessId), businessId, receiptId, input, intent, (userId, data, id) => saveGoodsReceipt(businessId, userId, data, intent, id));
+}
+
+/** Posts a draft from its page or its list. */
+export async function postGoodsReceiptAction(businessId: string, receiptId: string) {
+  return stockDocumentCommandAction(target(businessId), businessId, receiptId, "post", (userId) => postDraftGoodsReceipt(businessId, userId, receiptId));
 }
 
 export async function voidGoodsReceiptAction(businessId: string, receiptId: string) {

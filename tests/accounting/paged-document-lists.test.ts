@@ -259,9 +259,9 @@ test("orders: invoicing per row, filter, sort and invoiced total follow the orde
 
 // ---------------------------------------------------------------- columns, rights
 
-test("stock documents show what they are linked to and how much moved", () => {
-  const [row] = list("delivery-note", { q: "Paged" }).rows as unknown as { linkedTo: string; quantityMicros: number; locationCode: string | null }[];
-  assert.deepEqual([row!.linkedTo, row!.quantityMicros, row!.locationCode], [pluck("SELECT order_number FROM sales_orders WHERE id = ?", open), 25000, null]);
+test("stock documents show what they are linked to, and no sum of metres and pieces", () => {
+  const [row] = list("delivery-note", { q: "Paged" }).rows as unknown as Record<string, unknown>[];
+  assert.deepEqual([row!.linkedTo, row!.locationCode, "quantityMicros" in row!], [pluck("SELECT order_number FROM sales_orders WHERE id = ?", open), null, false]);
 });
 
 test("a custom field marked Shows in list comes with the page of any of these documents", () => {

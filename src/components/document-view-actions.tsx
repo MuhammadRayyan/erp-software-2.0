@@ -2,9 +2,11 @@
 import { LinkedText } from "@/components/linked-text";
 import type { DocumentLink } from "@/lib/document-links";
 import { KEEP_IT } from "@/lib/undo-words";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import Link from "@/components/ui/link";
 import { Ban, CheckCircle2, ChevronDown, Copy, Download, FileEdit, FileText, Mail, MoreHorizontal, Trash2 } from "lucide-react";
+import { useOpenedBy } from "@/hooks/use-opened-by";
+import { COMPOSE_EMAIL } from "@/lib/open-window";
 import { toast } from "@/lib/toast";
 import { useAccountFeature, useActionPermission } from "@/components/permissions-provider";
 import { Button } from "@/components/ui/button";
@@ -39,7 +41,6 @@ type DocumentViewActionsProps = {
   xmlHref?: string;
   /** Optional email handler — when provided, the Email button is wired to this callback (e.g. opens a compose dialog). */
   onEmail?: () => void;
-  autoOpenEmail?: boolean;
   onDuplicate?: () => Promise<void | { error?: string }>;
   onVoid?: TakeBack;
   onDelete?: { label: string; description: string; action: () => Promise<void | { error?: string }> };
@@ -51,7 +52,10 @@ type DocumentViewActionsProps = {
     icon?: "check" | "ban";
   };
   copyToActions?: CopyToAction[];
+  /** What is made from it. */
   extraActions?: React.ReactNode;
+  /** Menu entries that end it or bring it back, beside `onClose` and `onVoid`. */
+  moreEndings?: React.ReactNode;
   extraPrimaryActions?: React.ReactNode;
 };
 
@@ -63,13 +67,13 @@ export function DocumentViewActions({
   pdfHref,
   xmlHref,
   onEmail: onEmailProp,
-  autoOpenEmail,
   onDuplicate,
   onVoid,
   onDelete,
   onClose,
   copyToActions,
   extraActions,
+  moreEndings,
   extraPrimaryActions,
 }: DocumentViewActionsProps) {
   // The question stays as it was while its window fades out, also when the record it is about has just changed.
@@ -77,7 +81,6 @@ export function DocumentViewActions({
   const [asking, setAsking] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const autoOpenedRef = useRef(false);
   const canEdit = useActionPermission("edit");
   const canCreate = useActionPermission("create");
   const canDelete = useActionPermission("delete");
@@ -86,23 +89,12 @@ export function DocumentViewActions({
   const onEmail = useAccountFeature("email.send_documents") ? onEmailProp : undefined;
 
   const hasDesktopUpperItems = Boolean((xmlHref && canExport) || (onDuplicate && canCreate) || extraActions);
-  const hasDesktopLowerItems = Boolean((onClose && canEdit) || (onVoid && canDelete) || (onDelete && canDelete));
+  const hasDesktopLowerItems = Boolean(moreEndings || (onClose && canEdit) || (onVoid && canDelete) || (onDelete && canDelete));
   const hasAnyDesktopMoreItems = hasDesktopUpperItems || hasDesktopLowerItems;
   // On a phone the menu also holds Email and PDF.
   const hasMoreMenu = hasAnyDesktopMoreItems || (canExport && Boolean(onEmail || pdfHref));
 
-  useEffect(() => {
-    if (!autoOpenEmail || !onEmail || !canExport || autoOpenedRef.current) return;
-    autoOpenedRef.current = true;
-    onEmail();
-    if (typeof window !== "undefined") {
-      const url = new URL(window.location.href);
-      if (url.searchParams.has("composeEmail")) {
-        url.searchParams.delete("composeEmail");
-        window.history.replaceState({}, "", url.toString());
-      }
-    }
-  }, [autoOpenEmail, onEmail, canExport]);
+  useOpenedBy(COMPOSE_EMAIL, canExport ? onEmail : undefined);
 
   const ask = (next: Asked) => {
     setError("");
@@ -255,13 +247,13 @@ export function DocumentViewActions({
                 </DropdownMenuItem>
               )}
 
+              {extraActions}
+
               {onDuplicate && (
                 <DropdownMenuItem permission="create" disabled={pending} onSelect={() => void duplicate()}>
                   <Copy className="size-4" /> Duplicate
                 </DropdownMenuItem>
               )}
-
-              {extraActions}
 
               {hasDesktopLowerItems && (
                 <DropdownMenuSeparator className={!hasDesktopUpperItems ? "md:hidden" : undefined} />
@@ -272,6 +264,8 @@ export function DocumentViewActions({
                   {onClose.icon === "check" ? <CheckCircle2 className="size-4" /> : <Ban className="size-4" />} {onClose.label}
                 </DropdownMenuItem>
               )}
+
+              {moreEndings}
 
               {onVoid && (
                 <DropdownMenuItem permission="delete" className="text-danger focus:text-danger" onSelect={() => ask({ ...onVoid, keep: onVoid.action ? KEEP_IT : "Close" })}>

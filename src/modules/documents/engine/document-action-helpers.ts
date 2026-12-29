@@ -110,7 +110,7 @@ export function sourceAlreadyUsed(businessId: string, error: unknown) {
   return { error: error.message, made: orders.at(-1)!, orders };
 }
 
-export { defaultInvoiceLineAccountId, documentCurrencyMinorUnit, exchangeRateToInput, pricedLinesToInput, withLineAccount } from "./document-input-helpers";
+export { defaultInvoiceLineAccountId, documentCurrencyMinorUnit, exchangeRateToInput, pricedLinesToInput, sameValidity, withLineAccount } from "./document-input-helpers";
 
 type StockActionTarget<Schema extends z.ZodType> = {
   /** Lower-case name used in messages, e.g. "goods receipt". */
@@ -147,21 +147,21 @@ export async function saveStockDocumentAction<Schema extends z.ZodType>(
   return openSaved(businessId, { path: `${target.basePath}/${id}`, notice: documentNotice(label, before, intent === "post" ? "posted" : "draft"), created: !documentId });
 }
 
-/** Void or delete action for a stock document; requires delete on its scope. */
+/** Posts a draft, voids or deletes a stock document; posting requires post on its scope, the others delete. */
 export async function stockDocumentCommandAction(
   target: { label: string; basePath: string; scope: "delivery-notes" | "goods-receipts" },
   businessId: string,
   documentId: string,
-  command: "void" | "delete",
+  command: "post" | "void" | "delete",
   run: (userId: string) => void,
 ) {
-  const { user } = await requirePermission(businessId, target.scope, "delete");
+  const { user } = await requirePermission(businessId, target.scope, command === "post" ? "post" : "delete");
   try {
     run(user.id);
-    if (command === "void") revalidateDocumentPaths(target.basePath, documentId);
+    if (command !== "delete") revalidateDocumentPaths(target.basePath, documentId);
     else revalidateDocumentPaths(target.basePath);
     return {};
   } catch (error) {
-    return { error: inventoryErrorMessage(error, `The ${target.label} could not be ${command === "void" ? "voided" : "deleted"}.`) };
+    return { error: inventoryErrorMessage(error, `The ${target.label} could not be ${{ post: "posted", void: "voided", delete: "deleted" }[command]}.`) };
   }
 }

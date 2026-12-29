@@ -24,6 +24,7 @@ import {
   documentCurrencyMinorUnit,
   exchangeRateToInput,
   pricedLinesToInput,
+  sameValidity,
   revalidateDocumentPaths,
   sourceAlreadyUsed,
 } from "@/modules/documents/engine/document-action-helpers";
@@ -194,7 +195,7 @@ export async function duplicateSalesQuoteAction(businessId: string, quoteId: str
       ...documentDiscountInputOf(quote),
       ...documentSectionsInputOf(quote),
       date: getBusinessTodayIso(),
-      expectedDate: "",
+      expectedDate: sameValidity(quote.quoteDate, quote.expiryDate),
       reference: quote.reference || "",
       notes: quote.notes || "",
       terms: quote.terms || "",

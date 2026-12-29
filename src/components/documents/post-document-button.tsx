@@ -10,7 +10,8 @@ import { toast } from "@/lib/toast";
 /** "Post …" on a draft document's page: posts it, then refreshes the page. */
 export function PostDocumentButton({ label, success, action, editHref }: {
   label: string;
-  success: string;
+  /** Left out when the action says itself what happened. */
+  success?: string;
   action: () => Promise<{ error?: string }>;
   /** Its form, offered with a refusal: what is missing is filled in there. */
   editHref?: string;
@@ -30,6 +31,7 @@ export function PostDocumentButton({ label, success, action, editHref }: {
           toast.error(result.error, editHref ? { action: { label: "Edit", onClick: () => router.push(editHref) } } : undefined);
           return;
         }
+        if (!success) return;
         toast.success(success);
         router.refresh();
       }}

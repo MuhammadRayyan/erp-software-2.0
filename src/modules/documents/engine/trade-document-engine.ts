@@ -13,7 +13,7 @@ import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import type { z } from "zod";
 import { getBusinessDb, runImmediateTransaction } from "@/core/db/business";
-import { getBusinessTodayIso } from "@/core/format";
+import { getBusinessTodayIso, moneyText } from "@/core/format";
 import { assertMutationPermission, assertPostDraftPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import type { ModuleKey } from "@/core/permissions/permissions";
 import { createDocumentRevision, deleteDraftRevision, type RevisionEngineConfig } from "@/core/versioning/revision-engine";
@@ -610,6 +610,8 @@ export function saveTradeDocument(
   };
 
   let releaseAfterUpdate: string | null = null;
+  /** The document as it was when it had been issued already: saving it again is a change, not another issue. */
+  let changed: { totalMinor: number; currencyCode: string } | null = null;
   runImmediateTransaction(sqlite, () => {
     let oldLineIds: string[] = [];
     let detachedLinks: unknown;
@@ -621,6 +623,7 @@ export function saveTradeDocument(
       assertCurrentRevision(config, current);
       config.assertEditable?.(sqlite, current, documentId, options);
       number = current[config.numberColumn] as string;
+      if (current[config.statusColumn] !== "draft" && current[config.statusColumn] !== config.approval?.pendingStatus) changed = { totalMinor: current.total_minor as number, currencyCode: current.currency_code as string };
       // A closed document being edited keeps its status (afterSave decides it again).
       finalStatus = config.editClosed && current[config.statusColumn] === config.statuses.closed
         ? config.statuses.closed
@@ -709,7 +712,17 @@ export function saveTradeDocument(
   const details: Record<string, unknown> = { [config.numberDetailKey]: number, totalMinor: amounts.totalMinor, currency: rate.currencyCode, [config.party.field]: partyId };
   let action: string;
   let verb: string;
-  if (config.approval) {
+  let totals = "";
+  const before = changed as { totalMinor: number; currencyCode: string } | null;
+  if (before) {
+    action = "updated";
+    verb = "Updated";
+    if (before.totalMinor !== amounts.totalMinor || before.currencyCode !== rate.currencyCode) {
+      const was = moneyText(before.totalMinor, before.currencyCode, documentCurrencyMinorUnit(sqlite, before.currencyCode));
+      totals = `: total ${was} → ${moneyText(amounts.totalMinor, rate.currencyCode, rate.currencyMinorUnit)}`;
+      details.previousTotalMinor = before.totalMinor;
+    }
+  } else if (config.approval) {
     const issued = finalStatus === config.statuses.open;
     action = issued ? "posted" : documentId ? "updated" : "created";
     verb = issued ? "Issued" : finalStatus === config.approval.pendingStatus ? "Submitted for approval" : documentId ? "Updated" : "Created draft";
@@ -724,7 +737,7 @@ export function saveTradeDocument(
     entityType: config.entityType,
     entityId: id,
     entityNumber: number,
-    summary: `${verb} ${config.label} ${number}`,
+    summary: `${verb} ${config.label} ${number}${totals}`,
     details,
     sqlite,
   });

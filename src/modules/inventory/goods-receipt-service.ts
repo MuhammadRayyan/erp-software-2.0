@@ -372,6 +372,14 @@ export function saveGoodsReceipt(
   return saveStockDocument(goodsReceiptDocument, businessId, userId, input, intent, receiptId);
 }
 
+/** Posts a draft as it was saved (from its page or its list). */
+export function postDraftGoodsReceipt(businessId: string, userId: string, receiptId: string) {
+  const record = getGoodsReceipt(businessId, userId, receiptId);
+  if (!record) throw new Error("Goods receipt not found.");
+  if (record.receipt.document_status !== "draft") throw new Error("Only a draft goods receipt can be posted.");
+  return saveStockDocument(goodsReceiptDocument, businessId, userId, goodsReceiptToInput(record), "post", receiptId, true);
+}
+
 export function voidGoodsReceipt(businessId: string, userId: string, receiptId: string) {
   voidStockDocument(goodsReceiptDocument, businessId, userId, receiptId);
 }

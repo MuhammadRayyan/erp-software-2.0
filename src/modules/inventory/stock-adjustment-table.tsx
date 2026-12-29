@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import Link from "@/components/ui/link";
+import { DocumentRowMenu, DocumentRowMenus } from "@/components/documents/use-document-steps";
 import { useTable } from "@tanstack/react-table";
 import { clientListTableFeatures } from "@/components/ui/table-features";
 import { useColumns } from "@/components/columns-dropdown";
@@ -121,6 +122,14 @@ export function StockAdjustmentTable({
         header: "Status",
         cell: ({ row }: { row: { original: StockAdjustmentRow } }) => <StatusBadge status={row.original.document_status} />,
       },
+      {
+        id: "actions",
+        header: () => <span className="sr-only">Actions</span>,
+        enableSorting: false,
+        enableHiding: false,
+        meta: { className: "w-12 text-right" },
+        cell: ({ row: { original: row } }: { row: { original: StockAdjustmentRow } }) => <DocumentRowMenu row={{ id: row.id, number: row.adjustment_number, status: row.document_status }} />,
+      },
     ],
     [businessId, currency, usesLocations],
   );
@@ -146,7 +155,7 @@ export function StockAdjustmentTable({
   );
 
   return (
-    <>
+    <DocumentRowMenus businessId={businessId} kind="stock-adjustment">
       <ListToolbar>
         <SearchInput value={query} onChange={(val) => setFilter("q", val)} placeholder="Search adjustments or items…" ariaLabel="Search stock adjustments" />
         {usesLocations && <ToolbarSelect
@@ -222,6 +231,6 @@ export function StockAdjustmentTable({
         )}
         <ClientListPagination info={paginationInfo} onPageChange={setPage} onPageSizeChange={setPageSize} />
       </ListTableCard>
-    </>
+    </DocumentRowMenus>
   );
 }

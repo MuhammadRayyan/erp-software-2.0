@@ -46,6 +46,7 @@ import { assertDateNotLocked, isDateLocked } from "@/modules/accounting/services
 import { purchaseInvoiceInputSchema, type PurchaseInvoiceInput } from "./purchase-invoice-input";
 import type { ListSortDir } from "@/lib/list-query-params";
 import {
+  amountSearch,
   buildLikePattern,
   clampPositiveInt,
   DEFAULT_LIST_PAGE_SIZE,
@@ -242,11 +243,12 @@ function buildPurchaseInvoiceWhere(
   });
   const likePattern = buildLikePattern(filters?.q);
   if (likePattern) {
+    const amount = amountSearch(filters?.q, ["pi.total_minor"], "(SELECT minor_unit FROM currencies WHERE code = pi.currency_code)");
     conditions.push(
-      // The bill number, supplier, supplier's invoice no., reference or the order it is part of.
-      "(lower(pi.internal_number) LIKE ? ESCAPE '\\' OR lower(s.name) LIKE ? ESCAPE '\\' OR lower(COALESCE(pi.supplier_invoice_number, '')) LIKE ? ESCAPE '\\' OR lower(COALESCE(pi.reference, '')) LIKE ? ESCAPE '\\' OR lower(COALESCE((SELECT po.order_number FROM purchase_orders po WHERE po.id = pi.purchase_order_id), '')) LIKE ? ESCAPE '\\')",
+      // The bill number, supplier, supplier's invoice no., reference, subject, the order it is part of or the total.
+      "(lower(pi.internal_number) LIKE ? ESCAPE '\\' OR lower(s.name) LIKE ? ESCAPE '\\' OR lower(COALESCE(pi.supplier_invoice_number, '')) LIKE ? ESCAPE '\\' OR lower(COALESCE(pi.reference, '')) LIKE ? ESCAPE '\\' OR lower(COALESCE((SELECT po.order_number FROM purchase_orders po WHERE po.id = pi.purchase_order_id), '')) LIKE ? ESCAPE '\\' OR lower(CONCAT_WS(' ', pi.subject, pi.draft_number)) LIKE ? ESCAPE '\\'" + (amount ? ` OR ${amount.sql})` : ")"),
     );
-    values.push(likePattern, likePattern, likePattern, likePattern, likePattern);
+    values.push(likePattern, likePattern, likePattern, likePattern, likePattern, likePattern, ...(amount?.values ?? []));
   }
   const dateFrom = validIsoDate(filters?.from);
   const dateTo = validIsoDate(filters?.to);
