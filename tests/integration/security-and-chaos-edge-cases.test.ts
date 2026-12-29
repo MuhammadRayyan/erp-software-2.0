@@ -372,7 +372,7 @@ test("Cybersecurity Audit & Chaos Edge-Case Verification Suite", async (suite) =
           "post",
         );
       },
-      (err: Error) => err.message.includes("exceed"),
+      (err: Error) => err.message.includes("can't be more than AED 525.00"),
       "Must reject credit note exceeding invoice remaining balance.",
     );
   });
