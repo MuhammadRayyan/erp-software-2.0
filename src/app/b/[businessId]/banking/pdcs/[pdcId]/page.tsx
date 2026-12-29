@@ -69,9 +69,6 @@ export default async function ChequePage({ params }: { params: Promise<{ busines
           <StatusBadge status={chequeStatus(pdc)} />
         </>}
         meta={<>
-          <p className="mt-2 text-sm text-muted-foreground">
-            {isReceivable ? "Received cheque" : "Issued cheque"}
-          </p>
           <p className="money mt-3 text-xl font-semibold">{formatMoney(pdc.amountMinor, pdc.currencyCode)}</p>
         </>}
       >

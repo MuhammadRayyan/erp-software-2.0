@@ -4,7 +4,6 @@ import { PageHeader } from "@/components/page-header";
 import { notFound } from "next/navigation";
 import { requireModule } from "@/core/permissions/require-module";
 import { BankTransactionForm } from "@/modules/banking/bank-transaction-form";
-import { Callout } from "@/components/ui/callout";
 import { getBankTransactionFormData, offeredInput } from "@/modules/banking/bank-transaction-form-data";
 import { bankTransactionEditLock, bankTransactionToInput, getBankTransaction } from "@/modules/banking/bank-transaction-service";
 import { Breadcrumbs } from "@/components/breadcrumbs";
@@ -24,8 +23,7 @@ export default async function EditBankTransactionPage({ params }: { params: Prom
     <div className="page-container">
       <Breadcrumbs businessId={businessId} items={[{ label: `${list.numberHeader}s`, href: `/b/${businessId}${list.basePath}` }, { label: number, href: `/b/${businessId}/banking/transactions/${transactionId}` }, { label: "Edit" }]} />
       <PageHeader title={`Edit ${list.noun} ${number}`} />
-      {editLock && <Callout className="mb-5">{editLock}</Callout>}
-      <BankTransactionForm businessId={businessId} transactionId={transactionId} posted={posted} currency={access.business.currency} {...form} initial={{ ...(posted ? input : offeredInput(input, form)), version: recordVersion(businessId, user.id, "bank_transactions", transactionId) }} />
+      <BankTransactionForm businessId={businessId} transactionId={transactionId} posted={posted} editLock={editLock} currency={access.business.currency} {...form} initial={{ ...(posted ? input : offeredInput(input, form)), version: recordVersion(businessId, user.id, "bank_transactions", transactionId) }} />
     </div>
   );
 }

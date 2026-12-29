@@ -15,6 +15,7 @@ import { ClientListPagination } from "@/components/list-pagination";
 import { renderMultiCurrencyString, TableTotalsBar } from "@/components/table-totals-bar";
 import { ActiveFiltersRow, DateRangeFilter, FilterChip, ListToolbar, SearchInput, ToolbarSelect } from "@/components/list-toolbar";
 import { useUrlListState } from "@/hooks/use-url-list-state";
+import { cn } from "@/lib/cn";
 import { formatDate, formatMoney, getBusinessTodayIso, minorToDecimalString } from "@/core/format";
 import type { PdcMaturitySummary, PdcRecord } from "@/modules/banking/pdc-service";
 import { chequeStatus } from "@/modules/banking/pdc-input";
@@ -214,7 +215,7 @@ export function PdcsClient({
         </div>
         <div className="rounded-lg border border-border bg-surface-raised p-4">
           <p className="text-xs text-muted-foreground">Overdue / bounced</p>
-          <p className="mt-1 text-lg font-semibold tabular-nums text-danger">
+          <p className={cn("mt-1 text-lg font-semibold tabular-nums", summary.overdueCount + summary.bouncedCount > 0 && "text-danger")}>
             {summary.overdueCount} overdue · {summary.bouncedCount} bounced
           </p>
         </div>

@@ -20,9 +20,10 @@ import { UnfinishedBanner } from "@/components/unfinished-banner";
 import { saveAnswer } from "@/lib/action-result";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
+import { Callout } from "@/components/ui/callout";
 import { InfoTip } from "@/components/ui/info-tip";
 
-export function BankTransferForm({ businessId, accounts, initial, transferId }: { businessId: string; /** The posted transfer being edited. */ transferId?: string; accounts: { id: string; name: string; currency_code: string }[]; initial: BankTransferInput }) {
+export function BankTransferForm({ businessId, accounts, initial, transferId, editLock }: { businessId: string; /** The posted transfer being edited. */ transferId?: string; /** What of it can't be changed any more (`bankTransferEditLock`); a refusal says it itself. */ editLock?: string | null; accounts: { id: string; name: string; currency_code: string }[]; initial: BankTransferInput }) {
   const [serverError, setServerError] = useState("");
   const form = useSaveForm<BankTransferInput>({ resolver: zodResolver(bankTransferInputSchema), defaultValues: initial });
   const { register, control, handleSubmit, setError, setValue, formState: { errors, isSubmitting } } = form;
@@ -39,7 +40,7 @@ export function BankTransferForm({ businessId, accounts, initial, transferId }: 
   }
   return <form onSubmit={handleSubmit(save, focusFirstInvalidField)} className="space-y-7" noValidate>
     <UnfinishedBanner unfinished={form.unfinished} />
-    {serverError && <FormError message={serverError} />}
+    {serverError ? <FormError message={serverError} /> : editLock && <Callout>{editLock}</Callout>}
     <section className="border-b border-border pb-7"><h2 className="text-base font-semibold">Transfer details</h2><div className="mt-5 grid items-end gap-4 md:grid-cols-[1fr_auto_1fr]">
       <div className="space-y-1.5"><Label htmlFor="fromBankAccountId" required>From account</Label><Controller control={control} name="fromBankAccountId" render={({ field }) => <Combobox ref={field.ref} id="fromBankAccountId" options={accountOptions} value={field.value ?? ""} onValueChange={field.onChange} placeholder="Choose source…" searchPlaceholder="Search accounts…" emptyText="No accounts found." ariaInvalid={!!errors.fromBankAccountId} ariaDescribedBy={errors.fromBankAccountId ? fieldErrorId("fromBankAccountId") : undefined} />} /><FieldError name="fromBankAccountId" message={errors.fromBankAccountId?.message} /></div><ArrowRight className="mb-2 hidden size-5 text-muted-foreground md:block" /><div className="space-y-1.5"><Label htmlFor="toBankAccountId" required>To account</Label><Controller control={control} name="toBankAccountId" render={({ field }) => <Combobox ref={field.ref} id="toBankAccountId" options={accountOptions} value={field.value ?? ""} onValueChange={field.onChange} placeholder="Choose destination…" searchPlaceholder="Search accounts…" emptyText="No accounts found." ariaInvalid={!!errors.toBankAccountId} ariaDescribedBy={errors.toBankAccountId ? fieldErrorId("toBankAccountId") : undefined} />} /><FieldError name="toBankAccountId" message={errors.toBankAccountId?.message} /></div>
     </div><div className="mt-5 grid gap-5 sm:grid-cols-3">

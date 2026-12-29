@@ -106,7 +106,7 @@ test("An issued cheque: one step to paid, the rest under More, and back from can
   await expect(page.getByRole("button", { name: /^(Deposit|Cancel cheque|Delete)$/ })).toHaveCount(0);
   await page.getByRole("button", { name: "More actions", exact: true }).click();
   await page.getByRole("menuitem", { name: "Cancel cheque", exact: true }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Cancel cheque", exact: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Cancel cheque", exact: true }).click();
   await page.getByRole("button", { name: "Back to issued", exact: true }).click();
   await expect(page.getByRole("button", { name: "Paid by the bank", exact: true })).toBeVisible();
   await page.goto(`/b/${businessId}/banking/pdcs`);

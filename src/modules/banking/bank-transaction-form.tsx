@@ -41,10 +41,12 @@ const SUPPLY_EMIRATE_OPTIONS = [
   ...emirates.map((emirate) => ({ value: emirate, label: emirateLabels[emirate] })),
 ];
 
-export function BankTransactionForm({ businessId, transactionId, bankAccounts, rates, counterAccounts, taxCodes, projects, approvalLimits, initial, currency: baseCurrency, other, posted = false }: {
+export function BankTransactionForm({ businessId, transactionId, bankAccounts, rates, counterAccounts, taxCodes, projects, approvalLimits, initial, currency: baseCurrency, other, posted = false, editLock }: {
   businessId: string; transactionId?: string;
   /** `transactionId` is posted: saving posts it again under its number. */
   posted?: boolean;
+  /** What of it can't be changed any more (`bankTransactionEditLock`); a refusal says it itself. */
+  editLock?: string | null;
   /** Base currency; amounts are entered in the selected bank account's currency. */
   currency: string;
   bankAccounts: { id: string; name: string; is_cash_account: number; currency_code?: string }[];
@@ -111,7 +113,7 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, r
   return <form onSubmit={handleSubmit(save, focusFirstInvalidField)} className="space-y-7" noValidate>
     {fromLine && <Callout tone="info">This transaction matches a bank statement line, so its {other ? "" : "type and "}total can’t change.</Callout>}
     <UnfinishedBanner unfinished={form.unfinished} />
-    {serverError && <FormError message={serverError} />}
+    {serverError ? <FormError message={serverError} /> : editLock && <Callout>{editLock}</Callout>}
     {other?.choice && (
       <MoneyKindSwitch
         choice={other.choice}
