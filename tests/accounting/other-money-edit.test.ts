@@ -217,6 +217,7 @@ test("a closed month, a finalized VAT return and a completed reconciliation hold
   assert.throws(() => first(taxed, { amount: "3" }), /This VAT period is finalized/);
   assert.throws(() => first(plain, { taxCodeId: VAT }), /finalized/, "nothing new goes into it");
   edit(taxed, { contactName: "Shop" });
+  assert.equal(pluck("SELECT COUNT(*) FROM tax_entries WHERE source_id = ? AND party_name IS NOT NULL", taxed), 0, "the return keeps the rows it was made from");
   first(plain, { amount: "31" });
   first(owner, { amount: "510" });
   const before = vat(taxed);

@@ -16,7 +16,7 @@ import { assertDateNotLocked, closedPeriodText } from "@/modules/accounting/serv
 import { bankTransactionInputSchema, type BankTransactionInput, type BankTransactionIntent } from "./bank-transaction-input";
 import { postStoredBankTransaction, repostBankTransaction } from "./bank-transaction-posting";
 import { reverseTaxEntries } from "@/modules/tax/tax-entry-service";
-import { assertVatDateUnlocked, assertVatSourceUnlocked, isVatSourceLocked } from "@/modules/tax/tax-lock-service";
+import { assertVatDateUnlocked, assertVatSourceUnlocked, isVatDateLocked, isVatSourceLocked } from "@/modules/tax/tax-lock-service";
 import { assertSourceNotReconciled, recordMatchItems, releaseStatementMatchesForSource } from "./matching-service";
 import { reachesApprovalLimit } from "@/modules/approvals/approval-constants";
 import { approvalLimit, assertMayPostAlone } from "@/modules/approvals/approval-policy";
@@ -280,10 +280,10 @@ export function saveBankTransaction(
         sqlite.prepare("UPDATE bank_transactions SET statement_line_id = NULL WHERE id = ? AND statement_line_id IN (SELECT id FROM bank_statement_lines WHERE match_status = 'unmatched')").run(id);
         journal = `; journal ${amendment.supersededEntryNumber} reversed by ${amendment.reversalEntryNumber} and posted again`;
       } else {
-        // Words alone: the ledger stays, and the VAT rows only take the name.
+        // Words alone: the ledger stays, and the VAT rows only take the name (those a finalized return was made from not even that).
         keepLineIds(lines, before, lines);
         store(number);
-        sqlite.prepare("UPDATE tax_entries SET party_name = ? WHERE source_type = 'bank_transaction' AND source_id = ?").run(data.contactName || null, id);
+        if (!isVatDateLocked(sqlite, taxDate)) sqlite.prepare("UPDATE tax_entries SET party_name = ? WHERE source_type = 'bank_transaction' AND source_id = ?").run(data.contactName || null, id);
       }
       const was = `${current.currency_code} ${minorToDecimalString(current.total_minor, current.currency_code)}`;
       recordActivity(businessId, {
