@@ -21,6 +21,7 @@ const { saveBankAccount } = await import("../../src/modules/banking/bank-account
 const profile = await import("../../src/modules/business-profile/business-profile-service");
 const { saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
 const { saveManualJournal } = await import("../../src/modules/accounting/services/manual-journal-service");
+const { recodeSelectedLines } = await import("../../src/modules/accounting/services/find-and-recode-service");
 const { recordVersion } = await import("../../src/modules/shared/record-version");
 
 const seeded = await seedDemoData();
@@ -102,6 +103,57 @@ test("a draft posted meanwhile is not changed by the old form's Save draft", asy
   const total = pluck<number>("SELECT total_minor FROM purchase_invoices WHERE id = ?", id);
   assert.throws(() => bills.savePurchaseInvoice(b, u, { ...(bill("A", opened) as object), supplierInvoiceNumber: "TWO-2", lines: [taxed("990.00", { expenseAccountId: expense })] } as never, "draft", id), /after you opened it/);
   assert.equal(pluck("SELECT total_minor FROM purchase_invoices WHERE id = ?", id), total);
+});
+
+const pause = () => new Promise((resolve) => setTimeout(resolve, 3));
+
+test("Find & recode: a form that was open meanwhile does not put the old account or project back", async () => {
+  const [otherIncome, otherExpense] = ["income", "expense"].map((type) => pluck<string>("SELECT id FROM accounts WHERE type = ? AND id NOT IN (?, ?) LIMIT 1", type, income, expense));
+  const projectId = idOf(projects.createProject(b, u, projectInput("Recode") as never));
+  const documents = [
+    { type: "sales_invoice", table: "sales_invoices", lines: "sales_invoice_lines", parent: "invoice_id", account: "sales_account_id", target: otherIncome, make: kinds["posted invoice"].make, save: kinds["posted invoice"].save },
+    { type: "purchase_invoice", table: "purchase_invoices", lines: "purchase_invoice_lines", parent: "purchase_invoice_id", account: "expense_account_id", target: otherExpense,
+      make: () => idOf(bills.savePurchaseInvoice(b, u, { ...(bill("A") as object), supplierInvoiceNumber: "TWO-3" } as never, "post")),
+      save: (user: string, id: string, version?: string) => bills.savePurchaseInvoice(b, user, { ...(bill("B", version) as object), supplierInvoiceNumber: "TWO-3" } as never, "post", id) },
+    { type: "bank_transaction", table: "bank_transactions", lines: "bank_transaction_lines", parent: "bank_transaction_id", account: "account_id", target: otherExpense,
+      make: () => idOf(banking.saveBankTransaction(b, u, { bankAccountId: bankId, date: DAY, type: "money_out", description: "Fuel", lines: [{ accountId: expense, taxCodeId: "tax-out-of-scope", amount: "5.00" }] } as never, "post")),
+      save: (user: string, id: string, version?: string) => banking.saveBankTransaction(b, user, { version, bankAccountId: bankId, date: DAY, type: "money_out", description: "Fuel", lines: [{ accountId: expense, taxCodeId: "tax-out-of-scope", amount: "6.00" }] } as never, "post", id) },
+    { type: "manual_journal", table: "manual_journals", lines: "manual_journal_lines", parent: "manual_journal_id", account: "account_id", target: otherExpense, make: kinds["journal entry"].make, save: kinds["journal entry"].save },
+  ];
+  for (const { type, table, lines, parent, account, target, make, save } of documents) {
+    const id = make();
+    const lineId = pluck<string>(`SELECT id FROM ${lines} WHERE ${parent} = ? ORDER BY position LIMIT 1`, id);
+    for (const action of [{ type: "account", targetAccountId: target }, { type: "project", targetProjectId: projectId }]) {
+      const opened = recordVersion(b, u, table, id);
+      await pause();
+      assert.equal(recodeSelectedLines(b, colleague, { lines: [{ sourceType: type, sourceId: id, lineId }], action } as never).updatedLines, 1, type);
+      assert.throws(() => save(u, id, opened), /^Error: Huda Colleague changed this .+ at .+, after you opened it\.$/, `${type} ${action.type}`);
+    }
+    assert.deepEqual(sqlite.prepare(`SELECT ${account} AS account, project_id AS project FROM ${lines} WHERE id = ?`).get(lineId), { account: target, project: projectId }, type);
+  }
+});
+
+test("a project's main customer changed in its client list is not undone by an open form", async () => {
+  const projectId = idOf(projects.createProject(b, u, { ...projectInput("Clients"), customerId } as never));
+  const other = idOf(customers.createCustomer(b, u, { name: "Two Tabs Developer" } as never));
+  const main = () => pluck("SELECT customer_id FROM projects WHERE id = ?", projectId);
+  let opened = recordVersion(b, u, "projects", projectId);
+  await pause();
+  projects.addProjectCustomer(b, colleague, projectId, { customerId: other, role: "primary_client", isPrimary: true } as never);
+  assert.throws(() => projects.updateProject(b, u, projectId, { ...projectInput("Clients"), customerId, version: opened } as never), /^Error: Huda Colleague changed this project at .+, after you opened it\.$/);
+  assert.equal(main(), other);
+  // Another client beside the main one is not on the form: nothing to refuse.
+  projects.removeProjectCustomer(b, colleague, projectId, customerId);
+  opened = recordVersion(b, u, "projects", projectId);
+  await pause();
+  projects.addProjectCustomer(b, colleague, projectId, { customerId, role: "tenant", isPrimary: false } as never);
+  projects.updateProject(b, u, projectId, { ...projectInput("Clients"), customerId: other, version: opened } as never);
+  projects.removeProjectCustomer(b, colleague, projectId, customerId);
+  opened = recordVersion(b, u, "projects", projectId);
+  await pause();
+  projects.removeProjectCustomer(b, colleague, projectId, other);
+  assert.throws(() => projects.updateProject(b, u, projectId, { ...projectInput("Clients"), customerId: other, version: opened } as never), /after you opened it/);
+  assert.equal(main(), null);
 });
 
 test("the business profile: a second tab does not put old values back", () => {

@@ -3,7 +3,8 @@ import { CANCEL_TO, MADE, RESUME, RETURN_TO, SEE } from "@/lib/way-back";
 /**
  * What was typed in a form and is not saved yet, kept in the browser tab until
  * it is saved, thrown away or a day old (`useUnfinished`). `base` is what the
- * form opened with, so that only what the person changed is put back.
+ * form opened with, so that only what the person changed is put back
+ * (`mergeTyped`).
  */
 export type KeptText = { savedAt: number; base: Record<string, unknown>; typed: Record<string, unknown> };
 
@@ -21,24 +22,6 @@ export function keptTextKey(pathname: string, search: string | URLSearchParams, 
   for (const key of SAME_FORM) params.delete(key);
   params.sort();
   return `${PREFIX}${pathname}${params.size ? `?${params}` : ""}${name && `#${name}`}`;
-}
-
-/** Filled in by the app for the currency and date, never typed: another currency looks its rate up again. */
-const RATE = ["exchangeRateToBase", "exchangeRateDate", "exchangeRateSource"];
-
-const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
-
-/**
- * What the form shows once kept text is put back: what the person had changed,
- * and for everything else what the form has now. So continuing after somebody
- * else changed the record keeps both.
- */
-export function putBack<T extends Record<string, unknown>>(kept: Pick<KeptText, "base" | "typed">, now: T): T {
-  const result: Record<string, unknown> = { ...now };
-  for (const [key, value] of Object.entries(kept.typed)) {
-    if (!same(value, kept.base[key])) result[key] = RATE.includes(key) && kept.typed.exchangeRateSource !== "Base" ? "" : value;
-  }
-  return result as T;
 }
 
 export function readKeptText(key: string): KeptText | null {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { detourHref, herePath, insidePath, savedHref, wayBackOf, withParams } from "../../src/lib/way-back";
-import { keptTextKey, putBack } from "../../src/lib/kept-text";
+import { keptTextKey } from "../../src/lib/kept-text";
 
 const BUSINESS = "11111111-1111-4111-8111-111111111111";
 const query = (params: Record<string, string>) => new URLSearchParams(params).toString();
@@ -58,15 +58,4 @@ test("each form keeps its own text, however it was reached", () => {
   assert.notEqual(keptTextKey(form, "orderId=o1"), keptTextKey(form, "orderId=o2"));
   assert.notEqual(keptTextKey(form, "", "vat"), keptTextKey(form, "", "einvoicing"));
   assert.equal(keptTextKey(form, "orderId=o1&part=all"), keptTextKey(form, "part=all&orderId=o1"));
-});
-
-test("putting text back keeps what somebody else changed meanwhile", () => {
-  const kept = { base: { version: "1", phone: "04", city: "Dubai", lines: [{ price: "1" }] }, typed: { version: "1", phone: "05", city: "Dubai", lines: [{ price: "1" }] } };
-  assert.deepEqual(putBack(kept, { version: "2", phone: "04", city: "Sharjah", lines: [{ price: "9" }] }), { version: "2", phone: "05", city: "Sharjah", lines: [{ price: "9" }] });
-  // Another currency takes the rate there is now, not the one there was; the business's own currency has none.
-  const rate = (currencyCode: string, exchangeRateToBase: string, exchangeRateSource: string) => ({ currencyCode, exchangeRateToBase, exchangeRateSource });
-  assert.deepEqual(putBack({ base: rate("AED", "1", "Base"), typed: rate("USD", "3.6", "Manual") }, rate("AED", "1", "Base")), rate("USD", "", ""));
-  assert.deepEqual(putBack({ base: rate("USD", "3.6", "Manual"), typed: rate("AED", "1", "Base") }, rate("USD", "3.7", "CBUAE")), rate("AED", "1", "Base"));
-  // An emptied field is a change too, and a field the form no longer knows of comes back only if it was changed.
-  assert.deepEqual(putBack({ base: { phone: "04" }, typed: { phone: "" } }, { phone: "04" }), { phone: "" });
 });

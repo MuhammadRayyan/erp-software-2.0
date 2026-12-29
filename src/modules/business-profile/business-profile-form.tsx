@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Building2, Mail, MapPin, Image as ImageIcon } from "lucide-react";
 import { SaveBar } from "@/components/ui/save-bar";
 import { Input } from "@/components/ui/input";
@@ -19,7 +19,6 @@ import type { ResolvedBusinessProfile } from "./business-profile-service";
 import { Select } from "@/components/ui/select";
 import { COUNTRY_OPTIONS, EMIRATE_OPTIONS, countries, parseEmirate } from "@/modules/einvoicing/domain/codelists";
 import { saveAnswer } from "@/lib/action-result";
-import { putBack } from "@/lib/kept-text";
 import { CHANGES_SAVED } from "@/lib/saved-notice";
 
 const EMIRATE_SELECT_OPTIONS = [{ value: "", label: "Choose emirate" }, ...EMIRATE_OPTIONS.map((e) => ({ value: e.value, label: e.label }))];
@@ -74,14 +73,15 @@ export function BusinessProfileTabs({
   const [saving, setSaving] = useState(false);
   const [serverError, setServerError] = useState("");
   const saved = snapshot(opened);
-  // The page was read again (after a save here or elsewhere): what is typed stays on top of it.
-  if (initial.updatedAt !== opened.updatedAt) {
-    setOpened(initial);
-    setValues(putBack({ base: saved, typed: values }, snapshot(initial)));
-  }
   const set = (patch: Partial<BusinessProfileInput>) => setValues((current) => ({ ...current, ...patch }));
   const dirty = isAdmin && differs(values, saved);
   const unfinished = useUnfinished({ dirty, values, restore: setValues });
+  // The page was read again (after a save here or elsewhere): what is typed stays on top of it.
+  useEffect(() => {
+    if (initial.updatedAt === opened.updatedAt) return;
+    setOpened(initial);
+    unfinished.reread(saved, snapshot(initial));
+  }, [initial]); // eslint-disable-line react-hooks/exhaustive-deps -- only when the page was read again
 
   async function save(event: React.FormEvent) {
     event.preventDefault();

@@ -542,6 +542,9 @@ export function recodeSelectedLines(
   return sqlite.transaction(() => {
     let affectedLinesCount = 0;
     const affectedDocIds = new Set<string>();
+    /** A form that is open on the document must not save the old account or project back (`assertUnchanged`). */
+    const markChanged = (table: "sales_invoices" | "purchase_invoices" | "bank_transactions", id: string) =>
+      sqlite.prepare(`UPDATE ${table} SET updated_at = ? WHERE id = ?`).run(new Date().toISOString(), id);
 
     // Group selected lines by sourceType and sourceId
     const salesInvoices = new Map<string, string[]>();
@@ -663,11 +666,10 @@ export function recodeSelectedLines(
           .prepare(`
             UPDATE sales_invoices
             SET subtotal_minor = ?, tax_minor = ?, total_minor = ?,
-                base_subtotal_minor = ?, base_tax_minor = ?, base_total_minor = ?,
-                updated_at = ?
+                base_subtotal_minor = ?, base_tax_minor = ?, base_total_minor = ?
             WHERE id = ?
           `)
-          .run(newSubtotal, newTax, invTotalMinor, base.baseSubtotalMinor, base.baseTaxMinor, base.baseSubtotalMinor + base.baseTaxMinor, new Date().toISOString(), invoiceId);
+          .run(newSubtotal, newTax, invTotalMinor, base.baseSubtotalMinor, base.baseTaxMinor, base.baseSubtotalMinor + base.baseTaxMinor, invoiceId);
       }
 
       // Same audit trail as editing a posted invoice: the old journal is kept as
@@ -727,6 +729,7 @@ export function recodeSelectedLines(
       if (payload.action.type === "taxCode") {
         recordEInvoiceAtPosting(sqlite, { businessId, userId, sourceType: "sales_invoice", sourceId: invoiceId, reason: "recoded" });
       }
+      markChanged("sales_invoices", invoiceId);
       affectedDocIds.add(invoiceId);
     }
 
@@ -820,11 +823,10 @@ export function recodeSelectedLines(
           .prepare(`
             UPDATE purchase_invoices
             SET subtotal_minor = ?, tax_minor = ?, total_minor = ?,
-                base_subtotal_minor = ?, base_tax_minor = ?, base_total_minor = ?,
-                updated_at = ?
+                base_subtotal_minor = ?, base_tax_minor = ?, base_total_minor = ?
             WHERE id = ?
           `)
-          .run(newSubtotal, newTax, billTotalMinor, base.baseSubtotalMinor, base.baseTaxMinor, base.baseSubtotalMinor + base.baseTaxMinor, new Date().toISOString(), billId);
+          .run(newSubtotal, newTax, billTotalMinor, base.baseSubtotalMinor, base.baseTaxMinor, base.baseSubtotalMinor + base.baseTaxMinor, billId);
       }
 
       supersedePosting(sqlite, {
@@ -878,6 +880,7 @@ export function recodeSelectedLines(
         })),
       );
 
+      markChanged("purchase_invoices", billId);
       affectedDocIds.add(billId);
     }
 
@@ -940,8 +943,8 @@ export function recodeSelectedLines(
       if (payload.action.type === "taxCode") {
         btTotalMinor = addMinor(allLines.map((l) => l.gross_amount_minor));
         sqlite
-          .prepare("UPDATE bank_transactions SET total_minor = ?, updated_at = ? WHERE id = ?")
-          .run(btTotalMinor, new Date().toISOString(), btId);
+          .prepare("UPDATE bank_transactions SET total_minor = ? WHERE id = ?")
+          .run(btTotalMinor, btId);
       }
 
       postBankTransaction(
@@ -966,6 +969,7 @@ export function recodeSelectedLines(
         true, // replace = true
       );
 
+      markChanged("bank_transactions", btId);
       affectedDocIds.add(btId);
     }
 

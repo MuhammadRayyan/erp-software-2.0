@@ -51,6 +51,8 @@ test("completing the customer of an invoice comes back to the invoice, on Save a
   for (const leave of ["save", "cancel"] as const) {
     await page.goto(`${own.base}/sales/invoices/${own.invoiceId}`);
     await page.getByRole("main").getByRole("link", { name: own.customerName }).first().click();
+    // The invoice has an Edit of its own.
+    await at(page, `/customers/${own.customerId}`);
     await page.getByRole("link", { name: "Edit", exact: true }).click();
     await at(page, `/customers/${own.customerId}/edit`);
     await expect(page.getByRole("main").getByRole("link", { name: own.invoiceNumber })).toBeVisible();
@@ -149,6 +151,60 @@ test("a second tab can't undo the first one's change; both are kept", async ({ p
   expect([read("SELECT city FROM customers WHERE id = ?", own.customerId), read("SELECT email FROM customers WHERE id = ?", own.customerId)]).toEqual(["Sharjah", "second@tab.test"]);
 });
 
+test("two tabs on one invoice: each cell is kept, and what both changed is named and can be chosen", async ({ page, context }) => {
+  const edit = `${own.base}/sales/invoices/${own.invoiceId}/edit`;
+  const cell = (tab: Page, name: string) => tab.getByLabel(`Line 1 ${name}`, { exact: true });
+  // A cell is entered first: the grid moves the cursor in it.
+  const type = async (tab: Page, name: string, value: string) => {
+    await cell(tab, name).click();
+    await cell(tab, name).fill(value);
+    await expect(cell(tab, name)).toHaveValue(value);
+  };
+  const stored = () => read("SELECT (quantity_micros / 10000) || ' x ' || unit_price_minor || ' ' || description FROM sales_invoice_lines WHERE invoice_id = ?", own.invoiceId);
+  await page.goto(edit);
+  await type(page, "quantity", "9");
+  await type(page, "description", "Mine");
+  const other = await context.newPage();
+  await other.goto(edit);
+  await type(other, "description", "Theirs");
+  await type(other, "unit price", "777");
+  await save(other);
+  await expect(other.getByText("Changes saved")).toBeVisible();
+  await other.close();
+
+  await save(page);
+  await page.getByRole("button", { name: "Show the new version" }).click();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  const choice = page.getByRole("alert").filter({ hasText: "Line 1 description" });
+  await expect(choice).toBeVisible();
+  await expect(cell(page, "quantity")).toHaveValue("9");
+  await expect(cell(page, "unit price")).toHaveValue(/^777/);
+  await expect(cell(page, "description")).toHaveValue("Theirs");
+  await choice.getByRole("button", { name: "Use mine" }).click();
+  await expect(cell(page, "description")).toHaveValue("Mine");
+  await expect(cell(page, "unit price")).toHaveValue(/^777/);
+  await save(page);
+  await at(page, `/sales/invoices/${own.invoiceId}`);
+  expect(stored()).toBe("9 x 77700 Mine");
+});
+
+test("the first Back after a save or Cancel leads to the page before the one the form was opened from", async ({ page }) => {
+  for (const leave of [save, cancel]) {
+    await page.goto(`${own.base}/customers?q=back`);
+    await page.getByRole("main").getByRole("link", { name: own.customerName }).click();
+    await page.getByRole("link", { name: "Edit", exact: true }).click();
+    const code = String(Date.now() % 100_000);
+    if (leave === save) await page.getByLabel("Postal code").fill(code);
+    await expect(page.getByLabel("Postal code")).toBeVisible();
+    await leave(page);
+    await at(page, `/customers/${own.customerId}`);
+    if (leave === save) await expect(page.getByRole("main").getByText(code)).toBeVisible();
+    await page.waitForTimeout(500);
+    await page.goBack();
+    await expect(page).toHaveURL(new RegExp(`${own.base}/customers\\?q=back$`));
+  }
+});
+
 test("Back after a save leads to the page before the form, without the message again", async ({ page }) => {
   await page.goto(`${own.base}/customers?q=back`);
   await page.getByRole("main").getByRole("link", { name: own.customerName }).click();
@@ -157,6 +213,8 @@ test("Back after a save leads to the page before the form, without the message a
   await save(page);
   const message = page.getByText("Changes saved");
   await expect(message).toBeVisible();
+  // A message under the pointer stays.
+  await page.mouse.move(400, 200);
   await expect(message).toBeHidden({ timeout: 10_000 });
   await page.getByLabel("Business modules").getByRole("link", { name: "Suppliers", exact: true }).click();
   await at(page, "/suppliers");

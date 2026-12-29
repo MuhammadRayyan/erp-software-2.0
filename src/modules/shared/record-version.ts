@@ -12,7 +12,12 @@ export function recordVersion(businessId: string, userId: string, table: string,
 
 /** Refuses a save because the record is not the one the form was opened with: who changed it, and when (`since`: the time of the change, if the record keeps one). The form keeps what was typed. */
 export function refuseChanged(sqlite: Database.Database, id: string, noun: string, since = ""): never {
-  const last = sqlite.prepare("SELECT user_name AS name, created_at AS at FROM activity_logs WHERE entity_id = ? AND created_at >= ? ORDER BY created_at DESC LIMIT 1").get(id, since) as { name: string; at: string } | undefined;
+  // "Find & recode" is one entry in the log for all the documents it changed.
+  const last = sqlite.prepare(`
+    SELECT user_name AS name, created_at AS at FROM activity_logs
+    WHERE (entity_id = @id OR (entity_type = 'recode' AND instr(details_json, @id) > 0)) AND created_at >= @since
+    ORDER BY created_at DESC LIMIT 1
+  `).get({ id, since }) as { name: string; at: string } | undefined;
   if (!last) throw new Error(`This ${noun} was changed ${CHANGED_AFTER_OPENING}.`);
   const time = formatDate(last.at, { timeStyle: "short" });
   const when = getBusinessDateIso(last.at) === getBusinessTodayIso() ? `at ${time}` : `on ${formatDate(last.at)} at ${time}`;

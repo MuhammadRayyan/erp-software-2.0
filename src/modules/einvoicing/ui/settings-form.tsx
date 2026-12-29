@@ -2,7 +2,7 @@
 
 import { DetourLink } from "@/components/detour-link";
 import Link from "@/components/ui/link";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Check } from "lucide-react";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Input } from "@/components/ui/input";
@@ -97,9 +97,15 @@ export function EInvoiceSettingsForm({
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
   const [pending, setPending] = useState(false);
-  useEffect(() => setValues(initial), [initial]);
   const isDirty = JSON.stringify(values) !== JSON.stringify(initial);
   const unfinished = useUnfinished({ name: "einvoicing", dirty: isDirty && canConfigure, values, restore: setValues });
+  // The page was read again: what is typed and not saved stays on top of it.
+  const opened = useRef(initial);
+  useEffect(() => {
+    if (opened.current === initial) return;
+    unfinished.reread(opened.current, initial);
+    opened.current = initial;
+  }, [initial]); // eslint-disable-line react-hooks/exhaustive-deps -- only when the page was read again
   const set = <K extends keyof Values>(key: K, value: Values[K]) => setValues((current) => ({ ...current, [key]: value }));
   const scenario = mockScenarios.find((entry) => entry.value === values.mockScenario);
   const leavingTest = initial.aspEnvironment === "mock" && (values.aspEnvironment !== "mock" || !values.enabled);
@@ -109,6 +115,7 @@ export function EInvoiceSettingsForm({
     const result = await saveAnswer(saveEInvoiceSettingsAction(businessId, { ...values, aspEnvironment: values.enabled ? values.aspEnvironment : "disabled" }));
     setPending(false);
     if (result.error) { setError(result.error); setFieldErrors(result.fieldErrors ?? {}); return; }
+    opened.current = values;
     savedHere(result.message ?? CHANGES_SAVED);
   }
 
