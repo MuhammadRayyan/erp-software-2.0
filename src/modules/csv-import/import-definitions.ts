@@ -11,7 +11,7 @@ export const IMPORT_TOO_LARGE = "The file must be 5 MB or smaller.";
 export type ImportFieldKind =
   | "text" | "multiline" | "amount" | "quantity" | "date" | "days" | "active"
   | "country" | "itemType" | "unit" | "salesAccount" | "assetAccount" | "expenseAccount"
-  | "salaryAmount" | "payMethod" | "department";
+  | "salaryAmount" | "payMethod" | "department" | "leaveDays" | "yesNo";
 
 export type ImportField = {
   /** The input field it fills. */
@@ -103,6 +103,9 @@ export const IMPORT_DEFINITIONS: Record<ImportType, ImportDefinition> = {
       { key: "department", label: "Department", kind: "department", headings: ["department name", "dept", "division", "section"] },
       { key: "nationality", label: "Nationality", kind: "text", headings: ["citizenship"] },
       { key: "joiningDate", label: "Joining date", kind: "date", headings: ["date of joining", "join date", "joined", "joined on", "doj", "hire date", "date of hire", "start date", "employment date"] },
+      { key: "leavingDate", label: "Leaving date", kind: "date", headings: ["last working day", "last working date", "date of leaving", "leaving", "left on", "end date", "termination date", "resignation date"] },
+      { key: "annualLeaveLeft", label: "Annual leave left", kind: "leaveDays", headings: ["annual leave left days", "annual leave balance", "leave balance", "leave left", "remaining leave", "remaining annual leave", "annual leave days left"] },
+      { key: "gratuityEligible", label: "Gets gratuity", kind: "yesNo", headings: ["gratuity", "gratuity eligible", "eligible for gratuity", "entitled to gratuity", "gets end of service gratuity", "end of service gratuity"] },
       { key: "phone", label: "Phone", kind: "text", headings: PHONE_HEADINGS },
       { key: "email", label: "Email", kind: "text", headings: [...EMAIL_HEADINGS, "work email"] },
       { key: "basicSalary", label: "Basic salary", kind: "salaryAmount", headings: ["basic", "basic pay", "basic wage"] },

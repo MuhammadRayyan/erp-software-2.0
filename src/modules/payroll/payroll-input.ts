@@ -102,9 +102,10 @@ export const leaveInputSchema = z.object({
   notes: optionalText(500),
 }).superRefine((leave, context) => {
   if (leave.type === "balance") return;
-  if (leave.toDate < leave.fromDate) return context.addIssue({ code: "custom", path: ["toDate"], message: "The last day is before the first" });
+  if (leave.toDate < leave.fromDate) return context.addIssue({ code: "custom", path: ["toDate"], message: "The last day is before the first day" });
   const most = (Date.parse(leave.toDate) - Date.parse(leave.fromDate)) / 86_400_000 + 1;
-  if (leave.daysMicros <= 0 || leave.daysMicros > most * 1_000_000) context.addIssue({ code: "custom", path: ["daysMicros"], message: `Enter up to ${most} ${most === 1 ? "day" : "days"}` });
+  if (leave.daysMicros <= 0) context.addIssue({ code: "custom", path: ["daysMicros"], message: "Enter at least half a day" });
+  else if (leave.daysMicros > most * 1_000_000) context.addIssue({ code: "custom", path: ["daysMicros"], message: `Enter up to ${most} ${most === 1 ? "day" : "days"}` });
 });
 export type LeaveInput = z.input<typeof leaveInputSchema>;
 
@@ -226,6 +227,10 @@ export const payrollMonthInputSchema = z.object({
   setGratuityAside: z.boolean().default(false),
 });
 export type PayrollMonthInput = z.input<typeof payrollMonthInputSchema>;
+
+/** The company's two numbers in the WPS file, typed where the file is made. Only what is typed is saved. */
+export const wpsCompanyInputSchema = z.object({ establishmentId: optionalText(40), routingCode: optionalText(20) }).refine((data) => data.establishmentId || data.routingCode, "Enter the number");
+export type WpsCompanyInput = z.input<typeof wpsCompanyInputSchema>;
 
 export const paySalariesInputSchema = z.object({
   date: date(),

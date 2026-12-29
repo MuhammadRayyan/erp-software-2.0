@@ -57,7 +57,7 @@ const ACTIVITY_ENTITIES: Record<string, ActivityEntity> = {
   employee_advance: { label: "Employee advance", filter: "Employee advances", group: OPERATIONS, path: (id) => `payroll/advances/${id}` },
   employee: { label: "Employee", filter: "Employees", group: OPERATIONS, path: (id) => `payroll/employees/${id}` },
   department: { label: "Department", filter: "Departments", group: OPERATIONS, path: () => "payroll/departments" },
-  gratuity_accrual: { label: "Gratuity accrual", filter: "Gratuity accruals", group: OPERATIONS, path: () => "payroll/end-of-service?tab=set-aside" },
+  gratuity_accrual: { label: "Gratuity set aside", filter: "Gratuity set aside", group: OPERATIONS, path: () => "payroll/end-of-service?tab=set-aside" },
   manual_journal: { label: "Journal entry", filter: "Journal entries", group: OPERATIONS, path: (id) => `accounting/journal/${id}` },
   recode: { label: "Find and recode", filter: "Find and recode", group: OPERATIONS, path: () => "accounting/find-and-recode" },
   account: { label: "Chart of accounts", filter: "Chart of accounts", group: OPERATIONS, path: () => "accounting/chart-of-accounts" },

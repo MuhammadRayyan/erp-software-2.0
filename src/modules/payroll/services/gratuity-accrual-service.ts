@@ -9,6 +9,7 @@ import { assertDateNotLocked } from "@/modules/accounting/services/financial-loc
 import { postTransaction, reverseTransaction, type JournalLineInput } from "@/modules/accounting/services/posting-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { periodLabel } from "../payroll-periods";
+import { ledgerText } from "../payroll-text";
 import { calculateUaeEosb } from "./eosb-calculator";
 import { basicOf } from "./pay-lines";
 import { readSalaries, salaryFor } from "./salary-records";
@@ -357,14 +358,15 @@ function buildJournalLines(lines: GratuityAccrualLine[], heldMinor: number, acco
   const released = addMinor([...lines.map((line) => Math.max(0, -line.amountMinor)), Math.max(0, heldMinor - added)]);
   if (!setAside && !released) return [];
   const accounts = accountsOf();
+  const reference = periodLabel(period);
   const journal: JournalLineInput[] = [];
   if (setAside) {
-    journal.push({ accountId: accounts.expenseAccountId, description: `Gratuity accrual ${period}`, debitMinor: setAside, reference: period });
-    journal.push({ accountId: accounts.provisionAccountId, description: `EOSB provision ${period}`, creditMinor: setAside, reference: period });
+    journal.push({ accountId: accounts.expenseAccountId, description: ledgerText.gratuitySetAside(period), debitMinor: setAside, reference });
+    journal.push({ accountId: accounts.provisionAccountId, description: ledgerText.gratuitySetAside(period), creditMinor: setAside, reference });
   }
   if (released) {
-    journal.push({ accountId: accounts.provisionAccountId, description: `EOSB provision released ${period}`, debitMinor: released, reference: period });
-    journal.push({ accountId: accounts.expenseAccountId, description: `Gratuity accrual released ${period}`, creditMinor: released, reference: period });
+    journal.push({ accountId: accounts.provisionAccountId, description: ledgerText.gratuityReleased(period), debitMinor: released, reference });
+    journal.push({ accountId: accounts.expenseAccountId, description: ledgerText.gratuityReleased(period), creditMinor: released, reference });
   }
   return journal;
 }
@@ -378,7 +380,7 @@ function reverseRun(sqlite: Database.Database, run: { id: string; journal_entry_
       reversalSourceType: REVERSAL_SOURCE_TYPE,
       reversalSourceId: run.id,
       date: accrualDate,
-      description: `Reverse gratuity accrual ${period}`,
+      description: ledgerText.undone(ledgerText.gratuitySetAside(period)),
     }).id;
   }
   const now = new Date().toISOString();
@@ -424,7 +426,7 @@ export function postGratuityAccrual(businessId: string, userId: string, period: 
         sourceType: SOURCE_TYPE,
         sourceId: runId,
         date: accrualDate,
-        description: `End-of-service gratuity accrual ${period}`,
+        description: ledgerText.gratuitySetAside(period),
         lines: entry,
         replace: true,
       }).id;
@@ -458,8 +460,8 @@ export function postGratuityAccrual(businessId: string, userId: string, period: 
       action: existing ? "updated" : "posted",
       entityType: "gratuity_accrual",
       entityId: runId,
-      entityNumber: period,
-      summary: `${existing ? "Re-posted" : "Posted"} gratuity accrual for ${period}`,
+      entityNumber: periodLabel(period),
+      summary: `${existing ? "Updated the gratuity set aside" : "Set aside gratuity"} for ${periodLabel(period)}`,
       details: { period, accrualDate, employees: lines.length },
       sqlite,
     });
@@ -491,8 +493,8 @@ export function reverseGratuityAccrual(businessId: string, userId: string, perio
       action: "voided",
       entityType: "gratuity_accrual",
       entityId: run.id,
-      entityNumber: period,
-      summary: `Reversed gratuity accrual for ${period}`,
+      entityNumber: periodLabel(period),
+      summary: `Undid the gratuity set aside for ${periodLabel(period)}`,
       details: { period },
       sqlite,
     });

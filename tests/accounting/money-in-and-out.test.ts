@@ -368,7 +368,7 @@ test("employees: unpaid payslips are paid and advances handed back, for people w
 
   // Two advances at once, all or none.
   const repayment = (lines: { advanceId: string; amountMinor: number }[]) => recordAdvanceRepayments(b, u, { date: "2026-03-25", bankAccountId: bank.id, reference: "TT-10", lines });
-  assert.throws(() => repayment([{ advanceId: older, amountMinor: 50_000 }, { advanceId: newer, amountMinor: 20_001 }]), /more than is left/);
+  assert.throws(() => repayment([{ advanceId: older, amountMinor: 50_000 }, { advanceId: newer, amountMinor: 20_001 }]), /AED.200\.00 is left on ADV-\d+/);
   assert.equal(listOpenAdvances(b, u).filter((row) => row.employeeId === worker).length, 2, "nothing was recorded");
   repayment([{ advanceId: older, amountMinor: 50_000 }, { advanceId: newer, amountMinor: 5_000 }]);
   assert.deepEqual(listOpenAdvances(b, u).filter((row) => row.employeeId === worker).map((row) => [row.id, row.balanceMinor]), [[newer, 15_000]]);

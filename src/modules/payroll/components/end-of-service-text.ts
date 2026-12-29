@@ -5,6 +5,7 @@ import type { EndOfServiceStatus } from "../services/end-of-service-service";
 import type { GratuityAccrualPreview } from "../services/gratuity-accrual-service";
 
 export const END_OF_SERVICE_STATUS: Record<EndOfServiceStatus, { label: string; tone: "neutral" | "warning" | "success" }> = {
+  starting: { label: "Not started yet", tone: "neutral" },
   working: { label: "Working", tone: "neutral" },
   left: { label: "Left, to settle", tone: "warning" },
   settled: { label: "Settled", tone: "success" },

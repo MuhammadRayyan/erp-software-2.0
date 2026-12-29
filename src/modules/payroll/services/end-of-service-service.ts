@@ -4,6 +4,7 @@ import { assertMutationPermission } from "@/core/permissions/mutation-permission
 import { addMinor } from "@/modules/accounting/calculations/money";
 import { getBaseCurrency } from "@/modules/currency/currency";
 import { paidTooMuchText } from "../paid-too-much-text";
+import { gratuityText, unusedLeaveText } from "../payroll-text";
 import { settlementAmounts } from "../settlement";
 import { openAdvances } from "./advance-service";
 import { readPaidTooMuch, type PaidTooMuch } from "./corrections";
@@ -11,7 +12,7 @@ import { readEmployee, readEmployees, type EmployeeRecord } from "./employee-ser
 import { calculateUaeEosb } from "./eosb-calculator";
 import { gratuityOwed, gratuityPaidByEmployee, provisionByEmployee, type GratuityPaid } from "./gratuity-accrual-service";
 import { leaveBalances, recordedUnpaidLeave } from "./leave-service";
-import { daysText, itemOfKind, netOf, payLines, type PayslipDraftLine } from "./pay-lines";
+import { itemOfKind, netOf, payLines, type PayslipDraftLine } from "./pay-lines";
 import { readLastEntries } from "./payroll-entries";
 import { readMonthRow } from "./payroll-month-service";
 import { payslipPaidSql } from "./payroll-sql";
@@ -21,8 +22,8 @@ import { unpaidDaysOnLeaving, unpaidDaysUntil } from "./unpaid-days";
 
 type Sqlite = ReturnType<typeof getBusinessDb>["sqlite"];
 
-/** `left`: gone, and the final payslip is still to be made. */
-export type EndOfServiceStatus = "working" | "left" | "settled";
+/** `starting`: the first day is still to come. `left`: gone, and the final payslip is still to be made. */
+export type EndOfServiceStatus = "starting" | "working" | "left" | "settled";
 
 export type EndOfServiceRow = {
   id: string;
@@ -108,18 +109,18 @@ function rowOf(employee: EmployeeRecord, today: string, { paid, setAside, finish
     id, name: employee.name, code: employee.code, departmentId: employee.departmentId, department: employee.departmentName, joiningDate, leavingDate, servedUntil,
     serviceDays: servedUntil ? calculateUaeEosb({ joiningDate: joiningDate!, terminationDate: servedUntil, basicSalaryMinor: 0 }).netServiceDays : null,
     basicSalaryMinor, gratuityMinor, setAsideMinor: setAside.get(id) ?? 0,
-    status: settled ? "settled" : left || isOff ? "left" : "working",
+    status: settled ? "settled" : left || isOff ? "left" : joiningDate && joiningDate > today ? "starting" : "working",
     paidTooMuch: over ? over.map((entry) => paidTooMuchText(entry, money)).join(" ") : null,
   };
 }
 
-/** Everybody's end of service: those still to be settled first, then by name. The number of queries does not depend on the number of employees. */
+/** Everybody's end of service, but for who has not started yet: those still to be settled first, then by name. The number of queries does not depend on the number of employees. */
 export function listEndOfService(businessId: string, userId: string): EndOfServiceRow[] {
   assertMutationPermission(businessId, userId, "payroll", "view");
   const { sqlite } = getBusinessDb(businessId, userId);
   const today = getBusinessTodayIso();
   const settled = readSettled(sqlite, today);
-  return readEmployees(sqlite).map((employee) => rowOf(employee, today, settled)).sort((a, b) => Number(b.status === "left") - Number(a.status === "left"));
+  return readEmployees(sqlite).map((employee) => rowOf(employee, today, settled)).filter((row) => row.status !== "starting").sort((a, b) => Number(b.status === "left") - Number(a.status === "left"));
 }
 
 /** What the two leave fields start with: days of unpaid leave taken, and annual leave left on the last day (null when that is not known). */
@@ -165,12 +166,16 @@ function settlementLines(sqlite: Sqlite, settlement: Pick<Settlement, "joiningDa
   const unusedDays = input.unusedDays ?? (input.leaveMinor === undefined ? settlement.leave.unusedDays ?? 0 : 0);
   const amounts = joiningDate && basicSalaryMinor && joiningDate <= lastDay ? settlementAmounts({ ...settlement, joiningDate }, { lastDay, unpaidDays: input.unpaidDays ?? settlement.leave.unpaidDays ?? 0, unusedDays }) : null;
   const items = readPayslipItems(sqlite);
-  const lineOf = (kind: "gratuity" | "leave_salary", amountMinor: number, days = 0): PayslipDraftLine[] => {
+  const lineOf = (kind: "gratuity" | "leave_salary", amountMinor: number, description: string, days = 0): PayslipDraftLine[] => {
     const item = itemOfKind(items, kind);
     const quantityMicros = Math.round(days * 1_000_000);
-    return item && amountMinor > 0 ? [{ itemId: item.id, itemKind: item.kind, type: "earnings", description: quantityMicros ? `${item.name} (${daysText(quantityMicros)})` : item.name, accountId: item.accountId, amountMinor, quantityMicros: quantityMicros || null, advanceId: null }] : [];
+    return item && amountMinor > 0 ? [{ itemId: item.id, itemKind: item.kind, type: "earnings", description, accountId: item.accountId, amountMinor, quantityMicros: quantityMicros || null, advanceId: null }] : [];
   };
-  return [...lineOf("gratuity", gratuityEligible ? input.gratuityMinor ?? amounts?.gratuityMinor ?? 0 : 0), ...lineOf("leave_salary", input.leaveMinor ?? amounts?.leaveMinor ?? 0, input.leaveMinor === undefined ? unusedDays : 0)];
+  const paidDays = input.leaveMinor === undefined ? unusedDays : 0;
+  return [
+    ...lineOf("gratuity", gratuityEligible ? input.gratuityMinor ?? amounts?.gratuityMinor ?? 0 : 0, joiningDate ? gratuityText(joiningDate, lastDay) : "Gratuity"),
+    ...lineOf("leave_salary", input.leaveMinor ?? amounts?.leaveMinor ?? 0, unusedLeaveText(paidDays), paidDays),
+  ];
 }
 
 /**

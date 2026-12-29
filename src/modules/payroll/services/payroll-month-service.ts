@@ -3,12 +3,13 @@ import { getBusinessDb } from "@/core/db/business";
 import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { addMinor } from "@/modules/accounting/calculations/money";
+import { getFinancialLockDate } from "@/modules/accounting/services/financial-lock-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { getBaseCurrency } from "@/modules/currency/currency";
 import { payrollEntriesInputSchema, payrollMonthInputSchema, type PayMethod, type PayrollEntriesInput, type PayrollMonthInput } from "../payroll-input";
 import { deductionNote, wageOf, type LeavePay } from "../payroll-rules";
 import { paidTooMuchText } from "../paid-too-much-text";
-import { daysEmployed, daysInPeriod, isPeriod, payslipDate, periodEnd, periodLabel, periodStart, shiftPeriod } from "../payroll-periods";
+import { daysEmployed, daysInPeriod, isPeriod, openDate, payslipDate, periodEnd, periodLabel, periodStart, shiftPeriod } from "../payroll-periods";
 import { openAdvances, type OpenAdvance } from "./advance-service";
 import { readCorrections, readPaidTooMuch, type PaidTooMuch } from "./corrections";
 import { readEmployees, type EmployeeRecord } from "./employee-service";
@@ -68,8 +69,8 @@ export type MonthRow = {
   note: string | null;
   tooMuch: PaidTooMuch | null;
 };
-export type MonthItem = { id: string; name: string; type: "earnings" | "deduction"; unit: "amount" | "days" };
-export type PayrollMonth = { period: string; /** Offered for its payslips. */ date: string; items: MonthItem[]; rows: MonthRow[] };
+export type MonthItem = { id: string; name: string; type: "earnings" | "deduction"; unit: "amount" | "days"; isOvertime?: boolean };
+export type PayrollMonth = { period: string; /** Offered for its payslips. */ date: string; /** The books are closed up to this day. */ lockDate: string | null; items: MonthItem[]; rows: MonthRow[] };
 
 type StoredPayslip = { id: string; employeeId: string; number: string; date: string; status: PayslipStatus; netMinor: number; paidMinor: number; /** On a final payslip. */ lastDay: string | null; lines: PayslipDraftLine[] };
 
@@ -197,7 +198,7 @@ const extraRowOf = ({ employee, payslip }: Month["extras"][number], month: Month
 
 const moneyOf = (sqlite: Sqlite) => { const currency = getBaseCurrency(sqlite); return (minor: number) => formatMoney(minor, currency.code, currency.minor_unit); };
 
-const monthItems = (items: readonly PayslipItemRecord[]) => items.filter((item) => item.isVariable && item.isActive).map(({ id, name, type, kind }): MonthItem => ({ id, name, type, unit: kind === "unpaid_leave" ? "days" : "amount" }));
+const monthItems = (items: readonly PayslipItemRecord[]) => items.filter((item) => item.isVariable && item.isActive).map(({ id, name, type, kind }): MonthItem => ({ id, name, type, unit: kind === "unpaid_leave" ? "days" : "amount", ...(kind === "overtime" ? { isOvertime: true } : {}) }));
 
 /** Everyone employed in the month, and anyone else with their salary for it on a payslip. */
 export function getPayrollMonth(businessId: string, userId: string, period: string): PayrollMonth {
@@ -215,7 +216,8 @@ export function getPayrollMonth(businessId: string, userId: string, period: stri
   // Someone who left may still have a payslip in the month.
   // An advance can only be taken back by a payslip of its day or later.
   const lastAdvance = month.people.flatMap(({ payslip, pay, advances }) => (payslip ? [] : advances.filter((advance) => (pay.entries?.advances.get(advance.id) ?? advance.proposedMinor) > 0).map((advance) => advance.date))).sort().at(-1);
-  return { period, date: payslipDate(period, getBusinessTodayIso(), lastAdvance), items: monthItems(month.items), rows: [...rows, ...[...extras.values()].flat().map((extra) => extraRowOf(extra, month, money))] };
+  const [today, lockDate] = [getBusinessTodayIso(), getFinancialLockDate(businessId, userId)];
+  return { period, lockDate, date: openDate(payslipDate(period, today, lastAdvance), today, lockDate), items: monthItems(month.items), rows: [...rows, ...[...extras.values()].flat().map((extra) => extraRowOf(extra, month, money))] };
 }
 
 /** One employee's row of a month, for their settlement; null when they are not paid in it. */

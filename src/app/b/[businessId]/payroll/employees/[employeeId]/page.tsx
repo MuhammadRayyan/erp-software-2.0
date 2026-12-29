@@ -68,7 +68,7 @@ export default async function EmployeePage({ params, searchParams }: {
         title={employee.name}
         badges={status !== "active" && <Badge tone={EMPLOYEE_STATUS[status].tone}>{EMPLOYEE_STATUS[status].label}</Badge>}
       >
-        <Button press permission="create" asChild variant="secondary"><DetourLink back="cancel" href={`${base}/advances/new?employeeId=${employeeId}`}><HandCoins className="size-4" /> Give advance</DetourLink></Button>
+        {status === "active" && <Button press permission="create" asChild variant="secondary"><DetourLink back="cancel" href={`${base}/advances/new?employeeId=${employeeId}`}><HandCoins className="size-4" /> Give advance</DetourLink></Button>}
         <Button press permission="edit" asChild variant="secondary"><DetourLink back="pass" href={`${pageHref}/edit`}><Pencil className="size-4" /> Edit</DetourLink></Button>
         <DropdownMenu>
           <DropdownMenuTrigger asChild><Button variant="secondary" size="icon" aria-label="More"><MoreHorizontal className="size-4" /></Button></DropdownMenuTrigger>

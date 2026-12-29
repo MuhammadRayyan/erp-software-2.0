@@ -7,13 +7,14 @@ import { FormError } from "@/components/form-error";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { FIELD_WIDTH, FormField } from "@/components/ui/form-field";
+import { InfoTip } from "@/components/ui/info-tip";
 import { Input } from "@/components/ui/input";
 import Link from "@/components/ui/link";
 import { MonthInput } from "@/components/ui/month-input";
 import { RevealField } from "@/components/ui/reveal-field";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { formatDate, formatMoney } from "@/core/format";
+import { countLabel, formatDate, formatMoney } from "@/core/format";
 import { UnfinishedBanner } from "@/components/unfinished-banner";
 import { useUnfinished } from "@/hooks/use-unfinished";
 import { useOpenSaved } from "@/hooks/use-way-back";
@@ -21,7 +22,8 @@ import { documentNotice } from "@/lib/saved-notice";
 import { actionErrorMessage, saveAnswer } from "@/lib/action-result";
 import { getPayslipDefaultsAction, savePayslipAction } from "../actions/payroll-actions";
 import { deductionNote, leaveSalaryMinor, unpaidLeaveMinor, wageOf } from "../payroll-rules";
-import { payslipDate, periodLabel } from "../payroll-periods";
+import { closedDateText, openDate, payslipDate, periodLabel } from "../payroll-periods";
+import { unusedLeaveText } from "../payroll-text";
 import type { getPayslipDefaults } from "../services/payslip-service";
 import { focusFirstInvalidField } from "@/lib/form-errors";
 import { amountOf, amountText, readAmount } from "./money-text";
@@ -40,7 +42,7 @@ let lastKey = 0;
 /** Gives each row a key of its own, so removing one never mixes up what is typed in the others. */
 const keyed = (rows: PayslipFormLine[]): Line[] => rows.map((row) => ({ ...row, key: ++lastKey }));
 
-export function PayslipForm({ businessId, payslipId, posted = false, initial, initialDefaults, employees, items: activeItems, accounts, currency, minorUnit, today, openedAt: openedNow }: {
+export function PayslipForm({ businessId, payslipId, posted = false, initial, initialDefaults, employees, items: activeItems, accounts, currency, minorUnit, today, lockDate, lastDay, closed, openedAt: openedNow }: {
   businessId: string;
   payslipId?: string;
   posted?: boolean;
@@ -53,6 +55,12 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
   currency: string;
   minorUnit: number;
   today: string;
+  /** The books are closed up to this day. */
+  lockDate: string | null;
+  /** Of a final payslip being edited: the last working day. */
+  lastDay?: string | null;
+  /** A posted one in a closed period: what that means, before anything is typed. */
+  closed?: string | null;
   /** Of a new final payslip: when its lines were worked out. */
   openedAt?: string;
 }) {
@@ -111,7 +119,7 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
     if (!keep) { setOwnLines(false); setLeavingDate(null); }
     if (nextPeriod !== period) {
       setPeriod(nextPeriod);
-      if (!date || date === payslipDate(period, today)) setDate(payslipDate(nextPeriod, today));
+      if (!date || date === openDate(payslipDate(period, today), today, lockDate)) setDate(openDate(payslipDate(nextPeriod, today), today, lockDate));
     }
     if (!nextEmployee) return;
     setLoading(true);
@@ -143,7 +151,7 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
     const count = Number(days);
     const known = /^\d{1,3}(\.\d{1,2})?$/.test(days.trim()) && defaults;
     const name = items.find((item) => item.id === line.itemId)?.name ?? "";
-    change(line.key, { days, ...(known ? { amount: amountText(kindOf(line.itemId) === "leave_salary" ? leaveSalaryMinor(defaults.basicMinor, count) : unpaidLeaveMinor(defaults.leave, count), minorUnit), description: count ? `${name} (${count} ${count === 1 ? "day" : "days"})` : name } : {}) });
+    change(line.key, { days, ...(known ? { amount: amountText(kindOf(line.itemId) === "leave_salary" ? leaveSalaryMinor(defaults.basicMinor, count) : unpaidLeaveMinor(defaults.leave, count), minorUnit), description: kindOf(line.itemId) === "leave_salary" ? unusedLeaveText(count) : count ? `${name} (${countLabel(count, "day")})` : name } : {}) });
   };
   const advances = defaults?.advances ?? [];
   const advanceOf = (id: string | null) => advances.find((advance) => advance.id === id);
@@ -279,6 +287,7 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
     <div className="max-w-4xl space-y-7">
       <UnfinishedBanner unfinished={unfinished} />
       <FormError message={refusal?.message} attempt={refusal} />
+      {closed && <Callout tone="warning">{closed}</Callout>}
       <section className="border-b border-border pb-7">
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-[1.6fr_1fr_1fr]">
           <FormField label="Employee" htmlFor="employeeId" required error={noEmployee && !employeeId ? "Choose an employee" : undefined} className="sm:col-span-2 lg:col-span-1">
@@ -287,15 +296,17 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
           <FormField label="Month" htmlFor="period" required>
             <MonthInput id="period" value={period} onValueChange={(value) => void choose(employeeId, value)} />
           </FormField>
-          <FormField label="Date" htmlFor="date" required>
+          <FormField label="Date" htmlFor="date" required error={closed ? undefined : closedDateText(date, lockDate)}>
             <Input id="date" type="date" value={date} onChange={(event) => { setDirty(true); setDate(event.target.value); }} />
           </FormField>
-          {leavingDate && (
-            <FormField label="Last working day" htmlFor="leavingDate" info="Saved on the employee too, so later months leave them out.">
-              <Input id="leavingDate" type="date" value={leavingDate} readOnly />
-            </FormField>
-          )}
         </div>
+        {(leavingDate ?? lastDay) && (
+          <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+            <span className="text-muted-foreground">Last working day</span> <span className="font-medium">{formatDate(leavingDate ?? lastDay)}</span>
+            {payslipId ? <InfoTip label="About the last working day">To change it, {posted ? "void this payslip" : "delete this draft"} and make it again under End of service.</InfoTip>
+              : <Link href={`/b/${businessId}/payroll/end-of-service/${employeeId}?lastDay=${leavingDate}`} className="text-primary hover:underline">Change</Link>}
+          </div>
+        )}
         {defaults && defaults.existing.length > 0 && (
           <Callout tone="warning" className="mt-5">
             This employee already has a payslip for {periodLabel(period)}:{" "}

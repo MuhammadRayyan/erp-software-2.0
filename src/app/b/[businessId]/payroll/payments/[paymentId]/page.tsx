@@ -1,7 +1,6 @@
 import { notFound } from "next/navigation";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { DetailsTable } from "@/components/documents/document-details";
-import { SettlementBanking } from "@/components/documents/document-details-sections";
 import { AmendedBadge, PostingHistory } from "@/components/documents/posting-history";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
@@ -14,6 +13,7 @@ import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import { getSourceBankingStatus } from "@/modules/banking/banking-report-service";
 import { reachesApprovalLimit } from "@/modules/approvals/approval-constants";
 import { approvalLimit } from "@/modules/approvals/approval-policy";
+import { paidFromDetails } from "@/modules/payroll/components/paid-from-details";
 import { PayrollViewActions } from "@/modules/payroll/components/payroll-view-actions";
 import { WpsFileButton } from "@/modules/payroll/components/wps-file-button";
 import { PAY_METHOD_LABELS } from "@/modules/payroll/payroll-input";
@@ -26,7 +26,7 @@ export default async function SalaryPaymentPage({ params }: { params: Promise<{ 
   const { user, access } = await requireModule(businessId, "payroll");
   const record = getSalaryPayment(businessId, user.id, paymentId);
   if (!record) notFound();
-  const { payment, lines, amendmentJournals } = record;
+  const { payment, lines, amendmentJournals, voidHold } = record;
   const base = `/b/${businessId}/payroll`;
   const money = (minor: number) => formatMoney(minor, access.business.currency);
   const canViewAccounting = hasActionPermission(businessId, user.id, "accounting", "view");
@@ -47,7 +47,7 @@ export default async function SalaryPaymentPage({ params }: { params: Promise<{ 
           </>
         }
       >
-        <PayrollViewActions businessId={businessId} kind="payment" id={paymentId} number={payment.paymentNumber} status={payment.status} needsApproval={reachesApprovalLimit(approvalLimit(businessId, user.id, "supplier_payment"), payment.totalMinor)}>
+        <PayrollViewActions businessId={businessId} kind="payment" id={paymentId} number={payment.paymentNumber} status={payment.status} voidHold={voidHold} needsApproval={reachesApprovalLimit(approvalLimit(businessId, user.id, "supplier_payment"), payment.totalMinor)}>
           {payment.status !== "void" && lines.some((line) => line.payMethod === "wps") && <WpsFileButton businessId={businessId} paymentId={paymentId} />}
         </PayrollViewActions>
       </PageHeader>
@@ -77,11 +77,10 @@ export default async function SalaryPaymentPage({ params }: { params: Promise<{ 
         </div>
         <div className="space-y-5">
           <PartyDetailsCard title="Details" details={[
-            { label: "Paid from", value: payment.bankAccountName },
-            { label: "Reference", value: payment.reference },
+            ...paidFromDetails({ businessId, banking: getSourceBankingStatus(businessId, user.id, "salary_payment", paymentId), canOpen: hasActionPermission(businessId, user.id, "banking", "view") }),
+            ...(payment.reference ? [{ label: "Reference", value: payment.reference }] : []),
             ...(payment.notes ? [{ label: "Notes", value: payment.notes, wide: true }] : []),
           ]} />
-          <SettlementBanking businessId={businessId} status={payment.status} banking={getSourceBankingStatus(businessId, user.id, "salary_payment", paymentId)} canOpenBankAccount={hasActionPermission(businessId, user.id, "banking", "view")} />
           {payment.status !== "draft" && canViewAccounting && <DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "salary_payment", id: paymentId }]} />}
           <PostingHistory businessId={businessId} journals={amendmentJournals} linkJournals={canViewAccounting} />
         </div>

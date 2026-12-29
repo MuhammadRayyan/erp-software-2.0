@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Controller, useFieldArray, useWatch } from "react-hook-form";
+import { DetourLink } from "@/components/detour-link";
 import { DocumentFormFooter } from "@/components/document-form-footer";
 import { FormError } from "@/components/form-error";
 import { Button } from "@/components/ui/button";
@@ -29,6 +30,7 @@ import { buildInitialCustomFieldValues, firstMissingRequiredCustomField, haveCus
 import { CustomFieldInputs, type CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import { createDepartmentAction, saveEmployeeAction } from "../actions/payroll-actions";
 import { EMPLOYEE_DOCUMENT_LABELS, EMPLOYEE_DOCUMENT_TYPES, PAY_METHOD_LABELS, PAY_METHODS, type EmployeeDocumentType, type PayMethod } from "../payroll-input";
+import { periodLabel } from "../payroll-periods";
 import { amountOf, readAmount } from "./money-text";
 
 export type EmployeeFormValues = {
@@ -62,12 +64,14 @@ export type EmployeeFormValues = {
 
 type Item = { id: string; name: string; type: "earnings" | "deduction" };
 
-export function EmployeeForm({ businessId, employeeId, initial, departments: initialDepartments, items, currency, minorUnit, customFields = [], customFieldValues }: {
+export function EmployeeForm({ businessId, employeeId, initial, departments: initialDepartments, items, salary, currency, minorUnit, customFields = [], customFieldValues }: {
   businessId: string;
   employeeId?: string;
   initial: EmployeeFormValues;
   departments: { value: string; label: string }[];
   items: Item[];
+  /** Of an existing employee, null without one; `from`: the month it starts, while that is still to come. */
+  salary?: { monthlyMinor: number; from: string | null } | null;
   currency: string;
   minorUnit: number;
   customFields?: CustomFieldInputDefinition[];
@@ -181,6 +185,16 @@ export function EmployeeForm({ businessId, employeeId, initial, departments: ini
           </FormField>
         </div>
       </section>
+
+      {employeeId && (
+        <section className="border-b border-border pb-7">
+          <h2 className="text-base font-semibold">Monthly salary</h2>
+          <p className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+            {salary ? <span><span className="money font-medium">{formatMoney(salary.monthlyMinor, currency, minorUnit)}</span>{salary.from && ` from ${periodLabel(salary.from)}`}</span> : "No salary set"}
+            <DetourLink back="resume" href={`/b/${businessId}/payroll/employees/${employeeId}?tab=salary`} className="text-primary hover:underline">{salary ? "Change salary" : "Set salary"}</DetourLink>
+          </p>
+        </section>
+      )}
 
       {!employeeId && (
         <section className="border-b border-border pb-7">

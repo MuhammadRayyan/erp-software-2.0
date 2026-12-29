@@ -1,4 +1,5 @@
 import { addDaysIso, daysBetweenIso } from "@/core/dates";
+import { formatDate } from "@/core/format";
 
 /** Annual leave earned, taken and left (browser-safe: the window that sets a balance works it out for the day it is given). */
 
@@ -19,6 +20,14 @@ export function earnedLeaveMicros(joined: string, until: string, daysAYear: numb
     return months < 6 ? 0 : Math.round((months * 2 * daysAYear * 1_000_000) / 30);
   }
   return daysAYear * 1_000_000 + perDay(daysBetweenIso(yearDone, until) + 1, daysAYear);
+}
+
+/** Leave lies inside the time of employment: what stands in the way of a first and last day, for the field it belongs to. */
+export function outsideEmployment({ name, joiningDate, leavingDate }: { name: string; joiningDate: string | null; leavingDate: string | null }, fromDate: string, toDate: string): { fromDate?: string; toDate?: string } {
+  return {
+    ...(joiningDate && fromDate && fromDate < joiningDate ? { fromDate: `${name} joined on ${formatDate(joiningDate)}.` } : {}),
+    ...(leavingDate && toDate && toDate > leavingDate ? { toDate: `The last working day of ${name} is ${formatDate(leavingDate)}.` } : {}),
+  };
 }
 
 export type LeaveEmployee = { id: string; joiningDate: string | null; leavingDate: string | null; annualLeaveDays: number; createdAt: string };

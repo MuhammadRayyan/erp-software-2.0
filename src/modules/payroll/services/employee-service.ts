@@ -102,13 +102,13 @@ export function readEmployees(sqlite: Sqlite, options: { activeOnly?: boolean; p
   `).all() as EmployeeRow[]).map((row) => withPay(row, salaries.get(row.id), options.period ?? lastPeriod(row)));
 }
 
-export type EmployeeOption = { id: string; name: string; code: string | null; designation: string | null; isActive: boolean };
+export type EmployeeOption = { id: string; name: string; code: string | null; designation: string | null; payMethod: PayMethod; leavingDate: string | null; isActive: boolean };
 
 /** What an employee picker needs, nothing else: who works here. `include` keeps somebody else that a document already names. */
 export function listEmployeeOptions(businessId: string, userId: string, include?: string | null): EmployeeOption[] {
   assertMutationPermission(businessId, userId, "payroll", "view");
   return (getBusinessDb(businessId, userId).sqlite.prepare(`
-    SELECT id, name, code, designation, is_active AS isActive FROM employees e WHERE ${employeeStatusSql("e")} = 'active' OR id = @include ORDER BY name COLLATE NOCASE, id
+    SELECT id, name, code, designation, pay_method AS payMethod, leaving_date AS leavingDate, is_active AS isActive FROM employees e WHERE ${employeeStatusSql("e")} = 'active' OR id = @include ORDER BY name COLLATE NOCASE, id
   `).all({ include: include ?? "", today: getBusinessTodayIso() }) as (Omit<EmployeeOption, "isActive"> & { isActive: number })[]).map((row) => ({ ...row, isActive: Boolean(row.isActive) }));
 }
 

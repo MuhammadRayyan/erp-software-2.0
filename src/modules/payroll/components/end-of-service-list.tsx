@@ -23,7 +23,8 @@ import { END_OF_SERVICE_STATUS, serviceText } from "./end-of-service-text";
 
 type Cell = { row: { original: EndOfServiceRow } };
 
-const STATUS_FILTER = (Object.keys(END_OF_SERVICE_STATUS) as EndOfServiceStatus[]).map((value) => ({ value, label: END_OF_SERVICE_STATUS[value].label }));
+// Who has not started yet is not in the list.
+const STATUS_FILTER = (Object.keys(END_OF_SERVICE_STATUS) as EndOfServiceStatus[]).filter((value) => value !== "starting").map((value) => ({ value, label: END_OF_SERVICE_STATUS[value].label }));
 const dash = <span className="text-muted-foreground">—</span>;
 const serviceOf = (row: EndOfServiceRow) => (row.joiningDate && row.servedUntil ? serviceText(row.joiningDate, row.servedUntil) : "");
 

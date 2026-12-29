@@ -19,6 +19,7 @@ import { newInventoryItemInput, saveInventoryItem } from "@/modules/inventory/in
 import { departmentNameSchema, type EmployeeInput } from "@/modules/payroll/payroll-input";
 import { createDepartment } from "@/modules/payroll/services/department-service";
 import { saveEmployee } from "@/modules/payroll/services/employee-service";
+import { saveLeave } from "@/modules/payroll/services/leave-service";
 import { listPaymentTerms, termForDays } from "@/modules/payment-terms/payment-terms-service";
 import { createSupplier } from "@/modules/suppliers/supplier-service";
 import { listActiveUnitOptions } from "@/modules/units-of-measure/uom-service";
@@ -106,6 +107,8 @@ const choice = (choices: Record<string, string>, message: string) => (value: str
 const readItemType = choice({ g: "G", goods: "G", good: "G", product: "G", inventory: "G", s: "S", service: "S", services: "S", b: "B", both: "B", goodsandservices: "B" }, "Use Goods, Services, or Goods and services");
 const readActive = choice({ active: "yes", yes: "yes", true: "yes", "1": "yes", inactive: "no", no: "no", false: "no", "0": "no" }, "Use Active or Inactive");
 
+const readYesNo = choice({ yes: "yes", y: "yes", true: "yes", "1": "yes", no: "no", n: "no", false: "no", "0": "no" }, "Use Yes or No");
+
 const readPayMethod = choice({
   wps: "wps", wpstransfer: "wps", wagesprotectionsystem: "wps",
   bank: "bank", banktransfer: "bank", "bank-transfer": "bank", bankaccount: "bank", transfer: "bank", wiretransfer: "bank", cash: "cash", cashinhand: "cash", bycash: "cash",
@@ -154,6 +157,13 @@ function cellReader(businessId: string, userId: string, type: ImportType, { code
       case "date": return required(parseCsvDate(cell), "Enter a date as DD/MM/YYYY or YYYY-MM-DD");
       case "days": return required(/^(?:due )?on receipt$/i.test(cell) ? "0" : /^(?:net\s*)?(\d+)(?:\s*days?)?$/i.exec(cell)?.[1] ?? null, "Enter a number of days");
       case "active": return readActive(cell) === "yes";
+      case "yesNo": return readYesNo(cell) === "yes";
+      // A balance can be below zero: more was taken than earned.
+      case "leaveDays": {
+        const days = required(/^(-?\d{1,3}(?:\.\d{1,2})?)(?:\s*days?)?$/i.exec(cell)?.[1] ?? null, "Enter a number of days, such as 12.5");
+        if (Math.abs(Number(days)) > 400) throw new Error("Enter fewer days");
+        return days;
+      }
       case "country": return findCountry(cell);
       case "itemType": return readItemType(cell);
       case "payMethod": return readPayMethod(cell);
@@ -264,6 +274,9 @@ function importEmployees(businessId: string, userId: string, sqlite: Sqlite, fie
     do code = allocateNumber(sqlite, "employee"); while (usedCodes.has(sameName(code)));
     return code;
   };
+  const today = getBusinessTodayIso();
+  /** Today, or for who has left their last day, and for who is still to start their first. */
+  const balanceDay = (joined: string | null, left: string | null) => (left && left < today ? left : joined && joined > today ? joined : today);
   return importRecords(sqlite, fields, rows, read, {
     defaults: {},
     // Two people can have the same name; their Employee IDs tell them apart.
@@ -273,15 +286,18 @@ function importEmployees(businessId: string, userId: string, sqlite: Sqlite, fie
       const text = (key: string) => (values[key] as string | undefined) ?? null;
       const department = text("department");
       const departmentId = department && (departments.get(sameName(department)) ?? createDepartment(businessId, userId, department));
+      const { annualLeaveLeft, ...rest } = values;
       try {
-        saveEmployee(businessId, userId, {
-          ...values,
+        const employeeId = saveEmployee(businessId, userId, {
+          ...rest,
           code: text("code") ?? nextCode(),
           departmentId,
           payMethod: text("payMethod") ?? (values.iban || values.molPersonId ? "wps" : "cash"),
           payItems: SALARY_COLUMNS.map(({ key, itemId }) => ({ itemId, amountMinor: Number(text(key) ?? 0) })),
           documents: DOCUMENT_COLUMNS.map(({ type, number, expiryDate }) => ({ type, number: text(number), expiryDate: text(expiryDate) })),
         } as EmployeeInput);
+        // The days left now: from today on the balance is worked out.
+        if (annualLeaveLeft) saveLeave(businessId, userId, { employeeId, type: "balance", fromDate: balanceDay(text("joiningDate"), text("leavingDate")), toDate: today, daysMicros: Math.round(Number(annualLeaveLeft) * 1_000_000) });
       } catch (error) {
         throw error instanceof ZodError ? new ZodError(error.issues.map((issue) => ({ ...issue, path: [employeeColumn(issue.path)] }))) : error;
       }

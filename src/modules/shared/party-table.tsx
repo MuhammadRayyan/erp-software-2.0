@@ -92,6 +92,7 @@ export function PartyTable<T extends PartyTableRow>({
   rowMenu,
   batchActions,
   onDeactivate,
+  nameBadge,
 }: {
   businessId: string;
   rows: T[];
@@ -111,6 +112,8 @@ export function PartyTable<T extends PartyTableRow>({
   batchActions?: (selected: T[], clear: () => void) => ReactNode;
   /** Asks something first instead of deactivating at once. */
   onDeactivate?: (rows: T[], clear: () => void) => void;
+  /** Something to look at, beside the name. */
+  nameBadge?: (row: T) => ReactNode;
 }) {
   const { noun, plural, internal = false } = config;
   const nouns = useMemo(() => ({ one: noun, many: plural }), [noun, plural]);
@@ -167,9 +170,12 @@ export function PartyTable<T extends PartyTableRow>({
         meta: { name: true },
         enableHiding: false,
         cell: ({ row }: any) => (
-          <Link className="font-medium text-primary hover:underline" href={`${basePath}/${row.original.id}`}>
-            {row.original.name}
-          </Link>
+          <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
+            <Link className="font-medium text-primary hover:underline" href={`${basePath}/${row.original.id}`}>
+              {row.original.name}
+            </Link>
+            {nameBadge?.(row.original)}
+          </span>
         ),
       },
       ...(internal ? [] : [{
@@ -239,7 +245,7 @@ export function PartyTable<T extends PartyTableRow>({
         },
       }] : []),
     ],
-    [askDelete, basePath, businessId, canEditPerm, config, customFields, extraColumns, hasMenu, internal, noun, nouns, onDeactivate, rowMenu, statusOf],
+    [askDelete, basePath, businessId, canEditPerm, config, customFields, extraColumns, hasMenu, internal, nameBadge, noun, nouns, onDeactivate, rowMenu, statusOf],
   );
 
   const tableColumns = useMemo(() => (canSelect ? [selectionColumn<T>((row) => row.name), ...columns] : columns), [canSelect, columns]);

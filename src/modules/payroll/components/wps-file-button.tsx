@@ -3,6 +3,8 @@
 import { DetourLink } from "@/components/detour-link";
 import { useEffect, useState } from "react";
 import { AlertTriangle, Download, FileSpreadsheet } from "lucide-react";
+import { FormError } from "@/components/form-error";
+import { useActionPermission } from "@/components/permissions-provider";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { DialogContent, DialogRoot, DialogTitle } from "@/components/ui/dialog";
@@ -10,7 +12,8 @@ import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { countLabel, formatMoney } from "@/core/format";
-import { actionErrorMessage } from "@/lib/action-result";
+import { actionErrorMessage, saveAnswer } from "@/lib/action-result";
+import { saveWpsCompanyAction } from "../actions/payroll-actions";
 import { periodLabel } from "../payroll-periods";
 import type { WpsIssue, WpsSifResult } from "../services/wps-service";
 
@@ -26,6 +29,14 @@ export function WpsFileButton({ businessId, paymentId }: { businessId: string; p
   const query = new URLSearchParams({ payment: paymentId, ...(period ? { period } : {}), ...(reference.trim() ? { reference: reference.trim() } : {}) }).toString();
   const href = `/api/businesses/${businessId}/payroll/wps?${query}`;
 
+  const [company, setCompany] = useState<Partial<Record<NonNullable<WpsIssue["company"]>, string>>>({});
+  const [saving, setSaving] = useState(false);
+  const [refused, setRefused] = useState("");
+  const [round, setRound] = useState(0);
+  // Without the right to post, the numbers are only named.
+  const mayEnter = useActionPermission("post");
+  const missing = mayEnter && check && !failed ? check.errors.filter((issue) => issue.company) : [];
+
   useEffect(() => {
     if (!open) return;
     let current = true;
@@ -38,7 +49,17 @@ export function WpsFileButton({ businessId, paymentId }: { businessId: string; p
       })
       .catch((error) => { if (current) setFailed(actionErrorMessage(error, "The WPS file could not be checked. Try again.")); });
     return () => { current = false; };
-  }, [open, businessId, paymentId, period]);
+  }, [open, businessId, paymentId, period, round]);
+
+  async function saveCompany() {
+    setRefused("");
+    setSaving(true);
+    const result = await saveAnswer(saveWpsCompanyAction(businessId, company));
+    setSaving(false);
+    if (result.error) return setRefused(result.error);
+    setCompany({});
+    setRound((current) => current + 1);
+  }
 
   const issues = (list: WpsIssue[]) => (
     <ul className="space-y-1">
@@ -75,7 +96,20 @@ export function WpsFileButton({ businessId, paymentId }: { businessId: string; p
                   <span className="text-muted-foreground"> · </span>
                   <span className="money font-semibold">{formatMoney(check.totalMinor, "AED")}</span>
                 </p>
-                {check.errors.length > 0 && <Callout tone="danger" icon={AlertTriangle}><p className="mb-1 font-medium">To put right first</p>{issues(check.errors)}</Callout>}
+                {missing.length > 0 && (
+                  <form className="space-y-4 rounded-lg border border-border p-4" noValidate onSubmit={(event) => { event.preventDefault(); void saveCompany(); }}>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      {missing.map(({ company: key }) => (
+                        <FormField key={key} label={key === "establishmentId" ? "MOHRE establishment ID" : "Bank routing code"} htmlFor={`wps-${key}`} required info={key === "establishmentId" ? "The company's number at the Ministry of Human Resources, up to 13 digits." : "The 9-digit code of the bank that pays the salaries."}>
+                          <Input id={`wps-${key}`} inputMode="numeric" className="tabular" value={company[key!] ?? ""} onChange={(event) => setCompany((current) => ({ ...current, [key!]: event.target.value }))} />
+                        </FormField>
+                      ))}
+                    </div>
+                    <FormError message={refused} />
+                    <div className="flex justify-end"><Button press type="submit" size="sm" loading={saving}>Save</Button></div>
+                  </form>
+                )}
+                {check.errors.length > missing.length && <Callout tone="danger" icon={AlertTriangle}><p className="mb-1 font-medium">To put right first</p>{issues(check.errors.filter((issue) => !missing.includes(issue)))}</Callout>}
                 {check.warnings.length > 0 && <Callout tone="warning">{issues(check.warnings)}</Callout>}
               </>
             )}

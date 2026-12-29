@@ -14,7 +14,7 @@ const { createBusiness } = await import("../../src/core/businesses/business-serv
 const { getBusinessDb } = await import("../../src/core/db/business");
 const { addDaysIso } = await import("../../src/core/dates");
 const { createAndAddBusinessUser } = await import("../../src/core/permissions/membership-service");
-const { getEmployee, saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
+const { getEmployee, recordLastWorkingDay, saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
 const { getSettlement } = await import("../../src/modules/payroll/services/end-of-service-service");
 const { deleteLeave, earnedLeaveMicros, getEmployeeLeave, leaveBalances, saveLeave } = await import("../../src/modules/payroll/services/leave-service");
 const { getPayrollMonth, saveEntries, savePayrollMonth } = await import("../../src/modules/payroll/services/payroll-month-service");
@@ -225,9 +225,15 @@ test("a settlement starts with the unpaid days on payslips and the annual leave 
 
 test("annual leave booked for after the last working day is not taken off what is paid out", () => {
   const { b, employee, leave } = books("Booked LLC");
-  const ann = employee("Ann", { leavingDate: "2026-03-31" });
+  const ann = employee("Ann");
   leave(ann, "balance", "2026-03-31", "2026-03-31", 10);
-  leave(ann, "annual", "2026-04-10", "2026-04-14", 5);
+  const booked = leave(ann, "annual", "2026-04-10", "2026-04-14", 5);
+  // She leaves before it.
+  recordLastWorkingDay(b, u, [ann], "2026-03-31");
+  assert.throws(() => leave(ann, "annual", "2026-03-30", "2026-04-02", 4), /The last working day of Ann is 31 Mar 2026\./);
+  assert.throws(() => leave(ann, "annual", "2026-04-10", "2026-04-13", 4, booked), /last working day/, "nor moved to other days after it");
+  leave(ann, "other", "2026-04-10", "2026-04-14", 4, booked);
+  leave(ann, "annual", "2026-04-10", "2026-04-14", 5, booked);
   assert.equal(getSettlement(b, u, ann)!.leave.unusedDays, 10);
 });
 
@@ -235,7 +241,7 @@ test("days that can't be are refused, and so is one employee's leave under anoth
   const { b, employee, leave } = books("Refused LLC");
   const [ann, ben] = [employee("Ann"), employee("Ben")];
   for (const [from, to, days, message] of [
-    ["2026-01-10", "2026-01-09", 1, /last day is before the first/], ["2026-01-10", "2026-01-12", 3.5, /up to 3 days/], ["2026-01-10", "2026-01-10", 2, /up to 1 day"/], ["2026-01-10", "2026-01-10", 0, /up to 1 day/], ["2026-01-10", "2026-01-10", -1, /up to 1 day/], ["2026-02-30", "2026-03-01", 1, /Enter a date/],
+    ["2026-01-10", "2026-01-09", 1, /last day is before the first/], ["2026-01-10", "2026-01-12", 3.5, /up to 3 days/], ["2026-01-10", "2026-01-10", 2, /up to 1 day"/], ["2026-01-10", "2026-01-10", 0, /at least half a day/], ["2026-01-10", "2026-01-10", -1, /at least half a day/], ["2024-12-30", "2025-01-02", 4, /Ann joined on 01 Jan 2025\./], ["2026-02-30", "2026-03-01", 1, /Enter a date/],
   ] as const) assert.throws(() => leave(ann, "annual", from, to, days), message);
   assert.throws(() => leave("nobody", "annual", "2026-01-10", "2026-01-10", 1), /Employee not found/);
   const id = leave(ann, "annual", "2026-01-10", "2026-01-12", 3);

@@ -117,11 +117,12 @@ function settlementRows(input: {
 }
 
 /** Who the employee is, under the name on payroll documents. */
-const employeeDetails = (employee: EmployeeRecord, formatDate: (value: string) => string) => [
+const employeeDetails = (employee: EmployeeRecord, formatDate: (value: string) => string, lastDay?: string | null) => [
   { label: "Employee ID", value: employee.code ?? "" },
   { label: "Designation", value: employee.designation ?? "" },
   { label: "Department", value: employee.departmentName ?? "" },
   { label: "Joining date", value: employee.joiningDate ? formatDate(employee.joiningDate) : "" },
+  { label: "Last working day", value: lastDay ? formatDate(lastDay) : "" },
 ].filter((row) => row.value);
 
 type PrintedTaxCode = { name: string; rate_basis_points: number; vat_category: string | null };
@@ -915,12 +916,12 @@ export function buildDocumentTemplateData(
     const record = getPayslipWithLines(businessId, userId, documentId);
     if (!record) throw new Error("Payslip not found");
     currency = baseCurrency;
-    title = "PAYSLIP";
+    title = record.payslip.lastDay ? "FINAL PAYSLIP" : "PAYSLIP";
     number = record.payslip.payslipNumber;
     status = record.payslip.documentStatus;
     partyLabel = "EMPLOYEE";
     partyName = record.employee.name;
-    partyDetails = employeeDetails(record.employee, formatDate);
+    partyDetails = employeeDetails(record.employee, formatDate, record.payslip.lastDay);
     docNotes = record.payslip.notes || undefined;
     dateLabel = formatDate(record.payslip.date);
     dueLabel = "Pay period";
@@ -944,7 +945,7 @@ export function buildDocumentTemplateData(
       deductions: side("deduction"),
       gross: plain(record.payslip.grossAmountMinor), totalDeductions: plain(record.payslip.deductionsMinor), net: plain(record.payslip.netAmountMinor),
       advances: record.advances.map((row) => ({ number: row.advanceNumber, date: formatDate(row.date), amount: plain(row.amountMinor), deducted: plain(row.deductedMinor), balance: plain(row.balanceAfterMinor) })),
-      payments: [...(record.payslip.settledMinor ? [{ date: "", from: "Paid earlier", amount: plain(record.payslip.settledMinor) }] : []), ...record.payments.map((row) => ({ date: formatDate(row.date), from: row.isCash ? "Cash" : row.accountName, amount: plain(row.amountMinor) }))],
+      payments: [...(record.payslip.settledMinor ? [{ date: "", from: "Paid earlier", amount: plain(record.payslip.settledMinor) }] : []), ...record.payments.filter((row) => !row.isDraft).map((row) => ({ date: formatDate(row.date), from: row.isCash ? "Cash" : row.accountName, amount: plain(row.amountMinor) }))],
       toPay: record.payslip.balanceMinor > 0 ? plain(record.payslip.balanceMinor) : "",
       yearToDate: { gross: plain(record.yearToDate.grossMinor), deductions: plain(record.yearToDate.deductionsMinor), net: plain(record.yearToDate.netMinor) },
     };

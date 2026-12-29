@@ -8,6 +8,7 @@ import { useActionPermission } from "@/components/permissions-provider";
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
+import { InfoTip } from "@/components/ui/info-tip";
 import { Input } from "@/components/ui/input";
 import Link from "@/components/ui/link";
 import { Select } from "@/components/ui/select";
@@ -19,6 +20,7 @@ import { toast } from "@/lib/toast";
 import { deleteDraftPayslipAction, getMonthPayAction, saveEntriesAction } from "../actions/payroll-actions";
 import { unpaidLeaveMinor } from "../payroll-rules";
 import { periodLabel } from "../payroll-periods";
+import { OVERTIME_HELP } from "../payroll-text";
 import type { MonthItem, MonthPayBox, MonthPayDetail } from "../services/payroll-month-service";
 import { amountOf, amountText, daysOf, readAmount } from "./money-text";
 import { PaidTooMuchNotice } from "./paid-too-much";
@@ -127,7 +129,9 @@ export function MonthPaySheet({ businessId, employeeId, period, currency, minorU
   });
 
   const editable = Boolean(pay && !pay.row.payslip && canType);
-  const type = (id: string, change: Partial<Typed>, now: Typed) => setTyped((current) => ({ ...current, [id]: { ...now, ...change } }));
+  /** What was wrong is said again on Save, if it still is. */
+  const typing = () => { if (error) setError(""); };
+  const type = (id: string, change: Partial<Typed>, now: Typed) => { typing(); setTyped((current) => ({ ...current, [id]: { ...now, ...change } })); };
   const boxRow = (box: MonthPayBox) => {
     const value = valueOf(box);
     const inputId = `month-${box.id}`;
@@ -136,16 +140,19 @@ export function MonthPaySheet({ businessId, employeeId, period, currency, minorU
     return (
       <div key={box.id} className="py-1.5">
         <div className="flex items-center justify-between gap-3">
-          <label htmlFor={inputId} className="min-w-0 text-sm">
-            {box.name}{isDays && " (days)"}
-            {isDays && unpaidMinor > 0 && <span className="money block text-xs text-muted-foreground">-{money(unpaidMinor)}</span>}
-          </label>
+          <div className="flex min-w-0 items-center gap-1.5">
+            <label htmlFor={inputId} className="min-w-0 text-sm">
+              {box.name}{isDays && " (days)"}
+              {isDays && unpaidMinor > 0 && <span className="money block text-xs text-muted-foreground">-{money(unpaidMinor)}</span>}
+            </label>
+            {box.isOvertime && <InfoTip label={`About ${box.name}`}>{OVERTIME_HELP}</InfoTip>}
+          </div>
           <div className="flex shrink-0 items-center gap-1.5">
             {!isDays && editable && !showNote && value.amount.trim() && (
               <Button type="button" variant="ghost" size="icon" className="size-7 text-muted-foreground" aria-label={`Note for ${box.name}`} title="Add a note" onClick={() => setNotes((current) => new Set(current).add(box.id))}><NotebookPen className="size-3.5" /></Button>
             )}
             <Input id={inputId} inputMode="decimal" className="money h-8 w-28 text-right" disabled={!editable} value={isDays ? daysValue : value.amount}
-              onChange={(event) => (isDays ? setDays(event.target.value) : type(box.id, { amount: event.target.value }, value))} />
+              onChange={(event) => (isDays ? (typing(), setDays(event.target.value)) : type(box.id, { amount: event.target.value }, value))} />
           </div>
         </div>
         {showNote && <Input aria-label={`Note for ${box.name}`} className="mt-1.5 h-8" maxLength={120} disabled={!editable} value={value.note} onChange={(event) => type(box.id, { note: event.target.value }, value)} />}
@@ -171,7 +178,7 @@ export function MonthPaySheet({ businessId, employeeId, period, currency, minorU
               Advance {advance.advanceNumber}
               <span className="block text-xs text-muted-foreground">{formatDate(advance.date)} · {money(advance.balanceMinor)} left</span>
             </label>
-            <Input id={`month-${advance.id}`} inputMode="decimal" className="money h-8 w-28 shrink-0 text-right" disabled={!editable} value={advanceValue(advance.id, advance.deductionMinor)} onChange={(event) => setAdvances((current) => ({ ...current, [advance.id]: event.target.value }))} />
+            <Input id={`month-${advance.id}`} inputMode="decimal" className="money h-8 w-28 shrink-0 text-right" disabled={!editable} value={advanceValue(advance.id, advance.deductionMinor)} onChange={(event) => { typing(); setAdvances((current) => ({ ...current, [advance.id]: event.target.value })); }} />
           </div>
         ))}
       </section>

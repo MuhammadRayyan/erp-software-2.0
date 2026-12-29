@@ -9,7 +9,7 @@ import { matchRecordedLine } from "@/modules/banking/matching-service";
 import { runBatch, type BatchActionResult } from "@/modules/shared/batch";
 import {
   advanceInputSchema, advanceRepaymentInputSchema, advanceRepaymentsInputSchema, departmentNameSchema, employeeInputSchema, leaveInputSchema, paySalariesInputSchema, payrollEntriesInputSchema, payrollMonthInputSchema, payslipInputSchema,
-  payslipItemInputSchema, raiseInputSchema, salaryInputSchema, salaryPaymentInputSchema,
+  payslipItemInputSchema, raiseInputSchema, salaryInputSchema, salaryPaymentInputSchema, wpsCompanyInputSchema,
 } from "../payroll-input";
 import { isPeriod } from "../payroll-periods";
 import { deleteDraftAdvance, postDraftAdvance, recordAdvanceRepayment, recordAdvanceRepayments, saveAdvance, voidAdvance, voidAdvanceRepayment } from "../services/advance-service";
@@ -17,6 +17,7 @@ import { createDepartment, deleteDepartment, renameDepartment, setDepartmentsAct
 import { activateEmployees, listEmployeesPaginated, recordLastWorkingDay, saveEmployee, type EmployeeListRow } from "../services/employee-service";
 import { postGratuityAccrual, reverseGratuityAccrual } from "../services/gratuity-accrual-service";
 import { deleteLeave, saveLeave } from "../services/leave-service";
+import { saveWpsCompany } from "../services/wps-service";
 import { getMonthPay, previewMonthGratuity, saveEntries, savePayrollMonth, type GratuityToSetAside, type MonthPayDetail, type MonthResult } from "../services/payroll-month-service";
 import { deletePayslipItem, movePayslipItem, savePayslipItem, setPayslipItemsActive } from "../services/payslip-item-service";
 import { deleteDraftPayslip, getPayslipDefaults, postPayslipToLedger, savePayslip, voidPayslip } from "../services/payslip-service";
@@ -416,6 +417,19 @@ export async function saveSalaryPaymentAction(businessId: string, input: unknown
     refreshMoney(businessId);
     return { ids };
   } catch (error) { return failed(error, "The salary payment could not be saved."); }
+}
+
+/** The company's numbers the WPS file lacks. */
+export async function saveWpsCompanyAction(businessId: string, input: unknown): Promise<ActionResult> {
+  try {
+    const { user } = await requirePermission(businessId, "payroll", "post");
+    const parsed = wpsCompanyInputSchema.safeParse(input);
+    if (!parsed.success) return zodActionError(parsed.error);
+    saveWpsCompany(businessId, user.id, parsed.data);
+    refresh(businessId);
+    revalidatePath(`/b/${businessId}/settings`, "layout");
+    return {};
+  } catch (error) { return failed(error, "The number could not be saved."); }
 }
 
 /** Pays a month's salaries, one payment per account. */

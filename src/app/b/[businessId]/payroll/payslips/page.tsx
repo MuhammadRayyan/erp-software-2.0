@@ -17,7 +17,7 @@ import { hasGratuitySetAside } from "@/modules/payroll/services/gratuity-accrual
 import { listPayrollBankAccounts } from "@/modules/payroll/services/payroll-accounts";
 import { getPayrollMonth, workingPeriod } from "@/modules/payroll/services/payroll-month-service";
 import { approvalLimit } from "@/modules/approvals/approval-policy";
-import { lastPaidFrom } from "@/modules/payroll/services/salary-payment-service";
+import { usualAccounts } from "@/modules/payroll/services/salary-payment-service";
 import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 
@@ -53,13 +53,14 @@ export default async function PayslipsPage({ params, searchParams }: {
   const period = typeof month === "string" && isPeriod(month) ? month : workingPeriod(businessId, user.id, today);
   const data = getPayrollMonth(businessId, user.id, period);
   const currency = getBaseCurrency(sqlite);
+  const accounts = listPayrollBankAccounts(sqlite);
   return (
     <div className="page-container">
       <LiveRefresh />
       {/* What is ticked and open belongs to one month. */}
       <PayslipMonth
         key={period} businessId={businessId} month={data} currency={currency.code} minorUnit={currency.minor_unit} today={today}
-        bankAccounts={listPayrollBankAccounts(sqlite).map((account) => ({ value: account.id, label: account.name }))} lastPaidFrom={lastPaidFrom(sqlite)}
+        bankAccounts={accounts.map((account) => ({ value: account.id, label: account.name, isCash: account.isCash }))} usualAccounts={usualAccounts(sqlite, accounts)}
         approvalLimit={approvalLimit(businessId, user.id, "supplier_payment")}
         setsGratuityAside={hasGratuitySetAside(sqlite)} serverSnapshot={snapshots["payroll-month"]}
       />

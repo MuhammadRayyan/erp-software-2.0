@@ -241,7 +241,7 @@ test("skipping a month, changing the amount and clearing the rest leave no doubl
 });
 
 test("money handed back clears an advance, and can be undone", () => {
-  assert.throws(() => advances.recordAdvanceRepayment(businessId, userId, advance500, { date: "2031-04-02", amountMinor: 5_001, bankAccountId: bank.id }), /more than is left/);
+  assert.throws(() => advances.recordAdvanceRepayment(businessId, userId, advance500, { date: "2031-04-02", amountMinor: 5_001, bankAccountId: bank.id }), /AED.50\.00 is left on ADV-\d+/);
   assert.throws(() => advances.recordAdvanceRepayment(businessId, userId, advance500, { date: "2030-04-02", amountMinor: 100, bankAccountId: bank.id }), /before the advance/);
   const repayment = advances.recordAdvanceRepayment(businessId, userId, advance500, { date: "2031-04-02", amountMinor: 5_000, bankAccountId: bank.id });
   assert.equal(advances.getAdvance(businessId, userId, advance500)!.advance.balanceMinor, 0);

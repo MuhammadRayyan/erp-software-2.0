@@ -26,7 +26,8 @@ type DocumentViewActionsProps = {
   onEmail?: () => void;
   autoOpenEmail?: boolean;
   onDuplicate?: () => Promise<void | { error?: string }>;
-  onVoid?: { label: string; description: string; action: () => Promise<void | { error?: string }> };
+  /** `held`: why it can't be voided now. The window then says that at once, without the button. */
+  onVoid?: { label: string; description: string; action: () => Promise<void | { error?: string }>; held?: React.ReactNode };
   onDelete?: { label: string; description: string; action: () => Promise<void | { error?: string }> };
   onClose?: {
     label: string;
@@ -40,7 +41,7 @@ type DocumentViewActionsProps = {
   extraPrimaryActions?: React.ReactNode;
 };
 
-type Asked = { label: string; description: string; tone?: "primary" | "danger"; action: () => Promise<void | { error?: string }> };
+type Asked = { label: string; description: string; tone?: "primary" | "danger"; action: () => Promise<void | { error?: string }>; held?: React.ReactNode };
 
 export function DocumentViewActions({
   documentNumber,
@@ -279,13 +280,13 @@ export function DocumentViewActions({
         onOpenChange={(open) => {
           if (!open && !pending) setAsking(false);
         }}
-        title={`${asked?.label} ${documentNumber}?`}
-        description={asked?.description}
+        title={asked?.held ? `${documentNumber} can't be voided now` : `${asked?.label} ${documentNumber}?`}
+        description={asked?.held ?? asked?.description}
         confirmLabel={asked?.label}
-        tone={asked?.tone ?? "danger"}
+        tone={asked?.held ? "warning" : asked?.tone ?? "danger"}
         pending={pending}
         error={error}
-        onConfirm={handleConfirm}
+        onConfirm={asked?.held ? undefined : handleConfirm}
       />
     </>
   );

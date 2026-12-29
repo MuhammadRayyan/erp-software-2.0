@@ -4,7 +4,7 @@ import { getBusinessDb } from "@/core/db/business";
 import { formatDate, getBusinessTodayIso } from "@/core/format";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
-import { earnedLeaveMicros, leaveBalanceOf, type LeaveBalance, type LeaveEmployee, type LeavePaidOut } from "../leave-balance";
+import { earnedLeaveMicros, leaveBalanceOf, outsideEmployment, type LeaveBalance, type LeaveEmployee, type LeavePaidOut } from "../leave-balance";
 import { LEAVE_TYPE_LABELS, leaveInputSchema, type LeaveInput, type LeaveType } from "../payroll-input";
 import { periodEnd, periodStart, shiftPeriod } from "../payroll-periods";
 import { groupByEmployee } from "./payroll-entries";
@@ -81,15 +81,15 @@ export function recordedUnpaidLeave(sqlite: Sqlite, { since, until, employeeId }
 }
 
 /** An employee's leave, newest first, with what is left of the annual leave. */
-export function getEmployeeLeave(businessId: string, userId: string, employee: LeaveEmployee) {
+export function getEmployeeLeave(businessId: string, userId: string, employee: LeaveEmployee & { name: string }) {
   assertMutationPermission(businessId, userId, "payroll", "view");
   const { sqlite } = getBusinessDb(businessId, userId);
-  const { id, joiningDate, leavingDate, annualLeaveDays, createdAt } = employee;
+  const { id, name, joiningDate, leavingDate, annualLeaveDays, createdAt } = employee;
   return {
     rows: sqlite.prepare(`SELECT ${COLUMNS} FROM employee_leave l WHERE l.employee_id = ? ORDER BY l.from_date DESC, l.rowid DESC`).all(id) as LeaveRow[],
     balance: leaveBalances(sqlite, [employee]).get(id) ?? null,
     /** What the window that sets a balance works it out from. */
-    employee: { id, joiningDate, leavingDate, annualLeaveDays, createdAt }, paidOut: leavePaidOut(sqlite, [id]).get(id) ?? [],
+    employee: { id, name, joiningDate, leavingDate, annualLeaveDays, createdAt }, paidOut: leavePaidOut(sqlite, [id]).get(id) ?? [],
   };
 }
 
@@ -107,8 +107,15 @@ export function saveLeave(businessId: string, userId: string, input: LeaveInput)
   let id = data.id ?? randomUUID();
   const toDate = data.type === "balance" ? data.fromDate : data.toDate;
   sqlite.transaction(() => {
-    if (!sqlite.prepare("SELECT 1 FROM employees WHERE id = ?").get(data.employeeId)) throw new Error("Employee not found.");
-    if (data.id && !sqlite.prepare("SELECT 1 FROM employee_leave WHERE id = ? AND employee_id = ?").get(id, data.employeeId)) throw new Error("This leave no longer exists. Open the employee again.");
+    const employee = sqlite.prepare("SELECT name, joining_date AS joiningDate, leaving_date AS leavingDate FROM employees WHERE id = ?").get(data.employeeId) as { name: string; joiningDate: string | null; leavingDate: string | null } | undefined;
+    if (!employee) throw new Error("Employee not found.");
+    const current = data.id ? sqlite.prepare("SELECT from_date AS fromDate, to_date AS toDate FROM employee_leave WHERE id = ? AND employee_id = ?").get(id, data.employeeId) as { fromDate: string; toDate: string } | undefined : undefined;
+    if (data.id && !current) throw new Error("This leave no longer exists. Open the employee again.");
+    // Leave entered before the joining or leaving date was changed (somebody employed again) keeps its days.
+    if (data.type !== "balance" && !(current?.fromDate === data.fromDate && current.toDate === toDate)) {
+      const outside = outsideEmployment(employee, data.fromDate, toDate);
+      if (outside.fromDate ?? outside.toDate) throw new Error(outside.fromDate ?? outside.toDate);
+    }
     const other = data.type === "balance" ? undefined : sqlite.prepare("SELECT from_date AS fromDate, to_date AS toDate FROM employee_leave WHERE employee_id = ? AND type <> 'balance' AND id <> ? AND from_date <= ? AND to_date >= ? LIMIT 1")
       .get(data.employeeId, id, toDate, data.fromDate) as { fromDate: string; toDate: string } | undefined;
     if (other) throw new Error(`There is already leave from ${formatDate(other.fromDate)} to ${formatDate(other.toDate)}. Change that one, or choose other days.`);

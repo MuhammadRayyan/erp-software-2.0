@@ -23,7 +23,7 @@ export default async function PayslipPage({ params }: {
   const { user, access } = await requireModule(businessId, "payroll");
   const record = getPayslipWithLines(businessId, user.id, payslipId);
   if (!record) notFound();
-  const { payslip, employee, advances, payments, amendmentJournals } = record;
+  const { payslip, employee, advances, payments, amendmentJournals, voidHold } = record;
   const bundle = getDocumentViewData(businessId, user.id, access.business.name, access.business.currency, "payslip", payslipId);
   const base = `/b/${businessId}/payroll`;
   const money = (minor: number) => formatMoney(minor, access.business.currency);
@@ -41,14 +41,14 @@ export default async function PayslipPage({ params }: {
         meta={
           <>
             <p className="mt-2 font-medium"><Link href={`${base}/employees/${employee.id}`} className="hover:text-primary hover:underline">{employee.name}</Link></p>
-            <p className="mt-1 text-sm text-muted-foreground">{periodLabel(payslip.period)}</p>
+            <p className="mt-1 text-sm text-muted-foreground">{payslip.lastDay && "Final payslip, "}{periodLabel(payslip.period)}</p>
             <p className="money mt-3 text-xl font-semibold">{money(payslip.netAmountMinor)}</p>
             {payslip.payStatus === "partially_paid" && <p className="mt-1 text-sm text-muted-foreground">{money(payslip.balanceMinor)} to pay</p>}
           </>
         }
       >
         <PayrollViewActions
-          businessId={businessId} kind="payslip" id={payslipId} number={payslip.payslipNumber} status={payslip.documentStatus} isFinal={payslip.lastDay !== null}
+          businessId={businessId} kind="payslip" id={payslipId} number={payslip.payslipNumber} status={payslip.documentStatus} isFinal={payslip.lastDay !== null} voidHold={voidHold}
           pdfHref={`/api/businesses/${businessId}/documents/payslip/${payslipId}/pdf`}
           payHref={payslip.balanceMinor > 0 ? `${base}/payments/new?payslips=${payslipId}` : undefined}
         />
@@ -66,7 +66,7 @@ export default async function PayslipPage({ params }: {
                   {payslip.settledMinor > 0 && <tr><td colSpan={3}>Paid before salary payments were kept here</td><td className="money text-right">{money(payslip.settledMinor)}</td></tr>}
                   {payments.map((payment) => (
                     <tr key={payment.id}>
-                      <td><Link href={`${base}/payments/${payment.id}`} className="tabular font-medium text-primary hover:underline">{payment.paymentNumber}</Link></td>
+                      <td><Link href={`${base}/payments/${payment.id}`} className="tabular font-medium text-primary hover:underline">{payment.paymentNumber}</Link>{payment.isDraft && <span className="ml-2"><StatusBadge status="draft" /></span>}</td>
                       <td>{formatDate(payment.date)}</td>
                       <td>{payment.accountName}</td>
                       <td className="money text-right">{money(payment.amountMinor)}</td>

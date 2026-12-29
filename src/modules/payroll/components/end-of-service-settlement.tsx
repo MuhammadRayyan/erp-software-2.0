@@ -13,10 +13,11 @@ import { Input } from "@/components/ui/input";
 import Link from "@/components/ui/link";
 import { cn } from "@/lib/cn";
 import { isDateOnly } from "@/core/dates";
-import { countLabel, formatDate, formatMoney } from "@/core/format";
+import { countLabel, formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
 import type { FinalPay, Settlement } from "../services/end-of-service-service";
 import { canMakeFinalPayslip, settlementAmounts } from "../settlement";
 import { periodLabel } from "../payroll-periods";
+import { finalPayDueOn } from "../payroll-rules";
 import { serviceText } from "./end-of-service-text";
 import { PaidTooMuchNotice } from "./paid-too-much";
 
@@ -85,8 +86,8 @@ function Details({ currency, settlement, lastDay, children }: Omit<Props, "busin
   );
 }
 
-/** The lines and their total, and under it salary of earlier months not paid yet. */
-function PayTable({ businessId, currency, settlement, lines, totalMinor, pending, advancesLeftMinor = 0 }: Props & { lines: Line[]; totalMinor: number; pending?: boolean; advancesLeftMinor?: number }) {
+/** The lines and their total, and under it salary of earlier months not paid yet and the day all of it is due. `dueOn`: null once it is paid. */
+function PayTable({ businessId, currency, settlement, lines, totalMinor, dueOn, pending, advancesLeftMinor = 0 }: Props & { lines: Line[]; totalMinor: number; dueOn: string | null; pending?: boolean; advancesLeftMinor?: number }) {
   const money = (minor: number) => formatMoney(minor, currency);
   return (
     <table className={cn("data-table mt-4 w-full", pending && "opacity-60")} aria-busy={pending}>
@@ -99,6 +100,7 @@ function PayTable({ businessId, currency, settlement, lines, totalMinor, pending
         <tr className="font-semibold"><td>Total</td><td className={cn("money text-right", totalMinor < 0 && "text-danger")}>{money(totalMinor)}</td></tr>
         {advancesLeftMinor > 0 && <tr><td>Advances this does not reach</td><td className="money text-right">{money(advancesLeftMinor)}</td></tr>}
         {settlement.salaryDueMinor > 0 && <tr><td><Link href={`/b/${businessId}/payroll/employees/${settlement.id}?tab=payslips`} className="text-primary hover:underline">Salary still due from before</Link></td><td className="money text-right">{money(settlement.salaryDueMinor)}</td></tr>}
+        {dueOn && <tr><td>Pay by</td><td className={cn("text-right", dueOn < getBusinessTodayIso() && "font-medium text-danger")}>{formatDate(dueOn)}</td></tr>}
       </tfoot>
     </table>
   );
@@ -117,12 +119,13 @@ function FinalPayslipLine({ businessId, final }: { businessId: string; final: No
 }
 
 function Settled({ final, ...props }: Props & { final: NonNullable<Settlement["final"]> }) {
+  const isPaid = final.status === "paid" && props.settlement.salaryDueMinor <= 0 && !props.settlement.open.length;
   return (
     <Columns>
       <Details {...props} lastDay={final.lastDay ?? undefined} />
       <section aria-label="Settlement" className="rounded-lg border border-border bg-surface-raised p-5">
         <FinalPayslipLine businessId={props.businessId} final={final} />
-        <PayTable {...props} lines={final.lines.map(lineOf)} totalMinor={final.netMinor} />
+        <PayTable {...props} lines={final.lines.map(lineOf)} totalMinor={final.netMinor} dueOn={final.lastDay && !isPaid ? finalPayDueOn(final.lastDay) : null} />
       </section>
     </Columns>
   );
@@ -164,7 +167,8 @@ function ToSettle({ businessId, currency, settlement, typed }: Props & { typed: 
 
       <section aria-label="Settlement" className="rounded-lg border border-border bg-surface-raised p-5">
         {final && <div className="mb-4 border-b border-border pb-4"><FinalPayslipLine businessId={businessId} final={final} /></div>}
-        {!joiningDate || !basicSalaryMinor ? (
+        {settlement.status === "starting" && lastDay < joiningDate! ? <p className="text-sm">{settlement.name} starts on {formatDate(joiningDate)}.</p>
+          : !joiningDate || !basicSalaryMinor ? (
           <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
             <p>{!joiningDate && !basicSalaryMinor ? "The joining date and the salary are missing." : !joiningDate ? "The joining date is missing." : "No basic salary is set."}</p>
             <div className="flex gap-2">
@@ -210,7 +214,7 @@ function Calculation({ businessId, currency, settlement, pay, joiningDate, lastD
   return (
     <>
       <p className="text-sm text-muted-foreground">{serviceText(joiningDate, lastDay)} of service{unpaidDays > 0 && `, ${countLabel(result.netServiceDays, "day")} counted`}</p>
-      <PayTable businessId={businessId} currency={currency} settlement={settlement} pending={pending} advancesLeftMinor={pay.advancesLeftMinor} totalMinor={pay.netMinor} lines={[...lines, ...(none ? [{ label: "Gratuity", detail: none, minor: 0 }] : [])]} />
+      <PayTable businessId={businessId} currency={currency} settlement={settlement} pending={pending} advancesLeftMinor={pay.advancesLeftMinor} totalMinor={pay.netMinor} dueOn={pay.netMinor > 0 || settlement.salaryDueMinor > 0 ? finalPayDueOn(lastDay) : null} lines={[...lines, ...(none ? [{ label: "Gratuity", detail: none, minor: 0 }] : [])]} />
       {leaveUnknown && <p className="mt-3 text-sm text-muted-foreground">Annual leave left is not known. Enter the unused days, or <DetourLink href={`/b/${businessId}/payroll/employees/${id}?tab=leave`} className="text-primary hover:underline">set the balance</DetourLink>.</p>}
       <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">Set aside already <span className="money ml-1 text-foreground">{money(setAsideMinor)}</span></p>

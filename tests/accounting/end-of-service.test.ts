@@ -48,7 +48,10 @@ test("working: gratuity to today beside what the accounts hold; a payslip draws 
   const last = addDaysIso(`${today.slice(0, 7)}-01`, -1);
   assert.deepEqual([row(ann).status, row(ann).gratuityMinor, row(ann).setAsideMinor, row(ann).code], ["working", gratuity("2020-01-01", today), gratuity("2020-01-01", last), "E-1"]);
   assert.deepEqual([row(leaving).status, row(leaving).servedUntil], ["working", today], "not gone before the day");
-  assert.deepEqual([row(starter).status, row(starter).gratuityMinor, row(starter).servedUntil], ["working", null, null]);
+  assert.equal(row(starter), undefined, "not in the list before the first day");
+  assert.equal(getSettlement(b, u, starter)!.status, "starting");
+  assert.equal(getSettlement(b, u, starter)!.pay, null);
+  assert.ok(row(employee("First day today", { joiningDate: today })), "from the first day on");
   assert.equal(getSettlement(b, u, leaving)!.lastDay, addDaysIso(today, 40));
   assert.equal(getSettlement(b, u, ann)!.lastDay, today);
   assert.equal(getSettlement(b, u, "nobody"), null);
