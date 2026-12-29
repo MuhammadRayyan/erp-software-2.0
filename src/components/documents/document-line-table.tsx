@@ -232,6 +232,11 @@ export function columnsTheLinesNeed(lines: any[] | null | undefined) {
   };
 }
 
+/** "Unit price incl. VAT" while "Prices include VAT" is ticked. */
+function PriceHeading({ control }: { control: any }) {
+  return useWatch({ control, name: "amountsIncludeTax" }) ? DOCUMENT_WORDS.unitPriceInclVat : DOCUMENT_WORDS.unitPrice;
+}
+
 /**
  * Shows a column once the lines come to need it (a restored draft, a pasted
  * discount, lines whose tax codes differ). Only on that change: a column the
@@ -665,7 +670,7 @@ export function DocumentLineTable({
     // 5. Rate / Unit Price
     cols.push({
       id: "unitPrice",
-      header: plainPrice?.label ?? (amountsIncludeTax ? DOCUMENT_WORDS.unitPriceInclVat : DOCUMENT_WORDS.unitPrice),
+      header: plainPrice?.label ?? <PriceHeading control={control} />,
       isVisible: plainPrice?.shown ?? true,
       width: 96,
       resizable: true,
@@ -1137,7 +1142,6 @@ export function DocumentLineTable({
     ) }));
   }, [
     held,
-    amountsIncludeTax,
     showLineNumber,
     items,
     plainPrice,

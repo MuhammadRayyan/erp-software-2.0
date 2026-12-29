@@ -492,7 +492,7 @@ export function TradeDocumentForm({
           showAmountsIncludeTaxToggle
           showDocumentDiscount
           extra={slots?.pricing?.(slot)}
-          currency={
+          currency={<>
             <DocumentCurrencyFields
               ref={currencyFields}
               saved={Boolean(documentId)}
@@ -508,7 +508,8 @@ export function TradeDocumentForm({
               disabled={issued}
               onChange={(field, value, byHand) => setValue(field, value, { shouldDirty: byHand })}
             />
-          }
+            {issued && <p className="text-xs text-muted-foreground">{config.kind.endsWith("proforma") ? "An issued pro forma keeps its currency. Duplicate it for another." : "Another currency needs a new revision."}</p>}
+          </>}
         />
       }
       bottomRight={wordsOnly ? undefined :
