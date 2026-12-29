@@ -27,6 +27,7 @@ import { exportDocumentListAction } from "@/modules/documents/lists/document-lis
 import type { DocumentListPage } from "@/modules/documents/lists/document-list-query";
 import type { MoneyDocumentRow } from "@/modules/documents/lists/document-list-sources";
 import { batchMoneyDocumentsAction } from "./money-list-actions";
+import { totalIn } from "@/modules/documents/document-words";
 
 type Cell = { row: { original: MoneyDocumentRow } };
 const STATUSES = ["posted", "pending_approval", "draft", "void"].map((value) => ({ value, label: statusLabel(value) }));
@@ -203,7 +204,7 @@ export function MoneyDocumentTable({ list, businessId, baseCurrency, page, serve
                 value: renderMultiCurrencyString(page.currencies.map((entry) => ({ amount: entry.amounts.total, currency: entry.currencyCode, minorUnit: entry.currencyMinorUnit }))),
                 tone: "primary",
               },
-              ...(foreign ? [{ label: "Base equivalent", value: formatMoney(page.currencies.reduce((sum, entry) => sum + entry.amounts.base, 0), baseCurrency), tone: "default" as const }] : []),
+              ...(foreign ? [{ label: totalIn(baseCurrency), value: formatMoney(page.currencies.reduce((sum, entry) => sum + entry.amounts.base, 0), baseCurrency), tone: "default" as const }] : []),
               ...(page.counts.posted ? [{ label: "Posted", value: String(page.counts.posted), tone: "default" as const }] : []),
             ]}
           />

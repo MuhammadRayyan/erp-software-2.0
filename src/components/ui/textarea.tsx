@@ -8,6 +8,7 @@ export function Textarea({ className, rows = 2, ...props }: TextareaProps) {
   return (
     <textarea
       rows={rows}
+      dir="auto"
       className={cn(
         "w-full px-3 py-2 text-sm resize-y",
         textControl,

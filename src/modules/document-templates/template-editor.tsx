@@ -118,15 +118,15 @@ const STARTER_HTML = `<!DOCTYPE html>
   {{#if subject}}<p><strong>{{subjectLabel}}:</strong> {{subject}}</p>{{/if}}
   {{sectionsAbove}}
   <table>
-    <thead><tr><th>Description</th><th class="right">Qty</th><th class="right">Price</th><th class="right">VAT</th><th class="right">Amount</th></tr></thead>
+    <thead><tr><th>Description</th><th class="right">Qty</th><th class="right">{{unitPriceLabel}}</th><th class="right">VAT</th><th class="right">{{amountLabel}}</th></tr></thead>
     <tbody>
       {{#each lines}}
-      <tr><td>{{this.formattedDescription}}{{#if this.note}}<br /><small>{{this.note}}</small>{{/if}}</td><td class="right">{{this.quantity}} {{this.unit}}</td><td class="right">{{this.unitPrice}}</td><td class="right">{{this.tax}}</td><td class="right">{{this.amount}}</td></tr>
+      <tr><td>{{this.formattedDescription}}{{#if this.note}}<br /><small>{{this.note}}</small>{{/if}}</td><td class="right">{{this.quantity}} {{this.unit}}</td><td class="right">{{this.unitPrice}}</td><td class="right">{{this.tax}}</td><td class="right">{{this.amount}}{{#if this.baseAmount}}<br /><small>{{this.baseAmount}}</small>{{/if}}</td></tr>
       {{/each}}
     </tbody>
   </table>
   {{sectionsBelow}}
-  <p class="right">Subtotal: {{subtotal}}<br />VAT: {{tax}}<br /><strong>Total: {{total}}</strong>{{#each extraTotals}}<br />{{this.label}}: {{this.value}}{{/each}}</p>
+  <p class="right">{{#if discount}}Total before discount: {{subtotal}}<br />{{discountLabel}}: -{{discount}}<br />Total before VAT: {{taxableAmount}}{{else}}Total before VAT: {{subtotal}}{{/if}}<br />VAT: {{tax}}<br /><strong>Total: {{total}}</strong>{{#each extraTotals}}<br />{{this.label}}: {{this.value}}{{/each}}</p>
   {{#if creditNoteValues}}<p class="right">{{#each creditNoteValues}}{{this.label}}: {{this.value}}<br />{{/each}}</p>{{/if}}
   {{#if foreignDetail}}<p class="right"><small>{{foreignDetail}}</small></p>{{/if}}
   {{#if reverseChargeNote}}<p><small>{{reverseChargeNote}}</small></p>{{/if}}

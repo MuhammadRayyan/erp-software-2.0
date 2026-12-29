@@ -12,6 +12,7 @@ export function documentWatermark(status: string | undefined, customText: string
     status === "draft" || status === "pending_approval" ? "DRAFT"
     : status === "superseded" ? "REPLACED"
     : status === "void" ? "VOID"
+    : status === "cancelled" ? "CANCELLED"
     : undefined;
   if (trial) return state ? `${state}\n${TRIAL_WATERMARK}` : TRIAL_WATERMARK;
   return state ?? (customText || undefined);
@@ -36,3 +37,6 @@ export function withWatermarkHtml(html: string, text: string | undefined) {
   const close = html.toLowerCase().lastIndexOf("</body>");
   return close === -1 ? html + overlay : html.slice(0, close) + overlay + html.slice(close);
 }
+
+/** Papers that no longer count: they say so, and thank nobody. */
+export const isWithdrawn = (status: string | undefined) => status === "void" || status === "cancelled" || status === "superseded";

@@ -28,7 +28,7 @@ const CONFIG: TradeDocumentFormConfig = {
   expectedDateOptional: true,
   referenceLabel: "Supplier pro forma no.",
   issuedStatus: "sent",
-  showSubject: false,
+  showSubject: true,
 };
 
 export function PurchaseProformaForm({

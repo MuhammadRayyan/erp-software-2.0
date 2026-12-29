@@ -20,6 +20,8 @@ export function Input({ className, type, inputMode, min, max, step, ...props }: 
         className,
       )}
       type={isNumber ? "text" : type}
+      // Arabic is typed from the right.
+      dir={type === undefined || type === "text" ? "auto" : undefined}
       inputMode={inputMode ?? (isNumber ? "decimal" : undefined)}
       {...(isNumber ? { autoComplete: "off", "data-number": inputMode === "numeric" ? "whole" : "" } : { min, max, step })}
       {...props}

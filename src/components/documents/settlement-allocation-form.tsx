@@ -43,6 +43,7 @@ import {
 } from "./settlement-allocation-math";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, focusFirstInvalidField, refuseSave } from "@/lib/form-errors";
+import { DOCUMENT_WORDS } from "@/modules/documents/document-words";
 
 /** `currencyCode` is set for foreign-currency bank accounts, which only settle their own currency. */
 type SettlementOption = { id: string; name: string; isActive?: boolean; currencyCode?: string | null };
@@ -146,7 +147,7 @@ const COPY = {
     advanceHint: "This customer has no open {currencyCode} invoices. The whole amount stays on the receipt as customer credit.",
     docNumberHeader: "Invoice #",
     docTotalHeader: "Invoice total",
-    balanceHeader: "Open balance",
+    balanceHeader: DOCUMENT_WORDS.balanceDue,
     allocationHeader: "Allocate amount",
     entityNoun: "invoices",
     allocatedLabel: "Allocated to invoices",
@@ -168,7 +169,7 @@ const COPY = {
     advanceHint: "This supplier has no open {currencyCode} purchase invoices. The whole amount stays on the payment as supplier credit.",
     docNumberHeader: "Invoice #",
     docTotalHeader: "Invoice total",
-    balanceHeader: "Open balance",
+    balanceHeader: DOCUMENT_WORDS.balanceDue,
     allocationHeader: "Allocate amount",
     entityNoun: "purchase invoices",
     allocatedLabel: "Allocated to purchase invoices",

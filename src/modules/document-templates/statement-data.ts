@@ -110,6 +110,7 @@ export function buildStatementData(businessId: string, userId: string, businessN
     subtotal: "",
     tax: "",
     total: balance,
+    noThanks: !customer || undefined,
     trial: isTrialBusiness(businessId) || undefined,
     bank: printedBankDetails(getBusinessDb(businessId, userId).sqlite, documentType, null, profile.legalName || profile.tradingName || businessName),
     statement: { currencies },

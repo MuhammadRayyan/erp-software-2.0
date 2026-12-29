@@ -28,6 +28,7 @@ import {
   type RecordPaymentKind,
 } from "@/modules/settlement/record-payment-actions";
 import { saveAnswer } from "@/lib/action-result";
+import { DOCUMENT_WORDS } from "@/modules/documents/document-words";
 
 type Values = {
   date: string;
@@ -140,7 +141,7 @@ export function RecordPaymentSheet({
       const minor = parseCurrencyAmountToMinor(current.amount, loaded.minorUnit);
       if (minor <= 0) next.amount = "Enter an amount greater than zero.";
       else if (minor > loaded.balanceMinor) {
-        next.amount = `Cannot exceed the open balance of ${formatMoney(loaded.balanceMinor, loaded.currencyCode, loaded.minorUnit)}.`;
+        next.amount = `Cannot exceed the balance due of ${formatMoney(loaded.balanceMinor, loaded.currencyCode, loaded.minorUnit)}.`;
       }
     } catch {
       next.amount = "Enter a valid amount.";
@@ -226,7 +227,7 @@ export function RecordPaymentSheet({
             ) : (
               <>
                 <div className="rounded-lg border border-border bg-surface-muted px-3.5 py-3">
-                  <p className="text-xs font-medium text-muted-foreground">Open balance</p>
+                  <p className="text-xs font-medium text-muted-foreground">{DOCUMENT_WORDS.balanceDue}</p>
                   <p className="tabular mt-0.5 text-lg font-semibold">
                     {formatMoney(context.balanceMinor, context.currencyCode, context.minorUnit)}
                   </p>

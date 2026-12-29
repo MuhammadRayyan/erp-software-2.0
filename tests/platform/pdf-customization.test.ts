@@ -335,10 +335,10 @@ test("PDF Customization & Letterhead Studio Suite", async (t) => {
     saveExchangeRate(businessId, userId, { currencyCode: "USD", rateDate: "2026-10-18", rateToBase: "3.672500", source: "CBUAE", sourceReference: "pdf test" });
     const usdInvoiceId = createInvoice(businessId, userId, { customerId, invoiceDate: "2026-10-18", dueDate: "2026-11-17", currencyCode: "USD", exchangeRateToBase: "3.672500", exchangeRateDate: "2026-10-18", exchangeRateSource: "CBUAE", lines: [{ description: "Consulting", quantity: "1", unitPrice: "100", salesAccountId: incomeAccount.id, taxCodeId: standardVat.id }] } as never, "post");
     const usd = view("sales-invoice", usdInvoiceId);
-    assert.match(usd.data.foreignDetail ?? "", /Rate: 1 USD = 3\.6725.*Base VAT/);
+    assert.match(usd.data.foreignDetail ?? "", /Rate: 1 USD = 3\.6725.*VAT in AED/);
     assert.ok(page(usd, [{ type: "Totals", props: {} }]).includes("l-total-note"));
-    assert.ok(page(usd, [{ type: "Totals", props: { inTable: true } }]).includes("Base VAT"));
-    assert.ok(!page(usd, [{ type: "Totals", props: { showForeign: false } }]).includes("Base VAT"));
+    assert.ok(page(usd, [{ type: "Totals", props: { inTable: true } }]).includes("VAT in AED"));
+    assert.ok(!page(usd, [{ type: "Totals", props: { showForeign: false } }]).includes("VAT in AED"));
 
     // Reverse charge: tax codes refuse it on sales today, so this simulates an old code left on a line.
     const now = new Date().toISOString();

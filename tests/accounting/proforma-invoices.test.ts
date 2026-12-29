@@ -97,7 +97,7 @@ test("a sales pro forma never posts and is numbered in its own series", () => {
   const pdf = buildDocumentTemplateData(b, u, "Test", "AED", "sales-proforma", draft).data;
   assert.equal(pdf.invoiceTitle, "PRO FORMA INVOICE");
   assert.equal(pdf.titleNote, "Not a tax invoice");
-  assert.deepEqual(pdf.extraTotals?.map((row) => row.label), ["40% advance", "VAT", "Amount due"]);
+  assert.deepEqual(pdf.extraTotals?.map((row) => row.label), ["40% advance", "VAT", "Balance due"]);
   assert.equal(pdf.extraTotals?.[2].value.replace(/[^\d.]/g, ""), "25972.80");
   assert.match(pdf.totalInWords ?? "", /Twenty-?Five Thousand Nine Hundred Seventy-?Two/i);
   assert.equal(pdf.onlyExtraTotals, undefined);

@@ -330,7 +330,7 @@ export function getGoodsReceipt(businessId: string, userId: string, receiptId: s
   const { sqlite } = getBusinessDb(businessId, userId);
   const receipt = sqlite.prepare(`
     SELECT gr.*, s.name AS supplier_name, l.code AS location_code, l.name AS location_name,
-      po.order_number, pi.internal_number, pi.document_status AS invoice_status, pq.quote_number,
+      po.order_number, pi.internal_number, pi.supplier_invoice_number, pi.document_status AS invoice_status, pq.quote_number,
       ${canBeInvoiced(PURCHASE_FULFILMENT, "gr")} AS can_be_invoiced
     FROM goods_receipts gr
     INNER JOIN suppliers s ON s.id = gr.supplier_id

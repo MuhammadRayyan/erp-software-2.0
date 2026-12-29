@@ -111,6 +111,7 @@ export type LinesProps = TableLook & {
   showAmount: boolean;
   showLineNotes: boolean;
   showLineCustomFields: boolean;
+  showBaseAmount: boolean;
   /** Statements of account: the reference column, and the aging under the table. */
   showReference: boolean;
   showAging: boolean;
@@ -155,7 +156,7 @@ export const PART_DEFAULTS: PartProps = {
   PartiesPart: {},
   SubjectPart: { style: "plain" },
   SectionsPart: { ...TABLE, borders: "grid", placement: "above", headingStyle: "plain" },
-  LinesPart: { ...TABLE, numbered: true, showQuantity: true, showUnit: true, showUnitPrice: true, showTax: true, showDiscount: true, showProject: false, showAmount: true, showLineNotes: true, showLineCustomFields: true, showReference: true, showAging: true },
+  LinesPart: { ...TABLE, numbered: true, showQuantity: true, showUnit: true, showUnitPrice: true, showTax: true, showDiscount: true, showProject: false, showAmount: true, showLineNotes: true, showLineCustomFields: true, showBaseAmount: true, showReference: true, showAging: true },
   TotalsPart: { placement: "box", width: "half", title: "", subtotalLabel: "", taxLabel: "", showInWords: true, wordsStyle: "light", showForeign: true, showReverseCharge: true, showAdvances: true, showPayments: true, showYearToDate: true },
   BankPart: { title: "", headingStyle: "underline", box: "none", labelStyle: "table", color: "" },
   NotesPart: { title: "Notes", headingStyle: "plain" },
@@ -436,6 +437,7 @@ export function expandItem(item: LayoutItem, page: LayoutItem[]): LayoutItem[] {
             showAmount: l.showAmount,
             showLineNotes: l.showLineNotes,
             showLineCustomFields: l.showLineCustomFields,
+            showBaseAmount: l.showBaseAmount,
             showReference: l.showReference,
             showAging: l.showAging,
             totalsInTable: t?.placement === "in-table",

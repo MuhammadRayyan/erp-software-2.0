@@ -576,7 +576,7 @@ test("the amount in the base currency starts hidden while it only repeats the am
     assert.ok(page.total > 0);
     const list = createElement(MoneyDocumentTable, { list: "receipts", businessId: b, baseCurrency: "AED", page, serverSnapshot });
     const markup = await html(u, `/b/${b}/sales/receipts`, createElement(NuqsTestingAdapter, null, list));
-    return { column: />In AED</.test(markup), total: markup.includes("Base equivalent"), headers: plain(markup.slice(markup.indexOf("<thead"), markup.indexOf("</thead>"))) };
+    return { column: />In AED</.test(markup), total: markup.includes("Total in AED"), headers: plain(markup.slice(markup.indexOf("<thead"), markup.indexOf("</thead>"))) };
   };
   const dirhams = await table({ q: received.paymentNumber });
   assert.deepEqual([dirhams.column, dirhams.total], [false, false]);

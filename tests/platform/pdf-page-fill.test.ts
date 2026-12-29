@@ -209,7 +209,7 @@ test("space above: on the part's first block that prints, adding to the margin b
   assert.equal(html(withProps(base, { TotalsPart: { spaceAbove: 0 }, NotesPart: { spaceAbove: undefined } })), html(base));
   const doc = { ...invoice(2), notes: "Deliver to gate 3." };
   const page = html(withProps(base, { TotalsPart: { spaceAbove: 40 }, NotesPart: { spaceAbove: 60 } }), doc);
-  assert.equal(styleBefore(page, "Subtotal"), "margin-top:calc(10px + 40pt)");
+  assert.equal(styleBefore(page, "Total before VAT"), "margin-top:calc(10px + 40pt)");
   assert.equal(styleBefore(page, "Deliver to gate 3."), "margin-top:calc(10px + 60pt)");
   assert.equal(page.split(' style="margin-top:').length - 1, 2, "once per part");
   // Under a row (the customer part prints as a row of columns, 4px under it).
@@ -353,7 +353,7 @@ test("Chromium: a short document fills its one page; one longer than a page prin
         assert.ok(bottomOf(plain.words, "Signatory") < signature - 120, `${pageFill} / ${lines}: it moved down (${bottomOf(plain.words, "Signatory")} → ${signature})`);
         // The lines stay where they were; in the line table the totals go down with the footer, above it they stay.
         assert.equal(topOf(filled.words, "Line"), topOf(plain.words, "Line"));
-        const totals = topOf(filled.words, "Subtotal") - topOf(plain.words, "Subtotal");
+        const totals = topOf(filled.words, "before") - topOf(plain.words, "before");
         assert.ok(pageFill === "lines" ? totals > 120 : totals === 0, `${pageFill} / ${lines}: totals moved ${totals}`);
       }
     }
@@ -478,7 +478,7 @@ test("Chromium: a gap moves what follows down by exactly its size, is cut at a p
     assert.deepEqual([plain.length, spaced.length], [1, 1]);
     const near = (actual: number, expected: number, label: string) => assert.ok(Math.abs(actual - expected) < 0.6, `${label}: ${actual} (expected ${expected})`);
     near(top(spaced[0], "Line") - top(plain[0], "Line"), 0, "above the gaps nothing moves");
-    near(top(spaced[0], "Subtotal") - top(plain[0], "Subtotal"), 40, "totals");
+    near(top(spaced[0], "before") - top(plain[0], "before"), 40, "totals");
     near(top(spaced[0], "Deliver") - top(plain[0], "Deliver"), 100, "notes (both gaps)");
     // Under a row of columns (the customer part) the same.
     const subject = await print(withProps(template(), { SubjectPart: { spaceAbove: 12 } }), { ...doc, subject: "Fit-out works" });
@@ -486,7 +486,7 @@ test("Chromium: a gap moves what follows down by exactly its size, is cut at a p
     near(top(subject[0], "Fit-out") - top(subjectPlain[0], "Fit-out"), 12, "subject under the customer row");
     // Row padding: each line row grows by twice the change (above and below its text).
     const rows = await print(template({ rowPadding: 14 }), doc);
-    near(top(rows[0], "Subtotal") - top(plain[0], "Subtotal"), 2 * 2 * (14 - 5) * 0.75, "two rows at 14 px");
+    near(top(rows[0], "before") - top(plain[0], "before"), 2 * 2 * (14 - 5) * 0.75, "two rows at 14 px");
 
     // A gap that does not fit the page: what follows starts at the top of the next page, the gap cut there.
     const long = { ...invoice(5), notes: "Deliver to gate 3." };
@@ -510,7 +510,7 @@ test("Chromium: a gap moves what follows down by exactly its size, is cut at a p
       assert.equal(both.length, 1);
       const signature = Math.max(...both[0].filter((word) => word.text === "Signatory").map((word) => word.bottom));
       assert.ok(signature > A4_HEIGHT - 40 - 20 && signature <= A4_HEIGHT - 40 + 1, `${pageFill}: footer at the bottom (${signature})`);
-      if (pageFill === "footer") near(top(both[0], "Subtotal") - top(filled[0], "Subtotal"), 40, "footer fill: totals the gap lower");
+      if (pageFill === "footer") near(top(both[0], "before") - top(filled[0], "before"), 40, "footer fill: totals the gap lower");
     }
   } finally {
     await closeHtmlPdfBrowser();

@@ -5,6 +5,8 @@ import type { TextSection } from "@/modules/document-sections/sections";
 import type { DocumentTemplateData, PrintedBankDetails } from "./types";
 import { canPrint } from "./document-capabilities";
 import { companyDetails } from "./company-details";
+import { thanksOn } from "./closing-line";
+import { DOCUMENT_WORDS } from "@/modules/documents/document-words";
 
 /** Example document data for template previews (the business's own name, address and logo). */
 export function getSampleData(
@@ -19,7 +21,7 @@ export function getSampleData(
 ): DocumentTemplateData & { invoiceTitle: string; customerLabel: string } {
   const titleMap: Record<string, string> = {
     "sales-invoice": "INVOICE",
-    "sales-quote": "SALES QUOTE",
+    "sales-quote": DOCUMENT_WORDS.quotation,
     "sales-order": "SALES ORDER",
     "sales-proforma": "PRO FORMA INVOICE",
     "purchase-proforma": "PRO FORMA INVOICE",
@@ -66,6 +68,8 @@ export function getSampleData(
   const taxed = canPrint(documentType, "tax");
   const discounted = canPrint(documentType, "discount");
   const untaxed = !taxed;
+  // The amount payable of a line, its discount and VAT included, as documents print it.
+  const payable = (plain: string, withVat: string) => formatMajorMoney(taxed ? withVat : plain, currency);
 
   const company = companyDetails(profile, businessName, taxDocument);
 
@@ -85,7 +89,7 @@ export function getSampleData(
     "sales-order": ["Delivery date", "07 Sep 2026"],
     "purchase-order": ["Expected date", "07 Sep 2026"],
     "sales-credit-note": ["Invoice", "INV-2026-0040 (24 Aug 2026)"],
-    "debit-note": ["Invoice", "PI-2026-0031"],
+    "debit-note": ["Invoice", "SI-5521 (24 Aug 2026)"],
     "sales-receipt": ["Account", "Main bank account"],
     "supplier-payment": ["Paid from", "Main bank account"],
     payslip: ["Pay period", "August 2026"],
@@ -157,10 +161,12 @@ export function getSampleData(
     customerEmail: employee ? undefined : "accounts@apexglobal.example",
     // Lines print the tax code's name and the line's project, as real documents do; stock documents carry no tax.
     lines: amountLines[documentType] ?? [
-      { description: "Cloud ERP Implementation & Architecture Setup\n• Requirements workshop\n• Go-live support", descriptionRich: content ? SAMPLE_LINE : undefined, quantity: "1", unit: "Lot", unitPrice: formatMajorMoney("12500", currency), amount: formatMajorMoney("12500", currency), discount: discounted ? "5%" : undefined, tax: taxed ? "VAT 5%" : undefined, project: "Downtown fit-out" },
-      { description: "Financial Chart of Accounts & UAE VAT Configuration", quantity: "1", unitPrice: formatMajorMoney("4200", currency), amount: formatMajorMoney("4200", currency), tax: taxed ? "VAT 5%" : undefined },
-      { description: "Dedicated Systems Engineering & Workflow Training", quantity: "15", unit: "hrs", unitPrice: formatMajorMoney("350", currency), amount: formatMajorMoney("5250", currency), tax: taxed ? "VAT 5%" : undefined },
+      { description: "Cloud ERP Implementation & Architecture Setup\n• Requirements workshop\n• Go-live support", descriptionRich: content ? SAMPLE_LINE : undefined, quantity: "1", unit: "Lot", unitPrice: formatMajorMoney("12500", currency), amount: payable("12500", "12468.75"), discount: discounted ? "5%" : undefined, tax: taxed ? "VAT 5%" : undefined, project: "Downtown fit-out" },
+      { description: "Financial Chart of Accounts & UAE VAT Configuration", quantity: "1", unitPrice: formatMajorMoney("4200", currency), amount: payable("4200", "4410"), tax: taxed ? "VAT 5%" : undefined },
+      { description: "Dedicated Systems Engineering & Workflow Training", quantity: "15", unit: "hrs", unitPrice: formatMajorMoney("350", currency), amount: payable("5250", "5512.5"), tax: taxed ? "VAT 5%" : undefined },
     ],
+    amountLabel: taxed ? DOCUMENT_WORDS.amountInclVat : undefined,
+    noThanks: !thanksOn(documentType) || undefined,
     subtotalLabel: payslip ? "Gross earnings" : undefined,
     subtotal: formatMajorMoney(payslip ? "22450" : untaxed ? "21950" : "21325", currency),
     ...(payslip ? { discountLabel: "Deductions", discount: formatMajorMoney("500", currency) } : {}),

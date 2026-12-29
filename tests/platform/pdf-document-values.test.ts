@@ -93,7 +93,7 @@ const html = (type: string, values: Data, settings: Settings = everything) =>
 
 /** Each optional value a document's data carries, the field that prints it, and the text it prints. */
 const VALUE_FIELDS: [keyof Data, string, (values: Data) => string][] = [
-  ["supplyDate", "details.supply-date", (values) => values.supplyDate!],
+  ["supplyDate", "details.supply-date", (values) => `${values.supplyDateLabel}</td><td class="l-colon">:</td><td>${values.supplyDate}`],
   ["supplyEmirate", "details.supply-emirate", (values) => `Place of supply</td><td class="l-colon">:</td><td>${values.supplyEmirate}`],
   ["foreignDetail", "totals.foreign", (values) => values.foreignDetail!.split(" • ")[0]],
   ["references", "details.references", (values) => values.references![0].value],
@@ -107,25 +107,23 @@ test("the exchange-rate line reads the same for every document type and names on
   // Money prints with a no-break space after the currency code.
   const foreignCurrencyDetail = (input: Parameters<typeof shared>[0]) => shared(input)?.replace(/\u00a0/g, " ");
   const base = { currency: "USD", baseCurrency: "AED", rate: "3.6725", baseTotalMinor: 385613 };
-  const source = { source: "CBUAE", date: "2026-08-24" };
+  const source = { source: "CBUAE", date: "24 Aug 2026" };
   // Sales and purchase invoices.
-  assert.equal(foreignCurrencyDetail({ ...base, rateSource: source, baseTaxMinor: 18363 }), "Rate: 1 USD = 3.6725 AED (CBUAE, 2026-08-24) • Base Total: AED 3,856.13 • Base VAT: AED 183.63");
+  assert.equal(foreignCurrencyDetail({ ...base, rateSource: source, baseTaxMinor: 18363 }), "Rate: 1 USD = 3.6725 AED (CBUAE, 24 Aug 2026) • Total in AED: 3,856.13 • VAT in AED: 183.63");
   // Quotes, orders and pro formas (no rate source stored on the document).
-  assert.equal(foreignCurrencyDetail(base), "Rate: 1 USD = 3.6725 AED • Base Total: AED 3,856.13");
+  assert.equal(foreignCurrencyDetail(base), "Rate: 1 USD = 3.6725 AED • Total in AED: 3,856.13");
   // Credit notes (the invoice's rate).
   assert.equal(
-    foreignCurrencyDetail({ ...base, rateSource: source, baseTaxMinor: 18363, rateLabel: "Original Rate", totalLabel: "Base Carrying Reduction" }),
-    "Original Rate: 1 USD = 3.6725 AED (CBUAE, 2026-08-24) • Base Carrying Reduction: AED 3,856.13 • Base VAT: AED 183.63",
+    foreignCurrencyDetail({ ...base, rateSource: source, baseTaxMinor: 18363, rateLabel: "Rate of the invoice" }),
+    "Rate of the invoice: 1 USD = 3.6725 AED (CBUAE, 24 Aug 2026) • Total in AED: 3,856.13 • VAT in AED: 183.63",
   );
   // Debit notes.
-  assert.equal(foreignCurrencyDetail({ ...base, rateSource: source }), "Rate: 1 USD = 3.6725 AED (CBUAE, 2026-08-24) • Base Total: AED 3,856.13");
-  // Receipts and payments: the realised difference only when there is one (negative too).
-  const receipt = { currency: "USD", baseCurrency: "AED", rate: "3.67", rateSource: { source: "Manual", date: "2026-09-01" }, baseTotalMinor: 367000 };
-  assert.equal(foreignCurrencyDetail({ ...receipt, realizedFxMinor: -125 }), "Rate: 1 USD = 3.67 AED • Base Total: AED 3,670.00 • Realized FX: -AED 1.25");
-  assert.equal(foreignCurrencyDetail({ ...receipt, realizedFxMinor: 0 }), "Rate: 1 USD = 3.67 AED • Base Total: AED 3,670.00");
+  assert.equal(foreignCurrencyDetail({ ...base, rateSource: source }), "Rate: 1 USD = 3.6725 AED (CBUAE, 24 Aug 2026) • Total in AED: 3,856.13");
+  // Receipts and payments: the rate alone.
+  assert.equal(foreignCurrencyDetail({ currency: "USD", baseCurrency: "AED", rate: "3.67", rateSource: { source: "Manual", date: "01 Sep 2026" } }), "Rate: 1 USD = 3.67 AED");
   // A base-currency document has none; a zero base total still prints.
   assert.equal(foreignCurrencyDetail({ ...base, currency: "AED" }), undefined);
-  assert.equal(foreignCurrencyDetail({ ...base, baseTotalMinor: 0 }), "Rate: 1 USD = 3.6725 AED • Base Total: AED 0.00");
+  assert.equal(foreignCurrencyDetail({ ...base, baseTotalMinor: 0 }), "Rate: 1 USD = 3.6725 AED • Total in AED: 0.00");
 });
 
 test("real documents: every value their data carries belongs to a field offered for the type, and switching it off removes it", () => {
@@ -201,7 +199,7 @@ test("receipts and payments print their reference and exchange rate unless the t
   for (const [type, docId, reference] of [["sales-receipt", receiptId, "TT-REC-1"], ["supplier-payment", paymentId, "TT-PAY-1"]] as const) {
     const values = data(type, docId);
     assert.deepEqual(values.references, [{ label: "Reference", value: reference }], type);
-    assert.match(values.foreignDetail ?? "", /^Rate: 1 USD = 3\.672500 AED \(CBUAE, 2036-05-08\) • Base Total: AED\s/, type);
+    assert.match(values.foreignDetail ?? "", /^Rate: 1 USD = 3\.672500 AED \(CBUAE, 08 May 2036\)$/, type);
     // On by default; hidden by the template like on any other document.
     const print = (settings: Settings) => renderLayoutDocument(pageLayoutOf(settings)!, { data: values, variant: resolveDocumentVariant(type, settings, values), settings });
     const shown = print(templates.getDocumentTemplateSettings(businessId, userId, type, docId));

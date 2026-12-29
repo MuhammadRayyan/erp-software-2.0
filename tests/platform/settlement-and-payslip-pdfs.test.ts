@@ -114,7 +114,7 @@ test("a receipt with nothing settled, in a foreign currency, and voided", async 
   const printed = text(page("sales-receipt", dollars));
   assert.match(printed, /Total received USD 100\.00/);
   assert.match(printed, /Rate: 1 USD = 3\.672500 AED/);
-  assert.match(printed, /AED 367\.25/);
+  assert.ok(!printed.includes("367.25") && !/gain|FX/i.test(printed), "what it is worth in our books is ours to know");
 
   voidReceipt(businessId, userId, described);
   assert.match(page("sales-receipt", described), /data-watermark[^>]*>.*VOID/s);
@@ -194,7 +194,7 @@ test("a refund from a supplier prints as a receipt, in its own currency", async 
   const refundId = refunds.createRefund(businessId, userId, "supplier", { date: DATE, bankAccountId: BANK, ...usd, lines: [{ sourceKind: "payment", sourceId: advance, amount: "40.00" }] } as never).id;
   assert.deepEqual(amounts("supplier-refund", refundId), [`Overpayment on ${view("supplier-payment", advance).number} USD 40.00`]);
   const printed = text(page("supplier-refund", refundId));
-  for (const expected of ["RECEIPT", "RECEIVED FROM", "Gulf Supplies LLC", "Account :", "Total received USD 40.00", "Rate: 1 USD = 3.672500 AED", "AED 146.90", "+971 4 111 2222"]) assert.ok(printed.includes(expected), expected);
+  for (const expected of ["RECEIPT", "RECEIVED FROM", "Gulf Supplies LLC", "Account :", "Total received USD 40.00", "Rate: 1 USD = 3.672500 AED", "+971 4 111 2222"]) assert.ok(printed.includes(expected), expected);
   assert.equal(recordedTemplate("sales-receipt", refundId), templates.BUILTIN_TEMPLATE_ID);
   assert.equal(getSettlementEmailDefaults(businessId, userId, "Biz", "supplier-refund", { number: "SRF-1", date: DATE, status: "posted", amountMinor: 4_000, currencyCode: "USD", partyId: supplierId, partyName: "Gulf", partyEmail: null })!.subject, "Receipt SRF-1 from Biz");
   await print("supplier-refund", refundId, "supplier-refund");

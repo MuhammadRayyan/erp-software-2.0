@@ -4,14 +4,15 @@ import { hasRate } from "@/modules/currency/rates";
 import type { Control, FieldValues } from "react-hook-form";
 import { cn } from "@/lib/cn";
 import { formatMoney } from "@/core/format";
+import { DOCUMENT_WORDS, totalIn } from "@/modules/documents/document-words";
 import { convertToBase } from "@/modules/currency/conversion";
 import { documentDiscountLabel } from "@/modules/accounting/calculations/document-pricing";
 import { useDocumentTotals, type DocumentLineTaxOption } from "./document-calculations";
 
 interface DocumentTotalsPanelProps {
-  /** Taxable amount: after line discounts and the discount on the total. */
+  /** Before VAT: after line discounts and the discount on the total. */
   subtotalMinor: number;
-  /** Discount on the total, at its net value; shows Subtotal → Discount → Taxable amount. */
+  /** Discount on the total, at its net value; shows the total before discount, the discount and the total before VAT. */
   documentDiscount?: { netMinor: number; label: string } | null;
   taxMinor: number;
   totalMinor?: number;
@@ -49,7 +50,7 @@ function DocumentTotalsPanel({
       {hasDiscount ? (
         <>
           <div className="flex justify-between gap-4">
-            <dt className="text-muted-foreground">Subtotal</dt>
+            <dt className="text-muted-foreground">{DOCUMENT_WORDS.beforeDiscount}</dt>
             <dd className="money whitespace-nowrap tabular-nums">{formatMoney(subtotalMinor + documentDiscount.netMinor, currencyCode, minorUnit)}</dd>
           </div>
           <div className="flex justify-between gap-4">
@@ -57,18 +58,18 @@ function DocumentTotalsPanel({
             <dd className="money whitespace-nowrap tabular-nums">-{formatMoney(documentDiscount.netMinor, currencyCode, minorUnit)}</dd>
           </div>
           <div className="flex justify-between gap-4">
-            <dt className="text-muted-foreground">Taxable amount</dt>
+            <dt className="text-muted-foreground">{DOCUMENT_WORDS.beforeVat}</dt>
             <dd className="money whitespace-nowrap tabular-nums">{formatMoney(subtotalMinor, currencyCode, minorUnit)}</dd>
           </div>
         </>
       ) : (
         <div className="flex justify-between gap-4">
-          <dt className="text-muted-foreground">Subtotal</dt>
+          <dt className="text-muted-foreground">{DOCUMENT_WORDS.beforeVat}</dt>
           <dd className="money whitespace-nowrap tabular-nums">{formatMoney(subtotalMinor, currencyCode, minorUnit)}</dd>
         </div>
       )}
       <div className="flex justify-between gap-4">
-        <dt className="text-muted-foreground">VAT</dt>
+        <dt className="text-muted-foreground">{DOCUMENT_WORDS.vat}</dt>
         <dd className="money whitespace-nowrap tabular-nums">{formatMoney(taxMinor, currencyCode, minorUnit)}</dd>
       </div>
       <div className="flex justify-between gap-4 border-t border-border pt-2 text-base font-semibold">
@@ -102,7 +103,7 @@ function DocumentTotalsPanel({
       )}
       {baseEquivalentMinor != null && baseCurrencyCode && (
         <div className="flex justify-between gap-4 border-t border-border pt-2">
-          <dt className="text-muted-foreground">Base equivalent</dt>
+          <dt className="text-muted-foreground">{totalIn(baseCurrencyCode)}</dt>
           <dd className="money whitespace-nowrap tabular-nums">
             {formatMoney(
               baseEquivalentMinor,

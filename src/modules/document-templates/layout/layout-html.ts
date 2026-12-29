@@ -16,6 +16,8 @@ import { resolveColumnWidths, tableTotalRow } from "@/modules/document-sections/
 import type { TemplateSettings } from "../template-settings";
 import type { DocumentTemplateData, DocumentTemplateVariant, PrintedReport, PrintedPayslip, PrintedStatement } from "../types";
 import { HEX_COLOR, ROW_ALIGNS, ROW_ALIGN_DEFAULT, ROW_PADDING_DEFAULT, ROW_PADDING_MAX } from "../template-settings";
+import { DOCUMENT_WORDS } from "@/modules/documents/document-words";
+import { isStockThanks } from "../closing-line";
 import { documentWatermark, watermarkOverlayHtml } from "../document-watermark";
 import { taxIdLabel } from "@/modules/tax/trn-validation";
 import { fontFaceCss, fontFamilyCss } from "./fonts";
@@ -78,13 +80,14 @@ const safeImage = (value: unknown) =>
   typeof value === "string" && /^data:image\/(png|jpe?g|gif|webp|svg\+xml);base64,[A-Za-z0-9+/]+={0,2}$/i.test(value) ? escapeHtml(value) : "";
 const str = (value: unknown, fallback = "") => (typeof value === "string" ? value : fallback);
 const bool = (value: unknown, fallback = true) => (typeof value === "boolean" ? value : fallback);
-const align = (value: unknown) => (value === "center" || value === "right" ? value : "left");
+/** A cell's alignment. Left is where its text starts: at the right for Arabic (see the direction rule in blockCss). */
+const align = (value: unknown) => (value === "center" || value === "right" ? value : "start");
 /**
  * A block's alignment as CSS. "auto" follows the zone it sits in: the PDF
  * resolves it before drawing (parts.ts zoneBlocks); the Advanced canvas sets
  * --l-align / --l-justify on each zone. Anywhere else it is left.
  */
-const textAlign = (value: unknown) => (value === "auto" ? "var(--l-align,left)" : align(value));
+const textAlign = (value: unknown) => (value === "auto" ? "var(--l-align,left)" : align(value) === "start" ? "left" : align(value));
 const justify = (value: unknown) => (value === "auto" ? "var(--l-justify,flex-start)" : align(value) === "right" ? "flex-end" : align(value) === "center" ? "center" : "flex-start");
 
 /** Show switches a block prints off when they were never set; every other show switch prints on. */
@@ -166,7 +169,7 @@ function richBlocks(blocks: RichBlock[]): string {
     .map((block) => {
       if (isList(block)) {
         return `<div class="l-list">${block.content
-          .map((item, index) => `<div class="l-li"><span class="l-marker">${escapeHtml(listMarker(block, index))}</span><div>${richBlocks(item.content)}</div></div>`)
+          .map((item, index) => `<div class="l-li" dir="auto"><span class="l-marker">${escapeHtml(listMarker(block, index))}</span><div>${richBlocks(item.content)}</div></div>`)
           .join("")}</div>`;
       }
       const text = richInline(block.content) || "&nbsp;";
@@ -329,7 +332,7 @@ const subject: BlockRenderer = (props, ctx) => {
   if (!ctx.data.subject) return `<div class="l-empty">Subject (empty on this document)</div>`;
   const label = ctx.data.subjectLabel || str(props.label, "Subject");
   const filled = props.style === "bar";
-  return `<div class="l-subject" style="${filled ? "background:#e5e7eb;padding:5px 8px" : ""}"><strong>${escapeHtml(label)}:</strong> ${escapeHtml(ctx.data.subject)}</div>`;
+  return `<div class="l-subject" style="${filled ? "background:#e5e7eb;padding:5px 8px" : ""}"><strong>${escapeHtml(label)}:</strong> <bdi>${escapeHtml(ctx.data.subject)}</bdi></div>`;
 };
 
 function tableStyle(props: Record<string, unknown>, ctx: LayoutContext) {
@@ -456,6 +459,7 @@ const lineItems: BlockRenderer = (props, ctx) => {
   const showUnit = variant.showLineDetails && on("showUnit") && data.lines.some((line) => line.unit);
   const showNotes = on("showLineNotes");
   const showLineFields = on("showLineCustomFields");
+  const showBase = on("showBaseAmount");
   const cols: { label: string; align: "left" | "right" | "center"; width?: string; cell: (line: LineRow, index: number) => string }[] = [
     ...(on("numbered") ? [{ label: "#", align: "center" as const, width: "28px", cell: (_l: unknown, index: number) => String(index + 1) }] : []),
     {
@@ -467,17 +471,17 @@ const lineItems: BlockRenderer = (props, ctx) => {
     ...(variant.showLineDetails && on("showQuantity") ? [{ label: settings.customQuantityLabel || "Qty", align: "right" as const, width: "60px", cell: (line: LineRow) => escapeHtml(line.quantity) }] : []),
     ...(showProject ? [{ label: "Project", align: "left" as const, width: "90px", cell: (line: LineRow) => escapeHtml(line.project) }] : []),
     ...(showUnit ? [{ label: "Unit", align: "center" as const, width: "50px", cell: (line: LineRow) => escapeHtml(line.unit) }] : []),
-    ...(variant.showLineDetails && on("showUnitPrice") ? [{ label: settings.customUnitPriceLabel || "Unit price", align: "right" as const, width: "90px", cell: (line: LineRow) => escapeHtml(line.unitPrice) }] : []),
+    ...(variant.showLineDetails && on("showUnitPrice") ? [{ label: settings.customUnitPriceLabel || data.unitPriceLabel || DOCUMENT_WORDS.unitPrice, align: "right" as const, width: "90px", cell: (line: LineRow) => escapeHtml(line.unitPrice) }] : []),
     ...(showDiscount ? [{ label: settings.customDiscountLabel || "Discount", align: "right" as const, width: "70px", cell: (line: LineRow) => escapeHtml(line.discount) }] : []),
     // The tax code with its rate ("UAE VAT 5%") on one line.
     ...(showTax ? [{ label: settings.customTaxLabel || "Tax", align: "right" as const, width: "80px", cell: (line: LineRow) => `<span style="white-space:nowrap">${escapeHtml(line.tax)}</span>` }] : []),
-    ...(on("showAmount") ? [{ label: settings.customAmountLabel || "Amount", align: "right" as const, width: "100px", cell: (line: LineRow) => escapeHtml(line.amount) }] : []),
+    ...(on("showAmount") ? [{ label: settings.customAmountLabel || data.amountLabel || DOCUMENT_WORDS.amount, align: "right" as const, width: "100px", cell: (line: LineRow) => `${escapeHtml(line.amount)}${showBase && line.baseAmount ? `<div class="l-base">${escapeHtml(line.baseAmount)}</div>` : ""}` }] : []),
   ];
   const headRow = cols
-    .map((col) => `<th style="background:${style.head};color:${style.headText};text-align:${col.align}${col.width ? `;width:${col.width}` : ""}">${escapeHtml(col.label)}</th>`)
+    .map((col) => `<th style="background:${style.head};color:${style.headText};text-align:${align(col.align)}${col.width ? `;width:${col.width}` : ""}">${escapeHtml(col.label)}</th>`)
     .join("");
   const body = data.lines
-    .map((line, index) => `<tr${style.zebra && index % 2 ? ' class="l-zebra"' : ""}>${cols.map((col) => `<td style="text-align:${col.align}">${col.cell(line, index)}</td>`).join("")}</tr>`)
+    .map((line, index) => `<tr${style.zebra && index % 2 ? ' class="l-zebra"' : ""}>${cols.map((col) => `<td style="text-align:${align(col.align)}">${col.cell(line, index)}</td>`).join("")}</tr>`)
     .join("");
   // Totals inside the table, under the last column (as on many printed tax invoices); a table of the description alone puts each label beside its value.
   const totalRow = ([label, value, strong]: [string, string, boolean]) =>
@@ -495,12 +499,14 @@ function totalRows(props: Record<string, unknown>, ctx: LayoutContext): [string,
   const { data, variant } = ctx;
   // A settlement's subtotal would only repeat its total; a payslip's gross and deductions are in its table.
   if (data.payslip) return [[str(props.totalLabel).trim() || variant.totalLabel, data.total, true]];
-  const subtotal = variant.showLineDetails || data.discount ? data.subtotal : undefined;
+  // Nor does it say anything new where there is neither VAT nor a discount (a delivery note).
+  const subtotal = (variant.showLineDetails && variant.showTax) || data.discount ? data.subtotal : undefined;
+  const typed = str(props.subtotalLabel).trim();
   const rows: [string, string | undefined, boolean][] = [
     ...(data.onlyExtraTotals ? [] : ([
-      [data.subtotalLabel || str(props.subtotalLabel).trim() || "Subtotal", subtotal, false],
-      ...(data.discount ? ([[data.discountLabel || "Discount", `-${data.discount}`, false], ["Taxable amount", data.taxableAmount, false]] as [string, string, boolean][]) : []),
-      ...(variant.showTax ? ([[str(props.taxLabel).trim() || "VAT", data.tax, false]] as [string, string, boolean][]) : []),
+      [data.subtotalLabel || typed || (data.discount ? DOCUMENT_WORDS.beforeDiscount : DOCUMENT_WORDS.beforeVat), subtotal, false],
+      ...(data.discount ? ([[data.discountLabel || "Discount", `-${data.discount}`, false], [DOCUMENT_WORDS.beforeVat, data.taxableAmount, false]] as [string, string, boolean][]) : []),
+      ...(variant.showTax ? ([[str(props.taxLabel).trim() || DOCUMENT_WORDS.vat, data.tax, false]] as [string, string, boolean][]) : []),
       [str(props.totalLabel).trim() || variant.totalLabel, data.total, true],
     ] as [string, string | undefined, boolean][])),
     ...(data.extraTotals ?? []).map((row) => [row.label, row.value, Boolean(row.strong)] as [string, string, boolean]),
@@ -548,15 +554,18 @@ const totals: BlockRenderer = (props, ctx) => {
   const signed = consent
     ? `<div class="l-section" style="page-break-inside:avoid;margin-top:18px"><div>${lines(consent.text)}</div><div style="display:flex;justify-content:space-between;margin-top:56px">${[consent.signer, "Date"].map((label) => `<div style="min-width:220px;border-top:1px solid #6b7280;padding-top:4px">${escapeHtml(label)}</div>`).join("")}</div></div>`
     : "";
-  const under = `${payslip ? payslipNotes(payslip, props, ctx) : `${creditValues(props, ctx)}${totalsNotes(props, ctx)}`}${signed}`;
+  // The totals, the amount in words and what explains them stay on one page.
+  const explained = payslip ? "" : `${creditValues(props, ctx)}${totalsNotes(props, ctx)}`;
+  const after = `${payslip ? payslipNotes(payslip, props, ctx) : ""}${signed}`;
+  const together = (html: string, after = "") => (html ? `<div class="l-together${after}">${html}</div>` : "");
   // Totals printed inside the line items table: only the amount in words and what follows the totals are left here.
-  if (props.inTable) return `${wordsBand(props, ctx)}${under}`;
+  if (props.inTable) return `${together(`${wordsBand(props, ctx)}${explained}`, " l-with-table")}${after}`;
   const rows = totalRows(props, ctx);
   const width = props.width === "full" ? "100%" : "50%";
   const table = `<table class="l-totals" style="width:${width};margin-left:auto">${rows
     .map(([label, value, strong]) => `<tr class="${strong ? "l-grand" : ""}" style="${strong ? `color:${color};border-top:1.5px solid ${color}` : ""}"><td>${escapeHtml(label)}</td><td style="text-align:right">${escapeHtml(value)}</td></tr>`)
     .join("")}</table>`;
-  return `${heading(str(props.title), "bar", color)}${table}${wordsBand(props, ctx)}${under}`;
+  return `${together(`${heading(str(props.title), "bar", color)}${table}${wordsBand(props, ctx)}${explained}`)}${after}`;
 };
 
 const sectionNumber = (value: number) => String(Math.round(value * 1000) / 1000);
@@ -677,16 +686,13 @@ const notes: BlockRenderer = (props, ctx) => {
   return `${heading(title, props.headingStyle ?? "plain", safeColor(props.color, accent(ctx)))}<div>${lines(value)}</div>`;
 };
 
-/** The starting designs' closing line, written for customers: payroll documents leave it out. */
-const STOCK_THANKS = /^thank you for your business[.!]?$/i;
-
 const text: BlockRenderer = (props, ctx) => {
   const value = str(props.text);
-  if (ctx.data.partyDetails && STOCK_THANKS.test(value.trim())) return "";
+  if (ctx.data.noThanks && isStockThanks(value)) return "";
   if (!value.trim()) return `<div class="l-empty">Text</div>`;
   const weight = props.bold ? "font-weight:700;" : "";
   const boxed = props.boxed ? "border:1px solid #d1d5db;border-radius:4px;padding:8px 10px;" : "";
-  return `<div style="text-align:${textAlign(props.align)};${weight}${boxed}">${lines(value)}</div>`;
+  return `<div style="text-align:${props.align === "auto" ? textAlign("auto") : align(props.align)};${weight}${boxed}">${lines(value)}</div>`;
 };
 
 const signature: BlockRenderer = (props, ctx) => {
@@ -890,6 +896,11 @@ export const IMAGES_CSS = `.l-images{padding-top:2px}.l-image-row{display:flex;g
 .l-bar:has(+.l-images),.l-heading:has(+.l-images){break-after:avoid}
 `;
 
+/** Each line of text runs the way its own first letter does: Arabic from the right, whatever stands around it. */
+export const DIRECTION_CSS = ".l-page :is(div,p,td,th){unicode-bidi:plaintext}\n";
+/** The totals with what explains them stay on one page, with the last line when they stand in its table; and the small AED amount under a line's own. */
+export const TOGETHER_CSS = ".l-together,.l-table tfoot{break-inside:avoid}.l-table tfoot{display:table-row-group;break-before:avoid}.l-with-table{break-before:avoid}\n.l-base{font-size:.8em;color:#4b5563}\n";
+
 /** Where a line item's values sit beside a longer description: template setting rowAlign (unset = the middle). */
 const rowAlignOf = (settings: TemplateSettings) => ROW_ALIGNS.find((value) => value === settings.rowAlign) ?? ROW_ALIGN_DEFAULT;
 
@@ -906,7 +917,7 @@ ${blockCss(settings)}`;
 function blockCss(settings: TemplateSettings) {
   const rowPadding = rowPaddingOf(settings);
   return `.l-page *{box-sizing:border-box}
-.l-page img{display:inline-block;vertical-align:middle;max-width:100%;height:auto}
+${DIRECTION_CSS}.l-page img{display:inline-block;vertical-align:middle;max-width:100%;height:auto}
 .l-block{margin:0 0 10px}
 .l-columns{width:100%;border-collapse:collapse;margin:0 0 4px}
 .l-columns>tbody>tr>td,.l-columns>tr>td{padding-top:0;padding-bottom:0}
@@ -930,7 +941,7 @@ ${DETAIL_ROWS_CSS}.l-kv{border-collapse:collapse}.l-kv td{padding:1px 0;vertical
 .l-rows td{border-bottom:1px solid #d1d5db}
 .l-zebra td{background:#f9fafb}
 .l-table thead{display:table-header-group}.l-table tr{page-break-inside:avoid}
-.l-totals{border-collapse:collapse}.l-totals td{padding:3px 6px}.l-grand td{font-weight:700;font-size:1.08em;padding-top:5px}
+${TOGETHER_CSS}.l-totals{border-collapse:collapse}.l-totals td{padding:3px 6px}.l-grand td{font-weight:700;font-size:1.08em;padding-top:5px}
 .l-words{margin-top:6px;padding:4px 8px;font-weight:600;text-align:center}
 .l-credit-values{margin-top:6px;border-top:1px solid #d1d5db}
 .l-total-note{margin-top:4px;font-size:.85em;color:#4b5563;text-align:right}

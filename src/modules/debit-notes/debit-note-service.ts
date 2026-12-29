@@ -663,7 +663,7 @@ export function cancelPurchaseInvoiceWithDebitNote(businessId: string, userId: s
 export function getDebitNote(businessId: string, userId: string, noteId: string) {
   const context = getBusinessDb(businessId, userId);
   const header = context.sqlite.prepare(`
-    SELECT n.*, s.name as supplierName, s.email as supplierEmail, s.default_currency_code as supplierCurrency, pi.internal_number as purchaseInvoiceNumber, NULLIF(pi.supplier_invoice_number, '') as supplierInvoiceNumber
+    SELECT n.*, s.name as supplierName, s.email as supplierEmail, s.default_currency_code as supplierCurrency, pi.internal_number as purchaseInvoiceNumber, NULLIF(pi.supplier_invoice_number, '') as supplierInvoiceNumber, pi.invoice_date as purchaseInvoiceDate
     FROM debit_notes n
     JOIN suppliers s ON n.supplier_id = s.id
     LEFT JOIN purchase_invoices pi ON pi.id = n.purchase_invoice_id
@@ -698,6 +698,7 @@ export function getDebitNote(businessId: string, userId: string, noteId: string)
       purchaseInvoiceNumber: (header.purchaseInvoiceNumber as string | null) ?? null,
       /** The supplier's own number of that invoice. */
       supplierInvoiceNumber: (header.supplierInvoiceNumber as string | null) ?? null,
+      purchaseInvoiceDate: (header.purchaseInvoiceDate as string | null) ?? null,
       projectId: header.project_id,
       amountsIncludeTax: header.amounts_include_tax === 1,
       documentDiscountType: header.document_discount_type as "none" | "percentage" | "fixed",

@@ -42,7 +42,7 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     await selectComboboxByIndex(page, page.getByLabel("Default tax", { exact: true }), 2);
 
     // Totals live in the totals panel; the form ends with Cancel + Save draft, no sticky bar or repeated total.
-    const totalsSummary = page.locator("dl", { hasText: "Subtotal" });
+    const totalsSummary = page.locator("dl", { hasText: "Total before VAT" });
     await expect(totalsSummary).toBeVisible();
     await expect(totalsSummary).toContainText("200.00");
     await expect(page.locator("div.sticky.bottom-0")).toHaveCount(0);

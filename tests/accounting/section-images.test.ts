@@ -165,9 +165,9 @@ test("a custom HTML template can put in the sections, their pictures, the terms 
   assert.match(plain, /Oak &lt;top&gt;/);
   assert.match(images.embedDocumentImages(html, businessId), /src="data:image\/jpeg;base64,/);
   // Without a <head> the styles go after the doctype, or the page would be read as one without; any way of naming a part counts.
-  assert.match(composeHtmlTemplate("<!doctype html><html><body><header></header>{{#unless sectionsAbove}}NONE{{/unless}}{{~sectionsAbove~}}</body></html>", data, settings), /^<!doctype html><html><title>Sales quote DRAFT-SQ-0001<\/title><style>[\s\S]*<header><\/header><div class="l-page"/);
+  assert.match(composeHtmlTemplate("<!doctype html><html><body><header></header>{{#unless sectionsAbove}}NONE{{/unless}}{{~sectionsAbove~}}</body></html>", data, settings), /^<!doctype html><html><title>Quotation DRAFT-SQ-0001<\/title><style>[\s\S]*<header><\/header><div class="l-page"/);
   // A template that doesn't ask for them only gets the title of its PDF, and a document without them prints nothing in their place.
-  assert.equal(composeHtmlTemplate("<p>{{invoiceNumber}}</p>", data, settings), `<title>Sales quote ${data.invoiceNumber}</title><p>${data.invoiceNumber}</p>`);
+  assert.equal(composeHtmlTemplate("<p>{{invoiceNumber}}</p>", data, settings), `<title>Quotation ${data.invoiceNumber}</title><p>${data.invoiceNumber}</p>`);
   assert.match(composeHtmlTemplate("[{{sectionsAbove}}{{sectionsBelow}}]", { ...data, contentSections: [] }, settings), /\[\]$/);
 });
 

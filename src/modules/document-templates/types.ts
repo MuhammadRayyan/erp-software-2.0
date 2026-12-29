@@ -12,6 +12,8 @@ interface DocumentTemplateLine {
   unit?: string;
   unitPrice: string;
   amount: string;
+  /** The amount in AED, on a tax invoice or credit note in another currency (Executive Regulation Art. 59(1)(h)); printed small under the amount. */
+  baseAmount?: string;
   discount?: string;
   tax?: string;
   project?: string;
@@ -108,11 +110,14 @@ export interface DocumentTemplateData {
   /** Label printed before the subject; "Subject" unless set (credit/debit notes: "Reason"). */
   subjectLabel?: string;
   lines: DocumentTemplateLine[];
-  /** Before the discount on the total when there is one. */
+  /** Column headings of these lines: they say so when a price or an amount holds VAT. */
+  unitPriceLabel?: string;
+  amountLabel?: string;
+  /** Before VAT, and before the discount on the total when there is one. */
   subtotal: string;
-  /** What the subtotal is, where it is not "Subtotal" (a payslip's gross earnings). */
+  /** What the subtotal is, where it is not the total before VAT (a payslip's gross earnings). */
   subtotalLabel?: string;
-  /** Discount on the total (net), e.g. "Discount (10%)", and the taxable amount after it. */
+  /** Discount on the total (net), e.g. "Discount (10%)", and the total before VAT after it. */
   discountLabel?: string;
   discount?: string;
   taxableAmount?: string;
@@ -141,10 +146,12 @@ export interface DocumentTemplateData {
   termsSections?: DocumentTermsSection[];
   /** Foreign-currency documents: the exchange rate and the totals (and VAT) in the base currency. */
   foreignDetail?: string;
-  /** A sales invoice or credit note with reverse-charge lines: the statement that the customer accounts for the VAT. */
+  /** Reverse charge: on a sales invoice or credit note, that the customer accounts for the VAT; on a purchase, the VAT that is not in the total. */
   reverseChargeNote?: string;
   customFields?: Array<{ name: string; value: string }>;
   status?: string;
+  /** Not a paper to thank a customer on (closing-line.ts): the standard closing line is left out. */
+  noThanks?: boolean;
   /** The business is on a trial plan: its PDFs print a TRIAL watermark. */
   trial?: boolean;
   bank?: PrintedBankDetails;

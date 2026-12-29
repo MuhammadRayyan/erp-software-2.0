@@ -2,6 +2,7 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { ListChecks, LoaderCircle, X } from "lucide-react";
+import Link from "@/components/ui/link";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useActionPermission } from "@/components/permissions-provider";
@@ -43,6 +44,8 @@ export type DocumentSpacingModel = {
 /** What a document's Fields button, list and side panel share. */
 export type DocumentFieldsModel = {
   documentType: string;
+  /** Why ticking "Bank details" prints nothing, with the way to put it right. */
+  bankNote: React.ReactNode;
   /** The fields this document can print, in registry order. */
   list: PrintField[];
   shown: (key: string) => boolean;
@@ -186,6 +189,7 @@ export function useDocumentFieldOverrides(
 
   return {
     documentType: picker.documentType,
+    bankNote: picker.bankWithoutIban === undefined ? null : <BankNote businessId={picker.businessId} bank={picker.bankWithoutIban} />,
     list,
     shown,
     isChanged,
@@ -203,6 +207,16 @@ export function useDocumentFieldOverrides(
     toggle,
     reset: () => save({ fields: {}, options: {}, gaps: {} }),
   };
+}
+
+function BankNote({ businessId, bank }: { businessId: string; bank: { id: string; name: string } | null }) {
+  const accounts = `/b/${businessId}/banking/accounts`;
+  return (
+    <p className="pl-6 text-xs text-muted-foreground">
+      {bank ? `${bank.name} has no IBAN yet.` : "There is no bank account yet."}{" "}
+      <Link className="text-primary hover:underline" href={bank ? `${accounts}/${bank.id}/edit` : `${accounts}/new`}>{bank ? "Add it" : "Add one"}</Link>
+    </p>
+  );
 }
 
 /** The document's spacing as the last group of its Fields list: closed unless the document's spacing differs from its template. */
@@ -236,6 +250,7 @@ export function DocumentFieldsList({ model }: { model: DocumentFieldsModel }) {
           changed={model.isChanged}
           disabled={() => !model.canEdit}
           onChange={model.toggle}
+          note={(key) => (key === "body.bank" ? model.bankNote : null)}
         />
         <SpacingGroup model={model} />
       </div>

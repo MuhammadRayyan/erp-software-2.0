@@ -547,7 +547,7 @@ test("UAE tax invoice content: date of supply, the rate on each line, foreign cu
   const invoice = getDocumentViewData(businessId, adminId, "Demo", "AED", "sales-invoice", invoiceId);
   assert.equal(invoice.data.supplyDate, "12 Oct 2026");
   assert.deepEqual(invoice.data.lines.map((line) => /\b0%|Exempt/.test(line.tax ?? "") ? "zero" : /\b5%/.test(line.tax ?? "") ? "five" : line.tax), ["zero", "five"]);
-  assert.match(invoice.data.foreignDetail ?? "", /Rate: 1 USD = 3\.6725.*Base VAT/);
+  assert.match(invoice.data.foreignDetail ?? "", /Rate: 1 USD = 3\.6725.*VAT in AED/);
   // Same issue and supply date: no supply date line.
   const sameDay = createInvoice(businessId, adminId, { customerId: customer.id, invoiceDate: "2026-10-18", dueDate: "2026-11-17", currencyCode: "AED", lines: [{ description: "Same day", quantity: "1", unitPrice: "100", salesAccountId: income.id, taxCodeId: standard.id }] } as never, "post") as unknown as string;
   assert.equal(getDocumentViewData(businessId, adminId, "Demo", "AED", "sales-invoice", sameDay).data.supplyDate, undefined);
@@ -577,7 +577,7 @@ test("UAE tax invoice content: date of supply, the rate on each line, foreign cu
     const page = plain(printed(invoice, preset.key));
     assert.match(page, /Date of supply : 12 Oct 2026/, `${preset.key}: date of supply`);
     for (const line of invoice.data.lines) assert.ok(page.includes(line.tax!), `${preset.key}: the line's rate ${line.tax}`);
-    assert.ok(page.includes("Base VAT"), `${preset.key}: VAT in AED with the rate`);
+    assert.ok(page.includes("VAT in AED"), `${preset.key}: VAT in AED with the rate`);
     const note = plain(printed(second, preset.key));
     for (const row of second.data.creditNoteValues!) assert.ok(note.includes(`${row.label} ${row.value}`.replace(/\s+/g, " ")), `${preset.key}: ${row.label}`);
     assert.ok(note.includes("Handling over-billed"), `${preset.key}: the reason`);

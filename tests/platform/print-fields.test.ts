@@ -184,7 +184,7 @@ test("apply: a lump-sum quote hides quantity, unit price and amount; totals stil
     const settings = F.applyFieldChoices(preset(key), lump);
     const html = printed(settings);
     const th = headers(html);
-    assert.ok(!th.includes("Qty") && !th.includes("Unit price") && !th.includes("Amount"), `${key}: ${th.join(",")}`);
+    assert.ok(!th.includes("Qty") && !th.includes("Unit price") && !th.some((label) => label.startsWith("Amount")), `${key}: ${th.join(",")}`);
     assert.ok(th.includes("Description"));
     assert.ok(html.includes(String(richData.total)), `${key}: the total prints`);
     assert.ok(!html.includes(">190.00<"), `${key}: no line amount`);
@@ -193,7 +193,7 @@ test("apply: a lump-sum quote hides quantity, unit price and amount; totals stil
   const bare = F.applyFieldChoices(preset("totals-in-table"), { ...lump, "lines.number": false, "lines.unit": false, "lines.discount": false, "lines.vat": false });
   const html = printed(bare);
   assert.deepEqual(headers(html), ["Description"]);
-  assert.match(html, /<tfoot><tr class=""><td style="text-align:right"><span style="font-weight:600">Subtotal<\/span>&nbsp;&nbsp;/);
+  assert.match(html, /<tfoot><tr class=""><td style="text-align:right"><span style="font-weight:600">Total before VAT<\/span>&nbsp;&nbsp;/);
   // Line notes and line custom fields.
   const quiet = printed(F.applyFieldChoices(preset("modern"), { "lines.notes": false, "lines.custom-fields": false }));
   assert.ok(!quiet.includes("Phase one") && !quiet.includes("Colour: Teal"));
@@ -420,8 +420,8 @@ test("render paths agree: paper view, single PDF (and the email attachment, whic
     assert.equal(batch, single, `${id}: batch = single`);
     assert.equal(paper, single, `${id}: paper = single`);
     const th = headers(single);
-    if (id === lumpSum) assert.ok(!th.includes("Qty") && !th.includes("Unit price") && !th.includes("Amount"), th.join(","));
-    else assert.ok(th.includes("Qty") && th.includes("Unit price") && th.includes("Amount"), th.join(","));
+    if (id === lumpSum) assert.ok(!th.includes("Qty") && !th.includes("Unit price") && !th.some((label) => label.startsWith("Amount")), th.join(","));
+    else assert.ok(th.includes("Qty") && th.includes("Unit price") && th.some((label) => label.startsWith("Amount")), th.join(","));
   }
 
   // The real PDFs: single and batch (in the worker), read back as text when pdftotext is installed.
@@ -556,7 +556,7 @@ test("each field is offered exactly where it changes what prints, for every docu
       customerPhone: "+971 50 000 0000",
       references: sample.references ?? [{ label: "Ref.", value: "R-1" }],
       lines: sample.lines.map((line, index) =>
-        index === 0 ? { ...line, note: canPrint(type, "lineNotes") ? "Phase one" : undefined, customFields: canPrint(type, "lineDetails") ? [{ name: "Colour", value: "Teal" }] : undefined } : line),
+        index === 0 ? { ...line, note: canPrint(type, "lineNotes") ? "Phase one" : undefined, customFields: canPrint(type, "lineDetails") ? [{ name: "Colour", value: "Teal" }] : undefined, baseAmount: canPrint(type, "supplyEmirate") ? "AED 1.00" : undefined } : line),
       notes: canPrint(type, "document") ? "Note" : undefined,
       contentSections: !canPrint(type, "content") ? undefined : [
         { id: "a", kind: "text", placement: "above", title: "Scope", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Above" }] }] }, showAsTable: false, numberRows: false, showOnPdf: true },

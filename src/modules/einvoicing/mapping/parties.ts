@@ -4,7 +4,7 @@ import { endpointFromTrn, normalizeTinInput, offNetworkEndpoint, tinFromTrn, UAE
 import type { CanonicalAddress, CanonicalBuyer, CanonicalParty } from "@/modules/einvoicing/domain/canonical";
 import type { EInvoiceSettings } from "@/modules/einvoicing/settings-service";
 import { cleanIdentifier, cleanText } from "@/modules/einvoicing/domain/text";
-import { formatPartyAddress } from "@/modules/shared/party-identity";
+import { formatPartyAddress, sameAddress } from "@/modules/shared/party-identity";
 import { meetsPintAeTrnRule, normalizeTrnInput } from "@/modules/tax/trn-validation";
 import { vatRegisteredOn } from "@/modules/tax/vat-registration";
 
@@ -35,7 +35,7 @@ export const printedAddress = (text: string): CanonicalAddress => address({ line
 
 /** Whether this address is the one a document prints. */
 export const isPrintedAddress = (parts: CanonicalAddress, text: string) =>
-  clean(formatPartyAddress({ addressLine1: parts.line1, addressLine2: parts.line2, city: parts.city, countrySubdivision: parts.subdivision, postalCode: parts.postalCode, countryCode: parts.countryCode })) === clean(text);
+  sameAddress(formatPartyAddress({ addressLine1: parts.line1, addressLine2: parts.line2, city: parts.city, countrySubdivision: parts.subdivision, postalCode: parts.postalCode, countryCode: parts.countryCode }), text);
 
 /**
  * Seller identity from its single owners: business profile, tax settings,

@@ -31,10 +31,10 @@ test.describe("Discount on total", () => {
     await page.getByRole("checkbox", { name: "Discount on total" }).click();
     await expect(page.getByLabel("Discount on total value")).toBeFocused();
     await page.keyboard.type("10");
-    await expect(totalsRow(page, /^Subtotal$/)).toContainText("105.00");
+    await expect(totalsRow(page, /^Total before discount$/)).toContainText("105.00");
     await expect(totalsRow(page, "Discount (10%)")).toContainText("-");
     await expect(totalsRow(page, "Discount (10%)")).toContainText("10.50");
-    await expect(totalsRow(page, "Taxable amount")).toContainText("94.50");
+    await expect(totalsRow(page, "Total before VAT")).toContainText("94.50");
     await expect(totalsRow(page, /^VAT$/)).toContainText("4.73"); // 5% of 94.50 = 4.725 → 4.73
     await expect(totalsRow(page, /^Total$/)).toContainText("99.23");
     await shot(page, "01-exclusive-percentage");
@@ -48,7 +48,7 @@ test.describe("Discount on total", () => {
     await selectComboboxOption(page, page.getByLabel("Discount on total type"), "fixed");
     await page.getByLabel("Discount on total value").fill("10.50");
     await expect(totalsRow(page, "Discount")).toContainText("10.00"); // net value of 10.50 gross
-    await expect(totalsRow(page, "Taxable amount")).toContainText("90.00");
+    await expect(totalsRow(page, "Total before VAT")).toContainText("90.00");
     await expect(totalsRow(page, /^VAT$/)).toContainText("4.50");
     await expect(totalsRow(page, /^Total$/)).toContainText("94.50");
     await shot(page, "02-inclusive-amount");
@@ -56,7 +56,7 @@ test.describe("Discount on total", () => {
     await page.getByRole("button", { name: "Save draft" }).click();
     await expect(page.locator("h1.page-title")).toHaveText(/^DRAFT-SQ-\d+$/);
     const sheet = documentPaper(page);
-    await expect(sheet).toContainText("Taxable amount");
+    await expect(sheet).toContainText("Total before VAT");
     await expect(sheet).toContainText("90.00");
     await expect(sheet).toContainText("4.50");
     await expect(sheet).toContainText("94.50");
@@ -68,7 +68,7 @@ test.describe("Discount on total", () => {
     await expect(page.getByLabel("Discount on total value")).toHaveValue("10.50");
     await page.getByRole("checkbox", { name: "Discount on total" }).click();
     await expect(totalsRow(page, /^Total$/)).toContainText("105.00");
-    await expect(page.getByText("Taxable amount")).toHaveCount(0);
+    await expect(page.getByText("Total before discount")).toHaveCount(0);
   });
 
   test("purchase order: discount on total over two lines", async ({ page }) => {
@@ -86,13 +86,13 @@ test.describe("Discount on total", () => {
     await page.getByRole("checkbox", { name: "Discount on total" }).click();
     await selectComboboxOption(page, page.getByLabel("Discount on total type"), "fixed");
     await page.getByLabel("Discount on total value").fill("30");
-    await expect(totalsRow(page, "Taxable amount")).toContainText("270.00");
+    await expect(totalsRow(page, "Total before VAT")).toContainText("270.00");
     await expect(totalsRow(page, /^VAT$/)).toContainText("13.50");
     await expect(totalsRow(page, /^Total$/)).toContainText("283.50");
     await page.getByRole("button", { name: "Save draft" }).click();
     await expect(page.locator("h1.page-title")).toHaveText(/^DRAFT-PO-\d+$/);
     const sheet = documentPaper(page);
-    await expect(sheet).toContainText("Taxable amount");
+    await expect(sheet).toContainText("Total before VAT");
     await expect(sheet).toContainText("270.00");
     await expect(sheet).toContainText("13.50");
     await expect(sheet).toContainText("283.50");

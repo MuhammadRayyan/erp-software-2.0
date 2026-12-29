@@ -755,7 +755,7 @@ test("the receipt's PDF names its bill once that is posted", () => {
   const billId = billReceipt(receiptId, "draft");
   assert.equal(printed(billNumber(billId)), false);
   bills.postPurchaseInvoiceDoc(businessId, userId, billId);
-  assert.equal(printed(billNumber(billId)), true);
+  assert.equal(printed(pluck("SELECT COALESCE(NULLIF(supplier_invoice_number, ''), internal_number) FROM purchase_invoices WHERE id = ?", billId)), true);
 });
 
 test("formatting, sections, terms and projects come along", () => {

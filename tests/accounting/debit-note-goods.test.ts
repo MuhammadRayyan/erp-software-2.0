@@ -7,7 +7,7 @@ import test, { afterEach } from "node:test";
 
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
-const { getBusinessTodayIso } = await import("../../src/core/format");
+const { formatDate, getBusinessTodayIso } = await import("../../src/core/format");
 const { createSupplier } = await import("../../src/modules/suppliers/supplier-service");
 const { createCustomer } = await import("../../src/modules/customers/customer-service");
 const { createProject } = await import("../../src/modules/projects/project-service");
@@ -310,7 +310,9 @@ test("the supplier's credit note number is printed and found; the paper names hi
   const printed = JSON.stringify(data);
   assert.match(printed, /Supplier's credit note no\."\s*,"value":"TCN-4471"/);
   const [theirs, ours] = [pluck<string>("SELECT supplier_invoice_number FROM purchase_invoices WHERE id = ?", billId), pluck<string>("SELECT internal_number FROM purchase_invoices WHERE id = ?", billId)];
-  assert.ok(printed.includes(`${theirs} (${ours})`));
+  const date = pluck<string>("SELECT invoice_date FROM purchase_invoices WHERE id = ?", billId);
+  assert.equal(data.dueDate, `${theirs} (${formatDate(date, "DD MMM YYYY")})`);
+  assert.ok(!printed.includes(ours), "our own number means nothing to him");
   assert.deepEqual(listDocuments("debit-note", b, u, { q: "tcn-4471" } as never).rows.map((row: { id: string }) => row.id), [noteId]);
   assert.ok(searchBusiness(b, u, "TCN-4471").some((result) => result.path === `/purchases/debit-notes/${noteId}`));
 });

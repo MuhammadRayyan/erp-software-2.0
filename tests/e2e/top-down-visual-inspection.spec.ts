@@ -166,7 +166,7 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
     // Wait for the quote view to load
     await expect(documentPaperFrame(page)).toBeVisible({ timeout: 20000 });
     const quotePaper = documentPaper(page);
-    await expect(quotePaper.locator('.l-title').first()).toHaveText('SALES QUOTE');
+    await expect(quotePaper.locator('.l-title').first()).toHaveText('QUOTATION');
     await expect(quotePaper.locator('text=Custom Consulting Services')).toBeVisible();
 
     // Math check: 10 * 100 = 1,000.00 subtotal. VAT 5% = 50.00. Total = 1,050.00 AED

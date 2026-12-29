@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { Fragment, useId, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { cn } from "@/lib/cn";
@@ -17,6 +17,8 @@ type ChecklistProps = {
   checked: (key: string) => boolean;
   disabled: (key: string) => boolean;
   onChange: (key: string, on: boolean) => void;
+  /** What to say under a ticked field (why it prints nothing). */
+  note?: (key: string) => React.ReactNode;
 };
 
 /**
@@ -30,16 +32,18 @@ export function PrintFieldChecklist({ collapsible = false, changed, ...props }: 
   return collapsible ? <CollapsibleChecklist {...props} changed={changed} /> : <PlainChecklist {...props} />;
 }
 
-function FieldRows({ fields, documentType, checked, disabled, onChange, className }: ChecklistProps & { className?: string }) {
+function FieldRows({ fields, documentType, checked, disabled, onChange, note, className }: ChecklistProps & { className?: string }) {
   return fields.map((field) => (
-    <CheckboxField
-      key={field.key}
-      className={className}
-      label={fieldLabel(field, documentType)}
-      checked={checked(field.key)}
-      disabled={disabled(field.key)}
-      onCheckedChange={(value) => onChange(field.key, value === true)}
-    />
+    <Fragment key={field.key}>
+      <CheckboxField
+        className={className}
+        label={fieldLabel(field, documentType)}
+        checked={checked(field.key)}
+        disabled={disabled(field.key)}
+        onCheckedChange={(value) => onChange(field.key, value === true)}
+      />
+      {checked(field.key) ? note?.(field.key) : null}
+    </Fragment>
   ));
 }
 

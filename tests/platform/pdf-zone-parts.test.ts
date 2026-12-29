@@ -13,7 +13,7 @@ import { goldenContext, goldenDocuments } from "./fixtures/pdf-zone-golden-data"
 
 const parts = await import("../../src/modules/document-templates/layout/parts");
 const view = await import("../../src/modules/document-templates/layout/parts-view");
-const { DETAIL_ROWS_CSS, IMAGES_CSS, NO_SPACE_AFTER_LAST_CSS, RICH_TEXT_CSS, renderLayoutDocument, renderBlockHtml, parseLayout } = await import("../../src/modules/document-templates/layout/layout-html");
+const { DETAIL_ROWS_CSS, DIRECTION_CSS, TOGETHER_CSS, IMAGES_CSS, NO_SPACE_AFTER_LAST_CSS, RICH_TEXT_CSS, renderLayoutDocument, renderBlockHtml, parseLayout } = await import("../../src/modules/document-templates/layout/layout-html");
 const { defaultSettings } = await import("../../src/modules/document-templates/template-settings");
 
 type Item = { type: string; props: Record<string, unknown> };
@@ -51,7 +51,15 @@ function withoutMarkers(html: string): string {
   // The captured pages had no name for the PDF yet.
   html = html.replace(/<title>[^<]*<\/title>/, "");
   let out = html.replace(/ data-section="[^"]*"/g, "").replace(RICH_TEXT_CSS, "").replace(IMAGES_CSS, "").replace(NO_SPACE_AFTER_LAST_CSS, "").replace(DETAIL_ROWS_CSS, "").replace(/<tr class="l-(keep|break)">/g, "<tr>").replace(/"l-stack l-(keep|break)"/g, '"l-stack"').replace(/\n\.l-items>tbody>tr>td\{vertical-align:middle\}/, "").replaceAll(' l-items"', '"');
-  const open = "<div data-terms>";
+  // Before Arabic ran from the right, the totals kept together and the plainer words.
+  out = out.replace(DIRECTION_CSS, "").replace(TOGETHER_CSS, "").replaceAll("text-align:start", "text-align:left").replaceAll('class="l-li" dir="auto"', 'class="l-li"').replace(/<\/?bdi>/g, "");
+  out = out.includes("Total before discount") ? out.replaceAll("Total before discount", "Subtotal").replaceAll("Total before VAT", "Taxable amount") : out.replaceAll("Total before VAT", "Subtotal");
+  for (const wrapper of ["<div data-terms>", '<div class="l-together">', '<div class="l-together l-with-table">']) out = unwrapped(out, wrapper);
+  return out;
+}
+
+/** The page without a wrapper and its closing tag. */
+function unwrapped(out: string, open: string): string {
   for (let at = out.indexOf(open); at >= 0; at = out.indexOf(open)) {
     // Remove the wrapper and its own closing tag (the matching </div>, counting nested divs).
     let depth = 1;

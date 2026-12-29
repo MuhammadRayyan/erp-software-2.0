@@ -23,7 +23,7 @@ import { MAX_NESTING, hideBlock, isHidden, layoutItems, parseLayout, showBlock, 
 import { BLOCK_SPECS } from "./layout/part-fields";
 import { childIds, isPartType, pageIds, partProps, replaceBlockAt, slotsOf, walkBlocks, type BlockVisit, type PartType } from "./layout/parts";
 import { insertOrdered, matches, setBlockShown } from "./layout/parts-view";
-import { templateTypeOf, typesThatPrint, type DocumentCapability } from "./document-capabilities";
+import { isPurchase, templateTypeOf, typesThatPrint, type DocumentCapability } from "./document-capabilities";
 import { ROW_ALIGN_DEFAULT, ROW_PADDING_DEFAULT, ROW_PADDING_MAX, type TemplateSettings } from "./template-settings";
 
 /** The registry version templates and document choices are stamped with. */
@@ -135,6 +135,8 @@ export const PRINT_FIELDS: readonly PrintField[] = [
   { key: "lines.amount", label: "Amount column", group: "lines", types: LINE_DOCUMENTS, offByDefault: STOCK_DOCUMENTS, default: true, since: 1, targets: [prop(["LineItems"], "showAmount")], panel: "LinesPart" },
   { key: "lines.notes", label: "Line notes", group: "lines", types: only("lineNotes"), default: true, since: 1, targets: [prop(["LineItems"], "showLineNotes")], panel: "LinesPart" },
   { key: "lines.custom-fields", label: "Line custom fields", group: "lines", types: only("lineDetails"), default: true, since: 1, targets: [prop(["LineItems"], "showLineCustomFields")], panel: "LinesPart" },
+  // Prints wherever the page does not switch it off, so older templates need no new version: the law wants it on a tax invoice.
+  { key: "lines.base-amount", label: "Amounts in AED", group: "lines", types: only("supplyEmirate"), default: true, since: 2, targets: [prop(["LineItems"], "showBaseAmount")], panel: "LinesPart" },
   { key: "statement.reference", label: "Reference column", group: "lines", types: only("statement"), default: true, since: 1, targets: [prop(["LineItems"], "showReference")], panel: "LinesPart" },
   { key: "statement.aging", label: "Aging", group: "lines", types: only("statement"), offByDefault: STATEMENTS, default: true, since: 1, targets: [prop(["LineItems"], "showAging")], panel: "LinesPart" },
   // Totals
@@ -262,15 +264,13 @@ export const PART_BLOCK: Partial<Record<PartType, string>> = {
   TermsPart: "Terms",
 };
 
-const PURCHASE_TYPES = new Set(["supplier-refund", "purchase-quote", "purchase-order", "purchase-proforma", "purchase-invoice", "debit-note", "goods-receipt", "supplier-payment", "supplier-statement"]);
-
 /** Who a document type is addressed to. */
-const partyWord = (documentType?: string | null) => (documentType && EMPLOYEE_DOCUMENTS.includes(documentType) ? "Employee" : documentType && PURCHASE_TYPES.has(documentType) ? "Supplier" : "Customer");
+const partyWord = (documentType?: string | null) => (documentType && EMPLOYEE_DOCUMENTS.includes(documentType) ? "Employee" : isPurchase(documentType) ? "Supplier" : "Customer");
 
 /** A field's name for a document type (the customer is the supplier on purchase documents, the date of supply their tax date). */
 export function fieldLabel(field: PrintField, documentType?: string | null): string {
   if (!documentType) return field.label;
-  return field.typeLabels?.[templateTypeOf(documentType)] ?? (PURCHASE_TYPES.has(documentType) ? field.purchaseLabel : undefined) ?? field.label.replace(/^Customer/, partyWord(documentType));
+  return field.typeLabels?.[templateTypeOf(documentType)] ?? (isPurchase(documentType) ? field.purchaseLabel : undefined) ?? field.label.replace(/^Customer/, partyWord(documentType));
 }
 
 /** A group's name for a document type (the customer is the supplier on purchase documents). */

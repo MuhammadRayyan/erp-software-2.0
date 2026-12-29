@@ -14,6 +14,7 @@ import { announceSupplierCreated, createdSupplier } from "@/modules/suppliers/su
 import type { PaymentTermRules } from "@/modules/payment-terms/terms";
 import { discardBillScanAction } from "./actions";
 import { saveAnswer } from "@/lib/action-result";
+import { DOCUMENT_WORDS } from "@/modules/documents/document-words";
 
 type SupplierFromBill = { name: string; trn: string; address: string; email: string; phone: string; paymentTermsDays: number | null };
 
@@ -158,7 +159,7 @@ export function BillScanPanel({
                     const differs = calculated && printed[key] !== null && Math.abs(calculated[key] - printed[key]!) > 0.0051;
                     return (
                       <tr key={key} className={key === "total" ? "font-semibold" : undefined}>
-                        <td className="py-1">{{ subtotal: "Subtotal", vat: "VAT", total: "Total" }[key]}</td>
+                        <td className="py-1">{{ subtotal: DOCUMENT_WORDS.beforeVat, vat: "VAT", total: "Total" }[key]}</td>
                         <td className="money py-1 text-right">{amount(printed[key])}</td>
                         <td className={`money py-1 text-right ${differs ? "text-danger" : ""}`}>{amount(calculated?.[key])}</td>
                       </tr>

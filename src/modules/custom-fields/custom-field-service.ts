@@ -410,12 +410,15 @@ export function saveCustomFieldValues(
   }).immediate();
 }
 
+/** Whether a field has something to print: not empty, and a box only when it is ticked. */
+const hasPrintedValue = (fieldType: string, value: string | undefined) => Boolean(value?.trim()) && (fieldType !== "checkbox" || value === "true");
+
 // Pair a single entity's custom field values with their definition metadata,
 // returning a name/value array suitable for printing on PDFs and statements.
 // Definitions are returned in their stored position order; only values that
 // match a real definition are included. Missing values are rendered using
 // formatCustomFieldValue (which shows "—" for empty text/number/date/select
-// fields and "No" for unchecked checkboxes).
+// fields and "No" for unchecked checkboxes); a PDF leaves them out.
 export function getCustomFieldPairsForEntity(
   businessId: string,
   userId: string,
@@ -436,13 +439,12 @@ export function getCustomFieldPairsForEntity(
     .all(entityId) as { definition_id: string; value: string }[];
   const valueByDefinition = new Map<string, string>();
   for (const row of rows) valueByDefinition.set(row.definition_id, row.value);
-  return definitions.map((definition) => ({
-    name: definition.name,
-    value: formatCustomFieldValue(
-      definition.fieldType,
-      valueByDefinition.get(definition.id),
-    ),
-  }));
+  return definitions
+    .filter((definition) => !options?.forPdf || hasPrintedValue(definition.fieldType, valueByDefinition.get(definition.id)))
+    .map((definition) => ({
+      name: definition.name,
+      value: formatCustomFieldValue(definition.fieldType, valueByDefinition.get(definition.id)),
+    }));
 }
 
 export function saveLineCustomFieldValuesInTransaction(
@@ -493,7 +495,7 @@ export function getLineCustomFieldPairsByLineId(
     for (const def of definitions) {
       const raw = vals[def.id];
       const formatted = formatCustomFieldValue(def.fieldType, raw);
-      if (options?.forPdf && (raw === undefined || raw === "" || (def.fieldType === "checkbox" && raw !== "true"))) {
+      if (options?.forPdf && !hasPrintedValue(def.fieldType, raw)) {
         continue;
       }
       pairs.push({ definitionId: def.id, name: def.name, value: formatted });
