@@ -1,5 +1,6 @@
 import { HeldCheques } from "@/modules/banking/held-cheques";
 import { listHeldCheques } from "@/modules/banking/invoice-cheques";
+import { MissingTrnNotice } from "@/modules/tax/missing-trn-notice";
 import { VatChargedNotice } from "@/modules/tax/vat-charged-notice";
 import { DetourLink } from "@/components/detour-link";
 import { PageHeader } from "@/components/page-header";
@@ -168,6 +169,7 @@ export default async function PurchaseInvoiceViewPage({ params }: {
         />
       </PageHeader>
       {invoice.documentStatus !== "void" && <VatChargedNotice businessId={businessId} userId={user.id} document="purchase invoice" date={invoice.taxDate} lines={record.lines} purchases />}
+      {invoice.documentStatus !== "void" && record.cancelledBy.length === 0 && <MissingTrnNotice businessId={businessId} userId={user.id} supplier={supplier} date={invoice.taxDate} lines={record.lines} />}
       <div className="mb-5">
         <DocumentApprovalBanner
           businessId={businessId}
