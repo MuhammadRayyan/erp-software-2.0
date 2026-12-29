@@ -17,7 +17,11 @@ import { isRedirectError } from "@/lib/action-result";
 export function useSaveForm<TFieldValues extends FieldValues = FieldValues, TContext = any, TTransformedValues = TFieldValues>(
   props?: UseFormProps<TFieldValues, TContext, TTransformedValues>,
 ): UseFormReturn<TFieldValues, TContext, TTransformedValues> {
-  const form = useForm<TFieldValues, TContext, TTransformedValues>(props);
+  const form = useForm<TFieldValues, TContext, TTransformedValues>({
+    // By the order of the page, not of registration: `focusFirstInvalidField` does it.
+    shouldFocusError: false,
+    ...props,
+  });
   const { handleSubmit: submitForm, formState: ownState } = form;
   // The ref stops a click that comes before the busy button is drawn.
   const locked = useRef(false);

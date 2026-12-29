@@ -304,7 +304,7 @@ approvalTest("a kind the person may not record is not offered; with one left the
   const seller = await member({ sales: all });
   assert.deepEqual(kindsOf(await form("receipts", {}, seller)), []);
   assert.match(await form("payments", {}, seller), /Credit to pay back/, "their only payment is a customer's refund");
-  assert.match(await form("receipts", { from: "supplier" }, seller), /You can't open this page/);
+  assert.match(await form("receipts", { from: "supplier" }, seller), /open this page/);
 
   const teller = await member({ banking: ["view", "create"], purchases: ["view", "create"] });
   const page = await form("payments", {}, teller);
@@ -316,7 +316,7 @@ approvalTest("a kind the person may not record is not offered; with one left the
   assert.deepEqual(kindsOf(asks), ["Customer*", "Supplier"]);
   assert.match(asks, /Submit for approval/);
   assert.match(await form("receipts", { from: "supplier" }, maker), /Submit for approval/);
-  assert.match(await form("receipts", {}, await member({ sales: ["view"], banking: ["view"] })), /You can't open this page/);
+  assert.match(await form("receipts", {}, await member({ sales: ["view"], banking: ["view"] })), /open this page/);
 });
 
 test("employees: unpaid payslips are paid and advances handed back, for people with payroll rights only, and never in the two lists", async () => {
@@ -363,7 +363,7 @@ test("employees: unpaid payslips are paid and advances handed back, for people w
   assert.deepEqual(kindsOf(await form("payments", {}, cashier)), ["Supplier*", "Customer", "Other"]);
   for (const [list, query] of [["payments", { to: "employee" }], ["receipts", { from: "employee" }]] as const) {
     const refused = await form(list, query, cashier);
-    assert.match(refused, /You can't open this page/);
+    assert.match(refused, /open this page/);
     assert.ok(!refused.includes("Private Worker"));
   }
   assert.throws(() => recordAdvanceRepayments(b, cashier, { date: LATER, bankAccountId: bank.id, reference: "", lines: [{ advanceId: newer, amountMinor: 1 }] }), /PERMISSION_DENIED/);

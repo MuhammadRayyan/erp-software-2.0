@@ -67,11 +67,12 @@ export function focusFirstInvalidField(errors: unknown, event?: { target?: Event
     target?.scrollIntoView({ block: "center", behavior: "smooth" });
     const shown = [...root.querySelectorAll('.field-error, [role="alert"]')].map((element) => element.textContent).join(" ");
     const hidden = errorMessages(errors).find(({ message }) => !shown.includes(message));
+    const first = hidden ?? errorMessages(errors)[0];
+    const field = first && root.querySelector<HTMLInputElement>(`[name="${CSS.escape(first.name)}"]:not([type="hidden"])`);
+    if (!target) field?.focus();
     if (!hidden || shown) return;
-    const field = root.querySelector<HTMLInputElement>(`[name="${CSS.escape(hidden.name)}"]`);
     const label = field?.labels?.[0]?.textContent ?? field?.getAttribute("aria-label");
     toast.error(label ? `${label}: ${hidden.message}` : hidden.message);
-    if (!target) field?.focus();
   };
   if (typeof window !== "undefined") window.requestAnimationFrame(() => window.requestAnimationFrame(focus));
 }

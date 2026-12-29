@@ -59,7 +59,7 @@ test("Pillar 1: comparative P&L drill-down modal, saved custom report view, and 
   await page.getByRole("button", { name: "Apply", exact: true }).click();
   await expect(page).toHaveURL(/compareMode=custom/);
   await expect(page).toHaveURL(/compareDateFrom=2025-01-01/);
-  await expect(page.getByRole("columnheader", { name: "2025-01-01 – 2025-12-31" })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "01 Jan 2025 – 31 Dec 2025" })).toBeVisible();
   await expect(page.getByRole("columnheader", { name: "Variance" })).toBeVisible();
   await selectComboboxOption(page, page.getByRole("combobox", { name: "Compare" }), "prior_period");
   await expect(page.locator('input[name="compareDateFrom"]')).toHaveCount(0);

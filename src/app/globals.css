@@ -410,6 +410,9 @@ button, a { -webkit-tap-highlight-color: transparent; }
   background: var(--surface-raised);
 }
 
+/* "-AED 5.00" never breaks after its minus. */
+.data-table .money { white-space: nowrap; }
+
 /* The name of a record: see `name` in ui/data-table.tsx. */
 .data-table .col-name { min-width: 11.25rem; max-width: 20rem; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
 .data-table td.col-name { padding-block: 3px; }
@@ -800,6 +803,7 @@ input[aria-invalid="true"]:focus, select[aria-invalid="true"]:focus, button[role
   .stacked-lines tr > td[data-col-id="description"] { grid-column: 1 / -1; order: 3; }
   .stacked-lines tr:not(:has(> :is([data-col-id="item"], [data-col-id="accountId"]))) > td[data-col-id="description"] { grid-column: span 5; order: 1; }
   .stacked-lines tr > td:is([data-col-id="quantity"], [data-col-id="unitPrice"], [data-col-id="total"]) { grid-column: span 2; order: 4; }
+  .stacked-lines tr > td:is([data-col-id="project"], [data-col-id="projectId"]) { order: 8; }
   .stacked-lines tr > td[data-col-id="total"] { padding-bottom: 8px; }
 }
 
@@ -821,7 +825,7 @@ input[aria-invalid="true"]:focus, select[aria-invalid="true"]:focus, button[role
   .no-print, .row-actions, nav, aside, header:not(.print-include), footer:not(.print-include),
   [data-sonner-toaster], [data-toast-clear],
   button:not(:where(td, th, h1, h2, .print-include) *, .print-include),
-  :is(td, th) button:has(> svg:only-child),
+  :is(td, th) button[aria-label],
   [data-actions-col], [role="checkbox"], [role="tablist"], [role="radiogroup"], .list-toolbar, .page-header-actions {
     display: none !important;
   }
@@ -829,7 +833,8 @@ input[aria-invalid="true"]:focus, select[aria-invalid="true"]:focus, button[role
   main { overflow: visible !important; }
   .data-panel, .data-panel > div, .overflow-hidden:has(.data-table), .overflow-x-auto:has(.data-table) { overflow: visible !important; max-height: none !important; }
   .data-table { min-width: 0 !important; font-size: 10px; }
-  .data-table th, .data-table td { position: static !important; height: auto !important; padding: 4px 6px !important; max-width: none !important; white-space: normal !important; background: transparent !important; }
+  .data-table th, .data-table td { position: static !important; height: auto !important; padding: 4px 6px !important; background: transparent !important; }
+  .data-table :is(td, th):is(.col-name, .col-wrap, [class*="max-w"]) { max-width: none !important; white-space: normal !important; }
   .data-table :is(th, td).col-numeric { min-width: 0 !important; white-space: nowrap !important; }
   .data-table :is(.truncate, .line-clamp-2) { overflow: visible; white-space: normal; -webkit-line-clamp: unset; }
   .data-table thead { display: table-header-group; }
@@ -842,7 +847,7 @@ input[aria-invalid="true"]:focus, select[aria-invalid="true"]:focus, button[role
   .report-filters button svg, .report-filters input::-webkit-calendar-picker-indicator { display: none !important; }
 
   main:has(.print-document-paper) :not(:has(.print-document-paper), .print-document-paper, .print-document-paper *) { display: none !important; }
-  main:has(.print-document-paper) *:has(.print-document-paper) {
+  body:has(.print-document-paper), body:has(.print-document-paper) *:has(.print-document-paper) {
     display: block !important; width: 100% !important; max-width: none !important; min-height: 0 !important; height: auto !important;
     margin: 0 !important; padding: 0 !important; border: 0 !important; background: transparent !important; box-shadow: none !important; transform: none !important; overflow: visible !important;
   }

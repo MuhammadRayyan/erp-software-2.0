@@ -28,8 +28,9 @@ export function FirstFieldFocus() {
     };
     const started = Date.now();
     const look = () => {
-      const form = document.querySelector("main form");
-      if (form?.contains(document.activeElement) || Date.now() - started > GIVE_UP_MS) return stop();
+      // Some forms (a payslip) are not a <form>; wait a little for one before taking the page.
+      const form = document.querySelector("main form") ?? (Date.now() - started > 700 ? document.querySelector("main") : null);
+      if ((form && form !== document.activeElement && form.contains(document.activeElement)) || Date.now() - started > GIVE_UP_MS) return stop();
       if (!form) return;
       const fields = [...form.querySelectorAll<HTMLElement>(FIELDS)].filter((field) => field.offsetParent !== null && !field.matches(":disabled, [readonly]"));
       const first = fields.find(isEmpty);

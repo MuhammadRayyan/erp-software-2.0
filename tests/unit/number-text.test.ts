@@ -29,7 +29,7 @@ test("the server reads thousands too, and never turns 1,50 into 150", () => {
   assert.equal(parseCurrencyAmountToMinor("8,665.25", 2), 866525);
   assert.equal(parseMoneyToMinor("60,000"), 6_000_000);
   assert.equal(parsePositiveNumber("5,000.00"), 5000);
-  for (const text of ["1,50", "12 pcs", "1,2345", "0,500", ",500"]) {
+  for (const text of ["1,50", "12 pcs", "1,2345", "0,500", ",500", "1500,000"]) {
     assert.throws(() => parseCurrencyAmountToMinor(text, 2), text);
     assert.equal(parsePositiveNumber(text), null, text);
   }

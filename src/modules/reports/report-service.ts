@@ -468,6 +468,10 @@ function shiftIsoDate(dateStr: string, deltaDays: number, deltaYears = 0, deltaM
   return dt.toISOString().slice(0, 10);
 }
 
+/** The heading of a period's column. */
+const span = (from?: string, to?: string) => `${from ? formatDate(from) : "Start"} – ${to ? formatDate(to) : "Today"}`;
+const month = (date: Date, year = true) => date.toLocaleDateString("en-US", { month: "short", ...(year ? { year: "numeric" } : {}), timeZone: "UTC" });
+
 export function resolveComparativePnlPeriods(params: {
   dateFrom?: string;
   dateTo?: string;
@@ -479,7 +483,7 @@ export function resolveComparativePnlPeriods(params: {
   const currentFrom = validIsoDate(params.dateFrom);
   const currentTo = validIsoDate(params.dateTo);
   const currentLabel =
-    currentFrom || currentTo ? `${currentFrom ?? "Start"} – ${currentTo ?? "Today"}` : "Current Period";
+    currentFrom || currentTo ? span(currentFrom, currentTo) : "Current period";
   const periods: ComparativePeriodSpec[] = [
     { label: currentLabel, dateFrom: currentFrom, dateTo: currentTo },
   ];
@@ -492,7 +496,7 @@ export function resolveComparativePnlPeriods(params: {
     const cmpTo = validIsoDate(params.compareDateTo);
     if (cmpFrom || cmpTo) {
       periods.push({
-        label: `${cmpFrom ?? "Start"} – ${cmpTo ?? "Today"}`,
+        label: span(cmpFrom, cmpTo),
         dateFrom: cmpFrom,
         dateTo: cmpTo,
       });
@@ -505,8 +509,8 @@ export function resolveComparativePnlPeriods(params: {
     const start = currentFrom ?? `${end.slice(0, 4)}-01-01`;
     const cmpFrom = shiftIsoDate(start, 0, -1, 0);
     const cmpTo = shiftIsoDate(end, 0, -1, 0);
-    periods[0] = { label: `${start} – ${end}`, dateFrom: start, dateTo: end };
-    periods.push({ label: `${cmpFrom} – ${cmpTo}`, dateFrom: cmpFrom, dateTo: cmpTo });
+    periods[0] = { label: span(start, end), dateFrom: start, dateTo: end };
+    periods.push({ label: span(cmpFrom, cmpTo), dateFrom: cmpFrom, dateTo: cmpTo });
     return periods;
   }
 
@@ -519,8 +523,8 @@ export function resolveComparativePnlPeriods(params: {
     );
     const cmpTo = shiftIsoDate(start, -1);
     const cmpFrom = shiftIsoDate(cmpTo, -(spanDays - 1));
-    periods[0] = { label: `${start} – ${end}`, dateFrom: start, dateTo: end };
-    periods.push({ label: `${cmpFrom} – ${cmpTo}`, dateFrom: cmpFrom, dateTo: cmpTo });
+    periods[0] = { label: span(start, end), dateFrom: start, dateTo: end };
+    periods.push({ label: span(cmpFrom, cmpTo), dateFrom: cmpFrom, dateTo: cmpTo });
     return periods;
   }
 
@@ -534,7 +538,7 @@ export function resolveComparativePnlPeriods(params: {
         const startDt = new Date(Date.UTC(ay, am - 1 - i, 1));
         const endDt = new Date(Date.UTC(ay, am - i, 0));
         multi.push({
-          label: startDt.toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" }),
+          label: month(startDt),
           dateFrom: startDt.toISOString().slice(0, 10),
           dateTo: endDt.toISOString().slice(0, 10),
         });
@@ -542,7 +546,7 @@ export function resolveComparativePnlPeriods(params: {
         const qEnd = new Date(Date.UTC(ay, am - i * 3, 0));
         const qStart = new Date(Date.UTC(qEnd.getUTCFullYear(), qEnd.getUTCMonth() - 2, 1));
         multi.push({
-          label: `${qStart.toISOString().slice(0, 7)}..${qEnd.toISOString().slice(0, 7)}`,
+          label: `${month(qStart, false)} – ${month(qEnd)}`,
           dateFrom: qStart.toISOString().slice(0, 10),
           dateTo: qEnd.toISOString().slice(0, 10),
         });
