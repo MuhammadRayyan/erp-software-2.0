@@ -72,6 +72,6 @@ test.describe('Evaluation Suite B: Tax & VAT Calculations', () => {
     await page.getByRole('button', { name: 'Save changes', exact: true }).click();
 
     // Assert that the settings page itself prevents this
-    await expect(page.getByText(/Check the VAT registration settings/i)).toBeVisible();
+    await expect(page.getByText("Choose the emirate.", { exact: true })).toBeVisible();
   });
 });

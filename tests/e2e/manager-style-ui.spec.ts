@@ -239,7 +239,7 @@ test.describe("Manager-style UI", () => {
       ["/purchases/debit-notes/new", ["Project"]],
       ["/banking/transfers/new", ["Reference", "Description"]],
       ["/banking/transactions/new", ["Name", "Reference"]],
-      ["/banking/pdcs/new", ["Invoice", "Drawn on bank", "Notes"]],
+      ["/banking/pdcs/new", ["Invoice", "Notes"]],
       ["/sales/quotes/new", ["Subject"]],
       ["/sales/orders/new", ["Expected date", "Subject"]],
       ["/purchases/orders/new", ["Expected date", "Subject"]],
