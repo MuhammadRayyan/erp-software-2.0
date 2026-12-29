@@ -1,8 +1,9 @@
 import "server-only";
 
 import type Database from "better-sqlite3";
-import { quoteFamilySql } from "@/modules/documents/engine/document-sql";
-import { derivePaymentStatus, type DocumentStatus } from "./invoice-service";
+import { inForceSql, quoteFamilySql } from "@/modules/documents/engine/document-sql";
+import { paymentStatusOf } from "@/modules/shared/payment-status";
+import type { DocumentStatus } from "./invoice-service";
 
 const QUOTE_FAMILY_SQL = quoteFamilySql("sales_quotes");
 
@@ -20,7 +21,7 @@ export function listRelatedSalesInvoices(sqlite: Database.Database, link: { orde
     : "directFromQuoteId" in link
       ? ["si.quote_id = ? AND si.sales_order_id IS NULL", [link.directFromQuoteId]]
       : [`((si.sales_order_id IS NULL AND si.quote_id IN (${QUOTE_FAMILY_SQL}))
-          OR si.sales_order_id IN (SELECT id FROM sales_orders WHERE sales_quote_id IN (${QUOTE_FAMILY_SQL}) AND document_status NOT IN ('cancelled', 'superseded')))`, [link.quoteId, link.quoteId]];
+          OR si.sales_order_id IN (SELECT id FROM sales_orders WHERE sales_quote_id IN (${QUOTE_FAMILY_SQL}) AND ${inForceSql("sales_orders", "document_status")}))`, [link.quoteId, link.quoteId]];
   const rows = sqlite.prepare(`SELECT si.id, si.invoice_number, si.invoice_date, si.due_date, si.document_status,
       si.subtotal_minor, si.total_minor, si.currency_code, si.sales_order_id AS order_id,
       (SELECT so.order_number FROM sales_orders so WHERE so.id = si.sales_order_id) AS order_number,
@@ -46,7 +47,7 @@ export function listRelatedSalesInvoices(sqlite: Database.Database, link: { orde
     // order-invoicing), so it reads as credited, not paid, and stays out of the order's payment figures.
     payment_status: invoice.document_status === "posted" && invoice.total_minor > 0 && invoice.credit_noted_minor >= invoice.total_minor
       ? "credited" as const
-      : derivePaymentStatus(invoice.document_status, invoice.total_minor, invoice.received_minor + invoice.settled_by_notes_minor, invoice.due_date, invoice.received_minor),
+      : paymentStatusOf({ documentStatus: invoice.document_status, totalMinor: invoice.total_minor, settledMinor: invoice.received_minor + invoice.settled_by_notes_minor, ownNotesMinor: invoice.credited_minor, dueDate: invoice.due_date }),
   }));
 }
 

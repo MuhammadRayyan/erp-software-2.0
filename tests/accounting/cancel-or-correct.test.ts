@@ -126,9 +126,9 @@ test("sales, both ways open: asked whether the customer has it; emailed says yes
   const n = nr(id);
   assert.deepEqual(plan("sales", id).question, { yes: false });
   assert.deepEqual(offered("sales", id), ["cancel:void", "cancel:note", "copy:void", "copy:note"]);
-  assert.deepEqual(outcome("sales", id, "cancel", "void"), { choice: "cancel", way: "void", lines: [`${n} is voided: it stays in the list, and its amounts are reversed.`], blocked: null, reasonRequired: false });
+  assert.deepEqual(outcome("sales", id, "cancel", "void"), { choice: "cancel", way: "void", lines: [`${n} is voided. It stays in the list and no longer counts.`], blocked: null, reasonRequired: false });
   assert.deepEqual(outcome("sales", id, "cancel", "note"), { choice: "cancel", way: "note", lines: ["A credit note for the full AED 105.00 is issued today."], blocked: null, reasonRequired: true });
-  assert.deepEqual(outcome("sales", id, "copy", "void")!.lines, [`${n} is voided: it stays in the list, and its amounts are reversed.`, "A draft copy with a new number opens for you to correct and post."]);
+  assert.deepEqual(outcome("sales", id, "copy", "void")!.lines, [`${n} is voided. It stays in the list and no longer counts.`, "A draft copy with a new number opens for you to correct and post."]);
 
   const mail = sqlite.prepare("INSERT INTO sent_emails (id, message_id, from_address, to_addresses, subject, body_html, body_text, status, related_entity_type, related_entity_id, created_by, created_at) VALUES (?, 'm', 'a@b.c', 'd@e.f', 's', '', '', ?, 'sales_invoice', ?, ?, ?)");
   mail.run(randomUUID(), "failed", id, u, stamp());
@@ -177,7 +177,7 @@ test("sales, cancelled already: a corrected copy alone, with its order and its d
   assert.deepEqual([none, on(noteId)], [null, id]);
   assert.throws(() => deliveryNoteInvoiceInput(b, u, noteId, undefined), { message: `Delivery note ${nr(noteId)} is already on sales invoice ${nr(id)}. That invoice is cancelled: make a corrected copy of it with Cancel or correct.` });
 
-  assert.deepEqual(plan("sales", id), { question: null, outcomes: [{ choice: "copy", way: "none", lines: [`${nr(id)} stays cancelled with credit note ${nr(creditId!)}. A draft copy with a new number opens for you to correct and post.`, `Delivery note ${nr(noteId)} goes to the copy.`], blocked: null, reasonRequired: true }] });
+  assert.deepEqual(plan("sales", id), { question: null, outcomes: [{ links: [{ number: nr(creditId!), path: `sales/credit-notes/${creditId}` }], choice: "copy", way: "none", lines: [`${nr(id)} stays cancelled with credit note ${nr(creditId!)}. A draft copy with a new number opens for you to correct and post.`, `Delivery note ${nr(noteId)} goes to the copy.`], blocked: null, reasonRequired: true }] });
   for (const way of ["void", "note"] as const) assert.throws(() => run("sales", id, "cancel", way, "Twice"), /has changed since this window was opened/);
   const { copyId } = run("sales", id, "copy", "none", "Needed after all");
   assert.deepEqual([on(noteId), pluck("SELECT sales_order_id FROM sales_invoices WHERE id = ?", copyId)], [copyId, orderId]);
@@ -214,16 +214,18 @@ test("sales, why it can't be voided: closed period, finalized VAT return, anothe
   assert.equal(on(moved), copyId, "delivered goods are invoiced on the copy");
 });
 
-test("notes in the way: a draft has to be deleted, a part credit voided or completed", () => {
+test("notes on it already: a draft goes first, and after a part credit the rest is credited", () => {
   const id = invoice();
   const credit = (price: string, intent: "draft" | "post") => creditNotes.saveCreditNote(b, u, { customerId, sourceInvoiceId: id, date: today, taxDate: today, currencyCode: "AED", lines: priced([{ ...work, unitPrice: price }], { salesAccountId: INCOME, taxCodeId: VAT }) } as never, intent);
   const draft = credit("10", "draft");
-  assert.deepEqual(plan("sales", id).outcomes.map((entry) => entry.blocked), ["This invoice has a draft credit note. Delete the draft first."]);
+  assert.deepEqual(plan("sales", id).outcomes.map((entry) => entry.blocked), [`Credit note ${nr(draft)} is a draft on this invoice. Delete or post it first.`]);
   creditNotes.deleteCreditNote(b, u, draft);
   const part = credit("10", "post");
-  assert.deepEqual(plan("sales", id).outcomes.map((entry) => entry.blocked), [`Credit note ${nr(part)} is issued against this invoice. Void it first, or make a new credit note for the rest.`]);
-  assert.throws(() => run("sales", id, "cancel", "note", "x"), /is issued against this invoice/);
-  credit("90", "post");
+  assert.deepEqual([plan("sales", id).question, offered("sales", id)], [null, ["cancel:note", "copy:note"]], "the customer has the first note, so nothing is voided");
+  assert.deepEqual(outcome("sales", id, "cancel", "note")!.lines, [`A credit note for the rest, AED 94.50, is issued today. Credit note ${nr(part)} for AED 10.50 stays.`]);
+  assert.deepEqual(outcome("sales", id, "cancel", "note")!.links, [{ number: nr(part), path: `sales/credit-notes/${part}` }]);
+  const { noteId } = run("sales", id, "cancel", "note", "Not needed");
+  assert.equal(pluck("SELECT total_minor FROM sales_credit_notes WHERE id = ?", noteId), 9_450);
   assert.deepEqual(offered("sales", id), ["copy:none"], "credited in full by two notes");
 
 });
@@ -282,7 +284,7 @@ test("a paid bill is voided: its payments, and credit from another bill, come of
   const paymentId = payment(id, "60.00");
   applyPartyCredit(b, u, "supplier", { sourceKind: "note", sourceId: debitId, documentId: id, amount: "21.00" });
   assert.equal(plan("purchases", id).question, null);
-  assert.deepEqual(outcome("purchases", id, "cancel", "void")!.lines, [`${nr(id)} is voided: it stays in the list, and its amounts are reversed.`, "AED 81.00 already applied to it stays as supplier credit. You can use it on another purchase invoice, or record a refund."]);
+  assert.deepEqual(outcome("purchases", id, "cancel", "void")!.lines, [`${nr(id)} is voided. It stays in the list and no longer counts.`, "AED 81.00 already applied to it stays as supplier credit. You can use it on another purchase invoice, or record a refund."]);
   const vat = vatInput();
   run("purchases", id, "cancel", "void", "Sent twice");
   assert.deepEqual([statusOf(id), pluck("SELECT void_reason FROM purchase_invoices WHERE id = ?", id), vatInput()], ["void", "Sent twice", vat - 500]);
@@ -431,7 +433,7 @@ test("a bill in a closed period: a full debit note, and its copy takes the suppl
   assert.deepEqual(sqlite.prepare("SELECT total_minor AS total, notes, document_status AS status FROM debit_notes WHERE id = ?").get(noteId), { total, notes: "Cancellation of invoice CLEAN-1: Wrong supplier", status: "posted" });
   assert.deepEqual([bills.getPurchaseInvoice(b, u, id)!.cancelledBy.map((note) => note.id), on(proof), pluck("SELECT supplier_invoice_number FROM purchase_invoices WHERE id = ?", copyId)], [[noteId], copyId, "CLEAN-1"]);
   bills.postPurchaseInvoiceDoc(b, u, copyId!);
-  assert.throws(() => bill([work], { supplierInvoiceNumber: "clean-1" }), /Supplier invoice number already exists/, "the copy holds the number now");
+  assert.throws(() => bill([work], { supplierInvoiceNumber: "clean-1" }), /Supplier invoice number clean-1 is already on PI-\d+\.$/, "the copy holds the number now");
   assert.throws(() => debitNotes.voidDebitNote(b, u, noteId!), { message: `${nr(id)} has a corrected copy, ${nr(copyId!)}. Void or delete ${nr(copyId!)} first.` });
 
   // The copy voided: the receipt goes back to the bill, which is cancelled but not void.

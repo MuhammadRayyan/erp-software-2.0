@@ -474,7 +474,7 @@ test("a note made from the invoice still locks its edit and blocks its void", ()
   const invoiceId = invoiceOrder(newOrder([{ itemId: item, description: "Lamp", quantity: "1" }]), "100");
   const input = formData.newDeliveryNoteInput(businessId, userId, { invoiceId });
   const deliveryId = deliveries.saveDeliveryNote(businessId, userId, { ...input, locationId: location }, "post");
-  assert.match(invoiceOf(invoiceId).editLock!, /void the delivery note first/);
+  assert.match(invoiceOf(invoiceId).editLock!.text, /void the delivery note first/);
   assert.throws(() => invoices.voidInvoice(businessId, userId, invoiceId), { message: `Delivery note ${numberOf(deliveryId)} moved stock for this sales invoice. Void the delivery note first.` });
   assert.equal(reissue.canVoidInvoice(businessId, userId, invoiceId), false);
 
@@ -568,7 +568,7 @@ test("a credit-note re-issue undone: the original has its notes again, so the go
   invoices.deleteInvoice(businessId, userId, newInvoiceId);
   creditNotes.voidCreditNote(businessId, userId, creditNoteId!);
   assert.deepEqual([invoiceOn(deliveryId), deliveredOn(orderId), toDeliver(a), reissue.canVoidInvoice(businessId, userId, original)], [original, [2], 0, false]);
-  assert.match(invoiceOf(original).editLock!, /void the delivery note first/);
+  assert.match(invoiceOf(original).editLock!.text, /void the delivery note first/);
 });
 
 test("a re-issue for another customer or order: its notes go back to the credited original", () => {

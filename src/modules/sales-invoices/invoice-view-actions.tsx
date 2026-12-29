@@ -1,5 +1,6 @@
 "use client";
 
+import { CANCEL_OR_CORRECT } from "@/lib/undo-words";
 import { DetourLink } from "@/components/detour-link";
 import { AddDeliveriesDialog } from "@/modules/inventory/delivery-links-ui";
 import { AddDeliveriesMenuItem, StockDocumentMenuItem } from "@/modules/inventory/stock-document-menu-item";
@@ -159,7 +160,7 @@ export function InvoiceViewActions({
                   <Link href={`/b/${businessId}/accounting/journal/${reversalJournalEntryId}`}><BookOpenText className="size-4 text-danger" /> View reversal journal</Link>
                 </DropdownMenuItem>
               )}
-              {showCancel && <DropdownMenuItem onSelect={() => setCancelOpen(true)}><Ban className="size-4" /> Cancel or correct</DropdownMenuItem>}
+              {showCancel && <DropdownMenuItem onSelect={() => setCancelOpen(true)}><Ban className="size-4" /> {CANCEL_OR_CORRECT}</DropdownMenuItem>}
             </>
           ) : undefined
         }

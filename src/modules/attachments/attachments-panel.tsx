@@ -1,9 +1,10 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Download, FileText, Paperclip, Pencil, Trash2 } from "lucide-react";
 import { FormError } from "@/components/form-error";
+import { Callout } from "@/components/ui/callout";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -12,9 +13,9 @@ import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/lib/toast";
 import { formatBytes, formatDate } from "@/core/format";
-import { uploadFile } from "@/lib/upload-file";
 import { removeDocumentAttachmentAction, renameDocumentAttachmentAction } from "./actions";
-import { ATTACHMENT_LIMITS, attachmentDocument, attachmentUrlType, type AttachmentDocumentType } from "./attachment-documents";
+import { ATTACHMENT_LIMITS, attachmentDocument, type AttachmentDocumentType } from "./attachment-documents";
+import { attachmentsUrl, NOT_ATTACHED, uploadAttachment } from "./files-to-attach";
 import type { DocumentAttachment } from "./document-attachment-service";
 import { saveAnswer } from "@/lib/action-result";
 
@@ -51,7 +52,8 @@ export function DocumentAttachmentsPanel({
   const [newName, setNewName] = useState("");
   const [renamePending, setRenamePending] = useState(false);
   const [renameError, setRenameError] = useState("");
-  const base = `/api/businesses/${businessId}/documents/${attachmentUrlType(documentType)}/${documentId}/attachments`;
+  const base = attachmentsUrl(businessId, documentType, documentId);
+  const missing = (useSearchParams().get(NOT_ATTACHED) ?? "").split("/").filter((name) => name && !attachments.some((attachment) => attachment.name === name));
   const full = attachments.length >= limit;
 
   /** One file after another, so the limit and each refusal apply in order; stops at the first refusal. */
@@ -60,7 +62,7 @@ export function DocumentAttachmentsPanel({
     let attached = 0;
     try {
       for (const file of files) {
-        await uploadFile(base, file, { maxBytes: ATTACHMENT_LIMITS.maxBytes, tooLarge: "Files must be 10 MB or smaller.", fallbackError: "The file couldn't be attached." });
+        await uploadAttachment(base, file);
         attached += 1;
       }
       toast.success(attached > 1 ? "Files attached" : "File attached");
@@ -114,6 +116,7 @@ export function DocumentAttachmentsPanel({
           </>
         )}
       </div>
+      {canAttach && missing.length > 0 && <Callout tone="warning" role="alert" className="mt-3">{missing.join(", ")} {missing.length > 1 ? "were" : "was"} not attached. Attach {missing.length > 1 ? "them" : "it"} again.</Callout>}
       {canAttach && full && <p className="mt-2 text-xs text-muted-foreground">Up to {limit} files. Remove one to attach another.</p>}
       {attachments.length === 0 ? (
         <p className="mt-3 text-sm text-muted-foreground">No attachments.</p>

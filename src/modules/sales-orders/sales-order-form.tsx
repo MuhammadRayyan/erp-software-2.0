@@ -2,6 +2,7 @@
 
 import {
   TradeDocumentForm,
+  type QuoteUse,
   type TradeDocumentFormConfig,
   type TradeDocumentItem,
   type TradeDocumentParty,
@@ -48,7 +49,7 @@ export function SalesOrderForm({
   taxDefaults?: TaxDefaults;
   projects: TradeDocumentProject[];
   items: TradeDocumentItem[];
-  quotes?: { id: string; quoteNumber: string; customerId: string; date?: string }[];
+  quotes?: ({ id: string; quoteNumber: string; customerId: string; date?: string } & QuoteUse)[];
   currency: string;
   currencies: DocumentCurrencyOption[];
   rates: DocumentRateOption[];
@@ -66,7 +67,7 @@ export function SalesOrderForm({
       documentId={orderId}
       parties={customers}
       sourceQuotes={quotes?.map(({ customerId, ...quote }) => ({ ...quote, partyId: customerId }))}
-      onSave={(values, intent) => saveSalesOrderAction(businessId, orderId ?? null, values, intent)}
+      onSave={(values, intent, ordersKnown) => saveSalesOrderAction(businessId, orderId ?? null, values, intent, ordersKnown)}
     />
   );
 }

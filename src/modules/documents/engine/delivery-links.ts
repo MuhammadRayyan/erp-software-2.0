@@ -7,7 +7,8 @@ import { hasActionPermission } from "@/core/permissions/permissions";
 import { deliveryWords, canBeInvoiced, logDeliveries, logOnInvoice, putOnInvoice, takeOffInvoice, type Delivery } from "@/modules/documents/engine/invoice-deliveries";
 import { listInvoiceNotes, notesCancelling, PURCHASE_NOTES, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { PURCHASE_FULFILMENT, SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
-import { revalueReceiptsFromBill } from "@/modules/inventory/goods-receipt-service";
+import { settleDebitedGoods } from "@/modules/accounting/services/debit-note-posting-service";
+import { costAddedReceipts } from "@/modules/inventory/goods-receipt-service";
 import { buildLikePattern } from "@/modules/shared/list-query-helpers";
 
 /**
@@ -15,8 +16,9 @@ import { buildLikePattern } from "@/modules/shared/list-query-helpers";
  * receipts to a bill), and taking them off again. Only the link changes: the
  * invoice's lines, amounts, VAT and journal stay, so it also works on one that
  * was paid or sent as an e-invoice. The exception is stock received before a
- * posted bill: it takes the bill's cost, as when the bill is posted, or the
- * receipt is refused.
+ * posted bill: it takes the bill's cost, as when the bill is posted. What it
+ * can't take (goods used by now) is a cost of sales: the bill's journal is then
+ * posted again, its VAT and payments stay.
  */
 
 type Sqlite = Database.Database;
@@ -85,6 +87,28 @@ export function listLinkableDeliveries(businessId: string, userId: string, kind:
   return { rows: rows.slice(0, SHOWN).map((row) => ({ ...row, about: row.about.split("\n")[0] })), more: rows.length > SHOWN };
 }
 
+/**
+ * Posted goods receipts of the bill's order that are on no bill, though the
+ * bill still waits for their goods: until they are on it, stock doesn't take
+ * its price. Oldest first, as far as they fit.
+ */
+export function listReceiptsLeftOff(businessId: string, userId: string, billId: string): { id: string; number: string }[] {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const rows = sqlite.prepare(`SELECT gr.id, gr.receipt_number AS number, m.item_id AS itemId, SUM(m.quantity_delta_micros) AS micros
+    FROM purchase_invoices pi INNER JOIN goods_receipts gr ON gr.purchase_order_id = pi.purchase_order_id AND gr.supplier_id = pi.supplier_id
+    INNER JOIN inventory_movements m ON m.source_type = 'goods_receipt' AND m.source_id = gr.id
+    WHERE pi.id = ? AND ${canBeInvoiced(PURCHASE_FULFILMENT, "gr")} GROUP BY gr.id, m.item_id ORDER BY gr.date, gr.created_at, gr.rowid`).all(billId) as { id: string; number: string; itemId: string; micros: number }[];
+  if (!rows.length) return [];
+  const waiting = new Map((sqlite.prepare(`SELECT l.item_id AS itemId, SUM(l.quantity_micros) - (SELECT COALESCE(SUM(gl.quantity_micros), 0) FROM goods_receipts gr INNER JOIN goods_receipt_lines gl ON gl.goods_receipt_id = gr.id
+      WHERE gr.purchase_invoice_id = l.purchase_invoice_id AND gr.document_status = 'posted' AND gl.item_id = l.item_id) AS micros
+    FROM purchase_invoice_lines l WHERE l.purchase_invoice_id = ? AND l.item_id IS NOT NULL GROUP BY l.item_id`).all(billId) as { itemId: string; micros: number }[]).map((row) => [row.itemId, row.micros]));
+  return [...Map.groupBy(rows, (row) => row.id).values()].flatMap((goods) => {
+    if (goods.some((line) => (waiting.get(line.itemId) ?? 0) < line.micros)) return [];
+    for (const line of goods) waiting.set(line.itemId, waiting.get(line.itemId)! - line.micros);
+    return [{ id: goods[0].id, number: goods[0].number }];
+  });
+}
+
 /** Puts posted deliveries on the invoice, all of them or none. Asks the rights editing the invoice asks (a posted one: "post" too), and to see the deliveries. */
 export function addDeliveriesToInvoice(businessId: string, userId: string, kind: DeliveryLinkKind, invoiceId: string, deliveryIds: readonly string[]) {
   const { side, module, scope } = KINDS[kind];
@@ -96,7 +120,7 @@ export function addDeliveriesToInvoice(businessId: string, userId: string, kind:
   const { sqlite } = getBusinessDb(businessId, userId);
   let invoice!: LinkInvoice;
   let added: Delivery[] = [];
-  let revaluations: ReturnType<typeof revalueReceiptsFromBill> = [];
+  let revaluations: ReturnType<typeof costAddedReceipts> = [];
   sqlite.transaction(() => {
     invoice = loadInvoice(sqlite, kind, invoiceId, true);
     if (invoice.status === "posted") assertMutationPermission(businessId, userId, module, "post");
@@ -109,9 +133,8 @@ export function addDeliveriesToInvoice(businessId: string, userId: string, kind:
       return putOnInvoice(sqlite, side, id, { id: invoiceId, partyId: invoice.partyId }, true);
     });
     if (kind === "goods-receipt" && invoice.status === "posted") {
-      revaluations = revalueReceiptsFromBill(sqlite, invoiceId, ids);
-      const kept = revaluations.find((entry) => entry.kept);
-      if (kept) throw new Error(`${words.title} ${kept.number} can't be added: its stock can't take the cost on this ${words.invoice}, because ${kept.kept}.`);
+      revaluations = costAddedReceipts(sqlite, invoiceId, ids);
+      settleDebitedGoods(sqlite, { businessId, userId }, { billIds: [invoiceId] });
     }
   }).immediate();
 

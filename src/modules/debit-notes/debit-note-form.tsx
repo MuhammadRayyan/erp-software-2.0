@@ -1,12 +1,13 @@
 "use client";
 
 import { NoteDocumentForm, type NoteDocumentFormConfig } from "@/components/documents/note-document-form";
+import type { EditLock } from "@/modules/documents/engine/invoice-edit-lock";
 import type { TaxDefaults } from "@/modules/tax/default-tax-code";
 import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
 import { saveDebitNoteAction } from "./actions";
-import { debitNoteInputSchema, type DebitNoteInput } from "./debit-note-input";
+import { SUPPLIER_NOTE_NUMBER, debitNoteInputSchema, type DebitNoteInput } from "./debit-note-input";
 import type { DebitNoteStatus } from "./debit-note-service";
 
 type Option = { id: string; name: string; isActive?: boolean; countryCode?: string | null; trn?: string | null };
@@ -15,6 +16,7 @@ type TaxOption = { id: string; name: string; rateBasisPoints: number; vatCategor
 type InvoiceOption = {
   id: string;
   invoiceNumber: string;
+  theirNumber?: string | null;
   supplierId: string;
   balanceMinor: number;
   currencyCode: string;
@@ -40,6 +42,7 @@ const CONFIG: NoteDocumentFormConfig = {
     searchPlaceholder: "Search supplier…",
   },
   invoice: {
+    side: "purchases",
     field: "purchaseInvoiceId",
     label: "Apply to purchase invoice",
     required: false,
@@ -54,7 +57,7 @@ const CONFIG: NoteDocumentFormConfig = {
   },
   dateLabel: "Debit note date",
   showTaxDate: true,
-  referencePlacement: "header",
+  reference: { placement: "header", label: SUPPLIER_NOTE_NUMBER },
   projectMatchesParty: (project, supplierId) => !project.supplierId || project.supplierId === supplierId,
   linesTitle: "Debited items",
   account: { field: "expenseAccountId", columnLabel: "Expense account", ariaLabel: "expense account" },
@@ -74,6 +77,7 @@ export function DebitNoteForm({
   currency,
   approvalLimit,
   initial,
+  held,
   termsOptions = [],
   formExtras,
   lineCustomFields,
@@ -81,6 +85,7 @@ export function DebitNoteForm({
   termsOptions?: TermsSectionOption[];
   formExtras?: DocumentFormExtras;
   lineCustomFields?: CustomFieldInputDefinition[];
+  held?: EditLock["held"];
   businessId: string;
   noteId?: string;
   documentStatus?: DebitNoteStatus;
@@ -111,6 +116,7 @@ export function DebitNoteForm({
       currency={currency}
       approvalLimit={approvalLimit}
       initial={initial}
+      held={held}
       termsOptions={termsOptions}
       formExtras={formExtras}
       lineCustomFields={lineCustomFields}

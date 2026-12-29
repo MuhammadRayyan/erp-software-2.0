@@ -1,3 +1,6 @@
+import { HeldCheques } from "@/modules/banking/held-cheques";
+import { listHeldCheques } from "@/modules/banking/invoice-cheques";
+import { MissingTrnNotice } from "@/modules/tax/missing-trn-notice";
 import { VatChargedNotice } from "@/modules/tax/vat-charged-notice";
 import { DetourLink } from "@/components/detour-link";
 import { PageHeader } from "@/components/page-header";
@@ -13,8 +16,10 @@ import { hasActionPermission } from "@/core/permissions/permissions";
 import { formatDate, formatMoney, getCurrencyMinorUnit } from "@/core/format";
 import { getPurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { goodsReceiptLinesFromSource } from "@/modules/inventory/goods-receipt-service";
-import { getCorrectionLinks } from "@/modules/documents/engine/cancel-or-correct";
-import { deliveryLinkRights } from "@/modules/documents/engine/delivery-links";
+import { getCorrectionLinks, moneyAfterCancelling } from "@/modules/documents/engine/cancel-or-correct";
+import { deliveryLinkRights, listReceiptsLeftOff } from "@/modules/documents/engine/delivery-links";
+import { ActionLink } from "@/components/action-link";
+import { addDeliveriesToInvoiceAction } from "@/modules/inventory/delivery-link-actions";
 import { AddDeliveriesButton, RemoveDeliveryButton } from "@/modules/inventory/delivery-links-ui";
 import { PurchaseInvoiceViewActions } from "@/modules/purchase-invoices/purchase-invoice-view-actions";
 import { getLatestApprovalForEntity } from "@/modules/approvals/approval-service";
@@ -22,6 +27,7 @@ import { DocumentApprovalBanner } from "@/components/approvals/document-approval
 import type { FlowStep } from "@/components/documents/document-flow-stepper";
 import { Callout } from "@/components/ui/callout";
 import { listCashPurchaseWarnings } from "@/modules/tax/cash-purchase-service";
+import { LessNotes } from "@/components/documents/less-notes";
 import { DocumentDetails } from "@/components/documents/document-details";
 import { RelatedDocuments } from "@/components/documents/related-documents";
 import { InvoiceCorrectionNotice, VoidInvoiceTotal } from "@/components/documents/invoice-correction-notice";
@@ -45,6 +51,7 @@ export default async function PurchaseInvoiceViewPage({ params }: {
   if (!record) notFound();
   const { invoice, supplier } = record;
   const deliveryRights = deliveryLinkRights(businessId, user.id, "goods-receipt", { documentStatus: invoice.documentStatus, cancelled: record.cancelledBy.length > 0 });
+  const leftOff = deliveryRights.add && invoice.purchaseOrderId ? listReceiptsLeftOff(businessId, user.id, invoiceId) : [];
   const corrections = getCorrectionLinks(businessId, user.id, "purchases", invoiceId);
   const currency = invoice.currencyCode;
   const cashWarning = listCashPurchaseWarnings(businessId, user.id).find((entry) => entry.sourceId === invoiceId)?.message;
@@ -92,8 +99,6 @@ export default async function PurchaseInvoiceViewPage({ params }: {
       label: "Payment & goods receipt",
       documentStatus: invoice.documentStatus,
       paymentStatus: record.paymentStatus,
-      totalMinor: invoice.totalMinor,
-      balanceMinor: record.balanceMinor,
       goods: access.modules.includes("inventory") && record.goodsReceived !== null ? { done: record.goodsReceived, doneLabel: "Received" } : null,
     }),
   ];
@@ -138,6 +143,7 @@ export default async function PurchaseInvoiceViewPage({ params }: {
             ) : (
               <>
                 <span className="money text-xl font-semibold">{formatMoney(invoice.totalMinor, currency)}</span>
+                <LessNotes kind="debit" notes={record.lessNotes} currency={currency} />
                 {invoice.documentStatus === "posted" ? (
                   <span className="money text-sm text-muted-foreground">
                     Balance <strong className="font-semibold text-foreground">{formatMoney(record.balanceMinor, currency)}</strong>
@@ -146,6 +152,10 @@ export default async function PurchaseInvoiceViewPage({ params }: {
               </>
             )}
           </div>
+          <HeldCheques cheques={listHeldCheques(businessId, user.id, "purchase_invoice_id", invoiceId).get(invoiceId)} direction="payable" className="money mt-2 text-sm text-muted-foreground" />
+          {record.stockDifferences.map(({ amountMinor, why }, index) => (
+            <p key={index} className="money mt-2 text-sm text-muted-foreground">{formatMoney(Math.abs(amountMinor))} of the price {amountMinor > 0 ? "is a cost of sales" : "came off the cost of sales"}: {why}.</p>
+          ))}
         </>}
       >
         <PurchaseInvoiceViewActions
@@ -162,6 +172,7 @@ export default async function PurchaseInvoiceViewPage({ params }: {
         />
       </PageHeader>
       {invoice.documentStatus !== "void" && <VatChargedNotice businessId={businessId} userId={user.id} document="purchase invoice" date={invoice.taxDate} lines={record.lines} purchases />}
+      {invoice.documentStatus !== "void" && record.cancelledBy.length === 0 && <MissingTrnNotice businessId={businessId} userId={user.id} supplier={supplier} date={invoice.taxDate} lines={record.lines} />}
       <div className="mb-5">
         <DocumentApprovalBanner
           businessId={businessId}
@@ -171,7 +182,18 @@ export default async function PurchaseInvoiceViewPage({ params }: {
         />
       </div>
 
-      <InvoiceCorrectionNotice cancelledBy={record.cancelledBy} noteLabel="debit note" notesPath={`/b/${businessId}/purchases/debit-notes`} invoicesPath={`/b/${businessId}/purchases/invoices`} links={corrections} />
+      <InvoiceCorrectionNotice cancelledBy={record.cancelledBy} money={moneyAfterCancelling(businessId, user.id, "purchases", invoiceId, record.cancelledBy)} noteLabel="debit note" notesPath={`/b/${businessId}/purchases/debit-notes`} invoicesPath={`/b/${businessId}/purchases/invoices`} links={corrections} />
+      {leftOff.length > 0 && (
+        <Callout className="no-print mb-5">
+          {leftOff.map(({ id, number }, index) => (
+            <span key={id}>
+              {index > 0 && (index === leftOff.length - 1 ? " and " : ", ")}
+              <DetourLink href={`/b/${businessId}/purchases/goods-receipts/${id}`} className="font-medium text-primary hover:underline">{number}</DetourLink>
+            </span>
+          ))} of this order {leftOff.length > 1 ? "aren't" : "isn't"} on this invoice.{" "}
+          <ActionLink action={addDeliveriesToInvoiceAction.bind(null, businessId, "goods-receipt", invoiceId, leftOff.map(({ id }) => id))} done={`${leftOff.length > 1 ? `${leftOff.length} goods receipts` : leftOff[0].number} added`}>Add {leftOff.length > 1 ? "them" : "it"}</ActionLink>
+        </Callout>
+      )}
       {cashWarning && <Callout tone="warning" className="mb-5">{cashWarning}</Callout>}
       {availableCredits.length > 0 && (
         <PartyCreditBanner

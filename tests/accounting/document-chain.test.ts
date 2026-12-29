@@ -509,13 +509,14 @@ test("a note keeps the quote it was made from, whatever became of the quote; a n
     const partyId = s.party();
     for (const change of ["revise", "cancelQuote"] as const) {
       const quoteId = s.quote(partyId);
-      const [posted, draft] = [s.deliver(quoteId), s.deliver(quoteId)];
+      // The first took half of it: the second is offered the rest.
+      const [posted, draft] = [s.deliver(quoteId, { lines: [{ description: "Work", quantity: "0.5", unitCost: "1" }] }), s.deliver(quoteId)];
       sqlite.prepare(`UPDATE ${side === "sales" ? "delivery_notes" : "goods_receipts"} SET document_status = 'draft' WHERE id = ?`).run(draft);
       s[change](quoteId);
       s.saveNote(posted, { reference: "Gate 4" });
       s.saveNote(draft);
       assert.deepEqual([s.quoteOfNote(posted), s.quoteOfNote(draft)], [quoteId, quoteId], `${side} ${change}`);
-      assert.throws(() => s.deliver(quoteId), /can't be linked/, "not for a new note");
+      assert.throws(() => s.deliver(quoteId, { lines: [{ description: "Work", quantity: "1", unitCost: "1" }] }), /can't be linked/, "not for a new note");
       const other = s.deliver(s.quote(partyId));
       assert.throws(() => s.saveNote(other, { [s.quoteField]: quoteId }), /can't be linked/, "nor for another one");
       assert.throws(() => s.saveNote(posted, side === "sales" ? { customerId: customer() } : { supplierId: supplier() }), /for the selected/, "the quote stays with its own customer or supplier");
@@ -527,7 +528,7 @@ test("New revision is not offered on an order with a delivery note or goods rece
   for (const side of SIDES) {
     const s = books[side];
     const orderId = s.order(s.party(), "");
-    const revisable = async () => passed<{ revisable: boolean }>(await open(s.orderPage(), { orderId }), "invoicing").revisable;
+    const revisable = async () => passed<{ revisable: boolean }>(await open(s.orderPage(), { orderId }), "state").revisable;
     assert.equal(await revisable(), true, side);
     const note = s.deliverOrder(orderId);
     assert.equal(await revisable(), false);

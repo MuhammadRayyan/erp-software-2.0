@@ -189,7 +189,7 @@ function buildCommands(
       actions.push({ group: "Create", label: "New supplier pro forma", hint: "Create", icon: FileText, keywords: "new create add supplier pro forma proforma advance", onSelect: go("/purchases/proformas/new") });
     }
     if (isNavPathVisible("/purchases/debit-notes", hiddenNavPaths)) {
-      actions.push({ group: "Create", label: "New debit note", hint: "Create", icon: FilePlus2, keywords: "new create add purchase debit note supplier refund", onSelect: go("/purchases/debit-notes/new") });
+      actions.push({ group: "Create", label: "New debit note", hint: "Create", icon: FilePlus2, keywords: "new create add purchase debit note supplier credit note return refund", onSelect: go("/purchases/debit-notes/new") });
     }
     if (isNavPathVisible("/suppliers", hiddenNavPaths)) {
       actions.push({ group: "Create", label: "New supplier", hint: "Create", icon: Truck, keywords: "new create add supplier vendor purchases", onSelect: go("/suppliers/new") });

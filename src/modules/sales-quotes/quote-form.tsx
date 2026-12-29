@@ -50,6 +50,8 @@ export function SalesQuoteForm({
   lineCustomFields?: CustomFieldInputDefinition[];
   termsOptions?: TermsSectionOption[];
   formExtras?: DocumentFormExtras;
+  /** Accepted: only its reference, validity and wording. */
+  wordsOnly?: boolean;
 }) {
   return (
     <TradeDocumentForm

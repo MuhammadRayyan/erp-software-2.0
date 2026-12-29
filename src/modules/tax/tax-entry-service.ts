@@ -205,6 +205,17 @@ export function replaceTaxEntries(
   }
 }
 
+/** The VAT rows of a document whose lines moved to other projects follow them; nothing else in them changes, so the return stays as it is. */
+export function moveTaxEntriesToProjects(sqlite: Database.Database, sourceType: TaxDocument["sourceType"], sourceId: string, lines: readonly { id: string; projectId?: string | null }[]) {
+  const update = sqlite.prepare("UPDATE tax_entries SET project_id = @project WHERE source_type = @type AND source_id = @id AND source_line_id = @line AND project_id IS NOT @project");
+  for (const line of lines) update.run({ project: line.projectId || null, type: sourceType, id: sourceId, line: line.id });
+}
+
+/** The party's present name on the VAT rows of a document that is saved again. */
+export function renameTaxEntryParty(sqlite: Database.Database, sourceType: TaxDocument["sourceType"], sourceId: string, partyName: string) {
+  sqlite.prepare("UPDATE tax_entries SET party_name = @name WHERE source_type = @type AND source_id = @id AND party_name IS NOT @name").run({ name: partyName, type: sourceType, id: sourceId });
+}
+
 /**
  * Amending a posted document keeps its VAT history: the current tax rows are
  * re-labelled `<type>_superseded` and an equal-and-opposite set is added as

@@ -17,6 +17,7 @@ import { getSalesOrder } from "@/modules/sales-orders/sales-order-service";
 import { listSalesQuotes } from "@/modules/sales-quotes/quote-service";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
+import { quoteUses } from "@/modules/documents/engine/made-from-quote";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
@@ -33,7 +34,7 @@ export default async function EditOrderPage({ params }: { params: Promise<{ busi
   if (["cancelled", "superseded"].includes(record.order.documentStatus)) {
     return (
       <div className="page-container">
-        <PageHeader title={record.order.documentStatus === "superseded" ? "Superseded order" : "Cancelled order"} description={record.order.documentStatus === "superseded" ? "This order has been superseded by a newer revision and cannot be edited." : "Cancelled orders are retained for history and cannot be edited."} />
+        <PageHeader title={record.order.documentStatus === "superseded" ? "Replaced order" : "Cancelled order"} description={record.order.documentStatus === "superseded" ? "This order was replaced by a newer revision." : "Reopen this order to change it."} />
         <Button asChild><Link href={`/b/${businessId}/sales/orders/${orderId}`}>Return to order</Link></Button>
       </div>
     );
@@ -42,6 +43,7 @@ export default async function EditOrderPage({ params }: { params: Promise<{ busi
   const taxCodes = salesTaxCodesForEdit(getActiveTaxCodes(businessId, user.id), record.lines.map((line) => line.taxCodeId));
   const projects = listProjectOptions(businessId, user.id, [record.order.projectId ?? null, ...record.lines.map((line) => line.projectId ?? null)]);
   const items = listInventoryItemOptions(businessId, user.id);
+  const usesOf = quoteUses(businessId, user.id, "sales");
   const quotes = listSalesQuotes(businessId, user.id, { onlyLatest: true });
   const currencySettings = getCurrencySettings(businessId, user.id);
   const lineCustomFields = listCustomFieldDefinitions(businessId, user.id, "sales_order_line").map(
@@ -68,7 +70,7 @@ export default async function EditOrderPage({ params }: { params: Promise<{ busi
       taxCodes={taxCodes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
       projects={projects.map((project) => ({ id: project.id, code: project.code, name: project.name, customerId: project.customer_id }))}
       items={items.map(({ id, sku, name, salesPriceMinor }) => ({ id, sku, name, salesPriceMinor }))}
-      quotes={quotes.filter((q) => q.documentStatus === "sent" || q.documentStatus === "accepted" || q.id === record.order.salesQuoteId).map((q) => ({ id: q.id, quoteNumber: q.quote_number, customerId: q.customer_id, date: q.date }))}
+      quotes={quotes.filter((q) => q.documentStatus === "sent" || q.documentStatus === "accepted" || q.id === record.order.salesQuoteId).map((q) => ({ id: q.id, quoteNumber: q.quote_number, customerId: q.customer_id, date: q.date, ...usesOf(q.id) }))}
       currency={access.business.currency}
       lineCustomFields={lineCustomFields}
       currencies={currencySettings.currencies.filter((entry) => entry.is_active || entry.code === record.order.currencyCode).map((entry) => ({ code: entry.code, name: entry.name, minorUnit: entry.minor_unit }))}

@@ -1,6 +1,7 @@
 "use client";
 
 import { FileText, PackageCheck } from "lucide-react";
+import { statusLabel } from "@/lib/status-label";
 import { TradeDocumentTable, type TradeDocumentTableConfig, type TradeDocumentTableProps } from "@/components/documents/trade-document-table";
 
 const CONFIG: TradeDocumentTableConfig = {
@@ -16,7 +17,7 @@ const CONFIG: TradeDocumentTableConfig = {
     { value: "draft", label: "Draft" },
     { value: "active", label: "Active" },
     { value: "completed", label: "Completed" },
-    { value: "superseded", label: "Superseded" },
+    { value: "superseded", label: statusLabel("superseded") },
     { value: "cancelled", label: "Cancelled" },
   ],
   lockedStatuses: ["cancelled", "superseded"],

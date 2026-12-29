@@ -4,6 +4,7 @@ import { endpointFromTrn, normalizeTinInput, offNetworkEndpoint, tinFromTrn, UAE
 import type { CanonicalAddress, CanonicalBuyer, CanonicalParty } from "@/modules/einvoicing/domain/canonical";
 import type { EInvoiceSettings } from "@/modules/einvoicing/settings-service";
 import { cleanIdentifier, cleanText } from "@/modules/einvoicing/domain/text";
+import { formatPartyAddress } from "@/modules/shared/party-identity";
 import { meetsPintAeTrnRule, normalizeTrnInput } from "@/modules/tax/trn-validation";
 import { vatRegisteredOn } from "@/modules/tax/vat-registration";
 
@@ -24,6 +25,17 @@ function address(input: {
     countryCode,
   };
 }
+
+/**
+ * The address as a document prints it, where only that text is known: which
+ * part of it is the city and which the emirate can't be told, and it is never
+ * completed from the customer's present address. The e-invoice waits then.
+ */
+export const printedAddress = (text: string): CanonicalAddress => address({ line1: text, line2: null, city: null, subdivision: null, postalCode: null, countryCode: null });
+
+/** Whether this address is the one a document prints. */
+export const isPrintedAddress = (parts: CanonicalAddress, text: string) =>
+  clean(formatPartyAddress({ addressLine1: parts.line1, addressLine2: parts.line2, city: parts.city, countrySubdivision: parts.subdivision, postalCode: parts.postalCode, countryCode: parts.countryCode })) === clean(text);
 
 /**
  * Seller identity from its single owners: business profile, tax settings,
@@ -86,7 +98,8 @@ type CustomerRow = {
 
 type BuyerResult = CanonicalBuyer & { buyerReference: string | null; sameTaxGroup: boolean };
 
-export function readBuyerParty(sqlite: Database.Database, customerId: string, document: { export?: boolean } = {}): BuyerResult | null {
+/** `paper`: the name and TRN the document prints, when the customer has others now. */
+export function readBuyerParty(sqlite: Database.Database, customerId: string, document: { export?: boolean; paper?: { legalName: string; trn: string } | null } = {}): BuyerResult | null {
   const row = sqlite.prepare(`
     SELECT id, name, trn, legal_registration_identifier, legal_registration_type, legal_registration_authority,
       electronic_address, electronic_address_scheme, tin, einvoice_delivery, address_line_1, address_line_2, city, country_subdivision,
@@ -94,7 +107,8 @@ export function readBuyerParty(sqlite: Database.Database, customerId: string, do
     FROM customers WHERE id = ?
   `).get(customerId) as CustomerRow | undefined;
   if (!row) return null;
-  return buyerFromCustomerRow(row, document);
+  const { paper } = document;
+  return buyerFromCustomerRow(paper ? { ...row, name: paper.legalName || row.name, trn: paper.trn || null } : row, document);
 }
 
 /**

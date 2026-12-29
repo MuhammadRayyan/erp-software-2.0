@@ -96,15 +96,15 @@ test("Purchase Quotes Lifecycle, Revisions, and One-Click Conversions", async (s
     const rev1 = getPurchaseQuote(businessId, adminId, rev1QuoteId);
     assert.ok(rev1);
     assert.equal(rev1.quote.revisionNumber, 1);
-    assert.equal(rev1.quote.isLatestRevision, true);
+    assert.equal(rev1.quote.isLatestRevision, false);
     assert.equal(rev1.quote.documentStatus, "draft");
     assert.ok(rev1.quote.quoteNumber.endsWith("-R1"));
 
-    // Check that original quote is superseded
+    // The original stays in force until the revision is issued
     const original = getPurchaseQuote(businessId, adminId, originalQuoteId);
     assert.ok(original);
-    assert.equal(original.quote.documentStatus, "superseded");
-    assert.equal(original.quote.isLatestRevision, false);
+    assert.equal(original.quote.documentStatus, "sent");
+    assert.equal(original.quote.isLatestRevision, true);
   });
 
   await suite.test("3. Edit Revision 1: Add a 15% discount and issue it", () => {
@@ -143,6 +143,8 @@ test("Purchase Quotes Lifecycle, Revisions, and One-Click Conversions", async (s
     const rev1 = getPurchaseQuote(businessId, adminId, rev1QuoteId);
     assert.ok(rev1);
     assert.equal(rev1.quote.documentStatus, "sent");
+    assert.equal(rev1.quote.isLatestRevision, true);
+    assert.equal(getPurchaseQuote(businessId, adminId, originalQuoteId)!.quote.documentStatus, "superseded");
     assert.equal(rev1.lines[0].discountType, "percentage");
     assert.equal(rev1.lines[0].discountValue, "15");
     // 10 * 100 = 1000; 15% discount = 150; Net = 850 = 85,000 minor
@@ -159,7 +161,7 @@ test("Purchase Quotes Lifecycle, Revisions, and One-Click Conversions", async (s
     const rev2 = getPurchaseQuote(businessId, adminId, rev2QuoteId);
     assert.ok(rev2);
     assert.equal(rev2.quote.revisionNumber, 2);
-    assert.equal(rev2.quote.isLatestRevision, true);
+    assert.equal(rev2.quote.isLatestRevision, false);
     assert.ok(rev2.quote.quoteNumber.endsWith("-R2"));
 
     // Verify revision history list

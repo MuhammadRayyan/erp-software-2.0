@@ -87,7 +87,7 @@ export const primaryNav: { label?: string; items: NavItem[] }[] = [
       { label: "Supplier pro formas", path: "/purchases/proformas", icon: FileClock, module: "purchases" },
       { label: "Purchase invoices", path: "/purchases/invoices", icon: FileInput, module: "purchases" },
       { label: "Payments", path: "/purchases/payments", icon: HandCoins, modules: scopeModules("payments"), also: ["/sales/refunds"] },
-      { label: "Debit notes", path: "/purchases/debit-notes", icon: ReceiptText, module: "purchases" },
+      { label: "Debit notes", path: "/purchases/debit-notes", icon: ReceiptText, module: "purchases", keywords: "supplier credit note return refund" },
       { label: "Goods receipts", path: "/purchases/goods-receipts", icon: PackageCheck, modules: ["purchases", "inventory"] },
     ],
   },

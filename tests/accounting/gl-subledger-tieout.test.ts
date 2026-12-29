@@ -309,7 +309,7 @@ test("editing a posted sales invoice reverses and reposts, keeping AR and VAT ti
       ...invoiceInput,
       lines: [{ description: "Consulting", quantity: "1", unitPrice: "100.00", salesAccountId: settings.sales, taxCodeId: "tax-uae-vat-5-sales" }],
     }, "post"),
-    /300\.00 is already settled/,
+    /already paid AED 300\.00/,
   );
 
   // A notes-only edit leaves the ledger alone.
@@ -382,7 +382,7 @@ test("editing a posted purchase invoice reverses and reposts, keeping AP and inp
       ...billInput,
       lines: [{ description: "Supplies", quantity: "1", unitPrice: "50.00", expenseAccountId: vatAccounts.expense, taxCodeId: "tax-uae-vat-5-purchases" }],
     }, "post", billId),
-    /100\.00 is already settled/,
+    /already paid AED 100\.00/,
   );
   const details = JSON.parse(lastActivity(billId).details_json);
   assert.deepEqual([details.before.netMinor, details.after.netMinor], [40_000, 80_000]);
@@ -400,7 +400,7 @@ test("crediting a fully paid invoice leaves customer credit that can be applied 
   const noteInput = {
     customerId: aedCustomer.id, sourceInvoiceId: paidInvoiceId, date: "2034-08-05", taxDate: "2034-08-05", reason: "Returned", lines: line("400.00"),
   };
-  assert.throws(() => saveCreditNote(businessId, adminId, { ...noteInput, lines: line("1000.01") }, "post"), /cannot exceed AED 1000\.00/);
+  assert.throws(() => saveCreditNote(businessId, adminId, { ...noteInput, lines: line("1000.01") }, "post"), /can't be more than AED 1,000\.00/);
   const noteId = saveCreditNote(businessId, adminId, noteInput, "post");
   assert.equal(arGap(), gapBefore, "the excess credit sits in AR as a customer credit balance");
   const credit = listPartyNoteCredits(businessId, adminId, "customer", aedCustomer.id).find((row) => row.noteId === noteId);
@@ -424,7 +424,7 @@ test("crediting a fully paid invoice leaves customer credit that can be applied 
   assert.equal(arGap(), gapBefore, "AR control equals the subledger after the refund");
   assert.equal(glBalance(settings.bank) - bankBefore, 100_000 - 30_000);
   assert.equal(listPartyNoteCredits(businessId, adminId, "customer", aedCustomer.id).some((row) => row.noteId === noteId), false);
-  assert.throws(() => voidCreditNote(businessId, adminId, noteId), /applied to another invoice or refunded/);
+  assert.throws(() => voidCreditNote(businessId, adminId, noteId), /is used on INV-\d+ and paid back with CRF-\d+\. Take it off there and void the refund first\./);
   assert.match(lastActivity(noteId).summary, /Refunded AED 300\.00 to customer/);
 
   voidCustomerRefund(businessId, adminId, refund.id);
@@ -468,7 +468,7 @@ test("debiting a fully paid purchase invoice leaves supplier credit that can be 
   assert.equal(apGap(), gapBefore);
 
   const noteInput = { supplierId: aedSupplier.id, purchaseInvoiceId: billId, date: "2034-08-05", taxDate: "2034-08-05", lines: line("200.00") };
-  assert.throws(() => saveDebitNote(businessId, adminId, { ...noteInput, lines: line("500.01") }, "post"), /cannot exceed AED 500\.00/);
+  assert.throws(() => saveDebitNote(businessId, adminId, { ...noteInput, lines: line("500.01") }, "post"), /can't be more than AED 500\.00/);
   const noteId = saveDebitNote(businessId, adminId, noteInput, "post");
   assert.equal(apGap(), gapBefore, "the excess sits in AP as a supplier debit balance");
   assert.equal(listPartyNoteCredits(businessId, adminId, "supplier", aedSupplier.id).find((row) => row.noteId === noteId)?.unallocatedMinor, 20_000);
@@ -490,7 +490,7 @@ test("debiting a fully paid purchase invoice leaves supplier credit that can be 
   assert.match(refund.refundNumber, /^SRF-\d{4}$/);
   assert.equal(apGap(), gapBefore, "AP control equals the subledger after the refund");
   assert.equal(glBalance(settings.bank) - bankBefore, -50_000 + 15_000);
-  assert.throws(() => voidDebitNote(businessId, adminId, noteId), /applied to another purchase invoice or refunded/);
+  assert.throws(() => voidDebitNote(businessId, adminId, noteId), /is used on PI-\d+ and paid back with SRF-\d+\. Take it off there and void the refund first\./);
   voidSupplierRefund(businessId, adminId, refund.id);
   assert.equal(apGap(), gapBefore);
 });

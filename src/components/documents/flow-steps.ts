@@ -1,7 +1,11 @@
+import { statusLabel } from "@/lib/status-label";
 import type { FlowStep } from "./document-flow-stepper";
 import type { FlowStepDocument } from "./flow-step-documents-menu";
 
 type FulfillmentLine = { itemId: string | null; receivedMicros: number; remainingMicros: number };
+
+/** An order's lines that are delivered (received): items, and lines typed as text once something of them was. A service nobody ever delivers doesn't hold the order open. */
+export const deliveredLines = <Line extends FulfillmentLine>(lines: readonly Line[]) => lines.filter((line) => line.itemId || line.receivedMicros > 0);
 
 const WORDS = {
   delivery: { done: "Delivered", partial: "Partially delivered", awaiting: "Awaiting delivery", over: "Over-delivered", many: "delivery notes" },
@@ -9,9 +13,9 @@ const WORDS = {
 } as const;
 
 /**
- * The delivery / goods-receipt step of an order's flow strip. Item lines are
- * counted; an order of free text only follows its documents, and without any
- * the step is skipped rather than shown as done.
+ * The delivery / goods-receipt step of an order's flow strip, over its
+ * `deliveredLines`. An order of free text of which nothing was delivered follows
+ * its documents, and without any the step is skipped rather than shown as done.
  * More than ordered (`surplusMicros`) is allowed and marked "Over-delivered" /
  * "Over-received". `documents`: the delivery notes / goods receipts that count
  * on the order (one opens directly; several open a list).
@@ -27,10 +31,9 @@ export function fulfillmentFlowStep(
   }: { key: string; label: string; kind: keyof typeof WORDS; surplusMicros?: number; documents?: FlowStepDocument[] }
 ): FlowStep {
   const words = WORDS[kind];
-  const itemLines = lines.filter((line) => line.itemId);
+  const counting = deliveredLines(lines);
   // Goods received for an item no longer on the order still show (as over-received).
-  // Free-text lines are not counted: only their notes are named.
-  const counted = itemLines.length > 0 || surplusMicros > 0;
+  const counted = counting.length > 0 || surplusMicros > 0;
   if (!counted && documents.length === 0) return { key, label, documentNumber: "Not required", state: "skipped" };
   const links: Partial<FlowStep> = documents.length === 1 ? { href: documents[0].href } : documents.length > 1 ? { documents } : {};
   const over = surplusMicros > 0 ? { statusLabel: words.over } : {};
@@ -38,8 +41,8 @@ export function fulfillmentFlowStep(
     const posted = documents.some((document) => document.status === "posted");
     return { key, label, documentNumber: documents.length === 1 ? documents[0].number : `${documents.length} ${words.many}`, statusLabel: posted ? undefined : "Draft", state: posted ? "completed" : "pending", ...links };
   }
-  if (itemLines.every((line) => line.remainingMicros === 0)) return { key, label, documentNumber: words.done, statusLabel: "Complete", state: "completed", ...links, ...over };
-  if (surplusMicros > 0 || itemLines.some((line) => line.receivedMicros > 0)) return { key, label, documentNumber: words.partial, statusLabel: "Partial", state: "pending", ...links, ...over };
+  if (counting.every((line) => line.remainingMicros === 0)) return { key, label, documentNumber: words.done, statusLabel: "Complete", state: "completed", ...links, ...over };
+  if (surplusMicros > 0 || counting.some((line) => line.receivedMicros > 0)) return { key, label, documentNumber: words.partial, statusLabel: "Partial", state: "pending", ...links, ...over };
   return { key, label, documentNumber: words.awaiting, statusLabel: "Pending", state: "pending", ...links };
 }
 
@@ -85,17 +88,15 @@ export const DONE_ORDER_STATUSES = ["active", "completed", "issued", "closed"];
 export const DONE_INVOICE_STATUSES = ["posted"];
 
 /**
- * The last step of an invoice's flow, "Payment" when nothing is handed over: payment (receipts, payments and credit
- * allocations all count, through the balance) and, when the invoice has stock
- * to hand over, delivery or receipt of the goods.
+ * The last step of an invoice's flow, "Payment" when nothing is handed over:
+ * the word of its badge (`paymentStatusOf`; a draft is unpaid) and, when the
+ * invoice has stock to hand over, delivery or receipt of the goods.
  */
 export function settlementFlowStep({
   key,
   label: goodsLabel,
   documentStatus,
   paymentStatus,
-  totalMinor,
-  balanceMinor,
   goods,
 }: {
   key: string;
@@ -103,23 +104,17 @@ export function settlementFlowStep({
   label: string;
   documentStatus: string;
   paymentStatus: string | null | undefined;
-  totalMinor: number;
-  balanceMinor: number;
   /** null when nothing physical is handed over (no stock lines, or inventory off). */
   goods: { done: boolean; doneLabel: string } | null;
 }): FlowStep {
   const label = goods ? goodsLabel : "Payment";
   if (documentStatus === "void") return { key, label, documentNumber: "Not required", state: "skipped" };
-  const posted = documentStatus === "posted";
-  const paid = posted && balanceMinor <= 0;
-  const payment = paid ? "Paid" : posted && balanceMinor < totalMinor ? "Partially paid" : "Pending";
+  const paid = paymentStatus === "paid";
   const goodsDone = goods ? goods.done : true;
   return {
     key,
     label,
-    documentNumber: paid && goods?.done ? `Paid & ${goods.doneLabel}` : payment,
-    // The rest of the payment's statuses is what the step says already.
-    statusLabel: paymentStatus === "overdue" ? paymentStatus : undefined,
+    documentNumber: paid && goods?.done ? `Paid & ${goods.doneLabel}` : statusLabel(paymentStatus ?? "unpaid"),
     state: paid && goodsDone ? "completed" : "pending",
   };
 }

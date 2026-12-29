@@ -35,6 +35,7 @@ const { getCreditState } = await import("../../src/modules/settlement/party-cred
 const { cancelOrCorrectInvoice, getCancelPlan } = await import("../../src/modules/documents/engine/cancel-or-correct");
 const { saveBankAccount } = await import("../../src/modules/banking/bank-account-service");
 const cheques = await import("../../src/modules/banking/pdc-service");
+const { listHeldCheques } = await import("../../src/modules/banking/invoice-cheques");
 const { importBankStatement } = await import("../../src/modules/banking/statement-service");
 const { saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
 const { savePayslip } = await import("../../src/modules/payroll/services/payslip-service");
@@ -105,6 +106,24 @@ for (const side of ["sales", "purchases"] as const) {
     assert.equal(getOpenState(sqlite, config, copy)!.foreign_open_minor, 31_500 - 11_000 - 11_500);
     for (const entry of [held, deposited]) assert.equal(getCreditState(sqlite, party, "payment", chequeNow(entry).settlementId!)!.unallocatedMinor, 0);
     assert.ok(Object.values(reconcileBusinessDatabase(sqlite)).every((count) => count === 0));
+  });
+
+  test(`${side}: the invoice names the cheques that will settle it, until they clear, bounce or are cancelled`, () => {
+    const column = side === "sales" ? "sales_invoice_id" as const : "purchase_invoice_id" as const;
+    const id = make("300"), other = make("100");
+    const held = cheque(side, id, "100"), deposited = cheque(side, id, "115"), cancelled = cheque(side, id, "50"), elsewhere = cheque(side, other, "105");
+    cheques.depositPdc(b, user, deposited, ago(10));
+    cheques.cancelPdc(b, user, cancelled);
+    const on = (invoiceId: string) => (listHeldCheques(b, user, column, invoiceId).get(invoiceId) ?? []).map((entry) => [entry.id, entry.status, entry.amountMinor]);
+    assert.deepEqual(on(id), [[held, "held", 10_000], [deposited, "deposited", 11_500]]);
+    const all = listHeldCheques(b, user, column);
+    assert.deepEqual([all.get(id)?.length, all.get(other)?.map((entry) => entry.id)], [2, [elsewhere]]);
+    assert.equal(all.get(other)![0].href, `/b/${b}/banking/pdcs/${elsewhere}`);
+    cheques.clearPdc(b, user, deposited, ago(5));
+    assert.deepEqual(on(id).map(([entry]) => entry), [held]);
+    cheques.depositPdc(b, user, held, ago(10));
+    cheques.bouncePdc(b, user, held, "No money", ago(5));
+    assert.deepEqual(on(id), []);
   });
 
   test(`${side}: a cheque clears while the copy is a draft, and a deleted copy gives its cheques back`, () => {

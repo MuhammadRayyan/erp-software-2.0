@@ -9,6 +9,7 @@ import {
   type CanonicalDocument,
   type CanonicalAllowance, type CanonicalLine, type CanonicalVat,
   type CanonicalVatBreakdown,
+  type CanonicalAddress,
 } from "@/modules/einvoicing/domain/canonical";
 import { lineTitle } from "@/modules/documents/line-description";
 import { cleanIdentifier, cleanMultilineText, cleanText, truncateText } from "@/modules/einvoicing/domain/text";
@@ -246,7 +247,11 @@ function aedLineAmounts(header: HeaderRow, rows: LineRow[], decimals: number) {
  */
 export function buildCanonicalDocument(
   sqlite: Database.Database,
-  input: { sourceType: EInvoiceSourceType; sourceId: string; uuid: string; settings: EInvoiceSettings; now?: Date },
+  input: {
+    sourceType: EInvoiceSourceType; sourceId: string; uuid: string; settings: EInvoiceSettings; now?: Date;
+    /** The customer as the document prints him, when he has other details now (`buyer-details.ts`): paper and e-invoice name the same one. */
+    paper?: { legalName: string; trn: string; /** Null: his present one. */ address: CanonicalAddress | null } | null;
+  },
 ): { document: CanonicalDocument; context: BuildContext } {
   const header = readHeader(sqlite, input.sourceType, input.sourceId);
   if (!header) throw new Error("Source document not found.");
@@ -263,9 +268,10 @@ export function buildCanonicalDocument(
   // independent indicators, so one export line is enough (§18.3.2).
   const flags = parseTransactionFlags(header.einvoice_transaction_flags_json);
   if (rows.some((row) => Boolean(row.is_export))) flags.export = true;
-  const buyerWithReference = readBuyerParty(sqlite, header.customer_id, { export: flags.export });
+  const buyerWithReference = readBuyerParty(sqlite, header.customer_id, { export: flags.export, paper: input.paper });
   if (!buyerWithReference) throw new Error("Customer not found.");
   const { buyerReference, sameTaxGroup, ...buyer } = buyerWithReference;
+  if (input.paper?.address) buyer.address = input.paper.address;
   const amountsIncludeTax = Boolean(header.amounts_include_tax);
   const isInvoice = input.sourceType === "sales_invoice";
   const decimals = header.minor_unit ?? AED_DECIMALS;

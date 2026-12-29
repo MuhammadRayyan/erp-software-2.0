@@ -12,10 +12,15 @@ import { assertDateNotLocked } from "@/modules/accounting/services/financial-loc
 import { foreignBankLedgers } from "@/modules/accounting/services/posting-service";
 import { recodeManualJournalLines } from "@/modules/accounting/services/manual-journal-service";
 import { postSalesInvoice } from "@/modules/accounting/services/invoice-posting-service";
-import { postPurchaseInvoice } from "@/modules/accounting/services/purchase-invoice-posting-service";
+import { bookedStockDifferences, postPurchaseInvoice } from "@/modules/accounting/services/purchase-invoice-posting-service";
+import { deliveryEditLock } from "@/modules/documents/engine/invoice-deliveries";
+import { PURCHASE_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { postBankTransaction } from "@/modules/banking/bank-transaction-posting";
 import { storedRateSnapshot } from "@/modules/currency/validation";
-import { replaceTaxEntries } from "@/modules/tax/tax-entry-service";
+import { moveTaxEntriesToProjects, replaceTaxEntries } from "@/modules/tax/tax-entry-service";
+import { effectiveProjectId } from "@/modules/projects/project-validation";
+import { PURCHASE_NOTES, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
+import { invoiceLineProjects, moveNotesWithInvoice } from "@/modules/documents/engine/note-project";
 import { supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { assertVatDateUnlocked } from "@/modules/tax/tax-lock-service";
 
@@ -586,7 +591,9 @@ export function recodeSelectedLines(
         .all(invoiceId) as Array<{ tax_code_id: string | null }>)
         .map((r) => r.tax_code_id)
         .filter((id): id is string => Boolean(id));
-      assertVatDateUnlocked(sqlite, inv.tax_date, invTaxCodeIds);
+      // Accounts and projects are in no box of the VAT return, so a finalized one doesn't hold them.
+      if (payload.action.type === "taxCode") assertVatDateUnlocked(sqlite, inv.tax_date, invTaxCodeIds);
+      const projectsBefore = payload.action.type === "project" ? invoiceLineProjects(sqlite, SALES_NOTES, invoiceId) : null;
 
       const customer = sqlite.prepare("SELECT name FROM customers WHERE id = ?").get(inv.customer_id) as { name: string };
       // Accounts and projects are internal; a tax-code change alters the issued document.
@@ -680,6 +687,7 @@ export function recodeSelectedLines(
         documentLabel: "Sales Invoice",
         documentNumber: inv.invoice_number,
         taxDate: inv.tax_date,
+        keepTaxEntries: payload.action.type !== "taxCode",
       });
       postSalesInvoice(
         sqlite,
@@ -694,36 +702,40 @@ export function recodeSelectedLines(
         allLines.map((l) => ({
           salesAccountId: l.sales_account_id,
           taxCodeId: l.tax_code_id,
-          projectId: l.project_id,
+          projectId: effectiveProjectId(l.project_id, inv.project_id),
           netAmountMinor: l.net_amount_minor,
           taxAmountMinor: l.tax_amount_minor,
           kept: true,
         })),
       );
 
-      // Re-replace tax entries
-      replaceTaxEntries(
-        sqlite,
-        {
-          sourceType: "sales_invoice",
-          sourceId: inv.id,
-          sourceNumber: inv.invoice_number,
-          partyName: customer.name,
-          taxDate: inv.tax_date,
-          direction: "sales",
-          supplyEmirate: inv.supply_emirate || null,
-          rate,
-        },
-        allLines.map((l) => ({
-          id: l.id,
-          salesAccountId: l.sales_account_id,
-          taxCodeId: l.tax_code_id,
-          projectId: l.project_id,
-          netAmountMinor: l.net_amount_minor,
-          taxAmountMinor: l.tax_amount_minor,
-          kept: true,
-        })),
-      );
+      if (payload.action.type === "taxCode") {
+        replaceTaxEntries(
+          sqlite,
+          {
+            sourceType: "sales_invoice",
+            sourceId: inv.id,
+            sourceNumber: inv.invoice_number,
+            partyName: customer.name,
+            taxDate: inv.tax_date,
+            direction: "sales",
+            supplyEmirate: inv.supply_emirate || null,
+            rate,
+          },
+          allLines.map((l) => ({
+            id: l.id,
+            salesAccountId: l.sales_account_id,
+            taxCodeId: l.tax_code_id,
+            projectId: effectiveProjectId(l.project_id, inv.project_id),
+            netAmountMinor: l.net_amount_minor,
+            taxAmountMinor: l.tax_amount_minor,
+            kept: true,
+          })),
+        );
+      } else {
+        moveTaxEntriesToProjects(sqlite, "sales_invoice", inv.id, allLines.map((l) => ({ id: l.id, projectId: effectiveProjectId(l.project_id, inv.project_id) })));
+      }
+      if (projectsBefore) moveNotesWithInvoice(sqlite, { businessId, userId }, SALES_NOTES, invoiceId, projectsBefore);
 
       // A tax recode changes the issued document: rebuild its unsent e-invoice.
       if (payload.action.type === "taxCode") {
@@ -747,7 +759,15 @@ export function recodeSelectedLines(
         .all(billId) as Array<{ tax_code_id: string | null }>)
         .map((r) => r.tax_code_id)
         .filter((id): id is string => Boolean(id));
-      assertVatDateUnlocked(sqlite, bill.tax_date, billTaxCodeIds);
+      // Accounts and projects are in no box of the VAT return, so a finalized one doesn't hold them.
+      const item = payload.action.type === "account" && (sqlite.prepare(`SELECT i.name FROM purchase_invoice_lines l INNER JOIN inventory_items i ON i.id = l.item_id
+        WHERE l.purchase_invoice_id = ? AND l.id IN (SELECT value FROM json_each(?)) ORDER BY l.position LIMIT 1`).pluck().get(billId, JSON.stringify(lineIds)) as string | undefined);
+      if (item) throw new Error(`${item} on ${bill.internal_number} is an item: its line stays on the item's own inventory account. Untick it.`);
+      // The VAT that can't be claimed is part of what the goods cost in stock.
+      const stock = payload.action.type === "taxCode" ? deliveryEditLock(sqlite, PURCHASE_FULFILMENT, billId) : null;
+      if (stock) throw new Error(stock);
+      if (payload.action.type === "taxCode") assertVatDateUnlocked(sqlite, bill.tax_date, billTaxCodeIds);
+      const projectsBefore = payload.action.type === "project" ? invoiceLineProjects(sqlite, PURCHASE_NOTES, billId) : null;
 
       const supplier = sqlite.prepare("SELECT name FROM suppliers WHERE id = ?").get(bill.supplier_id) as { name: string };
 
@@ -829,12 +849,14 @@ export function recodeSelectedLines(
           .run(newSubtotal, newTax, billTotalMinor, base.baseSubtotalMinor, base.baseTaxMinor, base.baseSubtotalMinor + base.baseTaxMinor, billId);
       }
 
+      const differences = bookedStockDifferences(sqlite, bill.id);
       supersedePosting(sqlite, {
         sourceType: "purchase_invoice",
         documentId: bill.id,
         documentLabel: "Purchase Invoice",
         documentNumber: bill.internal_number,
         taxDate: bill.tax_date,
+        keepTaxEntries: payload.action.type !== "taxCode",
       });
       postPurchaseInvoice(
         sqlite,
@@ -849,36 +871,42 @@ export function recodeSelectedLines(
         allLines.map((l) => ({
           expenseAccountId: l.expense_account_id,
           taxCodeId: l.tax_code_id,
-          projectId: l.project_id,
+          projectId: effectiveProjectId(l.project_id, bill.project_id),
           itemId: l.item_id,
           netAmountMinor: l.net_amount_minor,
           taxAmountMinor: l.tax_amount_minor,
           grossAmountMinor: l.gross_amount_minor,
           kept: true,
         })),
+        differences,
       );
 
-      replaceTaxEntries(
-        sqlite,
-        {
-          sourceType: "purchase_invoice",
-          sourceId: bill.id,
-          sourceNumber: bill.internal_number,
-          partyName: supplier.name,
-          taxDate: bill.tax_date,
-          direction: "purchases",
-          rate,
-        },
-        allLines.map((l) => ({
-          id: l.id,
-          salesAccountId: l.expense_account_id,
-          taxCodeId: l.tax_code_id,
-          projectId: l.project_id,
-          netAmountMinor: l.net_amount_minor,
-          taxAmountMinor: l.tax_amount_minor,
-          kept: true,
-        })),
-      );
+      if (payload.action.type === "taxCode") {
+        replaceTaxEntries(
+          sqlite,
+          {
+            sourceType: "purchase_invoice",
+            sourceId: bill.id,
+            sourceNumber: bill.internal_number,
+            partyName: supplier.name,
+            taxDate: bill.tax_date,
+            direction: "purchases",
+            rate,
+          },
+          allLines.map((l) => ({
+            id: l.id,
+            salesAccountId: l.expense_account_id,
+            taxCodeId: l.tax_code_id,
+            projectId: effectiveProjectId(l.project_id, bill.project_id),
+            netAmountMinor: l.net_amount_minor,
+            taxAmountMinor: l.tax_amount_minor,
+            kept: true,
+          })),
+        );
+      } else {
+        moveTaxEntriesToProjects(sqlite, "purchase_invoice", bill.id, allLines.map((l) => ({ id: l.id, projectId: effectiveProjectId(l.project_id, bill.project_id) })));
+      }
+      if (projectsBefore) moveNotesWithInvoice(sqlite, { businessId, userId }, PURCHASE_NOTES, billId, projectsBefore);
 
       markChanged("purchase_invoices", billId);
       affectedDocIds.add(billId);

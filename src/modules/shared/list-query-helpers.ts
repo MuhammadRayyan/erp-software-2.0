@@ -14,6 +14,8 @@ export type InvoiceListSummary = {
   filteredTotal: number;
   overdueCount: number;
   currencyTotals: CurrencyBucketTotal[];
+  /** The list is filtered to drafts, those awaiting approval or void ones: the total is theirs, else that of the posted ones. */
+  unposted: boolean;
 };
 
 export const DEFAULT_LIST_PAGE_SIZE = 50;
@@ -69,16 +71,16 @@ export function pushInvoiceStatusConditions(
   options: {
     tableAlias: string;
     allocatedExpr: string;
-    /** Settled by payments only (no credit/debit notes): decides "partially paid". Defaults to allocatedExpr. */
+    /** Paid, by money or credit from elsewhere: decides "partially paid" (`paymentStatusOf`). Defaults to allocatedExpr. */
     paymentsExpr?: string;
     businessToday: string;
     conditions: string[];
     values: Array<string | number>;
   },
-): { normalizedStatus: string; isVoidFilter: boolean } {
+): { normalizedStatus: string; /** The list is filtered to drafts, those awaiting approval or void ones: its total is then theirs. */ unposted: boolean } {
   const normalizedStatus = normalizeInvoiceStatusToken(rawStatus);
   if (!normalizedStatus) {
-    return { normalizedStatus: "", isVoidFilter: false };
+    return { normalizedStatus: "", unposted: false };
   }
 
   const { tableAlias, allocatedExpr, businessToday, conditions, values } = options;
@@ -86,46 +88,46 @@ export function pushInvoiceStatusConditions(
   switch (normalizedStatus) {
     case "document:draft":
       conditions.push(`${tableAlias}.document_status = 'draft'`);
-      return { normalizedStatus, isVoidFilter: false };
+      return { normalizedStatus, unposted: true };
     case "document:pending_approval":
       conditions.push(`${tableAlias}.document_status = 'pending_approval'`);
-      return { normalizedStatus, isVoidFilter: false };
+      return { normalizedStatus, unposted: true };
     case "document:posted":
       conditions.push(`${tableAlias}.document_status = 'posted'`);
-      return { normalizedStatus, isVoidFilter: false };
+      return { normalizedStatus, unposted: false };
     case "document:void":
       conditions.push(`${tableAlias}.document_status = 'void'`);
-      return { normalizedStatus, isVoidFilter: true };
+      return { normalizedStatus, unposted: true };
     case "payment:paid":
       conditions.push(`${tableAlias}.document_status = 'posted'`);
       conditions.push(`${tableAlias}.total_minor <= (${allocatedExpr})`);
-      return { normalizedStatus, isVoidFilter: false };
+      return { normalizedStatus, unposted: false };
     case "payment:open":
       conditions.push(`${tableAlias}.document_status = 'posted'`);
       conditions.push(`${tableAlias}.total_minor > (${allocatedExpr})`);
-      return { normalizedStatus, isVoidFilter: false };
+      return { normalizedStatus, unposted: false };
     case "payment:unpaid":
       conditions.push(`${tableAlias}.document_status = 'posted'`);
       conditions.push(`${tableAlias}.total_minor > (${allocatedExpr})`);
       conditions.push(`(${paymentsExpr}) = 0`);
       conditions.push(`${tableAlias}.due_date >= ?`);
       values.push(businessToday);
-      return { normalizedStatus, isVoidFilter: false };
+      return { normalizedStatus, unposted: false };
     case "payment:partially_paid":
       conditions.push(`${tableAlias}.document_status = 'posted'`);
       conditions.push(`(${paymentsExpr}) > 0`);
       conditions.push(`${tableAlias}.total_minor > (${allocatedExpr})`);
       conditions.push(`${tableAlias}.due_date >= ?`);
       values.push(businessToday);
-      return { normalizedStatus, isVoidFilter: false };
+      return { normalizedStatus, unposted: false };
     case "payment:overdue":
       conditions.push(`${tableAlias}.document_status = 'posted'`);
       conditions.push(`${tableAlias}.total_minor > (${allocatedExpr})`);
       conditions.push(`${tableAlias}.due_date < ?`);
       values.push(businessToday);
-      return { normalizedStatus, isVoidFilter: false };
+      return { normalizedStatus, unposted: false };
     default:
-      return { normalizedStatus: "", isVoidFilter: false };
+      return { normalizedStatus: "", unposted: false };
   }
 }
 
@@ -163,6 +165,7 @@ export const SALES_ALLOCATED_CTE = `
   credit_alloc AS (
     SELECT scna.sales_invoice_id AS invoice_id,
       SUM(scna.amount_minor) AS foreign_minor,
+      SUM(CASE WHEN scn.source_invoice_id = scna.sales_invoice_id THEN scna.amount_minor ELSE 0 END) AS own_minor,
       SUM(scna.base_carrying_amount_released) AS base_minor
     FROM sales_credit_note_allocations scna
     INNER JOIN sales_credit_notes scn ON scn.id = scna.credit_note_id AND scn.document_status = 'posted'
@@ -171,6 +174,6 @@ export const SALES_ALLOCATED_CTE = `
 `;
 
 export const SALES_ALLOCATED_FOREIGN_EXPR = "COALESCE(ra.foreign_minor, 0) + COALESCE(ca.foreign_minor, 0)";
-/** Settled by receipts only (credit notes reduce the balance but are not payments). */
-export const SALES_PAID_FOREIGN_EXPR = "COALESCE(ra.foreign_minor, 0)";
+/** Receipts and credit from elsewhere; credit notes on the invoice itself lower the balance but pay nothing (`paymentStatusOf`). */
+export const SALES_PAID_FOREIGN_EXPR = "COALESCE(ra.foreign_minor, 0) + COALESCE(ca.foreign_minor, 0) - COALESCE(ca.own_minor, 0)";
 export const SALES_ALLOCATED_BASE_EXPR = "COALESCE(ra.base_minor, 0) + COALESCE(ca.base_minor, 0)";

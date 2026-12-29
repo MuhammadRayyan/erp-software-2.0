@@ -1,5 +1,6 @@
 "use client";
 
+import { NO_LONGER_COUNTS } from "@/lib/undo-words";
 import { deleteGoodsReceiptAction, voidGoodsReceiptAction } from "./goods-receipt-actions";
 import type { InventoryDocumentStatus } from "./inventory-document";
 import { invoiceActionOf, StockDocumentViewActions } from "./stock-document-actions-ui";
@@ -18,7 +19,7 @@ export function GoodsReceiptViewActions({ businessId, receiptId, number, status,
       text={{
         deleted: "Draft goods receipt deleted",
         voided: "Goods receipt voided",
-        voidDescription: "The receipt stays in history and stock is reversed. This is blocked if the stock has already been consumed.",
+        voidDescription: `${NO_LONGER_COUNTS} Stock it brought goes out again.`,
       }}
     />
   );

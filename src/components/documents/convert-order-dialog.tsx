@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useDetour } from "@/hooks/use-way-back";
 import { RefreshCw } from "lucide-react";
@@ -19,8 +19,8 @@ import { InvoicingOverview } from "./invoicing-overview";
 type Choice = { mode: OrderInvoiceMode; value: string; amountIncludesVat: boolean };
 
 /**
- * "Convert to invoice" on a sales or purchase order: an invoice for what is
- * left of the order (all of it the first time), a percentage of it, or an
+ * "Convert to invoice" on a sales or purchase order, and on a quote without an
+ * order: an invoice for what is left (all of it the first time), a percentage, or an
  * amount (excluding or including VAT). Several invoices can be made from one
  * order; their lines can be changed freely, the order counts their totals.
  *  - Sales: `create` makes a draft invoice and the dialog opens it.
@@ -40,6 +40,8 @@ export function ConvertOrderDialog({
   triggerLabel = "Convert to invoice",
   noun = "order",
   notice,
+  open: openFromOutside,
+  onOpenChange,
 }: {
   currencyCode: string;
   minorUnit: number;
@@ -55,19 +57,23 @@ export function ConvertOrderDialog({
   /** The choice the dialog opens with (a pro forma: what it asked for). */
   initial?: Choice;
   triggerLabel?: string;
-  /** What the amounts are a part of: "order" or "pro forma". */
+  /** What the amounts are a part of: "order", "quote" or "pro forma". */
   noun?: string;
-  /** Said before anything is chosen, e.g. that the quote has several orders. */
-  notice?: string;
+  /** Said before anything is chosen, e.g. that the quote has several orders, or an invoice already. */
+  notice?: ReactNode;
+  /** Opened from a menu: then there is no button of its own. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const router = useRouter();
   const detour = useDetour();
-  const [open, setOpen] = useState(false);
+  const [openHere, setOpen] = useState(false);
+  const open = openFromOutside ?? openHere;
   // Once nothing is left (a completed order), a further invoice is an amount above the order.
   const nothingLeft = amounts.remaining.net <= 0;
   // Where the dialog starts each time it opens: the caller's choice, else what is left.
   const start = {
-    mode: (initial?.mode ?? (nothingLeft ? "amount" : "remaining")) as OrderInvoiceMode,
+    mode: (nothingLeft && (initial?.mode ?? "remaining") === "remaining" ? "amount" : initial?.mode ?? "remaining") as OrderInvoiceMode,
     percentage: initial?.mode === "percentage" ? initial.value : "",
     amount: initial?.mode === "amount" ? initial.value : "",
     includesVat: initial?.mode === "amount" ? initial.amountIncludesVat : amountsIncludeTax,
@@ -103,6 +109,7 @@ export function ConvertOrderDialog({
 
   function handleOpenChange(next: boolean) {
     setOpen(next);
+    onOpenChange?.(next);
     if (next) {
       setMode(start.mode);
       setPercentage(start.percentage);
@@ -137,17 +144,19 @@ export function ConvertOrderDialog({
 
   return (
     <DialogRoot open={open} onOpenChange={handleOpenChange}>
-      <DialogTrigger asChild>
-        <Button press permission="create" variant="secondary">
-          <RefreshCw className="size-4" /> {triggerLabel}
-        </Button>
-      </DialogTrigger>
+      {openFromOutside === undefined && (
+        <DialogTrigger asChild>
+          <Button press permission="create" variant="secondary">
+            <RefreshCw className="size-4" /> {triggerLabel}
+          </Button>
+        </DialogTrigger>
+      )}
       <DialogContent className="max-w-xl">
         <DialogTitle>{triggerLabel}</DialogTitle>
         <form onSubmit={submit} className="mt-4 space-y-4">
           {/* The live check below already says what is wrong with the input: shown once. */}
           {error && error !== shown?.error && <FormError message={error} />}
-          {notice && <p className="text-sm text-warning">{notice}</p>}
+          {typeof notice === "string" ? notice && <p className="text-sm text-warning">{notice}</p> : notice}
           <SegmentedControl
             ariaLabel="How much to invoice"
             size="md"

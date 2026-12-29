@@ -402,7 +402,7 @@ test("a credit note covers its invoice again when the money is taken off: voided
     assert.deepEqual([owed(paid), left("customer", "note", note)], [0, 105_000]);
     takeOff(receipt.id, who);
     assert.deepEqual([owed(paid), left("customer", "note", note)], [0, 0], "still settled, by the note");
-    assert.match(summaries(note).at(-1)!, /^Applied AED 1050\.00 of CN-\d+ credit to INV-\d+, which it was issued against$/);
+    assert.match(summaries(note).at(-1)!, /^Applied AED 1,050\.00 of CN-\d+ credit to INV-\d+, which it was issued against$/);
     assert.match(summaries(paid).at(-1)!, /which was open again$/);
     sound();
   }

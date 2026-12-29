@@ -94,6 +94,9 @@ export function formatMoney(minor?: number | null, currency = "AED", minorUnit =
   return fmt.format(minor / 10 ** minorUnit);
 }
 
+/** An amount inside a sentence: "AED 3,000.00", with a plain space. */
+export const moneyText = (minor: number, currency = "AED", minorUnit?: number) => formatMoney(minor, currency, minorUnit).replaceAll("\u00a0", " ");
+
 /** An amount without its currency ("1,250.00", "-12.500"), where a heading names the currency. */
 export function formatAmount(minor: number, currency = "AED", minorUnit?: number): string {
   return formatMoney(minor, currency, minorUnit).replace(currency.toUpperCase(), "").replace(/[\s\u00a0]+/g, "");

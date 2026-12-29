@@ -1,3 +1,10 @@
+import { Callout } from "@/components/ui/callout";
+import { hasActionPermission } from "@/core/permissions/permissions";
+import { goodsStillInStock } from "@/modules/debit-notes/goods-in-stock";
+import { getBusinessDb } from "@/core/db/business";
+import { noteVoidLock } from "@/modules/documents/engine/note-edit-lock";
+import { ActionLink } from "@/components/action-link";
+import { keepDebitedGoodsAction } from "@/modules/debit-notes/actions";
 import { DetourLink } from "@/components/detour-link";
 import { PageHeader } from "@/components/page-header";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
@@ -29,6 +36,9 @@ export default async function DebitNoteViewPage({ params }: {
   const { note } = record;
   const currency = note.currencyCode;
   const currencyMinorUnit = getCurrencyMinorUnit(currency);
+  const inStock = access.modules.includes("inventory") ? goodsStillInStock(businessId, user.id, debitNoteId) : [];
+  const canAdjust = hasActionPermission(businessId, user.id, "inventory", "create");
+  const canChange = hasActionPermission(businessId, user.id, "purchases", "edit") && hasActionPermission(businessId, user.id, "purchases", "post");
   const creditPanel = getNoteCreditPanelData(businessId, user.id, "supplier", debitNoteId);
 
   const flowSteps: FlowStep[] = [
@@ -97,7 +107,7 @@ export default async function DebitNoteViewPage({ params }: {
             </DetourLink>
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
-            Date: {formatDate(note.debitNoteDate)}
+            Date: {formatDate(note.debitNoteDate)}{note.reference ? ` · Supplier's credit note no.: ${note.reference}` : ""}
           </p>
           <div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1">
             <span className="money text-xl font-semibold">{formatMoney(note.totalMinor, currency, currencyMinorUnit)}</span>
@@ -111,9 +121,24 @@ export default async function DebitNoteViewPage({ params }: {
           documentStatus={note.documentStatus}
           journalEntryId={note.journalEntryId ?? null}
           emailDefaults={emailDefaults}
+          voidLock={note.documentStatus === "posted" ? noteVoidLock(getBusinessDb(businessId, user.id).sqlite, PURCHASE_NOTES, { ...note, number: note.debitNoteNumber, date: note.debitNoteDate, invoiceId: note.purchaseInvoiceId ?? null }) : null}
           needsApproval={draftNoteNeedsApprover(businessId, user.id, PURCHASE_NOTES, note, record.lines)}
         />
       </PageHeader>
+      {inStock.length > 0 && (
+        <Callout className="no-print mb-5">
+          {inStock.map(({ itemId, name, quantity, asked, canStay, adjustment }) => {
+            const one = quantity === "1";
+            return (
+              <p key={itemId} className="flex flex-wrap gap-x-3">
+                <span>{asked ? `Did the ${quantity} ${name} go back?` : `The ${quantity} ${name} ${one ? "is" : "are"} still in stock.`}</span>
+                {canAdjust && <DetourLink href={adjustment} className="font-medium text-primary hover:underline">Take {one ? "it" : "them"} out</DetourLink>}
+                {canStay && canChange && <ActionLink action={keepDebitedGoodsAction.bind(null, businessId, debitNoteId, itemId)} done="Debit note updated">{asked ? "No, " : ""}{one ? (asked ? "it stays" : "It stays") : asked ? "they stay" : "They stay"}</ActionLink>}
+              </p>
+            );
+          })}
+        </Callout>
+      )}
       {creditPanel && (
         <div className="no-print">
           <PartyCreditPanel businessId={businessId} side="supplier" today={getBusinessTodayIso()} {...creditPanel} />

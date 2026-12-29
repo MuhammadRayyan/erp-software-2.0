@@ -32,9 +32,6 @@ export default async function PurchaseProformaViewPage({
   const b = `/b/${businessId}`;
   const viewBundle = getDocumentViewData(businessId, user.id, access.business.name, access.business.currency, "purchase-proforma", proformaId);
   const basis = purchaseProformaInvoicingBasis(businessId, user.id, record);
-  const choice = proforma.requestMode === "percentage" ? { mode: "percentage" as const, value: proforma.requestValue, amountIncludesVat: false }
-    : proforma.requestMode === "amount" ? { mode: "amount" as const, value: proforma.requestValue, amountIncludesVat: proforma.requestIncludesVat }
-    : { mode: "remaining" as const, value: "", amountIncludesVat: false };
   const askedLabel = proformaRequestLabel({ mode: proforma.requestMode, value: proforma.requestValue });
   const flowSteps = proformaFlowSteps({
     businessId,
@@ -78,14 +75,17 @@ export default async function PurchaseProformaViewPage({
           documentStatus={proforma.documentStatus}
           emailDefaults={emailDefaults}
           autoOpenEmail={composeEmail === "1"}
+          reopen={record.state.reopen}
           invoicing={{
             noun: basis.noun,
             notice: basis.notice,
+            invoices: basis.invoices.map((invoice) => ({ number: invoice.number, href: `${b}/purchases/invoices/${invoice.id}` })),
+            copied: basis.copied,
             currencyCode: currency,
             minorUnit: record.currencyMinorUnit,
             amountsIncludeTax: basis.amountsIncludeTax,
             amounts: basis.amounts,
-            initial: choice,
+            initial: { mode: basis.start.mode, value: basis.start.value ?? "", amountIncludesVat: Boolean(basis.start.amountIncludesVat) },
           }}
         />
       </PageHeader>

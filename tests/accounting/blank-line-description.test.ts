@@ -43,8 +43,9 @@ test("quotes and orders save with a blank (or spaces-only) line description", ()
   const quoteId = quotes.saveSalesQuote(businessId, userId, { customerId, date: today, lines: [line("Survey"), line("   ")] } as never, "draft");
   const savedQuote = quotes.getSalesQuote(businessId, userId, quoteId)!;
   assert.deepEqual(savedQuote.lines.map((l) => l.description), ["Survey", ""]);
-  const orderId = orders.saveSalesOrder(businessId, userId, { customerId, date: today, lines: [line("")] } as never, "issue");
+  const orderId = orders.saveSalesOrder(businessId, userId, { customerId, date: today, lines: [line(""), line("Survey")] } as never, "issue");
   assert.equal(orders.getSalesOrder(businessId, userId, orderId)!.lines[0].description, "");
+  assert.throws(() => orders.saveSalesOrder(businessId, userId, { customerId, date: today, lines: [line("")] } as never, "issue"), /at least one line with a description/);
 });
 
 test("an order with a blank line can't become an invoice until the line has a description", () => {

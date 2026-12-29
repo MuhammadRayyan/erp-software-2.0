@@ -79,14 +79,38 @@ export function postingFingerprint(input: {
   return JSON.stringify([input.partyId, input.date, input.taxDate, input.supplyEmirate ?? "", lines]);
 }
 
+const figuresOf = (line: PostingLine): PostingLine => ({ accountId: "", taxCodeId: line.taxCodeId, netAmountMinor: line.netAmountMinor, taxAmountMinor: line.taxAmountMinor });
+
+/** What an edit of a posted document changes in the books. */
+export type PostingChange =
+  /** Wording only: nothing that was posted is touched. */
+  | "none"
+  /** The account or project: the journal is posted anew, VAT and settlement stay as they are. */
+  | "coding"
+  /** The party, a date, an amount or a VAT code. */
+  | "figures";
+
+export function postingChangeBetween(before: Parameters<typeof postingFingerprint>[0], after: Parameters<typeof postingFingerprint>[0]): PostingChange {
+  if (postingFingerprint(before) === postingFingerprint(after)) return "none";
+  const figures = (input: typeof before) => postingFingerprint({ ...input, lines: input.lines.map(figuresOf) });
+  return figures(before) === figures(after) ? "coding" : "figures";
+}
+
 /**
- * An edit in a closed period leaves the document's VAT rows as they are, and
- * those name its lines: each of `lines` takes over the id of the one it was.
- * `before` and `after`: what the (equal) fingerprints were made from.
+ * An edit that leaves the figures alone leaves the document's VAT rows as they
+ * are too, and those name its lines: each of `lines` takes over the id of the
+ * one it was. `before` and `after`: what was compared.
  */
 export function keepLineIds(lines: { id: string }[], before: readonly (PostingLine & { id: string })[], after: readonly PostingLine[]) {
-  const left = Map.groupBy(before, postingLineKey);
-  lines.forEach((line, index) => { line.id = left.get(postingLineKey(after[index]))?.shift()?.id ?? line.id; });
+  const same = Map.groupBy(before, postingLineKey);
+  const taken = new Set<string>();
+  const kept = after.map((line) => {
+    const id = same.get(postingLineKey(line))?.shift()?.id;
+    if (id) taken.add(id);
+    return id;
+  });
+  const recoded = Map.groupBy(before.filter((line) => !taken.has(line.id)), (line) => postingLineKey(figuresOf(line)));
+  lines.forEach((line, index) => { line.id = kept[index] ?? recoded.get(postingLineKey(figuresOf(after[index])))?.shift()?.id ?? line.id; });
 }
 
 /**
@@ -104,6 +128,8 @@ export function supersedePosting(
     taxDate: string;
     /** Where the reversal goes when it can't be on the original's own date, which is in a closed period. */
     reversalDate?: string;
+    /** Only an account or project changes: the VAT rows are in the return as they are and stay. */
+    keepTaxEntries?: boolean;
   },
 ) {
   if (!sqlite.inTransaction) throw new Error("Amending a posting must run inside a database transaction.");
@@ -131,12 +157,14 @@ export function supersedePosting(
     description: `Amendment ${revision}: reverse ${input.documentLabel} ${input.documentNumber} (${original.entry_number})`,
   });
 
-  supersedeTaxEntries(sqlite, {
-    sourceType: input.sourceType,
-    sourceId: input.documentId,
-    revisionSourceId: revisionId,
-    taxDate: input.taxDate,
-  });
+  if (!input.keepTaxEntries) {
+    supersedeTaxEntries(sqlite, {
+      sourceType: input.sourceType,
+      sourceId: input.documentId,
+      revisionSourceId: revisionId,
+      taxDate: input.taxDate,
+    });
+  }
 
   return {
     revision,

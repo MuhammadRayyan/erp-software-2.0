@@ -14,6 +14,9 @@ import { SalesQuoteForm } from "@/modules/sales-quotes/quote-form";
 import { getSalesQuote } from "@/modules/sales-quotes/quote-service";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
+import { QuoteEditNotice } from "@/components/documents/quote-edit-notice";
+import { lastEmailedAt } from "@/modules/email/email-service";
+import { statusLabel } from "@/lib/status-label";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
@@ -30,11 +33,12 @@ export default async function EditQuotePage({ params }: { params: Promise<{ busi
   if (record.quote.documentStatus === "cancelled" || record.quote.documentStatus === "superseded" || record.quote.documentStatus === "rejected") {
     return (
       <div className="page-container">
-        <PageHeader title={record.quote.documentStatus === "superseded" ? "Superseded quote" : record.quote.documentStatus === "rejected" ? "Rejected quote" : "Cancelled quote"} description={record.quote.documentStatus === "superseded" ? "This quote has been superseded by a newer revision and cannot be edited directly." : record.quote.documentStatus === "rejected" ? "This quote was rejected and cannot be modified." : "Cancelled quotes are retained for history and cannot be edited."} />
+        <PageHeader title={`${statusLabel(record.quote.documentStatus)} quote`} description={record.quote.documentStatus === "superseded" ? "This quote was replaced by a newer revision." : "Reopen this quote to change it."} />
         <Button asChild><Link href={`/b/${businessId}/sales/quotes/${quoteId}`}>Return to quote</Link></Button>
       </div>
     );
   }
+  const wordsOnly = record.quote.documentStatus === "accepted";
   const customers = listCustomers(businessId, user.id, true);
   const taxCodes = salesTaxCodesForEdit(getActiveTaxCodes(businessId, user.id), record.lines.map((line) => line.taxCodeId));
   const projects = listProjectOptions(businessId, user.id, [record.quote.projectId ?? null, ...record.lines.map((line) => line.projectId ?? null)]);
@@ -53,11 +57,13 @@ export default async function EditQuotePage({ params }: { params: Promise<{ busi
         { label: "Edit" },
       ]}
     />
-    <PageHeader title="Edit sales quote" description={["sent", "accepted"].includes(record.quote.documentStatus) ? "Changes will be saved as a new revision." : undefined} />
+    <PageHeader title="Edit sales quote" />
+    <QuoteEditNotice party="customer" accepted={wordsOnly} state={record.state} emailedAt={record.quote.documentStatus === "draft" ? null : lastEmailedAt(businessId, user.id, "sales_quote", quoteId)} />
     <SalesQuoteForm
         formExtras={getDocumentFormExtras(businessId, user.id, "sales-quote", quoteId)}
       businessId={businessId}
       quoteId={quoteId}
+      wordsOnly={wordsOnly}
       status={record.quote.documentStatus as any}
       customers={customers.map(({ id, name, isActive, defaultCurrencyCode }) => ({ id, name, isActive, defaultCurrencyCode }))}
       taxCodes={taxCodes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}

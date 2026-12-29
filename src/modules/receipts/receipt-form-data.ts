@@ -1,5 +1,6 @@
 import "server-only";
 import { listCustomers } from "@/modules/customers/customer-service";
+import { listHeldCheques } from "@/modules/banking/invoice-cheques";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { getDocumentFormExtras } from "@/modules/documents/document-form-extras";
 import { listInvoices, listInvoicesForCustomer } from "@/modules/sales-invoices/invoice-service";
@@ -15,6 +16,7 @@ export function getReceiptFormData(businessId: string, userId: string, baseCurre
   const open = listInvoices(businessId, userId, { status: "payment:open" }).filter((invoice) => invoice.documentStatus === "posted" && invoice.balanceMinor > 0);
   const own = receipt ? ownShares(receipt.document_status, record.allocations) : new Map<string, number>();
   const invoices = settleableDocuments(open, () => listInvoicesForCustomer(businessId, userId, receipt!.customer_id), own);
+  const cheques = listHeldCheques(businessId, userId, "sales_invoice_id");
   return {
     ...options,
     minorUnitOf,
@@ -32,6 +34,7 @@ export function getReceiptFormData(businessId: string, userId: string, baseCurre
       currencyCode: invoice.currencyCode,
       minorUnit: minorUnitOf(invoice.currencyCode),
       note: [invoice.reference ? `PO ${invoice.reference}` : "", invoice.orderNumber ?? ""].filter(Boolean).join(" · ") || undefined,
+      cheques: cheques.get(invoice.id),
     })),
     formExtras: getDocumentFormExtras(businessId, userId, "sales-receipt", receipt?.id),
   };

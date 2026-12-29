@@ -117,7 +117,7 @@ export function getInventoryItem(businessId: string, userId: string, itemId: str
     FROM purchase_order_lines pol
     INNER JOIN purchase_orders po ON po.id = pol.purchase_order_id
     INNER JOIN suppliers s ON s.id = po.supplier_id
-    WHERE pol.item_id = ? AND po.status <> 'superseded' ORDER BY po.date DESC, po.created_at DESC, po.rowid DESC, pol.position
+    WHERE pol.item_id = ? AND po.status <> 'superseded' AND po.is_latest_revision = 1 ORDER BY po.date DESC, po.created_at DESC, po.rowid DESC, pol.position
   `).all(itemId) as { line_id: string; id: string; order_number: string; date: string; expected_date: string | null; status: string; supplier_name: string; ordered_micros: number }[])
     .map((row) => ({ ...row, received_micros: receivedByLine.get(row.line_id) ?? 0 }));
   const deliveredByLine = itemInvoiceLinesSupply(sqlite, SALES_FULFILMENT, itemId);

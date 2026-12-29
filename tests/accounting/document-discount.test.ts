@@ -143,6 +143,7 @@ test("quotes and orders store the discount, revisions copy it, and it carries in
   assert.equal(header("sales_quotes", revision).document_discount_minor, 3_000, "the revision keeps the discount");
   assert.deepEqual(linesOf("sales_quote_lines", "quote_id", revision).map((l) => l.document_discount_net_minor), [2_000, 1_000]);
 
+  quotes.issueSalesQuote(businessId, userId, revision);
   const quote = quotes.getSalesQuote(businessId, userId, revision)!;
   const orderId = orders.saveSalesOrder(businessId, userId, {
     customerId, date: today, salesQuoteId: revision, ...documentDiscountInputOf(quote.quote),

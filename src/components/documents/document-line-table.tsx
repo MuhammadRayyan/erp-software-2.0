@@ -1,5 +1,7 @@
 "use client";
 
+import { Held, holds } from "@/components/documents/held-fields";
+import type { HeldField } from "@/modules/documents/engine/invoice-edit-lock";
 import React, { useState, useMemo, useCallback, useEffect } from "react";
 import { Controller, useWatch, type UseFormRegister, type FieldErrors } from "react-hook-form";
 import { ArrowDown, ArrowUp, Copy, GripVertical, MoreHorizontal, Trash2 } from "lucide-react";
@@ -366,6 +368,9 @@ export interface DocumentLineTableProps {
   showLineTaxCodes?: boolean;
   onShowLineTaxCodesChange?: (show: boolean) => void;
 
+  /** Groups of fields that can't be changed on this document: their cells are grey (`EditLock`). */
+  held?: readonly HeldField[];
+
   // Initial column toggles (uncontrolled)
   initialShowLineNumber?: boolean;
   initialShowDescription?: boolean;
@@ -408,6 +413,7 @@ export function DocumentLineTable({
   amountsIncludeTax = false,
   lineCustomFields = [],
   plainPrice,
+  held,
   showLineNumber: controlledShowLineNumber,
   showDescription: controlledShowDescription,
   showDiscounts: controlledShowDiscounts,
@@ -750,7 +756,8 @@ export function DocumentLineTable({
         const lineError = (rowErrors?.lines as any)?.[index];
         return (
           <div className="min-w-0">
-            {line?.itemId ? (
+            {line?.itemId && (items || accountField === "salesAccountId") ? (
+              // An item posts to its own account; only on a debit note, which moves no stock, its line has one to choose.
               <div className="h-8 flex items-center px-2 rounded-[6px] bg-surface-muted/40 border border-transparent">
                 <input type="hidden" {...register(`lines.${index}.${accountField}`)} />
                 <span className="text-xs text-muted-foreground italic truncate">Auto (item)</span>
@@ -1113,8 +1120,23 @@ export function DocumentLineTable({
       },
     });
 
-    return cols;
+    const linesHeld = holds(held, "lines");
+    const goodsHeld = holds(held, "goods");
+    /** Whether this cell is held; a delivered line keeps its item and quantity, the others don't. */
+    const isHeld = (column: string, line: any) => {
+      if (column === "account") return holds(held, "accounts");
+      if (column === "project") return holds(held, "projects");
+      if (column === "item" || column === "quantity" || column === "actions") return linesHeld || (goodsHeld && (column === "item" || Boolean(line?.itemId)));
+      // What stock came in at.
+      if (column === "unitPrice" && plainPrice?.field === "unitCost" && goodsHeld) return Boolean(line?.itemId);
+      return linesHeld && (column === "unitPrice" || column === "discount" || column === "taxCode");
+    };
+    if (!held?.length) return cols;
+    return cols.map((column) => ({ ...column, renderCell: (context) => (
+      <Held when={isHeld(column.id, context.line)}>{column.id === "actions" && isHeld("actions", context.line) ? null : column.renderCell(context)}</Held>
+    ) }));
   }, [
+    held,
     showLineNumber,
     items,
     plainPrice,
@@ -1167,11 +1189,11 @@ export function DocumentLineTable({
         minorUnit={minorUnit}
         currencyCode={currencyCode}
         amountsIncludeTax={amountsIncludeTax}
-        onAppend={() => onAppend()}
+        onAppend={holds(held, "lines") ? undefined : () => onAppend()}
         onRemove={onRemove}
         onDuplicate={onDuplicate}
-        onMove={onMove}
-        onPasteTSV={onPasteTSV ?? defaultPasteTSV}
+        onMove={holds(held, "lines") ? undefined : onMove}
+        onPasteTSV={holds(held, "lines", "goods") ? undefined : onPasteTSV ?? defaultPasteTSV}
       />
 
     </div>

@@ -1,3 +1,4 @@
+import type { HeldCheque } from "@/modules/banking/invoice-cheques";
 import { minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { compareNamesNumeric } from "@/lib/compare-text";
 
@@ -13,6 +14,8 @@ export type SettlementOpenDocument = {
   minorUnit: number;
   /** Shown under the number to tell documents apart (the customer's PO no. and our order). */
   note?: string;
+  /** Cheques that will settle it when they clear. */
+  cheques?: HeldCheque[];
 };
 
 /** Oldest first: by due date, then the document's date, then its number. The form lists them the way "Pay oldest first" fills them. */

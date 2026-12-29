@@ -1,5 +1,6 @@
 "use client";
 
+import { NO_LONGER_COUNTS } from "@/lib/undo-words";
 import { deleteDeliveryNoteAction, voidDeliveryNoteAction } from "./delivery-note-actions";
 import type { InventoryDocumentStatus } from "./inventory-document";
 import { invoiceActionOf, StockDocumentViewActions } from "./stock-document-actions-ui";
@@ -20,7 +21,7 @@ export function DeliveryNoteViewActions({ businessId, deliveryId, number, status
       text={{
         deleted: "Draft delivery note deleted",
         voided: "Delivery note voided",
-        voidDescription: "Any stock it moved returns and its journal is reversed.",
+        voidDescription: `${NO_LONGER_COUNTS} Stock it moved comes back.`,
       }}
     />
   );

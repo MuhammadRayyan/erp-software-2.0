@@ -77,7 +77,7 @@ export function deliveryNoteInvoiceInput(businessId: string, userId: string, del
   }, { order, quote: quote && { order: quote.quote, lines: quote.lines }, orderQuoteId: ofQuote?.orderId ? quoteId : undefined }, currencyCode, { nameInvoices: true });
 
   // Through an order made from it as much as straight from the quote; the order itself knows its own.
-  const quoteInvoice = quote && firstLiveInvoice(sqlite, SALES_ORDER_SIDE, "quote_id", quote.quote.id, Boolean(order));
+  const quoteInvoice = quote && firstLiveInvoice(sqlite, SALES_ORDER_SIDE, "quote_id", quote.quote.id, { onlyDirect: Boolean(order) });
   const linkedOrder = order && (order.order.documentStatus === "active" || order.order.documentStatus === "completed") ? order.order : null;
   const { termsSections, ...sections } = documentSectionsInputOf(order?.order ?? { subject: note.subject as string | null, contentSections: note.content_sections, termsSections: quote?.quote.termsSections });
   const itemNames = new Map(noteLines.map((line) => [line.item_id, line.item_name ?? ""]));

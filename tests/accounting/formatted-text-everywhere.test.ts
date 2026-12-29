@@ -15,6 +15,7 @@ Object.assign(process.env, {
   NODE_ENV: "test",
 });
 
+const { noteFormStart } = await import("../../src/modules/documents/note-start-service");
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
 const { createCustomer } = await import("../../src/modules/customers/customer-service");
@@ -142,8 +143,7 @@ test("sales: quote, revision, order, pro forma, invoice, credit note and deliver
   }
 
   // A credit note starts without the invoice's sections: it may credit only a part of them.
-  const source = creditNotes.creditableSourceInvoice(businessId, userId, invoiceId)!;
-  const noteId = id(creditNotes.saveCreditNote(businessId, userId, { ...head, customerId, sourceInvoiceId: invoiceId, date: today, reason: "Returned", lines: prefill.creditNoteLinesFromInvoice(source.lines, "AED", 2) } as never, "draft"));
+  const noteId = id(creditNotes.saveCreditNote(businessId, userId, { ...head, customerId, sourceInvoiceId: invoiceId, date: today, reason: "Returned", lines: noteFormStart(businessId, userId, "sales", invoiceId)!.lines } as never, "draft"));
   check.credit("credit note from an invoice", noteId);
   check.credit("copy of a credit note", id(creditNotes.duplicateCreditNote(businessId, userId, noteId)));
   creditNotes.postDraftCreditNote(businessId, userId, noteId);
@@ -197,8 +197,7 @@ test("purchases: quote, order, supplier pro forma, bill, debit note and goods re
     prints("goods-receipt", receiptId);
   }
 
-  const source = debitNotes.debitableSourceBill(businessId, userId, billId)!;
-  const noteId = id(debitNotes.saveDebitNote(businessId, userId, { ...head, supplierId, purchaseInvoiceId: billId, date: today, lines: prefill.debitNoteLinesFromBill(source.lines as never, "AED", 2, EXPENSE, PVAT) } as never, "draft"));
+  const noteId = id(debitNotes.saveDebitNote(businessId, userId, { ...head, supplierId, purchaseInvoiceId: billId, date: today, lines: noteFormStart(businessId, userId, "purchases", billId)!.lines } as never, "draft"));
   check.debit("debit note from a bill", noteId);
   check.debit("copy of a debit note", id(debitNotes.duplicateDebitNote(businessId, userId, noteId)));
   debitNotes.postDraftDebitNote(businessId, userId, noteId);

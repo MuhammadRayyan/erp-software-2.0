@@ -13,6 +13,11 @@ import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-ser
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
+import { QuoteEditNotice } from "@/components/documents/quote-edit-notice";
+import { Button } from "@/components/ui/button";
+import Link from "@/components/ui/link";
+import { lastEmailedAt } from "@/modules/email/email-service";
+import { statusLabel } from "@/lib/status-label";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
@@ -29,7 +34,15 @@ export default async function EditPurchaseQuotePage({
   const termsOptions = getTermsSectionOptions(businessId, user.id);
   const record = getPurchaseQuote(businessId, user.id, quoteId);
   if (!record) notFound();
-  if (["accepted", "cancelled", "superseded"].includes(record.quote.documentStatus)) notFound();
+  if (["rejected", "cancelled", "superseded"].includes(record.quote.documentStatus)) {
+    return (
+      <div className="page-container">
+        <PageHeader title={`${statusLabel(record.quote.documentStatus)} quote`} description={record.quote.documentStatus === "superseded" ? "This quote was replaced by a newer revision." : "Reopen this quote to change it."} />
+        <Button asChild><Link href={`/b/${businessId}/purchases/quotes/${quoteId}`}>Return to quote</Link></Button>
+      </div>
+    );
+  }
+  const wordsOnly = record.quote.documentStatus === "accepted";
 
   const suppliers = listAllSuppliers(businessId, user.id);
   const taxes = getActiveTaxCodes(businessId, user.id).filter(
@@ -55,10 +68,12 @@ export default async function EditPurchaseQuotePage({
         ]}
       />
       <PageHeader title="Edit purchase quote" />
+      <QuoteEditNotice party="supplier" accepted={wordsOnly} state={record.state} emailedAt={record.quote.documentStatus === "draft" ? null : lastEmailedAt(businessId, user.id, "purchase_quote", quoteId)} />
       <PurchaseQuoteForm
         formExtras={getDocumentFormExtras(businessId, user.id, "purchase-quote", quoteId)} termsOptions={termsOptions}
         businessId={businessId}
         quoteId={quoteId}
+        wordsOnly={wordsOnly}
         status={record.quote.documentStatus}
         suppliers={suppliers.map(({ id, name, isActive, defaultCurrencyCode }) => ({ id, name, isActive, defaultCurrencyCode }))}
         taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}

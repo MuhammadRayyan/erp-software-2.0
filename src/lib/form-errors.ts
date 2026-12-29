@@ -32,6 +32,8 @@ export function applyServerFieldErrors<T extends FieldValues>(
     setError(field as Path<T>, { message }, { shouldFocus: focusNext });
     focusNext = false;
   }
+  // The answer can be the field's alone: it is brought into view, or a refused save looks like nothing happened.
+  if (!focusNext) focusFirstInvalidField(undefined);
 }
 
 /**

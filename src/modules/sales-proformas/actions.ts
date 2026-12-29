@@ -1,5 +1,6 @@
 "use server";
 
+import { laterDateRefusal } from "@/modules/documents/engine/later-date";
 import { openSaved } from "@/lib/open-saved";
 import { COPIED_NOTICE, documentNotice } from "@/lib/saved-notice";
 import { redirect } from "next/navigation";
@@ -21,6 +22,7 @@ import {
   deleteSalesProforma,
   getSalesProforma,
   issueSalesProforma,
+  reopenSalesProforma,
   previewInvoiceFromSalesProforma,
   saveSalesProforma,
   type SalesProformaIntent,
@@ -43,6 +45,8 @@ export async function saveSalesProformaAction(
     const { user } = await requireSavePermission(businessId, "sales", proformaId, intent);
     const parsed = salesProformaInputSchema.safeParse(input);
     if (!parsed.success) return { error: "Check the pro forma invoice fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
+    const dates = laterDateRefusal(businessId, user.id, "sales_proformas", proformaId, parsed.data);
+    if (dates) return dates;
     before = proformaId ? getSalesProforma(businessId, user.id, proformaId)?.proforma.documentStatus : undefined;
     id = saveSalesProforma(businessId, user.id, parsed.data, intent, proformaId ?? undefined);
   } catch (error) {
@@ -54,10 +58,11 @@ export async function saveSalesProformaAction(
   return openSaved(businessId, { path: `${proformasPath(businessId)}/${id}`, notice, created: !proformaId, params: afterSave === "email" ? { composeEmail: 1 } : undefined });
 }
 
-async function runStatusAction(businessId: string, proformaId: string, action: "cancel" | "delete") {
+async function runStatusAction(businessId: string, proformaId: string, action: "reopen" | "cancel" | "delete") {
   try {
-    const { user } = await requirePermission(businessId, "sales", "delete");
-    if (action === "cancel") cancelSalesProforma(businessId, user.id, proformaId);
+    const { user } = await requirePermission(businessId, "sales", action === "reopen" ? "edit" : "delete");
+    if (action === "reopen") reopenSalesProforma(businessId, user.id, proformaId);
+    else if (action === "cancel") cancelSalesProforma(businessId, user.id, proformaId);
     else deleteSalesProforma(businessId, user.id, proformaId);
     revalidateDocumentPaths(proformasPath(businessId), proformaId);
     return {};
@@ -75,6 +80,10 @@ export async function issueSalesProformaAction(businessId: string, proformaId: s
   } catch (error) {
     return { error: actionErrorMessage(error, "The pro forma invoice could not be issued.") };
   }
+}
+
+export async function reopenSalesProformaAction(businessId: string, proformaId: string) {
+  return runStatusAction(businessId, proformaId, "reopen");
 }
 
 export async function cancelSalesProformaAction(businessId: string, proformaId: string) {

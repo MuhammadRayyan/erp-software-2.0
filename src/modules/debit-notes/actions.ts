@@ -1,5 +1,6 @@
 "use server";
 
+import { errorLinks, type DocumentLink } from "@/lib/document-links";
 import { openSaved } from "@/lib/open-saved";
 import { COPIED_NOTICE, documentNotice } from "@/lib/saved-notice";
 import { actionFieldErrors } from "@/lib/action-result";
@@ -16,11 +17,11 @@ import {
   revalidateBusinessDocument,
 } from "@/modules/documents/engine/document-action-helpers";
 import { debitNoteInputSchema } from "./debit-note-input";
-import { deleteDebitNote, duplicateDebitNote, saveDebitNote, voidDebitNote, postDraftDebitNote } from "./debit-note-service";
+import { deleteDebitNote, duplicateDebitNote, saveDebitNote, voidDebitNote, postDraftDebitNote, keepDebitedGoods } from "./debit-note-service";
 
 import { formatZodFieldErrors } from "@/lib/zod-errors";
 
-export type DebitNoteActionResult = { error?: string; fieldErrors?: Record<string, string[]> };
+export type DebitNoteActionResult = { error?: string; links?: DocumentLink[]; fieldErrors?: Record<string, string[]> };
 
 const SECTION = "purchases/debit-notes";
 
@@ -41,7 +42,7 @@ export async function saveDebitNoteAction(
     before = recordStatus(businessId, user.id, "debit_notes", noteId);
     id = saveDebitNote(businessId, user.id, parsed.data, intent, noteId ?? undefined);
   } catch (error) {
-    return { error: actionErrorMessage(error, "The debit note could not be saved."), fieldErrors: actionFieldErrors(error) };
+    return { error: actionErrorMessage(error, "The debit note could not be saved."), fieldErrors: actionFieldErrors(error), links: errorLinks(error) };
   }
   revalidateBusinessDocument(businessId, SECTION, [noteId, id]);
   return openSaved(businessId, { path: `${businessPath(businessId, SECTION)}/${id}`, notice: documentNotice("Debit note", before, intent === "post" ? "posted" : "draft"), created: !noteId });
@@ -83,6 +84,18 @@ export async function voidDebitNoteAction(businessId: string, noteId: string) {
   } catch (error) {
     return { error: actionErrorMessage(error, "The debit note could not be voided.") };
   }
+}
+
+/** "They stay" beside the goods a posted note debits. */
+export async function keepDebitedGoodsAction(businessId: string, noteId: string, itemId: string): Promise<{ error?: string }> {
+  try {
+    const { user } = await requirePermission(businessId, "purchases", "post");
+    keepDebitedGoods(businessId, user.id, noteId, itemId);
+  } catch (error) {
+    return { error: actionErrorMessage(error, "The debit note could not be changed.") };
+  }
+  revalidateBusinessDocument(businessId, SECTION, [noteId]);
+  return {};
 }
 
 /** Posts a draft debit note from its page. */

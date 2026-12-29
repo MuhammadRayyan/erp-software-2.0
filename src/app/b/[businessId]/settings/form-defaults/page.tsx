@@ -56,13 +56,13 @@ export default async function DocumentDefaultsPage({ params }: { params: Promise
             label: "Units of measure",
             content: <UomManager businessId={businessId} units={listUnitsOfMeasure(businessId, user.id)} />,
           },
-          // Left out while the platform admin has bill scanning off for the account.
+          // Left out while the platform admin has bill scanning off for the account, or the server has no reader key.
           ...(access.features["purchases.bill_scanning"]
             ? [
                 {
                   value: "bill-reading",
                   label: "Bill reading",
-                  content: <BillReadingSettings businessId={businessId} {...getBillReadingSettings(businessId, user.id)} />,
+                  content: <BillReadingSettings businessId={businessId} enabled={getBillReadingSettings(businessId, user.id).enabled} />,
                 },
               ]
             : []),

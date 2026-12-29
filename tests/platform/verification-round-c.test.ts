@@ -8,6 +8,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 // the e-invoice XML route's messages.
 
 (globalThis as { AsyncLocalStorage?: unknown }).AsyncLocalStorage = AsyncLocalStorage;
+const { noteFormStart } = await import("../../src/modules/documents/note-start-service");
 const { workAsyncStorage } = await import("next/dist/server/app-render/work-async-storage.external.js");
 const { workUnitAsyncStorage } = await import("next/dist/server/app-render/work-unit-async-storage.external.js");
 
@@ -28,7 +29,6 @@ const { createReceipt } = await import("../../src/modules/receipts/receipt-servi
 const { getPartyCreditOverview } = await import("../../src/modules/settlement/party-credit-service");
 const { saveInventoryItem } = await import("../../src/modules/inventory/inventory-item-service");
 const { saveCurrency, saveExchangeRate } = await import("../../src/modules/currency/exchange-rate");
-const prefill = await import("../../src/modules/documents/engine/document-prefill");
 const { actionFieldErrors } = await import("../../src/lib/action-result");
 const { getCustomerStatement, getCustomerAging } = await import("../../src/modules/reports/customer-statement-service");
 const { getSupplierStatement, getSupplierAging } = await import("../../src/modules/reports/supplier-statement-service");
@@ -213,7 +213,7 @@ test("status words, source labels, counts and unit costs read as plain sentence-
 
 // ---------------------------------------------------------------- debit note from a stock bill
 
-test("a debit note from a bill with a stock line: the stock line asks for an expense account; saved on one, it posts", () => {
+test("a debit note from a bill with a stock line: the stock line starts on stock adjustments, never on the inventory account; saved on an expense account, it posts", () => {
   const supplierId = createSupplier(businessId, userId, { name: "Stock Bill Supplier LLC" } as never) as unknown as string;
   const unitId = sqlite.prepare("SELECT id FROM units_of_measure LIMIT 1").pluck().get() as string;
   const itemId = saveInventoryItem(businessId, userId, { sku: "DN-STOCK", name: "Debit stock", unitId, salesPrice: "20.00", purchasePrice: "10.00", salesAccountId: SALES, inventoryAssetAccountId: INVENTORY, costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never) as unknown as string;
@@ -226,8 +226,8 @@ test("a debit note from a bill with a stock line: the stock line asks for an exp
   } as never, "post"));
   const source = debitNotes.debitableSourceBill(businessId, userId, billId)!;
   assert.equal(source.lines[0].expenseAccountId, INVENTORY, "the bill's stock line is on the inventory account");
-  const lines = prefill.debitNoteLinesFromBill(source.lines, "AED", 2, EXPENSE);
-  assert.deepEqual(lines.map((line) => line.expenseAccountId), ["", EXPENSE], "stock line: no account until one is chosen");
+  const lines = noteFormStart(businessId, userId, "purchases", billId)!.lines as any[];
+  assert.deepEqual(lines.map((line) => line.expenseAccountId), ["acct-inventory-adjustment-5010", EXPENSE], "stock line: where the adjustment that takes the goods out meets it");
 
   // Saved on the inventory account (e.g. an old prefill): a field error on that line, not a crash.
   const onInventory = { supplierId, purchaseInvoiceId: billId, date: today, currencyCode: "AED", lines: [{ ...lines[0], expenseAccountId: INVENTORY }, lines[1]] };
@@ -270,6 +270,7 @@ test("a debit note on a bill rounds VAT as the bill did", () => {
   const line = { description: "Tiny", quantity: "1", unitPrice: "0.08", taxCodeId: PVAT5, expenseAccountId: EXPENSE, discountType: "none", discountValue: "0" };
   const billId = id(bills.savePurchaseInvoice(businessId, userId, { supplierId, supplierInvoiceNumber: "OLD-R", invoiceDate: today, dueDate: today, currencyCode: "AED", lines: [line, line, line] } as never, "post"));
   sqlite.prepare("UPDATE purchase_invoices SET calculation_version = 1, tax_minor = 0, total_minor = 24, base_tax_minor = 0, base_total_minor = 24 WHERE id = ?").run(billId);
+  sqlite.prepare("UPDATE purchase_invoice_lines SET tax_amount_minor = 0, gross_amount_minor = 8 WHERE purchase_invoice_id = ?").run(billId);
   const noteId = debitNotes.saveDebitNote(businessId, userId, { supplierId, purchaseInvoiceId: billId, date: today, currencyCode: "AED", lines: [line, line, line] } as never, "post");
   assert.deepEqual(sqlite.prepare("SELECT total_minor, calculation_version FROM debit_notes WHERE id = ?").get(noteId), { total_minor: 24, calculation_version: 1 });
 });

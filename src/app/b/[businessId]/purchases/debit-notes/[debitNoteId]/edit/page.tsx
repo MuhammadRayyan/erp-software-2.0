@@ -5,6 +5,11 @@ import { getTermsSectionOptions } from "@/modules/document-sections/terms-settin
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { EditLockNotice } from "@/components/documents/held-fields";
+import { getBusinessDb } from "@/core/db/business";
+import { PURCHASE_NOTES } from "@/modules/documents/engine/invoice-notes";
+import { noteEditLock } from "@/modules/documents/engine/note-edit-lock";
+import { knownNoteAmounts } from "@/modules/documents/engine/note-rest";
 import { requireModule } from "@/core/permissions/require-module";
 import { approvalLimit } from "@/modules/approvals/approval-policy";
 import { getExpenseAccountOptions } from "@/modules/accounting/services/account-service";
@@ -43,6 +48,9 @@ export default async function EditDebitNotePage({
       </div>
     );
   }
+  const { sqlite } = getBusinessDb(businessId, user.id);
+  const editedNote = { ...record.note, number: record.note.debitNoteNumber, date: record.note.debitNoteDate, invoiceId: record.note.purchaseInvoiceId ?? null };
+  const lock = noteEditLock(sqlite, PURCHASE_NOTES, editedNote);
   const lineFields = getLineCustomFieldsForForm(businessId, user.id, "debit_note_line", record.lines.map((line) => line.id));
 
   // What it uses is shown by name, also when it was made inactive since.
@@ -70,7 +78,9 @@ export default async function EditDebitNotePage({
         ]}
       />
       <PageHeader title="Edit debit note" />
+      <EditLockNotice lock={lock} />
       <DebitNoteForm
+        held={lock?.held}
         formExtras={getDocumentFormExtras(businessId, user.id, "debit-note", debitNoteId)} lineCustomFields={lineFields.definitions} termsOptions={termsOptions}
         businessId={businessId}
         noteId={debitNoteId}
@@ -79,6 +89,7 @@ export default async function EditDebitNotePage({
         invoices={eligibleInvoices.map((inv) => ({
           id: inv.id,
           invoiceNumber: inv.internal_number,
+          theirNumber: inv.supplier_invoice_number,
           supplierId: inv.supplier_id,
           balanceMinor: debitable.get(inv.id) ?? 0,
           currencyCode: inv.currency_code,
@@ -99,7 +110,7 @@ export default async function EditDebitNotePage({
         initial={{
           version: recordVersion(businessId, user.id, "debit_notes", debitNoteId),
           // Preview totals with the VAT method the posted document was calculated with (D3).
-          ...({ calculationVersion: record.note.documentStatus === "posted" ? record.note.calculationVersion : 2 } as object),
+          ...({ calculationVersion: record.note.documentStatus === "posted" ? record.note.calculationVersion : 2, knownAmounts: knownNoteAmounts(sqlite, PURCHASE_NOTES, editedNote) } as object),
           currencyCode: record.note.currencyCode,
           exchangeRateToBase: record.note.exchangeRateToBase,
           exchangeRateDate: record.note.exchangeRateDate,
@@ -114,6 +125,7 @@ export default async function EditDebitNotePage({
           taxDate: record.note.taxDate === record.note.debitNoteDate ? "" : record.note.taxDate,
           reference: record.note.reference ?? "",
           lines: record.lines.map((line) => ({
+            itemId: line.itemId ?? "",
             description: line.description,
             ...formattedDescription(line),
             quantity: quantityMicrosToInput(line.quantityMicros),

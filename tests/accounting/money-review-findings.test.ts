@@ -232,7 +232,7 @@ test("a cancelled invoice stays settled when its own note gets credit back from 
     assert.deepEqual([s.owed(voided.target), left(side, "note", voided.note)], [100_000, 0], "nothing left to cover it with");
     refunds.voidRefund(b, u, side, voided.back);
     assert.deepEqual([s.owed(voided.target), left(side, "note", voided.note)], [0, 0], "the refund voided");
-    assert.match(summaries(voided.note).join("\n"), /Applied AED 1000\.00 of [CD]N-\d+ credit to (INV|PI)-\d+, which it was issued against/);
+    assert.match(summaries(voided.note).join("\n"), /Applied AED 1,000\.00 of [CD]N-\d+ credit to (INV|PI)-\d+, which it was issued against/);
 
     const reduced = start("700.00");
     assert.equal(s.owed(reduced.target), 70_000);

@@ -5,6 +5,7 @@ import { Send } from "lucide-react";
 import { useActionPermission } from "@/components/permissions-provider";
 import { deleteAction, TradeDocumentViewActions } from "@/components/documents/trade-document-view-actions";
 import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
+import { ALREADY_MADE, AlreadyMade, type NamedDocument } from "@/components/documents/already-made";
 import { ConvertOrderDialog } from "@/components/documents/convert-order-dialog";
 import type { AmountBreakdown, OrderInvoiceMode } from "@/modules/documents/engine/order-invoicing-math";
 import {
@@ -13,13 +14,14 @@ import {
   deletePurchaseProformaAction,
   duplicatePurchaseProformaAction,
   issuePurchaseProformaAction,
+  reopenPurchaseProformaAction,
   previewPurchaseProformaInvoiceAction,
 } from "./actions";
 import type { PurchaseProformaStatus } from "./proforma-service";
 import { saveAnswer } from "@/lib/action-result";
 
 export function PurchaseProformaViewActions({
-  businessId, proformaId, proformaNumber, documentStatus, emailDefaults, autoOpenEmail, invoicing,
+  businessId, proformaId, proformaNumber, documentStatus, emailDefaults, autoOpenEmail, reopen, invoicing,
 }: {
   businessId: string;
   proformaId: string;
@@ -27,9 +29,14 @@ export function PurchaseProformaViewActions({
   documentStatus: PurchaseProformaStatus;
   emailDefaults: DocumentEmailDefaults;
   autoOpenEmail?: boolean;
+  /** Cancelled: what Reopen makes it. */
+  reopen: "issued" | "draft" | null;
   invoicing: {
     noun: string;
     notice: string;
+    /** Invoices already made, without an order; `copied`: from this pro forma. */
+    invoices: NamedDocument[];
+    copied: boolean;
     currencyCode: string;
     minorUnit: number;
     amountsIncludeTax: boolean;
@@ -61,6 +68,7 @@ export function PurchaseProformaViewActions({
       emailDefaults={emailDefaults}
       autoOpenEmail={autoOpenEmail}
       duplicate={() => duplicatePurchaseProformaAction(businessId, proformaId)}
+      reopen={reopen ? { run: () => reopenPurchaseProformaAction(businessId, proformaId), success: "Supplier pro forma reopened", permission: reopen === "issued" ? "approve" : "edit" } : undefined}
       cancel={status === "draft" || status === "sent" ? {
         label: "Cancel pro forma",
         description: "The supplier pro forma will be kept as cancelled.",
@@ -85,7 +93,7 @@ export function PurchaseProformaViewActions({
           create={create}
           initial={invoicing.initial}
           noun={invoicing.noun}
-          notice={invoicing.notice}
+          notice={invoicing.notice || <AlreadyMade documents={invoicing.invoices} rest={invoicing.copied && invoicing.invoices.length === 1 ? ALREADY_MADE.fromProforma : ALREADY_MADE.fromQuote} />}
           triggerLabel="Copy to purchase invoice"
           submitLabel="Continue"
         />

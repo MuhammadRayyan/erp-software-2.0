@@ -1,5 +1,6 @@
 import type Database from "better-sqlite3";
-import { formatDate, minorToDecimalString } from "@/core/format";
+import { formatDate, moneyText } from "@/core/format";
+import type { DocumentLink } from "@/lib/document-links";
 import { getCurrency } from "@/modules/currency/currency";
 import { REFUND_LINES } from "./refund-sql";
 
@@ -210,5 +211,27 @@ export function assertNotAfterVoidedRefund(sqlite: Database.Database, side: Part
 }
 
 export function formatMinor(sqlite: Database.Database, amountMinor: number, currencyCode: string) {
-  return `${currencyCode} ${minorToDecimalString(amountMinor, currencyCode, getCurrency(sqlite, currencyCode, false).minor_unit)}`;
+  return moneyText(amountMinor, currencyCode, getCurrency(sqlite, currencyCode, false).minor_unit);
+}
+
+/** Where part of a note's credit went: another document it was applied to, or a refund. */
+export type CreditUse = { kind: "document" | "refund"; amountMinor: number; baseMinor: number; /** Of the refund, or of the document. */ date: string; link: DocumentLink };
+
+type UseRow = { id: string; number: string; date: string; amount: number; base: number };
+
+/** What of a posted note is used beyond the document it was issued against. */
+export function noteCreditUses(sqlite: Database.Database, side: PartySide, noteId: string, sourceDocumentId: string | null): CreditUse[] {
+  const t = sideSql[side];
+  const applied = sqlite.prepare(`
+    SELECT d.id, d.${t.documentNumberColumn} AS number, d.invoice_date AS date, a.amount_minor AS amount, ${t.noteAllocationBaseExpr} AS base
+    FROM ${t.noteAllocationTable} a INNER JOIN ${t.documentTable} d ON d.id = a.${t.allocationDocumentColumn}
+    WHERE a.${t.noteAllocationColumn} = ? AND (? IS NULL OR d.id <> ?) ORDER BY d.invoice_date, d.created_at
+  `).all(noteId, sourceDocumentId, sourceDocumentId) as UseRow[];
+  const refunded = sqlite.prepare(`
+    SELECT id, refund_number AS number, date, amount_minor AS amount, released_carrying_amount_minor AS base
+    FROM ${REFUND_LINES[side]} WHERE ${t.refundNoteColumn} = ? AND document_status = 'posted' ORDER BY date, created_at
+  `).all(noteId) as UseRow[];
+  const usedBy = (kind: CreditUse["kind"], section: string) => (row: UseRow): CreditUse =>
+    ({ kind, date: row.date, amountMinor: row.amount, baseMinor: row.base, link: { number: row.number, path: `${t.module}/${section}/${row.id}` } });
+  return [...applied.map(usedBy("document", "invoices")), ...refunded.map(usedBy("refund", "refunds"))];
 }

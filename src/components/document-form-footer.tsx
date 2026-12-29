@@ -62,13 +62,14 @@ export function DocumentSaveButton({
   onSaveChanges,
 }: {
   issued: boolean;
-  issuedPermission: "approve" | "post";
+  /** Left out when what is saved needs no more than the right to edit. */
+  issuedPermission?: "approve" | "post";
   isSubmitting: boolean;
   onSaveDraft: () => void;
   onSaveChanges: () => void;
 }) {
   return (
-    <Button press permission={issued ? ["save", issuedPermission] : "save"} type="button" loading={isSubmitting} onClick={issued ? onSaveChanges : onSaveDraft}>
+    <Button press permission={issued && issuedPermission ? ["save", issuedPermission] : "save"} type="button" loading={isSubmitting} onClick={issued ? onSaveChanges : onSaveDraft}>
       {issued ? "Save changes" : "Save draft"}
     </Button>
   );

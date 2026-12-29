@@ -1,3 +1,4 @@
+import type { EditLock } from "@/modules/documents/engine/invoice-edit-lock";
 import { assertUnchanged } from "@/modules/shared/record-version";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { assignLineUnitsSql, type LineTable } from "@/modules/units-of-measure/line-units";
@@ -107,6 +108,10 @@ export type StockDocumentConfig<Data extends StockInput, Line extends StockLineB
   beforeVoidLine?: (sqlite: Sqlite, line: VoidLine, locationId: string) => void;
   /** Runs after the reversing movements (e.g. reverse the journal). */
   afterVoidMovements?: (sqlite: Sqlite, header: VoidHeader & { id: string }) => void;
+  /** Runs last when a posted document's stock was posted again or taken back; `invoiceIds`: the invoices it is and was on. */
+  afterStockChanged?: (sqlite: Sqlite, invoiceIds: readonly string[]) => void;
+  /** Runs after that whenever stock moved (the first time too), or went to another invoice or order; `links`: those it is and was on. */
+  afterGoodsMoved?: (sqlite: Sqlite, actor: { businessId: string; userId: string }, links: { invoiceIds: readonly (string | null)[]; orderIds: readonly (string | null)[] }) => void;
 };
 
 /** A line that moves stock: it has an item. */
@@ -269,7 +274,8 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
     const header = config.headerColumns(data);
     const side = config.table === "delivery_notes" ? SALES_FULFILMENT : PURCHASE_FULFILMENT;
     const invoiceId = header[side.documentInvoice] as string | null;
-    const previousInvoiceId = documentId ? (sqlite.prepare(`SELECT ${side.documentInvoice} FROM ${config.table} WHERE id = ?`).pluck().get(documentId) as string | null) : null;
+    const orderId = header[side.documentOrder] as string | null;
+    const { invoiceId: previousInvoiceId, orderId: previousOrderId } = documentId ? linksOf(sqlite, config, documentId) : { invoiceId: null, orderId: null };
     markDocumentImagesUsed(sqlite, header.content_sections as string | null);
     const oldLineIds = (sqlite.prepare(`SELECT id FROM ${config.lines.table} WHERE ${config.lines.parentColumn} = ?`).all(id) as { id: string }[]).map((row) => row.id);
     if (documentId) {
@@ -303,6 +309,10 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
       if (!kept) config.post(sqlite, posting, stockLines, wasPosted);
       else moveToProjects(config, sqlite, posting, kept);
       sqlite.prepare(`UPDATE ${config.table} SET document_status = 'posted', posted_at = COALESCE(posted_at, ?) WHERE id = ?`).run(now, id);
+      if (wasPosted && !kept) config.afterStockChanged?.(sqlite, [...new Set([previousInvoiceId, invoiceId])].filter((value): value is string => Boolean(value)));
+      if (kept ? previousInvoiceId !== invoiceId || previousOrderId !== orderId : stockLines.length || movedStock) {
+        config.afterGoodsMoved?.(sqlite, { businessId, userId }, { invoiceIds: [previousInvoiceId, invoiceId], orderIds: [previousOrderId, orderId] });
+      }
     }
     const action = shouldPost && !wasPosted ? "posted" : documentId ? "updated" : "created";
     logStockDocument(config, businessId, userId, sqlite, id, number, action, action === "posted" ? "Posted" : wasPosted ? "Updated posted" : documentId ? "Updated draft" : "Created draft");
@@ -341,15 +351,24 @@ function logStockDocument(
   });
 }
 
+/** The invoice and the order a stored document is on. */
+function linksOf(sqlite: Sqlite, { table }: Pick<StockDocumentConfig<never, never, never>, "table">, documentId: string) {
+  const side = table === "delivery_notes" ? SALES_FULFILMENT : PURCHASE_FULFILMENT;
+  return sqlite.prepare(`SELECT ${side.documentInvoice} AS invoiceId, ${side.documentOrder} AS orderId FROM ${table} WHERE id = ?`).get(documentId) as { invoiceId: string | null; orderId: string | null };
+}
+
 const hasMovedStock = (sqlite: Sqlite, sourceType: string, documentId: string) =>
   Boolean(sqlite.prepare("SELECT 1 FROM inventory_movements WHERE source_type = ? AND source_id = ? LIMIT 1").get(sourceType, documentId));
 
 /** What a posted document can't change any more because of its stock, and what to do instead, or null. For the form. */
-export function stockDocumentEditLock(sqlite: Sqlite, sourceType: "delivery_note" | "goods_receipt", document: { id: string; date: string; status: string }): string | null {
+export function stockDocumentEditLock(sqlite: Sqlite, sourceType: "delivery_note" | "goods_receipt", document: { id: string; date: string; status: string }): EditLock | null {
   if (document.status !== "posted" || !hasMovedStock(sqlite, sourceType, document.id)) return null;
   const closed = closedPeriodText(sqlite, document.date);
-  if (closed) return `${closed} This ${sourceType.replace("_", " ")} moved stock in it: date, items, quantities, location and project stay.`;
-  return stockHeldText(sqlite, sourceType, document.id);
+  // A receipt brings its stock in at its cost.
+  const amounts = sourceType === "goods_receipt" ? "quantities, costs" : "quantities";
+  if (closed) return { text: `${closed} This ${sourceType.replace("_", " ")} moved stock in it: date, items, ${amounts}, location and project stay.`, held: ["dates", "goods", "projects"] };
+  const text = stockHeldText(sqlite, sourceType, document.id);
+  return text ? { text: text.replace("quantities", amounts), held: ["dates", "goods"] } : null;
 }
 
 /** Active, or the one the posted document `current` has already. */
@@ -417,6 +436,11 @@ export function voidStockDocument<Data extends StockInput, Line extends StockLin
     }
     config.afterVoidMovements?.(sqlite, { ...header, id: documentId });
     sqlite.prepare(`UPDATE ${config.table} SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?`).run(now, now, documentId);
+    if (moved.length) {
+      const { invoiceId, orderId } = linksOf(sqlite, config, documentId);
+      if (invoiceId) config.afterStockChanged?.(sqlite, [invoiceId]);
+      config.afterGoodsMoved?.(sqlite, { businessId, userId }, { invoiceIds: [invoiceId], orderIds: [orderId] });
+    }
     logStockDocument(config, businessId, userId, sqlite, documentId, header.number, "voided", "Voided");
   }).immediate();
 }
