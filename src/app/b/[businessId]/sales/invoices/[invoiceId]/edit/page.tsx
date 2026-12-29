@@ -7,10 +7,12 @@ import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
+import { getBusinessDb } from "@/core/db/business";
 import { requireModule } from "@/core/permissions/require-module";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
 import { getSalesAccountOptions } from "@/modules/accounting/services/account-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
+import { differingSupplyEmirate } from "@/modules/tax/tax-entry-service";
 import { salesTaxCodesForEdit } from "@/modules/tax/uae-vat-config";
 import { listCustomers } from "@/modules/customers/customer-service";
 import { getCustomFieldValuesForEntities, listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
@@ -54,6 +56,7 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ bu
   const orders = listSalesOrders(businessId, user.id, { onlyLatest: true, withInvoicing: false });
   const currencySettings = getCurrencySettings(businessId, user.id);
   const documentMinorUnit = currencySettings.currencies.find((entry) => entry.code === record.invoice.currencyCode)?.minor_unit ?? 2;
+  const otherEmirate = differingSupplyEmirate(getBusinessDb(businessId, user.id).sqlite, "sales_invoice", record.invoice, record.lines.map((line) => taxCodes.find((code) => code.id === line.taxCodeId)));
   const customFields = listCustomFieldDefinitions(businessId, user.id, "sales_invoice").map(({ id, name, fieldType, selectOptions, isRequired }) => ({ id, name, fieldType, selectOptions, isRequired }));
   const lineCustomFields = listCustomFieldDefinitions(businessId, user.id, "sales_invoice_line").map(({ id, name, fieldType, selectOptions, isRequired }) => ({ id, name, fieldType, selectOptions, isRequired }));
   const customFieldValues = customFields.length
@@ -75,6 +78,7 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ bu
       businessId={businessId}
       invoiceId={invoiceId}
       documentStatus={record.invoice.documentStatus}
+      showSupplyEmirate={Boolean(otherEmirate)}
       customFields={customFields}
       customFieldValues={customFieldValues}
       lineCustomFields={lineCustomFields}
@@ -103,8 +107,8 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ bu
         customerId: record.invoice.customerId,
         projectId: record.invoice.projectId ?? "",
         invoiceDate: record.invoice.invoiceDate,
-        // The VAT date follows the invoice date; the supply emirate is kept as saved.
-        supplyEmirate: record.invoice.supplyEmirate ?? "",
+        // The VAT date follows the invoice date.
+        supplyEmirate: otherEmirate ?? (record.invoice.supplyEmirate as typeof otherEmirate) ?? "",
         dueDate: record.invoice.dueDate,
         reference: record.invoice.reference ?? "",
         amountsIncludeTax: record.invoice.amountsIncludeTax,

@@ -75,6 +75,19 @@ export function postedSupplyEmirate(sqlite: Database.Database, sourceType: strin
       ORDER BY source_type = @type DESC, created_at DESC, rowid DESC LIMIT 1`).pluck().get({ type: sourceType, id: sourceId }) as Emirate | undefined) ?? null;
 }
 
+/**
+ * The emirate of a sales document with 5% VAT when it isn't the one in
+ * Settings, else null: only then does its form show it, to be put right.
+ */
+export function differingSupplyEmirate(
+  sqlite: Database.Database, sourceType: "sales_invoice" | "sales_credit_note",
+  document: { id: string; supplyEmirate: string | null }, lineTaxCodes: readonly ({ vatCategory?: string | null } | undefined)[],
+): Emirate | null {
+  if (!lineTaxCodes.some((code) => code?.vatCategory === "standard")) return null;
+  const emirate = (document.supplyEmirate as Emirate | null) ?? postedSupplyEmirate(sqlite, sourceType, document.id);
+  return emirate && emirate !== taxSettings(sqlite)?.default_supply_emirate ? emirate : null;
+}
+
 /** Writes that emirate on the document once it is posted, so it no longer depends on today's setting. */
 export function keepSupplyEmirate(sqlite: Database.Database, sourceType: "sales_invoice" | "sales_credit_note", sourceId: string) {
   const emirate = postedSupplyEmirate(sqlite, sourceType, sourceId);

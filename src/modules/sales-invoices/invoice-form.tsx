@@ -11,6 +11,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useFieldArray, useWatch } from "react-hook-form";
 import { useSaveForm } from "@/hooks/use-save-form";
 
+import { SupplyEmirateField } from "@/components/documents/supply-emirate-field";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 
@@ -87,10 +88,13 @@ export function InvoiceForm({
   lineCustomFields = [],
   termsOptions = [],
   eInvoicingActive = false,
+  showSupplyEmirate = false,
 }: {
   termsOptions?: TermsSectionOption[];
   /** E-invoicing is on: the form shows what the invoice's e-invoice would still miss. */
   eInvoicingActive?: boolean;
+  /** Its VAT is reported in another emirate than the one in Settings. */
+  showSupplyEmirate?: boolean;
   onDefaultSave?: (values: any, customValues: Record<string, string>) => Promise<{ error?: string; fieldErrors?: any } | undefined>;
   businessId: string;
   invoiceId?: string;
@@ -433,6 +437,8 @@ export function InvoiceForm({
             <Input id="dueDate" type="date" {...register("dueDate")} {...fieldErrorProps("dueDate", errors.dueDate)} />
             <FieldError name="dueDate" message={errors.dueDate?.message} />
           </div>
+
+          {showSupplyEmirate && <SupplyEmirateField control={control as never} />}
 
           <div className="space-y-1.5">
             <Label htmlFor="projectId">Project</Label>

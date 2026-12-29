@@ -2,6 +2,8 @@ import { formattedDescription } from "@/modules/documents/line-description";
 import { PageHeader } from "@/components/page-header";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import { notFound } from "next/navigation";
+import { getBusinessDb } from "@/core/db/business";
+import { differingSupplyEmirate } from "@/modules/tax/tax-entry-service";
 import { requireModule } from "@/core/permissions/require-module";
 import { approvalLimit } from "@/modules/approvals/approval-policy";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
@@ -40,6 +42,7 @@ export default async function EditCreditNotePage({ params }: { params: Promise<{
   const projects = listProjectOptions(businessId, user.id, [record.note.projectId, ...record.lines.map((line) => line.projectId)]);
   const currencySettings = getCurrencySettings(businessId, user.id);
   const minorUnits = new Map(currencySettings.currencies.map((currency) => [currency.code, currency.minor_unit]));
+  const otherEmirate = differingSupplyEmirate(getBusinessDb(businessId, user.id).sqlite, "sales_credit_note", record.note, record.lines.map((line) => taxes.find((code) => code.id === line.taxCodeId)));
   return <div className="page-container">
     <Breadcrumbs
       businessId={businessId}
@@ -55,6 +58,7 @@ export default async function EditCreditNotePage({ params }: { params: Promise<{
       businessId={businessId}
       noteId={creditNoteId}
       documentStatus={record.note.documentStatus}
+      showSupplyEmirate={Boolean(otherEmirate)}
       customers={customers.map(({ id, name, isActive }) => ({ id, name, isActive }))}
       invoices={invoices.map((invoice) => ({ id: invoice.id, invoiceNumber: invoice.invoiceNumber, customerId: invoice.customerId, balanceMinor: invoice.balanceMinor, currencyCode: invoice.currencyCode, minorUnit: minorUnits.get(invoice.currencyCode) ?? 2, exchangeRateToBase: invoice.exchangeRateToBase, exchangeRateDate: invoice.exchangeRateDate, exchangeRateSource: invoice.exchangeRateSource }))}
       salesAccounts={accounts.map(({ id, name }) => ({ id, name }))}
@@ -75,7 +79,7 @@ export default async function EditCreditNotePage({ params }: { params: Promise<{
         ...documentDiscountInputOf(record.note),
         ...documentSectionsInputOf(record.note),
         date: record.note.date,
-        supplyEmirate: record.note.supplyEmirate ?? "",
+        supplyEmirate: otherEmirate ?? (record.note.supplyEmirate as typeof otherEmirate) ?? "",
         reference: record.note.reference ?? "",
         reason: record.note.reason ?? "",
         einvoiceReasonCode: (record.note.eInvoiceReasonCode ?? "") as any,

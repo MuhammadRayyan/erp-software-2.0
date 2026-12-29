@@ -1,6 +1,7 @@
 "use client";
 
 import { NoteDocumentForm, type NoteDocumentFormConfig } from "@/components/documents/note-document-form";
+import { SupplyEmirateField } from "@/components/documents/supply-emirate-field";
 import { FormSelect } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
@@ -79,6 +80,7 @@ export function CreditNoteForm({
   businessId,
   noteId,
   documentStatus = "draft",
+  showSupplyEmirate = false,
   customers,
   invoices,
   salesAccounts,
@@ -98,6 +100,7 @@ export function CreditNoteForm({
   businessId: string;
   noteId?: string;
   documentStatus?: CreditNoteStatus;
+  showSupplyEmirate?: boolean;
   customers: Option[];
   invoices: InvoiceOption[];
   salesAccounts: AccountOption[];
@@ -129,6 +132,7 @@ export function CreditNoteForm({
       lineCustomFields={lineCustomFields}
       extraBottomFields={({ register, control, setValue }) => (
         <>
+          {showSupplyEmirate && <SupplyEmirateField control={control} />}
           <FormRevealField className="col-span-full" control={control} setValue={setValue} names={["reason"]} label="Reason" contentClassName={FIELD_WIDTH.lg}>
             <Input id="reason" aria-label="Reason" {...register("reason")} />
           </FormRevealField>

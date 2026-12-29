@@ -5,6 +5,7 @@ import { getBusinessTodayIso } from "../../src/core/format";
 import { defaultTaxCodeId, isAbroad, taxDefaultsFrom } from "../../src/modules/tax/default-tax-code";
 import { agreedTerm, dueDateFor, termLabel } from "../../src/modules/payment-terms/terms";
 import { filterComboboxOptions } from "../../src/components/ui/combobox";
+import { createdSupplier } from "../../src/modules/suppliers/supplier-events";
 import { partyOptions } from "../../src/components/documents/party-options";
 
 // Rules many screens share: the default VAT code, whether the VAT question was
@@ -21,7 +22,10 @@ const taxCodeService = await import("../../src/modules/accounting/services/tax-c
 const { recodeSelectedLines } = await import("../../src/modules/accounting/services/find-and-recode-service");
 const { getTaxDefaults } = await import("../../src/modules/tax/tax-defaults-service");
 const taxSettings = await import("../../src/modules/tax/tax-settings-service");
+const { differingSupplyEmirate } = await import("../../src/modules/tax/tax-entry-service");
 const { listVatFromAbroad } = await import("../../src/modules/tax/vat-report-service");
+const { VatQuestion } = await import("../../src/modules/tax/vat-question");
+const { VatQuestionCallout } = await import("../../src/modules/tax/vat-question-callout");
 const { vatAnswered } = await import("../../src/modules/tax/vat-answer");
 const { getSetupChecklist } = await import("../../src/modules/onboarding/setup-checklist-service");
 const { updateBusinessProfile } = await import("../../src/modules/business-profile/business-profile-service");
@@ -111,6 +115,15 @@ test("the VAT step of the setup is done only once it was answered", () => {
   assert.equal(taxSettings.getTaxSettings(fresh.id, u).defaultSupplyEmirate, "fujairah", "one emirate for both moves with the address");
 });
 
+test("while nobody answered, an administrator is asked and everybody else is told whom to ask", () => {
+  const shown = (userId: string) => { const element = VatQuestion({ businessId: b, userId }) as { type: unknown; props: { children?: unknown } } | null; return element && [element.type === VatQuestionCallout, element.props.children ?? null]; };
+  assert.deepEqual([shown(u), shown(seeded.standard.id)], [null, null]);
+  sqlite.exec("BEGIN; UPDATE business_tax_settings SET vat_registered = 0, trn = NULL; DELETE FROM form_defaults WHERE form_type = 'vat-registration'");
+  assert.deepEqual(shown(u), [true, null]);
+  assert.deepEqual(shown(seeded.standard.id), [false, "Nobody has said yet whether this business is registered for VAT. Ask an administrator."]);
+  sqlite.exec("ROLLBACK");
+});
+
 test("payment terms: nothing agreed means the default, 'Due on receipt' is a term", () => {
   const eom = { id: "eom", name: "End of month", days: 0, isEom: true };
   const receipt = { id: "now", name: "Due on receipt", days: 0, isEom: false };
@@ -188,6 +201,47 @@ test("a posted invoice stays in its emirate after the business moves; a new one 
   invoices.postInvoice(b, u, duplicate);
   assert.deepEqual([pluck("SELECT supply_emirate FROM sales_invoices WHERE id = ?", duplicate) ?? "sharjah", vatRows(invoiceOf(customerId))], ["sharjah", ["sharjah"]]);
   move(settings.defaultSupplyEmirate ?? "dubai");
+});
+
+test("posted in the wrong emirate: the form shows it once Settings are right, and it can be changed there", () => {
+  const settings = taxSettings.getTaxSettings(b, u);
+  const move = (emirate: string) => taxSettings.updateTaxSettings(b, u, { vatRegistered: true, trn: settings.trn!, vatRegistrationEffectiveDate: settings.vatRegistrationEffectiveDate!, vatDeregistrationDate: "", defaultSupplyEmirate: emirate as never });
+  const customerId = newCustomer("Wrong Emirate Customer");
+  move("ajman");
+  const id = invoiceOf(customerId);
+  const old = invoiceOf(customerId);
+  sqlite.prepare("UPDATE sales_invoices SET supply_emirate = NULL WHERE id = ?").run(old);
+  const noVat = invoiceOf(customerId, {}, "post", [priced({ salesAccountId: INCOME, taxCodeId: "tax-out-of-scope" })]);
+  const note = idOf(creditNotes.saveCreditNote(b, u, { customerId, sourceInvoiceId: id, date: today, currencyCode: "AED", lines: [priced({ salesAccountId: INCOME, unitPrice: "10" })] } as never, "post"));
+  const shown = (documentId: string, type: "sales_invoice" | "sales_credit_note" = "sales_invoice", vatCategory = "standard") =>
+    differingSupplyEmirate(sqlite, type, { id: documentId, supplyEmirate: pluck(`SELECT supply_emirate FROM ${type}s WHERE id = ?`, documentId) }, [{ vatCategory }]);
+  assert.equal(shown(id), null, "the same as in Settings: nothing to show");
+  move("dubai");
+  assert.deepEqual([shown(id), shown(old), shown(noVat, "sales_invoice", "out_of_scope"), shown(note, "sales_credit_note")], ["ajman", "ajman", null, "ajman"]);
+  const entries = (documentId: string) => pluck<number>("SELECT COUNT(*) FROM journal_entries WHERE source_id LIKE ? || '%'", documentId);
+  const save = (documentId: string, extra: object) => invoices.updateInvoice(b, u, documentId, { customerId, invoiceDate: today, dueDate: today, currencyCode: "AED", lines: [priced({ salesAccountId: INCOME })], ...extra } as never, "post");
+  // The form sends the emirate it shows: saving something else posts nothing again.
+  const before = entries(old);
+  save(old, { supplyEmirate: "ajman", reference: "PO 9" });
+  assert.deepEqual([entries(old), vatRows(old)], [before, ["ajman"]]);
+  save(id, { supplyEmirate: "dubai" });
+  assert.deepEqual([vatRows(id), pluck("SELECT supply_emirate FROM sales_invoices WHERE id = ?", id), shown(id)], [["dubai"], "dubai", null]);
+  creditNotes.saveCreditNote(b, u, { customerId, sourceInvoiceId: id, date: today, supplyEmirate: "dubai", currencyCode: "AED", lines: [priced({ salesAccountId: INCOME, unitPrice: "10" })] } as never, "post", note);
+  assert.deepEqual(vatRows(note, "sales_credit_note"), ["dubai"]);
+  assert.equal(pluck("SELECT SUM(l.debit_minor - l.credit_minor) FROM journal_lines l INNER JOIN journal_entries e ON e.id = l.journal_entry_id WHERE e.source_id LIKE ? || '%'", id), 0);
+  move(settings.defaultSupplyEmirate ?? "dubai");
+});
+
+test("a supplier added from a bill brings its country, TRN and terms along", () => {
+  const defaults = getTaxDefaults(b, u, "purchases", undefined);
+  const added = (values: object) => createdSupplier("new-supplier", { name: "From a bill", ...values } as never);
+  assert.equal(defaultTaxCodeId(defaults, today, added({ countryCode: "CN" })), "tax-reverse-charge-purchases");
+  assert.equal(defaultTaxCodeId(defaults, today, added({ countryCode: "CN", trn: "100000000000003" })), "tax-uae-vat-5");
+  assert.equal(defaultTaxCodeId(defaults, today, added({ countryCode: "AE" })), "tax-uae-vat-5");
+  assert.equal(defaultTaxCodeId(defaults, today, added({ countryCode: "" })), "tax-uae-vat-5");
+  const rules = terms.getPaymentTermRules(b, u, "purchases");
+  assert.equal(dueDateFor("2026-05-10", added({ paymentTermsId: "pt_due_on_receipt" }), rules), "2026-05-10");
+  assert.equal(dueDateFor("2026-05-10", added({ paymentTermsDays: 45 }), rules), "2026-06-24");
 });
 
 test("inactive customers, suppliers and cancelled projects stay usable where they are, and in what is made from there", () => {

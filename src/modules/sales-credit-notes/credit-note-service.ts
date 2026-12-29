@@ -274,7 +274,7 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
   const taxDate = data.taxDate || data.date;
   // The credit goes to the same VAT-return emirate as the invoice it reduces.
   if (!data.supplyEmirate) {
-    const supplyEmirate = (existingNote?.documentStatus === "posted" ? existingNote.supplyEmirate : null) ?? invoice.supplyEmirate ?? postedSupplyEmirate(context.sqlite, "sales_invoice", invoice.id);
+    const supplyEmirate = (existingNote?.documentStatus === "posted" ? existingNote.supplyEmirate ?? postedSupplyEmirate(context.sqlite, "sales_credit_note", existingNote.id) : null) ?? invoice.supplyEmirate ?? postedSupplyEmirate(context.sqlite, "sales_invoice", invoice.id);
     if (supplyEmirate) data = { ...data, supplyEmirate };
   }
   const customer = context.sqlite.prepare("SELECT name FROM customers WHERE id = ?").get(data.customerId) as { name: string };
@@ -327,7 +327,7 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
       );
       if (current.documentStatus === "posted") {
         const previousLines = context.sqlite.prepare("SELECT sales_account_id AS accountId, tax_code_id AS taxCodeId, project_id AS projectId, net_amount_minor AS netAmountMinor, tax_amount_minor AS taxAmountMinor, gross_amount_minor AS grossAmountMinor FROM sales_credit_note_lines WHERE credit_note_id = ?").all(noteId) as { accountId: string; taxCodeId: string; projectId: string | null; netAmountMinor: number; taxAmountMinor: number; grossAmountMinor: number }[];
-        const dates = { date: current.date, taxDate: current.taxDate, supplyEmirate: current.supplyEmirate };
+        const dates = { date: current.date, taxDate: current.taxDate, supplyEmirate: current.supplyEmirate ?? postedSupplyEmirate(context.sqlite, "sales_credit_note", noteId) };
         const before = { partyId: current.customerId, ...dates, lines: previousLines.map((line) => ({ ...line, projectId: effectiveProjectId(line.projectId, current.projectId) })) };
         const after = {
           partyId: data.customerId, date: data.date, taxDate, supplyEmirate: data.supplyEmirate || null,
