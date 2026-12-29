@@ -13,7 +13,7 @@ import { goldenContext, goldenDocuments } from "./fixtures/pdf-zone-golden-data"
 
 const parts = await import("../../src/modules/document-templates/layout/parts");
 const view = await import("../../src/modules/document-templates/layout/parts-view");
-const { DETAIL_ROWS_CSS, IMAGES_CSS, NO_SPACE_AFTER_LAST_CSS, RICH_TEXT_CSS, renderLayoutDocument, renderBlockHtml, parseLayout } = await import("../../src/modules/document-templates/layout/layout-html");
+const { DETAIL_ROWS_CSS, DIRECTION_CSS, TOGETHER_CSS, IMAGES_CSS, NO_SPACE_AFTER_LAST_CSS, RICH_TEXT_CSS, renderLayoutDocument, renderBlockHtml, parseLayout } = await import("../../src/modules/document-templates/layout/layout-html");
 const { defaultSettings } = await import("../../src/modules/document-templates/template-settings");
 
 type Item = { type: string; props: Record<string, unknown> };
@@ -52,7 +52,7 @@ const asCaptured = <T extends { variant: object }>(ctx: T): T => ({ ...ctx, vari
 function withoutMarkers(html: string): string {
   // The captured pages had no name for the PDF yet.
   html = html.replace(/<title>[^<]*<\/title>/, "");
-  let out = html.replace(/ data-section="[^"]*"/g, "").replace(RICH_TEXT_CSS, "").replace(IMAGES_CSS, "").replace(NO_SPACE_AFTER_LAST_CSS, "").replace(DETAIL_ROWS_CSS, "").replace(/<tr class="l-(keep|break)">/g, "<tr>").replace(/"l-stack l-(keep|break)"/g, '"l-stack"').replace(/\n\.l-items>tbody>tr>td\{vertical-align:middle\}/, "").replaceAll(' l-items"', '"');
+  let out = html.replace(/ data-section="[^"]*"/g, "").replace(RICH_TEXT_CSS, "").replace(IMAGES_CSS, "").replace(NO_SPACE_AFTER_LAST_CSS, "").replace(DETAIL_ROWS_CSS, "").replace(DIRECTION_CSS, "").replace(TOGETHER_CSS, "").replace(/<tr class="l-(keep|break)">/g, "<tr>").replace(/"l-stack l-(keep|break)"/g, '"l-stack"').replace(/\n\.l-items>tbody>tr>td\{vertical-align:middle\}/, "").replaceAll(' l-items"', '"');
   const open = "<div data-terms>";
   for (let at = out.indexOf(open); at >= 0; at = out.indexOf(open)) {
     // Remove the wrapper and its own closing tag (the matching </div>, counting nested divs).
