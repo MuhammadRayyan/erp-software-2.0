@@ -49,7 +49,7 @@ test.describe('Evaluation Suite B: Tax & VAT Calculations', () => {
 
     // Assert UI totals
     const totalsRow = (label: string) => page.locator('dl > div').filter({ has: page.locator('dt', { hasText: new RegExp(`^${label}$`) }) }).first();
-    await expect(totalsRow('Subtotal')).toContainText('200.00');
+    await expect(totalsRow('Total before VAT')).toContainText('200.00');
     await expect(totalsRow('VAT')).toContainText('5.00');
     await expect(totalsRow('Total')).toContainText('205.00');
   });

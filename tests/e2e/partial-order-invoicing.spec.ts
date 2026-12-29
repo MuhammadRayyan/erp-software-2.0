@@ -115,7 +115,7 @@ test.describe("Partial invoicing of a sales order", () => {
     await expect(documentPaper(page)).toContainText("5,000.00");
     const thirdUrl = page.url().split("?")[0];
     await page.goto(orderUrl);
-    await expect(page.getByText("Active").first()).toBeVisible();
+    await expect(page.getByText("Partly invoiced").first()).toBeVisible();
     await openDetails(page);
     await expect(overviewRow(page, "In draft")).toContainText("25,000.00");
     await expect(overviewRow(page, "Remaining")).toContainText("0.00");

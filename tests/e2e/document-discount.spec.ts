@@ -47,7 +47,7 @@ test.describe("Discount on total", () => {
     await inclusive.click();
     await selectComboboxOption(page, page.getByLabel("Discount on total type"), "fixed");
     await page.getByLabel("Discount on total value").fill("10.50");
-    await expect(totalsRow(page, "Discount")).toContainText("10.00"); // net value of 10.50 gross
+    await expect(totalsRow(page, /^Discount/)).toContainText("10.00"); // net value of 10.50 gross
     await expect(totalsRow(page, "Total before VAT")).toContainText("90.00");
     await expect(totalsRow(page, /^VAT$/)).toContainText("4.50");
     await expect(totalsRow(page, /^Total$/)).toContainText("94.50");

@@ -99,13 +99,7 @@ export function DocumentFlowStepper({
                     )}
                     {step.statusLabel && (
                       <span
-                        className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${
-                          isCompleted
-                            ? "bg-success/12 text-success"
-                            : isCurrent
-                            ? "bg-primary/15 text-primary"
-                            : "bg-surface-muted text-muted-foreground"
-                        }`}
+                        className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${isCurrent ? "bg-primary/15 text-primary" : "bg-surface-muted text-muted-foreground"}`}
                       >
                         {statusLabel(step.statusLabel)}
                       </span>

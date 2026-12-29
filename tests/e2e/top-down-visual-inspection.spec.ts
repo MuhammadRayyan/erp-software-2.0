@@ -50,7 +50,7 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
 
     // 4. Items & totals
     await expect(paperSheet.locator('table').first()).toBeVisible();
-    await expect(paperSheet.getByText('Subtotal')).toBeVisible();
+    await expect(paperSheet.getByText('Total before VAT').first()).toBeVisible();
 
     // Take screenshot of Document Paper View
     await page.screenshot({ path: 'test-results/visual/01-sales-invoice-paper-view.png', fullPage: true });

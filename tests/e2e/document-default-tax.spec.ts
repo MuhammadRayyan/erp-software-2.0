@@ -40,7 +40,7 @@ test.describe("Default tax on documents", () => {
     await page.getByRole("button", { name: /Add line/i }).first().click();
     await page.getByLabel("Line 2 description").fill("Call-out");
     await page.getByLabel("Line 2 unit price").fill("50");
-    await expect(totalsRow(page, /^Subtotal$/)).toContainText("150.00");
+    await expect(totalsRow(page, /^Total before VAT$/)).toContainText("150.00");
     await expect(totalsRow(page, /^VAT$/)).toContainText("0.00");
     await expect(totalsRow(page, /^Total$/)).toContainText("150.00");
     await expect(defaultTax(page)).toContainText("No VAT");

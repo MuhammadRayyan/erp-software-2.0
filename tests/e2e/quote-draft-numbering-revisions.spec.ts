@@ -4,9 +4,19 @@ import { selectComboboxByIndex } from "./helpers/combobox";
 
 const heading = (page: Page) => page.locator("h1.page-title");
 
+/** "New revision" stands under More. */
+async function revisionOffered(page: Page, offered: boolean) {
+  if (offered) await expect(page.getByRole("button", { name: "Issue quote" })).toHaveCount(0);
+  await page.getByRole("button", { name: "More actions" }).click();
+  await expect(page.getByRole("menuitem", { name: "Duplicate" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "New revision" })).toHaveCount(offered ? 1 : 0);
+  await page.keyboard.press("Escape");
+}
+
 /** The revision opens in its form; Cancel leads to its own page. */
 async function revise(page: Page) {
-  await page.getByRole("button", { name: "New Revision" }).click();
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "New revision" }).click();
   await expect(page).toHaveURL((url) => url.pathname.endsWith("/edit"));
   await page.getByRole("link", { name: "Cancel", exact: true }).click();
   await expect(page).toHaveURL((url) => !url.pathname.endsWith("/edit"));
@@ -30,7 +40,7 @@ test.describe("Quote draft numbering and revisions", () => {
 
     // Draft: a draft reference, no New Revision.
     await expect(heading(page)).toHaveText(/^DRAFT-SQ-\d+$/);
-    await expect(page.getByRole("button", { name: "New Revision" })).toHaveCount(0);
+    await revisionOffered(page, false);
 
     // Issued: the real number.
     await page.getByRole("button", { name: "Issue Quote" }).click();
@@ -45,21 +55,21 @@ test.describe("Quote draft numbering and revisions", () => {
     await expect(page.getByText(`${base} stays in force until this revision is issued.`)).toBeVisible();
     await page.goto(quoteUrl);
     await expect(page.getByRole("button", { name: "Convert to order" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "New Revision" })).toHaveCount(0);
+    await revisionOffered(page, false);
     await page.getByText("Revision 1 is a draft").getByRole("link", { name: `${base}-R1` }).click();
     await page.getByRole("button", { name: "Issue Quote" }).click();
-    await expect(page.getByRole("button", { name: "New Revision" })).toBeVisible();
+    await revisionOffered(page, true);
 
     // R2, issued.
     await revise(page);
     await expect(heading(page)).toHaveText(`${base}-R2`);
     const r2Url = page.url();
     await page.getByRole("button", { name: "Issue Quote" }).click();
-    await expect(page.getByRole("button", { name: "New Revision" })).toBeVisible();
+    await revisionOffered(page, true);
 
     // The customer prefers R1: open it and make it current.
     await page.goto(r1Url);
-    await expect(page.getByRole("button", { name: "New Revision" })).toHaveCount(0);
+    await revisionOffered(page, false);
     await page.getByRole("button", { name: "Make current" }).click();
     await expect(page.getByText("This version is current now")).toBeVisible();
     await expect(page.getByRole("button", { name: "Make current" })).toHaveCount(0);
