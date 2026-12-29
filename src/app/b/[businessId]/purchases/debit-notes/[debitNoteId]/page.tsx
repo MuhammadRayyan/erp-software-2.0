@@ -1,3 +1,4 @@
+import { EmailedLine } from "@/modules/email/emailed-line";
 import { Callout } from "@/components/ui/callout";
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { goodsStillInStock } from "@/modules/debit-notes/goods-in-stock";
@@ -106,6 +107,7 @@ export default async function DebitNoteViewPage({ params }: {
           <p className="mt-1 text-sm text-muted-foreground">
             Date: {formatDate(note.debitNoteDate)}{note.reference ? ` · Supplier's credit note no.: ${note.reference}` : ""}
           </p>
+          <EmailedLine businessId={businessId} userId={user.id} type="debit-note" id={debitNoteId} />
           <div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1">
             <span className="money text-xl font-semibold">{formatMoney(note.totalMinor, currency, currencyMinorUnit)}</span>
           </div>

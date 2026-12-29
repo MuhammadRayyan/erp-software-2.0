@@ -180,7 +180,7 @@ export function TradeDocumentViewActions({
         documentNumber={documentNumber}
         editHref={editable && mayEdit(status) ? `${listHref}/${documentId}/edit` : undefined}
         pdfHref={`/api/businesses/${businessId}/documents/${kind}/${documentId}/pdf`}
-        onEmail={() => setEmailOpen(true)}
+        onEmail={status === "cancelled" ? undefined : () => setEmailOpen(true)}
         autoOpenEmail={autoOpenEmail}
         onDuplicate={async () => {
           const result = await duplicate();

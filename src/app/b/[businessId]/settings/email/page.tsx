@@ -3,6 +3,9 @@ import { Callout } from "@/components/ui/callout";
 import { SettingsShell } from "@/components/settings-shell";
 import { SettingsTabs, type SettingsTab } from "@/components/settings-tabs";
 import { redirect } from "next/navigation";
+import { pageSearch } from "@/lib/open-saved";
+import { wayBackOf } from "@/lib/way-back";
+import { wayBackLabel } from "@/modules/shared/page-title";
 import { Mail } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { requireAnyModule } from "@/core/permissions/require-module";
@@ -139,10 +142,14 @@ export default async function EmailSettingsPage({ params }: { params: Promise<{ 
     });
   }
 
+  // Opened from a document whose email wanted a connection: the way back there.
+  const back = wayBackOf(await pageSearch(), businessId);
   return (
     <SettingsShell
       businessId={businessId}
       title="Email"
+      backHref={back?.href}
+      backLabel={back ? await wayBackLabel(businessId, back.href) : undefined}
     >
       <SettingsTabs tabs={tabs} ariaLabel="Email settings" />
     </SettingsShell>

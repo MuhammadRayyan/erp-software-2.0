@@ -18,6 +18,7 @@ import { cn } from "@/lib/cn";
 import { useAccountFeature } from "@/components/permissions-provider";
 import { getEmailAttachmentLimitAction, sendDocumentEmailAction, type SendDocumentEmailResult } from "./actions";
 import { MAX_EXTRA_ATTACHMENTS, archiveRejection, attachmentRejection, formatFileSize, isZipName, type EmailAttachmentLimit } from "./attachment-rules";
+import { EmailNotConnected } from "./email-not-connected";
 import { documentEmailLabel } from "./email-document-labels";
 import { renderEmail } from "./email-layout";
 import type { DocumentEmailDefaults } from "./email-defaults";
@@ -46,8 +47,21 @@ type DocumentEmailDialogProps = {
  * the platform admin has emailing documents off for the account.
  */
 export function DocumentEmailDialog(props: DocumentEmailDialogProps) {
-  return useAccountFeature("email.send_documents") ? <DocumentEmailCompose {...props} /> : null;
+  const emailOn = useAccountFeature("email.send_documents");
+  if (!emailOn) return null;
+  if (props.defaults.connected) return <DocumentEmailCompose {...props} />;
+  return (
+    <DialogRoot open={props.open} onOpenChange={props.onOpenChange}>
+      <DialogContent className="max-w-md" aria-describedby={undefined}>
+        <DialogTitle>Email {props.documentNumber}</DialogTitle>
+        <EmailNotConnected canConnect={props.defaults.canConnect} pdfHref={props.pdfAvailable === false ? undefined : pdfUrlOf(props)} />
+      </DialogContent>
+    </DialogRoot>
+  );
 }
+
+const pdfUrlOf = ({ businessId, documentType, documentId, statement }: DocumentEmailDialogProps) =>
+  `/api/businesses/${businessId}/documents/${documentType}/${documentId}/pdf${statement ? `?${new URLSearchParams(Object.entries(statement).filter(([, value]) => value) as [string, string][])}` : ""}`;
 
 function DocumentEmailCompose({
   open,
@@ -81,12 +95,13 @@ function DocumentEmailCompose({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
   const withPdf = pdfAvailable !== false;
   const fileName = `${documentNumber}.pdf`;
-  const pdfUrl = `/api/businesses/${businessId}/documents/${documentType}/${documentId}/pdf${statement ? `?${new URLSearchParams(Object.entries(statement).filter(([, value]) => value) as [string, string][])}` : ""}`;
+  const pdfUrl = pdfUrlOf({ open, onOpenChange, businessId, documentType, documentId, documentNumber, defaults, statement });
 
-  // Reset when the page hands over defaults for another document.
-  const [defaultsKey, setDefaultsKey] = useState(defaults);
-  if (defaults !== defaultsKey) {
-    setDefaultsKey(defaults);
+  // Reset when the page hands over other defaults (another document, or it was changed); a page that was only read again keeps what is written.
+  const defaultsNow = JSON.stringify(defaults);
+  const [defaultsKey, setDefaultsKey] = useState(defaultsNow);
+  if (defaultsNow !== defaultsKey) {
+    setDefaultsKey(defaultsNow);
     setTo(defaults.to);
     setCc("");
     setBcc("");
@@ -212,22 +227,25 @@ function DocumentEmailCompose({
           });
           return;
         }
-        const recordUrl = `/b/${businessId}/emails/${result.emailId}`;
         if (result.status === "sent") {
           toast.success(`${documentNumber} sent`, {
             id: toastId,
             description: `To ${to}`,
-            action: { label: "View", onClick: () => router.push(recordUrl) },
+            action: { label: "View", onClick: () => router.push(`/b/${businessId}/emails/${result.emailId}`) },
           });
+          // The next email starts afresh.
+          setDefaultsKey("");
           router.refresh();
         } else {
+          // The text stays in the window, for another try.
+          const reason = result.failureReason ?? "The mail server didn't accept the message.";
+          setError(reason);
           toast.error(`${documentNumber} was not sent`, {
             id: toastId,
-            description: result.failureReason ?? "The mail server didn't accept the message.",
+            description: reason,
             duration: 15_000,
-            action: { label: "See why", onClick: () => router.push(recordUrl) },
+            action: { label: "Edit email", onClick: () => onOpenChange(true) },
           });
-          router.refresh();
         }
       })
       .catch(() => {

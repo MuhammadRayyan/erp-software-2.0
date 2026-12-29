@@ -1,3 +1,4 @@
+import { EmailedLine } from "@/modules/email/emailed-line";
 import { DetourLink } from "@/components/detour-link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/page-header";
@@ -62,6 +63,7 @@ export default async function PurchaseProformaViewPage({
           <p className="mt-1 text-sm text-muted-foreground">
             Date: {formatDate(proforma.proformaDate)}{proforma.expiryDate ? ` · Valid until: ${formatDate(proforma.expiryDate)}` : ""} · Not a tax invoice
           </p>
+          <EmailedLine businessId={businessId} userId={user.id} type="purchase-proforma" id={proformaId} />
           <p className="money mt-3 text-xl font-semibold">{formatMoney(proforma.requestTotalMinor, currency)}</p>
           {proforma.requestMode !== "full" && (
             <p className="mt-1 text-sm text-muted-foreground">{askedLabel} of <span className="money">{formatMoney(proforma.totalMinor, currency)}</span></p>

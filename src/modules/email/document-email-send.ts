@@ -13,7 +13,11 @@ import { EMBEDDED_IMAGE_LIMITS } from "./email-image-limits";
 import { renderEmail } from "./email-layout";
 import { getEmailStyle } from "./email-signature-service";
 import { documentEmailLabel } from "./email-document-labels";
-import { getEmailSettings } from "./email-settings-service";
+import { getEmailSettings, isEmailConnected } from "./email-settings-service";
+import { EMAIL_NOT_CONNECTED } from "./email-driver";
+import { checkDocumentEmail } from "./document-email-check";
+import { leftoverField, leftoverMessage } from "./email-template-types";
+import { getBusinessDb } from "@/core/db/business";
 import { describeSendFailure } from "./smtp-errors";
 import { getEmailAttachmentLimit } from "./attachment-limit-service";
 import { formatFileSize } from "./attachment-rules";
@@ -90,6 +94,11 @@ export async function sendDocumentEmail(
   if (access?.readOnly) return { error: accountReadOnlyMessage(access.account) };
   // Emailing documents switched off for the account: say so before making the PDF (sendEmail refuses too).
   if (access && !access.features["email.send_documents"]) return { error: ACCOUNT_FEATURE_OFF_MESSAGE };
+  // What the paper is today, whatever the page that was open still says.
+  const paper = checkDocumentEmail(getBusinessDb(businessId, context.userId).sqlite, documentType, documentId);
+  if (paper?.refusal) return { error: paper.refusal };
+  if (paper) documentNumber = paper.number;
+  if (!isEmailConnected(businessId, context.userId)) return { error: EMAIL_NOT_CONNECTED };
   const parsed = sendDocumentEmailSchema.safeParse(input);
   if (!parsed.success) {
     return {
@@ -118,6 +127,12 @@ export async function sendDocumentEmail(
   }
   if (isEmptyEmailHtml(messageHtml)) {
     return { error: "Write a message before sending.", fieldErrors: { messageHtml: ["Write a message before sending."] } };
+  }
+  const inSubject = leftoverField(parsed.data.subject);
+  const inMessage = leftoverField(emailHtmlToText(messageHtml));
+  if (inSubject || inMessage) {
+    const message = leftoverMessage((inSubject ?? inMessage)!);
+    return { error: message, fieldErrors: inSubject ? { subject: [message] } : { messageHtml: [message] } };
   }
 
   let attachment:

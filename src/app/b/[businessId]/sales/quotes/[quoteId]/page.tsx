@@ -1,3 +1,4 @@
+import { EmailedLine } from "@/modules/email/emailed-line";
 import { VatChargedNotice } from "@/modules/tax/vat-charged-notice";
 import { DetourLink } from "@/components/detour-link";
 import { PageHeader } from "@/components/page-header";
@@ -128,6 +129,7 @@ export default async function QuoteViewPage({ params, searchParams }: { params: 
             </DetourLink>
           </p>
           <p className="mt-1 text-sm text-muted-foreground">Quote date: {formatDate(quote.quoteDate)}{quote.expiryDate ? ` · Valid until: ${formatDate(quote.expiryDate)}` : ""}</p>
+          <EmailedLine businessId={businessId} userId={user.id} type="sales-quote" id={quoteId} />
           <div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1">
             <span className="money text-xl font-semibold">{formatMoney(quote.totalMinor, currency)}</span>
             {partlyInvoiced && <span className="money text-sm text-muted-foreground">Left to invoice <strong className="font-semibold text-foreground">{formatMoney(invoicing.amounts.remaining.total, currency)}</strong></span>}

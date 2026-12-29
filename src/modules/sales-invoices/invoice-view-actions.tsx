@@ -105,7 +105,7 @@ export function InvoiceViewActions({
         documentNumber={invoiceNumber}
         editHref={canEdit ? `/b/${businessId}/sales/invoices/${invoiceId}/edit` : undefined}
         pdfHref={`/api/businesses/${businessId}/documents/sales-invoice/${invoiceId}/pdf`}
-        onEmail={() => { setEmailOpen(true); }}
+        onEmail={documentStatus === "void" || cancelledState !== "live" ? undefined : () => setEmailOpen(true)}
         autoOpenEmail={autoOpenEmail}
         onDuplicate={async () => {
           const result = await saveAnswer(duplicateInvoiceAction(businessId, invoiceId));

@@ -8,32 +8,37 @@ import {
   type EmailTemplate,
   SUPPORTED_TEMPLATE_TYPES,
   DEFAULT_TEMPLATES,
+  isOldInvoiceText,
+  unknownTemplateField,
 } from "./email-template-types";
+
+/** The invoice text nobody changed is the built-in one. */
+const today = (row: EmailTemplate): EmailTemplate =>
+  isOldInvoiceText(row.document_type.replace(/_/g, "-"), row.body) ? { ...row, body: DEFAULT_TEMPLATES["sales-invoice"].body } : row;
 
 export function listEmailTemplates(businessId: string, userId: string): EmailTemplate[] {
   const { sqlite } = getBusinessDb(businessId, userId);
-  return sqlite
+  return (sqlite
     .prepare(
       `SELECT id, document_type, name, subject, body, created_at, updated_at
        FROM email_templates
        ORDER BY name ASC`
     )
-    .all() as EmailTemplate[];
+    .all() as EmailTemplate[]).map(today);
 }
 
 export function getEmailTemplate(businessId: string, userId: string, documentType: string): EmailTemplate | null {
   const { sqlite } = getBusinessDb(businessId, userId);
   const snake = documentType.replace(/-/g, "_");
   const kebab = documentType.replace(/_/g, "-");
-  return (
-    (sqlite
-      .prepare(
-        `SELECT id, document_type, name, subject, body, created_at, updated_at
-         FROM email_templates
-         WHERE document_type = ? OR document_type = ?`
-      )
-      .get(snake, kebab) as EmailTemplate | undefined) ?? null
-  );
+  const row = sqlite
+    .prepare(
+      `SELECT id, document_type, name, subject, body, created_at, updated_at
+       FROM email_templates
+       WHERE document_type = ? OR document_type = ?`
+    )
+    .get(snake, kebab) as EmailTemplate | undefined;
+  return row ? today(row) : null;
 }
 
 export function saveEmailTemplate(
@@ -43,6 +48,8 @@ export function saveEmailTemplate(
   verb: "Updated" | "Reset" = "Updated",
 ): EmailTemplate {
   assertMutationPermission(businessId, userId, "settings", "edit");
+  const unknown = unknownTemplateField(input.subject) ?? unknownTemplateField(input.body);
+  if (unknown) throw new Error(`${unknown} is not a field, so it would be sent as it stands. Choose one under Insert field, or take it out.`);
   const { sqlite } = getBusinessDb(businessId, userId);
   const existing = getEmailTemplate(businessId, userId, documentType);
   const def = SUPPORTED_TEMPLATE_TYPES.find((t) => t.type === documentType || t.type === documentType.replace(/-/g, "_"));

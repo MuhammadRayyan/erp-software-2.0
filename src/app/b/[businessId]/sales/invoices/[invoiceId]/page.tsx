@@ -1,3 +1,4 @@
+import { EmailedLine } from "@/modules/email/emailed-line";
 import { HeldCheques } from "@/modules/banking/held-cheques";
 import { listHeldCheques } from "@/modules/banking/invoice-cheques";
 import { CustomerChangedNotice } from "@/components/documents/customer-changed-notice";
@@ -144,6 +145,7 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
             </DetourLink>
           </p>
           <p className="mt-1 text-sm text-muted-foreground">Invoice date: {formatDate(invoice.invoiceDate)}{invoice.dueDate ? ` · Due: ${formatDate(invoice.dueDate)}` : ""}</p>
+          <EmailedLine businessId={businessId} userId={user.id} type="sales-invoice" id={invoiceId} />
           <div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1">
             {invoice.documentStatus === "void" ? (
               <VoidInvoiceTotal

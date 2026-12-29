@@ -1,3 +1,4 @@
+import { EmailedLine } from "@/modules/email/emailed-line";
 import { DetourLink } from "@/components/detour-link";
 import { PageHeader } from "@/components/page-header";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
@@ -123,6 +124,7 @@ export default async function PurchaseQuoteViewPage({ params }: {
             Quote date: {formatDate(quote.quoteDate)}
             {quote.expiryDate ? ` · Valid until: ${formatDate(quote.expiryDate)}` : ""}
           </p>
+          <EmailedLine businessId={businessId} userId={user.id} type="purchase-quote" id={quoteId} />
           <div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1">
             <span className="money text-xl font-semibold">{formatMoney(quote.totalMinor, currency)}</span>
           </div>

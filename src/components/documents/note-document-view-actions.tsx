@@ -82,7 +82,7 @@ export function NoteDocumentViewActions({
         documentNumber={noteNumber}
         editHref={documentStatus !== "void" && !locked && mayEdit(documentStatus) ? `${listHref}/${noteId}/edit` : undefined}
         pdfHref={`/api/businesses/${businessId}/documents/${config.kind}/${noteId}/pdf`}
-        onEmail={emailDefaults ? () => { setEmailOpen(true); } : undefined}
+        onEmail={emailDefaults && documentStatus !== "void" ? () => { setEmailOpen(true); } : undefined}
         onDuplicate={async () => {
           const result = await duplicate();
           if (result?.error) throw new Error(result.error);

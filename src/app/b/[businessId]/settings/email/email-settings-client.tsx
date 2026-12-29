@@ -16,6 +16,7 @@ import { fieldErrorProps } from "@/lib/form-errors";
 import { Input } from "@/components/ui/input";
 import { Wizard, type WizardStep } from "@/components/ui/wizard";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { useSavedHere } from "@/hooks/use-way-back";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { formatDateTime } from "@/core/format";
 import { cn } from "@/lib/cn";
@@ -113,6 +114,8 @@ export function EmailSettingsClient({
   const [isTesting, startTesting] = useTransition();
 
   useUnsavedChanges(mode === "wizard");
+  // Back to the document that wanted to be emailed, once it can be.
+  const savedHere = useSavedHere();
 
   const provider = getEmailProvider(draft.providerId);
   const configured = isConfigured(settings);
@@ -238,7 +241,7 @@ export function EmailSettingsClient({
         setMode("overview");
         setOverviewTest({ status: "idle" });
         setOverviewTestOpen(false);
-        toast.success(turnOn ? "Email is connected and turned on" : "Email settings saved");
+        savedHere(turnOn ? "Email is connected" : "Email settings saved");
       } else {
         toast.error("Email settings were not saved.", { description: res.error });
       }
@@ -251,7 +254,8 @@ export function EmailSettingsClient({
       if (!res.error && res.settings) {
         setSettings(res.settings);
         setConfirmOff(false);
-        toast.success(isActive ? "Email turned on" : "Email turned off");
+        if (isActive) savedHere("Email is on");
+        else toast.success("Email is off");
       } else {
         toast.error("Could not change the email setting.", { description: res.error });
       }

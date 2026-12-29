@@ -1,3 +1,4 @@
+import { EmailedLine } from "@/modules/email/emailed-line";
 import { VatChargedNotice } from "@/modules/tax/vat-charged-notice";
 import { DetourLink } from "@/components/detour-link";
 import { notFound } from "next/navigation";
@@ -63,6 +64,7 @@ export default async function SalesProformaViewPage({
           <p className="mt-1 text-sm text-muted-foreground">
             Date: {formatDate(proforma.proformaDate)}{proforma.expiryDate ? ` · Valid until: ${formatDate(proforma.expiryDate)}` : ""} · Not a tax invoice
           </p>
+          <EmailedLine businessId={businessId} userId={user.id} type="sales-proforma" id={proformaId} />
           <p className="money mt-3 text-xl font-semibold">{formatMoney(proforma.requestTotalMinor, currency)}</p>
           {proforma.requestMode !== "full" && (
             <p className="mt-1 text-sm text-muted-foreground">{askedLabel} of <span className="money">{formatMoney(proforma.totalMinor, currency)}</span></p>

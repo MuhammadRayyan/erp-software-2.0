@@ -63,6 +63,8 @@ export function PartyStatementPanel({
           }, partyEmail),
           total: view.balanceText!,
           balance: view.balanceText!,
+          // Nothing owed, or a credit: the text doesn't ask for money.
+          payment: side === "supplier" ? undefined : view.totalMinor > 0 ? "open" : "paid",
         },
         partyEmail,
         { businessId, userId, templateType: documentType },

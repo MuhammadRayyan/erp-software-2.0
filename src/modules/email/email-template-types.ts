@@ -81,33 +81,36 @@ export const SUPPORTED_TEMPLATE_TYPES: { type: string; name: string; description
   },
 ];
 
-export const TEMPLATE_VARIABLES: { key: string; label: string; example: string }[] = [
-  { key: "{{customer_name}}", label: "Customer / Recipient Name", example: "Acme Corp" },
-  { key: "{{document_number}}", label: "Document Reference Number", example: "INV-00104" },
-  { key: "{{business_name}}", label: "Your Business Name", example: "Global Logistics LLC" },
-  { key: "{{total_amount}}", label: "Total Amount", example: "AED 5,250.00" },
-  { key: "{{balance_due}}", label: "Remaining Balance Due", example: "AED 5,250.00" },
-  { key: "{{document_date}}", label: "Issue Date", example: "15 Oct 2026" },
-  { key: "{{due_date}}", label: "Due / Valid Until Date", example: "14 Nov 2026" },
-  { key: "{{currency}}", label: "Currency Code", example: "AED" },
+/** The fields a template can hold, by the name people see; `types`: only offered there. */
+const TEMPLATE_FIELDS: { key: string; label: string; types?: string[] }[] = [
+  { key: "customer_name", label: "Name" },
+  { key: "document_number", label: "Number" },
+  { key: "document_date", label: "Date" },
+  { key: "due_date", label: "Due or valid until" },
+  { key: "total_amount", label: "Total" },
+  { key: "balance_due", label: "Balance" },
+  { key: "payment_status", label: "Open or paid", types: ["sales-invoice"] },
+  { key: "currency", label: "Currency" },
+  { key: "business_name", label: "Your business" },
 ];
+
+/** What to offer in the template of one document type. */
+export function templateFieldsFor(type: string): { key: string; label: string }[] {
+  return TEMPLATE_FIELDS.filter((field) => !field.types || field.types.includes(type)).map(({ key, label }) => ({ key: `{{${key}}}`, label }));
+}
 
 export const DEFAULT_TEMPLATES: Record<string, { subject: string; body: string }> = {
   "sales-invoice": {
     subject: "Invoice {{document_number}} from {{business_name}}",
-    body: `Hello {{customer_name}},
+    body: `Dear {{customer_name}},
 
-Please find your sales invoice {{document_number}} for {{total_amount}} attached. Payment is due by {{due_date}}.
-
-Remaining Balance Due: {{balance_due}}
-
-Thank you for your business!`,
+Please find attached invoice {{document_number}} for {{total_amount}}. {{payment_status}}`,
   },
   "sales-quote": {
     subject: "Sales Quote {{document_number}} from {{business_name}}",
     body: `Hello {{customer_name}},
 
-Thank you for your inquiry. Please find our formal sales quotation {{document_number}} for {{total_amount}} attached. This quote is valid until {{due_date}}.
+Thank you for your inquiry. Please find our formal sales quotation {{document_number}} for {{total_amount}} attached.
 
 Please let us know if you have any questions or require modifications.`,
   },
@@ -179,9 +182,7 @@ Kindly confirm receipt and provide estimated delivery schedule.`,
 
 Please find attached your statement of account from {{business_name}} as of {{document_date}}.
 
-Current outstanding balance: {{balance_due}}
-
-Thank you for your continued partnership.`,
+Balance: {{balance_due}}`,
   },
   "supplier-statement": {
     subject: "Account Statement from {{business_name}}",
@@ -209,41 +210,75 @@ We have paid you {{total_amount}}. Please find the details of payment {{document
   },
 };
 
+/** Where an invoice (or a statement's balance) stands when it is emailed. */
+export type PaymentState = "open" | "paid" | "draft";
+
+/** What {{payment_status}} says, each sentence written here once. */
+export const PAYMENT_TEXT = {
+  open: (balance: string, dueDate: string, overdue: boolean) => `${balance} is open${dueDate ? `, ${overdue ? "it was due" : "due"} ${dueDate}` : ""}.`,
+  paid: "It is paid, thank you.",
+  draft: "It is a draft: nothing is due yet.",
+};
+
+/** The invoice texts every business started with. They asked for the whole total whatever was paid, so whoever never changed them gets today's text. */
+const OLD_INVOICE_TEXTS = new Set([
+  "Dear {{customer_name}},\n\nPlease find attached invoice {{document_number}} for {{total_amount}}, due on {{due_date}}.\n\nThank you for your business.\n\nBest regards,\n{{business_name}}",
+  "Hello {{customer_name}},\n\nPlease find your sales invoice {{document_number}} for {{total_amount}} attached. Payment is due by {{due_date}}.\n\nRemaining Balance Due: {{balance_due}}\n\nThank you for your business!",
+]);
+export const isOldInvoiceText = (type: string, body: string) => type === "sales-invoice" && OLD_INVOICE_TEXTS.has(body.replace(/\r\n/g, "\n").trim());
+
+const ASKS_FOR_MONEY = /\{\{\s*(due_?date|balance(_due)?)\s*\}\}|\b(pay|payable|payment|due|overdue|settle|settlement|remit|remittance|outstanding|transfer)\b|دفع|سداد|مستحق|استحقاق/i;
+
 /**
- * Replaces {{customer_name}}, {{document_number}}, etc. with concrete values.
+ * The template for a document in this state. One that asks for money and
+ * doesn't say {{payment_status}} fits an open invoice only: a paid one or a
+ * draft gets the built-in text.
  */
+export function templateForState<T extends { subject: string; body: string }>(type: string, template: T, state: PaymentState | undefined): { subject: string; body: string } {
+  if (!state || state === "open" || !DEFAULT_TEMPLATES[type]) return template;
+  const text = `${template.subject}\n${template.body}`;
+  return ASKS_FOR_MONEY.test(text.replace(/\{\{\s*payment_?status\s*\}\}/gi, "")) ? DEFAULT_TEMPLATES[type] : template;
+}
+
+const FIELD = /\{\{\s*([^{}]*?)\s*\}\}/g;
+/** "supplier_name" is another word for the same name; a field may be typed with a space, a hyphen or none. */
+const plainKey = (key: string) => key.toLowerCase().replace(/[^a-z0-9]/g, "");
+const KNOWN_FIELDS = new Set(["suppliername", "total", "balance", ...TEMPLATE_FIELDS.map((field) => plainKey(field.key))]);
+
+/** The first field in a text that nothing fills in ("{{document_nummer}}"), or null. A text that still has one is never saved or sent. */
+export function unknownTemplateField(text: string): string | null {
+  for (const [whole, key] of text.matchAll(FIELD)) if (!KNOWN_FIELDS.has(plainKey(key))) return whole;
+  const rest = text.replace(FIELD, "");
+  return rest.includes("{{") ? rest.slice(rest.indexOf("{{")).split(/\s/, 1)[0] : null;
+}
+
+/** What is left of a field in a text that is about to be sent, or null. */
+export const leftoverField = (text: string): string | null => /\{\{[^{}\n]*\}\}|\{\{\S*/.exec(text)?.[0] ?? null;
+
+export const leftoverMessage = (field: string) => `${field} would be sent as it stands. Write it out, or take it away.`;
+
+/** Replaces {{customer_name}}, {{document_number}}, etc. with concrete values. */
 export function interpolateEmailTemplate(
   template: { subject: string; body: string },
   variables: Record<string, string | null | undefined>
 ): { subject: string; body: string } {
-  // Normalize variable map: support both snake_case and camelCase
+  const name = variables.customerName || variables.customer_name || "Customer";
+  const total = variables.total || variables.total_amount || "";
+  const balance = variables.balance || variables.balance_due || total;
   const lookup: Record<string, string> = {
-    customer_name: variables.customerName || variables.customer_name || "Customer",
-    customername: variables.customerName || variables.customer_name || "Customer",
-    document_number: variables.documentNumber || variables.document_number || "",
+    customername: name,
+    suppliername: name,
     documentnumber: variables.documentNumber || variables.document_number || "",
-    business_name: variables.businessName || variables.business_name || "Company",
     businessname: variables.businessName || variables.business_name || "Company",
-    total_amount: variables.total || variables.total_amount || "",
-    total: variables.total || variables.total_amount || "",
-    balance_due: variables.balance || variables.balance_due || variables.total || "",
-    balance: variables.balance || variables.balance_due || variables.total || "",
-    document_date: variables.documentDate || variables.document_date || "",
+    totalamount: total,
+    total,
+    balancedue: balance,
+    balance,
+    paymentstatus: variables.paymentStatus || variables.payment_status || "",
     documentdate: variables.documentDate || variables.document_date || "",
-    due_date: variables.dueDate || variables.due_date || "",
     duedate: variables.dueDate || variables.due_date || "",
     currency: variables.currency || "",
   };
-
-  const replace = (text: string) => {
-    return text.replace(/\{\{([a-zA-Z0-9_]+)\}\}/g, (_, key) => {
-      const normalized = key.toLowerCase();
-      return lookup[normalized] !== undefined ? lookup[normalized] : `{{${key}}}`;
-    });
-  };
-
-  return {
-    subject: replace(template.subject),
-    body: replace(template.body),
-  };
+  const replace = (text: string) => text.replace(FIELD, (whole, key: string) => lookup[plainKey(key)] ?? whole);
+  return { subject: replace(template.subject), body: replace(template.body).replace(/[ \t]+$/gm, "") };
 }

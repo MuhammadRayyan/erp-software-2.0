@@ -1,4 +1,5 @@
 import type { EmailRecipient } from "./email-types";
+import type { PaymentState } from "./email-template-types";
 
 /**
  * Default sender identity for outbound business emails. We deliberately do
@@ -19,6 +20,8 @@ export interface DocumentEmailContext {
   customerName: string;
   total: string;
   balance: string | null;
+  /** Where the money stands, on an invoice and a customer's statement. */
+  payment?: PaymentState;
   currency: string;
   /** True when a PDF is attached; controls the "attached" note in the body. */
   hasPdfAttachment: boolean;
