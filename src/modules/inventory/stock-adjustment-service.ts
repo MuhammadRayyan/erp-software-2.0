@@ -15,7 +15,7 @@ import {
 } from "@/modules/accounting/services/posting-service";
 import { ensureOpeningBalanceEquityAccount, hasOpeningBalance } from "@/modules/accounting/services/opening-balances-service";
 import { assertDateNotLocked, closedPeriodText } from "@/modules/accounting/services/financial-lock-service";
-import { stockItemSql } from "./stock-use";
+import { stockItemSql } from "./stock-items";
 import { validateProjectReferences } from "@/modules/projects/project-validation";
 import {
   assertInventoryPostingOrder,

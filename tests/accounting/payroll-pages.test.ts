@@ -79,12 +79,12 @@ test("a closed month: void and edit say it at once, with the next payslip as the
   const closed = closedPeriodText(sqlite, "2026-11-30")!;
 
   assert.deepEqual(payslip(other).voidHold, { reason: `${closed} Put the difference on the next payslip.`, links: [] });
-  assert.throws(() => voidPayslip(b, u, other), /is closed\. Put the difference on the next payslip\./);
+  assert.throws(() => voidPayslip(b, u, other), /Books are closed up to [^.]+\. Put the difference on the next payslip\./);
   assert.deepEqual(payslip(id).voidHold, payslip(other).voidHold, "also when it is paid: the payment can't be voided either");
-  assert.throws(() => voidPayslip(b, u, id), /is closed\. Put the difference on the next payslip\./);
+  assert.throws(() => voidPayslip(b, u, id), /Books are closed up to [^.]+\. Put the difference on the next payslip\./);
   assert.equal(getSalaryPayment(b, u, payment)!.voidHold!.reason, closed);
   assert.equal(advances.getAdvance(b, u, advance)!.voidHold!.reason, closed);
-  assert.throws(() => voidSalaryPayment(b, u, payment), /is closed/);
+  assert.throws(() => voidSalaryPayment(b, u, payment), /Books are closed up to/);
 
   assert.equal(editPayslipFormData(b, u, other)!.form.closed, `${closed} Put the difference on the next payslip. Descriptions and notes can still be changed.`);
   assert.equal(salaryPaymentFormData(b, u, { paymentId: payment })!.form.closed, `${closed} Reference and notes can still be changed.`);
@@ -117,13 +117,13 @@ test("a closed month comes before what is held in it: payslips, repayments, paym
   // Paid before the date of the payslip: only the payment is in the closed period, and it holds the payslip.
   pay(november, bank, "post", { date: "2026-11-25", lines: [{ payslipId: november, amountMinor: 250_000 }] });
   setFinancialLockDate(b, u, "2026-11-26");
-  assert.match(payslip(november).voidHold!.reason, /is closed\. Put the difference on the next payslip\.$/);
+  assert.match(payslip(november).voidHold!.reason, /^Books are closed up to [^.]+\. Put the difference on the next payslip\.$/);
 
   setFinancialLockDate(b, u, "2026-11-30");
   const closed = closedPeriodText(sqlite, "2026-11-30")!;
   for (const id of [onPayslip, repaid]) {
     assert.deepEqual(advances.getAdvance(b, u, id)!.voidHold, { reason: closed, links: [] });
-    assert.throws(() => advances.voidAdvance(b, u, id), /is closed/);
+    assert.throws(() => advances.voidAdvance(b, u, id), /Books are closed up to/);
   }
   assert.deepEqual([holds(onPayslip), holds(repaid)], [[null], [closed, null]], "only a repayment has a Void, and only the one in the closed month is held");
   assert.throws(() => advances.voidAdvanceRepayment(b, u, early), { message: closed });
@@ -134,7 +134,7 @@ test("a closed month comes before what is held in it: payslips, repayments, paym
   const later = advances.recordAdvanceRepayment(b, u, repaid, { date: shiftPeriod(today.slice(0, 7), 1) + "-05", amountMinor: 1, bankAccountId: bank });
   setFinancialLockDate(b, u, today);
   assert.deepEqual(holds(repaid), Array(2).fill(closedPeriodText(sqlite, today)));
-  assert.throws(() => advances.voidAdvanceRepayment(b, u, later), /is closed/);
+  assert.throws(() => advances.voidAdvanceRepayment(b, u, later), /Books are closed up to/);
 });
 
 test("a payslip that pays days after the last day, and gratuity set aside, say beforehand that their month is closed", () => {
@@ -171,7 +171,7 @@ test("the bank list shows our own numbers, never a name that was typed", () => {
   advances.recordAdvanceRepayment(b, u, advance, { date: "2026-11-20", amountMinor: 10_000, bankAccountId: bank, reference: "Zebedee cash" });
   pay(post(ann, NOV), bank, "post", { reference: "Zebedee November" });
   const rows = getBankTransactionHistory(b, u, bank);
-  assert.deepEqual(rows.map((row) => [row.reference, row.description]), [["ADV-0001", "Employee advance ADV-0001"], ["ADV-0001", "Employee advance ADV-0001 paid back"], ["SAL-0001", "Salary payment SAL-0001"]]);
+  assert.deepEqual(rows.map((row) => [row.number, row.name, row.description, row.reference]), [["ADV-0001", null, null, null], ["ADV-0001", null, null, null], ["SAL-0001", null, null, null]]);
   assert.doesNotMatch(JSON.stringify(rows), /Zebedee/);
 
   // Whoever reconciles reads the numbers too, and nothing that was typed.

@@ -18,7 +18,7 @@ import {
 } from "@/modules/inventory/inventory-chronology";
 import type { InventoryDocumentIntent, InventoryDocumentStatus } from "@/modules/inventory/inventory-document";
 import { blankLocationId } from "@/modules/inventory/inventory-location-service";
-import { itemsThatMove } from "@/modules/inventory/stock-use";
+import { itemsThatMove } from "@/modules/inventory/stock-items";
 import { deleteSourceMovements, insertInventoryMovement } from "@/modules/inventory/inventory-valuation";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { markDocumentImagesUsed } from "@/modules/document-images/document-image-service";

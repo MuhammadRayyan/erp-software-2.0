@@ -521,7 +521,7 @@ test("salaries owed from before: the refusal says the way out, as long as the op
   const id = employee("Nadia", 620_000);
   post(id, DEC);
   assert.throws(refuse, /AED\s12,400.00 of it is from your opening balances. Take it out there and make the payslips of November 2026 instead, dated 30 Nov 2026\.$/);
-  saveOpeningBalances(b, u, "2026-11-30", [] as never);
+  saveOpeningBalances(b, u, "2026-11-30", [{ accountId: "acct-payroll-payable-2200", debitMinor: 0, creditMinor: 0 }] as never);
   post(id, NOV);
   assert.throws(refuse, /so the payslips show as paid\.$/);
 });

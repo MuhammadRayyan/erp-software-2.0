@@ -286,8 +286,8 @@ test("a debit note partly paid back, and one in a closed month: reference and wo
     edit({ reference: "Their CN 5" });
     assert.deepEqual([books(), pluck("SELECT reference FROM debit_notes WHERE id = ?", note)], [before, "Their CN 5"]);
   }
-  assert.match(refusal(() => edit({}, { unitPrice: "150" })).text, /is closed\. Only the reference and wording can be changed\.$/);
-  assert.match(refusal(() => edit({ projectId: one })).text, /is closed/, "a closed month keeps account and project as well");
+  assert.match(refusal(() => edit({}, { unitPrice: "150" })).text, /^Books are closed up to [^.]+\. Only the reference and wording can be changed\.$/);
+  assert.match(refusal(() => edit({ projectId: one })).text, /Books are closed up to/, "a closed month keeps account and project as well");
   setFinancialLockDate(b, u, null);
   assert.match(refusal(() => edit({}, { unitPrice: "150" })).text, /^Its VAT return is finalized, so the supplier, dates, amounts and VAT stay\. To change those, reopen the VAT period\.$/);
   const vat = rows("SELECT * FROM tax_entries ORDER BY id");
@@ -308,7 +308,7 @@ test("the customer's money and an invoice's total: who paid what, with links, an
   edit("3400");
   // In a closed month it speaks of the month, not of the receipt.
   setFinancialLockDate(b, u, today);
-  assert.match(refusal(() => edit("2500")).text, /is closed\. Only the due date, reference and wording can be changed\./);
+  assert.match(refusal(() => edit("2500")).text, /^Books are closed up to [^.]+\. Only the due date, reference and wording can be changed\./);
   setFinancialLockDate(b, u, null);
   const owed = bill([{ description: "Fans", unitPrice: "100" }]);
   const payment = createSupplierPayment(b, u, { supplierId, date: today, bankAccountId: BANK, amount: "80.00", allocations: [{ invoiceId: owed, amount: "80.00" }] } as never).id;

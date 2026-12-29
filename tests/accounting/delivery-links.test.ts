@@ -398,7 +398,7 @@ test("a receipt whose stock can't take the posted bill's cost still goes on it: 
   use(item);
   setFinancialLockDate(b, u, yesterday);
   const before = [stockValue(item), gap(), untouched("purchase", old)];
-  assert.throws(() => buys.add(old, [receiptId]), /period on or before .+ is closed\. Purchase invoice PI-\d+ cannot be/);
+  assert.throws(() => buys.add(old, [receiptId]), /Books are closed up to/);
   assert.deepEqual([on(receiptId), stockValue(item), gap(), untouched("purchase", old)], [null, ...before]);
 });
 

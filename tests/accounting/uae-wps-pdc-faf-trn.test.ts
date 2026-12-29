@@ -220,7 +220,7 @@ test("Cheque lifecycle: deposit before clear/bounce, clearing date rules, receip
   assert.throws(() => clearPdc(businessId, adminId, payId), /The bank pays it on that day or later/, "not before its date");
   cancelPdc(businessId, adminId, payId);
   assert.equal(getPdc(businessId, adminId, payId)?.status, "cancelled");
-  assert.throws(() => reopenPdc(businessId, "stranger", payId), /PERMISSION_DENIED/);
+  assert.throws(() => reopenPdc(businessId, "stranger", payId), /BUSINESS_ACCESS_DENIED/);
   const entries = () => sqlite.prepare("SELECT COUNT(*) FROM journal_entries").pluck().get();
   const count = entries();
   reopenPdc(businessId, adminId, payId);

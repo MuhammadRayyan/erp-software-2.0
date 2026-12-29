@@ -140,13 +140,13 @@ test("find & recode offers what each document's own form allows, and refuses the
   x.agrees();
 });
 
-test("a stock item's cost stays in stock: its line can't be recoded", () => {
+test("the account of an item comes from the item: its line can't be recoded", () => {
   const x = books();
   const item = idOf(saveInventoryItem(x.b, u, { sku: "PUMP", name: "Pump", unitId: x.pluck<string>("SELECT id FROM units_of_measure LIMIT 1"), salesPrice: "20", purchasePrice: "10", salesAccountId: SALES, inventoryAssetAccountId: STOCK, costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never));
   x.bill([{ amount: "10", itemId: item }, { amount: "5" }]);
   const lines = F.findRecodableLines(x.b, u, {});
   assert.deepEqual(lines.map((line) => line.isStock).sort(), [false, true]);
-  assert.throws(() => recode(x, lines, OPERATING), /Pump on \S+ is a stock item, so its cost stays in stock/);
+  assert.throws(() => recode(x, lines, OPERATING), /Pump on \S+ is an item, so its account comes from the item/);
   recode(x, lines.filter((line) => !line.isStock), OPERATING);
   assert.equal(x.balance(OPERATING), 500);
   assert.equal(x.balance(STOCK), 1000);

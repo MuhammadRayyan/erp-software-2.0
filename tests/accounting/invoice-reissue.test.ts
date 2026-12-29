@@ -54,21 +54,21 @@ test("Duplicate copies header and line custom fields and starts unlinked from th
   assert.equal(invoices.getInvoice(businessId, userId, original)!.invoice.salesOrderId, orderId);
   assert.equal(orders.getSalesOrder(businessId, userId, orderId)!.order.documentStatus, "completed");
 
-  // The order is completed by the original; the copy starts unlinked and keeps the customer's PO.
+  // The order is completed by the original; the copy starts unlinked and waits for its own PO number.
   const copy = invoices.duplicateInvoice(businessId, userId, original);
   copyHeaderCustomFields(businessId, userId, "sales-invoice", original, copy);
   const copied = invoices.getInvoice(businessId, userId, copy)!.invoice;
   assert.equal(copied.salesOrderId, null);
-  assert.equal(copied.reference, "LPO-77");
+  assert.equal(copied.reference, null);
   assert.notEqual(orderNumber, copied.reference);
   assert.equal(headerValues(copy)[headerField], "PO-77");
   assert.deepEqual(lineValues(copy), ["SN-1"]);
 });
 
-test("Duplicate keeps a reference that is not an order or quote number", () => {
+test("Duplicate leaves the customer's PO number empty: it was given for one job", () => {
   const original = invoices.createInvoice(businessId, userId, invoiceInput({ reference: "CUST-PO-123" }), "draft");
   const copy = invoices.duplicateInvoice(businessId, userId, original);
-  assert.equal(invoices.getInvoice(businessId, userId, copy)!.invoice.reference, "CUST-PO-123");
+  assert.equal(invoices.getInvoice(businessId, userId, copy)!.invoice.reference, null);
 });
 
 test("Re-issue voids the invoice with its reason and links a draft copy that keeps the order", () => {

@@ -177,7 +177,7 @@ test("goods that come after the debit note, or a receipt that is void again: the
   sqlite.prepare("UPDATE purchase_invoices SET invoice_date = ? WHERE id = ?").run(yesterday, old);
   const closed = debit(old, ["2"], { date: yesterday });
   setFinancialLockDate(b, u, yesterday);
-  assert.throws(() => receive({ invoiceId: old }, "6"), /is closed\. Debit note DN-\d+ cannot be/);
+  assert.throws(() => receive({ invoiceId: old }, "6"), /Books are closed up to/);
   receive({ invoiceId: old }, "4");
   assert.deepEqual(inStock(closed), []);
 });

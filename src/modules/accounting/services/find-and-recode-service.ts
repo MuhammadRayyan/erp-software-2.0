@@ -112,12 +112,12 @@ function assertAccountFits(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], t
     const refusal = accountRefusal(kind, account);
     if (refusal) throw new Error(refusal);
   }
-  const stock = sqlite.prepare(`
+  const bought = sqlite.prepare(`
     SELECT i.name AS item, pi.internal_number AS number FROM purchase_invoice_lines l
     INNER JOIN inventory_items i ON i.id = l.item_id INNER JOIN purchase_invoices pi ON pi.id = l.purchase_invoice_id
     WHERE l.id IN (SELECT value FROM json_each(?)) LIMIT 1
   `).get(JSON.stringify(lines.filter((line) => line.sourceType === "purchase_invoice").map((line) => line.lineId))) as { item: string; number: string } | undefined;
-  if (stock) throw new Error(`${stock.item} on ${stock.number} is a stock item, so its cost stays in stock. Leave that line out.`);
+  if (bought) throw new Error(`${bought.item} on ${bought.number} is an item, so its account comes from the item. Leave that line out.`);
 }
 
 export function findRecodableLines(
@@ -783,9 +783,6 @@ export function recodeSelectedLines(
         .map((r) => r.tax_code_id)
         .filter((id): id is string => Boolean(id));
       // Accounts and projects are in no box of the VAT return, so a finalized one doesn't hold them.
-      const item = payload.action.type === "account" && (sqlite.prepare(`SELECT i.name FROM purchase_invoice_lines l INNER JOIN inventory_items i ON i.id = l.item_id
-        WHERE l.purchase_invoice_id = ? AND l.id IN (SELECT value FROM json_each(?)) ORDER BY l.position LIMIT 1`).pluck().get(billId, JSON.stringify(lineIds)) as string | undefined);
-      if (item) throw new Error(`${item} on ${bill.internal_number} is an item: its line stays on the item's own inventory account. Untick it.`);
       // The VAT that can't be claimed is part of what the goods cost in stock.
       const stock = payload.action.type === "taxCode" ? deliveryEditLock(sqlite, PURCHASE_FULFILMENT, billId) : null;
       if (stock) throw new Error(stock);

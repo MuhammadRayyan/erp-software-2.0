@@ -613,7 +613,7 @@ test("10 received at 40, 15 delivered, billed at 55: nothing left on the invento
   assert.equal(pluck("SELECT SUM(jl.debit_minor - jl.credit_minor) FROM journal_lines jl WHERE jl.account_id = ? AND jl.project_id = ?", COST, tower), 15_000);
   const otherTax = pluck<string>("SELECT id FROM tax_codes WHERE direction IN ('purchases', 'both') AND is_active = 1 AND id <> ? LIMIT 1", VAT);
   assert.throws(() => recodeSelectedLines(businessId, userId, { lines: [{ lineId, sourceType: "purchase_invoice", sourceId: first }], action: { type: "taxCode", targetTaxCodeId: otherTax } }), /moved stock for this purchase invoice/);
-  assert.throws(() => recodeSelectedLines(businessId, userId, { lines: [{ lineId, sourceType: "purchase_invoice", sourceId: first }], action: { type: "account", targetAccountId: EXPENSE } }), { message: `Valve V2 on ${billNumber(first)} is an item: its line stays on the item's own inventory account. Untick it.` });
+  assert.throws(() => recodeSelectedLines(businessId, userId, { lines: [{ lineId, sourceType: "purchase_invoice", sourceId: first }], action: { type: "account", targetAccountId: EXPENSE } }), { message: `Valve V2 on ${billNumber(first)} is an item, so its account comes from the item. Leave that line out.` });
 
   bills.voidPurchaseInvoice(businessId, userId, first);
   assert.deepEqual([booked(first, INVENTORY), booked(first, COST), differences(first), stockValue(item)], [0, 0, [], 0]);

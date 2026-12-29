@@ -410,7 +410,7 @@ export function FindAndRecodeView({
               size="sm"
               variant="secondary"
               disabled={selectionHasStock}
-              title={selectionHasStock ? "The cost of a stock item stays in stock. Leave those lines out." : undefined}
+              title={selectionHasStock ? "The account of an item comes from the item. Leave those lines out." : undefined}
               onClick={() => {
                 setModalError(null);
                 setTargetAccount("");

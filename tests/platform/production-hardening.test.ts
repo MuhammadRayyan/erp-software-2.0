@@ -90,9 +90,9 @@ test("Production hardening: permissions, financial state, recovery and startup",
   });
 
   await suite.test("cross-business actors, suspended users and suspended businesses cannot mutate", () => {
-    assert.throws(() => createInvoice(randomUUID(), admin, invoiceInput, "draft"), /PERMISSION_DENIED/);
+    assert.throws(() => createInvoice(randomUUID(), admin, invoiceInput, "draft"), /BUSINESS_ACCESS_DENIED/);
     system.prepare("UPDATE user SET status='suspended' WHERE id=?").run(creator);
-    assert.throws(() => createInvoice(businessId, creator, invoiceInput, "draft"), /PERMISSION_DENIED/);
+    assert.throws(() => createInvoice(businessId, creator, invoiceInput, "draft"), /BUSINESS_ACCESS_DENIED/);
     system.prepare("UPDATE user SET status='active' WHERE id=?").run(creator);
     system.prepare("UPDATE businesses SET status='suspended' WHERE id=?").run(businessId);
     // A super-admin can intentionally inspect suspended businesses; regular members cannot write.

@@ -367,7 +367,7 @@ test("references: the customer's numbers are copied, our own numbers never link 
   const withPo = newOrder([{ description: "Work", quantity: "1", unitPrice: "100" }], { reference: "LPO-1" });
   const part = convert(withPo, "percentage", "50");
   const copy = invoices.duplicateInvoice(businessId, userId, part);
-  assert.equal(invoice(copy).invoice.reference, "LPO-1");
+  assert.equal(invoice(copy).invoice.reference, null, "a plain duplicate waits for its own PO number");
   assert.equal(invoice(copy).invoice.salesOrderId, null);
 
   const data = getDocumentData(businessId, userId, seeded.business.name, "AED", "sales-invoice", part).data;

@@ -235,7 +235,7 @@ test("the customer of an invoice in a closed period stays; its credit note and s
   const before = [ledger(), statement()];
   edit("sales", id, undefined, { dueDate: day(12) });
   assert.deepEqual([ledger(), statement()], before);
-  assert.throws(() => edit("sales", id, undefined, { customerId: otherCustomer }), /is closed\. Only the due date/, "the period is what holds it");
+  assert.throws(() => edit("sales", id, undefined, { customerId: otherCustomer }), /Books are closed up to [^.]+\. Only the due date/, "the period is what holds it");
 });
 
 test("a bill whose goods are in stock: due date, reference and wording can change, amounts, goods and order can't", () => {
