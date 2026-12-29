@@ -10,7 +10,7 @@ test.describe("Unsaved changes guard", () => {
     await page.goto(`/b/${demoBusinessId()}/customers/new`);
     await page.getByLabel("Customer name").fill(`Guard check ${Date.now()}`);
     await page.getByLabel("Business modules").getByRole("link", { name: "Customers", exact: true }).click();
-    const leave = page.getByText(/Leave (this page|with unsaved changes)\?/);
+    const leave = page.getByText("Leave without saving?");
     await expect(leave).toBeVisible();
     await page.waitForTimeout(1500);
     await expect(leave, "stays open while the form is still unsaved").toBeVisible();
@@ -36,7 +36,7 @@ test.describe("Unsaved changes guard", () => {
     });
     await page.getByRole("button", { name: "Save customer" }).click();
     await page.getByLabel("Business modules").getByRole("link", { name: "Sales invoices", exact: true }).click();
-    const leave = page.getByText(/Leave (this page|with unsaved changes)\?/);
+    const leave = page.getByText("Leave without saving?");
     await expect(leave).toBeVisible();
     // The save finishes and opens the new customer; the out-of-date warning goes away.
     await expect(page.getByRole("heading", { name })).toBeVisible({ timeout: 15_000 });

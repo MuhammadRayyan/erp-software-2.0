@@ -96,7 +96,9 @@ test.describe("Cancel or correct", () => {
     await shot(page, "cancelled-copy-only");
     await dialog.getByLabel("Reason").fill("Wrong price");
     await dialog.getByRole("button", { name: "Make corrected copy" }).click();
-    await page.waitForURL((url) => /\/sales\/invoices\/[0-9a-f-]{36}/.test(url.pathname) && !url.pathname.includes(id));
+    await page.waitForURL((url) => /\/sales\/invoices\/[0-9a-f-]{36}/.test(url.pathname) && url.pathname.endsWith("/edit") && !url.pathname.includes(id));
+    // Its form opens; Cancel there leads to the copy's own page.
+    await page.getByRole("link", { name: "Cancel", exact: true }).click();
     await expect(page.getByText(/^Corrects /)).toBeVisible();
     await expect(page.getByRole("link", { name: number })).toBeVisible();
     await shot(page, "corrected-copy");

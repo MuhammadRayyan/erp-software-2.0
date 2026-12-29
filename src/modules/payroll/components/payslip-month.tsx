@@ -2,7 +2,8 @@
 
 import { DetourLink } from "@/components/detour-link";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { RESUME } from "@/lib/way-back";
 import { useTable, type RowSelectionState } from "@tanstack/react-table";
 import { Banknote, CheckCircle2, PencilLine, Plus } from "lucide-react";
 import { BatchActionBar } from "@/components/batch-action-bar";
@@ -70,7 +71,6 @@ export function PayslipMonth({ businessId, month, currency, minorUnit, today, ba
   const { query, state, status, departmentId, sorting, setFilter, setPage, setPageSize, onSortingChange, resetFilters, buildPagination } = useUrlListState({ defaultSort: "name", defaultDir: "asc" });
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const [openId, setOpenId] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<{ kind: "enter" | "post" | "pay"; rows: Row[] } | null>(null);
   const base = `/b/${businessId}/payroll`;
 
   const canEdit = useActionPermission("edit");
@@ -84,6 +84,12 @@ export function PayslipMonth({ businessId, month, currency, minorUnit, today, ba
       && (!departmentId || row.departmentId === departmentId)
       && (!words || [row.name, row.code, row.designation, row.department, row.payslip?.number].filter(Boolean).join(" ").toLowerCase().includes(words)));
   }, [all, departmentId, query, status]);
+  // Back from completing somebody's bank details: the Pay window is open again.
+  const resuming = useSearchParams().has(RESUME);
+  const [dialog, setDialog] = useState<{ kind: "enter" | "post" | "pay"; rows: Row[] } | null>(() => {
+    const unpaid = resuming && canAct ? rows.filter((row) => row.toPayMinor > 0) : [];
+    return unpaid.length ? { kind: "pay", rows: unpaid } : null;
+  });
 
   // A further payslip has no panel: it is an ordinary payslip of its own.
   const open = useCallback((row: Row) => (row.isExtra ? router.push(`${base}/payslips/${row.payslip!.id}`) : setOpenId(row.employeeId)), [base, router]);

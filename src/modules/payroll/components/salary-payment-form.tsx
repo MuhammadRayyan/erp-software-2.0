@@ -142,7 +142,7 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
     <div className="space-y-7">
       <UnfinishedBanner unfinished={unfinished} />
       {other?.choice && <MoneyKindSwitch onSwitch={unfinished.forget} choice={other.choice} typed={() => ({ date: values.date, bankAccountId: values.bankAccountId, reference: values.reference })} />}
-      <FormError message={refusal?.message} attempt={refusal} reveal />
+      <FormError message={refusal?.message} attempt={refusal} />
       <section className="border-b border-border pb-7">
         <div className="grid max-w-3xl gap-5 sm:grid-cols-2">
           <FormField label="Paid from" htmlFor="bankAccountId" required>

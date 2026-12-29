@@ -55,7 +55,7 @@ export function DocumentWorkspaceLayout({
       noValidate
     >
       {banner}
-      {serverError && <div><FormError message={serverError} reveal /></div>}
+      {serverError && <div><FormError message={serverError} /></div>}
 
       <section className="form-section">
         <div className="flex flex-wrap items-center justify-between gap-2">

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useDetour } from "@/hooks/use-way-back";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CheckboxField } from "@/components/ui/checkbox-field";
@@ -60,6 +61,7 @@ export function ConvertOrderDialog({
   notice?: string;
 }) {
   const router = useRouter();
+  const detour = useDetour();
   const [open, setOpen] = useState(false);
   // Once nothing is left (a completed order), a further invoice is an amount above the order.
   const nothingLeft = amounts.remaining.net <= 0;
@@ -129,7 +131,8 @@ export function ConvertOrderDialog({
       broadcastLiveRefresh();
       toast.success(successMessage);
     }
-    router.push(result.href);
+    // A form to fill in comes back here on Cancel; a finished draft just opens.
+    router.push(result.href.includes("/new") ? detour(result.href, "cancel") : result.href);
   }
 
   return (

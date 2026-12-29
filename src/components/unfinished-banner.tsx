@@ -3,12 +3,13 @@
 import { History } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
+import { formatDate } from "@/core/format";
 import type { Unfinished } from "@/hooks/use-unfinished";
 
 /** Offers the text a form was left with (`useUnfinished`, `useSaveForm`), above the form. */
 export function UnfinishedBanner({ unfinished }: { unfinished: Unfinished }) {
   if (unfinished.savedAt === null) return null;
-  const time = new Date(unfinished.savedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const time = formatDate(new Date(unfinished.savedAt).toISOString(), { timeStyle: "short" });
   return (
     <Callout tone="info" icon={History} role="status" className="no-print mb-4">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">

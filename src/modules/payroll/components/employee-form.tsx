@@ -134,7 +134,7 @@ export function EmployeeForm({ businessId, employeeId, initial, departments: ini
       noValidate
     >
       <UnfinishedBanner unfinished={form.unfinished} />
-      <FormError message={serverError} reveal />
+      <FormError message={serverError} />
 
       <section className="border-b border-border pb-7">
         <h2 className="text-base font-semibold">Details</h2>

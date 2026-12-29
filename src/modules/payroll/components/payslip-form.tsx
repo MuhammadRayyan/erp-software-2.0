@@ -266,7 +266,7 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
   return (
     <div className="max-w-4xl space-y-7">
       <UnfinishedBanner unfinished={unfinished} />
-      <FormError message={refusal?.message} attempt={refusal} reveal />
+      <FormError message={refusal?.message} attempt={refusal} />
       <section className="border-b border-border pb-7">
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-[1.6fr_1fr_1fr]">
           <FormField label="Employee" htmlFor="employeeId" required className="sm:col-span-2 lg:col-span-1">

@@ -6,7 +6,7 @@ import { login } from "./helpers/session";
 
 // A save answers in about 100 ms, but the next page takes a moment longer, and a dialog fades
 // out. A second click in between must not save again (src/hooks/use-save-form.ts and the
-// `closingGuard` of src/components/ui/dialog.tsx).
+// `usePanelGuard` of src/components/ui/dialog.tsx).
 
 // The specs of a run share the demo business, and some count what is in it: these records go in a business of their own.
 let own: { businessId: string; databasePath: string; customerId: string; supplierId: string; bankAccountId: string; taxCodeId: string; employeeId: string; employeeName: string };
@@ -348,13 +348,12 @@ for (const form of [SALES_INVOICE, OTHERS.find((other) => other.name === "sales 
       await expect(page).toHaveURL(/\/[a-f0-9-]{36}(?:\?.*)?$/);
       const original = new URL(page.url()).pathname;
       await page.getByRole("button", { name: "More actions" }).click();
-      await page.getByRole("menuitem", { name: "Duplicate", exact: true }).click();
-      const dialog = page.getByRole("alertdialog");
-      await keepClicking(dialog.getByRole("button", { name: "Duplicate", exact: true }));
-      await expect(page).not.toHaveURL((url) => url.pathname === original);
-      await expect(dialog).toBeHidden();
+      // Asks nothing: the copy opens in its form.
+      await keepClicking(page.getByRole("menuitem", { name: "Duplicate", exact: true }));
+      await expect(page).toHaveURL((url) => url.pathname.endsWith("/edit") && !url.pathname.startsWith(original));
       await page.waitForTimeout(SECOND_SAVE_MS);
       expect(count(form.saved, mark)).toBe(records);
+      await page.goto(new URL(page.url()).pathname.replace(/\/edit$/, ""));
     }
   });
 }

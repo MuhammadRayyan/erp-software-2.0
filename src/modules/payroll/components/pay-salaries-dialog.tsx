@@ -114,7 +114,7 @@ export function PaySalariesDialog({ businessId, period, rows, currency, minorUni
           </div>
           {lacking.length > 0 && (
             <Callout tone="warning">
-              The WPS file can&apos;t be made until the bank details of {lacking.slice(0, 4).map((row, index) => <Fragment key={row.id}>{index > 0 && ", "}<DetourLink href={`/b/${businessId}/payroll/employees/${row.employeeId}/edit`} className="font-medium underline">{row.name}</DetourLink></Fragment>)}{lacking.length > 4 && ` and ${lacking.length - 4} more`} are complete.
+              The WPS file can&apos;t be made until the bank details of {lacking.slice(0, 4).map((row, index) => <Fragment key={row.id}>{index > 0 && ", "}<DetourLink back="resume" href={`/b/${businessId}/payroll/employees/${row.employeeId}/edit`} className="font-medium underline">{row.name}</DetourLink></Fragment>)}{lacking.length > 4 && ` and ${lacking.length - 4} more`} are complete.
             </Callout>
           )}
           <FormError message={error} />

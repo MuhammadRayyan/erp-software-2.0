@@ -105,7 +105,7 @@ export function AdvanceForm({ businessId, advanceId, status = "draft", initial, 
   return (
     <form onSubmit={handleSubmit((values) => submit(values, "post"), focusFirstInvalidField)} className="max-w-xl space-y-5" noValidate>
       <UnfinishedBanner unfinished={form.unfinished} />
-      <FormError message={serverError} reveal />
+      <FormError message={serverError} />
       <FormField label="Employee" htmlFor="employeeId" required error={errors.employeeId?.message}>
         <FormSelect control={control} name="employeeId" id="employeeId" searchable options={employees} placeholder="Choose an employee" />
       </FormField>
