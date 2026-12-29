@@ -12,7 +12,7 @@ Object.assign(process.env, {
 
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
-const { saveEmployee, setEmployeesActive } = await import("../../src/modules/payroll/services/employee-service");
+const { saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
 const { deleteSalary, listEmployeeSalaries, saveSalary } = await import("../../src/modules/payroll/services/salary-service");
 const { savePayslip, voidPayslip } = await import("../../src/modules/payroll/services/payslip-service");
 const { calculateUaeEosb } = await import("../../src/modules/payroll/services/eosb-calculator");
@@ -25,6 +25,7 @@ const {
   GRATUITY_EXPENSE_ACCOUNT_ID,
   GRATUITY_PROVISION_ACCOUNT_ID,
 } = await import("../../src/modules/payroll/services/gratuity-accrual-service");
+const { switchOff } = await import("../support/deactivate");
 const { setFinancialLockDate } = await import("../../src/modules/accounting/services/financial-lock-service");
 const { getTrialBalance } = await import("../../src/modules/reports/report-service");
 
@@ -180,9 +181,10 @@ test("a final-settlement payslip draws the gratuity from the provision, not expe
   `).all(aliSettlementId) as { account_id: string; debit_minor: number; credit_minor: number }[];
   const debit = (accountId: string) => journal.filter((line) => line.account_id === accountId).reduce((sum, line) => sum + line.debit_minor, 0);
   assert.equal(debit(GRATUITY_PROVISION_ACCOUNT_ID), provisionForAli, "the booked provision is drawn down");
-  assert.equal(debit("acct-salaries-expense-6100"), 500_000 + (paid - provisionForAli), "only the excess over the provision is expensed");
-  assert.equal(glBalance(GRATUITY_EXPENSE_ACCOUNT_ID), expenseBefore, "gratuity expense is not charged again");
-  assert.equal(glBalance("acct-salaries-expense-6100") - salariesBefore, 500_000 + paid - provisionForAli);
+  assert.deepEqual([debit("acct-salaries-expense-6100"), debit(GRATUITY_EXPENSE_ACCOUNT_ID)], [500_000, paid - provisionForAli], "only the excess over the provision is a cost, on the one gratuity account");
+  assert.equal(glBalance(GRATUITY_EXPENSE_ACCOUNT_ID) - expenseBefore, paid - provisionForAli, "gratuity expense is not charged again");
+  assert.equal(glBalance("acct-salaries-expense-6100") - salariesBefore, 500_000);
+  assert.equal(sqlite.prepare("SELECT account_id FROM payslip_items WHERE id = 'item-eosb-gratuity'").pluck().get(), GRATUITY_EXPENSE_ACCOUNT_ID, "the ready-made item points there from now on");
   assertTiedAndBalanced();
 
   // Chen is paid less than the booked provision and leaves too.
@@ -191,8 +193,7 @@ test("a final-settlement payslip draws the gratuity from the provision, not expe
     lines: [{ itemId: "item-eosb-gratuity", type: "earnings", description: "End of Service Gratuity", accountId: "acct-salaries-expense-6100", amountMinor: 100_000 }],
     autoPost: true,
   });
-  setEmployeesActive(businessId, adminId, [ali], false);
-  setEmployeesActive(businessId, adminId, [chen], false);
+  switchOff(sqlite, [ali, chen]);
 });
 
 test("after settlement the next accrual releases any leftover provision and never re-accrues", () => {

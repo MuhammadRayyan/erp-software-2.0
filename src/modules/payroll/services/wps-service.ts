@@ -5,6 +5,7 @@ import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { isValidIban, normalizeIban } from "@/modules/banking/iban";
 import { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
 import { getBaseCurrency } from "@/modules/currency/currency";
+import { wpsCompanyInputSchema, type WpsCompanyInput } from "../payroll-input";
 import { WPS_PAID_SHARE, wageOf } from "../payroll-rules";
 import { daysInPeriod, periodEnd, periodLabel, periodStart } from "../payroll-periods";
 import { payslipPaidSql } from "./payroll-sql";
@@ -29,7 +30,8 @@ import { payslipPaidSql } from "./payroll-sql";
  * file holds what the payments before it did not.
  */
 
-export type WpsIssue = { message: string; employeeId?: string };
+/** `company`: one of the company's own numbers, typed in the window where the file is made. */
+export type WpsIssue = { message: string; employeeId?: string; company?: "establishmentId" | "routingCode" };
 type WpsRow = {
   employeeId: string;
   employeeName: string;
@@ -76,6 +78,9 @@ function employerId(raw: string | null | undefined) {
   if (/^\d{1,13}$/.test(value)) return value.padStart(13, "0");
   return /^(?=.*[A-Z])[A-Z0-9]{5,35}$/.test(value) ? value : "";
 }
+const isRoutingCode = (value: string) => /^\d{9}$/.test(value);
+const COMPANY_NUMBERS = { establishmentId: "the company's MOHRE establishment ID, up to 13 digits", routingCode: "the 9-digit routing code of the bank that pays the salaries" };
+
 /** A short number is a typing mistake: padding it would pay under somebody else's ID. */
 function employeeUniqueId(raw: string | null | undefined) {
   const value = compact(raw);
@@ -176,8 +181,8 @@ export function generateWpsSifFile(businessId: string, userId: string, options: 
   const profile = getBusinessProfile(businessId, userId);
   const employer = employerId(profile.molEstablishmentId);
   const employerRouting = compact(profile.wpsBankRoutingCode);
-  if (!employer) errors.push({ message: "Enter the company's MOHRE establishment ID (up to 13 digits) in Settings > Business profile." });
-  if (!/^\d{9}$/.test(employerRouting)) errors.push({ message: "Enter the routing code (9 digits) of the bank that pays the salaries in Settings > Business profile." });
+  if (!employer) errors.push({ message: `Enter ${COMPANY_NUMBERS.establishmentId}.`, company: "establishmentId" });
+  if (!isRoutingCode(employerRouting)) errors.push({ message: `Enter ${COMPANY_NUMBERS.routingCode}.`, company: "routingCode" });
 
   const rows = new Map<string, WpsRow>();
   const under: string[] = [];
@@ -259,6 +264,35 @@ export function generateWpsSifFile(businessId: string, userId: string, options: 
     content: `${records.map((record) => record.join(",")).join("\r\n")}\r\n`,
     employeeCount: rows.size, totalMinor,
   };
+}
+
+/**
+ * The company's own numbers for the WPS file, kept in the business profile.
+ * Whoever may post payroll fills in what is missing or can't be used; a number
+ * that is right already is changed in Settings, by an administrator.
+ */
+export function saveWpsCompany(businessId: string, userId: string, input: WpsCompanyInput) {
+  assertMutationPermission(businessId, userId, "payroll", "post");
+  const data = wpsCompanyInputSchema.parse(input);
+  const { sqlite } = getBusinessDb(businessId, userId);
+  sqlite.transaction(() => {
+    // The profile has no row before anything of it is saved: it starts with what is shown until then.
+    const now = new Date().toISOString();
+    const { country, countryCode, dateFormat, financialYearStartMonth } = getBusinessProfile(businessId, userId);
+    sqlite.prepare("INSERT OR IGNORE INTO business_profile (id, country, country_code, date_format, financial_year_start_month, created_at, updated_at) VALUES ('default', ?, ?, ?, ?, ?, ?)").run(country, countryCode, dateFormat, financialYearStartMonth, now, now);
+    const current = sqlite.prepare("SELECT mol_establishment_id AS establishmentId, wps_bank_routing_code AS routingCode FROM business_profile WHERE id = 'default'").get() as { establishmentId: string | null; routingCode: string | null };
+    const isRight = { establishmentId: (value: string | null) => employerId(value) !== "", routingCode: (value: string | null) => isRoutingCode(compact(value)) };
+    const next = { ...current };
+    for (const key of ["establishmentId", "routingCode"] as const) {
+      const value = data[key];
+      if (!value) continue;
+      if (!isRight[key](value)) throw new Error(`Enter ${COMPANY_NUMBERS[key]}.`);
+      if (isRight[key](current[key]) && compact(current[key]) !== compact(value)) throw new Error("This number was entered meanwhile. An administrator can change it in Settings > Business profile.");
+      next[key] = compact(value);
+    }
+    sqlite.prepare("UPDATE business_profile SET mol_establishment_id = ?, wps_bank_routing_code = ?, updated_at = ? WHERE id = 'default'").run(next.establishmentId, next.routingCode, now);
+    recordActivity(businessId, { userId, action: "settings_changed", entityType: "business_profile", entityId: "default", entityNumber: "WPS", summary: "Entered the company's numbers for the WPS file", sqlite });
+  }).immediate();
 }
 
 /** Notes in the activity log that a file left the app. */

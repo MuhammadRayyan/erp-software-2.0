@@ -8,7 +8,7 @@ import { deliveryWords, canBeInvoiced, logDeliveries, logOnInvoice, putOnInvoice
 import { listInvoiceNotes, notesCancelling, PURCHASE_NOTES, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { PURCHASE_FULFILMENT, SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { settleDebitedGoods } from "@/modules/accounting/services/debit-note-posting-service";
-import { costAddedReceipts } from "@/modules/inventory/goods-receipt-service";
+import { costAddedReceipts, GOODS_AS_COST } from "@/modules/inventory/goods-receipt-service";
 import { buildLikePattern } from "@/modules/shared/list-query-helpers";
 
 /**
@@ -134,6 +134,8 @@ export function addDeliveriesToInvoice(businessId: string, userId: string, kind:
     });
     if (kind === "goods-receipt" && invoice.status === "posted") {
       revaluations = costAddedReceipts(sqlite, invoiceId, ids);
+      const asCost = revaluations.find((entry) => entry.kept === GOODS_AS_COST);
+      if (asCost) throw new Error(`${words.title} ${asCost.number} can't be added: its stock can't take the cost on this ${words.invoice}, because ${asCost.kept}.`);
       settleDebitedGoods(sqlite, { businessId, userId }, { billIds: [invoiceId] });
     }
   }).immediate();

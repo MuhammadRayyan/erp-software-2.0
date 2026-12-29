@@ -57,8 +57,8 @@ function books(name: string) {
   /** What "Make final payslip" on the settlement opens. */
   const finalForm = (employeeId: string, lastDay: string) => {
     const settlement = getSettlement(b, u, employeeId, lastDay)!;
-    const { form, correctInstead } = newPayslipFormData(b, u, { employeeId, period: lastDay.slice(0, 7), date: lastDay, final: true, unpaidDays: settlement.leave.unpaidDays ?? 0, unusedDays: 0 });
-    return { settlement, correctInstead, lines: form.initialDefaults!.lines as Line[] };
+    const { form, isBlocked } = newPayslipFormData(b, u, { employeeId, period: lastDay.slice(0, 7), date: lastDay, final: true, unpaidDays: settlement.leave.unpaidDays ?? 0, unusedDays: 0 });
+    return { settlement, isBlocked, lines: (form.initialDefaults?.lines ?? []) as Line[] };
   };
   const final = (employeeId: string, lastDay: string, autoPost = true) => savePayslip(b, u, { employeeId, period: lastDay.slice(0, 7), date: lastDay, leavingDate: lastDay, lines: finalForm(employeeId, lastDay).lines, autoPost } as never);
   const paid = () => sqlite.prepare("SELECT COALESCE(SUM(net_amount_minor), 0) FROM payslips WHERE document_status = 'posted'").pluck().get() as number;
@@ -76,7 +76,7 @@ test("a month voided and made again: days a later payslip already took come back
   const [february] = post(ann, FEB);
   assert.deepEqual(linesOf(february), [["Basic Salary", 900_000], ["Unpaid leave, January 2026 (3 days)", -90_000]]);
   voidPayslip(b, u, january);
-  assert.deepEqual(linesOf(post(ann, JAN)[0]), [["Basic Salary", 900_000], ["Unpaid leave given back, January 2026 (3 days)", 90_000], ["Unpaid Leave / Absence (3 days)", -90_000]]);
+  assert.deepEqual(linesOf(post(ann, JAN)[0]), [["Basic Salary", 900_000], ["Unpaid leave already taken off on a later payslip (3 days)", 90_000], ["Unpaid Leave / Absence (3 days)", -90_000]]);
   post(ann, MAR, APR);
   assert.equal(paid(), 4 * 900_000 - 90_000);
   clean();
@@ -178,7 +178,7 @@ test("the salary of the leaving month made again after a final payslip took back
   savePayslip(b, u, { employeeId: ann, period: MAR, date: "2026-03-15", leavingDate: "2026-03-15", autoPost: true, lines: [...getPayslipDefaults(b, u, ann, MAR, { final: { lastDay: "2026-03-15", lines: [] } }).lines, { itemId: BONUS, type: "earnings", description: "Agreed", accountId: getPayslipWithLines(b, u, march)!.lines[0].accountId, amountMinor: 600_000 }] } as never);
   assert.equal(paid(), 483_871 + 600_000);
   voidPayslip(b, u, march);
-  assert.deepEqual(linesOf(post(ann, MAR)[0]), [["Basic Salary (15 of 31 days)", 483_871], ["Correction for March 2026", 516_129]]);
+  assert.deepEqual(linesOf(post(ann, MAR)[0]), [["Basic Salary (15 of 31 days)", 483_871], ["Already taken back on a later payslip", 516_129]]);
   assert.equal(paid(), 483_871 + 600_000);
   assert.ok(final);
 });
@@ -200,7 +200,7 @@ test("a month corrected by hand is not corrected again", () => {
   // Edited down to the days worked, as the settlement page asks for.
   const ann = employee(1_000_000, { joiningDate: "2025-06-01" });
   const [march] = post(ann, MAR);
-  assert.ok(finalForm(ann, "2026-03-15").correctInstead);
+  assert.ok(finalForm(ann, "2026-03-15").isBlocked);
   byHand(ann, MAR, [line(BASIC, 483_871)], { id: march, date: "2026-03-31" });
   assert.deepEqual(finalForm(ann, "2026-03-15").lines, []);
   // The late days entered on the payslip itself.
@@ -212,7 +212,7 @@ test("a month corrected by hand is not corrected again", () => {
   // The raise paid by hand before it was entered.
   const cid = employee(1_000_000);
   byHand(cid, JAN, [line(BASIC, 1_100_000)], { id: post(cid, JAN)[0] });
-  assert.equal(previewSalaryDifference(b, u, { employeeId: cid, fromPeriod: JAN, items: [{ itemId: BASIC, amountMinor: 1_100_000 }], id: undefined } as never) ?? null, null);
+  assert.equal(previewSalaryDifference(b, u, { employeeId: cid, fromPeriod: JAN, items: [{ itemId: BASIC, amountMinor: 1_100_000 }], id: undefined } as never).difference, null);
   raise(cid, JAN, 1_100_000);
   assert.equal(row(FEB, cid).netMinor, 1_100_000);
   // An extra allowance paid once is no raise.
@@ -283,7 +283,7 @@ test("gratuity of someone who left goes by their last salary on every screen", (
   const { b, employee, raise } = books("Last salary LLC");
   const ann = employee(1_000_000, { leavingDate: "2026-10-31" });
   raise(ann, "2026-12", 1_200_000, false);
-  const figures = [getEmployeeBalances(b, u, getEmployee(b, u, ann)!).gratuityMinor, listEmployeesPaginated(b, u).rows[0].gratuityMinor, listEndOfService(b, u)[0].gratuityMinor, previewGratuityAccrual(b, u, "2026-12").lines[0].liabilityMinor];
+  const figures = [getEmployeeBalances(b, u, getEmployee(b, u, ann)!).gratuityMinor, listEmployeesPaginated(b, u, { status: "all" }).rows[0].gratuityMinor, listEndOfService(b, u)[0].gratuityMinor, previewGratuityAccrual(b, u, "2026-12").lines[0].liabilityMinor];
   assert.deepEqual(new Set(figures).size, 1, figures.join());
   assert.equal(getSettlement(b, u, ann)!.basicSalaryMinor, 1_000_000);
 });
@@ -343,7 +343,7 @@ test("whatever changes and in any order, the total paid is what the records say"
     const postOpen = () => { for (const period of MONTHS) if (!slips.has(period) && row(period, ann)) slips.set(period, make(ann, period)); };
     const steps: Record<string, () => void> = {
       post() { const period = pick(MONTHS); if (!slips.has(period) && row(period, ann)) slips.set(period, make(ann, period)); },
-      leave() { const start = `${pick(MONTHS)}-${String(int(1, 28)).padStart(2, "0")}`, days = int(1, 35); try { leave.set(unpaid(ann, start, new Date(Date.parse(start) + (days - 1) * 86_400_000).toISOString().slice(0, 10)), [start, days]); } catch (error) { assert.match(String(error), /already leave/); } },
+      leave() { const start = `${pick(MONTHS)}-${String(int(1, 28)).padStart(2, "0")}`, days = int(1, 35); try { leave.set(unpaid(ann, start, new Date(Date.parse(start) + (days - 1) * 86_400_000).toISOString().slice(0, 10)), [start, days]); } catch (error) { assert.match(String(error), /already leave|joined on|last working day of/); } },
       forget() { const id = pick([...leave.keys()]); if (id) { deleteLeave(b, u, id); leave.delete(id); } },
       dates() { joined = random() < 0.4 ? `2026-01-${String(int(1, 25)).padStart(2, "0")}` : "2020-01-01"; const left = `${pick(MONTHS)}-${String(int(1, 28)).padStart(2, "0")}`; edit(ann, { joiningDate: joined, leavingDate: random() < 0.5 && left >= joined ? left : null }); },
       ...(raises

@@ -77,6 +77,7 @@ function AddUserDialog({
   const [capabilities, setCapabilities] = useState<ModuleCapabilities>(defaultCaps);
   const [extraBusinessIds, setExtraBusinessIds] = useState<string[]>([]);
   const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
   const [pending, setPending] = useState(false);
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
   const [notSent, setNotSent] = useState(false);
@@ -97,6 +98,7 @@ function AddUserDialog({
 
   async function submit(sendEmail: boolean) {
     const clean = email.trim().toLowerCase();
+    setAttempt((count) => count + 1);
     if (!/^\S+@\S+\.\S+$/.test(clean)) return setError("Enter a valid email address.");
     if (role === "standard" && countEnabledModules(capabilities, modules) === 0) return setError("Turn on at least one module.");
     setPending(true);
@@ -169,7 +171,6 @@ function AddUserDialog({
           </div>
         ) : (
           <div className="mt-4 space-y-5">
-            {error && <FormError message={error} />}
             <div className="grid gap-4 sm:grid-cols-2">
               <FormField label="Email" htmlFor="add-user-email" required>
                 <Input id="add-user-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
@@ -200,7 +201,7 @@ function AddUserDialog({
                     {extraBusinessIds.length === otherBusinesses.length ? "Only this business" : "All businesses"}
                   </Button>
                 </div>
-                <div className="divide-y divide-border rounded-[8px] border border-border">
+                <div className="max-h-52 divide-y divide-border overflow-y-auto rounded-[8px] border border-border">
                   {accountBusinesses.map((b) => {
                     const current = b.id === businessId;
                     return (
@@ -231,6 +232,7 @@ function AddUserDialog({
                       id="add-user-start"
                       allowedModules={allowedModules}
                       copySources={copySources}
+                      value={capabilities}
                       onApply={setCapabilities}
                     />
                   </FormField>
@@ -241,25 +243,29 @@ function AddUserDialog({
               </div>
             )}
 
-            <div className="flex flex-wrap justify-end gap-2">
-              <Button
-                variant="secondary"
-                disabled={pending}
-                onClick={() => {
-                  setOpen(false);
-                  reset();
-                }}
-              >
-                Cancel
-              </Button>
-              <Button variant={emailConnected ? "secondary" : "primary"} disabled={emailConnected && pending} loading={!emailConnected && pending} onClick={() => submit(false)}>
-                <Copy className="size-4" /> Create link
-              </Button>
-              {emailConnected && (
-                <Button loading={pending} onClick={() => submit(true)}>
-                  <Send className="size-4" /> Send invite
+            {/* Always in sight, with the reason of a refusal: the top of this window is far away from here. */}
+            <div className="sticky -bottom-5 -mx-5 -mb-5 space-y-2 border-t border-border bg-surface-raised px-5 py-3">
+              <FormError message={error} attempt={attempt} />
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button
+                  variant="secondary"
+                  disabled={pending}
+                  onClick={() => {
+                    setOpen(false);
+                    reset();
+                  }}
+                >
+                  Cancel
                 </Button>
-              )}
+                <Button variant={emailConnected ? "secondary" : "primary"} disabled={emailConnected && pending} loading={!emailConnected && pending} onClick={() => submit(false)}>
+                  <Copy className="size-4" /> Create link
+                </Button>
+                {emailConnected && (
+                  <Button loading={pending} onClick={() => submit(true)}>
+                    <Send className="size-4" /> Send invite
+                  </Button>
+                )}
+              </div>
             </div>
           </div>
         )}

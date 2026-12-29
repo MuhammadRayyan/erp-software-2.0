@@ -427,12 +427,17 @@ test("voiding an old bank entry: salaries it had paid are owed again, a loan now
   clean();
 });
 
-test("a corrected reference of an advance reaches the ledger", () => {
+test("the reference typed on an advance stays on it: the ledger has the advance's number", () => {
   const { b, sqlite, bankAccountId, employee } = books("References LLC");
   const input = { employeeId: employee("Ali", 100_000), date: "2026-01-05", amountMinor: 50_000, deductFrom: "2026-02", bankAccountId };
   const id = saveAdvance(b, u, { ...input, reference: "OLD-1" } as never, "post");
-  saveAdvance(b, u, { ...input, id, reference: "NEW-2" } as never, "post");
-  assert.deepEqual(sqlite.prepare("SELECT DISTINCT l.reference FROM journal_lines l INNER JOIN journal_entries e ON e.id = l.journal_entry_id WHERE e.source_type = 'employee_advance' AND e.source_id = ?").pluck().all(id), ["NEW-2"]);
+  const entries = () => sqlite.prepare("SELECT COUNT(*) FROM journal_entries").pluck().get();
+  const before = entries();
+  // Only the words change, so a closed month doesn't hold it.
+  setFinancialLockDate(b, u, "2026-01-31");
+  saveAdvance(b, u, { ...input, id, reference: "Rent of Ali" } as never, "post");
+  assert.deepEqual([getAdvance(b, u, id)!.advance.reference, entries()], ["Rent of Ali", before]);
+  assert.deepEqual(sqlite.prepare("SELECT DISTINCT l.reference FROM journal_lines l INNER JOIN journal_entries e ON e.id = l.journal_entry_id WHERE e.source_type = 'employee_advance' AND e.source_id = ?").pluck().all(id), ["ADV-0001"]);
 });
 
 test("a new payslip knows an item that was switched off but is still part of the salary", () => {
@@ -449,7 +454,7 @@ test("a salary corrected without an allowance owes no difference for months that
   post("2026-01", id);
   // 7,000 was paid for January; 5,500 all in is less.
   const input = { id: listEmployeeSalaries(b, u, id)[0].id, employeeId: id, fromPeriod: "2024-01", items: [{ itemId: BASIC, amountMinor: 550_000 }], payDifference: true };
-  assert.equal(previewSalaryDifference(b, u, input), null);
+  assert.deepEqual(previewSalaryDifference(b, u, input), { difference: null, paidAbove: { amountMinor: 150_000, label: "January 2026" } });
   saveSalary(b, u, input);
   assert.equal(row("2026-02", id).netMinor, 550_000);
 });
@@ -459,7 +464,7 @@ test("the first salary of someone already paid by hand adds no difference that w
   const id = saveEmployee(b, u, { name: "Sam", joiningDate: "2026-01-01" } as never);
   savePayslip(b, u, { employeeId: id, period: "2026-01", date: "2026-01-31", lines: [line(BASIC, 500_000)], autoPost: true } as never);
   const input = { employeeId: id, fromPeriod: "2026-01", items: [{ itemId: BASIC, amountMinor: 600_000 }], payDifference: true };
-  const shown = previewSalaryDifference(b, u, input)?.amountMinor ?? 0;
+  const shown = previewSalaryDifference(b, u, input).difference?.amountMinor ?? 0;
   saveSalary(b, u, input);
   assert.deepEqual([row("2026-02", id).salaryMinor, row("2026-02", id).additionsMinor], [600_000, shown]);
 });

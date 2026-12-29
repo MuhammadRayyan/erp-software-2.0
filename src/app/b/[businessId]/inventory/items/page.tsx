@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { requireModule } from "@/core/permissions/require-module";
 import { listInventoryItems } from "@/modules/inventory/inventory-item-service";
+import { keepsStock } from "@/modules/inventory/stock-use";
 import { InventoryItemTable, type InventoryItemRow } from "@/modules/inventory/inventory-item-table";
 import { CsvImportButton } from "@/modules/csv-import/csv-import-button";
 import { listPreferences } from "@/modules/preferences/preference-service";
@@ -21,7 +22,8 @@ export default async function InventoryItemsPage({
 }) {
   const { businessId } = await params;
   const { user, access } = await requireModule(businessId, "inventory");
-  const rows = listInventoryItems(businessId, user.id) as unknown as InventoryItemRow[];
+  const showStock = keepsStock(businessId, user.id);
+  const rows = listInventoryItems(businessId, user.id, { withOutstanding: showStock }) as unknown as InventoryItemRow[];
   const columnSnapshots = decodeColumnSnapshots(listPreferences(businessId, user.id));
 
   return (
@@ -30,11 +32,11 @@ export default async function InventoryItemsPage({
         title="Inventory items"
       >
         <CsvImportButton businessId={businessId} type="inventory_items" />
-        <Button press permission="create" asChild variant="secondary">
+        {showStock && <Button press permission="create" asChild variant="secondary">
           <Link href={`/b/${businessId}/inventory/adjustments/new`}>
             <ClipboardPlus className="size-4" /> Adjust stock
           </Link>
-        </Button>
+        </Button>}
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/inventory/items/new`}>
             <Plus className="size-4" /> New item
@@ -47,6 +49,7 @@ export default async function InventoryItemsPage({
           businessId={businessId}
           currency={access.business.currency}
           items={rows}
+          showStock={showStock}
           serverSnapshot={columnSnapshots["inventory-items"]}
         />
       ) : (

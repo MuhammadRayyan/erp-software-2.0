@@ -62,8 +62,10 @@ export type PartyTableConfig = {
   path?: string;
   /** Leaves out the Email column and the Statement menu entry (employees). */
   internal?: boolean;
-  /** Added to the status filter: value and label. */
-  extraStatuses?: { value: string; label: string }[];
+  /** The status filter in place of all, active and inactive; the first has the empty value. */
+  statuses?: { value: string; label: string }[];
+  /** What the status of a row reads, where it is more than active or inactive. */
+  statusOf?: (row: any) => { label: string; tone: "success" | "neutral" };
   /** Every row the filters match, for a CSV of more than one page. */
   loadAll?: (businessId: string, query: { q: string; status: string; departmentId: string; sort: string; dir: "asc" | "desc" }) => Promise<{ rows?: any[]; error?: string }>;
   /** Batch activate/deactivate server action. */
@@ -71,6 +73,9 @@ export type PartyTableConfig = {
 };
 
 export type PartyListSummary = { unfilteredTotal: number; filteredTotal: number; activeCount: number };
+
+const STATUSES = [{ value: "", label: "All statuses" }, { value: "active", label: "Active only" }, { value: "inactive", label: "Inactive only" }];
+const activeOrNot = (row: PartyTableRow): { label: string; tone: "success" | "neutral" } => (row.isActive ? { label: "Active", tone: "success" } : { label: "Inactive", tone: "neutral" });
 
 export function PartyTable<T extends PartyTableRow>({
   businessId,
@@ -86,6 +91,8 @@ export function PartyTable<T extends PartyTableRow>({
   departments,
   rowMenu,
   batchActions,
+  onDeactivate,
+  nameBadge,
 }: {
   businessId: string;
   rows: T[];
@@ -103,6 +110,10 @@ export function PartyTable<T extends PartyTableRow>({
   rowMenu?: (row: T) => ReactNode;
   /** More buttons while rows are ticked. */
   batchActions?: (selected: T[], clear: () => void) => ReactNode;
+  /** Asks something first instead of deactivating at once. */
+  onDeactivate?: (rows: T[], clear: () => void) => void;
+  /** Something to look at, beside the name. */
+  nameBadge?: (row: T) => ReactNode;
 }) {
   const { noun, plural, internal = false } = config;
   const nouns = useMemo(() => ({ one: noun, many: plural }), [noun, plural]);
@@ -128,12 +139,8 @@ export function PartyTable<T extends PartyTableRow>({
   const query = urlState.q;
   const statusFilter = urlState.status;
   const departmentId = departments ? urlState.departmentId : "";
-  const statusOptions = useMemo(() => [
-    { value: "", label: "All statuses" },
-    { value: "active", label: "Active only" },
-    { value: "inactive", label: "Inactive only" },
-    ...(config.extraStatuses ?? []),
-  ], [config.extraStatuses]);
+  const statusOptions = config.statuses ?? STATUSES;
+  const statusOf = config.statusOf ?? activeOrNot;
   const sorting = useMemo(
     () => toSortingState(urlState.sort, urlState.dir),
     [urlState.sort, urlState.dir],
@@ -149,8 +156,8 @@ export function PartyTable<T extends PartyTableRow>({
     { header: "Name", accessorKey: "name" },
     ...(internal ? [] : [{ header: "Email", accessorFn: (r: T) => r.email ?? "" }]),
     ...extraColumns.flatMap(({ label, csv }): CsvColumn<T>[] => (typeof csv === "function" ? [{ header: label, accessorFn: csv }] : csv)),
-    { header: "Status", accessorFn: (r) => (r.isActive ? "Active" : "Inactive") },
-  ], [extraColumns, internal]);
+    { header: "Status", accessorFn: (r) => statusOf(r).label },
+  ], [extraColumns, internal, statusOf]);
 
   const { askDelete, dialog } = useDeleteRecords(businessId, noun);
   const setActive = (ids: string[], value: boolean) => config.setActive(businessId, ids, value);
@@ -163,9 +170,12 @@ export function PartyTable<T extends PartyTableRow>({
         meta: { name: true },
         enableHiding: false,
         cell: ({ row }: any) => (
-          <Link className="font-medium text-primary hover:underline" href={`${basePath}/${row.original.id}`}>
-            {row.original.name}
-          </Link>
+          <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
+            <Link className="font-medium text-primary hover:underline" href={`${basePath}/${row.original.id}`}>
+              {row.original.name}
+            </Link>
+            {nameBadge?.(row.original)}
+          </span>
         ),
       },
       ...(internal ? [] : [{
@@ -185,9 +195,7 @@ export function PartyTable<T extends PartyTableRow>({
         accessorKey: "status",
         header: "Status",
         cell: ({ row }: any) => (
-          <Badge tone={row.original.isActive ? "success" : "neutral"}>
-            {row.original.isActive ? "Active" : "Inactive"}
-          </Badge>
+          <Badge tone={statusOf(row.original).tone}>{statusOf(row.original).label}</Badge>
         ),
       },
       ...customFields.map((field) => ({
@@ -228,7 +236,7 @@ export function PartyTable<T extends PartyTableRow>({
                   )}
                   {rowMenu?.(party)}
                   {canEditPerm && <DropdownMenuSeparator />}
-                  <RowActiveMenuItem id={party.id} active={party.isActive} noun={nouns} setActive={(ids, value) => config.setActive(businessId, ids, value)} />
+                  <RowActiveMenuItem id={party.id} active={party.isActive} noun={nouns} setActive={(ids, value) => config.setActive(businessId, ids, value)} onDeactivate={onDeactivate && (() => onDeactivate([party], () => {}))} />
                   <RowDeleteMenuItem onSelect={() => askDelete([party])} />
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -237,7 +245,7 @@ export function PartyTable<T extends PartyTableRow>({
         },
       }] : []),
     ],
-    [askDelete, basePath, businessId, canEditPerm, config, customFields, extraColumns, hasMenu, internal, noun, nouns, rowMenu],
+    [askDelete, basePath, businessId, canEditPerm, config, customFields, extraColumns, hasMenu, internal, nameBadge, noun, nouns, onDeactivate, rowMenu, statusOf],
   );
 
   const tableColumns = useMemo(() => (canSelect ? [selectionColumn<T>((row) => row.name), ...columns] : columns), [canSelect, columns]);
@@ -360,6 +368,7 @@ export function PartyTable<T extends PartyTableRow>({
           isActive={(row) => row.isActive}
           noun={nouns}
           setActive={setActive}
+          onDeactivate={onDeactivate && ((rows) => onDeactivate(rows, () => setRowSelection({})))}
           onDone={() => setRowSelection({})}
         />
         <Button press permission="delete" type="button" variant="secondary" size="sm" className="h-8 gap-1.5 text-xs text-danger hover:bg-danger/10"

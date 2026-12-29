@@ -44,7 +44,6 @@ test.describe('Deep UI Testing', () => {
     // Fill form
     await page.getByLabel(/item name/i).first().fill(itemName);
     await page.getByLabel(/sku/i).first().fill(sku);
-    await page.getByRole('checkbox', { name: 'Sales price' }).click();
     await page.getByRole('textbox', { name: 'Sales price' }).fill('150.00');
     
     // Account dropdowns are pre-populated by the server with defaults — no action needed.

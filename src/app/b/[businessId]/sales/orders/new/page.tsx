@@ -1,4 +1,5 @@
 import { carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
+import { withMade } from "@/lib/way-back";
 import { VatQuestion } from "@/modules/tax/vat-question";
 import { defaultTaxCodeId } from "@/modules/tax/default-tax-code";
 import { getTaxDefaults } from "@/modules/tax/tax-defaults-service";
@@ -30,10 +31,10 @@ export default async function NewOrderPage({
   searchParams,
 }: {
   params: Promise<{ businessId: string }>;
-  searchParams: Promise<{ customerId?: string; projectId?: string; quoteId?: string }>;
+  searchParams: Promise<{ made?: string; customerId?: string; projectId?: string; quoteId?: string }>;
 }) {
   const { businessId } = await params;
-  const query = await searchParams;
+  const query = withMade(await searchParams);
   const { user, access } = await requireModule(businessId, "sales");
   const termsOptions = getTermsSectionOptions(businessId, user.id);
   const formDefaults = getFormDefaults(businessId, user.id, "sales-order");
@@ -98,10 +99,11 @@ export default async function NewOrderPage({
         customers={customers.map(({ id, name, isActive, defaultCurrencyCode }) => ({ id, name, isActive, defaultCurrencyCode }))}
         taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
         projects={projects}
-        items={items.map(({ id, sku, name, salesPriceMinor }) => ({
+        items={items.map(({ id, sku, name, description, salesPriceMinor }) => ({
           id,
           sku,
           name,
+          description,
           salesPriceMinor,
         }))}
         quotes={quotes.filter((q) => q.documentStatus === "sent" || q.documentStatus === "accepted" || q.id === query.quoteId).map((q) => ({ id: q.id, quoteNumber: q.quote_number, customerId: q.customer_id, date: q.date, ...usesOf(q.id) }))}

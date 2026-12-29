@@ -21,6 +21,7 @@ import {
   type StockDocumentConfig,
   type StockDocumentHeader,
   type StockLine,
+  hasMovedStock,
   stockDocumentEditLock,
 } from "@/modules/documents/engine/stock-document-engine";
 import { billMadeFromReceipt, canBeInvoiced, itemsBilledAhead, linkDeliveryLines, suppliedOnInvoice } from "@/modules/documents/engine/invoice-deliveries";
@@ -29,6 +30,7 @@ import { bookedStockDifferences, mergedStockDifferences, repostPurchaseInvoice, 
 import { settleDebitedGoods } from "@/modules/accounting/services/debit-note-posting-service";
 import type { InventoryDocumentIntent } from "./inventory-document";
 import { keptRecords } from "@/modules/documents/engine/kept-records";
+import { linesBilledAsCost } from "./billed-goods";
 import { itemsUsedSinceReceipt } from "./inventory-chronology";
 import { USES_LOCATIONS_SQL } from "./inventory-location-service";
 import { goodsReceiptInputSchema, type GoodsReceiptInput } from "./goods-receipt-input";
@@ -281,6 +283,7 @@ const goodsReceiptDocument: StockDocumentConfig<GoodsReceiptData, StoredLine, { 
     const costed = bill.length ? costReceivedGoods(sqlite, [receiptId], lines, { id: madeFrom.id, lines: bill }) : lines;
     return keepStoredValues(sqlite, lines, costed.map((line, index) => (line.itemId && ahead.has(line.itemId) ? lines[index] : line)), receiptId, madeFrom.id);
   },
+  staysOut: (sqlite, lines, data, receiptId) => linesBilledAsCost(sqlite, lines, { id: receiptId, billId: data.purchaseInvoiceId, orderId: data.purchaseOrderId }),
   loadPostedState(sqlite, receiptId) {
     const oldMovements = sqlite.prepare(`
       SELECT item_id, location_id
@@ -352,7 +355,7 @@ export function getGoodsReceipt(businessId: string, userId: string, receiptId: s
   `).all(receiptId) as Record<string, unknown>[];
   const customFields = customFieldValuesForEntitiesInDb(sqlite, "goods_receipt_line", lines.map((line) => String(line.id)));
   for (const line of lines) line.customFields = customFields.get(String(line.id)) ?? {};
-  return { receipt, lines, editLock: stockDocumentEditLock(sqlite, "goods_receipt", { id: receiptId, date: String(receipt.date), status: String(receipt.document_status) }) };
+  return { receipt, lines, movedStock: hasMovedStock(sqlite, "goods_receipt", receiptId), editLock: stockDocumentEditLock(sqlite, "goods_receipt", { id: receiptId, date: String(receipt.date), status: String(receipt.document_status) }) };
 }
 
 export function saveGoodsReceipt(
@@ -387,6 +390,9 @@ export function deleteGoodsReceipt(businessId: string, userId: string, receiptId
  * currency). `kept`: why its value, or `keptMinor` of it, stayed. `costs`: the
  * part of `keptMinor` that is a cost of sales, by item.
  */
+/** Why a receipt that is in stock can't go on a bill (`addDeliveriesToInvoice` refuses it). */
+export const GOODS_AS_COST = "the purchase invoice has the goods as a cost";
+
 export type ReceiptRevaluation = { receiptId: string; number: string; changedMinor: number; keptMinor: number; kept: string | null; costs: StockDifference[] };
 
 /**
@@ -397,7 +403,8 @@ export type ReceiptRevaluation = { receiptId: string; number: string; changedMin
  * the receipt is in a closed period. The price difference is then a cost of sales
  * (`costs`), booked with the bill, so the inventory account and the stock agree.
  * Goods billed below their value after an advance on the order keep it too: the
- * advance put the rest on the inventory account. Call inside the transaction,
+ * advance put the rest on the inventory account. Goods the bill has as a cost
+ * are on no inventory account, so nothing of them is booked (`GOODS_AS_COST`). Call inside the transaction,
  * with the bill marked as posted; `added`: only these receipts, just put on a
  * bill that was posted before.
  */
@@ -408,6 +415,7 @@ export function revalueReceiptsFromBill(sqlite: Sqlite, invoiceId: string, added
     ORDER BY gr.date, gr.created_at, gr.rowid`).all(invoiceId, ...(added ? [JSON.stringify(added)] : [])) as { id: string; number: string; date: string; orderId: string | null }[];
   if (!receipts.length) return [];
   if (!added) for (const receipt of receipts) linkDeliveryLines(sqlite, PURCHASE_FULFILMENT, receipt.id, invoiceId);
+  const billed = new Set(sqlite.prepare("SELECT item_id FROM purchase_invoice_lines WHERE purchase_invoice_id = ?").pluck().all(invoiceId) as (string | null)[]);
   const bill = postedBillLines(sqlite, invoiceId);
   const updateLine = sqlite.prepare("UPDATE goods_receipt_lines SET unit_cost_minor = ? WHERE id = ?");
   const updateMovement = sqlite.prepare("UPDATE inventory_movements SET unit_cost_micros = ?, value_delta_minor = ? WHERE id = ?");
@@ -425,16 +433,18 @@ export function revalueReceiptsFromBill(sqlite: Sqlite, invoiceId: string, added
     const used = itemsUsedSinceReceipt(sqlite, receipt.id);
     const result: ReceiptRevaluation = { receiptId: receipt.id, number: receipt.number, changedMinor: 0, keptMinor: 0, kept: null, costs: [] };
     for (const [itemId, goods] of Map.groupBy(costed.get(receipt.id) ?? [], (line) => line.itemId)) {
-      const difference = goods.reduce((sum, line) => sum + line.valueMinor! - line.stockValueMinor, 0);
+      const asCost = billed.has(itemId) && !bill.some((line) => line.itemId === itemId);
+      const difference = goods.reduce((sum, line) => sum + (asCost ? 0 : line.valueMinor!) - line.stockValueMinor, 0);
       const advance = difference < 0 && ahead.has(itemId);
-      const reason = advance ? "part of its order was billed in advance"
+      const reason = asCost ? GOODS_AS_COST
+        : advance ? "part of its order was billed in advance"
         : closed ? "its date is in a closed period"
         : used.has(itemId) ? "its goods were used before the purchase invoice" : null;
       if (reason) {
         if (difference) {
           result.keptMinor += difference;
-          result.kept ??= reason;
-          if (!advance) result.costs.push({ itemId, amountMinor: difference, reason: closed ? "closed" : "used" });
+          result.kept = asCost ? reason : result.kept ?? reason;
+          if (!advance && !asCost) result.costs.push({ itemId, amountMinor: difference, reason: closed ? "closed" : "used" });
         }
         continue;
       }

@@ -14,7 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { FIELD_WIDTH } from "@/components/ui/form-field";
 import { FormRevealField } from "@/components/ui/reveal-field";
-import { InfoTip } from "@/components/ui/info-tip";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { saveStockAdjustmentAction } from "./stock-adjustment-actions";
 import {
   stockAdjustmentInputSchema,
@@ -39,6 +39,9 @@ type Item = {
 type Location = { id: string; code: string; name: string };
 type Account = { id: string; name: string };
 type Project = { id: string; code: string; name: string };
+
+const DIRECTIONS = [{ value: "in", label: "In" }, { value: "out", label: "Out" }];
+const splitQuantity = (signed: string) => ({ direction: signed.startsWith("-") ? "out" : "in", quantity: signed.replace(/^[+-]/, "") });
 
 export function StockAdjustmentForm({
   businessId,
@@ -76,6 +79,7 @@ export function StockAdjustmentForm({
     handleSubmit,
     setError,
     setValue,
+    getValues,
     control,
     formState: { errors, isSubmitting },
   } = form;
@@ -98,9 +102,6 @@ export function StockAdjustmentForm({
 
       <section className="border-b border-border pb-7">
         <h2 className="text-base font-semibold">Adjustment details</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Use a positive quantity for stock in and a negative quantity for stock out.
-        </p>
         <div className="mt-5 grid gap-5 md:grid-cols-3">
           <div className="space-y-1.5">
             <Label htmlFor="date" required>Date</Label>
@@ -153,20 +154,27 @@ export function StockAdjustmentForm({
             />
             <FieldError name="itemId" message={errors.itemId?.message} />
           </div>
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-1.5">
-              <Label htmlFor="quantityChange" required>Quantity change</Label>
-              <InfoTip label="About quantity change">Positive adds stock, negative removes it, e.g. 5 or -2.</InfoTip>
-            </div>
-            <Input
-              id="quantityChange"
-              type="number"
-              inputMode="text"
-              {...register("quantityChange")}
-              {...fieldErrorProps("quantityChange", errors.quantityChange)}
-            />
-            <FieldError name="quantityChange" message={errors.quantityChange?.message} />
-          </div>
+          <Controller
+            control={control}
+            name="quantityChange"
+            render={({ field }) => {
+              // Kept as one signed quantity; typed as a choice and a plain number, which every phone keyboard can.
+              const { direction, quantity } = splitQuantity(field.value);
+              const set = (out: boolean, typed: string) => field.onChange(out ? `-${typed}` : typed);
+              return (
+                <div className="space-y-1.5">
+                  <Label htmlFor="quantityChange" required>Quantity</Label>
+                  <div className="flex gap-2">
+                    {reason !== "Opening Balance" && (
+                      <SegmentedControl ariaLabel="Direction" size="md" className="h-9 shrink-0" value={direction} onValueChange={(next) => set(next === "out", quantity)} options={DIRECTIONS} />
+                    )}
+                    <Input ref={field.ref} id="quantityChange" inputMode="decimal" value={quantity} onBlur={field.onBlur} onChange={(event) => set(reason !== "Opening Balance" && (direction === "out" || event.target.value.startsWith("-")), event.target.value.replace(/^[+-]+/, ""))} {...fieldErrorProps("quantityChange", errors.quantityChange)} />
+                  </div>
+                  <FieldError name="quantityChange" message={errors.quantityChange?.message} />
+                </div>
+              );
+            }}
+          />
           <div className="space-y-1.5">
             <Label htmlFor="reason" required>Reason</Label>
             <FormSelect
@@ -178,6 +186,8 @@ export function StockAdjustmentForm({
               options={REASON_OPTIONS}
               onValueChange={(value) => {
                 setValue(value === "Opening Balance" ? "accountId" : "unitCost", "");
+                // Opening stock only comes in.
+                if (value === "Opening Balance") setValue("quantityChange", splitQuantity(getValues("quantityChange")).quantity, { shouldDirty: true });
               }}
             />
             <FieldError name="reason" message={errors.reason?.message} />
@@ -187,9 +197,6 @@ export function StockAdjustmentForm({
               <Label htmlFor="unitCost" required>Unit cost</Label>
               <Input id="unitCost" inputMode="decimal" {...register("unitCost")} {...fieldErrorProps("unitCost", errors.unitCost)} />
               <FieldError name="unitCost" message={errors.unitCost?.message} />
-              <p className="text-xs text-muted-foreground">
-                Required for opening balance. Normal adjustments use current average cost.
-              </p>
             </div>
           )}
           {reason !== "Opening Balance" && (

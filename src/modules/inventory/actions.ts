@@ -6,9 +6,11 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requirePermission, requireSavePermission } from "@/core/permissions/require-module";
 import { inventoryItemInputSchema } from "./inventory-item-input";
-import { saveInventoryItem } from "./inventory-item-service";
+import { saveInventoryItem, setInventoryItemsActive } from "./inventory-item-service";
 import { inventoryLocationInputSchema } from "./inventory-location-input";
-import { deleteInventoryLocation, saveInventoryLocation } from "./inventory-location-service";
+import { deleteInventoryLocation, saveInventoryLocation, setInventoryLocationsActive } from "./inventory-location-service";
+import { actionFieldErrors } from "@/lib/action-result";
+import type { BatchActionResult } from "@/modules/shared/batch";
 import { inventoryErrorMessage } from "./inventory-error";
 
 export type InventoryActionResult = { error?: string; fieldErrors?: Record<string, string[]> };
@@ -20,12 +22,26 @@ export async function saveInventoryItemAction(businessId: string, itemId: string
     const parsed = inventoryItemInputSchema.safeParse(input);
     if (!parsed.success) return { error: "Check the item fields.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
     id = saveInventoryItem(businessId, user.id, parsed.data, itemId ?? undefined);
-  } catch (error) { return { error: inventoryErrorMessage(error, "The inventory item could not be saved.") }; }
+  } catch (error) { return { error: inventoryErrorMessage(error, "The inventory item could not be saved."), fieldErrors: actionFieldErrors(error) }; }
   revalidatePath(`/b/${businessId}/inventory/items`);
   revalidatePath(`/b/${businessId}/inventory/adjustments`);
   if (itemId) revalidatePath(`/b/${businessId}/inventory/items/${itemId}`);
   revalidatePath(`/b/${businessId}/inventory/items/${id}`);
   return openSaved(businessId, { path: `/b/${businessId}/inventory/items/${id}`, notice: recordNotice("Item", !itemId), created: !itemId && `item:${id}` });
+}
+
+export async function setInventoryItemsActiveAction(businessId: string, ids: string[], active: boolean): Promise<BatchActionResult> {
+  const { user } = await requirePermission(businessId, "inventory", "edit");
+  const result = setInventoryItemsActive(businessId, user.id, ids, active);
+  revalidatePath(`/b/${businessId}/inventory/items`);
+  return result;
+}
+
+export async function setInventoryLocationsActiveAction(businessId: string, ids: string[], active: boolean): Promise<BatchActionResult> {
+  const { user } = await requirePermission(businessId, "inventory", "edit");
+  const result = setInventoryLocationsActive(businessId, user.id, ids, active);
+  revalidatePath(`/b/${businessId}`, "layout");
+  return result;
 }
 
 export async function saveInventoryLocationAction(businessId: string, locationId: string | null, input: unknown): Promise<InventoryActionResult> {

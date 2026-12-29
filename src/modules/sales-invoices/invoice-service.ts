@@ -39,6 +39,7 @@ import {
 } from "@/modules/accounting/services/posting-amendment-service";
 import { allocateNumber, hasDraftReference } from "@/modules/accounting/services/numbering-service";
 import { reverseTransaction } from "@/modules/accounting/services/posting-service";
+import { addCustomerToProjects } from "@/modules/projects/project-clients";
 import { effectiveProjectId, validateProjectReferences } from "@/modules/projects/project-validation";
 import { keepSupplyEmirate, postedSupplyEmirate, moveTaxEntriesToProjects, renameTaxEntryParty, replaceTaxEntries, reverseTaxEntries } from "@/modules/tax/tax-entry-service";
 import { assertVatDateUnlocked, assertVatSourceUnlocked, assertVoidInSameVatPeriod } from "@/modules/tax/tax-lock-service";
@@ -640,7 +641,7 @@ export function getInvoice(businessId: string, userId: string, invoiceId: string
     ? context.sqlite.prepare(`SELECT id, code, name FROM projects WHERE id IN (${projectIds.map(() => '?').join(',')})`).all(...projectIds) as { id: string; code: string; name: string }[]
     : [];
   const itemRows = lineItemIds.length > 0
-    ? context.sqlite.prepare(`SELECT id, sku, name, (SELECT u.code FROM units_of_measure u WHERE u.id = inventory_items.unit_id) AS unit_name FROM inventory_items WHERE id IN (${lineItemIds.map(() => '?').join(',')})`).all(...lineItemIds) as { id: string; sku: string | null; name: string; unit_name: string }[]
+    ? context.sqlite.prepare(`SELECT id, sku, name, (SELECT u.code FROM units_of_measure u WHERE u.id = inventory_items.unit_id) AS unit_name, item_type AS itemType FROM inventory_items WHERE id IN (${lineItemIds.map(() => '?').join(',')})`).all(...lineItemIds) as { id: string; sku: string | null; name: string; unit_name: string; itemType: string }[]
     : [];
 
   const accountById = new Map(accountRows.map((account) => [account.id, account]));
@@ -806,7 +807,7 @@ export function createInvoice(
     draft: intent === "draft",
   });
   const { postedLines, keptProjectIds } = postedVersionOf(context.sqlite, options.replacesInvoiceId);
-  validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), customerId: data.customerId, customerFacing: true, keptProjectIds: [...keptProjectIds, ...keptOf(context.sqlite, data).projectIds, ...keptRecords(context.sqlite, options.copiedFrom ? [options.copiedFrom] : []).projectIds] });
+  validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), keptProjectIds: [...keptProjectIds, ...keptOf(context.sqlite, data).projectIds, ...keptRecords(context.sqlite, options.copiedFrom ? [options.copiedFrom] : []).projectIds] });
   const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "income", taxDirection: "sales", supportItems: true, accountFieldOnLine: "salesAccountId", amountsIncludeTax: data.amountsIncludeTax, documentDiscount: documentDiscountOf(data), postedLines });
   const totals = totalsForLines(lines);
   const base = convertDocumentLinesToBase(lines, rate);
@@ -847,6 +848,7 @@ export function createInvoice(
     // D1: only a posted invoice takes a fiscal number; drafts and invoices awaiting
     // approval carry a draft reference until they are posted.
     const isDraftReference = effectiveIntent !== "post";
+    addCustomerToProjects(context.sqlite, businessId, userId, data.customerId, [data.projectId, ...data.lines.map((line) => line.projectId)], { module: "sales" });
     assertDocumentCapacity(businessId, context.sqlite, "sales_invoices");
     const invoiceNumber = allocateNumber(context.sqlite, isDraftReference ? "invoiceDraft" : "invoice");
     recordedInvoiceNumber = invoiceNumber;
@@ -1087,7 +1089,7 @@ export function updateInvoice(
     || current.exchangeRateDate !== rate.exchangeRateDate
     || current.exchangeRateSource !== rate.exchangeRateSource
   )) throw new Error(`The currency and exchange rate of a posted invoice stay. Use ${CANCEL_OR_CORRECT} for another one.`);
-  validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), customerId: data.customerId, customerFacing: true, keptProjectIds: [...keptProjectIds, ...keptOf(context.sqlite, data, invoiceId).projectIds] });
+  validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), keptProjectIds: [...keptProjectIds, ...keptOf(context.sqlite, data, invoiceId).projectIds] });
   // Issued invoices keep the VAT rounding they were calculated with (D3); drafts move to the current method.
   const calculationVersion = calculationVersionFor(current);
   const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "income", taxDirection: "sales", supportItems: true, accountFieldOnLine: "salesAccountId", amountsIncludeTax: data.amountsIncludeTax, documentDiscount: documentDiscountOf(data), calculationVersion, postedLines });
@@ -1187,6 +1189,7 @@ export function updateInvoice(
   runImmediateTransaction(context.sqlite, () => {
     assertUnchanged(context.sqlite, "sales_invoices", invoiceId, data.version, "invoice");
     assertSourceMutable(context.sqlite, "sales_invoice", invoiceId, "fiscal", { businessId, userId });
+    addCustomerToProjects(context.sqlite, businessId, userId, data.customerId, [data.projectId, ...data.lines.map((line) => line.projectId)], { module: "sales", id: invoiceId });
     if (shouldPost) rememberTypedRate(context.sqlite, businessId, userId, rate, { typed: data.exchangeRateSource === "Typed", wasDraft: !isPostedAmendment, relevantDate: taxDate });
     if (postingChanged) {
       assertDateNotLocked(context.sqlite, current.invoiceDate, "Sales invoice");

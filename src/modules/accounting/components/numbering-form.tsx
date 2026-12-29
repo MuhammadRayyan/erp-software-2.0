@@ -18,7 +18,7 @@ import { saveAnswer } from "@/lib/action-result";
 /** A whole number as such; anything else as typed, for the check to refuse. */
 const numberAsTyped = (text: string) => (/^\d+$/.test(text) ? Number(text) : text);
 
-export function NumberingForm({ businessId, initial }: { businessId: string; initial: InvoiceNumberingInput }) {
+export function NumberingForm({ businessId, showStock, initial }: { businessId: string; /** The business keeps stock. */ showStock: boolean; initial: InvoiceNumberingInput }) {
   const canEdit = useActionPermission("edit");
   const [saved, setSaved] = useState(initial);
   const [values, setValues] = useState(initial);
@@ -209,7 +209,7 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
       ],
     },
     {
-      title: "Inventory & projects",
+      title: showStock ? "Inventory & projects" : "Deliveries & projects",
       tab: "inventory",
       items: [
         {
@@ -224,12 +224,12 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
           nextKey: "goodsReceiptNextNumber",
           paddingKey: "goodsReceiptPadding",
         },
-        {
+        ...(showStock ? [{
           label: "Stock adjustments",
           prefixKey: "stockAdjustmentPrefix",
           nextKey: "stockAdjustmentNextNumber",
           paddingKey: "stockAdjustmentPadding",
-        },
+        }] : []),
         { label: "Projects", prefixKey: "projectPrefix", nextKey: "projectNextNumber", paddingKey: "projectPadding" },
       ],
     },

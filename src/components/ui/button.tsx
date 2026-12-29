@@ -4,8 +4,9 @@ import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
 import { LoaderCircle } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { useActionPermission } from "@/components/permissions-provider";
+import { useActionPermission, useMayOpen } from "@/components/permissions-provider";
 import type { ActionKey, PermissionScope } from "@/core/permissions/module-access";
+import { hrefOf } from "@/lib/child-href";
 
 const buttonVariants = cva(
   "relative inline-flex h-9 items-center justify-center gap-2 rounded-[6px] px-3 text-sm font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow,scale] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50",
@@ -57,7 +58,8 @@ export function Button({
   ...props
 }: ButtonProps) {
   const allowed = useActionPermission(permission, permissionModule);
-  if (!allowed) return null;
+  const mayOpen = useMayOpen();
+  if (!allowed || (asChild && !mayOpen(hrefOf(children)))) return null;
   const pressable = (press ?? (variant == null || variant === "primary" || variant === "danger")) && size !== "icon";
   const pressAttr = pressable ? { "data-press": "" } : undefined;
   if (asChild) {

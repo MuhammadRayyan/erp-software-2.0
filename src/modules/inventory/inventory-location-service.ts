@@ -4,6 +4,7 @@ import { cache } from "react";
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { getBusinessDb } from "@/core/db/business";
+import { runBatch } from "@/modules/shared/batch";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { inventoryLocationInputSchema, type InventoryLocationInput } from "./inventory-location-input";
 
@@ -96,6 +97,27 @@ export function saveInventoryLocation(businessId: string, userId: string, input:
     });
   }).immediate();
   return id;
+}
+
+/** Switches locations off (no new documents there) or on again. The default one stays on. */
+export function setInventoryLocationsActive(businessId: string, userId: string, ids: readonly string[], active: boolean) {
+  assertMutationPermission(businessId, userId, "inventory", "edit");
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const read = sqlite.prepare("SELECT code, name, is_default, is_active FROM inventory_locations WHERE id = ?");
+  const update = sqlite.prepare("UPDATE inventory_locations SET is_active = ?, updated_at = ? WHERE id = ?");
+  const now = new Date().toISOString();
+  const change = sqlite.transaction((id: string) => {
+    const location = read.get(id) as { code: string; name: string; is_default: number; is_active: number } | undefined;
+    if (!location) throw new Error("Inventory location not found.");
+    if (!active && location.is_default) throw new Error(`${location.name} is the default location. Make another location the default first.`);
+    if (Boolean(location.is_active) === active) return;
+    update.run(active ? 1 : 0, now, id);
+    recordActivity(businessId, {
+      userId, action: "updated", entityType: "inventory_location", entityId: id, entityNumber: location.code,
+      summary: `${active ? "Activated" : "Deactivated"} inventory location ${location.code} "${location.name}"`, sqlite,
+    });
+  });
+  return runBatch(ids, (id) => change.immediate(id), (id) => (read.get(id) as { name: string } | undefined)?.name);
 }
 
 /** Deletes a location nothing was ever kept at. The default one stays. */

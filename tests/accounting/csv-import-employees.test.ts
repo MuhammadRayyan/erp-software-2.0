@@ -15,6 +15,9 @@ const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
 const { createBusiness } = await import("../../src/core/businesses/business-service");
 const M = await import("../../src/core/permissions/membership-service");
+const { addDaysIso } = await import("../../src/core/dates");
+const { getBusinessTodayIso } = await import("../../src/core/format");
+const { leaveBalances } = await import("../../src/modules/payroll/services/leave-service");
 const { importCsv, inspectImportFile } = await import("../../src/modules/csv-import/csv-import-service");
 const { IMPORT_DEFINITIONS, matchHeadings } = await import("../../src/modules/csv-import/import-definitions");
 const { createDepartment, setDepartmentsActive } = await import("../../src/modules/payroll/services/department-service");
@@ -50,7 +53,10 @@ const FULL = [
 test("columns match their usual headings and the template's own", () => {
   const headings = FULL[0].split(",");
   const fields = IMPORT_DEFINITIONS.employees.fields;
-  assert.deepEqual(matchHeadings("employees", headings), Object.fromEntries(fields.map(({ key }, index) => [key, index])));
+  // FULL is a file made before the three columns of a business that moves over were added.
+  const added = ["leavingDate", "annualLeaveLeft", "gratuityEligible"];
+  assert.deepEqual(matchHeadings("employees", headings), Object.fromEntries(fields.filter(({ key }) => !added.includes(key)).map(({ key }, index) => [key, index])));
+  assert.deepEqual(matchHeadings("employees", ["Name", "Last working day", "Leave balance", "Gratuity eligible"]), { name: 0, leavingDate: 1, annualLeaveLeft: 2, gratuityEligible: 3 });
   assert.deepEqual(matchHeadings("employees", fields.map(({ label }) => label)), Object.fromEntries(fields.map(({ key }, index) => [key, index])));
   assert.deepEqual(matchHeadings("employees", ["Code", "Name", "Position", "Labour card number", "Account number"]), { code: 0, name: 1, designation: 2, molPersonId: 3, iban: 4 });
   // What everyone earns in all is not the basic salary.
@@ -166,6 +172,40 @@ test("another currency's decimals, and an allowance the business deleted", () =>
   assert.equal(run(b, ["Name,Basic,Housing", "Ali,\"KWD 1,000.125\",0"]).imported, true);
   assert.equal(byName(b).get("Ali")!.basicSalaryMinor, 1_000_125);
   assert.deepEqual(run(b, ["Name,Housing", "Sara,5"]).rows[0].notes, ["Housing allowance “5”: This payslip item is inactive or deleted. Leave the column out"]);
+});
+
+test("a business that moves over brings the leave left, who left, and who gets gratuity", () => {
+  const b = newBusiness("Moving LLC");
+  const today = getBusinessTodayIso();
+  const [gone, soon] = [addDaysIso(today, -20), addDaysIso(today, 30)];
+  const result = run(b, [
+    "Name,Joining date,Leaving date,Annual leave left,Gets gratuity,Basic",
+    "Known,2020-01-01,,12.5,Yes,3000", "Below zero,2020-01-01,,-2 days,,3000", `Left,2020-01-01,${gone},7,no,3000`, `Starts soon,${soon},,0,,3000`, "Unknown,2020-01-01,,,,3000",
+  ]);
+  assert.equal(result.imported, true, JSON.stringify(notes(result)));
+  const staff = byName(b);
+  const left = (name: string) => leaveBalances(dbOf(b), [staff.get(name)!]).get(staff.get(name)!.id)?.leftMicros;
+  assert.deepEqual(["Known", "Below zero", "Left", "Unknown"].map((name) => (left(name) === undefined ? null : Math.round(left(name)! / 1_000_000 * 2) / 2)), [12.5, -2, 7, null]);
+  assert.deepEqual([staff.get("Left")!.leavingDate, staff.get("Left")!.gratuityEligible, staff.get("Known")!.gratuityEligible, staff.get("Unknown")!.gratuityEligible], [gone, false, true, true]);
+  // From today on it is worked out: a month later there is more.
+  const later = leaveBalances(dbOf(b), [staff.get("Known")!], addDaysIso(today, 60)).get(staff.get("Known")!.id)!.leftMicros;
+  assert.ok(later > 17_000_000 && later < 18_000_000, String(later));
+
+  const wrong = run(newBusiness("Moving wrong LLC"), ["Name,Joining date,Leaving date,Annual leave left,Gets gratuity", "One,2024-05-01,2024-04-01,many,perhaps", "Two,,,500,"]);
+  assert.deepEqual(wrong.rows.map((row) => [...row.notes].sort()), [
+    ["Annual leave left “many”: Enter a number of days, such as 12.5", "Gets gratuity “perhaps”: Use Yes or No", "Leaving date “2024-04-01”: The leaving date is before the joining date"],
+    ["Annual leave left “500”: Enter fewer days"],
+  ]);
+});
+
+test("columns that mean something else are left alone, and the file goes in as it did before", () => {
+  const b = newBusiness("Old file LLC");
+  const headings = ["Employee ID", "Name", "Start date", "End date", "Resignation date", "Basic", "Gratuity", "End of service gratuity"];
+  assert.deepEqual(matchHeadings("employees", headings), { code: 0, name: 1, joiningDate: 2, basicSalary: 5 });
+  const result = run(b, [headings.join(), "E-1,Ali,2024-01-15,2027-01-14,2026-12-01,3000,14500.00,14500.00"]);
+  assert.equal(result.imported, true, JSON.stringify(notes(result)));
+  const ali = byName(b).get("Ali")!;
+  assert.deepEqual([ali.leavingDate, ali.gratuityEligible, ali.basicSalaryMinor], [null, true, 300_000]);
 });
 
 test("2,000 employees go in at once", () => {

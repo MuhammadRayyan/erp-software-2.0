@@ -145,7 +145,7 @@ test("items: SKU or name in use skips; unknown units and accounts, bad quantitie
     "N-4,No cost,,,,5,,",
   ].join("\n"));
   assert.deepEqual(notes(result).slice(0, 4), [[2, "skip", "SKU is already in your items"], [3, "skip", "Item name is already in your items"], [4, "add"], [5, "skip", "Same SKU as row 4"]]);
-  assert.deepEqual(result.rows[4].notes, ["Unit “crate-x”: No active unit has this code or name", "Sales account “Nowhere”: No active income account has this name", "Sales price “12.345”: Enter an amount with up to 2 decimals"]);
+  assert.deepEqual(result.rows[4].notes, ["Unit “crate-x”: Choose what this unit is", "Sales account “Nowhere”: No active income account has this name", "Sales price “12.345”: Enter an amount with up to 2 decimals"]);
   assert.deepEqual(result.rows[5].notes, ["Sales price “1.234,50”: Enter an amount in AED, such as 1234.50", "Opening date “31/02/2026”: Enter a date as DD/MM/YYYY or YYYY-MM-DD", "Opening quantity “-3”: Enter a quantity with up to 4 decimals"]);
   assert.deepEqual(result.rows[6].notes, ["Opening unit cost: Enter a unit cost greater than zero"]);
   // The good row's stock adjustment, its number and its journal went with it.

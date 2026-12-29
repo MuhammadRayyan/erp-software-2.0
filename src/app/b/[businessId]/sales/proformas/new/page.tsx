@@ -1,4 +1,5 @@
 import { carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
+import { withMade } from "@/lib/way-back";
 import { VatQuestion } from "@/modules/tax/vat-question";
 import { defaultTaxCodeId } from "@/modules/tax/default-tax-code";
 import { PageHeader } from "@/components/page-header";
@@ -21,10 +22,10 @@ export default async function NewSalesProformaPage({
   searchParams,
 }: {
   params: Promise<{ businessId: string }>;
-  searchParams: Promise<{ customerId?: string; projectId?: string; orderId?: string; quoteId?: string; fresh?: string }>;
+  searchParams: Promise<{ made?: string; customerId?: string; projectId?: string; orderId?: string; quoteId?: string; fresh?: string }>;
 }) {
   const { businessId } = await params;
-  const query = await searchParams;
+  const query = withMade(await searchParams);
   const { user, access } = await requireModule(businessId, "sales");
   // Made from an order (its lines and customer PO no.) or a quote (its lines).
   const order = query.orderId ? getSalesOrder(businessId, user.id, query.orderId) : null;

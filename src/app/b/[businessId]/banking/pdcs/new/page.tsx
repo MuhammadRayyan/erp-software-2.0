@@ -1,3 +1,4 @@
+import { withMade } from "@/lib/way-back";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { PageHeader } from "@/components/page-header";
 import { requireModule } from "@/core/permissions/require-module";
@@ -12,10 +13,10 @@ export default async function NewChequePage({
   searchParams,
 }: {
   params: Promise<{ businessId: string }>;
-  searchParams: Promise<{ type?: string; direction?: string; customerId?: string; supplierId?: string }>;
+  searchParams: Promise<{ made?: string; type?: string; direction?: string; customerId?: string; supplierId?: string }>;
 }) {
   const { businessId } = await params;
-  const query = await searchParams;
+  const query = withMade(await searchParams);
   const { user } = await requireModule(businessId, "banking");
 
   const options = loadChequeFormOptions(businessId, user.id);

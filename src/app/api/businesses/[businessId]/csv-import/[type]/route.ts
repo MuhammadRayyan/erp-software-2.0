@@ -19,6 +19,7 @@ const ACCESS = {
 } as const satisfies Record<ImportType, object>;
 
 const mappingSchema = z.record(z.string(), z.number().int().min(0));
+const unitsSchema = z.record(z.string().max(200), z.string().max(80));
 
 /**
  * CSV import, in steps that each send the file again, so the server never
@@ -42,7 +43,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ bus
     if (!field("mapping")) return NextResponse.json(inspectImportFile(businessId, session.user.id, type, bytes));
     const mapping = mappingSchema.safeParse(JSON.parse(field("mapping")));
     if (!mapping.success) return NextResponse.json({ error: "Choose the columns again." }, { status: 400 });
-    const result = importCsv(businessId, session.user.id, type, bytes, { mapping: mapping.data, date: field("date"), fileName: file.name.slice(0, 120), commit: field("commit") === "1" });
+    const units = unitsSchema.safeParse(JSON.parse(field("units") || "{}"));
+    if (!units.success) return NextResponse.json({ error: "Choose the units again." }, { status: 400 });
+    const result = importCsv(businessId, session.user.id, type, bytes, { mapping: mapping.data, units: units.data, date: field("date"), fileName: file.name.slice(0, 120), commit: field("commit") === "1" });
     if (result.imported) revalidatePath(`/b/${businessId}`, "layout");
     return NextResponse.json(result);
   } catch (error) {

@@ -7,16 +7,19 @@ import { PostDocumentButton } from "@/components/documents/post-document-button"
 import { useDocumentSteps } from "@/components/documents/use-document-steps";
 import { Button } from "@/components/ui/button";
 import type { StepName } from "@/modules/documents/document-steps";
+import { NO_LONGER_COUNTS } from "@/lib/undo-words";
 import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 import type { InventoryDocumentStatus } from "./inventory-document";
 
 /** Header actions of a delivery note, goods receipt or stock adjustment: the steps of its status (`document-steps.ts`). */
-export function StockDocumentViewActions({ kind, businessId, documentId, number, status, canBeInvoiced = false, emailDefaults }: {
+export function StockDocumentViewActions({ kind, businessId, documentId, number, status, movedStock = true, canBeInvoiced = false, emailDefaults }: {
   kind: "delivery-note" | "goods-receipt" | "stock-adjustment";
   businessId: string;
   documentId: string;
   number: string;
   status: InventoryDocumentStatus;
+  /** Its posting moved stock, so voiding it moves some back. */
+  movedStock?: boolean;
   /** An invoice can be made from it. */
   canBeInvoiced?: boolean;
   /** For documents that can be emailed. */
@@ -28,7 +31,7 @@ export function StockDocumentViewActions({ kind, businessId, documentId, number,
   const edit = has("edit") ? `${page(documentId)}/edit` : undefined;
   const ask = (name: "void" | "deleteDraft", after?: string) => ({
     label: stepOf(name).label,
-    description: stepOf(name).asks!.description,
+    description: name === "void" && !movedStock ? NO_LONGER_COUNTS : stepOf(name).asks!.description,
     action: async () => run(name, documentId, { quiet: true, after }),
   });
   const invoice = has("invoice") && canBeInvoiced ? stepOf("invoice") : null;

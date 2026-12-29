@@ -21,11 +21,14 @@ import { getDeliverySourceLines } from "./delivery-note-service";
 import type { GoodsReceiptInput } from "./goods-receipt-input";
 import { goodsReceiptLinesFromSource } from "./goods-receipt-service";
 import { listInventoryItemOptions } from "./inventory-item-service";
+import { hasMovedStock } from "@/modules/documents/engine/stock-document-engine";
+import { itemLineText } from "./item-line-text";
+import { keepsStock } from "./stock-use";
 import { getDefaultInventoryLocation, listInventoryLocations, usesInventoryLocations } from "./inventory-location-service";
 import type { StockDocumentKind, StockDocumentLinkOption } from "./stock-document-form";
 
 /** The document a new delivery note or goods receipt is made from. */
-export type StockDocumentSource = { quoteId?: string; orderId?: string; invoiceId?: string; itemId?: string };
+export type StockDocumentSource = { quoteId?: string; orderId?: string; invoiceId?: string; itemId?: string; /** The customer or supplier, where no document says it. */ partyId?: string };
 
 type SourceTable = { table: string; number: string; date: string; status: string; linkable: readonly string[]; /** Has revisions: only the one in force is offered. */ revised?: boolean };
 const SOURCES: Record<StockDocumentKind, { party: string; quote: SourceTable; order: SourceTable; invoice: SourceTable }> = {
@@ -58,7 +61,7 @@ export function getStockDocumentFormOptions(kind: StockDocumentKind, businessId:
   const parties = kind === "delivery-note" ? listCustomers(businessId, userId, true) : listAllSuppliers(businessId, userId);
   return {
     parties: parties.map(({ id, name, isActive }) => ({ id, name, isActive })),
-    items: listInventoryItemOptions(businessId, userId, used?.lines.map((line) => line.itemId || null)).map(({ id, sku, name, salesPriceMinor, purchasePriceMinor }) => ({ id, sku, name, salesPriceMinor, purchasePriceMinor })),
+    items: listInventoryItemOptions(businessId, userId, used?.lines.map((line) => line.itemId || null)).map(({ id, sku, name, description, salesPriceMinor, purchasePriceMinor }) => ({ id, sku, name, description, salesPriceMinor, purchasePriceMinor })),
     locations: listInventoryLocations(businessId, userId).filter((location) => location.is_active || location.id === used?.locationId).map(({ id, code, name }) => ({ id, code, name })),
     usesLocations: usesInventoryLocations(businessId, userId),
     projects: listProjectOptions(businessId, userId, used && [used.projectId || null, ...used.lines.map((line) => line.projectId || null)]),
@@ -66,7 +69,9 @@ export function getStockDocumentFormOptions(kind: StockDocumentKind, businessId:
     orders: links(order, linked.orderId),
     invoices: links(invoice, linked.invoiceId),
     termsOptions: getTermsSectionOptions(businessId, userId),
-    /** Without Inventory (switched off, or not theirs to post) the document is recorded without moving stock. */
+    /** Off: nothing on the form speaks of stock, and the document is proof only. One that moved stock always says so. */
+    stockKept: keepsStock(businessId, userId) || Boolean(documentId && hasMovedStock(sqlite, kind === "delivery-note" ? "delivery_note" : "goods_receipt", documentId)),
+    /** Without the right to post in Inventory the document is recorded without moving stock. */
     stockAvailable: hasActionPermission(businessId, userId, "inventory", "post"),
     currencies: sqlite.prepare("SELECT code, minor_unit AS minorUnit FROM currencies").all() as { code: string; minorUnit: number }[],
     baseCurrency: getBaseCurrency(sqlite).code,
@@ -102,7 +107,7 @@ function newDocument(kind: StockDocumentKind, businessId: string, userId: string
   return {
     date: getBusinessTodayIso(),
     locationId: getDefaultInventoryLocation(businessId, userId)?.id ?? "",
-    updatesStock: hasActionPermission(businessId, userId, "inventory", "post"),
+    updatesStock: keepsStock(businessId, userId) && hasActionPermission(businessId, userId, "inventory", "post"),
     notes: getFormDefaults(businessId, userId, kind).defaultNotes ?? "",
     termsSections: [],
   };
@@ -120,7 +125,7 @@ export function newDeliveryNoteInput(businessId: string, userId: string, source:
   const withPrices = hasActionPermission(businessId, userId, "sales", "view");
   return {
     ...newDocument("delivery-note", businessId, userId),
-    customerId: header?.party_id ?? "",
+    customerId: header?.party_id ?? source.partyId ?? "",
     salesQuoteId: source.quoteId ?? header?.quote_id ?? header?.sales_quote_id ?? "",
     salesOrderId: source.orderId ?? header?.sales_order_id ?? "",
     salesInvoiceId: source.invoiceId ?? "",
@@ -141,7 +146,7 @@ export function newDeliveryNoteInput(businessId: string, userId: string, source:
           salesInvoiceLineId: line.invoiceLineId ?? "",
           customFields: line.customFields,
         }))
-      : [{ itemId: item?.id ?? "", description: item?.name ?? "", quantity: "1", unitPrice: "", projectId: "", salesInvoiceLineId: "" }],
+      : [{ itemId: item?.id ?? "", description: item ? itemLineText(item) : "", quantity: "1", unitPrice: "", projectId: "", salesInvoiceLineId: "" }],
   };
 }
 
@@ -190,7 +195,7 @@ export function newGoodsReceiptInput(businessId: string, userId: string, source:
   const minorUnit = getBaseCurrency(sqlite).minor_unit;
   return {
     ...newDocument("goods-receipt", businessId, userId),
-    supplierId: header?.party_id ?? "",
+    supplierId: header?.party_id ?? source.partyId ?? "",
     purchaseQuoteId: source.quoteId ?? header?.purchase_quote_id ?? "",
     purchaseOrderId: source.orderId ?? header?.purchase_order_id ?? "",
     purchaseInvoiceId: source.invoiceId ?? "",
@@ -200,7 +205,7 @@ export function newGoodsReceiptInput(businessId: string, userId: string, source:
     ...documentSectionsInputOf({ contentSections: header?.content_sections, subject: header?.subject }),
     lines: lines.length
       ? lines
-      : [{ itemId: item?.id ?? "", description: item?.name ?? "", quantity: "1", unitCost: minorToCurrencyInput(item?.purchasePriceMinor ?? 0, minorUnit), projectId: "", purchaseOrderLineId: "", purchaseInvoiceLineId: "" }],
+      : [{ itemId: item?.id ?? "", description: item ? itemLineText(item) : "", quantity: "1", unitCost: minorToCurrencyInput(item?.purchasePriceMinor ?? 0, minorUnit), projectId: "", purchaseOrderLineId: "", purchaseInvoiceLineId: "" }],
   };
 }
 

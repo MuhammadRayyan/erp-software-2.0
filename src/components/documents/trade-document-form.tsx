@@ -1,5 +1,6 @@
 "use client";
 
+import { NoneYet } from "@/components/none-yet";
 import { partyOptions } from "@/components/documents/party-options";
 import { saveAnswer } from "@/lib/action-result";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -31,6 +32,8 @@ import { applyServerFieldErrors, fieldErrorId, fieldErrorProps, focusFirstInvali
 import { documentDiscountError, newLineTaxCodeId } from "@/components/documents/document-calculations";
 import type { ActionResult } from "@/lib/action-result";
 import { useItemPricesInCurrency } from "@/modules/currency/use-item-prices-in-currency";
+import { projectOptions, projectsForCustomer } from "@/modules/projects/project-options";
+import { itemLineText } from "@/modules/inventory/item-line-text";
 import { itemPriceInput } from "@/modules/currency/conversion";
 import { DocumentCurrencyFields, type DocumentCurrencyOption, type DocumentRateOption } from "@/modules/currency/document-currency-fields";
 import { useDefaultTaxCode } from "@/modules/tax/use-default-tax-code";
@@ -72,11 +75,12 @@ export type TradeDocumentFormConfig = {
 
 export type TradeDocumentParty = { id: string; name: string; isActive?: boolean; defaultCurrencyCode: string | null; countryCode?: string | null; trn?: string | null };
 export type TradeDocumentTaxCode = { id: string; name: string; rateBasisPoints: number; vatCategory?: string | null };
-export type TradeDocumentProject = { id: string; code: string; name: string; customerId?: string | null; customerIds?: string[] };
+export type TradeDocumentProject = { id: string; code: string; name: string; customerId?: string | null; customerIds?: string[]; customerName?: string | null };
 export type TradeDocumentItem = {
   id: string;
   sku: string | null;
   name: string;
+  description?: string | null;
   salesPriceMinor?: number | null;
   purchasePriceMinor?: number | null;
 };
@@ -200,17 +204,7 @@ export function TradeDocumentForm({
   const minorUnit = currencies.find((entry) => entry.code === currencyCode)?.minorUnit ?? 2;
   const baseMinorUnit = currencies.find((entry) => entry.code === currency)?.minorUnit ?? 2;
 
-  // Sales projects can be tied to customers; purchase documents list them all.
-  const availableProjects = useMemo(
-    () =>
-      !isSales || !partyId
-        ? projectList
-        : projectList.filter((project) => {
-            if (project.customerIds && project.customerIds.length > 0) return project.customerIds.includes(partyId);
-            return !project.customerId || project.customerId === partyId;
-          }),
-    [isSales, projectList, partyId],
-  );
+  const availableProjects = useMemo(() => projectsForCustomer(projectList, isSales ? partyId : null), [isSales, projectList, partyId]);
   const availableQuotes = useMemo(
     () => (sourceQuotes ?? []).filter((quote) => !partyId || quote.partyId === partyId),
     [sourceQuotes, partyId],
@@ -226,10 +220,7 @@ export function TradeDocumentForm({
     () => availableQuotes.map((quote) => ({ value: quote.id, label: quote.quoteNumber, description: quote.date })),
     [availableQuotes],
   );
-  const projectOptions = useMemo<ComboboxOption[]>(
-    () => availableProjects.map((project) => ({ value: project.id, label: `${project.code} — ${project.name}`, keywords: [project.code, project.name] })),
-    [availableProjects],
-  );
+  const projectChoices = useMemo(() => projectOptions(availableProjects), [availableProjects]);
   const taxOptions = useMemo<ComboboxOption[]>(() => taxCodes.map((taxCode) => ({ value: taxCode.id, label: taxCode.name })), [taxCodes]);
 
   function duplicateLine(index: number) {
@@ -261,7 +252,7 @@ export function TradeDocumentForm({
   function selectItem(index: number, itemId: string, sourceItems = itemList) {
     const item = sourceItems.find((entry) => entry.id === itemId);
     if (!item) return;
-    setValue(`lines.${index}.description`, item.name, { shouldDirty: true, shouldTouch: true });
+    setValue(`lines.${index}.description`, itemLineText(item), { shouldDirty: true, shouldTouch: true });
     const priceMinor = itemPriceOf(item);
     if (priceMinor != null) {
       setValue(`lines.${index}.unitPrice`, itemPriceInput(priceMinor, minorUnit, itemRate), { shouldDirty: true, shouldTouch: true });
@@ -329,7 +320,7 @@ export function TradeDocumentForm({
                   ariaLabel={partyLabel}
                   ariaInvalid={!!errors[partyField]}
                   ariaDescribedBy={errors[partyField] ? fieldErrorId(partyField) : undefined}
-                  options={partyChoices}
+                  options={partyChoices} noneYet={<NoneYet kind={isSales ? "customer" : "supplier"} />}
                   value={field.value ?? ""}
                   onValueChange={(next) => {
                     field.onChange(next);
@@ -408,7 +399,7 @@ export function TradeDocumentForm({
                   ref={field.ref}
                   id="projectId"
                   ariaLabel="Project"
-                  options={projectOptions}
+                  options={projectChoices}
                   value={field.value ?? ""}
                   onValueChange={field.onChange}
                   allowClear

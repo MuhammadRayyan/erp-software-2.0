@@ -1,4 +1,5 @@
 import { carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
+import { withMade } from "@/lib/way-back";
 import { VatQuestion } from "@/modules/tax/vat-question";
 import { defaultTaxCodeId } from "@/modules/tax/default-tax-code";
 import { getTaxDefaults } from "@/modules/tax/tax-defaults-service";
@@ -28,10 +29,10 @@ export default async function NewPurchaseOrderPage({
   searchParams,
 }: {
   params: Promise<{ businessId: string }>;
-  searchParams: Promise<{ supplierId?: string; projectId?: string; quoteId?: string }>;
+  searchParams: Promise<{ made?: string; supplierId?: string; projectId?: string; quoteId?: string }>;
 }) {
   const { businessId } = await params;
-  const query = await searchParams;
+  const query = withMade(await searchParams);
   const { user, access } = await requireModule(businessId, "purchases");
   const termsOptions = getTermsSectionOptions(businessId, user.id);
   const formDefaults = getFormDefaults(businessId, user.id, "purchase-order");
@@ -107,12 +108,13 @@ export default async function NewPurchaseOrderPage({
         taxDefaults={taxDefaults}
         taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
         projects={projects}
-        items={items.map(({ id, sku, name, purchasePriceMinor, inventoryAssetAccountId }) => ({
+        items={items.map(({ id, sku, name, description, purchasePriceMinor, purchaseAccountId }) => ({
           id,
           sku,
           name,
+          description,
           purchasePriceMinor,
-          inventoryAssetAccountId,
+          purchaseAccountId,
         }))}
         quotes={quotes.map((q) => ({ id: q.id, quoteNumber: q.quote_number, supplierId: q.supplier_id, date: q.date, ...usesOf(q.id) }))}
         currency={access.business.currency}

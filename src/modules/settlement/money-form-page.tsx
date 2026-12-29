@@ -23,12 +23,13 @@ import { ReceiptForm } from "@/modules/receipts/receipt-form";
 import { getReceiptFormData } from "@/modules/receipts/receipt-form-data";
 import { SupplierPaymentForm } from "@/modules/supplier-payments/supplier-payment-form";
 import { getSupplierPaymentFormData } from "@/modules/supplier-payments/supplier-payment-form-data";
+import { withMade } from "@/lib/way-back";
 import { missingMoneyRight, moneyKinds } from "./money-rights";
 import { RefundForm } from "./refund-form";
 import { getRefundFormData } from "./refund-form-data";
 
 export type MoneyFormQuery = Partial<Record<
-  "from" | "to" | "invoiceId" | "customerId" | "supplierId" | "statementLineId" | "bankAccountId" | "amount" | "currency" | "rate" | "date" | "reference" | "description",
+  "made" | "from" | "to" | "invoiceId" | "customerId" | "supplierId" | "statementLineId" | "bankAccountId" | "amount" | "currency" | "rate" | "date" | "reference" | "description",
   string
 >>;
 type Context = {
@@ -153,7 +154,7 @@ export async function MoneyFormPage({ list, params, searchParams }: {
   searchParams: Promise<MoneyFormQuery>;
 }) {
   const { businessId } = await params;
-  const query = await searchParams;
+  const query = withMade(await searchParams);
   const { user, access } = await requireModule(businessId, "payments");
   const config = MONEY_LISTS[list];
   const { label, param, kinds } = FORMS[list];
@@ -161,7 +162,7 @@ export async function MoneyFormPage({ list, params, searchParams }: {
   const asked = offered.find((kind) => kind.value === query[param]);
   const kind = asked ? allowed.find((entry) => entry === asked) : allowed[0];
   if (!kind) {
-    return <PermissionDenied {...missingMoneyRight(businessId, user.id, asked ? [asked] : offered)} returnHref={`/b/${businessId}/overview`} returnLabel="Return to overview" readOnlyMessage={access.readOnly ? accountReadOnlyMessage(access.account) : undefined} />;
+    return <PermissionDenied {...missingMoneyRight(businessId, user.id, asked ? [asked] : offered)} returnHref={`/b/${businessId}/overview`} readOnlyMessage={access.readOnly ? accountReadOnlyMessage(access.account) : undefined} />;
   }
 
   const bank = query.bankAccountId

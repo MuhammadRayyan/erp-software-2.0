@@ -1,6 +1,6 @@
 import { PageHeader } from "@/components/page-header";
 import { requireModule } from "@/core/permissions/require-module";
-import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-service";
+import { listStockItemOptions } from "@/modules/inventory/inventory-item-service";
 import { getDefaultInventoryLocation, listInventoryLocations, usesInventoryLocations } from "@/modules/inventory/inventory-location-service";
 import { StockAdjustmentForm } from "@/modules/inventory/stock-adjustment-form";
 import { listProjectOptions } from "@/modules/projects/project-service";
@@ -19,7 +19,7 @@ export default async function NewStockAdjustmentPage({ params, searchParams }: {
   const query = await searchParams;
   const { user } = await requireModule(businessId, "inventory");
   const formDefaults = getFormDefaults(businessId, user.id, "stock-adjustment");
-  const items = listInventoryItemOptions(businessId, user.id);
+  const items = listStockItemOptions(businessId, user.id);
   const locations = listInventoryLocations(businessId, user.id, true);
   const defaultLocation = getDefaultInventoryLocation(businessId, user.id);
   const projects = listProjectOptions(businessId, user.id);

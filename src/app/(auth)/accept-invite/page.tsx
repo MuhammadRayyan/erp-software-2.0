@@ -25,18 +25,7 @@ export default async function AcceptInvitePage({
       <div className="grid w-full max-w-[980px] overflow-hidden rounded-xl border border-border bg-surface-raised shadow-2xl dark:shadow-none md:grid-cols-[1.05fr_0.95fr]">
         <section className="relative hidden min-h-[570px] overflow-hidden border-r border-border bg-surface-muted p-10 text-foreground md:flex md:flex-col dark:bg-surface dark:text-foreground">
           <BrandMark />
-          <div className="my-auto max-w-sm">
-            <p className="mb-4 text-xs font-semibold tracking-[0.15em] text-primary uppercase">
-              Team collaboration
-            </p>
-            <h2 className="text-[38px] leading-[1.08] font-semibold tracking-[-0.045em]">
-              Join your company books in one click.
-            </h2>
-            <p className="mt-5 max-w-xs text-[15px] leading-7 text-muted-foreground">
-              Work together on quotes, invoices, bills, and accounting with fine-grained access control.
-            </p>
-          </div>
-          <div className="grid grid-cols-3 gap-2" aria-hidden="true">
+          <div className="mt-auto grid grid-cols-3 gap-2" aria-hidden="true">
             {[45, 60, 50, 75, 55, 85, 70, 95, 80].map((height, index) => (
               <span
                 key={index}
@@ -58,7 +47,7 @@ export default async function AcceptInvitePage({
                   <p className="font-semibold">Invitation link expired or invalid</p>
                   <p className="mt-0.5 text-muted-foreground">
                     {verification.error ||
-                      "This invitation link has expired or has already been used. Please contact your workspace administrator to send you a fresh invitation."}
+                      "This link has expired or was used already. Ask for a new invitation."}
                   </p>
                 </Callout>
                 <Button asChild variant="secondary" className="w-full gap-2">

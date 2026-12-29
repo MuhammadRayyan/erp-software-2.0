@@ -4,14 +4,16 @@ import { recordVersion } from "@/modules/shared/record-version";
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
 import { getBaseCurrency } from "@/modules/currency/currency";
-import { isPeriod, periodEnd } from "../payroll-periods";
-import { getEmployee, listEmployeeOptions } from "../services/employee-service";
-import { getSettlement } from "../services/end-of-service-service";
-import { netOf } from "../services/pay-lines";
+import { getFinancialLockDate } from "@/modules/accounting/services/financial-lock-service";
+import { isPeriod, openDate, payslipDate } from "../payroll-periods";
+import { NEXT_PAYSLIP } from "../payroll-text";
+import { listEmployeeOptions } from "../services/employee-service";
+import { workOutSettlement, type SettlementInput } from "../services/end-of-service-service";
 import { listPayslipAccounts } from "../services/payroll-accounts";
+import { closedNote } from "../services/payroll-lock";
 import { listPayslipItems } from "../services/payslip-item-service";
 import { getPayslipDefaults, getPayslipWithLines } from "../services/payslip-service";
-import { settlementAmounts } from "../settlement";
+import { canMakeFinalPayslip } from "../settlement";
 import type { PayslipFormValues } from "./payslip-form";
 import { payslipFormLines } from "./payslip-form-lines";
 
@@ -19,7 +21,7 @@ function shared(businessId: string, userId: string, employeeId: string | null, u
   const { sqlite } = getBusinessDb(businessId, userId);
   const currency = getBaseCurrency(sqlite);
   return {
-    businessId, currency: currency.code, minorUnit: currency.minor_unit,
+    businessId, currency: currency.code, minorUnit: currency.minor_unit, lockDate: getFinancialLockDate(businessId, userId),
     accounts: listPayslipAccounts(sqlite),
     // An inactive item stays on the payslip that already has it.
     items: listPayslipItems(businessId, userId).filter((item) => item.isActive || usedItems.has(item.id)).map(({ id, name, type, accountId, kind }) => ({ id, name, type, accountId, kind })),
@@ -27,31 +29,23 @@ function shared(businessId: string, userId: string, employeeId: string | null, u
   };
 }
 
-/** A new payslip; opened from the end-of-service calculator it also pays gratuity and leave, and offers the whole of any advance. */
-export function newPayslipFormData(businessId: string, userId: string, query: {
-  employeeId?: string; period?: string; date?: string; final?: boolean;
-  /** Final payslip: the days the settlement was worked out with, and from them the amounts, or the amounts themselves. */
-  unpaidDays?: number; unusedDays?: number; gratuityMinor?: number; leaveMinor?: number;
-}) {
+/** A new payslip. A final one starts with the lines its settlement shows (`workOutSettlement`). */
+export function newPayslipFormData(businessId: string, userId: string, query: { employeeId?: string; period?: string; date?: string; final?: boolean } & SettlementInput) {
   const data = shared(businessId, userId, query.employeeId ?? null);
-  const period = isPeriod(query.period) ? query.period : getBusinessTodayIso().slice(0, 7);
+  const today = getBusinessTodayIso();
+  const period = isPeriod(query.period) ? query.period : today.slice(0, 7);
   const employeeId = query.employeeId && data.employees.some((row) => row.value === query.employeeId) ? query.employeeId : "";
-  const entitled = employeeId ? getEmployee(businessId, userId, employeeId)?.gratuityEligible : false;
-  const settled = query.final && query.date && employeeId && query.unusedDays !== undefined ? getSettlement(businessId, userId, employeeId, query.date) : null;
-  const amounts = settled?.joiningDate && settled.basicSalaryMinor && settled.joiningDate <= query.date!
-    ? settlementAmounts({ ...settled, joiningDate: settled.joiningDate }, { lastDay: query.date!, unpaidDays: query.unpaidDays ?? 0, unusedDays: query.unusedDays! }) : null;
-  const settlement = [["gratuity", entitled ? amounts?.gratuityMinor ?? query.gratuityMinor : 0], ["leave_salary", amounts?.leaveMinor ?? query.leaveMinor]].flatMap(([kind, amountMinor]) => {
-    const item = data.items.find((row) => row.kind === kind);
-    return item && typeof amountMinor === "number" && amountMinor > 0 ? [{ itemId: item.id, itemKind: item.kind, type: "earnings" as const, description: item.name, accountId: item.accountId, amountMinor, quantityMicros: null, advanceId: null }] : [];
-  });
-  const defaults = employeeId ? getPayslipDefaults(businessId, userId, employeeId, period, query.final && query.date ? { final: { lastDay: query.date, lines: settlement } } : {}) : null;
+  const final = query.final && query.date && employeeId ? workOutSettlement(businessId, userId, employeeId, query.date, query) : null;
+  const defaults = final ? final.defaults : employeeId ? getPayslipDefaults(businessId, userId, employeeId, period) : null;
+  // An advance can only be taken back by a payslip of its day or later.
+  const lastAdvance = defaults?.advances.filter((advance) => defaults.lines.some((line) => line.advanceId === advance.id)).map((advance) => advance.date).sort().at(-1);
   const initial: PayslipFormValues = {
-    employeeId, period, date: query.date || periodEnd(period), payslipNumber: "", notes: "",
+    employeeId, period: final ? query.date!.slice(0, 7) : period, date: openDate(query.date || payslipDate(period, today, lastAdvance), today, data.lockDate), payslipNumber: "", notes: "",
     lines: defaults ? payslipFormLines(defaults.lines, data.minorUnit) : [],
   };
-  // The month was posted for longer than they worked, and the settlement does not cover it: that payslip is the one to correct.
-  const tooMuch = query.final && defaults && (netOf(defaults.lines) < 0 || !defaults.lines.some((line) => line.type === "earnings")) ? defaults.existing.find((payslip) => payslip.status === "posted") ?? null : null;
-  return { form: { ...data, initial, initialDefaults: defaults }, correctInstead: tooMuch && { id: tooMuch.id, number: tooMuch.number } };
+  // There is one already, or a posted month is to be put right first: the settlement page says which, and what to do.
+  const isBlocked = Boolean(final && (!defaults || !canMakeFinalPayslip(final.settlement)));
+  return { form: { ...data, today, initial, initialDefaults: defaults, openedAt: final ? new Date().toISOString() : undefined }, isBlocked };
 }
 
 export function editPayslipFormData(businessId: string, userId: string, payslipId: string) {
@@ -66,6 +60,6 @@ export function editPayslipFormData(businessId: string, userId: string, payslipI
   };
   return {
     record,
-    form: { ...data, payslipId, posted: payslip.documentStatus === "posted", initial, initialDefaults: record.employee.createdAt ? getPayslipDefaults(businessId, userId, payslip.employeeId, payslip.period, { excludePayslipId: payslipId }) : null },
+    form: { ...data, today: getBusinessTodayIso(), payslipId, posted: payslip.documentStatus === "posted", lastDay: payslip.lastDay, closed: payslip.documentStatus === "posted" ? closedNote(getBusinessDb(businessId, userId).sqlite, payslip.date, "Descriptions and notes", NEXT_PAYSLIP) : null, initial, initialDefaults: record.employee.createdAt ? getPayslipDefaults(businessId, userId, payslip.employeeId, payslip.period, { excludePayslipId: payslipId }) : null },
   };
 }

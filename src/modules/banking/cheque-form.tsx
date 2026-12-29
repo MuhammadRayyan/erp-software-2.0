@@ -1,5 +1,6 @@
 "use client";
 
+import { NoneYet } from "@/components/none-yet";
 import { useMemo, useState } from "react";
 import { UnfinishedBanner } from "@/components/unfinished-banner";
 import { useUnfinished } from "@/hooks/use-unfinished";
@@ -184,6 +185,7 @@ export function ChequeForm({
               setInvoiceId("");
             }}
             options={[{ value: "", label: isReceivable ? "Select customer…" : "Select supplier…" }, ...parties.map((p) => ({ value: p.id, label: p.name }))]}
+            noneYet={<NoneYet kind={isReceivable ? "customer" : "supplier"} />}
           />
           {fieldError(partyField)}
         </div>

@@ -64,12 +64,7 @@ const CONFIG: NoteDocumentFormConfig = {
   dateLabel: "Credit note date",
   showTaxDate: false,
   reference: { placement: "bottom", label: "Reference" },
-  projectMatchesParty: (project, customerId) => {
-    if (!customerId) return true;
-    const cids = project.customerIds;
-    if (cids && cids.length > 0) return cids.includes(customerId);
-    return !project.customerId || project.customerId === customerId;
-  },
+  customerProjectsFirst: true,
   linesTitle: "Credited items",
   account: { field: "salesAccountId", ariaLabel: "sales account" },
 };

@@ -66,7 +66,7 @@ const row: EmployeeListRow = {
   documents: [
     { type: "emirates_id", number: "784-1990-0000000-1", expiryDate: "2026-12-01" }, { type: "other", number: "A-1", expiryDate: null }, { type: "other", number: "B-2", expiryDate: "2027-05-05" },
   ],
-  nextExpiry: "2026-12-01", basicSalaryMinor: 300_000, monthlySalaryMinor: 450_050, salaryDueMinor: 0, advanceBalanceMinor: 0, gratuityMinor: null, leaveLeftMicros: null,
+  nextExpiry: "2026-12-01", status: "active", basicSalaryMinor: 300_000, monthlySalaryMinor: 450_050, salaryDueMinor: 0, advanceBalanceMinor: 0, gratuityMinor: null, leaveLeftMicros: null,
 } as EmployeeListRow;
 
 test("every employee field is a column, one value per CSV column", () => {

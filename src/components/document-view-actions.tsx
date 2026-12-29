@@ -11,7 +11,7 @@ import { toast } from "@/lib/toast";
 import { useAccountFeature, useActionPermission } from "@/components/permissions-provider";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, useHasMenuEntries } from "@/components/ui/dropdown-menu";
 import { actionErrorMessage, isRedirectError } from "@/lib/action-result";
 
 type CopyToAction = {
@@ -32,6 +32,8 @@ export type TakeBack = {
   /** The button does something else than the label says: "Mark as completed" on an order. */
   confirmLabel?: string;
   tone?: "primary" | "danger";
+  /** Why it can't be done now, said instead of `description` and without the button. */
+  held?: React.ReactNode;
 };
 
 type DocumentViewActionsProps = {
@@ -85,11 +87,12 @@ export function DocumentViewActions({
   const canCreate = useActionPermission("create");
   const canDelete = useActionPermission("delete");
   const canExport = useActionPermission("export");
+  const hasMenuEntries = useHasMenuEntries();
   // No Email button (nor ?composeEmail=1 opening it) while the platform admin has emailing documents off for the account.
   const onEmail = useAccountFeature("email.send_documents") ? onEmailProp : undefined;
 
-  const hasDesktopUpperItems = Boolean((xmlHref && canExport) || (onDuplicate && canCreate) || extraActions);
-  const hasDesktopLowerItems = Boolean(moreEndings || (onClose && canEdit) || (onVoid && canDelete) || (onDelete && canDelete));
+  const hasDesktopUpperItems = Boolean((xmlHref && canExport) || (onDuplicate && canCreate) || hasMenuEntries(extraActions));
+  const hasDesktopLowerItems = Boolean(hasMenuEntries(moreEndings) || (onClose && canEdit) || (onVoid && canDelete) || (onDelete && canDelete));
   const hasAnyDesktopMoreItems = hasDesktopUpperItems || hasDesktopLowerItems;
   // On a phone the menu also holds Email and PDF.
   const hasMoreMenu = hasAnyDesktopMoreItems || (canExport && Boolean(onEmail || pdfHref));
@@ -288,14 +291,14 @@ export function DocumentViewActions({
         onOpenChange={(open) => {
           if (!open && !pending) setAsking(false);
         }}
-        title={asked && `${asked.label} ${documentNumber}${asked.action ? "?" : ""}`}
-        description={asked && <LinkedText text={asked.description} links={asked.links} />}
+        title={asked && (asked.held ? `${documentNumber} can't be voided now` : `${asked.label} ${documentNumber}${asked.action ? "?" : ""}`)}
+        description={asked && (asked.held ?? <LinkedText text={asked.description} links={asked.links} />)}
         confirmLabel={asked?.action ? asked.confirmLabel ?? asked.label : null}
-        cancelLabel={asked?.keep}
-        tone={asked && !asked.action ? "warning" : asked?.tone ?? "danger"}
+        cancelLabel={asked?.held ? undefined : asked?.keep}
+        tone={asked && (asked.held || !asked.action) ? "warning" : asked?.tone ?? "danger"}
         pending={pending}
         error={error}
-        onConfirm={handleConfirm}
+        onConfirm={asked?.held ? undefined : handleConfirm}
       />
     </>
   );

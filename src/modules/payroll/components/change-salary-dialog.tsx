@@ -19,11 +19,11 @@ import { previewSalaryDifferenceAction, saveSalaryAction } from "../actions/payr
 import { periodLabel } from "../payroll-periods";
 import { calculateUaeEosb } from "../services/eosb-calculator";
 import type { SalaryItem } from "../services/pay-lines";
-import type { SalaryDifference } from "../services/corrections";
+import type { PostedDifference } from "../services/corrections";
 import { amountOf, amountText, readAmount } from "./money-text";
 
 export type SalaryItemOption = { id: string; name: string; type: "earnings" | "deduction"; kind: string | null };
-export type SalaryDialogEmployee = { id: string; name: string; joiningDate: string | null; gratuityEligible: boolean };
+export type SalaryDialogEmployee = { id: string; name: string; joiningDate: string | null; gratuityEligible: boolean; /** Gratuity to date goes by it as well: the day service counts to, unpaid leave in it, and what was paid before (all of it, once settled). */ gratuity: { until: string; unpaidDays: number; paidMinor: number; isSettled: boolean } };
 
 const percent = (part: number, whole: number) => `${part > 0 ? "+" : ""}${Math.round((part / whole) * 1000) / 10}%`;
 
@@ -35,7 +35,7 @@ export type KnownSalary = { id: string; fromPeriod: string; reason: string | nul
  * that one for correction. With `editId` it is that salary, whatever month it
  * is moved to.
  */
-export function ChangeSalaryDialog({ businessId, employee, salaries, editId, fromPeriod, items, currency, minorUnit, today, onClose }: {
+export function ChangeSalaryDialog({ businessId, employee, salaries, editId, fromPeriod, items, currency, minorUnit, onClose }: {
   businessId: string;
   employee: SalaryDialogEmployee;
   /** All of theirs, in any order. */
@@ -46,7 +46,6 @@ export function ChangeSalaryDialog({ businessId, employee, salaries, editId, fro
   items: SalaryItemOption[];
   currency: string;
   minorUnit: number;
-  today: string;
   onClose: () => void;
 }) {
   const router = useRouter();
@@ -71,7 +70,7 @@ export function ChangeSalaryDialog({ businessId, employee, salaries, editId, fro
     // Amounts already typed stay.
     if (!touched) setRowsState(rowsFor(period));
   };
-  const [difference, setDifference] = useState<SalaryDifference | null>(null);
+  const [{ difference, paidAbove }, setPosted] = useState<PostedDifference>({ difference: null, paidAbove: null });
   const [payDifference, setPayDifference] = useState(salary?.payDifference ?? true);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -84,15 +83,17 @@ export function ChangeSalaryDialog({ businessId, employee, salaries, editId, fro
   const totalNow = net(before.map((item) => ({ type: item.type, minor: item.amountMinor })));
   const basic = rows.reduce((sum, row) => (itemOf.get(row.itemId)?.kind === "basic" ? sum + amountOf(row.amount, minorUnit) : sum), 0);
   const basicNow = before.reduce((sum, item) => (item.kind === "basic" ? sum + item.amountMinor : sum), 0);
-  const gratuity = (minor: number) => (employee.gratuityEligible && employee.joiningDate && employee.joiningDate <= today ? calculateUaeEosb({ joiningDate: employee.joiningDate, terminationDate: today, basicSalaryMinor: minor }).gratuityMinor : 0);
+  const { until: servedUntil, unpaidDays, paidMinor, isSettled } = employee.gratuity;
+  const gratuity = (minor: number) => (employee.gratuityEligible && !isSettled && employee.joiningDate && employee.joiningDate <= servedUntil
+    ? Math.max(0, calculateUaeEosb({ joiningDate: employee.joiningDate, terminationDate: servedUntil, basicSalaryMinor: minor, unpaidLeaveDays: unpaidDays }).gratuityMinor - paidMinor) : 0);
   const [gratuityNow, gratuityNext] = [gratuity(basicNow), gratuity(basic)];
 
   const amounts = useMemo(() => JSON.stringify(rows.map((row) => ({ itemId: row.itemId, amountMinor: amountOf(row.amount, minorUnit) }))), [minorUnit, rows]);
   useEffect(() => {
-    // Asked once typing pauses: what months already posted would fall short by.
+    // Asked once typing pauses: what months already posted would fall short by, or paid above it.
     let left = false;
     const timer = setTimeout(() => {
-      void previewSalaryDifferenceAction(businessId, { id: salary?.id, employeeId: employee.id, fromPeriod: from, items: JSON.parse(amounts) }).then((result) => { if (!left) setDifference(result.difference); });
+      void previewSalaryDifferenceAction(businessId, { id: salary?.id, employeeId: employee.id, fromPeriod: from, items: JSON.parse(amounts) }).then((result) => { if (!left) setPosted(result); });
     }, 300);
     return () => { left = true; clearTimeout(timer); };
   }, [amounts, businessId, employee.id, from, salary?.id]);
@@ -153,6 +154,7 @@ export function ChangeSalaryDialog({ businessId, employee, salaries, editId, fro
           <FormField label="Reason" htmlFor="salary-reason"><Input id="salary-reason" maxLength={200} value={reason} onChange={(event) => setReason(event.target.value)} /></FormField>
           {before.length > 0 && gratuityNext !== gratuityNow && <p className="text-sm text-muted-foreground">Gratuity owed so far changes from {money(gratuityNow)} to {money(gratuityNext)}.</p>}
           {before.length > 0 && total < totalNow && <Callout tone="warning">Paying less needs the employee&apos;s written consent and a changed contract at MOHRE.</Callout>}
+          {paidAbove && <Callout tone="warning">{paidAbove.label} {paidAbove.label.includes(" to ") ? "were" : "was"} posted with {money(paidAbove.amountMinor)} more than this salary. It is not taken back.</Callout>}
           {difference && <CheckboxField checked={payDifference} onCheckedChange={(value) => setPayDifference(value === true)} label={`Pay the difference of ${money(difference.amountMinor)} for ${difference.label} with the next payslip`} />}
           <FormError message={error} />
         </div>

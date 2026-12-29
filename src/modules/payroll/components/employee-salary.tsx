@@ -18,7 +18,7 @@ import type { PayAdjustment, SalaryChange } from "../services/salary-service";
 import { ChangeSalaryDialog, type KnownSalary, type SalaryDialogEmployee, type SalaryItemOption } from "./change-salary-dialog";
 import { saveAnswer } from "@/lib/action-result";
 
-type DialogProps = { businessId: string; employee: SalaryDialogEmployee; salaries: readonly KnownSalary[]; fromPeriod: string; items: SalaryItemOption[]; currency: string; minorUnit: number; today: string };
+type DialogProps = { businessId: string; employee: SalaryDialogEmployee; salaries: readonly KnownSalary[]; fromPeriod: string; items: SalaryItemOption[]; currency: string; minorUnit: number };
 
 /** "Change salary", or "Set salary" for someone who has none yet. */
 export function ChangeSalaryButton({ variant = "secondary", ...props }: DialogProps & { variant?: "primary" | "secondary" }) {

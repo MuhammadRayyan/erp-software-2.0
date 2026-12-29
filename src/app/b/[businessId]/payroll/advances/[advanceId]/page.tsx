@@ -1,7 +1,6 @@
 import { notFound } from "next/navigation";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { DetailsTable } from "@/components/documents/document-details";
-import { SettlementBanking } from "@/components/documents/document-details-sections";
 import { AmendedBadge, PostingHistory } from "@/components/documents/posting-history";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
@@ -13,15 +12,17 @@ import { requireModule } from "@/core/permissions/require-module";
 import { cn } from "@/lib/cn";
 import { DocumentJournalEntries } from "@/modules/accounting/components/document-journal-entries";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
+import { getFinancialLockDate } from "@/modules/accounting/services/financial-lock-service";
 import { getSourceBankingStatus } from "@/modules/banking/banking-report-service";
 import { getBaseCurrency } from "@/modules/currency/currency";
 import { RecordRepaymentButton, VoidRepaymentButton } from "@/modules/payroll/components/advance-repayment";
 import { reachesApprovalLimit } from "@/modules/approvals/approval-constants";
 import { approvalLimit } from "@/modules/approvals/approval-policy";
+import { paidFromDetails } from "@/modules/payroll/components/paid-from-details";
 import { PayrollViewActions } from "@/modules/payroll/components/payroll-view-actions";
 import { periodLabel } from "@/modules/payroll/payroll-periods";
 import { getAdvance } from "@/modules/payroll/services/advance-service";
-import { listPayrollBankAccounts } from "@/modules/payroll/services/payroll-accounts";
+import { listPayrollBankAccounts, startAccount } from "@/modules/payroll/services/payroll-accounts";
 import { PartyDetailsCard } from "@/modules/shared/party-page";
 
 export default async function AdvancePage({ params }: { params: Promise<{ businessId: string; advanceId: string }> }) {
@@ -29,9 +30,10 @@ export default async function AdvancePage({ params }: { params: Promise<{ busine
   const { user, access } = await requireModule(businessId, "payroll");
   const record = getAdvance(businessId, user.id, advanceId);
   if (!record) notFound();
-  const { advance, history, amendmentJournals } = record;
+  const { advance, history, amendmentJournals, voidHold } = record;
   const { sqlite } = getBusinessDb(businessId, user.id);
   const currency = getBaseCurrency(sqlite);
+  const accounts = listPayrollBankAccounts(sqlite);
   const money = (minor: number) => formatMoney(minor, currency.code, currency.minor_unit);
   const base = `/b/${businessId}/payroll`;
   const canViewAccounting = hasActionPermission(businessId, user.id, "accounting", "view");
@@ -57,10 +59,10 @@ export default async function AdvancePage({ params }: { params: Promise<{ busine
           </>
         }
       >
-        <PayrollViewActions businessId={businessId} kind="advance" id={advanceId} number={advance.advanceNumber} status={advance.status} needsApproval={advance.bankAccountId !== null && reachesApprovalLimit(approvalLimit(businessId, user.id, "supplier_payment"), advance.amountMinor)} pdfHref={`/api/businesses/${businessId}/documents/employee-advance/${advanceId}/pdf`}>
+        <PayrollViewActions businessId={businessId} kind="advance" id={advanceId} number={advance.advanceNumber} status={advance.status} voidHold={voidHold} needsApproval={advance.bankAccountId !== null && reachesApprovalLimit(approvalLimit(businessId, user.id, "supplier_payment"), advance.amountMinor)} pdfHref={`/api/businesses/${businessId}/documents/employee-advance/${advanceId}/pdf`}>
           {advance.balanceMinor > 0 && (
             <RecordRepaymentButton approvalLimit={approvalLimit(businessId, user.id, "receipt")} businessId={businessId} advanceId={advanceId} balanceMinor={advance.balanceMinor} currency={currency.code} minorUnit={currency.minor_unit} today={getBusinessTodayIso()}
-              bankAccounts={listPayrollBankAccounts(sqlite).map((account) => ({ value: account.id, label: account.name }))} />
+              bankAccounts={accounts.map((account) => ({ value: account.id, label: account.name }))} startAccount={startAccount(accounts, "cash", advance.bankAccountId) || startAccount(accounts, "bank")} lockDate={getFinancialLockDate(businessId, user.id)} />
           )}
         </PayrollViewActions>
       </PageHeader>
@@ -88,7 +90,7 @@ export default async function AdvancePage({ params }: { params: Promise<{ busine
                         </td>
                         <td className="money text-right">{money(event.amountMinor)}</td>
                         <td className="money text-right">{event.status === "draft" ? <StatusBadge status="draft" /> : money(event.balanceMinor)}</td>
-                        <td className="w-20 text-right">{event.kind === "repayment" && <VoidRepaymentButton businessId={businessId} repaymentId={event.id} />}</td>
+                        <td className="w-20 text-right">{event.kind === "repayment" && <VoidRepaymentButton businessId={businessId} repaymentId={event.id} held={event.voidHold?.reason} />}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -100,13 +102,12 @@ export default async function AdvancePage({ params }: { params: Promise<{ busine
         </div>
         <div className="space-y-5">
           <PartyDetailsCard title="Details" details={[
-            { label: "Paid from", value: advance.bankAccountName ?? "Given earlier" },
-            { label: "Reference", value: advance.reference },
+            ...(advance.bankAccountId ? paidFromDetails({ businessId, banking: getSourceBankingStatus(businessId, user.id, "employee_advance", advanceId), canOpen: hasActionPermission(businessId, user.id, "banking", "view") }) : [{ label: "Paid from", value: "Given earlier" }]),
+            ...(advance.reference ? [{ label: "Reference", value: advance.reference }] : []),
             { label: "Deducted each month", value: advance.monthlyDeductionMinor ? money(advance.monthlyDeductionMinor) : "All at once" },
             { label: "Starts in", value: periodLabel(advance.deductFrom) },
             ...(advance.notes ? [{ label: "Notes", value: advance.notes, wide: true }] : []),
           ]} />
-          <SettlementBanking businessId={businessId} status={advance.status} banking={advance.bankAccountId ? getSourceBankingStatus(businessId, user.id, "employee_advance", advanceId) : undefined} canOpenBankAccount={hasActionPermission(businessId, user.id, "banking", "view")} />
           {advance.status !== "draft" && canViewAccounting && (
             <DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "employee_advance", id: advanceId }, ...repayments.map((event) => ({ type: "employee_advance_repayment", id: event.id }))]} />
           )}

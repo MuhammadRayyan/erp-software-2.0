@@ -48,6 +48,8 @@ export interface ComboboxProps {
   placeholder?: string;
   searchPlaceholder?: string;
   emptyText?: string;
+  /** Said while there is nothing to choose from at all, with the way to the first one (`NoneYet`). */
+  noneYet?: React.ReactNode;
   clearLabel?: string;
   allowClear?: boolean;
   searchable?: boolean;
@@ -198,6 +200,7 @@ export function Combobox({
   placeholder = "Select option…",
   searchPlaceholder = "Type to search…",
   emptyText = "No matching option.",
+  noneYet,
   clearLabel = "Clear selection",
   allowClear = false,
   searchable: searchableProp,
@@ -300,7 +303,8 @@ export function Combobox({
     setOpen(false);
   }
 
-  const clearRow = allowClear && showsClearRow(clearLabel, search) ? (
+  const nothingYet = options.length === 0 && Boolean(noneYet);
+  const clearRow = allowClear && !nothingYet && showsClearRow(clearLabel, search) ? (
     <CommandGroup>
       <CommandItem
         value={`__clear__ ${clearLabel}`}
@@ -490,6 +494,14 @@ export function Combobox({
               runCreate();
               return;
             }
+            // The link to the first record: Enter follows it (the list would swallow the key), Tab goes to it as the browser does.
+            const firstOne = nothingYet ? contentRef.current?.querySelector<HTMLAnchorElement>("a[href]") : null;
+            if (firstOne && event.key === "Enter" && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              firstOne.click();
+              return;
+            }
+            if (firstOne && event.key === "Tab" && !event.shiftKey && event.target !== firstOne) return;
             if (event.key === "Tab") {
               if (
                 !event.shiftKey &&
@@ -524,7 +536,7 @@ export function Combobox({
               {search.trim() ? null : clearRow}
 
               {filteredOptions.length === 0 ? (search.trim() && clearRow ? null :
-                <div className="px-3 py-6 text-center text-xs text-muted-foreground">{emptyText}</div>
+                <div className="px-3 py-6 text-center text-xs text-muted-foreground">{nothingYet ? noneYet : emptyText}</div>
               ) : shouldVirtualize ? (
                   <div
                     ref={setScrollElement}

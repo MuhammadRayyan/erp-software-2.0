@@ -6,6 +6,7 @@ import { listPaymentTerms } from "@/modules/payment-terms/payment-terms-service"
 import { PaymentTermsManager } from "@/modules/payment-terms/components/payment-terms-manager";
 import { listUnitsOfMeasure } from "@/modules/units-of-measure/uom-service";
 import { UomManager } from "@/modules/units-of-measure/components/uom-manager";
+import { keepsStock } from "@/modules/inventory/stock-use";
 import { FormDefaultsSection } from "../_sections/form-defaults";
 import { NumberingSection } from "../_sections/numbering";
 import { listTermsSectionSettings } from "@/modules/document-sections/terms-settings-service";
@@ -36,7 +37,7 @@ export default async function DocumentDefaultsPage({ params }: { params: Promise
             content: (
               <div className="space-y-5">
                 <OptionalFieldsSettings businessId={businessId} enabled={getOptionalFieldsAsTickBoxes(businessId, user.id)} />
-                <FormDefaultsSection businessId={businessId} />
+                <FormDefaultsSection businessId={businessId} showStock={keepsStock(businessId, user.id)} />
               </div>
             ),
           },

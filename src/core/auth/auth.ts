@@ -7,6 +7,13 @@ import { checkRateLimit, recordFailedAttempt, clearAttempts } from "./rate-limit
 import { getAppBaseUrl, getTrustedOrigins } from "@/core/config/app-url";
 import { clientIpFromHeaders } from "./client-ip";
 
+/**
+ * Wrong passwords are counted per account and address: five on one account
+ * stop that account there, not the colleagues in the same office, and nobody
+ * elsewhere can lock somebody out.
+ */
+const signInKey = (headers: Headers, email: unknown) => `${clientIpFromHeaders(headers)}|${String(email ?? "").trim().toLowerCase()}`;
+
 export const auth = betterAuth({
   appName: "UAE Manager",
   database: getSystemSqlite(),
@@ -73,14 +80,15 @@ export const auth = betterAuth({
     },
   },
   // Generic better-auth rate limiting for ALL auth endpoints.
-  // The window/max here are the fallback rule; the sign-in path gets a
-  // stricter window below plus the failed-attempt limiter in hooks.
+  // The window/max here are the fallback rule. Sign-ins are counted per
+  // address, right or wrong: a whole office shares one. What stops guessing a
+  // password is the failed-attempt limiter in hooks, per account.
   rateLimit: {
     enabled: process.env.NODE_ENV === "production",
     window: 60,
     max: 100,
     customRules: {
-      "/sign-in/email": { window: 15 * 60, max: 10 },
+      "/sign-in/email": { window: 15 * 60, max: 100 },
     },
   },
   hooks: {
@@ -116,8 +124,7 @@ export const auth = betterAuth({
 
         // 2. Failed attempt rate limiting (when HTTP request is present)
         if (ctx.request) {
-          const ip = clientIpFromHeaders(ctx.request.headers);
-          const status = checkRateLimit(ip);
+          const status = checkRateLimit(signInKey(ctx.request.headers, email));
           if (!status.allowed) {
             const minutes = Math.max(1, Math.ceil((status.resetAt - Date.now()) / 60_000));
             throw new APIError("TOO_MANY_REQUESTS", {
@@ -133,15 +140,15 @@ export const auth = betterAuth({
       const body = (ctx as any).body || (ctx.context as any)?.body;
 
       if (ctx.request) {
-        const ip = clientIpFromHeaders(ctx.request.headers);
+        const key = signInKey(ctx.request.headers, body?.email);
         if (returned instanceof APIError) {
           const status = (returned as any).status || (returned as any).statusCode;
           const code = (returned as any).body?.code || (returned as any).code;
           if (status === 401 || code === "INVALID_EMAIL_OR_PASSWORD" || code === "USER_NOT_FOUND") {
-            recordFailedAttempt(ip);
+            recordFailedAttempt(key);
           }
         } else {
-          clearAttempts(ip);
+          clearAttempts(key);
         }
       }
 

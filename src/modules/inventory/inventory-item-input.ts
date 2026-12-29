@@ -38,6 +38,7 @@ export const inventoryItemInputSchema = z.object({
     if (value.openingUnitCost) context.addIssue({ code: "custom", path: ["openingQuantity"], message: "Enter a quantity" });
     return;
   }
+  if (value.itemType === "S") context.addIssue({ code: "custom", path: ["openingQuantity"], message: "A service has no stock" });
   if (!(Number(value.openingUnitCost) > 0)) context.addIssue({ code: "custom", path: ["openingUnitCost"], message: "Enter a unit cost greater than zero" });
   if (!value.isActive) context.addIssue({ code: "custom", path: ["openingQuantity"], message: "An inactive item can't have opening stock" });
 });

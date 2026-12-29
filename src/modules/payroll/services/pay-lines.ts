@@ -20,7 +20,7 @@ export type PayslipDraftLine = {
   description: string;
   accountId: string;
   amountMinor: number;
-  /** Days, on an unpaid leave line. */
+  /** Days: of unpaid leave, or of unused leave paid out. */
   quantityMicros: number | null;
   advanceId: string | null;
   /** The posted month this line corrects (corrections.ts); null for the payslip's own month. */
@@ -138,6 +138,8 @@ export type MonthCorrection = {
   /** Days of leave, or of employment, it stands for. */
   micros: number | null;
   lastDay: string | null;
+  /** The month being made again: a later payslip settled it while this one was void. */
+  isOwn?: boolean;
 };
 
 export const itemOfKind = (items: readonly PayslipItemRecord[], kind: PayslipItemKind) => items.find((item) => item.kind === kind && item.isActive) ?? items.find((item) => item.kind === kind);
@@ -153,9 +155,11 @@ export const recordedDays = (leaveMicros: number | undefined, employee: Pick<Pai
   Math.min(leaveMicros ?? 0, (daysEmployed(period, employee.joiningDate, employee.leavingDate) ?? daysInPeriod(period)) * 1_000_000);
 
 /** A correction in the words of the payslip. */
-export function correctionText({ period, amountMinor, reason, micros, lastDay }: MonthCorrection) {
+export function correctionText({ period, amountMinor, reason, micros, lastDay, isOwn }: MonthCorrection) {
   const month = periodLabel(period);
   const back = amountMinor > 0;
+  // Beside the line it balances out.
+  if (isOwn) return reason === "leave" ? `Unpaid leave already ${back ? "taken off" : "given back"} on a later payslip (${daysText(micros!)})` : back ? "Already taken back on a later payslip" : "Already paid on a later payslip";
   if (reason === "leave") return back ? `Unpaid leave given back, ${month} (${daysText(micros!)})` : `Unpaid leave, ${month} (${daysText(micros!)})`;
   if (reason === "days") return back ? `Salary for ${daysText(micros!)} more, ${month}` : `Salary paid for ${daysText(micros!)} too many, ${month}`;
   if (reason === "after_last_day") return `Salary already paid for the days after ${formatDate(lastDay!)}`;
@@ -206,7 +210,7 @@ export function payLines({ employee, period, items, entries, leaveMicros, paidAp
     const amountMinor = Math.min(salaryMinor, unpaidLeaveMinor(leavePayOf(employee, period), daysMicros / 1_000_000));
     if (amountMinor > 0) lines.push({ itemId: leaveItem.id, itemKind: leaveItem.kind, type: leaveItem.type, description: `${leaveItem.name} (${daysText(daysMicros)})`, accountId: leaveItem.accountId, amountMinor, quantityMicros: daysMicros, advanceId: null });
   }
-  lines.push(...correctionLines(items, earlier, basicAccountOf(employee), final ? undefined : netOf(lines)));
+  lines.push(...correctionLines(items, earlier.map((entry) => (entry.period === period ? { ...entry, isOwn: true } : entry)), basicAccountOf(employee), final ? undefined : netOf(lines)));
   return earningsFirst(lines);
 }
 export const basicAccountOf = (employee: Pick<PaidEmployee, "payItems">) => employee.payItems.find((item) => item.kind === "basic")?.accountId;

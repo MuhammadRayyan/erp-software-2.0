@@ -7,7 +7,13 @@
  *  - Ministerial Resolution 340 of 2026 (from 1 June 2026): the wage of a month
  *    is due on the 1st of the next one, and WPS counts a worker as paid from
  *    85% of the wage.
+ *  - Labour Law, Article 53: wages and everything else due are paid within 14
+ *    days from the end of the contract (read 29 Dec 2026 in MoHRE's text with
+ *    the amendments of 2024, mohre.gov.ae/assets/download/3bde4984; the text of
+ *    the amendment announced on 17 Dec 2026 was not published there yet).
  */
+import { addDaysIso } from "@/core/dates";
+import { roundMinorRatio } from "@/modules/accounting/calculations/money";
 import { shiftPeriod } from "./payroll-periods";
 
 export const MAX_DEDUCTION_SHARE = 50;
@@ -15,6 +21,9 @@ export const WPS_PAID_SHARE = 85;
 
 /** The day the wages of a month are due. */
 export const wagesDueOn = (period: string) => `${shiftPeriod(period, 1)}-01`;
+
+/** The day everything has to be paid to somebody who left. */
+export const finalPayDueOn = (lastDay: string) => addDaysIso(lastDay, 14);
 
 /** The wage earned (pay less unpaid leave, which was never earned; end-of-service gratuity counted apart as well) and what is deducted from it. */
 export function wageOf(lines: readonly { type: string; itemKind: string | null; amountMinor: number }[]) {
@@ -44,6 +53,9 @@ export function unpaidLeaveMinor({ monthlyMinor, payMinor, days }: LeavePay, unp
   // Days have two decimals at most, so this stays a whole number.
   return Math.min(payMinor, Math.round((monthlyMinor * Math.round(unpaidDays * 100)) / 3_000));
 }
+
+/** Unused leave paid out: a thirtieth of the basic salary a day (Labour Law, Article 29). */
+export const leaveSalaryMinor = (basicMinor: number, days: number) => roundMinorRatio(BigInt(Math.round(days * 100)) * BigInt(basicMinor), 3_000n);
 
 /** What to point out about a payslip's deductions, or null. */
 export function deductionNote({ wageMinor, gratuityMinor = 0, deductionsMinor }: { wageMinor: number; gratuityMinor?: number; deductionsMinor: number }, payMethod: string | null | undefined): string | null {

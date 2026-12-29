@@ -20,6 +20,7 @@ const payslips = await import("../../src/modules/payroll/services/payslip-servic
 const advances = await import("../../src/modules/payroll/services/advance-service");
 const payments = await import("../../src/modules/payroll/services/salary-payment-service");
 const months = await import("../../src/modules/payroll/services/payroll-month-service");
+const { switchOff } = await import("../support/deactivate");
 const { saveMonth } = await import("../support/payroll-month");
 const { saveBankTransaction } = await import("../../src/modules/banking/bank-transaction-service");
 const { saveManualJournal } = await import("../../src/modules/accounting/services/manual-journal-service");
@@ -240,7 +241,7 @@ test("skipping a month, changing the amount and clearing the rest leave no doubl
 });
 
 test("money handed back clears an advance, and can be undone", () => {
-  assert.throws(() => advances.recordAdvanceRepayment(businessId, userId, advance500, { date: "2031-04-02", amountMinor: 5_001, bankAccountId: bank.id }), /more than is left/);
+  assert.throws(() => advances.recordAdvanceRepayment(businessId, userId, advance500, { date: "2031-04-02", amountMinor: 5_001, bankAccountId: bank.id }), /AED.50\.00 is left on ADV-\d+/);
   assert.throws(() => advances.recordAdvanceRepayment(businessId, userId, advance500, { date: "2030-04-02", amountMinor: 100, bankAccountId: bank.id }), /before the advance/);
   const repayment = advances.recordAdvanceRepayment(businessId, userId, advance500, { date: "2031-04-02", amountMinor: 5_000, bankAccountId: bank.id });
   assert.equal(advances.getAdvance(businessId, userId, advance500)!.advance.balanceMinor, 0);
@@ -309,8 +310,9 @@ test("joining or leaving in the month pays the days worked; before and after it,
   assert.deepEqual([row("2031-08")!.salaryMinor, row("2031-08")!.days], [100_000, "10 of 31 days"]);
   assert.equal(row("2031-09"), undefined);
   assert.throws(() => employees.saveEmployee(businessId, userId, { name: "Backwards", joiningDate: "2031-06-16", leavingDate: "2031-06-01" }), /before the joining date/);
-  employees.setEmployeesActive(businessId, userId, [joiner], false);
-  assert.equal(row("2031-07"), undefined);
+  // Nobody drops out of a month they worked in: the leaving date decides, not the switch.
+  switchOff(sqlite, [joiner]);
+  assert.deepEqual([row("2031-07")!.salaryMinor, row("2031-09")], [310_000, undefined]);
 });
 
 test("other allowances are an expense, never a deduction's income account", () => {

@@ -1,5 +1,6 @@
 "use client";
 
+import { NoneYet } from "@/components/none-yet";
 import { Held, holds } from "@/components/documents/held-fields";
 import type { EditLock } from "@/modules/documents/engine/invoice-edit-lock";
 import type { DocumentLink } from "@/lib/document-links";
@@ -22,6 +23,8 @@ import { FIELD_WIDTH } from "@/components/ui/form-field";
 import { FormRevealField } from "@/components/ui/reveal-field";
 import { formatDate, getBusinessTodayIso } from "@/core/format";
 import { useItemPricesInCurrency } from "@/modules/currency/use-item-prices-in-currency";
+import { projectOptions, projectsForCustomer } from "@/modules/projects/project-options";
+import { itemLineText } from "@/modules/inventory/item-line-text";
 import { itemPriceInput } from "@/modules/currency/conversion";
 import { DocumentCurrencyFields, type DocumentCurrencyOption, type DocumentRateOption } from "@/modules/currency/document-currency-fields";
 import { useDefaultTaxCode } from "@/modules/tax/use-default-tax-code";
@@ -60,7 +63,7 @@ type CustomerOption = { id: string; name: string; isActive?: boolean; defaultCur
 type AccountOption = { id: string; name: string };
 type TaxCodeOption = { id: string; name: string; rateBasisPoints: number; vatCategory?: string | null };
 type ProjectOption = { id: string; code: string; name: string; customerId: string | null };
-type ItemOption = { id: string; sku: string | null; name: string; salesPriceMinor: number | null; salesAccountId: string };
+type ItemOption = { id: string; sku: string | null; name: string; description: string | null; salesPriceMinor: number | null; salesAccountId: string };
 type OrderOption = { id: string; orderNumber: string; customerId: string; date?: string; customerReference?: string; currencyCode?: string };
 type QuoteOption = { id: string; quoteNumber: string; customerId: string; date?: string };
 
@@ -169,16 +172,7 @@ export function InvoiceForm({
   const minorUnit = currencies.find((entry) => entry.code === currencyCode)?.minorUnit ?? 2;
   const baseMinorUnit = currencies.find((entry) => entry.code === currency)?.minorUnit ?? 2;
 
-  const availableProjects = useMemo(
-    () =>
-      projectList.filter((project) => {
-        if (!customerId) return true;
-        const cids = (project as any).customerIds as string[] | undefined;
-        if (cids && cids.length > 0) return cids.includes(customerId);
-        return !project.customerId || project.customerId === customerId;
-      }),
-    [projectList, customerId],
-  );
+  const availableProjects = useMemo(() => projectsForCustomer(projectList, customerId), [projectList, customerId]);
   // The customer's orders and quotes, plus the ones linked now (still shown after the customer is changed, so the link is visible).
   const linkedOrderId = useWatch({ control, name: "salesOrderId" });
   const linkedQuoteId = useWatch({ control, name: "quoteId" });
@@ -200,10 +194,7 @@ export function InvoiceForm({
     () => availableQuotes.map((q) => ({ value: q.id, label: q.quoteNumber, description: q.date ? formatDate(q.date) : undefined })),
     [availableQuotes],
   );
-  const projectOptions = useMemo<ComboboxOption[]>(
-    () => availableProjects.map((p) => ({ value: p.id, label: `${p.code} — ${p.name}`, keywords: [p.code, p.name] })),
-    [availableProjects],
-  );
+  const projectChoices = useMemo(() => projectOptions(availableProjects), [availableProjects]);
   const taxOptions = useMemo<ComboboxOption[]>(
     () => taxCodes.map((t) => ({ value: t.id, label: t.name })),
     [taxCodes],
@@ -257,7 +248,7 @@ export function InvoiceForm({
       setValue(`lines.${index}.salesAccountId`, defaultSalesAccountId, { shouldDirty: true });
       return;
     }
-    setValue(`lines.${index}.description`, item.name, { shouldDirty: true, shouldTouch: true });
+    setValue(`lines.${index}.description`, itemLineText(item), { shouldDirty: true, shouldTouch: true });
     setValue(`lines.${index}.unitPrice`, itemPriceInput(item.salesPriceMinor ?? 0, minorUnit, itemRate), { shouldDirty: true, shouldTouch: true });
     setValue(`lines.${index}.salesAccountId`, item.salesAccountId, { shouldDirty: true });
   }
@@ -330,7 +321,7 @@ export function InvoiceForm({
                     id="customerId"
                     ariaLabel="Customer"
                     ariaInvalid={!!errors.customerId} ariaDescribedBy={errors.customerId ? fieldErrorId("customerId") : undefined}
-                    options={customerOptions}
+                    options={customerOptions} noneYet={<NoneYet kind="customer" />}
                     value={field.value ?? ""}
                     onValueChange={(next) => {
                       field.onChange(next);
@@ -440,7 +431,7 @@ export function InvoiceForm({
                     id="projectId"
                     ariaLabel="Project"
                     ariaInvalid={!!errors.projectId} ariaDescribedBy={errors.projectId ? fieldErrorId("projectId") : undefined}
-                    options={projectOptions}
+                    options={projectChoices}
                     value={field.value ?? ""}
                     onValueChange={field.onChange}
                     allowClear

@@ -14,7 +14,9 @@ import { assertMayPostAlone } from "@/modules/approvals/approval-policy";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { releaseStatementMatchesForSource } from "@/modules/banking/matching-service";
 import { paySalariesInputSchema, salaryPaymentInputSchema, type PayMethod, type PaySalariesInput, type SalaryPaymentInput } from "../payroll-input";
-import { payrollBankLedger, payrollPayableAccountId } from "./payroll-accounts";
+import { ledgerText } from "../payroll-text";
+import { payrollBankLedger, payrollPayableAccountId, startAccount, type PayrollBankAccount } from "./payroll-accounts";
+import { assertNotHeld, closedHold } from "./payroll-lock";
 import { payslipPaidSql } from "./payroll-sql";
 
 /**
@@ -80,7 +82,7 @@ export function getSalaryPayment(businessId: string, userId: string, id: string)
   const { sqlite } = getBusinessDb(businessId, userId);
   const payment = readPayment(sqlite, id);
   if (!payment) return null;
-  return { payment, lines: readLines(sqlite, id), amendmentJournals: listAmendmentHistory(sqlite, "salary_payment", id) };
+  return { payment, lines: readLines(sqlite, id), amendmentJournals: listAmendmentHistory(sqlite, "salary_payment", id), voidHold: payment.status === "posted" ? closedHold(sqlite, payment.date) : null };
 }
 
 export type UnpaidPayslip = {
@@ -133,12 +135,13 @@ function postPayment(sqlite: Sqlite, id: string) {
   assertPayable(sqlite, lines, id);
   const bank = payrollBankLedger(sqlite, payment.bankAccountId);
   const payable = payrollPayableAccountId(sqlite);
-  // The ledger and the bank's register say which payslips, not whose: more people read them than may see salaries.
+  // The ledger and the bank's register say which payslips, not whose, and carry our number: a typed reference may name somebody and stays on the payment.
+  const reference = payment.paymentNumber;
   postTransaction(sqlite, {
-    sourceType: "salary_payment", sourceId: id, date: payment.date, description: `Salary payment ${payment.paymentNumber}`,
+    sourceType: "salary_payment", sourceId: id, date: payment.date, description: ledgerText.salaryPayment(payment.paymentNumber),
     lines: [
-      ...lines.map((line) => ({ accountId: payable, description: `Salary paid ${line.payslipNumber}`, debitMinor: line.amountMinor, reference: payment.reference })),
-      { accountId: bank.id, description: `Salary payment ${payment.paymentNumber}`, creditMinor: payment.totalMinor, reference: payment.reference },
+      ...lines.map((line) => ({ accountId: payable, description: ledgerText.salaryPaid(line.payslipNumber), debitMinor: line.amountMinor, reference })),
+      { accountId: bank.id, description: ledgerText.salaryPayment(payment.paymentNumber), creditMinor: payment.totalMinor, reference },
     ],
   });
 }
@@ -180,14 +183,14 @@ export function saveSalaryPayment(businessId: string, userId: string, input: Sal
       const totalMinor = addMinor(data.lines.map((line) => line.amountMinor));
       const key = (rows: readonly { payslipId: string; amountMinor: number }[]) => rows.map((row) => `${row.payslipId}:${row.amountMinor}`).sort().join();
       const bankChanged = current.date !== data.date || current.totalMinor !== totalMinor || current.bankAccountId !== data.bankAccountId;
-      const ledgerChanged = bankChanged || (current.reference ?? null) !== data.reference || key(readLines(sqlite, id)) !== key(data.lines);
+      const ledgerChanged = bankChanged || key(readLines(sqlite, id)) !== key(data.lines);
       let note = "";
       if (!posted || ledgerChanged) assertDateNotLocked(sqlite, data.date, "Salary payment");
       if (posted && ledgerChanged) {
         assertDateNotLocked(sqlite, current.date, "Salary payment");
         if (bankChanged) releaseStatementMatchesForSource(sqlite, "salary_payment", id, RECONCILED);
         const amendment = supersedePosting(sqlite, { sourceType: "salary_payment", documentId: id, documentLabel: "salary payment", documentNumber: current.paymentNumber, taxDate: current.date });
-        note = `; journal ${amendment.supersededEntryNumber} reversed by ${amendment.reversalEntryNumber} and posted again`;
+        note = `; ${amendment.supersededEntryNumber} was replaced`;
       }
       assertPayable(sqlite, data.lines, id);
       if (posted ? ledgerChanged : intent === "post") assertMayPostAlone(businessId, userId, "supplier_payment", posted ? Math.max(totalMinor, current.totalMinor) : totalMinor, sqlite, posted ? "salary payment" : undefined);
@@ -233,6 +236,12 @@ export function paySalaries(businessId: string, userId: string, input: PaySalari
   }).immediate();
 }
 
+/** The account each way of paying starts with (startAccount). */
+export function usualAccounts(sqlite: Sqlite, accounts: readonly PayrollBankAccount[]): Record<PayMethod, string> {
+  const last = lastPaidFrom(sqlite);
+  return { wps: startAccount(accounts, "wps", last.wps), bank: startAccount(accounts, "bank", last.bank), cash: startAccount(accounts, "cash", last.cash) };
+}
+
 /** The account salaries paid this way last left from. */
 export function lastPaidFrom(sqlite: Sqlite): Partial<Record<PayMethod, string>> {
   const rows = sqlite.prepare(`
@@ -269,13 +278,11 @@ export function voidSalaryPayment(businessId: string, userId: string, id: string
     const payment = readPayment(sqlite, id);
     if (!payment) throw new Error("Salary payment not found.");
     if (payment.status !== "posted") throw new Error("Only a posted salary payment can be voided.");
-    const today = getBusinessTodayIso();
-    assertDateNotLocked(sqlite, payment.date, "Salary payment");
-    assertDateNotLocked(sqlite, today, "Salary payment void");
+    assertNotHeld(closedHold(sqlite, payment.date));
     releaseStatementMatchesForSource(sqlite, "salary_payment", id, "This salary payment is in a completed bank reconciliation and can't be voided.");
     reverseTransaction(sqlite, {
       originalSourceType: "salary_payment", originalSourceId: id, reversalSourceType: "salary_payment_void", reversalSourceId: id,
-      date: today, description: `Reverse salary payment ${payment.paymentNumber}`,
+      date: getBusinessTodayIso(), description: ledgerText.voided(ledgerText.salaryPayment(payment.paymentNumber)),
     });
     const now = new Date().toISOString();
     sqlite.prepare("UPDATE salary_payments SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?").run(now, now, id);

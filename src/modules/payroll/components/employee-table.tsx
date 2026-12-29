@@ -1,8 +1,9 @@
 "use client";
 
 import { DetourLink } from "@/components/detour-link";
-import { useMemo, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { HandCoins, TrendingUp } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import Link from "@/components/ui/link";
@@ -11,9 +12,11 @@ import { formatDate, formatMoney, minorToDecimalString } from "@/core/format";
 import { cn } from "@/lib/cn";
 import type { CustomFieldColumn } from "@/modules/custom-fields/custom-field-display";
 import { PartyTable, type PartyTableConfig, type PartyTableExtraColumn } from "@/modules/shared/party-table";
-import { exportEmployeesAction, setEmployeesActiveAction } from "../actions/payroll-actions";
+import { activateEmployeesAction, exportEmployeesAction } from "../actions/payroll-actions";
+import { EMPLOYEE_STATUS } from "../employee-status";
 import { EMPLOYEE_DOCUMENT_LABELS, EMPLOYEE_DOCUMENT_TYPES, PAY_METHOD_LABELS, type EmployeeDocumentType } from "../payroll-input";
 import type { EmployeeListRow, EmployeeListSummary } from "../services/employee-service";
+import { LastWorkingDayDialog } from "./last-working-day-dialog";
 import { leaveDays } from "./money-text";
 import { RaiseSalariesDialog } from "./raise-salaries-dialog";
 
@@ -22,10 +25,14 @@ const CONFIG: PartyTableConfig = {
   plural: "employees",
   path: "payroll/employees",
   internal: true,
-  extraStatuses: [{ value: "expiring", label: "Documents expiring" }],
-  setActive: setEmployeesActiveAction,
+  // Who left is out of the list until asked for.
+  statuses: [{ value: "", label: "Active" }, { value: "left", label: "Left" }, { value: "inactive", label: "Inactive" }, { value: "all", label: "All statuses" }, { value: "expiring", label: "Documents expiring" }],
+  statusOf: (row: EmployeeListRow) => EMPLOYEE_STATUS[row.status],
+  setActive: (businessId, ids) => activateEmployeesAction(businessId, ids),
   loadAll: exportEmployeesAction,
 };
+
+const documentLabel = (type: EmployeeDocumentType) => (type === "other" ? "Other document" : EMPLOYEE_DOCUMENT_LABELS[type]);
 
 /** Everything known about an employee, most of it offered in the column list only. */
 export function employeeColumns({ currency, today, expiringBefore }: { currency: string; today: string; expiringBefore: string }): PartyTableExtraColumn<EmployeeListRow>[] {
@@ -39,7 +46,6 @@ export function employeeColumns({ currency, today, expiringBefore }: { currency:
   const text = (id: string, label: string, of: (row: EmployeeListRow) => string | null, defaultHidden = true): Column => ({ id, label, muted: true, defaultHidden, cell: (row) => of(row) || "—", csv: (row) => of(row) ?? "" });
   const day = (id: string, label: string, of: (row: EmployeeListRow) => string | null): Column => ({ id, label, muted: true, defaultHidden: true, cell: (row) => (of(row) ? formatDate(of(row)!) : "—"), csv: (row) => of(row) ?? "" });
   const expiry = (date: string) => <span className={cn("tabular", date < today ? "text-danger" : date <= expiringBefore ? "text-warning" : "text-muted-foreground")}>{formatDate(date)}</span>;
-  const documentLabel = (type: EmployeeDocumentType) => (type === "other" ? "Other document" : EMPLOYEE_DOCUMENT_LABELS[type]);
   const document = (type: EmployeeDocumentType): Column => {
     const of = (row: EmployeeListRow) => row.documents.filter((entry) => entry.type === type);
     const list = (values: (string | null)[]) => values.filter(Boolean).join("; ");
@@ -102,6 +108,7 @@ export function EmployeeTable({ businessId, currency, minorUnit, today, nextPeri
   footer?: ReactNode;
 }) {
   const [raising, setRaising] = useState<{ employeeIds: string[]; clear: () => void } | null>(null);
+  const [leaving, setLeaving] = useState<{ employees: EmployeeListRow[]; clear: () => void } | null>(null);
   const columns = useMemo(() => employeeColumns({ currency, today, expiringBefore }), [currency, expiringBefore, today]);
 
   const rowMenu = useMemo(() => function RowMenu(row: EmployeeListRow) {
@@ -109,10 +116,19 @@ export function EmployeeTable({ businessId, currency, minorUnit, today, nextPeri
     return (
       <>
         <DropdownMenuItem permission="edit" asChild><Link href={`${base}/employees/${row.id}?tab=salary`}><TrendingUp className="size-4 text-muted-foreground" /> Change salary</Link></DropdownMenuItem>
-        <DropdownMenuItem permission="create" asChild><DetourLink back="cancel" href={`${base}/advances/new?employeeId=${row.id}`}><HandCoins className="size-4 text-muted-foreground" /> Give advance</DetourLink></DropdownMenuItem>
+        {row.isActive && <DropdownMenuItem permission="create" asChild><DetourLink back="cancel" href={`${base}/advances/new?employeeId=${row.id}`}><HandCoins className="size-4 text-muted-foreground" /> Give advance</DetourLink></DropdownMenuItem>}
       </>
     );
   }, [businessId]);
+
+  /** The first document that has expired or will soon: which one, and when. */
+  const expiringBadge = useCallback((row: EmployeeListRow) => {
+    if (!row.isActive || !row.nextExpiry || row.nextExpiry > expiringBefore) return null;
+    const document = row.documents.find((entry) => entry.expiryDate === row.nextExpiry)!;
+    const isExpired = row.nextExpiry < today;
+    return <Badge tone={isExpired ? "danger" : "warning"} className="h-auto min-h-[22px] py-0.5 leading-4 whitespace-normal">{documentLabel(document.type)} {isExpired ? "expired" : "expires"} {formatDate(row.nextExpiry)}</Badge>;
+  }, [expiringBefore, today]);
+  const askLastDay = useCallback((rows: EmployeeListRow[], clear: () => void) => setLeaving({ employees: rows, clear }), []);
 
   return (
     <>
@@ -126,6 +142,8 @@ export function EmployeeTable({ businessId, currency, minorUnit, today, nextPeri
         { label: "Salary due", value: formatMoney(summary.salaryDueMinor, currency), tone: summary.salaryDueMinor > 0 ? "danger" : "default" },
       ]}
       rowMenu={rowMenu}
+      nameBadge={expiringBadge}
+      onDeactivate={askLastDay}
       batchActions={(selected, clear) => (
         <Button permission="edit" type="button" variant="secondary" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => setRaising({ employeeIds: selected.map((row) => row.id), clear })}><TrendingUp className="size-3.5" /> Raise salaries</Button>
       )}
@@ -136,6 +154,7 @@ export function EmployeeTable({ businessId, currency, minorUnit, today, nextPeri
       footer={footer}
       departments={departments}
     />
+    {leaving && <LastWorkingDayDialog businessId={businessId} employees={leaving.employees} today={today} onClose={() => setLeaving(null)} onDone={() => { leaving.clear(); setLeaving(null); }} />}
     {raising && <RaiseSalariesDialog businessId={businessId} employeeIds={raising.employeeIds} currency={currency} minorUnit={minorUnit} nextPeriod={nextPeriod} thisPeriod={today.slice(0, 7)} onClose={() => setRaising(null)} onDone={() => { raising.clear(); setRaising(null); }} />}
     </>
   );

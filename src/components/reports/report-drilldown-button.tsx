@@ -94,11 +94,10 @@ export function ReportDrilldownButton({
                       <th>Date</th>
                       <th>Document</th>
                       <th>Type</th>
-                      {showContact ? <th>Contact / reference</th> : null}
+                      {showContact ? <th>{result.partyColumn ?? "Contact / reference"}</th> : null}
                       <th>Description</th>
-                      <th className="text-right!">{firstColumn}</th>
-                      <th className="text-right!">{secondColumn}</th>
-                      <th className="text-right!">{lastColumn}</th>
+                      {result.oneAmount ? null : <><th className="text-right!">{firstColumn}</th><th className="text-right!">{secondColumn}</th></>}
+                      <th className="text-right!">{result.oneAmount ? "Amount" : lastColumn}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -130,12 +129,10 @@ export function ReportDrilldownButton({
                         <td className="text-xs text-muted-foreground whitespace-nowrap">{row.sourceLabel}</td>
                         {showContact ? <td className="max-w-[140px] truncate text-xs">{row.partyOrAccount}</td> : null}
                         <td className="max-w-[200px] truncate text-xs text-muted-foreground">{row.description}</td>
-                        <td className="money text-right">
-                          {row.debitMinor ? formatMoney(row.debitMinor, currency) : "—"}
-                        </td>
-                        <td className="money text-right">
-                          {row.creditMinor ? formatMoney(row.creditMinor, currency) : "—"}
-                        </td>
+                        {result.oneAmount ? null : <>
+                          <td className="money text-right">{row.debitMinor ? formatMoney(row.debitMinor, currency) : "—"}</td>
+                          <td className="money text-right">{row.creditMinor ? formatMoney(row.creditMinor, currency) : "—"}</td>
+                        </>}
                         <td className="money text-right font-medium">
                           {formatMoney(row.netMinor, currency)}
                         </td>
@@ -144,7 +141,7 @@ export function ReportDrilldownButton({
                   </tbody>
                   <tfoot>
                     <tr className="border-t border-border-strong bg-surface font-semibold">
-                      <td colSpan={(result.amountColumns ? 4 : 6) + (showContact ? 1 : 0)} className="px-3 py-2 text-right">Total</td>
+                      <td colSpan={(result.amountColumns || result.oneAmount ? 4 : 6) + (showContact ? 1 : 0)} className="px-3 py-2 text-right">Total</td>
                       {result.amountColumns ? [firstColumn, secondColumn].map((column, index) => (
                         <td key={column} className="money px-3 py-2 text-right">
                           {formatMoney(result.rows.reduce((sum, row) => sum + (index ? row.creditMinor : row.debitMinor), 0), currency)}

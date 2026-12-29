@@ -87,8 +87,8 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ bu
       paymentTerms={getPaymentTermRules(businessId, user.id, "sales")}
       salesAccounts={salesAccounts.map(({ id, name }) => ({ id, name }))}
       taxCodes={taxCodes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
-      projects={projects.map((project) => ({ id: project.id, code: project.code, name: project.name, customerId: project.customer_id }))}
-      items={items.map(({ id, sku, name, salesPriceMinor, salesAccountId }) => ({ id, sku, name, salesPriceMinor, salesAccountId }))}
+      projects={projects}
+      items={items.map(({ id, sku, name, description, salesPriceMinor, salesAccountId }) => ({ id, sku, name, description, salesPriceMinor, salesAccountId }))}
       orders={orders
         .filter((o) => o.documentStatus === "active" || o.documentStatus === "completed" || o.id === record.invoice.salesOrderId)
         .map((o) => ({ id: o.id, orderNumber: o.order_number, customerId: o.customer_id, date: o.date, customerReference: o.reference ?? "", currencyCode: o.currency_code }))}

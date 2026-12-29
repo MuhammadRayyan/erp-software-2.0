@@ -4,7 +4,7 @@ import { formatMoney } from "../../src/core/format";
 import { deductionPlan, latestPeriod } from "../../src/modules/payroll/advance-plan";
 
 const money = (minor: number) => formatMoney(minor, "AED").replace(/\u00a0/g, " ");
-const plan = (amountMinor: number, monthlyMinor: number, options: { recoveredMinor?: number; from?: string } = {}) => deductionPlan({ amountMinor, monthlyMinor, from: "2026-12", money, ...options });
+const plan = (amountMinor: number, monthlyMinor: number, options: { recoveredMinor?: number; from?: string; leavingDate?: string } = {}) => deductionPlan({ amountMinor, monthlyMinor, from: "2026-12", money, ...options });
 
 test("the plan of an advance: all at once, in equal months, and with a smaller last one", () => {
   assert.equal(plan(50_000, 0), "All of it from the December 2026 salary.");
@@ -20,6 +20,15 @@ test("the plan of an advance being edited covers what is left", () => {
   assert.equal(plan(50_000, 0, { recoveredMinor: 20_000 }), "AED 300.00 left: all of it from the December 2026 salary.");
   assert.equal(plan(50_000, 10_000, { recoveredMinor: 50_000 }), "", "settled");
   assert.equal(plan(10_000, 5_000, { recoveredMinor: 20_000 }), "", "lowered under what was already deducted: saving refuses it");
+});
+
+test("somebody leaving pays the rest with the final payslip", () => {
+  assert.equal(plan(50_000, 0, { leavingDate: "2026-12-31" }), "All of it from the final payslip.");
+  assert.equal(plan(50_000, 0, { leavingDate: "2027-01-10" }), "All of it from the December 2026 salary.", "a whole month comes before it");
+  assert.equal(plan(50_000, 10_000, { leavingDate: "2027-01-10" }), "December 2026, the rest from the final payslip.");
+  assert.equal(plan(50_000, 10_000, { leavingDate: "2027-03-10" }), "December 2026 to February 2027, the rest from the final payslip.");
+  assert.equal(plan(50_000, 10_000, { leavingDate: "2028-03-10" }), "5 months, December 2026 to April 2027.");
+  assert.equal(plan(50_000, 10_000, { recoveredMinor: 20_000, leavingDate: "2026-12-20" }), "AED 300.00 left. All of it from the final payslip.");
 });
 
 test("nothing is said while the amounts or the month are not there yet", () => {

@@ -12,6 +12,7 @@ import { actionErrorMessage, saveAnswer } from "@/lib/action-result";
 import { toast } from "@/lib/toast";
 import { saveEntriesAction } from "../actions/payroll-actions";
 import { periodLabel } from "../payroll-periods";
+import { OVERTIME_HELP } from "../payroll-text";
 import type { MonthItem, MonthRow } from "../services/payroll-month-service";
 import { amountOf, amountText, daysOf, pastedAmounts, readAmount } from "./money-text";
 
@@ -100,7 +101,7 @@ export function EnterAmountsDialog({ businessId, period, items, rows, currency, 
       <DialogContent className="flex max-h-[90vh] max-w-lg flex-col" aria-describedby={undefined}>
         <DialogTitle>Enter amounts for {periodLabel(period)}</DialogTitle>
         <div className="mt-5 grid gap-4 sm:grid-cols-[1fr_auto]">
-          <FormField label="Item" htmlFor="enter-item">
+          <FormField label="Item" htmlFor="enter-item" info={item?.isOvertime ? OVERTIME_HELP : undefined}>
             <Select id="enter-item" value={itemId} onValueChange={(id) => { setItemId(id); setEveryone(""); }} options={items.map((entry) => ({ value: entry.id, label: entry.name, ...(entry.type === "deduction" ? { badge: "Deduction" } : {}) }))} />
           </FormField>
           <FormField label={isDays ? "Same days for all" : "Same amount for all"} htmlFor="enter-all">

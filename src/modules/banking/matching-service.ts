@@ -26,6 +26,14 @@ const MOVEMENT_UNMATCHED = `NOT EXISTS (
     AND mi.source_type = movements.source_type AND mi.source_id = movements.source_id
 )`;
 
+/**
+ * Whoever matches the bank may not see salaries, and a reference typed in
+ * payroll may name somebody. It comes along only where the bank's own statement
+ * has the same one: there it says nothing new and still finds the match.
+ */
+const referenceOnStatement = (payrollTable: string) => `CASE WHEN (${payrollTable}.bank_account_id, lower(trim(${payrollTable}.reference))) IN
+  (SELECT bank_account_id, lower(trim(reference)) FROM bank_statement_lines) THEN ${payrollTable}.reference END`;
+
 function movementSql() {
   return `
     SELECT 'receipt' AS source_type, r.id AS source_id, r.receipt_number AS source_number,
@@ -86,18 +94,18 @@ function movementSql() {
     INNER JOIN journal_entries je ON je.source_type = 'bank_transfer' AND je.source_id = bt.id
     WHERE bt.document_status = 'posted'
     UNION ALL
-    -- Payroll: no names here, whoever matches the bank may not see salaries.
-    SELECT 'salary_payment', sp.id, sp.payment_number, sp.date, -sp.total_minor, NULL, je.description, sp.reference, je.id, sp.bank_account_id
+    -- Payroll: no names here, see referenceOnStatement.
+    SELECT 'salary_payment', sp.id, sp.payment_number, sp.date, -sp.total_minor, NULL, je.description, ${referenceOnStatement("sp")}, je.id, sp.bank_account_id
     FROM salary_payments sp
     INNER JOIN journal_entries je ON je.source_type = 'salary_payment' AND je.source_id = sp.id
     WHERE sp.document_status = 'posted'
     UNION ALL
-    SELECT 'employee_advance', ea.id, ea.advance_number, ea.date, -ea.amount_minor, NULL, je.description, ea.reference, je.id, ea.bank_account_id
+    SELECT 'employee_advance', ea.id, ea.advance_number, ea.date, -ea.amount_minor, NULL, je.description, ${referenceOnStatement("ea")}, je.id, ea.bank_account_id
     FROM employee_advances ea
     INNER JOIN journal_entries je ON je.source_type = 'employee_advance' AND je.source_id = ea.id
     WHERE ea.document_status = 'posted' AND ea.bank_account_id IS NOT NULL
     UNION ALL
-    SELECT 'employee_advance_repayment', er.id, ea.advance_number, er.date, er.amount_minor, NULL, je.description, er.reference, je.id, er.bank_account_id
+    SELECT 'employee_advance_repayment', er.id, ea.advance_number, er.date, er.amount_minor, NULL, je.description, ${referenceOnStatement("er")}, je.id, er.bank_account_id
     FROM employee_advance_repayments er
     INNER JOIN employee_advances ea ON ea.id = er.advance_id
     INNER JOIN journal_entries je ON je.source_type = 'employee_advance_repayment' AND je.source_id = er.id

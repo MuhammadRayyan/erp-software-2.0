@@ -18,6 +18,7 @@ import {
 } from "@/modules/inventory/inventory-chronology";
 import type { InventoryDocumentIntent, InventoryDocumentStatus } from "@/modules/inventory/inventory-document";
 import { blankLocationId } from "@/modules/inventory/inventory-location-service";
+import { itemsThatMove } from "@/modules/inventory/stock-use";
 import { deleteSourceMovements, insertInventoryMovement } from "@/modules/inventory/inventory-valuation";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { markDocumentImagesUsed } from "@/modules/document-images/document-image-service";
@@ -26,6 +27,7 @@ import { saveDocumentExtrasInTransaction } from "@/modules/documents/document-ex
 import type { DocumentExtras } from "@/modules/documents/document-extras-input";
 import { saveLineCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { addCustomerToProjects } from "@/modules/projects/project-clients";
 import { effectiveProjectId } from "@/modules/projects/project-validation";
 import { logOnInvoice } from "./invoice-deliveries";
 import { PURCHASE_FULFILMENT, SALES_FULFILMENT } from "./order-fulfilment";
@@ -40,8 +42,8 @@ import { PURCHASE_FULFILMENT, SALES_FULFILMENT } from "./order-fulfilment";
  * specifics (header columns, source-document validation, valuation, the
  * stock-movement / journal posting itself) are hooks on {@link StockDocumentConfig}.
  *
- * Lines may name an item or be free text. Only lines with an item move stock,
- * and only while the document updates stock; then a blank location means the
+ * Lines may name an item or be free text. Only lines with goods move stock
+ * (a service never does), and only while the document updates stock; then a blank location means the
  * default one (forms show none while the business has a single location).
  * A document that moves none is a proof of delivery: it is in no ledger, so a
  * closed period doesn't hold it. While the stock of a posted document stays as
@@ -94,6 +96,8 @@ export type StockDocumentConfig<Data extends StockInput, Line extends StockLineB
   validateSources: (sqlite: Sqlite, data: Data, lines: Line[], documentId?: string) => void;
   /** Re-values lines before posting (goods receipts costed from a purchase invoice). */
   valueLines?: (sqlite: Sqlite, lines: Line[], data: Data, documentId?: string) => Line[];
+  /** The lines with goods that move no stock all the same (their ids). */
+  staysOut?: (sqlite: Sqlite, lines: readonly StockLine<Line>[], data: Data, documentId?: string) => ReadonlySet<string>;
   /** Reads what a re-post needs to know about the posted version. */
   loadPostedState?: (sqlite: Sqlite, documentId: string) => State;
   /** Runs after a posted document's movements are removed, before it is re-posted. */
@@ -122,8 +126,8 @@ type VoidLine = {
   item_id: string;
   quantity_micros: number;
   project_id: string | null;
-  unit_cost_micros: number | null;
-  value_delta_minor: number | null;
+  unit_cost_micros: number;
+  value_delta_minor: number;
 };
 type VoidHeader = {
   number: string;
@@ -222,7 +226,10 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
     const enteredLines = prepareStockLines(config, sqlite, data, documentId);
     config.validateSources(sqlite, data, enteredLines, documentId);
     const lines = config.valueLines ? config.valueLines(sqlite, enteredLines, data, documentId) : enteredLines;
-    const stockLines = data.updatesStock ? lines.filter((line): line is StockLine<Line> => Boolean(line.itemId)) : [];
+    const moving = data.updatesStock ? itemsThatMove(sqlite, lines.map((line) => line.itemId), { type: config.sourceType, id }) : null;
+    const goodsLines = lines.filter((line): line is StockLine<Line> => Boolean(line.itemId && moving?.has(line.itemId)));
+    const out = goodsLines.length ? config.staysOut?.(sqlite, goodsLines, data, documentId) : undefined;
+    const stockLines = out?.size ? goodsLines.filter((line) => !out.has(line.id)) : goodsLines;
     if (stockLines.length && !data.locationId) (data as StockInput).locationId = blankLocationId(sqlite, documentId ? { table: config.table, id: documentId } : undefined);
     if (stockLines.length || data.locationId) assertUsableLocation(sqlite, data.locationId, documentId ? { table: config.table, id: documentId } : undefined);
 
@@ -279,6 +286,7 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
     const invoiceId = header[side.documentInvoice] as string | null;
     const orderId = header[side.documentOrder] as string | null;
     const { invoiceId: previousInvoiceId, orderId: previousOrderId } = documentId ? linksOf(sqlite, config, documentId) : { invoiceId: null, orderId: null };
+    if (header.customer_id) addCustomerToProjects(sqlite, businessId, userId, header.customer_id as string, [data.projectId, ...data.lines.map((line) => line.projectId)], { module: config.scope, id: documentId });
     markDocumentImagesUsed(sqlite, header.content_sections as string | null);
     const oldLineIds = (sqlite.prepare(`SELECT id FROM ${config.lines.table} WHERE ${config.lines.parentColumn} = ?`).all(id) as { id: string }[]).map((row) => row.id);
     if (documentId) {
@@ -360,7 +368,8 @@ function linksOf(sqlite: Sqlite, { table }: Pick<StockDocumentConfig<never, neve
   return sqlite.prepare(`SELECT ${side.documentInvoice} AS invoiceId, ${side.documentOrder} AS orderId FROM ${table} WHERE id = ?`).get(documentId) as { invoiceId: string | null; orderId: string | null };
 }
 
-const hasMovedStock = (sqlite: Sqlite, sourceType: string, documentId: string) =>
+/** Whether a delivery note or goods receipt moved stock when it was posted. */
+export const hasMovedStock = (sqlite: Sqlite, sourceType: string, documentId: string) =>
   Boolean(sqlite.prepare("SELECT 1 FROM inventory_movements WHERE source_type = ? AND source_id = ? LIMIT 1").get(sourceType, documentId));
 
 /** What a posted document can't change any more because of its stock, and what to do instead, or null. For the form. */
@@ -408,18 +417,19 @@ export function voidStockDocument<Data extends StockInput, Line extends StockLin
       SELECT l.id, l.item_id, l.quantity_micros, l.project_id,
         im.unit_cost_micros, im.value_delta_minor
       FROM ${config.lines.table} l
-      LEFT JOIN inventory_movements im
+      INNER JOIN inventory_movements im
         ON im.source_type = '${config.sourceType}' AND im.source_line_id = l.id
       WHERE l.${config.lines.parentColumn} = ? AND l.item_id IS NOT NULL
       ORDER BY l.position
     `).all(documentId) as VoidLine[];
     const locationId = header.location_id;
-    // Nothing to put back when it never moved stock.
+    // Nothing to put back when it never moved stock; a service on it never did.
+    const movements = sqlite.prepare("SELECT COUNT(*) FROM inventory_movements WHERE source_type = ? AND source_id = ?").pluck().get(config.sourceType, documentId) as number;
     const moved = header.updates_stock && locationId ? lines : [];
+    if (header.updates_stock && moved.length !== movements) throw new Error(config.missingMovementMessage);
     if (moved.length) assertMutationPermission(businessId, userId, "inventory", "post");
 
     for (const line of moved) {
-      if (line.unit_cost_micros == null || line.value_delta_minor == null) throw new Error(config.missingMovementMessage);
       config.beforeVoidLine?.(sqlite, line, locationId!);
       insertInventoryMovement(sqlite, {
         date: header.date,

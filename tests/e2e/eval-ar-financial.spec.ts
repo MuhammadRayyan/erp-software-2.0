@@ -24,7 +24,6 @@ test.describe('Evaluation Suite C: AR/AP Financial Integrity', () => {
     // Create Item
     await page.goto(`/b/${businessId}/inventory/items/new`);
     await page.getByLabel(/item name/i).first().fill(item);
-    await page.getByRole('checkbox', { name: 'Sales price' }).click();
     await page.getByRole('textbox', { name: 'Sales price' }).fill('500.00');
     await page.locator('button[type="submit"]').click();
     await expect(page.getByRole('heading', { name: item })).toBeVisible({ timeout: 15000 });

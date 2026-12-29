@@ -1,6 +1,7 @@
 import { EmailedLine } from "@/modules/email/emailed-line";
 import { HeldCheques } from "@/modules/banking/held-cheques";
 import { listHeldCheques } from "@/modules/banking/invoice-cheques";
+import { keepsStock } from "@/modules/inventory/stock-use";
 import { CustomerChangedNotice } from "@/components/documents/customer-changed-notice";
 import { customerDetailsChanged } from "@/modules/documents/buyer-details-service";
 import { VatChargedNotice } from "@/modules/tax/vat-charged-notice";
@@ -26,7 +27,7 @@ import { LessNotes } from "@/components/documents/less-notes";
 import { DocumentDetails } from "@/components/documents/document-details";
 import { RelatedDocuments } from "@/components/documents/related-documents";
 import { InvoiceCorrectionNotice, VoidInvoiceTotal } from "@/components/documents/invoice-correction-notice";
-import { proformaFlowStep, settlementFlowStep, withStepBefore } from "@/components/documents/flow-steps";
+import { proformaFlowStep, settlementFlowStep, withStepBefore, waitsForDelivery } from "@/components/documents/flow-steps";
 import { DocumentJournalEntries } from "@/modules/accounting/components/document-journal-entries";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { listPartyCredits } from "@/modules/settlement/party-credit-service";
@@ -93,8 +94,8 @@ export default async function InvoiceViewPage({ params }: { params: Promise<{ bu
       label: "Payment & delivery",
       documentStatus: invoice.documentStatus,
       paymentStatus: record.paymentStatus,
-      goods: access.modules.includes("inventory") && lines.some((l) => l.itemId)
-        ? { done: lines.every((l) => !l.itemId || l.remainingToDeliverMicros === 0), doneLabel: "Delivered" }
+      goods: access.modules.includes("inventory") && keepsStock(businessId, user.id) && lines.some(waitsForDelivery)
+        ? { done: lines.every((l) => !waitsForDelivery(l) || l.remainingToDeliverMicros === 0), doneLabel: "Delivered" }
         : null,
     }),
   ];

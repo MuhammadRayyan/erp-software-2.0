@@ -74,8 +74,7 @@ export default async function LoginPage({
             )}
             {showRegisteredSuccess && (
               <Callout tone="success" icon={CheckCircle2} className="mb-6">
-                <strong className="font-semibold">Account setup complete</strong>
-                <p className="mt-0.5 text-muted-foreground">Your account registration is verified. Sign in below to enter your workspace.</p>
+                <strong className="font-semibold">Your account is ready</strong>
               </Callout>
             )}
             {showSuspendedNotice && (

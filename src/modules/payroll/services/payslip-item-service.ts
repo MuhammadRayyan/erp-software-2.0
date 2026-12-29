@@ -4,6 +4,7 @@ import { assertMutationPermission, assertSavePermission } from "@/core/permissio
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { runBatch } from "@/modules/shared/batch";
 import { canChangeMonthly, payslipItemInputSchema, type PayslipItemInput, type PayslipItemKind } from "../payroll-input";
+import { pointGratuityItem } from "./gratuity-accrual-service";
 import { assertPayslipAccounts } from "./payroll-accounts";
 
 export interface PayslipItemRecord {
@@ -61,18 +62,20 @@ export function savePayslipItem(businessId: string, userId: string, input: Paysl
     }
     const variable = data.isVariable ?? Boolean(current?.isVariable);
     if (current && variable !== Boolean(current.isVariable) && !canChangeMonthly(current.kind)) throw new Error(`${current.name} is used by payroll itself, so "Changes monthly" can't be changed.`);
+    // Renamed with the account it came with, it still goes where gratuity goes.
+    const accountId = current?.accountId === data.accountId ? pointGratuityItem(sqlite, id) ?? data.accountId : data.accountId;
     const active = data.isActive ?? (current ? Boolean(current.isActive) : true);
     if (current) {
       sqlite.prepare("UPDATE payslip_items SET name = ?, type = ?, account_id = ?, description = ?, is_variable = ?, is_active = ?, updated_at = ? WHERE id = ?")
-        .run(data.name, data.type, data.accountId, data.description, variable ? 1 : 0, active ? 1 : 0, now, id);
+        .run(data.name, data.type, accountId, data.description, variable ? 1 : 0, active ? 1 : 0, now, id);
     } else {
       const { next } = sqlite.prepare("SELECT COALESCE(MAX(position), 0) + 1 AS next FROM payslip_items").get() as { next: number };
       sqlite.prepare("INSERT INTO payslip_items (id, name, type, account_id, description, is_variable, is_active, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-        .run(id, data.name, data.type, data.accountId, data.description, variable ? 1 : 0, active ? 1 : 0, next, now, now);
+        .run(id, data.name, data.type, accountId, data.description, variable ? 1 : 0, active ? 1 : 0, next, now, now);
     }
     recordActivity(businessId, {
       userId, action: current ? "updated" : "created", entityType: "payslip_item", entityId: id, entityNumber: data.name,
-      summary: `${current ? "Updated" : "Created"} payslip item "${data.name}"`, details: { type: data.type, accountId: data.accountId }, sqlite,
+      summary: `${current ? "Updated" : "Created"} payslip item "${data.name}"`, details: { type: data.type, accountId }, sqlite,
     });
   }).immediate();
   return id;
@@ -86,6 +89,7 @@ export function setPayslipItemsActive(businessId: string, userId: string, ids: r
     const item = find.get(id) as { name: string; kind: string | null } | undefined;
     if (!item) throw new Error("Payslip item not found.");
     if (!active && (item.kind === "basic" || item.kind === "advance")) throw new Error(`${item.name} is used by payroll itself, so it stays active.`);
+    pointGratuityItem(sqlite, id);
     sqlite.prepare("UPDATE payslip_items SET is_active = ?, updated_at = ? WHERE id = ?").run(active ? 1 : 0, new Date().toISOString(), id);
     recordActivity(businessId, {
       userId, action: "updated", entityType: "payslip_item", entityId: id, entityNumber: item.name,

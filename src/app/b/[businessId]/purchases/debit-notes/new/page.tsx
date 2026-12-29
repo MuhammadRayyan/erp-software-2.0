@@ -1,11 +1,9 @@
+import { SetupMissing } from "@/components/documents/setup-missing";
 import { defaultTaxCodeId } from "@/modules/tax/default-tax-code";
 import { getTaxDefaults } from "@/modules/tax/tax-defaults-service";
-import { madeOf } from "@/lib/way-back";
-import { DetourLink } from "@/components/detour-link";
+import { withMade } from "@/lib/way-back";
 import { PageHeader } from "@/components/page-header";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
-import { Truck } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { requireModule } from "@/core/permissions/require-module";
 import { approvalLimit } from "@/modules/approvals/approval-policy";
 import { getExpenseAccountOptions } from "@/modules/accounting/services/account-service";
@@ -31,8 +29,7 @@ export default async function NewDebitNotePage({
   searchParams: Promise<{ supplierId?: string; made?: string; invoiceId?: string; projectId?: string }>;
 }) {
   const { businessId } = await params;
-  const asked = await searchParams;
-  const query = { ...asked, supplierId: asked.supplierId ?? madeOf(asked.made, "supplier") };
+  const query = withMade(await searchParams);
   const { user, access } = await requireModule(businessId, "purchases");
   const termsOptions = getTermsSectionOptions(businessId, user.id);
   const formDefaults = getFormDefaults(businessId, user.id, "debit-note");
@@ -92,7 +89,7 @@ export default async function NewDebitNotePage({
         },
       ];
 
-  const ready = suppliers.length && expenseAccounts.length && taxCodes.length;
+  const ready = expenseAccounts.length && taxCodes.length;
 
   return (
     <div className="page-container">
@@ -124,12 +121,7 @@ export default async function NewDebitNotePage({
           }))}
           expenseAccounts={expenseAccounts.map(({ id, name }) => ({ id, name }))}
           taxCodes={taxCodes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
-          projects={projects.map((p) => ({
-            id: p.id,
-            code: p.code,
-            name: p.name,
-            supplierId: null,
-          }))}
+          projects={projects}
           currency={access.business.currency} approvalLimit={approvalLimit(businessId, user.id, "purchase_invoice")}
           initial={{
             currencyCode: documentCurrency,
@@ -156,16 +148,7 @@ export default async function NewDebitNotePage({
           }}
         />
       ) : (
-        <div className="max-w-xl rounded-lg border border-border bg-surface-raised p-6">
-          <Truck className="size-6 text-primary" />
-          <h2 className="mt-4 text-base font-semibold">Debit note setup needs attention</h2>
-          <p className="mt-1.5 text-sm text-muted-foreground">
-            Add a supplier and ensure at least one active expense account and tax code exist.
-          </p>
-          <Button permission="create" asChild className="mt-5">
-            <DetourLink back="resume" href={`/b/${businessId}/suppliers/new`}>New supplier</DetourLink>
-          </Button>
-        </div>
+        <SetupMissing businessId={businessId} account={!expenseAccounts.length && "expense account"} taxCode={!taxCodes.length && "tax code for purchases"} />
       )}
     </div>
   );

@@ -77,7 +77,7 @@ export default async function EditPurchaseOrderPage({ params }: { params: Promis
         suppliers={suppliers.map(({ id, name, isActive, defaultCurrencyCode }) => ({ id, name, isActive, defaultCurrencyCode }))}
         taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
         projects={projects}
-        items={items.map(({ id, sku, name, purchasePriceMinor, inventoryAssetAccountId }) => ({ id, sku, name, purchasePriceMinor, inventoryAssetAccountId }))}
+        items={items.map(({ id, sku, name, description, purchasePriceMinor, purchaseAccountId }) => ({ id, sku, name, description, purchasePriceMinor, purchaseAccountId }))}
         quotes={quotes.map((q) => ({ id: q.id, quoteNumber: q.quote_number, supplierId: q.supplier_id, date: q.date, ...usesOf(q.id) }))}
         currency={access.business.currency}
         lineCustomFields={lineCustomFields}

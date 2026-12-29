@@ -20,9 +20,12 @@ import { useTableDensity } from "@/components/use-table-density";
 import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { formatMoney, minorToDecimalString, getBusinessTodayIso } from "@/core/format";
 import { toast } from "@/lib/toast";
-import { deleteInventoryLocationAction } from "./actions";
+import { deleteInventoryLocationAction, setInventoryLocationsActiveAction } from "./actions";
 import { formatQuantityMicros } from "./inventory-format";
+import { RowActiveMenuItem } from "@/components/batch/row-active-menu-item";
 import { saveAnswer } from "@/lib/action-result";
+
+const LOCATION_NOUN = { one: "location", many: "locations" };
 
 export type InventoryLocationRow = {
   id: string;
@@ -122,11 +125,12 @@ export function InventoryLocationTable({
         header: () => <span className="sr-only">Actions</span>,
         enableSorting: false,
         enableHiding: false,
-        meta: { className: "w-24 text-right" },
+        meta: { className: "w-28 text-right" },
         cell: ({ row }: { row: { original: InventoryLocationRow } }) => (
           <ListRowActions
             name={row.original.name}
             editHref={`/b/${businessId}/inventory/locations/${row.original.id}/edit`}
+            menu={row.original.is_default ? undefined : <RowActiveMenuItem id={row.original.id} active={Boolean(row.original.is_active)} noun={LOCATION_NOUN} setActive={(ids, active) => setInventoryLocationsActiveAction(businessId, ids, active)} />}
             canDelete={!row.original.is_default && !row.original.in_use}
             deletePermission="delete"
             onDelete={() => ask({

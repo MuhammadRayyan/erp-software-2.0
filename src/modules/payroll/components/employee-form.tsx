@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Controller, useFieldArray, useWatch } from "react-hook-form";
+import { DetourLink } from "@/components/detour-link";
 import { DocumentFormFooter } from "@/components/document-form-footer";
 import { FormError } from "@/components/form-error";
 import { Button } from "@/components/ui/button";
@@ -29,6 +30,7 @@ import { buildInitialCustomFieldValues, firstMissingRequiredCustomField, haveCus
 import { CustomFieldInputs, type CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import { createDepartmentAction, saveEmployeeAction } from "../actions/payroll-actions";
 import { EMPLOYEE_DOCUMENT_LABELS, EMPLOYEE_DOCUMENT_TYPES, PAY_METHOD_LABELS, PAY_METHODS, type EmployeeDocumentType, type PayMethod } from "../payroll-input";
+import { periodLabel } from "../payroll-periods";
 import { amountOf, readAmount } from "./money-text";
 
 export type EmployeeFormValues = {
@@ -53,6 +55,7 @@ export type EmployeeFormValues = {
   /** Days, as typed. */
   annualLeaveDays: string;
   notes: string;
+  /** Not a field: the leaving date says who left. Kept as it is. */
   isActive: boolean;
   /** Amounts as typed. */
   payItems: { itemId: string; amount: string }[];
@@ -61,12 +64,14 @@ export type EmployeeFormValues = {
 
 type Item = { id: string; name: string; type: "earnings" | "deduction" };
 
-export function EmployeeForm({ businessId, employeeId, initial, departments: initialDepartments, items, currency, minorUnit, customFields = [], customFieldValues }: {
+export function EmployeeForm({ businessId, employeeId, initial, departments: initialDepartments, items, salaries = [], currency, minorUnit, customFields = [], customFieldValues }: {
   businessId: string;
   employeeId?: string;
   initial: EmployeeFormValues;
   departments: { value: string; label: string }[];
   items: Item[];
+  /** Of an existing employee: the one of now and the next one; `from`: the month it starts, while that is still to come. */
+  salaries?: { monthlyMinor: number; from: string | null }[];
   currency: string;
   minorUnit: number;
   customFields?: CustomFieldInputDefinition[];
@@ -123,7 +128,7 @@ export function EmployeeForm({ businessId, employeeId, initial, departments: ini
       applyServerFieldErrors(setError, result.fieldErrors);
       return setServerError(result.error);
     }
-    openSaved({ path: `/b/${businessId}/payroll/employees/${result.id}`, notice: recordNotice("Employee", !employeeId), created: !employeeId });
+    openSaved({ path: `/b/${businessId}/payroll/employees/${result.id}`, notice: recordNotice("Employee", !employeeId), created: !employeeId && `employee:${result.id}` });
     return true;
   }
 
@@ -180,6 +185,17 @@ export function EmployeeForm({ businessId, employeeId, initial, departments: ini
           </FormField>
         </div>
       </section>
+
+      {employeeId && (
+        <section className="border-b border-border pb-7">
+          <h2 className="text-base font-semibold">Monthly salary</h2>
+          <p className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+            {salaries.map(({ monthlyMinor, from }) => <span key={from ?? ""}><span className="money font-medium">{formatMoney(monthlyMinor, currency, minorUnit)}</span>{from && ` from ${periodLabel(from)}`}</span>)}
+            {!salaries.length && "No salary set"}
+            <DetourLink back="resume" href={`/b/${businessId}/payroll/employees/${employeeId}?tab=salary`} className="text-primary hover:underline">{salaries.length ? "Change salary" : "Set salary"}</DetourLink>
+          </p>
+        </section>
+      )}
 
       {!employeeId && (
         <section className="border-b border-border pb-7">
@@ -317,7 +333,6 @@ export function EmployeeForm({ businessId, employeeId, initial, departments: ini
             <Controller control={control} name="gratuityEligible" render={({ field }) => <CheckboxField checked={field.value} onCheckedChange={(value) => field.onChange(value === true)} label="Gets end-of-service gratuity" />} />
             <InfoTip label="About end-of-service gratuity">Untick it for UAE and GCC nationals, who come under pension law, and for staff in a savings scheme.</InfoTip>
           </div>
-          <Controller control={control} name="isActive" render={({ field }) => <CheckboxField checked={field.value} onCheckedChange={(value) => field.onChange(value === true)} label="Active employee" />} />
         </div>
       </section>
 

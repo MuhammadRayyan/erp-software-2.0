@@ -82,8 +82,12 @@ test("no entry of payroll says whose it is", async () => {
   const texts = [...lineTexts(sqlite), ...entryTexts(sqlite)];
   assert.deepEqual(texts.filter((text) => PRIVATE.test(text)), []);
   const number = sqlite.prepare("SELECT p.payslip_number FROM payslips p WHERE p.employee_id = ? AND p.period = ?").pluck().get(zebedee, JAN);
-  for (const expected of [`Net Salary Payable (${number})`, `[Earnings] Bonus / Commission (${number})`, `Salary paid ${number}`, "Advance ADV-0001", "Repayment of ADV-0001", `Payroll: ${number}, January 2026`]) assert.ok(texts.includes(expected), `${expected}\n${texts.join("\n")}`);
-  assert.ok(texts.some((text) => /^\[Earnings\] .* - from EOSB provision$/.test(text)) && texts.some((text) => / - in excess of provision$/.test(text)));
+  for (const expected of [`Salaries to pay, ${number}`, `Bonus / Commission, ${number}`, `Salary paid, ${number}`, "Employee advance ADV-0001", "Employee advance ADV-0001 paid back", `Payslip ${number}, January 2026`]) assert.ok(texts.includes(expected), `${expected}\n${texts.join("\n")}`);
+  assert.ok(texts.some((text) => /, from what was set aside$/.test(text)) && texts.some((text) => /, above what was set aside$/.test(text)));
+  assert.deepEqual(texts.filter((text) => /EOSB|accrual|provision|payable|journal|[[\]]/i.test(text)), [], "no words of bookkeepers, no brackets");
+  // Every line carries the document's own number, a repayment that of its advance, a month of gratuity its month.
+  const references = sqlite.prepare("SELECT DISTINCT je.source_type || ' ' || COALESCE(jl.reference, '-') FROM journal_lines jl INNER JOIN journal_entries je ON je.id = jl.journal_entry_id").pluck().all() as string[];
+  assert.deepEqual(references.filter((text) => !/^(payslip|salary_payment|employee_advance|gratuity)\S* (PS-\d+|SAL-\d+|ADV-\d+|January 2026)$/.test(text)), []);
 
   // What a salesperson reads.
   const seller = (await createAndAddBusinessUser(b, u, { name: "Seller", email: "seller@privacy.test", password: "password123", role: "standard", capabilities: capabilitiesForPreset("sales", moduleKeys) } as never)).userId;
@@ -104,7 +108,7 @@ test("gratuity is one entry line for the month, whoever it is for", () => {
     WHERE je.source_type = 'gratuity_accrual' AND je.source_id = (SELECT id FROM gratuity_accruals WHERE period = ? AND status = 'posted') ORDER BY jl.position`).all(period) as { description: string; debit: number; credit: number }[];
   const preview = (period: string) => gratuity.previewGratuityAccrual(b, u, period).lines.map((line) => line.amountMinor);
   const january = run(JAN);
-  assert.deepEqual(january.map((line) => line.description), [`Gratuity accrual ${JAN}`, `EOSB provision ${JAN}`]);
+  assert.deepEqual(january.map((line) => line.description), ["Gratuity set aside for January 2026", "Gratuity set aside for January 2026"]);
   assert.equal(january[0].debit, preview(JAN).reduce((sum, amount) => sum + amount, 0));
 
   // One gets more and one gives back: both sides are in the entry, and per employee it still ties to the ledger.
@@ -112,7 +116,7 @@ test("gratuity is one entry line for the month, whoever it is for", () => {
   const amounts = preview("2026-02");
   assert.ok(amounts.some((amount) => amount > 0) && amounts.some((amount) => amount < 0), JSON.stringify(amounts));
   gratuity.postGratuityAccrual(b, u, "2026-02");
-  assert.deepEqual(run("2026-02").map((line) => line.description), ["Gratuity accrual 2026-02", "EOSB provision 2026-02", "EOSB provision released 2026-02", "Gratuity accrual released 2026-02"]);
+  assert.deepEqual(run("2026-02").map((line) => line.description), ["Gratuity set aside for February 2026", "Gratuity set aside for February 2026", "Gratuity set aside too much, February 2026", "Gratuity set aside too much, February 2026"]);
   const { subledgerMinor, glMinor } = gratuity.getGratuityProvisionBalances(b, u);
   assert.equal(subledgerMinor, glMinor);
 });
@@ -126,6 +130,24 @@ test("typing a note on a posted payslip changes the payslip, not the ledger", ()
   assert.ok(getPayslipWithLines(b, u, id)!.lines.some((line) => line.description === "Zebedee, for the big sale"));
   assert.deepEqual(figures(sqlite), before);
 });
+
+/** The clean texts of v95, before payroll said them in plain words. */
+function writeAsV95(sqlite: Sqlite) {
+  const setLine = sqlite.prepare("UPDATE journal_lines SET description = ? WHERE id = ?");
+  for (const line of sqlite.prepare("SELECT jl.id, jl.description, jl.debit_minor > 0 AS isDebit, je.source_type AS type FROM journal_lines jl INNER JOIN journal_entries je ON je.id = jl.journal_entry_id").all() as { id: string; description: string; isDebit: number; type: string }[]) {
+    const isReversal = line.description.startsWith("Reversal: ");
+    const text = line.description.replace("Reversal: ", "");
+    const first = Boolean(line.isDebit) !== isReversal;
+    const [, item, number, rest] = /^(.*), (PS-\d+)(?:, (from|above) what was set aside)?$/.exec(text) ?? [];
+    const old = !line.type.startsWith("payslip") ? text.replace(/^Salary paid, /, "Salary paid ").replace(/^Employee advance (\S+)( paid back)?$/, (_, advance, back) => (back ? `Repayment of ${first ? "employee advance " : ""}${advance}` : `${first ? "Advance" : "Employee advance"} ${advance}`)).replace(/^Gratuity set aside for January 2026$/, first ? `Gratuity accrual ${JAN}` : `EOSB provision ${JAN}`)
+      : item === "Salaries to pay" ? `Net Salary Payable (${number})` : `[${first ? "Earnings" : "Deduction"}] ${item} (${number})${rest === "from" ? " - from EOSB provision" : rest ? " - in excess of provision" : ""}`;
+    setLine.run(`${isReversal ? "Reversal: " : ""}${old}`, line.id);
+  }
+  const setEntry = sqlite.prepare("UPDATE journal_entries SET description = ? WHERE id = ?");
+  for (const entry of sqlite.prepare("SELECT id, description FROM journal_entries WHERE source_type LIKE 'payslip%'").all() as { id: string; description: string }[]) {
+    setEntry.run(entry.description.replace(/^Payslip (\S+), .*, voided$/, "Reverse Payslip $1").replace(/^Payslip /, "Payroll: "), entry.id);
+  }
+}
 
 /** Texts as an earlier release wrote them: `who` is the full name until v92 (27fe8c88), then the Employee ID or, without one, the payslip number. */
 function writeAsBefore(sqlite: Sqlite, release: "v92" | "v94") {
@@ -150,6 +172,7 @@ function writeAsBefore(sqlite: Sqlite, release: "v92" | "v94") {
 for (const release of ["v92", "v94"] as const) {
   test(`entries posted by ${release} lose the names, and nothing else changes`, () => {
     const { b, sqlite } = books(`Upgraded ${release} LLC`);
+    writeAsV95(sqlite);
     const [lines, entries, amounts] = [lineTexts(sqlite), entryTexts(sqlite), figures(sqlite)];
     writeAsBefore(sqlite, release);
     assert.ok([lineTexts(sqlite), entryTexts(sqlite)].every((texts) => texts.some((text) => PRIVATE.test(text))));
@@ -171,7 +194,7 @@ for (const release of ["v92", "v94"] as const) {
 
 test("a payslip item renamed or a payslip changed since: the name still goes", () => {
   const { b, sqlite } = books("Renamed LLC");
-  const entry = sqlite.prepare("SELECT jl.id, je.source_id AS payslip FROM journal_lines jl INNER JOIN journal_entries je ON je.id = jl.journal_entry_id WHERE je.source_type = 'payslip' AND jl.description LIKE '[Earnings] Bonus%'").get() as { id: string; payslip: string };
+  const entry = sqlite.prepare("SELECT jl.id, je.source_id AS payslip FROM journal_lines jl INNER JOIN journal_entries je ON je.id = jl.journal_entry_id WHERE je.source_type = 'payslip' AND jl.description LIKE 'Bonus%'").get() as { id: string; payslip: string };
   const number = sqlite.prepare("SELECT payslip_number FROM payslips WHERE id = ?").pluck().get(entry.payslip);
   const cleaned = (text: string) => {
     sqlite.prepare("UPDATE journal_lines SET description = ? WHERE id = ?").run(text, entry.id);

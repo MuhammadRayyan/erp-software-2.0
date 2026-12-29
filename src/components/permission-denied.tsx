@@ -1,20 +1,19 @@
 import { Eye, Lock, PackageX } from "lucide-react";
 import { MessagePage } from "@/components/message-page";
-import { permissionRefusal } from "@/core/permissions/module-access";
+import { rightToAskFor } from "@/core/permissions/module-access";
 
 export function PermissionDenied({
   module,
   action,
   returnHref = "/businesses",
-  returnLabel = "Return to businesses",
   readOnlyMessage,
   planExcluded = false,
   planFeature,
 }: {
   module?: string;
   action?: string;
+  /** For a tab opened here, where Go back has nowhere to go. */
   returnHref?: string;
-  returnLabel?: string;
   /** The account is read-only (trial ended or switched by the platform admin): say that instead. */
   readOnlyMessage?: string;
   /** The account's plan leaves the module out (not the person's role): say that instead. */
@@ -24,13 +23,13 @@ export function PermissionDenied({
 }) {
   if (planExcluded) {
     return (
-      <MessagePage icon={PackageX} title="Not turned on for your account" href={returnHref} linkLabel={returnLabel}>
+      <MessagePage icon={PackageX} title="Not turned on for your account" href={returnHref}>
         {planFeature ? `${planFeature} isn't turned on for your account.` : `${capitalize(moduleName(module))} isn't turned on for your account.`} Ask your platform administrator.
       </MessagePage>
     );
   }
-  if (readOnlyMessage) return <MessagePage icon={Eye} title="Read-only" href={returnHref} linkLabel={returnLabel}>{readOnlyMessage}</MessagePage>;
-  return <MessagePage icon={Lock} title="You can't open this page" href={returnHref} linkLabel={returnLabel}>{permissionRefusal(module, action)}</MessagePage>;
+  if (readOnlyMessage) return <MessagePage icon={Eye} title="Read-only" href={returnHref}>{readOnlyMessage}</MessagePage>;
+  return <MessagePage icon={Lock} title="You can't open this page" href={returnHref}>{rightToAskFor(module, action)}</MessagePage>;
 }
 
 /** "einvoicing" → "e-invoicing"; "sales,purchases" → "sales or purchases". */

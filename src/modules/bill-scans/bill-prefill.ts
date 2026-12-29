@@ -1,5 +1,6 @@
 import "server-only";
 
+import { matchUnit } from "@/modules/units-of-measure/unit-words";
 import { getBusinessDb } from "@/core/db/business";
 import { calculateLines, documentDiscountOf, totalsForLines } from "@/modules/accounting/services/document-line-calculator";
 import { findDocumentByReference, UNLINKABLE_ORDER_STATUSES } from "@/modules/documents/engine/document-sql";
@@ -65,34 +66,6 @@ const normalName = (value: string | null | undefined) =>
 
 /** "1", "2.", "23.)": a printed line number, not an item code. */
 const LINE_NUMBER = /^\s*(?:no\.?\s*)?\d{1,4}\s*[.)\-:]*\s*\)?\s*$/i;
-
-/** Common ways bills print a unit, mapped to the codes businesses use. */
-const UNIT_SYNONYMS: Record<string, string[]> = {
-  ea: ["ea", "each", "unit", "units", "u", "no", "nos", "no.", "nos.", "number", "numbers", "item", "items"],
-  pcs: ["pcs", "pc", "pcs.", "piece", "pieces", "no", "nos", "nos."],
-  hrs: ["hrs", "hr", "hour", "hours", "h"],
-  days: ["days", "day", "d"],
-  kg: ["kg", "kgs", "kilogram", "kilograms"],
-  m: ["m", "mtr", "mtrs", "meter", "meters", "metre", "metres", "lm", "rm"],
-  box: ["box", "boxes", "bx", "ctn", "carton", "cartons"],
-  set: ["set", "sets"],
-  ltr: ["ltr", "ltrs", "l", "litre", "litres", "liter", "liters"],
-  ton: ["ton", "tons", "tonne", "tonnes", "mt"],
-  sqm: ["sqm", "sq.m", "sq m", "m2", "m²", "square meter", "square meters", "square metre"],
-};
-
-export function matchUnit(units: UnitRow[], printed: string | null): string {
-  const text = (printed ?? "").trim().toLowerCase();
-  if (!text) return "";
-  const exact = units.find((unit) => unit.code.toLowerCase() === text || unit.name.toLowerCase() === text);
-  if (exact) return exact.id;
-  for (const [code, names] of Object.entries(UNIT_SYNONYMS)) {
-    if (!names.includes(text)) continue;
-    const unit = units.find((entry) => entry.code.toLowerCase() === code);
-    if (unit) return unit.id;
-  }
-  return "";
-}
 
 /** "30 days", "Net 45", "45 days from invoice" in the bill's other details. */
 function paymentTermsDaysOf(extraction: BillExtraction): number | null {

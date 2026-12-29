@@ -19,6 +19,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { formatMoney } from "@/core/format";
 import Decimal from "decimal.js";
+import { itemLineText } from "@/modules/inventory/item-line-text";
+import { projectOptions } from "@/modules/projects/project-options";
 import { currencyDecimalsError, itemPriceInput, minorToCurrencyInput } from "@/modules/currency/conversion";
 import { cn } from "@/lib/cn";
 import { lineTaxCodeIds, type DocumentLinePreview, type DocumentLineTaxOption } from "./document-calculations";
@@ -38,11 +40,13 @@ import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-
 export interface DocumentLineItemOption {
   id: string;
   name: string;
+  description?: string | null;
   sku?: string | null;
   salesPriceMinor?: number | null;
   purchasePriceMinor?: number | null;
   salesAccountId?: string;
-  inventoryAssetAccountId?: string;
+  /** The inventory account, or for a service its cost of sales. */
+  purchaseAccountId?: string;
 }
 
 interface DocumentLineAccountOption {
@@ -55,7 +59,8 @@ interface DocumentLineProjectOption {
   name: string;
   code?: string;
   customerId?: string | null;
-  supplierId?: string | null;
+  /** Whose it is, for a project of another customer. */
+  note?: string;
 }
 
 export function resolvePastedTSVRow({
@@ -165,8 +170,8 @@ export function resolvePastedTSVRow({
     Boolean(matchedItem?.sku) &&
     matchedItem!.sku!.toLowerCase() === descVal.toLowerCase();
   const resolvedDesc = matchedDescBySkuOnly
-    ? matchedItem!.name
-    : descVal || (matchedItem ? matchedItem.name : "");
+    ? itemLineText(matchedItem!)
+    : descVal || (matchedItem ? itemLineText(matchedItem) : "");
 
   const isPurchaseAccount = isPurchase;
   const itemPriceMinor = isPurchaseAccount
@@ -181,8 +186,8 @@ export function resolvePastedTSVRow({
       : minorToCurrencyInput(0, minorUnit);
 
   const resolvedItemAccountId = isPurchaseAccount
-    ? matchedItem?.inventoryAssetAccountId || matchedItem?.salesAccountId || ""
-    : matchedItem?.salesAccountId || matchedItem?.inventoryAssetAccountId || "";
+    ? matchedItem?.purchaseAccountId || matchedItem?.salesAccountId || ""
+    : matchedItem?.salesAccountId || matchedItem?.purchaseAccountId || "";
 
   const lineData: Record<string, any> = {
     itemId: resolvedItemId,
@@ -466,15 +471,7 @@ export function DocumentLineTable({
     [taxCodes],
   );
 
-  const projectComboboxOptions = useMemo<ComboboxOption[]>(
-    () =>
-      (projects ?? []).map((project) => ({
-        value: project.id,
-        label: "code" in project && project.code ? `${project.code} — ${project.name}` : project.name,
-        keywords: ["code" in project && project.code ? project.code : "", project.name].filter(Boolean),
-      })),
-    [projects],
-  );
+  const projectComboboxOptions = useMemo(() => projectOptions(projects ?? []), [projects]);
 
   // Default multi-row TSV clipboard paste handler (Excel / Google Sheets import)
   const defaultPasteTSV = useCallback(

@@ -45,3 +45,4 @@ export function RowDeleteMenuItem({ onSelect }: { onSelect: () => void }) {
     </>
   );
 }
+RowDeleteMenuItem.rights = () => ({ permission: "delete" as const });

@@ -9,6 +9,8 @@ import { OverviewChartsPanel, type OverviewChartsPayload } from "./overview-char
 type OverviewTabsLayoutProps = {
   businessId: string;
   initialView?: "financial" | "charts" | "operations";
+  /** The charts are for who may see reports; without them there are no tabs. */
+  charts: boolean;
   financialView: React.ReactNode | null;
   initialChartData?: OverviewChartsPayload | null;
 };
@@ -24,6 +26,7 @@ function OverviewTabLoading({ label }: { label: string }) {
 export function OverviewTabsLayout({
   businessId,
   initialView = "financial",
+  charts,
   financialView,
   initialChartData = null,
 }: OverviewTabsLayoutProps) {
@@ -100,6 +103,7 @@ export function OverviewTabsLayout({
     }
   }
 
+  if (!charts) return financialView;
   return (
     <Tabs
       value={activeTab}

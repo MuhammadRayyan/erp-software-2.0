@@ -23,7 +23,6 @@ test.describe('Evaluation Suite D: Document Lifecycle Transitions', () => {
     // Item (add stock so we can deliver)
     await page.goto(`/b/${businessId}/inventory/items/new`);
     await page.getByLabel(/item name/i).first().fill(itemName);
-    await page.getByRole('checkbox', { name: 'Sales price' }).click();
     await page.getByRole('textbox', { name: 'Sales price' }).fill('100.00');
     await page.locator('button[type="submit"]').click(); await page.waitForTimeout(1500);
 
@@ -31,7 +30,7 @@ test.describe('Evaluation Suite D: Document Lifecycle Transitions', () => {
     await page.goto(`/b/${businessId}/inventory/adjustments/new`);
     await page.waitForTimeout(2000);
     await selectComboboxOption(page, page.getByLabel(/inventory item/i), itemName);
-    await page.getByRole('textbox', { name: /quantity change/i }).fill('10');
+    await page.locator('#quantityChange').fill('10');
     await selectComboboxOption(page, page.getByLabel(/reason/i), 'Opening Balance');
     await page.getByLabel(/unit cost/i).fill('50.00');
     await page.getByRole('button', { name: /post adjustment/i }).click();

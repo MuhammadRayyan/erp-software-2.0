@@ -9,9 +9,12 @@ import { assertDateNotLocked } from "@/modules/accounting/services/financial-loc
 import { postTransaction, reverseTransaction, type JournalLineInput } from "@/modules/accounting/services/posting-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { periodLabel } from "../payroll-periods";
+import { ledgerText } from "../payroll-text";
+import { closedTexts } from "./payroll-lock";
 import { calculateUaeEosb } from "./eosb-calculator";
 import { basicOf } from "./pay-lines";
 import { readSalaries, salaryFor } from "./salary-records";
+import { unpaidDaysUntil } from "./unpaid-days";
 
 /**
  * Monthly end-of-service gratuity (EOSB) accrual.
@@ -23,12 +26,20 @@ import { readSalaries, salaryFor } from "./salary-records";
  * by posted final-settlement payslips on or before month end. The month's run
  * posts one journal (Dr gratuity expense / Cr EOSB provision, per employee;
  * the reverse for releases). Running a month again replaces that month's
- * journal in place, so a month is never accrued twice. Inactive employees are
- * accrued to zero, which releases any provision left after their settlement.
+ * journal in place, so a month is never accrued twice. Whoever is settled, or
+ * inactive without a leaving date, is accrued to zero, which releases any
+ * provision left.
+ *
+ * What the account holds before the first run (the old books' provision, from
+ * the opening balances) is nobody's: the first run books only the difference
+ * and gives each employee their full amount, so the two agree from then on.
  */
 
 export const GRATUITY_EXPENSE_ACCOUNT_ID = "acct-gratuity-expense-6150";
 export const GRATUITY_PROVISION_ACCOUNT_ID = "acct-eosb-provision-2250";
+const GRATUITY_EXPENSE_NAME = "End of Service Gratuity Expense";
+const GRATUITY_PROVISION_NAME = "End of Service Benefits Provision";
+const GRATUITY_ACCOUNT = /gratuity|end[\s-]of[\s-]service|eosb/i;
 const SOURCE_TYPE = "gratuity_accrual";
 const REVERSAL_SOURCE_TYPE = "gratuity_accrual_reversal";
 const LOCK_LABEL = "Monthly gratuity entries";
@@ -54,8 +65,12 @@ export type GratuityAccrualPreview = {
   period: string;
   accrualDate: string;
   lines: GratuityAccrualLine[];
+  /** What is booked: the employees' amounts less what the account held before. */
   totalAmountMinor: number;
   closingProvisionMinor: number;
+  /** On the first run: what the account already holds from before, counted towards the employees' amounts. */
+  heldBefore: { amountMinor: number; isOpening: boolean } | null;
+  accountNames: { expense: string; provision: string };
   existing: { id: string; totalAmountMinor: number; journalEntryId: string | null; entryNumber: string | null } | null;
   /** A later month is already posted: this month cannot be posted or reversed until it is reversed. */
   laterPeriod: string | null;
@@ -73,6 +88,8 @@ export type GratuityAccrualRun = {
   entryNumber: string | null;
   createdAt: string;
   reversedAt: string | null;
+  /** The closed period it is in: it can't be undone. */
+  closed: string | null;
 };
 
 function monthEndOf(period: string) {
@@ -82,46 +99,50 @@ function monthEndOf(period: string) {
   return `${period}-${String(lastDay).padStart(2, "0")}`;
 }
 
-function ensureAccount(
-  sqlite: Database.Database,
-  id: string,
-  fallbackName: RegExp,
-  type: "expense" | "liability",
-  name: string,
-  subtype: string,
-) {
-  const direct = sqlite.prepare("SELECT id FROM accounts WHERE id = ?").get(id) as { id: string } | undefined;
-  if (direct) return direct.id;
-  const candidates = sqlite.prepare(`
-    SELECT id, name FROM accounts WHERE type = ? AND is_active = 1 ORDER BY is_system DESC, created_at ASC
-  `).all(type) as { id: string; name: string }[];
-  const byName = candidates.find((row) => fallbackName.test(row.name));
-  if (byName) return byName.id;
-  // Never fall back to an arbitrary account: create the dedicated one, as
-  // Payroll Payable is created on first use.
-  insertAccountRow(sqlite, { id, name, type, subtype, isSystem: true, orIgnore: true });
-  return id;
+/** The app's own account, or one made by hand and named for it; null while there is none. */
+function findAccount(sqlite: Database.Database, id: string, type: "expense" | "liability") {
+  const own = sqlite.prepare("SELECT id, name FROM accounts WHERE id = ?").get(id) as { id: string; name: string } | undefined;
+  if (own) return own;
+  const candidates = sqlite.prepare("SELECT id, name FROM accounts WHERE type = ? AND is_active = 1 ORDER BY is_system DESC, created_at ASC").all(type) as { id: string; name: string }[];
+  return candidates.find((row) => GRATUITY_ACCOUNT.test(row.name)) ?? null;
+}
+const existingProvisionAccountId = (sqlite: Database.Database) => findAccount(sqlite, GRATUITY_PROVISION_ACCOUNT_ID, "liability")?.id ?? null;
+
+// Never an arbitrary account: the dedicated one is made on first use, as Payroll Payable is.
+function expenseAccountId(sqlite: Database.Database) {
+  const found = findAccount(sqlite, GRATUITY_EXPENSE_ACCOUNT_ID, "expense");
+  if (!found) insertAccountRow(sqlite, { id: GRATUITY_EXPENSE_ACCOUNT_ID, name: GRATUITY_EXPENSE_NAME, type: "expense", subtype: "operating_expense", isSystem: true, orIgnore: true });
+  return found?.id ?? GRATUITY_EXPENSE_ACCOUNT_ID;
+}
+function provisionAccountIdOf(sqlite: Database.Database) {
+  const found = existingProvisionAccountId(sqlite);
+  if (!found) insertAccountRow(sqlite, { id: GRATUITY_PROVISION_ACCOUNT_ID, name: GRATUITY_PROVISION_NAME, type: "liability", subtype: "current_liability", isSystem: true, orIgnore: true });
+  return found ?? GRATUITY_PROVISION_ACCOUNT_ID;
 }
 
-function resolveGratuityAccounts(sqlite: Database.Database) {
-  return {
-    expenseAccountId: ensureAccount(
-      sqlite, GRATUITY_EXPENSE_ACCOUNT_ID, /gratuity|end[\s-]of[\s-]service|eosb/i,
-      "expense", "End of Service Gratuity Expense", "operating_expense",
-    ),
-    provisionAccountId: ensureAccount(
-      sqlite, GRATUITY_PROVISION_ACCOUNT_ID, /gratuity|end[\s-]of[\s-]service|eosb/i,
-      "liability", "End of Service Benefits Provision", "current_liability",
-    ),
-  };
+const GRATUITY_ITEM_ID = "item-eosb-gratuity";
+const SALARIES_ACCOUNT_ID = "acct-salaries-expense-6100";
+
+/**
+ * The ready-made gratuity item comes pointing to salaries. It is pointed to the
+ * account gratuity set aside goes to before it is first posted, renamed or
+ * switched; from then on its account is somebody's choice. Runs inside the
+ * caller's transaction. Returns the account the item has.
+ */
+export function pointGratuityItem(sqlite: Database.Database, itemId = GRATUITY_ITEM_ID) {
+  if (itemId !== GRATUITY_ITEM_ID) return null;
+  const item = sqlite.prepare("SELECT account_id AS accountId, updated_at = created_at AS isUntouched FROM payslip_items WHERE id = ?").get(itemId) as { accountId: string; isUntouched: number } | undefined;
+  if (!item?.isUntouched || item.accountId !== SALARIES_ACCOUNT_ID) return item?.accountId ?? null;
+  const accountId = expenseAccountId(sqlite);
+  sqlite.prepare("UPDATE payslip_items SET account_id = ? WHERE id = ?").run(accountId, itemId);
+  return accountId;
 }
 
-/** Provision account if it already exists; reading never creates accounts. */
-function existingProvisionAccountId(sqlite: Database.Database) {
-  const direct = sqlite.prepare("SELECT id FROM accounts WHERE id = ?").get(GRATUITY_PROVISION_ACCOUNT_ID) as { id: string } | undefined;
-  if (direct) return direct.id;
-  const candidates = sqlite.prepare("SELECT id, name FROM accounts WHERE type = 'liability' AND is_active = 1 ORDER BY is_system DESC, created_at ASC").all() as { id: string; name: string }[];
-  return candidates.find((row) => /gratuity|end[\s-]of[\s-]service|eosb/i.test(row.name))?.id ?? null;
+/** Where a gratuity line of a payslip is a cost: a draft from before the item was pointed to the gratuity account follows it. */
+export function gratuityCostAccountId(sqlite: Database.Database, line: { itemId: string | null; accountId: string }) {
+  if (line.itemId !== GRATUITY_ITEM_ID || line.accountId !== SALARIES_ACCOUNT_ID) return line.accountId;
+  const accountId = pointGratuityItem(sqlite);
+  return accountId && accountId === findAccount(sqlite, GRATUITY_EXPENSE_ACCOUNT_ID, "expense")?.id ? accountId : line.accountId;
 }
 
 /** Provision drawn down by posted payslips (debits to the provision account). */
@@ -187,30 +208,22 @@ export type GratuityPaid = { amount: number; settled: boolean };
 
 /**
  * Gratuity paid on posted payslips up to a date, since the employee joined (a
- * re-hired one starts again), and whether it settled their leaving, for
- * whatever was agreed: paid on or after the last working day, not on account
- * before it. `leaving`: another last working day than the one on the employee.
+ * re-hired one starts again), and whether their leaving is settled, for
+ * whatever was agreed: by a final payslip, or by gratuity paid on or after the
+ * last working day, not on account before it. `leaving`: another last working
+ * day than the one on the employee.
  */
 export function gratuityPaidByEmployee(sqlite: Database.Database, throughDate: string, leaving: string | null = null) {
   const items = (sqlite.prepare("SELECT id, name, kind FROM payslip_items").all() as { id: string; name: string; kind: string | null }[]).filter(paysGratuity).map((item) => item.id);
-  if (!items.length) return new Map<string, GratuityPaid>();
   const rows = sqlite.prepare(`
-    SELECT p.employee_id AS id, SUM(l.amount_minor) AS amount, MAX(COALESCE(p.last_day, p.date) >= COALESCE(@leaving, e.leaving_date)) AS settled FROM payslip_lines l
-    INNER JOIN payslips p ON p.id = l.payslip_id AND p.document_status = 'posted' AND p.date <= @through
-    INNER JOIN employees e ON e.id = p.employee_id AND p.date >= COALESCE(e.joining_date, '')
-    WHERE l.type = 'earnings' AND l.item_id IN (SELECT value FROM json_each(@items)) GROUP BY p.employee_id
+    WITH paying AS (
+      SELECT payslip_id AS id, SUM(amount_minor) AS amount FROM payslip_lines WHERE type = 'earnings' AND item_id IN (SELECT value FROM json_each(@items)) GROUP BY payslip_id
+    )
+    SELECT p.employee_id AS id, COALESCE(SUM(paying.amount), 0) AS amount, MAX(COALESCE(p.last_day, p.date) >= COALESCE(@leaving, e.leaving_date)) AS settled FROM payslips p
+    INNER JOIN employees e ON e.id = p.employee_id AND COALESCE(p.last_day, MAX(p.date, p.period || '-31')) >= COALESCE(e.joining_date, '') LEFT JOIN paying ON paying.id = p.id
+    WHERE p.document_status = 'posted' AND p.date <= @through AND (p.last_day IS NOT NULL OR paying.id IS NOT NULL) GROUP BY p.employee_id
   `).all({ through: throughDate, leaving, items: JSON.stringify(items) }) as { id: string; amount: number; settled: number }[];
-  return new Map(rows.map((row) => [row.id, { amount: row.amount, settled: Boolean(row.settled) }]));
-}
-
-/** Days of unpaid leave on posted payslips since each employee joined, less days given back: they are not service (Labour Law, Article 51(4)). */
-export function unpaidServiceDays(sqlite: Database.Database, throughPeriod: string) {
-  const rows = sqlite.prepare(`
-    SELECT p.employee_id AS id, SUM(CASE WHEN l.type = 'deduction' THEN l.quantity_micros ELSE -l.quantity_micros END) AS micros FROM payslip_lines l
-    INNER JOIN payslips p ON p.id = l.payslip_id AND p.document_status = 'posted' AND p.period <= ? INNER JOIN employees e ON e.id = p.employee_id AND p.date >= COALESCE(e.joining_date, '')
-    WHERE l.quantity_micros > 0 GROUP BY p.employee_id
-  `).all(throughPeriod) as { id: string; micros: number }[];
-  return new Map(rows.map((row) => [row.id, row.micros / 1_000_000]));
+  return new Map(rows.map((row): [string, GratuityPaid] => [row.id, { amount: row.amount, settled: Boolean(row.settled) }]));
 }
 
 /**
@@ -224,11 +237,11 @@ export function gratuityOwed(employee: { joiningDate: string; leavingDate: strin
   return { left, eosb, owedMinor: paid?.settled ? 0 : Math.max(0, eosb.gratuityMinor - (paid?.amount ?? 0)) };
 }
 
-function computeLines(sqlite: Database.Database, period: string, accrualDate: string, daysToCome: ReadonlyMap<string, number> = new Map()): GratuityAccrualLine[] {
+function computeLines(sqlite: Database.Database, period: string, accrualDate: string): GratuityAccrualLine[] {
   const employees = sqlite.prepare("SELECT id, name, code, is_active, gratuity_eligible, joining_date, leaving_date FROM employees ORDER BY name, id")
     .all() as { id: string; name: string; code: string | null; is_active: number; gratuity_eligible: number; joining_date: string | null; leaving_date: string | null }[];
   const salaries = readSalaries(sqlite);
-  const unpaidDays = unpaidServiceDays(sqlite, period);
+  const unpaidDays = unpaidDaysUntil(sqlite, accrualDate);
   const provisionAccountId = existingProvisionAccountId(sqlite);
   const accrued = accruedByEmployee(sqlite, { beforePeriod: period });
   const drawn = drawdownsByEmployee(sqlite, provisionAccountId, { throughDate: accrualDate });
@@ -242,8 +255,8 @@ function computeLines(sqlite: Database.Database, period: string, accrualDate: st
     const basic = basicOf(salaryFor(salaries.get(employee.id) ?? [], lastPeriod)?.items ?? []);
     let liability = 0;
     let note: string | null = null;
-    // Someone made inactive after leaving keeps what was set aside until it is settled; nothing new is set aside for them.
-    if (!employee.is_active && !(opening > 0 && employee.leaving_date && employee.leaving_date <= accrualDate)) {
+    // Who left is owed it until they are settled, switched off or not: the leaving date decides.
+    if (!employee.is_active && !employee.leaving_date) {
       note = "No longer active";
     } else if (!employee.gratuity_eligible) {
       note = "Not entitled to gratuity";
@@ -254,7 +267,7 @@ function computeLines(sqlite: Database.Database, period: string, accrualDate: st
     } else if (basic <= 0) {
       note = "No basic salary";
     } else {
-      const { left, eosb, owedMinor } = gratuityOwed({ joiningDate: employee.joining_date, leavingDate: employee.leaving_date, basicSalaryMinor: basic, unpaidDays: (unpaidDays.get(employee.id) ?? 0) + (daysToCome.get(employee.id) ?? 0) }, accrualDate, paid.get(employee.id));
+      const { left, eosb, owedMinor } = gratuityOwed({ joiningDate: employee.joining_date, leavingDate: employee.leaving_date, basicSalaryMinor: basic, unpaidDays: unpaidDays.get(employee.id) }, accrualDate, paid.get(employee.id));
       liability = owedMinor;
       if (left) note = `Left on ${formatDate(employee.leaving_date)}`;
       else if (!eosb.eligibleForGratuity) note = "Under one year of service";
@@ -287,6 +300,18 @@ function postedRun(sqlite: Database.Database, period: string) {
   `).get(period) as { id: string; total_amount_minor: number; journal_entry_id: string | null; entry_number: string | null } | undefined;
 }
 
+/** What the provision account holds before anything was set aside here: not a run's, and no payslip's. Nothing once an earlier month is set aside. */
+function heldBeforeFirstRun(sqlite: Database.Database, period: string): GratuityAccrualPreview["heldBefore"] {
+  const accountId = existingProvisionAccountId(sqlite);
+  if (!accountId || sqlite.prepare("SELECT 1 FROM gratuity_accruals WHERE status = 'posted' AND period <> ? LIMIT 1").get(period)) return null;
+  const { amountMinor, openingMinor } = sqlite.prepare(`
+    SELECT COALESCE(SUM(jl.credit_minor - jl.debit_minor), 0) AS amountMinor, COALESCE(SUM(CASE WHEN je.source_type = 'opening_balance' THEN jl.credit_minor - jl.debit_minor END), 0) AS openingMinor
+    FROM journal_lines jl INNER JOIN journal_entries je ON je.id = jl.journal_entry_id AND je.status = 'posted' AND je.source_type NOT IN ('${SOURCE_TYPE}', '${REVERSAL_SOURCE_TYPE}')
+    WHERE jl.account_id = ? AND NOT EXISTS (SELECT 1 FROM payslips p WHERE je.source_type = 'payslip' AND p.id = je.source_id AND p.document_status = 'posted')
+  `).get(accountId) as { amountMinor: number; openingMinor: number };
+  return amountMinor > 0 ? { amountMinor, isOpening: openingMinor === amountMinor } : null;
+}
+
 function laterPostedPeriod(sqlite: Database.Database, period: string) {
   const row = sqlite.prepare("SELECT MIN(period) AS period FROM gratuity_accruals WHERE status = 'posted' AND period > ?").get(period) as { period: string | null };
   return row.period;
@@ -301,19 +326,21 @@ function lockedReason(sqlite: Database.Database, date: string) {
   }
 }
 
-/** `daysToCome`: days of unpaid leave on payslips about to be posted, per employee. */
-export function previewGratuityAccrual(businessId: string, userId: string, period: string, daysToCome?: ReadonlyMap<string, number>): GratuityAccrualPreview {
+export function previewGratuityAccrual(businessId: string, userId: string, period: string): GratuityAccrualPreview {
   assertMutationPermission(businessId, userId, "payroll", "view");
   const { sqlite } = getBusinessDb(businessId, userId);
   const accrualDate = monthEndOf(period);
-  const lines = computeLines(sqlite, period, accrualDate, daysToCome);
+  const lines = computeLines(sqlite, period, accrualDate);
+  const heldBefore = lines.length ? heldBeforeFirstRun(sqlite, period) : null;
   const existing = postedRun(sqlite, period);
   return {
     period,
     accrualDate,
     lines,
-    totalAmountMinor: addMinor(lines.map((line) => line.amountMinor)),
+    totalAmountMinor: addMinor([...lines.map((line) => line.amountMinor), -(heldBefore?.amountMinor ?? 0)]),
     closingProvisionMinor: addMinor(lines.map((line) => line.liabilityMinor)),
+    heldBefore,
+    accountNames: { expense: findAccount(sqlite, GRATUITY_EXPENSE_ACCOUNT_ID, "expense")?.name ?? GRATUITY_EXPENSE_NAME, provision: findAccount(sqlite, GRATUITY_PROVISION_ACCOUNT_ID, "liability")?.name ?? GRATUITY_PROVISION_NAME },
     existing: existing
       ? { id: existing.id, totalAmountMinor: existing.total_amount_minor, journalEntryId: existing.journal_entry_id, entryNumber: existing.entry_number }
       : null,
@@ -327,17 +354,22 @@ export function previewGratuityAccrual(businessId: string, userId: string, perio
  * the ledger is read by more people than may see salaries. Whose it is stays
  * in `gratuity_accrual_lines`.
  */
-function buildJournalLines(lines: GratuityAccrualLine[], accounts: ReturnType<typeof resolveGratuityAccounts>, period: string): JournalLineInput[] {
-  const setAside = addMinor(lines.map((line) => Math.max(0, line.amountMinor)));
-  const released = addMinor(lines.map((line) => Math.max(0, -line.amountMinor)));
+function buildJournalLines(lines: GratuityAccrualLine[], heldMinor: number, accountsOf: () => { expenseAccountId: string; provisionAccountId: string }, period: string): JournalLineInput[] {
+  const added = addMinor(lines.map((line) => Math.max(0, line.amountMinor)));
+  // What the account held before is set aside already; more of it than is owed is released.
+  const setAside = Math.max(0, added - heldMinor);
+  const released = addMinor([...lines.map((line) => Math.max(0, -line.amountMinor)), Math.max(0, heldMinor - added)]);
+  if (!setAside && !released) return [];
+  const accounts = accountsOf();
+  const reference = periodLabel(period);
   const journal: JournalLineInput[] = [];
   if (setAside) {
-    journal.push({ accountId: accounts.expenseAccountId, description: `Gratuity accrual ${period}`, debitMinor: setAside, reference: period });
-    journal.push({ accountId: accounts.provisionAccountId, description: `EOSB provision ${period}`, creditMinor: setAside, reference: period });
+    journal.push({ accountId: accounts.expenseAccountId, description: ledgerText.gratuitySetAside(period), debitMinor: setAside, reference });
+    journal.push({ accountId: accounts.provisionAccountId, description: ledgerText.gratuitySetAside(period), creditMinor: setAside, reference });
   }
   if (released) {
-    journal.push({ accountId: accounts.provisionAccountId, description: `EOSB provision released ${period}`, debitMinor: released, reference: period });
-    journal.push({ accountId: accounts.expenseAccountId, description: `Gratuity accrual released ${period}`, creditMinor: released, reference: period });
+    journal.push({ accountId: accounts.provisionAccountId, description: ledgerText.gratuityReleased(period), debitMinor: released, reference });
+    journal.push({ accountId: accounts.expenseAccountId, description: ledgerText.gratuityReleased(period), creditMinor: released, reference });
   }
   return journal;
 }
@@ -351,7 +383,7 @@ function reverseRun(sqlite: Database.Database, run: { id: string; journal_entry_
       reversalSourceType: REVERSAL_SOURCE_TYPE,
       reversalSourceId: run.id,
       date: accrualDate,
-      description: `Reverse gratuity accrual ${period}`,
+      description: ledgerText.undone(ledgerText.gratuitySetAside(period)),
     }).id;
   }
   const now = new Date().toISOString();
@@ -378,15 +410,15 @@ export function postGratuityAccrual(businessId: string, userId: string, period: 
     if (later) throw new Error(`Gratuity for ${periodLabel(later)} is set aside already. Undo later months before changing ${periodLabel(period)}.`);
 
     const lines = computeLines(sqlite, period, accrualDate);
-    const totalAmountMinor = addMinor(lines.map((line) => line.amountMinor));
+    const heldMinor = lines.length ? heldBeforeFirstRun(sqlite, period)?.amountMinor ?? 0 : 0;
+    const totalAmountMinor = addMinor([...lines.map((line) => line.amountMinor), -heldMinor]);
     const existing = postedRun(sqlite, period);
     const now = new Date().toISOString();
-    const movements = lines.filter((line) => line.amountMinor !== 0);
+    const entry = buildJournalLines(lines, heldMinor, () => ({ expenseAccountId: expenseAccountId(sqlite), provisionAccountId: provisionAccountIdOf(sqlite) }), period);
 
     let runId = existing?.id ?? randomUUID();
     let journalEntryId: string | null = null;
-    if (movements.length > 0) {
-      const accounts = resolveGratuityAccounts(sqlite);
+    if (entry.length > 0) {
       if (!existing) {
         sqlite.prepare(`
           INSERT INTO gratuity_accruals (id, period, accrual_date, status, total_amount_minor, created_by, created_at, updated_at)
@@ -397,8 +429,8 @@ export function postGratuityAccrual(businessId: string, userId: string, period: 
         sourceType: SOURCE_TYPE,
         sourceId: runId,
         date: accrualDate,
-        description: `End-of-service gratuity accrual ${period}`,
-        lines: buildJournalLines(movements, accounts, period),
+        description: ledgerText.gratuitySetAside(period),
+        lines: entry,
         replace: true,
       }).id;
     } else {
@@ -431,8 +463,8 @@ export function postGratuityAccrual(businessId: string, userId: string, period: 
       action: existing ? "updated" : "posted",
       entityType: "gratuity_accrual",
       entityId: runId,
-      entityNumber: period,
-      summary: `${existing ? "Re-posted" : "Posted"} gratuity accrual for ${period}`,
+      entityNumber: periodLabel(period),
+      summary: `${existing ? "Updated the gratuity set aside" : "Set aside gratuity"} for ${periodLabel(period)}`,
       details: { period, accrualDate, employees: lines.length },
       sqlite,
     });
@@ -464,8 +496,8 @@ export function reverseGratuityAccrual(businessId: string, userId: string, perio
       action: "voided",
       entityType: "gratuity_accrual",
       entityId: run.id,
-      entityNumber: period,
-      summary: `Reversed gratuity accrual for ${period}`,
+      entityNumber: periodLabel(period),
+      summary: `Undid the gratuity set aside for ${periodLabel(period)}`,
       details: { period },
       sqlite,
     });
@@ -485,6 +517,7 @@ export function listGratuityAccruals(businessId: string, userId: string): Gratui
     id: string; period: string; accrual_date: string; status: "posted" | "reversed"; total_amount_minor: number;
     journal_entry_id: string | null; entry_number: string | null; created_at: string; reversed_at: string | null; employee_count: number;
   }[];
+  const closedText = closedTexts(sqlite);
   return rows.map((row) => ({
     id: row.id,
     period: row.period,
@@ -496,6 +529,7 @@ export function listGratuityAccruals(businessId: string, userId: string): Gratui
     entryNumber: row.entry_number,
     createdAt: row.created_at,
     reversedAt: row.reversed_at,
+    closed: closedText(row.accrual_date),
   }));
 }
 

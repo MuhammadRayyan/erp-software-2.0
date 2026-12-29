@@ -1,5 +1,6 @@
 "use client";
 
+import { NoneYet } from "@/components/none-yet";
 import { Held, holds } from "@/components/documents/held-fields";
 import type { EditLock } from "@/modules/documents/engine/invoice-edit-lock";
 import { partyOptions } from "@/components/documents/party-options";
@@ -23,6 +24,8 @@ import { FormRevealField } from "@/components/ui/reveal-field";
 import { Textarea } from "@/components/ui/textarea";
 import { formatMoney } from "@/core/format";
 import { applyServerFieldErrors, fieldErrorId, fieldErrorProps, focusFirstInvalidField, refuseSave } from "@/lib/form-errors";
+import { itemLineText } from "./item-line-text";
+import { projectOptions, projectsForCustomer } from "@/modules/projects/project-options";
 import { itemPriceInput } from "@/modules/currency/conversion";
 import { sectionFormError, sectionServerError, useDocumentSectionSlots } from "@/modules/document-sections/components/document-section-slots";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
@@ -71,8 +74,8 @@ const CONFIG = {
   },
 } as const;
 
-type Item = { id: string; sku: string | null; name: string; salesPriceMinor: number | null; purchasePriceMinor: number | null };
-type Project = { id: string; code: string; name: string; customer_id?: string | null; customerIds?: string[] };
+type Item = { id: string; sku: string | null; name: string; description: string | null; salesPriceMinor: number | null; purchasePriceMinor: number | null };
+type Project = { id: string; code: string; name: string; customerId?: string | null; customerIds?: string[]; customerName?: string | null };
 
 export type StockDocumentFormProps = {
   kind: StockDocumentKind;
@@ -90,6 +93,9 @@ export type StockDocumentFormProps = {
   orders: StockDocumentLinkOption[];
   invoices: StockDocumentLinkOption[];
   termsOptions: TermsSectionOption[];
+  /** The business keeps stock, or this document moved some. Off: proof only, and no word about stock. */
+  stockKept: boolean;
+  /** This person may post stock. */
   stockAvailable: boolean;
   currencies: { code: string; minorUnit: number }[];
   baseCurrency: string;
@@ -126,6 +132,7 @@ export function StockDocumentForm({
   orders,
   invoices,
   termsOptions,
+  stockKept,
   stockAvailable,
   currencies,
   baseCurrency,
@@ -135,16 +142,18 @@ export function StockDocumentForm({
   initial,
 }: StockDocumentFormProps) {
   const config = CONFIG[kind];
-  const { party, links, price } = config;
+  const { party, links } = config;
+  // Without stock the cost of goods received says nothing, so it is left to the Columns menu.
+  const price = { ...config.price, optional: config.price.optional || !stockKept };
   const [serverError, setServerError] = useState("");
   const extras = useDocumentFormExtras(formExtras);
-  const form = useSaveForm<any>({ resolver: zodResolver(config.schema as never), mode: "onSubmit", reValidateMode: "onChange", defaultValues: { ...initial, locationId: initial.locationId || locations[0]?.id || "" } }, { beside: extras.beside });
+  const form = useSaveForm<any>({ resolver: zodResolver(config.schema as never), mode: "onSubmit", reValidateMode: "onChange", defaultValues: { ...initial, locationId: initial.locationId || locations[0]?.id || "", updatesStock: stockKept && initial.updatesStock !== false } }, { beside: extras.beside });
   const { register, control, handleSubmit, setError, setValue, getValues, formState: { errors, isSubmitting } } = form;
   const { fields, append, remove, insert, move } = useFieldArray({ control, name: "lines" });
   const sectionSlots = useDocumentSectionSlots({ control, setValue, getValues, termsOptions });
   const columns = useDocumentColumnVisibility({ lines: initial.lines, discounts: false, lineTaxCodes: false });
   const [pricesShown, setPricesShown] = useState(!price.optional);
-  const plainPrice = useMemo(() => ({ field: price.field, label: price.label, shown: pricesShown }), [price, pricesShown]);
+  const plainPrice = useMemo(() => ({ field: price.field, label: price.label, shown: pricesShown }), [price.field, price.label, pricesShown]);
 
   const partyId: string = useWatch({ control, name: party.field }) || "";
   const updatesStock = Boolean(useWatch({ control, name: "updatesStock" }));
@@ -152,18 +161,12 @@ export function StockDocumentForm({
   const currencyCode = (useWatch({ control, name: "currencyCode" }) as string | undefined) || baseCurrency;
   const minorUnit = currencies.find((entry) => entry.code === currencyCode)?.minorUnit ?? 2;
 
-  const availableProjects = useMemo(
-    () =>
-      kind === "goods-receipt" || !partyId
-        ? projects
-        : projects.filter((project) => (project.customerIds?.length ? project.customerIds.includes(partyId) : !project.customer_id || project.customer_id === partyId)),
-    [kind, projects, partyId],
-  );
+  const availableProjects = useMemo(() => projectsForCustomer(projects, kind === "goods-receipt" ? null : partyId), [kind, projects, partyId]);
 
   function selectItem(index: number, itemId: string) {
     const item = items.find((entry) => entry.id === itemId);
     if (!item) return;
-    setValue(`lines.${index}.description`, item.name, { shouldDirty: true, shouldTouch: true });
+    setValue(`lines.${index}.description`, itemLineText(item), { shouldDirty: true, shouldTouch: true });
     const minor = item[price.itemPrice];
     if (minor != null && (pricesShown || !price.optional)) setValue(`lines.${index}.${price.field}`, itemPriceInput(minor, minorUnit, currencyCode === baseCurrency ? "1" : ""), { shouldDirty: true, shouldTouch: true });
   }
@@ -234,6 +237,7 @@ export function StockDocumentForm({
                   ariaInvalid={!!partyError}
                   ariaDescribedBy={partyError ? fieldErrorId(party.field) : undefined}
                   options={partyOptions(parties)}
+                  noneYet={<NoneYet kind={party.field === "customerId" ? "customer" : "supplier"} />}
                   value={field.value ?? ""}
                   onValueChange={field.onChange}
                   placeholder={`Choose a ${party.noun}…`}
@@ -272,7 +276,7 @@ export function StockDocumentForm({
               />
             </div>
           )}
-          {(stockAvailable || updatesStock) && (
+          {stockKept && (stockAvailable || updatesStock) && (
             <Controller
               control={control}
               name="updatesStock"
@@ -292,7 +296,7 @@ export function StockDocumentForm({
                   ref={field.ref}
                   id="projectId"
                   ariaLabel="Project"
-                  options={availableProjects.map((project) => ({ value: project.id, label: `${project.code} — ${project.name}`, keywords: [project.code, project.name] }))}
+                  options={projectOptions(availableProjects)}
                   value={field.value ?? ""}
                   onValueChange={field.onChange}
                   allowClear

@@ -29,7 +29,6 @@ type ProjectOption = {
   id: string;
   code: string;
   name: string;
-  supplierId: string | null;
 };
 
 const CONFIG: NoteDocumentFormConfig = {
@@ -58,7 +57,6 @@ const CONFIG: NoteDocumentFormConfig = {
   dateLabel: "Debit note date",
   showTaxDate: true,
   reference: { placement: "header", label: SUPPLIER_NOTE_NUMBER },
-  projectMatchesParty: (project, supplierId) => !project.supplierId || project.supplierId === supplierId,
   linesTitle: "Debited items",
   account: { field: "expenseAccountId", columnLabel: "Expense account", ariaLabel: "expense account" },
 };

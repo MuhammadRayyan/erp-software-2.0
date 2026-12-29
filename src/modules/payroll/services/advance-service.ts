@@ -1,7 +1,7 @@
 import { assertUnchanged } from "@/modules/shared/record-version";
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
-import { formatDate, getBusinessTodayIso } from "@/core/format";
+import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
@@ -14,10 +14,14 @@ import { addMinor } from "@/modules/accounting/calculations/money";
 import { assertMayPostAlone } from "@/modules/approvals/approval-policy";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { releaseStatementMatchesForSource } from "@/modules/banking/matching-service";
+import { getBaseCurrency } from "@/modules/currency/currency";
 import { recordDocumentTemplateInTransaction } from "@/modules/document-templates/template-service";
 import { advanceInputSchema, advanceRepaymentInputSchema, advanceRepaymentsInputSchema, type AdvanceInput, type AdvanceRepaymentInput, type AdvanceRepaymentsInput } from "../payroll-input";
+import { employeeStatus } from "../employee-status";
 import { periodEnd } from "../payroll-periods";
+import { ledgerText } from "../payroll-text";
 import { employeeAdvancesAccountId, payrollBankLedger } from "./payroll-accounts";
+import { assertNotHeld, closedHold, closedHolds, putAside, type VoidHold } from "./payroll-lock";
 import { advanceDeductedSql, advanceRecoveredSql, advanceRepaidSql } from "./payroll-sql";
 
 /**
@@ -88,6 +92,8 @@ type AdvanceEvent = {
   status: string;
   /** Left to pay after it. */
   balanceMinor: number;
+  /** Why a repayment can't be voided now. */
+  voidHold: VoidHold | null;
 };
 
 /** An advance with everything that came off it, oldest first. */
@@ -103,13 +109,14 @@ export function getAdvance(businessId: string, userId: string, id: string) {
     SELECT r.id, 'repayment', r.date, COALESCE(r.reference, ''), NULL, NULL, ba.name, r.amount_minor, r.document_status, r.created_at
     FROM employee_advance_repayments r INNER JOIN bank_accounts ba ON ba.id = r.bank_account_id WHERE r.advance_id = @id AND r.document_status = 'posted'
     ORDER BY date, createdAt
-  `).all({ id }) as Omit<AdvanceEvent, "balanceMinor">[];
+  `).all({ id }) as Omit<AdvanceEvent, "balanceMinor" | "voidHold">[];
+  const holdOf = closedHolds(sqlite);
   let left = advance.amountMinor;
   const history: AdvanceEvent[] = rows.map((row) => {
     if (row.status === "posted") left -= row.amountMinor;
-    return { ...row, balanceMinor: left };
+    return { ...row, balanceMinor: left, voidHold: row.kind === "repayment" ? holdOf(row.date) : null };
   });
-  return { advance, history, amendmentJournals: listAmendmentHistory(sqlite, "employee_advance", id) };
+  return { advance, history, amendmentJournals: listAmendmentHistory(sqlite, "employee_advance", id), voidHold: advance.status === "posted" ? voidHoldOf(businessId, sqlite, advance) : null };
 }
 
 export type OpenAdvance = {
@@ -198,15 +205,16 @@ function postAdvance(sqlite: Sqlite, id: string) {
     if (booked) from.push({ accountId: advance.accountId, amountMinor: booked });
     if (booked < advance.amountMinor) from.push({ accountId: ensureOpeningBalanceEquityAccount(sqlite), amountMinor: advance.amountMinor - booked });
   }
-  // The ledger says which advance, not whose: more people read it than may see payroll.
+  // The ledger says which advance, not whose: more people read it than may see payroll. A typed reference may name somebody and stays on the advance.
+  const reference = advance.advanceNumber;
   postTransaction(sqlite, {
     sourceType: "employee_advance",
     sourceId: id,
     date: advance.date,
-    description: `Employee advance ${advance.advanceNumber}`,
+    description: ledgerText.advance(advance.advanceNumber),
     lines: [
-      { accountId: advance.accountId, description: `Advance ${advance.advanceNumber}`, debitMinor: advance.amountMinor, reference: advance.reference },
-      ...from.map(({ accountId, amountMinor }) => ({ accountId, description: `Employee advance ${advance.advanceNumber}`, creditMinor: amountMinor, reference: advance.reference })),
+      { accountId: advance.accountId, description: ledgerText.advance(advance.advanceNumber), debitMinor: advance.amountMinor, reference },
+      ...from.map(({ accountId, amountMinor }) => ({ accountId, description: ledgerText.advance(advance.advanceNumber), creditMinor: amountMinor, reference })),
     ],
   });
 }
@@ -225,14 +233,19 @@ export function saveAdvance(businessId: string, userId: string, input: AdvanceIn
     if (current) assertUnchanged(sqlite, "employee_advances", id, data.version, "advance");
     const posted = current?.status === "posted";
     if (posted) assertMutationPermission(businessId, userId, "payroll", "post");
-    const employee = sqlite.prepare("SELECT name, is_active AS isActive FROM employees WHERE id = ?").get(data.employeeId) as { name: string; isActive: number } | undefined;
+    const employee = sqlite.prepare("SELECT name, is_active AS isActive, leaving_date AS leavingDate FROM employees WHERE id = ?").get(data.employeeId) as { name: string; isActive: number; leavingDate: string | null } | undefined;
     if (!employee) throw new Error("Employee not found.");
-    if (!employee.isActive && data.employeeId !== current?.employeeId) throw new Error(`${employee.name} is inactive.`);
+    if (data.employeeId !== current?.employeeId) {
+      const status = employeeStatus({ isActive: Boolean(employee.isActive), leavingDate: employee.leavingDate }, getBusinessTodayIso());
+      if (status === "inactive") throw new Error(`${employee.name} is inactive.`);
+      // One given before they left can still be entered: the final payslip takes it back.
+      if (status === "left" && data.date > employee.leavingDate!) throw new Error(`${employee.name} left on ${formatDate(employee.leavingDate)}.`);
+    }
     if (data.bankAccountId && data.bankAccountId !== current?.bankAccountId) payrollBankLedger(sqlite, data.bankAccountId);
 
     const values = [data.employeeId, data.date, data.amountMinor, data.monthlyDeductionMinor, data.deductFrom, data.bankAccountId, data.reference, data.notes, now] as const;
-    const moneyChanged = !current || current.date !== data.date || current.amountMinor !== data.amountMinor || current.bankAccountId !== data.bankAccountId || current.employeeId !== data.employeeId;
-    const entryChanged = moneyChanged || (current.reference ?? null) !== data.reference;
+    // The reference and the notes are not in the ledger.
+    const entryChanged = !current || current.date !== data.date || current.amountMinor !== data.amountMinor || current.bankAccountId !== data.bankAccountId || current.employeeId !== data.employeeId;
     // How a posted advance is taken back can be agreed again at any time: only a changed entry meets the lock.
     if (!posted || entryChanged) assertDateNotLocked(sqlite, data.date, "Advance");
     if (posted && entryChanged) {
@@ -288,9 +301,22 @@ export function postDraftAdvance(businessId: string, userId: string, id: string)
 }
 
 /** Numbers of the payslips, drafts included, that take this advance back. */
-const onPayslips = (sqlite: Sqlite, id: string) => (sqlite.prepare(`
-  SELECT DISTINCT p.payslip_number AS number FROM payslip_lines l INNER JOIN payslips p ON p.id = l.payslip_id AND p.document_status <> 'void' WHERE l.advance_id = ? ORDER BY 1
-`).all(id) as { number: string }[]).map((row) => row.number);
+const onPayslips = (sqlite: Sqlite, id: string) => sqlite.prepare(`
+  SELECT DISTINCT p.payslip_number AS number, p.id, p.document_status = 'draft' AS isDraft FROM payslip_lines l INNER JOIN payslips p ON p.id = l.payslip_id AND p.document_status <> 'void' WHERE l.advance_id = ? ORDER BY 1
+`).all(id) as { id: string; number: string; isDraft: number }[];
+
+/** Why a posted advance can't be voided, or null. */
+function voidHoldOf(businessId: string, sqlite: Sqlite, advance: AdvanceRecord): VoidHold | null {
+  const closed = closedHold(sqlite, advance.date);
+  if (closed) return closed;
+  const payslips = onPayslips(sqlite, advance.id);
+  if (payslips.length) return {
+    reason: `${advance.advanceNumber} is deducted on ${payslips.map((row) => row.number).join(", ")}. ${putAside(payslips)} or change ${payslips.length === 1 ? "that payslip" : "those payslips"} first.`,
+    links: payslips.map(({ id, number }) => ({ text: number, href: `/b/${businessId}/payroll/payslips/${id}` })),
+  };
+  if (advance.repaidMinor) return { reason: `${advance.advanceNumber} has a repayment. Void the repayment first.`, links: [] };
+  return null;
+}
 
 export function voidAdvance(businessId: string, userId: string, id: string) {
   assertMutationPermission(businessId, userId, "payroll", "delete");
@@ -299,16 +325,11 @@ export function voidAdvance(businessId: string, userId: string, id: string) {
     const advance = readAdvance(sqlite, id);
     if (!advance) throw new Error("Advance not found.");
     if (advance.status !== "posted") throw new Error("Only a posted advance can be voided.");
-    const payslips = onPayslips(sqlite, id);
-    if (payslips.length) throw new Error(`${advance.advanceNumber} is deducted on ${payslips.join(", ")}. Void or change ${payslips.length === 1 ? "that payslip" : "those payslips"} first.`);
-    if (advance.repaidMinor) throw new Error(`${advance.advanceNumber} has a repayment. Void the repayment first.`);
-    const today = getBusinessTodayIso();
-    assertDateNotLocked(sqlite, advance.date, "Advance");
-    assertDateNotLocked(sqlite, today, "Advance void");
+    assertNotHeld(voidHoldOf(businessId, sqlite, advance));
     releaseStatementMatchesForSource(sqlite, "employee_advance", id, "This advance is in a completed bank reconciliation and can't be voided.");
     reverseTransaction(sqlite, {
       originalSourceType: "employee_advance", originalSourceId: id, reversalSourceType: "employee_advance_void", reversalSourceId: id,
-      date: today, description: `Reverse employee advance ${advance.advanceNumber}`,
+      date: getBusinessTodayIso(), description: ledgerText.voided(ledgerText.advance(advance.advanceNumber)),
     });
     const now = new Date().toISOString();
     sqlite.prepare("UPDATE employee_advances SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?").run(now, now, id);
@@ -332,6 +353,8 @@ export function deleteDraftAdvance(businessId: string, userId: string, id: strin
   removeStoredFiles(paths.attachments, files);
 }
 
+const money = (sqlite: Sqlite, minor: number) => { const currency = getBaseCurrency(sqlite); return formatMoney(minor, currency.code, currency.minor_unit); };
+
 /** The employee hands money back: Dr bank or cash, Cr Employee Advances. */
 export function recordAdvanceRepayment(businessId: string, userId: string, advanceId: string, input: AdvanceRepaymentInput): string {
   assertMutationPermission(businessId, userId, "payroll", "post");
@@ -342,18 +365,19 @@ export function recordAdvanceRepayment(businessId: string, userId: string, advan
     const advance = readAdvance(sqlite, advanceId);
     if (!advance) throw new Error("Advance not found.");
     if (advance.status !== "posted") throw new Error("Only a posted advance can be repaid.");
-    if (data.amountMinor > advance.balanceMinor) throw new Error("This is more than is left on the advance.");
+    if (data.amountMinor > advance.balanceMinor) throw new Error(`${money(sqlite, advance.balanceMinor)} is left on ${advance.advanceNumber}.`);
     if (data.date < advance.date) throw new Error("The repayment is dated before the advance.");
     assertDateNotLocked(sqlite, data.date, "Advance repayment");
     assertMayPostAlone(businessId, userId, "receipt", data.amountMinor, sqlite);
     const bank = payrollBankLedger(sqlite, data.bankAccountId);
     sqlite.prepare(`INSERT INTO employee_advance_repayments (id, advance_id, date, amount_minor, bank_account_id, reference, document_status, created_by, created_at)
       VALUES (?, ?, ?, ?, ?, ?, 'posted', ?, ?)`).run(id, advanceId, data.date, data.amountMinor, data.bankAccountId, data.reference, userId, new Date().toISOString());
+    const description = ledgerText.repayment(advance.advanceNumber);
     postTransaction(sqlite, {
-      sourceType: "employee_advance_repayment", sourceId: id, date: data.date, description: `Repayment of employee advance ${advance.advanceNumber}`,
+      sourceType: "employee_advance_repayment", sourceId: id, date: data.date, description,
       lines: [
-        { accountId: bank.id, description: `Repayment of employee advance ${advance.advanceNumber}`, debitMinor: data.amountMinor, reference: data.reference },
-        { accountId: advance.accountId, description: `Repayment of ${advance.advanceNumber}`, creditMinor: data.amountMinor, reference: data.reference },
+        { accountId: bank.id, description, debitMinor: data.amountMinor, reference: advance.advanceNumber },
+        { accountId: advance.accountId, description, creditMinor: data.amountMinor, reference: advance.advanceNumber },
       ],
     });
     log(businessId, userId, sqlite, "updated", { id: advanceId, number: advance.advanceNumber, employeeId: advance.employeeId }, "Recorded a repayment of");
@@ -396,13 +420,11 @@ export function voidAdvanceRepayment(businessId: string, userId: string, repayme
     if (!repayment) throw new Error("Repayment not found.");
     if (repayment.status !== "posted") throw new Error("This repayment is already void.");
     advanceId = repayment.advanceId;
-    const today = getBusinessTodayIso();
-    assertDateNotLocked(sqlite, repayment.date, "Advance repayment");
-    assertDateNotLocked(sqlite, today, "Advance repayment void");
+    assertNotHeld(closedHold(sqlite, repayment.date));
     releaseStatementMatchesForSource(sqlite, "employee_advance_repayment", repaymentId, "This repayment is in a completed bank reconciliation and can't be voided.");
     reverseTransaction(sqlite, {
       originalSourceType: "employee_advance_repayment", originalSourceId: repaymentId, reversalSourceType: "employee_advance_repayment_void", reversalSourceId: repaymentId,
-      date: today, description: `Reverse repayment of employee advance ${repayment.number}`,
+      date: getBusinessTodayIso(), description: ledgerText.voided(ledgerText.repayment(repayment.number)),
     });
     sqlite.prepare("UPDATE employee_advance_repayments SET document_status = 'void', voided_at = ? WHERE id = ?").run(new Date().toISOString(), repaymentId);
     log(businessId, userId, sqlite, "updated", { id: repayment.advanceId, number: repayment.number, employeeId: repayment.employeeId }, "Voided a repayment of");

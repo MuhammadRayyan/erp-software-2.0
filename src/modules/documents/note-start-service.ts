@@ -53,6 +53,6 @@ export function noteFormStart(businessId: string, userId: string, side: "sales" 
     supplyEmirate: sales ? header.supplyEmirate ?? postedSupplyEmirate(sqlite, "sales_invoice", invoiceId) ?? "" : "",
     accounts: accounts.filter((account) => accountIds.includes(account.id)).map(({ id, name }) => ({ id, name })),
     taxCodes: getActiveTaxCodes(businessId, userId, taxCodeIds).filter((code) => taxCodeIds.includes(code.id)).map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory })),
-    projects: projectIds.length ? listProjectOptions(businessId, userId, projectIds).filter((project) => projectIds.includes(project.id)).map((project) => ({ id: project.id, code: project.code, name: project.name, customerId: project.customer_id })) : [],
+    projects: projectIds.length ? listProjectOptions(businessId, userId, projectIds).filter((project) => projectIds.includes(project.id)) : [],
   };
 }

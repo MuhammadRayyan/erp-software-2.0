@@ -102,9 +102,10 @@ export const leaveInputSchema = z.object({
   notes: optionalText(500),
 }).superRefine((leave, context) => {
   if (leave.type === "balance") return;
-  if (leave.toDate < leave.fromDate) return context.addIssue({ code: "custom", path: ["toDate"], message: "The last day is before the first" });
+  if (leave.toDate < leave.fromDate) return context.addIssue({ code: "custom", path: ["toDate"], message: "The last day is before the first day" });
   const most = (Date.parse(leave.toDate) - Date.parse(leave.fromDate)) / 86_400_000 + 1;
-  if (leave.daysMicros <= 0 || leave.daysMicros > most * 1_000_000) context.addIssue({ code: "custom", path: ["daysMicros"], message: `Enter up to ${most} ${most === 1 ? "day" : "days"}` });
+  if (leave.daysMicros <= 0) context.addIssue({ code: "custom", path: ["daysMicros"], message: "Enter at least half a day" });
+  else if (leave.daysMicros > most * 1_000_000) context.addIssue({ code: "custom", path: ["daysMicros"], message: `Enter up to ${most} ${most === 1 ? "day" : "days"}` });
 });
 export type LeaveInput = z.input<typeof leaveInputSchema>;
 
@@ -134,14 +135,16 @@ export const payslipInputSchema = z.object({
     /** Ignored on a line that takes back an advance: it clears the advance's own account. */
     accountId: z.string().min(1, "Choose an account on every line"),
     amountMinor: z.number().int().safe().min(0, "Line amounts must be non-negative."),
-    /** Days, on an unpaid leave line. */
-    quantityMicros: z.number().int().min(0).max(31_000_000, "A month has at most 31 days").nullish(),
+    /** Days: of unpaid leave (31 at most), or of unused leave paid out. */
+    quantityMicros: z.number().int().min(0).max(9_999_000_000, "Enter fewer days").nullish(),
     advanceId: z.string().nullish(),
     /** The posted month the line corrects. */
     correctsPeriod: period.nullish(),
   })).max(100).refine((lines) => lines.some((line) => line.type === "earnings"), "Payslip must contain at least one earnings line."),
   /** On a final payslip: the last working day, kept on the employee as well. */
   leavingDate: optionalDate,
+  /** When the lines of a new final payslip were worked out: what changed since then is looked at again. */
+  openedAt: z.string().datetime().nullish(),
   /** Post it as well. */
   autoPost: z.boolean().optional(),
 });
@@ -224,6 +227,10 @@ export const payrollMonthInputSchema = z.object({
   setGratuityAside: z.boolean().default(false),
 });
 export type PayrollMonthInput = z.input<typeof payrollMonthInputSchema>;
+
+/** The company's two numbers in the WPS file, typed where the file is made. Only what is typed is saved. */
+export const wpsCompanyInputSchema = z.object({ establishmentId: optionalText(40), routingCode: optionalText(20) }).refine((data) => data.establishmentId || data.routingCode, "Enter the number");
+export type WpsCompanyInput = z.input<typeof wpsCompanyInputSchema>;
 
 export const paySalariesInputSchema = z.object({
   date: date(),

@@ -60,7 +60,8 @@ export function isNavItemAllowed(item: NavItem, modules: readonly string[], feat
 export const primaryNav: { label?: string; items: NavItem[] }[] = [
   {
     items: [
-      { label: "Overview", path: "/overview", icon: LayoutDashboard },
+      // Its figures come from these; for a person with none of them it would be empty, so it isn't there.
+      { label: "Overview", path: "/overview", icon: LayoutDashboard, modules: ["sales", "purchases", "banking", "reports"] },
       { label: "Approval queue", path: "/approvals", icon: ShieldCheck },
     ],
   },

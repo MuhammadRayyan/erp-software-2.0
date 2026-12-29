@@ -1,5 +1,6 @@
 "use client";
 
+import { NoneYet } from "@/components/none-yet";
 import { Held, holds } from "@/components/documents/held-fields";
 import type { EditLock } from "@/modules/documents/engine/invoice-edit-lock";
 import type { DocumentLink } from "@/lib/document-links";
@@ -41,6 +42,7 @@ import { applyServerFieldErrors, fieldErrorId, fieldErrorProps, focusFirstInvali
 import { documentDiscountError, newLineTaxCodeId, useDocumentTotals } from "@/components/documents/document-calculations";
 import { formatMoney, getCurrencyMinorUnit } from "@/core/format";
 import { reachesApprovalLimit } from "@/modules/approvals/approval-constants";
+import { projectOptions, projectsForCustomer } from "@/modules/projects/project-options";
 import { convertToBase } from "@/modules/currency/conversion";
 import { sectionFormError, sectionServerError, useDocumentSectionSlots } from "@/modules/document-sections/components/document-section-slots";
 import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
@@ -51,7 +53,7 @@ export type NoteDocumentProject = {
   name: string;
   customerId?: string | null;
   customerIds?: string[];
-  supplierId?: string | null;
+  customerName?: string | null;
 };
 
 /**
@@ -92,8 +94,8 @@ export type NoteDocumentFormConfig = {
   showTaxDate: boolean;
   /** "header": a field of its own among the header fields; "bottom": behind its name, under the pricing options. */
   reference: { placement: "header" | "bottom"; label: string };
-  /** Which projects can be picked for the chosen party. */
-  projectMatchesParty: (project: NoteDocumentProject, partyId: string) => boolean;
+  /** The customer's projects are listed first. */
+  customerProjectsFirst?: boolean;
   linesTitle: string;
   account: {
     field: "salesAccountId" | "expenseAccountId";
@@ -247,10 +249,10 @@ export function NoteDocumentForm({
     () => invoices.filter((invoice) => invoice.partyId === partyId),
     [partyId, invoices],
   );
-  const { projectMatchesParty } = config;
+  const { customerProjectsFirst } = config;
   const eligibleProjects = useMemo(
-    () => withTaken(projectList, taken.projects).filter((project) => projectMatchesParty(project, partyId)),
-    [partyId, projectList, projectMatchesParty, taken.projects],
+    () => projectsForCustomer(withTaken(projectList, taken.projects), customerProjectsFirst ? partyId : null),
+    [partyId, projectList, customerProjectsFirst, taken.projects],
   );
   const selected = invoices.find((invoice) => invoice.id === invoiceId);
   const currencyCode =
@@ -279,10 +281,7 @@ export function NoteDocumentForm({
       })),
     [eligibleInvoices, config.invoice.balanceWord],
   );
-  const projectOptions = useMemo<ComboboxOption[]>(
-    () => eligibleProjects.map((p) => ({ value: p.id, label: `${p.code} — ${p.name}`, keywords: [p.code, p.name] })),
-    [eligibleProjects],
-  );
+  const projectChoices = useMemo(() => projectOptions(eligibleProjects), [eligibleProjects]);
   const taxOptions = useMemo<ComboboxOption[]>(
     () => taxCodes.map((t) => ({ value: t.id, label: t.name })),
     [taxCodes],
@@ -435,7 +434,7 @@ export function NoteDocumentForm({
                     id={partyField}
                     ariaLabel={config.party.label}
                     ariaInvalid={!!partyError} ariaDescribedBy={partyError ? fieldErrorId(partyField) : undefined}
-                    options={partyChoices}
+                    options={partyChoices} noneYet={<NoneYet kind={partyField === "customerId" ? "customer" : "supplier"} />}
                     value={field.value ?? ""}
                     onValueChange={(next) => {
                       field.onChange(next);
@@ -534,7 +533,7 @@ export function NoteDocumentForm({
                 <Combobox ref={field.ref}
                   id="projectId"
                   ariaLabel="Project"
-                  options={projectOptions}
+                  options={projectChoices}
                   value={field.value ?? ""}
                   onValueChange={field.onChange}
                   allowClear

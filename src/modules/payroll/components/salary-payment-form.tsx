@@ -7,6 +7,7 @@ import { MoneyKindSwitch, type MoneyKindChoice } from "@/components/documents/mo
 import { FormError } from "@/components/form-error";
 import { SearchInput, ToolbarSelect } from "@/components/list-toolbar";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
 import { Checkbox } from "@/components/ui/checkbox";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { FIELD_WIDTH, FormField } from "@/components/ui/form-field";
@@ -27,7 +28,7 @@ import { actionErrorMessage, saveAnswer } from "@/lib/action-result";
 import { reachesApprovalLimit } from "@/modules/approvals/approval-constants";
 import { saveSalaryPaymentAction } from "../actions/payroll-actions";
 import { PAY_METHOD_LABELS, PAY_METHODS, type PayMethod } from "../payroll-input";
-import { periodLabel } from "../payroll-periods";
+import { closedDateText, periodLabel } from "../payroll-periods";
 import { amountOf, amountText, readAmount } from "./money-text";
 import { useRowLimit } from "./use-row-limit";
 
@@ -40,13 +41,19 @@ export type PayableRow = {
   ticked: boolean;
 };
 
-export function SalaryPaymentForm({ businessId, paymentId, status = "draft", initial, rows, bankAccounts, currency, minorUnit, approvalLimit, other }: {
+export function SalaryPaymentForm({ businessId, paymentId, status = "draft", initial, rows, bankAccounts, usualAccounts, lockDate, closed, currency, minorUnit, approvalLimit, other }: {
   businessId: string;
   paymentId?: string;
   status?: "draft" | "posted";
   initial: { /** Of a payment being edited (`recordVersion`). */ version?: string; date: string; bankAccountId: string; reference: string; notes: string };
   rows: PayableRow[];
   bankAccounts: { value: string; label: string }[];
+  /** Of a new one: what each way of paying starts with. */
+  usualAccounts?: Record<PayMethod, string>;
+  /** The books are closed up to this day. */
+  lockDate: string | null;
+  /** A posted one in a closed period: what that means, before anything is typed. */
+  closed: string | null;
   currency: string;
   minorUnit: number;
   /** From this total on the person can only save a draft (`approvalLimit` of the approval policy); null: never. */
@@ -99,6 +106,8 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
   const chosen = rows.filter((row) => ticked.has(row.payslipId));
   const total = chosen.reduce((sum, row) => sum + amountOf(amounts[row.payslipId], minorUnit), 0);
   const needsApproval = !posted && reachesApprovalLimit(approvalLimit, total);
+  /** The one chosen, else the usual one of whoever is ticked first. */
+  const bankAccountId = values.bankAccountId || usualAccounts?.[chosen[0]?.payMethod ?? "wps"] || "";
   const mixed = new Set(chosen.map((row) => row.payMethod)).size > 1;
 
   const tick = (ids: string[], on: boolean) => {
@@ -114,7 +123,7 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
     // Stays on after a save, until the next page is there.
     if (saving) return;
     setError("");
-    if (!values.bankAccountId) return setError("Choose the account it is paid from.");
+    if (!bankAccountId) return setError("Choose the account it is paid from.");
     if (!chosen.length) return setError("Tick at least one employee.");
     let lines;
     try {
@@ -123,7 +132,7 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
       return setError(actionErrorMessage(problem, "Check the amounts."));
     }
     setSaving(intent);
-    const result = await saveAnswer(saveSalaryPaymentAction(businessId, { id: paymentId, version: values.version, date: values.date, bankAccountId: values.bankAccountId, reference: showReference ? values.reference : "", notes: showNotes ? values.notes : "", lines, separately: !paymentId && separately, statementLineId: other?.statementLineId }, intent));
+    const result = await saveAnswer(saveSalaryPaymentAction(businessId, { id: paymentId, version: values.version, date: values.date, bankAccountId, reference: showReference ? values.reference : "", notes: showNotes ? values.notes : "", lines, separately: !paymentId && separately, statementLineId: other?.statementLineId }, intent));
     if (result.error || !result.ids) {
       setSaving(null);
       return setError(result.error ?? "The salary payment could not be saved.");
@@ -141,14 +150,15 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
   return (
     <div className="space-y-7">
       <UnfinishedBanner unfinished={unfinished} />
-      {other?.choice && <MoneyKindSwitch onSwitch={unfinished.forget} choice={other.choice} typed={() => ({ date: values.date, bankAccountId: values.bankAccountId, reference: values.reference })} />}
+      {other?.choice && <MoneyKindSwitch onSwitch={unfinished.forget} choice={other.choice} typed={() => ({ date: values.date, bankAccountId, reference: values.reference })} />}
       <FormError message={refusal?.message} attempt={refusal} />
+      {closed && <Callout tone="warning">{closed}</Callout>}
       <section className="border-b border-border pb-7">
         <div className="grid max-w-3xl gap-5 sm:grid-cols-2">
           <FormField label="Paid from" htmlFor="bankAccountId" required>
-            <Select id="bankAccountId" value={values.bankAccountId} onValueChange={(bankAccountId) => set({ bankAccountId })} options={bankAccounts} placeholder="Choose an account" />
+            <Select id="bankAccountId" value={bankAccountId} onValueChange={(bankAccountId) => set({ bankAccountId })} options={bankAccounts} placeholder="Choose an account" />
           </FormField>
-          <FormField label="Date" htmlFor="date" required>
+          <FormField label="Date" htmlFor="date" required error={closed ? undefined : closedDateText(values.date, lockDate)}>
             <Input id="date" type="date" className={FIELD_WIDTH.sm} value={values.date} onChange={(event) => set({ date: event.target.value })} />
           </FormField>
         </div>
@@ -160,7 +170,7 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
           <SearchInput value={query} onChange={setQuery} placeholder="Search employees…" ariaLabel="Search employees" />
           {periods.length > 1 && <ToolbarSelect value={period} onChange={setPeriod} ariaLabel="Filter by month" options={[{ value: "", label: "All months" }, ...periods.map((value) => ({ value, label: periodLabel(value) }))]} />}
           {methods.length > 1 && <ToolbarSelect value={method} onChange={setMethod} ariaLabel="Filter by how they are paid" options={[{ value: "", label: "WPS, bank and cash" }, ...methods.map((value) => ({ value, label: PAY_METHOD_LABELS[value] }))]} />}
-          {other && <Button press permission="create" permissionModule="payroll" asChild variant="ghost" size="sm" className="ml-auto"><DetourLink back={back ? "pass" : "cancel"} href={withParams(`/b/${businessId}/payroll/advances/new`, { date: values.date, bankAccountId: values.bankAccountId || undefined, reference: values.reference || undefined, amount: search.get("amount") ?? undefined, statementLineId: other.statementLineId })}>Give advance</DetourLink></Button>}
+          {other && <Button press permission="create" permissionModule="payroll" asChild variant="ghost" size="sm" className="ml-auto"><DetourLink back={back ? "pass" : "cancel"} href={withParams(`/b/${businessId}/payroll/advances/new`, { date: values.date, bankAccountId: bankAccountId || undefined, reference: values.reference || undefined, amount: search.get("amount") ?? undefined, statementLineId: other.statementLineId })}>Give advance</DetourLink></Button>}
         </div>
         <div className="data-panel">
           <div className="overflow-x-auto">

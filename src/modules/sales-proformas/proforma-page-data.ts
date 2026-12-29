@@ -35,7 +35,7 @@ export function salesProformaFormOptions(businessId: string, userId: string, kee
       quotes,
       taxCodes: taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory })),
       projects: listProjectOptions(businessId, userId, keep.projectIds),
-      items: listInventoryItemOptions(businessId, userId).map(({ id, sku, name, salesPriceMinor }) => ({ id, sku, name, salesPriceMinor })),
+      items: listInventoryItemOptions(businessId, userId).map(({ id, sku, name, description, salesPriceMinor }) => ({ id, sku, name, description, salesPriceMinor })),
       lineCustomFields: listCustomFieldDefinitions(businessId, userId, "sales_proforma_line").map(({ id, name, fieldType, selectOptions, isRequired }) => ({ id, name, fieldType, selectOptions, isRequired })),
       termsOptions: getTermsSectionOptions(businessId, userId),
       currencies: currencySettings.currencies.filter((currency) => currency.is_active).map((currency) => ({ code: currency.code, name: currency.name, minorUnit: currency.minor_unit })),

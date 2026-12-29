@@ -23,6 +23,7 @@ import {
   type StockDocumentConfig,
   type StockDocumentHeader,
   type StockLine,
+  hasMovedStock,
   stockDocumentEditLock,
 } from "@/modules/documents/engine/stock-document-engine";
 import { deliveryNoteInputSchema, type DeliveryNoteInput } from "./delivery-note-input";
@@ -82,7 +83,7 @@ function postDelivery(
     const balance = getStockBalance(sqlite, line.itemId, delivery.locationId);
     if (line.quantityMicros > balance.quantityMicros) {
       throw new Error(
-        `Cannot deliver ${quantityMicrosToInput(line.quantityMicros)} ${item.unit_name}. `
+        `Cannot deliver ${quantityMicrosToInput(line.quantityMicros)} ${item.unit_name} of ${item.name}. `
         + `Only ${quantityMicrosToInput(balance.quantityMicros)} ${item.unit_name} are available`
         + `${location ? ` at ${location.name}` : ""}. Untick "Update stock" to deliver without changing stock.`,
       );
@@ -241,8 +242,6 @@ const deliveryNoteDocument: StockDocumentConfig<DeliveryNoteData, StoredLine> = 
     validateProjectReferences(sqlite, {
       headerProjectId: data.projectId,
       lineProjectIds: data.lines.map((line) => line.projectId),
-      customerId: data.customerId,
-      customerFacing: true,
       keptProjectIds: keptRecords(sqlite, [["delivery_notes", documentId], ["sales_quotes", data.salesQuoteId], ["sales_orders", data.salesOrderId], ["sales_invoices", data.salesInvoiceId]]).projectIds,
     });
   },
@@ -309,7 +308,7 @@ export function getDeliveryNote(businessId: string, userId: string, deliveryId: 
     WHERE source_type = 'delivery_note' AND source_id = ?
   `).get(deliveryId) as { id: string; entry_number: string } | undefined;
   const editLock = stockDocumentEditLock(sqlite, "delivery_note", { id: deliveryId, date: String(delivery.date), status: String(delivery.document_status) });
-  return { delivery, lines, editLock, journal: journal ?? null, currencyMinorUnit: currencyMinorUnitOf(sqlite, delivery.currency_code as string | null) };
+  return { delivery, lines, editLock, movedStock: hasMovedStock(sqlite, "delivery_note", deliveryId), journal: journal ?? null, currencyMinorUnit: currencyMinorUnitOf(sqlite, delivery.currency_code as string | null) };
 }
 
 export function saveDeliveryNote(

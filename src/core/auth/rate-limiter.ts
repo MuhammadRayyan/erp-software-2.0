@@ -7,13 +7,13 @@ const MAX_ATTEMPTS = 5;
 type Attempt = { count: number; resetAt: number };
 const attempts = new Map<string, Attempt>();
 
-export function checkRateLimit(ip: string): { allowed: boolean; remaining: number; resetAt: number } {
+export function checkRateLimit(key: string): { allowed: boolean; remaining: number; resetAt: number } {
   const now = Date.now();
-  let attempt = attempts.get(ip);
+  let attempt = attempts.get(key);
 
   if (!attempt || now > attempt.resetAt) {
     attempt = { count: 0, resetAt: now + WINDOW_MS };
-    attempts.set(ip, attempt);
+    attempts.set(key, attempt);
   }
 
   if (attempt.count >= MAX_ATTEMPTS) {
@@ -23,28 +23,28 @@ export function checkRateLimit(ip: string): { allowed: boolean; remaining: numbe
   return { allowed: true, remaining: MAX_ATTEMPTS - attempt.count, resetAt: attempt.resetAt };
 }
 
-export function recordFailedAttempt(ip: string) {
+export function recordFailedAttempt(key: string) {
   const now = Date.now();
-  let attempt = attempts.get(ip);
+  let attempt = attempts.get(key);
 
   if (!attempt || now > attempt.resetAt) {
     attempt = { count: 0, resetAt: now + WINDOW_MS };
-    attempts.set(ip, attempt);
+    attempts.set(key, attempt);
   }
 
   attempt.count += 1;
 }
 
-export function clearAttempts(ip: string) {
-  attempts.delete(ip);
+export function clearAttempts(key: string) {
+  attempts.delete(key);
 }
 
 // Periodic cleanup of expired entries (every 5 minutes)
 // Safe here because this module only loads in the Node runtime (API routes).
 const cleanupTimer = setInterval(() => {
   const now = Date.now();
-  for (const [ip, attempt] of attempts) {
-    if (now > attempt.resetAt) attempts.delete(ip);
+  for (const [key, attempt] of attempts) {
+    if (now > attempt.resetAt) attempts.delete(key);
   }
 }, 5 * 60 * 1000);
 // Never keep the process alive just for this timer (CLI scripts import auth too).

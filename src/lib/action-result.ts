@@ -64,6 +64,9 @@ export async function saveAnswer<T>(save: Promise<T>): Promise<T | Refused<T>> {
   }
 }
 
+/** For somebody suspended from a business, on its page and when a form they had open is saved. */
+export const NO_LONGER_ACCESS = "You no longer have access to this business. Ask its owner.";
+
 /**
  * The message to show for a thrown error. Internal codes
  * ("PERMISSION_DENIED: …") stay in logs and tests, not on screen; anything
@@ -84,6 +87,7 @@ export function actionErrorMessage(error: unknown, fallback: string): string {
     reportUnexpected(error);
     return fallback;
   }
+  if (error.message === "BUSINESS_ACCESS_DENIED") return NO_LONGER_ACCESS;
   const message = error.message.replace(/^[A-Z][A-Z_]+:\s*/, "").trim();
   return message || fallback;
 }

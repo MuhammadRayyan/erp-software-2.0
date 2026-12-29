@@ -2,10 +2,13 @@ import { statusLabel } from "@/lib/status-label";
 import type { FlowStep } from "./document-flow-stepper";
 import type { FlowStepDocument } from "./flow-step-documents-menu";
 
-type FulfillmentLine = { itemId: string | null; receivedMicros: number; remainingMicros: number };
+type FulfillmentLine = { itemId: string | null; item?: { itemType?: string } | null; receivedMicros: number; remainingMicros: number };
 
-/** An order's lines that are delivered (received): items, and lines typed as text once something of them was. A service nobody ever delivers doesn't hold the order open. */
-export const deliveredLines = <Line extends FulfillmentLine>(lines: readonly Line[]) => lines.filter((line) => line.itemId || line.receivedMicros > 0);
+/** Goods wait for delivery; a service, or text typed on the line, doesn't. */
+export const waitsForDelivery = (line: Pick<FulfillmentLine, "itemId" | "item">) => Boolean(line.itemId) && line.item?.itemType !== "S";
+
+/** An order's lines that are delivered (received): goods, and the others once something of them was. A service nobody ever delivers doesn't hold the order open. */
+export const deliveredLines = <Line extends FulfillmentLine>(lines: readonly Line[]) => lines.filter((line) => waitsForDelivery(line) || line.receivedMicros > 0);
 
 const WORDS = {
   delivery: { done: "Delivered", partial: "Partially delivered", awaiting: "Awaiting delivery", over: "Over-delivered", many: "delivery notes" },

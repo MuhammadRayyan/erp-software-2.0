@@ -14,7 +14,7 @@ const { seedDemoData } = await import("../../src/core/db/seed");
 const { createBusiness } = await import("../../src/core/businesses/business-service");
 const { getBusinessDb } = await import("../../src/core/db/business");
 const { createAndAddBusinessUser } = await import("../../src/core/permissions/membership-service");
-const { getEmployee, getEmployeeBalances, listEmployeesPaginated, saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
+const { getEmployee, getEmployeeBalances, listEmployeesPaginated, recordLastWorkingDay, saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
 const { deleteDraftPayslip, getPayslipDefaults, getPayslipWithLines, savePayslip, voidPayslip } = await import("../../src/modules/payroll/services/payslip-service");
 const { getPayrollMonth, saveEntries, savePayrollMonth } = await import("../../src/modules/payroll/services/payroll-month-service");
 const { saveSalary } = await import("../../src/modules/payroll/services/salary-service");
@@ -84,8 +84,9 @@ test("leaving in a month already paid in full, with a raise not made up yet: the
 
 test("unpaid leave counts only while employed", () => {
   const { b, employee, row, unpaid } = books("Clipped LLC");
-  const ann = employee(1_000_000, { leavingDate: "2026-03-20" });
+  const ann = employee(1_000_000);
   unpaid(ann, "2026-03-16", "2026-04-15");
+  recordLastWorkingDay(b, u, [ann], "2026-03-20");
   // 20 of 31 days, less 5 days of 333.33.
   assert.deepEqual([row(MAR, ann).unpaidDaysMicros, row(MAR, ann).netMinor], [5 * DAY, 645_161 - 166_667]);
   assert.equal(getPayslipDefaults(b, u, ann, MAR, { final: { lastDay: "2026-03-18", lines: [] } }).lines.find((line) => line.itemKind === "unpaid_leave")!.quantityMicros, 3 * DAY);
@@ -114,7 +115,7 @@ test("one gratuity figure on the employee, in the list and under End of service,
   const ann = employee(1_000_000, { joiningDate: "2022-01-01" });
   unpaid(ann, "2026-01-01", "2026-01-31");
   post(ann, JAN);
-  const figures = () => [getEmployeeBalances(b, u, getEmployee(b, u, ann)!).gratuityMinor, listEmployeesPaginated(b, u).rows[0].gratuityMinor, listEndOfService(b, u)[0].gratuityMinor];
+  const figures = () => [getEmployeeBalances(b, u, getEmployee(b, u, ann)!).gratuityMinor, listEmployeesPaginated(b, u, { status: "all" }).rows[0].gratuityMinor, listEndOfService(b, u)[0].gratuityMinor];
   const [figure] = figures();
   assert.ok(figure! > 0);
   assert.deepEqual(figures(), [figure, figure, figure]);

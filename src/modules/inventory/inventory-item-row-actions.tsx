@@ -17,23 +17,31 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useActionPermission } from "@/components/permissions-provider";
+import { RowActiveMenuItem } from "@/components/batch/row-active-menu-item";
+import { DELETABLE_RECORDS } from "@/modules/shared/deletable-records";
+import { setInventoryItemsActiveAction } from "./actions";
 import { RowDeleteMenuItem, useDeleteRecords } from "@/components/batch/use-delete-records";
 
 export function InventoryItemRowActions({
   businessId,
   itemId,
   itemName,
+  active,
+  inStock,
 }: {
   businessId: string;
   itemId: string;
   itemName: string;
+  active: boolean;
+  /** Its stock can be adjusted and reported. */
+  inStock: boolean;
 }) {
   const canEdit = useActionPermission("edit");
   const canCreate = useActionPermission("create");
   const canViewReports = useActionPermission("view", "reports");
   const canDelete = useActionPermission("delete");
   const { askDelete, dialog } = useDeleteRecords(businessId, "inventory_item");
-  const hasLower = canCreate || canViewReports;
+  const hasLower = inStock && (canCreate || canViewReports);
   if (!canEdit && !hasLower && !canDelete) return null;
   return (
     <div className="flex items-center justify-end gap-1">
@@ -55,16 +63,18 @@ export function InventoryItemRowActions({
             </DetourLink>
           </DropdownMenuItem>
           {canEdit && hasLower && <DropdownMenuSeparator />}
-          <DropdownMenuItem permission="create" asChild>
+          {inStock && <DropdownMenuItem permission="create" asChild>
             <DetourLink back="cancel" href={`/b/${businessId}/inventory/adjustments/new?itemId=${itemId}`}>
               <ClipboardPlus className="size-4 text-muted-foreground" /> Adjust stock
             </DetourLink>
-          </DropdownMenuItem>
-          <DropdownMenuItem permission="view" permissionModule="reports" asChild>
+          </DropdownMenuItem>}
+          {inStock && <DropdownMenuItem permission="view" permissionModule="reports" asChild>
             <Link href={`/b/${businessId}/reports/inventory-movement?itemId=${itemId}`}>
               <BarChart3 className="size-4 text-muted-foreground" /> Stock movement report
             </Link>
-          </DropdownMenuItem>
+          </DropdownMenuItem>}
+          {canEdit && <DropdownMenuSeparator />}
+          <RowActiveMenuItem id={itemId} active={active} noun={DELETABLE_RECORDS.inventory_item.noun} setActive={(ids, next) => setInventoryItemsActiveAction(businessId, ids, next)} />
           <RowDeleteMenuItem onSelect={() => askDelete([{ id: itemId, name: itemName }])} />
         </DropdownMenuContent>
       </DropdownMenu>

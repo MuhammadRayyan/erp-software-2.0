@@ -18,7 +18,8 @@ import { formatDate } from "@/core/format";
 import { toast } from "@/lib/toast";
 import { deleteLeaveAction, saveLeaveAction } from "../actions/payroll-actions";
 import { LEAVE_TYPE_LABELS, LEAVE_TYPES } from "../payroll-input";
-import type { LeaveBalance, LeaveRow } from "../services/leave-service";
+import { leaveAtStartOf, outsideEmployment, type LeaveBalance, type LeaveEmployee, type LeavePaidOut } from "../leave-balance";
+import type { LeaveRow } from "../services/leave-service";
 import { daysOf, leaveDays } from "./money-text";
 import { saveAnswer } from "@/lib/action-result";
 
@@ -29,36 +30,49 @@ const searchText = (row: LeaveRow) => `${LEAVE_TYPE_LABELS[row.type]} ${row.note
 const dateOf = (row: LeaveRow) => row.fromDate;
 
 /** The leave tab: what is left of the annual leave, with the sum behind it, and every leave taken. */
-export function EmployeeLeave({ businessId, employeeId, rows, balance, today, serverSnapshot }: {
+export function EmployeeLeave({ businessId, employee, rows, balance, paidOut, today, serverSnapshot }: {
   businessId: string;
-  employeeId: string;
+  employee: LeaveEmployee & { name: string };
   rows: LeaveRow[];
   balance: LeaveBalance | null;
+  /** Days paid out on payslips. */
+  paidOut: LeavePaidOut[];
   today: string;
   serverSnapshot?: ColumnVisibility;
 }) {
+  const { id: employeeId } = employee;
   const router = useRouter();
   const { ask, dialog } = useConfirmDialog();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const isBalance = draft?.type === "balance";
+  /** What a balance entered for a day says as things are: saved unchanged, it changes nothing. */
+  const balanceOn = (day: string) => {
+    const micros = day ? leaveAtStartOf(employee, [...rows].reverse(), paidOut, day) : null;
+    return micros === null ? "" : leaveDays(micros);
+  };
   const change = (next: Partial<Draft>) => setDraft((current) => {
     if (!current) return current;
     const merged = { ...current, ...next };
-    // The days follow the dates until they are typed.
-    const followed = current.days === String(calendarDays(current.fromDate, current.toDate) || "");
-    return next.fromDate !== undefined && merged.type !== "balance" && merged.toDate < merged.fromDate ? { ...merged, toDate: merged.fromDate, days: "1" }
-      : followed && merged.type !== "balance" && next.days === undefined ? { ...merged, days: String(calendarDays(merged.fromDate, merged.toDate) || "") } : merged;
+    if (merged.type === "balance") return next.fromDate !== undefined && !current.id && current.days === balanceOn(current.fromDate) ? { ...merged, days: balanceOn(merged.fromDate) } : merged;
+    if (next.fromDate && merged.toDate < merged.fromDate) merged.toDate = merged.fromDate;
+    // Other dates are other days: they are counted again, also after half a day was typed.
+    return next.fromDate === undefined && next.toDate === undefined ? merged : { ...merged, days: String(calendarDays(merged.fromDate, merged.toDate) || "") };
   });
   const [opened, setOpened] = useState<Draft | null>(null);
+  const moved = draft && !isBalance && (!draft.id || draft.fromDate !== opened?.fromDate || draft.toDate !== opened?.toDate);
+  /** Said as soon as the dates stand there, not after Save. */
+  const wrong = !moved ? {} : draft.fromDate && draft.toDate && draft.toDate < draft.fromDate ? { toDate: "The last day is before the first day." } : outsideEmployment(employee, draft.fromDate, draft.toDate);
   const open = (next: Draft) => { setError(""); setOpened(next); setDraft(next); };
 
   async function save() {
     if (!draft) return;
+    if (wrong.fromDate ?? wrong.toDate) return document.getElementById(wrong.fromDate ? "leave-from" : "leave-to")?.focus();
     const negative = isBalance && draft.days.trim().startsWith("-");
     const micros = daysOf(draft.days.trim().replace(/^-/, "")) * (negative ? -1 : 1);
     if (!micros && Number(draft.days || "x") !== 0) return setError("Enter the number of days.");
+    if (!isBalance && !micros) return setError("Enter at least half a day.");
     setError("");
     setSaving(true);
     const result = await saveAnswer(saveLeaveAction(businessId, { id: draft.id, employeeId, type: draft.type, fromDate: draft.fromDate, toDate: isBalance ? draft.fromDate : draft.toDate, daysMicros: micros, notes: draft.notes }));
@@ -90,7 +104,9 @@ export function EmployeeLeave({ businessId, employeeId, rows, balance, today, se
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the actions only use the row they are given
   ], []);
-  const newLeave: Draft = { type: "annual", fromDate: today, toDate: today, days: "1", notes: "" };
+  // Of somebody who left, the last days they worked; of somebody still to start, the first.
+  const firstDay = employee.leavingDate && employee.leavingDate < today ? employee.leavingDate : employee.joiningDate && employee.joiningDate > today ? employee.joiningDate : today;
+  const newLeave: Draft = { type: "annual", fromDate: firstDay, toDate: firstDay, days: "1", notes: "" };
 
   return (
     <div className="space-y-5">
@@ -99,7 +115,7 @@ export function EmployeeLeave({ businessId, employeeId, rows, balance, today, se
           <div>
             <p className="text-sm"><span className={balance.leftMicros < 0 ? "tabular text-lg font-semibold text-danger" : "tabular text-lg font-semibold"}>{leaveDays(balance.leftMicros)} days</span> of annual leave left</p>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              {balance.openingMicros !== 0 && `${leaveDays(balance.openingMicros)} on ${formatDate(balance.since)}, `}{leaveDays(balance.earnedMicros)} earned{balance.openingMicros === 0 && ` since ${formatDate(balance.since)}`}, {leaveDays(balance.takenMicros)} taken{balance.bookedMicros > 0 && `, ${leaveDays(balance.bookedMicros)} booked`}
+              {balance.openingMicros !== 0 && `${leaveDays(balance.openingMicros)} on ${formatDate(balance.since)}, `}{leaveDays(balance.earnedMicros)} earned{balance.openingMicros === 0 && ` since ${formatDate(balance.since)}`}, {leaveDays(balance.takenMicros)} taken{balance.paidOutMicros > 0 && `, ${leaveDays(balance.paidOutMicros)} paid out`}{balance.bookedMicros > 0 && `, ${leaveDays(balance.bookedMicros)} booked`}
             </p>
           </div>
         ) : (
@@ -108,7 +124,7 @@ export function EmployeeLeave({ businessId, employeeId, rows, balance, today, se
           </p>
         )}
         <div className="flex gap-2">
-          <Button permission="create" variant="secondary" size="sm" onClick={() => open({ type: "balance", fromDate: today, toDate: today, days: balance ? leaveDays(balance.leftMicros) : "", notes: "" })}>Set balance</Button>
+          <Button permission="create" variant="secondary" size="sm" onClick={() => open({ type: "balance", fromDate: today, toDate: today, days: balanceOn(today), notes: "" })}>Set balance</Button>
           <Button permission="create" size="sm" onClick={() => open(newLeave)}><CalendarPlus className="size-4" /> Add leave</Button>
         </div>
       </div>
@@ -126,9 +142,9 @@ export function EmployeeLeave({ businessId, employeeId, rows, balance, today, se
                 </FormField>
               )}
               <div className="grid gap-4 sm:grid-cols-2">
-                <FormField label={isBalance ? "On" : "First day"} htmlFor="leave-from" required><Input id="leave-from" type="date" value={draft.fromDate} onChange={(event) => change({ fromDate: event.target.value })} /></FormField>
-                {!isBalance && <FormField label="Last day" htmlFor="leave-to" required><Input id="leave-to" type="date" value={draft.toDate} onChange={(event) => change({ toDate: event.target.value })} /></FormField>}
-                <FormField label="Days" htmlFor="leave-days" required info={isBalance ? "Days left at the start of that day." : "Calendar days, weekends and public holidays included, as the law counts them."}><Input id="leave-days" inputMode="decimal" className="tabular" value={draft.days} onChange={(event) => change({ days: event.target.value })} /></FormField>
+                <FormField label={isBalance ? "On" : "First day"} htmlFor="leave-from" required error={wrong.fromDate}><Input id="leave-from" type="date" value={draft.fromDate} onChange={(event) => change({ fromDate: event.target.value })} /></FormField>
+                {!isBalance && <FormField label="Last day" htmlFor="leave-to" required error={wrong.toDate}><Input id="leave-to" type="date" value={draft.toDate} onChange={(event) => change({ toDate: event.target.value })} /></FormField>}
+                <FormField label="Days" htmlFor="leave-days" required info={isBalance ? "Days left at the start of that day. Leave from that day on, booked leave too, comes off by itself." : "Calendar days, weekends and public holidays included, as the law counts them."}><Input id="leave-days" inputMode="decimal" className="tabular" value={draft.days} onChange={(event) => change({ days: event.target.value })} /></FormField>
               </div>
               <FormField label="Notes" htmlFor="leave-notes"><Input id="leave-notes" maxLength={500} value={draft.notes} onChange={(event) => change({ notes: event.target.value })} /></FormField>
               <FormError message={error} />

@@ -101,17 +101,14 @@ export async function sendInvitationEmail(options: {
               <tr>
                 <td style="padding: 32px;">
                   <h1 style="margin: 0 0 16px; font-size: 22px; font-weight: 600; color: #0f172a; line-height: 1.3;">
-                    You've been invited to join ${options.businessName}
+                    You've been invited to join ${escapeHtml(options.businessName)}
                   </h1>
                   <p style="margin: 0 0 20px; font-size: 15px; line-height: 1.6; color: #475569;">
-                    ${inviterText} to collaborate on <strong>${options.businessName}</strong> using UAE Manager.
-                  </p>
-                  <p style="margin: 0 0 28px; font-size: 15px; line-height: 1.6; color: #475569;">
-                    Please click the button below to set up your account username and choose your password.
+                    ${escapeHtml(inviterText)} to <strong>${escapeHtml(options.businessName)}</strong> on UAE Manager. Choose your name and password.
                   </p>
                   <div style="text-align: center; margin: 32px 0;">
                     <a href="${actionUrl}" style="display: inline-block; background-color: #0f172a; color: #ffffff; padding: 14px 28px; font-size: 14px; font-weight: 600; text-decoration: none; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
-                      Accept Invitation & Set Up Account
+                      Accept invitation
                     </a>
                   </div>
                   <p style="margin: 28px 0 8px; font-size: 13px; color: #64748b; line-height: 1.5;">
@@ -127,7 +124,7 @@ export async function sendInvitationEmail(options: {
               </tr>
               <tr>
                 <td style="padding: 20px 32px; background-color: #f8fafc; border-top: 1px solid #f1f5f9; text-align: center; font-size: 12px; color: #94a3b8;">
-                  UAE Manager · Fast, reliable accounting for growing teams
+                  UAE Manager
                 </td>
               </tr>
             </table>
@@ -141,9 +138,7 @@ export async function sendInvitationEmail(options: {
   const bodyText = `
 You've been invited to join ${options.businessName} on UAE Manager.
 
-${inviterText} to collaborate on ${options.businessName}.
-
-To complete your registration, choose your username and password by visiting the following link:
+${inviterText}. Choose your name and password:
 ${actionUrl}
 
 This invitation link will expire in 7 days.

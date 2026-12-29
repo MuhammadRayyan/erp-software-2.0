@@ -1,6 +1,7 @@
 "use client";
 
 import { HeldCheques } from "@/modules/banking/held-cheques";
+import { NoneYet } from "@/components/none-yet";
 import { partyOptions } from "@/components/documents/party-options";
 import { useEffect, useMemo, useState } from "react";
 import { Controller, useWatch, type Resolver } from "react-hook-form";
@@ -86,7 +87,7 @@ const CUSTOMER = {
   counterpartyLabel: "Customer",
   counterpartyPlaceholder: "Choose a customer…",
   counterpartySearch: "Search customers…",
-  counterpartyEmpty: "No customers found.",
+  counterpartyKind: "customer",
   chooseCounterparty: "Choose a customer",
 } as const;
 const SUPPLIER = {
@@ -95,7 +96,7 @@ const SUPPLIER = {
   counterpartyLabel: "Supplier",
   counterpartyPlaceholder: "Choose a supplier…",
   counterpartySearch: "Search suppliers…",
-  counterpartyEmpty: "No suppliers found.",
+  counterpartyKind: "supplier",
   chooseCounterparty: "Choose a supplier",
 } as const;
 const EMPLOYEE = {
@@ -104,7 +105,7 @@ const EMPLOYEE = {
   counterpartyLabel: "Employee",
   counterpartyPlaceholder: "Choose an employee…",
   counterpartySearch: "Search employees…",
-  counterpartyEmpty: "No employees found.",
+  counterpartyKind: "employee",
   chooseCounterparty: "Choose an employee",
 } as const;
 const MONEY_IN = { bankLabel: "Paid into", amountLabel: "Amount received", totalLabel: "Total received" };
@@ -581,7 +582,7 @@ export function SettlementAllocationForm({
                   onValueChange={handleCounterpartyChange}
                   placeholder={copy.counterpartyPlaceholder}
                   searchPlaceholder={copy.counterpartySearch}
-                  emptyText={copy.counterpartyEmpty}
+                  noneYet={<NoneYet kind={copy.counterpartyKind} add={kind === "customer_receipt" || kind === "supplier_payment"} />}
                   allowClear
                   ariaInvalid={!!errors.counterpartyId} ariaDescribedBy={errors.counterpartyId ? fieldErrorId("counterpartyId") : undefined}
                 />
