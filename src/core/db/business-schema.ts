@@ -2970,6 +2970,8 @@ export const documentHistory = sqliteTable(
     userId: text("user_id").notNull(),
     userName: text("user_name").notNull(),
     createdAt: text("created_at").notNull(),
+    /** Equal for versions with the same content. */
+    contentHash: text("content_hash").notNull(),
     snapshotJson: text("snapshot_json").notNull(),
   },
   (table) => [

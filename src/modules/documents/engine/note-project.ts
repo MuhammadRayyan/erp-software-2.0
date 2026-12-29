@@ -1,5 +1,6 @@
 import "server-only";
 
+import { keepVersion } from "@/modules/history/history-service";
 import type Database from "better-sqlite3";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { assertSourceMutable } from "@/modules/documents/source-mutability";
@@ -112,6 +113,7 @@ export function moveNotesWithInvoice(sqlite: Sqlite, actor: { businessId: string
     }
     const changed = moved.filter((line) => line.from !== line.to);
     if (!changed.length) continue;
+    keepVersion(sqlite, { type: t.source, id: note.id, action: "edited", userId: actor.userId, reason: `It follows ${invoice.number} to another project` });
     if (side === SALES_NOTES) assertSourceMutable(sqlite, "sales_credit_note", note.id, "internal", actor);
     // The head goes along with the invoice's, or with all of the lines; a line that is elsewhere names its own project.
     const head = moved.every((line) => line.to === moved[0].to) ? moved[0].to : note.projectId === before.head ? after.head : note.projectId;

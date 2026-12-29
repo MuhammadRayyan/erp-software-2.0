@@ -613,6 +613,7 @@ export function migrateDocumentHistory(sqlite: Database.Database) {
       "user_id" TEXT NOT NULL,
       "user_name" TEXT NOT NULL,
       "created_at" TEXT NOT NULL,
+      "content_hash" TEXT NOT NULL,
       "snapshot_json" TEXT NOT NULL
     );
     CREATE UNIQUE INDEX IF NOT EXISTS "document_history_version_idx" ON "document_history" ("document_type", "document_id", "revision");
@@ -672,8 +673,8 @@ function moveOldVersionsToHistory(sqlite: Database.Database) {
   const revisionOf = sqlite.prepare("SELECT COALESCE(MAX(revision), 0) + 1 FROM document_history WHERE document_type = ? AND document_id = ?").pluck();
   const accountName = sqlite.prepare("SELECT name FROM accounts WHERE id = ?").pluck();
   const insert = sqlite.prepare(`
-    INSERT INTO document_history (id, document_type, document_id, document_number, revision, action, reason, user_id, user_name, created_at, snapshot_json)
-    VALUES (?, ?, ?, ?, ?, 'edited', NULL, ?, ?, ?, ?)
+    INSERT INTO document_history (id, document_type, document_id, document_number, revision, action, reason, user_id, user_name, created_at, content_hash, snapshot_json)
+    VALUES (?, ?, ?, ?, ?, 'edited', NULL, ?, ?, ?, ?, ?)
   `);
   for (const entry of old) {
     const type = entry.sourceType.slice(0, -"_superseded".length);
@@ -686,7 +687,7 @@ function moveOldVersionsToHistory(sqlite: Database.Database) {
     const lines = linesOf.all(entry.id) as { account_id: string }[];
     const vat = vatOf.all(entry.sourceType, entry.sourceId) as { source_number?: string }[];
     const user = who.get(documentId, reversal.postedAt) as { id: string; name: string } | undefined;
-    insert.run(randomUUID(), type, documentId, vat[0]?.source_number ?? null, revisionOf.get(type, documentId), user?.id ?? "", user?.name ?? "Earlier change", reversal.postedAt, JSON.stringify({
+    insert.run(randomUUID(), type, documentId, vat[0]?.source_number ?? null, revisionOf.get(type, documentId), user?.id ?? "", user?.name ?? "Earlier change", reversal.postedAt, `before-97:${entry.number}`, JSON.stringify({
       children: {}, files: [], vat,
       entries: [{ number: entry.number, date: entry.date, sourceType: type, description: entry.description.replace(/ \(superseded by amendment \d+\)$/, ""), postedAt: entry.postedAt, lines }],
       names: Object.fromEntries(lines.map((line) => [line.account_id, accountName.get(line.account_id)])),

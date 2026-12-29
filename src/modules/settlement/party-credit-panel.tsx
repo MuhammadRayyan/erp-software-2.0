@@ -140,7 +140,7 @@ export function PartyCreditPanel(props: PartyCreditPanelProps) {
                     {row.documentStatus === "posted" && canVoid && (
                       <Button press type="button" size="sm" variant="ghost" disabled={pending}
                         onClick={() => { setConfirmError(""); setVoidTarget({ id: row.id, refundNumber: row.refundNumber }); }}>
-                        Void
+                        Delete
                       </Button>
                     )}
                   </td>
@@ -163,9 +163,9 @@ export function PartyCreditPanel(props: PartyCreditPanelProps) {
       <ConfirmDialog
         open={voidTarget !== null}
         onOpenChange={(next) => { if (!next) setVoidTarget(null); }}
-        title={`Void refund ${voidTarget?.refundNumber ?? ""}?`}
-        description="The amount goes back to the unused credit."
-        confirmLabel="Void refund"
+        title={`Delete refund ${voidTarget?.refundNumber ?? ""}?`}
+        description="The amount goes back to the unused credit. Its history keeps a copy."
+        confirmLabel="Delete refund"
         tone="danger"
         record={voidTarget?.id}
         pending={pending}
@@ -180,7 +180,7 @@ export function PartyCreditPanel(props: PartyCreditPanelProps) {
               return;
             }
             setVoidTarget(null);
-            toast.success("Refund voided");
+            toast.success("Refund deleted");
             router.refresh();
           });
         }}

@@ -16,10 +16,9 @@ import { soldQuantities, type InvoicedGoods, type OrderedGoods } from "./sold-qu
 /*
  * Sales by customer, sales by item, purchases by supplier: the lines of posted
  * documents, in base currency, on the date and with the sign of their journal
- * entry. So a document voided later counts in its own period and is taken off
- * in the period of the void, as in the profit and loss. The entries of an
- * edited document's earlier versions are left out: each is reversed on its own
- * date, and its lines no longer exist.
+ * entry. A void one has no entry and doesn't count. One voided before v97 does
+ * count in its own period and is taken off in that of the void, as in the
+ * profit and loss.
  */
 
 export type TradeSide = "sales" | "purchases";

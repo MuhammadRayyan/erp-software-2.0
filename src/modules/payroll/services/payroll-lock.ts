@@ -18,16 +18,14 @@ export function closedTexts(sqlite: Database.Database) {
 /** `closedHold` for the rows of a list. */
 export function closedHolds(sqlite: Database.Database) {
   const closedText = closedTexts(sqlite);
-  const today = closedText(getBusinessTodayIso());
   return (date: string, wayOut = ""): VoidHold | null => {
     const closed = closedText(date);
-    const reason = closed ? `${closed} ${wayOut}`.trim() : today;
-    return reason ? { reason, links: [] } : null;
+    return closed ? { reason: `${closed} ${wayOut}`.trim(), links: [] } : null;
   };
 }
 
 /**
- * The closed period a document is in, or today is: a void is dated today. Asked
+ * The closed period a document is in: a void leaves its own month. Asked
  * before anything else that holds it, because what comes off first (a payment,
  * a payslip) is mostly in the closed period too. `wayOut`: what to do instead.
  */

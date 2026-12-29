@@ -61,7 +61,7 @@ export function versionFacts(version: DocumentVersion, baseCurrency: string) {
 export function versionLines(version: DocumentVersion, baseCurrency: string): string[] {
   return Object.entries(version.children).flatMap(([table, rows]) => rows.map((row) => {
     if (MADE_OF(table)) {
-      const id = String(DOCUMENT_COLUMNS.map((column) => row[column]).filter(Boolean).at(-1) ?? "");
+      const id = String(DOCUMENT_COLUMNS.map((column) => row[column]).find(Boolean) ?? "");
       return `${version.names[id] ?? "A document"}: ${formatMoney(Number(row.foreign_amount_allocated || row.amount_minor || 0), currencyOf(version, baseCurrency))}`;
     }
     return [...LINE_FIELDS, ...LINE_TOTALS].filter(([column]) => column in row && row[column] !== 0)
@@ -93,7 +93,7 @@ export function changesBetween(before: DocumentVersion, after: DocumentVersion, 
 
 /** Allocations and paid payslips: what goes on which document. */
 function settledChanges(before: DocumentVersion, after: DocumentVersion, old: Row[], now: Row[], currency: (version: DocumentVersion) => string): HistoryChange[] {
-  const target = (row: Row) => String(DOCUMENT_COLUMNS.map((column) => row[column]).filter(Boolean).at(-1) ?? "");
+  const target = (row: Row) => String(DOCUMENT_COLUMNS.map((column) => row[column]).find(Boolean) ?? "");
   const amount = (rows: Row[], id: string) => rows.filter((row) => target(row) === id).reduce((sum, row) => sum + Number(row.foreign_amount_allocated || row.amount_minor || 0), 0);
   return [...new Set([...old, ...now].map(target))].filter((id) => amount(old, id) !== amount(now, id)).map((id) => ({
     what: `On ${before.names[id] ?? after.names[id] ?? "a document"}`,

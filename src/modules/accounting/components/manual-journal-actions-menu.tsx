@@ -54,7 +54,7 @@ export function ManualJournalActions({ businessId, journalId, number, status, va
     router.refresh();
   }
 
-  const hasMenu = canDuplicate || (canDelete && status !== "draft") || (canPost && status === "draft" && variant === "row") || (canDelete && status === "draft" && variant === "page");
+  const hasMenu = canDuplicate || (canDelete && status === "posted") || (canPost && status === "draft" && variant === "row") || (canDelete && status === "draft" && variant === "page");
   const menu = hasMenu ? (
     <>
       {variant === "row" && status === "draft" && (
@@ -63,7 +63,7 @@ export function ManualJournalActions({ businessId, journalId, number, status, va
       <DropdownMenuItem permission="create" asChild>
         <DetourLink back="cancel" href={`${listHref}/new?from=${journalId}`}><Copy className="size-4" /> Duplicate</DetourLink>
       </DropdownMenuItem>
-      {status !== "draft" && (
+      {status === "posted" && (
         <DropdownMenuItem permission="delete" className="text-danger focus:text-danger" onSelect={() => setConfirm("posted")}><Trash2 className="size-4" /> Delete</DropdownMenuItem>
       )}
       {variant === "page" && status === "draft" && (

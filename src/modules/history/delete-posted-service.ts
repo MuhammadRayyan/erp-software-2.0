@@ -38,6 +38,9 @@ export function deletePostedDocument(businessId: string, userId: string, type: D
     const document = sqlite.prepare(`SELECT ${numberColumn} AS number, document_status AS status FROM ${table} WHERE id = ?`).get(id) as { number: string; status: string } | undefined;
     if (!document) throw new Error(`${label} not found.`);
     if (!["posted", "void"].includes(document.status)) throw new Error("This one is still a draft. Use Delete draft.");
+    if (document.status === "void" && sqlite.prepare("SELECT 1 FROM journal_entries WHERE source_id = ? LIMIT 1").get(id)) {
+      throw new Error(`${document.number} was voided when a void was still an entry of its own. It stays, so that the months in between keep their figures.`);
+    }
     if (type === "receipt" || type === "supplier_payment") assertNoRefundLeft(sqlite, type, id);
     keepVersion(sqlite, { type, id, action: "deleted", userId });
     const last = sqlite.prepare("SELECT COALESCE(MAX(rowid), 0) FROM activity_logs").pluck().get() as number;

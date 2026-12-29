@@ -1,6 +1,6 @@
 import "server-only";
 
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { getSystemDb } from "@/core/db/system";
 import { users } from "@/core/db/system-schema";
@@ -135,28 +135,29 @@ export function readVersion(sqlite: Database.Database, type: HistoryType, id: st
 
 /** Columns that change without anybody changing the document. */
 const NOT_CONTENT = new Set(["updated_at", "posted_at", "id", "created_at"]);
-const contentOf = (version: DocumentVersion) => JSON.stringify([version.header, version.children, version.entries, version.vat, version.files], (key, value) => (NOT_CONTENT.has(key) || key === "postedAt" ? undefined : value));
+/** Equal for two versions with the same content, whoever saved them and when. */
+export const contentHash = (version: DocumentVersion) => createHash("sha256").update(JSON.stringify([version.header, version.children, version.entries, version.vat, version.files], (key, value) => (NOT_CONTENT.has(key) || key === "postedAt" ? undefined : value))).digest("hex");
 
 /**
  * Keeps the document as it stands, before `action` changes it. A document that
- * is still a draft has no history: nothing of it was ever in the books. Saving
- * twice without a change keeps one version.
+ * is still a draft has no history: nothing of it was ever in the books. Whether
+ * the save changes anything isn't known yet, so it is always kept; a step that
+ * changed nothing is left out when the history is read (`contentHash`).
  */
 export function keepVersion(sqlite: Database.Database, input: { type: HistoryType; id: string; action: HistoryAction; userId?: string; reason?: string | null }) {
   if (!sqlite.inTransaction) throw new Error("A version must be kept in the transaction that changes the document.");
   const version = readVersion(sqlite, input.type, input.id);
-  if (!version || version.header!.document_status !== "posted") {
-    if (!(input.action === "deleted" && version?.header!.document_status === "void")) return;
-  }
-  const last = sqlite.prepare("SELECT revision, action, snapshot_json AS json FROM document_history WHERE document_type = ? AND document_id = ? ORDER BY revision DESC LIMIT 1")
-    .get(input.type, input.id) as { revision: number; action: string; json: string } | undefined;
+  const status = version?.header!.document_status;
+  if (!version || (status !== "posted" && !(input.action === "deleted" && status === "void"))) return;
+  const last = sqlite.prepare("SELECT revision, action FROM document_history WHERE document_type = ? AND document_id = ? ORDER BY revision DESC LIMIT 1")
+    .get(input.type, input.id) as { revision: number; action: string } | undefined;
+  // Being deleted, it leaves the books by way of a void: one step.
   if (last?.action === "deleted" && input.action === "voided") return;
-  if (last && input.action === "edited" && last.action === "edited" && contentOf(JSON.parse(last.json) as DocumentVersion) === contentOf(version!)) return;
   sqlite.prepare(`
-    INSERT INTO document_history (id, document_type, document_id, document_number, revision, action, reason, user_id, user_name, created_at, snapshot_json)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(randomUUID(), input.type, input.id, String(version!.header![specOf(input.type).number] ?? ""), (last?.revision ?? 0) + 1, input.action, input.reason?.trim() || null,
-    ...actor(input.userId), new Date().toISOString(), JSON.stringify(version));
+    INSERT INTO document_history (id, document_type, document_id, document_number, revision, action, reason, user_id, user_name, created_at, content_hash, snapshot_json)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(randomUUID(), input.type, input.id, String(version.header![specOf(input.type).number] ?? ""), (last?.revision ?? 0) + 1, input.action, input.reason?.trim() || null,
+    ...actor(input.userId), new Date().toISOString(), contentHash(version), JSON.stringify(version));
 }
 
 /** Id and name of who changes it: the person signed in, or nobody (work the app does by itself). */
@@ -178,9 +179,9 @@ export function keepEntry(sqlite: Database.Database, sourceType: string, sourceI
   const version: DocumentVersion = { children: {}, entries: [{ ...copy, lines }], vat: [], files: [], names: namesOf(sqlite, lines) };
   const last = sqlite.prepare("SELECT COALESCE(MAX(revision), 0) FROM document_history WHERE document_type = ? AND document_id = ?").pluck().get(sourceType, sourceId) as number;
   sqlite.prepare(`
-    INSERT INTO document_history (id, document_type, document_id, document_number, revision, action, reason, user_id, user_name, created_at, snapshot_json)
-    VALUES (?, ?, ?, ?, ?, 'edited', NULL, ?, ?, ?, ?)
-  `).run(randomUUID(), sourceType, sourceId, entry.number, last + 1, ...actor(), new Date().toISOString(), JSON.stringify(version));
+    INSERT INTO document_history (id, document_type, document_id, document_number, revision, action, reason, user_id, user_name, created_at, content_hash, snapshot_json)
+    VALUES (?, ?, ?, ?, ?, 'edited', NULL, ?, ?, ?, ?, ?)
+  `).run(randomUUID(), sourceType, sourceId, entry.number, last + 1, ...actor(), new Date().toISOString(), contentHash(version), JSON.stringify(version));
 }
 
 /**
@@ -197,15 +198,21 @@ export function assertVersionKept(sqlite: Database.Database, type: string, id: s
   if (bare(kept.lines) !== bare(current)) throw new Error("This could not be written to the history, so nothing was changed. Try again.");
 }
 
-export type HistoryEntry = { id: string; revision: number; action: HistoryAction; reason: string | null; userName: string; at: string; number: string; version: DocumentVersion };
+export type HistoryEntry = { id: string; revision: number; action: HistoryAction; reason: string | null; userName: string; at: string; number: string; contentHash: string; version: DocumentVersion };
 
+/** Every version, also those before a save that changed nothing. */
 export function readHistory(sqlite: Database.Database, type: HistoryType, id: string): HistoryEntry[] {
   return (sqlite.prepare(`
-    SELECT id, revision, action, reason, user_name AS userName, created_at AS at, document_number AS number, snapshot_json AS json
+    SELECT id, revision, action, reason, user_name AS userName, created_at AS at, document_number AS number, content_hash AS contentHash, snapshot_json AS json
     FROM document_history WHERE document_type = ? AND document_id = ? ORDER BY revision
   `).all(type, id) as (Omit<HistoryEntry, "version"> & { json: string })[]).map(({ json, ...entry }) => ({ ...entry, version: JSON.parse(json) as DocumentVersion }));
 }
 
-/** How often a document was changed after posting, for "Amended 2×". */
-export const countEdits = (sqlite: Database.Database, type: HistoryType, id: string) =>
-  sqlite.prepare("SELECT COUNT(*) FROM document_history WHERE document_type = ? AND document_id = ? AND action = 'edited'").pluck().get(type, id) as number;
+/** How often a document was changed after posting, for "Amended 2×": saves that changed nothing don't count. */
+export function countEdits(sqlite: Database.Database, type: HistoryType, id: string): number {
+  const kept = sqlite.prepare("SELECT action, content_hash AS hash FROM document_history WHERE document_type = ? AND document_id = ? ORDER BY revision").all(type, id) as { action: string; hash: string }[];
+  if (!kept.length) return 0;
+  const now = readVersion(sqlite, type, id);
+  const hashes = [...kept.map((row) => row.hash), now ? contentHash(now) : ""];
+  return kept.filter((row, index) => row.action === "edited" && row.hash !== hashes[index + 1]).length;
+}

@@ -46,9 +46,9 @@ export function BankingDocumentActions({ businessId, id, number, voidNote, ...do
           toast.success(`Draft ${label.toLowerCase()} deleted`);
           router.push(draft.listHref);
         },
-      } : {
+      } : document.status === "void" ? undefined : {
         label: "Delete",
-        description: [document.status === "posted" && voidNote, DELETE_POSTED_TEXT].filter(Boolean).join(" "),
+        description: [voidNote, DELETE_POSTED_TEXT].filter(Boolean).join(" "),
         action: async () => {
           const result = await saveAnswer(deletePostedDocumentAction(businessId, document.kind === "transaction" ? "bank_transaction" : "bank_transfer", id));
           if (result.error) return result;

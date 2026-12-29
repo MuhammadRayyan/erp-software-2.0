@@ -220,7 +220,7 @@ function postAdvance(sqlite: Sqlite, id: string) {
   });
 }
 
-/** Creates, edits or posts an advance. A posted one can be edited: its entry is reversed and posted again. */
+/** Creates, edits or posts an advance. A posted one can be edited: its entry is overwritten. */
 export function saveAdvance(businessId: string, userId: string, input: AdvanceInput, intent: "draft" | "post"): string {
   assertSavePermission(businessId, userId, "payroll", input.id, intent);
   const data = advanceInputSchema.parse(input);

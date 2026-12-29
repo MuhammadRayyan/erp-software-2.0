@@ -1,3 +1,4 @@
+import { keepVersion } from "@/modules/history/history-service";
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { isDateLocked, openDateFor } from "@/modules/accounting/services/financial-lock-service";
@@ -21,6 +22,7 @@ type NoteDocument = { id: string; number: string; invoice_date: string };
  */
 export function allocateNoteCredit(sqlite: Database.Database, config: SettlementConfig, state: CreditState, document: NoteDocument, amountMinor: number) {
   const t = sideSql[config.partyType];
+  keepVersion(sqlite, { type: config.partyType === "customer" ? "sales_credit_note" : "debit_note", id: state.sourceId, action: "edited" });
   const open = getOpenState(sqlite, config, document.id);
   const released = proportionalCarryingRelease(amountMinor, open.foreign_open_minor, open.base_carrying_minor);
   const consumed = proportionalCarryingRelease(amountMinor, state.unallocatedMinor, state.unallocatedBaseMinor);
@@ -65,6 +67,15 @@ function supersedeNoteFx(sqlite: Database.Database, side: PartySide, allocationI
   else removePosting(sqlite, sourceType, allocationId);
 }
 
+/** Differences that were taken back on an open day because their month was closed (`takeBackOnOpenDay`): gone with the note once both days are open. */
+function removeOldPairs(sqlite: Database.Database, sourceType: string, allocationId: string) {
+  const entries = sqlite.prepare("SELECT source_type AS type, source_id AS id, date FROM journal_entries WHERE source_type IN (?, ?) AND source_id GLOB ?")
+    .all(`${sourceType}_superseded`, `${sourceType}_amendment`, `${allocationId}:*`) as { type: string; id: string; date: string }[];
+  for (const pair of Map.groupBy(entries, (entry) => entry.id).values()) {
+    if (pair.length === 2 && !pair.some((entry) => isDateLocked(sqlite, entry.date))) for (const entry of pair) removePosting(sqlite, entry.type, entry.id);
+  }
+}
+
 /**
  * Before a posted note is edited or voided: takes back the exchange difference
  * booked beside it for the document it was issued against (only credit that
@@ -77,6 +88,7 @@ export function undoSourceNoteFx(sqlite: Database.Database, side: PartySide, not
     WHERE n.id = ? AND a.${t.allocationDocumentColumn} = n.${t.noteSourceColumn}
   `).all(noteId) as { id: string }[];
   for (const { id } of allocations) {
+    if (reason === "void") removeOldPairs(sqlite, t.noteFxSourceType, id);
     if (!entryDate(sqlite, t.noteFxSourceType, id)) continue;
     if (reason === "edit") supersedeNoteFx(sqlite, side, id, noteNumber);
     else removePosting(sqlite, t.noteFxSourceType, id);

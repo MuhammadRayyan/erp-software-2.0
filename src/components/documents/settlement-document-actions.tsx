@@ -109,12 +109,12 @@ export function SettlementDocumentViewActions({
                 router.push(listHref);
               },
             }
-          : status === "posted" || status === "void"
+          : status === "posted"
           ? {
               label: "Delete",
               description: [
-                status === "posted" && reopensDocuments.length > 0 && `${config.voidEffect}: ${reopensDocuments.join(", ")}.`,
-                status === "posted" && voidNote,
+                reopensDocuments.length > 0 && `${config.voidEffect}: ${reopensDocuments.join(", ")}.`,
+                voidNote,
                 DELETE_POSTED_TEXT,
               ].filter(Boolean).join(" "),
               action: async () => {

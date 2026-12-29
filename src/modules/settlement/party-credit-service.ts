@@ -1,3 +1,4 @@
+import { keepVersion } from "@/modules/history/history-service";
 import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
@@ -139,6 +140,7 @@ export function applyPartyCredit(businessId: string, userId: string, side: Party
     const state = getCreditState(sqlite, side, "payment", data.sourceId);
     if (!state || state.documentStatus !== "posted") throw new Error("Only a posted payment's credit can be applied.");
     const document = sqlite.prepare(`SELECT ${t.documentNumberColumn} AS number FROM ${t.documentTable} WHERE id = ?`).get(data.documentId) as { number: string } | undefined;
+    keepVersion(sqlite, { type: side === "customer" ? "receipt" : "supplier_payment", id: data.sourceId, action: "edited", userId });
     const result = applySettlementCredit(sqlite, config, { paymentId: data.sourceId, documentId: data.documentId, amount: data.amount });
     return { ...result, number: state.number, documentNumber: document?.number ?? "", currencyCode: state.currencyCode };
   }).immediate();
@@ -158,8 +160,8 @@ export function applyPartyCredit(businessId: string, userId: string, side: Party
  * Removes one allocation of party credit from a document: the document's open
  * balance goes back up and the credit returns to its source. Realized FX the
  * allocation booked is undone on the allocation date: a later application's
- * own FX journal is reversed; FX booked inside the receipt/payment journal
- * itself gets a counter-entry that a later void of the payment also reverses.
+ * own FX journal goes; FX booked inside the receipt/payment journal
+ * itself gets a counter-entry that goes with the payment when that is taken out.
  * A note cannot be removed from its own source invoice (edit or void the note).
  */
 export function removeCreditAllocation(
@@ -201,6 +203,7 @@ export function removeCreditAllocation(
     const allocationDate = [allocation.source_date, allocation.document_date].sort().at(-1)!;
     assertDateNotLocked(sqlite, allocationDate, "Removing an allocation");
 
+    keepVersion(sqlite, { type: kind === "note" ? (side === "customer" ? "sales_credit_note" : "debit_note") : side === "customer" ? "receipt" : "supplier_payment", id: allocation.source_id, action: "edited", userId });
     const removalId = randomUUID();
     const description = `Remove ${allocation.source_number} from ${allocation.document_number}`;
     if (allocation.realized_fx_amount !== 0) {

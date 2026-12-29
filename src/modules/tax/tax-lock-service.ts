@@ -83,3 +83,15 @@ export function assertVatSourceUnlocked(
 function vatPeriodForDate(sqlite: Database.Database, date: string) {
   return sqlite.prepare("SELECT id, status FROM vat_periods WHERE start_date <= ? AND end_date >= ? LIMIT 1").get(date, date) as { id: string; status: string } | undefined;
 }
+
+/**
+ * The VAT return a date belongs to, when its filing day has passed although
+ * nobody finalized it here: it was probably filed outside. A tax invoice in it
+ * is cancelled by a credit note (VAT law, article 62) and not taken out of it.
+ */
+export function overdueVatReturn(sqlite: Database.Database, taxDate: string, today: string): { name: string; dueDate: string } | null {
+  return (sqlite.prepare(`
+    SELECT period_reference AS name, filing_due_date AS dueDate FROM vat_periods
+    WHERE start_date <= ? AND end_date >= ? AND filing_due_date < ? AND status NOT IN ('finalized', 'filed_externally') LIMIT 1
+  `).get(taxDate, taxDate, today) as { name: string; dueDate: string } | undefined) ?? null;
+}

@@ -6,7 +6,7 @@ import { getBusinessTodayIso } from "@/core/format";
 import { approvalLimit } from "@/modules/approvals/approval-policy";
 import { getBaseCurrency } from "@/modules/currency/currency";
 import { listPayrollBankAccounts } from "../services/payroll-accounts";
-import { getFinancialLockDate } from "@/modules/accounting/services/financial-lock-service";
+import { getClosedUpTo } from "@/modules/accounting/services/financial-lock-service";
 import type { PayMethod } from "../payroll-input";
 import { openDate } from "../payroll-periods";
 import { readPaidTooMuch } from "../services/corrections";
@@ -46,7 +46,7 @@ export function salaryPaymentFormData(businessId: string, userId: string, option
   // What was asked for comes first.
   rows.sort((a, b) => Number(b.ticked) - Number(a.ticked));
   const accounts = listPayrollBankAccounts(sqlite, record?.payment.bankAccountId);
-  const lockDate = getFinancialLockDate(businessId, userId);
+  const lockDate = getClosedUpTo(businessId, userId);
   const isPosted = record?.payment.status === "posted";
   return {
     payment: record?.payment ?? null,

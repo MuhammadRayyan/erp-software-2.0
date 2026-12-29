@@ -3,7 +3,7 @@ import "server-only";
 import { getBusinessDb } from "@/core/db/business";
 import { getBaseCurrency } from "@/modules/currency/currency";
 import { changesBetween, type HistoryChange } from "./history-changes";
-import { readHistory, readVersion, type DocumentVersion, type HistoryAction, type HistoryType } from "./history-service";
+import { contentHash, readHistory, readVersion, type DocumentVersion, type HistoryAction, type HistoryType } from "./history-service";
 
 export type HistoryStep = { id: string; revision: number; action: HistoryAction; reason: string | null; userName: string; at: string; number: string; changes: HistoryChange[]; before: DocumentVersion };
 
@@ -14,9 +14,10 @@ export function getDocumentHistory(businessId: string, userId: string, type: His
   if (!kept.length) return [];
   const now = readVersion(sqlite, type, id);
   const base = getBaseCurrency(sqlite).code;
-  return kept.map(({ version, ...step }, index) => {
+  return kept.flatMap(({ version, contentHash: hash, ...step }, index) => {
     const next = kept[index + 1]?.version ?? now;
-    return { ...step, before: version, changes: step.action === "edited" && next ? changesBetween(version, next, base) : [] };
+    if (step.action === "edited" && next && contentHash(next) === hash) return [];
+    return [{ ...step, before: version, changes: step.action === "edited" && next ? changesBetween(version, next, base) : [] }];
   }).reverse();
 }
 

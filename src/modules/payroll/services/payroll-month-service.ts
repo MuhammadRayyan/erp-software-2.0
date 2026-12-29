@@ -3,7 +3,7 @@ import { getBusinessDb } from "@/core/db/business";
 import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { addMinor } from "@/modules/accounting/calculations/money";
-import { getFinancialLockDate } from "@/modules/accounting/services/financial-lock-service";
+import { getClosedUpTo } from "@/modules/accounting/services/financial-lock-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { getBaseCurrency } from "@/modules/currency/currency";
 import { payrollEntriesInputSchema, payrollMonthInputSchema, type PayMethod, type PayrollEntriesInput, type PayrollMonthInput } from "../payroll-input";
@@ -216,7 +216,7 @@ export function getPayrollMonth(businessId: string, userId: string, period: stri
   // Someone who left may still have a payslip in the month.
   // An advance can only be taken back by a payslip of its day or later.
   const lastAdvance = month.people.flatMap(({ payslip, pay, advances }) => (payslip ? [] : advances.filter((advance) => (pay.entries?.advances.get(advance.id) ?? advance.proposedMinor) > 0).map((advance) => advance.date))).sort().at(-1);
-  const [today, lockDate] = [getBusinessTodayIso(), getFinancialLockDate(businessId, userId)];
+  const [today, lockDate] = [getBusinessTodayIso(), getClosedUpTo(businessId, userId)];
   return { period, lockDate, date: openDate(payslipDate(period, today, lastAdvance), today, lockDate), items: monthItems(month.items), rows: [...rows, ...[...extras.values()].flat().map((extra) => extraRowOf(extra, month, money))] };
 }
 

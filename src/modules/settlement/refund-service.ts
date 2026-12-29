@@ -374,7 +374,6 @@ function refundEngine(side: PartySide): SettlementEngine<RefundLine> {
       if (row.document_status !== "posted") throw new Error("Only a posted refund can be voided.");
       const today = getBusinessTodayIso();
       assertDateNotLocked(sqlite, row.date, "Refund void");
-      assertDateNotLocked(sqlite, today, "Refund void");
       releaseStatementMatchesForSource(sqlite, type, id);
       keepVersion(sqlite, { type: type, id: id, action: "voided" });
       removePosting(sqlite, type, id);

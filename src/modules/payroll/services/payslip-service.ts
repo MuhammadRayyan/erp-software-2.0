@@ -438,7 +438,7 @@ function recordLeavingDate(businessId: string, userId: string, sqlite: Sqlite, e
 
 /**
  * Saves a payslip, and posts it when asked. One already posted can be edited:
- * its entry is reversed and posted again, and its net pay can't drop below
+ * its entry is overwritten, and its net pay can't drop below
  * what was already paid.
  */
 export function savePayslip(businessId: string, userId: string, input: PayslipInput): string {

@@ -94,9 +94,10 @@ const RELATED_ENTRIES: Record<string, { types: string[]; ids: string }[]> = {
 };
 
 /**
- * The ledger entries of a document, oldest first: its posting, the reversal
- * when it is void, and what its refunds and credit applications posted. Empty without the right to view accounting. Postings an
- * edit replaced are listed by PostingHistory.
+ * The ledger entries of a document, oldest first: its posting, and what its
+ * refunds and credit applications posted (the reversal too of one voided
+ * before v97). Empty without the right to view accounting. What it was before
+ * an edit stands in its history.
  */
 export function listDocumentJournals(businessId: string, userId: string, sources: JournalSource[]) {
   if (!hasActionPermission(businessId, userId, "accounting", "view")) return [];

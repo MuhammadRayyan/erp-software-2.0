@@ -515,7 +515,7 @@ export function getPurchaseInvoice(businessId: string, userId: string, invoiceId
     payments: payments.map((row) => ({ id: row.id, paymentNumber: row.payment_number, date: row.date, reference: row.reference, allocatedMinor: row.allocated_minor })),
     journal: journal ? { id: journal.id, entryNumber: journal.entry_number } : null,
     reversalJournal: reversalJournal ? { id: reversalJournal.id, entryNumber: reversalJournal.entry_number } : null,
-    /** Superseded versions and their reversals, oldest first (posted-invoice amendments). */
+    /** How often it was changed after posting. */
     edits: countEdits(context.sqlite, "purchase_invoice", invoiceId),
     order: order ? { id: order.id, orderNumber: order.order_number, status: order.status } : null,
     /** null when the bill has no goods. */
@@ -631,7 +631,7 @@ export function savePurchaseInvoice(
   const now = new Date().toISOString();
   const id = invoiceId ?? randomUUID();
   let recordedNumber = "";
-  // A posted bill is amended by reversing its journal/VAT rows and posting the
+  // An edit of a posted bill overwrites its journal entry and VAT rows with the
   // new version, unless nothing that drives the ledger has changed.
   const isPostedAmendment = currentHeader?.documentStatus === "posted";
   const previousLines = isPostedAmendment && invoiceId
@@ -1009,7 +1009,7 @@ export function duplicatePurchaseInvoice(
   businessId: string,
   userId: string,
   invoiceId: string,
-  /** A corrected copy stands for the same bill: it keeps the supplier's number, and its dates (`keepDates`) when the bill is reversed on them. */
+  /** A corrected copy stands for the same bill: it keeps the supplier's number, and its dates (`keepDates`) while they are open. */
   options: { replacesInvoiceId?: string; purchaseOrderId?: string; keepDates?: boolean } = {},
 ) {
   assertMutationPermission(businessId, userId, "purchases", "create");

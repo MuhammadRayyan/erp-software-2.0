@@ -5,7 +5,7 @@ import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
 import { approvalLimit } from "@/modules/approvals/approval-policy";
 import { getBaseCurrency } from "@/modules/currency/currency";
-import { getFinancialLockDate } from "@/modules/accounting/services/financial-lock-service";
+import { getClosedUpTo } from "@/modules/accounting/services/financial-lock-service";
 import { openDate, shiftPeriod } from "../payroll-periods";
 import { getAdvance } from "../services/advance-service";
 import { listEmployeeOptions } from "../services/employee-service";
@@ -23,7 +23,7 @@ export function advanceFormData(businessId: string, userId: string, options: { a
   const accounts = listPayrollBankAccounts(sqlite, advance?.bankAccountId);
   const today = getBusinessTodayIso();
   const deductFrom = advance?.deductFrom ?? today.slice(0, 7);
-  const lockDate = getFinancialLockDate(businessId, userId);
+  const lockDate = getClosedUpTo(businessId, userId);
   const employees = listEmployeeOptions(businessId, userId, advance?.employeeId ?? options.employeeId);
   // The account asked for, else the one advances last left from, else the only one of the kind the employee is paid from.
   const last = options.bankAccountId ?? sqlite.prepare("SELECT bank_account_id FROM employee_advances WHERE document_status = 'posted' AND bank_account_id IS NOT NULL ORDER BY posted_at DESC, rowid DESC LIMIT 1").pluck().get();

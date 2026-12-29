@@ -44,7 +44,7 @@ import { allocateNumber, hasDraftReference } from "@/modules/accounting/services
 import { addCustomerToProjects } from "@/modules/projects/project-clients";
 import { effectiveProjectId, validateProjectReferences } from "@/modules/projects/project-validation";
 import { keepSupplyEmirate, postedSupplyEmirate, moveTaxEntriesToProjects, renameTaxEntryParty, replaceTaxEntries } from "@/modules/tax/tax-entry-service";
-import { assertVatDateUnlocked, assertVatSourceUnlocked } from "@/modules/tax/tax-lock-service";
+import { assertVatDateUnlocked, assertVatSourceUnlocked, overdueVatReturn } from "@/modules/tax/tax-lock-service";
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
 import { saveCustomFieldValuesInTransaction, saveLineCustomFieldValuesInTransaction, getCustomFieldValuesForEntities } from "@/modules/custom-fields/custom-field-service";
 import { invoiceInputSchema, type InvoiceInput } from "./invoice-input";
@@ -700,7 +700,7 @@ export function getInvoice(businessId: string, userId: string, invoiceId: string
     cancelledBy,
     journal: journal ? { id: journal.id, entryNumber: journal.entry_number } : null,
     reversalJournal: reversalJournal ? { id: reversalJournal.id, entryNumber: reversalJournal.entry_number } : null,
-    /** Superseded versions and their reversals, oldest first (posted-invoice amendments). */
+    /** How often it was changed after posting. */
     edits: countEdits(context.sqlite, "sales_invoice", invoiceId),
     deliveryNotes: listInvoiceDeliveries(context.sqlite, SALES_FULFILMENT, invoiceId),
     /** Why only its due date, reference and wording can be edited, or null. */
@@ -1074,8 +1074,7 @@ export function updateInvoice(
   const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "income", taxDirection: "sales", supportItems: true, accountFieldOnLine: "salesAccountId", amountsIncludeTax: data.amountsIncludeTax, documentDiscount: documentDiscountOf(data), calculationVersion, postedLines });
   const totals = totalsForLines(lines);
   const base = convertDocumentLinesToBase(lines, rate);
-  // A posted invoice is amended by reversing its journal/VAT rows and posting
-  // the new version, unless nothing that drives the ledger has changed.
+  // An edit of a posted invoice overwrites its journal entry and VAT rows, unless nothing that drives the ledger has changed.
   const isPostedAmendment = current.documentStatus === "posted";
   const previousLines = isPostedAmendment
     ? context.db.select().from(salesInvoiceLines).where(eq(salesInvoiceLines.invoiceId, invoiceId)).orderBy(asc(salesInvoiceLines.position)).all()
@@ -1546,6 +1545,8 @@ export function voidInvoice(businessId: string, userId: string, invoiceId: strin
     assertSourceMutable(context.sqlite, "sales_invoice", invoiceId, "void", { businessId, userId });
     assertDateNotLocked(context.sqlite, invoice.invoiceDate, "Sales invoice void");
     assertVatSourceUnlocked(context.sqlite, "sales_invoice", invoiceId, invoice.taxDate);
+    const due = overdueVatReturn(context.sqlite, invoice.taxDate, getBusinessTodayIso());
+    if (due) throw new Error(`The VAT return ${due.name} was due on ${formatDate(due.dueDate)} and is probably filed. Use ${CANCEL_OR_CORRECT} on ${invoice.invoiceNumber} for a credit note.`);
     keepVersion(context.sqlite, { type: "sales_invoice", id: invoiceId, action: "voided", reason: options.reason });
     removePosting(context.sqlite, "sales_invoice", invoiceId);
     context.sqlite
@@ -1671,7 +1672,7 @@ export function revertSalesInvoiceToDraft(businessId: string, userId: string, in
 
 export type { BatchActionResult } from "@/modules/shared/batch";
 import type { BatchActionResult } from "@/modules/shared/batch";
-import { getBusinessTodayIso, minorToDecimalString } from "@/core/format";
+import { getBusinessTodayIso, minorToDecimalString, formatDate } from "@/core/format";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 import { recordDocumentTemplateInTransaction } from "@/modules/document-templates/template-service";

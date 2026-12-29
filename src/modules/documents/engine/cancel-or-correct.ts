@@ -30,7 +30,7 @@ import { cancelInvoiceWithCreditNote } from "@/modules/sales-credit-notes/credit
 import { allocatedForInvoice, duplicateInvoice, voidInvoice, wasEmailed } from "@/modules/sales-invoices/invoice-service";
 import { getCreditState, noteCreditUses } from "@/modules/settlement/credit-sources";
 import { removeCreditAllocation } from "@/modules/settlement/party-credit-service";
-import { assertVatDateUnlocked, assertVatSourceUnlocked } from "@/modules/tax/tax-lock-service";
+import { assertVatDateUnlocked, assertVatSourceUnlocked, overdueVatReturn } from "@/modules/tax/tax-lock-service";
 
 /**
  * "Cancel or correct" on a posted sales or purchase invoice: one action, the
@@ -190,6 +190,8 @@ function voidObstacle(businessId: string, userId: string, sqlite: Sqlite, side: 
   }
   if (isDateLocked(sqlite, invoice.invoiceDate)) return { because: "it is in a closed period" };
   if (fails(() => assertVatSourceUnlocked(sqlite, source, invoice.id, invoice.taxDate))) return { because: "its VAT return is finalized" };
+  const due = side === "sales" ? overdueVatReturn(sqlite, invoice.taxDate, getBusinessTodayIso()) : null;
+  if (due) return { because: `its VAT return ${due.name} was due on ${formatDate(due.dueDate)} and is probably filed` };
   if (!may("delete")) return { because: "you don't have the right to void it", ...(side === "purchases" ? { stop: noRight("void purchase invoices") } : {}) };
   if (side === "purchases" && settledMinor > 0 && !may("post")) return { because: "payments or credit are applied to it", stop: noRight("take payments off a purchase invoice") };
   return null;

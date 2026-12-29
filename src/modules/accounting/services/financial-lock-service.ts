@@ -61,6 +61,9 @@ export function lockDateOf(sqlite: Database.Database): string | null {
   return openFrom && openFrom <= locked ? addDaysIso(openFrom, -1) : locked;
 }
 
+/** For a form: the last day this person can't post on, which an opening moves back. `getFinancialLockDate` is the setting itself. */
+export const getClosedUpTo = (businessId: string, userId: string): string | null => lockDateOf(getBusinessDb(businessId, userId).sqlite);
+
 /** Whether a date is in a closed period, for work that is left out of it rather than refused. */
 export function isDateLocked(sqlite: Database.Database, date: string): boolean {
   const lockDate = lockDateOf(sqlite);

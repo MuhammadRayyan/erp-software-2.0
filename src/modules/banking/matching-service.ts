@@ -393,15 +393,21 @@ export function notYetOf(sqlite: Sqlite, bankAccountId: string, reconciliationId
  */
 function assertNotCountedAsPaid(sqlite: Sqlite, sourceType: MatchSourceType, sourceId: string, bankAccountId?: string) {
   const accounts = sqlite.prepare(`
-    SELECT DISTINCT ba.id, je.date, je.posted_at AS postedAt FROM journal_entries je
+    SELECT DISTINCT ba.id, ba.ledger_account_id AS ledger, je.date, je.posted_at AS postedAt FROM journal_entries je
     INNER JOIN journal_lines jl ON jl.journal_entry_id = je.id INNER JOIN bank_accounts ba ON ba.ledger_account_id = jl.account_id
     WHERE je.source_type = ? AND je.source_id = ?
-  `).all(sourceType, sourceId) as { id: string; date: string; postedAt: string }[];
-  for (const { id: account, date, postedAt } of accounts) {
+  `).all(sourceType, sourceId) as { id: string; ledger: string; date: string; postedAt: string }[];
+  // Overwritten since, an entry has a new time of posting: the history knows whether it stood in this account by then.
+  const stoodAt = sqlite.prepare(`
+    SELECT 1 FROM document_history h, json_each(h.snapshot_json, '$.entries') e
+    WHERE h.document_type = ? AND h.document_id = ? AND h.created_at > ? AND json_extract(e.value, '$.postedAt') <= ? AND instr(e.value, ?) > 0 LIMIT 1
+  `);
+  for (const { id: account, ledger, date, postedAt } of accounts) {
     if (bankAccountId && bankAccountId !== account) continue;
     const first = sqlite.prepare("SELECT id, statement_date AS date, completed_at AS completedAt FROM bank_reconciliations WHERE bank_account_id = ? AND status = 'completed' ORDER BY statement_date, completed_at, rowid LIMIT 1")
       .get(account) as { id: string; date: string; completedAt: string } | undefined;
-    if (!first || date > first.date || postedAt > first.completedAt) continue;
+    if (!first || date > first.date) continue;
+    if (postedAt > first.completedAt && !stoodAt.get(sourceType, sourceId, first.completedAt, first.completedAt, ledger)) continue;
     const firstLine = sqlite.prepare("SELECT MIN(transaction_date) FROM bank_statement_lines WHERE bank_account_id = ? AND created_at <= ?").pluck().get(account, first.completedAt) as string | null;
     if (!firstLine || date >= firstLine || notYetOf(sqlite, account, first.id).includes(sourceId)) continue;
     if (sqlite.prepare("SELECT 1 FROM bank_statement_match_items WHERE bank_account_id = ? AND source_type = ? AND source_id = ?").get(account, sourceType, sourceId)) continue;

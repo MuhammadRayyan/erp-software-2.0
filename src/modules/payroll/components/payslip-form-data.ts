@@ -4,7 +4,7 @@ import { recordVersion } from "@/modules/shared/record-version";
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
 import { getBaseCurrency } from "@/modules/currency/currency";
-import { getFinancialLockDate } from "@/modules/accounting/services/financial-lock-service";
+import { getClosedUpTo } from "@/modules/accounting/services/financial-lock-service";
 import { isPeriod, openDate, payslipDate } from "../payroll-periods";
 import { NEXT_PAYSLIP } from "../payroll-text";
 import { listEmployeeOptions } from "../services/employee-service";
@@ -21,7 +21,7 @@ function shared(businessId: string, userId: string, employeeId: string | null, u
   const { sqlite } = getBusinessDb(businessId, userId);
   const currency = getBaseCurrency(sqlite);
   return {
-    businessId, currency: currency.code, minorUnit: currency.minor_unit, lockDate: getFinancialLockDate(businessId, userId),
+    businessId, currency: currency.code, minorUnit: currency.minor_unit, lockDate: getClosedUpTo(businessId, userId),
     accounts: listPayslipAccounts(sqlite),
     // An inactive item stays on the payslip that already has it.
     items: listPayslipItems(businessId, userId).filter((item) => item.isActive || usedItems.has(item.id)).map(({ id, name, type, accountId, kind }) => ({ id, name, type, accountId, kind })),
