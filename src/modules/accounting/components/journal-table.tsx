@@ -88,7 +88,7 @@ export function JournalTable({
       {
         accessorKey: "description",
         header: "Description",
-        meta: { className: "max-w-[360px] text-muted-foreground" },
+        meta: { name: true, className: "text-muted-foreground" },
       },
       {
         accessorKey: "debit_minor",
@@ -201,8 +201,7 @@ export function JournalTable({
         />
         {total > 0 && (
           <TableTotalsBar
-            filteredCount={total}
-            totalCount={list.unfilteredTotal}
+            count={total}
             itemLabel="entries"
             metrics={[
               { label: "Total debit", value: formatMoney(totals?.debit ?? 0, currency) },

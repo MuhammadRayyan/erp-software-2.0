@@ -190,7 +190,7 @@ export function OverviewControls({
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
       <span className="text-xs font-medium text-muted-foreground">Period</span>
       <Input type="date" value={fromValue} onChange={handleDateInput("from")} aria-label="Period from" className="w-38" />
       <Input type="date" value={toValue} onChange={handleDateInput("to")} aria-label="Period to" className="w-38" />

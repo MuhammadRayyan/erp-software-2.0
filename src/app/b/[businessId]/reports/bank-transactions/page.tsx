@@ -1,9 +1,8 @@
+import { ReportDate, ReportFilter, ReportFilterBar } from "@/components/reports/report-filter-bar";
 import { ReportExportButtons } from "@/components/reports/report-export-buttons";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { formatDate, formatMoney, minorToDecimalString, getBusinessTodayIso } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
 import { journalSourceHref, journalSourceLabel } from "@/modules/accounting/journal-source";
@@ -33,9 +32,8 @@ import { BackLink } from "@/components/back-link";
 import { pageRows, REPORT_PAGE_SIZE } from "@/lib/page-rows";
 import { ListPagination } from "@/components/list-pagination";
 import { ExportCsvButton } from "@/components/export-csv-button";
-import { Label } from "@/components/ui/label";
 
-export const metadata = { title: "Bank transactions report" };
+export const metadata = { title: "Bank transactions" };
 
 export default async function BankTransactionsReportPage({
   params,
@@ -91,25 +89,18 @@ export default async function BankTransactionsReportPage({
       <BackLink href={`/b/${businessId}/reports`}>Reports</BackLink>
       
       <PageHeader title="Bank transactions">
-        <ReportExportButtons businessId={businessId} report="bank-transactions" csv={false} />
         <ExportCsvButton 
           filename={`bank-transactions-${getBusinessTodayIso()}.csv`} 
           columns={csvColumns} 
           data={csvData} 
         />
+        <ReportExportButtons businessId={businessId} report="bank-transactions" csv={false} />
       </PageHeader>
 
-      <form className="mb-3 flex flex-wrap items-end gap-3">
-        <Label className="space-y-1 text-xs font-normal text-muted-foreground">
-          Date from
-          <Input name="dateFrom" type="date" defaultValue={filters.dateFrom} className="mt-1 w-40 text-foreground" />
-        </Label>
-        <Label className="space-y-1 text-xs font-normal text-muted-foreground">
-          Date to
-          <Input name="dateTo" type="date" defaultValue={filters.dateTo} className="mt-1 w-40 text-foreground" />
-        </Label>
-        <Label className="space-y-1 text-xs font-normal text-muted-foreground">
-          Account
+      <ReportFilterBar>
+        <ReportDate label="From" name="dateFrom" value={filters.dateFrom} />
+        <ReportDate label="To" name="dateTo" value={filters.dateTo} />
+        <ReportFilter label="Account">
           <Select searchable
             key={filters.bankAccountId ?? ""}
             name="bankAccountId"
@@ -118,9 +109,8 @@ export default async function BankTransactionsReportPage({
             options={[{ value: "", label: "All accounts" }, ...accounts.map((a) => ({ value: a.id, label: a.name }))]}
             className="mt-1 min-w-48 text-foreground"
           />
-        </Label>
-        <Label className="space-y-1 text-xs font-normal text-muted-foreground">
-          Source
+        </ReportFilter>
+        <ReportFilter label="Source">
           <Select
             key={filters.sourceType ?? ""}
             name="sourceType"
@@ -129,9 +119,8 @@ export default async function BankTransactionsReportPage({
             options={SOURCE_OPTIONS}
             className="mt-1 min-w-44 text-foreground"
           />
-        </Label>
-        <Label className="space-y-1 text-xs font-normal text-muted-foreground">
-          Reconciled
+        </ReportFilter>
+        <ReportFilter label="Reconciled">
           <Select
             key={filters.reconciled ?? ""}
             name="reconciled"
@@ -140,9 +129,8 @@ export default async function BankTransactionsReportPage({
             options={RECONCILED_OPTIONS}
             className="mt-1 min-w-36 text-foreground"
           />
-        </Label>
-        <Button type="submit" variant="secondary">Apply</Button>
-      </form>
+        </ReportFilter>
+      </ReportFilterBar>
 
       {info.total > 0 ? (
         <div className="data-panel">
@@ -171,7 +159,7 @@ export default async function BankTransactionsReportPage({
                           {row.bank_account_name}
                         </Link>
                       </td>
-                      <td>{formatDate(row.date)}</td>
+                      <td className="whitespace-nowrap">{formatDate(row.date)}</td>
                       <td>
                         {href ? (
                           <Link href={href} className="text-primary hover:underline">{journalSourceLabel(row.source_type)}</Link>

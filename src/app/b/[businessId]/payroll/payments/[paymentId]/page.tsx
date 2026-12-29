@@ -21,8 +21,6 @@ import { periodLabel } from "@/modules/payroll/payroll-periods";
 import { getSalaryPayment } from "@/modules/payroll/services/salary-payment-service";
 import { PartyDetailsCard } from "@/modules/shared/party-page";
 
-export const metadata = { title: "Salary payment" };
-
 export default async function SalaryPaymentPage({ params }: { params: Promise<{ businessId: string; paymentId: string }> }) {
   const { businessId, paymentId } = await params;
   const { user, access } = await requireModule(businessId, "payroll");

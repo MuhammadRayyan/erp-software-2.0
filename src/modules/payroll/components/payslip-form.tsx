@@ -23,6 +23,7 @@ import { getPayslipDefaultsAction, savePayslipAction } from "../actions/payroll-
 import { deductionNote, unpaidLeaveMinor, wageOf } from "../payroll-rules";
 import { periodEnd, periodLabel } from "../payroll-periods";
 import type { getPayslipDefaults } from "../services/payslip-service";
+import { focusFirstInvalidField } from "@/lib/form-errors";
 import { amountOf, amountText, readAmount } from "./money-text";
 import { payslipFormLines, type PayslipFormLine } from "./payslip-form-lines";
 
@@ -70,6 +71,7 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
   const [ownLines, setOwnLines] = useState(Boolean(initialDefaults?.leavingDate));
   const [leavingDate, setLeavingDate] = useState(initialDefaults?.leavingDate ?? null);
   const [refusal, setRefusal] = useState<{ message: string } | null>(null);
+  const [noEmployee, setNoEmployee] = useState(false);
   const setError = (message: string) => setRefusal(message ? { message } : null);
   const unfinished = useUnfinished({
     dirty,
@@ -145,7 +147,10 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
     // Stays on after a save, until the next page is there.
     if (saving) return;
     setError("");
-    if (!employeeId) return setError("Choose an employee.");
+    if (!employeeId) {
+      setNoEmployee(true);
+      return focusFirstInvalidField(null);
+    }
     let input;
     try {
       input = {
@@ -269,8 +274,8 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
       <FormError message={refusal?.message} attempt={refusal} />
       <section className="border-b border-border pb-7">
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-[1.6fr_1fr_1fr]">
-          <FormField label="Employee" htmlFor="employeeId" required className="sm:col-span-2 lg:col-span-1">
-            <Select id="employeeId" searchable value={employeeId} disabled={posted} onValueChange={(value) => void choose(value, period)} options={employees} placeholder="Choose an employee" />
+          <FormField label="Employee" htmlFor="employeeId" required error={noEmployee && !employeeId ? "Choose an employee" : undefined} className="sm:col-span-2 lg:col-span-1">
+            <Select id="employeeId" ariaInvalid={noEmployee && !employeeId} searchable value={employeeId} disabled={posted} onValueChange={(value) => void choose(value, period)} options={employees} placeholder="Choose an employee" />
           </FormField>
           <FormField label="Month" htmlFor="period" required>
             <MonthInput id="period" value={period} onValueChange={(value) => void choose(employeeId, value)} />

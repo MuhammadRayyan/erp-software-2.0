@@ -4,7 +4,7 @@ import * as React from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { usePanelGuard } from "@/components/ui/dialog";
+import { keepsLayerAbove, usePanelGuard } from "@/components/ui/dialog";
 import { GuardProvider, GuardStart, useWindowGuard } from "@/components/ui/window-guard";
 
 export function SheetRoot({ onOpenChange, unsaved, children, ...props }: React.ComponentProps<typeof Dialog.Root> & { /** See `useWindowGuard`. */ unsaved?: boolean }) {
@@ -33,9 +33,12 @@ export function SheetContent({
         )}
         {...props}
         onEscapeKeyDown={(event) => {
-          // Popovers keep their own list of open layers: Escape closes an open explanation or list first.
-          if (document.querySelector('[data-radix-popper-content-wrapper] [role="dialog"]')) event.preventDefault();
+          keepsLayerAbove(event);
           props.onEscapeKeyDown?.(event);
+        }}
+        onPointerDownOutside={(event) => {
+          keepsLayerAbove(event);
+          props.onPointerDownOutside?.(event);
         }}
       >
         <GuardStart />
@@ -60,7 +63,7 @@ export function SheetBody({ className, ...props }: React.ComponentProps<"div">) 
 }
 
 export function SheetFooter({ className, ...props }: React.ComponentProps<"div">) {
-  return <div className={cn("flex items-center justify-end gap-2 border-t border-border px-5 py-3", className)} {...props} />;
+  return <div data-toast-clear="" className={cn("flex items-center justify-end gap-2 border-t border-border px-5 py-3", className)} {...props} />;
 }
 
 export function SheetTitle({ className, ...props }: React.ComponentProps<typeof Dialog.Title>) {

@@ -373,7 +373,7 @@ test("the forms and pages of money: Post for whoever may, no dead end for whoeve
     assert.doesNotMatch(theirs, /approv/i);
     assert.ok(theirs.includes("Save draft") && !/Post (receipt|payment|refund)/.test(theirs));
     const refused = await form(list, typist, { [param]: "customer" });
-    assert.ok(refused.includes("Action permission required") && refused.includes("Return to overview") && !/approv/i.test(refused));
+    assert.ok(refused.includes("open this page") && refused.includes("Return to overview") && !/approv/i.test(refused));
   }
 });
 

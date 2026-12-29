@@ -30,10 +30,11 @@ import {
   Truck,
 } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
+import { FirstFieldFocus } from "@/components/app-shell/first-field-focus";
 import { CommandPalette, type CommandItem } from "@/components/command-palette";
 import type { SearchResult } from "@/modules/search/search-service";
 import { Button } from "@/components/ui/button";
-import { DialogContent, DialogDescription, DialogRoot, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { DialogContent, DialogRoot, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import type { ModuleCapabilities, ModuleKey } from "@/core/permissions/permissions";
 import type { AccountFeatures } from "@/core/permissions/account-features";
@@ -356,6 +357,10 @@ export function AppShell({
   return (
     <TooltipProvider>
       <div className="min-h-dvh bg-background">
+        <a href="#content" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-[6px] focus:bg-primary focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground">
+          Skip to content
+        </a>
+        <FirstFieldFocus />
         <header className="sticky top-0 z-40 flex h-14 items-center border-b border-border bg-surface/95 px-3 backdrop-blur-sm lg:pl-4">
           <div className="flex w-full items-center gap-2">
             <DialogRoot open={mobileOpen} onOpenChange={setMobileOpen}>
@@ -490,15 +495,14 @@ export function AppShell({
             </div>
           </aside>
 
-          <main className="min-w-0 flex-1 overflow-x-clip">{children}</main>
+          <main id="content" tabIndex={-1} className="min-w-0 flex-1 overflow-x-clip outline-none">{children}</main>
         </div>
 
         <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} items={commands} onSearch={searchRecords} />
 
         <DialogRoot open={helpOpen} onOpenChange={setHelpOpen}>
-          <DialogContent>
+          <DialogContent aria-describedby={undefined}>
             <DialogTitle>Help</DialogTitle>
-            <DialogDescription>The essentials for getting around UAE Manager.</DialogDescription>
             <div className="mt-4 space-y-4 text-sm">
               <section>
                 <h3 className="font-semibold">Getting started</h3>
@@ -523,16 +527,15 @@ export function AppShell({
                   </Button>
                 ) : null}
               </section>
-              <section>
-                <h3 className="font-semibold">Keyboard shortcuts</h3>
+              <section className="pointer-coarse:hidden">
+                <h3 className="font-semibold">Keyboard</h3>
                 <ul className="mt-1.5 space-y-1 text-[13px] leading-5 text-muted-foreground">
                   <li className="flex items-center justify-between gap-4">
-                    <span>Open the command palette</span>
+                    <span>Search or jump to anything</span>
                     <kbd className="rounded border border-border bg-surface-muted px-1.5 py-0.5 font-mono text-[11px] text-foreground">{shortcutLabel}</kbd>
                   </li>
-                  <li>In the palette: move with ↑ ↓, run with Enter, dismiss with Esc.</li>
-                  <li>In document grids: use Tab, Enter, or paste spreadsheet TSV rows directly.</li>
-                  <li>On mobile: tap the search icon in the top header bar to open the palette.</li>
+                  <li>In the lines of a document: Tab goes to the next field, Enter to the next line.</li>
+                  <li>Copy rows from Excel and paste them into the lines.</li>
                 </ul>
               </section>
             </div>

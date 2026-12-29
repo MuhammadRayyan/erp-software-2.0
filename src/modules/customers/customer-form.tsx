@@ -159,7 +159,7 @@ export function CustomerForm({
         <div className="mt-5 grid gap-5 sm:grid-cols-2">
           <div className="space-y-1.5 sm:col-span-2">
             <Label htmlFor="name" required>Customer name</Label>
-            <Input id="name" autoFocus {...register("name")} {...fieldErrorProps("name", errors.name)} />
+            <Input id="name" {...register("name")} {...fieldErrorProps("name", errors.name)} />
             <FieldError name="name" message={errors.name?.message} />
           </div>
 
@@ -223,7 +223,6 @@ export function CustomerForm({
               id="creditLimit"
               aria-label="Credit limit"
               type="number"
-              min="0"
               {...register("creditLimit")}
               {...fieldErrorProps("creditLimit", errors.creditLimit)}
             />

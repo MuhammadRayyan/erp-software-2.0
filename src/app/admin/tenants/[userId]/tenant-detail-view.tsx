@@ -154,10 +154,10 @@ function LimitsSection({ details }: { details: TenantDetails }) {
           hint={`${usedBusinesses} in use`}
           error={errors.businesses}
         >
-          <Input id="max-businesses" type="number" min={1} value={maxBusinesses} onChange={(e) => setMaxBusinesses(e.target.value)} />
+          <Input id="max-businesses" type="number" inputMode="numeric" value={maxBusinesses} onChange={(e) => setMaxBusinesses(e.target.value)} />
         </FormField>
         <FormField label="Users" htmlFor="max-users" hint={`${usedUsers} in use`} error={errors.users}>
-          <Input id="max-users" type="number" min={1} value={maxUsers} onChange={(e) => setMaxUsers(e.target.value)} />
+          <Input id="max-users" type="number" inputMode="numeric" value={maxUsers} onChange={(e) => setMaxUsers(e.target.value)} />
         </FormField>
         <Button type="submit" className="sm:mt-[22px]" disabled={!dirty} loading={pending}>
           Save

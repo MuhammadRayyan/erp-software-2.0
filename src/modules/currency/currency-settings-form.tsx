@@ -21,7 +21,7 @@ import {
   saveExchangeRateAction,
   saveRealizedFxAccountsAction,
 } from "./actions";
-import { getBusinessTodayIso } from "@/core/format";
+import { formatDate, getBusinessTodayIso } from "@/core/format";
 import { fixedRateOf } from "./rates";
 import { Callout } from "@/components/ui/callout";
 import { SettingsTabs } from "@/components/settings-tabs";
@@ -41,7 +41,7 @@ export function CurrencySettingsForm({
   const today = getBusinessTodayIso();
   const foreign = currencies.filter((currency) => !currency.is_base && currency.is_active);
   const [rate, setRate] = useState({ currencyCode: foreign[0]?.code ?? "USD", rateDate: today, rateToBase: fixedRateOf(foreign[0]?.code ?? "USD", baseCode) ?? "", source: "CBUAE" as const, sourceReference: "" });
-  const [newCurrency, setNewCurrency] = useState({ code: "", name: "", symbol: "", minorUnit: 2, isActive: true });
+  const [newCurrency, setNewCurrency] = useState({ code: "", name: "", symbol: "", minorUnit: "2", isActive: true });
   const [fxAccounts, setFxAccounts] = useState({ gainAccountId, lossAccountId });
   const [pending, setPending] = useState("");
   const fxDirty = fxAccounts.gainAccountId !== gainAccountId || fxAccounts.lossAccountId !== lossAccountId;
@@ -64,8 +64,8 @@ export function CurrencySettingsForm({
       { value: "currencies", label: "Currencies", content: <div className="space-y-4">
 
       <div className="overflow-x-auto rounded-lg border border-border bg-surface-raised [contain:layout_paint]">
-        <table className="data-table min-w-table-xl"><thead><tr><th>Code</th><th>Name</th><th className="text-right!">Decimals</th><th>Status</th><th className="text-right!">Base</th><th className="text-right!">Actions</th></tr></thead><tbody>
-          {currencies.map((currency) => <tr key={currency.code}><td className="font-medium">{currency.code}</td><td>{currency.name}</td><td className="money text-right">{currency.minor_unit}</td><td>{currency.is_active ? "Enabled" : "Disabled"}</td><td className="text-right">{currency.is_base ? <span className="font-medium">Base currency</span> : <Button size="sm" variant="ghost" loading={pending === `base-${currency.code}`} disabled={!isAdmin || baseLocked || !currency.is_active || (Boolean(pending) && pending !== `base-${currency.code}`)} onClick={() => run(`base-${currency.code}`, () => changeBaseCurrencyAction(businessId, currency.code), `Base currency changed to ${currency.code}`)}>Make base</Button>}</td><td><ListRowActions name={currency.code} canEdit={isAdmin} reserveMenuSpace={isAdmin} disabled={Boolean(pending)} onEdit={() => setNewCurrency({ code: currency.code, name: currency.name, symbol: currency.symbol ?? "", minorUnit: currency.minor_unit, isActive: Boolean(currency.is_active) })} menu={isAdmin && !currency.is_base ? <DropdownMenuItem permission="edit" onSelect={() => run(`toggle-${currency.code}`, () => saveCurrencyAction(businessId, { code: currency.code, name: currency.name, symbol: currency.symbol ?? "", minorUnit: currency.minor_unit, isActive: !currency.is_active }), `${currency.code} ${currency.is_active ? "disabled" : "enabled"}`)}>{currency.is_active ? <><CircleSlash className="size-4 text-muted-foreground" /> Disable</> : <><CircleCheck className="size-4 text-muted-foreground" /> Enable</>}</DropdownMenuItem> : null} /></td></tr>)}
+        <table className="data-table min-w-table-lg"><thead><tr><th>Code</th><th>Name</th><th className="text-right!">Decimals</th><th>Status</th><th className="text-right!">Base</th><th className="text-right!">Actions</th></tr></thead><tbody>
+          {currencies.map((currency) => <tr key={currency.code}><td className="font-medium">{currency.code}</td><td>{currency.name}</td><td className="money text-right">{currency.minor_unit}</td><td>{currency.is_active ? "Enabled" : "Disabled"}</td><td className="text-right">{currency.is_base ? <span className="font-medium">Base currency</span> : <Button size="sm" variant="ghost" loading={pending === `base-${currency.code}`} disabled={!isAdmin || baseLocked || !currency.is_active || (Boolean(pending) && pending !== `base-${currency.code}`)} onClick={() => run(`base-${currency.code}`, () => changeBaseCurrencyAction(businessId, currency.code), `Base currency changed to ${currency.code}`)}>Make base</Button>}</td><td><ListRowActions name={currency.code} canEdit={isAdmin} reserveMenuSpace={isAdmin} disabled={Boolean(pending)} onEdit={() => setNewCurrency({ code: currency.code, name: currency.name, symbol: currency.symbol ?? "", minorUnit: String(currency.minor_unit), isActive: Boolean(currency.is_active) })} menu={isAdmin && !currency.is_base ? <DropdownMenuItem permission="edit" onSelect={() => run(`toggle-${currency.code}`, () => saveCurrencyAction(businessId, { code: currency.code, name: currency.name, symbol: currency.symbol ?? "", minorUnit: currency.minor_unit, isActive: !currency.is_active }), `${currency.code} ${currency.is_active ? "disabled" : "enabled"}`)}>{currency.is_active ? <><CircleSlash className="size-4 text-muted-foreground" /> Disable</> : <><CircleCheck className="size-4 text-muted-foreground" /> Enable</>}</DropdownMenuItem> : null} /></td></tr>)}
         </tbody></table>
       </div>
       {baseLocked && <p className="text-xs text-muted-foreground">The base currency can’t be changed once you have transactions.</p>}
@@ -73,7 +73,7 @@ export function CurrencySettingsForm({
         <div><Label htmlFor="currency-code" required>Code</Label><Input id="currency-code" maxLength={3} value={newCurrency.code} onChange={(event) => setNewCurrency((current) => ({ ...current, code: event.target.value.toUpperCase() }))} /></div>
         <div><Label htmlFor="currency-name" required>Name</Label><Input id="currency-name" value={newCurrency.name} onChange={(event) => setNewCurrency((current) => ({ ...current, name: event.target.value }))} /></div>
         <div><Label htmlFor="currency-symbol">Symbol</Label><Input id="currency-symbol" value={newCurrency.symbol} onChange={(event) => setNewCurrency((current) => ({ ...current, symbol: event.target.value }))} /></div>
-        <div><Label htmlFor="minor-unit" required>Decimals</Label><Input id="minor-unit" type="number" min={0} max={6} value={newCurrency.minorUnit} onChange={(event) => setNewCurrency((current) => ({ ...current, minorUnit: Number(event.target.value) }))} /></div>
+        <div><Label htmlFor="minor-unit" required>Decimals</Label><Input id="minor-unit" type="number" inputMode="numeric" value={newCurrency.minorUnit} onChange={(event) => setNewCurrency((current) => ({ ...current, minorUnit: event.target.value }))} /></div>
         <Button permission={"save"} className="self-end" loading={pending === "currency"} disabled={Boolean(pending) && pending !== "currency"} onClick={() => run("currency", () => saveCurrencyAction(businessId, newCurrency), "Currency saved")}><Plus className="size-4" /> {currencies.some((currency) => currency.code === newCurrency.code) ? "Save currency" : "Add currency"}</Button>
       </div>}
       </div> },
@@ -87,7 +87,7 @@ export function CurrencySettingsForm({
         <Button permission={"save"} className="self-end" loading={pending === "rate"} disabled={(Boolean(pending) && pending !== "rate") || foreign.length === 0} onClick={() => run("rate", () => saveExchangeRateAction(businessId, rate), "Exchange rate saved")}>Save rate</Button>
       </div>}
       <div className="overflow-x-auto rounded-lg border border-border bg-surface-raised [contain:layout_paint]"><table className="data-table min-w-table-lg"><thead><tr><th>Date</th><th>Currency</th><th>Rate</th><th>Source</th><th>Reference</th><th><span className="sr-only">Actions</span></th></tr></thead><tbody>
-        {rates.length === 0 ? <tr><td colSpan={6} className="text-center text-muted-foreground">No foreign-currency rates yet.</td></tr> : rates.map((entry) => <tr key={entry.id}><td>{entry.rate_date}</td><td>{entry.currency_code}</td><td className="money">1 {entry.currency_code} = {entry.rate_to_base} {baseCode}</td><td>{entry.source === "CBUAE" ? "Central Bank" : "Other"}</td><td>{entry.source_reference ?? "—"}</td><td><ListRowActions name={`${entry.currency_code} rate for ${entry.rate_date}`} canDelete={isAdmin} disabled={Boolean(pending)} onDelete={() => run(`delete-${entry.id}`, () => deleteExchangeRateAction(businessId, entry.id), "Exchange rate deleted")} /></td></tr>)}
+        {rates.length === 0 ? <tr><td colSpan={6} className="text-center text-muted-foreground">No foreign-currency rates yet.</td></tr> : rates.map((entry) => <tr key={entry.id}><td>{formatDate(entry.rate_date)}</td><td>{entry.currency_code}</td><td className="money">1 {entry.currency_code} = {entry.rate_to_base} {baseCode}</td><td>{entry.source === "CBUAE" ? "Central Bank" : "Other"}</td><td>{entry.source_reference ?? "—"}</td><td><ListRowActions name={`${entry.currency_code} rate for ${entry.rate_date}`} canDelete={isAdmin} disabled={Boolean(pending)} onDelete={() => run(`delete-${entry.id}`, () => deleteExchangeRateAction(businessId, entry.id), "Exchange rate deleted")} /></td></tr>)}
       </tbody></table></div>
       </div> },
       { value: "fx-accounts", label: "Exchange gain & loss", content: <div className="space-y-4">

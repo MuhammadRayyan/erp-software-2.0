@@ -44,11 +44,15 @@ export function PaymentTermsManager({ businessId, terms }: { businessId: string;
           termType: term.is_eom === 1 ? "end_of_month" : "days_after_invoice",
           isDefault: term.is_default === 1,
         }),
-        validate: (draft) => (draft.name.trim() ? undefined : "Enter a name."),
+        validate: (draft) => {
+          if (!draft.name.trim()) return "Enter a name.";
+          const days = Number(draft.days);
+          return Number.isInteger(days) && days >= 0 ? undefined : "Days must be a whole number.";
+        },
         save: (draft, id) => {
           const input = {
             name: draft.name,
-            days_count: Math.max(0, Math.round(Number(draft.days)) || 0),
+            days_count: Number(draft.days),
             term_type: draft.termType,
             is_default: draft.isDefault,
           };
@@ -69,8 +73,7 @@ export function PaymentTermsManager({ businessId, terms }: { businessId: string;
               <Input
                 id="daysCount"
                 type="number"
-                min="0"
-                max="365"
+                inputMode="numeric"
                 value={draft.days}
                 onChange={(event) => setDraft((current) => ({ ...current, days: event.target.value }))}
                 className="w-32"

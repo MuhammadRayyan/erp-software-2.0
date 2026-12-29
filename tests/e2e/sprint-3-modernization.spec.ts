@@ -407,9 +407,8 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
         await expect(columns.first()).toBeVisible();
         if (rowCount > 0) {
           populatedTablesVerified += 1;
-          const pager = page.getByRole("navigation", { name: "Pagination" });
-          await expect(pager).toBeVisible();
-          await expect(pager.getByLabel("Next page", { exact: true })).toBeVisible();
+          // A list that fits on one page says its count only; with more rows the pages count.
+          await expect(page.getByLabel("Table totals and summary").or(page.getByRole("navigation", { name: "Pagination" })).first()).toBeVisible();
         }
       } else {
         await expect(page.getByText(/No .+ yet/i)).toBeVisible();

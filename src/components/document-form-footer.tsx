@@ -33,7 +33,7 @@ export function DocumentFormFooter({
 }) {
   const back = useWayBack();
   return (
-    <div className={cn("flex flex-wrap items-center justify-end gap-2", className)}>
+    <div data-toast-clear="" className={cn("flex flex-wrap items-center justify-end gap-2", className)}>
       {cancelHref ? (
         <Button press asChild variant="ghost">
           <Link href={back?.href ?? cancelHref} replace {...{ [REPLACE_ATTRIBUTE]: "" }}>{cancelLabel}</Link>

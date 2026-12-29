@@ -1,12 +1,11 @@
 import { captureBrowserException, loadErrorTracking, loadedErrorTracking } from "@/lib/browser-error-tracking";
+import { configureZod } from "@/lib/plain-zod-messages";
 
 // Runs before the page becomes interactive, so it stays small.
 
 // zod compiles its checks with `new Function` unless told not to, which the
-// Content-Security-Policy refuses. Set where zod keeps its configuration, so
-// that pages without a form don't load zod for this line.
-const zodGlobal = globalThis as { __zod_globalConfig?: { jitless?: boolean } };
-zodGlobal.__zod_globalConfig = { ...zodGlobal.__zod_globalConfig, jitless: true };
+// Content-Security-Policy refuses.
+configureZod({ jitless: true });
 
 // Error tracking loads when the page is done and the browser is idle. Errors
 // before that are kept and sent then.

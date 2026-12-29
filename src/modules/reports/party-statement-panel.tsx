@@ -79,17 +79,18 @@ export function PartyStatementPanel({
       <section aria-label="Statement" className="data-panel overflow-hidden">
         {rows.length ? (
           <div className="overflow-x-auto">
-            <table className="data-table min-w-table-xl">
+            <table className="data-table sm:min-w-table-xl">
               <thead>
                 <tr>
                   <th>Date</th>
-                  <th>Type</th>
+                  <th className="max-sm:hidden">Type</th>
                   <th>Reference</th>
-                  <th>Description</th>
-                  <th className="text-right!">Debit</th>
-                  <th className="text-right!">Credit</th>
+                  <th className="max-sm:hidden">Description</th>
+                  <th className="text-right! max-sm:hidden">Debit</th>
+                  <th className="text-right! max-sm:hidden">Credit</th>
+                  <th className="text-right! sm:hidden">Amount</th>
                   <th className="text-right!">{side === "customer" ? "Running balance" : "Payable balance"}</th>
-                  {foreign && <th className="text-right!">In {business.currency}</th>}
+                  {foreign && <th className="text-right! max-sm:hidden">In {business.currency}</th>}
                 </tr>
               </thead>
               <tbody>
@@ -99,13 +100,17 @@ export function PartyStatementPanel({
                     className={row.source_type === "opening_balance" ? "bg-surface-muted/40 font-medium italic" : undefined}
                   >
                     <td>{formatDate(row.date)}</td>
-                    <td>{journalSourceLabel(row.source_type)}</td>
-                    <td className="tabular">{row.source_type === "opening_balance" ? "" : row.reference || row.entry_number}</td>
-                    <td className="text-muted-foreground">{row.description}</td>
-                    <td className="money text-right">{row.debit_minor ? formatMoney(row.debit_minor, row.currency_code) : "—"}</td>
-                    <td className="money text-right">{row.credit_minor ? formatMoney(row.credit_minor, row.currency_code) : "—"}</td>
+                    <td className="max-sm:hidden">{journalSourceLabel(row.source_type)}</td>
+                    <td className="tabular">
+                      {row.source_type === "opening_balance" ? "" : row.reference || row.entry_number}
+                      <span className="block text-muted-foreground sm:hidden">{journalSourceLabel(row.source_type)}</span>
+                    </td>
+                    <td className="text-muted-foreground max-sm:hidden">{row.description}</td>
+                    <td className="money text-right max-sm:hidden">{row.debit_minor ? formatMoney(row.debit_minor, row.currency_code) : "—"}</td>
+                    <td className="money text-right max-sm:hidden">{row.credit_minor ? formatMoney(row.credit_minor, row.currency_code) : "—"}</td>
+                    <td className="money text-right sm:hidden">{row.debit_minor || row.credit_minor ? formatMoney(side === "customer" ? row.debit_minor - row.credit_minor : row.credit_minor - row.debit_minor, row.currency_code) : "—"}</td>
                     <td className="money text-right font-medium">{formatMoney(row.balanceMinor, row.currency_code)}</td>
-                    {foreign && <td className="money text-right text-muted-foreground">{row.source_type === "opening_balance" ? "" : formatMoney(baseMovement(row), business.currency)}</td>}
+                    {foreign && <td className="money text-right text-muted-foreground max-sm:hidden">{row.source_type === "opening_balance" ? "" : formatMoney(baseMovement(row), business.currency)}</td>}
                   </tr>
                 ))}
               </tbody>
@@ -115,13 +120,16 @@ export function PartyStatementPanel({
                     key={total.currencyCode}
                     className={index === 0 ? "border-t-2 border-border bg-surface-muted/30 font-semibold" : "bg-surface-muted/30 font-semibold"}
                   >
-                    <td colSpan={4} className="text-right">
+                    <td className="max-sm:hidden" />
+                    <td className="max-sm:hidden" />
+                    <td colSpan={2} className="text-right max-sm:text-left">
                       {totals.length > 1 ? `Total in ${total.currencyCode}` : "Period total"} ({countLabel(total.transactionCount, "transaction")})
                     </td>
-                    <td className="money text-right">{formatMoney(total.debitMinor, total.currencyCode)}</td>
-                    <td className="money text-right">{formatMoney(total.creditMinor, total.currencyCode)}</td>
+                    <td className="money text-right max-sm:hidden">{formatMoney(total.debitMinor, total.currencyCode)}</td>
+                    <td className="money text-right max-sm:hidden">{formatMoney(total.creditMinor, total.currencyCode)}</td>
+                    <td className="money text-right sm:hidden">{formatMoney(side === "customer" ? total.debitMinor - total.creditMinor : total.creditMinor - total.debitMinor, total.currencyCode)}</td>
                     <td className="money text-right font-bold text-primary">{formatMoney(total.balanceMinor, total.currencyCode)}</td>
-                    {foreign && <td />}
+                    {foreign && <td className="max-sm:hidden" />}
                   </tr>
                 ))}
               </tfoot>

@@ -17,6 +17,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { formatMoney, formatDate, minorToDecimalString } from "@/core/format";
+import { ReportExportButtons } from "@/components/reports/report-export-buttons";
 import { ExportCsvButton } from "@/components/export-csv-button";
 import { ClientListPagination } from "@/components/list-pagination";
 import { pageRows } from "@/lib/page-rows";
@@ -117,6 +118,7 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
             data={csvRows}
             variant="secondary"
           />
+          <ReportExportButtons businessId={businessId} report="cash-flow-forecast" csv={false} />
         </div>
       </div>
 
@@ -164,7 +166,7 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
             <ArrowUpRight className="size-4 text-danger" />
           </div>
           <div className="mt-2 text-2xl font-bold tracking-tight text-danger">
-            -{formatMoney(summary.totalOutflowsMinor, currency)}
+            {formatMoney(-summary.totalOutflowsMinor, currency)}
           </div>
           <div className="mt-1 text-xs text-muted-foreground">
             {summary.overdueOutflowsMinor > 0 ? (
@@ -191,7 +193,7 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
           <div className="mt-1 text-xs text-muted-foreground">
             Change:{" "}
             <span className={summary.netCashFlowMinor >= 0 ? "text-success font-semibold" : "text-danger font-semibold"}>
-              {summary.netCashFlowMinor >= 0 ? "+" : ""}{formatMoney(summary.netCashFlowMinor, currency)}
+              {summary.netCashFlowMinor > 0 ? "+" : ""}{formatMoney(summary.netCashFlowMinor, currency)}
             </span>
           </div>
         </div>
@@ -317,12 +319,12 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
                 +{formatMoney(b.data.inflowsMinor, currency)}
               </div>
               <div className="text-xs text-danger font-medium">
-                -{formatMoney(b.data.outflowsMinor, currency)}
+                {formatMoney(-b.data.outflowsMinor, currency)}
               </div>
               <div className="mt-1 border-t border-border pt-1 text-xs font-bold">
                 Net:{" "}
                 <span className={b.data.netMinor >= 0 ? "text-success" : "text-danger"}>
-                  {b.data.netMinor >= 0 ? "+" : ""}{formatMoney(b.data.netMinor, currency)}
+                  {b.data.netMinor > 0 ? "+" : ""}{formatMoney(b.data.netMinor, currency)}
                 </span>
               </div>
             </div>

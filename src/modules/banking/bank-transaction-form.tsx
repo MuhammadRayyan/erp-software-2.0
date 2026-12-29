@@ -92,7 +92,11 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, r
     }
     if (result.error) setServerError(result.error);
   }
-  const accountOptions = counterAccounts.filter((account) => !["bank", "cash", "accounts_receivable", "accounts_payable"].includes(account.subtype));
+  // What the money was most likely for comes first: costs for money out, income for money in.
+  const likely = type === "money_in" ? "income" : "expense";
+  const accountOptions = counterAccounts
+    .filter((account) => !["bank", "cash", "accounts_receivable", "accounts_payable"].includes(account.subtype))
+    .sort((a, b) => Number(b.type === likely) - Number(a.type === likely));
   const defaultTax = taxCodes.find((tax) => tax.vatCategory === "out_of_scope")?.id ?? taxCodes[0]?.id ?? "";
   const availableTaxCodes = taxCodes.filter((tax) => [type === "money_in" ? "sales" : "purchases", "both"].includes(tax.direction) && !isSelfAssessedVatCategory(tax.vatCategory));
   const nameInput = <><Input id="contactName" aria-label="Name" {...register("contactName")} {...fieldErrorProps("contactName", errors.contactName)} /><FieldError name="contactName" message={errors.contactName?.message} /></>;

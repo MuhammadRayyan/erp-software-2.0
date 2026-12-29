@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { headers } from "next/headers";
 import Link from "@/components/ui/link";
@@ -25,7 +26,15 @@ import { getUnreadNotificationCount } from "@/modules/notifications/notification
 import { getPendingApprovalCount } from "@/modules/approvals/approval-service";
 import { approvalsEnabled } from "@/modules/approvals/approvals-switch";
 import { countEInvoicesToDo } from "@/modules/einvoicing/einvoice-service";
+import { pageTitle } from "@/modules/shared/page-title";
 import { getNavCustomization, hiddenNavPathsOf } from "@/modules/preferences/nav-customization-service";
+
+/** Every page of a business has its name in the browser's tab; one with a `metadata` title of its own keeps that. */
+export async function generateMetadata({ params }: { params: Promise<{ businessId: string }> }): Promise<Metadata> {
+  const { businessId } = await params;
+  const title = await pageTitle(businessId, (await headers()).get("x-pathname") ?? "");
+  return title ? { title: { default: title, template: "%s · UAE Manager" } } : {};
+}
 
 export default async function BusinessLayout({ children, params }: { children: React.ReactNode; params: Promise<{ businessId: string }> }) {
   const { businessId } = await params;

@@ -1,7 +1,7 @@
 import { requireModule } from "@/core/permissions/require-module";
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { SettingsShell } from "@/components/settings-shell";
-import { settingsWayBack } from "@/modules/shared/way-back-label";
+import { settingsWayBack } from "@/modules/shared/page-title";
 import { Badge } from "@/components/ui/badge";
 import { EInvoicingSettingsSection, eInvoicingActive } from "../_sections/einvoicing-settings";
 import { redirectToSettingsTab } from "../_lib/redirect-to-tab";

@@ -1104,6 +1104,13 @@ function pageFillCss(container: string, page: string) {
  * the header image at the top, the footer image at the bottom and the
  * background repeated every page height.
  */
+/** What a PDF reader shows as the name of the file: "Tax invoice INV-0049", "Statement of account Palm Court". */
+export function pdfTitle(data: Partial<Pick<DocumentTemplateData, "invoiceTitle" | "invoiceNumber" | "customerName">>, title = data.invoiceTitle ?? "") {
+  // The page prints it in capitals.
+  const name = title === title.toUpperCase() ? (title.charAt(0) + title.slice(1).toLowerCase()).replace(/\bvat\b/gi, "VAT") : title;
+  return [name, data.invoiceNumber || data.customerName].filter(Boolean).join(" ").trim();
+}
+
 export function renderLayoutDocument(layout: LayoutData, ctx: LayoutContext, options: { forPrint?: boolean; pagePadding?: boolean } = {}): string {
   const printed = options.forPrint === false ? ctx : { ...ctx, print: true };
   const ownTables = Boolean(ctx.data.statement || ctx.data.report);
@@ -1118,7 +1125,7 @@ export function renderLayoutDocument(layout: LayoutData, ctx: LayoutContext, opt
   const watermarkText = documentWatermark(ctx.data.status, ownTables ? "" : ctx.settings.watermarkText, ctx.data.trial);
   // In the template's own font (embedded in the PDF), not a system fallback.
   const watermark = watermarkText ? watermarkOverlayHtml(watermarkText, fontFamilyCss(ctx.settings.fontName)) : "";
-  const head = (css: string, fillCss = "") => `<!doctype html><html><head><meta charset="utf-8"><style>${layoutCss(ctx.settings)}${css}</style>${fill ? fillCss : ""}</head>`;
+  const head = (css: string, fillCss = "") => `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(pdfTitle(ctx.data, ctx.variant.title))}</title><style>${layoutCss(ctx.settings)}${css}</style>${fill ? fillCss : ""}</head>`;
   const image = (item: FrameImage) => `<img src="${item.src}" alt="" style="${imageCss}">`;
 
   if (options.pagePadding) {

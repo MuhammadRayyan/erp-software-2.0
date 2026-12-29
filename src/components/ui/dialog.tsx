@@ -23,6 +23,14 @@ function ignoreWhileClosing(event: React.SyntheticEvent<HTMLElement>) {
   return true;
 }
 
+/**
+ * Escape and a click outside belong to an open list or explanation first; the
+ * window stays. Popovers keep their own list of open layers, so ask the page.
+ */
+export function keepsLayerAbove(event: { preventDefault: () => void }) {
+  if (document.querySelector('[data-radix-popper-content-wrapper] [role="dialog"]')) event.preventDefault();
+}
+
 /** What the panel of a dialog or sheet listens to; see also `window-guard.tsx`. */
 export function usePanelGuard() {
   const { onInputCapture, asks } = useGuardedPanel();
@@ -69,9 +77,12 @@ export function DialogContent({
         )}
         {...props}
         onEscapeKeyDown={(event) => {
-          // Popovers keep their own list of open layers: Escape closes an open explanation or list first.
-          if (document.querySelector('[data-radix-popper-content-wrapper] [role="dialog"]')) event.preventDefault();
+          keepsLayerAbove(event);
           props.onEscapeKeyDown?.(event);
+        }}
+        onPointerDownOutside={(event) => {
+          keepsLayerAbove(event);
+          props.onPointerDownOutside?.(event);
         }}
       >
         <GuardStart />

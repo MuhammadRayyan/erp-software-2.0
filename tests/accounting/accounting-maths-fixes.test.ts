@@ -36,7 +36,7 @@ const { saveCurrency, saveExchangeRate } = await import("../../src/modules/curre
 const { saveInventoryItem } = await import("../../src/modules/inventory/inventory-item-service");
 const { buildDocumentTemplateData } = await import("../../src/modules/document-templates/document-data-extractor");
 const { invoiceInputSchema } = await import("../../src/modules/sales-invoices/invoice-input");
-const { currencyDecimalsError, currencyInputStep, itemPriceInput, parseCurrencyAmountToMinor } = await import("../../src/modules/currency/conversion");
+const { currencyDecimalsError, itemPriceInput, parseCurrencyAmountToMinor } = await import("../../src/modules/currency/conversion");
 const { priceDocumentLines } = await import("../../src/modules/accounting/calculations/document-pricing");
 const { taxCodeUsableFor } = await import("../../src/modules/tax/uae-vat-config");
 const { getBusinessTodayIso } = await import("../../src/core/format");
@@ -86,7 +86,6 @@ test("the shared money schema takes up to 4 decimals; the currency decides the r
   assert.equal(currencyDecimalsError("1.255", 3, "BHD"), null);
   assert.equal(currencyDecimalsError("10.5", 0, "JPY"), "JPY amounts have no decimals");
   assert.equal(currencyDecimalsError("", 2, "AED"), null);
-  assert.deepEqual([0, 2, 3].map(currencyInputStep), ["1", "0.01", "0.001"]);
   // Item prices are stored in the base currency with 2 decimals.
   assert.deepEqual([itemPriceInput(1000, 3, "1"), itemPriceInput(1050, 0, "1"), itemPriceInput(1049, 0, "1"), itemPriceInput(1234, 2, "1")], ["10.000", "11", "10", "12.34"]);
   // Another currency: converted at the document's rate, rounded half up; empty without one or while it is typed.

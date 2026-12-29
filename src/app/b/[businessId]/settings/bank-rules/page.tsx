@@ -1,6 +1,6 @@
 import { requireModule } from "@/core/permissions/require-module";
 import { SettingsShell } from "@/components/settings-shell";
-import { settingsWayBack } from "@/modules/shared/way-back-label";
+import { settingsWayBack } from "@/modules/shared/page-title";
 import { listBankRules } from "@/modules/banking/bank-rule-service";
 import { listAccounts } from "@/modules/accounting/services/account-service";
 import { listTaxCodes } from "@/modules/accounting/services/tax-code-service";
@@ -8,7 +8,7 @@ import { listBankAccounts } from "@/modules/banking/bank-account-service";
 import { BankRulesManager } from "./bank-rules-manager";
 
 export const metadata = {
-  title: "Bank rules & auto-categorization",
+  title: "Bank rules",
 };
 
 export default async function BankRulesPage({

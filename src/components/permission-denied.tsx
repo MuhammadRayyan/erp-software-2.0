@@ -1,6 +1,5 @@
-import Link from "@/components/ui/link";
-import { ShieldX } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Eye, Lock, PackageX } from "lucide-react";
+import { MessagePage } from "@/components/message-page";
 import { permissionRefusal } from "@/core/permissions/module-access";
 
 export function PermissionDenied({
@@ -25,42 +24,13 @@ export function PermissionDenied({
 }) {
   if (planExcluded) {
     return (
-      <div className="page-container">
-        <div className="max-w-xl rounded-lg border border-border bg-surface-raised p-6">
-          <h1 className="text-xl font-semibold">Not turned on for your account</h1>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            {planFeature ? `${planFeature} isn't turned on for your account.` : `${capitalize(moduleName(module))} isn't turned on for your account.`} Ask your platform administrator.
-          </p>
-          <Button asChild className="mt-5"><Link href={returnHref}>{returnLabel}</Link></Button>
-        </div>
-      </div>
+      <MessagePage icon={PackageX} title="Not turned on for your account" href={returnHref} linkLabel={returnLabel}>
+        {planFeature ? `${planFeature} isn't turned on for your account.` : `${capitalize(moduleName(module))} isn't turned on for your account.`} Ask your platform administrator.
+      </MessagePage>
     );
   }
-  if (readOnlyMessage) {
-    return (
-      <div className="page-container">
-        <div className="max-w-xl rounded-lg border border-border bg-surface-raised p-6">
-          <h1 className="text-xl font-semibold">Read-only</h1>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">{readOnlyMessage}</p>
-          <Button asChild className="mt-5"><Link href={returnHref}>{returnLabel}</Link></Button>
-        </div>
-      </div>
-    );
-  }
-  return (
-    <div className="page-container">
-      <div className="max-w-xl rounded-lg border border-border bg-surface-raised p-6">
-        <span className="grid size-10 place-items-center rounded-md bg-danger/10 text-danger">
-          <ShieldX className="size-5" />
-        </span>
-        <h1 className="mt-4 text-xl font-semibold">{action ? "Action permission required" : "Module access required"}</h1>
-        <p className="mt-2 text-sm leading-6 text-muted-foreground">
-          {permissionRefusal(module, action)}
-        </p>
-        <Button asChild className="mt-5"><Link href={returnHref}>{returnLabel}</Link></Button>
-      </div>
-    </div>
-  );
+  if (readOnlyMessage) return <MessagePage icon={Eye} title="Read-only" href={returnHref} linkLabel={returnLabel}>{readOnlyMessage}</MessagePage>;
+  return <MessagePage icon={Lock} title="You can't open this page" href={returnHref} linkLabel={returnLabel}>{permissionRefusal(module, action)}</MessagePage>;
 }
 
 /** "einvoicing" → "e-invoicing"; "sales,purchases" → "sales or purchases". */

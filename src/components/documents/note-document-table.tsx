@@ -108,7 +108,7 @@ export function NoteDocumentTable({ businessId, list, config, serverSnapshot, eI
           </Link>
         ),
       },
-      { id: ids.party, accessorKey: "partyName", header: config.party.label, meta: { wrap: true } },
+      { id: ids.party, accessorKey: "partyName", header: config.party.label, meta: { name: true } },
       ...(config.projectColumn ? [{
         id: "projectIds",
         header: "Project",
@@ -334,8 +334,7 @@ export function NoteDocumentTable({ businessId, list, config, serverSnapshot, eI
         />
         {total > 0 && (
           <TableTotalsBar
-            filteredCount={total}
-            totalCount={list.unfilteredTotal}
+            count={total}
             itemLabel={config.listName}
             metrics={[{ label: config.totalLabel, value: totalStr, tone: "primary" }]}
           />

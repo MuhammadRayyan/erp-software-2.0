@@ -386,8 +386,7 @@ export function ApprovalsClient({
             />
             {visible.length > 0 && (
               <TableTotalsBar
-                filteredCount={visible.length}
-                totalCount={requests.length}
+                count={visible.length}
                 itemLabel="requests"
               />
             )}

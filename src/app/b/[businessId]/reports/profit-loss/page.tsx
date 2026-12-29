@@ -19,7 +19,7 @@ import { ProfitLossFilterForm } from "@/components/reports/comparative-report-fi
 import { ReportDrilldownButton } from "@/components/reports/report-drilldown-button";
 import { SavedReportToolbar } from "@/components/reports/saved-report-toolbar";
 
-export const metadata = { title: "Profit & loss report" };
+export const metadata = { title: "Profit & loss" };
 
 export default async function ProfitAndLossReportPage({
   params,
@@ -194,12 +194,12 @@ export default async function ProfitAndLossReportPage({
             activeViewId={filters.viewId}
             basePath={`/b/${businessId}/reports/profit-loss`}
           />
-          <ReportExportButtons businessId={businessId} report="profit-loss" csv={false} />
           <ExportCsvButton
             filename={`profit-loss-${getBusinessTodayIso()}.csv`}
             columns={csvColumns}
             data={csvData}
           />
+          <ReportExportButtons businessId={businessId} report="profit-loss" csv={false} />
         </div>
       </PageHeader>
 
@@ -213,7 +213,7 @@ export default async function ProfitAndLossReportPage({
         compareDateTo={filters.compareDateTo}
       />
 
-      <div className="data-panel overflow-x-auto p-6">
+      <div className="data-panel overflow-x-auto p-3 sm:p-6">
         <table className="w-full min-w-table-md text-sm">
           <thead>
             <tr className="border-b border-border text-xs uppercase tracking-wider text-muted-foreground">

@@ -52,7 +52,7 @@ export function EndOfServiceList({ businessId, currency, rows: all, serverSnapsh
     });
     return [
       {
-        id: "name", header: "Employee", accessorKey: "name", enableHiding: false,
+        id: "name", header: "Employee", accessorKey: "name", enableHiding: false, meta: { name: true },
         cell: ({ row }: Cell) => <Link href={`/b/${businessId}/payroll/end-of-service/${row.original.id}`} className="font-medium text-primary hover:underline">{row.original.name}</Link>,
       },
       text("code", "Employee ID"),
@@ -119,8 +119,7 @@ export function EndOfServiceList({ businessId, currency, rows: all, serverSnapsh
         />
         {rows.length > 0 && (
           <TableTotalsBar
-            filteredCount={rows.length}
-            totalCount={listed.length}
+            count={rows.length}
             itemLabel="employees"
             metrics={[
               { label: "Gratuity to date", value: formatMoney(addMinor(rows.map((row) => row.gratuityMinor ?? 0)), currency) },

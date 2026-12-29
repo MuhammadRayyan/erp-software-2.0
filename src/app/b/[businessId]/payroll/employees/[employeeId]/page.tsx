@@ -33,8 +33,6 @@ import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 import { PartyDetailsCard } from "@/modules/shared/party-page";
 
-export const metadata = { title: "Employee" };
-
 const TABS = { overview: "Overview", salary: "Salary", payslips: "Payslips", payments: "Payments", advances: "Advances", leave: "Leave", files: "Attachments" } as const;
 type Tab = keyof typeof TABS;
 

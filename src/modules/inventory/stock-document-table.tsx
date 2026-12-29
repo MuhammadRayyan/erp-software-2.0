@@ -87,7 +87,7 @@ export function StockDocumentTable({ config, businessId, list, usesLocations, se
           </Link>
         ),
       },
-      { id: config.columnIds.party, accessorKey: "partyName", header: config.partyLabel },
+      { id: config.columnIds.party, accessorKey: "partyName", header: config.partyLabel, meta: { name: true } },
       {
         accessorKey: "date",
         header: "Date",
@@ -216,8 +216,7 @@ export function StockDocumentTable({ config, businessId, list, usesLocations, se
         />
         {total > 0 && (
           <TableTotalsBar
-            filteredCount={total}
-            totalCount={list.unfilteredTotal}
+            count={total}
             itemLabel={config.plural}
             metrics={[]}
           />

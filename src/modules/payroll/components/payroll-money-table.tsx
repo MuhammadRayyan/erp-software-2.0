@@ -81,7 +81,7 @@ export function PayrollMoneyTable<Row extends { id: string; status: string }>({ 
       <ListTableCard>
         <DataTable table={table} density={density} framed={false} minWidth="min-w-table-lg" noResultsMessage={`No ${noun} match`} onClearFilters={resetFilters} getRowHref={(row: Row) => `${base}/${openId(row)}`} />
         {list.total > 0 && (
-          <TableTotalsBar filteredCount={list.total} totalCount={list.unfilteredTotal} itemLabel={noun}
+          <TableTotalsBar count={list.total} itemLabel={noun}
             metrics={metrics.map((metric) => ({ label: metric.label, value: formatMoney(totals?.[metric.key] ?? 0, currency), tone: metric.tone === "danger" && !totals?.[metric.key] ? "default" : metric.tone ?? "default" }))} />
         )}
         <ClientListPagination info={list} onPageChange={setPage} onPageSizeChange={setPageSize} />

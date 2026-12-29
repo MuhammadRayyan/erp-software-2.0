@@ -270,8 +270,7 @@ export function BankAccountTransactionsTable({
         />
         {filtered.length > 0 && (
           <TableTotalsBar
-            filteredCount={filtered.length}
-            totalCount={rows.length}
+            count={filtered.length}
             itemLabel="transactions"
             metrics={[
               { label: "Money in", value: formatMoney(totalInMinor, currency), tone: "success" },
@@ -521,8 +520,7 @@ export function BankAccountImportedTable({
         />
         {filtered.length > 0 && (
           <TableTotalsBar
-            filteredCount={filtered.length}
-            totalCount={lines.length}
+            count={filtered.length}
             itemLabel="lines"
             metrics={[
               { label: "Unmatched", value: String(unmatchedCount), tone: unmatchedCount > 0 ? "warning" : "success" },

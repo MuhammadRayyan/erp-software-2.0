@@ -106,7 +106,7 @@ export function PayslipMonth({ businessId, month, currency, minorUnit, today, ba
     return [
       ...(canAct ? [selectionColumn<Row>((row) => row.name)] : []),
       {
-        accessorKey: "name", header: "Employee", enableHiding: false,
+        accessorKey: "name", header: "Employee", enableHiding: false, meta: { name: true },
         cell: ({ row: { original: row } }: any) => (
           <span className="flex max-w-64 items-baseline gap-2">
             <button type="button" title={row.name} data-month-row={row.id} className="truncate font-medium text-primary hover:underline" onClick={() => open(row)}>{row.name}</button>
@@ -220,7 +220,7 @@ export function PayslipMonth({ businessId, month, currency, minorUnit, today, ba
         <ListTableCard>
           <DataTable table={table} density={density} framed={false} minWidth="min-w-table-lg" noResultsMessage="No employees match" onClearFilters={resetFilters} onRowClick={open} />
           {rows.length > 0 && (
-            <TableTotalsBar filteredCount={people(rows)} totalCount={people(all)} itemLabel={people(all) === 1 ? "employee" : "employees"} metrics={[
+            <TableTotalsBar count={people(rows)} itemLabel="employees" metrics={[
               { label: "Net pay", value: formatMoney(sum((row) => row.netMinor), currency, minorUnit), tone: "primary" },
               { label: "To pay", value: formatMoney(sum((row) => row.toPayMinor), currency, minorUnit), tone: sum((row) => row.toPayMinor) ? "danger" : "default" },
               // Wages are due on the first of the next month; once everyone is paid it says nothing.

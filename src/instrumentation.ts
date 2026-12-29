@@ -1,6 +1,8 @@
 import * as Sentry from "@sentry/nextjs";
+import { configureZod } from "@/lib/plain-zod-messages";
 
 export async function register() {
+  configureZod();
   if (process.env.NEXT_RUNTIME === "nodejs") {
     const { resolveBetterAuthSecret } = await import("@/core/auth/auth-config");
     const { getTrustedOrigins } = await import("@/core/config/app-url");

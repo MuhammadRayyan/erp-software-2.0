@@ -1,5 +1,5 @@
 import Link from "@/components/ui/link";
-import { Plus, MapPin } from "lucide-react";
+import { Plus } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -19,16 +19,20 @@ export default async function InventoryLocationsPage({ params }: { params: Promi
   const rows = listInventoryLocations(businessId, user.id) as unknown as InventoryLocationRow[];
   const columnSnapshots = decodeColumnSnapshots(listPreferences(businessId, user.id));
 
+  const add = (
+    <Button permission="create" asChild>
+      <Link href={`/b/${businessId}/inventory/locations/new`}>
+        <Plus className="size-4" /> New location
+      </Link>
+    </Button>
+  );
+
   return (
     <div className="page-container">
       <PageHeader
         title="Inventory locations"
       >
-        <Button permission="create" asChild>
-          <Link href={`/b/${businessId}/inventory/locations/new`}>
-            <Plus className="size-4" /> New location
-          </Link>
-        </Button>
+        {add}
       </PageHeader>
 
       {rows.length > 1 ? (
@@ -40,9 +44,10 @@ export default async function InventoryLocationsPage({ params }: { params: Promi
         />
       ) : (
         <EmptyState
-          icon={<MapPin className="mx-auto mb-3 size-7 text-muted-foreground" />}
+          page="/inventory/locations"
           title="No locations yet"
           description="Stock is kept in one place until you add a location."
+          action={add}
         />
       )}
     </div>

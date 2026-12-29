@@ -1,5 +1,6 @@
 import { versionInput } from "@/modules/shared/record-version-input";
 import { z } from "zod";
+import { ungroupNumber } from "@/lib/number-text";
 
 const pdcDirections = ["receivable", "payable"] as const;
 export type PdcDirection = (typeof pdcDirections)[number];
@@ -64,7 +65,8 @@ export const pdcInputSchema = z.object({
     ctx.addIssue({ code: "custom", path: ["maturityDate"], message: `A current cheque cannot be dated after the day it was ${handedOver}.` });
   }
   // Precision depends on the bank account's currency; the service checks it.
-  if (data.amount && (!/^\d+(\.\d+)?$/.test(data.amount.replace(/,/g, "")) || Number(data.amount.replace(/,/g, "")) <= 0)) {
+  const amount = ungroupNumber(data.amount ?? "");
+  if (amount && (!/^\d+(\.\d+)?$/.test(amount) || Number(amount) <= 0)) {
     ctx.addIssue({ code: "custom", path: ["amount"], message: "Enter a valid positive cheque amount." });
   }
 });

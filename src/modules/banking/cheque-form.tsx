@@ -14,6 +14,7 @@ import { FIELD_WIDTH } from "@/components/ui/form-field";
 import { RevealField } from "@/components/ui/reveal-field";
 import { FormError } from "@/components/form-error";
 import { FieldError } from "@/components/ui/field-error";
+import { fieldErrorId, fieldErrorProps, focusFirstInvalidField } from "@/lib/form-errors";
 import { DocumentFormFooter } from "@/components/document-form-footer";
 import { formatMoney, getBusinessTodayIso } from "@/core/format";
 import { createPdcAction, updatePdcAction } from "./pdc-actions";
@@ -109,6 +110,7 @@ export function ChequeForm({
   const { direction } = initial;
   const bankCurrency = bankAccounts.find((a) => a.id === bankAccountId)?.currencyCode ?? "";
   const isReceivable = direction === "receivable";
+  const partyField = isReceivable ? "customerId" : "supplierId";
   const parties = isReceivable ? customers : suppliers;
   const partyInvoices = useMemo(
     () => invoices.filter((i) => i.direction === direction && i.partyId === partyId && i.currencyCode === bankCurrency),
@@ -117,6 +119,7 @@ export function ChequeForm({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    const form = e.currentTarget;
     setSubmitting(true);
     setError("");
     setFieldErrors({});
@@ -140,7 +143,9 @@ export function ChequeForm({
     if (result.fieldErrors || result.error || !result.id) {
       setSubmitting(false);
       setFieldErrors(result.fieldErrors ?? {});
-      setError(result.error ?? "");
+      // The fields say it themselves; the cursor goes to the first of them.
+      setError(result.fieldErrors ? "" : result.error ?? "");
+      if (result.fieldErrors) focusFirstInvalidField(result.fieldErrors, { target: form });
       return;
     }
     unfinished.forget();
@@ -170,6 +175,8 @@ export function ChequeForm({
           <Select
             searchable
             id="pdc-party"
+            ariaInvalid={Boolean(fieldErrors[partyField])}
+            ariaDescribedBy={fieldErrors[partyField] ? fieldErrorId(partyField) : undefined}
             ariaLabel={isReceivable ? "Customer" : "Supplier"}
             value={partyId}
             onValueChange={(v) => {
@@ -178,13 +185,14 @@ export function ChequeForm({
             }}
             options={[{ value: "", label: isReceivable ? "Select customer…" : "Select supplier…" }, ...parties.map((p) => ({ value: p.id, label: p.name }))]}
           />
-          {fieldError(isReceivable ? "customerId" : "supplierId")}
+          {fieldError(partyField)}
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="pdc-bank-account" required>{isReceivable ? "Paid into" : "Paid from"}</Label>
           <Select
             searchable
             id="pdc-bank-account"
+            ariaInvalid={Boolean(fieldErrors.bankAccountId)}
             ariaLabel={isReceivable ? "Paid into" : "Paid from"}
             value={bankAccountId}
             onValueChange={(v) => {
@@ -197,12 +205,12 @@ export function ChequeForm({
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="pdc-amount" required>Amount{bankCurrency ? ` (${bankCurrency})` : ""}</Label>
-          <Input id="pdc-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} aria-invalid={Boolean(fieldErrors.amount)} required />
+          <Input id="pdc-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} {...fieldErrorProps("amount", fieldErrors.amount)} required />
           {fieldError("amount")}
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="pdc-cheque-no" required>Cheque number</Label>
-          <Input id="pdc-cheque-no" value={chequeNumber} onChange={(e) => setChequeNumber(e.target.value)} aria-invalid={Boolean(fieldErrors.chequeNumber)} required />
+          <Input id="pdc-cheque-no" value={chequeNumber} onChange={(e) => setChequeNumber(e.target.value)} {...fieldErrorProps("chequeNumber", fieldErrors.chequeNumber)} required />
           {fieldError("chequeNumber")}
         </div>
         <div className="space-y-1.5">
@@ -213,7 +221,7 @@ export function ChequeForm({
         {chequeType !== "current" && (
           <div className="space-y-1.5">
             <Label htmlFor="pdc-maturity-date" required>Cheque date</Label>
-            <Input id="pdc-maturity-date" type="date" value={maturityDate} onChange={(e) => setMaturityDate(e.target.value)} aria-invalid={Boolean(fieldErrors.maturityDate)} required />
+            <Input id="pdc-maturity-date" type="date" value={maturityDate} onChange={(e) => setMaturityDate(e.target.value)} {...fieldErrorProps("maturityDate", fieldErrors.maturityDate)} required />
             {fieldError("maturityDate")}
           </div>
         )}
@@ -250,7 +258,7 @@ export function ChequeForm({
             className="sm:col-span-2 lg:col-span-3"
             contentClassName={FIELD_WIDTH.md}
           >
-            <Input id="pdc-issuing-bank" aria-label="Drawn on bank" value={chequeBankName} onChange={(e) => setChequeBankName(e.target.value)} aria-invalid={Boolean(fieldErrors.chequeBankName)} />
+            <Input id="pdc-issuing-bank" aria-label="Drawn on bank" value={chequeBankName} onChange={(e) => setChequeBankName(e.target.value)} {...fieldErrorProps("chequeBankName", fieldErrors.chequeBankName)} />
             {fieldError("chequeBankName")}
           </RevealField>
         )}
@@ -264,7 +272,7 @@ export function ChequeForm({
           className="sm:col-span-2 lg:col-span-3"
           contentClassName={FIELD_WIDTH.lg}
         >
-          <Input id="pdc-notes" aria-label="Notes" value={notes} onChange={(e) => setNotes(e.target.value)} aria-invalid={Boolean(fieldErrors.notes)} />
+          <Input id="pdc-notes" aria-label="Notes" value={notes} onChange={(e) => setNotes(e.target.value)} {...fieldErrorProps("notes", fieldErrors.notes)} />
           {fieldError("notes")}
         </RevealField>
       </section>

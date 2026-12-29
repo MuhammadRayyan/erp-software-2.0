@@ -16,7 +16,7 @@ export function ReportExportButtons({ businessId, report, csv = true }: { busine
     <>
       {csv ? (
         <Button permission="export" permissionModule="reports" asChild variant="secondary">
-          <a href={href("csv")}><Download className="size-4" /> CSV</a>
+          <a href={href("csv")}><Download className="size-4" /> Export CSV</a>
         </Button>
       ) : null}
       <Button permission="export" permissionModule="reports" asChild variant="secondary">

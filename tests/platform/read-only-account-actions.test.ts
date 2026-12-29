@@ -339,7 +339,7 @@ test("6. the forbidden page names the plan when the account's modules leave the 
   const page = (userId: string, module: string) =>
     as(userId, () => ForbiddenPage({ params: Promise.resolve({ businessId: business.id }), searchParams: Promise.resolve({ module }) }));
   const planText = textOf(await page(owner.id, "payroll"));
-  assert.match(planText, /Not turned on for your account/);
+  assert.match(planText, /isn't turned on for your account/);
   assert.match(planText, /Payroll isn't turned on for your account\./);
   assert.doesNotMatch(planText, /have the right/);
   assert.match(textOf(await page(owner.id, "einvoicing")), /E-invoicing isn't turned on for your account\./);

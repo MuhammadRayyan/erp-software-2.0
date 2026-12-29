@@ -48,6 +48,8 @@ const asCaptured = <T extends { variant: object }>(ctx: T): T => ({ ...ctx, vari
  * before the rules for headings and tables in formatted text (none here), before numbers and dates stayed on one line, and when row values sat at the top (now the middle).
  */
 function withoutMarkers(html: string): string {
+  // The captured pages had no name for the PDF yet.
+  html = html.replace(/<title>[^<]*<\/title>/, "");
   let out = html.replace(/ data-section="[^"]*"/g, "").replace(RICH_TEXT_CSS, "").replace(IMAGES_CSS, "").replace(NO_SPACE_AFTER_LAST_CSS, "").replace(DETAIL_ROWS_CSS, "").replace(/<tr class="l-(keep|break)">/g, "<tr>").replace(/"l-stack l-(keep|break)"/g, '"l-stack"').replace(/\n\.l-items>tbody>tr>td\{vertical-align:middle\}/, "").replaceAll(' l-items"', '"');
   const open = "<div data-terms>";
   for (let at = out.indexOf(open); at >= 0; at = out.indexOf(open)) {

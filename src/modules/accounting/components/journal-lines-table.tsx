@@ -23,7 +23,7 @@ export function JournalLinesTable({ businessId, currency, lines }: { businessId:
       <thead>
         <tr>
           <th>Account</th>
-          <th>Description</th>
+          <th className="max-sm:hidden">Description</th>
           {showProject && <th>Project</th>}
           <th className="text-right!">Debit</th>
           <th className="text-right!">Credit</th>
@@ -32,8 +32,11 @@ export function JournalLinesTable({ businessId, currency, lines }: { businessId:
       <tbody>
         {lines.map((line) => (
           <tr key={line.id}>
-            <td className="font-medium">{line.name}</td>
-            <td className="text-muted-foreground">{line.description}</td>
+            <td className="font-medium">
+              {line.name}
+              {line.description && <span className="block font-normal text-muted-foreground sm:hidden">{line.description}</span>}
+            </td>
+            <td className="text-muted-foreground max-sm:hidden">{line.description}</td>
             {showProject && (
               <td>
                 {line.project_id ? (
@@ -50,7 +53,9 @@ export function JournalLinesTable({ businessId, currency, lines }: { businessId:
       </tbody>
       <tfoot>
         <tr className="border-t border-border-strong bg-surface font-semibold">
-          <td colSpan={showProject ? 3 : 2} className="h-11 px-3">Total</td>
+          <td className="h-11 px-3">Total</td>
+          <td className="max-sm:hidden" />
+          {showProject && <td />}
           <td className="money h-11 px-3 text-right">{formatMoney(addMinor(lines.map((line) => line.debit_minor)), currency)}</td>
           <td className="money h-11 px-3 text-right">{formatMoney(addMinor(lines.map((line) => line.credit_minor)), currency)}</td>
         </tr>

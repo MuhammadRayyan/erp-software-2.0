@@ -1,5 +1,5 @@
 import Link from "@/components/ui/link";
-import { Plus, ClipboardList } from "lucide-react";
+import { Plus } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -20,16 +20,20 @@ export default async function StockAdjustmentsPage({ params }: { params: Promise
   const rows = listStockAdjustments(businessId, user.id) as unknown as StockAdjustmentRow[];
   const columnSnapshots = decodeColumnSnapshots(listPreferences(businessId, user.id));
 
+  const add = (
+    <Button permission="create" asChild>
+      <Link href={`/b/${businessId}/inventory/adjustments/new`}>
+        <Plus className="size-4" /> New adjustment
+      </Link>
+    </Button>
+  );
+
   return (
     <div className="page-container">
       <PageHeader
         title="Stock adjustments"
       >
-        <Button permission="create" asChild>
-          <Link href={`/b/${businessId}/inventory/adjustments/new`}>
-            <Plus className="size-4" /> New adjustment
-          </Link>
-        </Button>
+        {add}
       </PageHeader>
 
       {rows.length ? (
@@ -42,9 +46,10 @@ export default async function StockAdjustmentsPage({ params }: { params: Promise
         />
       ) : (
         <EmptyState
-          icon={<ClipboardList className="mx-auto mb-3 size-7 text-muted-foreground" />}
+          page="/inventory/adjustments"
           title="No stock adjustments yet"
           description="Use an opening balance to record the stock you start with."
+          action={add}
         />
       )}
     </div>

@@ -1,4 +1,4 @@
-import { Plus, ReceiptText } from "lucide-react";
+import { Plus } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { LiveRefresh } from "@/components/live-refresh";
 import { Button } from "@/components/ui/button";
@@ -43,7 +43,7 @@ export default async function PayslipsPage({ params, searchParams }: {
         <PayslipsHeader businessId={businessId}>{add}</PayslipsHeader>
         {list.unfilteredTotal
           ? <PayslipTable businessId={businessId} currency={access.business.currency} list={list} serverSnapshot={snapshots["payroll-payslips"]} />
-          : <EmptyState icon={<ReceiptText className="mx-auto mb-3 size-7 text-muted-foreground" />} title="No payslips yet" action={add} />}
+          : <EmptyState page="/payroll/payslips" title="No payslips yet" action={add} />}
       </div>
     );
   }

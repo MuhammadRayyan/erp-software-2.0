@@ -13,8 +13,6 @@ import { Callout } from "@/components/ui/callout";
 import { getInvoice } from "@/modules/sales-invoices/invoice-service";
 import { getPurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
 
-export const metadata = { title: "Cheque" };
-
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div>

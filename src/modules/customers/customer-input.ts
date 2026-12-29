@@ -58,7 +58,7 @@ function normaliseCustomerEInvoicing<T extends { trn?: string; countryCode?: str
 
 export const customerInputSchema = z.object({
   version: versionInput,
-  name: z.string().trim().min(2, "Enter a customer name").max(100),
+  name: z.string().trim().min(2, "Enter a customer name").max(160),
   email: z.union([z.email("Enter a valid email"), z.literal("")]).optional().default(""),
   phone: phoneSchema,
   ...partyIdentityShape,

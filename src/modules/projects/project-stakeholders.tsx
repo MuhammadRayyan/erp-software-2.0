@@ -246,9 +246,6 @@ export function ProjectStakeholders({
                 id="splitPercent"
                 aria-label="Share %"
                 type="number"
-                step="0.01"
-                min="0"
-                max="100"
                 value={billingPercentage}
                 onChange={(e) => setBillingPercentage(e.target.value)}
               />

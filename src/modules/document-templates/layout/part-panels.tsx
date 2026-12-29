@@ -507,15 +507,13 @@ function MarginInput({ settingKey, label, max, value, onSettings }: { settingKey
       <Input
         id={id}
         type="number"
-        min={0}
-        max={max}
-        step={5}
+        inputMode="numeric"
         className="h-8 tabular"
         value={draft}
         onChange={(event) => {
           setDraft(event.target.value);
           const next = Number(event.target.value);
-          if (event.target.value !== "" && Number.isFinite(next)) onSettings({ [settingKey]: Math.min(max, Math.max(0, Math.round(next))) });
+          if (event.target.value !== "" && Number.isInteger(next) && next >= 0) onSettings({ [settingKey]: Math.min(max, next) });
         }}
         onBlur={() => setDraft(String(value))}
       />

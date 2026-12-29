@@ -77,6 +77,7 @@ export function InventoryItemTable({
       {
         accessorKey: "name",
         header: "Item",
+        meta: { name: true },
         enableHiding: false,
         cell: ({ row }: { row: { original: InventoryItemRow } }) => (
           <>
@@ -217,8 +218,7 @@ export function InventoryItemTable({
         />
         {rows.length > 0 && (
           <TableTotalsBar
-            filteredCount={rows.length}
-            totalCount={items.length}
+            count={rows.length}
             itemLabel="items"
             metrics={[
               { label: "Active", value: String(activeCount), tone: "success" },

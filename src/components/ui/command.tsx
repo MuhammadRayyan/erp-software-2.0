@@ -86,7 +86,7 @@ export const CommandList = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <CommandPrimitive.List
     ref={ref}
-    className={cn("max-h-[300px] overflow-x-hidden overflow-y-auto p-1", className)}
+    className={cn("max-h-[max(6rem,min(300px,calc(var(--radix-popover-content-available-height,100dvh)-5.5rem)))] overflow-x-hidden overflow-y-auto p-1", className)}
     {...props}
   />
 ));

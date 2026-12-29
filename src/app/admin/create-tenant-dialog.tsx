@@ -127,10 +127,10 @@ export function CreateTenantDialog() {
 
           <div className="grid gap-4 sm:grid-cols-2">
             <FormField label="Businesses" htmlFor="max-businesses" required error={errors.maxBusinesses}>
-              <Input id="max-businesses" type="number" min={1} value={maxBusinesses} onChange={(e) => setMaxBusinesses(e.target.value)} />
+              <Input id="max-businesses" type="number" inputMode="numeric" value={maxBusinesses} onChange={(e) => setMaxBusinesses(e.target.value)} />
             </FormField>
             <FormField label="Users" htmlFor="max-users" required error={errors.maxUsers}>
-              <Input id="max-users" type="number" min={1} value={maxUsers} onChange={(e) => setMaxUsers(e.target.value)} />
+              <Input id="max-users" type="number" inputMode="numeric" value={maxUsers} onChange={(e) => setMaxUsers(e.target.value)} />
             </FormField>
           </div>
 

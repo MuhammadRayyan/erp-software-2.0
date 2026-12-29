@@ -1,7 +1,7 @@
 import Link from "@/components/ui/link";
 import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
-import { FolderKanban, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -33,9 +33,8 @@ export default async function ProjectsPage({ params }: { params: Promise<{ busin
         <ProjectTable businessId={businessId} serverSnapshot={columnSnapshots["projects"]} currency={access.business.currency} projects={projects} />
       ) : (
         <EmptyState
-          icon={<FolderKanban className="mx-auto mb-3 size-7 text-muted-foreground" />}
+          page="/projects"
           title="No projects yet"
-          description="Create a project to track its income and costs."
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/projects/new`}>

@@ -1,4 +1,4 @@
-import { Plus, Banknote } from "lucide-react";
+import { Plus } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { LiveRefresh } from "@/components/live-refresh";
 import { PageHeader } from "@/components/page-header";
@@ -31,7 +31,7 @@ export default async function SalaryPaymentsPage({ params, searchParams }: {
       {list.unfilteredTotal ? (
         <SalaryPaymentList businessId={businessId} currency={access.business.currency} list={list} serverSnapshot={decodeColumnSnapshots(listPreferences(businessId, user.id))["payroll-payments"]} />
       ) : (
-        <EmptyState icon={<Banknote className="mx-auto mb-3 size-7 text-muted-foreground" />} title="No salary payments yet" action={add} />
+        <EmptyState page="/payroll/payments" title="No salary payments yet" action={add} />
       )}
     </div>
   );

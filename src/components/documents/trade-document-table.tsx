@@ -13,6 +13,7 @@ import { ActiveFiltersRow, DateRangeFilter, FilterChip, ListToolbar, SearchInput
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useColumns } from "@/components/columns-dropdown";
+import { DownloadZipButton } from "@/components/batch/download-zip-button";
 import { DataTable, ListTableCard } from "@/components/ui/data-table";
 import { ClientListPagination } from "@/components/list-pagination";
 import { ExportCsvButton } from "@/components/export-csv-button";
@@ -21,7 +22,7 @@ import { TableTotalsBar, renderMultiCurrencyString } from "@/components/table-to
 import { BatchActionBar } from "@/components/batch-action-bar";
 import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { useUrlListState } from "@/hooks/use-url-list-state";
-import { formatDate, formatMoney, getBusinessTodayIso, minorToDecimalString } from "@/core/format";
+import { countLabel, formatDate, formatMoney, getBusinessTodayIso, minorToDecimalString } from "@/core/format";
 import { exportCsv } from "@/lib/export-csv";
 import { DOCUMENT_LIST_FILTERS } from "@/lib/list-query-params";
 import { toast } from "@/lib/toast";
@@ -200,7 +201,7 @@ export function TradeDocumentTable({ businessId, list, config, serverSnapshot }:
           </div>
         ),
       },
-      { id: `${config.party}_name`, accessorKey: "partyName", header: PartyLabel, meta: { wrap: true } },
+      { id: `${config.party}_name`, accessorKey: "partyName", header: PartyLabel, meta: { name: true } },
       { accessorKey: "date", header: "Date", cell: ({ row }: any) => formatDate(row.original.date) },
       {
         id: "expected_date",
@@ -391,14 +392,13 @@ export function TradeDocumentTable({ businessId, list, config, serverSnapshot }:
         />
         {total > 0 && (
           <TableTotalsBar
-            filteredCount={total}
-            totalCount={list.unfilteredTotal}
+            count={total}
             itemLabel={`${config.noun}s`}
             metrics={[
               { label: config.totalLabel, value: amountOf("total"), tone: "primary" },
               ...(config.invoicingColumn ? [{ label: "Invoiced", value: amountOf("invoiced") }] : []),
               ...(config.countMetric && (countValue > 0 || !config.countMetric.tone)
-                ? [{ label: config.countMetric.label, value: `${countValue} ${config.noun}s`, tone: config.countMetric.tone }]
+                ? [{ label: config.countMetric.label, value: countLabel(countValue, config.noun), tone: config.countMetric.tone }]
                 : []),
             ]}
           />
@@ -420,7 +420,9 @@ export function TradeDocumentTable({ businessId, list, config, serverSnapshot }:
           const held = { ...seenRows, ...Object.fromEntries(rows.map((row) => [row.id, row])) };
           exportCsv(`${fileBase}-selected-${getBusinessTodayIso()}.csv`, csvColumns, selected.flatMap((id) => held[id] ?? []));
         }}
-      />
+      >
+        <DownloadZipButton businessId={businessId} kind={config.kind} ids={selected} filePrefix={fileBase} />
+      </BatchActionBar>
     </>
   );
 }

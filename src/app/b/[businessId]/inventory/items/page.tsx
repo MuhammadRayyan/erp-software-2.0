@@ -1,5 +1,5 @@
 import Link from "@/components/ui/link";
-import { ClipboardPlus, Package, Plus } from "lucide-react";
+import { ClipboardPlus, Plus } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -51,12 +51,13 @@ export default async function InventoryItemsPage({
         />
       ) : (
         <EmptyState
-          icon={<Package className="mx-auto mb-3 size-7 text-muted-foreground" />}
+          page="/inventory/items"
           title="No inventory items yet"
-          description="Create an item before receiving or delivering stock."
           action={
             <Button permission="create" asChild>
-              <Link href={`/b/${businessId}/inventory/items/new`}>Create first item</Link>
+              <Link href={`/b/${businessId}/inventory/items/new`}>
+                <Plus className="size-4" /> New item
+              </Link>
             </Button>
           }
         />

@@ -352,7 +352,7 @@ test("filterComboboxOptions matches across label, description, badge, and keywor
 test("Appearance settings omit save permission lock and the browser runs Zod in jitless mode", () => {
   // The browser is told before any page code runs, without loading zod (instrumentation-client.ts).
   const clientSrc = readFileSync(path.join(process.cwd(), "src/instrumentation-client.ts"), "utf8");
-  assert.match(clientSrc, /__zod_globalConfig = \{ \.\.\.zodGlobal\.__zod_globalConfig, jitless: true \}/);
+  assert.match(clientSrc, /configureZod\(\{ jitless: true \}\)/);
   assert.equal(
     z.config(),
     (globalThis as { __zod_globalConfig?: unknown }).__zod_globalConfig,

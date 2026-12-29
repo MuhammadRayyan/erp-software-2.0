@@ -38,7 +38,7 @@ test("assigned business/module routes and export boundaries reject another busin
   await expect(page.getByRole("heading", { name: "Overview", exact: true })).toHaveCount(0);
   expect((await page.request.get(`/api/businesses/${f.foreignBusinessId}/documents/sales-invoice/unknown/pdf`)).status()).toBe(403);
   await page.goto(`/b/${f.businessId}/sales/invoices`);
-  await expect(page.getByRole("heading", { name: /module access required|access denied/i })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /you can't open this page/i })).toBeVisible();
 });
 
 for (const purchase of [false, true]) {

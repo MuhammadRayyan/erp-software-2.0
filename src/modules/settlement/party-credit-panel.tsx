@@ -265,7 +265,7 @@ export function ApplyCreditDialog({ businessId, side, kind, sourceId, sourceNumb
           </div>
           <div className="space-y-1.5">
             <Label htmlFor={`creditAmount-${sourceId}`} required>Amount ({currencyCode}) · max {formatMoney(maxMinor, currencyCode, minorUnit)}</Label>
-            <Input id={`creditAmount-${sourceId}`} type="number" step={minorUnit > 0 ? (10 ** -minorUnit).toFixed(minorUnit) : "1"} className="money text-right" value={amount} onChange={(event) => setAmount(event.target.value)} required />
+            <Input id={`creditAmount-${sourceId}`} type="number" className="money text-right" value={amount} onChange={(event) => setAmount(event.target.value)} required />
           </div>
           <div className="flex justify-end gap-2">
             <DialogClose asChild><Button press type="button" variant="ghost">Cancel</Button></DialogClose>
@@ -352,7 +352,7 @@ export function RefundDialog({ businessId, side, kind, sourceId, sourceNumber, s
             </div>
             <div className="space-y-1.5">
               <Label htmlFor={id("refundAmount")} required>Amount ({currencyCode}) · max {formatMoney(unallocatedMinor, currencyCode, minorUnit)}</Label>
-              <Input id={id("refundAmount")} type="number" step={minorUnit > 0 ? (10 ** -minorUnit).toFixed(minorUnit) : "1"} className="money text-right" value={form.amount} onChange={update("amount")} required />
+              <Input id={id("refundAmount")} type="number" className="money text-right" value={form.amount} onChange={update("amount")} required />
             </div>
             <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor={id("refundReference")}>Reference</Label>

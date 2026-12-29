@@ -1,11 +1,9 @@
+import { ReportDate, ReportFilterBar } from "@/components/reports/report-filter-bar";
 import { EmptyState } from "@/components/empty-state";
 import Link from "@/components/ui/link";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { formatDate, formatMoney } from "@/core/format";
 import { agingBucketOrder, type AgingReport, type AgingRow } from "./aging-service";
-import { Label } from "@/components/ui/label";
 import { ListPagination } from "@/components/list-pagination";
 import { pageRows, REPORT_PAGE_SIZE } from "@/lib/page-rows";
 
@@ -51,13 +49,9 @@ export function AgingReportView({
 
   return (
     <>
-      <form className="mb-3 flex flex-wrap items-end gap-3">
-        <Label className="space-y-1 text-xs font-normal text-muted-foreground">
-          As of
-          <Input name="asOf" type="date" defaultValue={report.asOfDate} className="mt-1 w-44 text-foreground" />
-        </Label>
-        <Button type="submit" variant="secondary">Apply</Button>
-      </form>
+      <ReportFilterBar>
+        <ReportDate label="As of" name="asOf" value={report.asOfDate} />
+      </ReportFilterBar>
 
       <div className="mb-3 grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
         {agingBucketOrder.map((bucket) => (

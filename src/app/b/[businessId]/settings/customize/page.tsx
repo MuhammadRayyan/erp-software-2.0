@@ -5,7 +5,7 @@ import { getNavCustomization } from "@/modules/preferences/nav-customization-ser
 import { NavCustomizationForm } from "@/modules/preferences/nav-customization-form";
 
 export const metadata = {
-  title: "Customize navigation - Settings",
+  title: "Customize menu",
 };
 
 export default async function CustomizeNavigationPage({

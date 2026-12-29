@@ -98,6 +98,6 @@ test("a storekeeper sees the note, not the invoice", async ({ page }) => {
   await expect(page.locator("h1.page-title")).toBeVisible();
   await expect(page.getByRole("link", newInvoice)).toHaveCount(0);
   await page.goto(`${base}/sales/invoices/new?deliveryId=${page.url().match(/[0-9a-f-]{36}(?=\?|$)/)![0]}`);
-  await expect(page.getByRole("heading", { name: "Module access required" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "You can't open this page" })).toBeVisible();
   await expect(page.getByRole("button", { name: /save|post/i })).toHaveCount(0);
 });

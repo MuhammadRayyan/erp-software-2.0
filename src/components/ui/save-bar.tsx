@@ -27,6 +27,7 @@ export function SaveBar({
 }) {
   return (
     <div
+      data-toast-clear=""
       className={cn(
         "sticky bottom-0 z-20 -mx-1 mt-6 flex items-center justify-end gap-3 border-t border-border bg-background/95 px-1 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/80",
         className,

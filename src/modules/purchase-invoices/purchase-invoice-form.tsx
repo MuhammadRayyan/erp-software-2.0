@@ -317,9 +317,7 @@ export function PurchaseInvoiceForm({
                 />
               )}
             />
-            {errors.supplierId && (
-              <p className="field-error">{errors.supplierId.message}</p>
-            )}
+            <FieldError name="supplierId" message={errors.supplierId?.message} />
           </div>
 
           <div className="space-y-1.5">
@@ -329,9 +327,7 @@ export function PurchaseInvoiceForm({
               {...register("supplierInvoiceNumber")}
               {...fieldErrorProps("supplierInvoiceNumber", errors.supplierInvoiceNumber)}
             />
-            {errors.supplierInvoiceNumber && (
-              <p className="field-error">{errors.supplierInvoiceNumber.message}</p>
-            )}
+            <FieldError name="supplierInvoiceNumber" message={errors.supplierInvoiceNumber?.message} />
           </div>
 
           <div className="space-y-1.5">
@@ -419,7 +415,8 @@ export function PurchaseInvoiceForm({
             <Label htmlFor="reference">
               Reference
             </Label>
-            <Input id="reference" {...register("reference")} />
+            <Input id="reference" {...register("reference")} {...fieldErrorProps("reference", errors.reference)} />
+            <FieldError name="reference" message={errors.reference?.message as string | undefined} />
           </div>
 
           <FormRevealField control={control} setValue={setValue} names={["subject"]} label="Subject" className="md:col-span-3 self-end" contentClassName={FIELD_WIDTH.lg}>

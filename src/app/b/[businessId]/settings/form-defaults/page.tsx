@@ -1,6 +1,6 @@
 import { requireModule } from "@/core/permissions/require-module";
 import { SettingsShell } from "@/components/settings-shell";
-import { settingsWayBack } from "@/modules/shared/way-back-label";
+import { settingsWayBack } from "@/modules/shared/page-title";
 import { SettingsTabs } from "@/components/settings-tabs";
 import { listPaymentTerms } from "@/modules/payment-terms/payment-terms-service";
 import { PaymentTermsManager } from "@/modules/payment-terms/components/payment-terms-manager";

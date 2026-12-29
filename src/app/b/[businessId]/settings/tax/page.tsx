@@ -2,7 +2,7 @@ import { VatQuestion } from "@/modules/tax/vat-question";
 import { Badge } from "@/components/ui/badge";
 import { Callout } from "@/components/ui/callout";
 import { SettingsShell } from "@/components/settings-shell";
-import { settingsWayBack } from "@/modules/shared/way-back-label";
+import { settingsWayBack } from "@/modules/shared/page-title";
 import { SettingsTabs, type SettingsTab } from "@/components/settings-tabs";
 import { requireModule } from "@/core/permissions/require-module";
 import { hasActionPermission } from "@/core/permissions/permissions";

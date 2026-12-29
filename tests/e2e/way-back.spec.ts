@@ -250,3 +250,35 @@ test("Duplicate opens the copy's form at once, and signing in leads to the whole
   await page.goto(`${own.base}/customers/${own.customerId}?tab=statement`);
   await expect(page).toHaveURL((url) => url.pathname === "/login" && url.searchParams.get("redirect") === `${own.base}/customers/${own.customerId}?tab=statement`);
 });
+
+test("what follows the supplier and the rate by itself leaves text alone that is put back", async ({ page }) => {
+  const { getSystemSqlite } = await import("../../src/core/db/system");
+  const { createSupplier } = await import("../../src/modules/suppliers/supplier-service");
+  const { updateTaxSettings } = await import("../../src/modules/tax/tax-settings-service");
+  const admin = (getSystemSqlite().prepare("SELECT id FROM user WHERE email = ?").get("admin@demo.local") as { id: string }).id;
+  const business = own.base.replace("/b/", "");
+  updateTaxSettings(business, admin, { vatRegistered: true, trn: "100000000000003", vatRegistrationEffectiveDate: "2020-01-01", defaultSupplyEmirate: "dubai" } as never);
+  createSupplier(business, admin, { name: "Abroad supplier", countryCode: "US", defaultCurrencyCode: "USD", isActive: true } as never);
+
+  await page.goto(`${own.base}/purchases/invoices/new`);
+  const tax = page.getByRole("combobox", { name: "Default tax" });
+  await expect(tax).toContainText("5%");
+  const standard = (await tax.textContent())!.trim();
+  await page.getByRole("combobox", { name: "Supplier", exact: true }).click();
+  await page.getByRole("option", { name: "Abroad supplier" }).click();
+  // The form follows the supplier: reverse charge and dollars.
+  await expect(tax).toContainText(/reverse/i);
+  await page.getByLabel("Line 1 description", { exact: true }).fill("Parts");
+  await page.getByLabel("Line 1 unit price", { exact: true }).fill("100");
+  // The person knows better: 5% and the rate of the paper.
+  await tax.click();
+  await page.getByRole("option", { name: standard, exact: true }).click();
+  await page.getByLabel("Exchange rate, AED for 1 USD").fill("3.7");
+  await page.goBack();
+  await page.goto(`${own.base}/purchases/invoices/new`);
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(page.getByLabel("Line 1 description", { exact: true })).toHaveValue("Parts");
+  await expect(page.getByLabel("Exchange rate, AED for 1 USD")).toHaveValue("3.7");
+  await expect(page.getByLabel("Line 1 unit price", { exact: true })).toHaveValue(/^100/);
+  await expect(tax).toHaveText(standard);
+});

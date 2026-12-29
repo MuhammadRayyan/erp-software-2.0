@@ -48,6 +48,10 @@ export const projectInputSchema = z.object({
   budgetCost: optionalMoney.optional().default(""),
   managerName: z.string().trim().max(160).optional().default(""),
   stakeholders: z.array(projectCustomerInputSchema).optional().default([]),
+}).superRefine((data, context) => {
+  for (const [field, message] of [["targetEndDate", "The target end date is before the start date"], ["actualEndDate", "The actual end date is before the start date"]] as const) {
+    if (data.startDate && data[field] && data[field] < data.startDate) context.addIssue({ code: "custom", path: [field], message });
+  }
 });
 
 export const projectNoteInputSchema = z.object({

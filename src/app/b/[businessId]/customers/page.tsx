@@ -1,5 +1,5 @@
 import Link from "@/components/ui/link";
-import { ContactRound, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { ListPagination } from "@/components/list-pagination";
@@ -92,9 +92,8 @@ export default async function CustomersPage({
         />
       ) : (
         <EmptyState
-          icon={<ContactRound className="mx-auto mb-3 size-7 text-muted-foreground" />}
+          page="/customers"
           title="No customers yet"
-          description="Add your first customer."
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/customers/new`}>

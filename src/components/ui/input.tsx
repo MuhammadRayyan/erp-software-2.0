@@ -2,7 +2,15 @@ import * as React from "react";
 import { cn } from "@/lib/cn";
 import { textControl } from "./control-styles";
 
-export function Input({ className, ...props }: React.ComponentProps<"input">) {
+/**
+ * `type="number"` is a text box for a number: the browser's own number box
+ * changes the figure when the mouse wheel turns over it and refuses
+ * "8,665.25". NumberFieldAssist gives it (and every `inputMode="decimal"`
+ * field) its behaviour; `inputMode="numeric"` is for whole numbers, and
+ * `"text"` is for figures below zero (the decimal keypad of an iPhone has no minus).
+ */
+export function Input({ className, type, inputMode, min, max, step, ...props }: React.ComponentProps<"input">) {
+  const isNumber = type === "number";
   return (
     <input
       className={cn(
@@ -11,6 +19,9 @@ export function Input({ className, ...props }: React.ComponentProps<"input">) {
         textControl,
         className,
       )}
+      type={isNumber ? "text" : type}
+      inputMode={inputMode ?? (isNumber ? "decimal" : undefined)}
+      {...(isNumber ? { autoComplete: "off", "data-number": inputMode === "numeric" ? "whole" : "" } : { min, max, step })}
       {...props}
     />
   );

@@ -19,7 +19,7 @@ const moneyColumn = (key: string, header: string, currency: string, { empty = "â
 export function AdvanceList(props: ListProps<AdvanceListRow>) {
   const { businessId, currency, employeeId } = props;
   const columns = useMemo(() => [
-    ...(employeeId ? [] : [{ accessorKey: "employeeName", header: "Employee", cell: ({ row }: any) => <Link href={`/b/${businessId}/payroll/employees/${row.original.employeeId}`} className="hover:text-primary hover:underline">{row.original.employeeName}</Link> }]),
+    ...(employeeId ? [] : [{ accessorKey: "employeeName", header: "Employee", meta: { name: true }, cell: ({ row }: any) => <Link href={`/b/${businessId}/payroll/employees/${row.original.employeeId}`} className="hover:text-primary hover:underline">{row.original.employeeName}</Link> }]),
     { accessorKey: "account", header: "Paid from", meta: { className: "text-muted-foreground", defaultHidden: true }, cell: ({ row }: any) => row.original.account ?? "Given earlier" },
     moneyColumn("amountMinor", "Amount", currency),
     moneyColumn("monthlyMinor", "Deducted each month", currency, { empty: "All at once", defaultHidden: true }),
@@ -47,7 +47,7 @@ const months = (row: SalaryPaymentListRow) => row.periods.split(",").sort().map(
 export function SalaryPaymentList(props: ListProps<SalaryPaymentListRow>) {
   const { currency } = props;
   const columns = useMemo(() => [
-    { accessorKey: "employeeCount", header: "Employees", cell: ({ row }: any) => row.original.employeeName ?? countLabel(row.original.employeeCount, "employee") },
+    { accessorKey: "employeeCount", header: "Employees", meta: { name: true }, cell: ({ row }: any) => row.original.employeeName ?? countLabel(row.original.employeeCount, "employee") },
     { accessorKey: "periods", header: "Month", enableSorting: false, cell: ({ row }: any) => months(row.original) },
     { accessorKey: "account", header: "Paid from", meta: { className: "text-muted-foreground" } },
     { accessorKey: "reference", header: "Reference", meta: { className: "text-muted-foreground" }, cell: ({ row }: any) => row.original.reference || "â€”" },

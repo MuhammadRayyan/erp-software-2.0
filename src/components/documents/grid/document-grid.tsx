@@ -428,7 +428,7 @@ export function DocumentGrid<TLine = any>({
             the flexible ones share what is left, and when there is not enough room
             the grid scrolls sideways instead of clipping cells. */}
         <table
-          className="line-item-table w-full table-fixed border-collapse text-left"
+          className="line-item-table stacked-lines w-full table-fixed border-collapse text-left"
           style={{ minWidth: `${tableMinWidth}px` }}
         >
           <colgroup>

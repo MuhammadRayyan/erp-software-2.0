@@ -123,8 +123,8 @@ test.describe("Platform admin: accounts and features", () => {
     await expect(tabs.getByRole("tab", { name: "Features" })).toBeVisible();
     await expect(tabs.getByRole("tab", { name: /^Businesses/ })).toBeVisible();
     await expect(tabs.getByRole("tab", { name: /^Team/ })).toBeVisible();
-    await expect(page.getByRole("spinbutton", { name: "Businesses" })).toHaveValue("2");
-    await expect(page.getByRole("spinbutton", { name: "Users" })).toHaveValue("4");
+    await expect(page.getByRole("textbox", { name: "Businesses" })).toHaveValue("2");
+    await expect(page.getByRole("textbox", { name: "Users" })).toHaveValue("4");
     await expect(page.getByLabel("Account type")).toContainText("Full");
 
     // Actions menu.

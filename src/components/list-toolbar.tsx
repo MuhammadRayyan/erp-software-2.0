@@ -14,7 +14,7 @@ export { StatusFilterSelect } from "@/components/status-filter-select";
 
 /** Primary container for list table filters: search, selects, date range, actions. */
 export function ListToolbar({ children, className }: { children?: ReactNode; className?: string }) {
-  return <div className={cn("mb-3 flex flex-wrap items-center gap-2", className)}>{children}</div>;
+  return <div className={cn("list-toolbar mb-3 flex flex-wrap items-center gap-2", className)}>{children}</div>;
 }
 
 /** Standard search bar with instant clear button. It takes the room its toolbar has left and gives way first, so the buttons stay on the same line. */

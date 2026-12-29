@@ -359,7 +359,6 @@ export function SettlementAllocationForm({
 
   const activeCurrencyOption = currencies.find((c) => c.code === currencyCode);
   const minorUnit = activeCurrencyOption?.minorUnit ?? 2;
-  const amountStep = minorUnit === 0 ? "1" : `0.${"0".repeat(minorUnit - 1)}1`;
 
   const counterpartyOptions = useMemo<ComboboxOption[]>(() => {
     if (!refund) {
@@ -645,8 +644,6 @@ export function SettlementAllocationForm({
             <Input
               id="amount"
               type="number"
-              min={amountStep}
-              step={amountStep}
               className="money text-right font-medium text-base tabular-nums"
               {...register("amount", { onChange: (event) => { if (refund) spreadRefund(event.target.value); } })}
               {...fieldErrorProps("amount", errors.amount)}
@@ -729,16 +726,16 @@ export function SettlementAllocationForm({
           </Callout>
         ) : (
           <div className="mt-4 overflow-x-auto rounded-lg border border-border">
-            <table className="data-table min-w-table-lg">
+            <table className="data-table sm:min-w-table-lg">
               <thead>
                 <tr>
                   <th>{copy.docNumberHeader}</th>
-                  <th>Date</th>
-                  {!refund && <th>Due date</th>}
-                  <th className="col-numeric">{copy.docTotalHeader}</th>
+                  <th className="max-sm:hidden">Date</th>
+                  {!refund && <th className="max-sm:hidden">Due date</th>}
+                  <th className="col-numeric max-sm:hidden">{copy.docTotalHeader}</th>
                   <th className="col-numeric">{copy.balanceHeader}</th>
-                  <th className="col-numeric w-44">{copy.allocationHeader}</th>
-                  {!refund && <th className="text-center! w-24">Action</th>}
+                  <th className="col-numeric w-32 sm:w-44">{copy.allocationHeader}</th>
+                  {!refund && <th className="text-center! w-24 max-sm:hidden">Action</th>}
                 </tr>
               </thead>
               <tbody>
@@ -751,16 +748,16 @@ export function SettlementAllocationForm({
                   return (
                     <tr key={doc.id}>
                       <td>
-                        <span className="font-medium tabular text-primary whitespace-nowrap">
+                        <span className="font-medium tabular text-primary sm:whitespace-nowrap">
                           {doc.documentNumber}
                         </span>
-                        {doc.note && <span className="block text-xs text-muted-foreground whitespace-nowrap">{doc.note}</span>}
+                        {doc.note && <span className="block text-xs text-muted-foreground max-sm:[overflow-wrap:anywhere] sm:whitespace-nowrap">{doc.note}</span>}
                       </td>
-                      <td className="text-xs text-muted-foreground whitespace-nowrap">
+                      <td className="text-xs text-muted-foreground whitespace-nowrap max-sm:hidden">
                         {formatDate(doc.invoiceDate)}
                       </td>
                       {!refund && (
-                        <td className="text-xs whitespace-nowrap">
+                        <td className="text-xs whitespace-nowrap max-sm:hidden">
                           {formatDate(doc.dueDate)}
                           {isOverdue && (
                             <Badge tone="danger" className="ml-2 text-[10px] py-0 px-1">
@@ -769,7 +766,7 @@ export function SettlementAllocationForm({
                           )}
                         </td>
                       )}
-                      <td className="col-numeric money text-xs">
+                      <td className="col-numeric money text-xs max-sm:hidden">
                         {formatMoney(doc.totalMinor, doc.currencyCode, doc.minorUnit)}
                       </td>
                       <td className="col-numeric money font-medium">
@@ -782,10 +779,8 @@ export function SettlementAllocationForm({
                           render={({ field }) => (
                             <Input ref={field.ref}
                               type="number"
-                              step={doc.minorUnit === 0 ? "1" : `0.${"0".repeat(doc.minorUnit - 1)}1`}
-                              min="0"
                               aria-label={`${copy.allocationHeader} for ${doc.documentNumber}`}
-                              className={`money text-right h-8 text-sm tabular-nums ${
+                              className={`money text-right h-8 text-sm tabular-nums max-sm:min-w-28 max-sm:px-2 ${
                                 isLineOverAllocated
                                   ? "border-danger ring-1 ring-danger/30 text-danger font-semibold"
                                   : ""
@@ -834,7 +829,7 @@ export function SettlementAllocationForm({
                           </div>
                         )}
                       </td>
-                      {!refund && <td className="text-center">
+                      {!refund && <td className="text-center max-sm:hidden">
                         <Button press
                           type="button"
                           variant="ghost"

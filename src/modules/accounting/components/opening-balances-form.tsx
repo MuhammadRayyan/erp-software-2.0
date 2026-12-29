@@ -29,7 +29,6 @@ export function OpeningBalancesForm({
 }) {
   const router = useRouter();
   const minorUnit = getCurrencyMinorUnit(currency);
-  const amountStep = minorUnit === 0 ? "1" : minorUnit === 3 ? "0.001" : "0.01";
   const [openingDate, setOpeningDate] = useState<string>(
     initialData.openingDate || getBusinessTodayIso(),
   );
@@ -248,8 +247,6 @@ export function OpeningBalancesForm({
                           <td>
                             <Input
                               type="number"
-                              step={amountStep}
-                              min="0"
                               aria-label={`${acct.name} debit`}
                               value={row.debit}
                               disabled={locked}
@@ -260,8 +257,6 @@ export function OpeningBalancesForm({
                           <td>
                             <Input
                               type="number"
-                              step={amountStep}
-                              min="0"
                               aria-label={`${acct.name} credit`}
                               value={row.credit}
                               disabled={locked}
@@ -280,7 +275,7 @@ export function OpeningBalancesForm({
         })}
       </div>
 
-      <div className="sticky bottom-0 z-20 flex items-center justify-between border-t border-border bg-surface/95 p-4 backdrop-blur-sm">
+      <div data-toast-clear="" className="sticky bottom-0 z-20 flex items-center justify-between border-t border-border bg-surface/95 p-4 backdrop-blur-sm">
         <div className="flex items-center gap-3 text-xs text-muted-foreground">
           {!isBalanced && (
             <span>

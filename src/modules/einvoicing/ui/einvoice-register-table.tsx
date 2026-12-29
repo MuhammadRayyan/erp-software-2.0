@@ -71,7 +71,6 @@ export function EInvoiceRegisterTable({
   businessId,
   rows,
   total,
-  allCount,
   counts,
   customers,
   today,
@@ -83,7 +82,6 @@ export function EInvoiceRegisterTable({
   rows: RegisterRow[];
   /** For the filters in use, over all pages. */
   total: number;
-  allCount: number;
   counts: Record<string, number>;
   customers: { id: string; name: string }[];
   today: string;
@@ -128,7 +126,7 @@ export function EInvoiceRegisterTable({
         ),
       },
       { accessorKey: "documentDate", header: "Date", cell: ({ row: { original: row } }: Cell) => formatDate(row.documentDate) },
-      { accessorKey: "customerName", header: "Customer" },
+      { accessorKey: "customerName", header: "Customer", meta: { name: true } },
       { accessorKey: "totalMinor", header: "Total", meta: { numeric: true }, cell: ({ row: { original: row } }: Cell) => <span className="money">{formatMoney(row.totalMinor, row.currencyCode, row.currencyMinorUnit)}</span> },
       { accessorKey: "status", header: "E-invoice", cell: ({ row: { original: row } }: Cell) => <EInvoiceListCell status={displayStatus(row.status, row.notApplicableCode)} documentHref={href(row)} /> },
       {
@@ -214,7 +212,7 @@ export function EInvoiceRegisterTable({
       ) : null}
       <ListTableCard>
         <DataTable table={table} density={density} framed={false} minWidth="min-w-table-xl" getRowHref={(row: RegisterRow) => `/b/${businessId}/sales/${row.sourceType === "sales_invoice" ? "invoices" : "credit-notes"}/${row.sourceId}?tab=einvoice`} noResultsMessage="No e-invoices match" onClearFilters={filtered ? clear : undefined} />
-        {total > 0 ? <TableTotalsBar filteredCount={total} totalCount={allCount} itemLabel={allCount === 1 ? "e-invoice" : "e-invoices"} metrics={counts.attention ? [{ label: "Needs attention", value: counts.attention, tone: "danger" }] : []} /> : null}
+        {total > 0 ? <TableTotalsBar count={total} itemLabel="e-invoices" metrics={counts.attention ? [{ label: "Needs attention", value: counts.attention, tone: "danger" }] : []} /> : null}
         {footer}
       </ListTableCard>
 

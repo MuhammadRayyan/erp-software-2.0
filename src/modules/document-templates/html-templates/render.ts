@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import Handlebars from "handlebars";
 import { PDF_FONT_FILE_NAMES } from "../layout/fonts";
-import { htmlTemplateParts } from "../layout/layout-html";
+import { htmlTemplateParts, pdfTitle } from "../layout/layout-html";
 import { hasPageFill, needsLastPagePlacement, placeLastPageFooter, printedPageHeightPt, withoutPageFill } from "../layout/page-frame";
 import { withHtmlPdfPage } from "./browser-pool";
 import { documentWatermark, withWatermarkHtml } from "../document-watermark";
@@ -10,6 +10,8 @@ import type { TemplateSettings } from "../template-settings";
 import type { DocumentTemplateData } from "../types";
 
 const HTML_RENDER_TIMEOUT_MS = 15_000;
+/** Where a page's head begins; without one, after its doctype. */
+const HEAD_START = /<head(\s[^>]*)?>|^\s*(<!doctype[^>]*>)?\s*(<html[^>]*>)?(?![\s\S]*<head[\s>])/i;
 
 /**
  * Renders a custom Handlebars HTML template to PDF through a pooled headless
@@ -60,8 +62,10 @@ export function composeHtmlTemplate(htmlTemplate: string, data: unknown, setting
       settings,
     });
     // Before the template's own styles, which win, and after its doctype, or the page is read as one without.
-    html = html.replace(/<head(\s[^>]*)?>|^\s*(<!doctype[^>]*>)?\s*(<html[^>]*>)?(?![\s\S]*<head[\s>])/i, (start) => `${start}<style>${css}</style>`);
+    html = html.replace(HEAD_START, (start) => `${start}<style>${css}</style>`);
   } else html = template({ ...record, ...words, settings });
+  const title = pdfTitle(record as Partial<DocumentTemplateData>);
+  if (title && !/<title[\s>]/i.test(html)) html = html.replace(HEAD_START, (start) => `${start}<title>${Handlebars.escapeExpression(title)}</title>`);
   return record.trial ? withWatermarkHtml(html, documentWatermark(record.status, undefined, true)) : html;
 }
 

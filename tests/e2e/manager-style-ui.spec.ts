@@ -192,7 +192,7 @@ test.describe("Manager-style UI", () => {
     await expect(page.getByRole("combobox", { name: "Payment terms" })).toHaveText("Net 30 (default)");
     await expect(page.getByRole("checkbox", { name: "Credit limit" })).not.toBeChecked();
     await page.getByRole("checkbox", { name: "Credit limit" }).click();
-    await page.getByRole("spinbutton", { name: "Credit limit" }).fill("5000");
+    await page.getByRole("textbox", { name: "Credit limit" }).fill("5000");
     await page.getByRole("combobox", { name: "Payment terms" }).click();
     await page.getByRole("option", { name: "Net 45" }).click();
     const customerName = `Reveal Customer ${Date.now()}`;
@@ -286,7 +286,7 @@ test.describe("Manager-style UI", () => {
     try {
       await page.goto(`/b/${businessId}/customers/new`);
       await expect(page.getByRole("checkbox", { name: "Credit limit" })).toHaveCount(0);
-      await expect(page.getByRole("spinbutton", { name: "Credit limit" })).toBeVisible();
+      await expect(page.getByRole("textbox", { name: "Credit limit" })).toBeVisible();
       await page.goto(`/b/${businessId}/banking/accounts/new`);
       await expect(page.getByRole("textbox", { name: "SWIFT/BIC" })).toBeVisible();
       await page.goto(`/b/${businessId}/sales/invoices/new`);

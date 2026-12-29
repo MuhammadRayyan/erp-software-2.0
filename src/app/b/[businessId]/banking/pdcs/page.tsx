@@ -1,4 +1,3 @@
-import { ReceiptText } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { LiveRefresh } from "@/components/live-refresh";
 import { PageHeader } from "@/components/page-header";
@@ -35,7 +34,7 @@ export default async function PdcsPage({ params }: { params: Promise<{ businessI
         />
       ) : (
         <EmptyState
-          icon={<ReceiptText className="mx-auto mb-3 size-7 text-muted-foreground" />}
+          page="/banking/pdcs"
           title="No cheques yet"
           action={registerCheque}
         />
