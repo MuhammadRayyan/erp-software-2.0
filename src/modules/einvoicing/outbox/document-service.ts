@@ -3,6 +3,7 @@ import type Database from "better-sqlite3";
 import { cancelJobs, enqueueOrExpediteJob } from "@/core/jobs/job-queue";
 import { formatDate } from "@/core/format";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { bringBuyerUpToDate, buyerDiffers, logBuyerDetails } from "@/modules/documents/engine/buyer-details";
 import { parseCanonical, type CanonicalDocument } from "@/modules/einvoicing/domain/canonical";
 import { reportingDueDate } from "@/modules/einvoicing/domain/deadline";
 import { displayStatus, isRebuildableStatus, type EInvoiceStatus, type NotApplicableCode } from "@/modules/einvoicing/domain/status";
@@ -164,9 +165,28 @@ function store(
   return id;
 }
 
+/**
+ * The customer the document prints, when that isn't how he is now; null when
+ * both are the same. "Check again" takes his present details onto the document;
+ * by itself only what is missing there is filled in.
+ */
+function paperBuyer(
+  sqlite: Database.Database,
+  input: { businessId: string; userId: string; sourceType: EInvoiceSourceType; sourceId: string; reason: RecordReason; background?: boolean },
+  existing: EInvoiceDocumentRow | undefined,
+) {
+  const taken = bringBuyerUpToDate(sqlite, input.sourceType, input.sourceId, input.reason === "recheck" && !input.background);
+  if (!taken) return null;
+  if (taken.changed) logBuyerDetails(sqlite, input.businessId, input.background ? SYSTEM_ACTOR : { userId: input.userId }, input.sourceType, input.sourceId, sourceNumber(sqlite, input.sourceType, input.sourceId)!.number);
+  if (!buyerDiffers(sqlite, input.sourceType, input.sourceId)) return null;
+  const earlier = existing?.canonical_json ? parseCanonical(existing.canonical_json)?.buyer : undefined;
+  const { buyer } = taken;
+  return { legalName: buyer.legalName, trn: buyer.trn, address: taken.presentAddress ? null : earlier && earlier.legalName === buyer.legalName && (earlier.trn ?? "") === buyer.trn ? earlier.address : buyer.address };
+}
+
 function buildAndStore(
   sqlite: Database.Database,
-  input: { businessId: string; userId: string; sourceType: EInvoiceSourceType; sourceId: string; reason: RecordReason; now: Date },
+  input: { businessId: string; userId: string; sourceType: EInvoiceSourceType; sourceId: string; reason: RecordReason; background?: boolean; now: Date },
 ): RecordResult {
   const settings = readEInvoiceSettings(sqlite);
   const existing = getEInvoiceDocumentBySource(sqlite, input.sourceType, input.sourceId);
@@ -188,7 +208,9 @@ function buildAndStore(
   if (existing && !isRebuildable(existing)) return { documentId: existing.id, status: existing.status, changed: false };
 
   const uuid = existing?.uuid ?? randomUUID();
-  const { document, context } = buildCanonicalDocument(sqlite, { sourceType: input.sourceType, sourceId: input.sourceId, uuid, settings, now: input.now });
+  const { document, context } = buildCanonicalDocument(sqlite, {
+    sourceType: input.sourceType, sourceId: input.sourceId, uuid, settings, now: input.now, paper: paperBuyer(sqlite, input, existing),
+  });
   const why: NotApplicable | null = settings.startDate && document.issueDate < settings.startDate
     ? { code: "before_start", reason: `Dated before e-invoicing started (${formatDate(settings.startDate)}).` }
     : notApplicable(document, context);
@@ -277,7 +299,7 @@ function rebuildLaterInvoicesOfOrder(
   for (const sibling of siblings) {
     // In its own savepoint: a sibling that cannot be rebuilt keeps its snapshot and never fails this document.
     try {
-      sqlite.transaction(() => buildAndStore(sqlite, { businessId: input.businessId, userId: input.userId, sourceType: "sales_invoice", sourceId: sibling.source_id, reason: "recheck", now: input.now }))();
+      sqlite.transaction(() => buildAndStore(sqlite, { businessId: input.businessId, userId: input.userId, sourceType: "sales_invoice", sourceId: sibling.source_id, reason: "recheck", background: true, now: input.now }))();
     } catch (error) {
       console.error(`[einvoicing] could not rebuild the e-invoice of sales_invoice ${sibling.source_id}:`, error);
     }
@@ -293,7 +315,7 @@ function rebuildLaterInvoicesOfOrder(
  */
 export function recordEInvoiceAtPosting(
   sqlite: Database.Database,
-  input: { businessId: string; userId: string; sourceType: EInvoiceSourceType; sourceId: string; reason?: RecordReason; now?: Date },
+  input: { businessId: string; userId: string; sourceType: EInvoiceSourceType; sourceId: string; reason?: RecordReason; /** Nobody asked for it: the customer the document prints stays. */ background?: boolean; now?: Date },
 ): RecordResult {
   const now = input.now ?? new Date();
   try {

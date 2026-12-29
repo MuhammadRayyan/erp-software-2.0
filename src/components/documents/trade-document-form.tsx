@@ -7,6 +7,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useFieldArray, useWatch, type Control, type FieldErrors, type UseFormGetValues, type UseFormRegister, type UseFormSetValue } from "react-hook-form";
 import { useSaveForm } from "@/hooks/use-save-form";
 import type { z } from "zod";
+import { ALREADY_MADE, AlreadyMade, type NamedDocument } from "@/components/documents/already-made";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -80,7 +81,10 @@ export type TradeDocumentItem = {
   purchasePriceMinor?: number | null;
 };
 /** A quote an order can be linked to; `partyId` is its customer or supplier. */
-export type TradeDocumentSourceQuote = { id: string; quoteNumber: string; date?: string; partyId: string };
+export type TradeDocumentSourceQuote = { id: string; quoteNumber: string; date?: string; partyId: string } & QuoteUse;
+
+/** What is already made from a quote: its orders, and what it invoiced, asked for or delivered without one. */
+export type QuoteUse = { orders?: (NamedDocument & { id: string })[]; withoutOrder?: NamedDocument[] };
 
 export type TradeDocumentSaveIntent = "draft" | "issue";
 
@@ -116,6 +120,7 @@ export function TradeDocumentForm({
   lineCustomFields = [],
   termsOptions = [],
   formExtras,
+  wordsOnly = false,
   onSave,
   slots,
 }: {
@@ -139,8 +144,10 @@ export function TradeDocumentForm({
   termsOptions?: TermsSectionOption[];
   /** PDF template choices and header custom fields (getDocumentFormExtras). */
   formExtras?: DocumentFormExtras;
-  /** Saves and, on success, redirects (the server action does). */
-  onSave: (values: any, intent: TradeDocumentSaveIntent) => Promise<ActionResult | { error?: string; fieldErrors?: Record<string, string[]> }>;
+  /** An accepted quote: only its reference, validity and wording. */
+  wordsOnly?: boolean;
+  /** Saves and, on success, redirects (the server action does). `ordersKnown`: the orders its quote had when this one was started; one made since is said first (`orders`). */
+  onSave: (values: any, intent: TradeDocumentSaveIntent, ordersKnown?: string[]) => Promise<ActionResult | { error?: string; fieldErrors?: Record<string, string[]>; orders?: (NamedDocument & { id: string })[] }>;
   /**
    * The document's own fields: in the header (after the party),
    * in the pricing options box under the line items (after "Discount on total"),
@@ -210,6 +217,11 @@ export function TradeDocumentForm({
   );
 
   const partyChoices = useMemo(() => partyOptions(partyList), [partyList]);
+  const quoteId: string = useWatch({ control, name: config.sourceQuoteField ?? "salesQuoteId" }) || "";
+  // Orders of the quote that another tab, or somebody else, made since this form was opened.
+  const [ordersSince, setOrdersSince] = useState<{ quoteId: string; orders: (NamedDocument & { id: string })[] } | null>(null);
+  const linkedQuote = config.sourceQuoteField ? sourceQuotes?.find((quote) => quote.id === quoteId) : undefined;
+  const quoteOrders = (ordersSince?.quoteId === quoteId ? ordersSince.orders : linkedQuote?.orders) ?? [];
   const quoteOptions = useMemo<ComboboxOption[]>(
     () => availableQuotes.map((quote) => ({ value: quote.id, label: quote.quoteNumber, description: quote.date })),
     [availableQuotes],
@@ -259,14 +271,19 @@ export function TradeDocumentForm({
   async function save(values: any, intent: TradeDocumentSaveIntent) {
     setServerError("");
     if (sectionSlots.busy) return refuseSave(setError, setServerError, sectionSlots.busy);
-    const missing = extras.missingRequired();
+    const missing = wordsOnly ? null : extras.missingRequired();
     if (missing) return refuseSave(setError, setServerError, `"${missing}" is required.`);
     const discountError = documentDiscountError(values, minorUnit);
     if (discountError) {
       setError("documentDiscountValue", { message: discountError }, { shouldFocus: true });
       return;
     }
-    const result = await saveAnswer(onSave({ ...values, ...extras.payload() }, intent));
+    const result = await saveAnswer(onSave({ ...values, ...extras.payload() }, intent, documentId || !linkedQuote ? undefined : quoteOrders.map((order) => order.id)));
+    if ("orders" in result && result.orders) {
+      setOrdersSince({ quoteId, orders: result.orders });
+      setServerError(`${result.error} Save again to make another one.`);
+      return;
+    }
     if (result.fieldErrors) {
       applyServerFieldErrors(setError, result.fieldErrors);
       const sectionError = sectionServerError(result.fieldErrors);
@@ -300,7 +317,7 @@ export function TradeDocumentForm({
       headerTitle={config.headerTitle}
       header={
         <div className="grid gap-4 md:grid-cols-3">
-          <div className="space-y-1.5">
+          {!wordsOnly && <><div className="space-y-1.5">
             <Label htmlFor={partyField} required>{partyLabel}</Label>
             <Controller
               control={control}
@@ -371,16 +388,17 @@ export function TradeDocumentForm({
             <Label htmlFor="date" required>{config.dateLabel}</Label>
             <Input id="date" type="date" {...register("date")} {...fieldErrorProps("date", errors.date as { message?: string } | undefined)} />
             <FieldError name="date" message={errorMessage("date")} />
-          </div>
+          </div></>}
 
           {config.expectedDateOptional ? null : (
             <div className="space-y-1.5">
               <Label htmlFor={expectedDateField}>{config.expectedDateLabel}</Label>
-              <Input id={expectedDateField} type="date" {...register(expectedDateField)} />
+              <Input id={expectedDateField} type="date" {...register(expectedDateField)} {...fieldErrorProps(expectedDateField, errors[expectedDateField])} />
+              <FieldError name={expectedDateField} message={errorMessage(expectedDateField)} />
             </div>
           )}
 
-          <div className="space-y-1.5">
+          {!wordsOnly && <div className="space-y-1.5">
             <Label htmlFor="projectId">Project</Label>
             <Controller
               control={control}
@@ -400,7 +418,7 @@ export function TradeDocumentForm({
                 />
               )}
             />
-          </div>
+          </div>}
 
           <div className={quoteField ? "space-y-1.5" : "space-y-1.5 md:col-span-2"}>
             <Label htmlFor="reference">{config.referenceLabel ?? "Reference"}</Label>
@@ -410,24 +428,31 @@ export function TradeDocumentForm({
 
           {config.expectedDateOptional && (
             <FormRevealField control={control} setValue={setValue} names={["expectedDate"]} label={config.expectedDateLabel} className="md:col-span-3" contentClassName={FIELD_WIDTH.sm}>
-              <Input id="expectedDate" aria-label={config.expectedDateLabel} type="date" {...register("expectedDate")} />
+              <Input id="expectedDate" aria-label={config.expectedDateLabel} type="date" {...register("expectedDate")} {...fieldErrorProps("expectedDate", errors.expectedDate)} />
+              <FieldError name="expectedDate" message={errorMessage("expectedDate")} />
             </FormRevealField>
           )}
-          {config.showSubject && (
+          {config.showSubject && !wordsOnly && (
             <FormRevealField control={control} setValue={setValue} names={["subject"]} label="Subject" className="md:col-span-3" contentClassName={FIELD_WIDTH.lg}>
               <Input id="subject" aria-label="Subject" {...register("subject")} {...fieldErrorProps("subject", errors.subject as { message?: string } | undefined)} />
               <FieldError name="subject" message={errorMessage("subject")} />
             </FormRevealField>
           )}
 
-          {extras.headerFields}
+          {!wordsOnly && extras.headerFields}
+          {linkedQuote && (
+            <div className="space-y-1 empty:hidden md:col-span-3">
+              {!documentId && <AlreadyMade documents={quoteOrders} rest={ALREADY_MADE.fromQuote} />}
+              <AlreadyMade documents={linkedQuote.withoutOrder ?? []} rest={ALREADY_MADE.notOnOrder} />
+            </div>
+          )}
         </div>
       }
       beforeLines={sectionSlots.beforeLines}
       afterLines={sectionSlots.afterLines}
       linesTitle="Line items"
       linesActions={<LineColumnsMenu {...colVis.togglesProps} />}
-      lines={
+      lines={wordsOnly ? undefined :
         <DocumentLineTable
           direction={config.direction}
           register={register}
@@ -465,7 +490,7 @@ export function TradeDocumentForm({
           {...colVis.tableProps}
         />
       }
-      bottomLeft={
+      bottomLeft={wordsOnly ? undefined :
         <DocumentPricingOptions
           control={control}
           defaultTax={{ options: taxOptions, value: globalTaxCodeId, onChange: updateGlobalTax }}
@@ -489,7 +514,7 @@ export function TradeDocumentForm({
           }
         />
       }
-      bottomRight={
+      bottomRight={wordsOnly ? undefined :
         <>
           <IsolatedDocumentTotals
             control={control}
@@ -507,11 +532,11 @@ export function TradeDocumentForm({
       footer={
         <DocumentFormFooter cancelHref={cancelHref} status={status}>
           <DocumentSaveButton
-            issued={issued}
-            issuedPermission="approve"
+            issued={issued || wordsOnly}
+            issuedPermission={wordsOnly ? undefined : "approve"}
             isSubmitting={isSubmitting}
             onSaveDraft={handleSubmit((values) => save(values, "draft"), onInvalid)}
-            onSaveChanges={handleSubmit((values) => save(values, "issue"), onInvalid)}
+            onSaveChanges={handleSubmit((values) => save(values, wordsOnly ? "draft" : "issue"), onInvalid)}
           />
         </DocumentFormFooter>
       }

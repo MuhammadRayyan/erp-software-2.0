@@ -28,6 +28,7 @@ import { listCreditNotes } from "@/modules/sales-credit-notes/credit-note-servic
 import { listInvoicesForCustomer } from "@/modules/sales-invoices/invoice-service";
 import { DocumentStatusBadge, PaymentStatusBadge } from "@/modules/sales-invoices/invoice-status";
 import { listSalesOrders } from "@/modules/sales-orders/sales-order-service";
+import { quoteStatus } from "@/modules/documents/quote-status";
 import { listSalesQuotes } from "@/modules/sales-quotes/quote-service";
 import { DocumentNumberLink, PartyDetailsCard, PartyDocumentList, PartyFigures, PartySubNav } from "@/modules/shared/party-page";
 import { partyAddressLines } from "@/modules/shared/party-identity";
@@ -200,7 +201,7 @@ function CustomerTransactions({ businessId, userId, customerId, customerName, pa
         { header: "Date", cell: (row) => formatDate(row.date) },
         { header: "Valid until", cell: (row) => (row.expected_date ? formatDate(row.expected_date) : "—") },
         { header: "Total", align: "right", cell: (row) => formatMoney(row.total_minor, row.currency_code, row.currency_minor_unit) },
-        { header: "Status", cell: (row) => <StatusBadge status={row.documentStatus} /> },
+        { header: "Status", cell: (row) => <StatusBadge status={quoteStatus(row.documentStatus, row.expected_date)} /> },
       ]}
     />}
   </>;

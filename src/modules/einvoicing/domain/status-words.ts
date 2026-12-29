@@ -1,3 +1,4 @@
+import { CANCEL_OR_CORRECT } from "@/lib/undo-words";
 import type { EInvoiceDisplayStatus, EInvoiceStatus } from "./status";
 
 /**
@@ -62,7 +63,7 @@ const SOURCE_LABEL = { sales_invoice: "invoice", sales_credit_note: "credit note
 export function lockMessage(sourceType: keyof typeof SOURCE_LABEL, status: EInvoiceStatus, rejectionStage?: string | null) {
   const label = SOURCE_LABEL[sourceType];
   const correction = sourceType === "sales_invoice"
-    ? "Use Cancel or correct on the invoice."
+    ? `Use ${CANCEL_OR_CORRECT} on the invoice.`
     : "Correct it with a new invoice or credit note.";
   switch (status) {
     case "Queued": return `This ${label}'s e-invoice is being sent. Cancel sending first, then edit it.`;

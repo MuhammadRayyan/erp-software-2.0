@@ -1,5 +1,7 @@
 "use server";
 
+import { errorLinks, type DocumentLink } from "@/lib/document-links";
+import { laterDateRefusal } from "@/modules/documents/engine/later-date";
 import { openSaved } from "@/lib/open-saved";
 import { COPIED_NOTICE, documentNotice } from "@/lib/saved-notice";
 import { actionFieldErrors } from "@/lib/action-result";
@@ -35,6 +37,8 @@ import {
 
 export type InvoiceActionResult = {
   error?: string;
+  /** The documents the refusal names. */
+  links?: DocumentLink[];
   fieldErrors?: Record<string, string[]>;
   documentStatus?: "draft" | "pending_approval" | "posted" | "void";
 };
@@ -63,10 +67,12 @@ export async function createInvoiceAction(
     }
     const parsedCustomFields = customFieldValuesSchema.safeParse(customFieldValues);
     if (!parsedCustomFields.success) return { error: "Check the highlighted fields." };
+    const dates = laterDateRefusal(businessId, user.id, "sales_invoices", null, parsed.data);
+    if (dates) return dates;
     appliedCredit = Boolean(parsed.data.applyAvailableCredit);
     invoiceId = createInvoice(businessId, user.id, parsed.data, intent, parsedCustomFields.data);
   } catch (error) {
-    return { error: actionErrorMessage(error, "The invoice could not be saved. Your entries are still here."), fieldErrors: actionFieldErrors(error) };
+    return { error: actionErrorMessage(error, "The invoice could not be saved. Your entries are still here."), fieldErrors: actionFieldErrors(error), links: errorLinks(error) };
   }
   const created = getInvoice(businessId, userId, invoiceId);
   const status = created?.invoice.documentStatus;
@@ -97,10 +103,12 @@ export async function updateInvoiceAction(
     }
     const parsedCustomFields = customFieldValuesSchema.safeParse(customFieldValues);
     if (!parsedCustomFields.success) return { error: "Check the highlighted fields." };
+    const dates = laterDateRefusal(businessId, user.id, "sales_invoices", invoiceId, parsed.data);
+    if (dates) return dates;
     before = recordStatus(businessId, user.id, "sales_invoices", invoiceId);
     updateInvoice(businessId, user.id, invoiceId, parsed.data, intent, parsedCustomFields.data);
   } catch (error) {
-    return { error: actionErrorMessage(error, "The invoice could not be updated. Your entries are still here."), fieldErrors: actionFieldErrors(error) };
+    return { error: actionErrorMessage(error, "The invoice could not be updated. Your entries are still here."), fieldErrors: actionFieldErrors(error), links: errorLinks(error) };
   }
   const updated = getInvoice(businessId, userId, invoiceId);
   const notice = documentNotice("Invoice", before, updated?.invoice.documentStatus);

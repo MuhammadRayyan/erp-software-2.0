@@ -82,22 +82,3 @@ export function invoiceLinesFromOrder<Field extends "salesAccountId" | "expenseA
   return orderLinesFromQuote(lines, currencyCode, minorUnit, defaultTaxCodeId)
     .map((line) => ({ ...line, [account.field]: account.id }) as PricedLineInput & Record<Field, string>);
 }
-
-/** Lines of a credit note made from a sales invoice: the invoice lines as they were sold, on the same income accounts. */
-export function creditNoteLinesFromInvoice(lines: readonly (StoredPricedLine & { salesAccountId: string })[], currencyCode: string, minorUnit: number) {
-  return pricedLinesToInput(lines, currencyCode, { minorUnit }).map((line, index) => ({ ...line, salesAccountId: lines[index].salesAccountId }));
-}
-
-/**
- * Lines of a debit note made from a bill, on the bill's accounts. A debit note
- * has no item lines and does not take stock back: a bill's stock line (posted
- * to the item's inventory account) starts with no account, so the person picks
- * the expense account it reduces.
- */
-export function debitNoteLinesFromBill(lines: readonly (StoredPricedLine & { expenseAccountId: string | null })[], currencyCode: string, minorUnit: number, fallbackAccountId: string, fallbackTaxCodeId = "") {
-  return pricedLinesToInput(lines, currencyCode, { minorUnit }).map((line, index) => {
-    const { itemId, ...rest } = line;
-    const expenseAccountId = itemId ? "" : lines[index].expenseAccountId ?? fallbackAccountId;
-    return { ...rest, taxCodeId: rest.taxCodeId || fallbackTaxCodeId, expenseAccountId };
-  });
-}

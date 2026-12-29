@@ -2,6 +2,7 @@ import "server-only";
 
 import type Database from "better-sqlite3";
 import { documentCurrencyMinorUnit } from "@/modules/documents/engine/document-input-helpers";
+import type { OrderInvoiceChoice } from "@/modules/documents/engine/order-invoicing";
 import { proformaRequestAmounts, type ProformaRequestMode } from "./proforma-math";
 
 /**
@@ -17,7 +18,8 @@ import { proformaRequestAmounts, type ProformaRequestMode } from "./proforma-mat
  * related information only:
  *  - an order or quote it was made for (never counted towards the order's
  *    invoicing, never changes the order's or quote's status; deleting that
- *    draft order or quote just clears the link);
+ *    draft order or quote just clears the link). What was invoiced on them is
+ *    shown when it is copied (`getProformaInvoicing`), and stops nothing;
  *  - the invoice it was last copied to ("copied to", shown on both pages; the
  *    invoice itself belongs to the order, never to the pro forma; voiding or
  *    crediting it changes nothing here, deleting it clears the link).
@@ -124,12 +126,12 @@ export function isLiveOrderStatus(side: ProformaSide, status: string | null | un
   return Boolean(status && side.order.live.includes(status));
 }
 
-/** The invoice dialog's amounts for a pro forma with no live order: its own value, nothing invoiced yet. */
-export function proformaOwnAmounts(proforma: { subtotalMinor: number; totalMinor: number }) {
-  // VAT is what it adds to its net (a supplier's reverse-charge VAT is self-assessed, not on the bill).
-  const full = { net: proforma.subtotalMinor, vat: proforma.totalMinor - proforma.subtotalMinor, total: proforma.totalMinor };
-  const none = { net: 0, vat: 0, total: 0 };
-  return { ordered: full, invoiced: none, inDraft: none, remaining: full };
+/**
+ * What the invoice window starts on: what the pro forma asks for, or the rest
+ * once it was invoiced itself (`copied`) or less than it asks for is left.
+ */
+export function proformaStartChoice(choice: OrderInvoiceChoice, requestSubtotalMinor: number, invoiced: { copied: boolean; remainingMinor: number }): OrderInvoiceChoice {
+  return invoiced.copied || requestSubtotalMinor > invoiced.remainingMinor ? { mode: "remaining" } : choice;
 }
 
 /** Works out and stores what the pro forma asks for (inside its save, after its lines and totals are written). */

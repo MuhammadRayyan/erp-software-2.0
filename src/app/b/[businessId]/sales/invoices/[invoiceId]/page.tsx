@@ -1,3 +1,5 @@
+import { CustomerChangedNotice } from "@/components/documents/customer-changed-notice";
+import { customerDetailsChanged } from "@/modules/documents/buyer-details-service";
 import { VatChargedNotice } from "@/modules/tax/vat-charged-notice";
 import { DetourLink } from "@/components/detour-link";
 import { PageHeader } from "@/components/page-header";
@@ -10,13 +12,14 @@ import { getInvoice } from "@/modules/sales-invoices/invoice-service";
 import { deliverableLines } from "@/modules/inventory/stock-document-form-data";
 import { deliveryLinkRights } from "@/modules/documents/engine/delivery-links";
 import { AddDeliveriesButton, RemoveDeliveryButton } from "@/modules/inventory/delivery-links-ui";
-import { getCorrectionLinks } from "@/modules/documents/engine/cancel-or-correct";
+import { getCorrectionLinks, moneyAfterCancelling } from "@/modules/documents/engine/cancel-or-correct";
 import { DocumentStatusBadge, PaymentStatusBadge } from "@/modules/sales-invoices/invoice-status";
 import { InvoiceViewActions } from "@/modules/sales-invoices/invoice-view-actions";
 import { getLatestApprovalForEntity } from "@/modules/approvals/approval-service";
 import { DocumentApprovalBanner } from "@/components/approvals/document-approval-banner";
 import { buildDocumentEmailContext, buildDocumentEmailDefaults } from "@/modules/email/email-defaults";
 import type { FlowStep } from "@/components/documents/document-flow-stepper";
+import { LessNotes } from "@/components/documents/less-notes";
 import { DocumentDetails } from "@/components/documents/document-details";
 import { RelatedDocuments } from "@/components/documents/related-documents";
 import { InvoiceCorrectionNotice, VoidInvoiceTotal } from "@/components/documents/invoice-correction-notice";
@@ -88,8 +91,6 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
       label: "Payment & delivery",
       documentStatus: invoice.documentStatus,
       paymentStatus: record.paymentStatus,
-      totalMinor: invoice.totalMinor,
-      balanceMinor: record.balanceMinor,
       goods: access.modules.includes("inventory") && lines.some((l) => l.itemId)
         ? { done: lines.every((l) => !l.itemId || l.remainingToDeliverMicros === 0), doneLabel: "Delivered" }
         : null,
@@ -151,6 +152,7 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
             ) : (
               <>
                 <span className="money text-xl font-semibold">{formatMoney(invoice.totalMinor, currency)}</span>
+                <LessNotes kind="credit" notes={record.lessNotes} currency={currency} />
                 {invoice.documentStatus === "posted" ? (
                   <span className="money text-sm text-muted-foreground">Balance <strong className="font-semibold text-foreground">{formatMoney(record.balanceMinor, currency)}</strong></span>
                 ) : null}
@@ -171,7 +173,8 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
         />
       </div>
       {invoice.documentStatus !== "void" && <VatChargedNotice businessId={businessId} userId={user.id} document="invoice" date={invoice.taxDate} lines={record.lines} />}
-      <InvoiceCorrectionNotice cancelledBy={record.cancelledBy} noteLabel="credit note" notesPath={`/b/${businessId}/sales/credit-notes`} invoicesPath={`/b/${businessId}/sales/invoices`} links={corrections} />
+      <InvoiceCorrectionNotice cancelledBy={record.cancelledBy} money={moneyAfterCancelling(businessId, user.id, "sales", invoiceId, record.cancelledBy)} noteLabel="credit note" notesPath={`/b/${businessId}/sales/credit-notes`} invoicesPath={`/b/${businessId}/sales/invoices`} links={corrections} />
+      {record.cancelledBy.length === 0 && customerDetailsChanged(businessId, user.id, "sales_invoice", invoiceId) && <CustomerChangedNotice businessId={businessId} source="sales_invoice" documentId={invoiceId} />}
       <EInvoiceAttentionNotice panel={eInvoice} />
       {availableCredits.length > 0 && (
         <PartyCreditBanner

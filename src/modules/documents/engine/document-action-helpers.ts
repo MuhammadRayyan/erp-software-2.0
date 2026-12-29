@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getBusinessDb } from "@/core/db/business";
 import { requirePermission, requireSavePermission } from "@/core/permissions/require-module";
 import type { InventoryDocumentIntent } from "@/modules/inventory/inventory-document";
+import { SourceAlreadyUsedError } from "@/modules/documents/engine/trade-document-engine";
 import { openSaved } from "@/lib/open-saved";
 import { documentNotice } from "@/lib/saved-notice";
 import { inventoryErrorMessage } from "@/modules/inventory/inventory-error";
@@ -100,6 +101,13 @@ export function recordStatus(
   if (!id) return undefined;
   const row = getBusinessDb(businessId, userId).sqlite.prepare(`SELECT document_status AS status FROM ${table} WHERE id = ?`).get(id) as { status: string } | undefined;
   return row?.status;
+}
+
+/** An order can't be saved because its quote got another one meanwhile: the answer names it (`made`), and all orders the quote has now. */
+export function sourceAlreadyUsed(businessId: string, error: unknown) {
+  if (!(error instanceof SourceAlreadyUsedError)) return null;
+  const orders = error.orders.map(({ id, number, path }) => ({ id, number, href: `/b/${businessId}${path}` }));
+  return { error: error.message, made: orders.at(-1)!, orders };
 }
 
 export { defaultInvoiceLineAccountId, documentCurrencyMinorUnit, exchangeRateToInput, pricedLinesToInput, withLineAccount } from "./document-input-helpers";

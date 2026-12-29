@@ -233,7 +233,7 @@ test("what is refused and what is allowed", () => {
   spf.cancelSalesProforma(b, u, withReceipt);
   assert.deepEqual(snapshot(), beforeCancel, "cancelling changes nothing else");
   // A cancelled pro forma is not edited.
-  assert.throws(() => salesProforma({}, undefined, "issue", withReceipt), /cannot be edited/);
+  assert.throws(() => salesProforma({}, undefined, "issue", withReceipt), /is cancelled\. Reopen it to change it/);
   const stray = id(rc.createReceipt(b, u, { customerId, date: today, bankAccountId: bank, amount: "10", salesProformaId: withReceipt } as never));
   assert.equal(taggedPayments(), 0, "no receipt names a pro forma");
   rc.voidReceipt(b, u, stray);

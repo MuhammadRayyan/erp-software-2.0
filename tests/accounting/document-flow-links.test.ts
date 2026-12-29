@@ -135,7 +135,8 @@ test("a revised quote dates the revision today, keeps the original date for prin
   assert.ok(rev.quoteNumber.endsWith("-R2"));
   assert.equal(quotes.getSalesQuote(businessId, userId, r2)!.linkedOrders.length, 1);
   for (const older of [r0, r1]) assert.equal(quotes.getSalesQuote(businessId, userId, older)!.linkedOrders.length, 0);
-  // A linked quote can't be revised or replaced by an older revision.
+  // A quote with an issued order can't be revised or replaced by an older revision.
+  orders.issueSalesOrder(businessId, userId, orderId);
   assert.throws(() => quotes.createSalesQuoteRevision(businessId, userId, r2), /linked to/);
   assert.throws(() => quotes.makeSalesQuoteRevisionCurrent(businessId, userId, r1), /linked to/);
 });

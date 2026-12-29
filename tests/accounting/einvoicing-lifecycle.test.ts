@@ -131,7 +131,7 @@ test("E-invoicing Phase 0.4 lifecycle hardening", async (t) => {
     assert.equal(note.note.totalMinor, header(id).total_minor);
     assert.equal(note.note.eInvoiceReasonCode, "DL8.61.1.A");
     assert.equal(getInvoice(businessId, adminId, id)?.balanceMinor, 0);
-    assert.throws(() => cancelInvoiceWithCreditNote(businessId, adminId, id), /already has credit notes/);
+    assert.throws(() => cancelInvoiceWithCreditNote(businessId, adminId, id), /is credited in full already/);
   });
 
   await t.test("D1: drafts carry a draft reference; the fiscal number is allocated at posting", () => {

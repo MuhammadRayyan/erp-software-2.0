@@ -3,14 +3,14 @@ export const TRIAL_WATERMARK = "TRIAL";
 
 /**
  * Watermark printed across a document: its state when that matters to the
- * reader (a draft has no number yet; a superseded or void one no longer
+ * reader (a draft has no number yet; a replaced or void one no longer
  * applies), otherwise the business's own watermark text, if any. A trial
  * account's documents always say TRIAL (under the state, when there is one).
  */
 export function documentWatermark(status: string | undefined, customText: string | undefined | null, trial?: boolean) {
   const state =
     status === "draft" || status === "pending_approval" ? "DRAFT"
-    : status === "superseded" ? "SUPERSEDED"
+    : status === "superseded" ? "REPLACED"
     : status === "void" ? "VOID"
     : undefined;
   if (trial) return state ? `${state}\n${TRIAL_WATERMARK}` : TRIAL_WATERMARK;

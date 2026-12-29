@@ -1,18 +1,19 @@
 "use client";
 
+import type { CancelBlock } from "@/modules/documents/engine/order-cancel";
 import { useState, type ComponentType, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { GitBranch, RefreshCw, RotateCcw } from "lucide-react";
+import { GitBranch, RefreshCw, RotateCcw, ThumbsDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { DocumentViewActions } from "@/components/document-view-actions";
 import { MakeRevisionCurrentButton } from "@/components/documents/make-revision-current-button";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
 import type { ActionKey } from "@/core/permissions/module-access";
-import { useMayEditDocument } from "@/components/permissions-provider";
+import { useActionPermission, useMayEditDocument } from "@/components/permissions-provider";
 import { toast } from "@/lib/toast";
 import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
-import { actionErrorMessage, isRedirectError } from "@/lib/action-result";
+import { actionErrorMessage, isRedirectError, saveAnswer } from "@/lib/action-result";
 
 type Result = { error?: string };
 type Icon = ComponentType<{ className?: string }>;
@@ -65,7 +66,9 @@ export function TradeDocumentViewActions({
   menuItems,
   close,
   cancel,
+  cancelBlock,
   reopen,
+  decline,
   remove,
   issue,
   revise,
@@ -90,9 +93,13 @@ export function TradeDocumentViewActions({
   /** Extra overflow-menu items (new pro forma, record receipt…). */
   menuItems?: ReactNode;
   close?: TradeDocumentConfirmAction;
-  /** Undoes a close made by hand (a menu item, no confirmation). */
-  reopen?: { run: () => Promise<Result>; success: string };
+  /** Undoes a close made by hand, a decline or a cancellation (a menu item, no confirmation). `permission`: approve when it comes back in force. */
+  reopen?: { run: () => Promise<Result>; success: string; permission?: ActionKey };
+  /** The customer said no (a menu item: Reopen takes it back). */
+  decline?: { run: () => Promise<Result>; success: string };
   cancel?: TradeDocumentConfirmAction;
+  /** Orders: what was made from it holds it, so it is completed instead, or a draft goes first. */
+  cancelBlock?: CancelBlock | null;
   /** Delete a draft, or a cancelled document nothing refers to. */
   remove?: TradeDocumentConfirmAction;
   issue?: { label: string; icon: Icon; permission: ActionKey; run: () => Promise<Result & { status?: string }>; success: (result: { status?: string }) => string };
@@ -100,22 +107,29 @@ export function TradeDocumentViewActions({
   revise?: { run: () => Promise<Result & { id?: string }>; success: string };
   makeCurrent?: () => Promise<Result>;
   extraButtons?: ReactNode;
-  /** A document already made from this one (shown instead of `convert`). */
-  /** Converts and resolves to the page to open (or just opens a prefilled form). */
-  convert?: { label: string; run: () => Promise<Result & { href?: string }>; success?: string };
+  /** Converts and resolves to the page to open. `made`: refused, because this document was already made (another tab). */
+  convert?: { label: string; run: () => Promise<Result & { href?: string; made?: { number: string; href: string } }>; success?: string };
 }) {
   const router = useRouter();
   const mayEdit = useMayEditDocument();
+  const canEdit = useActionPermission("edit");
   const [emailOpen, setEmailOpen] = useState(false);
   const [pending, setPending] = useState<"issue" | "revise" | "convert" | null>(null);
   const listHref = `/b/${businessId}${basePath}`;
 
   // Runs a primary action; on success it either navigates (and keeps the
   // spinner until the next page) or refreshes this one.
-  async function runPrimary(key: "issue" | "revise" | "convert", action: () => Promise<{ error?: string; href?: string; message?: string }>) {
+  async function runPrimary(key: "issue" | "revise" | "convert", action: () => Promise<{ error?: string; href?: string; message?: string; made?: { number: string; href: string } }>) {
     setPending(key);
     try {
       const result = await action();
+      if (result.error && result.made) {
+        const { number, href } = result.made;
+        toast.error(result.error, { action: { label: `Open ${number}`, onClick: () => router.push(href) } });
+        // The page is behind: it shows the document now.
+        router.refresh();
+        return setPending(null);
+      }
       if (result.error) throw new Error(result.error);
       broadcastLiveRefresh();
       if (result.message) toast.success(result.message);
@@ -129,6 +143,14 @@ export function TradeDocumentViewActions({
       toast.error(actionErrorMessage(error, "Something went wrong. Try again."));
     }
     setPending(null);
+  }
+
+  async function runMenuAction(action: { run: () => Promise<Result>; success: string }) {
+    const result = await saveAnswer(action.run());
+    if (result.error) return void toast.error(result.error);
+    broadcastLiveRefresh();
+    toast.success(action.success);
+    router.refresh();
   }
 
   const confirmAction = (action: TradeDocumentConfirmAction | undefined, after: "refresh" | "list") =>
@@ -165,20 +187,16 @@ export function TradeDocumentViewActions({
           if (result?.error) throw new Error(result.error);
         }}
         extraActions={
-          menuItems || reopen ? (
+          menuItems || reopen || decline ? (
             <>
               {menuItems}
+              {decline && (
+                <DropdownMenuItem permission="edit" onSelect={() => runMenuAction(decline)}>
+                  <ThumbsDown className="size-4" /> Decline
+                </DropdownMenuItem>
+              )}
               {reopen && (
-                <DropdownMenuItem
-                  permission="edit"
-                  onSelect={async () => {
-                    const result = await reopen.run();
-                    if (result.error) return void toast.error(result.error);
-                    broadcastLiveRefresh();
-                    toast.success(reopen.success);
-                    router.refresh();
-                  }}
-                >
+                <DropdownMenuItem permission={reopen.permission ?? "edit"} onSelect={() => runMenuAction(reopen)}>
                   <RotateCcw className="size-4" /> Reopen
                 </DropdownMenuItem>
               )}
@@ -186,7 +204,12 @@ export function TradeDocumentViewActions({
           ) : undefined
         }
         onClose={confirmAction(close, "refresh")}
-        onVoid={confirmAction(cancel, "refresh")}
+        onVoid={cancel && cancelBlock ? {
+          label: cancel.label, description: cancelBlock.text, links: cancelBlock.links,
+          ...(cancelBlock.completes && close && canEdit
+            ? { action: confirmAction(close, "refresh")!.action, confirmLabel: close.label, tone: "primary" as const }
+            : { action: null }),
+        } : confirmAction(cancel, "refresh")}
         onDelete={confirmAction(remove, "list")}
         extraPrimaryActions={
           hasExtraPrimary ? (
@@ -233,7 +256,7 @@ export function TradeDocumentViewActions({
                   onClick={() =>
                     runPrimary("convert", async () => {
                       const result = await convert.run();
-                      return { error: result.error, href: result.href, message: result.error ? undefined : convert.success };
+                      return { error: result.error, made: result.made, href: result.href, message: result.error ? undefined : convert.success };
                     })
                   }
                 >

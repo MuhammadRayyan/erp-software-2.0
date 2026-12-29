@@ -1,5 +1,6 @@
 "use client";
 
+import type { NoteVoidLock } from "@/modules/documents/engine/note-edit-lock";
 import { NoteDocumentViewActions, type NoteDocumentViewConfig } from "@/components/documents/note-document-view-actions";
 import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 import { deleteCreditNoteAction, duplicateCreditNoteAction, voidCreditNoteAction, postDraftCreditNoteAction } from "./actions";
@@ -10,7 +11,6 @@ const CONFIG: NoteDocumentViewConfig = {
   basePath: "/sales/credit-notes",
   documentType: "Credit note",
   noun: "Credit note",
-  voidDescription: "The credit note is kept and an opposite entry cancels it. A credit note with refunds can't be voided.",
 };
 
 export function CreditNoteViewActions({
@@ -22,7 +22,9 @@ export function CreditNoteViewActions({
   emailDefaults,
   eInvoiceLock = null,
   needsApproval,
+  voidLock,
 }: {
+  voidLock: NoteVoidLock;
   businessId: string;
   noteId: string;
   creditNoteNumber: string;
@@ -44,6 +46,7 @@ export function CreditNoteViewActions({
       emailDefaults={emailDefaults}
       locked={Boolean(eInvoiceLock)}
       needsApproval={needsApproval}
+      voidLock={voidLock}
       post={() => postDraftCreditNoteAction(businessId, noteId)}
       duplicate={() => duplicateCreditNoteAction(businessId, noteId)}
       voidNote={() => voidCreditNoteAction(businessId, noteId)}

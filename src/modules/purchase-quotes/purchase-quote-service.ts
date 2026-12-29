@@ -5,16 +5,19 @@ import { purchaseQuoteLines, purchaseQuotes, suppliers } from "@/core/db/busines
 import { purchaseQuoteInputSchema, type PurchaseQuoteInput } from "./purchase-quote-input";
 import { getCustomFieldValuesForEntities } from "@/modules/custom-fields/custom-field-service";
 import { NOT_INVOICED, listPurchaseOrderBilling } from "@/modules/purchase-orders/order-billing";
-import { buildDocumentListWhere, decoratePricedLine, firstReference, loadLineLookups, withProjectNames } from "@/modules/documents/engine/document-sql";
+import { buildDocumentListWhere, decoratePricedLine, firstReference, inForceSql, loadLineLookups, quoteFamilySql, withProjectNames } from "@/modules/documents/engine/document-sql";
 import {
   cancelTradeDocument,
   closeTradeDocument,
+  declineTradeDocument,
+  reopenTradeDocument,
   createTradeDocumentRevision,
   makeTradeDocumentRevisionCurrent,
   deleteTradeDocument,
   issueTradeDocument,
   listTradeDocumentRevisions,
   saveTradeDocument,
+  tradeDocumentState,
   type TradeDocumentConfig,
 } from "@/modules/documents/engine/trade-document-engine";
 
@@ -41,25 +44,31 @@ export const purchaseQuoteDocument: TradeDocumentConfig = {
     calculation: { accountTypeFilter: "expense", taxDirection: "purchases" },
     customFieldEntity: "purchase_quote_line",
   },
-  statuses: { open: "sent", closed: "accepted" },
+  statuses: { open: "sent", closed: "accepted", declined: "rejected" },
   messages: {
-    lockedStatuses: ["accepted", "cancelled", "superseded"],
-    notEditable: "Closed, superseded, or cancelled purchase quotes cannot be edited.",
+    lockedStatuses: ["rejected", "cancelled"],
+    notEditable: "This quote is declined or cancelled. Reopen it to change it.",
     issueOnlyDraft: "Only a draft purchase quote can be issued.",
     closeOnlyOpen: "Only an issued purchase quote can be accepted.",
-    cancelClosed: "An accepted purchase quote cannot be cancelled.",
+    cancelClosed: "This quote is accepted. Reopen it first, then cancel it.",
   },
   activity: { saveIssueVerb: "Issued", issueVerb: "Issued", closeVerb: "Accepted", revisionSource: "purchase quote", revisionSourceIdKey: "sourceQuoteId" },
   revision: { headerTable: "purchase_quotes", lineTable: "purchase_quote_lines", headerIdColumn: "id", lineHeaderIdColumn: "quote_id", documentNumberColumn: "quote_number" },
   newRevisionFamily: true,
-  followers: [{ table: "purchase_proformas", column: "purchase_quote_id", numberColumn: "proforma_number", label: "supplier pro forma" }],
+  wordsWhenClosed: true,
+  followers: [
+    { table: "purchase_proformas", column: "purchase_quote_id", numberColumn: "proforma_number", label: "supplier pro forma" },
+    { table: "purchase_orders", column: "purchase_quote_id", numberColumn: "order_number", label: "order", draftStatus: "status" },
+  ],
   referencedBy: (sqlite, quoteId) => firstReference(sqlite, quoteId, [
     { table: "purchase_orders", column: "purchase_quote_id", numberColumn: "order_number", label: "order" },
+    { table: "goods_receipts", column: "purchase_quote_id", numberColumn: "receipt_number", label: "goods receipt" },
   ]),
-  liveDownstream(sqlite, quoteId) {
-    const order = sqlite.prepare("SELECT order_number FROM purchase_orders WHERE purchase_quote_id = ? AND status NOT IN ('cancelled', 'superseded') LIMIT 1").get(quoteId) as { order_number: string } | undefined;
-    return order ? `order ${order.order_number}` : null;
+  liveDownstream(sqlite, quoteId, beyondDraft) {
+    const order = sqlite.prepare(`SELECT o.order_number FROM purchase_orders o WHERE o.purchase_quote_id = ? AND ${inForceSql("o", "status")} ${beyondDraft ? "AND o.status <> 'draft'" : ""} LIMIT 1`).pluck().get(quoteId) as string | undefined;
+    return order ? `order ${order}` : null;
   },
+  deliveredOn: (sqlite, quoteId) => sqlite.prepare(`SELECT id, receipt_number AS number, supplier_id AS partyId FROM goods_receipts WHERE purchase_quote_id IN (${quoteFamilySql("purchase_quotes")}) AND document_status = 'posted' ORDER BY date, created_at`).all(quoteId) as { id: string; number: string; partyId: string }[],
 };
 
 export function listPurchaseQuotes(
@@ -74,7 +83,7 @@ export function listPurchaseQuotes(
     COALESCE(pq.revision_number, 0) AS revision_number,
     COALESCE(pq.is_latest_revision, 1) AS is_latest_revision,
     (SELECT GROUP_CONCAT(DISTINCT COALESCE(l.project_id, pq.project_id)) FROM purchase_quote_lines l WHERE l.quote_id = pq.id) AS project_ids,
-    (SELECT COUNT(*) FROM purchase_orders po WHERE po.purchase_quote_id = pq.id AND po.status NOT IN ('cancelled', 'superseded')) AS order_count,
+    (SELECT COUNT(*) FROM purchase_orders po WHERE po.purchase_quote_id = pq.id AND ${inForceSql("po", "status")}) AS order_count,
     cur.minor_unit AS currency_minor_unit
     FROM purchase_quotes pq INNER JOIN suppliers s ON s.id = pq.supplier_id
     INNER JOIN currencies cur ON cur.code = pq.currency_code ${whereClause}
@@ -103,7 +112,7 @@ export function getPurchaseQuote(businessId: string, userId: string, quoteId: st
   const lines = context.db.select().from(purchaseQuoteLines).where(eq(purchaseQuoteLines.quoteId, quoteId)).orderBy(asc(purchaseQuoteLines.position)).all();
   const lookups = loadLineLookups(context.sqlite);
   const orders = context.sqlite
-    .prepare("SELECT id, order_number, date, status, total_minor, currency_code FROM purchase_orders WHERE purchase_quote_id = ? AND status NOT IN ('cancelled', 'superseded') ORDER BY created_at")
+    .prepare(`SELECT id, order_number, date, status, total_minor, currency_code FROM purchase_orders WHERE purchase_quote_id = ? AND ${inForceSql("purchase_orders", "status")} ORDER BY created_at`)
     .all(quoteId) as { id: string; order_number: string; date: string; status: string; total_minor: number; currency_code: string }[];
   const billing = listPurchaseOrderBilling(context.sqlite, orders.map((order) => order.id));
   const linkedOrders = orders.map((order) => {
@@ -115,7 +124,7 @@ export function getPurchaseQuote(businessId: string, userId: string, quoteId: st
     .prepare(
       `SELECT id, internal_number, document_status, total_minor, currency_code FROM purchase_invoices
        WHERE document_status <> 'void'
-         AND purchase_order_id IN (SELECT id FROM purchase_orders WHERE purchase_quote_id = ? AND status NOT IN ('cancelled', 'superseded'))
+         AND purchase_order_id IN (SELECT id FROM purchase_orders WHERE purchase_quote_id = ? AND ${inForceSql("purchase_orders", "status")})
        ORDER BY invoice_date, created_at`
     )
     .all(quoteId) as { id: string; internal_number: string; document_status: string; total_minor: number; currency_code: string }[];
@@ -126,6 +135,7 @@ export function getPurchaseQuote(businessId: string, userId: string, quoteId: st
     lines: lines.map((line) => decoratePricedLine(line, lookups, { headerProjectId: header.quote.projectId, customFields })),
     linkedOrders,
     linkedInvoices,
+    state: tradeDocumentState(purchaseQuoteDocument, businessId, userId, quoteId),
   };
 }
 
@@ -139,6 +149,15 @@ export function issuePurchaseQuote(businessId: string, userId: string, quoteId: 
 
 export function closePurchaseQuote(businessId: string, userId: string, quoteId: string) {
   closeTradeDocument(purchaseQuoteDocument, businessId, userId, quoteId);
+}
+
+export function declinePurchaseQuote(businessId: string, userId: string, quoteId: string) {
+  declineTradeDocument(purchaseQuoteDocument, businessId, userId, quoteId);
+}
+
+/** Accepted by mistake, declined or cancelled: issued again, or a draft when it never was. */
+export function reopenPurchaseQuote(businessId: string, userId: string, quoteId: string) {
+  reopenTradeDocument(purchaseQuoteDocument, businessId, userId, quoteId);
 }
 
 export function cancelPurchaseQuote(businessId: string, userId: string, quoteId: string) {

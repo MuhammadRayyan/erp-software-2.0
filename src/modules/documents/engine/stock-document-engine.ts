@@ -1,3 +1,4 @@
+import type { EditLock } from "@/modules/documents/engine/invoice-edit-lock";
 import { assertUnchanged } from "@/modules/shared/record-version";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { assignLineUnitsSql, type LineTable } from "@/modules/units-of-measure/line-units";
@@ -345,11 +346,14 @@ const hasMovedStock = (sqlite: Sqlite, sourceType: string, documentId: string) =
   Boolean(sqlite.prepare("SELECT 1 FROM inventory_movements WHERE source_type = ? AND source_id = ? LIMIT 1").get(sourceType, documentId));
 
 /** What a posted document can't change any more because of its stock, and what to do instead, or null. For the form. */
-export function stockDocumentEditLock(sqlite: Sqlite, sourceType: "delivery_note" | "goods_receipt", document: { id: string; date: string; status: string }): string | null {
+export function stockDocumentEditLock(sqlite: Sqlite, sourceType: "delivery_note" | "goods_receipt", document: { id: string; date: string; status: string }): EditLock | null {
   if (document.status !== "posted" || !hasMovedStock(sqlite, sourceType, document.id)) return null;
   const closed = closedPeriodText(sqlite, document.date);
-  if (closed) return `${closed} This ${sourceType.replace("_", " ")} moved stock in it: date, items, quantities, location and project stay.`;
-  return stockHeldText(sqlite, sourceType, document.id);
+  // A receipt brings its stock in at its cost.
+  const amounts = sourceType === "goods_receipt" ? "quantities, costs" : "quantities";
+  if (closed) return { text: `${closed} This ${sourceType.replace("_", " ")} moved stock in it: date, items, ${amounts}, location and project stay.`, held: ["dates", "goods", "projects"] };
+  const text = stockHeldText(sqlite, sourceType, document.id);
+  return text ? { text: text.replace("quantities", amounts), held: ["dates", "goods"] } : null;
 }
 
 /** Active, or the one the posted document `current` has already. */

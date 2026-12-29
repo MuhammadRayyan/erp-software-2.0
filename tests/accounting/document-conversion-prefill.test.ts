@@ -15,6 +15,7 @@ Object.assign(process.env, {
   NODE_ENV: "test",
 });
 
+const { noteFormStart } = await import("../../src/modules/documents/note-start-service");
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
 const { createCustomer } = await import("../../src/modules/customers/customer-service");
@@ -75,7 +76,7 @@ test("credit note from an invoice keeps line discounts and the discount on the t
       lines: tradeLines(VAT5).map((line) => ({ ...line, salesAccountId: SALES })),
     } as never, "post");
     const source = creditNotes.creditableSourceInvoice(businessId, userId, invoiceId)!;
-    const lines = prefill.creditNoteLinesFromInvoice(source.lines, "AED", 2);
+    const lines = noteFormStart(businessId, userId, "sales", invoiceId)!.lines as any[];
     assert.deepEqual(discounts(lines), ["percentage:10", "fixed:12.34", "none:0"], label);
     assert.deepEqual(lines.map((line) => line.salesAccountId), [SALES, SALES, SALES]);
     assert.equal(lines[0].projectId, projectId);
@@ -119,9 +120,9 @@ test("debit note from a bill keeps line discounts: a full debit is exactly the b
     lines: tradeLines(PVAT5).map((line) => ({ ...line, expenseAccountId: EXPENSE })),
   } as never, "post"));
   const source = debitNotes.debitableSourceBill(businessId, userId, billId)!;
-  const lines = prefill.debitNoteLinesFromBill(source.lines, "AED", 2, EXPENSE);
+  const lines = noteFormStart(businessId, userId, "purchases", billId)!.lines as any[];
   assert.deepEqual(discounts(lines), ["percentage:10", "fixed:12.34", "none:0"]);
-  assert.equal("itemId" in lines[0], false, "a debit note has no item lines");
+  assert.equal(lines[0].itemId, "", "a debit note has no item lines");
   const noteId = debitNotes.saveDebitNote(businessId, userId, {
     supplierId, purchaseInvoiceId: billId, date: today, currencyCode: "AED",
     amountsIncludeTax: Boolean(source.invoice.amountsIncludeTax), ...documentDiscountInputOf(source.invoice), lines,

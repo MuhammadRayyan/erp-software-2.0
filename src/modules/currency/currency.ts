@@ -26,7 +26,7 @@ export function getCurrency(sqlite: Database.Database, code: string, requireActi
     SELECT code, name, symbol, minor_unit, is_base, is_active
     FROM currencies WHERE code = ?
   `).get(normalized) as CurrencyRecord | undefined;
-  if (!row || (requireActive && !row.is_active)) throw new Error("This currency is not enabled.");
+  if (!row || (requireActive && !row.is_active)) throw new Error(`${normalized || "This currency"} is switched off. Switch it on in Settings, Currencies.`);
   return row;
 }
 

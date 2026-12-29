@@ -1,3 +1,4 @@
+import { CANCEL_OR_CORRECT } from "@/lib/undo-words";
 import { DetourLink } from "@/components/detour-link";
 import Link from "@/components/ui/link";
 import { AlertTriangle, ChevronRight, Download, FileCode2 } from "lucide-react";
@@ -144,7 +145,7 @@ function problemText(doc: PanelDocument, sourceType: SourceType) {
     const stage = doc.rejectionStage === "provider"
       ? "The provider refused it before sending it on. Correct the document, click Check again, then send it again."
       : sourceType === "sales_invoice"
-        ? "It was refused after it was sent, so it cannot be changed any more. Use Cancel or correct on the invoice."
+        ? `It was refused after it was sent, so it cannot be changed any more. Use ${CANCEL_OR_CORRECT} on the invoice.`
         : "It was refused after it was sent, so it cannot be changed any more. Reverse it with a new invoice and issue a corrected credit note.";
     return { title: "Why it was rejected", text: stage };
   }

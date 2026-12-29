@@ -277,6 +277,7 @@ test("copies carry the overrides (duplicate, revision, re-issue); conversions (q
   const quoteId = newQuote("issue");
   templates.setDocumentFieldOverrides(businessId, adminId, "sales-quote", quoteId, choices);
   const revisionId = quotes.createSalesQuoteRevision(businessId, adminId, quoteId);
+  quotes.issueSalesQuote(businessId, adminId, revisionId);
   assert.deepEqual(fieldsOf("sales-quote", revisionId), choices, "a revision keeps them");
 
   // Quote → order, order → invoice: the template carries, the choices do not.
@@ -421,6 +422,7 @@ test("print options per document: stored alone, pruned against the template, log
 
   // A revision copies them; an order made from the quote does not.
   const revisionId = quotes.createSalesQuoteRevision(businessId, adminId, quoteId);
+  quotes.issueSalesQuote(businessId, adminId, revisionId);
   assert.deepEqual(optionsOf("sales-quote", revisionId), { pageFill: "lines" });
   const orderId = newOrder({ salesQuoteId: revisionId });
   assert.equal(choice("sales-order", orderId)!.overrides_json, null);
@@ -508,6 +510,7 @@ test("spacing per document: stored by part id, pruned against the template, logg
 
   // A revision copies them; an order made from the quote does not.
   const revisionId = quotes.createSalesQuoteRevision(businessId, adminId, quoteId);
+  quotes.issueSalesQuote(businessId, adminId, revisionId);
   assert.deepEqual(gapsOf("sales-quote", revisionId), { [totals]: 40, [notes]: 24 });
   const orderId = newOrder({ salesQuoteId: revisionId });
   assert.equal(choice("sales-order", orderId)!.overrides_json, null);

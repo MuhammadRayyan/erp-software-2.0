@@ -78,11 +78,11 @@ test("Sales Quote Revisions & Versioning Lifecycle", async (suite) => {
     assert.ok(rev1QuoteId);
     assert.notEqual(rev1QuoteId, originalQuoteId);
 
-    // Verify original quote is now superseded and not latest
+    // The customer's quote stays in force: a draft beside it changes nothing.
     const originalRecord = getSalesQuote(businessId, adminId, originalQuoteId);
     assert.ok(originalRecord);
-    assert.equal(originalRecord.quote.documentStatus, "superseded");
-    assert.equal(originalRecord.quote.isLatestRevision, false);
+    assert.equal(originalRecord.quote.documentStatus, "sent");
+    assert.equal(originalRecord.quote.isLatestRevision, true);
 
     // Verify rev 1 has sequential -R1 numbering and draft status
     const rev1Record = getSalesQuote(businessId, adminId, rev1QuoteId);
@@ -90,7 +90,7 @@ test("Sales Quote Revisions & Versioning Lifecycle", async (suite) => {
     assert.equal(rev1Record.quote.quoteNumber, `${originalRecord.quote.quoteNumber}-R1`);
     assert.equal(rev1Record.quote.revisionNumber, 1);
     assert.equal(rev1Record.quote.documentStatus, "draft");
-    assert.equal(rev1Record.quote.isLatestRevision, true);
+    assert.equal(rev1Record.quote.isLatestRevision, false);
     assert.equal(rev1Record.lines.length, 1);
     assert.equal(rev1Record.lines[0].description, "Consulting Package A");
   });
@@ -123,23 +123,27 @@ test("Sales Quote Revisions & Versioning Lifecycle", async (suite) => {
     assert.ok(rev1Record);
     assert.equal(rev1Record.quote.documentStatus, "sent");
     assert.equal(rev1Record.quote.subtotalMinor, 900000); // 9,000.00 (10% off 10,000)
+    // Issued, it takes the place of the original.
+    assert.equal(rev1Record.quote.isLatestRevision, true);
+    const originalRecord = getSalesQuote(businessId, adminId, originalQuoteId);
+    assert.deepEqual([originalRecord?.quote.documentStatus, originalRecord?.quote.isLatestRevision], ["superseded", false]);
   });
 
   await suite.test("4. Create Revision 2 (add extra line item)", () => {
     rev2QuoteId = createSalesQuoteRevision(businessId, adminId, rev1QuoteId);
     assert.ok(rev2QuoteId);
 
-    // Rev 1 should now be superseded
+    // Rev 1 stays in force until Rev 2 is issued
     const rev1Record = getSalesQuote(businessId, adminId, rev1QuoteId);
-    assert.equal(rev1Record?.quote.documentStatus, "superseded");
-    assert.equal(rev1Record?.quote.isLatestRevision, false);
+    assert.equal(rev1Record?.quote.documentStatus, "sent");
+    assert.equal(rev1Record?.quote.isLatestRevision, true);
 
     // Rev 2 should be -R2
     const rev2Record = getSalesQuote(businessId, adminId, rev2QuoteId);
     assert.ok(rev2Record);
     assert.ok(rev2Record.quote.quoteNumber.endsWith("-R2"));
     assert.equal(rev2Record.quote.revisionNumber, 2);
-    assert.equal(rev2Record.quote.isLatestRevision, true);
+    assert.equal(rev2Record.quote.isLatestRevision, false);
 
     // Save with an extra line item
     saveSalesQuote(

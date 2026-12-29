@@ -1,0 +1,15 @@
+/**
+ * The words for taking a document back, each written here once, so that one
+ * can be changed in a minute.
+ */
+
+/** The one way to cancel or correct a posted invoice: its menu entry, its window and every message that sends somebody there. */
+export const CANCEL_OR_CORRECT = "Cancel or correct";
+/** Menu entry and button on everything else that was posted. */
+export const VOID = "Void";
+/** The button that leaves a window which cancels, voids or deletes something. */
+export const KEEP_IT = "Keep it";
+/** What a voided document is afterwards. */
+export const NO_LONGER_COUNTS = "It stays in the list and no longer counts.";
+/** The way to end an order of which something was received, delivered or invoiced. */
+export const MARK_AS_COMPLETED = "Mark as completed";

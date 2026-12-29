@@ -6,6 +6,7 @@ import { getBusinessDb } from "@/core/db/business";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { getEmailDriver, joinMailboxes } from "./email-driver";
 import { openSecret, secretOwnerForBusiness } from "@/core/security/secret-box";
+import type { SentEmailRelatedEntityType } from "@/core/db/business-schema";
 import type {
   EmailRecipient,
   SendEmailInput,
@@ -320,4 +321,11 @@ export function parseRecipientList(raw: string): EmailRecipient[] {
     }
   }
   return out;
+}
+
+/** When this document was last emailed (the send went through), or null. */
+export function lastEmailedAt(businessId: string, userId: string, type: SentEmailRelatedEntityType, documentId: string): string | null {
+  return getBusinessDb(businessId, userId).sqlite
+    .prepare("SELECT MAX(COALESCE(sent_at, created_at)) FROM sent_emails WHERE related_entity_type = ? AND related_entity_id = ? AND status IN ('sent', 'delivered')")
+    .pluck().get(type, documentId) as string | null;
 }

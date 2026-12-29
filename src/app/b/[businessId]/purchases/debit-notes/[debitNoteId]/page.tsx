@@ -1,3 +1,5 @@
+import { getBusinessDb } from "@/core/db/business";
+import { noteVoidLock } from "@/modules/documents/engine/note-edit-lock";
 import { DetourLink } from "@/components/detour-link";
 import { PageHeader } from "@/components/page-header";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
@@ -111,6 +113,7 @@ export default async function DebitNoteViewPage({ params }: {
           documentStatus={note.documentStatus}
           journalEntryId={note.journalEntryId ?? null}
           emailDefaults={emailDefaults}
+          voidLock={note.documentStatus === "posted" ? noteVoidLock(getBusinessDb(businessId, user.id).sqlite, PURCHASE_NOTES, { ...note, number: note.debitNoteNumber, date: note.debitNoteDate, invoiceId: note.purchaseInvoiceId ?? null }) : null}
           needsApproval={draftNoteNeedsApprover(businessId, user.id, PURCHASE_NOTES, note, record.lines)}
         />
       </PageHeader>

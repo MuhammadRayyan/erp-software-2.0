@@ -1,4 +1,7 @@
 "use client";
+import { LinkedText } from "@/components/linked-text";
+import type { DocumentLink } from "@/lib/document-links";
+import { KEEP_IT } from "@/lib/undo-words";
 import { useEffect, useRef, useState } from "react";
 import Link from "@/components/ui/link";
 import { Ban, CheckCircle2, ChevronDown, Copy, Download, FileEdit, FileText, Mail, MoreHorizontal, Trash2 } from "lucide-react";
@@ -17,6 +20,20 @@ type CopyToAction = {
   disabled?: boolean;
 };
 
+/** Cancelling or voiding. What it says is true: when something stands in the way, it names that (`links`) and offers no button that would be refused. */
+export type TakeBack = {
+  label: string;
+  description: string;
+  links?: readonly DocumentLink[];
+  /** Null: it can't be done, `description` says why and what to do first. */
+  action: (() => Promise<void | { error?: string }>) | null;
+  /** The button does something else than the label says: "Mark as completed" on an order. */
+  confirmLabel?: string;
+  tone?: "primary" | "danger";
+  /** Why it can't be done now, said instead of `description` and without the button. */
+  held?: React.ReactNode;
+};
+
 type DocumentViewActionsProps = {
   documentNumber: string;
   editHref?: string;
@@ -26,8 +43,7 @@ type DocumentViewActionsProps = {
   onEmail?: () => void;
   autoOpenEmail?: boolean;
   onDuplicate?: () => Promise<void | { error?: string }>;
-  /** `held`: why it can't be voided now. The window then says that at once, without the button. */
-  onVoid?: { label: string; description: string; action: () => Promise<void | { error?: string }>; held?: React.ReactNode };
+  onVoid?: TakeBack;
   onDelete?: { label: string; description: string; action: () => Promise<void | { error?: string }> };
   onClose?: {
     label: string;
@@ -41,7 +57,7 @@ type DocumentViewActionsProps = {
   extraPrimaryActions?: React.ReactNode;
 };
 
-type Asked = { label: string; description: string; tone?: "primary" | "danger"; action: () => Promise<void | { error?: string }>; held?: React.ReactNode };
+type Asked = TakeBack & { keep: string };
 
 export function DocumentViewActions({
   documentNumber,
@@ -115,7 +131,7 @@ export function DocumentViewActions({
     setError("");
     let leaving = false;
     try {
-      const res = await asked?.action();
+      const res = await asked?.action?.();
       if (res?.error) {
         setError(res.error);
         return;
@@ -254,19 +270,19 @@ export function DocumentViewActions({
               )}
 
               {onClose && (
-                <DropdownMenuItem permission="edit" onSelect={() => ask(onClose)}>
+                <DropdownMenuItem permission="edit" onSelect={() => ask({ ...onClose, keep: "Cancel" })}>
                   {onClose.icon === "check" ? <CheckCircle2 className="size-4" /> : <Ban className="size-4" />} {onClose.label}
                 </DropdownMenuItem>
               )}
 
               {onVoid && (
-                <DropdownMenuItem permission="delete" className="text-danger focus:text-danger" onSelect={() => ask(onVoid)}>
+                <DropdownMenuItem permission="delete" className="text-danger focus:text-danger" onSelect={() => ask({ ...onVoid, keep: onVoid.action ? KEEP_IT : "Close" })}>
                   <Ban className="size-4" /> {onVoid.label}
                 </DropdownMenuItem>
               )}
 
               {onDelete && (
-                <DropdownMenuItem permission="delete" className="text-danger focus:text-danger" onSelect={() => ask(onDelete)}>
+                <DropdownMenuItem permission="delete" className="text-danger focus:text-danger" onSelect={() => ask({ ...onDelete, keep: KEEP_IT })}>
                   <Trash2 className="size-4" /> {onDelete.label}
                 </DropdownMenuItem>
               )}
@@ -280,9 +296,10 @@ export function DocumentViewActions({
         onOpenChange={(open) => {
           if (!open && !pending) setAsking(false);
         }}
-        title={asked?.held ? `${documentNumber} can't be voided now` : `${asked?.label} ${documentNumber}?`}
-        description={asked?.held ?? asked?.description}
-        confirmLabel={asked?.label}
+        title={asked && (asked.held ? `${documentNumber} can't be voided now` : `${asked.label} ${documentNumber}${asked.action ? "?" : ""}`)}
+        description={asked && (asked.held ?? <LinkedText text={asked.description} links={asked.links} />)}
+        confirmLabel={asked?.action ? asked.confirmLabel ?? asked.label : null}
+        cancelLabel={asked?.held ? undefined : asked?.keep}
         tone={asked?.held ? "warning" : asked?.tone ?? "danger"}
         pending={pending}
         error={error}

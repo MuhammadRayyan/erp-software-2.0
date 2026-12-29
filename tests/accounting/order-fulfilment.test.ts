@@ -135,10 +135,10 @@ const figures = (itemId: string) => {
 
 test("allocation: pooled by item, in line order, each line up to its quantity; the rest is surplus", () => {
   const lines = [
-    { id: "a", itemId: "x", quantityMicros: 60_000 },
-    { id: "b", itemId: null, quantityMicros: 10_000 },
-    { id: "c", itemId: "x", quantityMicros: 40_000 },
-    { id: "d", itemId: "y", quantityMicros: 0 },
+    { id: "a", key: "x", quantityMicros: 60_000 },
+    { id: "b", key: "text:fitting", quantityMicros: 10_000 },
+    { id: "c", key: "x", quantityMicros: 40_000 },
+    { id: "d", key: "y", quantityMicros: 0 },
   ];
   const partial = allocateFulfilment(lines, new Map([["x", 80_000]]));
   assert.deepEqual([...partial.doneByLine], [["a", 60_000], ["b", 0], ["c", 20_000], ["d", 0]]);
@@ -147,6 +147,7 @@ test("allocation: pooled by item, in line order, each line up to its quantity; t
   assert.deepEqual([...over.doneByLine].map(([, v]) => v), [60_000, 0, 40_000, 0]);
   assert.equal(over.surplusMicros, 25_000 + 5_000 + 7_500, "beyond the lines, a zero-quantity line and an item not on the order");
   assert.equal(allocateFulfilment([], new Map()).surplusMicros, 0);
+  assert.deepEqual([...over.overByLine], [["c", 25_000], ["d", 5_000]], "shown on the last line of those goods");
   // Goods that name a line go there first, as far as its quantity goes.
   const named = allocateFulfilment(lines, new Map([["x", 70_000]]), new Map([["c", 50_000]]));
   assert.deepEqual([[...named.doneByLine].map(([, v]) => v), named.surplusMicros], [[30_000, 0, 40_000, 0], 0]);
@@ -158,7 +159,7 @@ test("receive 12 against a purchase order of 10: allowed, over-received 2; voidi
   assert.equal(figures(item).toReceive, 100_000);
   const receiptId = receive(item, "12", { orderId });
   let order = po(orderId);
-  assert.deepEqual([order.lines[0].receivedMicros, order.lines[0].remainingMicros, order.fulfilment.surplusMicros], [100_000, 0, 20_000]);
+  assert.deepEqual([order.lines[0].receivedMicros, order.lines[0].remainingMicros, order.fulfilment.surplusMicros], [120_000, 0, 20_000]);
   assert.deepEqual(order.fulfilment.documents.map((d) => [d.id, d.status]), [[receiptId, "posted"]]);
   const step = fulfillmentFlowStep(order.lines, { key: "receipt", label: "Goods receipt", kind: "receipt", surplusMicros: order.fulfilment.surplusMicros, documents: order.fulfilment.documents.map((d) => ({ ...d, href: `/r/${d.id}` })) });
   assert.deepEqual([step.documentNumber, step.statusLabel, step.state, step.href], ["Received", "Over-received", "completed", `/r/${receiptId}`]);
@@ -270,7 +271,7 @@ test("a purchase order line removed after its goods arrived: allowed, the goods 
   const input = goodsReceiptToInput(record);
   assert.equal(input.lines[0].purchaseOrderLineId, "", "detached when the line was removed");
   saveGoodsReceipt(businessId, userId, { ...input, lines: [{ ...input.lines[0], quantity: "6" }] }, "post", receiptId);
-  assert.deepEqual([po(orderId).lines[0].receivedMicros, po(orderId).fulfilment.surplusMicros], [50_000, 10_000]);
+  assert.deepEqual([po(orderId).lines[0].receivedMicros, po(orderId).fulfilment.surplusMicros], [60_000, 10_000]);
   assert.equal(getGoodsReceipt(businessId, userId, receiptId)!.lines[0].purchase_order_line_id, po(orderId).lines[0].id, "linked again");
   // An item that is not on the order can be received against it too (as a sales delivery can): it shows as over-received.
   const before = po(orderId).fulfilment.surplusMicros;

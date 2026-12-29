@@ -1,5 +1,6 @@
 "use client";
 
+import type { NoteVoidLock } from "@/modules/documents/engine/note-edit-lock";
 import { NoteDocumentViewActions, type NoteDocumentViewConfig } from "@/components/documents/note-document-view-actions";
 import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 import { deleteDebitNoteAction, duplicateDebitNoteAction, voidDebitNoteAction, postDraftDebitNoteAction } from "./actions";
@@ -10,7 +11,6 @@ const CONFIG: NoteDocumentViewConfig = {
   basePath: "/purchases/debit-notes",
   documentType: "Debit note",
   noun: "Debit note",
-  voidDescription: "The debit note is kept and an opposite entry cancels it.",
 };
 
 export function DebitNoteViewActions({
@@ -21,7 +21,9 @@ export function DebitNoteViewActions({
   journalEntryId,
   emailDefaults,
   needsApproval,
+  voidLock,
 }: {
+  voidLock: NoteVoidLock;
   businessId: string;
   noteId: string;
   debitNoteNumber: string;
@@ -40,6 +42,7 @@ export function DebitNoteViewActions({
       journalEntryId={journalEntryId}
       emailDefaults={emailDefaults}
       needsApproval={needsApproval}
+      voidLock={voidLock}
       post={() => postDraftDebitNoteAction(businessId, noteId)}
       duplicate={() => duplicateDebitNoteAction(businessId, noteId)}
       voidNote={() => voidDebitNoteAction(businessId, noteId)}

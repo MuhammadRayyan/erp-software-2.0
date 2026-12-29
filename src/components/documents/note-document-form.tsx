@@ -1,9 +1,15 @@
 "use client";
 
+import { Held, holds } from "@/components/documents/held-fields";
+import type { EditLock } from "@/modules/documents/engine/invoice-edit-lock";
+import type { DocumentLink } from "@/lib/document-links";
 import { OtherTaxDate } from "@/components/documents/other-tax-date";
 import { partyOptions } from "@/components/documents/party-options";
 import { saveAnswer } from "@/lib/action-result";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
+import { startNoteFromInvoiceAction } from "@/modules/documents/note-start-actions";
+import type { NoteFormStart } from "@/modules/documents/note-start-service";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useFieldArray, useWatch, type Control, type UseFormRegister, type UseFormSetValue } from "react-hook-form";
 import { useSaveForm } from "@/hooks/use-save-form";
@@ -74,6 +80,8 @@ export type NoteDocumentFormConfig = {
     searchPlaceholder: string;
     emptyText: string;
     noPartyText: string;
+    /** Whose invoices these are, for reading one that is chosen. */
+    side: "sales" | "purchases";
     /** Badge after the open balance, e.g. "creditable". */
     balanceWord: string;
     maximumLabel: string;
@@ -97,6 +105,8 @@ export type NoteDocumentFormConfig = {
 export type NoteDocumentInvoice = {
   id: string;
   invoiceNumber: string;
+  /** The supplier's own number of it. */
+  theirNumber?: string | null;
   /** Customer or supplier of the invoice. */
   partyId: string;
   balanceMinor: number;
@@ -129,6 +139,13 @@ function AskApproverFromLimit({ limit, control, taxCodes, minorUnit, baseMinorUn
   return reachesApprovalLimit(limit, baseTotalMinor) ? <AskApprover /> : null;
 }
 
+const withTaken = <T extends { id: string }>(options: T[], taken: readonly { id: string }[]) => [...options, ...(taken as T[]).filter((entry) => !options.some((option) => option.id === entry.id))];
+
+/** The lines as somebody typed them; an empty line says nothing. The tax code is left out: it follows "Default tax". */
+const linesText = (lines: any[] | undefined, account: string) =>
+  JSON.stringify((lines ?? []).filter((line) => line?.description?.trim() || Number(line?.unitPrice) !== 0)
+    .map((line) => [line.description, String(line.quantity), Number(line.unitPrice), line.discountType || "none", String(line.discountValue || "0"), line[account] ?? "", line.projectId || ""]));
+
 export function NoteDocumentForm({
   config,
   schema,
@@ -137,8 +154,8 @@ export function NoteDocumentForm({
   documentStatus = "draft",
   parties,
   invoices,
-  accounts,
-  taxCodes,
+  accounts: allAccounts,
+  taxCodes: allTaxCodes,
   taxDefaults,
   projects,
   currency,
@@ -148,8 +165,11 @@ export function NoteDocumentForm({
   extraBottomFields,
   formExtras,
   lineCustomFields = [],
+  held,
   onSave,
 }: {
+  /** What can't be changed on a posted note (`noteEditLock`): those fields are grey. */
+  held?: EditLock["held"];
   config: NoteDocumentFormConfig;
   schema: z.ZodType<any, any, any>;
   businessId: string;
@@ -172,7 +192,7 @@ export function NoteDocumentForm({
   /** PDF template choices and header custom fields (getDocumentFormExtras). */
   formExtras?: DocumentFormExtras;
   lineCustomFields?: CustomFieldInputDefinition[];
-  onSave: (values: any, intent: "draft" | "post") => Promise<{ error?: string; fieldErrors?: Record<string, string[]> }>;
+  onSave: (values: any, intent: "draft" | "post") => Promise<{ error?: string; fieldErrors?: Record<string, string[]>; links?: DocumentLink[] }>;
 }) {
   const partyField = config.party.field;
   const invoiceField = config.invoice.field;
@@ -185,6 +205,12 @@ export function NoteDocumentForm({
     setProjectList(projects);
   }, [projects]);
   const [serverError, setServerError] = useState("");
+  const [errorLinks, setErrorLinks] = useState<readonly DocumentLink[]>();
+  // What an invoice chosen here uses, though it was made inactive since.
+  const [taken, setTaken] = useState<Pick<NoteFormStart, "accounts" | "taxCodes" | "projects">>({ accounts: [], taxCodes: [], projects: [] });
+  const accounts = useMemo(() => withTaken(allAccounts, taken.accounts), [allAccounts, taken.accounts]);
+  const taxCodes = useMemo(() => withTaken(allTaxCodes, taken.taxCodes), [allTaxCodes, taken.taxCodes]);
+  const confirm = useConfirmDialog();
   // The code last chosen in "Default tax": a new line takes it only when no line has a code.
   const [globalTaxCodeId, setGlobalTaxCodeId] = useState(
     () => initial.lines[0]?.taxCodeId || "",
@@ -203,7 +229,7 @@ export function NoteDocumentForm({
     getValues,
     formState: { errors, isSubmitting },
   } = form;
-  const { fields, append, remove, insert, move } = useFieldArray({ control, name: "lines" });
+  const { fields, append, remove, insert, move, replace } = useFieldArray({ control, name: "lines" });
   const sectionSlots = useDocumentSectionSlots({ control, setValue, getValues, termsOptions });
   const colVis = useDocumentColumnVisibility({ lineTaxCodes: true, lines: initial.lines });
 
@@ -220,8 +246,8 @@ export function NoteDocumentForm({
   );
   const { projectMatchesParty } = config;
   const eligibleProjects = useMemo(
-    () => projectList.filter((project) => projectMatchesParty(project, partyId)),
-    [partyId, projectList, projectMatchesParty],
+    () => withTaken(projectList, taken.projects).filter((project) => projectMatchesParty(project, partyId)),
+    [partyId, projectList, projectMatchesParty, taken.projects],
   );
   const selected = invoices.find((invoice) => invoice.id === invoiceId);
   const currencyCode =
@@ -245,6 +271,7 @@ export function NoteDocumentForm({
       eligibleInvoices.map((invoice) => ({
         value: invoice.id,
         label: invoice.invoiceNumber,
+        ...(invoice.theirNumber ? { description: invoice.theirNumber, keywords: [invoice.theirNumber] } : {}),
         badge: `${formatMoney(invoice.balanceMinor, invoice.currencyCode, invoice.minorUnit)} ${config.invoice.balanceWord}`,
       })),
     [eligibleInvoices, config.invoice.balanceWord],
@@ -263,6 +290,55 @@ export function NoteDocumentForm({
     setGlobalTaxCodeId(newTaxId);
     const currentLines: unknown[] = getValues("lines") ?? [];
     currentLines.forEach((_, i) => setValue(`lines.${i}.taxCodeId`, newTaxId, { shouldDirty: true, shouldTouch: true }));
+  }
+
+  // The lines an invoice brought, or none: as long as they are what the form shows, choosing another invoice replaces them unasked.
+  const broughtLines = useRef(noteId ? null : linesText(initial.lines, config.account.field));
+  const untouched = () => [broughtLines.current, linesText([], config.account.field)].includes(linesText(getValues("lines"), config.account.field));
+  const chosen = useRef<string>(initial[invoiceField] ?? "");
+
+  function emptyLine() {
+    return {
+      description: "", quantity: "1", unitPrice: "0.00", discountType: "none", discountValue: "0", [config.account.field]: defaultAccount,
+      taxCodeId: newLineTaxCodeId(getValues("lines"), globalTaxCodeId), projectId: "", customFields: {},
+    };
+  }
+
+  /** Lines that belonged to an invoice which is no longer chosen go with it. */
+  function leaveInvoice() {
+    chosen.current = "";
+    if (broughtLines.current !== linesText([], config.account.field) && untouched()) {
+      replace([emptyLine()]);
+      setValue("documentDiscountType", "none");
+      setValue("documentDiscountValue", "");
+      broughtLines.current = linesText([], config.account.field);
+    }
+    setValue("knownAmounts", []);
+  }
+
+  /** Everything that is left of the chosen invoice: lines, VAT setting, discount, project and reference. Typed lines are only replaced when somebody says so. */
+  async function takeInvoice(id: string, number: string) {
+    chosen.current = id;
+    const { start, error } = await saveAnswer(startNoteFromInvoiceAction(businessId, config.invoice.side, id));
+    // Another one was chosen meanwhile.
+    if (chosen.current !== id) return;
+    if (error) return setServerError(error);
+    if (!start) return;
+    setTaken({ accounts: start.accounts, taxCodes: start.taxCodes, projects: start.projects });
+    setValue("knownAmounts", start.knownAmounts);
+    const take = () => {
+      replace(start.lines);
+      setValue("amountsIncludeTax", start.amountsIncludeTax, { shouldDirty: true });
+      setValue("documentDiscountType", start.documentDiscountType, { shouldDirty: true });
+      setValue("documentDiscountValue", start.documentDiscountValue, { shouldDirty: true });
+      setValue("projectId", start.projectId, { shouldDirty: true });
+      if (start.reference || !getValues("reference")) setValue("reference", start.reference, { shouldDirty: true });
+      if (config.invoice.side === "sales") setValue("supplyEmirate", start.supplyEmirate);
+      setGlobalTaxCodeId(start.lines[0]?.taxCodeId || globalTaxCodeId);
+      broughtLines.current = linesText(start.lines, config.account.field);
+    };
+    if (untouched()) return take();
+    confirm.ask({ title: `Take the lines of ${number}?`, description: "They replace the ones on this note.", confirmLabel: "Replace lines", cancelLabel: "Keep mine", tone: "primary", onConfirm: take });
   }
 
   const noteDate: string = useWatch({ control, name: "date" }) || "";
@@ -290,6 +366,7 @@ export function NoteDocumentForm({
     applyServerFieldErrors(setError, result.fieldErrors);
     const sectionError = sectionServerError(result.fieldErrors);
     const message = result.error ?? sectionError;
+    setErrorLinks(result.links);
     if (message) refuseSave(setError, setServerError, message);
   }
 
@@ -314,100 +391,112 @@ export function NoteDocumentForm({
 
   return (
     <>
+    {confirm.dialog}
     <DocumentWorkspaceLayout
       serverError={serverError}
+      serverErrorLinks={errorLinks}
       banner={<UnfinishedBanner unfinished={form.unfinished} />}
       headerTitle={config.headerTitle}
       header={
         <div className="grid gap-4 md:grid-cols-3">
-          <div className="space-y-1.5">
-            <Label htmlFor={partyField} required>{config.party.label}</Label>
-            <Controller
-              control={control}
-              name={partyField}
-              render={({ field }) => (
-                <Combobox ref={field.ref}
-                  id={partyField}
-                  ariaLabel={config.party.label}
-                  ariaInvalid={!!partyError} ariaDescribedBy={partyError ? fieldErrorId(partyField) : undefined}
-                  options={partyChoices}
-                  value={field.value ?? ""}
-                  onValueChange={(next) => {
-                    field.onChange(next);
-                    setValue(invoiceField, "");
-                    setValue("currencyCode", currency);
-                    setValue("exchangeRateToBase", "1");
-                    setValue("exchangeRateDate", getValues("date"));
-                    setValue("exchangeRateSource", "Base");
-                  }}
-                  placeholder={config.party.placeholder}
-                  searchPlaceholder={config.party.searchPlaceholder}
-                />
-              )}
-            />
-            <FieldError name={partyField} message={partyError?.message as string | undefined} />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor={invoiceField} required={config.invoice.required}>{config.invoice.label}</Label>
-            <Controller
-              control={control}
-              name={invoiceField}
-              render={({ field }) => (
-                <Combobox ref={field.ref}
-                  id={invoiceField}
-                  ariaLabel={config.invoice.label}
-                  ariaInvalid={!!invoiceError} ariaDescribedBy={invoiceError ? fieldErrorId(invoiceField) : undefined}
-                  options={invoiceOptions}
-                  value={field.value ?? ""}
-                  onValueChange={(next) => {
-                    field.onChange(next);
-                    const invoice = invoices.find((entry) => entry.id === next);
-                    if (!invoice) {
+          <Held when={holds(held, "party")}>
+            <div className="space-y-1.5">
+              <Label htmlFor={partyField} required>{config.party.label}</Label>
+              <Controller
+                control={control}
+                name={partyField}
+                render={({ field }) => (
+                  <Combobox ref={field.ref}
+                    id={partyField}
+                    ariaLabel={config.party.label}
+                    ariaInvalid={!!partyError} ariaDescribedBy={partyError ? fieldErrorId(partyField) : undefined}
+                    options={partyChoices}
+                    value={field.value ?? ""}
+                    onValueChange={(next) => {
+                      field.onChange(next);
+                      setValue(invoiceField, "");
+                      leaveInvoice();
                       setValue("currencyCode", currency);
                       setValue("exchangeRateToBase", "1");
                       setValue("exchangeRateDate", getValues("date"));
                       setValue("exchangeRateSource", "Base");
-                      return;
-                    }
-                    setValue("currencyCode", invoice.currencyCode);
-                    setValue("exchangeRateToBase", invoice.exchangeRateToBase);
-                    setValue("exchangeRateDate", invoice.exchangeRateDate);
-                    setValue(
-                      "exchangeRateSource",
-                      invoice.exchangeRateSource as "Base" | "Manual" | "CBUAE",
-                    );
-                  }}
-                  allowClear={config.invoice.clearLabel ? true : undefined}
-                  clearLabel={config.invoice.clearLabel}
-                  placeholder={config.invoice.placeholder}
-                  searchPlaceholder={config.invoice.searchPlaceholder}
-                  emptyText={partyId ? config.invoice.emptyText : config.invoice.noPartyText}
-                />
+                    }}
+                    placeholder={config.party.placeholder}
+                    searchPlaceholder={config.party.searchPlaceholder}
+                  />
+                )}
+              />
+              <FieldError name={partyField} message={partyError?.message as string | undefined} />
+            </div>
+          </Held>
+
+          <Held when={holds(held, "invoice")}>
+            <div className="space-y-1.5">
+              <Label htmlFor={invoiceField} required={config.invoice.required}>{config.invoice.label}</Label>
+              <Controller
+                control={control}
+                name={invoiceField}
+                render={({ field }) => (
+                  <Combobox ref={field.ref}
+                    id={invoiceField}
+                    ariaLabel={config.invoice.label}
+                    ariaInvalid={!!invoiceError} ariaDescribedBy={invoiceError ? fieldErrorId(invoiceField) : undefined}
+                    options={invoiceOptions}
+                    value={field.value ?? ""}
+                    onValueChange={(next) => {
+                      field.onChange(next);
+                      const invoice = invoices.find((entry) => entry.id === next);
+                      if (!invoice) {
+                        leaveInvoice();
+                        setValue("currencyCode", currency);
+                        setValue("exchangeRateToBase", "1");
+                        setValue("exchangeRateDate", getValues("date"));
+                        setValue("exchangeRateSource", "Base");
+                        return;
+                      }
+                      setValue("currencyCode", invoice.currencyCode);
+                      setValue("exchangeRateToBase", invoice.exchangeRateToBase);
+                      setValue("exchangeRateDate", invoice.exchangeRateDate);
+                      setValue(
+                        "exchangeRateSource",
+                        invoice.exchangeRateSource as "Base" | "Manual" | "CBUAE",
+                      );
+                      if (next !== chosen.current) void takeInvoice(next, invoice.invoiceNumber);
+                    }}
+                    allowClear={config.invoice.clearLabel ? true : undefined}
+                    clearLabel={config.invoice.clearLabel}
+                    placeholder={config.invoice.placeholder}
+                    searchPlaceholder={config.invoice.searchPlaceholder}
+                    emptyText={partyId ? config.invoice.emptyText : config.invoice.noPartyText}
+                  />
+                )}
+              />
+              {selected && (
+                <p className="text-xs text-muted-foreground">
+                  {config.invoice.maximumLabel} {formatMoney(selected.balanceMinor, selected.currencyCode, selected.minorUnit)}.{" "}
+                  <InfoTip label="About the maximum">{config.invoice.maximumInfo}</InfoTip>
+                </p>
               )}
-            />
-            {selected && (
-              <p className="text-xs text-muted-foreground">
-                {config.invoice.maximumLabel} {formatMoney(selected.balanceMinor, selected.currencyCode, selected.minorUnit)}.{" "}
-                <InfoTip label="About the maximum">{config.invoice.maximumInfo}</InfoTip>
-              </p>
-            )}
-            <FieldError name={invoiceField} message={invoiceError?.message as string | undefined} />
-          </div>
+              <FieldError name={invoiceField} message={invoiceError?.message as string | undefined} />
+            </div>
+          </Held>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="date" required>{config.dateLabel}</Label>
-            <Input
-              id="date"
-              type="date"
-              {...register("date")}
-              {...fieldErrorProps("date", errors.date)}
-            />
-            <FieldError name="date" message={errors.date?.message as string | undefined} />
-          </div>
+          <Held when={holds(held, "dates")}>
+            <div className="space-y-1.5">
+              <Label htmlFor="date" required>{config.dateLabel}</Label>
+              <Input
+                id="date"
+                type="date"
+                {...register("date")}
+                {...fieldErrorProps("date", errors.date)}
+              />
+              <FieldError name="date" message={errors.date?.message as string | undefined} />
+            </div>
+          </Held>
 
-          {config.showTaxDate && <OtherTaxDate control={control} register={register} setValue={setValue} taxCodes={taxCodes} error={errors.taxDate as { message?: string } | undefined} />}
+          {config.showTaxDate && <Held when={holds(held, "dates")}><OtherTaxDate control={control} register={register} setValue={setValue} taxCodes={taxCodes} error={errors.taxDate as { message?: string } | undefined} /></Held>}
 
+          <Held when={holds(held, "projects")}>
           <FormRevealField className="col-span-full" control={control} setValue={setValue} names={["projectId"]} label="Project" contentClassName={FIELD_WIDTH.md}>
             <Controller
               control={control}
@@ -427,6 +516,7 @@ export function NoteDocumentForm({
               )}
             />
           </FormRevealField>
+          </Held>
 
           {config.referencePlacement === "header" && referenceField}
 
@@ -453,19 +543,7 @@ export function NoteDocumentForm({
           errors={errors}
           fields={fields}
           onAppend={(custom) =>
-            append({
-              description: "",
-              quantity: "1",
-              unitPrice: "0.00",
-              discountType: "none",
-              discountValue: "0",
-              [config.account.field]: defaultAccount,
-              // The last line's code: what "Default tax" shows when the lines agree.
-              taxCodeId: newLineTaxCodeId(getValues("lines"), globalTaxCodeId),
-              projectId: "",
-              customFields: {},
-              ...custom,
-            })
+            append({ ...emptyLine(), ...custom })
           }
           onRemove={remove}
           onDuplicate={duplicateLine}
@@ -480,17 +558,18 @@ export function NoteDocumentForm({
           currencyCode={currencyCode}
           minorUnit={minorUnit}
           lineCustomFields={lineCustomFields}
+          held={held}
           {...colVis.tableProps}
         />
       }
       bottomLeft={
         <>
-          <DocumentPricingOptions
+          <Held when={holds(held, "lines")}><DocumentPricingOptions
             control={control}
             defaultTax={{ options: taxOptions, value: globalTaxCodeId, onChange: updateGlobalTax }}
             showAmountsIncludeTaxToggle
             showDocumentDiscount
-          />
+          /></Held>
           {config.referencePlacement === "bottom" && (
             <div className="form-section grid gap-4 sm:grid-cols-2">
               {referenceField}

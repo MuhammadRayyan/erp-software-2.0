@@ -1,5 +1,6 @@
 "use client";
 
+import { CANCEL_OR_CORRECT } from "@/lib/undo-words";
 import { DetourLink } from "@/components/detour-link";
 import { useMemo, useState, useTransition, type ComponentType, type ReactNode } from "react";
 import { CancelOrCorrectDialog } from "@/components/documents/cancel-or-correct-dialog";
@@ -411,7 +412,7 @@ export function InvoiceListTable({
                 ))}
                 {canCancel && (
                   <DropdownMenuItem onSelect={() => setCancelTarget({ id: inv.id, number: inv.number })}>
-                    <Ban className="size-4 text-muted-foreground" /> Cancel or correct
+                    <Ban className="size-4 text-muted-foreground" /> {CANCEL_OR_CORRECT}
                   </DropdownMenuItem>
                 )}
               </DropdownMenuContent>
@@ -455,13 +456,13 @@ export function InvoiceListTable({
   const totalStr = useMemo(
     () =>
       renderMultiCurrencyString(
-        summary.currencyTotals.map((c) => ({
+        summary.currencyTotals.filter((c) => c.hasPosted || summary.unposted).map((c) => ({
           amount: c.totalMinor,
           currency: c.currencyCode,
           minorUnit: c.currencyMinorUnit,
         })),
       ),
-    [summary.currencyTotals],
+    [summary.currencyTotals, summary.unposted],
   );
   const totalBalanceStr = useMemo(
     () =>
@@ -628,7 +629,7 @@ export function InvoiceListTable({
             count={summary.filteredTotal}
             itemLabel={many}
             metrics={[
-              { label: config.totals.totalLabel, value: totalStr, tone: "primary" },
+              { label: summary.unposted ? "Total" : config.totals.totalLabel, value: totalStr, tone: "primary" },
               {
                 label: config.totals.balanceLabel,
                 value: totalBalanceStr,

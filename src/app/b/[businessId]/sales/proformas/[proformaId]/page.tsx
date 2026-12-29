@@ -10,7 +10,7 @@ import { buildDocumentEmailContext, buildDocumentEmailDefaults } from "@/modules
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 import { proformaRequestLabel } from "@/modules/proformas/proforma-math";
-import { getSalesProforma, proformaInvoiceChoice, salesProformaInvoicingBasis } from "@/modules/sales-proformas/proforma-service";
+import { getSalesProforma, salesProformaInvoicingBasis } from "@/modules/sales-proformas/proforma-service";
 import { SalesProformaViewActions } from "@/modules/sales-proformas/proforma-view-actions";
 import { proformaFlowSteps } from "@/modules/proformas/proforma-flow";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
@@ -33,7 +33,6 @@ export default async function SalesProformaViewPage({
   const b = `/b/${businessId}`;
   const viewBundle = getDocumentViewData(businessId, user.id, access.business.name, access.business.currency, "sales-proforma", proformaId);
   const basis = salesProformaInvoicingBasis(businessId, user.id, record);
-  const choice = proformaInvoiceChoice(proforma);
   const askedLabel = proformaRequestLabel({ mode: proforma.requestMode, value: proforma.requestValue });
   const flowSteps = proformaFlowSteps({
     businessId,
@@ -77,14 +76,17 @@ export default async function SalesProformaViewPage({
           documentStatus={proforma.documentStatus}
           emailDefaults={emailDefaults}
           autoOpenEmail={composeEmail === "1"}
+          reopen={record.state.reopen}
           invoicing={{
             noun: basis.noun,
             notice: basis.notice,
+            invoices: basis.invoices.map((invoice) => ({ number: invoice.number, href: `${b}/sales/invoices/${invoice.id}` })),
+            copied: basis.copied,
             currencyCode: currency,
             minorUnit: record.currencyMinorUnit,
             amountsIncludeTax: basis.amountsIncludeTax,
             amounts: basis.amounts,
-            initial: { mode: choice.mode, value: choice.value ?? "", amountIncludesVat: Boolean(choice.amountIncludesVat) },
+            initial: { mode: basis.start.mode, value: basis.start.value ?? "", amountIncludesVat: Boolean(basis.start.amountIncludesVat) },
           }}
         />
       </PageHeader>

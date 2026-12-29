@@ -435,7 +435,7 @@ test("System Flow Hardening, Validation, Linkage & Money Flow Verification", asy
           orderId,
         );
       },
-      /Cancelled sales orders cannot be edited/,
+      /This order is cancelled\. Reopen it to change it/,
       "Must forbid editing a cancelled order",
     );
 

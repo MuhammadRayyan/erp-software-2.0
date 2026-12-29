@@ -1,5 +1,6 @@
 "use server";
 
+import { errorLinks, type DocumentLink } from "@/lib/document-links";
 import { openSaved } from "@/lib/open-saved";
 import { COPIED_NOTICE, documentNotice } from "@/lib/saved-notice";
 import { actionFieldErrors } from "@/lib/action-result";
@@ -20,7 +21,7 @@ import { deleteDebitNote, duplicateDebitNote, saveDebitNote, voidDebitNote, post
 
 import { formatZodFieldErrors } from "@/lib/zod-errors";
 
-export type DebitNoteActionResult = { error?: string; fieldErrors?: Record<string, string[]> };
+export type DebitNoteActionResult = { error?: string; links?: DocumentLink[]; fieldErrors?: Record<string, string[]> };
 
 const SECTION = "purchases/debit-notes";
 
@@ -41,7 +42,7 @@ export async function saveDebitNoteAction(
     before = recordStatus(businessId, user.id, "debit_notes", noteId);
     id = saveDebitNote(businessId, user.id, parsed.data, intent, noteId ?? undefined);
   } catch (error) {
-    return { error: actionErrorMessage(error, "The debit note could not be saved."), fieldErrors: actionFieldErrors(error) };
+    return { error: actionErrorMessage(error, "The debit note could not be saved."), fieldErrors: actionFieldErrors(error), links: errorLinks(error) };
   }
   revalidateBusinessDocument(businessId, SECTION, [noteId, id]);
   return openSaved(businessId, { path: `${businessPath(businessId, SECTION)}/${id}`, notice: documentNotice("Debit note", before, intent === "post" ? "posted" : "draft"), created: !noteId });

@@ -1,6 +1,7 @@
 "use client";
 
 import { NoteDocumentForm, type NoteDocumentFormConfig } from "@/components/documents/note-document-form";
+import type { EditLock } from "@/modules/documents/engine/invoice-edit-lock";
 import type { TaxDefaults } from "@/modules/tax/default-tax-code";
 import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
@@ -15,6 +16,7 @@ type TaxOption = { id: string; name: string; rateBasisPoints: number; vatCategor
 type InvoiceOption = {
   id: string;
   invoiceNumber: string;
+  theirNumber?: string | null;
   supplierId: string;
   balanceMinor: number;
   currencyCode: string;
@@ -40,6 +42,7 @@ const CONFIG: NoteDocumentFormConfig = {
     searchPlaceholder: "Search supplier…",
   },
   invoice: {
+    side: "purchases",
     field: "purchaseInvoiceId",
     label: "Apply to purchase invoice",
     required: false,
@@ -74,6 +77,7 @@ export function DebitNoteForm({
   currency,
   approvalLimit,
   initial,
+  held,
   termsOptions = [],
   formExtras,
   lineCustomFields,
@@ -81,6 +85,7 @@ export function DebitNoteForm({
   termsOptions?: TermsSectionOption[];
   formExtras?: DocumentFormExtras;
   lineCustomFields?: CustomFieldInputDefinition[];
+  held?: EditLock["held"];
   businessId: string;
   noteId?: string;
   documentStatus?: DebitNoteStatus;
@@ -111,6 +116,7 @@ export function DebitNoteForm({
       currency={currency}
       approvalLimit={approvalLimit}
       initial={initial}
+      held={held}
       termsOptions={termsOptions}
       formExtras={formExtras}
       lineCustomFields={lineCustomFields}

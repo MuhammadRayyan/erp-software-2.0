@@ -1,12 +1,14 @@
 "use client";
 
 import { NoteDocumentForm, type NoteDocumentFormConfig } from "@/components/documents/note-document-form";
+import { Held, holds } from "@/components/documents/held-fields";
 import { SupplyEmirateField } from "@/components/documents/supply-emirate-field";
 import { FormSelect } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { FIELD_WIDTH } from "@/components/ui/form-field";
 import { FormRevealField } from "@/components/ui/reveal-field";
+import type { EditLock } from "@/modules/documents/engine/invoice-edit-lock";
 import type { TaxDefaults } from "@/modules/tax/default-tax-code";
 import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
@@ -52,6 +54,7 @@ const CONFIG: NoteDocumentFormConfig = {
     searchPlaceholder: "Search customer…",
   },
   invoice: {
+    side: "sales",
     field: "sourceInvoiceId",
     label: "Apply to invoice",
     required: true,
@@ -90,6 +93,7 @@ export function CreditNoteForm({
   currency,
   approvalLimit,
   initial,
+  held,
   termsOptions = [],
   formExtras,
   lineCustomFields,
@@ -97,6 +101,7 @@ export function CreditNoteForm({
   termsOptions?: TermsSectionOption[];
   formExtras?: DocumentFormExtras;
   lineCustomFields?: CustomFieldInputDefinition[];
+  held?: EditLock["held"];
   businessId: string;
   noteId?: string;
   documentStatus?: CreditNoteStatus;
@@ -127,12 +132,13 @@ export function CreditNoteForm({
       currency={currency}
       approvalLimit={approvalLimit}
       initial={initial}
+      held={held}
       termsOptions={termsOptions}
       formExtras={formExtras}
       lineCustomFields={lineCustomFields}
       extraBottomFields={({ register, control, setValue }) => (
         <>
-          {showSupplyEmirate && <SupplyEmirateField control={control} />}
+          {showSupplyEmirate && <Held when={holds(held, "lines")}><SupplyEmirateField control={control} /></Held>}
           <FormRevealField className="col-span-full" control={control} setValue={setValue} names={["reason"]} label="Reason" contentClassName={FIELD_WIDTH.lg}>
             <Input id="reason" aria-label="Reason" {...register("reason")} />
           </FormRevealField>

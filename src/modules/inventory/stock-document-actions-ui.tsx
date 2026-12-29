@@ -1,5 +1,6 @@
 "use client";
 
+import { VOID } from "@/lib/undo-words";
 import { DetourLink } from "@/components/detour-link";
 import { useState } from "react";
 import { Download, FileEdit, FileInput, MoreHorizontal } from "lucide-react";
@@ -129,7 +130,7 @@ export function StockDocumentViewActions({
         ) : undefined}
         onEmail={email ? () => { setEmailOpen(true); } : undefined}
         onVoid={status === "posted" ? {
-          label: "Void",
+          label: VOID,
           description: text.voidDescription,
           action: async () => {
             const result = await saveAnswer(voidAction());

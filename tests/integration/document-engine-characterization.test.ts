@@ -286,9 +286,9 @@ function runScenario() {
   step("SQ revision of sent quote", () => sq.createSalesQuoteRevision(businessId, adminId, sq1));
   const sq1r1 = (sqlite.prepare("SELECT id FROM sales_quotes WHERE root_quote_id = ? AND revision_number = 1").get(sq1) as { id: string }).id;
   step("SQ second draft revision rejected", () => sq.createSalesQuoteRevision(businessId, adminId, sq1r1));
-  step("SQ edit superseded rejected", () => sq.saveSalesQuote(businessId, adminId, salesQuoteInput(9), "draft", sq1));
+  step("SQ edit in force beside a draft revision", () => sq.saveSalesQuote(businessId, adminId, salesQuoteInput(9), "draft", sq1));
   step("SQ delete cancelled", () => sq.deleteSalesQuote(businessId, adminId, sq3));
-  step("SQ delete draft revision restores parent", () => sq.deleteSalesQuote(businessId, adminId, sq1r1));
+  step("SQ delete draft revision leaves parent", () => sq.deleteSalesQuote(businessId, adminId, sq1r1));
   step("SQ delete missing rejected", () => sq.deleteSalesQuote(businessId, adminId, "00000000-0000-4000-8000-000000000001"));
   const sq4 = step("SQ create draft to delete", () => sq.saveSalesQuote(businessId, adminId, salesQuoteInput(10), "draft"))!;
   step("SQ delete draft", () => sq.deleteSalesQuote(businessId, adminId, sq4));
@@ -297,6 +297,7 @@ function runScenario() {
     sq.saveSalesQuote(businessId, adminId, salesQuoteInput(11), "issue", id);
     return id;
   });
+  step("SQ edit replaced rejected", () => sq.saveSalesQuote(businessId, adminId, salesQuoteInput(9), "draft", sq1));
   step("SQ list all", () => sq.listSalesQuotes(businessId, adminId));
   step("SQ list filtered latest", () => sq.listSalesQuotes(businessId, adminId, { customerId, from: D(1), to: D(3), onlyLatest: true }));
   step("SQ get", () => sq.getSalesQuote(businessId, adminId, sq1));
@@ -324,7 +325,7 @@ function runScenario() {
   step("SO edit active stays active", () => so.saveSalesOrder(businessId, adminId, salesOrderInput(6), "draft", so2));
   step("SO revision of active order", () => so.createSalesOrderRevision(businessId, adminId, so2));
   const so2r1 = (sqlite.prepare("SELECT id FROM sales_orders WHERE root_order_id = ? AND revision_number = 1").get(so2) as { id: string }).id;
-  step("SO edit superseded rejected", () => so.saveSalesOrder(businessId, adminId, salesOrderInput(7), "draft", so2));
+  step("SO edit in force beside a draft revision", () => so.saveSalesOrder(businessId, adminId, salesOrderInput(7), "draft", so2));
   step("SO delete draft revision", () => so.deleteSalesOrder(businessId, adminId, so2r1));
   step("SO close active", () => so.closeSalesOrder(businessId, adminId, so2));
   step("SO close twice rejected", () => so.closeSalesOrder(businessId, adminId, so2));

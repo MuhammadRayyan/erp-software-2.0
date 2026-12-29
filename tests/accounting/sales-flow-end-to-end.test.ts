@@ -123,7 +123,7 @@ test("an order closed by hand reopens when edited to a larger amount; a cancelle
 
   const cancelled = saveOrder([line("x", "10")]);
   orders.cancelSalesOrder(businessId, userId, cancelled);
-  assert.throws(() => saveOrder([line("x", "20")], {}, "issue", cancelled), /Cancelled sales orders cannot be edited/);
+  assert.throws(() => saveOrder([line("x", "20")], {}, "issue", cancelled), /This order is cancelled\. Reopen it to change it/);
 });
 
 test("links stay consistent: an invoice can't move to another customer while on the order; revisions wait for no invoices", () => {

@@ -1,3 +1,4 @@
+import { CANCEL_OR_CORRECT } from "@/lib/undo-words";
 import type Database from "better-sqlite3";
 import { getBaseCurrency, getCurrency } from "./currency";
 import { validateExchangeRate } from "./conversion";
@@ -130,7 +131,7 @@ export function rateOfPostedEdit(
   const next = resolveRateSnapshot(sqlite, unchanged ? { ...input, exchangeRateToBase: "", exchangeRateDate: "", exchangeRateSource: "" } : input);
   if (!settled) return next;
   if (sameRate(next.exchangeRateToBase, posted.exchangeRateToBase)) return storedRateSnapshot(sqlite, posted);
-  throw new Error(`Its rate is fixed at ${posted.exchangeRateToBase}, because something is paid on it. Use Cancel or correct to give it another date.`);
+  throw new Error(`Its rate is fixed at ${posted.exchangeRateToBase}, because something is paid on it. Use ${CANCEL_OR_CORRECT} to give it another date.`);
 }
 
 /**

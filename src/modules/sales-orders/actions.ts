@@ -19,17 +19,18 @@ import {
   exchangeRateToInput,
   pricedLinesToInput,
   revalidateDocumentPaths,
+  sourceAlreadyUsed,
 } from "@/modules/documents/engine/document-action-helpers";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
 import type { OrderInvoiceChoice } from "./order-invoicing";
 import { OrderInvoicingError } from "@/modules/documents/engine/order-invoicing-math";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 
-export type SalesOrderActionResult = { error?: string; fieldErrors?: Record<string, string[]> };
+export type SalesOrderActionResult = { error?: string; fieldErrors?: Record<string, string[]>; orders?: { id: string; number: string; href: string }[] };
 
 const ordersPath = (businessId: string) => `/b/${businessId}/sales/orders`;
 
-export async function saveSalesOrderAction(businessId: string, orderId: string | null, input: unknown, intent: SalesOrderIntent): Promise<SalesOrderActionResult> {
+export async function saveSalesOrderAction(businessId: string, orderId: string | null, input: unknown, intent: SalesOrderIntent, ordersKnown?: string[]): Promise<SalesOrderActionResult> {
   let id: string;
   let before: string | undefined;
   try {
@@ -37,8 +38,8 @@ export async function saveSalesOrderAction(businessId: string, orderId: string |
     const parsed = salesOrderInputSchema.safeParse(input);
     if (!parsed.success) return { error: "Check the sales order fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
     before = orderId ? salesOrderStatus(businessId, user.id, orderId) : undefined;
-    id = saveSalesOrder(businessId, user.id, parsed.data, intent, orderId ?? undefined);
-  } catch (error) { return { error: actionErrorMessage(error, "The sales order could not be saved."), fieldErrors: actionFieldErrors(error) }; }
+    id = saveSalesOrder(businessId, user.id, parsed.data, intent, orderId ?? undefined, { ordersKnown });
+  } catch (error) { return sourceAlreadyUsed(businessId, error) ?? { error: actionErrorMessage(error, "The sales order could not be saved."), fieldErrors: actionFieldErrors(error) }; }
   revalidateDocumentPaths(ordersPath(businessId), orderId, id);
   const notice = documentNotice("Sales order", before, intent === "issue" ? "issued" : "draft", "issued");
   return openSaved(businessId, { path: `${ordersPath(businessId)}/${id}`, notice, created: !orderId });

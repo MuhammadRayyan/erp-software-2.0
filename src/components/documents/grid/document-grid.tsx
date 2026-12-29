@@ -88,7 +88,8 @@ export interface DocumentGridProps<TLine = any> {
   minorUnit: number;
   currencyCode: string;
   amountsIncludeTax?: boolean;
-  onAppend: () => void;
+  /** Absent when no line can be added. */
+  onAppend?: () => void;
   onRemove: (index: number) => void;
   onDuplicate?: (index: number) => void;
   /** Moves a line to another place: from the row menu, or by dragging its number. */
@@ -292,6 +293,7 @@ export function DocumentGrid<TLine = any>({
           } else {
             // Enter: Move DOWN to same column on next row
             if (rowIndex === totalRows - 1) {
+              if (!onAppend) return;
               onAppend();
               if (totalRows + 1 > VIRTUALIZATION_THRESHOLD) {
                 requestAnimationFrame(() => rowVirtualizer.scrollToIndex(rowIndex + 1));
@@ -552,7 +554,7 @@ export function DocumentGrid<TLine = any>({
         </table>
       </div>
 
-      <button
+      {onAppend && <button
         type="button"
         className="dashed-add-button"
         onClick={() => {
@@ -564,7 +566,7 @@ export function DocumentGrid<TLine = any>({
         }}
       >
         <Plus className="size-4" /> Add line
-      </button>
+      </button>}
     </div>
   );
 }

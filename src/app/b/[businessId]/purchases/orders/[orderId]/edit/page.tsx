@@ -16,6 +16,7 @@ import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import Link from "@/components/ui/link";
 import { Button } from "@/components/ui/button";
+import { quoteUses } from "@/modules/documents/engine/made-from-quote";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
@@ -40,7 +41,7 @@ export default async function EditPurchaseOrderPage({ params }: { params: Promis
   if (["cancelled", "superseded"].includes(record.order.status)) {
     return (
       <div className="page-container">
-        <PageHeader title={record.order.status === "superseded" ? "Superseded order" : "Cancelled order"} description={record.order.status === "superseded" ? "This order has been superseded by a newer revision and cannot be edited." : "Cancelled orders are retained for history and cannot be edited."} />
+        <PageHeader title={record.order.status === "superseded" ? "Replaced order" : "Cancelled order"} description={record.order.status === "superseded" ? "This order was replaced by a newer revision." : "Reopen this order to change it."} />
         <Button asChild><Link href={`/b/${businessId}/purchases/orders/${orderId}`}>Return to order</Link></Button>
       </div>
     );
@@ -50,6 +51,7 @@ export default async function EditPurchaseOrderPage({ params }: { params: Promis
   const projects = listProjectOptions(businessId, user.id, [record.order.projectId ?? null, ...record.lines.map((line) => line.projectId ?? null)]);
   const items = listInventoryItemOptions(businessId, user.id);
   // Quotes it can be linked to: sent or accepted ones, and the one it is already linked to.
+  const usesOf = quoteUses(businessId, user.id, "purchases");
   const quotes = listPurchaseQuotes(businessId, user.id, { onlyLatest: true }).filter((quote) => quote.documentStatus === "sent" || quote.documentStatus === "accepted" || quote.id === record.order.purchaseQuoteId);
   const currencySettings = getCurrencySettings(businessId, user.id);
   const lineCustomFields = listCustomFieldDefinitions(businessId, user.id, "purchase_order_line").map(
@@ -76,7 +78,7 @@ export default async function EditPurchaseOrderPage({ params }: { params: Promis
         taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
         projects={projects}
         items={items.map(({ id, sku, name, purchasePriceMinor, inventoryAssetAccountId }) => ({ id, sku, name, purchasePriceMinor, inventoryAssetAccountId }))}
-        quotes={quotes.map((q) => ({ id: q.id, quoteNumber: q.quote_number, supplierId: q.supplier_id, date: q.date }))}
+        quotes={quotes.map((q) => ({ id: q.id, quoteNumber: q.quote_number, supplierId: q.supplier_id, date: q.date, ...usesOf(q.id) }))}
         currency={access.business.currency}
         lineCustomFields={lineCustomFields}
         currencies={currencySettings.currencies.filter((currency) => currency.is_active || currency.code === record.order.currencyCode).map((currency) => ({ code: currency.code, name: currency.name, minorUnit: currency.minor_unit }))}

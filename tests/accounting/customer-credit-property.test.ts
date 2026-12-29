@@ -148,7 +148,7 @@ const opCounts = new Map<string, number>();
 /** A message is an expected business-rule rejection unless it looks like a crash. */
 function isUnexpected(error: unknown) {
   if (!(error instanceof Error)) return true;
-  if (error.constructor !== Error) return true; // TypeError, RangeError, ZodError, SqliteError...
+  if (!["Error", "LinkedError", "FieldInputError"].includes(error.constructor.name)) return true; // TypeError, RangeError, ZodError, SqliteError...
   if ((error as { code?: string }).code?.startsWith("SQLITE")) return true;
   return /SQLITE|constraint|undefined|Cannot read|is not a function|journal entry could not be found|\bNaN\b|Infinity/i.test(error.message);
 }

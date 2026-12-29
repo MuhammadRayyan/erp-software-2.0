@@ -2,7 +2,7 @@ import { recordVersion } from "@/modules/shared/record-version";
 import { notFound } from "next/navigation";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { PageHeader } from "@/components/page-header";
-import { Callout } from "@/components/ui/callout";
+import { EditLockNotice } from "@/components/documents/held-fields";
 import { requireModule } from "@/core/permissions/require-module";
 import { getDeliveryNote, deliveryNoteToInput } from "@/modules/inventory/delivery-note-service";
 import { StockDocumentForm } from "@/modules/inventory/stock-document-form";
@@ -26,8 +26,9 @@ export default async function EditDeliveryNotePage({ params }: { params: Promise
         ]}
       />
       <PageHeader title="Edit delivery note" />
-      {record.editLock && <Callout className="mb-5">{record.editLock}</Callout>}
+      <EditLockNotice lock={record.editLock} />
       <StockDocumentForm
+        held={record.editLock?.held}
         kind="delivery-note"
         businessId={businessId}
         documentId={deliveryId}

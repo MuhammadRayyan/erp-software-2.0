@@ -97,9 +97,9 @@ test("an invoice with posted credit notes keeps its customer and does not go bel
   assert.equal(sales.allocatedForInvoice(sqlite, id), 3_151, "without the receipt the notes settle their own invoice again");
   assert.deepEqual(view(id).cancelledBy, [], "credited in part is not cancelled");
   assert.throws(() => sales.voidInvoice(b, u, id), /^Error: Credit notes CN-\d+, CN-\d+ are issued against this invoice\. Void them first\.$/);
-  assert.throws(() => sales.updateInvoice(b, u, id, invoiceInput("100", { customerId: otherCustomer }), "post"), /are issued against this invoice, so its customer cannot change/);
+  assert.throws(() => sales.updateInvoice(b, u, id, invoiceInput("100", { customerId: otherCustomer }), "post"), /are issued against this invoice, so its customer stays\. For another customer, use Cancel or correct\./);
   // 30.01 + 5% (1.00 + 0.50) = 31.51 credited.
-  assert.throws(() => sales.updateInvoice(b, u, id, invoiceInput("30.00"), "post"), /take AED 31\.51 off this invoice, so its total cannot be lower/);
+  assert.throws(() => sales.updateInvoice(b, u, id, invoiceInput("30.00"), "post"), /take AED 31\.51 off this invoice, so its total can't be lower than that/);
   sales.updateInvoice(b, u, id, invoiceInput("30.01"), "post");
   assert.equal(view(id).invoice.totalMinor, 3_151);
   assert.equal(view(id).cancelledBy.length, 2, "now they cover all of it");
@@ -112,7 +112,7 @@ test("a draft credit note is listed and has to be deleted before a void, and a n
   assert.deepEqual(view(drafted).cancelledBy, []);
   // Left behind on a void invoice it could never be posted (bills had this rule already).
   assert.equal(reissue.canVoidInvoice(b, u, drafted), false);
-  assert.throws(() => sales.voidInvoice(b, u, drafted), /This invoice has a draft credit note\. Delete the draft first\./);
+  assert.throws(() => sales.voidInvoice(b, u, drafted), /Credit note DRAFT-\S+ is a draft on this invoice\. Delete or post it first\./);
   creditNotes.deleteCreditNote(b, u, draft);
   assert.equal(reissue.canVoidInvoice(b, u, drafted), true);
 
@@ -135,12 +135,12 @@ test("a bill its debit note cancels: listed, not voidable, and no other supplier
   assert.equal(billView(id).paidMinor, 10_500, "without the payment the debit note settles its own bill again");
 
   assert.throws(() => purchases.voidPurchaseInvoice(b, u, id), /^Error: Debit note \S+ already cancels this purchase invoice\. Void it first\.$/);
-  assert.throws(() => purchases.savePurchaseInvoice(b, u, billInput("100", { supplierId: otherSupplier }), "post", id), /so its supplier cannot change/);
+  assert.throws(() => purchases.savePurchaseInvoice(b, u, billInput("100", { supplierId: otherSupplier }), "post", id), /so its supplier stays/);
   assert.throws(() => purchases.savePurchaseInvoice(b, u, billInput("99.99"), "post", id), /takes AED 105\.00 off this purchase invoice/);
 
   debitNotes.voidDebitNote(b, u, noteId);
   const draft = debit(id, "1", "draft");
-  assert.throws(() => purchases.voidPurchaseInvoice(b, u, id), /draft debit note\. Delete the draft first/);
+  assert.throws(() => purchases.voidPurchaseInvoice(b, u, id), /is a draft on this purchase invoice\. Delete or post it first/);
   debitNotes.deleteDebitNote(b, u, draft);
   purchases.voidPurchaseInvoice(b, u, id);
   assert.equal(billView(id).invoice.documentStatus, "void");

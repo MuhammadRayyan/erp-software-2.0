@@ -460,7 +460,7 @@ test("a draft bill can be edited, posted and deleted; posted it is locked, and v
   assert.deepEqual([stockValue(item), gap()], [2_400, start]);
   assert.equal(pluck("SELECT unit_cost_minor FROM goods_receipt_lines WHERE goods_receipt_id = ?", receiptId), 1_200);
   const lock = `Goods receipt ${numberOf(receiptId)} moved stock for this purchase invoice. Only the due date, reference and wording can be changed. For the rest, make a corrected copy with Cancel or correct.`;
-  assert.equal(bills.getPurchaseInvoice(businessId, userId, billId)!.editLock, lock);
+  assert.equal(bills.getPurchaseInvoice(businessId, userId, billId)!.editLock?.text, lock);
   assert.throws(() => bills.savePurchaseInvoice(businessId, userId, billInput(billId, { lines: formOfLines("13") }), "post", billId), { message: lock });
 
   bills.voidPurchaseInvoice(businessId, userId, billId);
@@ -477,7 +477,7 @@ test("a receipt made from its bill still keeps the bill from being voided; a voi
   const input = formData.newGoodsReceiptInput(businessId, userId, { invoiceId: billId });
   const receiptId = receipts.saveGoodsReceipt(businessId, userId, { ...input, locationId: location }, "post");
   assert.throws(() => bills.voidPurchaseInvoice(businessId, userId, billId), { message: `Goods receipt ${numberOf(receiptId)} moved stock for this purchase invoice. Void the goods receipt first.` });
-  assert.match(bills.getPurchaseInvoice(businessId, userId, billId)!.editLock!, /void the goods receipt first/);
+  assert.match(bills.getPurchaseInvoice(businessId, userId, billId)!.editLock!.text, /void the goods receipt first/);
   receipts.voidGoodsReceipt(businessId, userId, receiptId);
   bills.voidPurchaseInvoice(businessId, userId, billId);
 

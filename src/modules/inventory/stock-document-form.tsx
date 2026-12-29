@@ -1,5 +1,7 @@
 "use client";
 
+import { Held, holds } from "@/components/documents/held-fields";
+import type { EditLock } from "@/modules/documents/engine/invoice-edit-lock";
 import { partyOptions } from "@/components/documents/party-options";
 import { saveAnswer } from "@/lib/action-result";
 import { useMemo, useState } from "react";
@@ -93,6 +95,8 @@ export type StockDocumentFormProps = {
   baseCurrency: string;
   formExtras?: DocumentFormExtras;
   lineCustomFields?: CustomFieldInputDefinition[];
+  /** What its stock holds (`stockDocumentEditLock`): those fields are grey. */
+  held?: EditLock["held"];
   initial: DeliveryNoteInput | GoodsReceiptInput;
 };
 
@@ -127,6 +131,7 @@ export function StockDocumentForm({
   baseCurrency,
   formExtras,
   lineCustomFields = [],
+  held,
   initial,
 }: StockDocumentFormProps) {
   const config = CONFIG[kind];
@@ -238,11 +243,14 @@ export function StockDocumentForm({
             />
             <FieldError name={party.field} message={partyError} />
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="date" required>{config.dateLabel}</Label>
-            <Input id="date" type="date" {...register("date")} {...fieldErrorProps("date", errors.date as { message?: string } | undefined)} />
-            <FieldError name="date" message={errors.date?.message as string | undefined} />
-          </div>
+          <Held when={holds(held, "dates")}>
+            <div className="space-y-1.5">
+              <Label htmlFor="date" required>{config.dateLabel}</Label>
+              <Input id="date" type="date" {...register("date")} {...fieldErrorProps("date", errors.date as { message?: string } | undefined)} />
+              <FieldError name="date" message={errors.date?.message as string | undefined} />
+            </div>
+          </Held>
+          <Held when={holds(held, "goods")}>
           {usesLocations && updatesStock && (
             <div className="space-y-1.5">
               <Label htmlFor="locationId">Location</Label>
@@ -271,10 +279,11 @@ export function StockDocumentForm({
               render={({ field }) => <CheckboxField className="md:col-span-3" checked={Boolean(field.value)} onCheckedChange={(checked) => field.onChange(Boolean(checked))} label="Update stock" />}
             />
           )}
+          </Held>
           {linkField(links.quote, quotes)}
           {linkField(links.order, orders)}
           {linkField(links.invoice, invoices)}
-          <FormRevealField className="md:col-span-3" control={control} setValue={setValue} names={["projectId"]} label="Project" contentClassName={FIELD_WIDTH.md}>
+          <Held when={holds(held, "projects")}><FormRevealField className="md:col-span-3" control={control} setValue={setValue} names={["projectId"]} label="Project" contentClassName={FIELD_WIDTH.md}>
             <Controller
               control={control}
               name="projectId"
@@ -293,7 +302,7 @@ export function StockDocumentForm({
                 />
               )}
             />
-          </FormRevealField>
+          </FormRevealField></Held>
           <FormRevealField className="md:col-span-3" control={control} setValue={setValue} names={["reference"]} label={config.referenceLabel} contentClassName={FIELD_WIDTH.md}>
             <Input id="reference" aria-label={config.referenceLabel} {...register("reference")} />
           </FormRevealField>
@@ -338,6 +347,7 @@ export function StockDocumentForm({
           currencyCode={currencyCode}
           minorUnit={minorUnit}
           plainPrice={plainPrice}
+          held={held}
           lineCustomFields={lineCustomFields}
           showLineNumber={columns.showLineNumber}
           showDescription={columns.showDescription}

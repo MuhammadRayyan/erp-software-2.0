@@ -86,7 +86,8 @@ type CustomerRow = {
 
 type BuyerResult = CanonicalBuyer & { buyerReference: string | null; sameTaxGroup: boolean };
 
-export function readBuyerParty(sqlite: Database.Database, customerId: string, document: { export?: boolean } = {}): BuyerResult | null {
+/** `paper`: the name and TRN the document prints, when the customer has others now. */
+export function readBuyerParty(sqlite: Database.Database, customerId: string, document: { export?: boolean; paper?: { legalName: string; trn: string } | null } = {}): BuyerResult | null {
   const row = sqlite.prepare(`
     SELECT id, name, trn, legal_registration_identifier, legal_registration_type, legal_registration_authority,
       electronic_address, electronic_address_scheme, tin, einvoice_delivery, address_line_1, address_line_2, city, country_subdivision,
@@ -94,7 +95,8 @@ export function readBuyerParty(sqlite: Database.Database, customerId: string, do
     FROM customers WHERE id = ?
   `).get(customerId) as CustomerRow | undefined;
   if (!row) return null;
-  return buyerFromCustomerRow(row, document);
+  const { paper } = document;
+  return buyerFromCustomerRow(paper ? { ...row, name: paper.legalName || row.name, trn: paper.trn || null } : row, document);
 }
 
 /**

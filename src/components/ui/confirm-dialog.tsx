@@ -20,7 +20,8 @@ export interface ConfirmDialogProps {
   onOpenChange: (open: boolean) => void;
   title: React.ReactNode;
   description?: React.ReactNode;
-  confirmLabel?: string;
+  /** Null: nothing can be confirmed, the window only says why. */
+  confirmLabel?: string | null;
   cancelLabel?: string;
   tone?: ConfirmDialogTone;
   pending?: boolean;
@@ -60,6 +61,7 @@ export function ConfirmDialog({
       : tone === "warning"
         ? AlertTriangle
         : HelpCircle;
+  const confirms = Boolean(onConfirm) && confirmLabel !== null;
 
   return (
     <DialogRoot
@@ -110,14 +112,14 @@ export function ConfirmDialog({
             disabled={pending}
             onClick={() => onOpenChange(false)}
           >
-            {cancelLabel ?? (onConfirm ? "Cancel" : "Close")}
+            {cancelLabel ?? (confirms ? "Cancel" : "Close")}
           </Button>
-          {onConfirm && (
+          {confirms && (
             <Button
               type="button"
               variant={tone === "danger" ? "danger" : "primary"}
               loading={pending}
-              onClick={() => void onConfirm()}
+              onClick={() => void onConfirm?.()}
             >
               {confirmLabel}
             </Button>
