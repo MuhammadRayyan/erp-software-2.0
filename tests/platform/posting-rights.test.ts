@@ -57,6 +57,7 @@ const advances = await import("../../src/modules/payroll/services/advance-servic
 const { saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
 const { MoneyFormPage } = await import("../../src/modules/settlement/money-form-page");
 const { MoneyListPage } = await import("../../src/modules/settlement/money-list-page");
+const { getSystemSqlite } = await import("../../src/core/db/system");
 const action = {
   invoice: await import("../../src/modules/sales-invoices/actions"),
   bill: await import("../../src/modules/purchase-invoices/actions"),
@@ -329,4 +330,26 @@ test("a refusal names the right and the module as Users does, wherever it comes 
   const forbidden = plain(await asUser(typist, async () => html(typist, "/forbidden", await page.forbidden({ params: Promise.resolve({ businessId: b }), searchParams: Promise.resolve({ module: "inventory" }) } as never))));
   assert.match(forbidden, /You can't open this page Ask an administrator for the right to view Inventory\. Go back/);
   assert.equal(describeLog({ level: "error", message: `Action failed: ${post}` }).cause, "The person did not have permission for this.");
+});
+
+test("suspended while the business was open: its settings say so too; a stranger goes to their businesses", async () => {
+  const layout = (await import("../../src/app/b/[businessId]/settings/layout")).default as Page;
+  const log = (await import("../../src/app/b/[businessId]/settings/activity-log/page")).default as Page;
+  const sentTo = async (user: string, target: Page) => {
+    try {
+      await asUser(user, () => target({ children: null, params: Promise.resolve({ businessId: b }), searchParams: Promise.resolve({}) } as never));
+      return null;
+    } catch (error) {
+      return String((error as { digest?: unknown }).digest).split(";")[2];
+    }
+  };
+  const person = await everywhere(["view"]);
+  assert.equal(await sentTo(person, layout), null);
+  getSystemSqlite().prepare("UPDATE business_memberships SET status = 'suspended' WHERE user_id = ?").run(person);
+  const stranger = await everywhere(["view"]);
+  getSystemSqlite().prepare("DELETE FROM business_memberships WHERE user_id = ?").run(stranger);
+  for (const target of [layout, log]) {
+    assert.equal(await sentTo(person, target), `/b/${b}/forbidden`);
+    assert.equal(await sentTo(stranger, target), "/businesses");
+  }
 });

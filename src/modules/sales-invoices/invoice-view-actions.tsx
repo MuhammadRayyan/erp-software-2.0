@@ -4,7 +4,7 @@ import { CANCEL_OR_CORRECT } from "@/lib/undo-words";
 import { DetourLink } from "@/components/detour-link";
 import { AddDeliveriesDialog } from "@/modules/inventory/delivery-links-ui";
 import { AddDeliveriesMenuItem, StockDocumentMenuItem } from "@/modules/inventory/stock-document-menu-item";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import Link from "@/components/ui/link";
 import { Ban, BookOpenText, CircleDollarSign } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,9 @@ import { useDocumentSteps } from "@/components/documents/use-document-steps";
 import type { StepName } from "@/modules/documents/document-steps";
 import { CancelOrCorrectDialog } from "@/components/documents/cancel-or-correct-dialog";
 import { RecordPaymentSheet } from "@/components/documents/record-payment-sheet";
+import { useOpenedBy } from "@/hooks/use-opened-by";
+import { COMPOSE_EMAIL } from "@/lib/open-window";
+import { toast } from "@/lib/toast";
 
 export function InvoiceViewActions({
   businessId,
@@ -59,6 +62,9 @@ export function InvoiceViewActions({
   const [cancelOpen, setCancelOpen] = useState(false);
   const has = (name: StepName) => offered(name, documentStatus);
   const live = cancelledState === "live";
+  // A list or link from before the credit note still asks for the email window.
+  const notToEmail = useCallback(() => void toast.error(`${invoiceNumber} is cancelled with a credit note. Email the credit note instead.`), [invoiceNumber]);
+  useOpenedBy(COMPOSE_EMAIL, live ? undefined : notToEmail);
   // Cancelled in full, all that is left to make is its corrected copy; the dialog says what this person may do.
   const showCancel = documentStatus === "posted" && (live ? has("correct") : cancelledState === "cancelled" && canCreate);
   const showReceive = has("pay") && balanceMinor > 0;

@@ -1,8 +1,8 @@
-import { redirect } from "next/navigation";
 import { SettingsShell } from "@/components/settings-shell";
 import { SettingsTabs, type SettingsTab } from "@/components/settings-tabs";
 import { requireUser } from "@/core/auth/session";
 import { getBusinessAccess } from "@/core/permissions/permissions";
+import { withoutAccess } from "@/core/permissions/require-module";
 import { loadLogListParams } from "@/lib/list-query-params";
 import { activityFilterOptions } from "@/modules/activity-log/activity-entities";
 import { getActivityLogSettings, getActivityLogUsers, listActivityLogValues, listActivityLogs } from "@/modules/activity-log/activity-log-service";
@@ -21,7 +21,7 @@ export default async function ActivityLogPage({
   const { businessId } = await params;
   const user = await requireUser();
   const access = getBusinessAccess(businessId, user.id);
-  if (!access) redirect("/businesses");
+  if (!access) withoutAccess(businessId, user.id);
 
   const sp = await loadLogListParams(searchParams);
   const { logs, isAdmin, ...pagination } = listActivityLogs(businessId, user.id, {

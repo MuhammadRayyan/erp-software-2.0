@@ -49,6 +49,7 @@ export function saveEmailTemplate(
 ): EmailTemplate {
   assertMutationPermission(businessId, userId, "settings", "edit");
   const unknown = unknownTemplateField(input.subject) ?? unknownTemplateField(input.body);
+  if (unknown && !unknown.startsWith("{{")) throw new Error(`${unknown} would be sent as it stands. A field has two braces on each side: {{${unknown.replace(/[{}]/g, "").trim()}}}.`);
   if (unknown) throw new Error(`${unknown} is not a field, so it would be sent as it stands. Choose one under Insert field, or take it out.`);
   const { sqlite } = getBusinessDb(businessId, userId);
   const existing = getEmailTemplate(businessId, userId, documentType);

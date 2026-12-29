@@ -66,6 +66,8 @@ export type InvoiceListRow = {
   currencyMinorUnit: number;
   documentStatus: string;
   paymentStatus: string | null;
+  /** Cancelled in full with credit (debit) notes: its page offers no Edit, Email or note either. */
+  cancelledWithNote?: boolean;
   customValues?: Record<string, string>;
 };
 
@@ -471,7 +473,7 @@ export function InvoiceListTable({
     <DocumentRowMenus<InvoiceListRow & { status: string }>
       businessId={businessId}
       kind={config.pdfKind}
-      without={(inv) => [...(inv.balanceMinor > 0 ? [] : ["pay" as const]), ...(isEditLocked?.(inv) ? ["edit" as const] : [])]}
+      without={(inv) => [...(inv.balanceMinor > 0 ? [] : ["pay" as const]), ...(isEditLocked?.(inv) ? ["edit" as const] : []), ...(inv.cancelledWithNote ? ["edit" as const, "email" as const, "note" as const] : [])]}
       onPay={(inv) => setPaymentTarget({ businessId, documentId: inv.id })}
       onCorrect={(inv) => setCancelTarget({ id: inv.id, number: inv.number })}
     >

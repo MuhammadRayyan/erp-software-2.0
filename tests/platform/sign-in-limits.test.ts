@@ -54,6 +54,30 @@ test("twenty people sign in from one office, and one's wrong passwords stop that
   }
 });
 
+test("thirty wrong passwords sent at once: five are checked", async () => {
+  const at = (statuses: number[], status: number) => statuses.filter((entry) => entry === status).length;
+  const burst = (n: number, password: string, ip: string, count = 30) => Promise.all(Array.from({ length: count }, async () => (await signIn(mail(n), password, ip)).status));
+  const wrong = await burst(5, "wrong-password", "203.0.113.20");
+  assert.equal(at(wrong, 401), 5);
+  assert.equal(at(wrong, 429), 25);
+  assert.equal((await signIn(mail(5), PASSWORD, "203.0.113.20")).status, 429, "that account is stopped there");
+  assert.equal((await signIn(mail(6), PASSWORD, "203.0.113.20")).status, 200, "the refused ones don't count against the colleagues");
+  assert.deepEqual(await burst(6, PASSWORD, "203.0.113.20", 3), [200, 200, 200], "a double click with the right one");
+  // What fails for another reason is no wrong password.
+  for (let n = 0; n < 8; n += 1) assert.equal((await signIn("no-email", PASSWORD, "203.0.113.20")).status, 400);
+});
+
+test("one password tried on a list of accounts stops after thirty, and signing in doesn't start that count again", async () => {
+  const ip = "203.0.113.21";
+  const statuses: number[] = [];
+  for (let n = 0; n < 34; n += 1) {
+    if (n % 10 === 5) assert.equal((await signIn(mail(7), PASSWORD, ip)).status, 200, `right one after ${n}`);
+    statuses.push((await signIn(`somebody-${n}@example.test`, "Summer2026", ip)).status);
+  }
+  assert.deepEqual(statuses, [...Array(30).fill(401), ...Array(4).fill(429)]);
+  assert.equal((await signIn(mail(7), PASSWORD, "203.0.113.22")).status, 200, "another address goes on");
+});
+
 test("an address may try about a hundred times in 15 minutes, right or wrong", () => {
   const rule = auth.options.rateLimit.customRules["/sign-in/email"];
   assert.deepEqual(rule, { window: 15 * 60, max: 100 });

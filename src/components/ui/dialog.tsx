@@ -6,7 +6,8 @@ import { X } from "lucide-react";
 import { GuardProvider, GuardStart, useGuardedPanel, useWindowGuard } from "@/components/ui/window-guard";
 import { cn } from "@/lib/cn";
 
-const DialogPortalContainerContext = React.createContext<HTMLElement | null>(null);
+/** Lists inside a window or side panel are drawn within it: outside, the page behind a modal answers no clicks. */
+export const DialogPortalContainerContext = React.createContext<HTMLElement | null>(null);
 
 export function useDialogPortalContainer() {
   return React.useContext(DialogPortalContainerContext);

@@ -20,7 +20,7 @@ import { NO_LONGER_ACCESS } from "@/lib/action-result";
 import { getMembershipRow } from "@/core/db/access-rows";
 
 /** Suspended while the business was open: its page says so (`forbidden`). Everybody else without access goes to their businesses. */
-function withoutAccess(businessId: string, userId: string): never {
+export function withoutAccess(businessId: string, userId: string): never {
   redirect(getMembershipRow(businessId, userId)?.membership.status === "suspended" ? `/b/${businessId}/forbidden` : "/businesses");
 }
 

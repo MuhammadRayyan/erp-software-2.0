@@ -37,6 +37,7 @@ export type InvoiceRow = {
   currencyMinorUnit: number;
   documentStatus: DocumentStatus;
   paymentStatus: PaymentStatus | null;
+  cancelledWithNote?: boolean;
   orderId?: string | null;
   orderNumber?: string | null;
   projectIds: string[];
@@ -145,6 +146,7 @@ export function InvoiceTable({
         currencyMinorUnit: invoice.currencyMinorUnit,
         documentStatus: invoice.documentStatus,
         paymentStatus: invoice.paymentStatus,
+        cancelledWithNote: invoice.cancelledWithNote,
         orderId: invoice.orderId,
         orderNumber: invoice.orderNumber,
         customValues: customValues[invoice.id],

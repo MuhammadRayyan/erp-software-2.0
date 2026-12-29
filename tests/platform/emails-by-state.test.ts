@@ -76,7 +76,11 @@ test("a mistyped field is refused when the template is saved, and nothing with o
   assert.throws(() => save("quote {{document_nummer}}"), /\{\{document_nummer\}\} is not a field/);
   assert.throws(() => save("Hello", "{{nr}}"), /\{\{nr\}\} is not a field/);
   assert.throws(() => save("Hello {{customer_name}, bye"), /\{\{customer_name\}/);
-  save("Hello {{ customer_name }}, {{supplier_name}}");
+  assert.throws(() => save("Hello {customer_name}"), /^Error: \{customer_name\} would be sent as it stands\. A field has two braces on each side: \{\{customer_name\}\}\.$/);
+  assert.throws(() => save("Hello { Customer Name }}"), /two braces/);
+  assert.equal(templates.leftoverField("Hi {customer_name}"), "{customer_name}");
+  assert.equal(templates.leftoverField("Sizes {2 m} and {red}, see {}"), null, "braces of the writer's own");
+  save("Hello {{ customer_name }}, {{supplier_name}} {red}");
   templates.resetEmailTemplate(b, u, "sales-quote");
 
   // A template stored before this was checked.

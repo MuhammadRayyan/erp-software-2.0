@@ -24,6 +24,7 @@ type Row = {
   currency_minor_unit: number;
   document_status: PurchaseInvoiceStatus;
   paymentStatus: PurchasePaymentStatus | null;
+  cancelledWithNote?: boolean;
   purchase_order_id?: string | null;
   order_number?: string | null;
   projectIds: string[];
@@ -110,6 +111,7 @@ export function PurchaseInvoiceTable({
         currencyMinorUnit: bill.currency_minor_unit,
         documentStatus: bill.document_status,
         paymentStatus: bill.paymentStatus,
+        cancelledWithNote: bill.cancelledWithNote,
         orderId: bill.purchase_order_id,
         orderNumber: bill.order_number,
       })),

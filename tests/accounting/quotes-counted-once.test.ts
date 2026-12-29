@@ -700,6 +700,9 @@ test("credit from another invoice pays, a note on the invoice itself doesn't: ba
   createReceipt(b, u, { customerId, date: today, bankAccountId: BANK, amount: "525.00", allocations: [{ invoiceId: other, amount: "525.00" }] } as never);
   const note = creditNote(other, "500");
   assert.deepEqual([statusOf(other), si.getInvoice(b, u, other)!.lessNotes], ["paid", null]);
+  // The menu of its row then offers no Edit, Email or credit note, as its page; one credited in part keeps them.
+  const cancelled = () => { const rows = si.listInvoicesPaginated(b, u, { pageSize: 200 }).rows; return [target, other].map((entry) => rows.find((row) => row.id === entry)!.cancelledWithNote); };
+  assert.deepEqual(cancelled(), [false, true]);
   // Its money is credit now: used on the first invoice it pays, part by part.
   applyPartyCredit(b, u, "customer", { sourceKind: "note", sourceId: note, documentId: target, amount: "325.00" });
   assert.deepEqual([statusOf(target), si.getInvoice(b, u, target)!.balanceMinor, si.getInvoice(b, u, target)!.lessNotes!.totalMinor], ["partially_paid", 62_000, 10_500]);
@@ -729,6 +732,8 @@ test("bills the same: a debit note on the bill leaves it Unpaid, another bill's 
   createSupplierPayment(b, u, { supplierId, date: today, bankAccountId: BANK, amount: "105.00", allocations: [{ invoiceId: other, amount: "105.00" }] } as never);
   applyPartyCredit(b, u, "supplier", { sourceKind: "note", sourceId: debitNote(other, "100"), documentId: target, amount: "105.00" });
   assert.deepEqual([statusOf(target), statusOf(other)], ["partially_paid", "paid"]);
+  const rows = pi.listPurchaseInvoicesPaginated(b, u, { pageSize: 200 }).rows;
+  assert.deepEqual([target, other].map((entry) => rows.find((row) => row.id === entry)!.cancelledWithNote), [false, true]);
 });
 
 test("'Total invoiced' counts posted invoices; a list of drafts or void ones counts those", () => {

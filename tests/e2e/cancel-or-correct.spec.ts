@@ -19,6 +19,7 @@ async function services() {
   const { savePurchaseInvoice } = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
   const { createSupplierPayment } = await import("../../src/modules/supplier-payments/supplier-payment-service");
   const { saveDeliveryNote } = await import("../../src/modules/inventory/delivery-note-service");
+  const { cancelOrCorrectInvoice } = await import("../../src/modules/documents/engine/cancel-or-correct");
   const businessId = demoBusinessId();
   const admin = (getSystemSqlite().prepare("SELECT id FROM user WHERE email = ?").get("admin@demo.local") as { id: string }).id;
   const { sqlite } = getBusinessDb(businessId, admin);
@@ -34,6 +35,12 @@ async function services() {
     receipt: (invoiceId: string) => createReceipt(businessId, admin, { customerId, date, bankAccountId: bank, amount: "1050.00", allocations: [{ invoiceId, amount: "1050.00" }] }),
     bill: () => idOf(savePurchaseInvoice(businessId, admin, { supplierId, supplierInvoiceNumber: `B-${stamp}`, invoiceDate: date, dueDate: date, lines: [{ description: "Cables", quantity: "1", unitPrice: "500.00", expenseAccountId: expense, taxCodeId: "tax-uae-vat-5" }] } as never, "post")),
     payment: (billId: string) => createSupplierPayment(businessId, admin, { supplierId, date, bankAccountId: bank, amount: "525.00", allocations: [{ invoiceId: billId, amount: "525.00" }] } as never),
+    /** The account of the money recorded last. */
+    lastAccount: (table: string) => sqlite.prepare(`SELECT ba.name FROM ${table} m INNER JOIN bank_accounts ba ON ba.ledger_account_id = m.bank_account_id ORDER BY m.rowid DESC LIMIT 1`).pluck().get(),
+    cancelWithNote: (id: string) => {
+      cancelOrCorrectInvoice(businessId, admin, "sales", id, { choice: "cancel", way: "note", reason: "Not needed" });
+      return sqlite.prepare("SELECT invoice_number FROM sales_invoices WHERE id = ?").pluck().get(id) as string;
+    },
     note: (n: number) => idOf(saveDeliveryNote(businessId, admin, { customerId, date, updatesStock: false, lines: [{ description: `Visit ${n}`, quantity: "1" }] } as never, "post")),
   };
 }
@@ -141,5 +148,36 @@ test.describe("Cancel or correct", () => {
     await linked.getByRole("button", { name: /^Remove / }).first().click();
     await page.getByRole("button", { name: "Remove", exact: true }).last().click();
     await expect(linked.locator("tbody tr")).toHaveCount(3);
+  });
+
+  test("money recorded beside an invoice goes to the account that was chosen", async ({ page }) => {
+    const s = await services();
+    for (const side of [
+      { path: `/sales/invoices/${s.invoice()}`, button: "Record receipt", field: "Paid into", table: "receipts", post: "Post receipt" },
+      { path: `/purchases/invoices/${s.bill()}`, button: "Record payment", field: "Paid from", table: "supplier_payments", post: "Post payment" },
+    ]) {
+      await page.goto(`${s.base}${side.path}`);
+      await page.getByRole("button", { name: side.button }).click();
+      const sheet = page.getByRole("dialog");
+      await sheet.getByRole("combobox", { name: side.field }).click();
+      await page.getByRole("option", { name: "Petty Cash" }).click();
+      await expect(sheet.getByRole("combobox", { name: side.field })).toContainText("Petty Cash");
+      await sheet.getByRole("button", { name: side.post }).click();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      expect(s.lastAccount(side.table)).toBe("Petty Cash");
+    }
+  });
+
+  test("the row of an invoice cancelled with a credit note offers what its page offers", async ({ page }) => {
+    const s = await services();
+    const id = s.invoice();
+    const number = s.cancelWithNote(id);
+    await page.goto(`${s.base}/sales/invoices?q=${number}`);
+    await page.getByRole("button", { name: `Actions for ${number}` }).click();
+    await expect(page.getByRole("menuitem", { name: "Cancel or correct" })).toBeVisible();
+    for (const name of ["Edit", "Email", "New credit note"]) await expect(page.getByRole("menuitem", { name, exact: true })).toHaveCount(0);
+    await page.goto(`${s.base}/sales/invoices/${id}?composeEmail=1`);
+    await expect(page.getByText(`${number} is cancelled with a credit note. Email the credit note instead.`)).toBeVisible();
+    await expect(page).not.toHaveURL(/composeEmail/);
   });
 });

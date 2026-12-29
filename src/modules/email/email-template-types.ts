@@ -245,15 +245,21 @@ const FIELD = /\{\{\s*([^{}]*?)\s*\}\}/g;
 const plainKey = (key: string) => key.toLowerCase().replace(/[^a-z0-9]/g, "");
 const KNOWN_FIELDS = new Set(["suppliername", "total", "balance", ...TEMPLATE_FIELDS.map((field) => plainKey(field.key))]);
 
+/** A field in single braces ("{customer_name}"), which nothing fills in. Other words in braces are the writer's own. */
+const singleBraces = (text: string): string | null => {
+  for (const [whole, key] of text.matchAll(/\{\s*([^{}\n]*?)\s*\}/g)) if (KNOWN_FIELDS.has(plainKey(key))) return whole;
+  return null;
+};
+
 /** The first field in a text that nothing fills in ("{{document_nummer}}"), or null. A text that still has one is never saved or sent. */
 export function unknownTemplateField(text: string): string | null {
   for (const [whole, key] of text.matchAll(FIELD)) if (!KNOWN_FIELDS.has(plainKey(key))) return whole;
   const rest = text.replace(FIELD, "");
-  return rest.includes("{{") ? rest.slice(rest.indexOf("{{")).split(/\s/, 1)[0] : null;
+  return rest.includes("{{") ? rest.slice(rest.indexOf("{{")).split(/\s/, 1)[0] : singleBraces(rest);
 }
 
 /** What is left of a field in a text that is about to be sent, or null. */
-export const leftoverField = (text: string): string | null => /\{\{[^{}\n]*\}\}|\{\{\S*/.exec(text)?.[0] ?? null;
+export const leftoverField = (text: string): string | null => /\{\{[^{}\n]*\}\}|\{\{\S*/.exec(text)?.[0] ?? singleBraces(text);
 
 export const leftoverMessage = (field: string) => `${field} would be sent as it stands. Write it out, or take it away.`;
 

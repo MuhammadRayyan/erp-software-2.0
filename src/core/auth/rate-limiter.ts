@@ -2,37 +2,37 @@
 // It MUST only be imported by API routes (Node runtime), NEVER by middleware (Edge runtime).
 
 const WINDOW_MS = 15 * 60 * 1000;  // 15 minutes
-const MAX_ATTEMPTS = 5;
 
 type Attempt = { count: number; resetAt: number };
 const attempts = new Map<string, Attempt>();
 
-export function checkRateLimit(key: string): { allowed: boolean; remaining: number; resetAt: number } {
-  const now = Date.now();
-  let attempt = attempts.get(key);
+type Limit = { key: string; max: number };
 
-  if (!attempt || now > attempt.resetAt) {
-    attempt = { count: 0, resetAt: now + WINDOW_MS };
+/**
+ * Counts a try against every limit, or against none when one is used up. Called
+ * before the password is checked: of many tries sent at once no more than `max`
+ * get that far. Returns when a refused person may try again, or null: go ahead.
+ */
+export function takeAttempt(limits: readonly Limit[]): { resetAt: number } | null {
+  const now = Date.now();
+  const counted = limits.map(({ key, max }) => {
+    const found = attempts.get(key);
+    const attempt = found && now <= found.resetAt ? found : { count: 0, resetAt: now + WINDOW_MS };
+    return { key, max, attempt };
+  });
+  const full = counted.filter(({ attempt, max }) => attempt.count >= max);
+  if (full.length) return { resetAt: Math.max(...full.map(({ attempt }) => attempt.resetAt)) };
+  for (const { key, attempt } of counted) {
+    attempt.count += 1;
     attempts.set(key, attempt);
   }
-
-  if (attempt.count >= MAX_ATTEMPTS) {
-    return { allowed: false, remaining: 0, resetAt: attempt.resetAt };
-  }
-
-  return { allowed: true, remaining: MAX_ATTEMPTS - attempt.count, resetAt: attempt.resetAt };
+  return null;
 }
 
-export function recordFailedAttempt(key: string) {
-  const now = Date.now();
-  let attempt = attempts.get(key);
-
-  if (!attempt || now > attempt.resetAt) {
-    attempt = { count: 0, resetAt: now + WINDOW_MS };
-    attempts.set(key, attempt);
-  }
-
-  attempt.count += 1;
+/** The try was no wrong password after all: it no longer counts. */
+export function giveBackAttempt(key: string) {
+  const attempt = attempts.get(key);
+  if (attempt && attempt.count > 0) attempt.count -= 1;
 }
 
 export function clearAttempts(key: string) {
