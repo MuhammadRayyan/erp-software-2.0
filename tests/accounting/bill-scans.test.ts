@@ -102,6 +102,7 @@ test("a whole-document discount, a PO number and a missing date", () => {
   assert.equal(bill.purchaseOrderId, orderId);
   assert.equal(bill.invoiceDate, "2026-12-10", "an unreadable date becomes today");
   assert.equal(bill.dueDate, "2027-01-02");
+  assert.equal(bill.dueDatePrinted, true);
   assert.ok(bill.warnings.some((warning) => /invoice date couldn't be read/.test(warning)));
 });
 

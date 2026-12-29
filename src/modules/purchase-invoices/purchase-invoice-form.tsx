@@ -153,15 +153,16 @@ export function PurchaseInvoiceForm({
   // A supplier added elsewhere on the page (Add supplier on an uploaded bill) is selected here.
   useEffect(() => {
     const select = (event: Event) => {
-      const created = (event as CustomEvent<SupplierCreatedDetail>).detail;
+      const { supplier: created, keepDueDate } = (event as CustomEvent<SupplierCreatedDetail>).detail;
       setSupplierList((list) => list.some((supplier) => supplier.id === created.id)
         ? list
-        : [...list, { id: created.id, name: created.name, paymentTermsDays: created.paymentTermsDays ?? undefined, paymentTermsId: created.paymentTermsId, defaultCurrencyCode: created.defaultCurrencyCode }].sort((a, b) => a.name.localeCompare(b.name)));
+        : [...list, created].sort((a, b) => a.name.localeCompare(b.name)));
       setValue("supplierId", created.id, { shouldDirty: true, shouldValidate: true });
+      if (paymentTerms && !keepDueDate) setValue("dueDate", dueDateFor(getValues("invoiceDate") || getBusinessTodayIso(), created, paymentTerms), { shouldDirty: true });
     };
     window.addEventListener(SUPPLIER_CREATED_EVENT, select);
     return () => window.removeEventListener(SUPPLIER_CREATED_EVENT, select);
-  }, [setValue]);
+  }, [setValue, getValues, paymentTerms]);
   const keepsDraft = !invoiceId && !isPrefilled;
   useUnsavedChanges((isDirty || extras.dirty) && !isSubmitSuccessful, { draftKept: keepsDraft });
   const draftRecovery = useFormDraftRecovery({

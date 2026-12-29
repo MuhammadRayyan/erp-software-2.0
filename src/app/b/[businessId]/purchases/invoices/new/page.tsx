@@ -316,6 +316,7 @@ export default async function NewPurchaseInvoicePage({
           fileName={scan.originalName}
           mimeType={scan.mimeType}
           warnings={bill.warnings}
+          dueDatePrinted={bill.dueDatePrinted}
           printed={bill.printed}
           calculated={bill.calculated}
           supplierToCreate={bill.supplierToCreate}

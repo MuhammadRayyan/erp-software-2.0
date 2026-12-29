@@ -24,6 +24,8 @@ export type BillPrefill = {
   supplierInvoiceNumber: string;
   invoiceDate: string;
   dueDate: string;
+  /** The due date is the one on the bill, not worked out from terms. */
+  dueDatePrinted: boolean;
   currencyCode: string;
   amountsIncludeTax: boolean;
   reference: string;
@@ -201,7 +203,8 @@ export function buildBillPrefill(
 
   const invoiceDate = isIsoDate(extraction.invoiceDate) ? extraction.invoiceDate : context.today;
   if (!isIsoDate(extraction.invoiceDate)) warnings.push("The invoice date couldn't be read; today's date is filled in.");
-  const dueDate = isIsoDate(extraction.dueDate) && extraction.dueDate >= invoiceDate ? extraction.dueDate : dueDateFor(invoiceDate, supplier, context.paymentTerms);
+  const printedDueDate = isIsoDate(extraction.dueDate) && extraction.dueDate >= invoiceDate ? extraction.dueDate : null;
+  const dueDate = printedDueDate ?? dueDateFor(invoiceDate, supplier, context.paymentTerms);
   const registered = vatRegisteredOn(context.taxDefaults.vat, invoiceDate);
   const defaultTax = defaultTaxCodeId(context.taxDefaults, invoiceDate, supplier);
   if (!extraction.invoiceNumber) warnings.push("The supplier's invoice number couldn't be read.");
@@ -305,6 +308,7 @@ export function buildBillPrefill(
     supplierInvoiceNumber: (extraction.invoiceNumber ?? "").slice(0, 100),
     invoiceDate,
     dueDate,
+    dueDatePrinted: Boolean(printedDueDate),
     currencyCode,
     amountsIncludeTax: extraction.amountsIncludeTax,
     reference: orderNumber.slice(0, 100),

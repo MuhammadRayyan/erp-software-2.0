@@ -10,7 +10,7 @@ import { toast } from "@/lib/toast";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import { partyIdentityFormValues } from "@/modules/shared/party-identity";
 import { SupplierForm } from "@/modules/suppliers/supplier-form";
-import { announceSupplierCreated } from "@/modules/suppliers/supplier-events";
+import { announceSupplierCreated, createdSupplier } from "@/modules/suppliers/supplier-events";
 import type { PaymentTermRules } from "@/modules/payment-terms/terms";
 import { discardBillScanAction } from "./actions";
 
@@ -50,6 +50,7 @@ export function BillScanPanel({
   printed,
   calculated,
   supplierToCreate,
+  dueDatePrinted,
   paymentTerms,
   otherFields,
   supplierCustomFields = [],
@@ -62,6 +63,8 @@ export function BillScanPanel({
   printed: Amounts & { currency: string | null };
   calculated: { subtotal: number; vat: number; total: number } | null;
   supplierToCreate: SupplierFromBill | null;
+  /** Else the due date follows the terms of the supplier that is added. */
+  dueDatePrinted: boolean;
   paymentTerms: PaymentTermRules;
   otherFields: { label: string; value: string }[];
   supplierCustomFields?: CustomFieldInputDefinition[];
@@ -211,7 +214,7 @@ export function BillScanPanel({
                   setSupplierOpen(false);
                   setSupplierAdded(true);
                   // The form selects it in place, so nothing typed so far is lost.
-                  announceSupplierCreated({ id, name: values.name, paymentTermsDays: Number(values.paymentTermsDays ?? 0), paymentTermsId: values.paymentTermsId || null, defaultCurrencyCode: null });
+                  announceSupplierCreated({ supplier: createdSupplier(id, values), keepDueDate: dueDatePrinted });
                   toast.success("Supplier added");
                 }}
               />
