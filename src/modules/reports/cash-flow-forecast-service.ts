@@ -3,7 +3,7 @@ import { getBusinessDb } from "@/core/db/business";
 import { validIsoDate } from "@/core/dates";
 import { getBusinessTodayIso } from "@/core/format";
 import { journalSourceHref } from "@/modules/accounting/journal-source";
-import { CURRENT_ENTRIES_SQL } from "@/modules/banking/bank-currency";
+import { STANDING_ENTRIES_SQL } from "./later-entries";
 import { getBaseCurrency } from "@/modules/currency/currency";
 import { periodLabel, periodStart } from "@/modules/payroll/payroll-periods";
 import { salariesDueByMonth } from "@/modules/payroll/services/salaries-due";
@@ -23,7 +23,7 @@ type ForecastLiquidAccount = {
 
 type ForecastInflowItem = {
   /** Where it opens, when it is not a customer's invoice: money recorded with a date ahead. */
-  href?: string;
+  href?: string | null;
   documentId: string;
   documentNumber: string;
   customerId: string;
@@ -39,7 +39,7 @@ type ForecastInflowItem = {
 
 type ForecastOutflowItem = {
   /** Where it opens, when it is not a supplier's bill: a month's salaries, or money recorded with a date ahead. */
-  href?: string;
+  href?: string | null;
   documentId: string;
   documentNumber: string;
   supplierInvoiceNumber: string;
@@ -108,7 +108,7 @@ function movementsAfter(sqlite: Database.Database, date: string) {
     SELECT je.id, je.date, je.description, je.source_type AS sourceType, je.source_id AS sourceId, SUM(jl.debit_minor - jl.credit_minor) AS amountMinor
     FROM journal_entries je INNER JOIN journal_lines jl ON jl.journal_entry_id = je.id
     INNER JOIN accounts a ON a.id = jl.account_id AND a.subtype IN ('bank', 'cash') AND a.is_active = 1
-    WHERE je.status = 'posted' AND je.date > ? AND ${CURRENT_ENTRIES_SQL}
+    WHERE je.status = 'posted' AND je.date > ? AND ${STANDING_ENTRIES_SQL}
     GROUP BY je.id HAVING amountMinor <> 0 ORDER BY je.date, je.entry_number
   `).all(date) as { id: string; date: string; description: string; sourceType: string; sourceId: string; amountMinor: number }[];
 }

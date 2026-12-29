@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { addMonthsIso } from "../../src/core/dates";
+import { addDaysIso, addMonthsIso } from "../../src/core/dates";
 import { financialYearOf } from "../../src/core/financial-year";
 import { getBusinessTodayIso } from "../../src/core/format";
 import { pageGroups } from "../../src/lib/page-rows";
@@ -33,6 +33,15 @@ test("a year before, with and without a 29 February", () => {
   assert.equal(yearBefore("2028-02-01", "2028-02-29"), "2027-02-01..2027-02-28");
   assert.equal(yearBefore("2029-02-01", "2029-02-28"), "2028-02-01..2028-02-29");
   assert.equal(yearBefore("2029-03-01", "2029-03-31"), "2028-03-01..2028-03-31");
+  // 29 February as the first day begins on 28 February.
+  assert.equal(yearBefore("2028-02-29", "2028-02-29"), "2027-02-28..2027-02-28");
+  assert.equal(yearBefore("2028-02-29", "2028-03-31"), "2027-02-28..2027-03-31");
+  assert.equal(yearBefore("2028-02-28", "2028-02-28"), "2027-02-28..2027-02-28");
+  assert.equal(yearBefore("2028-03-01", "2028-03-31"), "2027-03-01..2027-03-31");
+  for (let day = "2026-01-01"; day < "2030-01-01"; day = addDaysIso(day, 1)) {
+    const { from, to } = periodYearBefore(day, day);
+    assert.ok(from <= to, `${day}: ${from} to ${to}`);
+  }
   assert.equal(yearBefore("2026-07-15", "2026-08-14"), "2025-07-15..2025-08-14");
 });
 

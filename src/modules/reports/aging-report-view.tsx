@@ -3,22 +3,24 @@ import { ReportDate, ReportFilterBar } from "@/components/reports/report-filter-
 import { EmptyState } from "@/components/empty-state";
 import Link from "@/components/ui/link";
 import { Badge } from "@/components/ui/badge";
+import { OpenableLink } from "@/components/reports/openable-link";
 import { formatDate, formatMoney } from "@/core/format";
+import { openableLinks } from "@/modules/accounting/services/source-links";
 import { ownPurchaseNumber, purchaseDocumentName } from "@/modules/documents/engine/purchase-document-name";
 import { AGING_SIDES, agingBucketLabel, agingBucketOrder, agingByParty, CREDIT_LABELS, type AgingReport, type AgingRow } from "./aging-service";
 import { ListPagination } from "@/components/list-pagination";
 import { pageGroups, REPORT_PAGE_SIZE } from "@/lib/page-rows";
 
-const documentPaths: Record<AgingRow["document_kind"], string> = {
-  invoice: "",
-  receipt: "sales/receipts",
-  credit_note: "sales/credit-notes",
-  payment: "purchases/payments",
-  debit_note: "purchases/debit-notes",
+const SOURCE_TYPES: Record<Exclude<AgingRow["document_kind"], "invoice">, string> = {
+  receipt: "receipt",
+  credit_note: "sales_credit_note",
+  payment: "supplier_payment",
+  debit_note: "debit_note",
 };
 
 export function AgingReportView({
   businessId,
+  userId,
   side,
   report,
   baseCurrency,
@@ -27,6 +29,7 @@ export function AgingReportView({
   changedRevaluations,
 }: {
   businessId: string;
+  userId: string;
   side: "receivable" | "payable";
   report: AgingReport;
   baseCurrency: string;
@@ -39,7 +42,8 @@ export function AgingReportView({
   const words = AGING_SIDES[side];
   const partyPath = side === "receivable" ? "customers" : "suppliers";
   const statementPath = side === "receivable" ? "customer-statement?customerId=" : "supplier-statement?supplierId=";
-  const invoicePath = side === "receivable" ? "sales/invoices" : "purchases/invoices";
+  const invoiceSource = side === "receivable" ? "sales_invoice" : "purchase_invoice";
+  const links = openableLinks(businessId, userId);
   const { tieOut } = report;
   const tiedOut = tieOut.differenceMinor === 0;
   const { parties, owedMinor, creditsMinor } = agingByParty(report.rows);
@@ -86,7 +90,7 @@ export function AgingReportView({
                 <Fragment key={party.id}>
                   <tr className="bg-surface-muted font-semibold">
                     <td colSpan={2}>
-                      <Link href={`/b/${businessId}/${partyPath}/${party.id}`} className="text-primary hover:underline">{party.name}</Link>
+                      <OpenableLink href={links.page(`${partyPath}/${party.id}`)}>{party.name}</OpenableLink>
                       <Link href={`/b/${businessId}/reports/${statementPath}${party.id}`} className="ml-2 text-xs font-normal text-muted-foreground hover:text-foreground hover:underline">Statement</Link>
                     </td>
                     <td className="max-sm:hidden" colSpan={2} />
@@ -99,7 +103,7 @@ export function AgingReportView({
                     return (
                       <tr key={`${row.document_kind}-${row.document_id}`}>
                         <td className="tabular pl-6!">
-                          <Link href={`/b/${businessId}/${invoice ? invoicePath : documentPaths[row.document_kind]}/${row.document_id}`} className="font-medium text-primary hover:underline">{purchaseDocumentName(name)}</Link>
+                          <OpenableLink href={links.source(row.document_kind === "invoice" ? invoiceSource : SOURCE_TYPES[row.document_kind], row.document_id)} className="font-medium">{purchaseDocumentName(name)}</OpenableLink>
                           {own && <span className="ml-2 text-xs text-muted-foreground">{own}</span>}
                           {row.age_bucket === "Credit" && <span className="ml-2 text-xs text-muted-foreground">{CREDIT_LABELS[row.document_kind]}</span>}
                         </td>
@@ -146,7 +150,7 @@ export function AgingReportView({
               {tieOut.revaluations.map((run) => (
                 <tr key={run.id}>
                   <td>
-                    {changedRevaluations ? <Link href={`/b/${businessId}/accounting/fx-revaluation?run=${run.id}`} className="text-primary hover:underline">FX revaluation {run.number}</Link> : `FX revaluation ${run.number}`}
+                    <OpenableLink href={links.page(`accounting/fx-revaluation?run=${run.id}`)}>FX revaluation {run.number}</OpenableLink>
                     {changedRevaluations?.has(run.id) && <Badge tone="warning" className="ml-2">Changed since: do it again</Badge>}
                   </td>
                   <td className="money text-right">{money(run.amountMinor)}</td>

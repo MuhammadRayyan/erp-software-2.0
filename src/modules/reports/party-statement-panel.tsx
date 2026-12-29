@@ -1,5 +1,5 @@
 import Link from "@/components/ui/link";
-import { LaterEntries } from "@/components/reports/report-notes";
+import { LaterEntries, ReportBody } from "@/components/reports/report-notes";
 import { ListToolbar } from "@/components/list-toolbar";
 import { countLabel, formatDate, formatMoney } from "@/core/format";
 import { getDocumentPdfAccess } from "@/core/permissions/document-pdf-access";
@@ -10,6 +10,7 @@ import { buildDocumentEmailContext, buildDocumentEmailDefaults } from "@/modules
 import { getCustomerStatement } from "./customer-statement-service";
 import { getSupplierStatement } from "./supplier-statement-service";
 import { StatementActions, StatementPeriodFilter } from "./statement-actions";
+import { datesReversed } from "./report-periods";
 import { statementTotalsByCurrency, transactionName } from "./statement-summary";
 
 type Side = "customer" | "supplier";
@@ -45,13 +46,15 @@ export function PartyStatementPanel({
   const documentType: StatementType = `${side}-statement`;
   const options = statementOptions(filters);
   const period = { from: options.fromDate ?? undefined, to: options.toDate ?? undefined, currency: options.currencyCode ?? undefined };
+  const asked = { dateFrom: period.from, dateTo: period.to };
+  if (datesReversed(asked)) return <div><ListToolbar><StatementPeriodFilter /></ListToolbar><ReportBody query={asked}>{null}</ReportBody></div>;
   // Without an end date it runs to today, as it prints; later-dated documents are counted, not shown.
   const asOf = statementAsOf(options);
   const all = side === "customer"
     ? getCustomerStatement(businessId, userId, partyId, options)
     : getSupplierStatement(businessId, userId, partyId, options);
   const rows = all.filter((row) => row.date <= asOf);
-  const later = all.length - rows.length;
+  const later = all.filter((row) => row.date > asOf && row.source_type !== "opening_balance").length;
 
   // One total per currency: amounts in different currencies are never added.
   const totals = statementTotalsByCurrency(rows);

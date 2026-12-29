@@ -10,8 +10,7 @@ import { getChartLayout } from "@/modules/accounting/services/account-group-serv
 import { listAccounts } from "@/modules/accounting/services/account-service";
 import { financialYearOf } from "@/core/financial-year";
 import { addDaysIso, addMonthsIso, validIsoDate } from "@/core/dates";
-import { CURRENT_ENTRIES_SQL } from "@/modules/banking/bank-currency";
-import { endsToday } from "./later-entries";
+import { endsToday, STANDING_ENTRIES_SQL } from "./later-entries";
 import { reportEnd, type ComparativePeriodSpec } from "./report-periods";
 import {
   appendSummaryLine,
@@ -173,7 +172,7 @@ export function countLaterLedgerEntries(businessId: string, userId: string, filt
   if (!endsToday(filters)) return 0;
   const { from, where, params } = ledgerScope(filters);
   return getBusinessDb(businessId, userId).sqlite.prepare(`
-    WITH ${ENTRY_PARTIES_CTE} SELECT COUNT(DISTINCT je.id) ${from} WHERE ${where} AND je.date > @today AND ${CURRENT_ENTRIES_SQL}
+    WITH ${ENTRY_PARTIES_CTE} SELECT COUNT(DISTINCT je.id) ${from} WHERE ${where} AND je.date > @today AND ${STANDING_ENTRIES_SQL}
   `).pluck().get({ ...params, today: getBusinessTodayIso() }) as number;
 }
 

@@ -7,6 +7,7 @@ import { getBusinessProfile } from "@/modules/business-profile/business-profile-
 import { getCustomer } from "@/modules/customers/customer-service";
 import { getCustomerAging, getCustomerStatement } from "@/modules/reports/customer-statement-service";
 import type { AgingBuckets, StatementOptions } from "@/modules/reports/party-statement-service";
+import { datesReversed, FROM_AFTER_TO } from "@/modules/reports/report-periods";
 import { statementAgings, statementTotalsByCurrency, transactionName } from "@/modules/reports/statement-summary";
 import { getSupplierAging, getSupplierStatement } from "@/modules/reports/supplier-statement-service";
 import { formatPartyAddress } from "@/modules/shared/party-identity";
@@ -48,6 +49,7 @@ function periodLabel({ fromDate, toDate }: StatementOptions, asOf: string, forma
 
 /** What a customer's or supplier's statement of account prints: its party's id is the document id. */
 export function buildStatementData(businessId: string, userId: string, businessName: string, documentType: StatementType, partyId: string, options: StatementOptions = {}): ExtractedDocumentData {
+  if (datesReversed({ dateFrom: options.fromDate ?? undefined, dateTo: options.toDate ?? undefined })) throw new Error(`${FROM_AFTER_TO}.`);
   const customer = documentType === "customer-statement";
   const party = customer ? getCustomer(businessId, userId, partyId) : getSupplier(businessId, userId, partyId);
   if (!party) throw new Error(customer ? "Customer not found" : "Supplier not found");

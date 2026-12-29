@@ -3,7 +3,8 @@ import { actionErrorMessage } from "@/lib/action-result";
 import { requireApiAuth } from "@/core/auth/api-auth";
 import { getDocumentPdfModule } from "@/core/permissions/document-pdf-access";
 import { generateDocumentPdf } from "@/modules/document-templates/pdf-service";
-import { statementOptions } from "@/modules/document-templates/statement-data";
+import { isStatementType, statementOptions } from "@/modules/document-templates/statement-data";
+import { datesReversed, FROM_AFTER_TO } from "@/modules/reports/report-periods";
 
 export const runtime = "nodejs";
 
@@ -23,9 +24,11 @@ export async function GET(
     return authError ?? NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  // A statement's period and currency; other documents have none.
+  const { from, to, currency } = Object.fromEntries(new URL(request.url).searchParams);
+  if (isStatementType(documentType) && datesReversed({ dateFrom: from, dateTo: to })) return NextResponse.json({ error: `${FROM_AFTER_TO}.` }, { status: 422 });
+
   try {
-    // A statement's period and currency; other documents have none.
-    const { from, to, currency } = Object.fromEntries(new URL(request.url).searchParams);
     const { pdf, filename } = await generateDocumentPdf(
       businessId,
       session.user.id,

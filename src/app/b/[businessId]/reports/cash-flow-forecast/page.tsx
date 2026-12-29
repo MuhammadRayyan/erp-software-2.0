@@ -1,5 +1,6 @@
 import { PageHeader } from "@/components/page-header";
 import { requireModule } from "@/core/permissions/require-module";
+import { openableLinks } from "@/modules/accounting/services/source-links";
 import { BackLink } from "@/components/back-link";
 import {
   getCashFlowForecast,
@@ -30,6 +31,9 @@ export default async function CashFlowForecastPage({
     asOfDate,
   });
 
+  const links = openableLinks(businessId, user.id);
+  const openable = <Item extends { href?: string | null }>(item: Item) => (item.href ? { ...item, href: links.open(item.href) } : item);
+
   return (
     <div className="page-container space-y-6">
       <BackLink href={`/b/${businessId}/reports`}>Reports</BackLink>
@@ -37,8 +41,9 @@ export default async function CashFlowForecastPage({
 
       <CashFlowForecastView
         businessId={businessId}
-        data={data}
+        data={{ ...data, inflows: data.inflows.map(openable), outflows: data.outflows.map(openable) }}
         currency={access.business.currency}
+        open={{ sales: links.page("sales/invoices") !== null, purchases: links.page("purchases/invoices") !== null }}
       />
     </div>
   );

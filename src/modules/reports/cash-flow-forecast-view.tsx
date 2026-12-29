@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { TabNav } from "@/components/ui/tab-indicator";
 import { SegmentedControl } from "@/components/ui/segmented-control";
-import Link from "@/components/ui/link";
+import { OpenableLink } from "@/components/reports/openable-link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
@@ -31,9 +31,11 @@ type Props = {
   businessId: string;
   data: CashFlowForecastData;
   currency: string;
+  /** Whether this person may open sales and purchases. */
+  open: { sales: boolean; purchases: boolean };
 };
 
-export function CashFlowForecastView({ businessId, data, currency }: Props) {
+export function CashFlowForecastView({ businessId, data, currency, open }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [activeTab, setActiveTab] = useState<"timeline" | "inflows" | "outflows" | "accounts">("timeline");
@@ -331,20 +333,14 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
                 {inflowsPage.rows.map((item) => (
                   <tr key={item.documentId}>
                     <td>
-                      <Link
-                        href={item.href ?? `/b/${businessId}/customers/${item.customerId}`}
-                        className="font-medium text-primary hover:underline"
-                      >
+                      <OpenableLink href={item.href !== undefined ? item.href : open.sales ? `/b/${businessId}/customers/${item.customerId}` : null} className="font-medium">
                         {item.customerName}
-                      </Link>
+                      </OpenableLink>
                     </td>
                     <td>
-                      <Link
-                        href={`/b/${businessId}/sales/invoices/${item.documentId}`}
-                        className="tabular font-medium text-primary hover:underline"
-                      >
+                      <OpenableLink href={open.sales ? `/b/${businessId}/sales/invoices/${item.documentId}` : null} className="tabular font-medium">
                         {item.documentNumber}
-                      </Link>
+                      </OpenableLink>
                     </td>
                     <td className="whitespace-nowrap">{formatDate(item.invoiceDate)}</td>
                     <td className="whitespace-nowrap">{formatDate(item.dueDate)}</td>
@@ -389,20 +385,14 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
                 {outflowsPage.rows.map((item) => (
                   <tr key={item.documentId}>
                     <td>
-                      <Link
-                        href={item.href ?? `/b/${businessId}/suppliers/${item.supplierId}`}
-                        className="font-medium text-primary hover:underline"
-                      >
+                      <OpenableLink href={item.href !== undefined ? item.href : open.purchases ? `/b/${businessId}/suppliers/${item.supplierId}` : null} className="font-medium">
                         {item.supplierName}
-                      </Link>
+                      </OpenableLink>
                     </td>
                     <td>
-                      <Link
-                        href={`/b/${businessId}/purchases/invoices/${item.documentId}`}
-                        className="tabular font-medium text-primary hover:underline"
-                      >
+                      <OpenableLink href={open.purchases ? `/b/${businessId}/purchases/invoices/${item.documentId}` : null} className="tabular font-medium">
                         {item.supplierInvoiceNumber || item.documentNumber}
-                      </Link>
+                      </OpenableLink>
                       {item.supplierInvoiceNumber && <span className="ml-2 text-xs text-muted-foreground">{item.documentNumber}</span>}
                     </td>
                     <td className="whitespace-nowrap">{formatDate(item.dueDate)}</td>

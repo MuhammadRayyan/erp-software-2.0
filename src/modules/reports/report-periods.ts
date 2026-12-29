@@ -53,9 +53,11 @@ export function periodBefore(from: string, to: string): { from: string; to: stri
   return { from: addMonthsIso(from, -months), to: addMonthsIso(to, -months) };
 }
 
-/** The same period a year earlier; 28 February ends it on 29 February when that year has one. */
-export const periodYearBefore = (from: string, to: string) =>
-  ({ from: addDaysIso(addMonthsIso(addDaysIso(from, -1), -12), 1), to: addMonthsIso(to, -12) });
+/** The same period a year earlier; 28 February ends it on 29 February when that year has one, and 29 February begins on 28 February. */
+export function periodYearBefore(from: string, to: string): { from: string; to: string } {
+  const [sameDay, dayAfter] = [addMonthsIso(from, -12), addDaysIso(addMonthsIso(addDaysIso(from, -1), -12), 1)];
+  return { from: sameDay < dayAfter ? sameDay : dayAfter, to: addMonthsIso(to, -12) };
+}
 
 export type ComparativePeriodSpec = {
   label: string;

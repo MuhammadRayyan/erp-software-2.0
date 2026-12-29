@@ -26,6 +26,6 @@ export default async function AccountsPayablePage({
   return <div className="page-container">
     <BackLink href={`/b/${businessId}/reports`}>Reports</BackLink>
     <PageHeader title="Accounts payable"><ReportExportButtons businessId={businessId} report="accounts-payable" /></PageHeader>
-    <AgingReportView businessId={businessId} side="payable" report={report} baseCurrency={access.business.currency} minorUnits={minorUnits} query={query} changedRevaluations={changedRevaluations} />
+    <AgingReportView businessId={businessId} userId={user.id} side="payable" report={report} baseCurrency={access.business.currency} minorUnits={minorUnits} query={query} changedRevaluations={changedRevaluations} />
   </div>;
 }

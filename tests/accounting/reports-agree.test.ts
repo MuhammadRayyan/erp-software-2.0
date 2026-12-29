@@ -289,6 +289,71 @@ test("a revaluation is a line of the ageing's check; it says when its day has ch
   assert.equal(fx.getFxRevaluationChange(b, user, again.id)?.missingRates.length ?? 0, 0);
 });
 
+test("a revaluation done again leaves one entry ahead, not four", () => {
+  const books = setUp("Done again");
+  const { b } = books;
+  try { saveCurrency(b, user, { code: "EUR", name: "Euro", symbol: "€", minorUnit: 2, isActive: true } as never); } catch { /* there already */ }
+  saveExchangeRate(b, user, { currencyCode: "EUR", rateDate: ago(10), rateToBase: "4.100000", source: "CBUAE", sourceReference: "test" } as never);
+  const customer = books.customer("Berlin"), euro = books.bankOf("Euro", "EUR");
+  const invoiceId = books.invoice(customer, "1000", ago(10), { currencyCode: "EUR" }, { taxCodeId: OUT });
+  books.receipt(customer, "200", ago(10), { currencyCode: "EUR", bank: euro.ledger, invoiceId });
+  const later = () => [countLaterEntries(b, user, "all"), reports.countLaterLedgerEntries(b, user, {}), getCashFlowForecast(b, user).inflows.length + getCashFlowForecast(b, user).outflows.length];
+  assert.deepEqual(later(), [0, 0, 1], "the open invoice");
+  const run = fx.postFxRevaluation(b, user, { date: today, rates: { EUR: "4.30" } });
+  assert.deepEqual(later(), [1, 1, 2], "it is taken back tomorrow");
+  const again = fx.redoFxRevaluation(b, user, run.id);
+  assert.deepEqual(later(), [1, 1, 2]);
+  fx.redoFxRevaluation(b, user, again.id);
+  books.invoice(customer, "50", ahead(14));
+  assert.deepEqual(later().slice(0, 2), [2, 2]);
+});
+
+test("a report links only where this person may go", async () => {
+  const books = setUp("Links");
+  const { b } = books;
+  const customer = books.customer("Palm Court");
+  const invoiceId = books.invoice(customer, "1000", ago(5));
+  const { createAndAddBusinessUser } = await import("../../src/core/permissions/membership-service");
+  const { openableLinks } = await import("../../src/modules/accounting/services/source-links");
+  const linksOf = async (modules: string[]) => {
+    const { userId } = await createAndAddBusinessUser(b, user, { name: "Reader", email: `reader-${modules.join("-")}@example.test`, password: "password123", modules: modules as never });
+    const links = openableLinks(b, userId);
+    return [links.source("sales_invoice", invoiceId), links.page(`customers/${customer}`), links.source("supplier_payment", "p"), links.page("suppliers/s"), links.page("accounting/fx-revaluation?run=r"), links.page("projects/p")].map(Boolean);
+  };
+  assert.deepEqual(await linksOf(["reports"]), [false, false, false, false, false, false]);
+  assert.deepEqual(await linksOf(["reports", "sales"]), [true, true, false, false, false, false]);
+  assert.deepEqual(await linksOf(["reports", "purchases", "accounting", "projects"]), [false, false, true, true, true, true]);
+});
+
+test("Sales by item: goods at another price than ordered count as they were invoiced", () => {
+  const books = setUp("Prices");
+  const { b } = books;
+  const customer = books.customer("Contractor");
+  const priced = (lines: [string, string, string][]) => lines.map(([description, quantity, unitPrice]) => ({ description, quantity, unitPrice, discountType: "none", discountValue: "0", taxCodeId: VAT_SALES }));
+  const order = (lines: [string, string, string][]) => orders.saveSalesOrder(b, user, { customerId: customer, date: ago(30), lines: priced(lines) } as never, "issue");
+  const invoice = (orderId: string, lines: [string, string, string][]) => invoices.createInvoice(b, user, { customerId: customer, salesOrderId: orderId, invoiceDate: today, dueDate: today, currencyCode: "AED", lines: priced(lines).map((line) => ({ ...line, salesAccountId: SALES })) } as never, "post");
+  const rest = (orderId: string) => invoices.postInvoice(b, user, orders.createInvoiceFromSalesOrder(b, user, orderId, { mode: "remaining" }));
+  const row = (name: string) => { const found = getSalesByItem(b, user, {}).freeText.rows.find((entry) => entry.name === name)!; return [found.quantityMicros / 10_000, found.averageMinor]; };
+
+  const dearer = order([["Pump", "5", "100"]]);
+  invoice(dearer, [["Pump", "2", "150"]]);
+  assert.deepEqual(row("Pump"), [2, 15_000]);
+  rest(dearer);
+  assert.deepEqual(row("Pump"), [4, 12_500], "the 200 that is left of the order is invoiced as 2 at 100");
+
+  const twice = order([["Valve", "1", "900"], ["Valve", "1", "100"]]);
+  invoice(twice, [["Valve", "1", "100"]]);
+  assert.deepEqual(row("Valve"), [1, 10_000]);
+  rest(twice);
+  assert.deepEqual(row("Valve"), [2, 50_000]);
+
+  const repriced = order([["Hose", "5", "100"]]);
+  invoice(repriced, [["Hose", "2", "100"]]);
+  assert.deepEqual(row("Hose"), [2, 10_000]);
+  books.sqlite.prepare("UPDATE sales_order_lines SET unit_price_minor = 20000, net_amount_minor = 100000 WHERE order_id = ?").run(repriced);
+  assert.deepEqual(row("Hose"), [2, 10_000], "the order's price changed later");
+});
+
 test("Sales by item: an order invoiced in parts counts its goods once", () => {
   const books = setUp("Parts");
   const { b, sqlite } = books;

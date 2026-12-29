@@ -4,6 +4,7 @@ import { BackLink } from "@/components/back-link";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { ExpandableReportRows } from "@/components/reports/expandable-report-rows";
+import { OpenableLink } from "@/components/reports/openable-link";
 import { ReportDrilldownButton } from "@/components/reports/report-drilldown-button";
 import { LaterEntries, ReportBody } from "@/components/reports/report-notes";
 import { ReportExportButtons } from "@/components/reports/report-export-buttons";
@@ -12,6 +13,7 @@ import { SavedReportToolbar } from "@/components/reports/saved-report-toolbar";
 import Link from "@/components/ui/link";
 import { Select } from "@/components/ui/select";
 import { formatMoney } from "@/core/format";
+import { openableLinks } from "@/modules/accounting/services/source-links";
 import { listCustomers } from "@/modules/customers/customer-service";
 import { formatQuantityMicros } from "@/modules/inventory/inventory-format";
 import { listProjects } from "@/modules/projects/project-service";
@@ -85,6 +87,7 @@ function ProfitLossCheckTable({ check, currency, businessId, query }: { check: P
 export function PartyTradeReportPage({ report, ...props }: Props & { report: keyof typeof PARTY_REPORTS }) {
   const { business: { id: businessId, currency }, userId, query } = props;
   const { side, title, party, partyPath, columns } = PARTY_REPORTS[report];
+  const links = openableLinks(businessId, userId);
   const { rows, totals, sort, check } = getTradeByParty(businessId, userId, side, query);
   const cells = (row: PartyTradeRow, drill?: DrilldownParams) => (
     <>
@@ -108,7 +111,7 @@ export function PartyTradeReportPage({ report, ...props }: Props & { report: key
             <tbody>
               {rows.map((row) => (
                 <tr key={row.id}>
-                  <td><Link href={`/b/${businessId}/${partyPath}/${row.id}`} className="font-medium text-primary hover:underline">{row.name}</Link></td>
+                  <td><OpenableLink href={links.page(`${partyPath}/${row.id}`)} className="font-medium">{row.name}</OpenableLink></td>
                   {cells(row, { kind: side, partyId: row.id, projectId: query.projectId, dateFrom: query.dateFrom, dateTo: query.dateTo })}
                 </tr>
               ))}
