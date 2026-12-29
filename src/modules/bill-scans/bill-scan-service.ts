@@ -8,7 +8,8 @@ import { assertMutationPermission } from "@/core/permissions/mutation-permission
 import { assertAccountFeature, hasAccountFeature } from "@/core/permissions/permissions";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { billExtractionSchema, type BillExtraction } from "./bill-extraction";
-import { billReaderConfigured, readBillWithGemini } from "./gemini-reader";
+import { billReaderConfigured } from "./bill-reader-key";
+import { readBillWithGemini } from "./gemini-reader";
 
 /** Gemini takes inline files up to 20 MB per request; base64 adds a third. */
 export const MAX_BILL_BYTES = 10 * 1024 * 1024;

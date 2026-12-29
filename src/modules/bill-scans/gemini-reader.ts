@@ -10,10 +10,6 @@ import { BILL_READING_PROMPT, billExtractionResponseSchema, billExtractionSchema
 const DEFAULT_MODEL = "gemini-3.5-flash";
 const TIMEOUT_MS = 120_000;
 
-export function billReaderConfigured() {
-  return Boolean(process.env.GEMINI_API_KEY?.trim());
-}
-
 function billReaderModel() {
   return process.env.GEMINI_MODEL?.trim() || DEFAULT_MODEL;
 }
@@ -89,7 +85,7 @@ async function readOnce(model: string, file: { data: Buffer; mimeType: string })
     }
     if (response.status === 429 || status === "RESOURCE_EXHAUSTED") throw new Error("The bill reader's limit is reached for now. Try again later.");
     if (response.status === 400 && /pages|size|too large|exceeds/i.test(body.error?.message ?? "")) throw new Error("This file is too large to read.");
-    if (response.status === 401 || response.status === 403) throw new Error("The bill reader's key was refused. Check GEMINI_API_KEY.");
+    if (response.status === 401 || response.status === 403) throw new Error("Bills can't be read at the moment. Enter this one by hand.");
     throw new Error("The bill couldn't be read. Try again.");
   }
   if (body.promptFeedback?.blockReason) throw new Error("The bill reader declined this file.");
