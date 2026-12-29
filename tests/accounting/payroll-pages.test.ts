@@ -182,12 +182,12 @@ test("a final payslip says what it is made of, on the form, on the paper and whe
 
 test("Edit employee has the salary: the one of now, the one to come, or none", () => {
   const { b, employee } = books("Edit LLC");
-  const salary = (id: string) => employeeFormData(b, u, id)!.form.salary;
+  const salary = (id: string) => employeeFormData(b, u, id)!.form.salaries;
   const ann = employee("Ann");
   const next = shiftPeriod(today.slice(0, 7), 2);
   saveSalary(b, u, { employeeId: ann, fromPeriod: next, items: [{ itemId: BASIC, amountMinor: 400_000 }] } as never);
-  assert.deepEqual(salary(ann), { monthlyMinor: 300_000, from: null });
-  assert.deepEqual(salary(employee("Ines", { joiningDate: `${next}-18` })), { monthlyMinor: 300_000, from: next });
-  assert.equal(salary(employee("None", { payItems: [] })), null);
-  assert.equal(employeeFormData(b, u)!.form.salary, undefined);
+  assert.deepEqual(salary(ann), [{ monthlyMinor: 300_000, from: null }, { monthlyMinor: 400_000, from: next }]);
+  assert.deepEqual(salary(employee("Ines", { joiningDate: `${next}-18` })), [{ monthlyMinor: 300_000, from: next }]);
+  assert.deepEqual(salary(employee("None", { payItems: [] })), []);
+  assert.equal(employeeFormData(b, u)!.form.salaries, undefined);
 });

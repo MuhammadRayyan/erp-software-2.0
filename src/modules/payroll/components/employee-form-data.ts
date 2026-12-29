@@ -10,10 +10,10 @@ import { listEmployeeSalaries } from "../services/salary-service";
 import type { EmployeeFormValues } from "./employee-form";
 import { salaryItemOptions } from "./salary-dialog-data";
 
-/** The salary valid now, or the first one while it is still to come. */
-function salaryNow(salaries: ReturnType<typeof listEmployeeSalaries>) {
-  const salary = salaries.find((row) => row.state === "current") ?? salaries.findLast((row) => row.state === "coming") ?? salaries[0];
-  return salary ? { monthlyMinor: salary.monthlyMinor, from: salary.state === "coming" ? salary.fromPeriod : null } : null;
+/** The salary valid now and the next one entered ahead; `from`: its first month, of one still to come. */
+function salariesNow(salaries: ReturnType<typeof listEmployeeSalaries>) {
+  const [now, next] = [salaries.find((row) => row.state === "current"), salaries.findLast((row) => row.state === "coming")];
+  return [now, next].flatMap((row) => (row ? [{ monthlyMinor: row.monthlyMinor, from: row === next ? row.fromPeriod : null }] : []));
 }
 
 /** What the new and edit pages of an employee give the form. */
@@ -37,7 +37,7 @@ export function employeeFormData(businessId: string, userId: string, employeeId?
   return {
     employee,
     form: {
-      businessId, employeeId, initial, items, salary: employeeId ? salaryNow(listEmployeeSalaries(businessId, userId, employeeId)) : undefined, customFields, currency: currency.code, minorUnit: currency.minor_unit,
+      businessId, employeeId, initial, items, salaries: employeeId ? salariesNow(listEmployeeSalaries(businessId, userId, employeeId)) : undefined, customFields, currency: currency.code, minorUnit: currency.minor_unit,
       departments: listDepartments(businessId, userId).filter((row) => row.isActive || row.id === employee?.departmentId).map((row) => ({ value: row.id, label: row.name })),
       customFieldValues: employeeId && customFields.length ? getCustomFieldValuesForEntities(businessId, userId, "employee", [employeeId]).get(employeeId) ?? {} : {},
     },

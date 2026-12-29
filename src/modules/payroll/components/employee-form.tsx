@@ -64,14 +64,14 @@ export type EmployeeFormValues = {
 
 type Item = { id: string; name: string; type: "earnings" | "deduction" };
 
-export function EmployeeForm({ businessId, employeeId, initial, departments: initialDepartments, items, salary, currency, minorUnit, customFields = [], customFieldValues }: {
+export function EmployeeForm({ businessId, employeeId, initial, departments: initialDepartments, items, salaries = [], currency, minorUnit, customFields = [], customFieldValues }: {
   businessId: string;
   employeeId?: string;
   initial: EmployeeFormValues;
   departments: { value: string; label: string }[];
   items: Item[];
-  /** Of an existing employee, null without one; `from`: the month it starts, while that is still to come. */
-  salary?: { monthlyMinor: number; from: string | null } | null;
+  /** Of an existing employee: the one of now and the next one; `from`: the month it starts, while that is still to come. */
+  salaries?: { monthlyMinor: number; from: string | null }[];
   currency: string;
   minorUnit: number;
   customFields?: CustomFieldInputDefinition[];
@@ -190,8 +190,9 @@ export function EmployeeForm({ businessId, employeeId, initial, departments: ini
         <section className="border-b border-border pb-7">
           <h2 className="text-base font-semibold">Monthly salary</h2>
           <p className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-            {salary ? <span><span className="money font-medium">{formatMoney(salary.monthlyMinor, currency, minorUnit)}</span>{salary.from && ` from ${periodLabel(salary.from)}`}</span> : "No salary set"}
-            <DetourLink back="resume" href={`/b/${businessId}/payroll/employees/${employeeId}?tab=salary`} className="text-primary hover:underline">{salary ? "Change salary" : "Set salary"}</DetourLink>
+            {salaries.map(({ monthlyMinor, from }) => <span key={from ?? ""}><span className="money font-medium">{formatMoney(monthlyMinor, currency, minorUnit)}</span>{from && ` from ${periodLabel(from)}`}</span>)}
+            {!salaries.length && "No salary set"}
+            <DetourLink back="resume" href={`/b/${businessId}/payroll/employees/${employeeId}?tab=salary`} className="text-primary hover:underline">{salaries.length ? "Change salary" : "Set salary"}</DetourLink>
           </p>
         </section>
       )}

@@ -17,7 +17,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { countLabel, formatDate, formatMoney } from "@/core/format";
 import { UnfinishedBanner } from "@/components/unfinished-banner";
 import { useUnfinished } from "@/hooks/use-unfinished";
-import { useOpenSaved } from "@/hooks/use-way-back";
+import { useOpenSaved, useWayBack } from "@/hooks/use-way-back";
 import { documentNotice } from "@/lib/saved-notice";
 import { actionErrorMessage, saveAnswer } from "@/lib/action-result";
 import { getPayslipDefaultsAction, savePayslipAction } from "../actions/payroll-actions";
@@ -65,6 +65,7 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
   openedAt?: string;
 }) {
   const openSaved = useOpenSaved();
+  const back = useWayBack();
   const [employeeId, setEmployeeId] = useState(initial.employeeId);
   const [period, setPeriod] = useState(initial.period);
   const [date, setDate] = useState(initial.date);
@@ -304,7 +305,7 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
           <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
             <span className="text-muted-foreground">Last working day</span> <span className="font-medium">{formatDate(leavingDate ?? lastDay)}</span>
             {payslipId ? <InfoTip label="About the last working day">To change it, {posted ? "void this payslip" : "delete this draft"} and make it again under End of service.</InfoTip>
-              : <Link href={`/b/${businessId}/payroll/end-of-service/${employeeId}?lastDay=${leavingDate}`} className="text-primary hover:underline">Change</Link>}
+              : <Link href={back?.href ?? `/b/${businessId}/payroll/end-of-service/${employeeId}?lastDay=${leavingDate}`} className="text-primary hover:underline">Change</Link>}
           </div>
         )}
         {defaults && defaults.existing.length > 0 && (
