@@ -12,7 +12,7 @@ import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
 import { BankTransactionForm } from "@/modules/banking/bank-transaction-form";
-import { getBankTransactionFormData, newBankTransactionInput } from "@/modules/banking/bank-transaction-form-data";
+import { copiedBankTransactionInput, getBankTransactionFormData, newBankTransactionInput } from "@/modules/banking/bank-transaction-form-data";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { hasRate } from "@/modules/currency/rates";
 import { AdvanceRepaymentForm } from "@/modules/payroll/components/advance-repayment-form";
@@ -28,7 +28,9 @@ import { RefundForm } from "./refund-form";
 import { getRefundFormData } from "./refund-form-data";
 
 export type MoneyFormQuery = Partial<Record<
-  "from" | "to" | "invoiceId" | "customerId" | "supplierId" | "statementLineId" | "bankAccountId" | "amount" | "currency" | "rate" | "date" | "reference" | "description",
+  "from" | "to" | "invoiceId" | "customerId" | "supplierId" | "statementLineId" | "bankAccountId" | "amount" | "currency" | "rate" | "date" | "reference" | "description"
+  /** Other money to make a copy of. */
+  | "copyOf",
   string
 >>;
 type Context = {
@@ -111,8 +113,10 @@ const refund = (side: "customer" | "supplier") => (context: Context): Loaded => 
 const other = (type: "money_in" | "money_out") => (context: Context): Loaded => {
   const { businessId, userId, baseCurrency, query, bank, choice, listHref } = context;
   const form = getBankTransactionFormData(businessId, userId);
+  const copy = query.copyOf ? copiedBankTransactionInput(businessId, userId, form, query.copyOf, type) : null;
+  if (copy) return { form: <BankTransactionForm businessId={businessId} currency={baseCurrency} {...form} initial={copy} other={{ cancelHref: listHref }} /> };
   const currency = form.bankAccounts.find((account) => account.id === bank?.id)?.currency_code ?? baseCurrency;
-  const initial = newBankTransactionInput(businessId, userId, form, { ...query, amount: amountIn(currency, query), type, bankAccountId: bank?.id, blankLine: true });
+  const initial = newBankTransactionInput(businessId, userId, form, { ...query, amount: amountIn(currency, query), type, bankAccountId: bank?.id });
   Object.assign(initial, typedRate(currency, initial.date, context));
   return { form: <BankTransactionForm businessId={businessId} currency={baseCurrency} {...form} initial={initial} other={{ choice, cancelHref: listHref }} /> };
 };

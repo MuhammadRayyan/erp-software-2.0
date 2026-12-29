@@ -1,7 +1,7 @@
 "use server";
 
 import { openSaved } from "@/lib/open-saved";
-import { documentNotice, recordNotice } from "@/lib/saved-notice";
+import { CHANGES_SAVED, documentNotice, recordNotice } from "@/lib/saved-notice";
 import { recordStatus } from "@/modules/documents/engine/document-action-helpers";
 import { actionErrorMessage } from "@/lib/action-result";
 import { revalidatePath } from "next/cache";
@@ -14,7 +14,7 @@ import type { BatchActionResult } from "@/modules/shared/batch";
 import { bankTransactionInputSchema } from "./bank-transaction-input";
 import { deleteDraftBankTransaction, postDraftBankTransaction, saveBankTransaction, voidBankTransaction } from "./bank-transaction-service";
 import { bankTransferInputSchema } from "./bank-transfer-input";
-import { createBankTransfer, voidBankTransfer } from "./bank-transfer-service";
+import { createBankTransfer, updateBankTransfer, voidBankTransfer } from "./bank-transfer-service";
 import { csvMappingSchema } from "./csv-import";
 import { confirmStatementMatch, confirmStatementMatches, ignoreStatementLine, resetStatementLine } from "./matching-service";
 import { MATCH_SOURCE_TYPES, type MatchSourceRef, type MatchSourceType } from "./matching-types";
@@ -70,9 +70,13 @@ export async function saveBankTransactionAction(
     before = recordStatus(businessId, user.id, "bank_transactions", transactionId);
     id = saveBankTransaction(businessId, user.id, parsed.data, intent, transactionId ?? undefined);
   } catch (error) { return { error: actionErrorMessage(error, "The bank transaction could not be saved.") }; }
+  // The account and its bank lines, and the list that has it.
+  revalidatePath(`/b/${businessId}/banking`, "layout");
+  revalidatePath(`/b/${businessId}/sales/receipts`);
+  revalidatePath(`/b/${businessId}/purchases/payments`);
   return openSaved(businessId, {
     path: `/b/${businessId}/banking/transactions/${id}`,
-    notice: documentNotice(type === "money_in" ? "Receipt" : "Payment", before, intent === "post" ? "posted" : "draft"),
+    notice: documentNotice(type === "money_in" ? "Receipt" : "Payment", before, before === "posted" || intent === "post" ? "posted" : "draft"),
     created: !transactionId,
   });
 }
@@ -116,6 +120,17 @@ export async function createBankTransferAction(businessId: string, input: unknow
     id = createBankTransfer(businessId, user.id, parsed.data);
   } catch (error) { return { error: actionErrorMessage(error, "The transfer could not be posted.") }; }
   return openSaved(businessId, { path: `/b/${businessId}/banking/transfers/${id}`, notice: "Transfer posted", created: true });
+}
+
+export async function updateBankTransferAction(businessId: string, transferId: string, input: unknown): Promise<BankingActionResult> {
+  try {
+    const { user } = await requirePermission(businessId, "banking", "edit");
+    const parsed = bankTransferInputSchema.safeParse(input);
+    if (!parsed.success) return { error: "Check the transfer fields.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
+    updateBankTransfer(businessId, user.id, transferId, parsed.data);
+  } catch (error) { return { error: actionErrorMessage(error, "The transfer could not be saved.") }; }
+  revalidatePath(`/b/${businessId}/banking`, "layout");
+  return openSaved(businessId, { path: `/b/${businessId}/banking/transfers/${transferId}`, notice: CHANGES_SAVED });
 }
 
 export async function voidBankTransferAction(businessId: string, transferId: string) {

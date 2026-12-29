@@ -1,6 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useMayEditDocument } from "@/components/permissions-provider";
+import { useDetour } from "@/hooks/use-way-back";
 import { toast } from "@/lib/toast";
 import { DocumentViewActions } from "@/components/document-view-actions";
 import { AskApprover } from "@/components/documents/ask-approver";
@@ -12,19 +14,23 @@ type BankingDocument =
   | { kind: "transaction"; type: "money_in" | "money_out"; status: "draft" | "posted" | "void"; /** Where a deleted draft leads back to. */ listHref: string; /** A draft this person may not post alone. */ needsApproval: boolean }
   | { kind: "transfer"; status: "draft" | "posted" | "void" };
 
-/** Header actions of a bank transaction or transfer: edit, post or delete a draft, void a posted one. A transaction prints as a receipt or a payment. */
+/** Header actions of other money or a transfer: edit, duplicate (a void one too), post or delete a draft, void a posted one. Other money prints as a receipt or a payment. */
 export function BankingDocumentActions({ businessId, id, number, ...document }: { businessId: string; id: string; number: string } & BankingDocument) {
   const router = useRouter();
+  const detour = useDetour();
+  const mayEdit = useMayEditDocument();
   const draft = document.kind === "transaction" && document.status === "draft" ? document : null;
   const label = document.kind === "transfer" ? "Bank transfer" : document.type === "money_in" ? "Receipt" : "Payment";
   const pdfHref = document.kind === "transaction" ? `/api/businesses/${businessId}/documents/${document.type === "money_in" ? "money-in" : "money-out"}/${id}/pdf` : undefined;
-  if (!draft && !pdfHref && document.status !== "posted") return null;
+  const copyHref = `/b/${businessId}${document.kind === "transfer" ? "/banking/transfers/new?" : document.type === "money_in" ? "/sales/receipts/new?from=other&" : "/purchases/payments/new?to=other&"}copyOf=${id}`;
 
   return (
     <DocumentViewActions
       documentNumber={number}
       pdfHref={pdfHref}
-      editHref={draft ? `/b/${businessId}/banking/transactions/${id}/edit` : undefined}
+      editHref={document.status !== "void" && mayEdit(document.status) ? `/b/${businessId}/banking/${document.kind === "transfer" ? "transfers" : "transactions"}/${id}/edit` : undefined}
+      // Its form opens filled in; nothing is saved until it is posted or kept as a draft.
+      onDuplicate={async () => router.push(detour(copyHref, "cancel"))}
       extraPrimaryActions={draft && (draft.needsApproval
         ? <AskApprover />
         : <PostDocumentButton label={draft.type === "money_in" ? "Post receipt" : "Post payment"} success={`${label} posted`} action={() => postDraftBankTransactionAction(businessId, id)} />)}

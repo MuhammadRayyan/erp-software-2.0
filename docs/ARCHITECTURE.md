@@ -33,7 +33,7 @@ flowchart LR
 | Store | Location | Schema Version | Verified Drizzle Footprint | Migration Source |
 | :--- | :--- | :---: | :--- | :--- |
 | **System DB** | `data/system/system.sqlite` | **18** | run `npm run check:schema` | [system.ts](../src/core/db/migrations/system.ts) |
-| **Business DB** (per workspace) | `data/businesses/<directoryKey>/business.sqlite` | **95** | run `npm run check:schema` | [business-migrations.ts](../src/core/db/business-migrations.ts) + [business-baseline.generated.ts](../src/core/db/business-baseline.generated.ts) |
+| **Business DB** (per workspace) | `data/businesses/<directoryKey>/business.sqlite` | **96** | run `npm run check:schema` | [business-migrations.ts](../src/core/db/business-migrations.ts) + [business-baseline.generated.ts](../src/core/db/business-baseline.generated.ts) |
 
 - **Migrations are hand-written TypeScript** (no `drizzle-kit`): the migrated database is the source of truth and the Drizzle schema files mirror it for typed queries.
 - **Schema verification**: `npm run check:schema` (CI static job) migrates a fresh temporary data directory, seeds a business, and fails if the Drizzle definitions differ from SQLite in tables, columns, indexes (name, column order, unique, partial) or inline UNIQUE constraints, or if foreign keys are violated. `npm run db:verify-schema` runs the same comparison against `ERP_DATA_DIR`.

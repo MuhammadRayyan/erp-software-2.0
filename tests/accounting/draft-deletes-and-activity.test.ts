@@ -184,16 +184,18 @@ test("receipts and payments: the email goes to the other party, with today's bal
 
 test("money and stock: each change is logged once, with what it was", () => {
   let id = "";
+  let draft = "";
   const entries = logged(() => {
     id = banking.saveBankTransaction(businessId, userId, spend(), "draft");
+    draft = number(id);
     banking.saveBankTransaction(businessId, userId, spend("90.00"), "draft", id);
     banking.saveBankTransaction(businessId, userId, spend("90.00"), "post", id);
     banking.voidBankTransaction(businessId, userId, id);
   });
   const name = number(id);
   assert.deepEqual(words(entries), [
-    ["created", "bank_transaction", `Created draft bank transaction ${name}: money out AED 105.00`],
-    ["updated", "bank_transaction", `Updated draft bank transaction ${name}: money out AED 90.00`],
+    ["created", "bank_transaction", `Created draft bank transaction ${draft}: money out AED 105.00`],
+    ["updated", "bank_transaction", `Updated draft bank transaction ${draft}: money out AED 90.00`],
     ["posted", "bank_transaction", `Posted bank transaction ${name}: money out AED 90.00`],
     ["voided", "bank_transaction", `Voided bank transaction ${name}`],
   ]);

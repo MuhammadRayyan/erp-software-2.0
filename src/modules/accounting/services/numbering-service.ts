@@ -159,8 +159,10 @@ export function allocateNumber(sqlite: Database.Database, kind: NumberKind) {
       ? `SELECT 1 FROM ${uniqueness.table} WHERE ${uniqueness.column} = ? OR draft_number = ? LIMIT 1`
       // An Employee ID is typed by hand too, where its case does not matter.
       : `SELECT 1 FROM ${uniqueness.table} WHERE ${uniqueness.column} = ?${kind === "employee" ? " COLLATE NOCASE" : ""} LIMIT 1`;
+    // Drafts of other money take their reference from these two series as well.
+    const otherMoney = kind === "receiptDraft" || kind === "supplierPaymentDraft" ? sqlite.prepare("SELECT 1 FROM bank_transactions WHERE transaction_number = ?") : null;
     const isTaken = (candidate: string) => isDraftKind
-      ? sqlite.prepare(taken).get(candidate, candidate)
+      ? sqlite.prepare(taken).get(candidate, candidate) ?? otherMoney?.get(candidate)
       : sqlite.prepare(taken).get(candidate);
     while (isTaken(number)) {
       nextNumber += 1;
@@ -219,6 +221,21 @@ export function assignFiscalNumberAtPosting(sqlite: Database.Database, kind: Pos
   const number = allocateNumber(sqlite, kind);
   sqlite.prepare(`UPDATE ${table} SET ${column} = ? WHERE id = ?`).run(number, documentId);
   return number;
+}
+
+/** The reference a draft of other money carries: from the series receipts and payments use. */
+export const allocateOtherMoneyDraftNumber = (sqlite: Database.Database, type: "money_in" | "money_out") =>
+  allocateNumber(sqlite, type === "money_in" ? "receiptDraft" : "supplierPaymentDraft");
+
+/**
+ * The number other money is posted under. A draft keeps no second number: one
+ * that has a number of the final series already (older drafts do) keeps it,
+ * a draft reference makes way for the next number.
+ */
+export function otherMoneyNumberAtPosting(sqlite: Database.Database, draftNumber: string | null) {
+  const prefix = sqlite.prepare("SELECT bank_transaction_prefix FROM business_accounting_settings WHERE id = 'default'").pluck().get() as string;
+  const isFinal = draftNumber?.startsWith(prefix) && /^\d+$/.test(draftNumber.slice(prefix.length));
+  return isFinal ? draftNumber! : allocateNumber(sqlite, "bankTransaction");
 }
 
 /** Highest numeric suffix among issued (fiscal) numbers that use `prefix`. */

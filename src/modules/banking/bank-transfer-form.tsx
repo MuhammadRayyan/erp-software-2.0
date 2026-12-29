@@ -14,7 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FIELD_WIDTH } from "@/components/ui/form-field";
 import { FormRevealField } from "@/components/ui/reveal-field";
-import { createBankTransferAction } from "./actions";
+import { createBankTransferAction, updateBankTransferAction } from "./actions";
 import { bankTransferInputSchema, type BankTransferInput } from "./bank-transfer-input";
 import { UnfinishedBanner } from "@/components/unfinished-banner";
 import { saveAnswer } from "@/lib/action-result";
@@ -22,7 +22,7 @@ import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
 import { InfoTip } from "@/components/ui/info-tip";
 
-export function BankTransferForm({ businessId, accounts, initial }: { businessId: string; accounts: { id: string; name: string; currency_code: string }[]; initial: BankTransferInput }) {
+export function BankTransferForm({ businessId, accounts, initial, transferId }: { businessId: string; /** The posted transfer being edited. */ transferId?: string; accounts: { id: string; name: string; currency_code: string }[]; initial: BankTransferInput }) {
   const [serverError, setServerError] = useState("");
   const form = useSaveForm<BankTransferInput>({ resolver: zodResolver(bankTransferInputSchema), defaultValues: initial });
   const { register, control, handleSubmit, setError, setValue, formState: { errors, isSubmitting } } = form;
@@ -33,7 +33,7 @@ export function BankTransferForm({ businessId, accounts, initial }: { businessId
   const toCurrency = accounts.find((a) => a.id === toId)?.currency_code ?? "";
   const crossCurrency = Boolean(fromCurrency && toCurrency && fromCurrency !== toCurrency);
   async function save(values: BankTransferInput) {
-    setServerError(""); const result = await saveAnswer(createBankTransferAction(businessId, values));
+    setServerError(""); const result = await saveAnswer(transferId ? updateBankTransferAction(businessId, transferId, values) : createBankTransferAction(businessId, values));
     if (result.fieldErrors) applyServerFieldErrors(setError, result.fieldErrors);
     if (result.error) setServerError(result.error);
   }
@@ -72,6 +72,6 @@ export function BankTransferForm({ businessId, accounts, initial }: { businessId
         <FieldError name="description" message={errors.description?.message} />
       </FormRevealField>
     </div></section>
-    <DocumentFormFooter cancelHref={`/b/${businessId}/banking/accounts`}><Button permission="create" type="submit" loading={isSubmitting}>Post transfer</Button></DocumentFormFooter>
+    <DocumentFormFooter cancelHref={transferId ? `/b/${businessId}/banking/transfers/${transferId}` : `/b/${businessId}/banking/accounts`}><Button permission={transferId ? ["edit", "post"] : "create"} type="submit" loading={isSubmitting}>{transferId ? "Save changes" : "Post transfer"}</Button></DocumentFormFooter>
   </form>;
 }

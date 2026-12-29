@@ -543,6 +543,12 @@ export const businessMigrations = [
     name: "refund_documents_and_bill_reissue",
     up: migrateRefundDocuments,
   },
+  {
+    // The repairs of the full walk-through: one version for all of them.
+    version: 96,
+    name: "full_walkthrough_repairs",
+    up: migrateWalkthroughRepairs,
+  },
   // New migrations go here.
 ] satisfies readonly SqliteMigration[];
 
@@ -557,6 +563,25 @@ function periodOfDescription(description: string | null) {
   for (const [, year, month] of value.matchAll(/(?<!\d)(20\d{2})[-/.](\d{1,2})(?!\d)/g)) add(year, Number(month));
   for (const [, month, year] of value.matchAll(/(?<!\d)(\d{1,2})[-/.](20\d{2})(?!\d)/g)) add(year, Number(month));
   return found.size === 1 ? [...found][0] : null;
+}
+
+/**
+ * v96: the repairs of the full walk-through (December 2026).
+ *  - Other money on an asset, debt or equity account without VAT (the owner's
+ *    money, a loan, paying the VAT) is no sale or purchase, so its rows leave
+ *    the VAT records: they stood in the FTA audit file and made the return
+ *    differ from the books. They hold no VAT, so no return changes; the
+ *    snapshots of finalized returns stay as they are.
+ */
+export function migrateWalkthroughRepairs(sqlite: Database.Database) {
+  sqlite.exec(`
+    DELETE FROM tax_entries
+    WHERE source_type IN ('bank_transaction', 'bank_transaction_void') AND vat_category = 'out_of_scope'
+      AND vat_amount_minor = 0 AND output_vat_minor = 0 AND recoverable_vat_minor = 0
+      AND source_line_id IN (
+        SELECT l.id FROM bank_transaction_lines l INNER JOIN accounts a ON a.id = l.account_id WHERE a.type IN ('asset', 'liability', 'equity')
+      )
+  `);
 }
 
 /** Gives a new number series its columns, with the first of `prefixes` no other series uses. */

@@ -16,6 +16,7 @@ export type AmendableSourceType =
   | "sales_invoice" | "purchase_invoice" | "sales_credit_note" | "debit_note"
   | "receipt" | "supplier_payment" | "customer_refund" | "supplier_refund"
   | "payslip" | "employee_advance" | "salary_payment"
+  | "bank_transaction" | "bank_transfer"
   /** Exchange differences a receipt or payment booked beside its own entry; the id is the allocation's (or its removal's). */
   | "receipt_credit_allocation" | "supplier_payment_credit_allocation"
   | "receipt_allocation_removal" | "supplier_payment_allocation_removal"
@@ -104,6 +105,8 @@ export function supersedePosting(
     taxDate: string;
     /** Where the reversal goes when it can't be on the original's own date, which is in a closed period. */
     reversalDate?: string;
+    /** The VAT rows stay as they are: a finalized return was made from them, and the change doesn't touch the VAT. */
+    keepTaxEntries?: boolean;
   },
 ) {
   if (!sqlite.inTransaction) throw new Error("Amending a posting must run inside a database transaction.");
@@ -131,7 +134,7 @@ export function supersedePosting(
     description: `Amendment ${revision}: reverse ${input.documentLabel} ${input.documentNumber} (${original.entry_number})`,
   });
 
-  supersedeTaxEntries(sqlite, {
+  if (!input.keepTaxEntries) supersedeTaxEntries(sqlite, {
     sourceType: input.sourceType,
     sourceId: input.documentId,
     revisionSourceId: revisionId,
@@ -140,6 +143,9 @@ export function supersedePosting(
 
   return {
     revision,
+    /** Source id of the superseded entry and of its reversal. */
+    revisionId,
+    supersededEntryId: original.id,
     supersededEntryNumber: original.entry_number,
     reversalEntryNumber: reversal.entryNumber,
   };

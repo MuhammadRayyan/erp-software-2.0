@@ -194,11 +194,15 @@ export function getVatWorkingPaper(businessId: string, userId: string, periodId:
   const settings = sqlite.prepare(`
     SELECT vat_output_account_id, input_vat_account_id FROM business_accounting_settings WHERE id = 'default'
   `).get() as { vat_output_account_id: string; input_vat_account_id: string };
+  // A line of other money put straight on the VAT account pays the VAT or takes it back: it is not the VAT of the
+  // fee beside it. What a line's tax code books says so in its words (bank-transaction-posting.ts).
   const movement = (accountId: string, normal: "credit" | "debit") => {
     const row = sqlite.prepare(`
       SELECT COALESCE(SUM(CASE WHEN ? = 'credit' THEN jl.credit_minor - jl.debit_minor ELSE jl.debit_minor - jl.credit_minor END), 0) AS amount
       FROM journal_lines jl INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
-      WHERE jl.account_id = ? AND EXISTS (
+      WHERE jl.account_id = ?
+        AND (je.source_type NOT GLOB 'bank_transaction*' OR jl.description GLOB '* · Output VAT' OR jl.description GLOB '* · Input VAT')
+        AND EXISTS (
         SELECT 1 FROM tax_entries te
         WHERE te.source_type = je.source_type AND te.source_id = je.source_id
           AND te.tax_date BETWEEN ? AND ?

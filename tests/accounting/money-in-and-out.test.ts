@@ -517,11 +517,11 @@ test("other money: the account is chosen, and a line without a description takes
     const refused = bankTransactionInputSchema.safeParse({ ...initial, description: "x" });
     assert.deepEqual(refused.error?.issues.map((issue) => issue.message), ["Choose an account"]);
   }
-  // Opened from Banking, the usual account is filled in as before.
+  // Opened from Banking it is asked for as well: money in never starts as a cost.
   const { default: NewBankTransactionPage } = await import("../../src/app/b/[businessId]/banking/transactions/new/page");
-  for (const [type, usual] of [["money_in", income], ["money_out", pluck<string>("SELECT default_purchase_expense_account_id FROM business_accounting_settings")]] as const) {
+  for (const type of ["money_in", "money_out"]) {
     const node = await asUser(u, () => NewBankTransactionPage({ params: Promise.resolve({ businessId: b }), searchParams: Promise.resolve({ type, accountId: bank.id }) }), "render");
-    assert.equal(pluck("SELECT type FROM accounts WHERE id = ?", (initialOf(node)! as Initial).lines[0]!.accountId), pluck("SELECT type FROM accounts WHERE id = ?", usual));
+    assert.equal((initialOf(node)! as Initial).lines[0]!.accountId, "");
   }
 
   const id = other("money_in", "0", { description: "  Till ", lines: [
@@ -549,7 +549,7 @@ test("other money leads back to Receipts or Payments, and says only what applies
   assert.ok(!/Emirate|Source|Entered by hand/.test(plain(moneyOut)));
   const edit = await html(u, `/b/${b}/banking/transactions/${waiting}/edit`, await asUser(u, () => EditTransactionPage({ params: Promise.resolve({ businessId: b, transactionId: waiting }) }), "render"));
   assert.match(trail(edit), /Payments .*Edit/);
-  assert.match(plain(edit), /Edit payment BT-\d+/);
+  assert.match(plain(edit), /Edit payment DRAFT-PAY-\d+/);
 
   for (const [type, message] of [["money_in", "Receipt posted"], ["money_out", "Payment posted"]] as const) {
     const input = { ...bankTransactionToInput(getBankTransaction(b, u, waiting)!), type };

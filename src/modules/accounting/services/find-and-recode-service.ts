@@ -14,11 +14,11 @@ import { readAccountGroups } from "@/modules/accounting/services/account-group-s
 import { recodeManualJournalLines } from "@/modules/accounting/services/manual-journal-service";
 import { postSalesInvoice } from "@/modules/accounting/services/invoice-posting-service";
 import { postPurchaseInvoice } from "@/modules/accounting/services/purchase-invoice-posting-service";
-import { postBankTransaction } from "@/modules/banking/bank-transaction-posting";
+import { repostBankTransaction } from "@/modules/banking/bank-transaction-posting";
 import { storedRateSnapshot } from "@/modules/currency/validation";
 import { replaceTaxEntries } from "@/modules/tax/tax-entry-service";
 import { supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
-import { assertVatDateUnlocked } from "@/modules/tax/tax-lock-service";
+import { assertVatDateUnlocked, isVatSourceLocked } from "@/modules/tax/tax-lock-service";
 
 export type { RecodableSourceType };
 
@@ -554,9 +554,7 @@ export function recodeSelectedLines(
     if (!taxCode || !taxCode.is_active) {
       throw new Error("Target tax code does not exist or is inactive.");
     }
-    // Recomputing VAT on a bank line changes the amount that left the bank and
-    // bypasses the VAT lock and the VAT entries, so it is refused here; the
-    // bank transaction itself is edited instead (backlog: a proper recode).
+    // Another VAT splits the amount that left the bank anew: its own form shows how.
     if (payload.lines.some((item) => item.sourceType === "bank_transaction")) {
       throw new Error("Bank transactions can't be recoded to another tax code. Edit the bank transaction instead.");
     }
@@ -917,81 +915,14 @@ export function recodeSelectedLines(
 
       assertDateNotLocked(sqlite, bt.date, "Recode Transactions");
 
-      const bankAcc = sqlite
-        .prepare("SELECT ledger_account_id FROM bank_accounts WHERE id = ?")
-        .get(bt.bank_account_id) as { ledger_account_id: string };
-
-      for (const lineId of lineIds) {
-        if (payload.action.type === "account") {
-          sqlite
-            .prepare("UPDATE bank_transaction_lines SET account_id = ? WHERE id = ? AND bank_transaction_id = ?")
-            .run(payload.action.targetAccountId, lineId, btId);
-        } else if (payload.action.type === "project") {
-          sqlite
-            .prepare("UPDATE bank_transaction_lines SET project_id = ? WHERE id = ? AND bank_transaction_id = ?")
-            .run(payload.action.targetProjectId, lineId, btId);
-        } else if (payload.action.type === "taxCode") {
-          const targetTax = sqlite.prepare("SELECT rate_basis_points FROM tax_codes WHERE id = ?").get(payload.action.targetTaxCodeId) as { rate_basis_points: number };
-          const line = sqlite.prepare("SELECT net_amount_minor FROM bank_transaction_lines WHERE id = ?").get(lineId) as { net_amount_minor: number };
-          const newTaxMinor = calculateTax(line.net_amount_minor, targetTax.rate_basis_points);
-          const newGrossMinor = line.net_amount_minor + newTaxMinor;
-          sqlite
-            .prepare(`
-              UPDATE bank_transaction_lines
-              SET tax_code_id = ?, tax_amount_minor = ?, gross_amount_minor = ?
-              WHERE id = ? AND bank_transaction_id = ?
-            `)
-            .run(payload.action.targetTaxCodeId, newTaxMinor, newGrossMinor, lineId, btId);
-        }
-        affectedLinesCount += 1;
-      }
-
-      const allLines = sqlite
-        .prepare(`
-          SELECT account_id, tax_code_id, project_id, description, net_amount_minor, tax_amount_minor, gross_amount_minor
-          FROM bank_transaction_lines
-          WHERE bank_transaction_id = ?
-          ORDER BY position
-        `)
-        .all(btId) as Array<{
-        account_id: string;
-        tax_code_id: string;
-        project_id: string | null;
-        description: string;
-        net_amount_minor: number;
-        tax_amount_minor: number;
-        gross_amount_minor: number;
-      }>;
-
-      let btTotalMinor = bt.total_minor;
-      if (payload.action.type === "taxCode") {
-        btTotalMinor = addMinor(allLines.map((l) => l.gross_amount_minor));
-        sqlite
-          .prepare("UPDATE bank_transactions SET total_minor = ? WHERE id = ?")
-          .run(btTotalMinor, btId);
-      }
-
-      postBankTransaction(
-        sqlite,
-        {
-          id: bt.id,
-          transactionNumber: bt.transaction_number,
-          bankLedgerAccountId: bankAcc.ledger_account_id,
-          date: bt.date,
-          type: bt.type,
-          totalMinor: btTotalMinor,
-          description: bt.description,
-        },
-        allLines.map((l) => ({
-          accountId: l.account_id,
-          taxCodeId: l.tax_code_id,
-          projectId: l.project_id,
-          description: l.description,
-          netAmountMinor: l.net_amount_minor,
-          taxAmountMinor: l.tax_amount_minor,
-        })),
-        true, // replace = true
-      );
+      // The account and project of a line are not in the VAT return, so a finalized one keeps its rows.
+      const keepTaxEntries = isVatSourceLocked(sqlite, "bank_transaction", btId, bt.tax_date);
+      repostBankTransaction(sqlite, { id: btId, number: bt.transaction_number, type: bt.type, taxDate: bt.tax_date }, () => {
+        const [column, value] = payload.action.type === "project" ? ["project_id", payload.action.targetProjectId]
+          : ["account_id", (payload.action as { targetAccountId: string }).targetAccountId];
+        const move = sqlite.prepare(`UPDATE bank_transaction_lines SET ${column} = ? WHERE id = ? AND bank_transaction_id = ?`);
+        for (const lineId of lineIds) affectedLinesCount += move.run(value, lineId, btId).changes;
+      }, { keepTaxEntries });
 
       markChanged("bank_transactions", btId);
       affectedDocIds.add(btId);

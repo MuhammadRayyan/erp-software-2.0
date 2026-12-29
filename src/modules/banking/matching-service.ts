@@ -274,24 +274,25 @@ export function recordMatchItems(sqlite: Sqlite, statementLineId: string, bankAc
  * it clears is in a completed reconciliation, otherwise returns those lines to
  * unmatched (a split line releases all of its other entries too).
  * `datedBefore`: only the lines dated before it, for a document moved to that date.
+ * `bankAccountId`: only that account's, for a transfer that stays as it is on its other side.
  */
-export function releaseStatementMatchesForSource(sqlite: Sqlite, sourceType: MatchSourceType, sourceId: string, reconciledMessage: string, options: { datedBefore?: string } = {}) {
+export function releaseStatementMatchesForSource(sqlite: Sqlite, sourceType: MatchSourceType, sourceId: string, reconciledMessage: string, options: { datedBefore?: string; bankAccountId?: string } = {}) {
   const dateOf = sqlite.prepare("SELECT transaction_date FROM bank_statement_lines WHERE id = ?").pluck();
-  for (const line of assertSourceNotReconciled(sqlite, sourceType, sourceId, reconciledMessage)) {
+  for (const line of assertSourceNotReconciled(sqlite, sourceType, sourceId, reconciledMessage, options.bankAccountId)) {
     if (!options.datedBefore || String(dateOf.get(line.id)) < options.datedBefore) unmatchLine(sqlite, line.id);
   }
 }
 
-/** Refuses when the source is in a completed reconciliation; returns the statement lines matched to it. */
-export function assertSourceNotReconciled(sqlite: Sqlite, sourceType: MatchSourceType, sourceId: string, reconciledMessage: string) {
+/** Refuses when the source is in a completed reconciliation (of `bankAccountId`, or any); returns the statement lines matched to it. */
+export function assertSourceNotReconciled(sqlite: Sqlite, sourceType: MatchSourceType, sourceId: string, reconciledMessage: string, bankAccountId?: string) {
   // Match items are the source of truth; the legacy columns are also read so
   // rows written outside the services (imports, manual fixes) are still found.
-  const lines = sqlite.prepare(`
-    SELECT statement_line_id AS id FROM bank_statement_match_items WHERE source_type = ? AND source_id = ?
+  const lines = (sqlite.prepare(`
+    SELECT statement_line_id AS id, bank_account_id AS account FROM bank_statement_match_items WHERE source_type = ? AND source_id = ?
     UNION
-    SELECT id FROM bank_statement_lines
+    SELECT id, bank_account_id FROM bank_statement_lines
     WHERE match_status IN ('matched', 'created') AND matched_source_type = ? AND matched_source_id = ?
-  `).all(sourceType, sourceId, sourceType, sourceId) as { id: string }[];
+  `).all(sourceType, sourceId, sourceType, sourceId) as { id: string; account: string }[]).filter((line) => !bankAccountId || line.account === bankAccountId);
   for (const line of lines) {
     if (isReconciled(sqlite, line.id)) throw new Error(reconciledMessage);
   }

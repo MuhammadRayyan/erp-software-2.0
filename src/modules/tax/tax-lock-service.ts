@@ -33,12 +33,12 @@ export function isVatDateLocked(sqlite: Database.Database, date: string): boolea
   return Boolean(lockedThrough && date <= lockedThrough);
 }
 
-/** A source's VAT date and whether it reaches the VAT return: its earliest tax entry, else an open VAT review row, else the fallback. */
+/** A source's VAT date and whether it reaches the VAT return: its earliest tax entry that does, else an open VAT review row, else the fallback. */
 function vatSourceDate(sqlite: Database.Database, sourceType: string, sourceId: string, fallbackTaxDate: string) {
   const entry = sqlite.prepare(`
     SELECT tax_date, vat_category FROM tax_entries
     WHERE source_type = ? AND source_id = ?
-    ORDER BY tax_date LIMIT 1
+    ORDER BY vat_category = 'out_of_scope', tax_date LIMIT 1
   `).get(sourceType, sourceId) as { tax_date: string; vat_category: VatCategory } | undefined;
   const review = sqlite.prepare(`
     SELECT tax_date FROM vat_data_review

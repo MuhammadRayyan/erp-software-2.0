@@ -6,17 +6,18 @@ import { getBusinessDb } from "@/core/db/business";
 import { minorToDecimalString, getBusinessTodayIso } from "@/core/format";
 import { addMinor, splitTaxInclusive } from "@/modules/accounting/calculations/money";
 import { convertDocumentLinesToBase, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
-import { rememberTypedRate, resolveRateSnapshot } from "@/modules/currency/validation";
+import { rateOfPostedEdit, rememberTypedRate, resolveRateSnapshot } from "@/modules/currency/validation";
 import { hasRate, typedRateNote } from "@/modules/currency/rates";
 import { bankAccountCurrency } from "./bank-currency";
-import { allocateNumber } from "@/modules/accounting/services/numbering-service";
+import { allocateOtherMoneyDraftNumber, otherMoneyNumberAtPosting } from "@/modules/accounting/services/numbering-service";
+import { keepLineIds, listAmendmentHistory, postingFingerprint } from "@/modules/accounting/services/posting-amendment-service";
 import { reverseTransaction } from "@/modules/accounting/services/posting-service";
-import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
+import { assertDateNotLocked, closedPeriodText } from "@/modules/accounting/services/financial-lock-service";
 import { bankTransactionInputSchema, type BankTransactionInput, type BankTransactionIntent } from "./bank-transaction-input";
-import { postBankTransaction } from "./bank-transaction-posting";
-import { replaceTaxEntries, reverseTaxEntries } from "@/modules/tax/tax-entry-service";
-import { assertVatDateUnlocked, assertVatSourceUnlocked } from "@/modules/tax/tax-lock-service";
-import { recordMatchItems, releaseStatementMatchesForSource } from "./matching-service";
+import { postStoredBankTransaction, repostBankTransaction } from "./bank-transaction-posting";
+import { reverseTaxEntries } from "@/modules/tax/tax-entry-service";
+import { assertVatDateUnlocked, assertVatSourceUnlocked, isVatSourceLocked } from "@/modules/tax/tax-lock-service";
+import { assertSourceNotReconciled, recordMatchItems, releaseStatementMatchesForSource } from "./matching-service";
 import { reachesApprovalLimit } from "@/modules/approvals/approval-constants";
 import { approvalLimit, assertMayPostAlone } from "@/modules/approvals/approval-policy";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
@@ -30,27 +31,38 @@ type StoredLine = {
   grossAmountMinor: number; position: number;
 };
 
-function prepareLines(sqlite: Sqlite, data: ReturnType<typeof bankTransactionInputSchema.parse>, bankLedgerId: string, minorUnit: number) {
+type Input = ReturnType<typeof bankTransactionInputSchema.parse>;
+/** The lines of the posted transaction being edited: their accounts, tax codes and projects may be inactive since. */
+type LineBefore = Pick<StoredLine, "id" | "accountId" | "taxCodeId" | "projectId" | "netAmountMinor" | "taxAmountMinor">;
+
+const readLines = (sqlite: Sqlite, transactionId: string) => sqlite.prepare(`
+  SELECT id, account_id AS accountId, tax_code_id AS taxCodeId, project_id AS projectId, net_amount_minor AS netAmountMinor, tax_amount_minor AS taxAmountMinor
+  FROM bank_transaction_lines WHERE bank_transaction_id = ? ORDER BY position
+`).all(transactionId) as LineBefore[];
+
+function prepareLines(sqlite: Sqlite, data: Input, bankLedgerId: string, minorUnit: number, before: readonly LineBefore[]) {
+  const kept = { accounts: new Set(before.map((line) => line.accountId)), taxCodes: new Set(before.map((line) => line.taxCodeId)), projects: new Set(before.map((line) => line.projectId)) };
   const taxRows = sqlite.prepare(`
     SELECT id, rate_basis_points, direction, vat_category, is_recoverable,
-      sales_tax_account_id, purchase_tax_account_id
-    FROM tax_codes WHERE is_active = 1
-  `).all() as { id: string; rate_basis_points: number; direction: string; vat_category: string | null; is_recoverable: number; sales_tax_account_id: string | null; purchase_tax_account_id: string | null }[];
-  const taxById = new Map(taxRows.map((row) => [row.id, row]));
-  const accountRows = sqlite.prepare("SELECT id, type, subtype FROM accounts WHERE is_active = 1").all() as { id: string; type: string; subtype: string }[];
+      sales_tax_account_id, purchase_tax_account_id, is_active
+    FROM tax_codes
+  `).all() as { id: string; is_active: number; rate_basis_points: number; direction: string; vat_category: string | null; is_recoverable: number; sales_tax_account_id: string | null; purchase_tax_account_id: string | null }[];
+  const taxById = new Map(taxRows.filter((row) => row.is_active || kept.taxCodes.has(row.id)).map((row) => [row.id, row]));
+  const accountRows = sqlite.prepare("SELECT id, name, subtype, is_active FROM accounts").all() as { id: string; name: string; subtype: string; is_active: number }[];
   const accounts = new Map(accountRows.map((row) => [row.id, row]));
-  assertNotPayrollAccount(sqlite, data.lines.map((line) => line.accountId));
   const projects = new Set((sqlite.prepare("SELECT id FROM projects WHERE is_active = 1 AND status <> 'cancelled'").all() as { id: string }[]).map((row) => row.id));
   return data.lines.map((line, position): StoredLine => {
     const account = accounts.get(line.accountId);
-    if (!account) throw new Error("An account on a line is missing or inactive.");
-    if (account.id === bankLedgerId || ["bank", "cash"].includes(account.subtype)) {
-      throw new Error("Use a transfer to move money between bank or cash accounts.");
+    if (!account) throw new Error("An account on a line is missing.");
+    if (account.id === bankLedgerId) throw new Error("Use a transfer to move money between bank or cash accounts.");
+    if (!kept.accounts.has(account.id)) {
+      if (!account.is_active) throw new Error(`${account.name} is inactive. Choose another account.`);
+      if (["bank", "cash"].includes(account.subtype)) throw new Error("Use a transfer to move money between bank or cash accounts.");
+      if (["accounts_receivable", "accounts_payable"].includes(account.subtype)) {
+        throw new Error("Use a receipt or a payment for money customers owe you or you owe suppliers.");
+      }
     }
-    if (["accounts_receivable", "accounts_payable"].includes(account.subtype)) {
-      throw new Error("Use a receipt or a payment for money customers owe you or you owe suppliers.");
-    }
-    if (line.projectId && !projects.has(line.projectId)) throw new Error("The selected project is missing or cancelled.");
+    if (line.projectId && !projects.has(line.projectId) && !kept.projects.has(line.projectId)) throw new Error("The selected project is missing or cancelled.");
     const tax = taxById.get(line.taxCodeId);
     if (!tax) throw new Error("A selected tax code is missing or inactive.");
     const direction = data.type === "money_in" ? "sales" : "purchases";
@@ -75,6 +87,32 @@ function prepareLines(sqlite: Sqlite, data: ReturnType<typeof bankTransactionInp
       grossAmountMinor, position,
     };
   });
+}
+
+const CLOSED_WORDS = "Only the name, reference and descriptions can be changed.";
+
+/** What the closed month or the finalized VAT return a posted transaction is in holds, and what to do instead; or null. */
+function editLock(sqlite: Sqlite, transaction: { id: string; type: string; date: string; tax_date: string }) {
+  const instead = `record the difference as a new ${transaction.type === "money_in" ? "receipt" : "payment"}`;
+  const closed = closedPeriodText(sqlite, transaction.date);
+  if (closed) return `${closed} ${CLOSED_WORDS} For the rest, ${instead} on an open date.`;
+  if (!isVatSourceLocked(sqlite, "bank_transaction", transaction.id, transaction.tax_date)) return null;
+  return `This VAT period is finalized. ${CLOSED_WORDS} For the rest, reopen the VAT period, or ${instead}.`;
+}
+
+const reconciledText = (type: string) => `This ${type === "money_in" ? "receipt" : "payment"} is in a completed bank reconciliation, so its date, account and amount can’t be changed.`;
+
+/** What of a posted transaction can't be changed any more, or null. For its form. */
+export function bankTransactionEditLock(businessId: string, userId: string, transaction: Record<string, unknown>): string | null {
+  if (transaction.document_status !== "posted") return null;
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const row = transaction as { id: string; type: string; date: string; tax_date: string };
+  const locked = editLock(sqlite, row);
+  if (locked) return locked;
+  try {
+    assertSourceNotReconciled(sqlite, "bank_transaction", row.id, reconciledText(row.type));
+    return null;
+  } catch (error) { return (error as Error).message; }
 }
 
 function validateStatementLine(
@@ -143,32 +181,31 @@ export function saveBankTransaction(
   if (options?.asSaved && transactionId) assertMutationPermission(businessId, userId, "banking", "post");
   else assertSavePermission(businessId, userId, "banking", transactionId, intent);
   const data = bankTransactionInputSchema.parse(input);
-  const context = getBusinessDb(businessId, userId);
+  const { sqlite } = getBusinessDb(businessId, userId);
   const id = transactionId ?? randomUUID();
   const now = new Date().toISOString();
   const taxDate = data.taxDate || data.date;
-  context.sqlite.transaction(() => {
-    const bank = context.sqlite.prepare(`
-      SELECT ba.id, ba.currency_code, ba.ledger_account_id, ba.is_active,
-        a.is_active AS ledger_active
+  const noun = data.type === "money_in" ? "receipt" : "payment";
+  sqlite.transaction(() => {
+    const current = transactionId ? sqlite.prepare(`
+      SELECT bt.*, ba.currency_code FROM bank_transactions bt INNER JOIN bank_accounts ba ON ba.id = bt.bank_account_id WHERE bt.id = ?
+    `).get(transactionId) as CurrentTransaction | undefined : undefined;
+    if (transactionId && !current) throw new Error("Bank transaction not found.");
+    if (current) assertUnchanged(sqlite, "bank_transactions", id, data.version, noun);
+    if (current?.document_status === "void") throw new Error(`A void ${noun} can’t be edited. Duplicate it instead.`);
+    const posted = current?.document_status === "posted";
+    if (posted) assertMutationPermission(businessId, userId, "banking", "post");
+    const post = posted || intent === "post";
+
+    const bank = sqlite.prepare(`
+      SELECT ba.id, ba.ledger_account_id, ba.is_active, a.is_active AS ledger_active
       FROM bank_accounts ba INNER JOIN accounts a ON a.id = ba.ledger_account_id
       WHERE ba.id = ?
-    `).get(data.bankAccountId) as {
-      id: string; currency_code: string; ledger_account_id: string; is_active: number; ledger_active: number;
-    } | undefined;
-    if (!bank || !bank.is_active || !bank.ledger_active) throw new Error("Choose an active bank account.");
-    const bankCurrency = bankAccountCurrency(context.sqlite, bank.id);
-    const current = transactionId ? context.sqlite.prepare(`
-      SELECT transaction_number, document_status, date FROM bank_transactions WHERE id = ?
-    `).get(transactionId) as { transaction_number: string; document_status: string; date: string } | undefined : undefined;
-    if (transactionId && !current) throw new Error("Bank transaction not found.");
-    if (transactionId) assertUnchanged(context.sqlite, "bank_transactions", transactionId, data.version, data.type === "money_in" ? "receipt" : "payment");
-    if (current && current.document_status !== "draft") throw new Error("Only draft bank transactions can be edited.");
-    if (current) {
-      assertDateNotLocked(context.sqlite, current.date, "Bank transaction");
-    }
-    assertDateNotLocked(context.sqlite, data.date, "Bank transaction");
-    const lines = prepareLines(context.sqlite, data, bank.ledger_account_id, bankCurrency.minorUnit);
+    `).get(data.bankAccountId) as { id: string; ledger_account_id: string; is_active: number; ledger_active: number } | undefined;
+    if (!bank || (!(bank.is_active && bank.ledger_active) && !(posted && bank.id === current.bank_account_id))) throw new Error("Choose an active bank account.");
+    const bankCurrency = bankAccountCurrency(sqlite, bank.id);
+    const before = posted ? readLines(sqlite, id) : [];
+    const lines = prepareLines(sqlite, data, bank.ledger_account_id, bankCurrency.minorUnit, before);
     const totalMinor = addMinor(lines.map((line) => line.grossAmountMinor));
     // Amounts are in the bank account's currency; a foreign account also keeps
     // the rate (the Central Bank's when VAT applies, else the bank's) and base total.
@@ -181,82 +218,129 @@ export function saveBankTransaction(
       taxCodeIds: lines.map((line) => line.taxCodeId),
       enforceVatPolicy: true,
       bankRate: true,
-      draft: intent === "draft",
+      draft: !post,
     };
-    const rate = resolveRateSnapshot(context.sqlite, rateInput);
+    // A posted one keeps its rate, unless its day changes or VAT is put on it.
+    const rate = posted && hasVat(sqlite, before) === hasVat(sqlite, lines)
+      ? rateOfPostedEdit(sqlite, {
+        currencyCode: current.currency_code, exchangeRateToBase: current.exchange_rate_to_base, exchangeRateDate: current.exchange_rate_date ?? current.date,
+        exchangeRateSource: current.exchange_rate_source, taxDate: current.tax_date,
+      }, rateInput, false)
+      : resolveRateSnapshot(sqlite, rateInput);
     const baseTotalMinor = convertDocumentLinesToBase(lines, rate).baseTotalMinor;
-    if (intent === "post") {
-      rememberTypedRate(context.sqlite, businessId, userId, rate, rateInput);
-      assertVatDateUnlocked(context.sqlite, taxDate, lines.map((line) => line.taxCodeId));
-    }
-    if (data.statementLineId) validateStatementLine(context.sqlite, data.statementLineId,
-      data.bankAccountId, data.type, totalMinor, transactionId);
     // On a statement line the money has moved already, so recording it needs nobody's approval.
-    if (intent === "post" && !data.statementLineId) assertMayPostAlone(businessId, userId, approvalRuleOf[data.type], baseTotalMinor, context.sqlite);
-    const transactionNumber = current?.transaction_number ?? allocateNumber(context.sqlite, "bankTransaction");
-    if (current) {
-      context.sqlite.prepare("DELETE FROM bank_transaction_lines WHERE bank_transaction_id = ?").run(id);
-      context.sqlite.prepare(`
-        UPDATE bank_transactions SET bank_account_id = ?, date = ?, tax_date = ?, supply_emirate = ?, type = ?, contact_name = ?, reference = ?,
-          description = ?, total_minor = ?, exchange_rate_to_base = ?, exchange_rate_date = ?, exchange_rate_source = ?,
-          base_total_minor = ?, statement_line_id = ?, document_status = ?,
-          updated_at = ?, posted_at = ? WHERE id = ?
-      `).run(data.bankAccountId, data.date, taxDate, data.supplyEmirate || null, data.type, data.contactName || null, data.reference || null, data.description,
-        totalMinor, rate.exchangeRateToBase, rate.exchangeRateDate, rate.exchangeRateSource, baseTotalMinor,
-        data.statementLineId || null, intent === "post" ? "posted" : "draft",
-        now, intent === "post" ? now : null, id);
-    } else {
-      assertDocumentCapacity(businessId, context.sqlite, "bank_transactions");
-      context.sqlite.prepare(`
-        INSERT INTO bank_transactions (
-          id, transaction_number, bank_account_id, date, tax_date, supply_emirate, type, contact_name, reference, description,
-          total_minor, exchange_rate_to_base, exchange_rate_date, exchange_rate_source, base_total_minor,
-          statement_line_id, document_status, created_by, created_at,
-          updated_at, posted_at, voided_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
-      `).run(id, transactionNumber, data.bankAccountId, data.date, taxDate, data.supplyEmirate || null, data.type,
-        data.contactName || null, data.reference || null, data.description, totalMinor,
-        rate.exchangeRateToBase, rate.exchangeRateDate, rate.exchangeRateSource, baseTotalMinor,
-        data.statementLineId || null,
-        intent === "post" ? "posted" : "draft", userId, now, now,
-        intent === "post" ? now : null);
+    const statementLineId = posted ? current.statement_line_id : data.statementLineId || null;
+
+    const store = (number: string) => {
+      const values = [number, data.bankAccountId, data.date, taxDate, data.supplyEmirate || null, data.type, data.contactName || null, data.reference || null, data.description,
+        totalMinor, rate.exchangeRateToBase, rate.exchangeRateDate, rate.exchangeRateSource, baseTotalMinor, statementLineId, post ? "posted" : "draft", now, post ? now : null];
+      if (current) {
+        sqlite.prepare("DELETE FROM bank_transaction_lines WHERE bank_transaction_id = ?").run(id);
+        sqlite.prepare(`
+          UPDATE bank_transactions SET transaction_number = ?, bank_account_id = ?, date = ?, tax_date = ?, supply_emirate = ?, type = ?, contact_name = ?, reference = ?,
+            description = ?, total_minor = ?, exchange_rate_to_base = ?, exchange_rate_date = ?, exchange_rate_source = ?,
+            base_total_minor = ?, statement_line_id = ?, document_status = ?, updated_at = ?, posted_at = COALESCE(posted_at, ?) WHERE id = ?
+        `).run(...values, id);
+      } else {
+        assertDocumentCapacity(businessId, sqlite, "bank_transactions");
+        sqlite.prepare(`
+          INSERT INTO bank_transactions (
+            transaction_number, bank_account_id, date, tax_date, supply_emirate, type, contact_name, reference, description,
+            total_minor, exchange_rate_to_base, exchange_rate_date, exchange_rate_source, base_total_minor,
+            statement_line_id, document_status, updated_at, posted_at, id, created_by, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(...values, id, userId, now);
+      }
+      insertLines(sqlite, id, lines);
+    };
+    const amount = `${bankCurrency.code} ${minorToDecimalString(totalMinor, bankCurrency.code, bankCurrency.minorUnit)}`;
+    const details = { type: data.type, totalMinor, currency: bankCurrency.code, bankAccountId: data.bankAccountId, date: data.date, ...(data.contactName ? { name: data.contactName } : {}) };
+
+    if (posted) {
+      const booked = (of: { bankAccountId: string; type: string; date: string; taxDate: string; emirate: string | null; rate: string; lines: readonly Omit<LineBefore, "id">[] }) =>
+        postingFingerprint({ partyId: [of.bankAccountId, of.type, of.rate].join("|"), date: of.date, taxDate: of.taxDate, supplyEmirate: of.emirate, lines: of.lines });
+      const change = booked({ bankAccountId: current.bank_account_id, type: current.type, date: current.date, taxDate: current.tax_date, emirate: current.supply_emirate, rate: current.exchange_rate_to_base, lines: before })
+        !== booked({ bankAccountId: data.bankAccountId, type: data.type, date: data.date, taxDate, emirate: data.supplyEmirate || null, rate: rate.exchangeRateToBase, lines });
+      const number = current.transaction_number;
+      let journal = "";
+      if (change) {
+        const locked = editLock(sqlite, current);
+        if (locked) throw new Error(locked);
+        assertDateNotLocked(sqlite, data.date, "Bank transaction");
+        assertVatDateUnlocked(sqlite, taxDate, lines.map((line) => line.taxCodeId));
+        assertNotPayrollAccount(sqlite, lines.map((line) => line.accountId));
+        assertMayPostAlone(businessId, userId, approvalRuleOf[data.type], Math.max(baseTotalMinor, current.base_total_minor), sqlite, noun);
+        const reconciled = reconciledText(current.type);
+        if (data.bankAccountId !== current.bank_account_id || data.type !== current.type || totalMinor !== current.total_minor) releaseStatementMatchesForSource(sqlite, "bank_transaction", id, reconciled);
+        // Moved past the statement line it is matched to, it would keep that statement from ever agreeing with the books.
+        else if (data.date > current.date) releaseStatementMatchesForSource(sqlite, "bank_transaction", id, reconciled, { datedBefore: data.date });
+        else if (data.date !== current.date) assertSourceNotReconciled(sqlite, "bank_transaction", id, reconciled);
+        const amendment = repostBankTransaction(sqlite, { id, number, type: current.type, taxDate: current.tax_date }, () => store(number));
+        // The bank line it was made from is open again, and free for something else.
+        sqlite.prepare("UPDATE bank_transactions SET statement_line_id = NULL WHERE id = ? AND statement_line_id IN (SELECT id FROM bank_statement_lines WHERE match_status = 'unmatched')").run(id);
+        journal = `; journal ${amendment.supersededEntryNumber} reversed by ${amendment.reversalEntryNumber} and posted again`;
+      } else {
+        // Words alone: the ledger stays, and the VAT rows only take the name.
+        keepLineIds(lines, before, lines);
+        store(number);
+        sqlite.prepare("UPDATE tax_entries SET party_name = ? WHERE source_type = 'bank_transaction' AND source_id = ?").run(data.contactName || null, id);
+      }
+      const was = `${current.currency_code} ${minorToDecimalString(current.total_minor, current.currency_code)}`;
+      recordActivity(businessId, {
+        userId, action: "updated", entityType: "bank_transaction", entityId: id, entityNumber: number,
+        summary: `Updated ${noun} ${number}${was === amount ? "" : ` from ${was} to ${amount}`}${journal}`,
+        details: { ...details, before: { type: current.type, totalMinor: current.total_minor, currency: current.currency_code, bankAccountId: current.bank_account_id, date: current.date, name: current.contact_name, lines: before } },
+        sqlite,
+      });
+      return;
     }
-    insertLines(context.sqlite, id, lines);
-    if (intent === "post") {
-      postBankTransaction(context.sqlite, {
-        id, transactionNumber, bankLedgerAccountId: bank.ledger_account_id,
-        date: data.date, type: data.type, totalMinor, description: data.description,
-      }, lines);
-      replaceTaxEntries(context.sqlite, {
-        sourceType: "bank_transaction", sourceId: id, sourceNumber: transactionNumber, partyName: data.contactName || null,
-        taxDate, direction: data.type === "money_in" ? "sales" : "purchases",
-        supplyEmirate: data.supplyEmirate || null,
-        ...(bankCurrency.isBase ? {} : { rate }),
-      }, lines);
-      if (data.statementLineId) {
-        const linked = context.sqlite.prepare(`
+
+    assertDateNotLocked(sqlite, data.date, "Bank transaction");
+    assertNotPayrollAccount(sqlite, lines.map((line) => line.accountId));
+    if (post) {
+      rememberTypedRate(sqlite, businessId, userId, rate, rateInput);
+      assertVatDateUnlocked(sqlite, taxDate, lines.map((line) => line.taxCodeId));
+      if (!statementLineId) assertMayPostAlone(businessId, userId, approvalRuleOf[data.type], baseTotalMinor, sqlite);
+    }
+    if (statementLineId) validateStatementLine(sqlite, statementLineId, data.bankAccountId, data.type, totalMinor, transactionId);
+    const transactionNumber = post ? otherMoneyNumberAtPosting(sqlite, current?.transaction_number ?? null)
+      : current?.transaction_number ?? allocateOtherMoneyDraftNumber(sqlite, data.type);
+    store(transactionNumber);
+    if (post) {
+      postStoredBankTransaction(sqlite, id);
+      if (statementLineId) {
+        const linked = sqlite.prepare(`
           UPDATE bank_statement_lines SET match_status = 'created',
             matched_source_type = 'bank_transaction', matched_source_id = ?
           WHERE id = ? AND match_status = 'unmatched'
-        `).run(id, data.statementLineId);
-        if (linked.changes === 1) {
-          recordMatchItems(context.sqlite, data.statementLineId, data.bankAccountId, [{ sourceType: "bank_transaction", sourceId: id }]);
-        }
+        `).run(id, statementLineId);
+        if (linked.changes === 1) recordMatchItems(sqlite, statementLineId, data.bankAccountId, [{ sourceType: "bank_transaction", sourceId: id }]);
       }
     }
     recordActivity(businessId, {
       userId,
-      action: intent === "post" ? "posted" : transactionId ? "updated" : "created",
+      action: post ? "posted" : transactionId ? "updated" : "created",
       entityType: "bank_transaction",
       entityId: id,
       entityNumber: transactionNumber,
-      summary: `${intent === "post" ? "Posted" : transactionId ? "Updated draft" : "Created draft"} bank transaction ${transactionNumber}: ${data.type === "money_in" ? "money in" : "money out"} ${bankCurrency.code} ${minorToDecimalString(totalMinor, bankCurrency.code, bankCurrency.minorUnit)}${typedRateNote(rate)}`,
-      details: { type: data.type, totalMinor, currency: bankCurrency.code, bankAccountId: data.bankAccountId, date: data.date, ...(data.contactName ? { name: data.contactName } : {}) },
-      sqlite: context.sqlite,
+      summary: `${post ? "Posted" : transactionId ? "Updated draft" : "Created draft"} bank transaction ${transactionNumber}: ${data.type === "money_in" ? "money in" : "money out"} ${amount}${typedRateNote(rate)}`,
+      details,
+      sqlite,
     });
   }).immediate();
   return id;
 }
+
+type CurrentTransaction = {
+  transaction_number: string; document_status: string; date: string; tax_date: string; type: "money_in" | "money_out"; supply_emirate: string | null;
+  bank_account_id: string; currency_code: string; statement_line_id: string | null; contact_name: string | null; total_minor: number; base_total_minor: number;
+  exchange_rate_to_base: string; exchange_rate_date: string | null; exchange_rate_source: string; id: string;
+};
+
+/** Whether a line has a real VAT code: then the Central Bank's rate counts, not the bank's. */
+const hasVat = (sqlite: Sqlite, lines: readonly { taxCodeId: string }[]) => Boolean(sqlite.prepare(`
+  SELECT 1 FROM tax_codes WHERE id IN (SELECT value FROM json_each(?)) AND vat_category IS NOT 'out_of_scope' LIMIT 1
+`).get(JSON.stringify(lines.map((line) => line.taxCodeId))));
 
 export function getBankTransaction(businessId: string, userId: string, transactionId: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
@@ -283,7 +367,7 @@ export function getBankTransaction(businessId: string, userId: string, transacti
     WHERE source_id = ? AND source_type IN ('bank_transaction', 'bank_transaction_void')
     ORDER BY CASE source_type WHEN 'bank_transaction' THEN 0 ELSE 1 END
   `).all(transactionId) as { id: string; entry_number: string; source_type: string; date: string }[];
-  return { transaction, lines, journals };
+  return { transaction, lines, journals, amendmentJournals: listAmendmentHistory(sqlite, "bank_transaction", transactionId) };
 }
 
 export function bankTransactionToInput(record: NonNullable<ReturnType<typeof getBankTransaction>>): BankTransactionInput {
