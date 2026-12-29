@@ -4,7 +4,7 @@ import test, { afterEach } from "node:test";
 
 // Delivery notes put on a sales invoice that is there already, and goods
 // receipts on a bill: only the link changes, except that stock received
-// before a posted bill takes the bill's cost, or the receipt is refused.
+// before a posted bill takes the bill's cost; what it can't take is a cost of sales.
 
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
@@ -351,27 +351,41 @@ test("receipts on a posted bill: their stock takes the bill's cost, to the fils 
   assert.equal(on(later), null);
 });
 
-test("a receipt that can't take the posted bill's cost is refused with its reason, and nothing changes", () => {
-  const item = newItem("Valve");
-  const line = { itemId: item, description: "Valve", quantity: "2" };
-  const receiptId = receive([line]);
-  const refused = (billId: string, why: string) => {
-    const before = [stockValue(item), gap(), untouched("purchase", billId)];
-    assert.throws(() => buys.add(billId, [receiptId]), { message: `Goods receipt ${nr(receiptId)} can't be added: its stock can't take the cost on this purchase invoice, because ${why}.` });
-    assert.deepEqual([on(receiptId), stockValue(item), gap(), untouched("purchase", billId)], [null, ...before]);
+test("a receipt whose stock can't take the posted bill's cost still goes on it: the difference is a cost of sales", () => {
+  const start = gap();
+  const add = (name: string, billed: Line, before: (itemId: string) => void = () => {}) => {
+    const item = newItem(name);
+    const line = { itemId: item, description: name, quantity: "2" };
+    const receiptId = receive([line], { date: yesterday });
+    const billId = bill([{ ...line, unitPrice: "12", ...billed }], "post", billed.extra as object);
+    before(item);
+    const vat = JSON.stringify(sqlite.prepare("SELECT * FROM tax_entries WHERE source_id = ?").all(billId));
+    buys.add(billId, [receiptId]);
+    assert.equal(on(receiptId), billId);
+    assert.equal(JSON.stringify(sqlite.prepare("SELECT * FROM tax_entries WHERE source_id = ?").all(billId)), vat, "VAT stays");
+    return { item, receiptId, billId, notes: bills.getPurchaseInvoice(b, u, billId)!.stockDifferences };
   };
-  refused(bill([{ ...line, quantity: "1", unitPrice: "12" }]), "the purchase invoice has fewer goods than were received");
-  const billId = bill([{ ...line, unitPrice: "12" }]);
-  setFinancialLockDate(b, u, today);
-  refused(billId, "its date is in a closed period");
-  setFinancialLockDate(b, u, null);
-  note([{ itemId: item, description: "Valve", quantity: "1" }], { updatesStock: true });
-  refused(billId, "its goods were used before the purchase invoice");
+  const use = (itemId: string) => note([{ itemId, description: "Out", quantity: "1" }], { updatesStock: true });
 
-  // At the same cost there is nothing to change, so it goes on.
-  const same = bill([{ ...line, unitPrice: "10" }]);
-  buys.add(same, [receiptId]);
-  assert.equal(on(receiptId), same);
+  const used = add("Used valve", { quantity: "2", description: "Used valve" }, use);
+  assert.deepEqual([stockValue(used.item), gap() - start, used.notes], [1_000, 0, [{ amountMinor: 400, why: "Used valve was used before the invoice" }]]);
+  const closed = add("Closed valve", { quantity: "2", description: "Closed valve" }, () => setFinancialLockDate(b, u, yesterday));
+  setFinancialLockDate(b, u, null);
+  assert.deepEqual([stockValue(closed.item), gap() - start, closed.notes.map((entry) => entry.amountMinor)], [2_000, 0, [400]]);
+  // One of the two is billed: the other stays in stock at its cost, not billed yet.
+  const fewer = add("Fewer valves", { quantity: "1", description: "Fewer valves" });
+  assert.deepEqual([stockValue(fewer.item), gap() - start, fewer.notes.map((entry) => entry.amountMinor)], [2_000, -1_000, [200]]);
+
+  // The bill's own month is closed: its entry stays as it is.
+  const item = newItem("Late valve");
+  const line = { itemId: item, description: "Late valve", quantity: "2" };
+  const receiptId = receive([line], { date: yesterday });
+  const old = bill([{ ...line, unitPrice: "12" }], "post", { invoiceDate: yesterday });
+  use(item);
+  setFinancialLockDate(b, u, yesterday);
+  const before = [stockValue(item), gap(), untouched("purchase", old)];
+  assert.throws(() => buys.add(old, [receiptId]), /period on or before .+ is closed\. Purchase invoice PI-\d+ cannot be/);
+  assert.deepEqual([on(receiptId), stockValue(item), gap(), untouched("purchase", old)], [null, ...before]);
 });
 
 test("bills: another order's receipt, a cancelled bill, and receipts without stock", () => {

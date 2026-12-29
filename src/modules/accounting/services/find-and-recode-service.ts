@@ -12,7 +12,9 @@ import { assertDateNotLocked } from "@/modules/accounting/services/financial-loc
 import { foreignBankLedgers } from "@/modules/accounting/services/posting-service";
 import { recodeManualJournalLines } from "@/modules/accounting/services/manual-journal-service";
 import { postSalesInvoice } from "@/modules/accounting/services/invoice-posting-service";
-import { postPurchaseInvoice } from "@/modules/accounting/services/purchase-invoice-posting-service";
+import { bookedStockDifferences, postPurchaseInvoice } from "@/modules/accounting/services/purchase-invoice-posting-service";
+import { deliveryEditLock } from "@/modules/documents/engine/invoice-deliveries";
+import { PURCHASE_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { postBankTransaction } from "@/modules/banking/bank-transaction-posting";
 import { storedRateSnapshot } from "@/modules/currency/validation";
 import { moveTaxEntriesToProjects, replaceTaxEntries } from "@/modules/tax/tax-entry-service";
@@ -758,6 +760,9 @@ export function recodeSelectedLines(
         .map((r) => r.tax_code_id)
         .filter((id): id is string => Boolean(id));
       // Accounts and projects are in no box of the VAT return, so a finalized one doesn't hold them.
+      // The VAT that can't be claimed is part of what the goods cost in stock.
+      const stock = payload.action.type === "taxCode" ? deliveryEditLock(sqlite, PURCHASE_FULFILMENT, billId) : null;
+      if (stock) throw new Error(stock);
       if (payload.action.type === "taxCode") assertVatDateUnlocked(sqlite, bill.tax_date, billTaxCodeIds);
       const projectsBefore = payload.action.type === "project" ? invoiceLineProjects(sqlite, PURCHASE_NOTES, billId) : null;
 
@@ -841,6 +846,7 @@ export function recodeSelectedLines(
           .run(newSubtotal, newTax, billTotalMinor, base.baseSubtotalMinor, base.baseTaxMinor, base.baseSubtotalMinor + base.baseTaxMinor, billId);
       }
 
+      const differences = bookedStockDifferences(sqlite, bill.id);
       supersedePosting(sqlite, {
         sourceType: "purchase_invoice",
         documentId: bill.id,
@@ -869,6 +875,7 @@ export function recodeSelectedLines(
           grossAmountMinor: l.gross_amount_minor,
           kept: true,
         })),
+        differences,
       );
 
       if (payload.action.type === "taxCode") {

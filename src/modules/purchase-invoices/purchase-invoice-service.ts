@@ -28,7 +28,7 @@ import { getBusinessDb, runImmediateTransaction } from "@/core/db/business";
 import { purchaseInvoiceLines, purchaseInvoices, suppliers } from "@/core/db/business-schema";
 import {     quantityMicrosToInput } from "@/modules/accounting/calculations/money";
 import { allocateDocumentNumber, assignFiscalNumberAtPosting } from "@/modules/accounting/services/numbering-service";
-import { postPurchaseInvoice } from "@/modules/accounting/services/purchase-invoice-posting-service";
+import { bookedStockDifferences, postPurchaseInvoice, stockDifferenceEntries, stockDifferenceNotes, type BookedStockDifference } from "@/modules/accounting/services/purchase-invoice-posting-service";
 import {
   describeAmendment,
   listAmendmentHistory,
@@ -513,6 +513,8 @@ export function getPurchaseInvoice(businessId: string, userId: string, invoiceId
     order: order ? { id: order.id, orderNumber: order.order_number, status: order.status } : null,
     /** null when the bill has no stock lines. */
     goodsReceived,
+    /** What the stock of its goods couldn't take of its price, booked as cost of sales (base currency). */
+    stockDifferences: header.invoice.documentStatus === "posted" ? stockDifferenceNotes(context.sqlite, invoiceId) : [],
     linkedQuote: header.invoice.purchaseOrderId
       ? (context.sqlite.prepare("SELECT pq.id, pq.quote_number, pq.document_status FROM purchase_quotes pq INNER JOIN purchase_orders po ON po.purchase_quote_id = pq.id WHERE po.id = ?").get(header.invoice.purchaseOrderId) as { id: string; quote_number: string; document_status: string } | undefined)
       : undefined,
@@ -815,6 +817,14 @@ export function savePurchaseInvoice(
         assertVatDateUnlocked(context.sqlite, taxDate, lines.map((line) => line.taxCodeId));
       }
       const postingLines = lines.map((line) => ({ ...line, projectId: effectiveProjectId(line.projectId, data.projectId) }));
+      let differences: BookedStockDifference[] = [];
+      if (replace) differences = bookedStockDifferences(context.sqlite, id);
+      else {
+        // The stock takes the bill's cost first: what it can't take is booked with the bill.
+        context.sqlite.prepare("UPDATE purchase_invoices SET document_status = 'posted', posted_at = COALESCE(posted_at, ?) WHERE id = ?").run(now, id);
+        revaluations = revalueReceiptsFromBill(context.sqlite, id);
+        differences = stockDifferenceEntries(context.sqlite, id, revaluations.flatMap((entry) => entry.costs));
+      }
       if (replace && postingChanged) {
         amendment = supersedePosting(context.sqlite, {
           sourceType: "purchase_invoice",
@@ -826,7 +836,7 @@ export function savePurchaseInvoice(
         });
       }
       if (!replace || postingChanged) {
-        repostedEntryNumber = postPurchaseInvoice(context.sqlite, { id, internalNumber, supplierId: data.supplierId, invoiceDate: data.invoiceDate, totalMinor: amounts.totalMinor, rate }, postingLines).entryNumber;
+        repostedEntryNumber = postPurchaseInvoice(context.sqlite, { id, internalNumber, supplierId: data.supplierId, invoiceDate: data.invoiceDate, totalMinor: amounts.totalMinor, rate }, postingLines, differences).entryNumber;
       }
       if (figuresPosted) {
         replaceTaxEntries(context.sqlite, {
@@ -838,9 +848,7 @@ export function savePurchaseInvoice(
         if (postingChange === "coding") moveTaxEntriesToProjects(context.sqlite, "purchase_invoice", id, postingLines);
         if (!periodHolds) renameTaxEntryParty(context.sqlite, "purchase_invoice", id, supplier.name);
       }
-      context.sqlite.prepare("UPDATE purchase_invoices SET document_status = 'posted', posted_at = COALESCE(posted_at, ?) WHERE id = ?").run(now, id);
-      if (!replace) revaluations = revalueReceiptsFromBill(context.sqlite, id);
-      else if (figuresPosted) {
+      if (replace && figuresPosted) {
         assertNoteNotNeeded(context.sqlite, PURCHASE_NOTES, id);
         // A higher total is covered by what its own debit notes have left.
         coverWithSourceNotes(businessId, userId, context.sqlite, supplierPaymentConfig, [id]);
@@ -972,10 +980,10 @@ export function savePurchaseInvoice(
   return id;
 }
 
-/** Goods received before the bill that did not take its cost: which receipt, how much stays on the inventory account, and why. */
+/** Goods received before the bill that did not take its cost: which receipt, how much, why, and what of it went to cost of sales. */
 function keptStockValueNote(revaluations: readonly ReceiptRevaluation[], rate: { baseCurrencyCode: string; baseMinorUnit: number }) {
   return revaluations.filter((entry) => entry.kept).map((entry) =>
-    `; stock value of goods receipt ${entry.number} not changed${entry.keptMinor ? ` (difference ${rate.baseCurrencyCode} ${minorToDecimalString(entry.keptMinor, undefined, rate.baseMinorUnit)})` : ""}: ${entry.kept}`).join("");
+    `; stock value of goods receipt ${entry.number} not changed${entry.keptMinor ? ` (difference ${rate.baseCurrencyCode} ${minorToDecimalString(entry.keptMinor, undefined, rate.baseMinorUnit)}${entry.costs.length ? ", booked as cost of sales" : ""})` : ""}: ${entry.kept}`).join("");
 }
 
 /** Neither the bill's own date nor its VAT date is in a closed period or VAT return. */

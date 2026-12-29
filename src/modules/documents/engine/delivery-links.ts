@@ -7,7 +7,7 @@ import { hasActionPermission } from "@/core/permissions/permissions";
 import { deliveryWords, canBeInvoiced, logDeliveries, logOnInvoice, putOnInvoice, takeOffInvoice, type Delivery } from "@/modules/documents/engine/invoice-deliveries";
 import { listInvoiceNotes, notesCancelling, PURCHASE_NOTES, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { PURCHASE_FULFILMENT, SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
-import { revalueReceiptsFromBill } from "@/modules/inventory/goods-receipt-service";
+import { costAddedReceipts } from "@/modules/inventory/goods-receipt-service";
 import { buildLikePattern } from "@/modules/shared/list-query-helpers";
 
 /**
@@ -15,8 +15,9 @@ import { buildLikePattern } from "@/modules/shared/list-query-helpers";
  * receipts to a bill), and taking them off again. Only the link changes: the
  * invoice's lines, amounts, VAT and journal stay, so it also works on one that
  * was paid or sent as an e-invoice. The exception is stock received before a
- * posted bill: it takes the bill's cost, as when the bill is posted, or the
- * receipt is refused.
+ * posted bill: it takes the bill's cost, as when the bill is posted. What it
+ * can't take (goods used by now) is a cost of sales: the bill's journal is then
+ * posted again, its VAT and payments stay.
  */
 
 type Sqlite = Database.Database;
@@ -96,7 +97,7 @@ export function addDeliveriesToInvoice(businessId: string, userId: string, kind:
   const { sqlite } = getBusinessDb(businessId, userId);
   let invoice!: LinkInvoice;
   let added: Delivery[] = [];
-  let revaluations: ReturnType<typeof revalueReceiptsFromBill> = [];
+  let revaluations: ReturnType<typeof costAddedReceipts> = [];
   sqlite.transaction(() => {
     invoice = loadInvoice(sqlite, kind, invoiceId, true);
     if (invoice.status === "posted") assertMutationPermission(businessId, userId, module, "post");
@@ -109,9 +110,7 @@ export function addDeliveriesToInvoice(businessId: string, userId: string, kind:
       return putOnInvoice(sqlite, side, id, { id: invoiceId, partyId: invoice.partyId }, true);
     });
     if (kind === "goods-receipt" && invoice.status === "posted") {
-      revaluations = revalueReceiptsFromBill(sqlite, invoiceId, ids);
-      const kept = revaluations.find((entry) => entry.kept);
-      if (kept) throw new Error(`${words.title} ${kept.number} can't be added: its stock can't take the cost on this ${words.invoice}, because ${kept.kept}.`);
+      revaluations = costAddedReceipts(sqlite, invoiceId, ids);
     }
   }).immediate();
 

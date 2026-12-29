@@ -26,6 +26,8 @@ const orders = await import("../../src/modules/purchase-orders/purchase-order-se
 const bills = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
 const { goodsReceiptBillInput } = await import("../../src/modules/purchase-invoices/bill-from-receipt");
 const { purchaseInvoiceInputSchema } = await import("../../src/modules/purchase-invoices/purchase-invoice-input");
+const { cancelOrCorrectInvoice } = await import("../../src/modules/documents/engine/cancel-or-correct");
+const { recodeSelectedLines } = await import("../../src/modules/accounting/services/find-and-recode-service");
 const debitNotes = await import("../../src/modules/debit-notes/debit-note-service");
 const receipts = await import("../../src/modules/inventory/goods-receipt-service");
 const deliveries = await import("../../src/modules/inventory/delivery-note-service");
@@ -508,16 +510,17 @@ approvalTest("approval: the link waits with the bill; approved it posts, returne
   assert.equal(billOf(second.receiptId), null);
 });
 
-test("goods used before the bill, or received in a closed period, keep their cost and the activity log says so", () => {
+test("goods used before the bill, or received in a closed period, keep their cost: the difference is a cost of sales", () => {
   const start = gap();
   const [used, kept] = [newItem("Used"), newItem("Kept")];
   const receiptId = receiveFree([{ itemId: used, description: "Used", quantity: "2" }, { itemId: kept, description: "Kept", quantity: "2" }], { date: addDaysIso(today, -3) });
   deliver(used, "1");
   const dearer = { lines: formOf(receiptId).lines.map((line) => ({ ...line, unitPrice: "12" })) };
   const billId = billReceipt(receiptId, "post", dearer);
-  // The item nobody used takes the bill's cost; the other one's 4.00 stays on the inventory account.
-  assert.deepEqual([stockValue(used), stockValue(kept), gap() - start], [1_000, 2_400, 400]);
-  assert.match(lastActivity(billId), new RegExp(`stock value of goods receipt ${numberOf(receiptId)} not changed \\(difference AED 4\\.00\\): its goods were used before the purchase invoice$`));
+  // The item nobody used takes the bill's cost; the other one's 4.00 is a cost of sales.
+  assert.deepEqual([stockValue(used), stockValue(kept), gap() - start], [1_000, 2_400, 0]);
+  assert.deepEqual(bills.getPurchaseInvoice(businessId, userId, billId)!.stockDifferences, [{ amountMinor: 400, why: "Used was used before the invoice" }]);
+  assert.match(lastActivity(billId), new RegExp(`stock value of goods receipt ${numberOf(receiptId)} not changed \\(difference AED 4\\.00, booked as cost of sales\\): its goods were used before the purchase invoice$`));
 
   // Another receipt of the item afterwards doesn't use it.
   const twice = newItem("Twice");
@@ -525,15 +528,15 @@ test("goods used before the bill, or received in a closed period, keep their cos
   billReceipt(one, "post", { lines: formOf(one).lines.map((line) => ({ ...line, unitPrice: "13" })) });
   assert.equal(stockValue(twice), 2_300);
   billReceipt(two, "post", { lines: formOf(two).lines.map((line) => ({ ...line, unitPrice: "14" })) });
-  assert.deepEqual([stockValue(twice), gap() - start], [2_700, 400]);
+  assert.deepEqual([stockValue(twice), gap() - start], [2_700, 0]);
 
   const closed = newItem("Closed period");
   const old = receiveFree([{ itemId: closed, description: "Closed period", quantity: "1" }], { date: addDaysIso(today, -2) });
   setFinancialLockDate(businessId, userId, addDaysIso(today, -1));
   try {
     const lockedBill = billReceipt(old, "post", { lines: formOf(old).lines.map((line) => ({ ...line, unitPrice: "9" })) });
-    assert.deepEqual([stockValue(closed), gap() - start], [1_000, 300]);
-    assert.match(lastActivity(lockedBill), /\(difference AED -1\.00\): its date is in a closed period$/);
+    assert.deepEqual([stockValue(closed), gap() - start], [1_000, 0]);
+    assert.match(lastActivity(lockedBill), /\(difference AED -1\.00, booked as cost of sales\): its date is in a closed period$/);
   } finally {
     setFinancialLockDate(businessId, userId, null);
   }
@@ -550,11 +553,101 @@ test("a bill with fewer goods than were received, or counted in another unit, do
   receipts.saveGoodsReceipt(businessId, userId, receipts.goodsReceiptToInput(receipts.getGoodsReceipt(businessId, userId, receiptId)!), "post", receiptId);
   assert.equal(stockValue(item), 10_000, "nor when the receipt is saved again");
 
-  // Only 6 of 10 billed, at 12: the goods keep their cost, and the entry names the difference.
+  // Only 6 of 10 billed, at 12: the goods keep their cost, the 2.00 more a piece is a cost, and the other 4 wait for their bill.
   const part = receiveFree([{ itemId: item, description: "Boxed", quantity: "10" }]);
   const partBill = billReceipt(part, "post", { lines: formOf(part).lines.map((line) => ({ ...line, quantity: "6", unitPrice: "12" })) });
   assert.equal(stockValue(item), 20_000);
-  assert.match(lastActivity(partBill), /not changed \(difference AED -28\.00\): the purchase invoice has fewer goods than were received$/);
+  assert.equal(gap() - start, -4_000);
+  assert.match(lastActivity(partBill), /not changed \(difference AED 12\.00, booked as cost of sales\): the purchase invoice has fewer goods than were received$/);
+});
+
+/** What a document's entries, live and taken back, put on an account. */
+const booked = (sourceId: string, accountId: string) => pluck<number>("SELECT COALESCE(SUM(jl.debit_minor - jl.credit_minor), 0) FROM journal_entries je INNER JOIN journal_lines jl ON jl.journal_entry_id = je.id WHERE jl.account_id = ? AND (je.source_id = ? OR je.source_id LIKE ? || ':%')", accountId, sourceId, sourceId);
+const COST = "acct-cost-sales-5000";
+const differences = (billId: string) => bills.getPurchaseInvoice(businessId, userId, billId)!.stockDifferences.map((entry) => entry.amountMinor);
+
+test("10 received at 40, 15 delivered, billed at 55: nothing left on the inventory account, 150.00 more cost of sales, and all of it taken back", () => {
+  const start = gap();
+  const item = newItem("Valve V2");
+  billReceipt(receiveFree([{ itemId: item, description: "Valve V2", quantity: "5", unitCost: "40" }]), "post", {});
+  const receiptId = receiveFree([{ itemId: item, description: "Valve V2", quantity: "10", unitCost: "40" }]);
+  deliver(item, "15");
+  assert.deepEqual([stockQuantity(item), stockValue(item)], [0, 0]);
+  const at = (unitPrice: string, more: object = {}) => ({ lines: formOf(receiptId).lines.map((line) => ({ ...line, unitPrice, ...more })) });
+
+  const first = billReceipt(receiptId, "post", at("55", { projectId }));
+  assert.deepEqual([booked(first, INVENTORY), booked(first, COST), stockValue(item), gap()], [40_000, 15_000, 0, start]);
+  assert.equal(pluck("SELECT project_id FROM journal_lines WHERE account_id = ? AND reference = ?", COST, billNumber(first)), projectId, "on the project of the bill's line");
+
+  // Its words can change; its price is held. Find & recode moves the difference to the line's new project.
+  bills.savePurchaseInvoice(businessId, userId, billInput(first, { projectId, reference: "Ours" }), "post", first);
+  const [line] = (billInput(first) as { lines: object[] }).lines;
+  assert.throws(() => bills.savePurchaseInvoice(businessId, userId, billInput(first, { projectId, lines: [{ ...line, unitPrice: "50" }] }), "post", first), /make a corrected copy/);
+  const tower = idOf(createProject(businessId, userId, { name: "Second tower", code: "TW2", customerId, status: "active" } as never));
+  const lineId = pluck<string>("SELECT id FROM purchase_invoice_lines WHERE purchase_invoice_id = ?", first);
+  recodeSelectedLines(businessId, userId, { lines: [{ lineId, sourceType: "purchase_invoice", sourceId: first }], action: { type: "project", targetProjectId: tower } });
+  assert.deepEqual([booked(first, INVENTORY), booked(first, COST), differences(first), gap()], [40_000, 15_000, [15_000], start]);
+  assert.equal(pluck("SELECT SUM(jl.debit_minor - jl.credit_minor) FROM journal_lines jl WHERE jl.account_id = ? AND jl.project_id = ?", COST, tower), 15_000);
+  const otherTax = pluck<string>("SELECT id FROM tax_codes WHERE direction IN ('purchases', 'both') AND is_active = 1 AND id <> ? LIMIT 1", VAT);
+  assert.throws(() => recodeSelectedLines(businessId, userId, { lines: [{ lineId, sourceType: "purchase_invoice", sourceId: first }], action: { type: "taxCode", targetTaxCodeId: otherTax } }), /moved stock for this purchase invoice/);
+
+  bills.voidPurchaseInvoice(businessId, userId, first);
+  assert.deepEqual([booked(first, INVENTORY), booked(first, COST), differences(first), stockValue(item)], [0, 0, [], 0]);
+
+  // Cheaper than it was received: cost of sales gets it back.
+  const second = billReceipt(receiptId, "post", at("30"));
+  assert.deepEqual([booked(second, INVENTORY), booked(second, COST), differences(second), gap()], [40_000, -10_000, [-10_000], start]);
+
+  // Cancel or correct: the copy at another price books its own difference.
+  const copyId = cancelOrCorrectInvoice(businessId, userId, "purchases", second, { choice: "copy", way: "void", reason: "Price" }).copyId!;
+  bills.savePurchaseInvoice(businessId, userId, billInput(copyId, { ...at50(copyId), supplierInvoiceNumber: `SI-${++billNo}` }), "post", copyId);
+  assert.deepEqual([booked(second, INVENTORY), booked(second, COST)], [0, 0]);
+  assert.deepEqual([billOf(receiptId), booked(copyId, INVENTORY), booked(copyId, COST), gap()], [copyId, 40_000, 10_000, start]);
+  function at50(id: string) { return { lines: (billInput(id) as { lines: object[] }).lines.map((line) => ({ ...line, unitPrice: "50" })) }; }
+
+  // Credited: the note takes the money back on the account of stock corrections; the bill's own booking stays.
+  debitNotes.saveDebitNote(businessId, userId, { supplierId, purchaseInvoiceId: copyId, date: today, currencyCode: "AED", lines: [{ ...priced({ description: "Back", quantity: "2", unitPrice: "50" }), expenseAccountId: "acct-inventory-adjustment-5010" }] } as never, "post");
+  assert.deepEqual([booked(copyId, INVENTORY), booked(copyId, COST), gap()], [40_000, 10_000, start]);
+});
+
+test("foreign currency, VAT that can't be recovered and an inactive cost account: the difference is the bill's, to the fil", () => {
+  const start = gap();
+  const usd = newSupplier("Used in dollars", "USD");
+  const item = newItem("Dollar valve");
+  const receiptId = receiveFree([{ itemId: item, description: "Dollar valve", quantity: "3", unitCost: "33.33" }], { supplierId: usd });
+  deliver(item, "1");
+  sqlite.prepare("UPDATE accounts SET is_active = 0 WHERE id = ?").run(COST);
+  try {
+    const billId = billReceipt(receiptId, "post", { ...USD, lines: formOf(receiptId).lines.map((line) => ({ ...line, unitPrice: "11.11" })) });
+    const inBase = pluck<number>("SELECT base_subtotal_minor FROM purchase_invoices WHERE id = ?", billId);
+    assert.deepEqual([booked(billId, INVENTORY), booked(billId, COST), gap()], [9_999, inBase - 9_999, start]);
+  } finally {
+    sqlite.prepare("UPDATE accounts SET is_active = 1 WHERE id = ?").run(COST);
+  }
+});
+
+test("a receipt put right after its bill takes the booked difference back", () => {
+  const start = gap();
+  // Ten received by mistake, six billed at 12: corrected to six, the stock takes the bill's price.
+  const item = newItem("Miscounted");
+  const receiptId = receiveFree([{ itemId: item, description: "Miscounted", quantity: "10" }]);
+  const billId = billReceipt(receiptId, "post", { lines: formOf(receiptId).lines.map((line) => ({ ...line, quantity: "6", unitPrice: "12" })) });
+  assert.deepEqual([differences(billId), stockValue(item)], [[1_200], 10_000]);
+  const input = receipts.goodsReceiptToInput(receipts.getGoodsReceipt(businessId, userId, receiptId)!);
+  receipts.saveGoodsReceipt(businessId, userId, { ...input, lines: input.lines.map((line) => ({ ...line, quantity: "6" })) }, "post", receiptId);
+  assert.deepEqual([differences(billId), booked(billId, COST), stockValue(item), gap()], [[], 0, 7_200, start]);
+
+  // Used, billed dearer, then the delivery and the receipt are void: received again from the bill, at its price.
+  const back = newItem("Received again");
+  const first = receiveFree([{ itemId: back, description: "Received again", quantity: "2" }]);
+  const out = deliver(back, "1");
+  const second = billReceipt(first, "post", { lines: formOf(first).lines.map((line) => ({ ...line, unitPrice: "13" })) });
+  assert.deepEqual([differences(second), gap()], [[600], start]);
+  deliveries.voidDeliveryNote(businessId, userId, idOf(out));
+  receipts.voidGoodsReceipt(businessId, userId, first);
+  assert.deepEqual([differences(second), stockValue(back)], [[], 0]);
+  receipts.saveGoodsReceipt(businessId, userId, { ...formData.newGoodsReceiptInput(businessId, userId, { invoiceId: second }), locationId: location }, "post");
+  assert.deepEqual([stockValue(back), gap()], [2_600, start]);
 });
 
 test("refusals: draft, void, already billed, other supplier, other order, inactive supplier", () => {
