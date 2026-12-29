@@ -13,8 +13,7 @@ import { parseCurrencyAmountToMinor, convertToBase, proportionalCarryingRelease 
 import { calculateSettlementAllocation } from "@/modules/currency/settlement";
 import { resolveRateSnapshot, storedRateSnapshot, type RateSnapshot } from "@/modules/currency/validation";
 import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
-import { assertSourceNotReconciled, releaseStatementMatchesForSource } from "@/modules/banking/matching-service";
-import { HELD_BY_BANK } from "@/modules/banking/words";
+import { releaseStatementMatchesForChange, releaseStatementMatchesForSource } from "@/modules/banking/matching-service";
 import { assertBankAcceptsCurrency, ledgerBankCurrency } from "@/modules/banking/bank-currency";
 import { getBusinessTodayIso } from "@/core/format";
 
@@ -676,10 +675,7 @@ export function updateSettlement(
   }
 
   // The bank knows the day, the account and the amount; who it is from or for, and what it settles, stay free.
-  if (posted && bankChanged) releaseStatementMatchesForSource(sqlite, sourceType, paymentId, { held: HELD_BY_BANK });
-  // Moved past the statement line it is matched to, it would keep that statement from ever agreeing with the books.
-  else if (posted && data.date > current.date) releaseStatementMatchesForSource(sqlite, sourceType, paymentId, { held: HELD_BY_BANK, datedBefore: data.date });
-  else if (posted && data.date !== current.date) assertSourceNotReconciled(sqlite, sourceType, paymentId, HELD_BY_BANK);
+  if (posted) releaseStatementMatchesForChange(sqlite, sourceType, paymentId, { accountOrAmount: bankChanged, from: current.date, to: data.date });
 
   sqlite.prepare(`DELETE FROM ${config.allocationTable} WHERE ${config.allocationPaymentIdColumn} = ?`).run(paymentId);
   const plan = planSettlement(sqlite, config, data, terms);

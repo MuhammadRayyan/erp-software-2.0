@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { countLabel, formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
 import { cn } from "@/lib/cn";
+import { journalSourceHref } from "@/modules/accounting/journal-source";
 import { getBankAccount } from "@/modules/banking/bank-account-service";
 import { EntryName, EntryType } from "@/modules/banking/entry-cells";
 import { CompleteReconciliationButton, ReconciliationStartForm, StartAgainButton } from "@/modules/banking/reconciliation-controls";
@@ -31,7 +32,7 @@ export default async function ReconcilePage({ params, searchParams }: { params: 
   if (!account || account.is_cash_account) notFound();
   const asked = typeof query.reconciliationId === "string" ? query.reconciliationId : "";
   const id = asked || getOpenReconciliationId(businessId, user.id, accountId);
-  // Entries from before the first statement the bank had not paid by then; kept in the address until it is completed.
+  // What a person said about entries from before the first statement (`getReconciliationSnapshot`); kept in the address until it is completed.
   const notYet = typeof query.notYet === "string" ? query.notYet.split(",").filter(Boolean).slice(0, 200) : [];
   const snapshot = id ? getReconciliationSnapshot(businessId, user.id, id, accountId, notYet) : null;
   if (asked && !snapshot) notFound();
@@ -55,7 +56,7 @@ export default async function ReconcilePage({ params, searchParams }: { params: 
   const others = listReconciliations(businessId, user.id, accountId);
   const canUndo = others.some((row) => row.id === reconciliation.id && row.can_undo);
   const money = (minor: number) => formatMoney(minor, account.currency_code);
-  const withNotYet = (ids: string[]) => `${path}/reconcile?reconciliationId=${reconciliation.id}${ids.length ? `&notYet=${ids.join(",")}` : ""}`;
+  const sayNotYet = (id: string, said: string) => `${path}/reconcile?reconciliationId=${reconciliation.id}&notYet=${[...notYet.filter((other) => other !== id && other !== `-${id}`), said].join(",")}`;
 
   return (
     <div className="page-container">
@@ -80,7 +81,7 @@ export default async function ReconcilePage({ params, searchParams }: { params: 
             : <p className="text-sm">Before the first statement: <span className="money font-medium">{money(beforeFirst.amountMinor)}</span></p>}
           {open ? <CompleteReconciliationButton businessId={businessId} accountId={accountId} reconciliationId={reconciliation.id} notYet={notYet} disabled={snapshot.differenceMinor !== 0} />
             : <p className="text-sm text-muted-foreground">Completed {reconciliation.completed_at ? formatDate(reconciliation.completed_at) : ""}</p>}
-          <BeforeFirstEntries businessId={businessId} beforeFirst={beforeFirst} money={money} notYetHref={open ? (entryId) => withNotYet([...notYet, entryId]) : undefined} />
+          <BeforeFirstEntries businessId={businessId} beforeFirst={beforeFirst} money={money} notYetHref={open ? (id) => sayNotYet(id, id) : undefined} />
         </div>
 
         {open ? <ReconciliationWorkspace
@@ -96,7 +97,7 @@ export default async function ReconcilePage({ params, searchParams }: { params: 
 
         <EntrySection title={NOT_ON_STATEMENT} count={snapshot.outstanding.length} rows={snapshot.outstanding} businessId={businessId} money={money}
           empty="Everything up to this date is on the statement."
-          action={(entry) => (open && notYet.includes(entry.journal_entry_id) ? <Button press asChild size="sm" variant="ghost"><Link scroll={false} replace href={withNotYet(notYet.filter((other) => other !== entry.journal_entry_id))}>At the bank before</Link></Button> : null)}
+          action={(entry) => (open && !previous && entry.is_before && !entry.matched_later ? <Button press asChild size="sm" variant="ghost"><Link scroll={false} replace href={sayNotYet(entry.doc_id, `-${entry.doc_id}`)}>At the bank before</Link></Button> : null)}
           last={snapshot.olderNetMinor ? { label: "Older entries", amountMinor: snapshot.olderNetMinor } : undefined} />
       </div>
     </div>
@@ -116,14 +117,14 @@ function Figure({ label, amount, className, children }: { label: string; amount:
 }
 
 /** What a first reconciliation begins with. A payment from before that the bank paid later can be taken out of it. */
-function BeforeFirstEntries({ businessId, beforeFirst, money, notYetHref }: { businessId: string; beforeFirst: ReconciliationSnapshot["beforeFirst"]; money: (minor: number) => string; notYetHref?: (entryId: string) => string }) {
+function BeforeFirstEntries({ businessId, beforeFirst, money, notYetHref }: { businessId: string; beforeFirst: ReconciliationSnapshot["beforeFirst"]; money: (minor: number) => string; notYetHref?: (documentId: string) => string }) {
   if (!beforeFirst.entries.some((entry) => entry.source_type !== "opening_balance")) return null;
   return (
     <details className="min-w-0 basis-full">
       <summary className="cursor-pointer text-sm text-muted-foreground">{countLabel(beforeFirst.count, "entry", "entries")}</summary>
       <div className="mt-3">
         <EntryTable businessId={businessId} rows={beforeFirst.entries} money={money} action={notYetHref && ((entry) => (entry.source_type === "opening_balance" ? null
-          : <Button press asChild size="sm" variant="ghost"><Link scroll={false} replace href={notYetHref(entry.journal_entry_id)}>{NOT_ON_STATEMENT}</Link></Button>))} />
+          : <Button press asChild size="sm" variant="ghost"><Link scroll={false} replace href={notYetHref(entry.doc_id)}>{NOT_ON_STATEMENT}</Link></Button>))} />
         {beforeFirst.count > beforeFirst.entries.length && <p className="mt-2 text-xs text-muted-foreground">The newest {beforeFirst.entries.length} of {beforeFirst.count}</p>}
       </div>
     </details>
@@ -143,11 +144,11 @@ function EntryTable({ businessId, rows, money, action, last }: { businessId: str
               <td data-place="detail" className="whitespace-nowrap">{formatDate(row.date)}</td>
               <td><EntryType businessId={businessId} sourceType={row.source_type} sourceId={row.source_id} number={row.number} /></td>
               <td data-place="name" className="col-name">
-                <EntryName sourceType={row.source_type} name={row.name} description={row.description} note={row.booked_later ? "On the statement, in your books later" : undefined} />
+                <EntryName href={journalSourceHref(businessId, row.source_type, row.source_id)} sourceType={row.source_type} name={row.name} description={row.description} note={row.booked_later ? "On the statement, in your books later" : undefined} />
               </td>
               <td className="max-w-40 truncate text-muted-foreground" title={row.reference ?? undefined}>{row.reference}</td>
               <td data-place="amount" className="money text-right">{money(row.amount_minor)}</td>
-              {action && <td data-place="actions" className="col-actions text-right">{action(row)}</td>}
+              {action && <td data-place="wide" className="col-actions text-right">{action(row)}</td>}
             </tr>
           ))}
           {last && <tr><td /><td /><td data-place="name" className="col-name">{last.label}</td><td /><td data-place="amount" className="money text-right">{money(last.amountMinor)}</td>{action && <td />}</tr>}

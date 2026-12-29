@@ -19,11 +19,11 @@ function reload() {
 /**
  * A refusal above a form, with the way out beside it where there is one: sign
  * in again, show what somebody else changed, or open the bank reconciliation
- * the record of this page is in. Out of sight, above a long
+ * the refused record is in (`record`; the page's own unless given). Out of sight, above a long
  * form whose Save is at the bottom, it is brought into view, so a refused save
  * never looks like nothing happened (unless a field with the error has focus).
  */
-export function FormError({ message, attempt }: { message?: string | null; /** A new value for every refused save: the same message is brought into view again. */ attempt?: unknown }) {
+export function FormError({ message, record, attempt }: { message?: string | null; /** The id of what was refused, where it isn't the record this page is about. */ record?: string; /** A new value for every refused save: the same message is brought into view again. */ attempt?: unknown }) {
   const ref = useRef<HTMLParagraphElement>(null);
   const pathname = usePathname();
   useEffect(() => {
@@ -38,7 +38,7 @@ export function FormError({ message, attempt }: { message?: string | null; /** A
   }, [message, attempt]);
   if (!message) return null;
   const wayOut = wayOutOf(message);
-  const recordId = wayOut === "reconciliation" ? pathname?.match(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi)?.at(-1) : undefined;
+  const recordId = wayOut === "reconciliation" ? record ?? pathname?.match(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi)?.at(-1) : undefined;
   return (
     <p ref={ref} className="field-error" role="alert">
       {message}

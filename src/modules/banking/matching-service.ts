@@ -4,7 +4,7 @@ import { assertMutationPermission } from "@/core/permissions/mutation-permission
 import { getBusinessDb } from "@/core/db/business";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import type { MatchCandidate, MatchSourceRef, MatchSourceType } from "./matching-types";
-import { linesOpenText, reconciledText } from "./words";
+import { HELD_BY_BANK, linesOpenText, reconciledText } from "./words";
 
 type Sqlite = ReturnType<typeof getBusinessDb>["sqlite"];
 
@@ -336,12 +336,23 @@ export function recordMatchItems(sqlite: Sqlite, statementLineId: string, bankAc
  * changes: refused while a statement line it clears is in a completed
  * reconciliation (`held`: what can't change), otherwise those lines are open
  * again (a split line releases all of its other entries too).
- * `datedBefore`: only the lines dated before it, for a document moved to that date.
  */
-export function releaseStatementMatchesForSource(sqlite: Sqlite, sourceType: MatchSourceType, sourceId: string, options: { held?: string; datedBefore?: string } = {}) {
+export function releaseStatementMatchesForSource(sqlite: Sqlite, sourceType: MatchSourceType, sourceId: string, held?: string) {
+  for (const line of assertSourceNotReconciled(sqlite, sourceType, sourceId, held)) unmatchLine(sqlite, line.id);
+}
+
+/**
+ * Called when a posted receipt, payment, refund, salary payment or advance
+ * changes, with `accountOrAmount` when either does: that opens its bank lines
+ * again, and so does a date after theirs, which would keep that statement from
+ * ever agreeing with the books. Any other date keeps the match (`BankMatchNote`
+ * says so). In a completed reconciliation all three are held.
+ */
+export function releaseStatementMatchesForChange(sqlite: Sqlite, sourceType: MatchSourceType, sourceId: string, change: { accountOrAmount: boolean; from: string; to: string }) {
+  if (!change.accountOrAmount && change.to === change.from) return;
   const dateOf = sqlite.prepare("SELECT transaction_date FROM bank_statement_lines WHERE id = ?").pluck();
-  for (const line of assertSourceNotReconciled(sqlite, sourceType, sourceId, options.held)) {
-    if (!options.datedBefore || String(dateOf.get(line.id)) < options.datedBefore) unmatchLine(sqlite, line.id);
+  for (const line of assertSourceNotReconciled(sqlite, sourceType, sourceId, HELD_BY_BANK)) {
+    if (change.accountOrAmount || (change.to > change.from && String(dateOf.get(line.id)) < change.to)) unmatchLine(sqlite, line.id);
   }
 }
 
@@ -354,7 +365,7 @@ const LINES_OF_SOURCE = `
   WHERE match_status IN ('matched', 'created') AND matched_source_type = @type AND matched_source_id = @source`;
 
 /** Refuses when the source is in a completed reconciliation; returns the statement lines matched to it. */
-export function assertSourceNotReconciled(sqlite: Sqlite, sourceType: MatchSourceType, sourceId: string, held?: string) {
+function assertSourceNotReconciled(sqlite: Sqlite, sourceType: MatchSourceType, sourceId: string, held?: string) {
   const lines = sqlite.prepare(LINES_OF_SOURCE).all({ type: sourceType, source: sourceId }) as { id: string }[];
   for (const line of lines) {
     const reconciliation = reconciliationOf(sqlite, line.id);

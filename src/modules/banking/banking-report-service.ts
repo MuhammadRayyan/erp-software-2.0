@@ -1,6 +1,7 @@
 import { getBusinessDb } from "@/core/db/business";
-import { listBankEntries, type BankEntryFilters } from "./bank-entries";
+import { entryStateOf, listBankEntries, type BankEntryFilters } from "./bank-entries";
 import { getReconciliationSnapshot } from "./reconciliation-service";
+import type { EntryState } from "./words";
 
 type BankHistoryFilters = Pick<BankEntryFilters, "dateFrom" | "dateTo" | "sourceType" | "reconciled">;
 
@@ -46,7 +47,7 @@ export function getSourceBankingStatus(
   const sourceTable = `${sourceType}s`;
   // Receipts, payments and refunds keep the ledger account, payroll the bank account itself.
   const bankColumn = sourceType === "salary_payment" || sourceType === "employee_advance" ? "id" : "ledger_account_id";
-  return sqlite.prepare(`
+  const status = sqlite.prepare(`
     SELECT ba.id AS bank_account_id, ba.name AS bank_account_name, ba.is_cash_account,
       bsl.id AS statement_line_id, bsl.transaction_date AS statement_date,
       br.id AS reconciliation_id, br.statement_date AS reconciliation_date, br.id IS NOT NULL AS reconciled
@@ -58,11 +59,14 @@ export function getSourceBankingStatus(
     LEFT JOIN bank_reconciliations br ON br.status = 'completed'
       AND br.id IN (SELECT bri.reconciliation_id FROM bank_reconciliation_items bri WHERE bri.statement_line_id = bsl.id)
     WHERE r.id = ?
-  `).get(sourceType, sourceId) as SourceBankingStatus | undefined;
+  `).get(sourceType, sourceId) as Omit<SourceBankingStatus, "state"> | undefined;
+  return status && { ...status, state: status.bank_account_id ? entryStateOf(sqlite, status.bank_account_id, sourceType, sourceId) : "" };
 }
 
 export type SourceBankingStatus = {
   bank_account_id: string | null; bank_account_name: string | null; is_cash_account: number | null;
   statement_line_id: string | null; statement_date: string | null;
   reconciliation_id: string | null; reconciliation_date: string | null; reconciled: number;
+  /** As the account's list says it. */
+  state: EntryState;
 };

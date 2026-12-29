@@ -517,6 +517,8 @@ test("a refund's page links its party, what it pays back, the bank account, its 
   assert.match(html, new RegExp(`${made.refundNumber}[\\s\\S]*AED.150\\.00[\\s\\S]*PAID TO`));
   assert.match(html, />\s*Email</);
 
+  assert.ok(!(await page("customer", made.id, u, "tab=operations")).includes("Bank statement"), "without a statement nothing is said about one");
+  importBankStatement(b, u, main.id, "main.csv", "Date,Description,Amount\n2020-01-01,FIRST,1.00", { date: "Date", description: "Description", amount: "Amount" });
   const details = await page("customer", made.id, u, "tab=operations");
   for (const expected of ["Pays back", "2 credits", "Credit note ", "Refunds main", "Not on the statement yet", "Journal entry"]) assert.ok(details.includes(expected), expected);
   assert.ok([...hrefs(details)].some((href) => href.startsWith("accounting/journal/")));

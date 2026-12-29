@@ -23,7 +23,7 @@ export function BankMatchNote({ businessId, userId, type, id }: { businessId: st
             : name}
           . Undo that first.
         </>
-      ) : <>Matched with the {bankLinesText(lines)}. Changing date, account or amount opens it again.</>}
+      ) : <>Matched with the {bankLinesText(lines)}. Another account or amount, or a date after the bank&apos;s, opens it again.</>}
     </Callout>
   );
 }

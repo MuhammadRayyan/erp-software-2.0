@@ -72,19 +72,26 @@ export const ENTRY_TEXTS = `${NUMBER} AS number, ${NAME} AS name, ${DESCRIPTION}
 
 export type EntryTexts = { number: string | null; name: string | null; description: string | null; reference: string | null };
 
+/** CTE: the day of each account's first statement line, looked up once and not for every entry. */
+const FIRST_LINES = "first_lines AS MATERIALIZED (SELECT bank_account_id, MIN(transaction_date) AS date FROM bank_statement_lines GROUP BY bank_account_id)";
 const MATCHED = "SELECT 1 FROM bank_statement_match_items mi WHERE mi.bank_account_id = e.bank_account_id AND mi.source_type = e.source_type AND mi.source_id = e.source_id";
-/** Opening balances, an entry and its void, and what lies before the first statement: no statement shows them, so nothing is said about them. */
-const STATE = `CASE
-  WHEN EXISTS (
+const RECONCILED = `EXISTS (
     SELECT 1 FROM bank_statement_match_items mi
     INNER JOIN bank_reconciliation_items bri ON bri.statement_line_id = mi.statement_line_id
     INNER JOIN bank_reconciliations br ON br.id = bri.reconciliation_id AND br.status = 'completed'
     WHERE mi.bank_account_id = e.bank_account_id AND mi.source_type = e.source_type AND mi.source_id = e.source_id
-  ) THEN 'reconciled'
+  )`;
+/**
+ * Where an entry stands, in a query with FIRST_LINES. Opening balances, an
+ * entry and its void, and what lies before the first statement: no statement
+ * shows them, so nothing is said about them.
+ */
+const STATE = `CASE
+  WHEN ${RECONCILED} THEN 'reconciled'
   WHEN EXISTS (${MATCHED}) THEN 'matched'
   WHEN e.amount_minor = 0 OR e.doc_type = 'opening_balance' OR e.source_type <> e.doc_type
     OR EXISTS (SELECT 1 FROM journal_entries undone WHERE undone.source_type = e.source_type || '_void' AND undone.source_id = e.source_id)
-    OR e.date < COALESCE((SELECT MIN(line.transaction_date) FROM bank_statement_lines line WHERE line.bank_account_id = e.bank_account_id), '9999-12-31') THEN ''
+    OR e.date < COALESCE((SELECT date FROM first_lines WHERE first_lines.bank_account_id = e.bank_account_id), '9999-12-31') THEN ''
   ELSE 'open' END`;
 
 export type BankEntry = EntryTexts & {
@@ -115,7 +122,7 @@ function foundEntries(filters: BankEntryFilters) {
   const dateFrom = validIsoDate(filters.dateFrom);
   if (dateFrom) { shown.push("e.date >= @from"); params.from = dateFrom; }
   if (filters.sourceType) { shown.push("e.source_type = @type"); params.type = filters.sourceType; }
-  if (filters.reconciled) shown.push(`(${STATE}) ${filters.reconciled === "yes" ? "=" : "<>"} 'reconciled'`);
+  if (filters.reconciled) shown.push(filters.reconciled === "yes" ? RECONCILED : `NOT ${RECONCILED}`);
   if (filters.state) { shown.push(`(${STATE}) = @state`); params.state = filters.state; }
   const like = buildLikePattern(filters.q);
   if (like) {
@@ -124,7 +131,7 @@ function foundEntries(filters: BankEntryFilters) {
     params.q = like;
     shown.push(`(e.source_type IN (SELECT value FROM json_each(@types)) OR lower(CONCAT_WS(' ', ${NUMBER}, ${NAME}, ${DESCRIPTION}, ${REFERENCE})) LIKE @q ESCAPE '\\')`);
   }
-  const sql = `WITH entries AS (${bankEntriesSql(taken.join(" AND "))}),
+  const sql = `WITH ${FIRST_LINES}, entries AS (${bankEntriesSql(taken.join(" AND "))}),
     ledger AS (SELECT *, SUM(amount_minor) OVER (PARTITION BY bank_account_id ORDER BY date, entry_number) AS balance_minor FROM entries),
     found AS (SELECT e.* FROM ledger e ${like ? ENTRY_JOINS : ""} ${shown.length ? `WHERE ${shown.join(" AND ")}` : ""})`;
   return { sql, params };
@@ -161,6 +168,12 @@ export function pageBankEntries(businessId: string, userId: string, filters: Ban
     .get(found.params) as { total: number; moneyInMinor: number; moneyOutMinor: number };
   const { offset, ...info } = resolvePage(totals.total, query);
   return { rows: selectEntries(sqlite, found, resolveSortSql(query.sort, query.dir, SORT, NEWEST_FIRST), { pageSize: info.pageSize, offset }), ...info, moneyInMinor: totals.moneyInMinor, moneyOutMinor: totals.moneyOutMinor };
+}
+
+/** Where the entry of a document stands on its bank's statement, as the lists say it; "" without an entry. */
+export function entryStateOf(sqlite: Database.Database, bankAccountId: string, sourceType: string, sourceId: string) {
+  return (sqlite.prepare(`WITH ${FIRST_LINES} SELECT ${STATE} FROM (${bankEntriesSql("ba.id = ? AND je.source_type = ? AND je.source_id = ?")}) e`)
+    .pluck().get(bankAccountId, sourceType, sourceId) ?? "") as EntryState;
 }
 
 /** The filters of an account's list, as its address holds them. */

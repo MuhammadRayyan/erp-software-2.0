@@ -100,7 +100,7 @@ test("a cheque from before the first statement, cashed after it, is not on it; t
   book(bank, "2026-01-10", 50, "Sale", "SALE");
   const id = start(bank, "2026-01-31", "1050.00");
   assert.deepEqual(figures(id), [105_000, 97_300, 0, 7_700]);
-  const cheque = look(id).beforeFirst.entries.find((entry) => entry.description === "Cheque 12")!.journal_entry_id;
+  const cheque = look(id).beforeFirst.entries.find((entry) => entry.description === "Cheque 12")!.doc_id;
   assert.deepEqual(figures(id, [cheque]), [105_000, 97_300, -7_700, 0]);
   complete(bank, id, [cheque]);
   assert.deepEqual([figures(id), waiting(id)], [[105_000, 97_300, -7_700, 0], [["Cheque 12", -7_700]]], "it is remembered by its amount");
@@ -108,12 +108,87 @@ test("a cheque from before the first statement, cashed after it, is not on it; t
   complete(bank, id, [cheque]);
 
   importRows(bank, "2026-02-03,CHQ 12,-77.00", "2026-02-10,SALE 2,20.00");
-  matching.confirmStatementMatch(b, u, lineOf(bank, "CHQ 12"), "bank_transaction", pluck("SELECT source_id FROM journal_entries WHERE id = ?", cheque));
+  matching.confirmStatementMatch(b, u, lineOf(bank, "CHQ 12"), "bank_transaction", cheque);
   book(bank, "2026-02-10", 20, "Sale 2", "SALE 2");
   const february = start(bank, "2026-02-28", "993.00");
   assert.deepEqual([figures(february), look(february).previous?.statement_date, look(february).cleared.length], [[99_300, 99_300, 0, 0], "2026-01-31", 2], "only the new lines are listed");
   assert.deepEqual([figures(id), waiting(id)], [[105_000, 97_300, -7_700, 0], [["Cheque 12", -7_700]]], "January stays as it was");
   complete(bank, february);
+});
+
+test("a payment from before the first statement that the bank paid later, or that was voided later, is not on it", () => {
+  const bank = newBank("Paid later");
+  saveOpeningBalances(b, u, "2026-04-01", [{ accountId: bank.ledger, debitMinor: 100_000, creditMinor: 0 }]);
+  const cheque = book(bank, "2026-04-28", -300, "Late cheque");
+  importRows(bank, "2026-05-01,SALE,100.00", "2026-05-10,LATECHQ,-300.00");
+  book(bank, "2026-05-01", 100, "Sale", "SALE");
+  matching.confirmStatementMatch(b, u, lineOf(bank, "LATECHQ"), "bank_transaction", cheque);
+  const id = start(bank, "2026-05-05", "1100.00");
+  assert.deepEqual([figures(id), waiting(id), look(id).beforeFirst.amountMinor], [[110_000, 80_000, -30_000, 0], [["Late cheque", -30_000]], 100_000]);
+  assert.deepEqual(look(id).outstanding.map((row) => [row.is_before, row.matched_later]), [[1, 1]]);
+  assert.equal(start(bank, "2026-05-10", "800.00"), id);
+  assert.deepEqual([figures(id), waiting(id)], [[80_000, 80_000, 0, 0], []], "on the day the bank paid it, it is a matched line");
+  start(bank, "2026-05-05", "1100.00");
+  complete(bank, id);
+  assert.deepEqual([figures(id), waiting(id)], [[110_000, 80_000, -30_000, 0], [["Late cheque", -30_000]]]);
+  const may = start(bank, "2026-05-31", "800.00");
+  assert.deepEqual([figures(may), waiting(may)], [[80_000, 80_000, 0, 0], []]);
+
+  // Voided later it was never paid, unless somebody says that it was (sent back by the bank, say).
+  const other = newBank("Voided later");
+  book(other, "2026-04-01", 1000, "Start");
+  const wrong = book(other, "2026-04-20", -300, "Never paid");
+  importRows(other, "2026-05-01,SALE,100.00");
+  book(other, "2026-05-01", 100, "Sale", "SALE");
+  const first = start(other, "2026-05-05", "1100.00");
+  assert.deepEqual(figures(first), [110_000, 80_000, 0, 30_000]);
+  voidBankTransaction(b, u, wrong);
+  assert.deepEqual([figures(first), waiting(first)], [[110_000, 80_000, -30_000, 0], [["Never paid", -30_000]]]);
+  assert.deepEqual(figures(first, [`-${wrong}`]), [110_000, 80_000, 0, 30_000]);
+  // Completed as paid and voided after that, it shows the same when it is undone.
+  const third = newBank("Voided after");
+  book(third, "2026-04-01", 1000, "Start");
+  const paid = book(third, "2026-04-20", -300, "Paid, then sent back");
+  importRows(third, "2026-05-01,SALE,100.00");
+  book(third, "2026-05-01", 100, "Sale", "SALE");
+  const done = start(third, "2026-05-05", "800.00");
+  complete(third, done);
+  voidBankTransaction(b, u, paid);
+  assert.deepEqual(figures(done), [80_000, 80_000, 0, 0]);
+  const said = reconciliations.undoReconciliation(b, u, third.id, done);
+  assert.deepEqual([said, figures(done, said)], [[`-${paid}`], [80_000, 80_000, 0, 0]]);
+});
+
+test("several old payments not paid yet keep their names: completed, undone, edited and in the next reconciliation", () => {
+  const bank = newBank("Several");
+  book(bank, "2026-01-01", 1000, "Start");
+  const amounts = { A: -500, B: -30, C: -50, D: -80 };
+  const ids = Object.entries(amounts).map(([name, amount]) => book(bank, "2026-01-02", amount, name));
+  const receipt = receive(bank, "2026-01-03", "7.00", { description: "R" });
+  importRows(bank, "2026-01-10,SALE,5.00");
+  book(bank, "2026-01-10", 5, "Sale", "SALE");
+  const id = start(bank, "2026-01-31", "425.00");
+  // B and C are 80.00 together, as D is alone: the amounts can't tell.
+  const late = [ids[1], ids[2], receipt.id];
+  assert.deepEqual(figures(id, late), [42_500, 35_200, -7_300, 0]);
+  receipts.updateReceipt(b, u, receipt.id, { customerId: noor.id, date: "2026-01-03", bankAccountId: bank.ledger, amount: "7.00", reference: "", description: "R", allocations: [] } as never);
+  assert.equal(look(id, late).differenceMinor, 0, "edited meanwhile, it is still meant");
+  complete(bank, id, late);
+  const names = [["B", -3_000], ["C", -5_000], ["R", 700]];
+  assert.deepEqual([figures(id), waiting(id), look(id).olderNetMinor], [[42_500, 35_200, -7_300, 0], names, 0]);
+  const said = reconciliations.undoReconciliation(b, u, bank.id, id);
+  assert.deepEqual([[...said].sort(), figures(id, said)], [[...late].sort(), [42_500, 35_200, -7_300, 0]]);
+  complete(bank, id, said);
+
+  importRows(bank, "2026-02-03,CHQ B,-30.00");
+  matching.confirmStatementMatch(b, u, lineOf(bank, "CHQ B"), "bank_transaction", ids[1]);
+  const next = start(bank, "2026-02-28", "395.00");
+  assert.deepEqual([figures(next), waiting(next), look(next).olderNetMinor], [[39_500, 35_200, -4_300, 0], names.slice(1), 0]);
+  assert.deepEqual(waiting(id), names, "January still has all three");
+
+  // The log can be cleared: then only the sum is known.
+  sqlite.prepare("DELETE FROM activity_logs WHERE entity_type = 'bank_reconciliation' AND entity_id = ?").run(bank.id);
+  assert.deepEqual([figures(id), waiting(id), look(id).olderNetMinor], [[42_500, 35_200, -7_300, 0], [], -7_300]);
 });
 
 test("a completed reconciliation opens with the same figures, whatever is booked, matched, edited or voided later", () => {
@@ -265,6 +340,10 @@ test("the list says who and what for, is paged and searched by the server, and i
   matching.confirmStatementMatch(b, u, lineOf(bank, "ETISALAT"), "bank_transaction", rows[2].source_id);
   assert.deepEqual(listBankEntries(b, u, { bankAccountId: bank.id }).map((row) => row.state), ["open", "open", "matched", ""]);
   assert.equal(listBankEntries(b, u, { bankAccountId: bank.id, state: "open" }).length, 2);
+  assert.deepEqual([listBankEntries(b, u, { bankAccountId: bank.id, reconciled: "no" }).length, listBankEntries(b, u, { bankAccountId: bank.id, reconciled: "yes" }).length], [4, 0]);
+  // Its own page says the same as the list.
+  const later = receive(bank, "2026-06-05", "1.00");
+  assert.deepEqual([invoiceless.id, later.id].map((id) => getSourceBankingStatus(b, u, "receipt", id)?.state), ["", "open"]);
 });
 
 test("a balance counts up to today, and what is dated ahead stands beside it", () => {

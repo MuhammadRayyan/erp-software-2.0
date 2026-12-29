@@ -82,10 +82,11 @@ for (const size of ["small", "large"]) {
   const home = `/b/${meta[size]}`;
   const seen = new Set();
   // Every link leads on; these are not linked from the pages themselves. "?full": the quote with everything a document can hold.
-  const queue = [`${home}/overview`, `${home}/overview?view=charts`, `${home}/banking/accounts/${meta.statements[size]}?section=imported`, ...(size === "small" ? ["", "/edit"].map((page) => `${home}/sales/quotes/${meta.full}${page}?full`) : [])];
+  // "status=open" and "reconciled=no" make the server look at every entry of the account, not only those of the page.
+  const queue = [`${home}/overview`, `${home}/overview?view=charts`, ...["section=imported", "status=open"].map((query) => `${home}/banking/accounts/${meta.statements[size]}?${query}`), `${home}/reports/bank-transactions?reconciled=no`, ...(size === "small" ? ["", "/edit"].map((page) => `${home}/sales/quotes/${meta.full}${page}?full`) : [])];
   while (queue.length) {
     const address = queue.shift();
-    const pattern = `/${patternOf(address)}${address.match(/\?(view=charts|full|section=imported)/)?.[0] ?? ""}`;
+    const pattern = `/${patternOf(address)}${address.match(/\?(view=charts|full|section=imported|status=open|reconciled=no)/)?.[0] ?? ""}`;
     if (seen.has(pattern)) continue;
     seen.add(pattern);
     const page = { ms: Infinity, kb: 0, status: 0 };

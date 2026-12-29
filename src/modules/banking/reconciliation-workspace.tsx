@@ -363,7 +363,7 @@ export function ReconciliationWorkspace({
                   <tr key={line.id}>
                     <td data-place="detail" className="whitespace-nowrap">{formatDate(line.transactionDate)}</td>
                     <td data-place="name" className="col-name"><div className="line-clamp-2">{line.description}</div></td>
-                    <td data-place="detail2">
+                    <td data-place="wide">
                       {line.entries.map((entry) => {
                         const href = getSourceHref(businessId, entry.sourceType, entry.sourceId);
                         const about = [entry.number ?? journalSourceLabel(entry.sourceType), entry.name].filter(Boolean).join(" · ");

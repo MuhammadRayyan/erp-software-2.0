@@ -13,8 +13,7 @@ import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { addMinor } from "@/modules/accounting/calculations/money";
 import { assertMayPostAlone } from "@/modules/approvals/approval-policy";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
-import { releaseStatementMatchesForSource } from "@/modules/banking/matching-service";
-import { HELD_BY_BANK } from "@/modules/banking/words";
+import { releaseStatementMatchesForChange, releaseStatementMatchesForSource } from "@/modules/banking/matching-service";
 import { recordDocumentTemplateInTransaction } from "@/modules/document-templates/template-service";
 import { advanceInputSchema, advanceRepaymentInputSchema, advanceRepaymentsInputSchema, type AdvanceInput, type AdvanceRepaymentInput, type AdvanceRepaymentsInput } from "../payroll-input";
 import { periodEnd } from "../payroll-periods";
@@ -244,7 +243,7 @@ export function saveAdvance(businessId: string, userId: string, input: AdvanceIn
         SELECT p.date FROM payslip_lines l INNER JOIN payslips p ON p.id = l.payslip_id AND p.document_status <> 'void' WHERE l.advance_id = @id
         UNION ALL SELECT date FROM employee_advance_repayments WHERE advance_id = @id AND document_status = 'posted')`).get({ id }) as { date: string | null };
       if (first.date && data.date > first.date) throw new Error(`Part of this advance was repaid on ${formatDate(first.date)}, so it can't be dated later.`);
-      if (current.date !== data.date || current.amountMinor !== data.amountMinor || current.bankAccountId !== data.bankAccountId) releaseStatementMatchesForSource(sqlite, "employee_advance", id, { held: HELD_BY_BANK });
+      releaseStatementMatchesForChange(sqlite, "employee_advance", id, { accountOrAmount: current.amountMinor !== data.amountMinor || current.bankAccountId !== data.bankAccountId, from: current.date, to: data.date });
       supersedePosting(sqlite, { sourceType: "employee_advance", documentId: id, documentLabel: "advance", documentNumber: current.advanceNumber, taxDate: current.date });
     }
     // One given before the books started moves no money now.

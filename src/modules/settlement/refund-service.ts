@@ -13,8 +13,7 @@ import { postTransaction, reverseTransaction, type JournalLineInput } from "@/mo
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { recordDocumentTemplateInTransaction } from "@/modules/document-templates/template-service";
 import { assertBankAcceptsCurrency } from "@/modules/banking/bank-currency";
-import { assertSourceNotReconciled, releaseStatementMatchesForSource } from "@/modules/banking/matching-service";
-import { HELD_BY_BANK } from "@/modules/banking/words";
+import { releaseStatementMatchesForChange, releaseStatementMatchesForSource } from "@/modules/banking/matching-service";
 import { convertToBase, parseCurrencyAmountToMinor, proportionalCarryingRelease } from "@/modules/currency/conversion";
 import { resolveRateSnapshot, storedRateSnapshot, type RateSnapshot } from "@/modules/currency/validation";
 import { receiptConfig } from "@/modules/receipts/receipt-service";
@@ -318,10 +317,7 @@ function refundEngine(side: PartySide): SettlementEngine<RefundLine> {
       };
       if (!moneyChanged && !linesChanged) return { updated: { ...result, changed: false, amendment: null, settled: null }, reapplied: [] };
 
-      if (posted && bankChanged) releaseStatementMatchesForSource(sqlite, type, id, { held: HELD_BY_BANK });
-      // Moved past the statement line it is matched to, it would keep that statement from ever agreeing with the books.
-      else if (posted && data.date > current.date) releaseStatementMatchesForSource(sqlite, type, id, { held: HELD_BY_BANK, datedBefore: data.date });
-      else if (posted && data.date !== current.date) assertSourceNotReconciled(sqlite, type, id, HELD_BY_BANK);
+      if (posted) releaseStatementMatchesForChange(sqlite, type, id, { accountOrAmount: bankChanged, from: current.date, to: terms.date });
 
       // Its own lines no longer count against the credits when the new ones are checked.
       sqlite.prepare(`DELETE FROM ${t.refundLineTable} WHERE refund_id = ?`).run(id);

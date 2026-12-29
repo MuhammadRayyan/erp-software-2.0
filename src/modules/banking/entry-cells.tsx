@@ -20,11 +20,12 @@ export function EntryTitle({ sourceType, name, description }: { sourceType: stri
   return name ?? description ?? <span className="sm:hidden">{journalSourceLabel(sourceType)}</span>;
 }
 
-/** The cell with both, for a table made by hand. */
-export function EntryName({ sourceType, name, description, note }: { sourceType: string; name: string | null; description: string | null; note?: string }) {
+/** The cell with both, for a table made by hand. `href`: a phone shows no type, which is the link, so there the name is. */
+export function EntryName({ href, sourceType, name, description, note }: { href?: string | null; sourceType: string; name: string | null; description: string | null; note?: string }) {
+  const title = <EntryTitle sourceType={sourceType} name={name} description={description} />;
   return (
     <>
-      <div className="line-clamp-2"><EntryTitle sourceType={sourceType} name={name} description={description} /></div>
+      <div className="line-clamp-2">{href ? <><Link href={href} className="text-primary sm:hidden">{title}</Link><span className="max-sm:hidden">{title}</span></> : title}</div>
       {name && description && <span className="block truncate text-xs text-muted-foreground">{description}</span>}
       {note && <span className="block text-xs text-muted-foreground">{note}</span>}
     </>

@@ -52,7 +52,8 @@ export function SettlementAllocations({
 
 /**
  * Where a receipt, supplier payment or refund stands in banking: its account,
- * and whether the bank statement shows it. Left out when the money is not in a
+ * and whether the bank statement shows it (nothing for one from before the
+ * first statement, as in the account's list). Left out when the money is not in a
  * bank account, or for a draft that has not been matched.
  */
 export function SettlementBanking({
@@ -76,7 +77,7 @@ export function SettlementBanking({
           <dt className="text-xs text-muted-foreground">{banking.is_cash_account ? "Cash account" : "Bank account"}</dt>
           <dd className="mt-1">{link(account, banking.bank_account_name ?? "")}</dd>
         </div>
-        {!banking.is_cash_account && (
+        {!banking.is_cash_account && (banking.statement_date || banking.state === "open") && (
           <div>
             <dt className="text-xs text-muted-foreground">Bank statement</dt>
             <dd className="mt-1">

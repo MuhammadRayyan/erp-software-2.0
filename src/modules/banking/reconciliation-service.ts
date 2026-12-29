@@ -94,8 +94,8 @@ export function deleteOpenReconciliations(businessId: string, userId: string, ba
 /**
  * Undoes the newest completed reconciliation of an account: it is open again
  * and its lines stay matched. One that is open already gives way (it holds
- * only a date and a balance). Returns the entries from before the first
- * statement that were not on it (`notYet`), so they need not be named again.
+ * only a date and a balance). Returns the `notYet` with which it shows the
+ * figures it was completed with.
  */
 export function undoReconciliation(businessId: string, userId: string, bankAccountId: string, reconciliationId: string): string[] {
   assertMutationPermission(businessId, userId, "banking", "post");
@@ -113,16 +113,33 @@ export function undoReconciliation(businessId: string, userId: string, bankAccou
     sqlite.prepare("UPDATE bank_reconciliations SET status = 'draft', completed_at = NULL, updated_at = ? WHERE id = ?").run(new Date().toISOString(), reconciliationId);
     log(businessId, userId, sqlite, "updated", { id: bankAccountId, name: reconciliation.bank_account_name },
       `Undid the reconciliation of ${reconciliation.bank_account_name} to ${reconciliation.statement_date}`, { reconciliationId });
-    return snapshot.previous ? [] : snapshot.outstanding.filter((entry) => entry.is_before).map((entry) => entry.journal_entry_id);
+    if (snapshot.previous) return [];
+    const [was, now] = [beforeNotYet(snapshot), beforeNotYet(getReconciliationSnapshot(businessId, userId, reconciliationId)!)];
+    return [...was.filter((id) => !now.includes(id)), ...(snapshot.olderNetMinor ? [] : now.filter((id) => !was.includes(id)).map((id) => `-${id}`))];
   }).immediate();
+}
+
+const beforeNotYet = (snapshot: ReconciliationSnapshot) => snapshot.outstanding.filter((entry) => entry.is_before).map((entry) => entry.doc_id);
+
+/** What a first reconciliation had as `notYet` when it was completed; empty when the log no longer has it. */
+function notYetOf(sqlite: Sqlite, bankAccountId: string, reconciliationId: string): string[] {
+  const details = sqlite.prepare(`
+    SELECT details_json FROM activity_logs WHERE entity_type = 'bank_reconciliation' AND entity_id = ? AND action = 'reconciled'
+      AND json_extract(details_json, '$.reconciliationId') = ? ORDER BY rowid DESC LIMIT 1
+  `).pluck().get(bankAccountId, reconciliationId) as string | undefined;
+  return (details && (JSON.parse(details) as { notYet?: string[] }).notYet) || [];
 }
 
 type SnapshotEntry = EntryTexts & {
   journal_entry_id: string; entry_number: string; date: string; source_type: string; source_id: string; amount_minor: number;
+  /** The document behind it, the same after an edit. */
+  doc_id: string;
   /** The bank had it already; the books have it on this later day. */
   booked_later: number;
   /** From before the first statement. */
   is_before: number;
+  /** Matched with a line after the statement's date. */
+  matched_later: number;
 };
 
 export type ReconciliationSnapshot = {
@@ -182,12 +199,16 @@ const SETTLED = `EXISTS (
  * It begins with the balance of the last completed reconciliation, or for the
  * first one with what no imported line can show: the opening balance and the
  * entries dated before the first line. The matched lines come on top. Whatever
- * else the books hold is not on the statement yet; `notYet` names entries from
- * before the first line that the bank had not paid by then (a cheque cashed
- * late).
+ * else the books hold is not on the statement yet.
+ *
+ * Of the entries from before the first line, the bank had not paid those
+ * matched with a line after the statement's date by then (a cheque cashed
+ * late), nor, usually, those voided after it. `notYet` holds what a person says
+ * besides: the id of a document the bank had not paid yet, `-<id>` of one it had.
  *
  * A completed one is shown as it stood when it was completed, whatever is
  * booked, edited or matched later: what was imported and posted by then counts.
+ * Which of the old entries were not paid yet is in its activity log entry.
  */
 export function getReconciliationSnapshot(
   businessId: string,
@@ -245,31 +266,36 @@ export function getReconciliationSnapshot(
   )`;
   const waiting = sqlite.prepare(`
     SELECT * FROM (
-      SELECT journal_entry_id, amount_minor, posted_at, SUM(amount_minor) OVER (PARTITION BY doc_type, doc_id) AS left_minor,
+      SELECT journal_entry_id, doc_id, amount_minor, posted_at, SUM(amount_minor) OVER (PARTITION BY doc_type, doc_id) AS left_minor,
         doc_type = 'opening_balance' OR date < COALESCE((
           SELECT MIN(line.transaction_date) FROM bank_statement_lines line WHERE line.bank_account_id = @account AND line.created_at <= @asOf
-        ), '') AS is_before
+        ), '') AS is_before,
+        EXISTS (SELECT 1 FROM bank_statement_match_items mi WHERE mi.bank_account_id = @account AND mi.source_type = e.doc_type AND mi.source_id = e.doc_id) AS matched_later,
+        EXISTS (SELECT 1 FROM journal_entries undone WHERE undone.source_type = e.source_type || '_void' AND undone.source_id = e.source_id) AS voided_later
       FROM (${bankEntriesSql(`ba.id = @account AND je.date <= @date AND ${STOOD}`)}) e WHERE NOT ${onStatement}
       ORDER BY date, entry_number
     ) WHERE left_minor <> 0 AND amount_minor <> 0
-  `).all(at) as { journal_entry_id: string; amount_minor: number; posted_at: string; is_before: number }[];
+  `).all(at) as { journal_entry_id: string; doc_id: string; amount_minor: number; posted_at: string; is_before: number; matched_later: number; voided_later: number }[];
   const bookedLater = sqlite.prepare(`
-    SELECT journal_entry_id, -amount_minor AS amount_minor FROM (${bankEntriesSql(`ba.id = @account AND je.date > @date AND ${STOOD}`)}) e WHERE ${onStatement} AND amount_minor <> 0
-  `).all(at) as { journal_entry_id: string; amount_minor: number }[];
+    SELECT journal_entry_id, doc_id, -amount_minor AS amount_minor FROM (${bankEntriesSql(`ba.id = @account AND je.date > @date AND ${STOOD}`)}) e WHERE ${onStatement} AND amount_minor <> 0
+  `).all(at) as { journal_entry_id: string; doc_id: string; amount_minor: number }[];
 
   const before = waiting.filter((entry) => entry.is_before);
   const others = [...waiting.filter((entry) => !entry.is_before), ...bookedLater];
-  const named = new Set(notYet);
-  const open = !completed && !previous ? before.filter((entry) => named.has(entry.journal_entry_id)) : [];
+  const first = previous ? sqlite.prepare("SELECT id FROM bank_reconciliations WHERE bank_account_id = ? AND status = 'completed' ORDER BY statement_date, completed_at, rowid LIMIT 1").pluck().get(at.account) as string : own.id;
+  const settled = completed || previous;
+  const named = new Set(settled ? notYetOf(sqlite, at.account, first) : notYet);
+  const open = before.filter(({ doc_id: id, matched_later, voided_later }) => named.has(id) || (!settled && (matched_later || voided_later) && !named.has(`-${id}`)));
   const clearedBookBalanceMinor = completed ? reconciliation.statement_ending_balance_minor
     : (previous ? previous.statement_ending_balance_minor : sum(before) - sum(open)) + matchedMinor;
   const outstandingNetMinor = bookBalanceMinor - clearedBookBalanceMinor;
-  // Of what lies before the first line, the part not counted as reconciled: named where the amounts tell which entries it is.
+  // Of what lies before the first line, the part not counted as reconciled and not known: named where the amounts tell which entries it is.
   let olderNetMinor = outstandingNetMinor - sum(others) - sum(open);
   if (olderNetMinor) {
-    const since = before.filter((entry) => previous?.completed_at && entry.posted_at > previous.completed_at);
-    const single = before.filter((entry) => entry.amount_minor === olderNetMinor);
-    const which = [before, since, single.length === 1 ? single : []].find((entries) => entries.length > 0 && sum(entries) === olderNetMinor);
+    const rest = before.filter((entry) => !open.includes(entry));
+    const since = rest.filter((entry) => previous?.completed_at && entry.posted_at > previous.completed_at);
+    const single = rest.filter((entry) => entry.amount_minor === olderNetMinor);
+    const which = [rest, since, single.length === 1 ? single : []].find((entries) => entries.length > 0 && sum(entries) === olderNetMinor);
     if (which) {
       open.push(...which);
       olderNetMinor = 0;
@@ -277,14 +303,14 @@ export function getReconciliationSnapshot(
   }
   const counted = before.filter((entry) => !open.includes(entry));
 
-  const entriesOf = (rows: readonly { journal_entry_id: string; amount_minor: number; is_before?: number }[]) => {
+  const entriesOf = (rows: readonly { journal_entry_id: string; doc_id: string; amount_minor: number; is_before?: number; matched_later?: number }[]) => {
     const found = new Map((sqlite.prepare(`
       SELECT e.journal_entry_id, e.entry_number, e.date, e.source_type, e.source_id, ${ENTRY_TEXTS}
       FROM (${bankEntriesSql("ba.id = @account AND je.id IN (SELECT value FROM json_each(@ids))")}) e ${ENTRY_JOINS}
-    `).all({ account: at.account, ids: JSON.stringify(rows.map((row) => row.journal_entry_id)) }) as Omit<SnapshotEntry, "amount_minor" | "booked_later" | "is_before">[]).map((row) => [row.journal_entry_id, row]));
+    `).all({ account: at.account, ids: JSON.stringify(rows.map((row) => row.journal_entry_id)) }) as Omit<SnapshotEntry, "amount_minor" | "doc_id" | "booked_later" | "is_before" | "matched_later">[]).map((row) => [row.journal_entry_id, row]));
     return rows.map((row): SnapshotEntry => {
       const entry = found.get(row.journal_entry_id)!;
-      return { ...entry, amount_minor: row.amount_minor, booked_later: entry.date > at.date ? 1 : 0, is_before: row.is_before ? 1 : 0 };
+      return { ...entry, doc_id: row.doc_id, amount_minor: row.amount_minor, booked_later: entry.date > at.date ? 1 : 0, is_before: row.is_before ? 1 : 0, matched_later: row.matched_later ? 1 : 0 };
     });
   };
 
@@ -343,8 +369,9 @@ export function completeReconciliation(
       UPDATE bank_reconciliations SET status = 'completed', completed_at = ?, updated_at = ?
       WHERE id = ? AND status = 'draft'
     `).run(now, now, reconciliationId);
+    const waiting = snapshot.previous ? [] : beforeNotYet(snapshot);
     log(businessId, userId, context.sqlite, "reconciled", { id: bankAccountId, name: accountName },
-      `Reconciled ${accountName} to ${statementDate}`, { reconciliationId, lines: snapshot.cleared.length, ...(notYet.length ? { notYet } : {}) });
+      `Reconciled ${accountName} to ${statementDate}`, { reconciliationId, lines: snapshot.cleared.length, ...(waiting.length ? { notYet: waiting } : {}) });
   }).immediate();
 }
 
