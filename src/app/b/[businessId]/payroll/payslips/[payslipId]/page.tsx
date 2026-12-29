@@ -44,6 +44,7 @@ export default async function PayslipPage({ params }: {
             <p className="mt-1 text-sm text-muted-foreground">{payslip.lastDay && "Final payslip, "}{periodLabel(payslip.period)}</p>
             <p className="money mt-3 text-xl font-semibold">{money(payslip.netAmountMinor)}</p>
             {payslip.payStatus === "partially_paid" && <p className="mt-1 text-sm text-muted-foreground">{money(payslip.balanceMinor)} to pay</p>}
+            {payments.filter((payment) => payment.isDraft).map((payment) => <p key={payment.id} className="mt-1 text-sm"><Link href={`${base}/payments/${payment.id}`} className="text-primary hover:underline">Draft payment {payment.paymentNumber}</Link></p>)}
           </>
         }
       >

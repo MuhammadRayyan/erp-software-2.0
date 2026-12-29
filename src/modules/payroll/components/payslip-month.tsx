@@ -197,7 +197,7 @@ export function PayslipMonth({ businessId, month, currency, minorUnit, today, ba
   return (
     <>
       <PayslipsHeader businessId={businessId} month={month.period}>
-        {canType(rows).length > 0 && (openRows.length > 0 || !rows.some((row) => row.payslip)) && <Button permission="create" variant="secondary" onClick={() => setDialog({ kind: "enter", rows: canType(rows) })}><PencilLine className="size-4" /> Enter amounts</Button>}
+        {canType(rows).length > 0 && (openRows.length + minusRows.length > 0 || !rows.some((row) => row.payslip)) && <Button permission="create" variant="secondary" onClick={() => setDialog({ kind: "enter", rows: canType(rows) })}><PencilLine className="size-4" /> Enter amounts</Button>}
         {unpaid.length > 0 && <Button permission={["create", "post"]} variant={openRows.length ? "secondary" : "primary"} onClick={() => setDialog({ kind: "pay", rows: unpaid, leftOut: rows.filter(isLeftOut) })}><Banknote className="size-4" /> Pay ({unpaid.length})</Button>}
         {openRows.length > 0 && <Button permission="post" onClick={() => setDialog({ kind: "post", rows: openRows, leftOut: minusRows })}><CheckCircle2 className="size-4" /> Post payslips ({openRows.length})</Button>}
       </PayslipsHeader>
@@ -229,7 +229,7 @@ export function PayslipMonth({ businessId, month, currency, minorUnit, today, ba
               { label: "Net pay", value: formatMoney(sum((row) => row.netMinor), currency, minorUnit), tone: "primary" },
               { label: "To pay", value: formatMoney(sum((row) => row.toPayMinor), currency, minorUnit), tone: sum((row) => row.toPayMinor) ? "danger" : "default" },
               // Wages are due on the first of the next month; once everyone is paid it says nothing.
-              ...(openRows.length || unpaid.length ? [{ label: "Due by", value: formatDate(dueOn), tone: today > dueOn ? "danger" as const : "default" as const }] : []),
+              ...(openRows.length || minusRows.length || unpaid.length ? [{ label: "Due by", value: formatDate(dueOn), tone: today > dueOn ? "danger" as const : "default" as const }] : []),
             ]} />
           )}
           <ClientListPagination info={paginationInfo} onPageChange={setPage} onPageSizeChange={setPageSize} />

@@ -97,7 +97,7 @@ export function EndOfServiceSetAside({ businessId, currency, preview, months, le
 
   const undo = (run: GratuityAccrualRun) => ask({
     title: `Undo ${periodLabel(run.period)}?`,
-    description: `A reversing journal entry dated ${formatDate(run.accrualDate)} takes back ${money(run.totalAmountMinor)}. The month can be set aside again.`,
+    description: `${money(run.totalAmountMinor)} is taken back, dated ${formatDate(run.accrualDate)}. The month can be set aside again.`,
     confirmLabel: "Undo",
     tone: "danger",
     onConfirm: async () => {
