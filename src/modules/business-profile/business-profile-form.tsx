@@ -165,7 +165,7 @@ function DetailsFields({ values, set, disabled }: FieldsProps) {
           />
         </FormField>
 
-        <FormField label="Legal name" htmlFor="legalName" info="Prints on tax invoices, credit notes and debit notes. Other documents carry the trading name.">
+        <FormField label="Legal name" htmlFor="legalName" info="Prints on tax invoices and credit notes. Other documents carry the trading name.">
           <Input
             id="legalName"
             value={values.legalName}

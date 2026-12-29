@@ -46,3 +46,6 @@ export function defaultTaxCodeId(defaults: TaxDefaults, date: string | null | un
   if (!vatRegisteredOn(defaults.vat, date)) return defaults.noVat;
   return (isAbroad(party) && defaults.reverseCharge) || defaults.standard;
 }
+
+/** The codes the rules of this app name themselves: they are deactivated, never deleted. */
+export const OWN_TAX_CODE_IDS: readonly string[] = ["tax-uae-vat-5", "tax-no-vat", "tax-reverse-charge-purchases"];

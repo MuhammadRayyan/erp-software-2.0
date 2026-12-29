@@ -134,8 +134,9 @@ test.describe('Settings Module', () => {
     await expect(page.getByRole('heading', { name: 'My account', exact: true })).toBeVisible();
     await expect(page.getByRole('tab', { name: 'Appearance' })).toHaveAttribute('data-state', 'active');
 
-    // The sample line and the theme controls
-    await expect(page.getByRole('group', { name: 'Sample' })).toBeVisible();
+    // Each choice is saved by the click: no Save
+    await expect(page.getByRole('radiogroup', { name: 'Text size' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Save changes' })).toHaveCount(0);
     await expect(page.getByRole('radio', { name: /^Light\b/i })).toBeVisible();
     await expect(page.getByRole('radio', { name: /^Dark\b/i })).toBeVisible();
   });

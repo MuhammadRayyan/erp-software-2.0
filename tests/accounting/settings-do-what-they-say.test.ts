@@ -108,6 +108,7 @@ test("a tax code can be deleted while nothing uses it, also no draft and no star
   codes.deleteTaxCode(b, u, id);
   assert.equal(pluck("SELECT COUNT(*) FROM tax_codes WHERE id = ?", id), 0);
   assert.equal(lastLog(), 'Deleted tax code "By mistake"');
+  assert.throws(() => codes.deleteTaxCode(b, u, "tax-no-vat"), /The app itself uses "No VAT"/);
 });
 
 test("currencies come from the list; an unused one goes with its rates, a typed one from before stays", () => {
@@ -140,7 +141,7 @@ test("regional formats and numbering say in the log what changed; { and } are re
   const numbering = Object.fromEntries(Object.keys(invoiceNumberingInputSchema.shape).map((key) => [key, settings[{ prefix: "invoicePrefix", nextNumber: "invoiceNextNumber", padding: "invoiceNumberPadding" }[key] ?? key] ?? undefined])) as never as Parameters<typeof updateInvoiceNumbering>[2];
   updateInvoiceNumbering(b, u, { ...numbering, prefix: "TI-", nextNumber: 1, padding: 5 });
   assert.match(lastLog(), /^Updated document numbering: .*→ TI-/);
-  assert.throws(() => updateInvoiceNumbering(b, u, { ...numbering, prefix: "I-{YY}-", nextNumber: 1, padding: 5 }), /plain text, without \{ and \}/);
+  assert.throws(() => updateInvoiceNumbering(b, u, { ...numbering, prefix: "I-{YY}-", nextNumber: 1, padding: 5 }), /Plain text only, without \{ and \}/);
 });
 
 test("the books still agree", () => assert.ok(Object.values(reconcileBusinessDatabase(sqlite)).every((count) => count === 0)));

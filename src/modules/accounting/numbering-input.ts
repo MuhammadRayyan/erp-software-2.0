@@ -121,7 +121,7 @@ export const invoiceNumberingInputSchema = z.object({
 }).superRefine((data, context) => {
   // "INV-{YYYY}-" would print as it stands: a prefix is plain text.
   for (const [key, value] of Object.entries(data)) {
-    if (/prefix$/i.test(key) && /[{}]/.test(String(value))) context.addIssue({ code: "custom", path: [key], message: "A prefix is plain text, without { and }. The year can't be filled in." });
+    if (/prefix$/i.test(key) && /[{}]/.test(String(value))) context.addIssue({ code: "custom", path: [key], message: "Plain text only, without { and }." });
   }
 });
 

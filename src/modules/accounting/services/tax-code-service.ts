@@ -11,6 +11,7 @@ import { isReferenced } from "@/core/db/references";
 import { assertNameFree } from "@/lib/same-name";
 import { rateBasisPointsToPercent } from "../calculations/money";
 import { whatChanged } from "@/modules/activity-log/what-changed";
+import { OWN_TAX_CODE_IDS } from "@/modules/tax/default-tax-code";
 import { taxDirectionLabels, vatCategoryLabels } from "@/modules/tax/uae-vat-config";
 import { accountsForUse, type AccountForUse } from "./account-use-service";
 import { checkEInvoicesAgain } from "@/modules/einvoicing/outbox/refresh";
@@ -239,6 +240,7 @@ export function deleteTaxCode(businessId: string, userId: string, taxCodeId: str
   const { db, sqlite } = getBusinessDb(businessId, userId);
   const code = db.select().from(taxCodes).where(eq(taxCodes.id, taxCodeId)).get();
   if (!code) return;
+  if (OWN_TAX_CODE_IDS.includes(taxCodeId)) throw new Error(`The app itself uses "${code.name}", so it can't be deleted. Deactivate it instead.`);
   sqlite.transaction(() => {
     if (isReferenced(sqlite, taxCodeId, /tax_code_id$/, ["tax_codes"]) || sqlite.prepare("SELECT 1 FROM form_defaults WHERE instr(payload_json, ?) > 0 LIMIT 1").get(taxCodeId)) {
       throw new Error(`"${code.name}" is in use, so it can't be deleted. Deactivate it instead.`);
