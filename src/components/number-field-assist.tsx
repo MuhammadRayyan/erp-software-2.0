@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { cleanNumberText } from "@/lib/number-text";
+import { cleanNumberText, wholeNumberText } from "@/lib/number-text";
 
 const numberField = (target: EventTarget | null) =>
   target instanceof HTMLInputElement && (target.inputMode === "decimal" || target.dataset.number !== undefined) && !target.readOnly && !target.disabled ? target : null;
@@ -37,25 +37,35 @@ export function NumberFieldAssist() {
     const onInput = (event: Event) => {
       const input = numberField(event.target);
       if (!input || (event as InputEvent).isComposing) return;
-      const whole = input.dataset.number === "whole";
-      const cleaned = cleanNumberText(input.value, whole);
+      const cleaned = cleanNumberText(input.value);
       if (cleaned === input.value) return;
-      const typed = cleanNumberText(input.value.slice(0, input.selectionStart ?? input.value.length), whole);
+      const typed = cleanNumberText(input.value.slice(0, input.selectionStart ?? input.value.length));
       const before = (cleaned.includes(",") ? typed : typed.replaceAll(",", "")).length;
       setValue(input, cleaned);
       if (document.activeElement === input) input.setSelectionRange(before, before);
+    };
+    // Before React's own blur, so that the form checks the finished number.
+    const onLeave = (event: FocusEvent) => {
+      const input = numberField(event.target);
+      if (input?.dataset.number !== "whole") return;
+      const finished = wholeNumberText(input.value);
+      if (finished === input.value) return;
+      setValue(input, finished);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
     };
     document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("focusin", onFocus);
     document.addEventListener("mouseup", onRelease);
     document.addEventListener("click", onRelease);
     window.addEventListener("input", onInput, true);
+    window.addEventListener("focusout", onLeave, true);
     return () => {
       document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("focusin", onFocus);
       document.removeEventListener("mouseup", onRelease);
       document.removeEventListener("click", onRelease);
       window.removeEventListener("input", onInput, true);
+      window.removeEventListener("focusout", onLeave, true);
     };
   }, []);
 

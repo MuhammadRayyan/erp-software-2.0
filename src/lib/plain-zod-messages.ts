@@ -16,6 +16,7 @@ function plainZodMessage(issue: z.core.$ZodRawIssue): string | undefined {
     if (issue.origin === "number" || issue.origin === "int") return issue.inclusive === false ? `Use more than ${issue.minimum}` : `Use ${issue.minimum} or more`;
   }
   if (issue.code === "invalid_type") {
+    if (issue.expected === "int" && Number.isFinite(issue.input)) return "Enter a whole number";
     if (issue.expected === "number" || issue.expected === "int") return "Enter a number";
     if (issue.expected === "string" && (issue.input === undefined || issue.input === null)) return "Fill in this field";
   }

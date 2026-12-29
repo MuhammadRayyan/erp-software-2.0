@@ -164,6 +164,19 @@ export function filterComboboxOptions(options: ComboboxOption[], search: string)
   return found.sort((a, b) => groups.indexOf(a.group) - groups.indexOf(b.group));
 }
 
+/** "Select customer…" is a request, not something to find. */
+const PROMPT = /^(select|choose)\b/i;
+
+/**
+ * Whether the row that chooses nothing ("No project", "All customers") is shown.
+ * While something is typed it stands below what was found, so Enter chooses the
+ * best match; typing "no pro" still finds it.
+ */
+export function showsClearRow(clearLabel: string, search: string) {
+  if (!search.trim()) return true;
+  return !PROMPT.test(clearLabel) && filterComboboxOptions([{ value: "", label: clearLabel }], search).length > 0;
+}
+
 function groupConsecutiveOptions(options: ComboboxOption[]) {
   const runs: { group?: string; options: ComboboxOption[] }[] = [];
   for (const opt of options) {
@@ -284,6 +297,26 @@ export function Combobox({
     }
     setOpen(false);
   }
+
+  const clearRow = allowClear && showsClearRow(clearLabel, search) ? (
+    <CommandGroup>
+      <CommandItem
+        value={`__clear__ ${clearLabel}`}
+        onSelect={() => handleSelect("")}
+        className="text-muted-foreground"
+      >
+        <div className="flex items-center gap-2">
+          <Check
+            className={cn(
+              "size-3.5 shrink-0 text-primary transition-opacity",
+              !value ? "opacity-100" : "opacity-0",
+            )}
+          />
+          <span>{clearLabel}</span>
+        </div>
+      </CommandItem>
+    </CommandGroup>
+  ) : null;
 
   const renderOption = (opt: ComboboxOption) => {
     const isSelected = opt.value === value;
@@ -486,28 +519,9 @@ export function Combobox({
               onWheel={(event) => event.stopPropagation()}
               className={shouldVirtualize ? "max-h-none overflow-hidden p-0" : undefined}
             >
-              {allowClear &&
-                (!search.trim() || clearLabel.toLowerCase().includes(search.trim().toLowerCase())) && (
-                <CommandGroup>
-                  <CommandItem
-                    value={`__clear__ ${clearLabel}`}
-                    onSelect={() => handleSelect("")}
-                    className="text-muted-foreground"
-                  >
-                    <div className="flex items-center gap-2">
-                      <Check
-                        className={cn(
-                          "size-3.5 shrink-0 text-primary transition-opacity",
-                          !value ? "opacity-100" : "opacity-0",
-                        )}
-                      />
-                      <span>{clearLabel}</span>
-                    </div>
-                  </CommandItem>
-                </CommandGroup>
-              )}
+              {search.trim() ? null : clearRow}
 
-              {filteredOptions.length === 0 ? (
+              {filteredOptions.length === 0 ? (search.trim() && clearRow ? null :
                 <div className="px-3 py-6 text-center text-xs text-muted-foreground">{emptyText}</div>
               ) : shouldVirtualize ? (
                   <div
@@ -551,6 +565,7 @@ export function Combobox({
                   ))}
                 </>
               )}
+              {search.trim() ? clearRow : null}
             </CommandList>
             {createAction && (!createAction.requiresQuery || search.trim()) ? (
               <div className="border-t border-border bg-surface/60 p-1">

@@ -764,10 +764,10 @@ export function SettlementAllocationForm({
                   return (
                     <tr key={doc.id}>
                       <td>
-                        <span className="font-medium tabular text-primary whitespace-nowrap">
+                        <span className="font-medium tabular text-primary sm:whitespace-nowrap">
                           {doc.documentNumber}
                         </span>
-                        {doc.note && <span className="block text-xs text-muted-foreground whitespace-nowrap">{doc.note}</span>}
+                        {doc.note && <span className="block text-xs text-muted-foreground max-sm:[overflow-wrap:anywhere] sm:whitespace-nowrap">{doc.note}</span>}
                       </td>
                       <td className="text-xs text-muted-foreground whitespace-nowrap max-sm:hidden">
                         {formatDate(doc.invoiceDate)}
@@ -796,7 +796,7 @@ export function SettlementAllocationForm({
                             <Input ref={field.ref}
                               type="number"
                               aria-label={`${copy.allocationHeader} for ${doc.documentNumber}`}
-                              className={`money text-right h-8 text-sm tabular-nums ${
+                              className={`money text-right h-8 text-sm tabular-nums max-sm:min-w-28 max-sm:px-2 ${
                                 isLineOverAllocated
                                   ? "border-danger ring-1 ring-danger/30 text-danger font-semibold"
                                   : ""

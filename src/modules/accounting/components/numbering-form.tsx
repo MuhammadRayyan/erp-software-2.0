@@ -12,6 +12,9 @@ import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { updateInvoiceNumberingAction } from "../actions";
 import type { InvoiceNumberingInput } from "../numbering-input";
 
+/** A whole number as such; anything else as typed, for the check to refuse. */
+const numberAsTyped = (text: string) => (/^\d+$/.test(text) ? Number(text) : text);
+
 export function NumberingForm({ businessId, initial }: { businessId: string; initial: InvoiceNumberingInput }) {
   const canEdit = useActionPermission("edit");
   const [saved, setSaved] = useState(initial);
@@ -291,10 +294,10 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
           <tbody className="divide-y divide-border/60">
             {group.items.map((sequence) => {
               const prefix = String(values[sequence.prefixKey as keyof typeof values] ?? "");
-              const next = Number(values[sequence.nextKey as keyof typeof values] ?? 1);
+              const next = String(values[sequence.nextKey as keyof typeof values] ?? 1);
               const pKey = sequence.paddingKey as keyof InvoiceNumberingInput;
-              const padValue = pKey && values[pKey] != null ? Number(values[pKey]) : 4;
-              const sample = `${prefix}${String(next).padStart(Math.max(1, padValue), "0")}`;
+              const padValue = pKey && values[pKey] != null ? String(values[pKey]) : "4";
+              const sample = `${prefix}${next.padStart(Number(padValue) || 1, "0")}`;
 
               return (
                 <tr key={sequence.label} className="hover:bg-surface-muted/30">
@@ -321,7 +324,7 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
                       inputMode="numeric"
                       value={next}
                       disabled={!canEdit}
-                      onChange={(e) => setValues((c) => ({ ...c, [sequence.nextKey]: Number(e.target.value) }))}
+                      onChange={(e) => setValues((c) => ({ ...c, [sequence.nextKey]: numberAsTyped(e.target.value) }))}
                       aria-invalid={!!errors[sequence.nextKey]}
                       className="h-8 font-mono text-xs"
                     />
@@ -337,7 +340,7 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
                       inputMode="numeric"
                       value={padValue}
                       disabled={!canEdit}
-                      onChange={(e) => setValues((c) => ({ ...c, [pKey]: Number(e.target.value) }))}
+                      onChange={(e) => setValues((c) => ({ ...c, [pKey]: numberAsTyped(e.target.value) }))}
                       aria-invalid={!!errors[pKey]}
                       className="h-8 font-mono text-xs"
                     />

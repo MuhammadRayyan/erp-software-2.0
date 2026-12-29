@@ -17,13 +17,20 @@ export function ungroupNumber(value: string, typed = false) {
 
 /**
  * What somebody types or pastes into a number field, as the app reads it:
- * also "AED 8,665.25" and Arabic digits. `whole`: a count (days, digits).
+ * also "AED 8,665.25" and Arabic digits. What it can't read stays as typed, so
+ * that the form refuses it.
  */
-export function cleanNumberText(value: string, whole = false) {
+export function cleanNumberText(value: string) {
   const text = value
     .replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x0660))
     .replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 0x06f0))
     .replace(/[٫٬−]/g, (sign) => OTHER_SIGNS[sign])
     .replace(/[\p{L}\p{M}\p{Sc}\u200e\u200f]/gu, "");
-  return whole ? text.replace(/\D/g, "") : ungroupNumber(text, true);
+  return ungroupNumber(text, true);
 }
+
+/**
+ * A count (days, digits) once it is typed: "30.00" is 30. "30.5" and "-5" stay
+ * and are refused. Not while typing, or "30.00" would pass "30" and end as 300.
+ */
+export const wholeNumberText = (value: string) => value.replace(/^([+-]?\d+)\.0*$/, "$1");

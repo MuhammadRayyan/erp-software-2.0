@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { z } from "zod";
-import { cleanNumberText, ungroupNumber } from "../../src/lib/number-text";
+import { cleanNumberText, ungroupNumber, wholeNumberText } from "../../src/lib/number-text";
 import { configureZod } from "../../src/lib/plain-zod-messages";
 import { parseMoneyToMinor } from "../../src/modules/accounting/calculations/money";
 import { parsePositiveNumber } from "../../src/modules/documents/engine/order-invoicing-math";
@@ -15,8 +15,19 @@ test("a number is read the way people write and copy it", () => {
     ["1,50", "1,50"], ["0,500", "0,500"], ["8,6", "8,6"], ["1.234,50", "1.234,50"], ["(50)", "(50)"], ["", ""], ["abc", ""],
   ];
   for (const [typed, read] of cases) assert.equal(cleanNumberText(typed), read, typed);
-  assert.equal(cleanNumberText("30 days", true), "30");
-  assert.equal(cleanNumberText("-1.5", true), "15");
+});
+
+test("a whole number loses only a fraction of zeros; the rest stays for the form to refuse", () => {
+  const cases: [string, string][] = [
+    ["30", "30"], ["30 days", "30"], ["30.00", "30"], ["30.", "30"], ["1,500", "1500"], ["1,500.00", "1500"], ["\u0663\u0660", "30"], ["0.0", "0"], ["", ""],
+    ["30.5", "30.5"], ["30.05", "30.05"], ["-5", "-5"], ["-5.0", "-5"], ["3,0", "3,0"], ["1.2.0", "1.2.0"], [".0", ".0"],
+  ];
+  for (const [typed, read] of cases) assert.equal(wholeNumberText(cleanNumberText(typed)), read, typed);
+  // Key by key nothing is lost on the way.
+  let value = "";
+  for (const key of "30.00") value = cleanNumberText(value + key);
+  assert.equal(value, "30.00");
+  assert.equal(wholeNumberText(value), "30");
 });
 
 test("typing 1,500,000.75 key by key ends at the same number", () => {
@@ -44,6 +55,8 @@ test("a check without words of its own speaks plainly", () => {
     assert.equal(say(z.string().max(100), "a".repeat(101)), "Use at most 100 characters");
     assert.equal(say(z.string().min(1), ""), "Fill in this field");
     assert.equal(say(z.coerce.number(), "x"), "Enter a number");
+    assert.equal(say(z.coerce.number().int(), "30.5"), "Enter a whole number");
+    assert.equal(say(z.coerce.number().int(), "1,50"), "Enter a number");
     assert.equal(say(z.number().max(365), 400), "Use 365 or less");
     assert.equal(say(z.number().min(0), -1), "Use 0 or more");
     assert.equal(say(z.email(), "a@"), "Enter a valid email address");

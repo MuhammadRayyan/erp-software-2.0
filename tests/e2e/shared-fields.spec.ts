@@ -34,6 +34,33 @@ test.describe("Fields and lists that every page shares", () => {
     await expect(price).toHaveValue("8665.25");
   });
 
+  test("a whole number keeps its point, and Enter in a dropdown takes a real match", async ({ page }) => {
+    await page.goto(`/b/${demoBusinessId()}/customers/new`);
+    const days = page.getByLabel("Payment terms in days");
+    await page.getByRole("checkbox", { name: "Payment terms" }).click();
+    await days.selectText();
+    await page.keyboard.type("30.00");
+    await expect(days).toHaveValue("30.00");
+    await page.keyboard.press("Tab");
+    await expect(days).toHaveValue("30");
+    await days.click();
+    await page.keyboard.type("30.5");
+    await page.keyboard.press("Tab");
+    await expect(days).toHaveValue("30.5");
+
+    await page.goto(`/b/${demoBusinessId()}/banking/pdcs/new`);
+    const customer = page.getByRole("combobox", { name: "Customer", exact: true });
+    await customer.click();
+    const real = page.getByRole("option").nth(1);
+    const name = (await real.innerText()).trim();
+    await page.keyboard.type("select");
+    await expect(page.getByRole("option", { name: "Select customer…" })).toHaveCount(0);
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type(name);
+    await page.keyboard.press("Enter");
+    await expect(customer).toContainText(name);
+  });
+
   test("Escape closes the list first and then the window", async ({ page }) => {
     await page.goto(`/b/${demoBusinessId()}/accounting/chart-of-accounts`);
     await page.getByRole("button", { name: "New account" }).click();

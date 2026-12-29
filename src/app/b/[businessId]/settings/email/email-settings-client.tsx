@@ -349,9 +349,10 @@ export function EmailSettingsClient({
                     <FormField label="Port" htmlFor="smtp-port" required error={errors.port}>
                       <Input
                         id="smtp-port"
+                        type="number"
                         inputMode="numeric"
                         value={draft.port}
-                        onChange={(e) => update({ port: e.target.value.replace(/\D/g, "") })}
+                        onChange={(e) => update({ port: e.target.value })}
                       />
                     </FormField>
                   </div>
