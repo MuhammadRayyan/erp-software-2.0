@@ -307,17 +307,17 @@ export function getPdcMaturitySummary(
 /**
  * Checks a cheque's input against the books: bank account, party and linked
  * invoice. `linkedNow`: the invoice it is on already, which may stay whatever
- * became of it (a corrected copy is a draft at first).
+ * became of it (a corrected copy is a draft at first). `accountNow`: its account,
+ * which may have been made inactive since.
  */
-function resolveChequeInput(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], input: ReturnType<typeof pdcInputSchema.parse>, linkedNow: string | null = null) {
+function resolveChequeInput(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], input: ReturnType<typeof pdcInputSchema.parse>, linkedNow: string | null = null, accountNow: string | null = null) {
   const bankAccount = sqlite
     .prepare("SELECT id, name, ledger_account_id, currency_code, is_active FROM bank_accounts WHERE id = ?")
     .get(input.bankAccountId) as
     | { id: string; name: string; ledger_account_id: string; currency_code: string; is_active: number }
     | undefined;
-  if (!bankAccount || !bankAccount.is_active) {
-    throw new Error("Selected bank account is missing or inactive.");
-  }
+  if (!bankAccount) throw new Error("Choose a bank or cash account.");
+  if (!bankAccount.is_active && bankAccount.id !== accountNow) throw new Error(`${bankAccount.name} is inactive. Choose another account, or activate it under Accounts.`);
 
   const currencyRow = sqlite
     .prepare("SELECT minor_unit FROM currencies WHERE code = ?")
@@ -349,6 +349,28 @@ function resolveChequeInput(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], 
     }
   }
   return { bankAccount, amountMinor, linkedInvoiceId };
+}
+
+/**
+ * What to ask before a second cheque with the same number is saved, or null:
+ * one from the same customer, or one of ours from the same account or to the
+ * same supplier. `exceptId`: the cheque being edited, which is asked about
+ * only when its number, party or account changes.
+ */
+export function chequeWithSameNumber(businessId: string, userId: string, input: Pick<PdcInput, "direction" | "chequeNumber" | "customerId" | "supplierId" | "bankAccountId">, exceptId = ""): string | null {
+  assertMutationPermission(businessId, userId, "banking", "view");
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const like = sqlite.prepare(`
+    SELECT p.pdc_number AS number, COALESCE(c.name, s.name) AS party FROM post_dated_cheques p
+    LEFT JOIN customers c ON c.id = p.customer_id LEFT JOIN suppliers s ON s.id = p.supplier_id
+    WHERE p.direction = @direction AND LTRIM(TRIM(p.cheque_number), '0') = LTRIM(TRIM(@chequeNumber), '0') COLLATE NOCASE AND p.status <> 'cancelled' AND (@only = '' OR p.id = @only) AND p.id <> @except
+      AND CASE WHEN @direction = 'receivable' THEN p.customer_id = @party ELSE p.supplier_id = @party OR p.bank_account_id = @bankAccountId END
+    ORDER BY p.rowid DESC LIMIT 1
+  `);
+  const about = { direction: input.direction, chequeNumber: input.chequeNumber, party: (input.direction === "receivable" ? input.customerId : input.supplierId) ?? "", bankAccountId: input.bankAccountId };
+  if (exceptId && like.get({ ...about, only: exceptId, except: "" })) return null;
+  const other = like.get({ ...about, only: "", except: exceptId }) as { number: string; party: string } | undefined;
+  return other ? `Cheque ${input.chequeNumber} ${input.direction === "receivable" ? "of" : "to"} ${other.party} is already there: ${other.number}` : null;
 }
 
 export function createPdc(businessId: string, userId: string, rawInput: PdcInput): string {
@@ -715,8 +737,8 @@ export function cancelPdc(businessId: string, userId: string, pdcId: string): vo
  */
 function loadEditableCheque(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], pdcId: string) {
   const pdc = sqlite
-    .prepare("SELECT id, pdc_number, status, direction, COALESCE(sales_invoice_id, purchase_invoice_id) AS invoice_id FROM post_dated_cheques WHERE id = ?")
-    .get(pdcId) as { id: string; pdc_number: string; status: PdcStatus; direction: PdcDirection; invoice_id: string | null } | undefined;
+    .prepare("SELECT id, pdc_number, status, direction, COALESCE(sales_invoice_id, purchase_invoice_id) AS invoice_id, bank_account_id FROM post_dated_cheques WHERE id = ?")
+    .get(pdcId) as { id: string; pdc_number: string; status: PdcStatus; direction: PdcDirection; invoice_id: string | null; bank_account_id: string } | undefined;
   if (!pdc) throw new Error("Cheque not found.");
   if (!isWaiting(pdc)) throw new Error(`This cheque is ${statusWords(pdc)}, so it can’t be changed.${pdc.status === "cancelled" ? " Take it back first." : ""}`);
   if (hasLegacyPdcJournal(sqlite, pdcId)) throw new Error("This cheque was posted to the ledger when received; cancel it instead.");
@@ -732,7 +754,7 @@ export function updatePdc(businessId: string, userId: string, pdcId: string, raw
     const pdc = loadEditableCheque(sqlite, pdcId);
     assertUnchanged(sqlite, "post_dated_cheques", pdcId, input.version, "cheque");
     if (input.direction !== pdc.direction) throw new Error(`This cheque was ${pdc.direction === "receivable" ? "received" : "issued"}, which cannot be changed. Delete it and register a new one.`);
-    const { bankAccount, amountMinor, linkedInvoiceId } = resolveChequeInput(sqlite, input, pdc.invoice_id);
+    const { bankAccount, amountMinor, linkedInvoiceId } = resolveChequeInput(sqlite, input, pdc.invoice_id, pdc.bank_account_id);
     sqlite
       .prepare(`
         UPDATE post_dated_cheques SET

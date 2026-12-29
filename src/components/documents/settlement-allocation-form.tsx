@@ -385,19 +385,17 @@ export function SettlementAllocationForm({
     return [...options.filter((option) => option.badge), ...options.filter((option) => !option.badge)];
   }, [counterpartyList, documents, refund]);
 
-  // Base-currency accounts settle any currency; a foreign-currency account only its own.
+  // Accounts in the business's own currency settle any currency, a foreign one only its own: choosing it sets the currency. A posted one keeps its currency.
   const bankOptions = useMemo<ComboboxOption[]>(
     () => bankAccounts
-      .filter((a) => !a.currencyCode || a.currencyCode === currencyCode)
+      .filter((a) => !editing?.posted || !a.currencyCode || a.currencyCode === currencyCode)
       .map((a) => ({ value: a.id, label: a.currencyCode ? `${a.name} · ${a.currencyCode}` : a.name })),
-    [bankAccounts, currencyCode],
+    [bankAccounts, currencyCode, editing?.posted],
   );
   const selectedBankAccountId = useWatch({ control, name: "bankAccountId" });
-  useEffect(() => {
-    if (selectedBankAccountId && !bankOptions.some((option) => option.value === selectedBankAccountId)) {
-      setValue("bankAccountId", bankOptions[0]?.value ?? "");
-    }
-  }, [bankOptions, selectedBankAccountId, setValue]);
+  const accountCurrency = (id: string) => bankAccounts.find((a) => a.id === id)?.currencyCode ?? null;
+  /** The currency before a foreign account was chosen. */
+  const currencyBefore = useRef(currency);
 
   const refundedMinor = editing?.refundedMinor ?? 0;
   const held = editing?.heldByBank ?? false;
@@ -432,16 +430,34 @@ export function SettlementAllocationForm({
 
     const openForCounterparty = documents.filter((doc) => doc.counterpartyId === newId);
     // Their documents may be in another currency than the one chosen now.
-    const targetCode = editing?.posted || openForCounterparty.some((doc) => doc.currencyCode === currencyCode)
+    const targetCode = editing?.posted || accountCurrency(selectedBankAccountId) || openForCounterparty.some((doc) => doc.currencyCode === currencyCode)
       ? currencyCode
       : openForCounterparty[0]?.currencyCode ?? currencyCode;
     if (refund) spreadRefund(watchedAmount, documentsOf(documents, newId, targetCode));
-    if (targetCode !== currencyCode) {
-      setValue("currencyCode", targetCode);
-      setValue("exchangeRateToBase", targetCode === currency ? "1" : "");
-      setValue("exchangeRateDate", targetCode === currency ? settlementDate : "");
-      setValue("exchangeRateSource", targetCode === currency ? "Base" : "");
-    }
+    if (targetCode !== currencyCode) switchCurrency(targetCode);
+  }
+
+  function switchCurrency(code: string) {
+    setValue("currencyCode", code, { shouldDirty: true });
+    setValue("exchangeRateToBase", code === currency ? "1" : "");
+    setValue("exchangeRateDate", code === currency ? settlementDate : "");
+    setValue("exchangeRateSource", code === currency ? "Base" : "");
+  }
+
+  function handleBankAccountChange(id: string) {
+    const [from, to] = [accountCurrency(selectedBankAccountId), accountCurrency(id)];
+    setValue("bankAccountId", id, { shouldValidate: isSubmitted, shouldDirty: true });
+    if (to && !from) currencyBefore.current = currencyCode;
+    const code = to ?? (from ? currencyBefore.current : currencyCode);
+    if (editing?.posted || code === currencyCode) return;
+    startLinesIn(code);
+    switchCurrency(code);
+  }
+
+  /** Another currency has other invoices or credits. */
+  function startLinesIn(code: string) {
+    setValue("allocations", {}, { shouldDirty: true });
+    if (refund) spreadRefund(watchedAmount, documentsOf(documents, counterpartyId, code));
   }
 
   function handlePayFull(doc: SettlementOpenDocument) {
@@ -607,7 +623,7 @@ export function SettlementAllocationForm({
                   disabled={held}
                   options={bankOptions}
                   value={field.value ?? ""}
-                  onValueChange={(next) => field.onChange(next)}
+                  onValueChange={handleBankAccountChange}
                   placeholder="Choose bank or cash…"
                   searchPlaceholder="Search bank accounts…"
                   emptyText="No accounts found."
@@ -633,8 +649,9 @@ export function SettlementAllocationForm({
             bankRate
             onChange={(field, val, byHand) => {
               if (field === "currencyCode" && val !== currencyCode) {
-                setValue("allocations", {}, { shouldDirty: true });
-                if (refund) spreadRefund(watchedAmount, documentsOf(documents, counterpartyId, val));
+                startLinesIn(val);
+                const own = accountCurrency(selectedBankAccountId);
+                if (own && own !== val) setValue("bankAccountId", (bankAccounts.find((a) => a.currencyCode === val) ?? bankAccounts.find((a) => !a.currencyCode))?.id ?? "", { shouldDirty: true });
               }
               setValue(field, val, { shouldDirty: byHand });
             }}

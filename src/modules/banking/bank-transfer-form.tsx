@@ -23,15 +23,15 @@ import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvali
 import { Callout } from "@/components/ui/callout";
 import { InfoTip } from "@/components/ui/info-tip";
 
-export function BankTransferForm({ businessId, accounts, initial, transferId, editLock }: { businessId: string; /** The posted transfer being edited. */ transferId?: string; /** What of it can't be changed any more (`bankTransferEditLock`); a refusal says it itself. */ editLock?: string | null; accounts: { id: string; name: string; currency_code: string }[]; initial: BankTransferInput }) {
+export function BankTransferForm({ businessId, currency, accounts, initial, transferId, editLock }: { businessId: string; /** The posted transfer being edited. */ transferId?: string; /** What of it can't be changed any more (`bankTransferEditLock`); a refusal says it itself. */ editLock?: string | null; currency: string; accounts: { id: string; name: string; /** Null in the business's own currency. */ currencyCode: string | null }[]; initial: BankTransferInput }) {
   const [serverError, setServerError] = useState("");
   const form = useSaveForm<BankTransferInput>({ resolver: zodResolver(bankTransferInputSchema), defaultValues: initial });
   const { register, control, handleSubmit, setError, setValue, formState: { errors, isSubmitting } } = form;
-  const accountOptions = accounts.map((a) => ({ value: a.id, label: `${a.name} · ${a.currency_code}` }));
+  const accountOptions = accounts.map((a) => ({ value: a.id, label: a.currencyCode ? `${a.name} · ${a.currencyCode}` : a.name }));
   const fromId = useWatch({ control, name: "fromBankAccountId" });
   const toId = useWatch({ control, name: "toBankAccountId" });
-  const fromCurrency = accounts.find((a) => a.id === fromId)?.currency_code ?? "";
-  const toCurrency = accounts.find((a) => a.id === toId)?.currency_code ?? "";
+  const currencyOf = (id: string) => { const account = accounts.find((a) => a.id === id); return account ? account.currencyCode ?? currency : ""; };
+  const [fromCurrency, toCurrency] = [currencyOf(fromId), currencyOf(toId)];
   const crossCurrency = Boolean(fromCurrency && toCurrency && fromCurrency !== toCurrency);
   async function save(values: BankTransferInput) {
     setServerError(""); const result = await saveAnswer(transferId ? updateBankTransferAction(businessId, transferId, values) : createBankTransferAction(businessId, values));

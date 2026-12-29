@@ -9,7 +9,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
 import { bankAccountFormSchema } from "./bank-account-input";
-import { saveBankAccount, setBankAccountsActive } from "./bank-account-service";
+import { accountWithSameName, saveBankAccount, setBankAccountsActive } from "./bank-account-service";
 import type { BatchActionResult } from "@/modules/shared/batch";
 import { bankTransactionInputSchema } from "./bank-transaction-input";
 import { deleteDraftBankTransaction, postDraftBankTransaction, saveBankTransaction, voidBankTransaction } from "./bank-transaction-service";
@@ -39,13 +39,15 @@ import { checkEInvoicesAgain } from "@/modules/einvoicing/outbox/refresh";
 export type BankingActionResult = { error?: string; fieldErrors?: Record<string, string[]> };
 
 export async function saveBankAccountAction(
-  businessId: string, bankAccountId: string | null, input: unknown,
-): Promise<BankingActionResult> {
+  businessId: string, bankAccountId: string | null, input: unknown, /** Asked already: a second account with the same name is meant. */ sure = false,
+): Promise<BankingActionResult & { /** Nothing is saved yet: another account has this name. */ sameName?: string }> {
   let id: string;
   try {
     const { user } = await requireSavePermission(businessId, "banking", bankAccountId, "draft");
     const parsed = bankAccountFormSchema.safeParse(input);
     if (!parsed.success) return { error: "Check the account fields.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
+    const sameName = sure ? null : accountWithSameName(businessId, user.id, parsed.data, bankAccountId ?? undefined);
+    if (sameName) return { sameName };
     id = saveBankAccount(businessId, user.id, parsed.data, bankAccountId ?? undefined, { requireIban: true });
     if (bankAccountId) checkEInvoicesAgain(businessId, user.id);
   } catch (error) { return { error: actionErrorMessage(error, "The account could not be saved.") }; }

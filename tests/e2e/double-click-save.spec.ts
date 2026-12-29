@@ -19,7 +19,7 @@ test.beforeAll(async () => {
   const { createBusiness } = await import("../../src/core/businesses/business-service");
   const { getBusinessDb } = await import("../../src/core/db/business");
   const { getSystemSqlite } = await import("../../src/core/db/system");
-  const { getBankAccountOptions } = await import("../../src/modules/accounting/services/account-service");
+  const { settlementAccounts } = await import("../../src/modules/banking/money-accounts");
   const { saveBankAccount } = await import("../../src/modules/banking/bank-account-service");
   const { createCustomer } = await import("../../src/modules/customers/customer-service");
   const { createSupplier } = await import("../../src/modules/suppliers/supplier-service");
@@ -45,7 +45,7 @@ test.beforeAll(async () => {
     databasePath: paths.database,
     customerId: createCustomer(businessId, admin, { name: "Double click customer", isActive: true }),
     supplierId: createSupplier(businessId, admin, { name: "Double click supplier", isActive: true }),
-    bankAccountId: getBankAccountOptions(businessId, admin)[0].id,
+    bankAccountId: settlementAccounts(getBusinessDb(businessId, admin).sqlite)[0].id,
     taxCodeId: "tax-out-of-scope",
   };
   // Money to pay back, a payslip to pay and an advance to hand back, each enough for a second time.

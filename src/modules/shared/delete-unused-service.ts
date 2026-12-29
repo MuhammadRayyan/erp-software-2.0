@@ -55,6 +55,12 @@ function assertUnused(name: string, users: Set<string>) {
   throw new Error(`${name} is used by ${words}, so it can't be deleted. Make it inactive instead.`);
 }
 
+/** Whether anything stands on a bank or cash account or its ledger account; the settings that point at it don't count. */
+export function isMoneyAccountUsed(sqlite: Database.Database, accountId: string, ledgerId: string) {
+  const users = (table: string, id: string) => usersOf(finders(sqlite, referencesTo(sqlite, table).filter(({ tableName }) => tableName !== "bank_accounts" && tableName !== "business_accounting_settings")), id);
+  return users("bank_accounts", accountId).size > 0 || users("accounts", ledgerId).size > 0;
+}
+
 /**
  * Deletes the records nothing refers to; one in use stays and says by what,
  * void and draft documents included. Its custom field values go with it, and

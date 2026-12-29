@@ -25,7 +25,7 @@ import {
   type ChartGroup,
 } from "../chart-layout";
 import { getBaseCurrency } from "@/modules/currency/currency";
-import { accountNamed, insertAccountRow, nameKey, nextSortOrderInGroup, readAccountGroup, readAccountGroups } from "./account-group-service";
+import { accountNamed, insertAccountRow, isNameGivenFor, nameKey, nextSortOrderInGroup, readAccountGroup, readAccountGroups } from "./account-group-service";
 import { accountFits, accountsForUse } from "./account-use-service";
 
 
@@ -100,6 +100,10 @@ function leftOnAccount(sqlite: Database.Database, account: { id: string; name: s
   return stillOnAccount(account, account.type === "asset" ? balance : -balance, getBaseCurrency(sqlite).code);
 }
 
+/** The account under Accounts a ledger account belongs to: its name follows this one, and it is switched on, off and deleted there. */
+const moneyAccountOf = (sqlite: Database.Database, accountId: string) =>
+  sqlite.prepare("SELECT name, is_active AS isActive FROM bank_accounts WHERE ledger_account_id = ? ORDER BY is_active DESC, name LIMIT 1").get(accountId) as { name: string; isActive: number } | undefined;
+
 /** A new account, last in its group; its type and subtype follow from the group. */
 export function createAccount(businessId: string, userId: string, input: AccountInput) {
   assertMutationPermission(businessId, userId, "accounting", "create");
@@ -156,7 +160,9 @@ export function updateAccount(
     if (!group) throw new Error("Choose a group.");
     const builtIn = isBuiltIn(current);
     if (nameKey(current.name) !== nameKey(data.name)) assertNameFree(sqlite, data.name, accountId);
-    if (current.isActive && !data.isActive && !builtIn) {
+    const money = moneyAccountOf(sqlite, accountId);
+    if (money && data.isActive !== Boolean(money.isActive)) throw new Error(`"${current.name}" belongs to the account ${money.name}. ${data.isActive ? "Activate" : "Deactivate"} that under Accounts.`);
+    if (!money && current.isActive && !data.isActive && !builtIn) {
       const left = leftOnAccount(sqlite, current);
       if (left) throw new Error(left);
     }
@@ -189,8 +195,9 @@ export function updateAccount(
     const moved = current.groupId !== group.id;
     sqlite.prepare(`
       UPDATE accounts SET name = ?, is_active = ?, type = ?, subtype = ?, group_id = ?, sort_order = ?, updated_at = ? WHERE id = ?
-    `).run(data.name, builtIn || data.isActive ? 1 : 0, next.type, next.subtype, group.id,
+    `).run(data.name, builtIn || money || data.isActive ? 1 : 0, next.type, next.subtype, group.id,
       moved ? nextSortOrderInGroup(sqlite, group.id) : current.sortOrder, new Date().toISOString(), accountId);
+    if (money && isNameGivenFor(current.name, money.name)) sqlite.prepare("UPDATE bank_accounts SET name = ?, updated_at = ? WHERE ledger_account_id = ? AND name = ?").run(data.name, new Date().toISOString(), accountId, money.name);
     return { movedTo: moved ? group : null, saved: { type: next.type, subtype: next.subtype, groupId: group.id } };
   }).immediate();
 
@@ -238,6 +245,8 @@ export function deleteAccount(businessId: string, userId: string, accountId: str
   const run = context.sqlite.transaction(() => {
     const account = context.db.select().from(accounts).where(eq(accounts.id, accountId)).get();
     if (!account) throw new Error("Account not found.");
+    const money = moneyAccountOf(context.sqlite, accountId);
+    if (money) throw new Error(`"${account.name}" belongs to the account ${money.name}. Delete that under Accounts.`);
     if (isBuiltIn(account)) throw new Error(`"${account.name}" is built into the app, so it cannot be deleted.`);
     deletedAccountName = account.name;
 
@@ -276,24 +285,6 @@ function lineAccountOptions<T extends { id: string; isActive: boolean }>(account
 export const getSalesAccountOptions = (businessId: string, userId: string, usedIds: readonly string[] = []) =>
   lineAccountOptions(listAccounts(businessId, userId).filter((account) => account.type === "income"), defaultLineAccountIds(businessId, userId).sales, usedIds);
 
-/**
- * Active Bank/Cash ledgers. `currencyCode` is the currency of the bank account
- * mapped to the ledger (null when none is mapped, i.e. base currency); a
- * foreign-currency account only settles documents in its own currency.
- */
-export function getBankAccountOptions(businessId: string, userId: string) {
-  const rows = getBusinessDb(businessId, userId).sqlite
-    .prepare("SELECT ledger_account_id, currency_code, name, is_active FROM bank_accounts ORDER BY name")
-    .all() as { ledger_account_id: string; currency_code: string; name: string; is_active: number }[];
-  const currencyByLedger = new Map(rows.map((row) => [row.ledger_account_id, row.currency_code]));
-  // Show the names people gave their bank/cash accounts (e.g. "QA Bank"), not the ledger account's.
-  const namesByLedger = new Map<string, string[]>();
-  for (const row of rows) if (row.is_active) namesByLedger.set(row.ledger_account_id, [...(namesByLedger.get(row.ledger_account_id) ?? []), row.name]);
-  return listAccounts(businessId, userId)
-    .filter((account) => account.isActive && ["bank", "cash"].includes(account.subtype))
-    .map((account) => ({ ...account, name: namesByLedger.get(account.id)?.join(" / ") ?? account.name, currencyCode: currencyByLedger.get(account.id) ?? null }));
-}
-
 export const getExpenseAccountOptions = (businessId: string, userId: string, usedIds: readonly string[] = []) =>
   lineAccountOptions(listAccounts(businessId, userId).filter((account) => account.type === "expense"), defaultLineAccountIds(businessId, userId).purchase, usedIds);
 
@@ -324,13 +315,15 @@ export function getAssetAccountOptions(businessId: string, userId: string) {
   );
 }
 
-/** Every account with its ledger balance up to today, and what the entries dated ahead add to it (`laterMinor`), in chart order. */
+/** Every account with its ledger balance up to today, and what the entries dated ahead add to it (`laterMinor`), in chart order. `moneyAccount`: it belongs to one under Accounts, which says whether it is active. */
 export function listAccountsWithBalances(businessId: string, userId: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const inUse = accountsInUse(sqlite);
   const rows = sqlite
     .prepare(`
-      SELECT a.id, a.name, a.type, a.subtype, a.is_system as isSystem, a.is_active as isActive,
+      SELECT a.id, a.name, a.type, a.subtype, a.is_system as isSystem,
+             COALESCE((SELECT MAX(ba.is_active) FROM bank_accounts ba WHERE ba.ledger_account_id = a.id), a.is_active) as isActive,
+             EXISTS (SELECT 1 FROM bank_accounts ba WHERE ba.ledger_account_id = a.id) as moneyAccount,
              a.group_id as groupId, a.sort_order as sortOrder,
              ${balanceUpToToday("jl.debit_minor - jl.credit_minor")} as balance, ${balanceDatedAhead("jl.debit_minor - jl.credit_minor")} as later
       FROM accounts a
@@ -345,6 +338,7 @@ export function listAccountsWithBalances(businessId: string, userId: string) {
       subtype: AccountSubtype;
       isSystem: number;
       isActive: number;
+      moneyAccount: number;
       groupId: string | null;
       sortOrder: number;
       balance: number;
@@ -360,6 +354,7 @@ export function listAccountsWithBalances(businessId: string, userId: string) {
       subtype: r.subtype,
       isSystem: isBuiltIn(r),
       isActive: Boolean(r.isActive),
+      moneyAccount: Boolean(r.moneyAccount),
       inUse: inUse.get(r.id) ?? null,
       groupId: r.groupId,
       sortOrder: r.sortOrder,

@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { UnfinishedBanner } from "@/components/unfinished-banner";
+import { useQuestion } from "@/hooks/use-question";
 import { useUnfinished } from "@/hooks/use-unfinished";
 import { useOpenSaved } from "@/hooks/use-way-back";
 import { saveAnswer } from "@/lib/action-result";
@@ -46,6 +47,7 @@ export interface ChequeFormValues {
 
 export function ChequeForm({
   businessId,
+  currency,
   bankAccounts,
   customers,
   suppliers,
@@ -54,7 +56,9 @@ export function ChequeForm({
   pdcId,
 }: {
   businessId: string;
-  bankAccounts: { id: string; name: string; currencyCode: string }[];
+  /** The business's own. */
+  currency: string;
+  bankAccounts: { id: string; name: string; /** Null in the business's own currency. */ currencyCode: string | null }[];
   customers: { id: string; name: string }[];
   suppliers: { id: string; name: string }[];
   invoices: ChequeFormInvoice[];
@@ -63,9 +67,10 @@ export function ChequeForm({
   pdcId?: string;
 }) {
   const openSaved = useOpenSaved();
+  const { confirmed, question } = useQuestion();
   const today = getBusinessTodayIso();
   const [partyId, setPartyId] = useState(initial.partyId);
-  const [bankAccountId, setBankAccountId] = useState(initial.bankAccountId ?? bankAccounts[0]?.id ?? "");
+  const [bankAccountId, setBankAccountId] = useState(initial.bankAccountId ?? "");
   const [invoiceId, setInvoiceId] = useState(initial.invoiceId ?? "");
   const [amount, setAmount] = useState(initial.amount ?? "");
   const [chequeNumber, setChequeNumber] = useState(initial.chequeNumber ?? "");
@@ -100,7 +105,7 @@ export function ChequeForm({
   });
 
   const { direction } = initial;
-  const bankCurrency = bankAccounts.find((a) => a.id === bankAccountId)?.currencyCode ?? "";
+  const bankCurrency = bankAccounts.find((a) => a.id === bankAccountId)?.currencyCode ?? currency;
   const isReceivable = direction === "receivable";
   const partyField = isReceivable ? "customerId" : "supplierId";
   const parties = isReceivable ? customers : suppliers;
@@ -129,7 +134,12 @@ export function ChequeForm({
       amount,
       notes,
     };
-    const result = await saveAnswer(pdcId ? updatePdcAction(businessId, pdcId, values) : createPdcAction(businessId, values));
+    const send = (sure: boolean) => saveAnswer(pdcId ? updatePdcAction(businessId, pdcId, values, sure) : createPdcAction(businessId, values, sure));
+    let result = await send(false);
+    if (result.sameNumber) {
+      if (!await confirmed({ title: result.sameNumber, confirmLabel: pdcId ? "Save anyway" : "Register anyway", tone: "warning" })) return setSubmitting(false);
+      result = await send(true);
+    }
     if (result.fieldErrors || result.error || !result.id) {
       setSubmitting(false);
       setFieldErrors(result.fieldErrors ?? {});
@@ -146,6 +156,7 @@ export function ChequeForm({
   return (
     <form onSubmit={submit} className="space-y-7" noValidate>
       <UnfinishedBanner unfinished={unfinished} />
+      {question}
       {error && <FormError message={error} />}
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <div className="space-y-1.5">
@@ -177,7 +188,7 @@ export function ChequeForm({
               setBankAccountId(v);
               setInvoiceId("");
             }}
-            options={bankAccounts.map((a) => ({ value: a.id, label: `${a.name} (${a.currencyCode})` }))}
+            options={bankAccounts.map((a) => ({ value: a.id, label: a.currencyCode ? `${a.name} · ${a.currencyCode}` : a.name }))}
           />
           {fieldError("bankAccountId")}
         </div>

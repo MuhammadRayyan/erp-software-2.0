@@ -5,7 +5,7 @@ import { requireMutationPermission } from "@/core/permissions/require-module";
 import { z } from "zod";
 import { pdcInputSchema, type PdcInput } from "./pdc-input";
 import { actionErrorMessage, type ActionResult } from "@/lib/action-result";
-import { bouncePdc, cancelPdc, clearPdc, createPdc, deletePdc, depositPdc, reopenPdc, updatePdc } from "./pdc-service";
+import { bouncePdc, cancelPdc, chequeWithSameNumber, clearPdc, createPdc, deletePdc, depositPdc, reopenPdc, updatePdc } from "./pdc-service";
 
 function revalidateCheque(businessId: string, pdcId?: string) {
   revalidatePath(`/b/${businessId}/banking/pdcs`);
@@ -16,11 +16,15 @@ function revalidateCheque(businessId: string, pdcId?: string) {
 export async function createPdcAction(
   businessId: string,
   input: PdcInput,
-): Promise<ActionResult<{ id: string }>> {
+  /** Asked already: a second cheque with this number is meant. */
+  sure = false,
+): Promise<ActionResult<{ id?: string; sameNumber?: string }>> {
   const parsed = pdcInputSchema.safeParse(input);
   if (!parsed.success) return { error: "Check the cheque fields.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
   try {
     const { user } = await requireMutationPermission(businessId, "banking", "create");
+    const sameNumber = sure ? null : chequeWithSameNumber(businessId, user.id, parsed.data);
+    if (sameNumber) return { sameNumber };
     const id = createPdc(businessId, user.id, input);
     revalidateCheque(businessId);
     return { id };
@@ -97,11 +101,15 @@ export async function updatePdcAction(
   businessId: string,
   pdcId: string,
   input: PdcInput,
-): Promise<ActionResult<{ id: string }>> {
+  /** Asked already: a second cheque with this number is meant. */
+  sure = false,
+): Promise<ActionResult<{ id?: string; sameNumber?: string }>> {
   const parsed = pdcInputSchema.safeParse(input);
   if (!parsed.success) return { error: "Check the cheque fields.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
   try {
     const { user } = await requireMutationPermission(businessId, "banking", "edit");
+    const sameNumber = sure ? null : chequeWithSameNumber(businessId, user.id, parsed.data, pdcId);
+    if (sameNumber) return { sameNumber };
     updatePdc(businessId, user.id, pdcId, input);
     revalidateCheque(businessId, pdcId);
     return { id: pdcId };

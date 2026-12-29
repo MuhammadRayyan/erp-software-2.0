@@ -15,6 +15,7 @@ import { resolveRateSnapshot, storedRateSnapshot, type RateSnapshot } from "@/mo
 import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
 import { releaseStatementMatchesForChange, releaseStatementMatchesForSource } from "@/modules/banking/matching-service";
 import { assertBankAcceptsCurrency, ledgerBankCurrency } from "@/modules/banking/bank-currency";
+import { assertTakesMoney } from "@/modules/banking/money-accounts";
 import { getBusinessTodayIso } from "@/core/format";
 
 export type SettlementConfig = {
@@ -87,8 +88,9 @@ type PlannedAllocation = {
 const nounOf = (config: Pick<SettlementConfig, "partyType">) => (config.partyType === "customer" ? "receipt" : "payment");
 const ledgerTypeOf = (config: Pick<SettlementConfig, "partyType">) => (config.partyType === "customer" ? "receipt" as const : "supplier_payment" as const);
 
-/** Who, in which currency, how much and for which documents, as entered. `fixedRate`: the rate a posted one keeps. */
-function readSettlementTerms(sqlite: any, config: SettlementConfig, data: any, fixedRate?: RateSnapshot) {
+/** Who, in which currency, how much and for which documents, as entered. `fixedRate`, `keptAccount`: the rate and the account a posted one keeps. */
+function readSettlementTerms(sqlite: any, config: SettlementConfig, data: any, fixedRate?: RateSnapshot, keptAccount?: string) {
+  assertTakesMoney(sqlite, data.bankAccountId, keptAccount);
   const partyId = data.customerId || data.supplierId;
 
   const party = sqlite.prepare(`SELECT * FROM ${config.partyTable} WHERE id = ?`).get(partyId) as any;
@@ -416,6 +418,7 @@ export function postPendingSettlement(
     }
 
     assertDateNotLocked(sqlite, payment.date, config.partyType === "customer" ? "Receipt" : "Payment");
+    assertTakesMoney(sqlite, payment.bank_account_id);
 
     // Re-verify planned allocations against current open balances and
     // recompute the carrying release: other settlements may have posted since
@@ -645,7 +648,7 @@ export function updateSettlement(
     currencyMinorUnit: getCurrency(sqlite, current.currency_code).minor_unit,
     baseCurrencyCode: base.code,
     baseMinorUnit: base.minor_unit,
-  } : undefined);
+  } : undefined, posted ? current.bank_account_id : undefined);
   const { partyId, rate, totalAmountMinor } = terms;
   const before = sqlite.prepare(`
     SELECT id, ${config.documentIdColumn} AS document_id, foreign_amount_allocated AS amount

@@ -64,7 +64,7 @@ const COPY = {
 
 /**
  * Settle one open sales or purchase invoice without leaving the page: the
- * amount defaults to the open balance and the bank to the configured default.
+ * amount defaults to the open balance and the bank to the account used last (`startingAccount`).
  * Multi-document allocations stay on the full receipt/payment form.
  */
 export function RecordPaymentSheet({
@@ -108,7 +108,7 @@ export function RecordPaymentSheet({
       setContext(loaded);
       setValues({
         date: loaded.today,
-        bankAccountId: loaded.defaultBankAccountId,
+        bankAccountId: loaded.startAccountId,
         amount: minorToCurrencyInput(loaded.balanceMinor, loaded.minorUnit),
         reference: "",
         exchangeRateToBase: foreign ? "" : "1",

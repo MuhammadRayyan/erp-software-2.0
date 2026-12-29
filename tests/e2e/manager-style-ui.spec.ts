@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { demoBusinessId, openDemoBusiness } from "./helpers/session";
+import { freshIban } from "./helpers/iban";
 import { selectComboboxByIndex, selectComboboxOption } from "./helpers/combobox";
 import { documentPaper } from "./helpers/paper";
 
@@ -176,7 +177,7 @@ test.describe("Manager-style UI", () => {
     await page.getByRole("textbox", { name: "Bank name" }).fill("Emirates NBD");
     const accountName = `Reveal Bank ${Date.now()}`;
     await page.getByLabel("Account name").fill(accountName);
-    await page.getByLabel("IBAN").fill("AE070331234567890123456");
+    await page.getByLabel("IBAN").fill(freshIban());
     await shot(page, "04-bank-form");
     await page.getByRole("button", { name: "Create bank account" }).click();
     await expect(page.getByRole("heading", { name: accountName })).toBeVisible();

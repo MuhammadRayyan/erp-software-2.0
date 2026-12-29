@@ -24,7 +24,7 @@ const { saveBankAccount, setBankAccountsActive } = await import("../../src/modul
 const T = await import("../../src/modules/banking/bank-transaction-service");
 const { copiedBankTransactionInput, getBankTransactionFormData, offeredInput } = await import("../../src/modules/banking/bank-transaction-form-data");
 const X = await import("../../src/modules/banking/bank-transfer-service");
-const { confirmStatementMatch } = await import("../../src/modules/banking/matching-service");
+const { confirmStatementMatch, getBankMatch } = await import("../../src/modules/banking/matching-service");
 const { completeReconciliation, startReconciliation } = await import("../../src/modules/banking/reconciliation-service");
 const { getBankTransactionHistory } = await import("../../src/modules/banking/banking-report-service");
 const { importBankStatement } = await import("../../src/modules/banking/statement-service");
@@ -230,9 +230,9 @@ test("a closed month, a finalized VAT return and a completed reconciliation hold
   confirmStatementMatch(b, u, bankLine(DAY, "70", other), "bank_transaction", held);
   const reconciliation = startReconciliation(b, u, other.id, { statementDate: "2026-03-31", statementEndingBalance: "70.00" } as never);
   completeReconciliation(b, u, other.id, reconciliation);
-  assert.match(lockOf(held)!, /completed bank reconciliation, so its date, account and amount can’t be changed/);
-  for (const change of [{ date: "2026-03-09" }, { date: "2026-04-09" }, { bankAccountId: bank.id }, { type: "money_out", lines: [{ accountId: OPERATING, taxCodeId: NO_VAT, amount: "70" }] }]) assert.throws(() => edit(held, change), /completed bank reconciliation/);
-  assert.throws(() => first(held, { amount: "71" }), /completed bank reconciliation/);
+  assert.ok(getBankMatch(b, u, "bank_transaction", held)?.reconciliation, "its form says so (BankMatchNote)");
+  for (const change of [{ date: "2026-03-09" }, { date: "2026-04-09" }, { bankAccountId: bank.id }, { type: "money_out", lines: [{ accountId: OPERATING, taxCodeId: NO_VAT, amount: "70" }] }]) assert.throws(() => edit(held, change), /Date, account and amount can't be changed\. It is in the reconciliation of 31 Mar 2026/);
+  assert.throws(() => first(held, { amount: "71" }), /Date, account and amount can't be changed\. It is in the reconciliation of 31 Mar 2026/);
   first(held, { accountId: EQUITY });
   assert.equal(getBankTransactionHistory(b, u, other.id)[0]!.reconciled, 1, "what it was for is not the bank's business; the entry stays reconciled");
   assert.equal(pluck("SELECT je.source_type FROM bank_reconciliation_items i INNER JOIN journal_entries je ON je.id = i.journal_entry_id"), "bank_transaction");

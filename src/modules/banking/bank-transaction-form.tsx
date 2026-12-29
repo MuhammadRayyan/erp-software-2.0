@@ -49,7 +49,7 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, r
   editLock?: string | null;
   /** Base currency; amounts are entered in the selected bank account's currency. */
   currency: string;
-  bankAccounts: { id: string; name: string; is_cash_account: number; currency_code?: string }[];
+  bankAccounts: { id: string; name: string; /** Null in the business's own currency. */ currencyCode: string | null }[];
   rates: DocumentRateOption[];
   counterAccounts: { id: string; name: string; type: string }[];
   taxCodes: { id: string; name: string; rateBasisPoints: number; direction: string; vatCategory: string | null }[];
@@ -68,7 +68,7 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, r
   const type = useWatch({ control, name: "type" });
   const watchedLines = useWatch({ control, name: "lines" });
   const selectedBankAccountId = useWatch({ control, name: "bankAccountId" });
-  const currency = bankAccounts.find((account) => account.id === selectedBankAccountId)?.currency_code ?? baseCurrency;
+  const currency = bankAccounts.find((account) => account.id === selectedBankAccountId)?.currencyCode ?? baseCurrency;
   const [date, taxDate, exchangeRateToBase, exchangeRateDate, exchangeRateSource] = useWatch({ control, name: ["date", "taxDate", "exchangeRateToBase", "exchangeRateDate", "exchangeRateSource"] });
   const minorUnit = getCurrencyMinorUnit(currency);
   const totalMinor = watchedLines.reduce((sum, line) => {
@@ -87,7 +87,7 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, r
   const taxed = hasTaxedLine(watchedLines, taxCodes);
   const asksEmirate = type === "money_in" && watchedLines.some((line) => taxCodes.find((tax) => tax.id === line?.taxCodeId)?.vatCategory === "standard");
   // A posted one keeps its rate; another account's currency, or VAT put on it, brings its own (`saveBankTransaction`).
-  const openedCurrency = bankAccounts.find((account) => account.id === initial.bankAccountId)?.currency_code ?? baseCurrency;
+  const openedCurrency = bankAccounts.find((account) => account.id === initial.bankAccountId)?.currencyCode ?? baseCurrency;
   const keepsRate = posted && currency === openedCurrency && taxed === hasTaxedLine(initial.lines, taxCodes);
   // One line says what the text above says; more of them can each say their own.
   const describeLines = watchedLines.length > 1 || watchedLines.some((line) => line?.description);
@@ -133,11 +133,11 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, r
           render={({ field }) => (
             <Combobox ref={field.ref}
               id="bankAccountId"
-              options={bankAccounts.map((account) => ({ value: account.id, label: account.currency_code && account.currency_code !== baseCurrency ? `${account.name} · ${account.currency_code}` : account.name }))}
+              options={bankAccounts.map((account) => ({ value: account.id, label: account.currencyCode ? `${account.name} · ${account.currencyCode}` : account.name }))}
               value={field.value ?? ""}
               onValueChange={(next) => {
                 field.onChange(next);
-                const nextCurrency = bankAccounts.find((account) => account.id === next)?.currency_code ?? baseCurrency;
+                const nextCurrency = bankAccounts.find((account) => account.id === next)?.currencyCode ?? baseCurrency;
                 if (nextCurrency === currency) return;
                 const own = posted && nextCurrency === openedCurrency;
                 for (const name of ["exchangeRateToBase", "exchangeRateDate", "exchangeRateSource"] as const) setValue(name, own ? initial[name] ?? "" : "", { shouldDirty: true });

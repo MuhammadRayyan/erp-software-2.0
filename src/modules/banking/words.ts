@@ -1,4 +1,4 @@
-import { formatDate, formatMoney } from "@/core/format";
+import { countLabel, formatDate, formatMoney } from "@/core/format";
 import type { BankMatch } from "./matching-service";
 
 /** The words of the bank pages, each written once. Browser-safe. */
@@ -26,6 +26,17 @@ export const linesOpenText = (lines: BankMatch["lines"]) => `The ${bankLinesText
 /** What its Void window says about them; a reconciled one is refused with its reason (`reconciledText`). */
 export const voidMatchText = (match: BankMatch | null | undefined) =>
   !match || match.reconciliation ? "" : `The ${bankLinesText(match.lines)}, ${match.lines.length === 1 ? "opens" : "open"} again.`;
+
+/** What to know before an account is made inactive; null when nothing is on it. */
+export function deactivateQuestion(account: { book_balance_minor: number; later_balance_minor: number; open_cheque_count: number; currency_code: string }) {
+  const balance = account.book_balance_minor + account.later_balance_minor;
+  const held = [
+    ...(balance ? [`Its balance is ${formatMoney(balance, account.currency_code)}`] : []),
+    ...(account.open_cheque_count ? [`${countLabel(account.open_cheque_count, "cheque")} on it ${account.open_cheque_count === 1 ? "is" : "are"} still to be paid`] : []),
+  ];
+  if (!held.length) return null;
+  return `${held.join(", and ")}. It stays in your books, but can't be chosen for new money.`;
+}
 
 /** Where an entry of a bank account stands: "" for what no statement will show (opening balance, void pair, before the first statement). */
 export type EntryState = "" | "open" | "matched" | "reconciled";

@@ -57,6 +57,8 @@ type AccountRow = {
   sortOrder: number;
   isSystem: boolean;
   isActive: boolean;
+  /** It belongs to an account under Accounts, where it is switched on and off and deleted. */
+  moneyAccount?: boolean;
   /** Why it can't be deleted ("it has transactions"), or null. */
   inUse?: string | null;
   /** Up to today. */
@@ -359,7 +361,7 @@ export function AccountManager({
                 className="row-actions"
                 name={account.name}
                 onEdit={() => openEditor(account)}
-                onDelete={account.isSystem || (account.inUse && (!account.isActive || !canEdit || !groupId)) ? undefined : () => confirmDeleteAccount(account)}
+                onDelete={account.isSystem || account.moneyAccount || (account.inUse && (!account.isActive || !canEdit || !groupId)) ? undefined : () => confirmDeleteAccount(account)}
                 deletePermission="delete"
                 reserveMenuSpace={hasAccountMenu}
                 menu={hasAccountMenu ? (
@@ -370,7 +372,7 @@ export function AccountManager({
                       </Link>
                     </DropdownMenuItem>
                     {groupId && moveItems(index > 0, index < rows.length - 1, (direction) => moveAccount(account, direction))}
-                    {!account.isSystem && groupId ? (
+                    {!account.isSystem && !account.moneyAccount && groupId ? (
                       <RowActiveMenuItem id={account.id} active={account.isActive} noun={ACCOUNT_NOUN} setActive={(_ids, active) => setActive(account, active)} />
                     ) : null}
                   </>
@@ -439,7 +441,7 @@ export function AccountManager({
             <CheckboxField
               className="min-h-9 items-center sm:col-span-2"
               checked={values.isActive}
-              disabled={!!editing?.isSystem}
+              disabled={Boolean(editing?.isSystem || editing?.moneyAccount)}
               onCheckedChange={(checked) =>
                 setValues((current) => ({ ...current, isActive: Boolean(checked) }))
               }

@@ -5,6 +5,7 @@ import { requireModule } from "@/core/permissions/require-module";
 import { getBusinessDb } from "@/core/db/business";
 import { BankAccountForm } from "@/modules/banking/bank-account-form";
 import { bankAccountToInput, getBankAccount, isBankAccountCurrencyLocked } from "@/modules/banking/bank-account-service";
+import { deactivateQuestion } from "@/modules/banking/words";
 import { listCurrencies } from "@/modules/currency/currency";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 
@@ -25,6 +26,7 @@ export default async function EditBankAccountPage({ params }: { params: Promise<
         currencies={currencies}
         baseCurrency={access.business.currency}
         currencyLocked={isBankAccountCurrencyLocked(businessId, user.id, accountId)}
+        deactivateNote={deactivateQuestion(account)}
         initial={{ ...bankAccountToInput(account), version: recordVersion(businessId, user.id, "bank_accounts", accountId) }}
       />
     </div>

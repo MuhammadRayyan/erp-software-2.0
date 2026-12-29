@@ -13,6 +13,7 @@ import { postTransaction, reverseTransaction, type JournalLineInput } from "@/mo
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { recordDocumentTemplateInTransaction } from "@/modules/document-templates/template-service";
 import { assertBankAcceptsCurrency } from "@/modules/banking/bank-currency";
+import { assertTakesMoney } from "@/modules/banking/money-accounts";
 import { releaseStatementMatchesForChange, releaseStatementMatchesForSource } from "@/modules/banking/matching-service";
 import { convertToBase, parseCurrencyAmountToMinor, proportionalCarryingRelease } from "@/modules/currency/conversion";
 import { resolveRateSnapshot, storedRateSnapshot, type RateSnapshot } from "@/modules/currency/validation";
@@ -120,8 +121,8 @@ function readTerms(sqlite: Database.Database, side: PartySide, data: RefundData,
   return { partyId: data.partyId || credit.partyId, date: data.date, bankAccountId: data.bankAccountId, rate, shares };
 }
 
-/** Checks the refund against the credits as they are now, and works out its amounts in the base currency. */
-function planRefund(sqlite: Database.Database, side: PartySide, { partyId, date, bankAccountId, rate, shares }: RefundTerms) {
+/** Checks the refund against the credits as they are now, and works out its amounts in the base currency. `keptAccount`: the account a posted one has. */
+function planRefund(sqlite: Database.Database, side: PartySide, { partyId, date, bankAccountId, rate, shares }: RefundTerms, keptAccount?: string) {
   const seen = new Set<string>();
   const toBase = (minor: number) => convertToBase(minor, rate.currencyMinorUnit, rate.baseMinorUnit, rate.exchangeRateToBase);
   const amountMinor = addMinor(shares.map((share) => share.amountMinor));
@@ -145,9 +146,7 @@ function planRefund(sqlite: Database.Database, side: PartySide, { partyId, date,
     // Money out for less than the credit was worth is a gain; money in for less is a loss.
     return { ...share, number: state.number, baseMinor, carryingMinor, fxMinor: side === "customer" ? carryingMinor - baseMinor : baseMinor - carryingMinor };
   });
-  if (!sqlite.prepare("SELECT 1 FROM accounts WHERE id = ? AND is_active = 1 AND subtype IN ('bank', 'cash')").get(bankAccountId)) {
-    throw new Error("Choose an active Bank or Cash account.");
-  }
+  assertTakesMoney(sqlite, bankAccountId, keptAccount);
   // A foreign-currency bank account only moves its own currency; its line then carries the amount in it too.
   const bank = assertBankAcceptsCurrency(sqlite, bankAccountId, rate.currencyCode, "refund");
   const sum = (key: "carryingMinor" | "fxMinor") => addMinor(lines.map((line) => line[key]));
@@ -321,7 +320,7 @@ function refundEngine(side: PartySide): SettlementEngine<RefundLine> {
 
       // Its own lines no longer count against the credits when the new ones are checked.
       sqlite.prepare(`DELETE FROM ${t.refundLineTable} WHERE refund_id = ?`).run(id);
-      const plan = planRefund(sqlite, side, terms);
+      const plan = planRefund(sqlite, side, terms, posted ? current.bank_account_id : undefined);
       if (posted && moneyChanged) assertMayChangePosted(Math.max(plan.baseMinor, current.base_amount_minor));
       const amendment = posted
         ? supersedePosting(sqlite, { sourceType: type, documentId: id, documentLabel: label.toLowerCase(), documentNumber: current.number, taxDate: current.date })

@@ -6,7 +6,7 @@ import { getBusinessTodayIso } from "@/core/format";
 import { getBusinessDb } from "@/core/db/business";
 import { getInvoice } from "@/modules/sales-invoices/invoice-service";
 import { getPurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
-import { getBankAccountOptions } from "@/modules/accounting/services/account-service";
+import { settlementAccounts, startingAccount, takesCurrency } from "@/modules/banking/money-accounts";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import type { DocumentCurrencyOption, DocumentRateOption } from "@/modules/currency/document-currency-fields";
 
@@ -23,7 +23,7 @@ export type RecordPaymentContext = {
   baseCurrencyCode: string;
   balanceMinor: number;
   today: string;
-  defaultBankAccountId: string;
+  startAccountId: string;
   bankAccounts: { id: string; name: string }[];
   currency: DocumentCurrencyOption;
   /** Stored rates for the document currency. */
@@ -70,18 +70,10 @@ export async function getRecordPaymentContextAction(
     const settings = getCurrencySettings(businessId, user.id);
     const currency = settings.currencies.find((row) => row.code === document.currencyCode);
     // A foreign-currency bank account can only settle documents in its own currency.
-    const bankAccounts = getBankAccountOptions(businessId, user.id)
-      .filter((row) => !row.currencyCode || row.currencyCode === settings.base.code || row.currencyCode === document.currencyCode)
-      .map(({ id, name, currencyCode }) => ({
-        id, name: currencyCode && currencyCode !== settings.base.code ? `${name} · ${currencyCode}` : name,
-      }));
     const { sqlite } = getBusinessDb(businessId, user.id);
-    const configured = sqlite
-      .prepare("SELECT default_bank_account_id FROM business_accounting_settings WHERE id = 'default'")
-      .get() as { default_bank_account_id: string | null } | undefined;
-    const defaultBankAccountId = bankAccounts.some((row) => row.id === configured?.default_bank_account_id)
-      ? configured!.default_bank_account_id!
-      : bankAccounts[0]?.id ?? "";
+    const bankAccounts = settlementAccounts(sqlite)
+      .filter((row) => takesCurrency(row, document.currencyCode))
+      .map(({ id, name, currencyCode }) => ({ id, name: currencyCode ? `${name} · ${currencyCode}` : name }));
 
     return {
       context: {
@@ -95,7 +87,7 @@ export async function getRecordPaymentContextAction(
         baseCurrencyCode: settings.base.code,
         balanceMinor: document.balanceMinor,
         today: getBusinessTodayIso(),
-        defaultBankAccountId,
+        startAccountId: startingAccount(sqlite, kind === "receipt" ? "receipt" : "supplier_payment", { currencyCode: document.currencyCode })?.ledgerId ?? "",
         bankAccounts,
         currency: {
           code: document.currencyCode,

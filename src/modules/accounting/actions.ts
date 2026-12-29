@@ -32,6 +32,8 @@ export async function saveAccountAction(
     if (accountId) updateAccount(businessId, user.id, accountId, parsed.data);
     else createAccount(businessId, user.id, parsed.data);
     revalidatePath(`/b/${businessId}/accounting/chart-of-accounts`);
+    // A bank or cash account goes by the same name.
+    revalidatePath(`/b/${businessId}/banking/accounts`, "layout");
     return {};
   } catch (error) {
     return { error: actionErrorMessage(error, "The account could not be saved.") };

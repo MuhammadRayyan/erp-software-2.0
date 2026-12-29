@@ -7,7 +7,7 @@ import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-servic
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import { correctedCopyRate } from "@/modules/currency/validation";
 import { listProjectOptions } from "@/modules/projects/project-service";
-import { listBankAccounts } from "./bank-account-service";
+import { moneyAccounts, startingAccount } from "./money-accounts";
 import type { BankTransactionInput } from "./bank-transaction-input";
 import { bankTransactionApprovalLimits, bankTransactionToInput, getBankTransaction } from "./bank-transaction-service";
 import { getStatementLine } from "./statement-service";
@@ -23,9 +23,8 @@ export function getBankTransactionFormData(businessId: string, userId: string, p
   const used = (column: string) => [...new Set((posted?.lines ?? []).flatMap((line) => (line[column] ? [String(line[column])] : [])))];
   const usedAccounts = used("account_id");
   const forUse = accountsForUse(getBusinessDb(businessId, userId).sqlite);
-  const bankAccounts = listBankAccounts(businessId, userId, true).filter((a) => a.is_active || a.id === posted?.transaction.bank_account_id)
-    .map((a) => ({ id: a.id, name: a.name, is_cash_account: a.is_cash_account, currency_code: a.currency_code }));
-  const currencies = new Set(bankAccounts.map((account) => account.currency_code));
+  const bankAccounts = moneyAccounts(getBusinessDb(businessId, userId).sqlite, posted && String(posted.transaction.bank_account_id));
+  const currencies = new Set(bankAccounts.map((account) => account.currencyCode));
   return {
     bankAccounts,
     // Only of the currencies of the accounts, so usually none.
@@ -77,7 +76,7 @@ export function newBankTransactionInput(
   const type = line ? (line.amount_minor > 0 ? "money_in" : "money_out") : start.type;
   const date = line?.transaction_date ?? (start.date || getBusinessTodayIso());
   const description = line?.description ?? start.description ?? "";
-  const bank = bankAccounts.find((account) => account.id === (line?.bank_account_id ?? start.bankAccountId)) ?? bankAccounts[0];
+  const bank = startingAccount(getBusinessDb(businessId, userId).sqlite, type, { from: line?.bank_account_id ?? start.bankAccountId, accounts: bankAccounts });
   return {
     bankAccountId: line?.bank_account_id ?? bank?.id ?? "",
     date,
@@ -93,7 +92,7 @@ export function newBankTransactionInput(
       taxCodeId: taxCodes.find((tax) => tax.vatCategory === "out_of_scope")?.id ?? taxCodes[0]?.id ?? "",
       projectId: "",
       description: "",
-      amount: line ? minorToDecimalString(Math.abs(line.amount_minor), bank?.currency_code) : start.amount || "0.00",
+      amount: line ? minorToDecimalString(Math.abs(line.amount_minor), bank?.currencyCode ?? undefined) : start.amount || "0.00",
     }],
   };
 }

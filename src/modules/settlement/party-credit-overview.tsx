@@ -21,6 +21,7 @@ export type PartyCreditOverviewSource = {
   unallocatedMinor: number;
   openDocuments: OpenCreditDocument[];
   bankAccounts: Array<{ id: string; name: string }>;
+  startAccountId: string;
 };
 
 const paths = {
@@ -116,6 +117,7 @@ export function PartyCreditOverview({
                           minorUnit={source.minorUnit}
                           unallocatedMinor={source.unallocatedMinor}
                           bankAccounts={source.bankAccounts}
+                          startAccountId={source.startAccountId}
                           today={today}
                         />
                       )}

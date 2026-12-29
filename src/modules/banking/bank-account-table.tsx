@@ -17,7 +17,7 @@ import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { formatDate, formatMoney, getBusinessTodayIso, minorToDecimalString } from "@/core/format";
 import { LaterBalance } from "@/components/later-balance";
 import { BankAccountRowActions } from "./bank-account-row-actions";
-import { BANK_LINES_TO_CHECK, BANK_SAID } from "./words";
+import { BANK_LINES_TO_CHECK, BANK_SAID, deactivateQuestion } from "./words";
 
 export type BankAccountRow = {
   id: string;
@@ -33,6 +33,7 @@ export type BankAccountRow = {
   statement_balance_minor: number | null;
   statement_date: string | null;
   unreconciled_count: number;
+  open_cheque_count: number;
   is_active: number | boolean;
 };
 
@@ -152,6 +153,7 @@ export function BankAccountTable({
             accountName={row.original.name}
             isCashAccount={Boolean(row.original.is_cash_account)}
             isActive={Boolean(row.original.is_active)}
+            deactivateNote={deactivateQuestion(row.original)}
           />
         ),
       },

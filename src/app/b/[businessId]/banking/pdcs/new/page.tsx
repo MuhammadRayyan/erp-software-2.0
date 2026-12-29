@@ -15,9 +15,9 @@ export default async function NewChequePage({
 }) {
   const { businessId } = await params;
   const query = await searchParams;
-  const { user } = await requireModule(businessId, "banking");
+  const { user, access } = await requireModule(businessId, "banking");
 
-  const options = loadChequeFormOptions(businessId, user.id);
+  const { startAccountIds, ...options } = loadChequeFormOptions(businessId, user.id);
 
   const direction = query.direction === "payable" || (query.supplierId && !query.customerId) ? "payable" : "receivable";
 
@@ -27,9 +27,11 @@ export default async function NewChequePage({
       <PageHeader title={direction === "payable" ? "Issue cheque" : "Receive cheque"} />
       <ChequeForm
         businessId={businessId}
+        currency={access.business.currency}
         {...options}
         initial={{
           direction,
+          bankAccountId: startAccountIds[direction],
           partyId: (direction === "receivable" ? query.customerId : query.supplierId) ?? "",
         }}
       />

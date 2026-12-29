@@ -2,6 +2,7 @@ import { assertMutationPermission } from "@/core/permissions/mutation-permission
 import { getBusinessDb } from "@/core/db/business";
 import { formatDate } from "@/core/format";
 import { randomUUID } from "node:crypto";
+import { moneyAccounts } from "@/modules/banking/money-accounts";
 import { payrollAccountHint } from "@/modules/payroll/services/payroll-control-accounts";
 import { listAccounts } from "./account-service";
 import { insertAccountRow, readAccountGroups } from "./account-group-service";
@@ -57,7 +58,8 @@ export function getOpeningBalances(businessId: string, userId: string): OpeningB
   const { entryDate, balances: existingLines } = readOpeningBalances(sqlite);
 
   // An inactive account with an amount is still in the books, so it is listed too.
-  const allAccounts = listAccounts(businessId, userId).filter((a) => a.isActive || existingLines.has(a.id));
+  const underAccounts = new Set(moneyAccounts(sqlite).map((account) => account.ledgerId));
+  const allAccounts = listAccounts(businessId, userId).filter((a) => existingLines.has(a.id) || (a.subtype === "bank" || a.subtype === "cash" ? underAccounts.has(a.id) : a.isActive));
   const groupNames = new Map(readAccountGroups(sqlite).map((group) => [group.id, group.name]));
   let totalDebits = 0;
   let totalCredits = 0;
