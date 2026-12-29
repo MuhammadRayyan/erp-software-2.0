@@ -236,7 +236,7 @@ test("deleting an account says what uses it", () => {
   const used = createAccount(businessId, owner, { name: "Used expense", groupId: "grp-operating-expenses" });
   postBill(used, "10.00");
   assert.throws(() => deleteAccount(businessId, owner, used), /Used expense can't be deleted: it has transactions\. Make it inactive instead\./);
-  assert.throws(() => deleteAccount(businessId, owner, bankLedger), /a bank or cash account uses it as its ledger/);
+  assert.throws(() => deleteAccount(businessId, owner, bankLedger), /belongs to the account .*\. Delete that under Accounts\./);
   assert.throws(() => deleteAccount(businessId, owner, "acct-sales-4000"), /is built into the app, so it cannot be deleted/);
   const spare = createAccount(businessId, owner, { name: "Spare", groupId: "grp-sales" });
   deleteAccount(businessId, owner, spare);

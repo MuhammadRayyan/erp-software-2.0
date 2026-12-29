@@ -120,7 +120,7 @@ test("find & recode offers what each document's own form allows, and refuses the
   for (const kind of ["sales_invoice", "purchase_invoice", "bank_transaction", "manual_journal"] as const) {
     for (const id of everything.filter((account) => !fits(kind).has(account))) assert.throws(() => recode(x, of(kind).slice(0, 1), id), /can't be used|inactive/, `${kind} ${id}`);
   }
-  assert.throws(() => recode(x, of("purchase_invoice"), x.bank), /^Error: Bank can't be used on a purchase invoice\. Choose a cost or an asset account\.$/);
+  assert.throws(() => recode(x, of("purchase_invoice"), x.bank), /^Error: Main Bank can't be used on a purchase invoice\. Choose a cost or an asset account\.$/);
   assert.throws(() => recode(x, of("bank_transaction"), CASH), /^Error: Cash can't be used on a bank transaction\. Use a transfer\.$/);
   // One line that doesn't fit holds back all of them.
   assert.throws(() => recode(x, [...of("purchase_invoice"), ...of("sales_invoice")], OPERATING), /on a sales invoice/);

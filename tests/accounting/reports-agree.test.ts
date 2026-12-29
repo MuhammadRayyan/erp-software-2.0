@@ -103,7 +103,7 @@ test("what is dated ahead waits everywhere, and every report says how much it is
   const overviewLine = (id: string) => [overview.assets].flatMap((section) => section.groups.flatMap((group) => group.lines)).find((line) => line.key === id)?.amountMinor;
 
   // Bank: 400 today, 750 with the receipt of next week.
-  assert.deepEqual([reports.getBankBalance(b, user), account(books.bank.ledger).balanceMinor, onSheet(books.bank.ledger), overviewLine(books.bank.ledger), getCashFlowStatement(b, user, {}).closingMinor, getCashFlowForecast(b, user).summary.startingCashMinor, listBankAccounts(b, user)[0].book_balance_minor], Array(7).fill(40_000));
+  assert.deepEqual([reports.getBankBalance(b, user), account(books.bank.ledger).balanceMinor, onSheet(books.bank.ledger), overviewLine(books.bank.ledger), getCashFlowStatement(b, user, {}).closingMinor, getCashFlowForecast(b, user).summary.startingCashMinor, listBankAccounts(b, user).find((row) => row.ledger_account_id === books.bank.ledger)!.book_balance_minor], Array(7).fill(40_000));
   assert.equal(account(books.bank.ledger).laterMinor, 35_000);
   assert.equal(listBankEntries(b, user, bankReportFilters({})).length, 1);
   // Receivables: 650 in all of them.
