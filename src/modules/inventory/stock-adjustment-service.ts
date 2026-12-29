@@ -439,6 +439,7 @@ export function saveStockAdjustment(
 
 /** Posts a draft as it was saved (from its page or its list). */
 export function postDraftStockAdjustment(businessId: string, userId: string, adjustmentId: string) {
+  assertPostDraftPermission(businessId, userId, "inventory", false);
   const record = getStockAdjustment(businessId, userId, adjustmentId);
   if (!record) throw new Error("Stock adjustment not found.");
   if (record.adjustment.document_status !== "draft") throw new Error("Only a draft stock adjustment can be posted.");

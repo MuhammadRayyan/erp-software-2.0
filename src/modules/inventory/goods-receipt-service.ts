@@ -1,3 +1,4 @@
+import { assertPostDraftPermission } from "@/core/permissions/mutation-permissions";
 import { carryLineFields, lineFieldsOf } from "@/modules/custom-fields/carry-custom-fields";
 import { formattedDescription, storedFormattedDescription } from "@/modules/documents/line-description";
 import type { BaseStoredLine } from "@/modules/documents/document-types";
@@ -374,6 +375,7 @@ export function saveGoodsReceipt(
 
 /** Posts a draft as it was saved (from its page or its list). */
 export function postDraftGoodsReceipt(businessId: string, userId: string, receiptId: string) {
+  assertPostDraftPermission(businessId, userId, "goods-receipts", false);
   const record = getGoodsReceipt(businessId, userId, receiptId);
   if (!record) throw new Error("Goods receipt not found.");
   if (record.receipt.document_status !== "draft") throw new Error("Only a draft goods receipt can be posted.");

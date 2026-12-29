@@ -99,7 +99,7 @@ export function TradeDocumentViewActions({
       ...(cancelBlock.completes && has("complete") ? { action: asks("complete").action, confirmLabel: stepOf("complete").label, tone: "primary" as const } : { action: null }),
     };
   };
-  const made = [...(["deliver", "proforma"] as const), ...(onInvoice ? ["invoice" as const] : [])].filter(has);
+  const made = [...(onInvoice ? ["invoice" as const] : []), "deliver" as const, "proforma" as const].filter(has);
   const back = (["decline", "reopen"] as const).filter((name) => has(name) && (name !== "reopen" || !reopenPermission || may(reopenPermission)));
   const buttons = [
     has("issue") && button("issue", { primary: true }),

@@ -21,6 +21,7 @@ import { MAX_EXTRA_ATTACHMENTS, archiveRejection, attachmentRejection, formatFil
 import { EmailNotConnected } from "./email-not-connected";
 import { documentEmailLabel } from "./email-document-labels";
 import { renderEmail } from "./email-layout";
+import { leftoverField, leftoverMessage } from "./email-template-types";
 import type { DocumentEmailDefaults } from "./email-defaults";
 
 export type { DocumentEmailDefaults };
@@ -171,6 +172,10 @@ function DocumentEmailCompose({
     if (bcc.trim() && !splitAddresses(bcc).every(isEmailAddress)) errors.bcc = ["Enter valid Bcc addresses separated by commas."];
     if (!subject.trim()) errors.subject = ["Subject is required."];
     if (!hasMessageContent(messageHtml)) errors.messageHtml = ["Write a message before sending."];
+    // A template's field nothing filled in, or one typed by hand.
+    const [inSubject, inMessage] = [leftoverField(subject), leftoverField(messageHtml.replace(/<[^>]*>/g, ""))];
+    if (inSubject) errors.subject = [leftoverMessage(inSubject)];
+    if (inMessage) errors.messageHtml = [leftoverMessage(inMessage)];
     return errors;
   }
 
