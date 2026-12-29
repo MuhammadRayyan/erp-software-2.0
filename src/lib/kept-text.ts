@@ -23,6 +23,9 @@ export function keptTextKey(pathname: string, search: string | URLSearchParams, 
   return `${PREFIX}${pathname}${params.size ? `?${params}` : ""}${name && `#${name}`}`;
 }
 
+/** Filled in by the app for the currency and date, never typed: another currency looks its rate up again. */
+const RATE = ["exchangeRateToBase", "exchangeRateDate", "exchangeRateSource"];
+
 const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
 /**
@@ -32,7 +35,9 @@ const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.s
  */
 export function putBack<T extends Record<string, unknown>>(kept: Pick<KeptText, "base" | "typed">, now: T): T {
   const result: Record<string, unknown> = { ...now };
-  for (const [key, value] of Object.entries(kept.typed)) if (!same(value, kept.base[key])) result[key] = value;
+  for (const [key, value] of Object.entries(kept.typed)) {
+    if (!same(value, kept.base[key])) result[key] = RATE.includes(key) && kept.typed.exchangeRateSource !== "Base" ? "" : value;
+  }
   return result as T;
 }
 
