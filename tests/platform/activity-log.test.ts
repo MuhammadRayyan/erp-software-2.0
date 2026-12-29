@@ -275,7 +275,7 @@ test("Activity & Audit Logging Suite", async (suite) => {
     const actions = ["created", "posted", "updated", "reissued", "voided", "cancelled", "deleted"];
     const books = ["sales_invoice", "sales_credit_note", "receipt", "customer_refund", "purchase_invoice", "debit_note", "supplier_payment", "supplier_refund", "delivery_note", "goods_receipt",
       "stock_adjustment", "bank_transaction", "bank_transfer", "manual_journal", "recode", "payslip", "salary_payment", "employee_advance", "post_dated_cheque", "opening_balances", "financial_lock",
-      "vat_period", "tax_code", "tax_settings", "business_profile", "a_type_of_tomorrow"];
+      "vat_period", "tax_code", "tax_settings", "business_profile", "employee", "business", "a_type_of_tomorrow"];
     const others = ["customer", "sales_quote", "email", "settings"];
     for (const entityType of [...books, ...others]) for (const action of actions) recordActivity(businessId, { userId: adminId, action, entityType, summary: "from long ago", createdAt: old });
     assert.equal(runActivityLogCleanup(businessId, adminId, 7).deletedCount, others.length * actions.length);

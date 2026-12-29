@@ -22,11 +22,14 @@ export function ReportPeriod({ from = "", to = "" }: { from?: string; to?: strin
             value={chosen}
             onValueChange={(label) => {
               const preset = presets.find((item) => item.label === label);
-              const inputs = dates.current?.querySelectorAll("input");
-              if (!preset || !inputs?.length) return;
-              inputs[0].value = preset.from;
-              inputs[1].value = preset.to;
-              inputs[0].form?.requestSubmit();
+              const form = dates.current?.querySelector("input")?.form;
+              if (!preset || !form) return;
+              // As Apply does, but From and To keep the days of the figures below them until the new ones are here.
+              form.addEventListener("formdata", ({ formData }) => {
+                formData.set("dateFrom", preset.from);
+                formData.set("dateTo", preset.to);
+              }, { once: true });
+              form.requestSubmit();
             }}
             options={[...(chosen ? [] : [{ value: "", label: from || to ? "Custom dates" : "All dates" }]), ...presets.map(({ label }) => ({ value: label, label }))]}
             className="text-foreground"

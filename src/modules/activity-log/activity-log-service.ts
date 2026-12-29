@@ -343,14 +343,15 @@ const DEFAULT_RETENTION_DAYS = 2555;
 /**
  * The entries a clean-up may delete: about papers that never reach the books,
  * lists and preferences, and who looked at something. Any other type stays for good, also one added later:
- * the law wants the corrections of accounts and tax invoices on record.
+ * the law wants the corrections of accounts and tax invoices on record. "employee" stays because salaries,
+ * monthly pay and leave are logged under it; "business" because a restored backup replaces the books.
  */
 const CLEANED_TYPES = [
   "sales_quote", "sales_order", "sales_proforma", "purchase_quote", "purchase_order", "purchase_proforma",
-  "customer", "supplier", "inventory_item", "inventory_location", "project", "employee", "department",
+  "customer", "supplier", "inventory_item", "inventory_location", "project", "department",
   "email", "email_dispatch", "email_settings", "email_template", "bill_scan", "bank_rule",
   "custom_field", "payment_term", "unit_of_measure", "document_template", "settings",
-  "business", "user_access", "platform_admin_access",
+  "user_access", "platform_admin_access",
 ];
 
 export interface ActivityLogSettings {

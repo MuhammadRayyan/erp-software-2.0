@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { demoBusinessId, openDemoBusiness } from "./helpers/session";
+import { selectComboboxOption } from "./helpers/combobox";
 
 // Every report's PDF button prints the report on screen, filters included; and
 // Ctrl+K finds documents, customers and items. SHOTS=<dir> saves screenshots.
@@ -84,4 +85,41 @@ test("Ctrl+K: records of the same name are separate choices, and a failed search
   await expect(twins.nth(0)).toHaveAttribute("aria-selected", "false");
   await input.press("Enter");
   await page.waitForURL(/twin=two/);
+});
+
+test("after Back, a report's dates are those of its figures", async ({ page }) => {
+  const from = page.locator('input[name="dateFrom"]');
+  const to = page.locator('input[name="dateTo"]');
+  const period = page.getByRole("combobox", { name: "Period" });
+  const showsAddress = async () => {
+    const query = new URL(page.url()).searchParams;
+    await expect(from).toHaveValue(query.get("dateFrom")!);
+    await expect(to).toHaveValue(query.get("dateTo")!);
+  };
+  await page.goto(`/b/${demoBusinessId()}/reports/profit-loss?dateFrom=2025-01-15&dateTo=2025-02-20&basis=cash`);
+  await expect(period).toContainText("Custom dates");
+
+  // A period with one click keeps the other filters.
+  await selectComboboxOption(page, period, "Last year");
+  await expect(page).not.toHaveURL(/2025-01-15/);
+  await expect(page).toHaveURL(/basis=cash/);
+  await expect(period).toContainText("Last year");
+  await showsAddress();
+  await selectComboboxOption(page, period, "This month");
+  await expect(period).toContainText("This month");
+  await showsAddress();
+  await page.goBack();
+  await expect(period).toContainText("Last year");
+  await showsAddress();
+
+  // Dates typed by hand and Apply.
+  const lastYear = page.url();
+  await from.fill("2024-03-01");
+  await to.fill("2024-03-31");
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect(page).toHaveURL(/dateFrom=2024-03-01/);
+  await page.goBack();
+  await expect(page).toHaveURL(lastYear);
+  await expect(period).toContainText("Last year");
+  await showsAddress();
 });

@@ -79,7 +79,7 @@ export default async function VatTransactionsPage({
       </div>
     </PageHeader>
 
-    <form method="get" className="report-filters mb-5 rounded-lg border border-border bg-surface-raised p-4">
+    <form method="get" autoComplete="off" className="report-filters mb-5 rounded-lg border border-border bg-surface-raised p-4">
       {query.bucket && <input type="hidden" name="bucket" value={query.bucket} />}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="space-y-1"><Label htmlFor="periodId">VAT period</Label><Select searchable key={query.periodId ?? ""} id="periodId" name="periodId" ariaLabel="VAT period" defaultValue={query.periodId ?? ""} options={[{ value: "", label: "Custom / all dates" }, ...options.periods.map((period) => ({ value: period.id, label: period.period_reference }))]} /></div>

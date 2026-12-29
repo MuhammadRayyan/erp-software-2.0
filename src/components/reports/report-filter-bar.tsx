@@ -7,10 +7,11 @@ import { cn } from "@/lib/cn";
 /**
  * The one bar above a report: From and To (or As of) first, then what narrows
  * it, then Apply. It prints as the period and the filters in use (globals.css).
+ * autoComplete off: after Back the browser would put the last typed dates beside older figures.
  */
 export function ReportFilterBar({ children, className, ...props }: Omit<React.ComponentProps<"form">, "children"> & { children: ReactNode }) {
   return (
-    <form className={cn("report-filters mb-3 flex flex-wrap items-end gap-3", className)} {...props}>
+    <form autoComplete="off" className={cn("report-filters mb-3 flex flex-wrap items-end gap-3", className)} {...props}>
       {children}
       <Button type="submit" variant="secondary">Apply</Button>
     </form>
