@@ -11,7 +11,7 @@ export type KeptText = { savedAt: number; base: Record<string, unknown>; typed: 
 const PREFIX = "erp-draft:";
 const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 /** Parameters that don't make it another form: how it was reached, and values it starts with. */
-const SAME_FORM = [RETURN_TO, CANCEL_TO, RESUME, MADE, "notice", SEE, "fresh", "tab", "section", "date", "bankAccountId", "amount", "currency", "reference", "description"];
+const SAME_FORM = [RETURN_TO, CANCEL_TO, RESUME, MADE, "notice", SEE, "fresh", "tab", "section", "date", "bankAccountId", "amount", "currency", "rate", "reference", "description"];
 
 /**
  * One form, one address: a new invoice, a new invoice from order X and the edit

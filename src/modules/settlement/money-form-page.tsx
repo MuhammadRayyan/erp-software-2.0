@@ -14,6 +14,7 @@ import { requireModule } from "@/core/permissions/require-module";
 import { BankTransactionForm } from "@/modules/banking/bank-transaction-form";
 import { getBankTransactionFormData, newBankTransactionInput } from "@/modules/banking/bank-transaction-form-data";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
+import { hasRate } from "@/modules/currency/rates";
 import { AdvanceRepaymentForm } from "@/modules/payroll/components/advance-repayment-form";
 import { advanceRepaymentFormData } from "@/modules/payroll/components/advance-repayment-form-data";
 import { SalaryPaymentForm } from "@/modules/payroll/components/salary-payment-form";
@@ -27,7 +28,7 @@ import { RefundForm } from "./refund-form";
 import { getRefundFormData } from "./refund-form-data";
 
 export type MoneyFormQuery = Partial<Record<
-  "from" | "to" | "invoiceId" | "customerId" | "supplierId" | "statementLineId" | "bankAccountId" | "amount" | "currency" | "date" | "reference" | "description",
+  "from" | "to" | "invoiceId" | "customerId" | "supplierId" | "statementLineId" | "bankAccountId" | "amount" | "currency" | "rate" | "date" | "reference" | "description",
   string
 >>;
 type Context = {
@@ -50,8 +51,14 @@ type OpenInvoice = { currencyCode: string; balanceMinor: number };
 /** The amount typed so far, unless it was in another currency. */
 const amountIn = (currencyCode: string, query: MoneyFormQuery) => (query.currency && query.currency !== currencyCode ? "" : query.amount ?? "");
 
+/** The rate typed so far, as long as the currency is still the one it was typed for. */
+const typedRate = (currencyCode: string, date: string, { baseCurrency, query }: Context) =>
+  (currencyCode !== baseCurrency && query.currency === currencyCode && hasRate(query.rate) && /^\d{1,12}(\.\d{1,12})?$/.test(query.rate)
+    ? { exchangeRateToBase: query.rate, exchangeRateDate: date, exchangeRateSource: "Typed" as const } : undefined);
+
 /** The fields every receipt, payment and refund starts with. */
-function startingValues({ baseCurrency, query, bank }: Context, options: FormOptions, invoice?: OpenInvoice) {
+function startingValues(context: Context, options: FormOptions, invoice?: OpenInvoice) {
+  const { baseCurrency, query, bank } = context;
   const account = options.bankAccounts.find((entry) => entry.id === bank?.ledger_account_id);
   // A foreign-currency account only settles its own currency, so the form starts in it; else in the one typed so far.
   const typed = options.currencies.find((entry) => entry.code === query.currency)?.code;
@@ -67,6 +74,7 @@ function startingValues({ baseCurrency, query, bank }: Context, options: FormOpt
     exchangeRateToBase: foreign ? "" : "1",
     exchangeRateDate: foreign ? "" : date,
     exchangeRateSource: foreign ? "" as const : "Base" as const,
+    ...typedRate(currencyCode, date, context),
     reference: query.reference ?? "",
     description: query.description ?? "",
   };
@@ -105,6 +113,7 @@ const other = (type: "money_in" | "money_out") => (context: Context): Loaded => 
   const form = getBankTransactionFormData(businessId, userId);
   const currency = form.bankAccounts.find((account) => account.id === bank?.id)?.currency_code ?? baseCurrency;
   const initial = newBankTransactionInput(businessId, userId, form, { ...query, amount: amountIn(currency, query), type, bankAccountId: bank?.id, blankLine: true });
+  Object.assign(initial, typedRate(currency, initial.date, context));
   return { form: <BankTransactionForm businessId={businessId} currency={baseCurrency} {...form} initial={initial} other={{ choice, cancelHref: listHref }} /> };
 };
 

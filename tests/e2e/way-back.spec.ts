@@ -258,7 +258,7 @@ test("what follows the supplier and the rate by itself leaves text alone that is
   const admin = (getSystemSqlite().prepare("SELECT id FROM user WHERE email = ?").get("admin@demo.local") as { id: string }).id;
   const business = own.base.replace("/b/", "");
   updateTaxSettings(business, admin, { vatRegistered: true, trn: "100000000000003", vatRegistrationEffectiveDate: "2020-01-01", defaultSupplyEmirate: "dubai" } as never);
-  createSupplier(business, admin, { name: "Abroad supplier", countryCode: "US", defaultCurrencyCode: "USD", isActive: true } as never);
+  createSupplier(business, admin, { name: "Abroad supplier", countryCode: "US", isActive: true } as never);
 
   await page.goto(`${own.base}/purchases/invoices/new`);
   const tax = page.getByRole("combobox", { name: "Default tax" });
@@ -266,13 +266,15 @@ test("what follows the supplier and the rate by itself leaves text alone that is
   const standard = (await tax.textContent())!.trim();
   await page.getByRole("combobox", { name: "Supplier", exact: true }).click();
   await page.getByRole("option", { name: "Abroad supplier" }).click();
-  // The form follows the supplier: reverse charge and dollars.
+  // The form follows the supplier.
   await expect(tax).toContainText(/reverse/i);
   await page.getByLabel("Line 1 description", { exact: true }).fill("Parts");
   await page.getByLabel("Line 1 unit price", { exact: true }).fill("100");
   // The person knows better: 5% and the rate of the paper.
   await tax.click();
   await page.getByRole("option", { name: standard, exact: true }).click();
+  await page.getByRole("combobox", { name: "Currency" }).click();
+  await page.getByRole("option", { name: /USD/ }).click();
   await page.getByLabel("Exchange rate, AED for 1 USD").fill("3.7");
   await page.goBack();
   await page.goto(`${own.base}/purchases/invoices/new`);
@@ -281,4 +283,25 @@ test("what follows the supplier and the rate by itself leaves text alone that is
   await expect(page.getByLabel("Exchange rate, AED for 1 USD")).toHaveValue("3.7");
   await expect(page.getByLabel("Line 1 unit price", { exact: true })).toHaveValue(/^100/);
   await expect(tax).toHaveText(standard);
+});
+
+test("a rate typed beside an invoice goes along to the full form", async ({ page }) => {
+  const { getSystemSqlite } = await import("../../src/core/db/system");
+  const { createInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
+  const admin = (getSystemSqlite().prepare("SELECT id FROM user WHERE email = ?").get("admin@demo.local") as { id: string }).id;
+  const today = new Date().toISOString().slice(0, 10);
+  const line = { itemId: "", description: "Dollars", quantity: "1", unitPrice: "100.00", taxCodeId: "tax-out-of-scope", projectId: "", discountType: "none", discountValue: "0", salesAccountId: read("SELECT id FROM accounts WHERE type = 'income' LIMIT 1") };
+  createInvoice(own.base.replace("/b/", ""), admin, { customerId: own.customerId, invoiceDate: today, dueDate: today, currencyCode: "USD", lines: [line] } as never, "post");
+  await page.goto(`${own.base}/sales/invoices/${read("SELECT id FROM sales_invoices WHERE currency_code = 'USD'")}`);
+  await page.getByRole("button", { name: "Record receipt", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "Record receipt" });
+  const rate = "Exchange rate, AED for 1 USD";
+  await expect(panel.getByLabel(rate)).toHaveValue("3.6725");
+  await panel.getByLabel(rate).fill("3.65");
+  await panel.getByRole("link", { name: "Open full form" }).click();
+  await at(page, "/sales/receipts/new");
+  await expect(page.getByLabel(rate)).toHaveValue("3.65");
+  await page.getByRole("button", { name: "Post receipt", exact: true }).click();
+  await expect(page.getByText("Receipt posted").first()).toBeVisible();
+  expect(read("SELECT exchange_rate_to_base FROM receipts WHERE currency_code = 'USD'")).toBe("3.65");
 });

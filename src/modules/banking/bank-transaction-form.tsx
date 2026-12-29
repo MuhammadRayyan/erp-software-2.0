@@ -107,7 +107,7 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, r
     {other?.choice && (
       <MoneyKindSwitch
         choice={other.choice}
-        typed={() => ({ ...form.getValues(), reference: form.getValues("reference") ?? "", amount: totalMinor > 0 ? minorToDecimalString(totalMinor, currency) : "", currency })}
+        typed={() => ({ ...form.getValues(), reference: form.getValues("reference") ?? "", amount: totalMinor > 0 ? minorToDecimalString(totalMinor, currency) : "", currency, rate: form.getValues("exchangeRateSource") === "Typed" ? form.getValues("exchangeRateToBase") : "" })}
         onSwitch={form.unfinished.forget}
       />
     )}

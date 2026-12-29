@@ -283,7 +283,7 @@ export function RecordPaymentSheet({
           </SheetBody>
           <SheetFooter className="justify-between">
             <DetourLink
-              href={withParams(copy.fullForm(businessId, documentId), values ? { amount: values.amount, currency: context?.currencyCode, date: values.date, bankAccountId: values.bankAccountId || null, reference: values.reference || null } : {})}
+              href={withParams(copy.fullForm(businessId, documentId), values ? { amount: values.amount, currency: context?.currencyCode, rate: values.exchangeRateSource === "Typed" ? values.exchangeRateToBase : null, date: values.date, bankAccountId: values.bankAccountId || null, reference: values.reference || null } : {})}
               className="text-[13px] font-medium text-primary hover:underline"
             >
               Open full form

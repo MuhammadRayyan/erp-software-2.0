@@ -557,7 +557,7 @@ export function SettlementAllocationForm({
           typed={() => {
             const { currencyCode, description, ...values } = form.getValues();
             // An employee's receipt has no description: one typed before waits in the address.
-            return { ...values, currency: currencyCode, description: isPayroll ? undefined : description };
+            return { ...values, currency: currencyCode, rate: values.exchangeRateSource === "Typed" ? values.exchangeRateToBase : "", description: isPayroll ? undefined : description };
           }}
           onSwitch={form.unfinished.forget}
         />
