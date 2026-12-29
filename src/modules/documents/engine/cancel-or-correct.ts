@@ -30,7 +30,7 @@ import { cancelInvoiceWithCreditNote } from "@/modules/sales-credit-notes/credit
 import { allocatedForInvoice, duplicateInvoice, voidInvoice, wasEmailed } from "@/modules/sales-invoices/invoice-service";
 import { getCreditState, noteCreditUses } from "@/modules/settlement/credit-sources";
 import { removeCreditAllocation } from "@/modules/settlement/party-credit-service";
-import { assertVatDateUnlocked, assertVatSourceUnlocked, assertVoidInSameVatPeriod } from "@/modules/tax/tax-lock-service";
+import { assertVatDateUnlocked, assertVatSourceUnlocked } from "@/modules/tax/tax-lock-service";
 
 /**
  * "Cancel or correct" on a posted sales or purchase invoice: one action, the
@@ -171,7 +171,6 @@ const noRight = (what: string) => `You don't have the right to ${what}. Ask some
 function voidObstacle(businessId: string, userId: string, sqlite: Sqlite, side: InvoiceSide, invoice: InvoiceRow, settledMinor: number): { because: string; stop?: string } | null {
   const { source, module, fulfilment } = SIDES[side];
   const may = (action: "delete" | "post") => hasActionPermission(businessId, userId, module, action);
-  const today = getBusinessTodayIso();
   const stock = deliveryVoidBlock(sqlite, fulfilment, invoice.id);
   if (side === "purchases") {
     if (stock) return { because: "its goods are in stock", stop: stock.message };
@@ -190,9 +189,7 @@ function voidObstacle(businessId: string, userId: string, sqlite: Sqlite, side: 
     if (stock) return { because: `${stock.reason.charAt(0).toLowerCase()}${stock.reason.slice(1, -1)}` };
   }
   if (isDateLocked(sqlite, invoice.invoiceDate)) return { because: "it is in a closed period" };
-  if (isDateLocked(sqlite, today)) return { because: "today is in a closed period" };
   if (fails(() => assertVatSourceUnlocked(sqlite, source, invoice.id, invoice.taxDate))) return { because: "its VAT return is finalized" };
-  if (side === "sales" && fails(() => assertVoidInSameVatPeriod(sqlite, source, invoice.id, invoice.taxDate, today))) return { because: "its VAT is in another VAT period" };
   if (!may("delete")) return { because: "you don't have the right to void it", ...(side === "purchases" ? { stop: noRight("void purchase invoices") } : {}) };
   if (side === "purchases" && settledMinor > 0 && !may("post")) return { because: "payments or credit are applied to it", stop: noRight("take payments off a purchase invoice") };
   return null;
@@ -381,7 +378,7 @@ export function cancelOrCorrectInvoice(
           // The notes first: what they settled is open again, and none is left that belongs to a void bill.
           for (const note of invoice.notes) voidDebitNote(businessId, userId, note.id);
           takePaymentsOff(businessId, userId, sqlite, invoiceId);
-          voidPurchaseInvoice(businessId, userId, invoiceId, { ...options, onItsDates: onOriginalDates });
+          voidPurchaseInvoice(businessId, userId, invoiceId, options);
         }
       } else if (input.way === "note") {
         noteId = (side === "sales" ? cancelInvoiceWithCreditNote : cancelPurchaseInvoiceWithDebitNote)(businessId, userId, invoiceId, { reason });

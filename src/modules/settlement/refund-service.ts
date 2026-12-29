@@ -1,3 +1,5 @@
+import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
+import { countEdits, keepVersion } from "@/modules/history/history-service";
 import { refuseChanged } from "@/modules/shared/record-version";
 import { createHash, randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
@@ -8,7 +10,7 @@ import { getBusinessTodayIso } from "@/core/format";
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
 import { allocateNumber } from "@/modules/accounting/services/numbering-service";
 import { addMinor } from "@/modules/accounting/calculations/money";
-import { listAmendmentHistory, supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
+import { takeBackPosting } from "@/modules/accounting/services/posting-amendment-service";
 import { postTransaction, reverseTransaction, type JournalLineInput } from "@/modules/accounting/services/posting-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { recordDocumentTemplateInTransaction } from "@/modules/document-templates/template-service";
@@ -309,6 +311,7 @@ function refundEngine(side: PartySide): SettlementEngine<RefundLine> {
       const linesChanged = terms.shares.length !== before.length
         || before.some((line) => !terms.shares.some((share) => share.sourceId === line.sourceId && share.amountMinor === line.amountMinor));
 
+      if (posted) keepVersion(sqlite, { type, id, action: "edited" });
       sqlite.prepare(`UPDATE ${t.refundTable} SET reference = ?, description = ? WHERE id = ?`).run(data.reference || null, data.description || null, id);
       const result = {
         id, paymentNumber: current.number, partyId: terms.partyId, documentStatus: current.document_status,
@@ -323,7 +326,7 @@ function refundEngine(side: PartySide): SettlementEngine<RefundLine> {
       const plan = planRefund(sqlite, side, terms, posted ? current.bank_account_id : undefined);
       if (posted && moneyChanged) assertMayChangePosted(Math.max(plan.baseMinor, current.base_amount_minor));
       const amendment = posted
-        ? supersedePosting(sqlite, { sourceType: type, documentId: id, documentLabel: label.toLowerCase(), documentNumber: current.number, taxDate: current.date })
+        ? takeBackPosting(sqlite, { sourceType: type, documentId: id, documentLabel: label.toLowerCase(), documentNumber: current.number })
         : null;
       storeRefund(sqlite, side, id, terms, plan);
       if (posted) postRefund(sqlite, side, current, terms, plan);
@@ -373,10 +376,8 @@ function refundEngine(side: PartySide): SettlementEngine<RefundLine> {
       assertDateNotLocked(sqlite, row.date, "Refund void");
       assertDateNotLocked(sqlite, today, "Refund void");
       releaseStatementMatchesForSource(sqlite, type, id);
-      reverseTransaction(sqlite, {
-        originalSourceType: type, originalSourceId: id, reversalSourceType: `${type}_void`, reversalSourceId: id,
-        date: today, description: `Void refund ${row.number}`,
-      });
+      keepVersion(sqlite, { type: type, id: id, action: "voided" });
+      removePosting(sqlite, type, id);
       sqlite.prepare(`UPDATE ${t.refundTable} SET document_status = 'void', voided_at = ? WHERE id = ?`).run(new Date().toISOString(), id);
       return { reapplied: reapply(sqlite, readLines(sqlite, side, id)) };
     },
@@ -536,5 +537,5 @@ export function getRefund(businessId: string, userId: string, side: PartySide, r
     SELECT id, entry_number, source_type, date FROM journal_entries
     WHERE source_id = ? AND source_type IN (?, ?) ORDER BY CASE source_type WHEN ? THEN 0 ELSE 1 END
   `).all(refundId, type, `${type}_void`, type) as { id: string; entry_number: string; source_type: string; date: string }[];
-  return { refund, lines: readLines(sqlite, side, refundId), journals, amendmentJournals: listAmendmentHistory(sqlite, type, refundId) };
+  return { refund, lines: readLines(sqlite, side, refundId), journals, edits: countEdits(sqlite, type, refundId) };
 }

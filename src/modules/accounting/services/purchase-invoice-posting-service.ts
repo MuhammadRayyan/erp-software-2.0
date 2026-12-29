@@ -1,10 +1,11 @@
+import { keepVersion } from "@/modules/history/history-service";
 import type Database from "better-sqlite3";
 import { addMinor } from "../calculations/money";
 import { addAmount, addProjectAmount, keptAccountIds, ProjectAmount } from "./posting-helpers";
 import { convertDocumentLinesToBase } from "@/modules/currency/conversion";
 import { storedRateSnapshot, type RateSnapshot } from "@/modules/currency/validation";
 import { effectiveProjectId } from "@/modules/projects/project-validation";
-import { supersedePosting } from "./posting-amendment-service";
+import { takeBackPosting } from "./posting-amendment-service";
 import { formatDate } from "@/core/format";
 import { closedPeriodText } from "./financial-lock-service";
 import { postTransaction, type JournalLineInput } from "./posting-service";
@@ -162,6 +163,7 @@ export function repostPurchaseInvoice(sqlite: Database.Database, billId: string,
   if (closed) throw new Error(`${closed} This changes the entry of purchase invoice ${bill.internalNumber} of ${formatDate(bill.invoiceDate)}: open the period in Settings first, and close it again after.`);
   const lines = sqlite.prepare(`SELECT expense_account_id AS expenseAccountId, tax_code_id AS taxCodeId, project_id AS projectId, item_id AS itemId, net_amount_minor AS netAmountMinor, tax_amount_minor AS taxAmountMinor, gross_amount_minor AS grossAmountMinor
     FROM purchase_invoice_lines WHERE purchase_invoice_id = ? ORDER BY position`).all(billId) as PostedPurchaseInvoiceLine[];
-  supersedePosting(sqlite, { sourceType: "purchase_invoice", documentId: billId, documentLabel: "Purchase Invoice", documentNumber: bill.internalNumber, taxDate: bill.taxDate, keepTaxEntries: true });
+  keepVersion(sqlite, { type: "purchase_invoice", id: billId, action: "edited", reason: "The cost of its goods changed" });
+  takeBackPosting(sqlite, { sourceType: "purchase_invoice", documentId: billId, documentLabel: "Purchase Invoice", documentNumber: bill.internalNumber });
   return postPurchaseInvoice(sqlite, { ...bill, rate: storedRateSnapshot(sqlite, bill) }, lines.map((line) => ({ ...line, projectId: effectiveProjectId(line.projectId, bill.projectId), kept: true })), differences);
 }

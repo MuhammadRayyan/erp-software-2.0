@@ -1,3 +1,5 @@
+import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
+import { countEdits, keepVersion } from "@/modules/history/history-service";
 import { LinkedError } from "@/lib/document-links";
 import { CANCEL_OR_CORRECT } from "@/lib/undo-words";
 import { getPaymentTermRules } from "@/modules/payment-terms/payment-terms-service";
@@ -34,10 +36,9 @@ import { settleDebitedGoods } from "@/modules/accounting/services/debit-note-pos
 import { bookedStockDifferences, postPurchaseInvoice, stockDifferenceEntries, stockDifferenceNotes, type BookedStockDifference } from "@/modules/accounting/services/purchase-invoice-posting-service";
 import {
   describeAmendment,
-  listAmendmentHistory,
   keepLineIds,
   postingChangeBetween,
-  supersedePosting,
+  takeBackPosting,
   type DocumentSnapshot,
 } from "@/modules/accounting/services/posting-amendment-service";
 import { reverseTransaction } from "@/modules/accounting/services/posting-service";
@@ -516,7 +517,7 @@ export function getPurchaseInvoice(businessId: string, userId: string, invoiceId
     journal: journal ? { id: journal.id, entryNumber: journal.entry_number } : null,
     reversalJournal: reversalJournal ? { id: reversalJournal.id, entryNumber: reversalJournal.entry_number } : null,
     /** Superseded versions and their reversals, oldest first (posted-invoice amendments). */
-    amendmentJournals: listAmendmentHistory(context.sqlite, "purchase_invoice", invoiceId),
+    edits: countEdits(context.sqlite, "purchase_invoice", invoiceId),
     order: order ? { id: order.id, orderNumber: order.order_number, status: order.status } : null,
     /** null when the bill has no goods. */
     goodsReceived,
@@ -690,7 +691,7 @@ export function savePurchaseInvoice(
   });
   if (invoiceId && currentHeader) assertSettledStillFits(context.sqlite, PURCHASE_NOTES, invoiceId, { partyChanged: currentHeader.supplierId !== data.supplierId, totalMinor: amounts.totalMinor, currencyCode: rate.currencyCode, minorUnit: rate.currencyMinorUnit });
   if (!figuresPosted) keepLineIds(lines, postingBefore, postingAfter);
-  let amendment: ReturnType<typeof supersedePosting> | null = null;
+  let amendment: ReturnType<typeof takeBackPosting> | null = null;
   let repostedEntryNumber: string | null = null;
   const approvalEval =
     currentHeader?.documentStatus === "posted" || intent === "draft" || options?.bypassApprovalPolicy
@@ -712,7 +713,10 @@ export function savePurchaseInvoice(
   let returnedReceipts: Delivery[] = [];
   let revaluations: ReceiptRevaluation[] = [];
   runImmediateTransaction(context.sqlite, () => {
-    if (invoiceId) assertUnchanged(context.sqlite, "purchase_invoices", invoiceId, data.version, "purchase invoice");
+    if (invoiceId) {
+      assertUnchanged(context.sqlite, "purchase_invoices", invoiceId, data.version, "purchase invoice");
+      keepVersion(context.sqlite, { type: "purchase_invoice", id: invoiceId, action: "edited", userId });
+    }
     let internalNumber: string;
     let shouldPost = intent === "post" && !approvalEval.requiresApproval;
     let shouldSubmitApproval = !shouldPost && (intent === "submit_approval" || (intent === "post" && approvalEval.requiresApproval));
@@ -839,13 +843,11 @@ export function savePurchaseInvoice(
         differences = stockDifferenceEntries(context.sqlite, id, revaluations.flatMap((entry) => entry.costs));
       }
       if (replace && postingChanged) {
-        amendment = supersedePosting(context.sqlite, {
+        amendment = takeBackPosting(context.sqlite, {
           sourceType: "purchase_invoice",
           documentId: id,
           documentLabel: "Purchase Invoice",
           documentNumber: internalNumber,
-          taxDate: currentHeader!.taxDate,
-          keepTaxEntries: !figuresPosted,
         });
       }
       if (!replace || postingChanged) {
@@ -955,9 +957,9 @@ export function savePurchaseInvoice(
     });
     const minorUnit = rate.currencyMinorUnit;
     // Assigned inside the transaction callback; TypeScript cannot see that.
-    const amendmentResult = amendment as ReturnType<typeof supersedePosting> | null;
+    const amendmentResult = amendment as ReturnType<typeof takeBackPosting> | null;
     const journalNote = amendmentResult
-      ? `; journal ${amendmentResult.supersededEntryNumber} reversed by ${amendmentResult.reversalEntryNumber} and reposted as ${repostedEntryNumber}`
+      ? `; journal entry ${repostedEntryNumber} updated`
       : "; ledger unchanged";
     recordActivity(businessId, {
       userId,
@@ -973,7 +975,7 @@ export function savePurchaseInvoice(
         supplierInvoiceNumber: data.supplierInvoiceNumber,
         status: "posted",
         amendment: amendmentResult
-          ? { revision: amendmentResult.revision, supersededEntry: amendmentResult.supersededEntryNumber, reversalEntry: amendmentResult.reversalEntryNumber, newEntry: repostedEntryNumber }
+          ? { journalEntry: repostedEntryNumber }
           : null,
         ...change,
       },
@@ -1100,12 +1102,11 @@ export function deletePurchaseInvoice(businessId: string, userId: string, invoic
 }
 
 /**
- * Voids a posted bill: its journal and VAT are reversed today. `onItsDates`: on
- * its own dates instead, because a corrected copy takes its place there and the
- * bill would count twice in that month and VAT return. `keepDeliveries`: that
- * copy takes the goods receipts over.
+ * Voids a posted bill: its journal entry and VAT leave the month and return
+ * they stand in, which must be open. `keepDeliveries`: a corrected copy takes
+ * the goods receipts over.
  */
-export function voidPurchaseInvoice(businessId: string, userId: string, invoiceId: string, options: { reason?: string; keepDeliveries?: boolean; onItsDates?: boolean } = {}) {
+export function voidPurchaseInvoice(businessId: string, userId: string, invoiceId: string, options: { reason?: string; keepDeliveries?: boolean } = {}) {
   assertMutationPermission(businessId, userId, "purchases", "delete");
   const context = getBusinessDb(businessId, userId);
   const invoice = context.db.select().from(purchaseInvoices).where(eq(purchaseInvoices.id, invoiceId)).get();
@@ -1120,10 +1121,9 @@ export function voidPurchaseInvoice(businessId: string, userId: string, invoiceI
   let released: Delivery[] = [];
   context.sqlite.transaction(() => {
     assertDateNotLocked(context.sqlite, invoice.invoiceDate, "Purchase invoice void");
-    assertDateNotLocked(context.sqlite, getBusinessTodayIso(), "Purchase invoice void");
     assertVatSourceUnlocked(context.sqlite, "purchase_invoice", invoiceId, invoice.taxDate);
-    reverseTransaction(context.sqlite, { originalSourceType: "purchase_invoice", originalSourceId: invoiceId, reversalSourceType: "purchase_invoice_void", reversalSourceId: invoiceId, date: options.onItsDates ? invoice.invoiceDate : getBusinessTodayIso(), description: `Void Purchase Invoice ${invoice.internalNumber}` });
-    reverseTaxEntries(context.sqlite, { originalSourceType: "purchase_invoice", sourceId: invoiceId, reversalSourceType: "purchase_invoice_void", taxDate: options.onItsDates ? invoice.taxDate : getBusinessTodayIso() });
+    keepVersion(context.sqlite, { type: "purchase_invoice", id: invoiceId, action: "voided", reason: options.reason });
+    removePosting(context.sqlite, "purchase_invoice", invoiceId);
     context.sqlite.prepare("UPDATE purchase_invoices SET document_status = 'void', voided_at = ?, void_reason = ?, updated_at = ? WHERE id = ?").run(now, options.reason?.trim() || null, now, invoiceId);
     // What was received stays received and can be billed again.
     if (!options.keepDeliveries) released = releaseDeliveries(context.sqlite, PURCHASE_FULFILMENT, invoiceId, "voided");

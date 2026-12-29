@@ -1,3 +1,4 @@
+import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
@@ -205,14 +206,7 @@ export function removeCreditAllocation(
     if (allocation.realized_fx_amount !== 0) {
       const ownFxJournal = sqlite.prepare("SELECT 1 FROM journal_entries WHERE source_type = ? AND source_id = ?").get(s.fxSourceType, allocationId);
       if (ownFxJournal) {
-        reverseTransaction(sqlite, {
-          originalSourceType: s.fxSourceType,
-          originalSourceId: allocationId,
-          reversalSourceType: `${s.fxSourceType}_void`,
-          reversalSourceId: allocationId,
-          date: allocationDate,
-          description: `Reverse FX: ${description}`,
-        });
+        removePosting(sqlite, s.fxSourceType, allocationId);
       } else if (kind === "payment") {
         const lines = creditAllocationFxLines(sqlite, config, {
           paymentNumber: allocation.source_number,

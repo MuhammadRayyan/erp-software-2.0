@@ -1,3 +1,4 @@
+import { keepVersion } from "@/modules/history/history-service";
 import { countLabel } from "@/core/format";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
@@ -23,7 +24,7 @@ import { moveTaxEntriesToProjects, replaceTaxEntries } from "@/modules/tax/tax-e
 import { effectiveProjectId } from "@/modules/projects/project-validation";
 import { PURCHASE_NOTES, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { invoiceLineProjects, moveNotesWithInvoice } from "@/modules/documents/engine/note-project";
-import { supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
+import { takeBackPosting } from "@/modules/accounting/services/posting-amendment-service";
 import { assertVatDateUnlocked, isVatSourceLocked } from "@/modules/tax/tax-lock-service";
 
 export type { RecodableSourceType };
@@ -621,6 +622,7 @@ export function recodeSelectedLines(
       const customer = sqlite.prepare("SELECT name FROM customers WHERE id = ?").get(inv.customer_id) as { name: string };
       // Accounts and projects are internal; a tax-code change alters the issued document.
       assertSourceMutable(sqlite, "sales_invoice", invoiceId, payload.action.type === "taxCode" ? "fiscal" : "internal", { businessId, userId });
+      keepVersion(sqlite, { type: "sales_invoice", id: invoiceId, action: "edited", userId, reason: "Find & recode" });
 
       for (const lineId of lineIds) {
         if (payload.action.type === "account") {
@@ -702,15 +704,11 @@ export function recodeSelectedLines(
           .run(newSubtotal, newTax, invTotalMinor, base.baseSubtotalMinor, base.baseTaxMinor, base.baseSubtotalMinor + base.baseTaxMinor, invoiceId);
       }
 
-      // Same audit trail as editing a posted invoice: the old journal is kept as
-      // a superseded version, reversed, and the recoded version is posted.
-      supersedePosting(sqlite, {
+      takeBackPosting(sqlite, {
         sourceType: "sales_invoice",
         documentId: inv.id,
         documentLabel: "Sales Invoice",
         documentNumber: inv.invoice_number,
-        taxDate: inv.tax_date,
-        keepTaxEntries: payload.action.type !== "taxCode",
       });
       postSalesInvoice(
         sqlite,
@@ -777,6 +775,7 @@ export function recodeSelectedLines(
       assertNoDocumentDiscountForTaxRecode(bill, payload.action.type);
 
       assertDateNotLocked(sqlite, bill.invoice_date, "Recode Transactions");
+      keepVersion(sqlite, { type: "purchase_invoice", id: billId, action: "edited", userId, reason: "Find & recode" });
       const billTaxCodeIds = (sqlite
         .prepare("SELECT tax_code_id FROM purchase_invoice_lines WHERE purchase_invoice_id = ?")
         .all(billId) as Array<{ tax_code_id: string | null }>)
@@ -870,13 +869,11 @@ export function recodeSelectedLines(
       }
 
       const differences = bookedStockDifferences(sqlite, bill.id);
-      supersedePosting(sqlite, {
+      takeBackPosting(sqlite, {
         sourceType: "purchase_invoice",
         documentId: bill.id,
         documentLabel: "Purchase Invoice",
         documentNumber: bill.internal_number,
-        taxDate: bill.tax_date,
-        keepTaxEntries: payload.action.type !== "taxCode",
       });
       postPurchaseInvoice(
         sqlite,
@@ -943,7 +940,7 @@ export function recodeSelectedLines(
 
       // The account and project of a line are not in the VAT return, so a finalized one keeps its rows.
       const keepTaxEntries = isVatSourceLocked(sqlite, "bank_transaction", btId, bt.tax_date);
-      repostBankTransaction(sqlite, { id: btId, number: bt.transaction_number, type: bt.type, taxDate: bt.tax_date }, () => {
+      repostBankTransaction(sqlite, { id: btId, number: bt.transaction_number, type: bt.type }, () => {
         const [column, value] = payload.action.type === "project" ? ["project_id", payload.action.targetProjectId]
           : ["account_id", (payload.action as { targetAccountId: string }).targetAccountId];
         const move = sqlite.prepare(`UPDATE bank_transaction_lines SET ${column} = ? WHERE id = ? AND bank_transaction_id = ?`);

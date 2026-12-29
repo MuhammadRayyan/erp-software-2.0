@@ -1,3 +1,5 @@
+import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
+import { countEdits, keepVersion } from "@/modules/history/history-service";
 import { assertUnchanged } from "@/modules/shared/record-version";
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
@@ -7,7 +9,7 @@ import { assertMutationPermission, assertSavePermission } from "@/core/permissio
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
 import { allocateNumber } from "@/modules/accounting/services/numbering-service";
 import { ensureOpeningBalanceEquityAccount, hasOpeningBalance } from "@/modules/accounting/services/opening-balances-service";
-import { listAmendmentHistory, supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
+import { takeBackPosting } from "@/modules/accounting/services/posting-amendment-service";
 import { postTransaction, reverseTransaction } from "@/modules/accounting/services/posting-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { addMinor } from "@/modules/accounting/calculations/money";
@@ -115,7 +117,7 @@ export function getAdvance(businessId: string, userId: string, id: string) {
     if (row.status === "posted") left -= row.amountMinor;
     return { ...row, balanceMinor: left, voidHold: row.kind === "repayment" ? holdOf(row.date) : null };
   });
-  return { advance, history, amendmentJournals: listAmendmentHistory(sqlite, "employee_advance", id), voidHold: advance.status === "posted" ? voidHoldOf(businessId, sqlite, advance) : null };
+  return { advance, history, edits: countEdits(sqlite, "employee_advance", id), voidHold: advance.status === "posted" ? voidHoldOf(businessId, sqlite, advance) : null };
 }
 
 export type OpenAdvance = {
@@ -229,7 +231,10 @@ export function saveAdvance(businessId: string, userId: string, input: AdvanceIn
     const current = data.id ? readAdvance(sqlite, id) : null;
     if (data.id && !current) throw new Error("Advance not found.");
     if (current?.status === "void") throw new Error("A void advance can't be changed.");
-    if (current) assertUnchanged(sqlite, "employee_advances", id, data.version, "advance");
+    if (current) {
+      assertUnchanged(sqlite, "employee_advances", id, data.version, "advance");
+      keepVersion(sqlite, { type: "employee_advance", id, action: "edited", userId });
+    }
     const posted = current?.status === "posted";
     if (posted) assertMutationPermission(businessId, userId, "payroll", "post");
     const employee = sqlite.prepare("SELECT name, is_active AS isActive, leaving_date AS leavingDate FROM employees WHERE id = ?").get(data.employeeId) as { name: string; isActive: number; leavingDate: string | null } | undefined;
@@ -257,7 +262,7 @@ export function saveAdvance(businessId: string, userId: string, input: AdvanceIn
         UNION ALL SELECT date FROM employee_advance_repayments WHERE advance_id = @id AND document_status = 'posted')`).get({ id }) as { date: string | null };
       if (first.date && data.date > first.date) throw new Error(`Part of this advance was repaid on ${formatDate(first.date)}, so it can't be dated later.`);
       releaseStatementMatchesForChange(sqlite, "employee_advance", id, { accountOrAmount: current.amountMinor !== data.amountMinor || current.bankAccountId !== data.bankAccountId, from: current.date, to: data.date });
-      supersedePosting(sqlite, { sourceType: "employee_advance", documentId: id, documentLabel: "advance", documentNumber: current.advanceNumber, taxDate: current.date });
+      takeBackPosting(sqlite, { sourceType: "employee_advance", documentId: id, documentLabel: "advance", documentNumber: current.advanceNumber });
     }
     // One given before the books started moves no money now.
     if ((data.bankAccountId || (posted && current.bankAccountId)) && (posted ? entryChanged : intent === "post")) assertMayPostAlone(businessId, userId, "supplier_payment", Math.max(data.amountMinor, posted ? current.amountMinor : 0), sqlite, posted ? "advance" : undefined);
@@ -326,10 +331,8 @@ export function voidAdvance(businessId: string, userId: string, id: string) {
     if (advance.status !== "posted") throw new Error("Only a posted advance can be voided.");
     assertNotHeld(voidHoldOf(businessId, sqlite, advance));
     releaseStatementMatchesForSource(sqlite, "employee_advance", id);
-    reverseTransaction(sqlite, {
-      originalSourceType: "employee_advance", originalSourceId: id, reversalSourceType: "employee_advance_void", reversalSourceId: id,
-      date: getBusinessTodayIso(), description: ledgerText.voided(ledgerText.advance(advance.advanceNumber)),
-    });
+    keepVersion(sqlite, { type: "employee_advance", id: id, action: "voided" });
+    removePosting(sqlite, "employee_advance", id);
     const now = new Date().toISOString();
     sqlite.prepare("UPDATE employee_advances SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?").run(now, now, id);
     log(businessId, userId, sqlite, "voided", { id, number: advance.advanceNumber, employeeId: advance.employeeId }, "Voided");
@@ -421,10 +424,7 @@ export function voidAdvanceRepayment(businessId: string, userId: string, repayme
     advanceId = repayment.advanceId;
     assertNotHeld(closedHold(sqlite, repayment.date));
     releaseStatementMatchesForSource(sqlite, "employee_advance_repayment", repaymentId);
-    reverseTransaction(sqlite, {
-      originalSourceType: "employee_advance_repayment", originalSourceId: repaymentId, reversalSourceType: "employee_advance_repayment_void", reversalSourceId: repaymentId,
-      date: getBusinessTodayIso(), description: ledgerText.voided(ledgerText.repayment(repayment.number)),
-    });
+    removePosting(sqlite, "employee_advance_repayment", repaymentId);
     sqlite.prepare("UPDATE employee_advance_repayments SET document_status = 'void', voided_at = ? WHERE id = ?").run(new Date().toISOString(), repaymentId);
     log(businessId, userId, sqlite, "updated", { id: repayment.advanceId, number: repayment.number, employeeId: repayment.employeeId }, "Voided a repayment of");
   }).immediate();

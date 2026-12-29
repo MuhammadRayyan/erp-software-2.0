@@ -204,7 +204,7 @@ export function updateSettlementDocument<Input, Line extends SettledLine>(
     entityType: definition.entityType,
     entityId: paymentId,
     entityNumber: updated.paymentNumber,
-    summary: `Updated ${updated.documentStatus === "posted" ? "" : "draft "}${definition.draftNoun} ${updated.paymentNumber}${amountChanged ? ` from ${was} to ${now}` : ""}${updated.documentStatus === "posted" ? "" : typedRateNote(savedRate(sqlite, engine.table, paymentId))}${amendment ? `; journal ${amendment.supersededEntryNumber} reversed by ${amendment.reversalEntryNumber} and posted again` : ""}${settled ? `; ${definition.settledVerb} ${list(settled.after)} instead of ${list(settled.before)}` : ""}`,
+    summary: `Updated ${updated.documentStatus === "posted" ? "" : "draft "}${definition.draftNoun} ${updated.paymentNumber}${amountChanged ? ` from ${was} to ${now}` : ""}${updated.documentStatus === "posted" ? "" : typedRateNote(savedRate(sqlite, engine.table, paymentId))}${amendment ? `; journal entry ${amendment.entryNumber} updated` : ""}${settled ? `; ${definition.settledVerb} ${list(settled.after)} instead of ${list(settled.before)}` : ""}`,
     details: { [definition.partyKey]: updated.partyId, before: { partyId: before.party_id, date: before.date, bankAccountId: before.bank_account_id, amountMinor: before.amount_minor, currency: before.currency_code }, ...(settled ? { settled } : {}), amount, currency: updated.currencyCode, date: data.date, bankAccountId: data.bankAccountId },
   });
   return updated;

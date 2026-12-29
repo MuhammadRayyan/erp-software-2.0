@@ -1,9 +1,10 @@
+import { keepVersion } from "@/modules/history/history-service";
 import type Database from "better-sqlite3";
 import { postTransaction, type JournalLineInput } from "@/modules/accounting/services/posting-service";
 import { convertDocumentLinesToBase } from "@/modules/currency/conversion";
 import { storedRateSnapshot, type RateSnapshot } from "@/modules/currency/validation";
 import { getBaseCurrency } from "@/modules/currency/currency";
-import { supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
+import { takeBackPosting } from "@/modules/accounting/services/posting-amendment-service";
 import { afterOldEntryVoided } from "@/modules/payroll/services/payroll-control-accounts";
 import { keepSupplyEmirate, replaceTaxEntries } from "@/modules/tax/tax-entry-service";
 
@@ -201,27 +202,25 @@ export function postStoredBankTransaction(sqlite: Database.Database, transaction
 }
 
 /**
- * Changes a posted transaction, in an edit or by Find & recode: the old entry
- * and its VAT rows are reversed on their own day, `change` writes the new
- * header and lines, and they are posted under the same number.
+ * Changes a posted transaction, in an edit or by Find & recode: `change` writes
+ * the new header and lines, and its entry and VAT rows are overwritten.
  */
 export function repostBankTransaction(
   sqlite: Database.Database,
-  transaction: { id: string; number: string; type: "money_in" | "money_out"; taxDate: string },
+  transaction: { id: string; number: string; type: "money_in" | "money_out" },
   change: () => void,
   options: { keepTaxEntries?: boolean } = {},
 ) {
+  keepVersion(sqlite, { type: "bank_transaction", id: transaction.id, action: "edited" });
   // One posted before the emirate was written on it: the new VAT rows keep it, unless `change` writes another.
   keepSupplyEmirate(sqlite, "bank_transaction", transaction.id);
-  const amendment = supersedePosting(sqlite, {
+  const taken = takeBackPosting(sqlite, {
     sourceType: "bank_transaction", documentId: transaction.id, documentLabel: transaction.type === "money_in" ? "receipt" : "payment",
-    documentNumber: transaction.number, taxDate: transaction.taxDate, ...options,
+    documentNumber: transaction.number,
   });
   change();
-  const posted = postStoredBankTransaction(sqlite, transaction.id, options);
+  postStoredBankTransaction(sqlite, transaction.id, options);
   // Taken off an account payroll keeps: after the new entry, so what stays on it counts.
-  afterOldEntryVoided(sqlite, { sourceType: "bank_transaction_amendment", sourceId: amendment.revisionId });
-  // A completed reconciliation goes on standing on the entry that counts now.
-  sqlite.prepare("UPDATE bank_reconciliation_items SET journal_entry_id = ? WHERE journal_entry_id = ?").run(posted.id, amendment.supersededEntryId);
-  return amendment;
+  afterOldEntryVoided(sqlite, taken.lines);
+  return taken;
 }

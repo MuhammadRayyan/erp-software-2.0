@@ -5,7 +5,7 @@ import "server-only";
 
 import { Fragment } from "react";
 import { notFound } from "next/navigation";
-import { PostingHistory } from "@/components/documents/posting-history";
+import { DocumentHistory } from "@/modules/history/components/document-history";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { DocumentApprovalBanner } from "@/components/approvals/document-approval-banner";
 import { DocumentDetails } from "@/components/documents/document-details";
@@ -108,7 +108,7 @@ export function RefundView({ businessId, userId, access, side, refundId }: {
           <p className="mt-2 font-medium">
             <DetourLink href={partyHref} className="hover:text-primary hover:underline transition-colors">{refund.party_name}</DetourLink>
           </p>
-          <DocumentFactLine businessId={businessId} userId={userId} kind={text.document} id={refundId} facts={facts} amended={record.amendmentJournals}>
+          <DocumentFactLine businessId={businessId} userId={userId} kind={text.document} id={refundId} facts={facts} edits={record.edits}>
             {formatDate(refund.date)}
             <>
               Refund of{" "}
@@ -173,7 +173,7 @@ export function RefundView({ businessId, userId, access, side, refundId }: {
             canOpenBankAccount={canViewBanking}
           />
           <DocumentJournalEntries businessId={businessId} userId={userId} sources={[{ type: text.entity, id: refundId }]} />
-          <PostingHistory businessId={businessId} journals={record.amendmentJournals} linkJournals={canViewAccounting} />
+          <DocumentHistory businessId={businessId} userId={user.id} type={side === "customer" ? "customer_refund" : "supplier_refund"} id={refundId} />
         </DocumentDetails>
       </DocumentViewLayout>
     </div>

@@ -1,3 +1,4 @@
+import { DocumentHistory } from "@/modules/history/components/document-history";
 import { notFound } from "next/navigation";
 import { getBusinessDb } from "@/core/db/business";
 import { requireModule } from "@/core/permissions/require-module";
@@ -47,7 +48,7 @@ export default async function GoodsReceiptPage({ params }: {
       actions={<StockDocumentViewActions kind="goods-receipt" businessId={businessId} documentId={receiptId} number={number} status={status} movedStock={record.movedStock} canBeInvoiced={Boolean(document.can_be_invoiced)} />}
       view={getDocumentViewData(businessId, user.id, access.business.name, access.business.currency, "goods-receipt", receiptId)}
       attachments={attachmentsTab(businessId, user.id, access, "goods_receipt", receiptId)}
-      journal={<DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "goods_receipt", id: receiptId }]} />}
+      journal={<><DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "goods_receipt", id: receiptId }]} /><DocumentHistory businessId={businessId} userId={user.id} type="goods_receipt" id={receiptId} /></>}
     />
   );
 }

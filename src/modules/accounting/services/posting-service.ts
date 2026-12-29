@@ -3,6 +3,7 @@ import type Database from "better-sqlite3";
 import { addMinor } from "../calculations/money";
 import { allocateNumber } from "./numbering-service";
 import { assertDateNotLocked } from "./financial-lock-service";
+import { assertVersionKept } from "@/modules/history/history-service";
 
 export type JournalLineInput = {
   accountId: string;
@@ -137,9 +138,11 @@ export function postTransaction(sqlite: Database.Database, input: PostTransactio
         "SELECT id, entry_number FROM journal_entries WHERE source_type = ? AND source_id = ?",
       )
       .get(input.sourceType, input.sourceId) as { id: string; entry_number: string } | undefined;
-    if (existing && !input.replace) throw new Error("This transaction has already been posted.");
     // Posted again, it may stay on the accounts it had.
     const ownAccountIds = existing ? (sqlite.prepare("SELECT account_id FROM journal_lines WHERE journal_entry_id = ?").pluck().all(existing.id) as string[]) : [];
+    // One without lines was emptied by `takeBackPosting` and waits for its new version.
+    if (existing && ownAccountIds.length && !input.replace) throw new Error("This transaction has already been posted.");
+    if (existing && ownAccountIds.length) assertVersionKept(sqlite, input.sourceType, input.sourceId, existing.entry_number);
     validateLines(sqlite, input.lines, [...ownAccountIds, ...(input.keptAccountIds ?? [])]);
 
     const now = new Date().toISOString();

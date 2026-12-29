@@ -1,7 +1,8 @@
 import { notFound } from "next/navigation";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { DetailsSection, DetailsTable, DocumentDetails } from "@/components/documents/document-details";
-import { AmendedBadge, PostingHistory } from "@/components/documents/posting-history";
+import { AmendedBadge } from "@/components/documents/posting-history";
+import { DocumentHistory } from "@/modules/history/components/document-history";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import Link from "@/components/ui/link";
@@ -23,7 +24,7 @@ export default async function PayslipPage({ params }: {
   const { user, access } = await requireModule(businessId, "payroll");
   const record = getPayslipWithLines(businessId, user.id, payslipId);
   if (!record) notFound();
-  const { payslip, employee, advances, payments, amendmentJournals, voidHold } = record;
+  const { payslip, employee, advances, payments, edits, voidHold } = record;
   const bundle = getDocumentViewData(businessId, user.id, access.business.name, access.business.currency, "payslip", payslipId);
   const base = `/b/${businessId}/payroll`;
   const money = (minor: number) => formatMoney(minor, access.business.currency);
@@ -37,7 +38,7 @@ export default async function PayslipPage({ params }: {
         className="print:hidden!"
         title={payslip.payslipNumber}
         titleClassName="tabular"
-        badges={<><StatusBadge status={payslip.payStatus} /><AmendedBadge journals={amendmentJournals} /></>}
+        badges={<><StatusBadge status={payslip.payStatus} /><AmendedBadge times={edits} /></>}
         meta={
           <>
             <p className="mt-2 font-medium"><Link href={`${base}/employees/${employee.id}`} className="hover:text-primary hover:underline">{employee.name}</Link></p>
@@ -96,7 +97,7 @@ export default async function PayslipPage({ params }: {
             </DetailsSection>
           )}
           {payslip.documentStatus !== "draft" && canViewAccounting && <DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "payslip", id: payslipId }]} />}
-          <PostingHistory businessId={businessId} journals={amendmentJournals} linkJournals={canViewAccounting} />
+          <DocumentHistory businessId={businessId} userId={user.id} type="payslip" id={payslipId} />
         </DocumentDetails>
       </DocumentViewLayout>
     </div>

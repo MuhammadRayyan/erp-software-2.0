@@ -1,3 +1,4 @@
+import { DocumentHistory } from "@/modules/history/components/document-history";
 import { DocumentFactLine } from "@/modules/documents/document-fact-line";
 import { documentFacts } from "@/modules/documents/document-facts";
 import { Callout } from "@/components/ui/callout";
@@ -160,6 +161,7 @@ export default async function DebitNoteViewPage({ params }: {
       >
         <DocumentDetails flow={flowSteps} madeBy={facts.madeBy}>
           <DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "debit_note", id: debitNoteId }]} />
+          <DocumentHistory businessId={businessId} userId={user.id} type="debit_note" id={debitNoteId} />
         </DocumentDetails>
       </DocumentViewLayout>
     </div>

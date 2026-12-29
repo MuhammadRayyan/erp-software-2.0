@@ -1,3 +1,5 @@
+import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
+import { countEdits, keepVersion } from "@/modules/history/history-service";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { createHash, randomUUID } from "node:crypto";
@@ -10,7 +12,7 @@ import { resolveRateSnapshot } from "@/modules/currency/validation";
 import { bankAccountCurrency, type BankCurrency } from "./bank-currency";
 import { allocateNumber } from "@/modules/accounting/services/numbering-service";
 import { postTransaction, reverseTransaction, type JournalLineInput } from "@/modules/accounting/services/posting-service";
-import { listAmendmentHistory, supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
+import { takeBackPosting } from "@/modules/accounting/services/posting-amendment-service";
 import { assertDateNotLocked, closedPeriodText } from "@/modules/accounting/services/financial-lock-service";
 import { bankTransferInputSchema, type BankTransferInput } from "./bank-transfer-input";
 import { releaseStatementMatchesForChange, releaseStatementMatchesForSource } from "./matching-service";
@@ -184,8 +186,7 @@ export function bankTransferEditLock(businessId: string, userId: string, transfe
 
 /**
  * Changes a posted transfer under its number, by the rules of receipts and
- * payments: the old entry is reversed on its own day and the new one posted at
- * the rates of its date. Words alone leave the ledger as it is. A bank line is
+ * payments: its entry is overwritten, at the rates of its date. Words alone leave the ledger as it is. A bank line is
  * freed only on the side that changes.
  */
 export function updateBankTransfer(businessId: string, userId: string, transferId: string, input: BankTransferInput) {
@@ -202,6 +203,7 @@ export function updateBankTransfer(businessId: string, userId: string, transferI
       from: sides.from.id !== current.from_bank_account_id || sides.from.amountMinor !== current.amount_minor,
       to: sides.to.id !== current.to_bank_account_id || sides.to.amountMinor !== current.to_amount_minor,
     };
+    keepVersion(sqlite, { type: "bank_transfer", id: transferId, action: "edited", userId });
     sqlite.prepare("UPDATE bank_transfers SET reference = ?, description = ? WHERE id = ?").run(data.reference || null, data.description || null, transferId);
     let journal = "";
     if (sideChanged.from || sideChanged.to || data.date !== current.date) {
@@ -213,16 +215,14 @@ export function updateBankTransfer(businessId: string, userId: string, transferI
       }
       const legs = valueTransferLegs(sqlite, data.date, sides.from, sides.to);
       const number = current.transfer_number;
-      const amendment = supersedePosting(sqlite, { sourceType: "bank_transfer", documentId: transferId, documentLabel: "transfer", documentNumber: number, taxDate: current.date });
+      const taken = takeBackPosting(sqlite, { sourceType: "bank_transfer", documentId: transferId, documentLabel: "transfer", documentNumber: number });
       sqlite.prepare(`
         UPDATE bank_transfers SET from_bank_account_id = ?, to_bank_account_id = ?, date = ?, amount_minor = ?, to_amount_minor = ?, from_rate_to_base = ?, to_rate_to_base = ?,
           from_base_amount_minor = ?, to_base_amount_minor = ?, realized_fx_amount_minor = ? WHERE id = ?
       `).run(sides.from.id, sides.to.id, data.date, sides.from.amountMinor, sides.to.amountMinor, legs.fromRate, legs.toRate,
         legs.fromBaseMinor, legs.toBaseMinor, legs.toBaseMinor - legs.fromBaseMinor, transferId);
-      const posted = postTransfer(sqlite, { id: transferId, number, date: data.date, description: data.description }, sides, legs);
-      // The other side may be in a completed reconciliation: it goes on standing on the entry that counts now.
-      sqlite.prepare("UPDATE bank_reconciliation_items SET journal_entry_id = ? WHERE journal_entry_id = ?").run(posted.id, amendment.supersededEntryId);
-      journal = `; journal ${amendment.supersededEntryNumber} reversed by ${amendment.reversalEntryNumber} and posted again`;
+      postTransfer(sqlite, { id: transferId, number, date: data.date, description: data.description }, sides, legs);
+      journal = `; journal entry ${taken.entryNumber} updated`;
     }
     const was = amountText({ currency: bankAccountCurrency(sqlite, current.from_bank_account_id), amountMinor: current.amount_minor });
     const now = amountText(sides.from);
@@ -271,7 +271,7 @@ export function getBankTransfer(businessId: string, userId: string, transferId: 
     WHERE source_id = ? AND source_type IN ('bank_transfer', 'bank_transfer_void')
     ORDER BY CASE source_type WHEN 'bank_transfer' THEN 0 ELSE 1 END
   `).all(transferId) as { id: string; entry_number: string; source_type: string; date: string }[];
-  return { transfer, journals, amendmentJournals: listAmendmentHistory(sqlite, "bank_transfer", transferId) };
+  return { transfer, journals, edits: countEdits(sqlite, "bank_transfer", transferId) };
 }
 
 export function voidBankTransfer(businessId: string, userId: string, transferId: string) {
@@ -285,13 +285,9 @@ export function voidBankTransfer(businessId: string, userId: string, transferId:
     if (!transfer) throw new Error("Transfer not found.");
     if (transfer.document_status !== "posted") throw new Error("Only a posted transfer can be voided.");
     assertDateNotLocked(context.sqlite, transfer.date, "Bank transfer");
-    assertDateNotLocked(context.sqlite, getBusinessTodayIso(), "Bank transfer void");
     releaseStatementMatchesForSource(context.sqlite, "bank_transfer", transferId);
-    reverseTransaction(context.sqlite, {
-      originalSourceType: "bank_transfer", originalSourceId: transferId,
-      reversalSourceType: "bank_transfer_void", reversalSourceId: transferId,
-      date: getBusinessTodayIso(), description: `Reverse Bank Transfer ${transfer.transfer_number}`,
-    });
+    keepVersion(context.sqlite, { type: "bank_transfer", id: transferId, action: "voided" });
+    removePosting(context.sqlite, "bank_transfer", transferId);
     context.sqlite.prepare("UPDATE bank_transfers SET document_status = 'void', voided_at = ? WHERE id = ?")
       .run(now, transferId);
     recordActivity(businessId, {

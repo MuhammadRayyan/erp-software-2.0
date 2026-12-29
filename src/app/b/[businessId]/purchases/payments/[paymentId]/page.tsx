@@ -16,7 +16,7 @@ import { voidMatchText } from "@/modules/banking/words";
 import { DocumentJournalEntries } from "@/modules/accounting/components/document-journal-entries";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import type { FlowStep } from "@/components/documents/document-flow-stepper";
-import { PostingHistory } from "@/components/documents/posting-history";
+import { DocumentHistory } from "@/modules/history/components/document-history";
 import { DocumentDetails } from "@/components/documents/document-details";
 import { SettlementAllocations, SettlementBanking } from "@/components/documents/document-details-sections";
 import { hasActionPermission } from "@/core/permissions/permissions";
@@ -114,7 +114,7 @@ export default async function SupplierPaymentViewPage({ params }: {
               {String(payment.supplier_name)}
             </DetourLink>
           </p>
-          <DocumentFactLine businessId={businessId} userId={user.id} kind="supplier-payment" id={paymentId} facts={facts} amended={record.amendmentJournals}>
+          <DocumentFactLine businessId={businessId} userId={user.id} kind="supplier-payment" id={paymentId} facts={facts} edits={record.edits}>
             {formatDate(String(payment.date))}
           </DocumentFactLine>
           <p className="money mt-3 text-xl font-semibold">
@@ -163,7 +163,7 @@ export default async function SupplierPaymentViewPage({ params }: {
           )}
           <SettlementBanking businessId={businessId} status={status} banking={banking} canOpenBankAccount={canViewBanking} />
           <DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "supplier_payment", id: paymentId }]} />
-          <PostingHistory businessId={businessId} journals={record.amendmentJournals} linkJournals={canViewAccounting} />
+          <DocumentHistory businessId={businessId} userId={user.id} type="supplier_payment" id={paymentId} />
         </DocumentDetails>
       </DocumentViewLayout>
     </div>

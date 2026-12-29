@@ -1,3 +1,5 @@
+import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
+import { keepVersion } from "@/modules/history/history-service";
 import { assertUnchanged } from "@/modules/shared/record-version";
 import { afterOldEntryVoided } from "@/modules/payroll/services/payroll-control-accounts";
 import { randomUUID } from "node:crypto";
@@ -264,7 +266,10 @@ export function saveManualJournal(
     const current = journalId ? readJournal(sqlite, journalId) : undefined;
     if (journalId && !current) throw new Error("Journal entry not found.");
     if (current?.document_status === "void") throw new Error("A void journal entry cannot be edited.");
-    if (current) assertUnchanged(sqlite, "manual_journals", id, data.version, "journal entry");
+    if (current) {
+      assertUnchanged(sqlite, "manual_journals", id, data.version, "journal entry");
+      keepVersion(sqlite, { type: "manual_journal", id, action: "edited", userId });
+    }
     const wasPosted = current?.document_status === "posted";
     const shouldPost = wasPosted || intent === "post";
     if (shouldPost) assertMutationPermission(businessId, userId, "accounting", "post");
@@ -356,12 +361,9 @@ export function voidManualJournal(businessId: string, userId: string, journalId:
     if (!journal) throw new Error("Journal entry not found.");
     if (journal.document_status !== "posted") throw new Error("Only a posted journal entry can be voided.");
     assertDateNotLocked(sqlite, journal.date, "Journal entries");
-    reverseTransaction(sqlite, {
-      originalSourceType: "manual_journal", originalSourceId: journalId,
-      reversalSourceType: "manual_journal_void", reversalSourceId: journalId,
-      date: getBusinessTodayIso(), description: `Reverse journal entry ${journal.journal_number}`,
-    });
-    afterOldEntryVoided(sqlite, { sourceType: "manual_journal_void", sourceId: journalId });
+    keepVersion(sqlite, { type: "manual_journal", id: journalId, action: "voided" });
+    const taken = removePosting(sqlite, "manual_journal", journalId);
+    if (taken) afterOldEntryVoided(sqlite, taken.lines);
     sqlite.prepare("UPDATE manual_journals SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?").run(now, now, journalId);
     recordActivity(businessId, {
       userId, action: "voided", entityType: "manual_journal", entityId: journalId, entityNumber: journal.journal_number,
@@ -403,6 +405,7 @@ export function recodeManualJournalLines(
     ? { sql: "UPDATE manual_journal_lines SET account_id = ? WHERE id = ? AND manual_journal_id = ?", value: change.accountId }
     : { sql: "UPDATE manual_journal_lines SET project_id = ? WHERE id = ? AND manual_journal_id = ?", value: change.projectId };
   const keptIds = readLines(sqlite, journalId).map((line) => line.account_id);
+  keepVersion(sqlite, { type: "manual_journal", id: journalId, action: "edited", reason: "Find & recode" });
   let changed = 0;
   for (const lineId of lineIds) changed += sqlite.prepare(update.sql).run(update.value, lineId, journalId).changes;
   if (changed) markPosted(sqlite, journalId, new Date().toISOString(), keptIds);

@@ -1,7 +1,8 @@
 import { notFound } from "next/navigation";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { DetailsTable } from "@/components/documents/document-details";
-import { AmendedBadge, PostingHistory } from "@/components/documents/posting-history";
+import { AmendedBadge } from "@/components/documents/posting-history";
+import { DocumentHistory } from "@/modules/history/components/document-history";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import Link from "@/components/ui/link";
@@ -28,7 +29,7 @@ export default async function SalaryPaymentPage({ params }: { params: Promise<{ 
   const { user, access } = await requireModule(businessId, "payroll");
   const record = getSalaryPayment(businessId, user.id, paymentId);
   if (!record) notFound();
-  const { payment, lines, amendmentJournals, voidHold } = record;
+  const { payment, lines, edits, voidHold } = record;
   const base = `/b/${businessId}/payroll`;
   const money = (minor: number) => formatMoney(minor, access.business.currency);
   const canViewAccounting = hasActionPermission(businessId, user.id, "accounting", "view");
@@ -41,7 +42,7 @@ export default async function SalaryPaymentPage({ params }: { params: Promise<{ 
         stacked
         title={payment.paymentNumber}
         titleClassName="tabular"
-        badges={<><StatusBadge status={payment.status} /><AmendedBadge journals={amendmentJournals} /></>}
+        badges={<><StatusBadge status={payment.status} /><AmendedBadge times={edits} /></>}
         meta={
           <>
             <p className="mt-1 text-sm text-muted-foreground">{formatDate(payment.date)}</p>
@@ -84,7 +85,7 @@ export default async function SalaryPaymentPage({ params }: { params: Promise<{ 
             ...(payment.notes ? [{ label: "Notes", value: payment.notes, wide: true }] : []),
           ]} />
           {payment.status !== "draft" && canViewAccounting && <DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "salary_payment", id: paymentId }]} />}
-          <PostingHistory businessId={businessId} journals={amendmentJournals} linkJournals={canViewAccounting} />
+          <DocumentHistory businessId={businessId} userId={user.id} type="salary_payment" id={paymentId} />
         </div>
       </div>
     </div>

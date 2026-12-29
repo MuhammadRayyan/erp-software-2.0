@@ -1,7 +1,8 @@
 import { notFound } from "next/navigation";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { DetailsTable } from "@/components/documents/document-details";
-import { AmendedBadge, PostingHistory } from "@/components/documents/posting-history";
+import { AmendedBadge } from "@/components/documents/posting-history";
+import { DocumentHistory } from "@/modules/history/components/document-history";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import Link from "@/components/ui/link";
@@ -32,7 +33,7 @@ export default async function AdvancePage({ params }: { params: Promise<{ busine
   const { user, access } = await requireModule(businessId, "payroll");
   const record = getAdvance(businessId, user.id, advanceId);
   if (!record) notFound();
-  const { advance, history, amendmentJournals, voidHold } = record;
+  const { advance, history, edits, voidHold } = record;
   const { sqlite } = getBusinessDb(businessId, user.id);
   const currency = getBaseCurrency(sqlite);
   const accounts = listPayrollBankAccounts(sqlite);
@@ -53,7 +54,7 @@ export default async function AdvancePage({ params }: { params: Promise<{ busine
         stacked
         title={advance.advanceNumber}
         titleClassName="tabular"
-        badges={<><StatusBadge status={status} /><AmendedBadge journals={amendmentJournals} /></>}
+        badges={<><StatusBadge status={status} /><AmendedBadge times={edits} /></>}
         meta={
           <>
             <p className="mt-2 font-medium"><Link href={`${base}/employees/${advance.employeeId}?tab=advances`} className="hover:text-primary hover:underline">{advance.employeeName}</Link></p>
@@ -113,7 +114,7 @@ export default async function AdvancePage({ params }: { params: Promise<{ busine
           {advance.status !== "draft" && canViewAccounting && (
             <DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "employee_advance", id: advanceId }, ...repayments.map((event) => ({ type: "employee_advance_repayment", id: event.id }))]} />
           )}
-          <PostingHistory businessId={businessId} journals={amendmentJournals} linkJournals={canViewAccounting} />
+          <DocumentHistory businessId={businessId} userId={user.id} type="employee_advance" id={advanceId} />
         </div>
       </div>
     </div>

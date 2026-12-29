@@ -1,3 +1,4 @@
+import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { assertPostDraftPermission } from "@/core/permissions/mutation-permissions";
 import { formattedDescription, storedFormattedDescription } from "@/modules/documents/line-description";
 import type { BaseStoredLine } from "@/modules/documents/document-types";
@@ -261,15 +262,7 @@ const deliveryNoteDocument: StockDocumentConfig<DeliveryNoteData, StoredLine> = 
   post: (sqlite, header, lines, replace) => postDelivery(sqlite, header, lines, replace),
   projectsChanged: (sqlite, header) => postCostOfSales(sqlite, header, true),
   afterVoidMovements(sqlite, delivery) {
-    if (!sqlite.prepare("SELECT 1 FROM journal_entries WHERE source_type = 'delivery_note' AND source_id = ?").get(delivery.id)) return;
-    reverseTransaction(sqlite, {
-      originalSourceType: "delivery_note",
-      originalSourceId: delivery.id,
-      reversalSourceType: "delivery_note_void",
-      reversalSourceId: delivery.id,
-      date: getBusinessTodayIso(),
-      description: `Void Delivery Note ${delivery.number}`,
-    });
+    removePosting(sqlite, "delivery_note", delivery.id);
   },
 };
 

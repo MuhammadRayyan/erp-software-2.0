@@ -1,3 +1,4 @@
+import { DocumentHistory } from "@/modules/history/components/document-history";
 import { DocumentFactLine } from "@/modules/documents/document-fact-line";
 import { documentFacts } from "@/modules/documents/document-facts";
 import { CustomerChangedNotice } from "@/components/documents/customer-changed-notice";
@@ -130,6 +131,7 @@ export default async function CreditNoteViewPage({ params }: { params: Promise<{
       >
         <DocumentDetails flow={flowSteps} madeBy={facts.madeBy}>
           <DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "sales_credit_note", id: creditNoteId }]} />
+          <DocumentHistory businessId={businessId} userId={user.id} type="sales_credit_note" id={creditNoteId} />
         </DocumentDetails>
       </DocumentViewLayout>
     </div>

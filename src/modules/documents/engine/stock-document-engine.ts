@@ -1,3 +1,4 @@
+import { keepVersion } from "@/modules/history/history-service";
 import type { EditLock } from "@/modules/documents/engine/invoice-edit-lock";
 import { assertUnchanged } from "@/modules/shared/record-version";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
@@ -246,6 +247,7 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
       if (!current) throw new Error(`${config.label} not found.`);
       if (current.document_status === "void") throw new Error(`A void ${config.label} cannot be edited.`);
       assertUnchanged(sqlite, config.table, documentId, data.version, config.label.toLowerCase());
+      keepVersion(sqlite, { type: config.sourceType, id: documentId, action: "edited", userId });
       number = current.number;
       wasPosted = current.document_status === "posted";
       shouldPost = wasPosted || intent === "post";
@@ -407,9 +409,9 @@ export function voidStockDocument<Data extends StockInput, Line extends StockLin
       .get(documentId) as VoidHeader | undefined;
     if (!header) throw new Error(`${config.label} not found.`);
     if (header.document_status !== "posted") throw new Error(`Only a posted ${config.label} can be voided.`);
+    keepVersion(sqlite, { type: config.sourceType, id: documentId, action: "voided", userId });
     if (hasMovedStock(sqlite, config.sourceType, documentId)) {
       assertDateNotLocked(sqlite, header.date, `${config.lockLabel} void`);
-      assertDateNotLocked(sqlite, getBusinessTodayIso(), `${config.lockLabel} void`);
     }
     assertInventorySourceIsLatest(sqlite, config.sourceType, documentId, "void");
 

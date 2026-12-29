@@ -1,5 +1,6 @@
 import "server-only";
 
+import { setActor } from "./actor";
 import { mkdirSync } from "node:fs";
 import { cache } from "react";
 import Database from "better-sqlite3";
@@ -207,6 +208,7 @@ const resolveBusinessDbAccess = memoLookup("business-db", cache((businessId: str
  */
 export function getBusinessDb(businessId: string, userId: string) {
   const resolved = resolveBusinessDbAccess(businessId, userId);
+  setActor(userId);
   return {
     ...openBusinessDatabase(resolved.directoryKey),
     business: resolved.business,
@@ -227,6 +229,7 @@ export function getBusinessDbForSystem(businessId: string) {
     .get();
   if (!b || b.status === "trash") throw new Error("BUSINESS_NOT_FOUND");
   if (b.maintenanceReason) throw new Error(`BUSINESS_MAINTENANCE: ${b.maintenanceReason}`);
+  setActor(null);
   return { ...openBusinessDatabase(b.directoryKey), business: b };
 }
 

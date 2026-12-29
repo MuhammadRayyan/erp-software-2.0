@@ -1,3 +1,5 @@
+import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
+import { countEdits, keepVersion } from "@/modules/history/history-service";
 import { assertUnchanged } from "@/modules/shared/record-version";
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
@@ -7,7 +9,7 @@ import { assertMutationPermission, assertSavePermission } from "@/core/permissio
 import { addMinor } from "@/modules/accounting/calculations/money";
 import { assertDateNotLocked, closedPeriodText } from "@/modules/accounting/services/financial-lock-service";
 import { allocateNumber } from "@/modules/accounting/services/numbering-service";
-import { listAmendmentHistory, supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
+import { takeBackPosting } from "@/modules/accounting/services/posting-amendment-service";
 import { postTransaction, reverseTransaction, type JournalLineInput } from "@/modules/accounting/services/posting-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
@@ -180,7 +182,7 @@ export function getPayslipWithLines(businessId: string, userId: string, payslipI
     advances: readPayslipAdvances(sqlite, payslip),
     payments: payments.map((row): PayslipPayment => ({ ...row, isCash: Boolean(row.isCash), isDraft: Boolean(row.isDraft) })),
     yearToDate: yearToDate(sqlite, payslip),
-    amendmentJournals: listAmendmentHistory(sqlite, "payslip", payslipId),
+    edits: countEdits(sqlite, "payslip", payslipId),
     voidHold: payslip.documentStatus === "posted" ? voidHoldOf(businessId, sqlite, payslip) : null,
   };
 }
@@ -454,7 +456,10 @@ export function savePayslip(businessId: string, userId: string, input: PayslipIn
     const current = data.id ? readPayslip(sqlite, id) : null;
     if (data.id && !current) throw new Error("Payslip not found.");
     if (current?.documentStatus === "void") throw new Error("Cannot modify a voided payslip.");
-    if (current) assertUnchanged(sqlite, "payslips", id, data.version, "payslip");
+    if (current) {
+      assertUnchanged(sqlite, "payslips", id, data.version, "payslip");
+      keepVersion(sqlite, { type: "payslip", id, action: "edited", userId });
+    }
     const posted = current?.documentStatus === "posted";
     if (posted) {
       assertMutationPermission(businessId, userId, "payroll", "post");
@@ -514,9 +519,9 @@ export function savePayslip(businessId: string, userId: string, input: PayslipIn
         // Moved into a closed period, or in one already.
         const closed = closedPeriodText(sqlite, current.date) ?? closedPeriodText(sqlite, data.date);
         if (closed) throw new Error(`${closed} ${NEXT_PAYSLIP}`);
-        const amendment = supersedePosting(sqlite, { sourceType: "payslip", documentId: id, documentLabel: "payslip", documentNumber: number, taxDate: current.date });
+        const taken = takeBackPosting(sqlite, { sourceType: "payslip", documentId: id, documentLabel: "payslip", documentNumber: number });
         postPayslip(businessId, userId, sqlite, id);
-        note = `; ${amendment.supersededEntryNumber} was replaced`;
+        note = `; journal entry ${taken.entryNumber} updated`;
       }
     } else if (data.autoPost) postPayslip(businessId, userId, sqlite, id);
     logPayslip(businessId, userId, sqlite, data.autoPost && !posted ? "posted" : current ? "updated" : "created", { id, number, employeeId: data.employeeId, period: data.period }, note);
@@ -570,10 +575,9 @@ export function voidPayslip(businessId: string, userId: string, payslipId: strin
     if (payslip.documentStatus === "void") throw new Error("Payslip is already void.");
     assertNotHeld(voidHoldOf(businessId, sqlite, payslip));
     if (payslip.documentStatus === "posted") {
-      reverseTransaction(sqlite, {
-        originalSourceType: "payslip", originalSourceId: payslipId, reversalSourceType: "payslip_void", reversalSourceId: payslipId,
-        date: getBusinessTodayIso(), description: ledgerText.voided(ledgerText.payslip(payslip.payslipNumber, payslip.period)),
-      });
+      keepVersion(sqlite, { type: "payslip", id: payslipId, action: "voided" });
+      sqlite.prepare("UPDATE payslips SET journal_entry_id = NULL WHERE id = ?").run(payslipId);
+      removePosting(sqlite, "payslip", payslipId);
     }
     sqlite.prepare("UPDATE payslips SET document_status = 'void', updated_at = ? WHERE id = ?").run(new Date().toISOString(), payslipId);
     logPayslip(businessId, userId, sqlite, "voided", { id: payslipId, number: payslip.payslipNumber, employeeId: payslip.employeeId, period: payslip.period });

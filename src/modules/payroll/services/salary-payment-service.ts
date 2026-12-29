@@ -1,3 +1,5 @@
+import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
+import { countEdits, keepVersion } from "@/modules/history/history-service";
 import { assertUnchanged } from "@/modules/shared/record-version";
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
@@ -7,7 +9,7 @@ import { assertMutationPermission, assertSavePermission } from "@/core/permissio
 import { addMinor } from "@/modules/accounting/calculations/money";
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
 import { allocateNumber } from "@/modules/accounting/services/numbering-service";
-import { listAmendmentHistory, supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
+import { takeBackPosting } from "@/modules/accounting/services/posting-amendment-service";
 import { postTransaction, reverseTransaction } from "@/modules/accounting/services/posting-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { assertMayPostAlone } from "@/modules/approvals/approval-policy";
@@ -81,7 +83,7 @@ export function getSalaryPayment(businessId: string, userId: string, id: string)
   const { sqlite } = getBusinessDb(businessId, userId);
   const payment = readPayment(sqlite, id);
   if (!payment) return null;
-  return { payment, lines: readLines(sqlite, id), amendmentJournals: listAmendmentHistory(sqlite, "salary_payment", id), voidHold: payment.status === "posted" ? closedHold(sqlite, payment.date) : null };
+  return { payment, lines: readLines(sqlite, id), edits: countEdits(sqlite, "salary_payment", id), voidHold: payment.status === "posted" ? closedHold(sqlite, payment.date) : null };
 }
 
 export type UnpaidPayslip = {
@@ -160,8 +162,7 @@ const setLines = (sqlite: Sqlite, paymentId: string, lines: readonly { payslipId
 
 /**
  * Creates, edits or posts a salary payment and returns the ids (several when
- * paid separately). A posted one can be edited: its entry is reversed and
- * posted again.
+ * paid separately). A posted one can be edited: its entry is overwritten.
  */
 export function saveSalaryPayment(businessId: string, userId: string, input: SalaryPaymentInput, intent: "draft" | "post"): string[] {
   assertSavePermission(businessId, userId, "payroll", input.id, intent);
@@ -176,6 +177,7 @@ export function saveSalaryPayment(businessId: string, userId: string, input: Sal
       if (!current) throw new Error("Salary payment not found.");
       if (current.status === "void") throw new Error("A void salary payment can't be changed.");
       assertUnchanged(sqlite, "salary_payments", id, data.version, "salary payment");
+      keepVersion(sqlite, { type: "salary_payment", id, action: "edited", userId });
       const posted = current.status === "posted";
       if (posted) assertMutationPermission(businessId, userId, "payroll", "post");
       if (data.bankAccountId !== current.bankAccountId) payrollBankLedger(sqlite, data.bankAccountId);
@@ -188,8 +190,8 @@ export function saveSalaryPayment(businessId: string, userId: string, input: Sal
       if (posted && ledgerChanged) {
         assertDateNotLocked(sqlite, current.date, "Salary payment");
         releaseStatementMatchesForChange(sqlite, "salary_payment", id, { accountOrAmount, from: current.date, to: data.date });
-        const amendment = supersedePosting(sqlite, { sourceType: "salary_payment", documentId: id, documentLabel: "salary payment", documentNumber: current.paymentNumber, taxDate: current.date });
-        note = `; ${amendment.supersededEntryNumber} was replaced`;
+        const taken = takeBackPosting(sqlite, { sourceType: "salary_payment", documentId: id, documentLabel: "salary payment", documentNumber: current.paymentNumber });
+        note = `; journal entry ${taken.entryNumber} updated`;
       }
       assertPayable(sqlite, data.lines, id);
       if (posted ? ledgerChanged : intent === "post") assertMayPostAlone(businessId, userId, "supplier_payment", posted ? Math.max(totalMinor, current.totalMinor) : totalMinor, sqlite, posted ? "salary payment" : undefined);
@@ -279,10 +281,8 @@ export function voidSalaryPayment(businessId: string, userId: string, id: string
     if (payment.status !== "posted") throw new Error("Only a posted salary payment can be voided.");
     assertNotHeld(closedHold(sqlite, payment.date));
     releaseStatementMatchesForSource(sqlite, "salary_payment", id);
-    reverseTransaction(sqlite, {
-      originalSourceType: "salary_payment", originalSourceId: id, reversalSourceType: "salary_payment_void", reversalSourceId: id,
-      date: getBusinessTodayIso(), description: ledgerText.voided(ledgerText.salaryPayment(payment.paymentNumber)),
-    });
+    keepVersion(sqlite, { type: "salary_payment", id: id, action: "voided" });
+    removePosting(sqlite, "salary_payment", id);
     const now = new Date().toISOString();
     sqlite.prepare("UPDATE salary_payments SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?").run(now, now, id);
     log(businessId, userId, sqlite, "voided", { id, number: payment.paymentNumber, employees: readLines(sqlite, id).length }, "Voided");

@@ -549,6 +549,12 @@ export const businessMigrations = [
     name: "full_walkthrough_repairs",
     up: migrateWalkthroughRepairs,
   },
+  {
+    // Edits overwrite: what a document was before is kept in its history, and the books open for a time only.
+    version: 97,
+    name: "document_history_and_books_openings",
+    up: migrateDocumentHistory,
+  },
   // New migrations go here.
 ] satisfies readonly SqliteMigration[];
 
@@ -586,6 +592,122 @@ export function migrateWalkthroughRepairs(sqlite: Database.Database) {
       )
   `);
   addMissingMoneyAccounts(sqlite);
+}
+
+/**
+ * The history of posted documents, which nothing can change or empty, and the
+ * times the books were opened. Versions that edits left behind in the ledger
+ * and the VAT rows (`_superseded` with its `_amendment`) move into the history.
+ * Sales without an emirate get the one of the VAT details.
+ */
+export function migrateDocumentHistory(sqlite: Database.Database) {
+  sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS "document_history" (
+      "id" TEXT PRIMARY KEY NOT NULL,
+      "document_type" TEXT NOT NULL,
+      "document_id" TEXT NOT NULL,
+      "document_number" TEXT,
+      "revision" INTEGER NOT NULL,
+      "action" TEXT NOT NULL CHECK ("action" IN ('edited', 'voided', 'deleted')),
+      "reason" TEXT,
+      "user_id" TEXT NOT NULL,
+      "user_name" TEXT NOT NULL,
+      "created_at" TEXT NOT NULL,
+      "snapshot_json" TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS "document_history_version_idx" ON "document_history" ("document_type", "document_id", "revision");
+    CREATE INDEX IF NOT EXISTS "document_history_created_idx" ON "document_history" ("created_at");
+    CREATE TRIGGER IF NOT EXISTS "document_history_no_update" BEFORE UPDATE ON "document_history"
+      BEGIN SELECT RAISE(ABORT, 'The history of a document cannot be changed'); END;
+    CREATE TRIGGER IF NOT EXISTS "document_history_no_delete" BEFORE DELETE ON "document_history"
+      BEGIN SELECT RAISE(ABORT, 'The history of a document cannot be deleted'); END;
+    CREATE TABLE IF NOT EXISTS "books_openings" (
+      "id" TEXT PRIMARY KEY NOT NULL,
+      "open_from" TEXT NOT NULL,
+      "lock_date" TEXT NOT NULL,
+      "reason" TEXT NOT NULL,
+      "for_user_id" TEXT,
+      "opened_by" TEXT NOT NULL,
+      "opened_by_name" TEXT NOT NULL,
+      "opened_at" TEXT NOT NULL,
+      "closes_at" TEXT NOT NULL,
+      "closed_at" TEXT,
+      "closed_by_name" TEXT
+    );
+    CREATE INDEX IF NOT EXISTS "books_openings_closes_idx" ON "books_openings" ("closes_at");
+    CREATE TRIGGER IF NOT EXISTS "books_openings_no_delete" BEFORE DELETE ON "books_openings"
+      BEGIN SELECT RAISE(ABORT, 'The record of an opening cannot be deleted'); END;
+  `);
+  moveOldVersionsToHistory(sqlite);
+  fillEmiratesOnce(sqlite);
+}
+
+function moveOldVersionsToHistory(sqlite: Database.Database) {
+  type Entry = { id: string; number: string; date: string; sourceType: string; sourceId: string; description: string; postedAt: string };
+  const old = sqlite.prepare(`
+    SELECT id, entry_number AS number, date, source_type AS sourceType, source_id AS sourceId, description, posted_at AS postedAt
+    FROM journal_entries WHERE source_type LIKE '%\\_superseded' ESCAPE '\\' ORDER BY posted_at, rowid
+  `).all() as Entry[];
+  const reversalOf = sqlite.prepare("SELECT id, date, posted_at AS postedAt FROM journal_entries WHERE source_type = ? AND source_id = ?");
+  const linesOf = sqlite.prepare("SELECT account_id, description, debit_minor, credit_minor, customer_id, supplier_id, project_id, reference, currency_amount_minor FROM journal_lines WHERE journal_entry_id = ? ORDER BY position");
+  const rest = sqlite.prepare(`
+    SELECT 1 FROM journal_lines WHERE journal_entry_id IN (?, ?)
+    GROUP BY account_id, COALESCE(customer_id, ''), COALESCE(supplier_id, ''), COALESCE(project_id, '')
+    HAVING SUM(debit_minor - credit_minor) <> 0 OR SUM(COALESCE(currency_amount_minor, 0)) <> 0 LIMIT 1
+  `);
+  const vatRest = sqlite.prepare(`
+    SELECT 1 FROM tax_entries WHERE source_type IN (?, ?) AND source_id = ?
+    GROUP BY tax_date, tax_code_id, COALESCE(supply_emirate, '') HAVING SUM(net_amount_minor) <> 0 OR SUM(vat_amount_minor) <> 0 LIMIT 1
+  `);
+  const reconciled = sqlite.prepare("SELECT 1 FROM bank_reconciliation_items WHERE journal_entry_id IN (?, ?) LIMIT 1");
+  const vatOf = sqlite.prepare("SELECT * FROM tax_entries WHERE source_type = ? AND source_id = ? ORDER BY rowid");
+  const who = sqlite.prepare("SELECT user_id AS id, user_name AS name FROM activity_logs WHERE entity_id = ? AND created_at >= ? ORDER BY created_at LIMIT 1");
+  const revisionOf = sqlite.prepare("SELECT COALESCE(MAX(revision), 0) + 1 FROM document_history WHERE document_type = ? AND document_id = ?").pluck();
+  const accountName = sqlite.prepare("SELECT name FROM accounts WHERE id = ?").pluck();
+  const insert = sqlite.prepare(`
+    INSERT INTO document_history (id, document_type, document_id, document_number, revision, action, reason, user_id, user_name, created_at, snapshot_json)
+    VALUES (?, ?, ?, ?, ?, 'edited', NULL, ?, ?, ?, ?)
+  `);
+  for (const entry of old) {
+    const type = entry.sourceType.slice(0, -"_superseded".length);
+    const amendment = `${type}_amendment`;
+    const reversal = reversalOf.get(amendment, entry.sourceId) as { id: string; date: string; postedAt: string } | undefined;
+    // Only a pair that cancels itself on one day can go without changing a figure. One taken back on another day
+    // (its own was in a closed month) stays in the ledger.
+    if (!reversal || reversal.date !== entry.date || rest.get(entry.id, reversal.id) || vatRest.get(entry.sourceType, amendment, entry.sourceId) || reconciled.get(entry.id, reversal.id)) continue;
+    const documentId = entry.sourceId.split(":")[0];
+    const lines = linesOf.all(entry.id) as { account_id: string }[];
+    const vat = vatOf.all(entry.sourceType, entry.sourceId) as { source_number?: string }[];
+    const user = who.get(documentId, reversal.postedAt) as { id: string; name: string } | undefined;
+    insert.run(randomUUID(), type, documentId, vat[0]?.source_number ?? null, revisionOf.get(type, documentId), user?.id ?? "", user?.name ?? "Earlier change", reversal.postedAt, JSON.stringify({
+      children: {}, files: [], vat,
+      entries: [{ number: entry.number, date: entry.date, sourceType: type, description: entry.description.replace(/ \(superseded by amendment \d+\)$/, ""), postedAt: entry.postedAt, lines }],
+      names: Object.fromEntries(lines.map((line) => [line.account_id, accountName.get(line.account_id)])),
+    }));
+    sqlite.prepare("DELETE FROM tax_entries WHERE source_type IN (?, ?) AND source_id = ?").run(entry.sourceType, amendment, entry.sourceId);
+    sqlite.prepare("DELETE FROM journal_lines WHERE journal_entry_id IN (?, ?)").run(entry.id, reversal.id);
+    sqlite.prepare("DELETE FROM journal_entries WHERE id IN (?, ?)").run(entry.id, reversal.id);
+  }
+}
+
+/** The one-time form of `fillMissingSupplyEmirates` (tax-entry-service.ts), for sales outside every finalized return. */
+function fillEmiratesOnce(sqlite: Database.Database) {
+  const settings = sqlite.prepare("SELECT default_supply_emirate AS emirate, COALESCE(tax_lock_date, '') AS locked FROM business_tax_settings WHERE id = 'default'").get() as { emirate: string | null; locked: string } | undefined;
+  if (!settings?.emirate) return;
+  const missing = sqlite.prepare(`
+    SELECT DISTINCT replace(source_type, '_void', '') AS type, source_id AS id FROM tax_entries te
+    WHERE direction = 'sales' AND vat_category = 'standard' AND supply_emirate IS NULL
+      AND source_type IN ('sales_invoice', 'sales_invoice_void', 'sales_credit_note', 'sales_credit_note_void', 'bank_transaction', 'bank_transaction_void')
+      AND NOT EXISTS (SELECT 1 FROM tax_entries other WHERE other.source_id = te.source_id AND other.tax_date <= ?)
+  `).all(settings.locked) as { type: string; id: string }[];
+  const tables: Record<string, string> = { sales_invoice: "sales_invoices", sales_credit_note: "sales_credit_notes", bank_transaction: "bank_transactions" };
+  for (const { type, id } of missing) {
+    sqlite.prepare("UPDATE tax_entries SET supply_emirate = ? WHERE source_type IN (?, ?) AND source_id = ? AND direction = 'sales' AND vat_category = 'standard' AND supply_emirate IS NULL").run(settings.emirate, type, `${type}_void`, id);
+    // A sent e-invoice is locked against every change of the document itself.
+    sqlite.prepare(`UPDATE ${tables[type]} SET supply_emirate = ? WHERE id = ? AND supply_emirate IS NULL
+      AND NOT EXISTS (SELECT 1 FROM einvoice_documents e WHERE e.source_type = ? AND e.source_id = ? AND e.status IN ('Submitting', 'Submitted', 'Accepted'))`).run(settings.emirate, id, type, id);
+    sqlite.prepare("DELETE FROM vat_data_review WHERE source_type = ? AND source_id = ? AND issue_type = 'missing_emirate'").run(type, id);
+  }
 }
 
 /** The accounts every business starts with: the bank and the cash box of the chart. A bank rule asks for a UUID. */

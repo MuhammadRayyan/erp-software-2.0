@@ -1,3 +1,5 @@
+import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
+import { countEdits, keepVersion } from "@/modules/history/history-service";
 import { assertUnchanged } from "@/modules/shared/record-version";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { assertSavePermission, assertMutationPermission } from "@/core/permissions/mutation-permissions";
@@ -10,7 +12,7 @@ import { rateOfPostedEdit, rememberTypedRate, resolveRateSnapshot } from "@/modu
 import { hasRate, typedRateNote } from "@/modules/currency/rates";
 import { bankAccountCurrency } from "./bank-currency";
 import { allocateOtherMoneyDraftNumber, otherMoneyNumberAtPosting } from "@/modules/accounting/services/numbering-service";
-import { keepLineIds, listAmendmentHistory, postingFingerprint } from "@/modules/accounting/services/posting-amendment-service";
+import { keepLineIds, postingFingerprint } from "@/modules/accounting/services/posting-amendment-service";
 import { reverseTransaction } from "@/modules/accounting/services/posting-service";
 import { assertDateNotLocked, closedPeriodText } from "@/modules/accounting/services/financial-lock-service";
 import { bankTransactionInputSchema, type BankTransactionInput, type BankTransactionIntent } from "./bank-transaction-input";
@@ -272,11 +274,12 @@ export function saveBankTransaction(
         releaseStatementMatchesForChange(sqlite, "bank_transaction", id, {
           accountOrAmount: data.bankAccountId !== current.bank_account_id || data.type !== current.type || totalMinor !== current.total_minor, from: current.date, to: data.date,
         });
-        const amendment = repostBankTransaction(sqlite, { id, number, type: current.type, taxDate: current.tax_date }, () => store(number));
+        const taken = repostBankTransaction(sqlite, { id, number, type: current.type }, () => store(number));
         // The bank line it was made from is open again, and free for something else.
         sqlite.prepare("UPDATE bank_transactions SET statement_line_id = NULL WHERE id = ? AND statement_line_id IN (SELECT id FROM bank_statement_lines WHERE match_status = 'unmatched')").run(id);
-        journal = `; journal ${amendment.supersededEntryNumber} reversed by ${amendment.reversalEntryNumber} and posted again`;
+        journal = `; journal entry ${taken.entryNumber} updated`;
       } else {
+        keepVersion(sqlite, { type: "bank_transaction", id, action: "edited", userId });
         // Words alone: the ledger stays, and the VAT rows only take the name (those a finalized return was made from not even that).
         keepLineIds(lines, before, lines);
         store(number, emirateBefore);
@@ -376,7 +379,7 @@ export function getBankTransaction(businessId: string, userId: string, transacti
     WHERE source_id = ? AND source_type IN ('bank_transaction', 'bank_transaction_void')
     ORDER BY CASE source_type WHEN 'bank_transaction' THEN 0 ELSE 1 END
   `).all(transactionId) as { id: string; entry_number: string; source_type: string; date: string }[];
-  return { transaction, lines, journals, amendmentJournals: listAmendmentHistory(sqlite, "bank_transaction", transactionId) };
+  return { transaction, lines, journals, edits: countEdits(sqlite, "bank_transaction", transactionId) };
 }
 
 export function bankTransactionToInput(record: NonNullable<ReturnType<typeof getBankTransaction>>): BankTransactionInput {
@@ -423,16 +426,11 @@ export function voidBankTransaction(businessId: string, userId: string, transact
     if (!transaction) throw new Error("Bank transaction not found.");
     if (transaction.document_status !== "posted") throw new Error("Only a posted bank transaction can be voided.");
     assertDateNotLocked(context.sqlite, transaction.date, "Bank transaction");
-    assertDateNotLocked(context.sqlite, getBusinessTodayIso(), "Bank transaction void");
     assertVatSourceUnlocked(context.sqlite, "bank_transaction", transactionId, transaction.tax_date);
     releaseStatementMatchesForSource(context.sqlite, "bank_transaction", transactionId);
-    reverseTransaction(context.sqlite, {
-      originalSourceType: "bank_transaction", originalSourceId: transactionId,
-      reversalSourceType: "bank_transaction_void", reversalSourceId: transactionId,
-      date: getBusinessTodayIso(), description: `Reverse Bank Transaction ${transaction.transaction_number}`,
-    });
-    afterOldEntryVoided(context.sqlite, { sourceType: "bank_transaction_void", sourceId: transactionId });
-    reverseTaxEntries(context.sqlite, { originalSourceType: "bank_transaction", sourceId: transactionId, reversalSourceType: "bank_transaction_void", taxDate: getBusinessTodayIso() });
+    keepVersion(context.sqlite, { type: "bank_transaction", id: transactionId, action: "voided" });
+    const taken = removePosting(context.sqlite, "bank_transaction", transactionId);
+    if (taken) afterOldEntryVoided(context.sqlite, taken.lines);
     context.sqlite.prepare("UPDATE bank_transactions SET document_status = 'void', statement_line_id = NULL, voided_at = ?, updated_at = ? WHERE id = ?")
       .run(now, now, transactionId);
     recordActivity(businessId, {

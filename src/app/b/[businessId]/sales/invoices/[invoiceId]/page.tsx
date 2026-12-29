@@ -37,7 +37,7 @@ import { getDocumentViewData } from "@/modules/document-templates/document-data-
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 import { EInvoiceAttentionNotice, EInvoiceHeaderBadge, eInvoiceViewTab } from "@/modules/einvoicing/ui/einvoice-tab";
 import { eInvoiceSourceLock, getEInvoicePanel } from "@/modules/einvoicing/einvoice-service";
-import { PostingHistory } from "@/components/documents/posting-history";
+import { DocumentHistory } from "@/modules/history/components/document-history";
 import { LinkedProformas } from "@/modules/proformas/linked-proformas";
 import { listSalesProformasFor } from "@/modules/sales-proformas/proforma-service";
 
@@ -118,7 +118,7 @@ export default async function InvoiceViewPage({ params }: { params: Promise<{ bu
               {customer.name}
             </DetourLink>
           </p>
-          <DocumentFactLine businessId={businessId} userId={user.id} kind="sales-invoice" id={invoiceId} facts={facts} amended={record.amendmentJournals}>
+          <DocumentFactLine businessId={businessId} userId={user.id} kind="sales-invoice" id={invoiceId} facts={facts} edits={record.edits}>
             {`Invoice date: ${formatDate(invoice.invoiceDate)}`}
             {invoice.dueDate && `Due: ${formatDate(invoice.dueDate)}`}
           </DocumentFactLine>
@@ -205,7 +205,7 @@ export default async function InvoiceViewPage({ params }: { params: Promise<{ bu
           />
           <LinkedProformas businessId={businessId} side="sales" rows={proformas} />
           <DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "sales_invoice", id: invoiceId }]} />
-          <PostingHistory businessId={businessId} journals={record.amendmentJournals} linkJournals={canViewAccounting} />
+          <DocumentHistory businessId={businessId} userId={user.id} type="sales_invoice" id={invoiceId} />
         </DocumentDetails>
       </DocumentViewLayout>
     </div>

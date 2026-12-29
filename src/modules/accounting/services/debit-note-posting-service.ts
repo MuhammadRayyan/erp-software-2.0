@@ -1,4 +1,5 @@
-﻿import type Database from "better-sqlite3";
+﻿import { keepVersion } from "@/modules/history/history-service";
+import type Database from "better-sqlite3";
 import { addMinor } from "../calculations/money";
 import { addAmount, addProjectAmount, keptAccountIds, ProjectAmount } from "./posting-helpers";
 import { convertDocumentLinesToBase } from "@/modules/currency/conversion";
@@ -8,7 +9,7 @@ import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { proportionalValueMinor } from "@/modules/inventory/inventory-valuation";
 import { effectiveProjectId } from "@/modules/projects/project-validation";
 import { assertDateNotLocked, isDateLocked } from "./financial-lock-service";
-import { supersedePosting } from "./posting-amendment-service";
+import { takeBackPosting } from "./posting-amendment-service";
 import { postTransaction, type JournalLineInput } from "./posting-service";
 
 type PostedDebitNote = {
@@ -142,7 +143,8 @@ export function settleDebitedGoods(sqlite: Database.Database, actor: { businessI
     const { note, lines, taxDate, settled } = postingOfNote(sqlite, id);
     if (settled || (!billIds.includes(billId) && isDateLocked(sqlite, note.date))) continue;
     assertDateNotLocked(sqlite, note.date, `Debit note ${note.debitNoteNumber}`);
-    supersedePosting(sqlite, { sourceType: "debit_note", documentId: id, documentLabel: "Debit Note", documentNumber: note.debitNoteNumber, taxDate, keepTaxEntries: true });
+    keepVersion(sqlite, { type: "debit_note", id, action: "edited", userId: actor.userId, reason: "What was received of its goods changed" });
+    takeBackPosting(sqlite, { sourceType: "debit_note", documentId: id, documentLabel: "Debit Note", documentNumber: note.debitNoteNumber });
     postDebitNote(sqlite, note, lines);
     recordActivity(actor.businessId, { userId: actor.userId, action: "updated", entityType: "debit_note", entityId: id, entityNumber: note.debitNoteNumber, summary: `Posted debit note ${note.debitNoteNumber} again: what was received of its goods changed`, sqlite });
   }

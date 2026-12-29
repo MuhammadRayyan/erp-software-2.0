@@ -1,3 +1,5 @@
+import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
+import { countEdits, keepVersion } from "@/modules/history/history-service";
 import { CANCEL_OR_CORRECT } from "@/lib/undo-words";
 import { openInvoicesToday } from "@/modules/reports/aging-service";
 import { reportEnd } from "@/modules/reports/report-periods";
@@ -33,10 +35,9 @@ import { addMinor, quantityMicrosToInput } from "@/modules/accounting/calculatio
 import { postSalesInvoice } from "@/modules/accounting/services/invoice-posting-service";
 import {
   describeAmendment,
-  listAmendmentHistory,
   postingChangeBetween,
   keepLineIds,
-  supersedePosting,
+  takeBackPosting,
   type DocumentSnapshot,
 } from "@/modules/accounting/services/posting-amendment-service";
 import { allocateNumber, hasDraftReference } from "@/modules/accounting/services/numbering-service";
@@ -44,7 +45,7 @@ import { reverseTransaction } from "@/modules/accounting/services/posting-servic
 import { addCustomerToProjects } from "@/modules/projects/project-clients";
 import { effectiveProjectId, validateProjectReferences } from "@/modules/projects/project-validation";
 import { keepSupplyEmirate, postedSupplyEmirate, moveTaxEntriesToProjects, renameTaxEntryParty, replaceTaxEntries, reverseTaxEntries } from "@/modules/tax/tax-entry-service";
-import { assertVatDateUnlocked, assertVatSourceUnlocked, assertVoidInSameVatPeriod } from "@/modules/tax/tax-lock-service";
+import { assertVatDateUnlocked, assertVatSourceUnlocked } from "@/modules/tax/tax-lock-service";
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
 import { saveCustomFieldValuesInTransaction, saveLineCustomFieldValuesInTransaction, getCustomFieldValuesForEntities } from "@/modules/custom-fields/custom-field-service";
 import { invoiceInputSchema, type InvoiceInput } from "./invoice-input";
@@ -701,7 +702,7 @@ export function getInvoice(businessId: string, userId: string, invoiceId: string
     journal: journal ? { id: journal.id, entryNumber: journal.entry_number } : null,
     reversalJournal: reversalJournal ? { id: reversalJournal.id, entryNumber: reversalJournal.entry_number } : null,
     /** Superseded versions and their reversals, oldest first (posted-invoice amendments). */
-    amendmentJournals: listAmendmentHistory(context.sqlite, "sales_invoice", invoiceId),
+    edits: countEdits(context.sqlite, "sales_invoice", invoiceId),
     deliveryNotes: listInvoiceDeliveries(context.sqlite, SALES_FULFILMENT, invoiceId),
     /** Why only its due date, reference and wording can be edited, or null. */
     editLock: invoiceEditLock(context.sqlite, SALES_FULFILMENT, header.invoice),
@@ -1137,7 +1138,7 @@ export function updateInvoice(
   });
   assertSettledStillFits(context.sqlite, SALES_NOTES, invoiceId, { partyChanged: current.customerId !== data.customerId, totalMinor: totals.totalMinor, currencyCode: rate.currencyCode, minorUnit: rate.currencyMinorUnit });
   if (!figuresPosted) keepLineIds(lines, postingBefore, postingAfter);
-  let amendment: ReturnType<typeof supersedePosting> | null = null;
+  let amendment: ReturnType<typeof takeBackPosting> | null = null;
   let repostedEntryNumber: string | null = null;
   const now = new Date().toISOString();
   const approvalEval =
@@ -1167,6 +1168,7 @@ export function updateInvoice(
   let returnedDeliveries: Delivery[] = [];
   runImmediateTransaction(context.sqlite, () => {
     assertUnchanged(context.sqlite, "sales_invoices", invoiceId, data.version, "invoice");
+    keepVersion(context.sqlite, { type: "sales_invoice", id: invoiceId, action: "edited", userId });
     assertSourceMutable(context.sqlite, "sales_invoice", invoiceId, "fiscal", { businessId, userId });
     addCustomerToProjects(context.sqlite, businessId, userId, data.customerId, [data.projectId, ...data.lines.map((line) => line.projectId)], { module: "sales", id: invoiceId });
     if (shouldPost && !isPostedAmendment) rememberTypedRate(context.sqlite, businessId, userId, rate, rateInput);
@@ -1298,13 +1300,11 @@ export function updateInvoice(
         context.sqlite.prepare("UPDATE sales_invoices SET invoice_number = ? WHERE id = ?").run(documentNumber, invoiceId);
       }
       if (postingChanged) {
-        amendment = supersedePosting(context.sqlite, {
+        amendment = takeBackPosting(context.sqlite, {
           sourceType: "sales_invoice",
           documentId: invoiceId,
           documentLabel: "Sales Invoice",
           documentNumber,
-          taxDate: current.taxDate,
-          keepTaxEntries: !figuresPosted,
         });
       }
       if (!isPostedAmendment || postingChanged) {
@@ -1382,9 +1382,9 @@ export function updateInvoice(
     });
     const minorUnit = rate.currencyMinorUnit;
     // Assigned inside the transaction callback; TypeScript cannot see that.
-    const amendmentResult = amendment as ReturnType<typeof supersedePosting> | null;
+    const amendmentResult = amendment as ReturnType<typeof takeBackPosting> | null;
     const journalNote = amendmentResult
-      ? `; journal ${amendmentResult.supersededEntryNumber} reversed by ${amendmentResult.reversalEntryNumber} and reposted as ${repostedEntryNumber}`
+      ? `; journal entry ${repostedEntryNumber} updated`
       : "; ledger unchanged";
     recordActivity(businessId, {
       userId,
@@ -1399,7 +1399,7 @@ export function updateInvoice(
         currency: rate.currencyCode,
         status: "posted",
         amendment: amendmentResult
-          ? { revision: amendmentResult.revision, supersededEntry: amendmentResult.supersededEntryNumber, reversalEntry: amendmentResult.reversalEntryNumber, newEntry: repostedEntryNumber }
+          ? { journalEntry: repostedEntryNumber }
           : null,
         ...change,
       },
@@ -1546,21 +1546,9 @@ export function voidInvoice(businessId: string, userId: string, invoiceId: strin
   context.sqlite.transaction(() => {
     assertSourceMutable(context.sqlite, "sales_invoice", invoiceId, "void", { businessId, userId });
     assertDateNotLocked(context.sqlite, invoice.invoiceDate, "Sales invoice void");
-    assertDateNotLocked(context.sqlite, getBusinessTodayIso(), "Sales invoice void");
     assertVatSourceUnlocked(context.sqlite, "sales_invoice", invoiceId, invoice.taxDate);
-    assertVoidInSameVatPeriod(context.sqlite, "sales_invoice", invoiceId, invoice.taxDate, getBusinessTodayIso());
-    reverseTransaction(context.sqlite, {
-      originalSourceType: "sales_invoice",
-      originalSourceId: invoiceId,
-      reversalSourceType: "sales_invoice_void",
-      reversalSourceId: invoiceId,
-      date: getBusinessTodayIso(),
-      description: `Void Sales Invoice ${invoice.invoiceNumber}`,
-    });
-    reverseTaxEntries(context.sqlite, {
-      originalSourceType: "sales_invoice", sourceId: invoiceId,
-      reversalSourceType: "sales_invoice_void", taxDate: getBusinessTodayIso(),
-    });
+    keepVersion(context.sqlite, { type: "sales_invoice", id: invoiceId, action: "voided", reason: options.reason });
+    removePosting(context.sqlite, "sales_invoice", invoiceId);
     context.sqlite
       .prepare("UPDATE sales_invoices SET document_status = 'void', voided_at = ?, void_reason = ?, updated_at = ? WHERE id = ?")
       .run(now, options.reason?.trim() || null, now, invoiceId);

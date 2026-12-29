@@ -2956,6 +2956,47 @@ export const activityLogs = sqliteTable(
   ],
 );
 
+/** Posted documents before each change (history-service.ts). Triggers refuse every change and deletion. */
+export const documentHistory = sqliteTable(
+  "document_history",
+  {
+    id: text("id").primaryKey(),
+    documentType: text("document_type").notNull(),
+    documentId: text("document_id").notNull(),
+    documentNumber: text("document_number"),
+    revision: integer("revision").notNull(),
+    action: text("action", { enum: ["edited", "voided", "deleted"] }).notNull(),
+    reason: text("reason"),
+    userId: text("user_id").notNull(),
+    userName: text("user_name").notNull(),
+    createdAt: text("created_at").notNull(),
+    snapshotJson: text("snapshot_json").notNull(),
+  },
+  (table) => [
+    uniqueIndex("document_history_version_idx").on(table.documentType, table.documentId, table.revision),
+    index("document_history_created_idx").on(table.createdAt),
+  ],
+);
+
+/** Times a closed period was opened: why, for whom and until when (financial-lock-service.ts). */
+export const booksOpenings = sqliteTable(
+  "books_openings",
+  {
+    id: text("id").primaryKey(),
+    openFrom: text("open_from").notNull(),
+    lockDate: text("lock_date").notNull(),
+    reason: text("reason").notNull(),
+    forUserId: text("for_user_id"),
+    openedBy: text("opened_by").notNull(),
+    openedByName: text("opened_by_name").notNull(),
+    openedAt: text("opened_at").notNull(),
+    closesAt: text("closes_at").notNull(),
+    closedAt: text("closed_at"),
+    closedByName: text("closed_by_name"),
+  },
+  (table) => [index("books_openings_closes_idx").on(table.closesAt)],
+);
+
 export const activityLogSettings = sqliteTable("activity_log_settings", {
   id: text("id").primaryKey(),
   businessId: text("business_id").notNull(),

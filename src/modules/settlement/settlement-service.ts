@@ -1,3 +1,4 @@
+import { keepVersion } from "@/modules/history/history-service";
 import { refuseChanged } from "@/modules/shared/record-version";
 import type Database from "better-sqlite3";
 import { assertNotAfterVoidedRefund } from "./credit-sources";
@@ -7,7 +8,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { allocateDocumentNumber, assignFiscalNumberAtPosting } from "@/modules/accounting/services/numbering-service";
 import { postTransaction, reverseTransaction } from "@/modules/accounting/services/posting-service";
-import { supersedePosting, type AmendableSourceType } from "@/modules/accounting/services/posting-amendment-service";
+import { takeBackPosting, removePosting, type AmendableSourceType } from "@/modules/accounting/services/posting-amendment-service";
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
 import { parseCurrencyAmountToMinor, convertToBase, proportionalCarryingRelease } from "@/modules/currency/conversion";
 import { calculateSettlementAllocation } from "@/modules/currency/settlement";
@@ -661,6 +662,7 @@ export function updateSettlement(
   const entered = new Map(terms.rawAllocations.map((row) => [row.invoiceId, parseCurrencyAmountToMinor(row.amount, rate.currencyMinorUnit)]));
   const allocationsChanged = entered.size !== before.length || terms.rawAllocations.length !== entered.size || before.some((row) => entered.get(row.document_id) !== row.amount);
 
+  if (posted) keepVersion(sqlite, { type: sourceType, id: paymentId, action: "edited" });
   sqlite.prepare(`UPDATE ${config.paymentTable} SET reference = ?, description = ? WHERE id = ?`).run(data.reference || null, data.description || null, paymentId);
   const result = { id: paymentId, paymentNumber: current.number, partyId, documentStatus: current.document_status, currencyCode: rate.currencyCode, amountMinor: totalAmountMinor, before: current };
   if (!moneyChanged && !allocationsChanged) return { ...result, changed: false, amendment: null, settled: null };
@@ -688,11 +690,11 @@ export function updateSettlement(
   const sameLedger = !moneyChanged && sideEntries.length === 0
     && plan.baseAmountMinor === current.base_amount_minor && plan.releasedMinor === current.released_carrying_amount_minor
     && plan.realizedFxMinor === current.realized_fx_amount_minor && plan.allocations.every((row) => !row.deferredTo || row.realizedFxAmount === 0);
-  let amendment: ReturnType<typeof supersedePosting> | null = null;
+  let amendment: ReturnType<typeof takeBackPosting> | null = null;
   if (posted && !sameLedger) {
     const documentLabel = label.toLowerCase();
-    amendment = supersedePosting(sqlite, { sourceType, documentId: paymentId, documentLabel, documentNumber: current.number, taxDate: current.date });
-    for (const entry of sideEntries) supersedePosting(sqlite, { ...entry, documentLabel: `${documentLabel} exchange difference`, documentNumber: current.number, taxDate: current.date });
+    amendment = takeBackPosting(sqlite, { sourceType, documentId: paymentId, documentLabel, documentNumber: current.number });
+    for (const entry of sideEntries) removePosting(sqlite, entry.sourceType, entry.documentId, { kept: true });
   }
 
   sqlite.prepare(`
@@ -1013,7 +1015,6 @@ export function voidSettlement(
       throw new Error("Only a posted payment can be voided.");
     }
     assertDateNotLocked(sqlite, payment.date, config.partyType === "customer" ? "Receipt void" : "Payment void");
-    assertDateNotLocked(sqlite, getBusinessTodayIso(), config.partyType === "customer" ? "Receipt void" : "Payment void");
 
     const refunds = refundSql(config);
     if (sqlite.prepare(`SELECT 1 FROM ${refunds.table} WHERE ${refunds.paymentColumn} = ? AND document_status = 'posted' LIMIT 1`).get(paymentId)) {
@@ -1022,14 +1023,8 @@ export function voidSettlement(
 
     releaseStatementMatchesForSource(sqlite, config.partyType === "customer" ? "receipt" : "supplier_payment", paymentId);
 
-    reverseTransaction(sqlite, {
-      originalSourceType: config.partyType === "customer" ? "receipt" : "supplier_payment",
-      originalSourceId: paymentId,
-      reversalSourceType: config.partyType === "customer" ? "receipt_void" : "supplier_payment_void",
-      reversalSourceId: paymentId,
-      date: getBusinessTodayIso(),
-      description: `Reverse ${config.partyType === "customer" ? "Receipt" : "Payment"} ${payment.payment_number}`,
-    });
+    keepVersion(sqlite, { type: config.partyType === "customer" ? "receipt" : "supplier_payment", id: paymentId, action: "voided" });
+    removePosting(sqlite, config.partyType === "customer" ? "receipt" : "supplier_payment", paymentId);
 
     // Reverse realized FX booked when this payment's credit was later applied.
     const creditFxEntries = sqlite.prepare(`
@@ -1038,14 +1033,7 @@ export function voidSettlement(
       WHERE je.source_type = ? AND a.${config.allocationPaymentIdColumn} = ?
     `).all(creditAllocationSourceType(config), paymentId) as { source_id: string }[];
     for (const entry of creditFxEntries) {
-      reverseTransaction(sqlite, {
-        originalSourceType: creditAllocationSourceType(config),
-        originalSourceId: entry.source_id,
-        reversalSourceType: `${creditAllocationSourceType(config)}_void`,
-        reversalSourceId: entry.source_id,
-        date: getBusinessTodayIso(),
-        description: `Reverse FX on credit applied from ${payment.payment_number}`,
-      });
+      removePosting(sqlite, creditAllocationSourceType(config), entry.source_id, { kept: true });
     }
 
     // Undo the FX counter-entries posted when allocations were removed from it.
@@ -1055,14 +1043,7 @@ export function voidSettlement(
       WHERE r.side = ? AND r.source_kind = 'payment' AND r.source_id = ?
     `).all(refunds.removalSourceType, config.partyType, paymentId) as { id: string }[];
     for (const entry of removalEntries) {
-      reverseTransaction(sqlite, {
-        originalSourceType: refunds.removalSourceType,
-        originalSourceId: entry.id,
-        reversalSourceType: `${refunds.removalSourceType}_void`,
-        reversalSourceId: entry.id,
-        date: getBusinessTodayIso(),
-        description: `Reverse FX on allocation removed from ${payment.payment_number}`,
-      });
+      removePosting(sqlite, refunds.removalSourceType, entry.id, { kept: true });
     }
 
     sqlite.prepare(`

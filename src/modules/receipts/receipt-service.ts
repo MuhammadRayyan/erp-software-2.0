@@ -1,3 +1,4 @@
+import { countEdits } from "@/modules/history/history-service";
 import { type SettlementConfig } from "@/modules/settlement/settlement-service";
 import { REFUND_LINES } from "@/modules/settlement/refund-sql";
 import { allocationEngine } from "@/modules/settlement/settlement-engine";
@@ -14,7 +15,6 @@ import {
   type SettlementDocumentDefinition,
 } from "@/modules/settlement/settlement-document-service";
 import { getBusinessDb } from "@/core/db/business";
-import { listAmendmentHistory } from "@/modules/accounting/services/posting-amendment-service";
 import { postReceipt } from "@/modules/accounting/services/receipt-posting-service";
 import {
   receiptInputSchema,
@@ -206,7 +206,7 @@ export function getReceipt(businessId: string, userId: string, receiptId: string
     unallocated_amount_minor: unallocatedAmountMinor,
   };
 
-  return { receipt, allocations, journals, amendmentJournals: listAmendmentHistory(sqlite, "receipt", receiptId) };
+  return { receipt, allocations, journals, edits: countEdits(sqlite, "receipt", receiptId) };
 }
 
 export type CustomerUnallocatedCredit = {

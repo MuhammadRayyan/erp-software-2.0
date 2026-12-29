@@ -1,3 +1,4 @@
+import { countEdits } from "@/modules/history/history-service";
 import { type SettlementConfig } from "@/modules/settlement/settlement-service";
 import { REFUND_LINES } from "@/modules/settlement/refund-sql";
 import { allocationEngine } from "@/modules/settlement/settlement-engine";
@@ -14,7 +15,6 @@ import {
   type SettlementDocumentDefinition,
 } from "@/modules/settlement/settlement-document-service";
 import { getBusinessDb } from "@/core/db/business";
-import { listAmendmentHistory } from "@/modules/accounting/services/posting-amendment-service";
 import { postSupplierPayment } from "@/modules/accounting/services/supplier-payment-posting-service";
 import { supplierPaymentInputSchema, type SupplierPaymentInput, type ApplySupplierPaymentCreditInput } from "./supplier-payment-input";
 
@@ -209,7 +209,7 @@ export function getSupplierPayment(
     unallocated_amount_minor: unallocatedAmountMinor,
   };
 
-  return { payment: detailRecord, allocations, journals, amendmentJournals: listAmendmentHistory(sqlite, "supplier_payment", paymentId) };
+  return { payment: detailRecord, allocations, journals, edits: countEdits(sqlite, "supplier_payment", paymentId) };
 }
 
 export type SupplierUnallocatedPrepayment = {

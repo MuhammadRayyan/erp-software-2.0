@@ -83,27 +83,3 @@ export function assertVatSourceUnlocked(
 function vatPeriodForDate(sqlite: Database.Database, date: string) {
   return sqlite.prepare("SELECT id, status FROM vat_periods WHERE start_date <= ? AND end_date >= ? LIMIT 1").get(date, date) as { id: string; status: string } | undefined;
 }
-
-/**
- * A void reverses the document's VAT today, with no credit note. It is
- * allowed only when that reversal lands in the same VAT return as the
- * original: its tax date and today fall in the same, unfiled VAT period.
- * Periods are set up by hand (UAE VAT return); while neither date is
- * in one, only the VAT lock applies. Otherwise the correction is a tax credit
- * note.
- */
-export function assertVoidInSameVatPeriod(
-  sqlite: Database.Database,
-  sourceType: string,
-  sourceId: string,
-  fallbackTaxDate: string,
-  today: string,
-) {
-  const { taxDate, affectsVat } = vatSourceDate(sqlite, sourceType, sourceId, fallbackTaxDate);
-  if (!affectsVat) return;
-  const original = vatPeriodForDate(sqlite, taxDate);
-  const current = vatPeriodForDate(sqlite, today);
-  if (!original && !current) return;
-  const samePeriod = original?.id === current?.id && !["finalized", "filed_externally"].includes(original!.status);
-  if (!samePeriod) throw new Error("This invoice's VAT is in another VAT period. Cancel it with a credit note instead.");
-}

@@ -2,7 +2,7 @@ import "server-only";
 
 import { Children, type ReactNode } from "react";
 import Link from "@/components/ui/link";
-import { AmendedNote, type AmendmentJournal } from "@/components/documents/posting-history";
+import { AmendedNote } from "@/components/documents/posting-history";
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { emailedNote } from "@/modules/email/emailed-note";
 import type { DocumentFactsData, FactKind } from "./document-facts";
@@ -13,7 +13,7 @@ import type { DocumentFactsData, FactKind } from "./document-facts";
  * side calls it, its project and when it was last emailed. What isn't there
  * is left out.
  */
-export function DocumentFactLine({ businessId, userId, kind, id, facts, referenceLabel, amended = [], children }: {
+export function DocumentFactLine({ businessId, userId, kind, id, facts, referenceLabel, edits = 0, children }: {
   businessId: string;
   userId: string;
   kind: FactKind;
@@ -21,8 +21,8 @@ export function DocumentFactLine({ businessId, userId, kind, id, facts, referenc
   facts: DocumentFactsData;
   /** Said before the reference where it alone says too little. */
   referenceLabel?: string;
-  /** Entries a change after posting left behind: "Amended 2×". */
-  amended?: AmendmentJournal[];
+  /** How often it was changed after posting: "Amended 2×". */
+  edits?: number;
   children: ReactNode;
 }) {
   const mayOpenProjects = hasActionPermission(businessId, userId, "projects", "view");
@@ -33,7 +33,7 @@ export function DocumentFactLine({ businessId, userId, kind, id, facts, referenc
       ? <Link key={project.id} href={`/b/${businessId}/projects/${project.id}`} className="text-primary hover:underline">{project.name}</Link>
       : project.name),
     emailedNote({ businessId, userId, type: kind, id }),
-    amended.some((row) => row.kind === "superseded") && <AmendedNote key="amended" journals={amended} />,
+    edits > 0 && <AmendedNote key="amended" times={edits} />,
   ].filter(Boolean);
   return (
     <p className="mt-1 text-sm text-muted-foreground">

@@ -1,3 +1,4 @@
+import { DocumentHistory } from "@/modules/history/components/document-history";
 import { notFound } from "next/navigation";
 import { getBusinessDb } from "@/core/db/business";
 import { requireModule } from "@/core/permissions/require-module";
@@ -62,7 +63,7 @@ export default async function DeliveryNotePage({ params }: {
       actions={<StockDocumentViewActions kind="delivery-note" businessId={businessId} documentId={deliveryId} number={number} status={status} movedStock={record.movedStock} canBeInvoiced={Boolean(document.can_be_invoiced)} emailDefaults={emailDefaults} />}
       view={view}
       attachments={attachmentsTab(businessId, user.id, access, "delivery_note", deliveryId)}
-      journal={<DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "delivery_note", id: deliveryId }]} />}
+      journal={<><DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "delivery_note", id: deliveryId }]} /><DocumentHistory businessId={businessId} userId={user.id} type="delivery_note" id={deliveryId} /></>}
     />
   );
 }

@@ -1,3 +1,5 @@
+import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
+import { keepVersion } from "@/modules/history/history-service";
 import { assertUnchanged } from "@/modules/shared/record-version";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { assertPostDraftPermission, assertSavePermission, assertMutationPermission } from "@/core/permissions/mutation-permissions";
@@ -312,6 +314,7 @@ export function saveStockAdjustment(
         throw new Error("A void stock adjustment cannot be edited.");
       }
       assertUnchanged(context.sqlite, "stock_adjustments", adjustmentId, data.version, "stock adjustment");
+      keepVersion(context.sqlite, { type: "stock_adjustment", id: adjustmentId, action: "edited", userId });
       if (!onlyNotes) assertDateNotLocked(context.sqlite, current.date, "Stock adjustment");
       number = current.adjustment_number;
       wasPosted = current.document_status === "posted";
@@ -475,7 +478,6 @@ export function voidStockAdjustment(
       throw new Error("Only a posted stock adjustment can be voided.");
     }
     assertDateNotLocked(context.sqlite, adjustment.date, "Stock adjustment");
-    assertDateNotLocked(context.sqlite, getBusinessTodayIso(), "Stock adjustment void");
     assertInventorySourceIsLatest(context.sqlite, "stock_adjustment", adjustmentId, "void");
 
     const movement = context.sqlite.prepare(`
@@ -511,14 +513,8 @@ export function voidStockAdjustment(
       description: `Void ${adjustment.adjustment_number}`,
       createdAt: now,
     });
-    reverseTransaction(context.sqlite, {
-      originalSourceType: "stock_adjustment",
-      originalSourceId: adjustmentId,
-      reversalSourceType: "stock_adjustment_void",
-      reversalSourceId: adjustmentId,
-      date: getBusinessTodayIso(),
-      description: `Void Stock Adjustment ${adjustment.adjustment_number}`,
-    });
+    keepVersion(context.sqlite, { type: "stock_adjustment", id: adjustmentId, action: "voided" });
+    removePosting(context.sqlite, "stock_adjustment", adjustmentId);
     context.sqlite.prepare(`
       UPDATE stock_adjustments
       SET document_status = 'void', voided_at = ?, updated_at = ?

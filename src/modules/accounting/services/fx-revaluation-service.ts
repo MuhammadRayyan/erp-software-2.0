@@ -1,3 +1,5 @@
+import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
+import { keepVersion } from "@/modules/history/history-service";
 import { formatDate, formatMoney } from "@/core/format";
 import { randomUUID } from "node:crypto";
 import { insertAccountRow } from "./account-group-service";
@@ -357,16 +359,8 @@ export function voidFxRevaluation(businessId: string, userId: string, revaluatio
   sqlite.transaction(() => {
     assertDateNotLocked(sqlite, run.date, "FX revaluation void");
     assertDateNotLocked(sqlite, run.reversal_date, "FX revaluation void");
-    reverseTransaction(sqlite, {
-      originalSourceType: "fx_revaluation", originalSourceId: run.id,
-      reversalSourceType: "fx_revaluation_void", reversalSourceId: run.id,
-      date: run.date, description: `Void FX revaluation ${run.revaluation_number}`,
-    });
-    reverseTransaction(sqlite, {
-      originalSourceType: "fx_revaluation_reversal", originalSourceId: run.id,
-      reversalSourceType: "fx_revaluation_reversal_void", reversalSourceId: run.id,
-      date: run.reversal_date, description: `Void reversal of FX revaluation ${run.revaluation_number}`,
-    });
+    removePosting(sqlite, "fx_revaluation", run.id);
+    removePosting(sqlite, "fx_revaluation_reversal", run.id);
     const now = new Date().toISOString();
     sqlite.prepare("UPDATE fx_revaluations SET status = 'void', voided_by = ?, voided_at = ? WHERE id = ?")
       .run(userId, now, run.id);

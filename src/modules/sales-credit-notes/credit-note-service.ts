@@ -1,3 +1,5 @@
+import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
+import { keepVersion } from "@/modules/history/history-service";
 import { carryHeaderFields, carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
 import { assertUnchanged } from "@/modules/shared/record-version";
 import { formattedDescription, storedFormattedDescription } from "@/modules/documents/line-description";
@@ -34,7 +36,7 @@ import { LinkedError } from "@/lib/document-links";
 import { storedRateSnapshot } from "@/modules/currency/validation";
 import { calculateLines, postedLinesOf, calculationVersionForNote, totalsForLines, type StoredLine, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections } from "@/modules/accounting/services/document-line-calculator";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
-import { keepLineIds, postingChangeBetween, supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
+import { keepLineIds, postingChangeBetween, takeBackPosting } from "@/modules/accounting/services/posting-amendment-service";
 import { assertSourceMutable } from "@/modules/documents/source-mutability";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { recordEInvoiceAtPosting, recordSourceVoided } from "@/modules/einvoicing/outbox/document-service";
@@ -334,6 +336,7 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
       if (!current) throw new Error("Credit note not found.");
       if (current.documentStatus === "void") throw new Error("A void credit note cannot be edited.");
       assertUnchanged(context.sqlite, "sales_credit_notes", noteId, data.version, "credit note");
+      keepVersion(context.sqlite, { type: "sales_credit_note", id: noteId, action: "edited", userId });
       assertSourceMutable(context.sqlite, "sales_credit_note", noteId, "fiscal", { businessId, userId });
       if (edit?.change === "figures") assertVatSourceUnlocked(context.sqlite, "sales_credit_note", noteId, current.taxDate);
       if (current.documentStatus === "posted" && current.date !== data.date) assertNotAfterVoidedRefund(context.sqlite, "customer", "note", noteId, data.date);
@@ -423,16 +426,12 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
       if (edit?.change !== "none") assertDateNotLocked(context.sqlite, data.date, "Sales credit note");
       if (figuresPosted) assertVatDateUnlocked(context.sqlite, taxDate, lines.map((line) => line.taxCodeId));
       const postingLines = lines.map((line) => ({ ...line, projectId: effectiveProjectId(line.projectId, data.projectId) }));
-      // Like invoices, an amended credit note never rewrites its ledger history: the
-      // old journal is superseded and reversed on its original date, then reposted.
       if (replace && edit?.change !== "none") {
-        supersedePosting(context.sqlite, {
+        takeBackPosting(context.sqlite, {
           sourceType: "sales_credit_note",
           documentId: id,
           documentLabel: "Sales Credit Note",
           documentNumber: number,
-          taxDate: previousTaxDate ?? taxDate,
-          keepTaxEntries: !figuresPosted,
         });
       }
       if (edit?.change !== "none") {
@@ -565,11 +564,10 @@ export function voidCreditNote(businessId: string, userId: string, noteId: strin
   context.sqlite.transaction(() => {
     assertSourceMutable(context.sqlite, "sales_credit_note", noteId, "void", { businessId, userId });
     assertDateNotLocked(context.sqlite, note.date, "Sales credit note void");
-    assertDateNotLocked(context.sqlite, getBusinessTodayIso(), "Sales credit note void");
     assertVatSourceUnlocked(context.sqlite, "sales_credit_note", noteId, note.taxDate);
-    reverseTransaction(context.sqlite, { originalSourceType: "sales_credit_note", originalSourceId: noteId, reversalSourceType: "sales_credit_note_void", reversalSourceId: noteId, date: getBusinessTodayIso(), description: `Void Sales Credit Note ${note.creditNoteNumber}` });
+    keepVersion(context.sqlite, { type: "sales_credit_note", id: noteId, action: "voided" });
+    removePosting(context.sqlite, "sales_credit_note", noteId);
     undoSourceNoteFx(context.sqlite, "customer", noteId, note.creditNoteNumber, "void");
-    reverseTaxEntries(context.sqlite, { originalSourceType: "sales_credit_note", sourceId: noteId, reversalSourceType: "sales_credit_note_void", taxDate: getBusinessTodayIso() });
     context.sqlite.prepare("UPDATE sales_credit_notes SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?").run(now, now, noteId);
     assertNoteNotNeeded(context.sqlite, SALES_NOTES, note.sourceInvoiceId);
     recordSourceVoided(context.sqlite, { businessId, userId, sourceType: "sales_credit_note", sourceId: noteId });

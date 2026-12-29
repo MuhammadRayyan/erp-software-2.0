@@ -72,11 +72,9 @@ export function assertNotPayrollAccount(sqlite: Database.Database, accountIds: I
  * paid are owed again: the payslips it settled go back to unpaid, newest
  * first. A loan it had booked can't go while an advance stands on it.
  */
-export function afterOldEntryVoided(sqlite: Database.Database, reversal: { sourceType: string; sourceId: string }) {
-  const changed = new Map((sqlite.prepare(`
-    SELECT jl.account_id AS id, SUM(jl.credit_minor - jl.debit_minor) AS credit FROM journal_lines jl
-    INNER JOIN journal_entries je ON je.id = jl.journal_entry_id AND je.source_type = ? AND je.source_id = ? GROUP BY jl.account_id
-  `).all(reversal.sourceType, reversal.sourceId) as { id: string; credit: number }[]).map((row) => [row.id, row.credit]));
+export function afterOldEntryVoided(sqlite: Database.Database, taken: readonly { account_id: string; debit_minor: number; credit_minor: number }[]) {
+  /** What each account has more on the credit side, now that the entry is gone. */
+  const changed = new Map([...Map.groupBy(taken, (line) => line.account_id)].map(([id, own]) => [id, own.reduce((sum, line) => sum + line.debit_minor - line.credit_minor, 0)]));
   let more = Math.min(changed.get(PAYROLL_PAYABLE) ?? 0, creditBalance(sqlite, PAYROLL_PAYABLE) - payslipsDue(sqlite));
   for (const { id, settled } of sqlite.prepare("SELECT id, settled_minor AS settled FROM payslips WHERE settled_minor > 0 AND document_status = 'posted' ORDER BY period DESC, date DESC, rowid DESC").all() as { id: string; settled: number }[]) {
     if (more <= 0) break;

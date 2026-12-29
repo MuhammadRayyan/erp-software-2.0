@@ -40,7 +40,7 @@ import { Breadcrumbs } from "@/components/breadcrumbs";
 import { listPartyCredits } from "@/modules/settlement/party-credit-service";
 import { PartyCreditBanner } from "@/modules/settlement/party-credit-banner";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
-import { PostingHistory } from "@/components/documents/posting-history";
+import { DocumentHistory } from "@/modules/history/components/document-history";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 
 export default async function PurchaseInvoiceViewPage({ params }: {
@@ -103,7 +103,7 @@ export default async function PurchaseInvoiceViewPage({ params }: {
               {supplier.name}
             </DetourLink>
           </p>
-          <DocumentFactLine businessId={businessId} userId={user.id} kind="purchase-invoice" id={invoiceId} facts={facts} amended={record.amendmentJournals}>
+          <DocumentFactLine businessId={businessId} userId={user.id} kind="purchase-invoice" id={invoiceId} facts={facts} edits={record.edits}>
             {invoice.supplierInvoiceNumber && `Supplier invoice no.: ${invoice.supplierInvoiceNumber}`}
             {`Invoice date: ${formatDate(invoice.invoiceDate)}`}
             {`Due: ${formatDate(invoice.dueDate)}`}
@@ -219,7 +219,7 @@ export default async function PurchaseInvoiceViewPage({ params }: {
           />
           <LinkedProformas businessId={businessId} side="purchases" rows={proformas} />
           <DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "purchase_invoice", id: invoiceId }]} />
-          <PostingHistory businessId={businessId} journals={record.amendmentJournals} linkJournals={canViewAccounting} />
+          <DocumentHistory businessId={businessId} userId={user.id} type="purchase_invoice" id={invoiceId} />
         </DocumentDetails>
       </DocumentViewLayout>
     </div>

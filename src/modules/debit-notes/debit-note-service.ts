@@ -1,3 +1,5 @@
+import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
+import { keepVersion } from "@/modules/history/history-service";
 import { carryHeaderFields, carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
 import { assertUnchanged } from "@/modules/shared/record-version";
 import { formattedDescription, storedFormattedDescription } from "@/modules/documents/line-description";
@@ -15,7 +17,7 @@ import { getBusinessDb } from "@/core/db/business";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { DebitNoteInput } from "./debit-note-input";
 import { allocateDocumentNumber, assignFiscalNumberAtPosting } from "@/modules/accounting/services/numbering-service";
-import { keepLineIds, postingChangeBetween, supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
+import { keepLineIds, postingChangeBetween, takeBackPosting } from "@/modules/accounting/services/posting-amendment-service";
 import { calculateLines, postedLinesOf, calculationVersionForNote, totalsForLines, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections, type StoredLine } from "@/modules/accounting/services/document-line-calculator";
 import { rememberTypedRate, resolveRateSnapshot, sameRate, storedRateSnapshot } from "@/modules/currency/validation";
 import { convertDocumentLinesToBase, convertToBase, proportionalCarryingRelease } from "@/modules/currency/conversion";
@@ -375,6 +377,7 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
       if (!current) throw new Error("Debit note not found.");
       if (current.documentStatus === "void") throw new Error("A void debit note cannot be edited.");
       assertUnchanged(context.sqlite, "debit_notes", noteId, data.version, "debit note");
+      keepVersion(context.sqlite, { type: "debit_note", id: noteId, action: "edited", userId });
       if (edit?.change === "figures") assertVatSourceUnlocked(context.sqlite, "debit_note", noteId, current.taxDate);
       if (current.documentStatus === "posted" && current.debitNoteDate !== data.date) assertNotAfterVoidedRefund(context.sqlite, "supplier", "note", noteId, data.date);
       number = current.debitNoteNumber;
@@ -429,10 +432,8 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
       if (edit?.change !== "none") assertDateNotLocked(context.sqlite, data.date, "Debit note");
       if (figuresPosted) assertVatDateUnlocked(context.sqlite, taxDate, lines.map((line) => line.taxCodeId));
       const postingLines = lines.map((line: any) => ({ ...line, projectId: effectiveProjectId(line.projectId || null, data.projectId || null) }));
-      // Like invoices and credit notes, an amendment never rewrites ledger history:
-      // the old journal and VAT rows are superseded and reversed, then reposted.
       if (replace && edit?.change !== "none") {
-        supersedePosting(context.sqlite, { sourceType: "debit_note", documentId: id, documentLabel: "Debit Note", documentNumber: number, taxDate: previousTaxDate ?? taxDate, keepTaxEntries: !figuresPosted });
+        takeBackPosting(context.sqlite, { sourceType: "debit_note", documentId: id, documentLabel: "Debit Note", documentNumber: number });
       }
       if (edit?.change !== "none") {
         postDebitNote(context.sqlite, { id, debitNoteNumber: number, supplierId: data.supplierId, date: data.date, totalMinor: amounts.totalMinor, rate, baseCarryingAmountReleased: baseReleasedMinor }, postingLines, false);
@@ -580,11 +581,10 @@ export function voidDebitNote(businessId: string, userId: string, noteId: string
   const now = new Date().toISOString();
   context.sqlite.transaction(() => { 
     assertDateNotLocked(context.sqlite, note.debitNoteDate, "Debit note void");
-    assertDateNotLocked(context.sqlite, getBusinessTodayIso(), "Debit note void");
     assertVatSourceUnlocked(context.sqlite, "debit_note", noteId, note.taxDate); 
-    reverseTransaction(context.sqlite, { originalSourceType: "debit_note", originalSourceId: noteId, reversalSourceType: "debit_note_void", reversalSourceId: noteId, date: getBusinessTodayIso(), description: `Void Debit Note ${note.debitNoteNumber}` }); 
+    keepVersion(context.sqlite, { type: "debit_note", id: noteId, action: "voided" });
+    removePosting(context.sqlite, "debit_note", noteId);
     undoSourceNoteFx(context.sqlite, "supplier", noteId, note.debitNoteNumber, "void");
-    reverseTaxEntries(context.sqlite, { originalSourceType: "debit_note", sourceId: noteId, reversalSourceType: "debit_note_void", taxDate: getBusinessTodayIso() }); 
     context.sqlite.prepare("UPDATE debit_notes SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?").run(now, now, noteId);
     assertNoteNotNeeded(context.sqlite, PURCHASE_NOTES, note.purchaseInvoiceId);
     settleDebitedGoods(context.sqlite, { businessId, userId }, { billIds: [note.purchaseInvoiceId] });

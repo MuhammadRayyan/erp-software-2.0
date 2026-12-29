@@ -1,3 +1,4 @@
+import { DocumentHistory } from "@/modules/history/components/document-history";
 import { Fragment } from "react";
 import { notFound, redirect } from "next/navigation";
 import { Breadcrumbs } from "@/components/breadcrumbs";
@@ -53,6 +54,7 @@ export default async function JournalEntryPage({ params }: { params: Promise<{ b
               Reversed by <Link href={`${journalHref}/${reversal.id}`} className="font-medium text-primary hover:underline">{reversal.entry_number}</Link> on {formatDate(reversal.date)}
             </p>
           )}
+          <DocumentHistory businessId={businessId} userId={user.id} type="manual_journal" id={journal.id} />
           {attachmentsTab(businessId, user.id, access, "manual_journal", journal.id).map((tab) => (
             <Fragment key={tab.value}>{tab.content}</Fragment>
           ))}

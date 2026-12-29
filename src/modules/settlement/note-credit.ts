@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { getBusinessTodayIso } from "@/core/format";
-import { openDateFor } from "@/modules/accounting/services/financial-lock-service";
-import { supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
+import { isDateLocked, openDateFor } from "@/modules/accounting/services/financial-lock-service";
+import { removePosting, takeBackOnOpenDay } from "@/modules/accounting/services/posting-amendment-service";
 import { reverseTransaction } from "@/modules/accounting/services/posting-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { proportionalCarryingRelease } from "@/modules/currency/conversion";
@@ -63,10 +63,8 @@ function supersedeNoteFx(sqlite: Database.Database, side: PartySide, allocationI
   const sourceType = sideSql[side].noteFxSourceType;
   const booked = entryDate(sqlite, sourceType, allocationId);
   if (!booked) return;
-  supersedePosting(sqlite, {
-    sourceType, documentId: allocationId, documentLabel: "exchange difference of", documentNumber: noteNumber,
-    taxDate: booked, reversalDate: openDateFor(sqlite, booked),
-  });
+  if (isDateLocked(sqlite, booked)) takeBackOnOpenDay(sqlite, { sourceType, documentId: allocationId, documentNumber: noteNumber, date: openDateFor(sqlite, booked) });
+  else removePosting(sqlite, sourceType, allocationId);
 }
 
 /**
@@ -83,11 +81,7 @@ export function undoSourceNoteFx(sqlite: Database.Database, side: PartySide, not
   for (const { id } of allocations) {
     if (!entryDate(sqlite, t.noteFxSourceType, id)) continue;
     if (reason === "edit") supersedeNoteFx(sqlite, side, id, noteNumber);
-    else reverseTransaction(sqlite, {
-      originalSourceType: t.noteFxSourceType, originalSourceId: id,
-      reversalSourceType: `${t.noteFxSourceType}_void`, reversalSourceId: id,
-      date: getBusinessTodayIso(), description: `Reverse FX on credit applied from ${noteNumber}`,
-    });
+    else removePosting(sqlite, t.noteFxSourceType, id);
   }
 }
 

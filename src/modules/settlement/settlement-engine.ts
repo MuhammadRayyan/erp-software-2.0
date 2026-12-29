@@ -35,7 +35,8 @@ export type SettlementUpdate<Line extends SettledLine = SettledLine> = {
   amountMinor: number;
   before: { party_id: string; date: string; bank_account_id: string; amount_minor: number; currency_code: string };
   changed: boolean;
-  amendment: { revision: number; supersededEntryNumber: string; reversalEntryNumber: string } | null;
+  /** Its journal entry was overwritten. */
+  amendment: { entryNumber: string } | null;
   settled: { before: Line[]; after: Line[] } | null;
 };
 
