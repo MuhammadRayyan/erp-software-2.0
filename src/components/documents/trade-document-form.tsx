@@ -32,6 +32,7 @@ import { documentDiscountError, newLineTaxCodeId } from "@/components/documents/
 import type { ActionResult } from "@/lib/action-result";
 import { useItemPricesInCurrency } from "@/modules/currency/use-item-prices-in-currency";
 import { projectOptions, projectsForCustomer } from "@/modules/projects/project-options";
+import { itemLineText } from "@/modules/inventory/item-line-text";
 import { itemPriceInput } from "@/modules/currency/conversion";
 import { DocumentCurrencyFields, type DocumentCurrencyOption, type DocumentRateOption } from "@/modules/currency/document-currency-fields";
 import { useDefaultTaxCode } from "@/modules/tax/use-default-tax-code";
@@ -78,6 +79,7 @@ export type TradeDocumentItem = {
   id: string;
   sku: string | null;
   name: string;
+  description?: string | null;
   salesPriceMinor?: number | null;
   purchasePriceMinor?: number | null;
 };
@@ -249,7 +251,7 @@ export function TradeDocumentForm({
   function selectItem(index: number, itemId: string, sourceItems = itemList) {
     const item = sourceItems.find((entry) => entry.id === itemId);
     if (!item) return;
-    setValue(`lines.${index}.description`, item.name, { shouldDirty: true, shouldTouch: true });
+    setValue(`lines.${index}.description`, itemLineText(item), { shouldDirty: true, shouldTouch: true });
     const priceMinor = itemPriceOf(item);
     if (priceMinor != null) {
       setValue(`lines.${index}.unitPrice`, itemPriceInput(priceMinor, minorUnit, itemRate), { shouldDirty: true, shouldTouch: true });

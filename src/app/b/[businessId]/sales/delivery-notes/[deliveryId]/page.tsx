@@ -56,7 +56,7 @@ export default async function DeliveryNotePage({ params }: {
         { key: "invoice", label: "Sales invoice", id: document.sales_invoice_id, number: document.invoice_number, path: "sales/invoices" },
       ]}
       cancelledInvoice={cancelledInvoiceOf(getBusinessDb(businessId, user.id).sqlite, SALES_FULFILMENT, deliveryId)}
-      actions={<DeliveryNoteViewActions businessId={businessId} deliveryId={deliveryId} number={number} status={status} canBeInvoiced={Boolean(document.can_be_invoiced)} emailDefaults={emailDefaults} />}
+      actions={<DeliveryNoteViewActions businessId={businessId} deliveryId={deliveryId} number={number} status={status} movedStock={record.movedStock} canBeInvoiced={Boolean(document.can_be_invoiced)} emailDefaults={emailDefaults} />}
       view={view}
       attachments={attachmentsTab(businessId, user.id, access, "delivery_note", deliveryId)}
       journal={<DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "delivery_note", id: deliveryId }]} />}

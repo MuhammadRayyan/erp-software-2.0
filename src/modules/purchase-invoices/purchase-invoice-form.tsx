@@ -22,6 +22,7 @@ import { FIELD_WIDTH } from "@/components/ui/form-field";
 import { FormRevealField } from "@/components/ui/reveal-field";
 import { getBusinessTodayIso } from "@/core/format";
 import { useItemPricesInCurrency } from "@/modules/currency/use-item-prices-in-currency";
+import { itemLineText } from "@/modules/inventory/item-line-text";
 import { itemPriceInput } from "@/modules/currency/conversion";
 import { savePurchaseInvoiceAction } from "./actions";
 import {
@@ -70,7 +71,9 @@ type ItemOption = {
   sku: string | null;
   name: string;
   purchasePriceMinor: number | null;
-  inventoryAssetAccountId: string;
+  description: string | null;
+  /** The inventory account, or for a service its cost of sales. */
+  purchaseAccountId: string;
 };
 
 export function PurchaseInvoiceForm({
@@ -234,7 +237,7 @@ export function PurchaseInvoiceForm({
       setValue(`lines.${index}.expenseAccountId`, defaultExpense, { shouldDirty: true });
       return;
     }
-    setValue(`lines.${index}.description`, item.name, { shouldDirty: true, shouldTouch: true });
+    setValue(`lines.${index}.description`, itemLineText(item), { shouldDirty: true, shouldTouch: true });
     setValue(
       `lines.${index}.unitPrice`,
       itemPriceInput(item.purchasePriceMinor ?? 0, minorUnit, itemRate),
@@ -242,7 +245,7 @@ export function PurchaseInvoiceForm({
     );
     setValue(
       `lines.${index}.expenseAccountId`,
-      item.inventoryAssetAccountId,
+      item.purchaseAccountId,
       { shouldDirty: true },
     );
   }

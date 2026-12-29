@@ -19,6 +19,7 @@ import {
   type StockDocumentConfig,
   type StockDocumentHeader,
   type StockLine,
+  hasMovedStock,
   stockDocumentEditLock,
 } from "@/modules/documents/engine/stock-document-engine";
 import { billMadeFromReceipt, canBeInvoiced, itemsBilledAhead, linkDeliveryLines, suppliedOnInvoice } from "@/modules/documents/engine/invoice-deliveries";
@@ -352,7 +353,7 @@ export function getGoodsReceipt(businessId: string, userId: string, receiptId: s
   `).all(receiptId) as Record<string, unknown>[];
   const customFields = customFieldValuesForEntitiesInDb(sqlite, "goods_receipt_line", lines.map((line) => String(line.id)));
   for (const line of lines) line.customFields = customFields.get(String(line.id)) ?? {};
-  return { receipt, lines, editLock: stockDocumentEditLock(sqlite, "goods_receipt", { id: receiptId, date: String(receipt.date), status: String(receipt.document_status) }) };
+  return { receipt, lines, movedStock: hasMovedStock(sqlite, "goods_receipt", receiptId), editLock: stockDocumentEditLock(sqlite, "goods_receipt", { id: receiptId, date: String(receipt.date), status: String(receipt.document_status) }) };
 }
 
 export function saveGoodsReceipt(

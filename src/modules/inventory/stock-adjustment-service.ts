@@ -15,6 +15,7 @@ import {
 } from "@/modules/accounting/services/posting-service";
 import { ensureOpeningBalanceEquityAccount, hasOpeningBalance } from "@/modules/accounting/services/opening-balances-service";
 import { assertDateNotLocked, closedPeriodText } from "@/modules/accounting/services/financial-lock-service";
+import { stockItemSql } from "./stock-use";
 import { validateProjectReferences } from "@/modules/projects/project-validation";
 import {
   assertInventoryPostingOrder,
@@ -267,8 +268,9 @@ export function saveStockAdjustment(
   context.sqlite.transaction(() => {
     const posted = adjustmentId ? postedAdjustment(context.sqlite, adjustmentId) : undefined;
     // What the posted one has already stays, although it was made inactive since.
-    const item = context.sqlite.prepare("SELECT is_active FROM inventory_items WHERE id = ?").get(data.itemId) as { is_active: number } | undefined;
+    const item = context.sqlite.prepare(`SELECT i.name, i.is_active, ${stockItemSql("i")} AS in_stock FROM inventory_items i WHERE i.id = ?`).get(data.itemId) as { name: string; is_active: number; in_stock: number } | undefined;
     if (!item || (!item.is_active && posted?.item_id !== data.itemId)) throw new Error("Choose an active inventory item.");
+    if (!item.in_stock) throw new Error(`${item.name} is a service, so it has no stock. Make it goods first.`);
     const accountId = isOpeningBalance(data.reason) ? null : data.accountId || null;
     if (accountId && accountId !== posted?.account_id && !context.sqlite.prepare("SELECT 1 FROM accounts WHERE id = ? AND is_active = 1 AND type = 'expense'").get(accountId)) {
       throw new Error("Choose an active expense account.");

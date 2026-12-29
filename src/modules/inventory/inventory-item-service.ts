@@ -1,5 +1,5 @@
 import { assertUnchanged } from "@/modules/shared/record-version";
-import { assertSavePermission } from "@/core/permissions/mutation-permissions";
+import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { cache } from "react";
 import { listActiveUnitOptions, resolveUnitId } from "@/modules/units-of-measure/uom-service";
 import { randomUUID } from "node:crypto";
@@ -7,7 +7,11 @@ import { getBusinessDb } from "@/core/db/business";
 import { getAccountingSettings } from "@/modules/accounting/services/accounting-settings-service";
 import { minorToInput, parseMoneyToMinor } from "@/modules/accounting/calculations/money";
 import { inventoryItemInputSchema, type InventoryItemInput } from "./inventory-item-input";
+import { runBatch } from "@/modules/shared/batch";
+import { FieldInputError } from "@/lib/action-result";
+import { formatQuantityMicros } from "./inventory-format";
 import { averageUnitCostMicros } from "./inventory-valuation";
+import { keepsStock, stockItemSql } from "./stock-use";
 import { hasSeveralLocations } from "./inventory-location-service";
 import { saveStockAdjustment } from "./stock-adjustment-service";
 import { getBusinessTodayIso } from "@/core/format";
@@ -20,7 +24,8 @@ function validateAccounts(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], da
     .all(data.salesAccountId, data.inventoryAssetAccountId, data.costOfSalesAccountId) as { id: string; type: string }[];
   const byId = new Map(rows.map((row) => [row.id, row.type]));
   if (byId.get(data.salesAccountId) !== "income") throw new Error("Choose an active Income account for sales.");
-  if (byId.get(data.inventoryAssetAccountId) !== "asset") throw new Error("Choose an active Asset account for inventory.");
+  // A service has no use for it, and its form doesn't show it.
+  if (data.itemType !== "S" && byId.get(data.inventoryAssetAccountId) !== "asset") throw new Error("Choose an active Asset account for inventory.");
   if (byId.get(data.costOfSalesAccountId) !== "expense") throw new Error("Choose an active Expense account for Cost of Sales.");
 }
 
@@ -75,12 +80,19 @@ export function listInventoryItems(
 /** Active items for a picker. `usedIds`: those on the document that is opened, shown by name although inactive. */
 export const listInventoryItemOptions = cache((businessId: string, userId: string, usedIds: readonly (string | null)[] = []) => {
   return listInventoryItems(businessId, userId, { activeOnly: true, usedIds, withOutstanding: false }).map((row) => ({
-    id: String(row.id), sku: row.sku as string | null, name: String(row.name), unitName: String(row.unit_name),
+    id: String(row.id), sku: row.sku as string | null, name: String(row.name), description: row.description as string | null, itemType: String(row.item_type), unitName: String(row.unit_name),
     salesPriceMinor: row.sales_price_minor as number | null, purchasePriceMinor: row.purchase_price_minor as number | null,
-    salesAccountId: String(row.sales_account_id), inventoryAssetAccountId: String(row.inventory_asset_account_id),
-    costOfSalesAccountId: String(row.cost_of_sales_account_id),
+    salesAccountId: String(row.sales_account_id),
+    /** Where buying it goes: a service is never in stock (as `ITEM_PURCHASE_ACCOUNT_SQL`). */
+    purchaseAccountId: String(row.item_type === "S" ? row.cost_of_sales_account_id : row.inventory_asset_account_id),
   }));
 });
+
+/** Items whose stock can be adjusted: goods, and what is in stock from before services were told apart. */
+export function listStockItemOptions(businessId: string, userId: string, usedIds?: readonly (string | null)[]) {
+  const inStock = new Set(getBusinessDb(businessId, userId).sqlite.prepare(`SELECT i.id FROM inventory_items i WHERE ${stockItemSql("i")}`).pluck().all() as string[]);
+  return listInventoryItemOptions(businessId, userId, usedIds).filter((item) => inStock.has(item.id) || usedIds?.includes(item.id));
+}
 
 export function getInventoryItem(businessId: string, userId: string, itemId: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
@@ -134,6 +146,8 @@ export function getInventoryItem(businessId: string, userId: string, itemId: str
   const totalValue = locations.reduce((sum, row) => sum + row.value_minor, 0);
   return {
     item,
+    /** Whether its page speaks of stock at all (`stock-use`). */
+    inStock: keepsStock(businessId, userId) && (item.item_type !== "S" || movements.length > 0),
     locations: locations.map((row) => ({ ...row, average_unit_cost_micros: averageUnitCostMicros(row.value_minor, row.quantity_micros) })),
     /** Whether the business has more than one location, so they are worth naming. */
     usesLocations: hasSeveralLocations(sqlite),
@@ -186,9 +200,14 @@ export function saveInventoryItem(businessId: string, userId: string, input: Inv
   const id = itemId ?? randomUUID();
   sqlite.transaction(() => {
     if (itemId) {
-      const current = sqlite.prepare("SELECT id FROM inventory_items WHERE id = ?").get(itemId);
+      const current = sqlite.prepare(`SELECT name, item_type, (SELECT u.code FROM units_of_measure u WHERE u.id = unit_id) AS unit,
+          (SELECT COALESCE(SUM(quantity_delta_micros), 0) FROM inventory_movements WHERE item_id = inventory_items.id) AS quantity_micros
+        FROM inventory_items WHERE id = ?`).get(itemId) as { name: string; item_type: string; unit: string | null; quantity_micros: number } | undefined;
       if (!current) throw new Error("Inventory item not found.");
       assertUnchanged(sqlite, "inventory_items", itemId, data.version, "item");
+      if (data.itemType === "S" && current.item_type !== "S" && current.quantity_micros !== 0) {
+        throw new FieldInputError("itemType", `A service has no stock, but there are ${formatQuantityMicros(current.quantity_micros)} ${current.unit} of ${current.name}. Adjust the stock to 0 first.`);
+      }
       sqlite.prepare(`UPDATE inventory_items SET sku = ?, name = ?, description = ?, unit_id = ?, item_type = ?, hs_code = ?,
         service_accounting_code = ?, sales_price_minor = ?, purchase_price_minor = ?, sales_account_id = ?, inventory_asset_account_id = ?,
         cost_of_sales_account_id = ?, is_active = ?, updated_at = ? WHERE id = ?`)
@@ -229,6 +248,26 @@ export function saveInventoryItem(businessId: string, userId: string, input: Inv
   if (itemId) checkEInvoicesAgain(businessId, userId);
 
   return id;
+}
+
+/** Switches items off (they leave the dropdowns; documents keep them) or on again. */
+export function setInventoryItemsActive(businessId: string, userId: string, ids: readonly string[], active: boolean) {
+  assertMutationPermission(businessId, userId, "inventory", "edit");
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const read = sqlite.prepare("SELECT name, sku, is_active FROM inventory_items WHERE id = ?");
+  const update = sqlite.prepare("UPDATE inventory_items SET is_active = ?, updated_at = ? WHERE id = ?");
+  const now = new Date().toISOString();
+  const change = sqlite.transaction((id: string) => {
+    const item = read.get(id) as { name: string; sku: string | null; is_active: number } | undefined;
+    if (!item) throw new Error("Item not found.");
+    if (Boolean(item.is_active) === active) return;
+    update.run(active ? 1 : 0, now, id);
+    recordActivity(businessId, {
+      userId, action: "updated", entityType: "inventory_item", entityId: id, entityNumber: item.sku || item.name,
+      summary: `${active ? "Activated" : "Deactivated"} inventory item "${item.name}"`, sqlite,
+    });
+  });
+  return runBatch(ids, (id) => change.immediate(id), (id) => (read.get(id) as { name: string } | undefined)?.name);
 }
 
 export function inventoryItemToInput(item: Record<string, unknown>): InventoryItemInput {

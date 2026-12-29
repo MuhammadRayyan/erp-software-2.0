@@ -106,12 +106,13 @@ export default async function NewPurchaseOrderPage({
         taxDefaults={taxDefaults}
         taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
         projects={projects}
-        items={items.map(({ id, sku, name, purchasePriceMinor, inventoryAssetAccountId }) => ({
+        items={items.map(({ id, sku, name, description, purchasePriceMinor, purchaseAccountId }) => ({
           id,
           sku,
           name,
+          description,
           purchasePriceMinor,
-          inventoryAssetAccountId,
+          purchaseAccountId,
         }))}
         quotes={quotes.map((q) => ({ id: q.id, quoteNumber: q.quote_number, supplierId: q.supplier_id, date: q.date, ...usesOf(q.id) }))}
         currency={access.business.currency}

@@ -6,7 +6,7 @@ import type { InventoryDocumentStatus } from "./inventory-document";
 import { invoiceActionOf, StockDocumentViewActions } from "./stock-document-actions-ui";
 import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 
-export function DeliveryNoteViewActions({ businessId, deliveryId, number, status, canBeInvoiced, emailDefaults }: { businessId: string; deliveryId: string; number: string; status: InventoryDocumentStatus; canBeInvoiced: boolean; emailDefaults?: DocumentEmailDefaults | null }) {
+export function DeliveryNoteViewActions({ businessId, deliveryId, number, status, movedStock, canBeInvoiced, emailDefaults }: { businessId: string; deliveryId: string; number: string; status: InventoryDocumentStatus; movedStock: boolean; canBeInvoiced: boolean; emailDefaults?: DocumentEmailDefaults | null }) {
   return (
     <StockDocumentViewActions
       number={number}
@@ -21,7 +21,7 @@ export function DeliveryNoteViewActions({ businessId, deliveryId, number, status
       text={{
         deleted: "Draft delivery note deleted",
         voided: "Delivery note voided",
-        voidDescription: `${NO_LONGER_COUNTS} Stock it moved comes back.`,
+        voidDescription: movedStock ? `${NO_LONGER_COUNTS} Stock it moved comes back.` : NO_LONGER_COUNTS,
       }}
     />
   );

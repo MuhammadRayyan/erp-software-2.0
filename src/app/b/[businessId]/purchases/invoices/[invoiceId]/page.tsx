@@ -1,3 +1,4 @@
+import { keepsStock } from "@/modules/inventory/stock-use";
 import { VatChargedNotice } from "@/modules/tax/vat-charged-notice";
 import { DetourLink } from "@/components/detour-link";
 import { PageHeader } from "@/components/page-header";
@@ -93,7 +94,7 @@ export default async function PurchaseInvoiceViewPage({ params }: {
       label: "Payment & goods receipt",
       documentStatus: invoice.documentStatus,
       paymentStatus: record.paymentStatus,
-      goods: access.modules.includes("inventory") && record.goodsReceived !== null ? { done: record.goodsReceived, doneLabel: "Received" } : null,
+      goods: access.modules.includes("inventory") && keepsStock(businessId, user.id) && record.goodsReceived !== null ? { done: record.goodsReceived, doneLabel: "Received" } : null,
     }),
   ];
 

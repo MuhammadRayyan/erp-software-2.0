@@ -74,7 +74,7 @@ export default async function EditPurchaseInvoicePage({ params }: { params: Prom
         taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory: vatCategory! }))}
         orders={orders.map((order) => ({ id: order.id, orderNumber: order.order_number, supplierId: order.supplier_id }))}
         projects={projects}
-        items={items.map(({ id, sku, name, purchasePriceMinor, inventoryAssetAccountId }) => ({ id, sku, name, purchasePriceMinor, inventoryAssetAccountId }))}
+        items={items.map(({ id, sku, name, description, purchasePriceMinor, purchaseAccountId }) => ({ id, sku, name, description, purchasePriceMinor, purchaseAccountId }))}
         currency={access.business.currency}
         currencies={currencySettings.currencies.filter((currency) => currency.is_active || currency.code === record.invoice.currencyCode).map((currency) => ({ code: currency.code, name: currency.name, minorUnit: currency.minor_unit }))}
         rates={currencySettings.rates.map((rate) => ({ id: rate.id, currencyCode: rate.currency_code, rateDate: rate.rate_date, rateToBase: rate.rate_to_base, source: rate.source, sourceReference: rate.source_reference }))}

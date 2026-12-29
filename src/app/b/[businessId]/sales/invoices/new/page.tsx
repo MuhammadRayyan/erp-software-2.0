@@ -206,10 +206,11 @@ export default async function NewInvoicePage({
           salesAccounts={salesAccounts.map(({ id, name }) => ({ id, name }))}
           taxCodes={taxCodes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
           projects={projects}
-          items={items.map(({ id, sku, name, salesPriceMinor, salesAccountId }) => ({
+          items={items.map(({ id, sku, name, description, salesPriceMinor, salesAccountId }) => ({
             id,
             sku,
             name,
+            description,
             salesPriceMinor,
             salesAccountId,
           }))}

@@ -21,13 +21,13 @@ test.describe('Evaluation Suite G: Precision & Edge Cases', () => {
     // Adjust Stock with huge quantity
     await page.goto(`/b/${businessId}/inventory/adjustments/new`);
     await selectComboboxOption(page, page.getByLabel(/inventory item/i), itemName);
-    await page.getByRole('textbox', { name: /quantity change/i }).fill('9999999999999'); // huge
+    await page.locator('#quantityChange').fill('9999999999999'); // huge
     await selectComboboxOption(page, page.getByLabel(/reason/i), 'Opening Balance');
     await page.getByLabel(/unit cost/i).fill('10.00');
     
     await page.getByRole('button', { name: /post adjustment/i }).click();
 
     // G2 Error
-    await expect(page.getByText(/Quantity is too large/i).or(page.getByText(/must be a positive number with up to/i).or(page.getByText(/Quantity must be greater than zero/i).or(page.getByText(/Enter a non-zero quantity/i).or(page.getByText(/Enter a positive or negative quantity with up to 4 decimals/i)))))).toBeVisible();
+    await expect(page.getByText(/Quantity is too large/i).or(page.getByText(/must be a positive number with up to/i).or(page.getByText(/Quantity must be greater than zero/i).or(page.getByText(/Enter a non-zero quantity/i).or(page.getByText(/Enter a quantity with up to 4 decimals/i)))))).toBeVisible();
   });
 });

@@ -38,7 +38,7 @@ export default async function GoodsReceiptPage({ params }: {
         { key: "invoice", label: "Purchase invoice", id: document.purchase_invoice_id, number: document.internal_number, path: "purchases/invoices" },
       ]}
       cancelledInvoice={cancelledInvoiceOf(getBusinessDb(businessId, user.id).sqlite, PURCHASE_FULFILMENT, receiptId)}
-      actions={<GoodsReceiptViewActions businessId={businessId} receiptId={receiptId} number={number} status={status} canBeInvoiced={Boolean(document.can_be_invoiced)} />}
+      actions={<GoodsReceiptViewActions businessId={businessId} receiptId={receiptId} number={number} status={status} movedStock={record.movedStock} canBeInvoiced={Boolean(document.can_be_invoiced)} />}
       view={getDocumentViewData(businessId, user.id, access.business.name, access.business.currency, "goods-receipt", receiptId)}
       attachments={attachmentsTab(businessId, user.id, access, "goods_receipt", receiptId)}
       journal={<DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "goods_receipt", id: receiptId }]} />}

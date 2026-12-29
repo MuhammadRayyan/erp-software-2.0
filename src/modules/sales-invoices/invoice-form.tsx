@@ -23,6 +23,7 @@ import { FormRevealField } from "@/components/ui/reveal-field";
 import { formatDate, getBusinessTodayIso } from "@/core/format";
 import { useItemPricesInCurrency } from "@/modules/currency/use-item-prices-in-currency";
 import { projectOptions, projectsForCustomer } from "@/modules/projects/project-options";
+import { itemLineText } from "@/modules/inventory/item-line-text";
 import { itemPriceInput } from "@/modules/currency/conversion";
 import { DocumentCurrencyFields, type DocumentCurrencyOption, type DocumentRateOption } from "@/modules/currency/document-currency-fields";
 import { useDefaultTaxCode } from "@/modules/tax/use-default-tax-code";
@@ -61,7 +62,7 @@ type CustomerOption = { id: string; name: string; isActive?: boolean; defaultCur
 type AccountOption = { id: string; name: string };
 type TaxCodeOption = { id: string; name: string; rateBasisPoints: number; vatCategory?: string | null };
 type ProjectOption = { id: string; code: string; name: string; customerId: string | null };
-type ItemOption = { id: string; sku: string | null; name: string; salesPriceMinor: number | null; salesAccountId: string };
+type ItemOption = { id: string; sku: string | null; name: string; description: string | null; salesPriceMinor: number | null; salesAccountId: string };
 type OrderOption = { id: string; orderNumber: string; customerId: string; date?: string; customerReference?: string; currencyCode?: string };
 type QuoteOption = { id: string; quoteNumber: string; customerId: string; date?: string };
 
@@ -246,7 +247,7 @@ export function InvoiceForm({
       setValue(`lines.${index}.salesAccountId`, defaultSalesAccountId, { shouldDirty: true });
       return;
     }
-    setValue(`lines.${index}.description`, item.name, { shouldDirty: true, shouldTouch: true });
+    setValue(`lines.${index}.description`, itemLineText(item), { shouldDirty: true, shouldTouch: true });
     setValue(`lines.${index}.unitPrice`, itemPriceInput(item.salesPriceMinor ?? 0, minorUnit, itemRate), { shouldDirty: true, shouldTouch: true });
     setValue(`lines.${index}.salesAccountId`, item.salesAccountId, { shouldDirty: true });
   }

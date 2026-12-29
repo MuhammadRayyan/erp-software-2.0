@@ -8,5 +8,5 @@ export const inventoryLocationInputSchema = z.object({
   address: z.string().trim().max(500).optional().default(""),
   isDefault: z.boolean().default(false),
   isActive: z.boolean().default(true),
-}).refine((value) => !value.isDefault || value.isActive, { path: ["isActive"], message: "The default location must remain active" });
+}).refine((value) => !value.isDefault || value.isActive, { path: ["isDefault"], message: "This location is inactive. Activate it first" });
 export type InventoryLocationInput = z.input<typeof inventoryLocationInputSchema>;

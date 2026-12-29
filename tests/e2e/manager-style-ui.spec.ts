@@ -218,9 +218,11 @@ test.describe("Manager-style UI", () => {
 
     // Inventory item: HS code only for goods, the service code only for services.
     await page.goto(`/b/${businessId}/inventory/items/new`);
-    await expect(page.getByRole("textbox", { name: "Sales price" })).toHaveCount(0);
-    await page.getByRole("checkbox", { name: "Sales price" }).click();
-    await expect(page.getByRole("textbox", { name: "Sales price" })).toBeFocused();
+    await expect(page.getByRole("textbox", { name: "Sales price" })).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "HS code" })).toBeVisible();
+    await selectComboboxOption(page, page.getByRole("combobox", { name: "Item type" }), "Services");
+    await expect(page.getByRole("textbox", { name: "HS code" })).toHaveCount(0);
+    await expect(page.getByRole("checkbox", { name: "Opening stock" })).toHaveCount(0);
   });
 
   test("every converted form: each tick box starts unticked on a new record and reveals a focused field", async ({ page }) => {

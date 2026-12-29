@@ -157,7 +157,7 @@ test("Stock moves between locations from the item and the location page, and a t
   await page.getByRole("link", { name: "Adjust stock", exact: true }).click();
   await expect(page.locator("#locationId")).toContainText("Second store");
   await selectComboboxByIndex(page, page.locator("#itemId"), 0);
-  await page.getByLabel(/^Quantity change/).fill("5");
+  await page.locator("#quantityChange").fill("5");
   await selectComboboxOption(page, page.getByRole("combobox", { name: "Reason" }), "Opening Balance");
   await page.getByLabel(/^Unit cost/).fill("3.00");
   await page.getByRole("button", { name: "Post adjustment", exact: true }).click();

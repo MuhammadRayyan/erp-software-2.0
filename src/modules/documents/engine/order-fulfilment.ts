@@ -26,7 +26,8 @@ import { notFullyCredited, PURCHASE_ORDER_SIDE, SALES_ORDER_SIDE, type OrderSide
  *
  * "To deliver" / "to receive" for an item: open orders' undelivered quantity
  * plus posted invoices (bills) without an order less their own deliveries
- * (receipts), each document taken at zero at least.
+ * (receipts), each document taken at zero at least. A service never waits:
+ * on a delivery note it counts like typed text, and it is in no "to deliver".
  */
 
 type Sqlite = Database.Database;
@@ -318,9 +319,10 @@ export type OutstandingLine = {
  */
 export function outstandingLines(sqlite: Sqlite, side: FulfilmentSide, itemId?: string): OutstandingLine[] {
   const result: OutstandingLine[] = [];
+  const services = new Set(sqlite.prepare("SELECT id FROM inventory_items WHERE item_type = 'S'").pluck().all() as string[]);
   const add = (source: OutstandingLine["source"], lines: readonly GroupedLine[], doneByLine: ReadonlyMap<string, number>) => {
     for (const line of lines) {
-      if (!line.itemId) continue;
+      if (!line.itemId || services.has(line.itemId)) continue;
       const doneMicros = doneByLine.get(line.id) ?? 0;
       const leftMicros = Math.max(0, line.quantityMicros - doneMicros);
       if (leftMicros > 0) result.push({ lineId: line.id, documentId: line.parentId, source, itemId: line.itemId, quantityMicros: line.quantityMicros, doneMicros, leftMicros });

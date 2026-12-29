@@ -220,12 +220,13 @@ export default async function NewPurchaseInvoicePage({
         }))}
         orders={orders.map((order) => ({ id: order.id, orderNumber: order.order_number, supplierId: order.supplier_id }))}
         projects={projects}
-        items={items.map(({ id, sku, name, purchasePriceMinor, inventoryAssetAccountId }) => ({
+        items={items.map(({ id, sku, name, description, purchasePriceMinor, purchaseAccountId }) => ({
           id,
           sku,
           name,
+          description,
           purchasePriceMinor,
-          inventoryAssetAccountId,
+          purchaseAccountId,
         }))}
         currency={access.business.currency}
         currencies={currencySettings.currencies

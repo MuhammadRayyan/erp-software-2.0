@@ -69,10 +69,11 @@ export default async function NewQuotePage({
         customers={customers.map(({ id, name, isActive, defaultCurrencyCode }) => ({ id, name, isActive, defaultCurrencyCode }))}
         taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
         projects={projects}
-        items={items.map(({ id, sku, name, salesPriceMinor }) => ({
+        items={items.map(({ id, sku, name, description, salesPriceMinor }) => ({
           id,
           sku,
           name,
+          description,
           salesPriceMinor,
         }))}
         currency={access.business.currency}

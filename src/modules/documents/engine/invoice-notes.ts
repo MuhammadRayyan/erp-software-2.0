@@ -213,12 +213,12 @@ export function assertNoteNotNeeded(sqlite: Sqlite, { order }: NoteSide, invoice
 }
 
 /**
- * Why a debit note can't cancel the bill, or null. Every line with an item is
+ * Why a debit note can't cancel the bill, or null. Every line with goods is
  * booked on the inventory account, received or not, and so is what a goods
  * receipt on it moved; a debit note takes neither off.
  */
 export function debitNoteStockBlock(sqlite: Sqlite, billId: string): string | null {
-  const holds = sqlite.prepare(`SELECT 1 WHERE EXISTS (SELECT 1 FROM purchase_invoice_lines WHERE purchase_invoice_id = @bill AND item_id IS NOT NULL)
+  const holds = sqlite.prepare(`SELECT 1 WHERE EXISTS (SELECT 1 FROM purchase_invoice_lines l INNER JOIN accounts a ON a.id = l.expense_account_id AND a.type <> 'expense' WHERE l.purchase_invoice_id = @bill AND l.item_id IS NOT NULL)
     OR EXISTS (SELECT 1 FROM goods_receipts gr INNER JOIN inventory_movements m ON m.source_type = 'goods_receipt' AND m.source_id = gr.id WHERE gr.purchase_invoice_id = @bill AND gr.document_status <> 'void')`).get({ bill: billId });
   return holds ? "It has inventory items, and a debit note can't take their cost off the inventory account. Reopen the closed period or VAT return, then void it." : null;
 }

@@ -3,13 +3,12 @@ import { ChevronRight } from "lucide-react";
 import { FORM_TYPES } from "@/modules/form-defaults/form-defaults-service";
 import { FORM_DEFAULT_FIELDS, type FormDefaultFields } from "@/modules/form-defaults/form-default-fields";
 
-const GROUPS: FormDefaultFields["group"][] = ["Sales", "Purchases", "Inventory"];
-
 /** Links to each document type's defaults (tax, account, payment term, notes). */
-export function FormDefaultsSection({ businessId }: { businessId: string }) {
+export function FormDefaultsSection({ businessId, showStock }: { businessId: string; /** The business keeps stock. */ showStock: boolean }) {
+  const groups: FormDefaultFields["group"][] = ["Sales", "Purchases", ...(showStock ? ["Inventory" as const] : [])];
   return (
     <div className="grid gap-4 md:grid-cols-3">
-      {GROUPS.map((group) => (
+      {groups.map((group) => (
         <section key={group} className="rounded-xl border border-border bg-surface-raised p-2">
           <h2 className="px-2.5 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{group}</h2>
           <ul>

@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { formatMoney } from "@/core/format";
 import Decimal from "decimal.js";
+import { itemLineText } from "@/modules/inventory/item-line-text";
 import { projectOptions } from "@/modules/projects/project-options";
 import { currencyDecimalsError, itemPriceInput, minorToCurrencyInput } from "@/modules/currency/conversion";
 import { cn } from "@/lib/cn";
@@ -39,11 +40,13 @@ import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-
 export interface DocumentLineItemOption {
   id: string;
   name: string;
+  description?: string | null;
   sku?: string | null;
   salesPriceMinor?: number | null;
   purchasePriceMinor?: number | null;
   salesAccountId?: string;
-  inventoryAssetAccountId?: string;
+  /** The inventory account, or for a service its cost of sales. */
+  purchaseAccountId?: string;
 }
 
 interface DocumentLineAccountOption {
@@ -167,8 +170,8 @@ export function resolvePastedTSVRow({
     Boolean(matchedItem?.sku) &&
     matchedItem!.sku!.toLowerCase() === descVal.toLowerCase();
   const resolvedDesc = matchedDescBySkuOnly
-    ? matchedItem!.name
-    : descVal || (matchedItem ? matchedItem.name : "");
+    ? itemLineText(matchedItem!)
+    : descVal || (matchedItem ? itemLineText(matchedItem) : "");
 
   const isPurchaseAccount = isPurchase;
   const itemPriceMinor = isPurchaseAccount
@@ -183,8 +186,8 @@ export function resolvePastedTSVRow({
       : minorToCurrencyInput(0, minorUnit);
 
   const resolvedItemAccountId = isPurchaseAccount
-    ? matchedItem?.inventoryAssetAccountId || matchedItem?.salesAccountId || ""
-    : matchedItem?.salesAccountId || matchedItem?.inventoryAssetAccountId || "";
+    ? matchedItem?.purchaseAccountId || matchedItem?.salesAccountId || ""
+    : matchedItem?.salesAccountId || matchedItem?.purchaseAccountId || "";
 
   const lineData: Record<string, any> = {
     itemId: resolvedItemId,

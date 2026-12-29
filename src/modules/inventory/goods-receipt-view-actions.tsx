@@ -5,7 +5,7 @@ import { deleteGoodsReceiptAction, voidGoodsReceiptAction } from "./goods-receip
 import type { InventoryDocumentStatus } from "./inventory-document";
 import { invoiceActionOf, StockDocumentViewActions } from "./stock-document-actions-ui";
 
-export function GoodsReceiptViewActions({ businessId, receiptId, number, status, canBeInvoiced }: { businessId: string; receiptId: string; number: string; status: InventoryDocumentStatus; canBeInvoiced: boolean }) {
+export function GoodsReceiptViewActions({ businessId, receiptId, number, status, movedStock, canBeInvoiced }: { businessId: string; receiptId: string; number: string; status: InventoryDocumentStatus; movedStock: boolean; canBeInvoiced: boolean }) {
   return (
     <StockDocumentViewActions
       number={number}
@@ -19,7 +19,7 @@ export function GoodsReceiptViewActions({ businessId, receiptId, number, status,
       text={{
         deleted: "Draft goods receipt deleted",
         voided: "Goods receipt voided",
-        voidDescription: `${NO_LONGER_COUNTS} Stock it brought goes out again.`,
+        voidDescription: movedStock ? `${NO_LONGER_COUNTS} Stock it brought goes out again.` : NO_LONGER_COUNTS,
       }}
     />
   );

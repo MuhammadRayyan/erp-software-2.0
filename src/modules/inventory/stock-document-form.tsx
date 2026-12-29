@@ -23,6 +23,7 @@ import { FormRevealField } from "@/components/ui/reveal-field";
 import { Textarea } from "@/components/ui/textarea";
 import { formatMoney } from "@/core/format";
 import { applyServerFieldErrors, fieldErrorId, fieldErrorProps, focusFirstInvalidField, refuseSave } from "@/lib/form-errors";
+import { itemLineText } from "./item-line-text";
 import { projectOptions, projectsForCustomer } from "@/modules/projects/project-options";
 import { itemPriceInput } from "@/modules/currency/conversion";
 import { sectionFormError, sectionServerError, useDocumentSectionSlots } from "@/modules/document-sections/components/document-section-slots";
@@ -72,7 +73,7 @@ const CONFIG = {
   },
 } as const;
 
-type Item = { id: string; sku: string | null; name: string; salesPriceMinor: number | null; purchasePriceMinor: number | null };
+type Item = { id: string; sku: string | null; name: string; description: string | null; salesPriceMinor: number | null; purchasePriceMinor: number | null };
 type Project = { id: string; code: string; name: string; customerId?: string | null; customerIds?: string[]; customerName?: string | null };
 
 export type StockDocumentFormProps = {
@@ -91,6 +92,9 @@ export type StockDocumentFormProps = {
   orders: StockDocumentLinkOption[];
   invoices: StockDocumentLinkOption[];
   termsOptions: TermsSectionOption[];
+  /** The business keeps stock, or this document moved some. Off: proof only, and no word about stock. */
+  stockKept: boolean;
+  /** This person may post stock. */
   stockAvailable: boolean;
   currencies: { code: string; minorUnit: number }[];
   baseCurrency: string;
@@ -127,6 +131,7 @@ export function StockDocumentForm({
   orders,
   invoices,
   termsOptions,
+  stockKept,
   stockAvailable,
   currencies,
   baseCurrency,
@@ -136,16 +141,18 @@ export function StockDocumentForm({
   initial,
 }: StockDocumentFormProps) {
   const config = CONFIG[kind];
-  const { party, links, price } = config;
+  const { party, links } = config;
+  // Without stock the cost of goods received says nothing, so it is left to the Columns menu.
+  const price = { ...config.price, optional: config.price.optional || !stockKept };
   const [serverError, setServerError] = useState("");
   const extras = useDocumentFormExtras(formExtras);
-  const form = useSaveForm<any>({ resolver: zodResolver(config.schema as never), mode: "onSubmit", reValidateMode: "onChange", defaultValues: { ...initial, locationId: initial.locationId || locations[0]?.id || "" } }, { beside: extras.beside });
+  const form = useSaveForm<any>({ resolver: zodResolver(config.schema as never), mode: "onSubmit", reValidateMode: "onChange", defaultValues: { ...initial, locationId: initial.locationId || locations[0]?.id || "", updatesStock: stockKept && initial.updatesStock !== false } }, { beside: extras.beside });
   const { register, control, handleSubmit, setError, setValue, getValues, formState: { errors, isSubmitting } } = form;
   const { fields, append, remove, insert, move } = useFieldArray({ control, name: "lines" });
   const sectionSlots = useDocumentSectionSlots({ control, setValue, getValues, termsOptions });
   const columns = useDocumentColumnVisibility({ lines: initial.lines, discounts: false, lineTaxCodes: false });
   const [pricesShown, setPricesShown] = useState(!price.optional);
-  const plainPrice = useMemo(() => ({ field: price.field, label: price.label, shown: pricesShown }), [price, pricesShown]);
+  const plainPrice = useMemo(() => ({ field: price.field, label: price.label, shown: pricesShown }), [price.field, price.label, pricesShown]);
 
   const partyId: string = useWatch({ control, name: party.field }) || "";
   const updatesStock = Boolean(useWatch({ control, name: "updatesStock" }));
@@ -158,7 +165,7 @@ export function StockDocumentForm({
   function selectItem(index: number, itemId: string) {
     const item = items.find((entry) => entry.id === itemId);
     if (!item) return;
-    setValue(`lines.${index}.description`, item.name, { shouldDirty: true, shouldTouch: true });
+    setValue(`lines.${index}.description`, itemLineText(item), { shouldDirty: true, shouldTouch: true });
     const minor = item[price.itemPrice];
     if (minor != null && (pricesShown || !price.optional)) setValue(`lines.${index}.${price.field}`, itemPriceInput(minor, minorUnit, currencyCode === baseCurrency ? "1" : ""), { shouldDirty: true, shouldTouch: true });
   }
@@ -267,7 +274,7 @@ export function StockDocumentForm({
               />
             </div>
           )}
-          {(stockAvailable || updatesStock) && (
+          {stockKept && (stockAvailable || updatesStock) && (
             <Controller
               control={control}
               name="updatesStock"

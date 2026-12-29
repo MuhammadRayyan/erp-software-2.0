@@ -24,6 +24,6 @@ export const FORM_DEFAULT_FIELDS: Record<FormType, FormDefaultFields> = {
   "purchase-order": { label: "Purchase order", group: "Purchases", prices: { taxDirection: "purchases" } },
   "purchase-invoice": { label: "Purchase invoice", group: "Purchases", prices: { taxDirection: "purchases" }, account: "expense", paymentTerm: true },
   "debit-note": { label: "Debit note", group: "Purchases", prices: { taxDirection: "purchases" }, account: "expense" },
-  "goods-receipt": { label: "Goods receipt", group: "Inventory", notes: true },
+  "goods-receipt": { label: "Goods receipt", group: "Purchases", notes: true },
   "stock-adjustment": { label: "Stock adjustment", group: "Inventory", notes: true },
 };

@@ -265,7 +265,7 @@ test("Document Grid & Line Table Layout Engine", async (suite) => {
         salesPriceMinor: 15_000,
         purchasePriceMinor: 9_500,
         salesAccountId: "acc-sales-1",
-        inventoryAssetAccountId: "acc-inv-1",
+        purchaseAccountId: "acc-inv-1",
       },
     ];
 

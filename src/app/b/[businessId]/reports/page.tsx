@@ -2,6 +2,7 @@ import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { ArrowDownToLine, ArrowLeftRight, ArrowRight, ArrowUpFromLine, BookmarkCheck, BookOpenText, ContactRound, FileInput, FolderKanban, Landmark, ListChecks, PackageSearch, Percent, Scale, ScrollText, TrendingUp, Truck, UsersRound } from "lucide-react";
 import { requireModule } from "@/core/permissions/require-module";
+import { keepsStock } from "@/modules/inventory/stock-use";
 import { buildSavedReportHref, listSavedReports } from "@/modules/reports/saved-report-service";
 
 const groups = [
@@ -86,7 +87,7 @@ export default async function ReportsPage({ params }: { params: Promise<{ busine
     taxGroup,
   ];
   if (access.modules.includes("banking")) visibleGroups.push(bankingGroup);
-  if (access.modules.includes("inventory")) visibleGroups.push(inventoryGroup);
+  if (access.modules.includes("inventory") && keepsStock(businessId, user.id)) visibleGroups.push(inventoryGroup);
   return (
     <div className="page-container">
       <PageHeader title="Reports" />
