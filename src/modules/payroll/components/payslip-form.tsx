@@ -28,7 +28,7 @@ import { payslipFormLines, type PayslipFormLine } from "./payslip-form-lines";
 
 type Side = "earnings" | "deduction";
 type Defaults = ReturnType<typeof getPayslipDefaults>;
-export type PayslipFormValues = { employeeId: string; period: string; date: string; payslipNumber: string; notes: string; lines: PayslipFormLine[] };
+export type PayslipFormValues = { /** Of a payslip being edited (`recordVersion`). */ version?: string; employeeId: string; period: string; date: string; payslipNumber: string; notes: string; lines: PayslipFormLine[] };
 type Item = { id: string; name: string; type: Side; accountId: string; kind: string | null };
 type Line = PayslipFormLine & { key: number };
 
@@ -149,7 +149,7 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
     let input;
     try {
       input = {
-        id: payslipId, employeeId, period, date, payslipNumber: showNumber ? payslipNumber : "", notes: showNotes ? notes : "", leavingDate,
+        id: payslipId, version: initial.version, employeeId, period, date, payslipNumber: showNumber ? payslipNumber : "", notes: showNotes ? notes : "", leavingDate,
         lines: lines.filter((line) => line.amount.trim() || line.itemId || line.description.trim()).map((line) => ({
           itemId: line.itemId || null, type: line.type, accountId: line.accountId, advanceId: line.advanceId, correctsPeriod: line.correctsPeriod,
           description: line.description.trim() || items.find((item) => item.id === line.itemId)?.name || "",
@@ -265,6 +265,7 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
 
   return (
     <div className="max-w-4xl space-y-7">
+      <UnfinishedBanner unfinished={unfinished} />
       <FormError message={refusal?.message} attempt={refusal} reveal />
       <section className="border-b border-border pb-7">
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-[1.6fr_1fr_1fr]">

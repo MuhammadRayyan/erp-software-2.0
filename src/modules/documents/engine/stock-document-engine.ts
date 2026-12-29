@@ -1,3 +1,4 @@
+import { assertUnchanged } from "@/modules/shared/record-version";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { assignLineUnitsSql, type LineTable } from "@/modules/units-of-measure/line-units";
 import { randomUUID } from "node:crypto";
@@ -62,7 +63,7 @@ export type StockDocumentHeader = {
 };
 
 type StockInputLine = { itemId: string; description: string; descriptionRich?: unknown; quantity: string; projectId: string; customFields?: Record<string, string> };
-type StockInput = { date: string; locationId: string; updatesStock: boolean; projectId: string; lines: StockInputLine[] } & DocumentExtras;
+type StockInput = { version?: string; date: string; locationId: string; updatesStock: boolean; projectId: string; lines: StockInputLine[] } & DocumentExtras;
 export type StockLineBase = { id: string; itemId: string | null; quantityMicros: number; lineIndex: number };
 
 export type StockDocumentConfig<Data extends StockInput, Line extends StockLineBase, State = void> = {
@@ -193,6 +194,7 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
         | undefined;
       if (!current) throw new Error(`${config.label} not found.`);
       if (current.document_status === "void") throw new Error(`A void ${config.label} cannot be edited.`);
+      assertUnchanged(sqlite, config.table, documentId, data.version, config.label.toLowerCase());
       number = current.number;
       wasPosted = current.document_status === "posted";
       shouldPost = wasPosted || intent === "post";

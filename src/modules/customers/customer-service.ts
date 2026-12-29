@@ -1,3 +1,4 @@
+import { assertUnchanged } from "@/modules/shared/record-version";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, or, sql, type SQL } from "drizzle-orm";
@@ -252,14 +253,11 @@ export function updateCustomer(
       })
       .where(eq(customers.id, customerId))
       .run();
-  if (!customFieldValues) {
+  context.sqlite.transaction(() => {
+    assertUnchanged(context.sqlite, "customers", customerId, data.version, "customer");
     updateCustomerRow();
-  } else {
-    context.sqlite.transaction(() => {
-      updateCustomerRow();
-      saveCustomFieldValuesInTransaction(context.sqlite, "customer", customerId, customFieldValues);
-    }).immediate();
-  }
+    if (customFieldValues) saveCustomFieldValuesInTransaction(context.sqlite, "customer", customerId, customFieldValues);
+  }).immediate();
 
   recordActivity(businessId, {
     userId,

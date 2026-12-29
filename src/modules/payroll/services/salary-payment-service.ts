@@ -1,3 +1,4 @@
+import { assertUnchanged } from "@/modules/shared/record-version";
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
@@ -172,6 +173,7 @@ export function saveSalaryPayment(businessId: string, userId: string, input: Sal
       const current = readPayment(sqlite, id);
       if (!current) throw new Error("Salary payment not found.");
       if (current.status === "void") throw new Error("A void salary payment can't be changed.");
+      assertUnchanged(sqlite, "salary_payments", id, data.version, "salary payment");
       const posted = current.status === "posted";
       if (posted) assertMutationPermission(businessId, userId, "payroll", "post");
       if (data.bankAccountId !== current.bankAccountId) payrollBankLedger(sqlite, data.bankAccountId);

@@ -1,3 +1,4 @@
+import { versionInput } from "@/modules/shared/record-version-input";
 import { z } from "zod";
 import { validIsoDate } from "@/core/dates";
 import { isPeriod } from "./payroll-periods";
@@ -30,6 +31,7 @@ const salaryItems = z.array(z.object({ itemId: z.string().min(1, "Choose an item
 export const departmentNameSchema = z.string().trim().min(1, "Enter a department name").max(80);
 
 export const employeeInputSchema = z.object({
+  version: versionInput,
   id: z.string().optional(),
   name: z.string().trim().min(2, "Enter the employee's name").max(160),
   /** The Employee ID; left empty on a new employee, the next number is used. */
@@ -118,6 +120,7 @@ export const payslipItemInputSchema = z.object({
 export type PayslipItemInput = z.input<typeof payslipItemInputSchema>;
 
 export const payslipInputSchema = z.object({
+  version: versionInput,
   id: z.string().optional(),
   payslipNumber: optionalText(40),
   employeeId: z.string().min(1, "Choose an employee"),
@@ -145,6 +148,7 @@ export const payslipInputSchema = z.object({
 export type PayslipInput = z.input<typeof payslipInputSchema>;
 
 export const advanceInputSchema = z.object({
+  version: versionInput,
   id: z.string().optional(),
   employeeId: z.string().min(1, "Choose an employee"),
   date: date(),
@@ -177,6 +181,7 @@ export const advanceRepaymentsInputSchema = z.object({
 export type AdvanceRepaymentsInput = z.input<typeof advanceRepaymentsInputSchema>;
 
 export const salaryPaymentInputSchema = z.object({
+  version: versionInput,
   id: z.string().optional(),
   date: date(),
   bankAccountId: z.string().min(1, "Choose the account it is paid from"),

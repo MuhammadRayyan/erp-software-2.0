@@ -1,3 +1,4 @@
+import { assertUnchanged } from "@/modules/shared/record-version";
 import { formattedDescription, storedFormattedDescription } from "@/modules/documents/line-description";
 import { assertQuoteLinkable } from "@/modules/documents/engine/document-sql";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
@@ -1198,6 +1199,7 @@ export function updateInvoice(
   let documentNumber = current.invoiceNumber;
   let returnedDeliveries: Delivery[] = [];
   runImmediateTransaction(context.sqlite, () => {
+    assertUnchanged(context.sqlite, "sales_invoices", invoiceId, data.version, "invoice");
     assertSourceMutable(context.sqlite, "sales_invoice", invoiceId, "fiscal", { businessId, userId });
     if (postingChanged) {
       assertDateNotLocked(context.sqlite, current.invoiceDate, "Sales invoice");

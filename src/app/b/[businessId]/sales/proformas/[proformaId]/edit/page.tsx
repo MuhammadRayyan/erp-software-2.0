@@ -1,3 +1,4 @@
+import { recordVersion } from "@/modules/shared/record-version";
 import { formattedDescription } from "@/modules/documents/line-description";
 import { notFound } from "next/navigation";
 import Link from "@/components/ui/link";
@@ -48,6 +49,7 @@ export default async function EditSalesProformaPage({ params }: { params: Promis
         currencies={currencySettings.currencies.filter((entry) => entry.is_active || entry.code === proforma.currencyCode).map((entry) => ({ code: entry.code, name: entry.name, minorUnit: entry.minor_unit }))}
         currency={access.business.currency}
         initial={{
+          version: recordVersion(businessId, user.id, "sales_proformas", proformaId),
           currencyCode: proforma.currencyCode,
           exchangeRateToBase: proforma.exchangeRateToBase,
           exchangeRateDate: proforma.exchangeRateDate,

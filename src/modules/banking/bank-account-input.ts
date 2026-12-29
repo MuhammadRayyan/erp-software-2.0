@@ -1,7 +1,9 @@
+import { versionInput } from "@/modules/shared/record-version-input";
 import { z } from "zod";
 import { isValidIban, normalizeIban } from "./iban";
 
 export const bankAccountInputSchema = z.object({
+  version: versionInput,
   name: z.string().trim().min(1, "Enter an account name").max(120),
   accountCode: z.string().trim().max(40).optional().default(""),
   bankName: z.string().trim().max(120).optional().default(""),

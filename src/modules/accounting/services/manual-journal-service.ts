@@ -1,3 +1,4 @@
+import { assertUnchanged } from "@/modules/shared/record-version";
 import { afterOldEntryVoided, payrollAccountHint } from "@/modules/payroll/services/payroll-control-accounts";
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
@@ -251,9 +252,7 @@ export function saveManualJournal(
     const current = journalId ? readJournal(sqlite, journalId) : undefined;
     if (journalId && !current) throw new Error("Journal entry not found.");
     if (current?.document_status === "void") throw new Error("A void journal entry cannot be edited.");
-    if (current && data.updatedAt && data.updatedAt !== current.updated_at) {
-      throw new Error("This journal entry was changed since you opened it. Reload the page and try again.");
-    }
+    if (current) assertUnchanged(sqlite, "manual_journals", id, data.version, "journal entry");
     const wasPosted = current?.document_status === "posted";
     const shouldPost = wasPosted || intent === "post";
     if (shouldPost) assertMutationPermission(businessId, userId, "accounting", "post");

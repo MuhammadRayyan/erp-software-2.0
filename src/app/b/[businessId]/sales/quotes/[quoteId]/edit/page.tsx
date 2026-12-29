@@ -1,3 +1,4 @@
+import { recordVersion } from "@/modules/shared/record-version";
 import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
@@ -68,6 +69,7 @@ export default async function EditQuotePage({ params }: { params: Promise<{ busi
       currencies={currencySettings.currencies.filter((entry) => entry.is_active || entry.code === record.quote.currencyCode).map((entry) => ({ code: entry.code, name: entry.name, minorUnit: entry.minor_unit }))}
       rates={currencySettings.rates.map((entry) => ({ id: entry.id, currencyCode: entry.currency_code, rateDate: entry.rate_date, rateToBase: entry.rate_to_base, source: entry.source, sourceReference: entry.source_reference }))}
       initial={{
+        version: recordVersion(businessId, user.id, "sales_quotes", quoteId),
         currencyCode: record.quote.currencyCode,
         exchangeRateToBase: record.quote.exchangeRateToBase,
         exchangeRateDate: record.quote.exchangeRateDate,

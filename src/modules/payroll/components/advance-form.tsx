@@ -25,6 +25,8 @@ import { deductionPlan, latestPeriod } from "../advance-plan";
 import { amountOf, readAmount } from "./money-text";
 
 export type AdvanceFormValues = {
+  /** Of an advance being edited (`recordVersion`). */
+  version?: string;
   employeeId: string; date: string; amount: string; bankAccountId: string; monthly: string;
   /** Empty: the usual month. */
   deductFrom: string;
@@ -79,7 +81,7 @@ export function AdvanceForm({ businessId, advanceId, status = "draft", initial, 
       const amountMinor = readAmount(values.amount, minorUnit, "Amount");
       const monthlyMinor = values.monthly.trim() ? readAmount(values.monthly, minorUnit, "Deduct each month") : null;
       input = {
-        id: advanceId, employeeId: values.employeeId, date: values.date, amountMinor,
+        id: advanceId, version: values.version, employeeId: values.employeeId, date: values.date, amountMinor,
         // One deduction as large as the advance is all of it.
         monthlyDeductionMinor: monthlyMinor && amountMinor && monthlyMinor >= amountMinor ? null : monthlyMinor,
         deductFrom: values.deductFrom || usualMonth, bankAccountId: values.bankAccountId === OPENING ? "" : values.bankAccountId, reference: values.reference, notes: values.notes,

@@ -32,6 +32,8 @@ import { EMPLOYEE_DOCUMENT_LABELS, EMPLOYEE_DOCUMENT_TYPES, PAY_METHOD_LABELS, P
 import { amountOf, readAmount } from "./money-text";
 
 export type EmployeeFormValues = {
+  /** Of an existing employee (`recordVersion`). */
+  version?: string;
   name: string;
   code: string;
   designation: string;

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { recordVersion } from "@/modules/shared/record-version";
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
 import { approvalLimit } from "@/modules/approvals/approval-policy";
@@ -24,6 +25,7 @@ export function advanceFormData(businessId: string, userId: string, options: { a
     : sqlite.prepare("SELECT bank_account_id FROM employee_advances WHERE document_status = 'posted' AND bank_account_id IS NOT NULL ORDER BY posted_at DESC, rowid DESC LIMIT 1").pluck().get();
   const initial: AdvanceFormValues = advance
     ? {
+      version: recordVersion(businessId, userId, "employee_advances", advance.id),
       employeeId: advance.employeeId, date: advance.date, amount: amountText(advance.amountMinor, currency.minor_unit), bankAccountId: advance.bankAccountId ?? "",
       monthly: amountText(advance.monthlyDeductionMinor, currency.minor_unit), deductFrom: "", reference: advance.reference ?? "", notes: advance.notes ?? "",
     }

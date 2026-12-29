@@ -42,7 +42,7 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
   businessId: string;
   paymentId?: string;
   status?: "draft" | "posted";
-  initial: { date: string; bankAccountId: string; reference: string; notes: string };
+  initial: { /** Of a payment being edited (`recordVersion`). */ version?: string; date: string; bankAccountId: string; reference: string; notes: string };
   rows: PayableRow[];
   bankAccounts: { value: string; label: string }[];
   currency: string;
@@ -119,7 +119,7 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
       return setError(actionErrorMessage(problem, "Check the amounts."));
     }
     setSaving(intent);
-    const result = await saveAnswer(saveSalaryPaymentAction(businessId, { id: paymentId, date: values.date, bankAccountId: values.bankAccountId, reference: showReference ? values.reference : "", notes: showNotes ? values.notes : "", lines, separately: !paymentId && separately, statementLineId: other?.statementLineId }, intent));
+    const result = await saveAnswer(saveSalaryPaymentAction(businessId, { id: paymentId, version: values.version, date: values.date, bankAccountId: values.bankAccountId, reference: showReference ? values.reference : "", notes: showNotes ? values.notes : "", lines, separately: !paymentId && separately, statementLineId: other?.statementLineId }, intent));
     if (result.error || !result.ids) {
       setSaving(null);
       return setError(result.error ?? "The salary payment could not be saved.");

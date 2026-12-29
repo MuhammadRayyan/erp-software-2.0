@@ -1,3 +1,4 @@
+import { versionInput } from "@/modules/shared/record-version-input";
 import { documentSectionsShape } from "@/modules/document-sections/sections";
 import { z } from "zod";
 import { CREDIT_NOTE_REASON_CODE_VALUES } from "@/modules/einvoicing/domain/codelists";
@@ -28,6 +29,7 @@ const creditNoteLineSchema = z.object({
 });
 
 export const creditNoteInputSchema = z.object({
+  version: versionInput,
   ...documentHeaderCustomFieldsShape,
   ...exchangeRateInputShape,
   customerId: z.string().uuid("Choose a customer"),

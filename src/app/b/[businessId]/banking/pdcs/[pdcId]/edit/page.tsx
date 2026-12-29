@@ -1,3 +1,4 @@
+import { recordVersion } from "@/modules/shared/record-version";
 import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { ArrowLeft } from "lucide-react";
@@ -41,6 +42,7 @@ export default async function EditChequePage({ params }: { params: Promise<{ bus
         pdcId={pdcId}
         {...options}
         initial={{
+          version: recordVersion(businessId, user.id, "post_dated_cheques", pdcId),
           chequeType: pdc.chequeType,
           direction: pdc.direction,
           partyId,

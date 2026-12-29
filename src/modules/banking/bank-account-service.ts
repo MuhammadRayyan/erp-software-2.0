@@ -1,3 +1,4 @@
+import { assertUnchanged } from "@/modules/shared/record-version";
 import { assertSavePermission, assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { insertAccountRow } from "@/modules/accounting/services/account-group-service";
 import { cache } from "react";
@@ -166,6 +167,7 @@ export function saveBankAccount(
     ? context.sqlite.prepare("SELECT id, name, ledger_account_id, currency_code, is_cash_account FROM bank_accounts WHERE id = ?").get(bankAccountId) as { id: string; name: string; ledger_account_id: string; currency_code: string; is_cash_account: number } | undefined
     : undefined;
   if (bankAccountId && !current) throw new Error("Bank account not found.");
+  if (bankAccountId) assertUnchanged(context.sqlite, "bank_accounts", bankAccountId, data.version, "account");
   // The type (bank or cash) is chosen when the account is created and never changes.
   if (current) data.isCashAccount = Boolean(current.is_cash_account);
   if (options.requireIban && !data.isCashAccount && !data.iban) throw new Error("Enter the IBAN.");

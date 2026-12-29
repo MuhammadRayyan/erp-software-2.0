@@ -1,3 +1,4 @@
+import { assertUnchanged } from "@/modules/shared/record-version";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { randomUUID } from "node:crypto";
 import { addDaysIso, isDateOnly } from "@/core/dates";
@@ -714,6 +715,7 @@ export function updatePdc(businessId: string, userId: string, pdcId: string, raw
 
   sqlite.transaction(() => {
     const pdc = loadEditableCheque(sqlite, pdcId);
+    assertUnchanged(sqlite, "post_dated_cheques", pdcId, input.version, "cheque");
     if (input.direction !== pdc.direction) throw new Error(`This cheque was ${pdc.direction === "receivable" ? "received" : "issued"}, which cannot be changed. Delete it and register a new one.`);
     const { bankAccount, amountMinor, linkedInvoiceId } = resolveChequeInput(sqlite, input, pdc.invoice_id);
     sqlite

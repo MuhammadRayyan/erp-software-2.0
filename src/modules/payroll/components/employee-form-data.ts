@@ -1,5 +1,6 @@
 import "server-only";
 
+import { recordVersion } from "@/modules/shared/record-version";
 import { getBusinessDb } from "@/core/db/business";
 import { getBaseCurrency } from "@/modules/currency/currency";
 import { getCustomFieldValuesForEntities, listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
@@ -16,6 +17,7 @@ export function employeeFormData(businessId: string, userId: string, employeeId?
   const items = salaryItemOptions(businessId, userId);
   const first = ["item-basic-salary", "item-housing-allowance", "item-transport-allowance"].filter((id) => items.some((item) => item.id === id));
   const initial: EmployeeFormValues = {
+    version: employeeId && recordVersion(businessId, userId, "employees", employeeId),
     name: employee?.name ?? "", code: employee?.code ?? "", designation: employee?.designation ?? "", nationality: employee?.nationality ?? "", dateOfBirth: employee?.dateOfBirth ?? "", departmentId: employee?.departmentId ?? "",
     joiningDate: employee?.joiningDate ?? "", leavingDate: employee?.leavingDate ?? "", email: employee?.email ?? "", phone: employee?.phone ?? "", address: employee?.address ?? "",
     payMethod: employee?.payMethod ?? "wps", molPersonId: employee?.molPersonId ?? "", bankRoutingCode: employee?.bankRoutingCode ?? "", iban: employee?.iban ?? "",

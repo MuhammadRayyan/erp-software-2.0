@@ -1,3 +1,4 @@
+import { assertUnchanged } from "@/modules/shared/record-version";
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
 import { addDaysIso } from "@/core/dates";
@@ -250,6 +251,7 @@ export function saveEmployee(businessId: string, userId: string, input: Employee
   sqlite.transaction(() => {
     const current = data.id ? sqlite.prepare("SELECT code, department_id AS departmentId, joining_date AS joiningDate FROM employees WHERE id = ?").get(id) as { code: string | null; departmentId: string | null; joiningDate: string | null } | undefined : undefined;
     if (data.id && !current) throw new Error("Employee not found.");
+    if (current) assertUnchanged(sqlite, "employees", id, data.version, "employee");
     if (data.code && data.code !== current?.code) assertCodeFree(sqlite, data.code, id);
     const code = data.code ?? (current ? null : allocateNumber(sqlite, "employee"));
     if (data.departmentId && data.departmentId !== current?.departmentId) {

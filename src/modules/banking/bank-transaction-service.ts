@@ -1,3 +1,4 @@
+import { assertUnchanged } from "@/modules/shared/record-version";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { assertSavePermission, assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "node:crypto";
@@ -160,6 +161,7 @@ export function saveBankTransaction(
       SELECT transaction_number, document_status, date FROM bank_transactions WHERE id = ?
     `).get(transactionId) as { transaction_number: string; document_status: string; date: string } | undefined : undefined;
     if (transactionId && !current) throw new Error("Bank transaction not found.");
+    if (transactionId) assertUnchanged(context.sqlite, "bank_transactions", transactionId, data.version, data.type === "money_in" ? "receipt" : "payment");
     if (current && current.document_status !== "draft") throw new Error("Only draft bank transactions can be edited.");
     if (current) {
       assertDateNotLocked(context.sqlite, current.date, "Bank transaction");

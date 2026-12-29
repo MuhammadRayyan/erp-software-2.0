@@ -1,3 +1,4 @@
+import { assertUnchanged } from "@/modules/shared/record-version";
 import { assertBusinessAdministrator } from "@/core/permissions/mutation-permissions";
 import { cache } from "react";
 import { eq } from "drizzle-orm";
@@ -164,6 +165,7 @@ export function updateBusinessProfile(
     : undefined;
 
   sqlite.transaction(() => {
+    assertUnchanged(sqlite, "business_profile", "default", data.version, "business profile");
     const existing = db.select().from(businessProfile).where(eq(businessProfile.id, "default")).get();
     let taxRow: { vat_registered: number; trn: string | null; default_supply_emirate: string | null } | undefined;
     try {

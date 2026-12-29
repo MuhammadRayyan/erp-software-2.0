@@ -1,3 +1,4 @@
+import { recordVersion } from "@/modules/shared/record-version";
 import { PageHeader } from "@/components/page-header";
 import { notFound } from "next/navigation";
 import { requireModule } from "@/core/permissions/require-module";
@@ -24,7 +25,7 @@ export default async function EditBankAccountPage({ params }: { params: Promise<
         currencies={currencies}
         baseCurrency={access.business.currency}
         currencyLocked={isBankAccountCurrencyLocked(businessId, user.id, accountId)}
-        initial={bankAccountToInput(account)}
+        initial={{ ...bankAccountToInput(account), version: recordVersion(businessId, user.id, "bank_accounts", accountId) }}
       />
     </div>
   );

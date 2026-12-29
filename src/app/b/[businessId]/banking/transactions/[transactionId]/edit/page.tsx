@@ -1,3 +1,4 @@
+import { recordVersion } from "@/modules/shared/record-version";
 import { MONEY_LISTS } from "@/components/documents/settlement-document-config";
 import { PageHeader } from "@/components/page-header";
 import { notFound } from "next/navigation";
@@ -18,7 +19,7 @@ export default async function EditBankTransactionPage({ params }: { params: Prom
     <div className="page-container">
       <Breadcrumbs businessId={businessId} items={[{ label: `${list.numberHeader}s`, href: `/b/${businessId}${list.basePath}` }, { label: number, href: `/b/${businessId}/banking/transactions/${transactionId}` }, { label: "Edit" }]} />
       <PageHeader title={`Edit ${list.noun} ${number}`} />
-      <BankTransactionForm businessId={businessId} transactionId={transactionId} currency={access.business.currency} {...getBankTransactionFormData(businessId, user.id)} initial={bankTransactionToInput(record)} />
+      <BankTransactionForm businessId={businessId} transactionId={transactionId} currency={access.business.currency} {...getBankTransactionFormData(businessId, user.id)} initial={{ ...bankTransactionToInput(record), version: recordVersion(businessId, user.id, "bank_transactions", transactionId) }} />
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { assertUnchanged } from "@/modules/shared/record-version";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { cache } from "react";
 import { randomUUID } from "node:crypto";
@@ -424,6 +425,7 @@ export function updateProject(businessId: string, userId: string, projectId: str
 
   const now = new Date().toISOString();
   sqlite.transaction(() => {
+    assertUnchanged(sqlite, "projects", projectId, data.version, "project");
     sqlite.prepare(`
       UPDATE projects SET code = ?, name = ?, customer_id = ?, status = ?, description = ?,
         start_date = ?, target_end_date = ?, actual_end_date = ?, budget_revenue_minor = ?,

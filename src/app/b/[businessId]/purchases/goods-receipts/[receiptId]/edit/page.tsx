@@ -1,3 +1,4 @@
+import { recordVersion } from "@/modules/shared/record-version";
 import { notFound } from "next/navigation";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { PageHeader } from "@/components/page-header";
@@ -16,7 +17,7 @@ export default async function EditGoodsReceiptPage({ params }: { params: Promise
   if (record.editLock) {
     return <div className="page-container"><PageHeader title="Locked goods receipt" description={record.editLock} /><Button asChild><Link href={`/b/${businessId}/purchases/goods-receipts/${receiptId}`}>Return to goods receipt</Link></Button></div>;
   }
-  const initial = goodsReceiptToInput(record);
+  const initial = { ...goodsReceiptToInput(record), version: recordVersion(businessId, user.id, "goods_receipts", receiptId) };
   const number = String(record.receipt.receipt_number);
   return (
     <div className="page-container">

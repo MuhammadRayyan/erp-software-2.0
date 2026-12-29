@@ -1,3 +1,4 @@
+import { versionInput } from "@/modules/shared/record-version-input";
 import { z } from "zod";
 import { LINE_DESCRIPTION_MAX } from "@/modules/documents/line-limits";
 
@@ -32,8 +33,7 @@ export const manualJournalInputSchema = z.object({
   reference: z.string().trim().max(100).optional().default(""),
   narration: z.string().trim().max(500).optional().default(""),
   lines: z.array(manualJournalLineSchema).min(1, "Add at least one line").max(200),
-  /** When editing: the version the form was opened on, so a change made meanwhile is not overwritten. */
-  updatedAt: z.string().optional(),
+  version: versionInput,
   /** A new entry that clears a VAT period. */
   vatPeriodId: z.string().max(100).optional(),
 });

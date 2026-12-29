@@ -1,3 +1,4 @@
+import { recordVersion } from "@/modules/shared/record-version";
 import { notFound } from "next/navigation";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { PageHeader } from "@/components/page-header";
@@ -16,7 +17,7 @@ export default async function EditDeliveryNotePage({ params }: { params: Promise
   if (record.editLock) {
     return <div className="page-container"><PageHeader title="Locked delivery note" description={record.editLock} /><Button asChild><Link href={`/b/${businessId}/sales/delivery-notes/${deliveryId}`}>Return to delivery note</Link></Button></div>;
   }
-  const initial = deliveryNoteToInput(record);
+  const initial = { ...deliveryNoteToInput(record), version: recordVersion(businessId, user.id, "delivery_notes", deliveryId) };
   const number = String(record.delivery.delivery_number);
   return (
     <div className="page-container">

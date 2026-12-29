@@ -1,3 +1,4 @@
+import { versionInput } from "@/modules/shared/record-version-input";
 import { z } from "zod";
 import { quantitySchema } from "@/core/validation/document-schemas";
 
@@ -7,6 +8,7 @@ const optionalMoney = z.union([
 ]).optional().default("");
 
 export const inventoryItemInputSchema = z.object({
+  version: versionInput,
   sku: z.string().trim().max(60).optional().default(""),
   name: z.string().trim().min(1, "Enter an item name").max(160),
   description: z.string().trim().max(1_000).optional().default(""),

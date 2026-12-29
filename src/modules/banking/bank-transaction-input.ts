@@ -1,3 +1,4 @@
+import { versionInput } from "@/modules/shared/record-version-input";
 import { z } from "zod";
 import { emirates } from "@/modules/tax/uae-vat-config";
 
@@ -7,6 +8,7 @@ const positiveMoney = z.string().trim()
   .refine((value) => Number(value) > 0, "Amount must be greater than zero");
 
 export const bankTransactionInputSchema = z.object({
+  version: versionInput,
   bankAccountId: z.string().uuid("Choose a bank or cash account"),
   date: z.iso.date("Enter a valid transaction date"),
   taxDate: z.union([z.literal(""), z.iso.date("Enter a valid tax date")]).optional().default(""),

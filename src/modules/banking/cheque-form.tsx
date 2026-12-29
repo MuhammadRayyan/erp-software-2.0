@@ -29,6 +29,8 @@ export interface ChequeFormInvoice {
 }
 
 export interface ChequeFormValues {
+  /** Of an edited cheque (`recordVersion`). */
+  version?: string;
   chequeType: ChequeType;
   /** Chosen on the "Register cheque" button; a cheque keeps it. */
   direction: PdcDirection;
@@ -119,6 +121,7 @@ export function ChequeForm({
     setError("");
     setFieldErrors({});
     const values = {
+      version: initial.version,
       chequeType,
       direction,
       chequeNumber,

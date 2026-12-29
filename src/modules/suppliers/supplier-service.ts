@@ -1,3 +1,4 @@
+import { assertUnchanged } from "@/modules/shared/record-version";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { cache } from "react";
 import { randomUUID } from "node:crypto";
@@ -266,14 +267,11 @@ export function updateSupplier(
       isActive: data.isActive,
       updatedAt: new Date().toISOString(),
     }).where(eq(suppliers.id, supplierId)).run();
-  if (customFieldValues) {
-    context.sqlite.transaction(() => {
-      updateSupplierRow();
-      saveCustomFieldValuesInTransaction(context.sqlite, "supplier", supplierId, customFieldValues);
-    }).immediate();
-  } else {
+  context.sqlite.transaction(() => {
+    assertUnchanged(context.sqlite, "suppliers", supplierId, data.version, "supplier");
     updateSupplierRow();
-  }
+    if (customFieldValues) saveCustomFieldValuesInTransaction(context.sqlite, "supplier", supplierId, customFieldValues);
+  }).immediate();
 
   recordActivity(businessId, {
     userId,

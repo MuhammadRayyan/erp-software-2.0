@@ -1,3 +1,4 @@
+import { versionInput } from "@/modules/shared/record-version-input";
 import { z } from "zod";
 
 const pdcDirections = ["receivable", "payable"] as const;
@@ -18,6 +19,7 @@ export const CHEQUE_TYPE_LABELS: Record<ChequeType, string> = {
 };
 
 export const pdcInputSchema = z.object({
+  version: versionInput,
   chequeType: z.enum(chequeTypes).optional().default("post_dated"),
   direction: z.enum(pdcDirections),
   chequeNumber: z.string().trim().min(1, "Enter the cheque number").max(60),

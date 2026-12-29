@@ -1,3 +1,4 @@
+import { assertUnchanged } from "@/modules/shared/record-version";
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
 import { formatDate, getBusinessTodayIso } from "@/core/format";
@@ -326,6 +327,7 @@ export function savePayslip(businessId: string, userId: string, input: PayslipIn
     const current = data.id ? readPayslip(sqlite, id) : null;
     if (data.id && !current) throw new Error("Payslip not found.");
     if (current?.documentStatus === "void") throw new Error("Cannot modify a voided payslip.");
+    if (current) assertUnchanged(sqlite, "payslips", id, data.version, "payslip");
     const posted = current?.documentStatus === "posted";
     if (posted) {
       assertMutationPermission(businessId, userId, "payroll", "post");

@@ -233,7 +233,7 @@ test("a posted refund is edited like a receipt: reversed on its own date and pos
   const input = refundToInput(refunds.getRefund(b, u, "customer", id)!, 2);
   const changed = { ...input, amount: "120.00", date: "2026-03-25", bankAccountId: second.ledger, lines: [from("payment", one.id, "40.00"), from("payment", two.id, "80.00")], version: form.editing!.version };
   refunds.updateRefund(b, u, "customer", id, changed);
-  assert.throws(() => refunds.updateRefund(b, u, "customer", id, changed), /changed after you opened it/);
+  assert.throws(() => refunds.updateRefund(b, u, "customer", id, changed), /changed this refund .*after you opened it/);
 
   const record = refunds.getRefund(b, u, "customer", id)!;
   assert.deepEqual([record.refund.refund_number, record.refund.amount_minor, record.refund.date], [refundNumber, 12_000, "2026-03-25"]);

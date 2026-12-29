@@ -45,6 +45,7 @@ export function ProjectForm({ businessId, projectId, customers, initial }: { bus
   }
 
   return <form className="space-y-7 max-w-4xl" noValidate onSubmit={handleSubmit(save, focusFirstInvalidField)}>
+    <UnfinishedBanner unfinished={form.unfinished} />
     {serverError && <FormError message={serverError} />}
     <section className="border-b border-border pb-7">
       <h2 className="text-base font-semibold">Project details</h2>
