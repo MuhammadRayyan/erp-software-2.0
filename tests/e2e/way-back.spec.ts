@@ -315,6 +315,14 @@ test("a rate typed beside an invoice goes along to the full form", async ({ page
   await panel.getByRole("link", { name: "Open full form" }).click();
   await at(page, "/sales/receipts/new");
   await expect(page.getByLabel(rate)).toHaveValue("3.65");
+  // A slip is asked about before anything is saved.
+  await page.getByLabel(rate).fill("36.5");
+  await page.getByRole("button", { name: "Post receipt", exact: true }).click();
+  const question = page.getByRole("alertdialog", { name: "Use 36.5?" });
+  await expect(question).toContainText("The last rate was 3.6725 (Central Bank).");
+  await question.getByRole("button", { name: "Change it" }).click();
+  await expect(page.getByLabel(rate)).toBeFocused();
+  await page.getByLabel(rate).fill("3.65");
   await page.getByRole("button", { name: "Post receipt", exact: true }).click();
   await expect(page.getByText("Receipt posted").first()).toBeVisible();
   expect(read("SELECT exchange_rate_to_base FROM receipts WHERE currency_code = 'USD'")).toBe("3.65");
