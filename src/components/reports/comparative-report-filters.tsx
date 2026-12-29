@@ -1,6 +1,7 @@
 "use client";
 
 import { ReportDate, ReportFilter, ReportFilterBar } from "@/components/reports/report-filter-bar";
+import { ReportPeriod } from "@/components/reports/report-period";
 import { useState } from "react";
 import { COMPARE_WORDS } from "@/modules/reports/report-periods";
 import { Select } from "@/components/ui/select";
@@ -47,8 +48,7 @@ export function ProfitLossFilterForm({
 
   return (
     <ReportFilterBar>
-      <ReportDate label="From" name="dateFrom" value={dateFrom} />
-      <ReportDate label="To" name="dateTo" value={dateTo} />
+      <ReportPeriod from={dateFrom} to={dateTo} />
       <ReportFilter label="Basis">
         <div className="mt-1 w-36">
           <Select

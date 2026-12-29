@@ -17,14 +17,15 @@ import { runActivityLogCleanupAction, updateActivityLogSettingsAction } from "@/
 import { actionErrorMessage } from "@/lib/action-result";
 
 const RETENTION_OPTIONS = [
-  { value: "30", label: "30 days (1 month)" },
-  { value: "60", label: "60 days (2 months)" },
-  { value: "90", label: "90 days (recommended)" },
-  { value: "180", label: "180 days (6 months)" },
-  { value: "365", label: "365 days (1 year)" },
-  { value: "730", label: "730 days (2 years)" },
-  { value: "2555", label: "2,555 days (7 years · statutory tax)" },
+  { value: "30", label: "30 days" },
+  { value: "60", label: "60 days" },
+  { value: "90", label: "90 days" },
+  { value: "180", label: "180 days" },
+  { value: "365", label: "1 year" },
+  { value: "730", label: "2 years" },
+  { value: "2555", label: "7 years (recommended)" },
 ];
+const periodLabel = (days: number) => RETENTION_OPTIONS.find((option) => option.value === String(days))?.label.replace(" (recommended)", "") ?? `${days} days`;
 
 /** Retention tab of the activity log (administrators only). */
 export function RetentionSettingsForm({
@@ -54,7 +55,7 @@ export function RetentionSettingsForm({
       setRetentionDays(updated.retentionDays);
       toast.success(
         updated.retentionEnabled
-          ? `Old activity is deleted after ${updated.retentionDays} days`
+          ? `Old activity is deleted after ${periodLabel(updated.retentionDays)}`
           : "Activity is kept until you delete it",
       );
     } catch (err) {
@@ -73,7 +74,7 @@ export function RetentionSettingsForm({
     const days = saved.retentionDays;
     ask({
       title: "Delete old activity?",
-      description: `Activity older than ${days} days is deleted permanently. This cannot be undone.`,
+      description: `Activity older than ${periodLabel(days)} is deleted permanently. What was done to posted documents and the books stays.`,
       confirmLabel: "Delete activity",
       tone: "danger",
       onConfirm: async () => {
@@ -82,8 +83,8 @@ export function RetentionSettingsForm({
           const result = await runActivityLogCleanupAction(businessId, days);
           toast.success(
             result.deletedCount > 0
-              ? `Deleted ${result.deletedCount} activity entries older than ${days} days`
-              : `No activity older than ${days} days`,
+              ? `Deleted ${result.deletedCount} activity entries older than ${periodLabel(days)}`
+              : `Nothing older than ${periodLabel(days)} to delete`,
           );
           setSaved((prev) => ({ ...prev, lastCleanupAt: result.lastCleanupAt, lastCleanupCount: result.deletedCount }));
           router.refresh();
@@ -109,7 +110,7 @@ export function RetentionSettingsForm({
             ariaLabel="Keep activity for"
             value={String(retentionDays)}
             onValueChange={(value) => setRetentionDays(Number(value))}
-            options={RETENTION_OPTIONS}
+            options={RETENTION_OPTIONS.some((option) => option.value === String(saved.retentionDays)) ? RETENTION_OPTIONS : [...RETENTION_OPTIONS, { value: String(saved.retentionDays), label: periodLabel(saved.retentionDays) }]}
           />
         </FormField>
       </section>

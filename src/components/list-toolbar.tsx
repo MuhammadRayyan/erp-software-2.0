@@ -8,6 +8,7 @@ import { controlFocusVisible, controlSurface } from "@/components/ui/control-sty
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select } from "@/components/ui/select";
 import { formatDate, getBusinessTodayIso } from "@/core/format";
+import { useFinancialYearStartMonth } from "@/components/financial-year-provider";
 import { periodPresets } from "@/lib/period-presets";
 export { FilterChip } from "@/components/ui/filter-chip";
 export { StatusFilterSelect } from "@/components/status-filter-select";
@@ -148,7 +149,8 @@ export function DateRangeFilter({
   const [clicked, setClicked] = useState("");
   const has = Boolean(fromDate || toDate);
   const today = getBusinessTodayIso();
-  const presets = offerPresets ? periodPresets(today, { untilToday: offerPresets === "until today" }) : [];
+  const startMonth = useFinancialYearStartMonth();
+  const presets = offerPresets ? periodPresets(today, { untilToday: offerPresets === "until today", startMonth }) : [];
   // In January "this month" and "this year" can be the same days: the one that was clicked is the one shown.
   const matching = presets.filter((preset) => preset.from === fromDate && preset.to === toDate);
   const chosen = matching.find((preset) => preset.label === clicked) ?? matching[0];

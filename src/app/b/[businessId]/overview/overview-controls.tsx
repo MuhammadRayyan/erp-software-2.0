@@ -3,7 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Input } from "@/components/ui/input";
+import { useFinancialYearStartMonth } from "@/components/financial-year-provider";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { getBusinessTodayIso } from "@/core/format";
+import { periodPresets } from "@/lib/period-presets";
 
 const RANGE_STORAGE_KEY = "uaemanager.overview.range";
 const RANGE_PREFERENCE_KEY = "overview.range";
@@ -17,45 +20,8 @@ type DateRange = { from: string; to: string };
  *  a network round-trip. */
 export type ServerDateRange = DateRange;
 
-function toDateString(date: Date) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-}
-
-/** Quick ranges built from the current local date. Empty strings mean "no bound". */
-const presets: { label: string; range: () => DateRange }[] = [
-  {
-    label: "This month",
-    range: () => {
-      const now = new Date();
-      return { from: toDateString(new Date(now.getFullYear(), now.getMonth(), 1)), to: toDateString(new Date(now.getFullYear(), now.getMonth() + 1, 0)) };
-    },
-  },
-  {
-    label: "Last month",
-    range: () => {
-      const now = new Date();
-      return { from: toDateString(new Date(now.getFullYear(), now.getMonth() - 1, 1)), to: toDateString(new Date(now.getFullYear(), now.getMonth(), 0)) };
-    },
-  },
-  {
-    label: "This quarter",
-    range: () => {
-      const now = new Date();
-      const startMonth = Math.floor(now.getMonth() / 3) * 3;
-      return { from: toDateString(new Date(now.getFullYear(), startMonth, 1)), to: toDateString(new Date(now.getFullYear(), startMonth + 3, 0)) };
-    },
-  },
-  {
-    label: "This year",
-    range: () => {
-      const now = new Date();
-      return { from: toDateString(new Date(now.getFullYear(), 0, 1)), to: toDateString(new Date(now.getFullYear(), 11, 31)) };
-    },
-  },
-  { label: "All time", range: () => ({ from: "", to: "" }) },
-];
-
-const presetOptions = presets.map((preset) => ({ value: preset.label, label: preset.label }));
+/** The quick periods of the overview; empty dates mean "no bound". */
+const SHOWN = ["This month", "Last month", "This quarter", "This year", "Last year"];
 
 /** The browser copy is per business, like the server preference it mirrors. */
 const rangeStorageKey = (businessId: string) => `${RANGE_STORAGE_KEY}.${businessId}`;
@@ -175,10 +141,9 @@ export function OverviewControls({
     apply(bound === "from" ? { from: value, to: toValue } : { from: fromValue, to: value });
   };
 
-  const activePreset = presets.find((preset) => {
-    const range = preset.range();
-    return range.from === fromValue && range.to === toValue;
-  });
+  const startMonth = useFinancialYearStartMonth();
+  const presets = [...periodPresets(getBusinessTodayIso(), { startMonth }).filter(({ label }) => SHOWN.includes(label)), { label: "All time", from: "", to: "" }];
+  const activePreset = presets.find((preset) => preset.from === fromValue && preset.to === toValue);
   // The pill moves on click; the URL (and so `from`/`to`) follows once the
   // server answers, which then clears the optimistic choice.
   const [pendingPreset, setPendingPreset] = useState<string | null>(null);
@@ -197,13 +162,13 @@ export function OverviewControls({
       <span aria-hidden="true" className="h-5 w-px bg-border" />
       <SegmentedControl
         ariaLabel="Quick period"
-        options={presetOptions}
+        options={presets.map(({ label }) => ({ value: label, label }))}
         value={pendingPreset ?? activePreset?.label ?? null}
         onValueChange={(label) => {
           const preset = presets.find((item) => item.label === label);
           if (!preset) return;
           setPendingPreset(label);
-          apply(preset.range());
+          apply({ from: preset.from, to: preset.to });
         }}
       />
     </div>

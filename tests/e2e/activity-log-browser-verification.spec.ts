@@ -62,7 +62,7 @@ test.describe('Activity & Audit Log Browser Verification Suite', () => {
     const options = await page.locator('[cmdk-item]').allTextContents();
     await page.keyboard.press('Escape');
     expect(options.some((o) => o.includes('90 days'))).toBeTruthy();
-    expect(options.some((o) => o.includes('365 days'))).toBeTruthy();
+    expect(options.some((o) => o.includes('1 year'))).toBeTruthy();
     expect(options.some((o) => o.includes('7 years'))).toBeTruthy();
 
     // Make the form dirty: toggle the checkbox and pick a different window

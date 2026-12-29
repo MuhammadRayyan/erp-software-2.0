@@ -1,5 +1,6 @@
 import { Fragment } from "react";
-import { ReportDate, ReportFilter, ReportFilterBar } from "@/components/reports/report-filter-bar";
+import { ReportFilter, ReportFilterBar } from "@/components/reports/report-filter-bar";
+import { ReportPeriod } from "@/components/reports/report-period";
 import { ReportExportButtons } from "@/components/reports/report-export-buttons";
 import { LaterEntries, ReportBody } from "@/components/reports/report-notes";
 import { EmptyState } from "@/components/empty-state";
@@ -75,8 +76,7 @@ export default async function GeneralLedgerPage({
         <ReportExportButtons businessId={businessId} report="general-ledger" />
       </PageHeader>
       <ReportFilterBar>
-        <ReportDate label="From" name="dateFrom" value={filters.dateFrom} />
-        <ReportDate label="To" name="dateTo" value={filters.dateTo} />
+        <ReportPeriod from={filters.dateFrom} to={filters.dateTo} />
         <ReportFilter label="Account">
           <Select searchable
             key={filters.accountId ?? ""}

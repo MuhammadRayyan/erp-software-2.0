@@ -372,11 +372,11 @@ test("Phase 3 Audit Fixes Integration Suite", async (suite) => {
     const oldId = `log-10d-${randomUUID()}`;
     sqlite.prepare(`
       INSERT INTO activity_logs (id, business_id, user_id, user_name, user_email, action, entity_type, entity_id, entity_number, summary, created_at)
-      VALUES (?, ?, ?, 'Admin', 'admin@demo.local', 'created', 'sales_invoice', 'e1', 'INV-5D', 'Recent log', ?)
+      VALUES (?, ?, ?, 'Admin', 'admin@demo.local', 'created', 'customer', 'e1', 'INV-5D', 'Recent log', ?)
     `).run(recentId, businessId, adminId, fiveDaysAgo);
     sqlite.prepare(`
       INSERT INTO activity_logs (id, business_id, user_id, user_name, user_email, action, entity_type, entity_id, entity_number, summary, created_at)
-      VALUES (?, ?, ?, 'Admin', 'admin@demo.local', 'created', 'sales_invoice', 'e2', 'INV-10D', 'Old log', ?)
+      VALUES (?, ?, ?, 'Admin', 'admin@demo.local', 'created', 'customer', 'e2', 'INV-10D', 'Old log', ?)
     `).run(oldId, businessId, adminId, tenDaysAgo);
 
     // overrideDays = 1 must clamp up to 7 days, preserving the 5-day-old row while pruning the 10-day-old row

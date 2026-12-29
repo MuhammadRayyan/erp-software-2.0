@@ -235,7 +235,7 @@ test("Activity & Audit Logging Suite", async (suite) => {
     // Default settings
     const initialSettings = getActivityLogSettings(businessId, adminId);
     assert.equal(initialSettings.retentionEnabled, false);
-    assert.equal(initialSettings.retentionDays, 90);
+    assert.equal(initialSettings.retentionDays, 2555);
     assert.equal(initialSettings.lastCleanupAt, null);
 
     // Standard user attempting to modify retention settings is blocked
@@ -267,7 +267,22 @@ test("Activity & Audit Logging Suite", async (suite) => {
     });
     const policyLog = settingsLogs.logs.find((l) => l.action === "settings_changed");
     assert.ok(policyLog, "Updating retention policy should record settings_changed audit log");
-    assert.match(policyLog.summary, /180 days/);
+    assert.match(policyLog.summary, /Keep activity for: 2555 days → 180 days/);
+  });
+
+  await suite.test("9b. a clean-up leaves everything about posted papers and the books", () => {
+    const old = "2001-01-01T00:00:00.000Z";
+    const actions = ["created", "posted", "updated", "reissued", "voided", "cancelled", "deleted"];
+    const books = ["sales_invoice", "sales_credit_note", "receipt", "customer_refund", "purchase_invoice", "debit_note", "supplier_payment", "supplier_refund", "delivery_note", "goods_receipt",
+      "stock_adjustment", "bank_transaction", "bank_transfer", "manual_journal", "recode", "payslip", "salary_payment", "employee_advance", "post_dated_cheque", "opening_balances", "financial_lock",
+      "vat_period", "tax_code", "tax_settings", "business_profile", "a_type_of_tomorrow"];
+    const others = ["customer", "sales_quote", "email", "settings"];
+    for (const entityType of [...books, ...others]) for (const action of actions) recordActivity(businessId, { userId: adminId, action, entityType, summary: "from long ago", createdAt: old });
+    assert.equal(runActivityLogCleanup(businessId, adminId, 7).deletedCount, others.length * actions.length);
+    const left = sqlite.prepare("SELECT entity_type, COUNT(*) AS n FROM activity_logs WHERE created_at = ? GROUP BY entity_type").all(old) as { entity_type: string; n: number }[];
+    assert.deepEqual(left.map((row) => row.entity_type).sort(), [...books].sort());
+    assert.ok(left.every((row) => row.n === actions.length));
+    sqlite.prepare("DELETE FROM activity_logs WHERE created_at = ?").run(old);
   });
 
   await suite.test("10. Automated log retention pruning execution", () => {
@@ -297,7 +312,7 @@ test("Activity & Audit Logging Suite", async (suite) => {
         "Admin",
         "admin@example.com",
         "created",
-        "legacy_document",
+        "customer",
         "legacy-999",
         "LEG-001",
         "Legacy operational action from past cycle",

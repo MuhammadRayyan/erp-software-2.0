@@ -17,7 +17,7 @@ import { emirateLabels, emirates } from "@/modules/tax/uae-vat-config";
 import { InfoTip } from "@/components/ui/info-tip";
 import { cn } from "@/lib/cn";
 import { createBusinessAction } from "../actions";
-import { FormSelect, Select } from "@/components/ui/select";
+import { FormSelect } from "@/components/ui/select";
 import { saveAnswer } from "@/lib/action-result";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorId, fieldErrorProps, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
@@ -31,7 +31,6 @@ const CURRENCY_OPTIONS = [
   { value: "USD", label: "USD — US Dollar" },
   { value: "EUR", label: "EUR — Euro" },
 ];
-const MONTH_OPTIONS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"].map((month, index) => ({ value: String(index + 1), label: month }));
 const VAT_STATUS_OPTIONS = [
   { value: "yes", label: "Yes" },
   { value: "no", label: "No" },
@@ -80,7 +79,6 @@ export function BusinessForm() {
           <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="name" required>Business name</Label><Input id="name" autoFocus {...register("name")} {...fieldErrorProps("name", errors.name)} /><FieldError name="name" message={errors.name?.message} /></div>
           <div className="space-y-1.5"><Label htmlFor="country">Country</Label><FormSelect searchable control={control} name="country" id="country" ariaLabel="Country" options={COUNTRY_OPTIONS} /></div>
           <div className="space-y-1.5"><Label htmlFor="currency">Currency</Label><FormSelect searchable control={control} name="currency" id="currency" ariaLabel="Currency" options={CURRENCY_OPTIONS} ariaDescribedBy={errors.currency ? fieldErrorId("currency") : undefined} /><FieldError name="currency" message={errors.currency?.message} /></div>
-          <div className="space-y-1.5"><Label htmlFor="financialYearStartMonth">Financial year starts</Label><Controller control={control} name="financialYearStartMonth" render={({ field }) => <Select ref={field.ref} id="financialYearStartMonth" ariaLabel="Financial year starts" value={String(field.value)} onValueChange={(value) => field.onChange(Number(value))} options={MONTH_OPTIONS} />} /></div>
         </div>
       </section>
       <section className="border-b border-border pb-7">

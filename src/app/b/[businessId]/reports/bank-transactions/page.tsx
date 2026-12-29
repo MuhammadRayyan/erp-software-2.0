@@ -1,4 +1,5 @@
-import { ReportDate, ReportFilter, ReportFilterBar } from "@/components/reports/report-filter-bar";
+import { ReportFilter, ReportFilterBar } from "@/components/reports/report-filter-bar";
+import { ReportPeriod } from "@/components/reports/report-period";
 import { ReportExportButtons } from "@/components/reports/report-export-buttons";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
@@ -67,8 +68,7 @@ export default async function BankTransactionsReportPage({
       </PageHeader>
 
       <ReportFilterBar>
-        <ReportDate label="From" name="dateFrom" value={filters.dateFrom} />
-        <ReportDate label="To" name="dateTo" value={single.get("dateTo") ?? undefined} />
+        <ReportPeriod from={filters.dateFrom} to={single.get("dateTo") ?? undefined} />
         <ReportFilter label="Account">
           <Select searchable
             key={filters.bankAccountId ?? ""}

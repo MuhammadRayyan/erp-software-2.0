@@ -8,6 +8,7 @@ import { users } from "@/core/db/system-schema";
 import { getBusinessAccess } from "@/core/permissions/permissions";
 import { listBusinessUsers } from "@/core/permissions/membership-service";
 import { recordAuditEvent, reportAuditWriteFailure } from "@/core/admin/audit-service";
+import { whatChanged } from "./what-changed";
 import type { ListSortDir } from "@/lib/list-query-params";
 import { buildLikePattern, pushDayRangeConditions, resolvePage, resolveSortSql } from "@/modules/shared/list-query-helpers";
 
@@ -333,6 +334,25 @@ export function getActivityLogUsers(
   }));
 }
 
+/**
+ * Seven years: how long the corporate tax law wants records kept (tax.gov.ae,
+ * 28 August 2025, looked up on 29 December 2026). VAT alone asks for five.
+ */
+const DEFAULT_RETENTION_DAYS = 2555;
+
+/**
+ * The entries a clean-up may delete: about papers that never reach the books,
+ * lists and preferences, and who looked at something. Any other type stays for good, also one added later:
+ * the law wants the corrections of accounts and tax invoices on record.
+ */
+const CLEANED_TYPES = [
+  "sales_quote", "sales_order", "sales_proforma", "purchase_quote", "purchase_order", "purchase_proforma",
+  "customer", "supplier", "inventory_item", "inventory_location", "project", "employee", "department",
+  "email", "email_dispatch", "email_settings", "email_template", "bill_scan", "bank_rule",
+  "custom_field", "payment_term", "unit_of_measure", "document_template", "settings",
+  "business", "user_access", "platform_admin_access",
+];
+
 export interface ActivityLogSettings {
   retentionEnabled: boolean;
   retentionDays: number;
@@ -368,7 +388,7 @@ export function getActivityLogSettings(
   if (!row) {
     return {
       retentionEnabled: false,
-      retentionDays: 90,
+      retentionDays: DEFAULT_RETENTION_DAYS,
       lastCleanupAt: null,
       lastCleanupCount: 0,
     };
@@ -376,7 +396,7 @@ export function getActivityLogSettings(
 
   return {
     retentionEnabled: Boolean(row.retention_enabled),
-    retentionDays: row.retention_days ?? 90,
+    retentionDays: row.retention_days ?? DEFAULT_RETENTION_DAYS,
     lastCleanupAt: row.last_cleanup_at ?? null,
     lastCleanupCount: row.last_cleanup_count ?? 0,
   };
@@ -392,9 +412,10 @@ export function updateActivityLogSettings(
 ): ActivityLogSettings {
   assertBusinessAdministrator(businessId, requestingUserId);
 
-  const days = Math.min(Math.max(Number(input.retentionDays) || 90, 7), 3650);
+  const days = Math.min(Math.max(Number(input.retentionDays) || DEFAULT_RETENTION_DAYS, 7), 3650);
   const enabled = Boolean(input.retentionEnabled);
   const now = new Date().toISOString();
+  const before = getActivityLogSettings(businessId, requestingUserId);
 
   const sqlite = getBusinessDb(businessId, requestingUserId).sqlite;
 
@@ -426,9 +447,10 @@ export function updateActivityLogSettings(
     action: "settings_changed",
     entityType: "activity_log_retention",
     entityId: "retention-policy",
-    summary: `Updated activity log retention policy: ${
-      enabled ? `Enabled (${days} days)` : "Disabled"
-    }`,
+    summary: `Changed how long activity is kept: ${whatChanged([
+      { label: "Delete old activity automatically", from: before.retentionEnabled, to: enabled },
+      { label: "Keep activity for", from: `${before.retentionDays} days`, to: `${days} days` },
+    ]) || "nothing changed"}`,
     details: { retentionEnabled: enabled, retentionDays: days },
     sqlite,
   });
@@ -449,8 +471,8 @@ export function runActivityLogCleanup(
   const sqlite = getBusinessDb(businessId, requestingUserId).sqlite;
   const currentSettings = getActivityLogSettings(businessId, requestingUserId);
 
-  const rawDays = overrideDays ?? currentSettings.retentionDays ?? 90;
-  const days = Math.min(3650, Math.max(7, Number.isFinite(rawDays) ? Math.trunc(rawDays) : 90));
+  const rawDays = overrideDays ?? currentSettings.retentionDays;
+  const days = Math.min(3650, Math.max(7, Number.isFinite(rawDays) ? Math.trunc(rawDays) : DEFAULT_RETENTION_DAYS));
   const cutoffTime = Date.now() - days * 24 * 60 * 60 * 1000;
   const cutoffDate = new Date(cutoffTime).toISOString();
   const now = new Date().toISOString();
@@ -461,9 +483,9 @@ export function runActivityLogCleanup(
     const deleteResult = sqlite
       .prepare(`
         DELETE FROM activity_logs
-        WHERE business_id = ? AND created_at < ? AND entity_type NOT IN ('business_profile', 'vat_period')
+        WHERE business_id = ? AND created_at < ? AND (action = 'viewed' OR entity_type IN (${CLEANED_TYPES.map(() => "?").join(", ")}))
       `)
-      .run(businessId, cutoffDate);
+      .run(businessId, cutoffDate, ...CLEANED_TYPES);
     const removed = deleteResult.changes;
 
     // Update settings record with cleanup timestamp and count
@@ -508,7 +530,7 @@ export function runActivityLogCleanup(
       action: "deleted",
       entityType: "activity_log_retention",
       entityId: "retention-cleanup",
-      summary: `Automated retention cleanup pruned ${deletedCount} activity logs older than ${days} days (${cutoffDate.slice(0, 10)})`,
+      summary: `Deleted ${deletedCount} activity ${deletedCount === 1 ? "entry" : "entries"} older than ${days} days`,
       details: { deletedCount, cutoffDate, retentionDays: days },
       sqlite,
     });

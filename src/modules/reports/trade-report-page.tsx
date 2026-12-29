@@ -1,4 +1,5 @@
-import { ReportDate, ReportFilter, ReportFilterBar } from "@/components/reports/report-filter-bar";
+import { ReportFilter, ReportFilterBar } from "@/components/reports/report-filter-bar";
+import { ReportPeriod } from "@/components/reports/report-period";
 import type { ReactNode } from "react";
 import { BackLink } from "@/components/back-link";
 import { EmptyState } from "@/components/empty-state";
@@ -38,8 +39,7 @@ export function PeriodReportShell({ business, userId, report, title, query, filt
         <ReportExportButtons businessId={business.id} report={report} />
       </PageHeader>
       <ReportFilterBar key={JSON.stringify(query)}>
-        <ReportDate label="From" name="dateFrom" value={query.dateFrom} />
-        <ReportDate label="To" name="dateTo" value={query.dateTo} />
+        <ReportPeriod from={query.dateFrom} to={query.dateTo} />
         {filters}
         {query.sort ? <input type="hidden" name="sort" value={query.sort} /> : null}
         {query.dir ? <input type="hidden" name="dir" value={query.dir} /> : null}
