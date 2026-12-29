@@ -29,6 +29,7 @@ import { getBusinessDb, runImmediateTransaction } from "@/core/db/business";
 import { purchaseInvoiceLines, purchaseInvoices, suppliers } from "@/core/db/business-schema";
 import {     quantityMicrosToInput } from "@/modules/accounting/calculations/money";
 import { allocateDocumentNumber, assignFiscalNumberAtPosting } from "@/modules/accounting/services/numbering-service";
+import { settleDebitedGoods } from "@/modules/accounting/services/debit-note-posting-service";
 import { bookedStockDifferences, postPurchaseInvoice, stockDifferenceEntries, stockDifferenceNotes, type BookedStockDifference } from "@/modules/accounting/services/purchase-invoice-posting-service";
 import {
   describeAmendment,
@@ -897,6 +898,7 @@ export function savePurchaseInvoice(
       }
     }
     if (projectsBefore) moveNotesWithInvoice(context.sqlite, { businessId, userId }, PURCHASE_NOTES, id, projectsBefore);
+    if (shouldPost && (!replace || figuresPosted || previousOrderId !== effectiveOrderId)) settleDebitedGoods(context.sqlite, { businessId, userId }, { billIds: [id], orderIds: [previousOrderId, effectiveOrderId] });
     // The order closes once its posted bills cover it, and reopens when they no longer do (also the order it was moved from).
     syncPurchaseOrderBilling(context.sqlite, effectiveOrderId);
     if (previousOrderId && previousOrderId !== effectiveOrderId) syncPurchaseOrderBilling(context.sqlite, previousOrderId);
@@ -1114,6 +1116,7 @@ export function voidPurchaseInvoice(businessId: string, userId: string, invoiceI
     context.sqlite.prepare("UPDATE purchase_invoices SET document_status = 'void', voided_at = ?, void_reason = ?, updated_at = ? WHERE id = ?").run(now, options.reason?.trim() || null, now, invoiceId);
     // What was received stays received and can be billed again.
     if (!options.keepDeliveries) released = releaseDeliveries(context.sqlite, PURCHASE_FULFILMENT, invoiceId, "voided");
+    settleDebitedGoods(context.sqlite, { businessId, userId }, { orderIds: [invoice.purchaseOrderId] });
     // The order reopens when what is left no longer covers it.
     syncPurchaseOrderBilling(context.sqlite, invoice.purchaseOrderId);
   }).immediate();

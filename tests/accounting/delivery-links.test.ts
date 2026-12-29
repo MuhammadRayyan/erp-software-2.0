@@ -374,7 +374,21 @@ test("a receipt whose stock can't take the posted bill's cost still goes on it: 
   assert.deepEqual([stockValue(closed.item), gap() - start, closed.notes.map((entry) => entry.amountMinor)], [2_000, 0, [400]]);
   // One of the two is billed: the other stays in stock at its cost, not billed yet.
   const fewer = add("Fewer valves", { quantity: "1", description: "Fewer valves" });
-  assert.deepEqual([stockValue(fewer.item), gap() - start, fewer.notes.map((entry) => entry.amountMinor)], [2_000, -1_000, [200]]);
+  assert.deepEqual([stockValue(fewer.item), gap() - start, fewer.notes.map((entry) => entry.amountMinor)], [2_200, -1_000, []]);
+  // Added after another receipt that covers the bill: it isn't billed, so it keeps its cost and books nothing.
+  const beside = receive([{ itemId: fewer.item, description: "Fewer valves", quantity: "3" }]);
+  buys.add(fewer.billId, [beside]);
+  assert.deepEqual([stockValue(fewer.item), bills.getPurchaseInvoice(b, u, fewer.billId)!.stockDifferences], [5_200, []]);
+
+  // One after the other, both used: one sentence.
+  const start2 = gap();
+  const twice = newItem("Twice added");
+  const [three, four] = ["3", "4"].map((quantity) => receive([{ itemId: twice, description: "Twice added", quantity }], { date: yesterday }));
+  const seven = bill([{ itemId: twice, description: "Twice added", quantity: "7", unitPrice: "12" }]);
+  use(twice);
+  buys.add(seven, [three]);
+  buys.add(seven, [four]);
+  assert.deepEqual([bills.getPurchaseInvoice(b, u, seven)!.stockDifferences, gap()], [[{ amountMinor: 1_400, why: "Twice added was used before the invoice" }], start2]);
 
   // The bill's own month is closed: its entry stays as it is.
   const item = newItem("Late valve");

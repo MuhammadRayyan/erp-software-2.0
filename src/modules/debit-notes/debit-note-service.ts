@@ -37,7 +37,7 @@ import {
   assertVatSourceUnlocked,
 } from "@/modules/tax/tax-lock-service";
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
-import { postDebitNote } from "@/modules/accounting/services/debit-note-posting-service";
+import { postDebitNote, settleDebitedGoods } from "@/modules/accounting/services/debit-note-posting-service";
 import { reverseTransaction } from "@/modules/accounting/services/posting-service";
 import { quantityMicrosToInput, minorToInput } from "@/modules/accounting/calculations/money";
 import { getBusinessTodayIso, moneyText } from "@/core/format";
@@ -455,6 +455,8 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
       }
       context.sqlite.prepare("UPDATE debit_notes SET document_status = 'posted', posted_at = COALESCE(posted_at, ?) WHERE id = ?").run(now, id);
       if (replace && figuresPosted) assertNoteNotNeeded(context.sqlite, PURCHASE_NOTES, data.purchaseInvoiceId);
+      // Its goods and those of the bill's other notes share what never came.
+      if (edit?.change !== "none") settleDebitedGoods(context.sqlite, { businessId, userId }, { billIds: [existingNote?.purchaseInvoiceId, data.purchaseInvoiceId] });
       // Made smaller, it leaves the bill open for what another of its notes has left.
       if (replace && figuresPosted && data.purchaseInvoiceId) coverWithSourceNotes(businessId, userId, context.sqlite, supplierPaymentConfig, [data.purchaseInvoiceId]);
       // A bill debited in full no longer counts towards its purchase order.
@@ -531,6 +533,22 @@ export function postDraftDebitNote(businessId: string, userId: string, noteId: s
   return saveDebitNote(businessId, userId, input, "post", noteId, { asSaved: true });
 }
 
+/**
+ * The goods of an item on a posted note stay here: the supplier only gave money
+ * back. Its lines go from the account of stock adjustments to the item's cost
+ * of sales, so nothing waits for an adjustment any more.
+ */
+export function keepDebitedGoods(businessId: string, userId: string, noteId: string, itemId: string) {
+  assertMutationPermission(businessId, userId, "purchases", "post");
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const record = getDebitNote(businessId, userId, noteId);
+  if (record?.note.documentStatus !== "posted") throw new Error("Only for a posted debit note.");
+  const accounts = sqlite.prepare("SELECT s.inventory_adjustment_account_id AS adjustments, i.cost_of_sales_account_id AS costs FROM business_accounting_settings s, inventory_items i WHERE s.id = 'default' AND i.id = ?").get(itemId) as { adjustments: string; costs: string } | undefined;
+  const input = debitNoteInputOf(sqlite, record, { date: record.note.debitNoteDate, taxDate: record.note.taxDate ?? record.note.debitNoteDate });
+  const lines = input.lines.map((line) => (accounts && line.itemId === itemId && line.expenseAccountId === accounts.adjustments ? { ...line, expenseAccountId: accounts.costs } : line));
+  return saveDebitNote(businessId, userId, { ...input, lines }, "post", noteId);
+}
+
 export function deleteDebitNote(businessId: string, userId: string, noteId: string) {
   assertMutationPermission(businessId, userId, "purchases", "delete");
   const context = getBusinessDb(businessId, userId); 
@@ -573,6 +591,7 @@ export function voidDebitNote(businessId: string, userId: string, noteId: string
     reverseTaxEntries(context.sqlite, { originalSourceType: "debit_note", sourceId: noteId, reversalSourceType: "debit_note_void", taxDate: getBusinessTodayIso() }); 
     context.sqlite.prepare("UPDATE debit_notes SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?").run(now, now, noteId);
     assertNoteNotNeeded(context.sqlite, PURCHASE_NOTES, note.purchaseInvoiceId);
+    settleDebitedGoods(context.sqlite, { businessId, userId }, { billIds: [note.purchaseInvoiceId] });
     if (note.purchaseInvoiceId) coverWithSourceNotes(businessId, userId, context.sqlite, supplierPaymentConfig, [note.purchaseInvoiceId]);
     syncPurchaseOrderOfBill(context.sqlite, note.purchaseInvoiceId);
     assertBillStillHoldsNumber(context.sqlite, note.purchaseInvoiceId);

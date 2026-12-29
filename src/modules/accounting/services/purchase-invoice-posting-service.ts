@@ -14,15 +14,14 @@ type PostedPurchaseInvoiceLine = { expenseAccountId: string; taxCodeId: string; 
 
 /**
  * What a bill cost more (or less: negative) than the stock of its goods could
- * take, in the base currency, and why: they were used before the bill came,
- * received in a closed period, or the bill has fewer than were received.
+ * take, in the base currency, and why: they were used before the bill came or
+ * received in a closed period.
  */
 export type StockDifference = { itemId: string; amountMinor: number; reason: keyof typeof DIFFERENCE_REASONS };
 
 const DIFFERENCE_REASONS = {
   used: "was used before the invoice",
   closed: "was received in a closed period",
-  fewer: "is not all on the invoice",
 };
 
 /**
@@ -61,6 +60,14 @@ export function stockDifferenceEntries(sqlite: Database.Database, billId: string
     const item = items.get(same[0].itemId);
     if (!amountMinor || !item) return [];
     return [{ itemId: item.id, amountMinor, costAccountId: item.costAccountId, inventoryAccountId: item.inventoryAccountId, projectId: projectOf(item), description: `${DIFFERENCE}${item.name} ${DIFFERENCE_REASONS[same[0].reason]}` }];
+  });
+}
+
+/** One entry for each item and reason, also when its receipts came on the bill one after the other. */
+export function mergedStockDifferences(differences: readonly BookedStockDifference[]): BookedStockDifference[] {
+  return [...Map.groupBy(differences, ({ description, costAccountId, inventoryAccountId }) => [description, costAccountId, inventoryAccountId].join("|")).values()].flatMap((same) => {
+    const amountMinor = addMinor(same.map((difference) => difference.amountMinor));
+    return amountMinor ? [{ ...same[0], amountMinor }] : [];
   });
 }
 

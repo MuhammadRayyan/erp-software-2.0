@@ -542,7 +542,7 @@ test("goods used before the bill, or received in a closed period, keep their cos
   }
 });
 
-test("a bill with fewer goods than were received, or counted in another unit, doesn't raise the stock's cost", () => {
+test("a bill with fewer goods than were received: those on it take its price, the rest keeps its cost; one box for ten pieces is all of them", () => {
   const start = gap();
   const item = newItem("Boxed");
   const receiptId = receiveFree([{ itemId: item, description: "Boxed", quantity: "10", unitCost: "10" }]);
@@ -553,12 +553,35 @@ test("a bill with fewer goods than were received, or counted in another unit, do
   receipts.saveGoodsReceipt(businessId, userId, receipts.goodsReceiptToInput(receipts.getGoodsReceipt(businessId, userId, receiptId)!), "post", receiptId);
   assert.equal(stockValue(item), 10_000, "nor when the receipt is saved again");
 
-  // Only 6 of 10 billed, at 12: the goods keep their cost, the 2.00 more a piece is a cost, and the other 4 wait for their bill.
+  // Only 6 of 10 billed, at 12: those are worth 72.00, and the other 4 wait for their bill at 10.
   const part = receiveFree([{ itemId: item, description: "Boxed", quantity: "10" }]);
   const partBill = billReceipt(part, "post", { lines: formOf(part).lines.map((line) => ({ ...line, quantity: "6", unitPrice: "12" })) });
-  assert.equal(stockValue(item), 20_000);
-  assert.equal(gap() - start, -4_000);
-  assert.match(lastActivity(partBill), /not changed \(difference AED 12\.00, booked as cost of sales\): the purchase invoice has fewer goods than were received$/);
+  assert.deepEqual([stockValue(item), gap() - start, differences(partBill)], [21_200, -4_000, []]);
+  const again = () => receipts.saveGoodsReceipt(businessId, userId, { ...receipts.goodsReceiptToInput(receipts.getGoodsReceipt(businessId, userId, part)!), notes: "Again" }, "post", part);
+  again();
+  again();
+  assert.deepEqual([stockValue(item), gap() - start], [21_200, -4_000], "nor does saving it again add to it");
+  // Void, and billed for all ten.
+  bills.voidPurchaseInvoice(businessId, userId, partBill);
+  billReceipt(part, "post", { lines: formOf(part).lines.map((line) => ({ ...line, quantity: "10", unitPrice: "12" })) });
+  assert.deepEqual([stockValue(item), gap()], [22_000, start]);
+});
+
+test("fewer billed than received: no cost while nothing was used, whatever the prices are; the used goods' difference is one", () => {
+  // Received, unit cost, billed, price; stock afterwards; what waits for its bill.
+  for (const [cost, billed, price, stock, waiting] of [["40", "6", "55", 49_000, 16_000], ["0", "6", "40", 24_000, 0], ["40", "6", "90", 70_000, 16_000], ["40", "5", "85", 62_500, 20_000], ["40", "6", "10", 22_000, 16_000]] as const) {
+    const start = gap();
+    const item = newItem(`Fewer at ${price}`);
+    const receiptId = receiveFree([{ itemId: item, description: "Fewer", quantity: "10", unitCost: cost }]);
+    const billId = billReceipt(receiptId, "post", { lines: formOf(receiptId).lines.map((line) => ({ ...line, quantity: billed, unitPrice: price })) });
+    assert.deepEqual([stockValue(item), gap() - start, booked(billId, COST)], [stock, 0 - waiting, 0], `${billed} at ${price}, received at ${cost}`);
+  }
+  const start = gap();
+  const item = newItem("Fewer, used");
+  const receiptId = receiveFree([{ itemId: item, description: "Fewer", quantity: "10", unitCost: "40" }]);
+  deliver(item, "2");
+  const billId = billReceipt(receiptId, "post", { lines: formOf(receiptId).lines.map((line) => ({ ...line, quantity: "6", unitPrice: "55" })) });
+  assert.deepEqual([stockValue(item), booked(billId, COST), gap() - start], [32_000, 9_000, -16_000]);
 });
 
 /** What a document's entries, live and taken back, put on an account. */
@@ -590,6 +613,7 @@ test("10 received at 40, 15 delivered, billed at 55: nothing left on the invento
   assert.equal(pluck("SELECT SUM(jl.debit_minor - jl.credit_minor) FROM journal_lines jl WHERE jl.account_id = ? AND jl.project_id = ?", COST, tower), 15_000);
   const otherTax = pluck<string>("SELECT id FROM tax_codes WHERE direction IN ('purchases', 'both') AND is_active = 1 AND id <> ? LIMIT 1", VAT);
   assert.throws(() => recodeSelectedLines(businessId, userId, { lines: [{ lineId, sourceType: "purchase_invoice", sourceId: first }], action: { type: "taxCode", targetTaxCodeId: otherTax } }), /moved stock for this purchase invoice/);
+  assert.throws(() => recodeSelectedLines(businessId, userId, { lines: [{ lineId, sourceType: "purchase_invoice", sourceId: first }], action: { type: "account", targetAccountId: EXPENSE } }), { message: `Valve V2 on ${billNumber(first)} is an item: its line stays on the item's own inventory account. Untick it.` });
 
   bills.voidPurchaseInvoice(businessId, userId, first);
   assert.deepEqual([booked(first, INVENTORY), booked(first, COST), differences(first), stockValue(item)], [0, 0, [], 0]);
@@ -626,13 +650,13 @@ test("foreign currency, VAT that can't be recovered and an inactive cost account
   }
 });
 
-test("a receipt put right after its bill takes the booked difference back", () => {
+test("a receipt put right after its bill: the stock and the booked difference follow", () => {
   const start = gap();
   // Ten received by mistake, six billed at 12: corrected to six, the stock takes the bill's price.
   const item = newItem("Miscounted");
   const receiptId = receiveFree([{ itemId: item, description: "Miscounted", quantity: "10" }]);
   const billId = billReceipt(receiptId, "post", { lines: formOf(receiptId).lines.map((line) => ({ ...line, quantity: "6", unitPrice: "12" })) });
-  assert.deepEqual([differences(billId), stockValue(item)], [[1_200], 10_000]);
+  assert.deepEqual([differences(billId), stockValue(item)], [[], 11_200]);
   const input = receipts.goodsReceiptToInput(receipts.getGoodsReceipt(businessId, userId, receiptId)!);
   receipts.saveGoodsReceipt(businessId, userId, { ...input, lines: input.lines.map((line) => ({ ...line, quantity: "6" })) }, "post", receiptId);
   assert.deepEqual([differences(billId), booked(billId, COST), stockValue(item), gap()], [[], 0, 7_200, start]);

@@ -98,9 +98,17 @@ export function moveNotesWithInvoice(sqlite: Sqlite, actor: { businessId: string
       const to = target({ itemId: line.itemId, description: line.description, projectId: from });
       return { ...line, from, to: to === undefined ? from : to };
     });
-    // The journal has one row per account and project: it moves as a whole, or stays.
-    for (const group of Map.groupBy(moved, (line) => `${line.accountId}|${line.from ?? ""}`).values()) {
-      if (new Set(group.map((line) => line.to)).size > 1) for (const line of group) line.to = line.from;
+    // The journal has one row per account and project: it moves as a whole, or stays. Goods on a debit note can stand on the item's cost of sales too.
+    const costOf = new Map(side === SALES_NOTES ? [] : (sqlite.prepare(`SELECT id, cost_of_sales_account_id AS accountId FROM inventory_items WHERE id IN (SELECT item_id FROM ${t.lines} WHERE ${t.parent} = ?)`).all(note.id) as { id: string; accountId: string }[]).map((item) => [item.id, item.accountId]));
+    const rowsOfLines = moved.flatMap((line) => [...new Set([line.accountId, costOf.get(line.itemId ?? "") ?? line.accountId])].map((accountId) => ({ accountId, line })));
+    const groups = [...Map.groupBy(rowsOfLines, ({ accountId, line }) => `${accountId}|${line.from ?? ""}`).values()];
+    for (let held = true; held;) {
+      held = false;
+      for (const group of groups) {
+        if (new Set(group.map(({ line }) => line.to)).size < 2) continue;
+        for (const { line } of group) line.to = line.from;
+        held = true;
+      }
     }
     const changed = moved.filter((line) => line.from !== line.to);
     if (!changed.length) continue;
@@ -114,7 +122,7 @@ export function moveNotesWithInvoice(sqlite: Sqlite, actor: { businessId: string
     const rowsOf = sqlite.prepare(`SELECT jl.id FROM journal_lines jl INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
       WHERE je.source_type = '${t.source}' AND je.source_id = ? AND jl.account_id = ? AND jl.project_id IS ?`).pluck();
     // All rows are found before the first moves, so two projects can change places.
-    const journal = [...new Map(changed.map((line) => [`${line.accountId}|${line.from ?? ""}`, line])).values()]
+    const journal = groups.map(([{ accountId, line }]) => ({ accountId, from: line.from, to: line.to })).filter(({ from, to }) => from !== to)
       .flatMap(({ accountId, from, to }) => (rowsOf.all(note.id, accountId, from) as string[]).map((id) => ({ id, to })));
     const setJournal = sqlite.prepare("UPDATE journal_lines SET project_id = ? WHERE id = ?");
     for (const row of journal) setJournal.run(row.to, row.id);

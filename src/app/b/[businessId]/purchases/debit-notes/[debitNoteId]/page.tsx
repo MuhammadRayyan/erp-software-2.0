@@ -3,6 +3,8 @@ import { hasActionPermission } from "@/core/permissions/permissions";
 import { goodsStillInStock } from "@/modules/debit-notes/goods-in-stock";
 import { getBusinessDb } from "@/core/db/business";
 import { noteVoidLock } from "@/modules/documents/engine/note-edit-lock";
+import { ActionLink } from "@/components/action-link";
+import { keepDebitedGoodsAction } from "@/modules/debit-notes/actions";
 import { DetourLink } from "@/components/detour-link";
 import { PageHeader } from "@/components/page-header";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
@@ -36,6 +38,7 @@ export default async function DebitNoteViewPage({ params }: {
   const currencyMinorUnit = getCurrencyMinorUnit(currency);
   const inStock = access.modules.includes("inventory") ? goodsStillInStock(businessId, user.id, debitNoteId) : [];
   const canAdjust = hasActionPermission(businessId, user.id, "inventory", "create");
+  const canChange = hasActionPermission(businessId, user.id, "purchases", "edit") && hasActionPermission(businessId, user.id, "purchases", "post");
   const creditPanel = getNoteCreditPanelData(businessId, user.id, "supplier", debitNoteId);
 
   const flowSteps: FlowStep[] = [
@@ -124,12 +127,16 @@ export default async function DebitNoteViewPage({ params }: {
       </PageHeader>
       {inStock.length > 0 && (
         <Callout className="no-print mb-5">
-          {inStock.map(({ itemId, name, quantity, adjustment }) => (
-            <p key={itemId}>
-              The {quantity} {name} {quantity === "1" ? "is" : "are"} still in stock.
-              {canAdjust && <>{" "}<DetourLink href={adjustment} className="font-medium text-primary hover:underline">Take {quantity === "1" ? "it" : "them"} out</DetourLink></>}
-            </p>
-          ))}
+          {inStock.map(({ itemId, name, quantity, asked, canStay, adjustment }) => {
+            const one = quantity === "1";
+            return (
+              <p key={itemId} className="flex flex-wrap gap-x-3">
+                <span>{asked ? `Did the ${quantity} ${name} go back?` : `The ${quantity} ${name} ${one ? "is" : "are"} still in stock.`}</span>
+                {canAdjust && <DetourLink href={adjustment} className="font-medium text-primary hover:underline">Take {one ? "it" : "them"} out</DetourLink>}
+                {canStay && canChange && <ActionLink action={keepDebitedGoodsAction.bind(null, businessId, debitNoteId, itemId)} done="Debit note updated">{asked ? "No, " : ""}{one ? (asked ? "it stays" : "It stays") : asked ? "they stay" : "They stay"}</ActionLink>}
+              </p>
+            );
+          })}
         </Callout>
       )}
       {creditPanel && (

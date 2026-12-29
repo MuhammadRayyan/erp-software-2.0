@@ -760,6 +760,9 @@ export function recodeSelectedLines(
         .map((r) => r.tax_code_id)
         .filter((id): id is string => Boolean(id));
       // Accounts and projects are in no box of the VAT return, so a finalized one doesn't hold them.
+      const item = payload.action.type === "account" && (sqlite.prepare(`SELECT i.name FROM purchase_invoice_lines l INNER JOIN inventory_items i ON i.id = l.item_id
+        WHERE l.purchase_invoice_id = ? AND l.id IN (SELECT value FROM json_each(?)) ORDER BY l.position LIMIT 1`).pluck().get(billId, JSON.stringify(lineIds)) as string | undefined);
+      if (item) throw new Error(`${item} on ${bill.internal_number} is an item: its line stays on the item's own inventory account. Untick it.`);
       // The VAT that can't be claimed is part of what the goods cost in stock.
       const stock = payload.action.type === "taxCode" ? deliveryEditLock(sqlite, PURCHASE_FULFILMENT, billId) : null;
       if (stock) throw new Error(stock);
