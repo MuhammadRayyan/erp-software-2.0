@@ -57,13 +57,7 @@ export function ImportedLinesTable({ businessId, accountId, ledgerAccountId, cur
       accessorKey: "description",
       header: "Description",
       enableHiding: false,
-      meta: { name: true },
-      cell: ({ row: { original: line } }: Cell) => (
-        <>
-          {line.description}
-          {line.reference && line.reference !== line.description && <span className="block truncate text-xs font-normal text-muted-foreground">{line.reference}</span>}
-        </>
-      ),
+      meta: { name: true, under: (line: ImportedLine) => (line.reference === line.description ? null : line.reference) },
     },
     {
       accessorKey: "amount_minor",

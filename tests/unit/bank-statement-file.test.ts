@@ -78,8 +78,8 @@ test("amounts and lines of nothing", () => {
   ]);
   assert.deepEqual(read("Date,Description,Amount\n13/12/2026,A,KWD 1.255\n", "KWD", 3).rows.map((row) => row.amountMinor), [1255], "in the account's own currency");
   assert.deepEqual(read("Date,Description,Amount\n13/12/2026,A,USD -5\n", "USD").rows.map((row) => row.amountMinor), [-500]);
-  // Both columns hold 0.00, or a debit is written with a minus.
-  assert.deepEqual(lines("Date,Description,Debit,Credit\n13/12/2026,A,5.00,0.00\n13/12/2026,B,-6.00,\n13/12/2026,C,0.00,7\n13/12/2026,D,1,1\n"), [["2026-12-13", -500], ["2026-12-13", -600], ["2026-12-13", 700]]);
+  // Both columns hold 0.00.
+  assert.deepEqual(lines("Date,Description,Debit,Credit\n13/12/2026,A,5.00,0.00\n13/12/2026,C,0.00,7\n13/12/2026,D,1,1\n"), [["2026-12-13", -500], ["2026-12-13", 700]]);
 });
 
 test("day or month first: told from the dates, asked only when all could be both", () => {
@@ -143,4 +143,111 @@ test("a file with the columns of the last one is read as that was", () => {
   const old = { date: "Date", valueDate: "", description: "Remarks", reference: "", amount: "Amount", debit: "", credit: "", externalId: "" };
   assert.deepEqual(rememberedMapping(table, [JSON.stringify(old)]), { ...guessMapping(table), description: "Remarks", direction: "Dr/Cr" });
   assert.equal(rememberedMapping(table, [JSON.stringify({ ...old, date: "Datum" })]), null);
+});
+
+test("the dates say which way the file runs, so equal payments never pass as receipts", () => {
+  const balance = (...rows: string[]) => read(["Date,Description,Amount,Balance", ...rows].join("\n")).balance;
+  const refused = (...rows: string[]) => { const found = balance(...rows); return Boolean(found && "row" in found); };
+  const salik = ["13/12/2026,SALIK TOLL,4.00,996.00", "14/12/2026,CARREFOUR,212.35,783.65", "15/12/2026,DEWA,350.00,433.65", "16/12/2026,SALIK TOLL,4.00,429.65"];
+  assert.deepEqual(balance(...salik), { row: 3, fromMinor: 99600, amountMinor: 21235, toMinor: 78365 });
+  assert.ok(refused(...[...salik].reverse()), "newest first");
+  // Two equal payments, on two days or on one; the same with a minus on receipts.
+  assert.ok(refused("13/12/2026,A,4,996", "14/12/2026,B,4,992"));
+  assert.ok(refused("14/12/2026,B,4,992", "13/12/2026,A,4,996"));
+  assert.ok(refused("13/12/2026,A,4,996", "13/12/2026,B,4,992"), "one day, no sign anywhere: the file's own order counts");
+  assert.ok(refused("13/12/2026,A,-4,1004", "14/12/2026,B,-4,1008"));
+  assert.ok(refused("13/12/2026,A,4,996", "14/12/2026,B,-4,1000", "15/12/2026,C,4,996"), "every sign wrong");
+  // Right ones: on one day, newest first, with a sign or a column that says it.
+  assert.deepEqual(balance("13/12/2026,B,-4,992", "13/12/2026,A,-4,996"), { openingMinor: 100000, closingMinor: 99200 });
+  assert.deepEqual(read("Date,Description,Debit,Credit,Balance\n13/12/2026,B,,4,1008\n13/12/2026,A,,4,1004\n").balance, { openingMinor: 100000, closingMinor: 100800 });
+  // The newest day first and its rows oldest first; rows of a day in no order; the bank's order kept beside other dates.
+  assert.deepEqual(balance("14/12/2026,x,5,75", "14/12/2026,y,-5,70", "13/12/2026,a,-10,90", "13/12/2026,b,-20,70"), { openingMinor: 10000, closingMinor: 7000 });
+  assert.deepEqual(balance("13/12/2026,A,-10,90", "14/12/2026,C,30,115", "14/12/2026,D,1,116", "14/12/2026,B,-5,85", "15/12/2026,E,4,120"), { openingMinor: 10000, closingMinor: 12000 });
+  assert.deepEqual(balance("14/12/2026,A,-10,90", "13/12/2026,B,-20,70"), { openingMinor: 10000, closingMinor: 7000 });
+});
+
+test("a right file is taken in every order of its rows, one with wrong signs in none", () => {
+  let seed = 11;
+  const random = (below: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % below; };
+  for (let round = 0; round < 150; round += 1) {
+    let balance = 1000;
+    let day = 1;
+    const rows = Array.from({ length: 3 + random(5) }, (_, index) => {
+      // At least two days: on one day equal amounts can be read both ways.
+      day += index === 1 ? 1 : random(2);
+      const amount = (random(3) ? -1 : 1) * [4, 4, 5, 9][random(4)];
+      balance += amount;
+      return { day, amount, balance, mixed: random(1000) };
+    });
+    const back = [...rows].reverse();
+    const orders = [rows, back, [...rows].sort((a, b) => b.day - a.day), [...back].sort((a, b) => a.day - b.day), [...rows].sort((a, b) => a.day - b.day || a.mixed - b.mixed)];
+    for (const order of orders) {
+      const file = (sign: 1 | -1) => ["Date,Description,Amount,Balance", ...order.map((row) => `2026-12-${String(row.day).padStart(2, "0")},x,${sign * row.amount},${row.balance}`)].join("\n");
+      assert.deepEqual(read(file(1)).balance, { openingMinor: 100000, closingMinor: balance * 100 }, file(1));
+      const wrong = read(file(-1)).balance;
+      assert.ok(wrong && "row" in wrong, file(-1));
+    }
+  }
+});
+
+test("a minus under money in or money out", () => {
+  const file = (...rows: string[]) => ["Date,Description,Debit,Credit", ...rows].join("\n");
+  const amounts = (text: string) => read(text).rows.map((row) => row.amountMinor);
+  // Beside others without one it is a payment taken back.
+  assert.deepEqual(amounts(file("15/12/2026,DEPOSIT,,500.00", "16/12/2026,DEPOSIT REVERSED,,-500.00")), [50000, -50000]);
+  assert.deepEqual(amounts(file("15/12/2026,FEE,5.00,", "16/12/2026,FEE REVERSED,(5.00),")), [-500, 500]);
+  // Every payment with a minus is only how the bank writes them; a total or a balance doesn't count.
+  assert.deepEqual(amounts(file("14/12/2026,OPENING BALANCE,1000,", "15/12/2026,A,-5.00,", "16/12/2026,B,-6.00,0.00", ",Total,11.00,")), [-500, -600]);
+  // Every receipt with a minus: not guessed without a balance, told by one.
+  assert.deepEqual(read(file("15/12/2026,A,,-5.00", "16/12/2026,B,6.00,")).leftOut.map((row) => [row.row, row.reason, row.wrong]), [[2, "Money in with a minus: could be money out", true]]);
+  const balanced = (...rows: string[]) => amounts(["Date,Description,Debit,Credit,Balance", ...rows].join("\n"));
+  assert.deepEqual(balanced("14/12/2026,A,5,,995", "15/12/2026,B,,-7,1002"), [-500, 700]);
+  assert.deepEqual(balanced("14/12/2026,A,5,,995", "15/12/2026,B,,-7,988"), [-500, -700]);
+  assert.deepEqual(balanced("14/12/2026,A,,5,1005", "15/12/2026,FEE REVERSED,-7,,1012"), [500, 700]);
+  assert.deepEqual(balanced("14/12/2026,A,,5,1005", "15/12/2026,FEE,-7,,998"), [500, -700]);
+  // The same beside a DR/CR column.
+  const marked = read("Date,Description,Amount,Dr/Cr\n13/12/2026,A,5,DR\n14/12/2026,B,-5,DR\n");
+  assert.deepEqual([marked.rows.length, marked.leftOut.map((row) => row.reason)], [1, ["A minus and debit contradict each other"]]);
+  assert.deepEqual(amounts("Date,Description,Amount,Dr/Cr\n13/12/2026,A,-5,DR\n14/12/2026,B,7,CR\n"), [-500, 700]);
+});
+
+test("the amount in the account's currency is chosen, or nobody chooses for you", () => {
+  const amount = (headings: string, currency = "AED") => guessMapping(parseCsv(`Transaction Date,Description,${headings}\n13/12/2026,HOTEL${",1".repeat(headings.split(",").length)}\n`), currency).amount;
+  for (const [headings, expected, currency] of [
+    ["Original Amount,Billing Amount", "Billing Amount"], ["Original Amount,Amount (AED)", "Amount (AED)"], ["Transaction Amount,Billing Amount", "Billing Amount"],
+    ["Amount,Currency,Amount (AED)", "Amount (AED)"], ["Amount (USD),Amount (AED)", "Amount (USD)", "USD"], ["Amount in Dirhams,Amount in USD", "Amount in Dirhams"],
+    ["Foreign Amount,Amount,Fee Amount,VAT Amount", "Amount"], ["Transaction Currency Amount,Transaction Amount", "Transaction Amount"], ["Transaction Amount", "Transaction Amount"],
+    ["Original Amount", ""], ["Amount (USD)", ""], ["Transaction Amount,Net Amount", ""], ["Transaction Amount (AED),Card Amount (AED)", ""],
+  ]) assert.equal(amount(headings, currency), expected, headings);
+  assert.equal(mappingComplete(guessMapping(parseCsv("Date,Description,Original Amount\n13/12/2026,A,1\n"), "AED")), false, "the columns step is shown");
+  const both = guessMapping(parseCsv("Date,Description,Debit (USD),Credit (USD),Debit (AED),Credit (AED),Balance (USD),Balance (AED)\n13/12/2026,A,1,,3.67,,1,3\n"), "AED");
+  assert.deepEqual([both.debit, both.credit, both.balance], ["Debit (AED)", "Credit (AED)", "Balance (AED)"]);
+});
+
+test("a payment without a date of its own", () => {
+  const file = (...rows: string[]) => ["Date,Description,Amount,Balance", ...rows].join("\n");
+  const seen = (text: string) => { const { rows, leftOut } = read(text); return [rows.map((row) => [row.description, row.transactionDate]), leftOut.map((row) => [row.row, row.reason, row.wrong])]; };
+  // The date only on the first line of a day.
+  assert.deepEqual(seen(file("13/12/2026,A,-1,", ",B,-2,", "14/12/2026,C,-3,")), [[["A", "2026-12-13"], ["B", "2026-12-13"], ["C", "2026-12-14"]], []]);
+  // Under the last date it may be a summary: shown in red, unless it has a balance of its own.
+  assert.deepEqual(seen(file("13/12/2026,A,-1,", ",SERVICE CHARGE,-25.00,")), [[["A", "2026-12-13"]], [[3, "No date", true]]]);
+  assert.deepEqual(read(file("13/12/2026,A,-1,99", ",SERVICE CHARGE,-25.00,74")).balance, { openingMinor: 10000, closingMinor: 7400 });
+  // Totals, balances and words are not payments, wherever they stand.
+  assert.deepEqual(seen(file("13/12/2026,A,-1,", ",Page total,-1,", "Total,,-1,", ",Carried forward,99,", ",second line of A,,", ",Zero,0.00,", "14/12/2026,C,-3,", ",Total debits: 2,-4,", ",TOTAL,-4,", "Printed on 15 Dec,,,"))[1],
+    [3, 4, 5, 6, 7, 9, 10, 11].map((row) => [row, "No date", false]));
+  // Not a clear total, a word for a date, nothing above, a date that doesn't exist and what stands under it.
+  assert.deepEqual(seen(file(",Z,-1,", "13/12/2026,A,-1,", ",TOTAL ENERGIES,-5,", "pending,SHOP,-5,", "31/11/2026,B,-2,", ",C,-2,", "14/12/2026,D,-3,"))[1],
+    [[2, "No date", true], [4, "No date", true], [5, "No date", true], [6, "Date not understood: 31/11/2026", true], [7, "No date", true]]);
+  // What is left out explains the jump of the balance; no good row is blamed.
+  const jump = read(file("13/12/2026,A,-1,99", "31/11/2026,B,-2,97", "14/12/2026,C,-3,94"));
+  assert.deepEqual([jump.rows.length, jump.balance, jump.leftOut.length], [2, null, 1]);
+  const wrong = read(file("13/12/2026,A,-1,99", "31/11/2026,B,-2,97", "14/12/2026,C,3,94")).balance;
+  assert.ok(wrong && "row" in wrong && wrong.row === 4);
+});
+
+test("a balance line is told from a payment that begins like one", () => {
+  const kept = (...texts: string[]) => read(["Date,Description,Amount", ...texts.map((text) => `17/12/2026,"${text}",-60.00`), "17/12/2026,X,-1"].join("\n")).rows.slice(0, -1).map((row) => row.description);
+  const payments = ["BALANCE C/O AHMED TRADING", "B/F Properties rent", "Balance B Trading", "BF Goodrich tyres", "C/F 12 Marina rent", "Closing balance payment INV 12", "Balance payment"];
+  assert.deepEqual(kept(...payments), payments);
+  assert.deepEqual(kept("B/F", "c / f", "BALANCE B/F 01/12/2026", "Balance b/d", "C/F: 1,000.00", "B/F as on 01-Dec-2026", "Balance brought forward", "CARRIED FORWARD", "OPENING BALANCE AS OF 01/12/2026", "Closing Ledger Balance"), []);
 });

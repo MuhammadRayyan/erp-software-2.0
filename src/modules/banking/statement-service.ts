@@ -47,7 +47,7 @@ const PREVIEW_LEFT_OUT = 100;
 export function previewBankStatement(businessId: string, userId: string, bankAccountId: string, fileName: string, csvText: string, mapping?: CsvMapping): StatementPreview {
   assertMutationPermission(businessId, userId, "banking", "create");
   const { sqlite, currency, table } = openForImport(businessId, userId, bankAccountId, fileName, csvText);
-  const chosen = { ...guessMapping(table), ...(mapping ?? rememberedMapping(table, sqlite.prepare("SELECT mapping_json FROM bank_statement_imports WHERE bank_account_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 20").pluck().all(bankAccountId) as string[])) };
+  const chosen = { ...guessMapping(table, currency.code), ...(mapping ?? rememberedMapping(table, sqlite.prepare("SELECT mapping_json FROM bank_statement_imports WHERE bank_account_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 20").pluck().all(bankAccountId) as string[], currency.code)) };
   const preview: StatementPreview = {
     columns: table.headers.map((name, index) => ({ name, example: table.rows.find((row) => row[index])?.[index].slice(0, 40) ?? "" })),
     mapping: chosen, problem: null, chooseColumns: !mappingComplete(chosen), dateQuestion: null,
