@@ -519,19 +519,23 @@ export function postPayslipToLedger(businessId: string, userId: string, payslipI
 
 /** The salary payments, drafts included, that name this payslip. */
 const readPayments = (sqlite: Sqlite, payslipId: string) => sqlite.prepare(`
-  SELECT sp.id, sp.payment_number AS number, sp.document_status = 'draft' AS isDraft FROM salary_payment_lines l INNER JOIN salary_payments sp ON sp.id = l.payment_id AND sp.document_status <> 'void' WHERE l.payslip_id = ? ORDER BY sp.date, sp.rowid
-`).all(payslipId) as { id: string; number: string; isDraft: number }[];
+  SELECT sp.id, sp.payment_number AS number, sp.date, sp.document_status = 'draft' AS isDraft FROM salary_payment_lines l INNER JOIN salary_payments sp ON sp.id = l.payment_id AND sp.document_status <> 'void' WHERE l.payslip_id = ? ORDER BY sp.date, sp.rowid
+`).all(payslipId) as { id: string; number: string; date: string; isDraft: number }[];
 const paymentsOf = (sqlite: Sqlite, payslipId: string) => readPayments(sqlite, payslipId).map((row) => row.number);
 
 /** Why a posted payslip can't be voided, or null. */
 function voidHoldOf(businessId: string, sqlite: Sqlite, payslip: PayslipRecord): VoidHold | null {
   const payments = readPayments(sqlite, payslip.id);
+  // A salary can be paid before the date of its payslip, and then be closed alone.
+  const [first] = [payslip.date, ...payments.filter((row) => !row.isDraft).map((row) => row.date)].sort();
+  const closed = closedHold(sqlite, first, NEXT_PAYSLIP);
+  if (closed) return closed;
   if (payments.length) return {
     reason: `${payslip.payslipNumber} is on salary payment ${inWords(payments.map((row) => row.number))}. ${putAside(payments)} or change ${payments.length === 1 ? "that payment" : "those payments"} first.`,
     links: payments.map(({ id, number }) => ({ text: number, href: `/b/${businessId}/payroll/payments/${id}` })),
   };
   if (payslip.settledMinor) return { reason: `${payslip.payslipNumber} was paid before salary payments were kept here, so it can't be voided. Correct its amounts instead.`, links: [] };
-  return closedHold(sqlite, payslip.date, NEXT_PAYSLIP);
+  return null;
 }
 
 export function voidPayslip(businessId: string, userId: string, payslipId: string): void {

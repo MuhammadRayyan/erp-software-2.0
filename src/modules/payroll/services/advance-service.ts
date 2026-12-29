@@ -21,7 +21,7 @@ import { employeeStatus } from "../employee-status";
 import { periodEnd } from "../payroll-periods";
 import { ledgerText } from "../payroll-text";
 import { employeeAdvancesAccountId, payrollBankLedger } from "./payroll-accounts";
-import { assertNotHeld, closedHold, putAside, type VoidHold } from "./payroll-lock";
+import { assertNotHeld, closedHold, closedHolds, putAside, type VoidHold } from "./payroll-lock";
 import { advanceDeductedSql, advanceRecoveredSql, advanceRepaidSql } from "./payroll-sql";
 
 /**
@@ -92,6 +92,8 @@ type AdvanceEvent = {
   status: string;
   /** Left to pay after it. */
   balanceMinor: number;
+  /** Why a repayment can't be voided now. */
+  voidHold: VoidHold | null;
 };
 
 /** An advance with everything that came off it, oldest first. */
@@ -107,11 +109,12 @@ export function getAdvance(businessId: string, userId: string, id: string) {
     SELECT r.id, 'repayment', r.date, COALESCE(r.reference, ''), NULL, NULL, ba.name, r.amount_minor, r.document_status, r.created_at
     FROM employee_advance_repayments r INNER JOIN bank_accounts ba ON ba.id = r.bank_account_id WHERE r.advance_id = @id AND r.document_status = 'posted'
     ORDER BY date, createdAt
-  `).all({ id }) as Omit<AdvanceEvent, "balanceMinor">[];
+  `).all({ id }) as Omit<AdvanceEvent, "balanceMinor" | "voidHold">[];
+  const holdOf = closedHolds(sqlite);
   let left = advance.amountMinor;
   const history: AdvanceEvent[] = rows.map((row) => {
     if (row.status === "posted") left -= row.amountMinor;
-    return { ...row, balanceMinor: left };
+    return { ...row, balanceMinor: left, voidHold: row.kind === "repayment" ? holdOf(row.date) : null };
   });
   return { advance, history, amendmentJournals: listAmendmentHistory(sqlite, "employee_advance", id), voidHold: advance.status === "posted" ? voidHoldOf(businessId, sqlite, advance) : null };
 }
@@ -304,13 +307,15 @@ const onPayslips = (sqlite: Sqlite, id: string) => sqlite.prepare(`
 
 /** Why a posted advance can't be voided, or null. */
 function voidHoldOf(businessId: string, sqlite: Sqlite, advance: AdvanceRecord): VoidHold | null {
+  const closed = closedHold(sqlite, advance.date);
+  if (closed) return closed;
   const payslips = onPayslips(sqlite, advance.id);
   if (payslips.length) return {
     reason: `${advance.advanceNumber} is deducted on ${payslips.map((row) => row.number).join(", ")}. ${putAside(payslips)} or change ${payslips.length === 1 ? "that payslip" : "those payslips"} first.`,
     links: payslips.map(({ id, number }) => ({ text: number, href: `/b/${businessId}/payroll/payslips/${id}` })),
   };
   if (advance.repaidMinor) return { reason: `${advance.advanceNumber} has a repayment. Void the repayment first.`, links: [] };
-  return closedHold(sqlite, advance.date);
+  return null;
 }
 
 export function voidAdvance(businessId: string, userId: string, id: string) {
@@ -415,13 +420,11 @@ export function voidAdvanceRepayment(businessId: string, userId: string, repayme
     if (!repayment) throw new Error("Repayment not found.");
     if (repayment.status !== "posted") throw new Error("This repayment is already void.");
     advanceId = repayment.advanceId;
-    const today = getBusinessTodayIso();
-    assertDateNotLocked(sqlite, repayment.date, "Advance repayment");
-    assertDateNotLocked(sqlite, today, "Advance repayment void");
+    assertNotHeld(closedHold(sqlite, repayment.date));
     releaseStatementMatchesForSource(sqlite, "employee_advance_repayment", repaymentId, "This repayment is in a completed bank reconciliation and can't be voided.");
     reverseTransaction(sqlite, {
       originalSourceType: "employee_advance_repayment", originalSourceId: repaymentId, reversalSourceType: "employee_advance_repayment_void", reversalSourceId: repaymentId,
-      date: today, description: ledgerText.voided(ledgerText.repayment(repayment.number)),
+      date: getBusinessTodayIso(), description: ledgerText.voided(ledgerText.repayment(repayment.number)),
     });
     sqlite.prepare("UPDATE employee_advance_repayments SET document_status = 'void', voided_at = ? WHERE id = ?").run(new Date().toISOString(), repaymentId);
     log(businessId, userId, sqlite, "updated", { id: repayment.advanceId, number: repayment.number, employeeId: repayment.employeeId }, "Voided a repayment of");

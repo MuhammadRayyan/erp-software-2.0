@@ -38,7 +38,8 @@ export function setFinancialLockDate(businessId: string, userId: string, lockDat
   });
 }
 
-const lockDateOf = (sqlite: Database.Database) =>
+/** The last closed day, for work that looks at many dates. */
+export const lockDateOf = (sqlite: Database.Database) =>
   sqlite.prepare("SELECT financial_lock_date FROM business_accounting_settings WHERE id = 'default'").pluck().get() as string | null | undefined;
 
 /** Whether a date is in a closed period, for work that is left out of it rather than refused. */

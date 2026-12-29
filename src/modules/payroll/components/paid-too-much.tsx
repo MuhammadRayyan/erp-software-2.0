@@ -25,7 +25,7 @@ export function PaidTooMuchNotice({ businessId, currency, entries, onVoided, cla
   if (!entries.length) return null;
   const money = (minor: number) => formatMoney(minor, currency);
   const base = `/b/${businessId}/payroll/payslips`;
-  const askToVoid = ({ payslipId, number, days }: PaidTooMuch) => ask({
+  const askToVoid = ({ payslipId, number, days, voidHold }: PaidTooMuch) => ask(voidHold ? { title: `${number} can't be voided now`, description: voidHold.reason, tone: "warning" } : {
     title: `Void ${number}?`,
     description: `It no longer counts, and any advance it deducted is owed again.${days > 0 ? " The month is then worked out again, up to the last working day." : ""} This can't be undone.`,
     confirmLabel: "Void",

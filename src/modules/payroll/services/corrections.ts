@@ -2,9 +2,11 @@ import type { getBusinessDb } from "@/core/db/business";
 import { addMinor, roundMinorRatio } from "@/modules/accounting/calculations/money";
 import { daysInPeriod, employedDays, periodLabel, shiftPeriod } from "../payroll-periods";
 import { unpaidLeaveMinor } from "../payroll-rules";
+import { NEXT_PAYSLIP } from "../payroll-text";
 import { recordedUnpaidLeave } from "./leave-service";
 import type { MonthCorrection } from "./pay-lines";
 import { groupByEmployee } from "./payroll-entries";
+import { closedHolds, type VoidHold } from "./payroll-lock";
 import { payslipPaidSql } from "./payroll-sql";
 import { earned, readSalaries, salaryFor, type Salary } from "./salary-records";
 import { countedLeave } from "./unpaid-days";
@@ -251,6 +253,8 @@ export type PaidTooMuch = {
   dueMinor: number;
   /** On a salary payment: corrected, not voided. */
   isPaid: boolean;
+  /** Why it can't be voided now, when it is not paid. */
+  voidHold: VoidHold | null;
 };
 
 /**
@@ -261,18 +265,19 @@ export type PaidTooMuch = {
 export function readPaidTooMuch(sqlite: Sqlite, { employeeId, lastDay }: { employeeId?: string; lastDay?: string } = {}): Map<string, PaidTooMuch[]> {
   const rows = (sqlite.prepare(`
     SELECT * FROM (
-      SELECT p.id AS payslipId, p.payslip_number AS number, p.employee_id AS employeeId, p.period, p.paid_days AS paidDays, p.net_amount_minor AS netMinor, e.joining_date AS joiningDate, COALESCE(@lastDay, e.leaving_date) AS lastDay,
+      SELECT p.id AS payslipId, p.payslip_number AS number, p.employee_id AS employeeId, p.date, p.period, p.paid_days AS paidDays, p.net_amount_minor AS netMinor, e.joining_date AS joiningDate, COALESCE(@lastDay, e.leaving_date) AS lastDay,
         p.settled_minor > 0 OR EXISTS (SELECT 1 FROM salary_payment_lines l INNER JOIN salary_payments sp ON sp.id = l.payment_id AND sp.document_status <> 'void' WHERE l.payslip_id = p.id) AS isPaid
       FROM payslips p INNER JOIN employees e ON e.id = p.employee_id
       WHERE p.document_status = 'posted' AND p.salary_minor > 0 AND p.paid_days > 0 AND p.period >= COALESCE(substr(e.joining_date, 1, 7), '') ${employeeId ? "AND p.employee_id = @employee" : ""}
     ) WHERE lastDay IS NOT NULL AND period >= substr(lastDay, 1, 7) ORDER BY period
-  `).all({ lastDay: lastDay ?? null, ...(employeeId ? { employee: employeeId } : {}) }) as (Omit<PaidTooMuch, "amountMinor" | "dueMinor" | "days" | "isPaid"> & { employeeId: string; netMinor: number; joiningDate: string | null; isPaid: number })[])
+  `).all({ lastDay: lastDay ?? null, ...(employeeId ? { employee: employeeId } : {}) }) as (Omit<PaidTooMuch, "amountMinor" | "dueMinor" | "days" | "isPaid" | "voidHold"> & { employeeId: string; date: string; netMinor: number; joiningDate: string | null; isPaid: number })[])
     .map((row) => ({ ...row, days: employedDays(row.period, row.joiningDate, row.lastDay) })).filter((row) => row.paidDays > row.days);
   if (!rows.length) return new Map();
   const last = rows.at(-1)!.period;
   const corrections = readCorrections(sqlite, lastDay ? last : shiftPeriod(last, 1), { employeeId, employeeIds: [...new Set(rows.map((row) => row.employeeId))], lastDay, since: rows[0].period });
-  return groupByEmployee(rows.flatMap(({ employeeId: id, payslipId, number, period, lastDay: until, paidDays, days, netMinor, isPaid }) => {
+  const holdOf = closedHolds(sqlite);
+  return groupByEmployee(rows.flatMap(({ employeeId: id, payslipId, number, date, period, lastDay: until, paidDays, days, netMinor, isPaid }) => {
     const amountMinor = -(corrections.get(id)?.earlier.find((entry) => entry.period === period)?.amountMinor ?? 0);
-    return amountMinor > 0 ? [{ employeeId: id, payslipId, number, period, lastDay: until, paidDays, days, amountMinor, dueMinor: netMinor - amountMinor, isPaid: Boolean(isPaid) }] : [];
+    return amountMinor > 0 ? [{ employeeId: id, payslipId, number, period, lastDay: until, paidDays, days, amountMinor, dueMinor: netMinor - amountMinor, isPaid: Boolean(isPaid), voidHold: isPaid ? null : holdOf(date, NEXT_PAYSLIP) }] : [];
   }));
 }

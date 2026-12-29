@@ -84,12 +84,17 @@ export function RecordRepaymentButton({ businessId, advanceId, balanceMinor, min
   );
 }
 
-export function VoidRepaymentButton({ businessId, repaymentId }: { businessId: string; repaymentId: string }) {
+export function VoidRepaymentButton({ businessId, repaymentId, held }: {
+  businessId: string;
+  repaymentId: string;
+  /** Why it can't be voided now. */
+  held?: string;
+}) {
   const router = useRouter();
   const { ask, dialog } = useConfirmDialog();
   return (
     <>
-      <Button permission="delete" type="button" variant="ghost" size="sm" className="h-7 text-xs" onClick={() => ask({
+      <Button permission="delete" type="button" variant="ghost" size="sm" className="h-7 text-xs" onClick={() => ask(held ? { title: "This repayment can't be voided now", description: held, tone: "warning" } : {
         title: "Void this repayment?",
         description: "The amount is owed again.",
         confirmLabel: "Void repayment",

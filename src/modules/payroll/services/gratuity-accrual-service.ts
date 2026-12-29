@@ -10,6 +10,7 @@ import { postTransaction, reverseTransaction, type JournalLineInput } from "@/mo
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { periodLabel } from "../payroll-periods";
 import { ledgerText } from "../payroll-text";
+import { closedTexts } from "./payroll-lock";
 import { calculateUaeEosb } from "./eosb-calculator";
 import { basicOf } from "./pay-lines";
 import { readSalaries, salaryFor } from "./salary-records";
@@ -87,6 +88,8 @@ export type GratuityAccrualRun = {
   entryNumber: string | null;
   createdAt: string;
   reversedAt: string | null;
+  /** The closed period it is in: it can't be undone. */
+  closed: string | null;
 };
 
 function monthEndOf(period: string) {
@@ -514,6 +517,7 @@ export function listGratuityAccruals(businessId: string, userId: string): Gratui
     id: string; period: string; accrual_date: string; status: "posted" | "reversed"; total_amount_minor: number;
     journal_entry_id: string | null; entry_number: string | null; created_at: string; reversed_at: string | null; employee_count: number;
   }[];
+  const closedText = closedTexts(sqlite);
   return rows.map((row) => ({
     id: row.id,
     period: row.period,
@@ -525,6 +529,7 @@ export function listGratuityAccruals(businessId: string, userId: string): Gratui
     entryNumber: row.entry_number,
     createdAt: row.created_at,
     reversedAt: row.reversed_at,
+    closed: closedText(row.accrual_date),
   }));
 }
 

@@ -95,7 +95,7 @@ export function EndOfServiceSetAside({ businessId, currency, preview, months, le
     },
   });
 
-  const undo = (run: GratuityAccrualRun) => ask({
+  const undo = (run: GratuityAccrualRun) => ask(run.closed ? { title: `${periodLabel(run.period)} can't be undone now`, description: run.closed, tone: "warning" } : {
     title: `Undo ${periodLabel(run.period)}?`,
     description: `${money(run.totalAmountMinor)} is taken back, dated ${formatDate(run.accrualDate)}. The month can be set aside again.`,
     confirmLabel: "Undo",

@@ -90,7 +90,7 @@ export default async function AdvancePage({ params }: { params: Promise<{ busine
                         </td>
                         <td className="money text-right">{money(event.amountMinor)}</td>
                         <td className="money text-right">{event.status === "draft" ? <StatusBadge status="draft" /> : money(event.balanceMinor)}</td>
-                        <td className="w-20 text-right">{event.kind === "repayment" && <VoidRepaymentButton businessId={businessId} repaymentId={event.id} />}</td>
+                        <td className="w-20 text-right">{event.kind === "repayment" && <VoidRepaymentButton businessId={businessId} repaymentId={event.id} held={event.voidHold?.reason} />}</td>
                       </tr>
                     ))}
                   </tbody>

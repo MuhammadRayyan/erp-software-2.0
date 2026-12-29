@@ -134,7 +134,8 @@ export type ConfirmDialogRequest = {
   confirmLabel?: string;
   cancelLabel?: string;
   tone?: ConfirmDialogTone;
-  onConfirm: () => void | Promise<void>;
+  /** Left out when there is nothing to confirm: the window only says why not. */
+  onConfirm?: () => void | Promise<void>;
 };
 
 export function useConfirmDialog() {
@@ -158,7 +159,7 @@ export function useConfirmDialog() {
   }, [pending]);
 
   const handleConfirm = React.useCallback(async () => {
-    if (!request || pendingRef.current) return;
+    if (!request?.onConfirm || pendingRef.current) return;
     pendingRef.current = true;
     setPending(true);
     setError("");
@@ -187,7 +188,7 @@ export function useConfirmDialog() {
       tone={request.tone}
       pending={pending}
       error={error}
-      onConfirm={handleConfirm}
+      onConfirm={request.onConfirm && handleConfirm}
     />
   ) : null;
 

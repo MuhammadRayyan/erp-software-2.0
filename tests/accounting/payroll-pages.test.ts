@@ -15,6 +15,8 @@ const { createBusiness } = await import("../../src/core/businesses/business-serv
 const { closeAllBusinessConnections, getBusinessDb } = await import("../../src/core/db/business");
 const { closedPeriodText, setFinancialLockDate } = await import("../../src/modules/accounting/services/financial-lock-service");
 const { getBankTransactionHistory } = await import("../../src/modules/banking/banking-report-service");
+const { importBankStatement } = await import("../../src/modules/banking/statement-service");
+const { confirmStatementMatches, listUnmatchedMovements, suggestMatches } = await import("../../src/modules/banking/matching-service");
 const { saveBankAccount } = await import("../../src/modules/banking/bank-account-service");
 const { getDocumentViewData } = await import("../../src/modules/document-templates/document-data-extractor");
 const { advanceFormData } = await import("../../src/modules/payroll/components/advance-form-data");
@@ -24,6 +26,8 @@ const { salaryPaymentFormData } = await import("../../src/modules/payroll/compon
 const { closedDateText, openDate, periodEnd, shiftPeriod } = await import("../../src/modules/payroll/payroll-periods");
 const { finalPayDueOn } = await import("../../src/modules/payroll/payroll-rules");
 const advances = await import("../../src/modules/payroll/services/advance-service");
+const { readPaidTooMuch } = await import("../../src/modules/payroll/services/corrections");
+const { listGratuityAccruals, postGratuityAccrual } = await import("../../src/modules/payroll/services/gratuity-accrual-service");
 const { recordLastWorkingDay, saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
 const { listPayrollBankAccounts, startAccount } = await import("../../src/modules/payroll/services/payroll-accounts");
 const { getPayrollMonth, savePayrollMonth } = await import("../../src/modules/payroll/services/payroll-month-service");
@@ -76,7 +80,8 @@ test("a closed month: void and edit say it at once, with the next payslip as the
 
   assert.deepEqual(payslip(other).voidHold, { reason: `${closed} Put the difference on the next payslip.`, links: [] });
   assert.throws(() => voidPayslip(b, u, other), /is closed\. Put the difference on the next payslip\./);
-  assert.match(payslip(id).voidHold!.reason, /SAL-0001/, "what comes first is said first");
+  assert.deepEqual(payslip(id).voidHold, payslip(other).voidHold, "also when it is paid: the payment can't be voided either");
+  assert.throws(() => voidPayslip(b, u, id), /is closed\. Put the difference on the next payslip\./);
   assert.equal(getSalaryPayment(b, u, payment)!.voidHold!.reason, closed);
   assert.equal(advances.getAdvance(b, u, advance)!.voidHold!.reason, closed);
   assert.throws(() => voidSalaryPayment(b, u, payment), /is closed/);
@@ -95,6 +100,54 @@ test("a closed month: void and edit say it at once, with the next payslip as the
   assert.equal(openDate("2026-11-30", "2026-11-10", "2026-11-30"), "2026-12-01", "or the first open day, when today is closed too");
   assert.deepEqual([openDate("2026-12-01", today, "2026-11-30"), openDate("2026-11-30", today, null)], ["2026-12-01", "2026-11-30"]);
   assert.deepEqual([closedDateText("2026-11-30", "2026-11-30"), closedDateText("2026-12-01", "2026-11-30"), closedDateText("", "2026-11-30")], ["Choose a date after 30 Nov 2026.", undefined, undefined]);
+});
+
+test("a closed month comes before what is held in it: payslips, repayments, payments made earlier", () => {
+  const { b, sqlite, account, employee, post, pay, payslip } = books("Order LLC");
+  const bank = account("Bank");
+  const [ann, ben] = [employee("Ann"), employee("Ben")];
+  const give = (employeeId: string, deductFrom: string) => advances.saveAdvance(b, u, { employeeId, date: "2026-11-05", amountMinor: 50_000, deductFrom, bankAccountId: bank }, "post");
+  const [onPayslip, repaid] = [give(ann, NOV), give(ben, "2027-01")];
+  const november = post(ann, NOV);
+  const early = advances.recordAdvanceRepayment(b, u, repaid, { date: "2026-11-20", amountMinor: 10_000, bankAccountId: bank });
+  const late = advances.recordAdvanceRepayment(b, u, repaid, { date: "2026-12-10", amountMinor: 10_000, bankAccountId: bank });
+  const holds = (id: string) => advances.getAdvance(b, u, id)!.history.map((event) => event.voidHold?.reason ?? null);
+  assert.deepEqual([holds(onPayslip), holds(repaid)], [[null], [null, null]]);
+
+  // Paid before the date of the payslip: only the payment is in the closed period, and it holds the payslip.
+  pay(november, bank, "post", { date: "2026-11-25", lines: [{ payslipId: november, amountMinor: 250_000 }] });
+  setFinancialLockDate(b, u, "2026-11-26");
+  assert.match(payslip(november).voidHold!.reason, /is closed\. Put the difference on the next payslip\.$/);
+
+  setFinancialLockDate(b, u, "2026-11-30");
+  const closed = closedPeriodText(sqlite, "2026-11-30")!;
+  for (const id of [onPayslip, repaid]) {
+    assert.deepEqual(advances.getAdvance(b, u, id)!.voidHold, { reason: closed, links: [] });
+    assert.throws(() => advances.voidAdvance(b, u, id), /is closed/);
+  }
+  assert.deepEqual([holds(onPayslip), holds(repaid)], [[null], [closed, null]], "only a repayment has a Void, and only the one in the closed month is held");
+  assert.throws(() => advances.voidAdvanceRepayment(b, u, early), { message: closed });
+  advances.voidAdvanceRepayment(b, u, late);
+  assert.equal(advances.getAdvance(b, u, repaid)!.advance.repaidMinor, 10_000);
+
+  // Closed up to today: a void is dated today, so nothing can be voided.
+  const later = advances.recordAdvanceRepayment(b, u, repaid, { date: shiftPeriod(today.slice(0, 7), 1) + "-05", amountMinor: 1, bankAccountId: bank });
+  setFinancialLockDate(b, u, today);
+  assert.deepEqual(holds(repaid), Array(2).fill(closedPeriodText(sqlite, today)));
+  assert.throws(() => advances.voidAdvanceRepayment(b, u, later), /is closed/);
+});
+
+test("a payslip that pays days after the last day, and gratuity set aside, say beforehand that their month is closed", () => {
+  const { b, sqlite, employee, post } = books("Too much closed LLC");
+  const ann = employee("Ann", { joiningDate: "2024-10-01" });
+  post(ann, NOV);
+  postGratuityAccrual(b, u, NOV);
+  recordLastWorkingDay(b, u, [ann], "2026-11-15");
+  const hold = () => readPaidTooMuch(sqlite).get(ann)![0].voidHold;
+  assert.deepEqual([hold(), listGratuityAccruals(b, u)[0].closed], [null, null]);
+  setFinancialLockDate(b, u, "2026-11-30");
+  const closed = closedPeriodText(sqlite, "2026-11-30")!;
+  assert.deepEqual([hold(), listGratuityAccruals(b, u)[0].closed], [{ reason: `${closed} Put the difference on the next payslip.`, links: [] }, closed]);
 });
 
 test("an advance on a payslip names it before it is voided; one paid back names that", () => {
@@ -120,6 +173,21 @@ test("the bank list shows our own numbers, never a name that was typed", () => {
   const rows = getBankTransactionHistory(b, u, bank);
   assert.deepEqual(rows.map((row) => [row.reference, row.description]), [["ADV-0001", "Employee advance ADV-0001"], ["ADV-0001", "Employee advance ADV-0001 paid back"], ["SAL-0001", "Salary payment SAL-0001"]]);
   assert.doesNotMatch(JSON.stringify(rows), /Zebedee/);
+
+  // Whoever reconciles reads the numbers too, and nothing that was typed.
+  const open = () => listUnmatchedMovements(b, u, bank).map((row) => [row.sourceNumber, row.reference]);
+  assert.deepEqual(open(), [["SAL-0001", null], ["ADV-0001", null], ["ADV-0001", null]]);
+  // Only where the bank's own statement says the same, on this account: then it finds the match.
+  const line = (bankAccountId: string, reference: string, amount: string) => {
+    importBankStatement(b, u, bankAccountId, `${reference}.csv`, `Date,Description,Reference,Amount,ID\n2026-11-06,Transfer,${reference},${amount},${reference}\n`, { date: "Date", valueDate: "", description: "Description", reference: "Reference", amount: "Amount", debit: "", credit: "", externalId: "ID" });
+    return getBusinessDb(b, u).sqlite.prepare("SELECT id FROM bank_statement_lines WHERE external_id = ?").pluck().get(reference) as string;
+  };
+  line(account("Other bank"), "Zebedee cash", "100.00");
+  const statement = line(bank, "RENT of Zebedee", "-500.00");
+  assert.deepEqual(open(), [["SAL-0001", null], ["ADV-0001", null], ["ADV-0001", "Rent of Zebedee"]]);
+  assert.deepEqual(suggestMatches(b, u, statement).map((match) => [match.sourceNumber, match.referenceMatch]), [["ADV-0001", true]]);
+  confirmStatementMatches(b, u, statement, [{ sourceType: "employee_advance", sourceId: advance }]);
+  assert.deepEqual(open(), [["SAL-0001", null], ["ADV-0001", null]]);
 });
 
 test("the account a form starts with: the one used last, else the only one of the right kind", () => {
