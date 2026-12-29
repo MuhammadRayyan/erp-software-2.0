@@ -1,8 +1,9 @@
 import "server-only";
 
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
+import { getTaxDefaults } from "@/modules/tax/tax-defaults-service";
 import { taxCodeUsableFor } from "@/modules/tax/uae-vat-config";
-import { listActiveSuppliers } from "@/modules/suppliers/supplier-service";
+import { listAllSuppliers } from "@/modules/suppliers/supplier-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
 import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-service";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
@@ -13,15 +14,11 @@ import { listPurchaseOrders } from "@/modules/purchase-orders/purchase-order-ser
 import { listPurchaseQuotes } from "@/modules/purchase-quotes/purchase-quote-service";
 
 /** Choices the pro forma form offers (customers, orders, quotes, taxes…), shared by its new and edit pages. */
-export function purchaseProformaFormOptions(businessId: string, userId: string, keep: { orderId?: string | null; quoteId?: string | null } = {}) {
+export function purchaseProformaFormOptions(businessId: string, userId: string, keep: { orderId?: string | null; quoteId?: string | null; /** Shown by name, also when made inactive since. */ partyId?: string; projectIds?: (string | null)[] } = {}) {
   const formDefaults = getFormDefaults(businessId, userId, "purchase-invoice");
   const taxes = getActiveTaxCodes(businessId, userId).filter((tax) => taxCodeUsableFor(tax, "purchases") && tax.vatCategory);
   const currencySettings = getCurrencySettings(businessId, userId);
-  const defaultTax =
-    (formDefaults.defaultTaxCodeId ? taxes.find((tax) => tax.id === formDefaults.defaultTaxCodeId)?.id : undefined) ??
-    taxes.find((tax) => tax.rateBasisPoints === 500 && tax.vatCategory === "standard")?.id ??
-    taxes[0]?.id ??
-    "";
+  const taxDefaults = getTaxDefaults(businessId, userId, "purchases", formDefaults.defaultTaxCodeId);
   const orders = listPurchaseOrders(businessId, userId, { withInvoicing: false })
     .filter((order) => ["draft", "pending_approval", "issued", "closed"].includes(order.status) || order.id === keep.orderId)
     .map((order) => ({ id: order.id, number: order.order_number, partyId: order.supplier_id, date: order.date }));
@@ -30,14 +27,14 @@ export function purchaseProformaFormOptions(businessId: string, userId: string, 
     .map((quote) => ({ id: quote.id, number: quote.quote_number, partyId: quote.supplier_id, date: quote.date }));
   return {
     formDefaults,
-    defaultTax,
+    taxDefaults,
     currencySettings,
     form: {
-      suppliers: listActiveSuppliers(businessId, userId).map(({ id, name, defaultCurrencyCode }) => ({ id, name, defaultCurrencyCode })),
+      suppliers: listAllSuppliers(businessId, userId).map(({ id, name, isActive, defaultCurrencyCode, countryCode, trn }) => ({ id, name, isActive, defaultCurrencyCode, countryCode, trn })),
       orders,
       quotes,
       taxCodes: taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory })),
-      projects: listProjectOptions(businessId, userId),
+      projects: listProjectOptions(businessId, userId, keep.projectIds),
       items: listInventoryItemOptions(businessId, userId).map(({ id, sku, name, purchasePriceMinor }) => ({ id, sku, name, purchasePriceMinor })),
       lineCustomFields: listCustomFieldDefinitions(businessId, userId, "purchase_proforma_line").map(({ id, name, fieldType, selectOptions, isRequired }) => ({ id, name, fieldType, selectOptions, isRequired })),
       termsOptions: getTermsSectionOptions(businessId, userId),

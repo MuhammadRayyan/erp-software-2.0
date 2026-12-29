@@ -1,5 +1,6 @@
 "use client";
 
+import { partyOptions } from "@/components/documents/party-options";
 import { saveAnswer } from "@/lib/action-result";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
@@ -33,6 +34,8 @@ import { documentDiscountError, newLineTaxCodeId } from "@/components/documents/
 import type { ActionResult } from "@/lib/action-result";
 import { itemPriceInput } from "@/modules/currency/conversion";
 import { DocumentCurrencyFields, type DocumentCurrencyOption, type DocumentRateOption } from "@/modules/currency/document-currency-fields";
+import { useDefaultTaxCode } from "@/modules/tax/use-default-tax-code";
+import type { TaxDefaults } from "@/modules/tax/default-tax-code";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import { sectionFormError, sectionServerError, useDocumentSectionSlots } from "@/modules/document-sections/components/document-section-slots";
 import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
@@ -68,7 +71,7 @@ export type TradeDocumentFormConfig = {
   referenceLabel?: string;
 };
 
-export type TradeDocumentParty = { id: string; name: string; defaultCurrencyCode: string | null };
+export type TradeDocumentParty = { id: string; name: string; isActive?: boolean; defaultCurrencyCode: string | null; countryCode?: string | null; trn?: string | null };
 export type TradeDocumentTaxCode = { id: string; name: string; rateBasisPoints: number; vatCategory?: string | null };
 export type TradeDocumentProject = { id: string; code: string; name: string; customerId?: string | null; customerIds?: string[] };
 export type TradeDocumentItem = {
@@ -105,6 +108,7 @@ export function TradeDocumentForm({
   status = "draft",
   parties,
   taxCodes,
+  taxDefaults,
   projects,
   items,
   sourceQuotes,
@@ -126,6 +130,8 @@ export function TradeDocumentForm({
   status?: string;
   parties: TradeDocumentParty[];
   taxCodes: TradeDocumentTaxCode[];
+  /** New documents only: the default tax follows the date and the supplier. */
+  taxDefaults?: TaxDefaults;
   projects: TradeDocumentProject[];
   items: TradeDocumentItem[];
   sourceQuotes?: TradeDocumentSourceQuote[];
@@ -167,7 +173,7 @@ export function TradeDocumentForm({
 
   // The code last chosen in "Default tax": a new line takes it only when no line has a code.
   const [globalTaxCodeId, setGlobalTaxCodeId] = useState<string>(
-    () => initial.lines[0]?.taxCodeId || taxCodes.find((taxCode) => taxCode.rateBasisPoints === 500)?.id || taxCodes[0]?.id || "",
+    () => initial.lines[0]?.taxCodeId || "",
   );
   const form = useSaveForm<any>({
     resolver: zodResolver(schema),
@@ -218,7 +224,7 @@ export function TradeDocumentForm({
     [sourceQuotes, partyId],
   );
 
-  const partyOptions = useMemo<ComboboxOption[]>(() => partyList.map((party) => ({ value: party.id, label: party.name })), [partyList]);
+  const partyChoices = useMemo(() => partyOptions(partyList), [partyList]);
   const quoteOptions = useMemo<ComboboxOption[]>(
     () => availableQuotes.map((quote) => ({ value: quote.id, label: quote.quoteNumber, description: quote.date })),
     [availableQuotes],
@@ -238,6 +244,13 @@ export function TradeDocumentForm({
     const currentLines: unknown[] = getValues("lines") ?? [];
     currentLines.forEach((_, i) => setValue(`lines.${i}.taxCodeId`, newTaxId, { shouldDirty: true, shouldTouch: true }));
   }
+  useDefaultTaxCode({
+    defaults: taxDefaults,
+    date: documentDate,
+    party: partyList.find((party) => party.id === partyId),
+    lineCodes: () => (getValues("lines") ?? []).map((line: { taxCodeId?: string }) => line.taxCodeId ?? ""),
+    apply: updateGlobalTax,
+  });
   function selectItem(index: number, itemId: string, sourceItems = itemList) {
     const item = sourceItems.find((entry) => entry.id === itemId);
     if (!item) return;
@@ -313,7 +326,7 @@ export function TradeDocumentForm({
                   ariaLabel={partyLabel}
                   ariaInvalid={!!errors[partyField]}
                   ariaDescribedBy={errors[partyField] ? fieldErrorId(partyField) : undefined}
-                  options={partyOptions}
+                  options={partyChoices}
                   value={field.value ?? ""}
                   onValueChange={(next) => {
                     field.onChange(next);

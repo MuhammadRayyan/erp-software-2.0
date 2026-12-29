@@ -64,6 +64,23 @@ function insertReview(
     input.issueType, input.details, new Date().toISOString());
 }
 
+/**
+ * The emirate a posted document's VAT is reported in: that of its rows, also
+ * while they are being replaced (`supersedeTaxEntries` moved the old ones
+ * aside). It stays when the business moves to another emirate.
+ */
+export function postedSupplyEmirate(sqlite: Database.Database, sourceType: string, sourceId: string): Emirate | null {
+  return (sqlite.prepare(`SELECT supply_emirate FROM tax_entries WHERE supply_emirate IS NOT NULL
+      AND ((source_type = @type AND source_id = @id) OR (source_type = @type || '_superseded' AND source_id >= @id || ':' AND source_id < @id || ';'))
+      ORDER BY source_type = @type DESC, created_at DESC, rowid DESC LIMIT 1`).pluck().get({ type: sourceType, id: sourceId }) as Emirate | undefined) ?? null;
+}
+
+/** Writes that emirate on the document once it is posted, so it no longer depends on today's setting. */
+export function keepSupplyEmirate(sqlite: Database.Database, sourceType: "sales_invoice" | "sales_credit_note", sourceId: string) {
+  const emirate = postedSupplyEmirate(sqlite, sourceType, sourceId);
+  if (emirate) sqlite.prepare(`UPDATE ${sourceType === "sales_invoice" ? "sales_invoices" : "sales_credit_notes"} SET supply_emirate = ? WHERE id = ? AND supply_emirate IS NULL`).run(emirate, sourceId);
+}
+
 export function replaceTaxEntries(
   sqlite: Database.Database,
   document: TaxDocument,
@@ -82,7 +99,7 @@ export function replaceTaxEntries(
   const explicitEmirate = document.supplyEmirate && emirates.includes(document.supplyEmirate as Emirate)
     ? document.supplyEmirate as Emirate
     : null;
-  const supplyEmirate = explicitEmirate ?? settings?.default_supply_emirate ?? null;
+  const supplyEmirate = explicitEmirate ?? postedSupplyEmirate(sqlite, document.sourceType, document.sourceId) ?? settings?.default_supply_emirate ?? null;
   const sign = document.sign ?? 1;
   const now = new Date().toISOString();
   const baseCurrency = getBaseCurrency(sqlite);

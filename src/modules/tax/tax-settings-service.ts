@@ -2,6 +2,7 @@ import { assertBusinessAdministrator } from "@/core/permissions/mutation-permiss
 import { getBusinessDb } from "@/core/db/business";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { taxSettingsInputSchema, type TaxSettingsInput } from "./tax-settings-input";
+import { markVatAnswered } from "./vat-answer";
 import { checkEInvoicesAgain } from "@/modules/einvoicing/outbox/refresh";
 
 export function getTaxSettings(businessId: string, userId: string) {
@@ -45,12 +46,10 @@ export function updateTaxSettings(
 ) {
   assertBusinessAdministrator(businessId, userId);
   const data = taxSettingsInputSchema.parse(input);
-  const { sqlite, business } = getBusinessDb(businessId, userId);
+  const { sqlite } = getBusinessDb(businessId, userId);
   const now = new Date().toISOString();
   const normalizedTrn = data.trn?.trim() || null;
-  const normalizedSupplyEmirate = data.vatRegistered
-    ? (data.defaultSupplyEmirate || null)
-    : (data.defaultSupplyEmirate || null);
+  const normalizedSupplyEmirate = data.defaultSupplyEmirate || null;
 
   sqlite.transaction(() => {
     sqlite.prepare(`
@@ -75,36 +74,7 @@ export function updateTaxSettings(
       now,
     );
 
-    const existingProfile = sqlite
-      .prepare(`SELECT id FROM business_profile WHERE id = 'default'`)
-      .get() as { id: string } | undefined;
-
-    if (existingProfile) {
-      sqlite
-        .prepare(
-          // A cleared supply emirate (still VAT-registered) clears the address emirate too.
-          `UPDATE business_profile SET state_or_emirate = CASE WHEN ? = 1 THEN ? ELSE COALESCE(?, state_or_emirate) END, updated_at = ? WHERE id = 'default'`,
-        )
-        .run(data.vatRegistered && !normalizedSupplyEmirate ? 1 : 0, normalizedSupplyEmirate, normalizedSupplyEmirate, now);
-    } else {
-      sqlite
-        .prepare(`
-          INSERT INTO business_profile (
-            id, legal_name, trading_name, state_or_emirate,
-            country, country_code, date_format, time_format, financial_year_start_month,
-            created_at, updated_at
-          ) VALUES ('default', ?, ?, ?, ?, 'AE', 'DD MMM YYYY', '12h', ?, ?, ?)
-        `)
-        .run(
-          business.name || null,
-          business.name || null,
-          normalizedSupplyEmirate,
-          business.country || "United Arab Emirates",
-          business.financialYearStartMonth || 1,
-          now,
-          now,
-        );
-    }
+    markVatAnswered(sqlite, now);
 
     recordActivity(businessId, {
       userId,
@@ -119,3 +89,15 @@ export function updateTaxSettings(
   checkEInvoicesAgain(businessId, userId);
 }
 
+
+/** "No" to "Is your business registered for VAT?": the rest of the settings stays. */
+export function answerNotVatRegistered(businessId: string, userId: string) {
+  const current = getTaxSettings(businessId, userId);
+  updateTaxSettings(businessId, userId, {
+    vatRegistered: false,
+    trn: current.trn ?? "",
+    vatRegistrationEffectiveDate: current.vatRegistrationEffectiveDate ?? "",
+    vatDeregistrationDate: current.vatDeregistrationDate ?? "",
+    defaultSupplyEmirate: (current.defaultSupplyEmirate ?? "") as TaxSettingsInput["defaultSupplyEmirate"],
+  });
+}

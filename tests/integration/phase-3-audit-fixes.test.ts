@@ -339,7 +339,7 @@ test("Phase 3 Audit Fixes Integration Suite", async (suite) => {
       }),
     );
 
-    // Valid TRN + Emirate change in profile syncs back to business_tax_settings
+    // The TRN has one owner; the VAT emirate was set on the Tax page, so the address leaves it alone
     updateBusinessProfile(businessId, adminId, {
       legalName: "Gulf Apex Trading LLC",
       taxId: "100234567890003",
@@ -349,7 +349,8 @@ test("Phase 3 Audit Fixes Integration Suite", async (suite) => {
     });
     const syncedTax = getTaxSettings(businessId, adminId);
     assert.equal(syncedTax.trn, "100234567890003");
-    assert.equal(syncedTax.defaultSupplyEmirate, "abu_dhabi");
+    assert.equal(syncedTax.defaultSupplyEmirate, "dubai");
+    assert.equal(getBusinessProfile(businessId, adminId).stateOrEmirate, "Abu Dhabi");
 
     // Missing tax row returns safe defaults instead of crashing
     sqlite.prepare("DELETE FROM business_tax_settings WHERE id = 'default'").run();

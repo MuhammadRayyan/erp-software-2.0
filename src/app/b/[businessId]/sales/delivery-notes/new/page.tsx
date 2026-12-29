@@ -14,6 +14,7 @@ export default async function NewDeliveryNotePage({
   const { businessId } = await params;
   const { quoteId, orderId, invoiceId, itemId } = await searchParams;
   const { user } = await requireModule(businessId, "delivery-notes");
+  const initial = newDeliveryNoteInput(businessId, user.id, { quoteId, orderId, invoiceId, itemId });
   return (
     <div className="page-container">
       <Breadcrumbs businessId={businessId} items={[{ label: "Delivery notes", href: `/b/${businessId}/sales/delivery-notes` }, { label: "New delivery note" }]} />
@@ -22,8 +23,8 @@ export default async function NewDeliveryNotePage({
         kind="delivery-note"
         businessId={businessId}
         isPrefilled={Boolean(quoteId || orderId || invoiceId || itemId)}
-        {...getStockDocumentFormOptions("delivery-note", businessId, user.id, { quoteId, orderId, invoiceId })}
-        initial={newDeliveryNoteInput(businessId, user.id, { quoteId, orderId, invoiceId, itemId })}
+        {...getStockDocumentFormOptions("delivery-note", businessId, user.id, { quoteId, orderId, invoiceId }, undefined, initial)}
+        initial={initial}
       />
     </div>
   );

@@ -6,6 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { FIELD_WIDTH } from "@/components/ui/form-field";
 import { FormRevealField } from "@/components/ui/reveal-field";
+import type { TaxDefaults } from "@/modules/tax/default-tax-code";
 import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
@@ -82,6 +83,7 @@ export function CreditNoteForm({
   invoices,
   salesAccounts,
   taxCodes,
+  taxDefaults,
   projects,
   currency,
   approvalLimit,
@@ -100,6 +102,7 @@ export function CreditNoteForm({
   invoices: InvoiceOption[];
   salesAccounts: AccountOption[];
   taxCodes: TaxOption[];
+  taxDefaults?: TaxDefaults;
   projects: ProjectOption[];
   currency: string;
   approvalLimit: number | null;
@@ -116,6 +119,7 @@ export function CreditNoteForm({
       invoices={invoices.map(({ customerId, ...invoice }) => ({ ...invoice, partyId: customerId }))}
       accounts={salesAccounts}
       taxCodes={taxCodes}
+      taxDefaults={taxDefaults}
       projects={projects}
       currency={currency}
       approvalLimit={approvalLimit}

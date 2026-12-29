@@ -1,5 +1,6 @@
 "use client";
 
+import { partyOptions } from "@/components/documents/party-options";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Controller, useWatch, type Resolver } from "react-hook-form";
@@ -42,7 +43,7 @@ import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, focusFirstInvalidField, refuseSave } from "@/lib/form-errors";
 
 /** `currencyCode` is set for foreign-currency bank accounts, which only settle their own currency. */
-type SettlementOption = { id: string; name: string; currencyCode?: string | null };
+type SettlementOption = { id: string; name: string; isActive?: boolean; currencyCode?: string | null };
 
 export type SettlementFormValues = {
   counterpartyId: string;
@@ -376,7 +377,10 @@ export function SettlementAllocationForm({
   const amountStep = minorUnit === 0 ? "1" : `0.${"0".repeat(minorUnit - 1)}1`;
 
   const counterpartyOptions = useMemo<ComboboxOption[]>(() => {
-    if (!refund) return counterpartyList.map((c) => ({ value: c.id, label: c.name }));
+    if (!refund) {
+      const owing = new Set(documents.map((doc) => doc.counterpartyId));
+      return partyOptions(counterpartyList, (id) => owing.has(id));
+    }
     // Whoever has credit comes first, with the amount beside the name.
     const credit = new Map<string, Map<string, { minor: number; minorUnit: number }>>();
     for (const doc of documents) {

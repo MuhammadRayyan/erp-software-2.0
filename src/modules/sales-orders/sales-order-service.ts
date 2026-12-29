@@ -1,3 +1,6 @@
+import type { KeptFrom } from "@/modules/documents/engine/kept-records";
+import { getPaymentTermRules } from "@/modules/payment-terms/payment-terms-service";
+import { dueDateFor, type AgreedTerms } from "@/modules/payment-terms/terms";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { asc, eq } from "drizzle-orm";
 import { getBusinessDb } from "@/core/db/business";
@@ -13,7 +16,6 @@ import { defaultInvoiceLineAccountId, documentCurrencyMinorUnit, withLineAccount
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 import { getBusinessTodayIso } from "@/core/format";
-import { addDaysIso } from "@/core/dates";
 import { buildDocumentListWhere, decoratePricedLine, firstReference, loadLineLookups, withProjectNames } from "@/modules/documents/engine/document-sql";
 import {
   cancelTradeDocument,
@@ -226,7 +228,7 @@ export function createInvoiceFromSalesOrder(businessId: string, userId: string, 
 /**
  * A draft tax invoice for part of a document (an order, or a pro forma): its
  * customer, project, wording and the part's lines, dated today and due on the
- * customer's terms (30 days by default).
+ * customer's terms.
  */
 export function createDraftInvoiceFromPart(
   businessId: string,
@@ -237,12 +239,13 @@ export function createDraftInvoiceFromPart(
   },
   part: Pick<ReturnType<typeof orderInvoiceLinesInput>, "lines" | "documentDiscountType" | "documentDiscountValue">,
   links: { salesOrderId: string; quoteId: string },
+  copiedFrom?: KeptFrom,
 ) {
   // Orders and pro formas may have lines without a description; an invoice may
   // not (UAE e-invoicing needs one on every line, PINT AE ibr-125-ae).
   if (part.lines.some((line) => !line.description?.trim())) throw new Error("A line has no description. Add one before making the invoice.");
   const { sqlite } = getBusinessDb(businessId, userId);
-  const terms = (sqlite.prepare("SELECT payment_terms_days FROM customers WHERE id = ?").get(source.customerId) as { payment_terms_days: number | null } | undefined)?.payment_terms_days;
+  const agreed = sqlite.prepare("SELECT payment_terms_id AS paymentTermsId, payment_terms_days AS paymentTermsDays FROM customers WHERE id = ?").get(source.customerId) as AgreedTerms;
   const today = getBusinessTodayIso();
   const accountId = defaultInvoiceLineAccountId(sqlite, "sales", getFormDefaults(businessId, userId, "sales-invoice").defaultSalesAccountId);
   return createInvoice(businessId, userId, {
@@ -253,7 +256,7 @@ export function createDraftInvoiceFromPart(
     documentDiscountValue: part.documentDiscountValue,
     ...documentSectionsInputOf(source),
     invoiceDate: today,
-    dueDate: addDaysIso(today, terms !== null && terms !== undefined ? Number(terms) : 30),
+    dueDate: dueDateFor(today, agreed, getPaymentTermRules(businessId, userId, "sales")),
     // The customer's PO number; the order itself is the link.
     reference: source.reference || "",
     ...links,
@@ -262,7 +265,7 @@ export function createDraftInvoiceFromPart(
     // The tax invoice takes the rate for its own date (CBUAE when VAT applies), not the source's.
     currencyCode: source.currencyCode,
     lines: withLineAccount(part.lines, "salesAccountId", accountId),
-  }, "draft");
+  }, "draft", undefined, { copiedFrom });
 }
 
 /** Just the order's status (saves need nothing more). */

@@ -17,6 +17,7 @@ import {
   MAX_LIST_PAGE_SIZE,
   resolveSortSql,
 } from "@/modules/shared/list-query-helpers";
+import { agreedTermColumns } from "@/modules/payment-terms/payment-terms-service";
 import { runBatch } from "@/modules/shared/batch";
 
 const SUPPLIER_TOTALS_CTE = `
@@ -213,7 +214,7 @@ export function createSupplier(
       phone: data.phone || null,
       ...partyIdentityColumns(data),
       defaultCurrencyCode,
-      paymentTermsDays: data.paymentTermsDays ?? 0,
+      ...agreedTermColumns(context.sqlite, data),
       notes: data.notes || null,
       isActive: data.isActive,
       createdAt: now,
@@ -261,7 +262,7 @@ export function updateSupplier(
       email: data.email || null,
       phone: data.phone || null,
       ...partyIdentityColumns(data),
-      paymentTermsDays: data.paymentTermsDays !== undefined ? data.paymentTermsDays : current.paymentTermsDays,
+      ...agreedTermColumns(context.sqlite, data),
       notes: data.notes || null,
       isActive: data.isActive,
       updatedAt: new Date().toISOString(),
@@ -290,6 +291,10 @@ export const listActiveSuppliers = cache((businessId: string, userId: string) =>
   return getBusinessDb(businessId, userId).db.select().from(suppliers)
     .where(eq(suppliers.isActive, true)).orderBy(asc(suppliers.name)).all();
 });
+
+/** Active and inactive ones, by name, for the forms that pick a supplier (`partyOptions`). */
+export const listAllSuppliers = cache((businessId: string, userId: string) =>
+  getBusinessDb(businessId, userId).db.select().from(suppliers).orderBy(asc(suppliers.name)).all());
 
 /** Activates or deactivates several suppliers at once (inactive suppliers are hidden from pickers). */
 export function setSuppliersActive(businessId: string, userId: string, ids: readonly string[], active: boolean) {

@@ -1,3 +1,4 @@
+import { getPaymentTermRules } from "@/modules/payment-terms/payment-terms-service";
 import { formattedDescription } from "@/modules/documents/line-description";
 import { PageHeader } from "@/components/page-header";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
@@ -10,8 +11,7 @@ import { listProjectOptions } from "@/modules/projects/project-service";
 import { PurchaseInvoiceForm } from "@/modules/purchase-invoices/purchase-invoice-form";
 import { getPurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { listPurchaseOrders } from "@/modules/purchase-orders/purchase-order-service";
-import { keeping } from "@/modules/settlement/settlement-form-data";
-import { listActiveSuppliers } from "@/modules/suppliers/supplier-service";
+import { listAllSuppliers } from "@/modules/suppliers/supplier-service";
 import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-service";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
@@ -39,7 +39,7 @@ export default async function EditPurchaseInvoicePage({ params }: { params: Prom
     );
   }
   // What it uses is shown by name, also when it was made inactive since.
-  const suppliers = keeping(listActiveSuppliers(businessId, user.id), record.supplier);
+  const suppliers = listAllSuppliers(businessId, user.id);
   const accounts = getExpenseAccountOptions(businessId, user.id, record.lines.map((line) => line.expenseAccountId));
   const taxes = getActiveTaxCodes(businessId, user.id, record.lines.map((line) => line.taxCodeId)).filter((code) => code.vatCategory && ["purchases", "both"].includes(code.direction));
   // Orders it can be linked to: issued or closed ones, and the one it is already linked to.
@@ -67,7 +67,8 @@ export default async function EditPurchaseInvoicePage({ params }: { params: Prom
         invoiceId={invoiceId}
         documentStatus={record.invoice.documentStatus}
         lineCustomFields={lineCustomFields}
-        suppliers={suppliers.map(({ id, name, defaultCurrencyCode, paymentTermsDays }) => ({ id, name, defaultCurrencyCode, paymentTermsDays }))}
+        suppliers={suppliers.map(({ id, name, isActive, defaultCurrencyCode, paymentTermsDays, paymentTermsId }) => ({ id, name, isActive, defaultCurrencyCode, paymentTermsDays, paymentTermsId }))}
+        paymentTerms={getPaymentTermRules(businessId, user.id, "purchases")}
         expenseAccounts={accounts.map(({ id, name }) => ({ id, name }))}
         taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory: vatCategory! }))}
         orders={orders.map((order) => ({ id: order.id, orderNumber: order.order_number, supplierId: order.supplier_id }))}

@@ -8,8 +8,7 @@ import { requireModule } from "@/core/permissions/require-module";
 import { approvalLimit } from "@/modules/approvals/approval-policy";
 import { getExpenseAccountOptions } from "@/modules/accounting/services/account-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
-import { keeping } from "@/modules/settlement/settlement-form-data";
-import { listActiveSuppliers } from "@/modules/suppliers/supplier-service";
+import { listAllSuppliers } from "@/modules/suppliers/supplier-service";
 import { listPurchaseInvoices } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { listDebitableBillAmounts } from "@/modules/debit-notes/debit-note-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
@@ -46,7 +45,7 @@ export default async function EditDebitNotePage({
   const lineFields = getLineCustomFieldsForForm(businessId, user.id, "debit_note_line", record.lines.map((line) => line.id));
 
   // What it uses is shown by name, also when it was made inactive since.
-  const suppliers = keeping(listActiveSuppliers(businessId, user.id).map(({ id, name }) => ({ id, name })), { id: record.note.supplierId, name: record.note.supplierName });
+  const suppliers = listAllSuppliers(businessId, user.id);
   const expenseAccounts = getExpenseAccountOptions(businessId, user.id, record.lines.map((line) => line.expenseAccountId));
   const taxCodes = getActiveTaxCodes(businessId, user.id, record.lines.map((line) => line.taxCodeId)).filter(
     (code) => code.vatCategory && ["purchases", "both"].includes(code.direction),

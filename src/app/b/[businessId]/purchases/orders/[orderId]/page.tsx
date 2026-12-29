@@ -1,3 +1,4 @@
+import { VatChargedNotice } from "@/modules/tax/vat-charged-notice";
 import { PageHeader } from "@/components/page-header";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import Link from "@/components/ui/link";
@@ -157,6 +158,7 @@ export default async function PurchaseOrderViewPage({
           invoicing={{ currencyCode: currency, minorUnit: record.currencyMinorUnit, amountsIncludeTax: Boolean(order.amountsIncludeTax), amounts: invoicing.amounts, hasInvoices: record.relatedInvoices.some((invoice) => invoice.payment_status !== "debited"), revisable: isPurchaseOrderRevisable(businessId, user.id, orderId) }}
         />
       </PageHeader>
+      {!["cancelled", "superseded"].includes(order.status) && <VatChargedNotice businessId={businessId} userId={user.id} document="purchase order" date={order.date} lines={lines} purchases />}
       <div className="mb-5">
         <DocumentApprovalBanner
           businessId={businessId}

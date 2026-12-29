@@ -1,3 +1,4 @@
+import { VatQuestion } from "@/modules/tax/vat-question";
 import { Badge } from "@/components/ui/badge";
 import { Callout } from "@/components/ui/callout";
 import { SettingsShell } from "@/components/settings-shell";
@@ -30,6 +31,7 @@ export default async function TaxSettingsPage({ params }: { params: Promise<{ bu
               VAT transactions are locked up to <strong>{settings.taxLockDate}</strong>.
             </Callout>
           )}
+          <VatQuestion businessId={businessId} userId={user.id} onTaxPage />
           <TaxSettingsForm
             businessId={businessId}
             isAdmin={access.membership.role === "administrator"}

@@ -21,6 +21,8 @@ const scans = await import("../../src/modules/bill-scans/bill-scan-service");
 const { buildBillPrefill, matchSupplier } = await import("../../src/modules/bill-scans/bill-prefill");
 const { billExtractionSchema } = await import("../../src/modules/bill-scans/bill-extraction");
 
+const { getTaxDefaults } = await import("../../src/modules/tax/tax-defaults-service");
+
 const seeded = await seedDemoData();
 const businessId = seeded.business.id;
 const userId = seeded.admin.id;
@@ -64,8 +66,8 @@ const context = () => ({
   taxes,
   items: [seededItem],
   defaultExpenseAccountId: expenseAccount,
-  defaultTaxCodeId: purchaseVat,
-  defaultPaymentTermDays: 30,
+  taxDefaults: getTaxDefaults(businessId, userId, "purchases", purchaseVat),
+  paymentTerms: { terms: [], fallback: { id: null, name: "30 days", days: 30, isEom: false } },
 });
 
 test("the supplier is matched by TRN whatever its punctuation, else by name without LLC", () => {

@@ -24,10 +24,11 @@ import {
 import { billMadeFromReceipt, canBeInvoiced, itemsBilledAhead, linkDeliveryLines, suppliedOnInvoice } from "@/modules/documents/engine/invoice-deliveries";
 import { isDateLocked } from "@/modules/accounting/services/financial-lock-service";
 import type { InventoryDocumentIntent } from "./inventory-document";
+import { keptRecords } from "@/modules/documents/engine/kept-records";
 import { itemsUsedSinceReceipt } from "./inventory-chronology";
 import { USES_LOCATIONS_SQL } from "./inventory-location-service";
 import { goodsReceiptInputSchema, type GoodsReceiptInput } from "./goods-receipt-input";
-import { assertInvoiceOfOrder, assertLinkedDocument, assertLinkedInvoice, assertLinkedQuote, matchSourceLines, postedProjectIds } from "./stock-document-links";
+import { assertInvoiceOfOrder, assertLinkedDocument, assertLinkedInvoice, assertLinkedQuote, matchSourceLines } from "./stock-document-links";
 import { documentSectionColumns, documentSectionsInputOf } from "@/modules/document-sections/sections";
 import {
   getStockBalance,
@@ -244,11 +245,9 @@ const goodsReceiptDocument: StockDocumentConfig<GoodsReceiptData, StoredLine, { 
     ...documentSectionColumns(data),
   }),
   validateHeader(sqlite, data, documentId) {
-    // Active, or the supplier the posted receipt has already.
-    const supplier = sqlite
-      .prepare("SELECT id FROM suppliers WHERE id = @id AND (is_active = 1 OR id = (SELECT supplier_id FROM goods_receipts WHERE id = @receipt AND document_status = 'posted'))")
-      .get({ id: data.supplierId, receipt: documentId ?? null });
-    if (!supplier) throw new Error("Choose an active supplier.");
+    const kept = keptRecords(sqlite, [["goods_receipts", documentId], ["purchase_quotes", data.purchaseQuoteId], ["purchase_orders", data.purchaseOrderId], ["purchase_invoices", data.purchaseInvoiceId]]);
+    const supplier = sqlite.prepare("SELECT is_active FROM suppliers WHERE id = ?").get(data.supplierId) as { is_active: number } | undefined;
+    if (!supplier || (!supplier.is_active && !kept.partyIds.includes(data.supplierId))) throw new Error("Choose an active supplier.");
     const linked = { party: "supplier_id", partyId: data.supplierId } as const;
     if (data.purchaseQuoteId) assertLinkedQuote(sqlite, { ...linked, id: data.purchaseQuoteId, table: "purchase_quotes", label: "purchase quote" }, { table: "goods_receipts", column: "purchase_quote_id", id: documentId });
     // A closed order still takes goods (closed when its bills cover it, before everything arrived).
@@ -258,7 +257,7 @@ const goodsReceiptDocument: StockDocumentConfig<GoodsReceiptData, StoredLine, { 
     validateProjectReferences(sqlite, {
       headerProjectId: data.projectId,
       lineProjectIds: data.lines.map((line) => line.projectId),
-      keptProjectIds: postedProjectIds(sqlite, "goods_receipts", documentId),
+      keptProjectIds: kept.projectIds,
     });
   },
   prepareLine: (line, base) => ({

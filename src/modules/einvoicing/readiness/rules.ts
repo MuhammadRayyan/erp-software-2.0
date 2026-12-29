@@ -95,12 +95,14 @@ function registrationIssues(party: CanonicalParty, role: "seller" | "buyer", fix
  * at posting. A business that is not VAT registered is identified by its TIN
  * instead of a TRN (ibr-148-ae; MoF Guidelines V2.1 §18.1.1).
  */
-export function sellerIssues(seller: CanonicalParty, options: { vatRegistered?: boolean } = {}): ReadinessIssue[] {
+export function sellerIssues(seller: CanonicalParty, options: { vatRegistered?: boolean; /** False: nobody said yet whether the business is registered. */ vatAnswered?: boolean } = {}): ReadinessIssue[] {
   const vatRegistered = options.vatRegistered !== false;
   const found: ReadinessIssue[] = [];
   if (blank(seller.legalName)) found.push(issue("SELLER_NAME", "seller.legalName", "Business legal name is missing.", ["ibr-006"], { target: "business-profile" }));
   // 1.0.5: a seller tax identifier on every document, out-of-scope (480/81) ones included (ibr-177-ae, Change 19).
-  if (!vatRegistered) {
+  if (!vatRegistered && options.vatAnswered === false) {
+    found.push(issue("SELLER_TRN", "seller.trn", "Say first whether the business is registered for VAT.", ["ibr-177-ae"], { target: "tax-settings" }));
+  } else if (!vatRegistered) {
     if (!/^1\d{9}$/.test(seller.taxRegistrationId ?? "")) {
       found.push(issue("SELLER_TIN", "seller.taxRegistrationId", "Business TIN must be 10 digits starting with 1.", ["ibr-148-ae", "ibr-177-ae"], { target: "einvoice-settings" }));
     }

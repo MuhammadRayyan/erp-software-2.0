@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { dueDateFor } from "../../src/modules/payment-terms/terms";
 
 // Regressions for the production QA run of 7 Dec 2026 (reports/QA findings 2026-12-07 ...).
 Object.assign(process.env, {
@@ -26,7 +27,7 @@ const { getSupplierStatement, getSupplierAccountingSummary } = await import("../
 const { getCustomerStatement } = await import("../../src/modules/reports/customer-statement-service");
 const { buildDocumentTemplateData } = await import("../../src/modules/document-templates/document-data-extractor");
 const { createTermsSectionSetting, deleteTermsSectionSetting, listTermsSectionSettings } = await import("../../src/modules/document-sections/terms-settings-service");
-const { defaultPaymentTermDays } = await import("../../src/modules/payment-terms/payment-terms-service");
+const { getPaymentTermRules } = await import("../../src/modules/payment-terms/payment-terms-service");
 
 const seeded = await seedDemoData();
 const businessId = seeded.business.id;
@@ -160,11 +161,12 @@ test("an administrator can delete a terms & conditions section", () => {
 
 test("the business's default payment term is used for new documents, end-of-month terms included", () => {
   sqlite.prepare("UPDATE payment_terms SET is_default = 0").run();
-  assert.equal(defaultPaymentTermDays(businessId, adminId, "2035-05-10"), null);
+  const due = () => dueDateFor("2035-05-10", { paymentTermsDays: 0 }, getPaymentTermRules(businessId, adminId, "sales"));
+  assert.equal(due(), "2035-06-09", "30 days when nothing is set");
   const now = new Date().toISOString();
   sqlite.prepare("INSERT INTO payment_terms (id, name, days, is_eom, is_default, is_active, created_at, updated_at) VALUES ('qa-term', 'QA Net 15', 15, 0, 1, 1, ?, ?)").run(now, now);
-  assert.equal(defaultPaymentTermDays(businessId, adminId, "2035-05-10"), 15);
+  assert.equal(due(), "2035-05-25");
   sqlite.prepare("UPDATE payment_terms SET is_eom = 1 WHERE id = 'qa-term'").run();
-  assert.equal(defaultPaymentTermDays(businessId, adminId, "2035-05-10"), 21 + 15, "end of May (21 days away) + 15");
+  assert.equal(due(), "2035-06-15", "end of May + 15");
 });
 

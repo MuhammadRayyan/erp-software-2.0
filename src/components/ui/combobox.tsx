@@ -22,6 +22,8 @@ export interface ComboboxOption {
   badge?: string;
   keywords?: string[];
   disabled?: boolean;
+  /** Listed only once something is typed. */
+  onlyWhenTyped?: boolean;
   /** Consecutive options with the same group render under that heading (non-virtualized lists only). */
   group?: string;
 }
@@ -144,7 +146,7 @@ function focusAdjacentOutsideTrigger(trigger: HTMLButtonElement | null, shiftKey
 
 export function filterComboboxOptions(options: ComboboxOption[], search: string): ComboboxOption[] {
   const q = search.trim().toLowerCase();
-  if (!q) return options;
+  if (!q) return options.filter((opt) => !opt.onlyWhenTyped);
   const tokens = q.split(/\s+/).filter(Boolean);
   return options.filter((opt) => {
     const haystack = [opt.label, opt.description ?? "", opt.badge ?? "", ...(opt.keywords ?? [])]
@@ -214,7 +216,7 @@ export function Combobox({
   const shouldVirtualize = options.length > VIRTUALIZATION_THRESHOLD;
 
   const filteredOptions = React.useMemo(() => {
-    if (!shouldVirtualize) return options;
+    if (!shouldVirtualize) return search.trim() ? options : filterComboboxOptions(options, "");
     return filterComboboxOptions(options, search);
   }, [options, search, shouldVirtualize]);
 

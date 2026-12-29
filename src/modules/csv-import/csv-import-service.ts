@@ -19,6 +19,7 @@ import { newInventoryItemInput, saveInventoryItem } from "@/modules/inventory/in
 import { departmentNameSchema, type EmployeeInput } from "@/modules/payroll/payroll-input";
 import { createDepartment } from "@/modules/payroll/services/department-service";
 import { saveEmployee } from "@/modules/payroll/services/employee-service";
+import { listPaymentTerms, termForDays } from "@/modules/payment-terms/payment-terms-service";
 import { createSupplier } from "@/modules/suppliers/supplier-service";
 import { listActiveUnitOptions } from "@/modules/units-of-measure/uom-service";
 import { assertImportPermission } from "./import-access";
@@ -403,11 +404,16 @@ export function importCsv(
         save: (values) => { saveInventoryItem(businessId, userId, { ...values, ...(values.openingQuantity === "0" ? { openingQuantity: "", openingUnitCost: "" } : {}) } as InventoryItemInput); },
       }) };
     } else {
+      const paymentTerms = listPaymentTerms(businessId, userId);
       done = { rows: importRecords(sqlite, fields, rows, read, {
         defaults: { countryCode: "AE", isActive: true },
         names: [{ key: "name", taken: column(`SELECT name FROM ${type}`) }],
         noun,
-        save: (values) => { (type === "customers" ? createCustomer : createSupplier)(businessId, userId, values as never); },
+        save: (values) => {
+          const { paymentTermsDays: days, ...rest } = values as Record<string, unknown>;
+          const terms = days === undefined || days === "" ? {} : termForDays(paymentTerms, Number(days));
+          (type === "customers" ? createCustomer : createSupplier)(businessId, userId, { ...rest, ...terms } as never);
+        },
       }) };
     }
     const count = (kind: ImportRow["result"]) => done.rows.filter((row) => row.result === kind).length;

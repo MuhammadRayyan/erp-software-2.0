@@ -1,3 +1,4 @@
+import { sellerTrnOn } from "@/modules/shared/document-party-snapshot";
 import { canPrint, canonicalDocumentType, type DocumentCapability } from "./document-capabilities";
 import { REFUND_LINES } from "@/modules/settlement/refund-sql";
 import { isTrialBusiness } from "@/core/permissions/account-state";
@@ -9,7 +10,7 @@ import { documentImagesPath } from "@/modules/document-sections/section-images";
 import { parseContentSections, parseDocumentTermsSections, printableContentSections, printableTermsSections, termsSectionsToPlainText, type ContentSection, type DocumentTermsSection } from "@/modules/document-sections/sections";
 import { documentDiscountSummary, lineDocumentDiscountGross } from "@/modules/accounting/calculations/document-pricing";
 import { getBusinessDb } from "@/core/db/business";
-import { formatAmount, formatMajorMoney, formatMoney, getCurrencyMinorUnit } from "@/core/format";
+import { formatAmount, formatMajorMoney, formatMoney, getBusinessTodayIso, getCurrencyMinorUnit } from "@/core/format";
 import { amountInWords } from "@/lib/amount-in-words";
 import { multiplyMoneyByQuantity, quantityMicrosToInput, rateBasisPointsToPercent } from "@/modules/accounting/calculations/money";
 import { formatPartyAddress } from "@/modules/shared/party-identity";
@@ -997,6 +998,8 @@ export function buildDocumentTemplateData(
 
   if (sellerFrozen) {
     company = { ...company, companyName: snapshotSellerName || company.companyName, companyAddress: snapshotSellerAddress, sellerTrn: snapshotSellerTrn };
+  } else if (company.sellerTrn && !sellerTrnOn(getBusinessDb(businessId, userId).sqlite, getBusinessTodayIso())) {
+    company = { ...company, sellerTrn: undefined };
   }
   // Money received on or before the invoice's date is deducted under the total and the balance is
   // shown. It may be an advance or an ordinary receipt, so the line only says that it was received.

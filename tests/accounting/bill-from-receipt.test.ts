@@ -589,7 +589,8 @@ test("refusals: draft, void, already billed, other supplier, other order, inacti
   const gone = newSupplier("Gone");
   const last = receiveFree([{ description: "Paper", quantity: "1" }], { supplierId: gone });
   sqlite.prepare("UPDATE suppliers SET is_active = 0 WHERE id = ?").run(gone);
-  assert.throws(open(last), { message: "This supplier is inactive. Activate it first." });
+  // An inactive supplier is still billed for what he delivered.
+  billReceipt(last);
 });
 
 test("a bill debited in full still holds the receipt until it is void; the list and the receipt page know", () => {

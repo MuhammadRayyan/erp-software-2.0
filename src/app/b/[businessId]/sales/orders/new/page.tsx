@@ -1,3 +1,6 @@
+import { VatQuestion } from "@/modules/tax/vat-question";
+import { defaultTaxCodeId } from "@/modules/tax/default-tax-code";
+import { getTaxDefaults } from "@/modules/tax/tax-defaults-service";
 import { PageHeader } from "@/components/page-header";
 import { requireModule } from "@/core/permissions/require-module";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
@@ -35,11 +38,12 @@ export default async function NewOrderPage({
 
   const sourceQuote = query.quoteId ? getSalesQuote(businessId, user.id, query.quoteId) : null;
   const quotes = listSalesQuotes(businessId, user.id, { onlyLatest: true });
-  const customers = listCustomers(businessId, user.id);
+  const customers = listCustomers(businessId, user.id, true);
   const taxes = getActiveTaxCodes(businessId, user.id).filter(
     (tax) => taxCodeUsableFor(tax, "sales") && tax.vatCategory,
   );
-  const projects = listProjectOptions(businessId, user.id);
+  // Projects of the source document stay usable, also when cancelled since.
+  const projects = listProjectOptions(businessId, user.id, [sourceQuote?.quote.projectId ?? null, ...(sourceQuote?.lines ?? []).map((line) => line.projectId ?? null)]);
   const items = listInventoryItemOptions(businessId, user.id);
   const currencySettings = getCurrencySettings(businessId, user.id);
   const lineCustomFields = listCustomFieldDefinitions(businessId, user.id, "sales_order_line").map(
@@ -47,13 +51,10 @@ export default async function NewOrderPage({
   );
 
   const today = getBusinessTodayIso();
-  const defaultTax =
-    (formDefaults.defaultTaxCodeId ? taxes.find((tax) => tax.id === formDefaults.defaultTaxCodeId)?.id : undefined) ??
-    taxes.find((tax) => tax.rateBasisPoints === 500 && tax.vatCategory === "standard")?.id ??
-    taxes[0]?.id ??
-    "";
+  const taxDefaults = getTaxDefaults(businessId, user.id, "sales", formDefaults.defaultTaxCodeId);
+  const defaultTax = defaultTaxCodeId(taxDefaults, today);
   const projectId = sourceQuote?.quote.projectId ?? (projects.some((project) => project.id === query.projectId) ? query.projectId! : "");
-  const customerId = sourceQuote?.quote.customerId ?? (customers.some((customer) => customer.id === query.customerId) ? query.customerId! : "");
+  const customerId = sourceQuote?.quote.customerId ?? (customers.some((customer) => customer.isActive && customer.id === query.customerId) ? query.customerId! : "");
   const documentCurrency =
     sourceQuote?.quote.currencyCode ??
     customers.find((customer) => customer.id === customerId)?.defaultCurrencyCode ??
@@ -86,11 +87,13 @@ export default async function NewOrderPage({
         ]}
       />
       <PageHeader title="New sales order" />
+      <VatQuestion businessId={businessId} userId={user.id} />
       <SalesOrderForm
         formExtras={getDocumentFormExtras(businessId, user.id, "sales-order", null)} termsOptions={termsOptions}
         businessId={businessId}
         isPrefilled={Boolean(query.quoteId || query.customerId || query.projectId)}
-        customers={customers.map(({ id, name, defaultCurrencyCode }) => ({ id, name, defaultCurrencyCode }))}
+        taxDefaults={taxDefaults}
+        customers={customers.map(({ id, name, isActive, defaultCurrencyCode }) => ({ id, name, isActive, defaultCurrencyCode }))}
         taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
         projects={projects}
         items={items.map(({ id, sku, name, salesPriceMinor }) => ({

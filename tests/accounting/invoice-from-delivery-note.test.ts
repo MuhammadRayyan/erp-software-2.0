@@ -642,11 +642,11 @@ test("refusals: draft, void, other customer, other order, two tabs, inactive rec
   const gone = newCustomer("Gone");
   const last = deliverFree([{ description: "Paper", quantity: "1" }], { customerId: gone });
   sqlite.prepare("UPDATE customers SET is_active = 0 WHERE id = ?").run(gone);
-  assert.throws(open(last), { message: "This customer is inactive. Activate it first." });
+  invoiceNote(last, "draft");
 
   const stopped = deliver({ orderId }, ["1"], { projectId: newProject("Stopped") });
   sqlite.prepare("UPDATE projects SET is_active = 0, status = 'cancelled' WHERE name = 'Stopped'").run();
-  assert.throws(open(stopped), { message: "Project Stopped is cancelled. Change its status first." });
+  invoiceNote(stopped);
   // A tax code that is no longer active: the form's default takes its place.
   const code = "vat5-retired";
   const columns = (sqlite.pragma("table_info(tax_codes)") as { name: string }[]).map((column) => column.name);

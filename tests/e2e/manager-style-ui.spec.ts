@@ -187,20 +187,20 @@ test.describe("Manager-style UI", () => {
     await expect(page.getByRole("textbox", { name: "Bank name" })).toHaveValue("Emirates NBD");
     await expect(page.getByRole("checkbox", { name: "SWIFT/BIC" })).not.toBeChecked();
 
-    // Customer: credit limit and payment terms behind boxes; 0 days counts as not set.
+    // Customer: credit limit behind a box; payment terms from the list, the default until one is chosen.
     await page.goto(`/b/${businessId}/customers/new`);
-    await expect(page.getByRole("checkbox", { name: "Payment terms" })).not.toBeChecked();
+    await expect(page.getByRole("combobox", { name: "Payment terms" })).toHaveText("Net 30 (default)");
     await expect(page.getByRole("checkbox", { name: "Credit limit" })).not.toBeChecked();
     await page.getByRole("checkbox", { name: "Credit limit" }).click();
     await page.getByRole("spinbutton", { name: "Credit limit" }).fill("5000");
-    await page.getByRole("checkbox", { name: "Payment terms" }).click();
-    await page.getByRole("spinbutton", { name: "Payment terms in days" }).fill("30");
+    await page.getByRole("combobox", { name: "Payment terms" }).click();
+    await page.getByRole("option", { name: "Net 45" }).click();
     const customerName = `Reveal Customer ${Date.now()}`;
     await page.getByLabel("Customer name").fill(customerName);
     await shot(page, "05-customer-form");
     await page.getByRole("button", { name: "Save customer" }).click();
     await expect(page.getByRole("heading", { name: customerName })).toBeVisible();
-    await expect(page.getByRole("region", { name: "Details" }).getByText("30 days", { exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Details" }).getByText("Net 45", { exact: true })).toBeVisible();
 
     // No "(optional)" tags left on these forms.
     for (const path of ["/customers/new", "/banking/accounts/new", "/inventory/items/new", "/sales/invoices/new"]) {

@@ -1,5 +1,6 @@
 "use client";
 
+import { partyOptions } from "@/components/documents/party-options";
 import { saveAnswer } from "@/lib/action-result";
 import { useMemo, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -79,7 +80,7 @@ export type StockDocumentFormProps = {
   documentId?: string;
   isPrefilled?: boolean;
   status?: InventoryDocumentStatus;
-  parties: { id: string; name: string }[];
+  parties: { id: string; name: string; isActive?: boolean }[];
   items: Item[];
   /** Active ones, the default first. */
   locations: { id: string; code: string; name: string }[];
@@ -236,7 +237,7 @@ export function StockDocumentForm({
                   ariaLabel={party.label}
                   ariaInvalid={!!partyError}
                   ariaDescribedBy={partyError ? fieldErrorId(party.field) : undefined}
-                  options={parties.map((entry) => ({ value: entry.id, label: entry.name }))}
+                  options={partyOptions(parties)}
                   value={field.value ?? ""}
                   onValueChange={field.onChange}
                   placeholder={`Choose a ${party.noun}…`}

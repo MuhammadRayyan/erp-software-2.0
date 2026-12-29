@@ -1,3 +1,6 @@
+import { VatQuestion } from "@/modules/tax/vat-question";
+import { defaultTaxCodeId } from "@/modules/tax/default-tax-code";
+import { getTaxDefaults } from "@/modules/tax/tax-defaults-service";
 import { PageHeader } from "@/components/page-header";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import { requireModule } from "@/core/permissions/require-module";
@@ -7,7 +10,7 @@ import { orderLinesFromQuote } from "@/modules/documents/engine/document-prefill
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import { PurchaseOrderForm } from "@/modules/purchase-orders/purchase-order-form";
 import { getPurchaseQuote, listPurchaseQuotes } from "@/modules/purchase-quotes/purchase-quote-service";
-import { listActiveSuppliers } from "@/modules/suppliers/supplier-service";
+import { listAllSuppliers } from "@/modules/suppliers/supplier-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
 import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-service";
 import { Breadcrumbs } from "@/components/breadcrumbs";
@@ -35,11 +38,12 @@ export default async function NewPurchaseOrderPage({
   // Quotes an order can be made from: sent or accepted ones (an accepted quote can take several orders).
   const quotes = listPurchaseQuotes(businessId, user.id, { onlyLatest: true }).filter((quote) => quote.documentStatus === "sent" || quote.documentStatus === "accepted" || quote.id === query.quoteId);
 
-  const suppliers = listActiveSuppliers(businessId, user.id);
+  const suppliers = listAllSuppliers(businessId, user.id);
   const taxes = getActiveTaxCodes(businessId, user.id).filter(
     (tax) => ["purchases", "both"].includes(tax.direction) && tax.vatCategory,
   );
-  const projects = listProjectOptions(businessId, user.id);
+  // Projects of the source document stay usable, also when cancelled since.
+  const projects = listProjectOptions(businessId, user.id, [sourceQuote?.quote.projectId ?? null, ...(sourceQuote?.lines ?? []).map((line) => line.projectId ?? null)]);
   const items = listInventoryItemOptions(businessId, user.id);
   const currencySettings = getCurrencySettings(businessId, user.id);
   const lineCustomFields = listCustomFieldDefinitions(businessId, user.id, "purchase_order_line").map(
@@ -47,11 +51,7 @@ export default async function NewPurchaseOrderPage({
   );
 
   const today = getBusinessTodayIso();
-  const defaultTax =
-    (formDefaults.defaultTaxCodeId ? taxes.find((tax) => tax.id === formDefaults.defaultTaxCodeId)?.id : undefined) ??
-    taxes.find((tax) => tax.rateBasisPoints === 500 && tax.vatCategory === "standard")?.id ??
-    taxes[0]?.id ??
-    "";
+  const taxDefaults = getTaxDefaults(businessId, user.id, "purchases", formDefaults.defaultTaxCodeId);
 
   const projectId =
     sourceQuote?.quote.projectId ??
@@ -59,7 +59,8 @@ export default async function NewPurchaseOrderPage({
 
   const supplierId =
     sourceQuote?.quote.supplierId ??
-    (suppliers.some((supplier) => supplier.id === query.supplierId) ? query.supplierId! : "");
+    (suppliers.some((supplier) => supplier.isActive && supplier.id === query.supplierId) ? query.supplierId! : "");
+  const defaultTax = defaultTaxCodeId(taxDefaults, today, suppliers.find((supplier) => supplier.id === supplierId));
 
   const documentCurrency =
     sourceQuote?.quote.currencyCode ??
@@ -95,11 +96,13 @@ export default async function NewPurchaseOrderPage({
         ]}
       />
       <PageHeader title="New purchase order" />
+      <VatQuestion businessId={businessId} userId={user.id} />
       <PurchaseOrderForm
         formExtras={getDocumentFormExtras(businessId, user.id, "purchase-order", null)} termsOptions={termsOptions}
         businessId={businessId}
         isPrefilled={Boolean(query.quoteId || query.supplierId || query.projectId)}
-        suppliers={suppliers.map(({ id, name, defaultCurrencyCode }) => ({ id, name, defaultCurrencyCode }))}
+        suppliers={suppliers.map(({ id, name, isActive, defaultCurrencyCode, countryCode, trn }) => ({ id, name, isActive, defaultCurrencyCode, countryCode, trn }))}
+        taxDefaults={taxDefaults}
         taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
         projects={projects}
         items={items.map(({ id, sku, name, purchasePriceMinor, inventoryAssetAccountId }) => ({

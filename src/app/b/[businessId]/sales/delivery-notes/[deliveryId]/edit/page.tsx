@@ -31,7 +31,7 @@ export default async function EditDeliveryNotePage({ params }: { params: Promise
         businessId={businessId}
         documentId={deliveryId}
         status={record.delivery.document_status as "draft" | "posted"}
-        {...getStockDocumentFormOptions("delivery-note", businessId, user.id, { quoteId: initial.salesQuoteId, orderId: initial.salesOrderId, invoiceId: initial.salesInvoiceId }, deliveryId, { ...initial, party: { id: initial.customerId, name: String(record.delivery.customer_name) } })}
+        {...getStockDocumentFormOptions("delivery-note", businessId, user.id, { quoteId: initial.salesQuoteId, orderId: initial.salesOrderId, invoiceId: initial.salesInvoiceId }, deliveryId, initial)}
         initial={initial}
       />
     </div>

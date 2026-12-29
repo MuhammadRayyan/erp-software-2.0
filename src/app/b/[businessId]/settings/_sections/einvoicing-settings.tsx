@@ -32,6 +32,7 @@ export function EInvoicingSettingsSection({ businessId, userId }: { businessId: 
       }}
       seller={overview.seller}
       vatRegistered={overview.vatRegistered}
+      vatAnswered={overview.vatAnswered}
       sellerIssues={overview.sellerIssues}
       validatorInstalled={overview.validatorInstalled}
       counts={overview.counts}

@@ -76,13 +76,14 @@ function Step({ number, title, done, children }: { number: number; title: string
 }
 
 export function EInvoiceSettingsForm({
-  businessId, canConfigure, initial, seller, vatRegistered, sellerIssues, validatorInstalled, counts, bankAccounts, mockScenarios,
+  businessId, canConfigure, initial, seller, vatRegistered, vatAnswered, sellerIssues, validatorInstalled, counts, bankAccounts, mockScenarios,
 }: {
   businessId: string;
   canConfigure: boolean;
   initial: Values;
   seller: CanonicalParty;
   vatRegistered: boolean;
+  vatAnswered: boolean;
   sellerIssues: ReadinessIssue[];
   validatorInstalled: boolean;
   counts: Record<string, number>;
@@ -125,7 +126,7 @@ export function EInvoiceSettingsForm({
           <div><dt className="text-xs text-muted-foreground">Legal name</dt><dd>{seller.legalName || "—"}</dd></div>
           {vatRegistered
             ? <div><dt className="text-xs text-muted-foreground">TRN</dt><dd className="tabular">{seller.trn || "—"}</dd></div>
-            : <div><dt className="text-xs text-muted-foreground">VAT</dt><dd>Not registered</dd></div>}
+            : <div><dt className="text-xs text-muted-foreground">VAT</dt><dd>{vatAnswered ? "Not registered" : "—"}</dd></div>}
           <div><dt className="text-xs text-muted-foreground">Address</dt><dd>{[seller.address.line1, seller.address.city, seller.address.countryCode].filter(Boolean).join(", ") || "—"}</dd></div>
           <div><dt className="text-xs text-muted-foreground">Registration number</dt><dd>{seller.legalRegistration?.id ?? "—"}</dd></div>
         </dl>
@@ -135,7 +136,7 @@ export function EInvoiceSettingsForm({
           </ul>
         )}
         <div className="grid gap-4 md:grid-cols-2">
-          {!vatRegistered && (
+          {!vatRegistered && vatAnswered && (
             <div className="space-y-1.5">
               <div className="flex items-center gap-1.5">
                 <Label htmlFor="einv-tin">TIN</Label>

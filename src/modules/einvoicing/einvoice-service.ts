@@ -1,3 +1,4 @@
+import { vatAnswered } from "@/modules/tax/vat-answer";
 import { getBusinessDb } from "@/core/db/business";
 import { enqueueOrExpediteJob } from "@/core/jobs/job-queue";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
@@ -626,7 +627,8 @@ export function getEInvoiceSettingsOverview(businessId: string, userId: string) 
     settings,
     seller,
     vatRegistered,
-    sellerIssues: sellerIssues(seller, { vatRegistered }),
+    vatAnswered: vatAnswered(sqlite),
+    sellerIssues: sellerIssues(seller, { vatRegistered, vatAnswered: vatAnswered(sqlite) }),
     validatorInstalled: validatorAvailable(settings.specificationVersion),
     counts,
     canConfigure: hasActionPermission(businessId, userId, "einvoicing", "configure"),

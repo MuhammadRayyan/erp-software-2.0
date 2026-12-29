@@ -1,3 +1,4 @@
+import { getPaymentTermRules } from "@/modules/payment-terms/payment-terms-service";
 import { formattedDescription } from "@/modules/documents/line-description";
 import { PageHeader } from "@/components/page-header";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
@@ -15,7 +16,6 @@ import { listCustomers } from "@/modules/customers/customer-service";
 import { getCustomFieldValuesForEntities, listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
 import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
-import { keeping } from "@/modules/settlement/settlement-form-data";
 import { InvoiceForm } from "@/modules/sales-invoices/invoice-form";
 import { eInvoiceHintsActive, eInvoiceSourceLock } from "@/modules/einvoicing/einvoice-service";
 import { getInvoice } from "@/modules/sales-invoices/invoice-service";
@@ -44,7 +44,7 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ bu
     return <div className="page-container"><PageHeader title="Locked invoice" description={eInvoiceLock} /><Button asChild><Link href={`/b/${businessId}/sales/invoices/${invoiceId}`}>Return to invoice</Link></Button></div>;
   }
   // What it uses is shown by name, also when it was made inactive since.
-  const customers = keeping(listCustomers(businessId, user.id), record.customer);
+  const customers = listCustomers(businessId, user.id, true);
   const salesAccounts = getSalesAccountOptions(businessId, user.id, record.lines.map((line) => line.salesAccountId));
   const taxCodeIds = record.lines.map((line) => line.taxCodeId);
   const taxCodes = salesTaxCodesForEdit(getActiveTaxCodes(businessId, user.id, taxCodeIds), taxCodeIds);
@@ -79,6 +79,7 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ bu
       customFieldValues={customFieldValues}
       lineCustomFields={lineCustomFields}
       customers={customers as any}
+      paymentTerms={getPaymentTermRules(businessId, user.id, "sales")}
       salesAccounts={salesAccounts.map(({ id, name }) => ({ id, name }))}
       taxCodes={taxCodes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
       projects={projects.map((project) => ({ id: project.id, code: project.code, name: project.name, customerId: project.customer_id }))}

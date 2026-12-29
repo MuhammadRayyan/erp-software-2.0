@@ -1,3 +1,4 @@
+import { VatChargedNotice } from "@/modules/tax/vat-charged-notice";
 import { PageHeader } from "@/components/page-header";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import Link from "@/components/ui/link";
@@ -126,6 +127,7 @@ export default async function QuoteViewPage({ params, searchParams }: { params: 
       >
         <SalesQuoteViewActions businessId={businessId} quoteId={quote.id} quoteNumber={quote.quoteNumber} documentStatus={quote.documentStatus} emailDefaults={emailDefaults} linkedOrder={linkedOrder ? { id: linkedOrder.id, order_number: linkedOrder.order_number } : undefined} hasOrders={record.linkedOrders.length > 0} linkedInvoice={record.linkedOrders.length === 0 && liveDirectInvoice ? { id: liveDirectInvoice.id, invoice_number: liveDirectInvoice.invoice_number } : undefined} autoOpenEmail={composeEmail === "1"} />
       </PageHeader>
+      {!["cancelled", "superseded", "rejected"].includes(quote.documentStatus) && <VatChargedNotice businessId={businessId} userId={user.id} document="quote" date={quote.quoteDate} lines={record.lines} />}
 
       <DocumentViewLayout
         data={viewBundle.data}

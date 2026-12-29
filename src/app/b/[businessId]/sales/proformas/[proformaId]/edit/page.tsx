@@ -31,7 +31,7 @@ export default async function EditSalesProformaPage({ params }: { params: Promis
       </div>
     );
   }
-  const { form, currencySettings } = salesProformaFormOptions(businessId, user.id, { orderId: proforma.salesOrderId, quoteId: proforma.salesQuoteId });
+  const { form, currencySettings } = salesProformaFormOptions(businessId, user.id, { orderId: proforma.salesOrderId, quoteId: proforma.salesQuoteId, partyId: proforma.customerId, projectIds: [proforma.projectId, ...record.lines.map((line) => line.projectId ?? null)] });
   const taxCodes = salesTaxCodesForEdit(getActiveTaxCodes(businessId, user.id), record.lines.map((line) => line.taxCodeId));
   const minorUnit = currencySettings.currencies.find((entry) => entry.code === proforma.currencyCode)?.minor_unit ?? 2;
   return (

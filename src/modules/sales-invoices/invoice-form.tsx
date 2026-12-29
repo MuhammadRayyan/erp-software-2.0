@@ -1,5 +1,6 @@
 "use client";
 
+import { partyOptions } from "@/components/documents/party-options";
 import { saveAnswer } from "@/lib/action-result";
 import { sectionFormError, sectionServerError, useDocumentSectionSlots } from "@/modules/document-sections/components/document-section-slots";
 import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
@@ -19,6 +20,8 @@ import { FormRevealField } from "@/components/ui/reveal-field";
 import { formatDate, getBusinessTodayIso } from "@/core/format";
 import { itemPriceInput } from "@/modules/currency/conversion";
 import { DocumentCurrencyFields, type DocumentCurrencyOption, type DocumentRateOption } from "@/modules/currency/document-currency-fields";
+import { useDefaultTaxCode } from "@/modules/tax/use-default-tax-code";
+import type { TaxDefaults } from "@/modules/tax/default-tax-code";
 import { CustomFieldInputs, type CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import {
   buildInitialCustomFieldValues,
@@ -43,14 +46,15 @@ import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField, refuseSave } from "@/lib/form-errors";
 import { documentDiscountError, newLineTaxCodeId } from "@/components/documents/document-calculations";
-import { addDaysIso, isDateOnly } from "@/core/dates";
+import { isDateOnly } from "@/core/dates";
+import { dueDateFor, type PaymentTermRules } from "@/modules/payment-terms/terms";
 import { FormSelect } from "@/components/ui/select";
 import { PAYMENT_MEANS_CODES } from "@/modules/einvoicing/domain/codelists/generated/payment-means";
 import { EInvoiceDraftHint } from "@/modules/einvoicing/ui/draft-hint";
 
 const PAYMENT_METHOD_OPTIONS = PAYMENT_MEANS_CODES.map((means) => ({ value: means.code, label: means.name }));
 
-type CustomerOption = { id: string; name: string; defaultCurrencyCode: string | null; paymentTermsDays: number; creditLimitMinor: number | null };
+type CustomerOption = { id: string; name: string; isActive?: boolean; defaultCurrencyCode: string | null; paymentTermsDays: number; paymentTermsId?: string | null; creditLimitMinor: number | null };
 type AccountOption = { id: string; name: string };
 type TaxCodeOption = { id: string; name: string; rateBasisPoints: number; vatCategory?: string | null };
 type ProjectOption = { id: string; code: string; name: string; customerId: string | null };
@@ -65,8 +69,10 @@ export function InvoiceForm({
   isPrefilled = false,
   documentStatus = "draft",
   customers,
+  paymentTerms,
   salesAccounts,
   taxCodes,
+  taxDefaults,
   projects,
   items,
   orders,
@@ -90,8 +96,12 @@ export function InvoiceForm({
   isPrefilled?: boolean;
   documentStatus?: DocumentStatus;
   customers: CustomerOption[];
+  /** The due date of a draft follows its date and customer. */
+  paymentTerms?: PaymentTermRules;
   salesAccounts: AccountOption[];
   taxCodes: TaxCodeOption[];
+  /** New invoices only: the default tax follows the date. */
+  taxDefaults?: TaxDefaults;
   projects: ProjectOption[];
   items: ItemOption[];
   orders?: OrderOption[];
@@ -121,7 +131,7 @@ export function InvoiceForm({
   const [customValues, setCustomValues] = useState<Record<string, string>>(initialCustomValues);
   // The code last chosen in "Default tax": a new line takes it only when no line has a code.
   const [globalTaxCodeId, setGlobalTaxCodeId] = useState(
-    () => initial.lines[0]?.taxCodeId || taxCodes.find((taxCode) => taxCode.rateBasisPoints === 500)?.id || taxCodes[0]?.id || "",
+    () => initial.lines[0]?.taxCodeId || "",
   );
   const form = useSaveForm<InvoiceInput>({
     resolver: zodResolver(invoiceInputSchema),
@@ -183,10 +193,7 @@ export function InvoiceForm({
     [quotes, customerId, linkedQuoteId],
   );
 
-  const customerOptions = useMemo<ComboboxOption[]>(
-    () => customerList.map((c) => ({ value: c.id, label: c.name })),
-    [customerList],
-  );
+  const customerOptions = useMemo(() => partyOptions(customerList), [customerList]);
   const orderOptions = useMemo<ComboboxOption[]>(
     () => availableOrders.map((o) => ({ value: o.id, label: o.orderNumber, description: o.date ? formatDate(o.date) : undefined })),
     [availableOrders],
@@ -217,11 +224,7 @@ export function InvoiceForm({
         setValue("exchangeRateDate", code === currency ? invoiceDate : "");
         setValue("exchangeRateSource", code === currency ? "Base" : "");
       }
-      // 0 days ("Immediate") is a real term: due on the invoice date.
-      if (typeof customer?.paymentTermsDays === "number") {
-        const baseDate = invoiceDate || getBusinessTodayIso();
-        if (isDateOnly(baseDate)) setValue("dueDate", addDaysIso(baseDate, customer.paymentTermsDays));
-      }
+      if (paymentTerms) setValue("dueDate", dueDateFor(invoiceDate || getBusinessTodayIso(), customer, paymentTerms));
     }
   }
 
@@ -231,6 +234,14 @@ export function InvoiceForm({
     const currentLines = getValues("lines") ?? [];
     currentLines.forEach((_, i) => setValue(`lines.${i}.taxCodeId`, newTaxId, { shouldDirty: true, shouldTouch: true }));
   }
+
+  useDefaultTaxCode({
+    defaults: taxDefaults,
+    date: invoiceDate,
+    party: null,
+    lineCodes: () => (getValues("lines") ?? []).map((line) => line.taxCodeId ?? ""),
+    apply: updateGlobalTax,
+  });
 
   function selectItem(index: number, itemId: string, sourceItems = itemList) {
     const item = sourceItems.find((entry) => entry.id === itemId);
@@ -398,11 +409,8 @@ export function InvoiceForm({
               type="date"
               {...register("invoiceDate", {
                 onChange: (event) => {
-                  if (documentStatus === "draft") {
-                    const customer = customerList.find((c) => c.id === customerId);
-                    if (typeof customer?.paymentTermsDays === "number" && event.target.value) {
-                      if (isDateOnly(event.target.value)) setValue("dueDate", addDaysIso(event.target.value, customer.paymentTermsDays));
-                    }
+                  if (documentStatus === "draft" && paymentTerms && isDateOnly(event.target.value)) {
+                    setValue("dueDate", dueDateFor(event.target.value, customerList.find((c) => c.id === customerId), paymentTerms));
                   }
                 },
               })}

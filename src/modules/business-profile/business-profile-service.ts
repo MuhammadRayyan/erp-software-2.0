@@ -271,15 +271,16 @@ export function updateBusinessProfile(
         );
     }
 
-    // 2. The TRN is written to its single owner, business_tax_settings. The
-    //    emirate also seeds the default VAT supply emirate.
+    // 2. The TRN is written to its single owner, business_tax_settings.
     if (hasTaxId || hasEmirate) {
       const nextTrn = hasTaxId ? (normalizedTaxId ?? null) : (taxRow?.trn ?? null);
       const emirateSlug = hasEmirate ? normalizeEmirateToSlug(data.stateOrEmirate) : undefined;
-      // A non-emirate region (foreign address) leaves the supply emirate unchanged;
-      // clearing the emirate clears it too, so the two stay in sync both ways.
-      const clearedEmirate = hasEmirate && !String(data.stateOrEmirate ?? "").trim();
-      const nextSupplyEmirate = clearedEmirate ? null : hasEmirate ? (emirateSlug ?? taxRow?.default_supply_emirate ?? null) : (taxRow?.default_supply_emirate ?? null);
+      // The VAT emirate has its own field in Settings → Tax. It follows the address
+      // only while it is empty or was the address's own; a region that is no
+      // emirate (an address abroad) leaves it as it is.
+      const vatEmirate = taxRow?.default_supply_emirate ?? null;
+      const followsAddress = !vatEmirate || vatEmirate === normalizeEmirateToSlug(existing?.stateOrEmirate ?? "");
+      const nextSupplyEmirate = followsAddress && emirateSlug ? emirateSlug : vatEmirate;
       try {
         sqlite
           .prepare(`

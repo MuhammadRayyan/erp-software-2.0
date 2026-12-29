@@ -189,7 +189,7 @@ export function createInvoiceFromSalesProforma(businessId: string, userId: strin
   const { order, part } = invoiceLinesFromProforma(businessId, userId, record, choice);
   // The order's lines come with the order's prices (with or without VAT), and its customer's PO number.
   const source = order ? { ...proforma, amountsIncludeTax: order.amountsIncludeTax, reference: proforma.reference || order.reference } : proforma;
-  const invoiceId = createDraftInvoiceFromPart(businessId, userId, source, part, { salesOrderId: order?.id ?? "", quoteId: order ? "" : proforma.salesQuoteId ?? "" });
+  const invoiceId = createDraftInvoiceFromPart(businessId, userId, source, part, { salesOrderId: order?.id ?? "", quoteId: order ? "" : proforma.salesQuoteId ?? "" }, ["sales_proformas", proformaId]);
   linkProformaToInvoice(sqlite, SALES_PROFORMA_SIDE, proformaId, invoiceId);
   recordActivity(businessId, { userId, action: "updated", entityType: "sales_proforma", entityId: proformaId, entityNumber: proforma.proformaNumber, summary: `Copied pro forma invoice ${proforma.proformaNumber} to an invoice`, details: { invoiceId }, sqlite });
   return invoiceId;

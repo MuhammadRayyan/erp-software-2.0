@@ -1,3 +1,5 @@
+import { VatQuestion } from "@/modules/tax/vat-question";
+import { defaultTaxCodeId } from "@/modules/tax/default-tax-code";
 import { PageHeader } from "@/components/page-header";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { NoticeToast } from "@/components/notice-toast";
@@ -29,10 +31,11 @@ export default async function NewSalesProformaPage({
   const quote = !order && query.quoteId ? getSalesQuote(businessId, user.id, query.quoteId) : null;
   const source = order ? order.order : quote ? quote.quote : null;
   const sourceLines = order?.lines ?? quote?.lines ?? [];
-  const options = salesProformaFormOptions(businessId, user.id, { orderId: order?.order.id, quoteId: quote?.quote.id ?? order?.order.salesQuoteId });
-  const { form, defaultTax, formDefaults, currencySettings } = options;
+  const options = salesProformaFormOptions(businessId, user.id, { orderId: order?.order.id, quoteId: quote?.quote.id ?? order?.order.salesQuoteId, partyId: source?.customerId, projectIds: [source?.projectId ?? null, ...sourceLines.map((line) => line.projectId ?? null)] });
+  const { form, taxDefaults, formDefaults, currencySettings } = options;
   const today = getBusinessTodayIso();
   const customerId = source?.customerId ?? (form.customers.some((customer) => customer.id === query.customerId) ? query.customerId! : "");
+  const defaultTax = defaultTaxCodeId(taxDefaults, today);
   const projectId = source?.projectId ?? (form.projects.some((project) => project.id === query.projectId) ? query.projectId! : "");
   const currencyCode = source?.currencyCode ?? form.customers.find((customer) => customer.id === customerId)?.defaultCurrencyCode ?? access.business.currency;
   const minorUnit = currencySettings.currencies.find((currency) => currency.code === currencyCode)?.minor_unit ?? 2;
@@ -42,12 +45,14 @@ export default async function NewSalesProformaPage({
       <Breadcrumbs businessId={businessId} items={[{ label: "Pro forma invoices", href: `/b/${businessId}/sales/proformas` }, { label: "New pro forma invoice" }]} />
       <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
       <PageHeader title="New pro forma invoice" />
+      <VatQuestion businessId={businessId} userId={user.id} />
       <SalesProformaForm
         key={query.fresh ?? "new"}
         formExtras={getDocumentFormExtras(businessId, user.id, "sales-proforma", null)}
         businessId={businessId}
         isPrefilled={Boolean(source || query.customerId || query.projectId)}
         {...form}
+        taxDefaults={taxDefaults}
         currency={access.business.currency}
         initial={{
           ...newRateInput(currencyCode, access.business.currency),

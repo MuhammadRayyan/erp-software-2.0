@@ -26,8 +26,9 @@ import {
 } from "@/modules/documents/engine/stock-document-engine";
 import { deliveryNoteInputSchema, type DeliveryNoteInput } from "./delivery-note-input";
 import { canBeInvoiced, suppliedOnInvoice } from "@/modules/documents/engine/invoice-deliveries";
+import { keptRecords } from "@/modules/documents/engine/kept-records";
 import { SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
-import { assertInvoiceOfOrder, assertLinkedDocument, assertLinkedInvoice, assertLinkedQuote, matchSourceLines, postedProjectIds } from "./stock-document-links";
+import { assertInvoiceOfOrder, assertLinkedDocument, assertLinkedInvoice, assertLinkedQuote, matchSourceLines } from "./stock-document-links";
 import type { InventoryDocumentIntent } from "./inventory-document";
 import { USES_LOCATIONS_SQL } from "./inventory-location-service";
 import {
@@ -241,7 +242,7 @@ const deliveryNoteDocument: StockDocumentConfig<DeliveryNoteData, StoredLine> = 
       lineProjectIds: data.lines.map((line) => line.projectId),
       customerId: data.customerId,
       customerFacing: true,
-      keptProjectIds: postedProjectIds(sqlite, "delivery_notes", documentId),
+      keptProjectIds: keptRecords(sqlite, [["delivery_notes", documentId], ["sales_quotes", data.salesQuoteId], ["sales_orders", data.salesOrderId], ["sales_invoices", data.salesInvoiceId]]).projectIds,
     });
   },
   prepareLine: (line, base, sqlite, data) => ({

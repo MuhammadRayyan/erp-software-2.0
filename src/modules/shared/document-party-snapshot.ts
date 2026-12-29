@@ -1,18 +1,19 @@
 import type Database from "better-sqlite3";
 import type { ResolvedBusinessProfile } from "@/modules/business-profile/business-profile-service";
+import { vatRegisteredOn } from "@/modules/tax/vat-registration";
 import { formatPartyAddress } from "./party-identity";
 
 export type PartySnapshot = { legalName: string; trn: string; address: string };
 
 /**
  * Seller identity frozen on a sales document. The TRN has one owner,
- * business_tax_settings; name and address come from the business profile.
+ * business_tax_settings, and counts only while the business is registered for
+ * VAT on `date`; name and address come from the business profile.
  */
-export function sellerSnapshot(sqlite: Database.Database, profile: ResolvedBusinessProfile): PartySnapshot {
-  const tax = sqlite.prepare(`SELECT trn FROM business_tax_settings WHERE id = 'default'`).get() as { trn: string | null } | undefined;
+export function sellerSnapshot(sqlite: Database.Database, profile: ResolvedBusinessProfile, date: string): PartySnapshot {
   return {
     legalName: profile.legalName || profile.tradingName || "",
-    trn: tax?.trn ?? "",
+    trn: sellerTrnOn(sqlite, date) ?? "",
     address: formatPartyAddress({
       addressLine1: profile.addressLine1,
       addressLine2: profile.addressLine2,
@@ -22,6 +23,13 @@ export function sellerSnapshot(sqlite: Database.Database, profile: ResolvedBusin
       countryCode: profile.countryCode,
     }),
   };
+}
+
+/** The TRN a document of `date` shows; none while the business isn't registered for VAT, so it is no "Tax invoice" either. */
+export function sellerTrnOn(sqlite: Database.Database, date: string): string | null {
+  const tax = sqlite.prepare(`SELECT trn, vat_registered, vat_registration_effective_date AS effective, vat_deregistration_date AS ended FROM business_tax_settings WHERE id = 'default'`)
+    .get() as { trn: string | null; vat_registered: number; effective: string | null; ended: string | null } | undefined;
+  return tax && vatRegisteredOn({ vatRegistered: Boolean(tax.vat_registered), effectiveDate: tax.effective, deregistrationDate: tax.ended }, date) ? tax.trn : null;
 }
 
 /** Customer identity frozen on a sales document. */

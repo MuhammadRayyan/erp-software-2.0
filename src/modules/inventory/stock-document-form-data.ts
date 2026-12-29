@@ -14,8 +14,7 @@ import { formattedDescription } from "@/modules/documents/line-description";
 import { getDocumentFormExtras, getLineCustomFieldsForForm } from "@/modules/documents/document-form-extras";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
-import { keeping } from "@/modules/settlement/settlement-form-data";
-import { listActiveSuppliers } from "@/modules/suppliers/supplier-service";
+import { listAllSuppliers } from "@/modules/suppliers/supplier-service";
 import type { DeliveryNoteInput } from "./delivery-note-input";
 import { getDeliverySourceLines } from "./delivery-note-service";
 import type { GoodsReceiptInput } from "./goods-receipt-input";
@@ -44,7 +43,7 @@ const SOURCES: Record<StockDocumentKind, { party: string; quote: SourceTable; or
 };
 
 /** What a saved document uses: shown by name, also when it was made inactive since. */
-type UsedRecords = { party: { id: string; name: string }; projectId?: string; locationId?: string; lines: readonly { itemId?: string; projectId?: string }[] };
+type UsedRecords = { projectId?: string; locationId?: string; lines: readonly { itemId?: string; projectId?: string }[] };
 
 /** Lists the form of either document picks from. `linked`: documents already linked, offered whatever their status. */
 export function getStockDocumentFormOptions(kind: StockDocumentKind, businessId: string, userId: string, linked: { quoteId?: string; orderId?: string; invoiceId?: string } = {}, documentId?: string, used?: UsedRecords) {
@@ -55,9 +54,9 @@ export function getStockDocumentFormOptions(kind: StockDocumentKind, businessId:
       .prepare(`SELECT id, ${source.number} AS number, ${source.date} AS date, ${party} AS partyId FROM ${source.table}
         WHERE ${source.status} IN (${source.linkable.map(() => "?").join(",")}) OR id = ? ORDER BY ${source.date} DESC, created_at DESC, rowid DESC`)
       .all(...source.linkable, linkedId ?? "") as StockDocumentLinkOption[];
-  const parties = kind === "delivery-note" ? listCustomers(businessId, userId) : listActiveSuppliers(businessId, userId);
+  const parties = kind === "delivery-note" ? listCustomers(businessId, userId, true) : listAllSuppliers(businessId, userId);
   return {
-    parties: keeping(parties.map(({ id, name }) => ({ id, name })), used?.party),
+    parties: parties.map(({ id, name, isActive }) => ({ id, name, isActive })),
     items: listInventoryItemOptions(businessId, userId, used?.lines.map((line) => line.itemId || null)).map(({ id, sku, name, salesPriceMinor, purchasePriceMinor }) => ({ id, sku, name, salesPriceMinor, purchasePriceMinor })),
     locations: listInventoryLocations(businessId, userId).filter((location) => location.is_active || location.id === used?.locationId).map(({ id, code, name }) => ({ id, code, name })),
     usesLocations: usesInventoryLocations(businessId, userId),

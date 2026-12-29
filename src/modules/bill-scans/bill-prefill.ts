@@ -1,17 +1,19 @@
 import "server-only";
 
 import { getBusinessDb } from "@/core/db/business";
-import { addDaysIso } from "@/core/dates";
 import { calculateLines, documentDiscountOf, totalsForLines } from "@/modules/accounting/services/document-line-calculator";
 import { findDocumentByReference, UNLINKABLE_ORDER_STATUSES } from "@/modules/documents/engine/document-sql";
 import { plainTextToRichDoc, type RichDoc } from "@/modules/document-sections/rich-text";
+import { dueDateFor, type PaymentTermRules } from "@/modules/payment-terms/terms";
+import { defaultTaxCodeId, type TaxDefaults } from "@/modules/tax/default-tax-code";
+import { vatRegisteredOn } from "@/modules/tax/vat-registration";
 import type { BillExtraction } from "./bill-extraction";
 
 /** Upper bound of lines on one purchase invoice (purchase-invoice-input). */
 const MAX_LINES = 100;
 
-type SupplierRow = { id: string; name: string; trn: string | null; paymentTermsDays?: number | null; defaultCurrencyCode?: string | null };
-type TaxRow = { id: string; rateBasisPoints: number; vatCategory: string | null };
+type SupplierRow = { id: string; name: string; trn: string | null; countryCode?: string | null; paymentTermsDays?: number | null; paymentTermsId?: string | null; defaultCurrencyCode?: string | null };
+type TaxRow = { id: string; rateBasisPoints: number; vatCategory: string | null; isRecoverable?: boolean };
 type ItemRow = { id: string; sku: string | null; name: string };
 type UnitRow = { id: string; code: string; name: string };
 
@@ -135,7 +137,8 @@ function taxFor(taxes: TaxRow[], ratePercent: number | null, fallback: string): 
     return { id: anyZero?.id ?? fallback, exact: false };
   }
   if (preferred && preferred.rateBasisPoints === basisPoints && preferred.vatCategory === "standard") return { id: preferred.id, exact: true };
-  const match = taxes.find((tax) => tax.vatCategory === "standard" && tax.rateBasisPoints === basisPoints);
+  const sameRate = taxes.filter((tax) => tax.vatCategory === "standard" && tax.rateBasisPoints === basisPoints);
+  const match = sameRate.find((tax) => tax.id === "tax-uae-vat-5") ?? sameRate.find((tax) => tax.isRecoverable !== false) ?? sameRate[0];
   return match ? { id: match.id, exact: true } : { id: fallback, exact: false };
 }
 
@@ -162,8 +165,8 @@ export function buildBillPrefill(
     items: ItemRow[];
     units?: UnitRow[];
     defaultExpenseAccountId: string;
-    defaultTaxCodeId: string;
-    defaultPaymentTermDays: number;
+    taxDefaults: TaxDefaults;
+    paymentTerms: PaymentTermRules;
   },
 ): BillPrefill {
   const { sqlite } = getBusinessDb(businessId, userId);
@@ -198,8 +201,9 @@ export function buildBillPrefill(
 
   const invoiceDate = isIsoDate(extraction.invoiceDate) ? extraction.invoiceDate : context.today;
   if (!isIsoDate(extraction.invoiceDate)) warnings.push("The invoice date couldn't be read; today's date is filled in.");
-  const terms = supplier?.paymentTermsDays ?? context.defaultPaymentTermDays;
-  const dueDate = isIsoDate(extraction.dueDate) && extraction.dueDate >= invoiceDate ? extraction.dueDate : addDaysIso(invoiceDate, terms);
+  const dueDate = isIsoDate(extraction.dueDate) && extraction.dueDate >= invoiceDate ? extraction.dueDate : dueDateFor(invoiceDate, supplier, context.paymentTerms);
+  const registered = vatRegisteredOn(context.taxDefaults.vat, invoiceDate);
+  const defaultTax = defaultTaxCodeId(context.taxDefaults, invoiceDate, supplier);
   if (!extraction.invoiceNumber) warnings.push("The supplier's invoice number couldn't be read.");
 
   const orderNumber = extraction.purchaseOrderNumber?.trim() ?? "";
@@ -215,7 +219,9 @@ export function buildBillPrefill(
   const readLines = extraction.lines.filter((line) => line.description.trim() || line.unitPrice !== null || line.lineTotal !== null);
   if (readLines.length > MAX_LINES) warnings.push(`The bill has ${readLines.length} lines; a purchase invoice holds ${MAX_LINES}, so the rest were left out.`);
   const lines = readLines.slice(0, MAX_LINES).map((line, index) => {
-    const tax = taxFor(context.taxes, line.vatRatePercent, context.defaultTaxCodeId);
+    // Not registered: nothing can be claimed, so the printed VAT is part of the price.
+    const tax = registered ? taxFor(context.taxes, line.vatRatePercent, defaultTax) : { id: defaultTax, exact: true };
+    const withVat = (amount: number) => (registered || extraction.amountsIncludeTax ? amount : amount * (1 + (line.vatRatePercent ?? 0) / 100));
     if (!tax.exact) inexactTaxLines.push(index + 1);
     const itemCode = line.itemCode && !LINE_NUMBER.test(line.itemCode) ? line.itemCode : null;
     const item = matchItem(context.items, itemCode, line.description);
@@ -225,11 +231,11 @@ export function buildBillPrefill(
     if ((line.quantity ?? 0) < 0 || (line.lineTotal ?? 0) < 0) negativeLines.push(index + 1);
     const quantity = line.quantity && line.quantity > 0 ? line.quantity : 1;
     // A line with only a total (no unit price) is one unit of that total.
-    const unitPrice = line.unitPrice ?? (line.lineTotal !== null ? line.lineTotal / quantity : 0);
+    const unitPrice = withVat(line.unitPrice ?? (line.lineTotal !== null ? line.lineTotal / quantity : 0));
     const discount = line.discountPercent
       ? { discountType: "percentage" as const, discountValue: String(line.discountPercent) }
       : line.discountAmount
-        ? { discountType: "fixed" as const, discountValue: decimal(line.discountAmount, minorUnit) }
+        ? { discountType: "fixed" as const, discountValue: decimal(withVat(line.discountAmount), minorUnit) }
         : { discountType: "none" as const, discountValue: "0" };
     const description = [itemCode && !item ? itemCode : "", line.description.replace(/\s+/g, " ").trim()].filter(Boolean).join(" · ").slice(0, 300) || "Item";
     return {
@@ -249,7 +255,7 @@ export function buildBillPrefill(
   }
   if (lines.length === 0) {
     warnings.push("No lines could be read. Add them from the bill.");
-    lines.push({ itemId: "", description: "", quantity: "1", unitPrice: "0", discountType: "none", discountValue: "0", expenseAccountId: context.defaultExpenseAccountId, taxCodeId: context.defaultTaxCodeId, projectId: "", unitId: "" });
+    lines.push({ itemId: "", description: "", quantity: "1", unitPrice: "0", discountType: "none", discountValue: "0", expenseAccountId: context.defaultExpenseAccountId, taxCodeId: defaultTax, projectId: "", unitId: "" });
   }
   if (negativeLines.length > 0) {
     warnings.push(`Line${negativeLines.length > 1 ? "s" : ""} ${negativeLines.slice(0, 6).join(", ")} on the bill ${negativeLines.length > 1 ? "are" : "is"} negative (a return or credit). Record it with a debit note.`);
@@ -289,7 +295,7 @@ export function buildBillPrefill(
   const tolerance = 1 / 10 ** minorUnit + 1e-9;
   if (calculated && extraction.total !== null && Math.abs(calculated.total - extraction.total) > tolerance) {
     warnings.push(`The total here (${decimal(calculated.total, minorUnit)}) differs from the bill's total (${decimal(extraction.total, minorUnit)}). Check the lines, discounts and VAT.`);
-  } else if (calculated && extraction.vatTotal !== null && Math.abs(calculated.vat - extraction.vatTotal) > tolerance) {
+  } else if (registered && calculated && extraction.vatTotal !== null && Math.abs(calculated.vat - extraction.vatTotal) > tolerance) {
     warnings.push(`The VAT here (${decimal(calculated.vat, minorUnit)}) differs from the bill's VAT (${decimal(extraction.vatTotal, minorUnit)}).`);
   }
 

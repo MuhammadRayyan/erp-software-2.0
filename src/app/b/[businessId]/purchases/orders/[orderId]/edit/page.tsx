@@ -8,7 +8,7 @@ import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-servic
 import { PurchaseOrderForm } from "@/modules/purchase-orders/purchase-order-form";
 import { getPurchaseOrder } from "@/modules/purchase-orders/purchase-order-service";
 import { listPurchaseQuotes } from "@/modules/purchase-quotes/purchase-quote-service";
-import { listActiveSuppliers } from "@/modules/suppliers/supplier-service";
+import { listAllSuppliers } from "@/modules/suppliers/supplier-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
 import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-service";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
@@ -44,9 +44,9 @@ export default async function EditPurchaseOrderPage({ params }: { params: Promis
       </div>
     );
   }
-  const suppliers = listActiveSuppliers(businessId, user.id);
+  const suppliers = listAllSuppliers(businessId, user.id);
   const taxes = getActiveTaxCodes(businessId, user.id).filter((tax) => ["purchases", "both"].includes(tax.direction) && tax.vatCategory);
-  const projects = listProjectOptions(businessId, user.id);
+  const projects = listProjectOptions(businessId, user.id, [record.order.projectId ?? null, ...record.lines.map((line) => line.projectId ?? null)]);
   const items = listInventoryItemOptions(businessId, user.id);
   // Quotes it can be linked to: sent or accepted ones, and the one it is already linked to.
   const quotes = listPurchaseQuotes(businessId, user.id, { onlyLatest: true }).filter((quote) => quote.documentStatus === "sent" || quote.documentStatus === "accepted" || quote.id === record.order.purchaseQuoteId);
@@ -71,7 +71,7 @@ export default async function EditPurchaseOrderPage({ params }: { params: Promis
         businessId={businessId}
         orderId={orderId}
         status={record.order.status}
-        suppliers={suppliers.map(({ id, name, defaultCurrencyCode }) => ({ id, name, defaultCurrencyCode }))}
+        suppliers={suppliers.map(({ id, name, isActive, defaultCurrencyCode }) => ({ id, name, isActive, defaultCurrencyCode }))}
         taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
         projects={projects}
         items={items.map(({ id, sku, name, purchasePriceMinor, inventoryAssetAccountId }) => ({ id, sku, name, purchasePriceMinor, inventoryAssetAccountId }))}

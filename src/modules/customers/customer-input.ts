@@ -68,6 +68,8 @@ export const customerInputSchema = z.object({
   /** In the seller's own Tax Group: its invoices need no e-invoice (Ministerial Decision 269 of 2026, Art. 4(1)(f)). */
   einvoiceSameTaxGroup: z.boolean().optional().default(false),
   deliveryAddress: z.string().trim().max(1000).optional().default(""),
+  /** A term of Settings; empty with 0 days: nothing agreed, the default applies. */
+  paymentTermsId: z.string().trim().max(100).optional().default(""),
   paymentTermsDays: z.coerce.number().int().min(0).max(365).optional().default(0),
   /** Amount in the base currency as typed (e.g. "50000" or "50000.50"); stored in minor units. */
   creditLimit: z.union([z.literal(""), z.string().trim().regex(/^\d{1,13}(\.\d{1,3})?$/, "Enter an amount, e.g. 50000")]).optional().default(""),

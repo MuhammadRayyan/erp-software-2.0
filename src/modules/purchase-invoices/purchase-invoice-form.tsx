@@ -1,5 +1,6 @@
 "use client";
 
+import { partyOptions } from "@/components/documents/party-options";
 import { saveAnswer } from "@/lib/action-result";
 import { sectionFormError, sectionServerError, useDocumentSectionSlots } from "@/modules/document-sections/components/document-section-slots";
 import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
@@ -44,11 +45,14 @@ import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { useDocumentFormExtras } from "@/modules/documents/use-document-form-extras";
 import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
 import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
+import { dueDateFor, type PaymentTermRules } from "@/modules/payment-terms/terms";
+import { useDefaultTaxCode } from "@/modules/tax/use-default-tax-code";
+import type { TaxDefaults } from "@/modules/tax/default-tax-code";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField, refuseSave } from "@/lib/form-errors";
 import { documentDiscountError, newLineTaxCodeId } from "@/components/documents/document-calculations";
-import { addDaysIso, isDateOnly } from "@/core/dates";
+import { isDateOnly } from "@/core/dates";
 
 type AccountOption = { id: string; name: string };
 type TaxOption = {
@@ -57,7 +61,7 @@ type TaxOption = {
   name: string;
   vatCategory: string;
 };
-type Option = { id: string; name: string; defaultCurrencyCode?: string | null; paymentTermsDays?: number };
+type Option = { id: string; name: string; isActive?: boolean; defaultCurrencyCode?: string | null; paymentTermsDays?: number; paymentTermsId?: string | null; countryCode?: string | null; trn?: string | null };
 type OrderOption = { id: string; orderNumber: string; supplierId: string };
 type ProjectOption = { id: string; code: string; name: string };
 type ItemOption = {
@@ -74,8 +78,10 @@ export function PurchaseInvoiceForm({
   isPrefilled = false,
   documentStatus = "draft",
   suppliers,
+  paymentTerms,
   expenseAccounts,
   taxCodes,
+  taxDefaults,
   orders,
   projects,
   items,
@@ -95,8 +101,12 @@ export function PurchaseInvoiceForm({
   isPrefilled?: boolean;
   documentStatus?: PurchaseInvoiceStatus;
   suppliers: Option[];
+  /** The due date of a draft follows its date and supplier. */
+  paymentTerms?: PaymentTermRules;
   expenseAccounts: AccountOption[];
   taxCodes: TaxOption[];
+  /** New invoices only: the default tax follows the date and the supplier. */
+  taxDefaults?: TaxDefaults;
   orders: OrderOption[];
   projects: ProjectOption[];
   items: ItemOption[];
@@ -117,11 +127,7 @@ export function PurchaseInvoiceForm({
 
   // The code last chosen in "Default tax": a new line takes it only when no line has a code.
   const [globalTaxCodeId, setGlobalTaxCodeId] = useState(
-    () =>
-      initial.lines[0]?.taxCodeId ||
-      taxCodes.find((taxCode) => taxCode.rateBasisPoints === 500)?.id ||
-      taxCodes[0]?.id ||
-      ""
+    () => initial.lines[0]?.taxCodeId || "",
   );
   const form = useSaveForm<PurchaseInvoiceInput>({
     resolver: zodResolver(purchaseInvoiceInputSchema),
@@ -149,7 +155,7 @@ export function PurchaseInvoiceForm({
       const created = (event as CustomEvent<SupplierCreatedDetail>).detail;
       setSupplierList((list) => list.some((supplier) => supplier.id === created.id)
         ? list
-        : [...list, { id: created.id, name: created.name, paymentTermsDays: created.paymentTermsDays ?? undefined, defaultCurrencyCode: created.defaultCurrencyCode }].sort((a, b) => a.name.localeCompare(b.name)));
+        : [...list, { id: created.id, name: created.name, paymentTermsDays: created.paymentTermsDays ?? undefined, paymentTermsId: created.paymentTermsId, defaultCurrencyCode: created.defaultCurrencyCode }].sort((a, b) => a.name.localeCompare(b.name)));
       setValue("supplierId", created.id, { shouldDirty: true, shouldValidate: true });
     };
     window.addEventListener(SUPPLIER_CREATED_EVENT, select);
@@ -185,10 +191,7 @@ export function PurchaseInvoiceForm({
   const minorUnit = currencies.find((entry) => entry.code === currencyCode)?.minorUnit ?? 2;
   const baseMinorUnit = currencies.find((entry) => entry.code === currency)?.minorUnit ?? 2;
 
-  const supplierOptions = useMemo<ComboboxOption[]>(
-    () => supplierList.map((s) => ({ value: s.id, label: s.name })),
-    [supplierList],
-  );
+  const supplierOptions = useMemo(() => partyOptions(supplierList), [supplierList]);
   // The supplier's orders, plus the one linked now (still shown after the supplier is changed, so the link is visible).
   const linkedOrderId = useWatch({ control, name: "purchaseOrderId" });
   const availableOrders = useMemo(
@@ -214,6 +217,14 @@ export function PurchaseInvoiceForm({
     const currentLines = getValues("lines") ?? [];
     currentLines.forEach((_, i) => setValue(`lines.${i}.taxCodeId`, newTaxId, { shouldDirty: true, shouldTouch: true }));
   }
+
+  useDefaultTaxCode({
+    defaults: taxDefaults,
+    date: invoiceDate,
+    party: supplierList.find((supplier) => supplier.id === supplierId),
+    lineCodes: () => (getValues("lines") ?? []).map((line) => line.taxCodeId ?? ""),
+    apply: updateGlobalTax,
+  });
 
   const defaultExpense = expenseAccounts[0]?.id ?? "";
   function selectItem(index: number, itemId: string, sourceItems = itemList) {
@@ -315,10 +326,7 @@ export function PurchaseInvoiceForm({
                         setValue("exchangeRateDate", code === currency ? taxDate || invoiceDate : "");
                         setValue("exchangeRateSource", code === currency ? "Base" : "");
                       }
-                      if (typeof supplier?.paymentTermsDays === "number") {
-                        const baseDate = invoiceDate || getBusinessTodayIso();
-                        if (isDateOnly(baseDate)) setValue("dueDate", addDaysIso(baseDate, supplier.paymentTermsDays));
-                      }
+                      if (paymentTerms) setValue("dueDate", dueDateFor(invoiceDate || getBusinessTodayIso(), supplier, paymentTerms));
                     }
                   }}
                   placeholder="Choose a supplier…"
@@ -380,11 +388,8 @@ export function PurchaseInvoiceForm({
               type="date"
               {...register("invoiceDate", {
                 onChange: (event) => {
-                  if (documentStatus === "draft") {
-                    const supplier = supplierList.find((s) => s.id === supplierId);
-                    if (typeof supplier?.paymentTermsDays === "number" && event.target.value) {
-                      if (isDateOnly(event.target.value)) setValue("dueDate", addDaysIso(event.target.value, supplier.paymentTermsDays));
-                    }
+                  if (documentStatus === "draft" && paymentTerms && isDateOnly(event.target.value)) {
+                    setValue("dueDate", dueDateFor(event.target.value, supplierList.find((s) => s.id === supplierId), paymentTerms));
                   }
                 },
               })}

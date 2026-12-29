@@ -1,3 +1,5 @@
+import { getPaymentTermRules } from "@/modules/payment-terms/payment-terms-service";
+import { termLabel } from "@/modules/payment-terms/terms";
 import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { Pencil } from "lucide-react";
@@ -109,7 +111,7 @@ function CustomerOverview({ businessId, userId, customer, currency }: { business
         ...(customer.einvoiceDelivery !== "network" ? [{ label: "E-invoice delivery", value: BUYER_DELIVERY_OPTIONS.find((option) => option.value === customer.einvoiceDelivery)?.label }] : []),
         ...(customer.einvoiceSameTaxGroup ? [{ label: "E-invoice", value: "Same tax group (no e-invoice)" }] : []),
         ...(customer.electronicAddress ? [{ label: "Peppol ID", value: <span className="tabular">{customer.electronicAddressScheme ? `${customer.electronicAddressScheme}:` : ""}{customer.electronicAddress}</span> }] : []),
-        { label: "Payment terms", value: customer.paymentTermsDays ? `${customer.paymentTermsDays} days` : "Immediate" },
+        { label: "Payment terms", value: termLabel(customer, getPaymentTermRules(businessId, userId, "sales")) },
         { label: "Credit limit", value: customer.creditLimitMinor ? <span className="money">{formatMoney(customer.creditLimitMinor, currency)}</span> : "No limit" },
         { label: "Address", value: partyAddressLines(customer).join("\n") },
         { label: "Delivery address", value: customer.deliveryAddress || (partyAddressLines(customer).length ? "Same as address" : "") },

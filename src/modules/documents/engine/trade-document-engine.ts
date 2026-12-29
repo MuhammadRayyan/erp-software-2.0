@@ -23,6 +23,7 @@ import { saveDocumentExtrasInTransaction } from "@/modules/documents/document-ex
 import { recordDocumentTemplateInTransaction } from "@/modules/document-templates/template-service";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import type { CustomFieldEntityType } from "@/modules/custom-fields/custom-field-input";
+import { keptRecords, type KeptFrom } from "./kept-records";
 import { validateProjectReferences } from "@/modules/projects/project-validation";
 import { assertQuoteLinkable, type DocumentReference, findDocumentByReference, UNLINKABLE_QUOTE_STATUSES, insertLineRows, insertRow, updateRow, type ColumnValues } from "./document-sql";
 
@@ -371,7 +372,13 @@ export function saveTradeDocument(
   const party = sqlite.prepare(`SELECT is_active, default_currency_code FROM ${config.party.table} WHERE id = ?`).get(partyId) as
     | { is_active: number; default_currency_code: string | null }
     | undefined;
-  if (!party || !party.is_active) throw new Error(config.party.inactiveMessage);
+  const linked = data as Record<string, unknown>;
+  const kept = keptRecords(sqlite, [
+    [config.table as KeptFrom[0], documentId],
+    ["sales_quotes", linked.salesQuoteId as string], ["sales_orders", linked.salesOrderId as string],
+    ["purchase_quotes", linked.purchaseQuoteId as string], ["purchase_orders", linked.purchaseOrderId as string],
+  ]);
+  if (!party || (!party.is_active && !kept.partyIds.includes(partyId))) throw new Error(config.party.inactiveMessage);
   const rate = resolveRateSnapshot(sqlite, {
     currencyCode: (input.currencyCode as string | undefined) ?? party.default_currency_code ?? data.currencyCode!,
     exchangeRateToBase: data.exchangeRateToBase,
@@ -380,7 +387,7 @@ export function saveTradeDocument(
     relevantDate: data.date,
     enforceVatPolicy: false,
   });
-  validateProjectReferences(sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId) });
+  validateProjectReferences(sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), keptProjectIds: kept.projectIds });
   // Quotes and orders never post: their lines carry no ledger account.
   const lines = calculateLines(sqlite, data.lines as never, rate.currencyMinorUnit, {
     ...config.lines.calculation,

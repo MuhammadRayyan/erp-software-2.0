@@ -14,6 +14,7 @@ export default async function NewGoodsReceiptPage({
   const { businessId } = await params;
   const { quoteId, orderId, invoiceId, itemId } = await searchParams;
   const { user } = await requireModule(businessId, "goods-receipts");
+  const initial = newGoodsReceiptInput(businessId, user.id, { quoteId, orderId, invoiceId, itemId });
   return (
     <div className="page-container">
       <Breadcrumbs businessId={businessId} items={[{ label: "Goods receipts", href: `/b/${businessId}/purchases/goods-receipts` }, { label: "New goods receipt" }]} />
@@ -22,8 +23,8 @@ export default async function NewGoodsReceiptPage({
         kind="goods-receipt"
         businessId={businessId}
         isPrefilled={Boolean(quoteId || orderId || invoiceId || itemId)}
-        {...getStockDocumentFormOptions("goods-receipt", businessId, user.id, { quoteId, orderId, invoiceId })}
-        initial={newGoodsReceiptInput(businessId, user.id, { quoteId, orderId, invoiceId, itemId })}
+        {...getStockDocumentFormOptions("goods-receipt", businessId, user.id, { quoteId, orderId, invoiceId }, undefined, initial)}
+        initial={initial}
       />
     </div>
   );

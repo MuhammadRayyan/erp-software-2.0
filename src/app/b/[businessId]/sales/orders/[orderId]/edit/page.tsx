@@ -37,9 +37,9 @@ export default async function EditOrderPage({ params }: { params: Promise<{ busi
       </div>
     );
   }
-  const customers = listCustomers(businessId, user.id);
+  const customers = listCustomers(businessId, user.id, true);
   const taxCodes = salesTaxCodesForEdit(getActiveTaxCodes(businessId, user.id), record.lines.map((line) => line.taxCodeId));
-  const projects = listProjectOptions(businessId, user.id);
+  const projects = listProjectOptions(businessId, user.id, [record.order.projectId ?? null, ...record.lines.map((line) => line.projectId ?? null)]);
   const items = listInventoryItemOptions(businessId, user.id);
   const quotes = listSalesQuotes(businessId, user.id, { onlyLatest: true });
   const currencySettings = getCurrencySettings(businessId, user.id);
@@ -63,7 +63,7 @@ export default async function EditOrderPage({ params }: { params: Promise<{ busi
       businessId={businessId}
       orderId={orderId}
       status={record.order.documentStatus}
-      customers={customers.map(({ id, name, defaultCurrencyCode }) => ({ id, name, defaultCurrencyCode }))}
+      customers={customers.map(({ id, name, isActive, defaultCurrencyCode }) => ({ id, name, isActive, defaultCurrencyCode }))}
       taxCodes={taxCodes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
       projects={projects.map((project) => ({ id: project.id, code: project.code, name: project.name, customerId: project.customer_id }))}
       items={items.map(({ id, sku, name, salesPriceMinor }) => ({ id, sku, name, salesPriceMinor }))}

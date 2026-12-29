@@ -14,6 +14,8 @@ export const supplierInputSchema = z.object({
   phone: phoneSchema,
   ...partyIdentityShape,
   notes: z.string().trim().max(1_000).optional().default(""),
+  /** A term of Settings; empty with 0 days: nothing agreed, the default applies. */
+  paymentTermsId: z.string().trim().max(100).optional().default(""),
   paymentTermsDays: z.coerce.number().int().min(0).max(365).optional().default(0),
   isActive: z.boolean().default(true),
 }).superRefine(refinePartyIdentity).transform(normalisePartyIdentity);

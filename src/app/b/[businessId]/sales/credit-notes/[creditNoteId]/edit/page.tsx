@@ -10,7 +10,6 @@ import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-servic
 import { salesTaxCodesForEdit } from "@/modules/tax/uae-vat-config";
 import { listCustomers } from "@/modules/customers/customer-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
-import { keeping } from "@/modules/settlement/settlement-form-data";
 import { CreditNoteForm } from "@/modules/sales-credit-notes/credit-note-form";
 import { getCreditNote, listCreditableInvoiceAmounts } from "@/modules/sales-credit-notes/credit-note-service";
 import { listInvoices } from "@/modules/sales-invoices/invoice-service";
@@ -29,7 +28,7 @@ export default async function EditCreditNotePage({ params }: { params: Promise<{
   if (!record || record.note.documentStatus === "void") notFound();
   const lineFields = getLineCustomFieldsForForm(businessId, user.id, "sales_credit_note_line", record.lines.map((line) => line.id));
   // What it uses is shown by name, also when it was made inactive since.
-  const customers = keeping(listCustomers(businessId, user.id), record.customer);
+  const customers = listCustomers(businessId, user.id, true);
   const creditable = listCreditableInvoiceAmounts(businessId, user.id, creditNoteId);
   const invoices = listInvoices(businessId, user.id, { status: "document:posted" })
     .filter((invoice) => invoice.documentStatus === "posted")
@@ -56,7 +55,7 @@ export default async function EditCreditNotePage({ params }: { params: Promise<{
       businessId={businessId}
       noteId={creditNoteId}
       documentStatus={record.note.documentStatus}
-      customers={customers.map(({ id, name }) => ({ id, name }))}
+      customers={customers.map(({ id, name, isActive }) => ({ id, name, isActive }))}
       invoices={invoices.map((invoice) => ({ id: invoice.id, invoiceNumber: invoice.invoiceNumber, customerId: invoice.customerId, balanceMinor: invoice.balanceMinor, currencyCode: invoice.currencyCode, minorUnit: minorUnits.get(invoice.currencyCode) ?? 2, exchangeRateToBase: invoice.exchangeRateToBase, exchangeRateDate: invoice.exchangeRateDate, exchangeRateSource: invoice.exchangeRateSource }))}
       salesAccounts={accounts.map(({ id, name }) => ({ id, name }))}
       taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}

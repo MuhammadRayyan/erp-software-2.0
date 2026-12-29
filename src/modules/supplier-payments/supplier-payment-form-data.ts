@@ -2,8 +2,8 @@ import "server-only";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { getDocumentFormExtras } from "@/modules/documents/document-form-extras";
 import { listPurchaseInvoices } from "@/modules/purchase-invoices/purchase-invoice-service";
-import { getSettlementFormOptions, keeping, ownShares, settleableDocuments, settlementEditing } from "@/modules/settlement/settlement-form-data";
-import { listActiveSuppliers } from "@/modules/suppliers/supplier-service";
+import { getSettlementFormOptions, ownShares, settleableDocuments, settlementEditing } from "@/modules/settlement/settlement-form-data";
+import { listAllSuppliers } from "@/modules/suppliers/supplier-service";
 import { supplierPaymentConfig, type getSupplierPayment } from "./supplier-payment-service";
 
 type PaymentRecord = NonNullable<ReturnType<typeof getSupplierPayment>>;
@@ -19,7 +19,8 @@ export function getSupplierPaymentFormData(businessId: string, userId: string, b
     ...options,
     minorUnitOf,
     editing: payment && settlementEditing(businessId, userId, supplierPaymentConfig, payment),
-    suppliers: keeping(listActiveSuppliers(businessId, userId).map(({ id, name }) => ({ id, name })), payment && { id: payment.supplier_id, name: payment.supplier_name }),
+    // An inactive one can still be paid or pay what is open (`partyOptions`).
+    suppliers: listAllSuppliers(businessId, userId).map(({ id, name, isActive }) => ({ id, name, isActive })),
     invoices: invoices.map((invoice) => ({
       id: invoice.id,
       internalNumber: invoice.internal_number,

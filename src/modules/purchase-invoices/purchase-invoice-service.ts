@@ -1,3 +1,5 @@
+import { getPaymentTermRules } from "@/modules/payment-terms/payment-terms-service";
+import { dueDateFor } from "@/modules/payment-terms/terms";
 import { formattedDescription, storedFormattedDescription } from "@/modules/documents/line-description";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
@@ -6,6 +8,7 @@ import { linkBillScanInTransaction } from "@/modules/bill-scans/bill-scan-links"
 import { syncPurchaseOrderBilling } from "@/modules/purchase-orders/order-billing";
 import { assertDeliveriesKeepParty, assertDeliveriesOfOrder, deliveryVoidBlock, holdDeliveryLines, listInvoiceDeliveries, logDeliveries, moveDeliveriesToOrder, putOnInvoice, releaseDeliveries, returnDeliveries, type Delivery } from "@/modules/documents/engine/invoice-deliveries";
 import { revalueReceiptsFromBill, type ReceiptRevaluation } from "@/modules/inventory/goods-receipt-service";
+import { keptRecords } from "@/modules/documents/engine/kept-records";
 import { assertInvoiceEditable, invoiceEditLock } from "@/modules/documents/engine/invoice-edit-lock";
 import { PURCHASE_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { notFullyCredited, PURCHASE_ORDER_SIDE } from "@/modules/documents/engine/order-invoicing";
@@ -58,7 +61,7 @@ import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { getCustomFieldValuesForEntities, saveLineCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
 import { saveDocumentExtrasInTransaction } from "@/modules/documents/document-extras";
 import { evaluateApprovalRequirement, recordPendingApprovalInTransaction } from "@/modules/approvals/approval-policy";
-import { addDaysIso, daysBetweenIso, validIsoDate } from "@/core/dates";
+import { addDaysIso, validIsoDate } from "@/core/dates";
 
 export type PurchaseInvoiceStatus = "draft" | "pending_approval" | "posted" | "void";
 export type PurchasePaymentStatus = "unpaid" | "partially_paid" | "paid" | "overdue";
@@ -552,7 +555,7 @@ export function savePurchaseInvoice(
   input: PurchaseInvoiceInput,
   intent: PurchaseInvoiceIntent,
   invoiceId?: string,
-  options?: { bypassApprovalPolicy?: boolean; /** A draft posted as it was saved: nothing in `input` is new. */ asSaved?: boolean; /** A copy waits, as a draft, for its own supplier invoice number. */ withoutSupplierNumber?: boolean; /** A corrected copy: the bill it replaces. */ replacesInvoiceId?: string },
+  options?: { bypassApprovalPolicy?: boolean; /** A draft posted as it was saved: nothing in `input` is new. */ asSaved?: boolean; /** A copy waits, as a draft, for its own supplier invoice number. */ withoutSupplierNumber?: boolean; /** A corrected copy: the bill it replaces. */ replacesInvoiceId?: string; /** A copy: what the bill `copiedFrom` uses stays usable. */ copiedFrom?: string },
 ) {
   if (options?.bypassApprovalPolicy || (options?.asSaved && invoiceId)) {
     assertMutationPermission(businessId, userId, "purchases", "post");
@@ -569,7 +572,11 @@ export function savePurchaseInvoice(
     : undefined;
   // The posted bill itself, or for a corrected copy the one it replaces: what that uses may be inactive since.
   const posted = postedVersionOf(context.sqlite, currentHeader?.documentStatus === "posted" ? invoiceId : currentHeader ? currentHeader.replacesInvoiceId : options?.replacesInvoiceId);
-  if (!supplier || (!supplier.isActive && supplier.id !== posted.supplierId)) throw new Error("Choose an active supplier.");
+  const kept = keptRecords(context.sqlite, [
+    ["purchase_invoices", invoiceId], ["purchase_invoices", options?.copiedFrom], ["purchase_orders", data.purchaseOrderId],
+    ["purchase_proformas", data.purchaseProformaId], ["goods_receipts", data.goodsReceiptId],
+  ]);
+  if (!supplier || (!supplier.isActive && ![posted.supplierId, ...kept.partyIds].includes(supplier.id))) throw new Error("Choose an active supplier.");
   // Posted bills keep their VAT rounding method (D3); drafts and new bills use the current one.
   const calculationVersion = calculationVersionFor(currentHeader);
   const taxDate = data.taxDate || data.invoiceDate;
@@ -597,7 +604,7 @@ export function savePurchaseInvoice(
     || currentHeader.exchangeRateDate !== rate.exchangeRateDate
     || currentHeader.exchangeRateSource !== rate.exchangeRateSource
   )) throw new Error("Posted document currency and exchange rate are immutable.");
-  validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), keptProjectIds: posted.projectIds });
+  validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), keptProjectIds: [...posted.projectIds, ...kept.projectIds] });
   if (data.purchaseOrderId) assertPurchaseOrderBillable(context.sqlite, data.purchaseOrderId, { supplierId: data.supplierId, currencyCode: rate.currencyCode, keptLinkOf: currentHeader?.purchaseOrderId === data.purchaseOrderId });
   const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "expense", taxDirection: "purchases", supportItems: true, accountFieldOnLine: "expenseAccountId", amountsIncludeTax: data.amountsIncludeTax, documentDiscount: documentDiscountOf(data), calculationVersion, postedLines: posted.lines });
   const amounts = totalsForLines(lines);
@@ -992,10 +999,10 @@ export function duplicatePurchaseInvoice(
   const corrects = Boolean(options.replacesInvoiceId);
   const { keepDates = false } = options;
   const taxDate = keepDates ? record.invoice.taxDate : today;
-  const rawTerms = (record.supplier as any)?.paymentTermsDays;
-  const dueDays = (rawTerms !== null && rawTerms !== undefined) ? Number(rawTerms) : 30;
-  // A corrected copy has as many days as its original; a plain duplicate the supplier's terms.
-  const dueDate = addDaysIso(today, corrects ? Math.max(0, daysBetweenIso(record.invoice.invoiceDate, record.invoice.dueDate)) : dueDays);
+  // The supplier still wants his money on the day his bill says; a plain duplicate goes by the supplier's terms.
+  const dueDate = corrects
+    ? (record.invoice.dueDate > today ? record.invoice.dueDate : today)
+    : dueDateFor(today, record.supplier, getPaymentTermRules(businessId, userId, "purchases"));
 
   return savePurchaseInvoice(businessId, userId, {
     supplierId: record.invoice.supplierId,
@@ -1033,7 +1040,7 @@ export function duplicatePurchaseInvoice(
       customFields: line.customFields ?? {},
       unitId: line.unitId ?? "",
     })),
-  }, "draft", undefined, { withoutSupplierNumber: !corrects, replacesInvoiceId: options.replacesInvoiceId });
+  }, "draft", undefined, { withoutSupplierNumber: !corrects, replacesInvoiceId: options.replacesInvoiceId, copiedFrom: invoiceId });
 }
 
 export function deletePurchaseInvoice(businessId: string, userId: string, invoiceId: string) {

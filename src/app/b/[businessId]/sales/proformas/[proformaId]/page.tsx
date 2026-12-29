@@ -1,3 +1,4 @@
+import { VatChargedNotice } from "@/modules/tax/vat-charged-notice";
 import { notFound } from "next/navigation";
 import Link from "@/components/ui/link";
 import { PageHeader } from "@/components/page-header";
@@ -89,6 +90,7 @@ export default async function SalesProformaViewPage({
           }}
         />
       </PageHeader>
+      {proforma.documentStatus !== "cancelled" && <VatChargedNotice businessId={businessId} userId={user.id} document="pro forma" date={proforma.proformaDate} lines={record.lines} />}
 
       <DocumentViewLayout
         data={viewBundle.data}

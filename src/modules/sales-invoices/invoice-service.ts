@@ -1,3 +1,5 @@
+import { getPaymentTermRules } from "@/modules/payment-terms/payment-terms-service";
+import { dueDateFor } from "@/modules/payment-terms/terms";
 import { formattedDescription, storedFormattedDescription } from "@/modules/documents/line-description";
 import { assertQuoteLinkable } from "@/modules/documents/engine/document-sql";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
@@ -7,6 +9,7 @@ import { returnChequesOfCopy } from "@/modules/banking/invoice-cheques";
 import { syncSalesOrderInvoicing } from "@/modules/sales-orders/order-invoicing";
 import { notFullyCredited, releaseSalesQuoteIfUnused, SALES_ORDER_SIDE } from "@/modules/documents/engine/order-invoicing";
 import { assertDeliveriesKeepParty, assertDeliveriesOfOrder, deliveryVoidBlock, holdDeliveryLines, listInvoiceDeliveries, logDeliveries, moveDeliveriesToOrder, putOnInvoice, releaseDeliveries, returnDeliveries, suppliedOnInvoice, type Delivery } from "@/modules/documents/engine/invoice-deliveries";
+import { keptRecords, type KeptFrom } from "@/modules/documents/engine/kept-records";
 import { assertInvoiceEditable, invoiceEditLock } from "@/modules/documents/engine/invoice-edit-lock";
 import { SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { assertNoteNotNeeded, assertNotesStillFit, listInvoiceNotes, notesCancelling, noteVoidBlock, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
@@ -33,7 +36,7 @@ import {
 import { allocateNumber, hasDraftReference } from "@/modules/accounting/services/numbering-service";
 import { reverseTransaction } from "@/modules/accounting/services/posting-service";
 import { effectiveProjectId, validateProjectReferences } from "@/modules/projects/project-validation";
-import { replaceTaxEntries, reverseTaxEntries } from "@/modules/tax/tax-entry-service";
+import { keepSupplyEmirate, postedSupplyEmirate, replaceTaxEntries, reverseTaxEntries } from "@/modules/tax/tax-entry-service";
 import { assertVatDateUnlocked, assertVatSourceUnlocked, assertVoidInSameVatPeriod } from "@/modules/tax/tax-lock-service";
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
 import { saveCustomFieldValuesInTransaction, saveLineCustomFieldValuesInTransaction, getCustomFieldValuesForEntities } from "@/modules/custom-fields/custom-field-service";
@@ -763,6 +766,10 @@ function postedVersionOf(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], inv
   return { postedLines, keptProjectIds: [projectId, ...postedLines.map((line) => line.projectId)] };
 }
 
+/** What the saved invoice, and the documents it is made from, use already. */
+const keptOf = (sqlite: ReturnType<typeof getBusinessDb>["sqlite"], data: { salesOrderId?: string; quoteId?: string; deliveryNoteId?: string }, invoiceId?: string) =>
+  keptRecords(sqlite, [["sales_invoices", invoiceId], ["sales_orders", data.salesOrderId], ["sales_quotes", data.quoteId], ["delivery_notes", data.deliveryNoteId]]);
+
 /**
  * Checks a new link from an invoice to a sales order: the customer's own,
  * issued (active, or completed: an order can be invoiced above its amount, as
@@ -796,7 +803,7 @@ export function createInvoice(
   intent: InvoiceSaveIntent,
   customFieldValues?: Record<string, string>,
   /** Corrected copy: the invoice this one replaces. */
-  options: { replacesInvoiceId?: string } = {},
+  options: { replacesInvoiceId?: string; /** What it was copied from: the projects of that stay usable. */ copiedFrom?: KeptFrom } = {},
 ) {
   assertSavePermission(businessId, userId, "sales", undefined, "draft");
   const data = invoiceInputSchema.parse(input);
@@ -814,7 +821,7 @@ export function createInvoice(
     enforceVatPolicy: true,
   });
   const { postedLines, keptProjectIds } = postedVersionOf(context.sqlite, options.replacesInvoiceId);
-  validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), customerId: data.customerId, customerFacing: true, keptProjectIds });
+  validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), customerId: data.customerId, customerFacing: true, keptProjectIds: [...keptProjectIds, ...keptOf(context.sqlite, data).projectIds, ...keptRecords(context.sqlite, options.copiedFrom ? [options.copiedFrom] : []).projectIds] });
   const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "income", taxDirection: "sales", supportItems: true, accountFieldOnLine: "salesAccountId", amountsIncludeTax: data.amountsIncludeTax, documentDiscount: documentDiscountOf(data), postedLines });
   const totals = totalsForLines(lines);
   const base = convertDocumentLinesToBase(lines, rate);
@@ -842,7 +849,7 @@ export function createInvoice(
     assertQuoteLinkable(context.sqlite, { table: "sales_quotes", id: data.quoteId, partyColumn: "customer_id", partyId: data.customerId });
   }
 
-  const seller = sellerSnapshot(context.sqlite, getBusinessProfile(businessId, userId));
+  const seller = sellerSnapshot(context.sqlite, getBusinessProfile(businessId, userId), taxDate);
   const buyer = customerSnapshot(context.sqlite, data.customerId);
   const { legalName: sellerLegalName, trn: sellerTrn, address: sellerAddress } = seller;
   const { legalName: customerLegalName, trn: customerTrn, address: customerAddress } = buyer;
@@ -969,6 +976,7 @@ export function createInvoice(
         supplyEmirate: data.supplyEmirate || null,
         rate,
       }, lines.map((line) => ({ ...line, projectId: effectiveProjectId(line.projectId, data.projectId) })));
+      keepSupplyEmirate(context.sqlite, "sales_invoice", id);
       context.sqlite
         .prepare("UPDATE sales_invoices SET document_status = 'posted', posted_at = ? WHERE id = ?")
         .run(now, id);
@@ -1088,7 +1096,7 @@ export function updateInvoice(
     || current.exchangeRateDate !== rate.exchangeRateDate
     || current.exchangeRateSource !== rate.exchangeRateSource
   )) throw new Error("Posted document currency and exchange rate are immutable.");
-  validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), customerId: data.customerId, customerFacing: true, keptProjectIds });
+  validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), customerId: data.customerId, customerFacing: true, keptProjectIds: [...keptProjectIds, ...keptOf(context.sqlite, data, invoiceId).projectIds] });
   const allocatedMinor = allocatedForInvoice(context.sqlite, invoiceId);
   // Issued invoices keep the VAT rounding they were calculated with (D3); drafts move to the current method.
   const calculationVersion = calculationVersionFor(current);
@@ -1151,6 +1159,8 @@ export function updateInvoice(
     netAmountMinor: line.netAmountMinor,
     taxAmountMinor: line.taxAmountMinor,
   }));
+  // A posted invoice keeps the emirate it was posted with unless another one is named.
+  const supplyEmirate = data.supplyEmirate || (isPostedAmendment ? current.supplyEmirate : null) || null;
   const postingChanged = isPostedAmendment && postingFingerprint({
     partyId: current.customerId,
     date: current.invoiceDate,
@@ -1161,7 +1171,7 @@ export function updateInvoice(
     partyId: data.customerId,
     date: data.invoiceDate,
     taxDate,
-    supplyEmirate: data.supplyEmirate || null,
+    supplyEmirate,
     lines: postingAfter,
   });
   const effectiveSalesOrderId = data.salesOrderId || ("salesOrderId" in input ? null : current.salesOrderId) || null;
@@ -1219,7 +1229,7 @@ export function updateInvoice(
     returnedDeliveries = returnDeliveries(context.sqlite, SALES_FULFILMENT, invoiceId, { partyId: data.customerId, orderId: effectiveSalesOrderId });
     assertDeliveriesKeepParty(context.sqlite, SALES_FULFILMENT, invoiceId, data.customerId);
 
-    const seller = sellerSnapshot(context.sqlite, getBusinessProfile(businessId, userId));
+    const seller = sellerSnapshot(context.sqlite, getBusinessProfile(businessId, userId), taxDate);
     const buyer = customerSnapshot(context.sqlite, data.customerId);
     const { legalName: sellerLegalName, trn: sellerTrn, address: sellerAddress } = seller;
     const { legalName: customerLegalName, trn: customerTrn, address: customerAddress } = buyer;
@@ -1248,7 +1258,7 @@ export function updateInvoice(
         data.projectId || null,
         data.invoiceDate,
         taxDate,
-        data.supplyEmirate || null,
+        supplyEmirate,
         data.dueDate,
         data.reference || null,
         data.subject || null,
@@ -1358,9 +1368,10 @@ export function updateInvoice(
         replaceTaxEntries(context.sqlite, {
           sourceType: "sales_invoice", sourceId: invoiceId, sourceNumber: documentNumber,
           partyName: customer.name, taxDate, direction: "sales",
-          supplyEmirate: data.supplyEmirate || null,
+          supplyEmirate,
           rate,
         }, lines.map((line) => ({ ...line, projectId: effectiveProjectId(line.projectId, data.projectId) })));
+        keepSupplyEmirate(context.sqlite, "sales_invoice", invoiceId);
       }
       context.sqlite
         .prepare(`
@@ -1496,10 +1507,10 @@ export function duplicateInvoice(
   const minorUnit = getCurrency(context.sqlite, record.invoice.currencyCode).minor_unit;
 
   const today = getBusinessTodayIso();
-  const rawTerms = (record.customer as any)?.paymentTermsDays;
-  const dueDays = (rawTerms !== null && rawTerms !== undefined) ? Number(rawTerms) : 30;
   // A corrected copy has as many days as its original; a plain duplicate the customer's terms.
-  const dueDate = addDaysIso(today, options.replacesInvoiceId ? Math.max(0, daysBetweenIso(record.invoice.invoiceDate, record.invoice.dueDate)) : dueDays);
+  const dueDate = options.replacesInvoiceId
+    ? addDaysIso(today, Math.max(0, daysBetweenIso(record.invoice.invoiceDate, record.invoice.dueDate)))
+    : dueDateFor(today, record.customer, getPaymentTermRules(businessId, userId, "sales"));
   // The customer's PO number carries over; the order link only on a corrected copy.
   const reference = record.invoice.reference ?? "";
 
@@ -1516,7 +1527,8 @@ export function duplicateInvoice(
       projectId: record.invoice.projectId ?? "",
       invoiceDate: today,
       taxDate: today,
-      supplyEmirate: record.invoice.supplyEmirate ?? "",
+      // A corrected copy is the same supply; a plain duplicate is a new one, in the business's emirate of today.
+      supplyEmirate: options.replacesInvoiceId ? record.invoice.supplyEmirate ?? postedSupplyEmirate(context.sqlite, "sales_invoice", invoiceId) ?? "" : "",
       paymentMeansCode: (record.invoice.paymentMeansCode ?? "") as InvoiceInput["paymentMeansCode"],
       paymentBankAccountId: record.invoice.paymentBankAccountId ?? "",
       dueDate,
@@ -1543,7 +1555,7 @@ export function duplicateInvoice(
     },
     "draft",
     undefined,
-    { replacesInvoiceId: options.replacesInvoiceId },
+    { replacesInvoiceId: options.replacesInvoiceId, copiedFrom: ["sales_invoices", invoiceId] },
   );
 }
 

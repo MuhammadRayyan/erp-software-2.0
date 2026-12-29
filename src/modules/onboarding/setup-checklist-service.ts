@@ -1,6 +1,7 @@
 import "server-only";
 import { getBusinessDb } from "@/core/db/business";
 import { hasAccountFeature } from "@/core/permissions/permissions";
+import { vatAnswered } from "@/modules/tax/vat-answer";
 import { listPreferences, upsertPreferences } from "@/modules/preferences/preference-service";
 
 /**
@@ -55,9 +56,6 @@ export function getSetupChecklist(businessId: string, userId: string, now = new 
   const profile = sqlite
     .prepare("SELECT address_line_1, city, logo_url FROM business_profile WHERE id = 'default'")
     .get() as { address_line_1: string | null; city: string | null; logo_url: string | null } | undefined;
-  const tax = sqlite
-    .prepare("SELECT trn, created_at, updated_at FROM business_tax_settings WHERE id = 'default'")
-    .get() as { trn: string | null; created_at: string; updated_at: string } | undefined;
 
   const allSteps: SetupStep[] = [
     {
@@ -79,8 +77,7 @@ export function getSetupChecklist(businessId: string, userId: string, now = new 
       title: "Set your VAT registration",
       description: "Your TRN, or confirm the business isn't VAT registered.",
       path: "/settings/tax",
-      // A TRN, or the VAT settings saved at least once (e.g. "not registered").
-      done: Boolean(tax?.trn?.trim()) || Boolean(tax && tax.updated_at > tax.created_at),
+      done: vatAnswered(sqlite),
     },
     {
       key: "email",

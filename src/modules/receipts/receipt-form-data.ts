@@ -3,7 +3,7 @@ import { listCustomers } from "@/modules/customers/customer-service";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { getDocumentFormExtras } from "@/modules/documents/document-form-extras";
 import { listInvoices, listInvoicesForCustomer } from "@/modules/sales-invoices/invoice-service";
-import { getSettlementFormOptions, keeping, ownShares, settleableDocuments, settlementEditing } from "@/modules/settlement/settlement-form-data";
+import { getSettlementFormOptions, ownShares, settleableDocuments, settlementEditing } from "@/modules/settlement/settlement-form-data";
 import { receiptConfig, type getReceipt } from "./receipt-service";
 
 type ReceiptRecord = NonNullable<ReturnType<typeof getReceipt>>;
@@ -19,7 +19,8 @@ export function getReceiptFormData(businessId: string, userId: string, baseCurre
     ...options,
     minorUnitOf,
     editing: receipt && settlementEditing(businessId, userId, receiptConfig, receipt),
-    customers: keeping(listCustomers(businessId, userId).map(({ id, name }) => ({ id, name })), receipt && { id: receipt.customer_id, name: receipt.customer_name }),
+    // An inactive one can still be paid or pay what is open (`partyOptions`).
+    customers: listCustomers(businessId, userId, true).map(({ id, name, isActive }) => ({ id, name, isActive })),
     invoices: invoices.map((invoice) => ({
       id: invoice.id,
       invoiceNumber: invoice.invoiceNumber,

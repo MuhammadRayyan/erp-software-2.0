@@ -1,6 +1,7 @@
 "use client";
 
 import { NoteDocumentForm, type NoteDocumentFormConfig } from "@/components/documents/note-document-form";
+import type { TaxDefaults } from "@/modules/tax/default-tax-code";
 import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
@@ -8,7 +9,7 @@ import { saveDebitNoteAction } from "./actions";
 import { debitNoteInputSchema, type DebitNoteInput } from "./debit-note-input";
 import type { DebitNoteStatus } from "./debit-note-service";
 
-type Option = { id: string; name: string };
+type Option = { id: string; name: string; isActive?: boolean; countryCode?: string | null; trn?: string | null };
 type AccountOption = { id: string; name: string };
 type TaxOption = { id: string; name: string; rateBasisPoints: number; vatCategory?: string | null };
 type InvoiceOption = {
@@ -68,6 +69,7 @@ export function DebitNoteForm({
   salesAccounts,
   expenseAccounts,
   taxCodes,
+  taxDefaults,
   projects,
   currency,
   approvalLimit,
@@ -87,6 +89,7 @@ export function DebitNoteForm({
   salesAccounts?: AccountOption[];
   expenseAccounts?: AccountOption[];
   taxCodes: TaxOption[];
+  taxDefaults?: TaxDefaults;
   projects: ProjectOption[];
   currency: string;
   approvalLimit: number | null;
@@ -103,6 +106,7 @@ export function DebitNoteForm({
       invoices={invoices.map(({ supplierId, ...invoice }) => ({ ...invoice, partyId: supplierId }))}
       accounts={expenseAccounts ?? salesAccounts ?? []}
       taxCodes={taxCodes}
+      taxDefaults={taxDefaults}
       projects={projects}
       currency={currency}
       approvalLimit={approvalLimit}

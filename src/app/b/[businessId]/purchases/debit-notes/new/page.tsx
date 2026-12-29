@@ -1,3 +1,5 @@
+import { defaultTaxCodeId } from "@/modules/tax/default-tax-code";
+import { getTaxDefaults } from "@/modules/tax/tax-defaults-service";
 import { PageHeader } from "@/components/page-header";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import Link from "@/components/ui/link";
@@ -11,8 +13,7 @@ import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-servic
 import { debitNoteLinesFromBill } from "@/modules/documents/engine/document-prefill";
 import { listPurchaseInvoices } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { debitableSourceBill, listDebitableBillAmounts } from "@/modules/debit-notes/debit-note-service";
-import { keeping } from "@/modules/settlement/settlement-form-data";
-import { listActiveSuppliers } from "@/modules/suppliers/supplier-service";
+import { listAllSuppliers } from "@/modules/suppliers/supplier-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
 import { DebitNoteForm } from "@/modules/debit-notes/debit-note-form";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
@@ -38,7 +39,7 @@ export default async function NewDebitNotePage({
   const sourceInvoice = debitableSourceBill(businessId, user.id, query.invoiceId);
   // What the bill uses is shown by name, also when it was made inactive since.
   const usedLines = sourceInvoice?.lines ?? [];
-  const suppliers = keeping(listActiveSuppliers(businessId, user.id), sourceInvoice?.supplier);
+  const suppliers = listAllSuppliers(businessId, user.id);
   const expenseAccounts = getExpenseAccountOptions(businessId, user.id, usedLines.map((line) => line.expenseAccountId));
   const taxCodes = getActiveTaxCodes(businessId, user.id, usedLines.map((line) => line.taxCodeId)).filter(
     (code) => code.vatCategory && ["purchases", "both"].includes(code.direction),
@@ -56,7 +57,7 @@ export default async function NewDebitNotePage({
 
   const selectedSupplierId =
     sourceInvoice?.invoice.supplierId ??
-    (suppliers.some((s) => s.id === query.supplierId) ? query.supplierId! : "");
+    (suppliers.some((s) => s.isActive && s.id === query.supplierId) ? query.supplierId! : "");
 
   const selectedProject =
     (sourceInvoice?.invoice.projectId ? projects.find((p) => p.id === sourceInvoice.invoice.projectId) : null) ??
@@ -72,16 +73,14 @@ export default async function NewDebitNotePage({
 
   // The business's own (UAE) date, so a document started after 20:00 UTC is not dated yesterday.
   const today = getBusinessTodayIso();
-  const defaultTaxCode =
-    (formDefaults.defaultTaxCodeId ? taxCodes.find((tc) => tc.id === formDefaults.defaultTaxCodeId) : undefined) ??
-    taxCodes.find((tc) => tc.vatCategory === "standard" && tc.rateBasisPoints === 500) ??
-    taxCodes[0];
+  const taxDefaults = getTaxDefaults(businessId, user.id, "purchases", formDefaults.defaultTaxCodeId);
+  const defaultTax = defaultTaxCodeId(taxDefaults, today, suppliers.find((supplier) => supplier.id === selectedSupplierId));
   const defaultExpenseAccountId =
     (formDefaults.defaultExpenseAccountId ? expenseAccounts.find((a) => a.id === formDefaults.defaultExpenseAccountId)?.id : undefined) ??
     settings.defaultPurchaseExpenseAccountId;
 
   const lines = sourceInvoice?.lines.length
-    ? debitNoteLinesFromBill(sourceInvoice.lines, sourceInvoice.invoice.currencyCode, documentMinorUnit, defaultExpenseAccountId ?? "", defaultTaxCode?.id ?? "")
+    ? debitNoteLinesFromBill(sourceInvoice.lines, sourceInvoice.invoice.currencyCode, documentMinorUnit, defaultExpenseAccountId ?? "", defaultTax)
     : [
         {
           description: "",
@@ -90,7 +89,7 @@ export default async function NewDebitNotePage({
           discountType: "none" as const,
           discountValue: "0",
           expenseAccountId: defaultExpenseAccountId,
-          taxCodeId: defaultTaxCode?.id ?? "",
+          taxCodeId: defaultTax,
           projectId: "",
         },
       ];
@@ -111,7 +110,8 @@ export default async function NewDebitNotePage({
         <DebitNoteForm
         formExtras={getDocumentFormExtras(businessId, user.id, "debit-note", null)} lineCustomFields={getLineCustomFieldsForForm(businessId, user.id, "debit_note_line").definitions} termsOptions={termsOptions}
           businessId={businessId}
-          suppliers={suppliers.map(({ id, name }) => ({ id, name }))}
+          suppliers={suppliers.map(({ id, name, isActive, countryCode, trn }) => ({ id, name, isActive, countryCode, trn }))}
+          taxDefaults={taxDefaults}
           invoices={eligibleInvoices.map((inv) => ({
             id: inv.id,
             invoiceNumber: inv.internal_number,

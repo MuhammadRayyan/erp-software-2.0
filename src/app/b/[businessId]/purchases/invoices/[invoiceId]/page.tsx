@@ -1,3 +1,4 @@
+import { VatChargedNotice } from "@/modules/tax/vat-charged-notice";
 import { PageHeader } from "@/components/page-header";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import { LinkedProformas } from "@/modules/proformas/linked-proformas";
@@ -166,6 +167,7 @@ export default async function PurchaseInvoiceViewPage({
           goodsToReceive={invoice.documentStatus === "posted" && record.cancelledBy.length === 0 && goodsReceiptLinesFromSource(businessId, user.id, { invoiceId }).length > 0}
         />
       </PageHeader>
+      {invoice.documentStatus !== "void" && <VatChargedNotice businessId={businessId} userId={user.id} document="purchase invoice" date={invoice.taxDate} lines={record.lines} purchases />}
       <div className="mb-5">
         <DocumentApprovalBanner
           businessId={businessId}

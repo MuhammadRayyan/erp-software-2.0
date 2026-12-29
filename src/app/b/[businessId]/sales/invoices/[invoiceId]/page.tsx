@@ -1,3 +1,4 @@
+import { VatChargedNotice } from "@/modules/tax/vat-charged-notice";
 import { PageHeader } from "@/components/page-header";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import Link from "@/components/ui/link";
@@ -30,8 +31,6 @@ import { DocumentViewLayout } from "@/modules/document-templates/components/docu
 import { EInvoiceAttentionNotice, EInvoiceHeaderBadge, eInvoiceViewTab } from "@/modules/einvoicing/ui/einvoice-tab";
 import { eInvoiceSourceLock, getEInvoicePanel } from "@/modules/einvoicing/einvoice-service";
 import { AmendedBadge, PostingHistory } from "@/components/documents/posting-history";
-import { Callout } from "@/components/ui/callout";
-import { getTaxSettings } from "@/modules/tax/tax-settings-service";
 import { LinkedProformas } from "@/modules/proformas/linked-proformas";
 import { listSalesProformasFor } from "@/modules/sales-proformas/proforma-service";
 
@@ -42,7 +41,6 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
   const record = getInvoice(businessId, user.id, invoiceId);
   if (!record) notFound();
   const { invoice, customer, lines } = record;
-  const taxSettings = getTaxSettings(businessId, user.id);
   const corrections = getCorrectionLinks(businessId, user.id, "sales", invoiceId);
   const deliveryRights = deliveryLinkRights(businessId, user.id, "delivery-note", { documentStatus: invoice.documentStatus, cancelled: record.cancelledBy.length > 0 });
   const currency = invoice.currencyCode;
@@ -174,14 +172,7 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
           approval={getLatestApprovalForEntity(businessId, user.id, "sales_invoice", invoice.id)}
         />
       </div>
-      {invoice.taxMinor > 0 && invoice.documentStatus !== "void" && (!taxSettings.vatRegistered || (taxSettings.vatRegistrationEffectiveDate && invoice.taxDate < taxSettings.vatRegistrationEffectiveDate)) && (
-        <Callout tone="warning" className="mb-5">
-          {taxSettings.vatRegistered
-            ? `This invoice charges VAT but is dated before the VAT registration date (${formatDate(taxSettings.vatRegistrationEffectiveDate!)}).`
-            : "This invoice charges VAT, but the business is not VAT-registered."}{" "}
-          Check <Link href={`/b/${businessId}/settings/tax`} className="font-medium text-primary hover:underline">Settings → Tax</Link>, or use a no-VAT tax code.
-        </Callout>
-      )}
+      {invoice.documentStatus !== "void" && <VatChargedNotice businessId={businessId} userId={user.id} document="invoice" date={invoice.taxDate} lines={record.lines} />}
       <InvoiceCorrectionNotice cancelledBy={record.cancelledBy} noteLabel="credit note" notesPath={`/b/${businessId}/sales/credit-notes`} invoicesPath={`/b/${businessId}/sales/invoices`} links={corrections} />
       <EInvoiceAttentionNotice panel={eInvoice} />
       {availableCredits.length > 0 && (

@@ -1,3 +1,5 @@
+import { VatQuestion } from "@/modules/tax/vat-question";
+import { defaultTaxCodeId } from "@/modules/tax/default-tax-code";
 import { PageHeader } from "@/components/page-header";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { NoticeToast } from "@/components/notice-toast";
@@ -29,10 +31,11 @@ export default async function NewPurchaseProformaPage({
   const quote = !order && query.quoteId ? getPurchaseQuote(businessId, user.id, query.quoteId) : null;
   const source = order ? order.order : quote ? quote.quote : null;
   const sourceLines = order?.lines ?? quote?.lines ?? [];
-  const options = purchaseProformaFormOptions(businessId, user.id, { orderId: order?.order.id, quoteId: quote?.quote.id ?? order?.order.purchaseQuoteId });
-  const { form, defaultTax, formDefaults, currencySettings } = options;
+  const options = purchaseProformaFormOptions(businessId, user.id, { orderId: order?.order.id, quoteId: quote?.quote.id ?? order?.order.purchaseQuoteId, partyId: source?.supplierId, projectIds: [source?.projectId ?? null, ...sourceLines.map((line) => line.projectId ?? null)] });
+  const { form, taxDefaults, formDefaults, currencySettings } = options;
   const today = getBusinessTodayIso();
   const supplierId = source?.supplierId ?? (form.suppliers.some((supplier) => supplier.id === query.supplierId) ? query.supplierId! : "");
+  const defaultTax = defaultTaxCodeId(taxDefaults, today, form.suppliers.find((supplier) => supplier.id === supplierId));
   const projectId = source?.projectId ?? (form.projects.some((project) => project.id === query.projectId) ? query.projectId! : "");
   const currencyCode = source?.currencyCode ?? form.suppliers.find((supplier) => supplier.id === supplierId)?.defaultCurrencyCode ?? access.business.currency;
   const minorUnit = currencySettings.currencies.find((currency) => currency.code === currencyCode)?.minor_unit ?? 2;
@@ -42,12 +45,14 @@ export default async function NewPurchaseProformaPage({
       <Breadcrumbs businessId={businessId} items={[{ label: "Supplier pro formas", href: `/b/${businessId}/purchases/proformas` }, { label: "New supplier pro forma" }]} />
       <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
       <PageHeader title="New supplier pro forma" />
+      <VatQuestion businessId={businessId} userId={user.id} />
       <PurchaseProformaForm
         key={query.fresh ?? "new"}
         formExtras={getDocumentFormExtras(businessId, user.id, "purchase-proforma", null)}
         businessId={businessId}
         isPrefilled={Boolean(source || query.supplierId || query.projectId)}
         {...form}
+        taxDefaults={taxDefaults}
         currency={access.business.currency}
         initial={{
           ...newRateInput(currencyCode, access.business.currency),

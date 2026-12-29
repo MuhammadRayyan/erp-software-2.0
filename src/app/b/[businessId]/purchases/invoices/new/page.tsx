@@ -1,6 +1,10 @@
+import { VatQuestion } from "@/modules/tax/vat-question";
+import { defaultTaxCodeId } from "@/modules/tax/default-tax-code";
+import { getTaxDefaults } from "@/modules/tax/tax-defaults-service";
 import { PageHeader } from "@/components/page-header";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
-import { defaultPaymentTermDays } from "@/modules/payment-terms/payment-terms-service";
+import { getPaymentTermRules } from "@/modules/payment-terms/payment-terms-service";
+import { dueDateFor } from "@/modules/payment-terms/terms";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { NoticeToast } from "@/components/notice-toast";
 import { requireModule } from "@/core/permissions/require-module";
@@ -14,7 +18,7 @@ import { purchaseProformaBillInput } from "@/modules/purchase-proformas/proforma
 import { OrderInvoicingError } from "@/modules/documents/engine/order-invoicing-math";
 import type { OrderInvoiceChoice } from "@/modules/documents/engine/order-invoicing";
 import { newRateInput, withLineAccount } from "@/modules/documents/engine/document-input-helpers";
-import { listActiveSuppliers } from "@/modules/suppliers/supplier-service";
+import { listAllSuppliers } from "@/modules/suppliers/supplier-service";
 import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-service";
 import { invoiceLinesFromOrder } from "@/modules/documents/engine/document-prefill";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
@@ -24,7 +28,6 @@ import { getBusinessDb } from "@/core/db/business";
 import { defaultInvoiceLineAccountId } from "@/modules/documents/engine/document-action-helpers";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
 import { getBusinessTodayIso } from "@/core/format";
-import { addDaysIso } from "@/core/dates";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 import { getDocumentFormExtras } from "@/modules/documents/document-form-extras";
@@ -46,14 +49,12 @@ export default async function NewPurchaseInvoicePage({
   const termsOptions = getTermsSectionOptions(businessId, user.id);
   const formDefaults = getFormDefaults(businessId, user.id, "purchase-invoice");
 
-  const suppliers = listActiveSuppliers(businessId, user.id);
   const accounts = getExpenseAccountOptions(businessId, user.id);
   const taxes = getActiveTaxCodes(businessId, user.id).filter(
     (code) => code.vatCategory && ["purchases", "both"].includes(code.direction),
   );
   // Orders a bill can be linked to: issued, or closed (billed above the order).
   const orders = listPurchaseOrders(businessId, user.id, { withInvoicing: false }).filter((order) => order.status === "issued" || order.status === "closed");
-  const projects = listProjectOptions(businessId, user.id);
   const items = listInventoryItemOptions(businessId, user.id);
   const currencySettings = getCurrencySettings(businessId, user.id);
   const lineCustomFields = listCustomFieldDefinitions(businessId, user.id, "purchase_invoice_line").map(({ id, name, fieldType, selectOptions, isRequired }) => ({ id, name, fieldType, selectOptions, isRequired }));
@@ -73,27 +74,43 @@ export default async function NewPurchaseInvoicePage({
       })()
     : null;
 
+  // The part chosen in the order's or pro forma's dialog (what is left by default).
+  const billChoice: OrderInvoiceChoice = {
+    mode: query.part === "percentage" || query.part === "amount" ? query.part : "remaining",
+    value: query.value ?? "",
+    amountIncludesVat: query.withVat === "1",
+  };
+  // From a supplier pro forma ("Copy to purchase invoice"): the part chosen in its dialog, through its order when it has a live one.
+  let proformaError = "";
+  const fromProforma = query.proformaId
+    ? (() => {
+        try {
+          return purchaseProformaBillInput(businessId, user.id, query.proformaId!, billChoice);
+        } catch (error) {
+          proformaError = error instanceof Error ? error.message : "The supplier pro forma could not be copied.";
+          return null;
+        }
+      })()
+    : null;
+
+  const sourcePartyId = fromReceipt?.initial.supplierId ?? sourceOrder?.order.supplierId ?? fromProforma?.record.proforma.supplierId;
+  const suppliers = listAllSuppliers(businessId, user.id);
+  // Projects of the source document stay usable, also when cancelled since.
+  const projects = listProjectOptions(businessId, user.id, [
+    fromReceipt?.initial.projectId || sourceOrder?.order.projectId || fromProforma?.record.proforma.projectId || null,
+    ...(fromReceipt?.lines ?? sourceOrder?.lines ?? fromProforma?.part.lines ?? []).map((line) => line.projectId || null),
+  ]);
   const supplierId =
-    fromReceipt?.initial.supplierId ??
-    sourceOrder?.order.supplierId ??
-    (suppliers.some((supplier) => supplier.id === query.supplierId) ? query.supplierId! : "");
+    sourcePartyId ??
+    (suppliers.some((supplier) => supplier.isActive && supplier.id === query.supplierId) ? query.supplierId! : "");
 
   // The business's own (UAE) date, so a document started after 20:00 UTC is not dated yesterday.
   const today = getBusinessTodayIso();
   const selectedSupplier = suppliers.find((supplier) => supplier.id === supplierId);
-  const rawSuppTerms = selectedSupplier?.paymentTermsDays ?? (selectedSupplier as any)?.payment_terms_days;
-  const rawDefTerms = formDefaults.defaultPaymentTermsDays;
-  const termDays = (rawSuppTerms !== null && rawSuppTerms !== undefined)
-    ? Number(rawSuppTerms)
-    : !formDefaults.defaultPaymentTermId && rawDefTerms !== null && rawDefTerms !== undefined
-      ? Number(rawDefTerms)
-      : (defaultPaymentTermDays(businessId, user.id, today, formDefaults.defaultPaymentTermId) ?? 30);
-  const due = addDaysIso(today, termDays);
-  const defaultTax =
-    (formDefaults.defaultTaxCodeId ? taxes.find((t) => t.id === formDefaults.defaultTaxCodeId)?.id : undefined) ??
-    taxes.find((tax) => tax.vatCategory === "standard" && tax.rateBasisPoints === 500)?.id ??
-    taxes[0]?.id ??
-    "";
+  const paymentTerms = getPaymentTermRules(businessId, user.id, "purchases");
+  const due = dueDateFor(today, selectedSupplier, paymentTerms);
+  const taxDefaults = getTaxDefaults(businessId, user.id, "purchases", formDefaults.defaultTaxCodeId);
+  const defaultTax = defaultTaxCodeId(taxDefaults, today, selectedSupplier);
   const defaultExpenseAccount = defaultInvoiceLineAccountId(getBusinessDb(businessId, user.id).sqlite, "purchases", formDefaults.defaultExpenseAccountId);
 
   // Upload bill: the uploaded bill fills the form and is shown beside it.
@@ -109,8 +126,8 @@ export default async function NewPurchaseInvoicePage({
         items,
         units: listUnitsOfMeasure(businessId, user.id).filter((unit) => unit.isActive),
         defaultExpenseAccountId: defaultExpenseAccount,
-        defaultTaxCodeId: defaultTax,
-        defaultPaymentTermDays: defaultPaymentTermDays(businessId, user.id, today, formDefaults.defaultPaymentTermId) ?? 30,
+        taxDefaults,
+        paymentTerms,
       })
     : null;
   const billIsBase = bill?.currencyCode === access.business.currency;
@@ -130,12 +147,6 @@ export default async function NewPurchaseInvoicePage({
   // From an order: the part chosen in its dialog (what is left by default). Once nothing is
   // left, the bill starts with an empty line for work above the order, not the whole order again.
   const orderBillable = sourceOrder && (sourceOrder.order.status === "issued" || sourceOrder.order.status === "closed");
-  // The part chosen in the order's or pro forma's dialog (what is left by default).
-  const billChoice: OrderInvoiceChoice = {
-    mode: query.part === "percentage" || query.part === "amount" ? query.part : "remaining",
-    value: query.value ?? "",
-    amountIncludesVat: query.withVat === "1",
-  };
   let orderPartError = "";
   const orderPart = orderBillable
     ? (() => {
@@ -149,18 +160,6 @@ export default async function NewPurchaseInvoicePage({
     : null;
   // In "remaining" mode the only refusal is that nothing is left on the order.
   const orderFullyBilled = Boolean(orderPartError) && billChoice.mode === "remaining";
-  // From a supplier pro forma ("Copy to purchase invoice"): the part chosen in its dialog, through its order when it has a live one.
-  let proformaError = "";
-  const fromProforma = query.proformaId
-    ? (() => {
-        try {
-          return purchaseProformaBillInput(businessId, user.id, query.proformaId!, billChoice);
-        } catch (error) {
-          proformaError = error instanceof Error ? error.message : "The supplier pro forma could not be copied.";
-          return null;
-        }
-      })()
-    : null;
   const blankLine = { itemId: "", description: "", quantity: "1", unitPrice: "0.00", expenseAccountId: defaultExpenseAccount, taxCodeId: defaultTax, projectId: "" };
   const sourceLines = sourceOrder?.lines ?? [];
   const lines = orderPart
@@ -196,6 +195,7 @@ export default async function NewPurchaseInvoicePage({
       />
       <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
       <PageHeader title="New purchase invoice" />
+      <VatQuestion businessId={businessId} userId={user.id} />
       {(proformaError || fromProforma?.notice) && <p className="mb-4 text-sm text-warning">{proformaError || fromProforma?.notice}</p>}
       {(receiptError || fromReceipt?.notice) && <p className="mb-4 text-sm text-warning">{receiptError || fromReceipt?.notice}</p>}
       {orderPartError && <p className="mb-4 text-sm text-warning">{sourceOrder?.order.orderNumber}: {orderFullyBilled ? "fully invoiced, so this invoice is above the order." : orderPartError}</p>}
@@ -211,7 +211,9 @@ export default async function NewPurchaseInvoicePage({
         key={query.fresh ?? (scan ? scan.id : "new")}
         businessId={businessId}
         isPrefilled={Boolean(query.orderId || query.proformaId || query.receiptId || query.supplierId || query.projectId || bill)}
-        suppliers={suppliers.map(({ id, name, defaultCurrencyCode, paymentTermsDays }) => ({ id, name, defaultCurrencyCode, paymentTermsDays }))}
+        suppliers={suppliers.map(({ id, name, isActive, defaultCurrencyCode, paymentTermsDays, paymentTermsId, countryCode, trn }) => ({ id, name, isActive, defaultCurrencyCode, paymentTermsDays, paymentTermsId, countryCode, trn }))}
+        taxDefaults={taxDefaults}
+        paymentTerms={paymentTerms}
         expenseAccounts={accounts.map(({ id, name }) => ({ id, name }))}
         taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({
           id,
@@ -317,6 +319,7 @@ export default async function NewPurchaseInvoicePage({
           printed={bill.printed}
           calculated={bill.calculated}
           supplierToCreate={bill.supplierToCreate}
+          paymentTerms={paymentTerms}
           otherFields={scan.extraction!.otherFields}
           supplierCustomFields={listCustomFieldDefinitions(businessId, user.id, "supplier").map(({ id, name, fieldType, selectOptions, isRequired }) => ({ id, name, fieldType, selectOptions, isRequired }))}
         />

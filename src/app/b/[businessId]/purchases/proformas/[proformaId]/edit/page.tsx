@@ -30,7 +30,7 @@ export default async function EditPurchaseProformaPage({ params }: { params: Pro
       </div>
     );
   }
-  const { form, currencySettings } = purchaseProformaFormOptions(businessId, user.id, { orderId: proforma.purchaseOrderId, quoteId: proforma.purchaseQuoteId });
+  const { form, currencySettings } = purchaseProformaFormOptions(businessId, user.id, { orderId: proforma.purchaseOrderId, quoteId: proforma.purchaseQuoteId, partyId: proforma.supplierId, projectIds: [proforma.projectId, ...record.lines.map((line) => line.projectId ?? null)] });
   const lineTaxIds = new Set(record.lines.map((line) => line.taxCodeId));
   const taxCodes = getActiveTaxCodes(businessId, user.id).filter((tax) => (["purchases", "both"].includes(tax.direction) && tax.vatCategory) || lineTaxIds.has(tax.id));
   const minorUnit = currencySettings.currencies.find((entry) => entry.code === proforma.currencyCode)?.minor_unit ?? 2;

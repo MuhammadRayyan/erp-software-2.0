@@ -21,6 +21,8 @@ import { createCustomerAction, updateCustomerAction } from "./actions";
 import { PartyAddressFields, PartyEInvoicingFields, PartyTaxFields, hasEInvoicingError } from "@/modules/shared/party-identity-fields";
 import { CustomerReadinessHints } from "@/modules/einvoicing/ui/readiness-hints";
 import { customerInputSchema, defaultDelivery, type CustomerInput } from "./customer-input";
+import { PaymentTermField } from "@/modules/payment-terms/components/payment-term-field";
+import type { PaymentTermRules } from "@/modules/payment-terms/terms";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, applyServerFieldErrors, focusFirstInvalidField, refuseSave } from "@/lib/form-errors";
 
@@ -36,6 +38,7 @@ export function CustomerForm({
   businessId,
   customerId,
   initial,
+  paymentTerms,
   customFields = [],
   customFieldValues,
   eInvoicingActive = false,
@@ -43,6 +46,8 @@ export function CustomerForm({
 }: {
   businessId: string;
   customerId?: string;
+  /** The list of Settings and the default. */
+  paymentTerms: PaymentTermRules;
   /** Shows live e-invoice readiness in the E-invoicing section. */
   eInvoicingActive?: boolean;
   /** Open the e-invoicing section on load (the e-invoice tab's "Edit customer" link). */
@@ -79,6 +84,7 @@ export function CustomerForm({
       buyerReference: "",
       einvoicePartyKind: "business",
       einvoiceSameTaxGroup: false,
+      paymentTermsId: "",
       paymentTermsDays: 0,
       creditLimit: "",
       deliveryAddress: "",
@@ -201,30 +207,7 @@ export function CustomerForm({
       <section className="border-b border-border pb-7">
         <h2 className="text-base font-semibold">Additional options</h2>
         <div className="mt-5 grid gap-5 sm:grid-cols-2">
-          <FormRevealField
-            control={form.control}
-            setValue={form.setValue}
-            names={["paymentTermsDays"]}
-            emptyValues={{ paymentTermsDays: 0 }}
-            label="Payment terms"
-            className="sm:col-span-2"
-          >
-            <div className="flex items-center gap-2">
-              <Input
-                id="paymentTermsDays"
-                aria-label="Payment terms in days"
-                type="number"
-                min="0"
-                max="365"
-                className={FIELD_WIDTH.xs}
-                {...register("paymentTermsDays")}
-                {...fieldErrorProps("paymentTermsDays", errors.paymentTermsDays)}
-              />
-              <span className="text-sm text-muted-foreground">days</span>
-            </div>
-            <FieldError name="paymentTermsDays" message={errors.paymentTermsDays?.message} />
-          </FormRevealField>
-
+          <PaymentTermField control={control} setValue={form.setValue} rules={paymentTerms} initialDays={initial?.paymentTermsId ? 0 : Number(initial?.paymentTermsDays ?? 0)} />
           <FormRevealField
             control={form.control}
             setValue={form.setValue}

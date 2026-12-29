@@ -6,7 +6,7 @@ import { requireModule } from "@/core/permissions/require-module";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { getPurchaseQuote } from "@/modules/purchase-quotes/purchase-quote-service";
 import { PurchaseQuoteForm } from "@/modules/purchase-quotes/purchase-quote-form";
-import { listActiveSuppliers } from "@/modules/suppliers/supplier-service";
+import { listAllSuppliers } from "@/modules/suppliers/supplier-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
 import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-service";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
@@ -30,11 +30,11 @@ export default async function EditPurchaseQuotePage({
   if (!record) notFound();
   if (["accepted", "cancelled", "superseded"].includes(record.quote.documentStatus)) notFound();
 
-  const suppliers = listActiveSuppliers(businessId, user.id);
+  const suppliers = listAllSuppliers(businessId, user.id);
   const taxes = getActiveTaxCodes(businessId, user.id).filter(
     (tax) => ["purchases", "both"].includes(tax.direction) && tax.vatCategory,
   );
-  const projects = listProjectOptions(businessId, user.id);
+  const projects = listProjectOptions(businessId, user.id, [record.quote.projectId ?? null, ...record.lines.map((line) => line.projectId ?? null)]);
   const items = listInventoryItemOptions(businessId, user.id);
   const currencySettings = getCurrencySettings(businessId, user.id);
   const lineCustomFields = listCustomFieldDefinitions(businessId, user.id, "purchase_quote_line").map(
@@ -59,7 +59,7 @@ export default async function EditPurchaseQuotePage({
         businessId={businessId}
         quoteId={quoteId}
         status={record.quote.documentStatus}
-        suppliers={suppliers.map(({ id, name, defaultCurrencyCode }) => ({ id, name, defaultCurrencyCode }))}
+        suppliers={suppliers.map(({ id, name, isActive, defaultCurrencyCode }) => ({ id, name, isActive, defaultCurrencyCode }))}
         taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
         projects={projects}
         items={items.map(({ id, sku, name, purchasePriceMinor, inventoryAssetAccountId }) => ({

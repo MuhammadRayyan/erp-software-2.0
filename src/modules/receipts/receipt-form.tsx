@@ -9,7 +9,7 @@ import type { DocumentFormExtras } from "@/modules/documents/document-extras-inp
 import { createReceiptAction, updateReceiptAction } from "./actions";
 import type { ReceiptInput } from "./receipt-input";
 
-type Option = { id: string; name: string };
+type Option = { id: string; name: string; isActive?: boolean };
 
 export type InvoiceOption = {
   id: string;

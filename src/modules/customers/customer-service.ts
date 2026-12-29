@@ -16,6 +16,8 @@ import {
   DEFAULT_LIST_PAGE_SIZE,
   MAX_LIST_PAGE_SIZE,
 } from "@/modules/shared/list-query-helpers";
+import type Database from "better-sqlite3";
+import { agreedTermColumns } from "@/modules/payment-terms/payment-terms-service";
 import { runBatch } from "@/modules/shared/batch";
 import { checkEInvoicesAgain } from "@/modules/einvoicing/outbox/refresh";
 
@@ -164,7 +166,7 @@ export function getCustomer(businessId: string, userId: string, customerId: stri
 }
 
 /** Maps parsed form input to customer columns (empty strings become NULL). */
-function customerColumns(data: ReturnType<typeof customerInputSchema.parse>, baseMinorUnit: number) {
+function customerColumns(sqlite: Database.Database, data: ReturnType<typeof customerInputSchema.parse>, baseMinorUnit: number) {
   return {
     name: data.name,
     email: data.email || null,
@@ -176,7 +178,7 @@ function customerColumns(data: ReturnType<typeof customerInputSchema.parse>, bas
     einvoicePartyKind: data.einvoicePartyKind,
     einvoiceSameTaxGroup: data.einvoiceSameTaxGroup,
     deliveryAddress: data.deliveryAddress || null,
-    paymentTermsDays: data.paymentTermsDays,
+    ...agreedTermColumns(sqlite, data),
     creditLimitMinor: data.creditLimit ? parseCurrencyAmountToMinor(data.creditLimit, baseMinorUnit, "Credit limit") : null,
     isActive: data.isActive,
   };
@@ -200,7 +202,7 @@ export function createCustomer(
       .insert(customers)
       .values({
         id,
-        ...customerColumns(data, base.minor_unit),
+        ...customerColumns(context.sqlite, data, base.minor_unit),
         defaultCurrencyCode: base.code,
         createdAt: now,
         updatedAt: now,
@@ -247,7 +249,7 @@ export function updateCustomer(
     context.db
       .update(customers)
       .set({
-        ...customerColumns(data, base.minor_unit),
+        ...customerColumns(context.sqlite, data, base.minor_unit),
         updatedAt: new Date().toISOString(),
       })
       .where(eq(customers.id, customerId))

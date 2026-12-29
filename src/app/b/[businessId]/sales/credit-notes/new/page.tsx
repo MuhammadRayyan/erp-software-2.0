@@ -1,3 +1,5 @@
+import { defaultTaxCodeId } from "@/modules/tax/default-tax-code";
+import { getTaxDefaults } from "@/modules/tax/tax-defaults-service";
 import { PageHeader } from "@/components/page-header";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import Link from "@/components/ui/link";
@@ -9,7 +11,6 @@ import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-servic
 import { taxCodeUsableFor } from "@/modules/tax/uae-vat-config";
 import { listCustomers } from "@/modules/customers/customer-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
-import { keeping } from "@/modules/settlement/settlement-form-data";
 import { CreditNoteForm } from "@/modules/sales-credit-notes/credit-note-form";
 import { listInvoices } from "@/modules/sales-invoices/invoice-service";
 import { creditableSourceInvoice, listCreditableInvoiceAmounts } from "@/modules/sales-credit-notes/credit-note-service";
@@ -35,17 +36,14 @@ export default async function NewCreditNotePage({ params, searchParams }: { para
   const selected = creditableSourceInvoice(businessId, user.id, query.invoiceId);
   // What the invoice uses is shown by name, also when it was made inactive since.
   const usedLines = selected?.lines ?? [];
-  const customers = keeping(listCustomers(businessId, user.id), selected?.customer);
+  const customers = listCustomers(businessId, user.id, true);
   const accounts = getSalesAccountOptions(businessId, user.id, usedLines.map((line) => line.salesAccountId));
   const taxes = getActiveTaxCodes(businessId, user.id, usedLines.map((line) => line.taxCodeId)).filter((code) => code.vatCategory && taxCodeUsableFor(code, "sales"));
   const projects = listProjectOptions(businessId, user.id, [selected?.invoice.projectId ?? null, ...usedLines.map((line) => line.projectId)]);
   const currencySettings = getCurrencySettings(businessId, user.id);
   const minorUnits = new Map(currencySettings.currencies.map((currency) => [currency.code, currency.minor_unit]));
-  const defaultTax =
-    (formDefaults.defaultTaxCodeId ? taxes.find((tax) => tax.id === formDefaults.defaultTaxCodeId)?.id : undefined) ??
-    taxes.find((tax) => tax.rateBasisPoints === 500)?.id ??
-    taxes[0]?.id ??
-    "";
+  const taxDefaults = getTaxDefaults(businessId, user.id, "sales", formDefaults.defaultTaxCodeId);
+  const defaultTax = defaultTaxCodeId(taxDefaults, getBusinessTodayIso());
   const defaultSalesAccount =
     (formDefaults.defaultSalesAccountId ? accounts.find((a) => a.id === formDefaults.defaultSalesAccountId)?.id : undefined) ??
     accounts[0]?.id ??
@@ -55,5 +53,5 @@ export default async function NewCreditNotePage({ params, searchParams }: { para
     : [{ description: "", quantity: "1", unitPrice: "0.00", salesAccountId: defaultSalesAccount, taxCodeId: defaultTax, projectId: "" }];
   // The reference is the customer's PO number, as on the invoice (the e-invoice sends it as such); the invoice itself is linked.
   return <div className="page-container"><Link href={selected ? `/b/${businessId}/sales/invoices/${selected.invoice.id}` : `/b/${businessId}/sales/credit-notes`} className="mb-5 inline-flex items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" /> {selected?.invoice.invoiceNumber ?? "Sales credit notes"}</Link><PageHeader title="New sales credit note" /><CreditNoteForm
-        formExtras={getDocumentFormExtras(businessId, user.id, "sales-credit-note", null)} lineCustomFields={getLineCustomFieldsForForm(businessId, user.id, "sales_credit_note_line").definitions} termsOptions={termsOptions} businessId={businessId} customers={customers.map(({ id, name }) => ({ id, name }))} invoices={invoices.map((invoice) => ({ id: invoice.id, invoiceNumber: invoice.invoiceNumber, customerId: invoice.customerId, balanceMinor: invoice.balanceMinor, currencyCode: invoice.currencyCode, minorUnit: minorUnits.get(invoice.currencyCode) ?? 2, exchangeRateToBase: invoice.exchangeRateToBase, exchangeRateDate: invoice.exchangeRateDate, exchangeRateSource: invoice.exchangeRateSource }))} salesAccounts={accounts.map(({ id, name }) => ({ id, name }))} taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))} projects={projects.map((project) => ({ id: project.id, code: project.code, name: project.name, customerId: project.customer_id }))} currency={access.business.currency} approvalLimit={approvalLimit(businessId, user.id, "sales_invoice")} initial={{ currencyCode: selected?.invoice.currencyCode ?? access.business.currency, exchangeRateToBase: selected?.invoice.exchangeRateToBase ?? "1", exchangeRateDate: selected?.invoice.exchangeRateDate ?? getBusinessTodayIso(), exchangeRateSource: (selected?.invoice.exchangeRateSource as "Base" | "Manual" | "CBUAE") ?? "Base", customerId: selected?.invoice.customerId ?? (customers.some((customer) => customer.id === query.customerId) ? query.customerId! : ""), projectId: selected?.invoice.projectId ?? "", sourceInvoiceId: selected?.invoice.id ?? "", amountsIncludeTax: selected ? Boolean(selected.invoice.amountsIncludeTax) : Boolean(formDefaults.amountsIncludeTax), ...documentDiscountInputOf(selected?.invoice), date: getBusinessTodayIso(), supplyEmirate: selected?.invoice.supplyEmirate ?? "", reference: selected?.invoice.reference ?? "", reason: "", notes: formDefaults.defaultNotes ?? "", terms: formDefaults.defaultTerms ?? "", lines }} /></div>;
+        formExtras={getDocumentFormExtras(businessId, user.id, "sales-credit-note", null)} lineCustomFields={getLineCustomFieldsForForm(businessId, user.id, "sales_credit_note_line").definitions} termsOptions={termsOptions} businessId={businessId} taxDefaults={taxDefaults} customers={customers.map(({ id, name, isActive }) => ({ id, name, isActive }))} invoices={invoices.map((invoice) => ({ id: invoice.id, invoiceNumber: invoice.invoiceNumber, customerId: invoice.customerId, balanceMinor: invoice.balanceMinor, currencyCode: invoice.currencyCode, minorUnit: minorUnits.get(invoice.currencyCode) ?? 2, exchangeRateToBase: invoice.exchangeRateToBase, exchangeRateDate: invoice.exchangeRateDate, exchangeRateSource: invoice.exchangeRateSource }))} salesAccounts={accounts.map(({ id, name }) => ({ id, name }))} taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))} projects={projects.map((project) => ({ id: project.id, code: project.code, name: project.name, customerId: project.customer_id }))} currency={access.business.currency} approvalLimit={approvalLimit(businessId, user.id, "sales_invoice")} initial={{ currencyCode: selected?.invoice.currencyCode ?? access.business.currency, exchangeRateToBase: selected?.invoice.exchangeRateToBase ?? "1", exchangeRateDate: selected?.invoice.exchangeRateDate ?? getBusinessTodayIso(), exchangeRateSource: (selected?.invoice.exchangeRateSource as "Base" | "Manual" | "CBUAE") ?? "Base", customerId: selected?.invoice.customerId ?? (customers.some((customer) => customer.isActive && customer.id === query.customerId) ? query.customerId! : ""), projectId: selected?.invoice.projectId ?? "", sourceInvoiceId: selected?.invoice.id ?? "", amountsIncludeTax: selected ? Boolean(selected.invoice.amountsIncludeTax) : Boolean(formDefaults.amountsIncludeTax), ...documentDiscountInputOf(selected?.invoice), date: getBusinessTodayIso(), supplyEmirate: selected?.invoice.supplyEmirate ?? "", reference: selected?.invoice.reference ?? "", reason: "", notes: formDefaults.defaultNotes ?? "", terms: formDefaults.defaultTerms ?? "", lines }} /></div>;
 }

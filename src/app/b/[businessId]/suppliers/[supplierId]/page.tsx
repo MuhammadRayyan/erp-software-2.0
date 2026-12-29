@@ -1,3 +1,5 @@
+import { getPaymentTermRules } from "@/modules/payment-terms/payment-terms-service";
+import { termLabel } from "@/modules/payment-terms/terms";
 import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { Pencil } from "lucide-react";
@@ -100,7 +102,7 @@ function SupplierOverview({ businessId, userId, supplier }: { businessId: string
         { label: "Phone", value: supplier.phone },
         { label: supplier.trn ? taxIdLabel(supplier.trn) : "TRN", value: supplier.trn && <span className="tabular">{supplier.trn}</span> },
         ...(supplier.electronicAddress ? [{ label: "TIN No.", value: <span className="tabular">{supplier.electronicAddress}</span> }] : []),
-        { label: "Payment terms", value: supplier.paymentTermsDays ? `${supplier.paymentTermsDays} days` : "Immediate" },
+        { label: "Payment terms", value: termLabel(supplier, getPaymentTermRules(businessId, userId, "purchases")) },
         { label: "Address", value: partyAddressLines(supplier).join("\n"), wide: true },
       ]}
     />

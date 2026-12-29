@@ -193,7 +193,7 @@ function ProfileSection({
       toast.error(message);
     } else {
       onSaved(patch);
-      toast.success("Business profile updated");
+      toast.success(res.vatEmirate ? `Business profile updated. VAT emirate changed to ${res.vatEmirate} too` : "Business profile updated");
     }
   }
 

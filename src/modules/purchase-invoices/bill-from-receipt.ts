@@ -34,8 +34,7 @@ export function goodsReceiptBillInput(businessId: string, userId: string, receip
   const { sqlite } = getBusinessDb(businessId, userId);
   const { number } = assertCanBeInvoiced(sqlite, PURCHASE_FULFILMENT, receiptId);
   const { receipt, lines } = getGoodsReceipt(businessId, userId, receiptId)!;
-  const supplier = sqlite.prepare("SELECT id, is_active AS isActive, default_currency_code AS currencyCode FROM suppliers WHERE id = ?").get(receipt.supplier_id) as { id: string; isActive: number; currencyCode: string | null };
-  if (!supplier.isActive) throw new Error("This supplier is inactive. Activate it first.");
+  const supplier = sqlite.prepare("SELECT id, default_currency_code AS currencyCode FROM suppliers WHERE id = ?").get(receipt.supplier_id) as { id: string; currencyCode: string | null };
 
   const quoteId = String(receipt.purchase_quote_id ?? "");
   // Made from the quote, and the order came later: the bill is that order's.

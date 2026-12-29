@@ -48,8 +48,7 @@ export function deliveryNoteInvoiceInput(businessId: string, userId: string, del
   const record = getDeliveryNote(businessId, userId, deliveryId)!;
   const note = record.delivery;
   const noteLines = record.lines as DeliveryLine[];
-  const customer = sqlite.prepare("SELECT is_active AS isActive, default_currency_code AS currencyCode FROM customers WHERE id = ?").get(customerId) as { isActive: number; currencyCode: string | null };
-  if (!customer.isActive) throw new Error("This customer is inactive. Activate it first.");
+  const customer = sqlite.prepare("SELECT default_currency_code AS currencyCode FROM customers WHERE id = ?").get(customerId) as { currencyCode: string | null };
 
   const quoteId = String(note.sales_quote_id ?? "");
   // Made from the quote, and the order came later: the invoice is that order's.

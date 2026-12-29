@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requirePermission } from "@/core/permissions/require-module";
 import { taxSettingsInputSchema } from "./tax-settings-input";
-import { updateTaxSettings } from "./tax-settings-service";
+import { answerNotVatRegistered, updateTaxSettings } from "./tax-settings-service";
 import {
   filedExternallyInputSchema,
   reopenPeriodInputSchema,
@@ -42,6 +42,15 @@ export async function saveTaxSettingsAction(businessId: string, input: unknown):
     revalidatePath(`/b/${businessId}/tax/vat`);
     return {};
   } catch (error) { return { error: actionErrorMessage(error, "VAT settings could not be saved.") }; }
+}
+
+export async function answerNotVatRegisteredAction(businessId: string): Promise<TaxActionResult> {
+  try {
+    const { user } = await requireTaxAdmin(businessId);
+    answerNotVatRegistered(businessId, user.id);
+    revalidatePath(`/b/${businessId}`, "layout");
+    return {};
+  } catch (error) { return { error: actionErrorMessage(error, "The answer could not be saved.") }; }
 }
 
 export async function createVatPeriodAction(businessId: string, input: unknown): Promise<TaxActionResult> {

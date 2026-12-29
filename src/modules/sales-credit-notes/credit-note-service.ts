@@ -14,7 +14,7 @@ import { postCreditNote } from "@/modules/accounting/services/credit-note-postin
 import { allocateNumber, hasDraftReference } from "@/modules/accounting/services/numbering-service";
 import { reverseTransaction } from "@/modules/accounting/services/posting-service";
 import { effectiveProjectId, validateProjectReferences } from "@/modules/projects/project-validation";
-import { replaceTaxEntries, reverseTaxEntries } from "@/modules/tax/tax-entry-service";
+import { keepSupplyEmirate, postedSupplyEmirate, replaceTaxEntries, reverseTaxEntries } from "@/modules/tax/tax-entry-service";
 import { assertVatDateUnlocked, assertVatSourceUnlocked } from "@/modules/tax/tax-lock-service";
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
 import { creditNoteInputSchema, type CreditNoteInput } from "./credit-note-input";
@@ -274,12 +274,12 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
   const taxDate = data.taxDate || data.date;
   // The credit goes to the same VAT-return emirate as the invoice it reduces.
   if (!data.supplyEmirate) {
-    const source = context.sqlite.prepare("SELECT supply_emirate FROM sales_invoices WHERE id = ?").get(data.sourceInvoiceId) as { supply_emirate: string | null } | undefined;
-    if (source?.supply_emirate) data = { ...data, supplyEmirate: source.supply_emirate as typeof data.supplyEmirate };
+    const supplyEmirate = (existingNote?.documentStatus === "posted" ? existingNote.supplyEmirate : null) ?? invoice.supplyEmirate ?? postedSupplyEmirate(context.sqlite, "sales_invoice", invoice.id);
+    if (supplyEmirate) data = { ...data, supplyEmirate };
   }
   const customer = context.sqlite.prepare("SELECT name FROM customers WHERE id = ?").get(data.customerId) as { name: string };
 
-  const { legalName: sellerLegalName, trn: sellerTrn, address: sellerAddress } = sellerSnapshot(context.sqlite, getBusinessProfile(businessId, userId));
+  const { legalName: sellerLegalName, trn: sellerTrn, address: sellerAddress } = sellerSnapshot(context.sqlite, getBusinessProfile(businessId, userId), taxDate);
   const { legalName: customerLegalName, trn: customerTrn, address: customerAddress } = customerSnapshot(context.sqlite, data.customerId);
 
   context.sqlite.transaction(() => {
@@ -420,6 +420,7 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
         partyName: customer.name, taxDate, direction: "sales",
         supplyEmirate: data.supplyEmirate || null, sign: -1, rate,
       }, postingLines);
+      keepSupplyEmirate(context.sqlite, "sales_credit_note", id);
       if (replace) undoSourceNoteFx(context.sqlite, "customer", id, number, "edit");
       if (appliedMinor > 0) {
         context.sqlite.prepare(`INSERT INTO sales_credit_note_allocations (id, credit_note_id, sales_invoice_id, amount_minor, foreign_amount_allocated, base_carrying_amount_released, settlement_base_amount, realized_fx_amount) VALUES (?, ?, ?, ?, ?, ?, ?, 0) ON CONFLICT(credit_note_id, sales_invoice_id) DO UPDATE SET amount_minor = excluded.amount_minor, foreign_amount_allocated = excluded.foreign_amount_allocated, base_carrying_amount_released = excluded.base_carrying_amount_released, settlement_base_amount = excluded.settlement_base_amount, realized_fx_amount = 0`).run(randomUUID(), id, data.sourceInvoiceId, appliedMinor, appliedMinor, appliedCarryingMinor, appliedCarryingMinor);

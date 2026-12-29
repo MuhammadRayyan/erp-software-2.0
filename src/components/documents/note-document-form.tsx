@@ -1,5 +1,6 @@
 "use client";
 
+import { partyOptions } from "@/components/documents/party-options";
 import { saveAnswer } from "@/lib/action-result";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
@@ -26,6 +27,8 @@ import {
   LineColumnsMenu,
   useDocumentColumnVisibility,
 } from "@/components/documents";
+import { useDefaultTaxCode } from "@/modules/tax/use-default-tax-code";
+import type { TaxDefaults } from "@/modules/tax/default-tax-code";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { useDocumentFormExtras } from "@/modules/documents/use-document-form-extras";
 import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
@@ -106,7 +109,7 @@ export type NoteDocumentInvoice = {
   exchangeRateSource: string;
 };
 
-type Option = { id: string; name: string };
+type Option = { id: string; name: string; isActive?: boolean; countryCode?: string | null; trn?: string | null };
 type TaxOption = { id: string; name: string; rateBasisPoints: number; vatCategory?: string | null };
 
 /** Says who to ask as soon as the total reaches the limit, on its own so that typing doesn't redraw the form. */
@@ -138,6 +141,7 @@ export function NoteDocumentForm({
   invoices,
   accounts,
   taxCodes,
+  taxDefaults,
   projects,
   currency,
   approvalLimit,
@@ -157,6 +161,8 @@ export function NoteDocumentForm({
   invoices: NoteDocumentInvoice[];
   accounts: Option[];
   taxCodes: TaxOption[];
+  /** New notes only: the default tax follows the date and the supplier. */
+  taxDefaults?: TaxDefaults;
   projects: NoteDocumentProject[];
   currency: string;
   /** From which amount in the base currency this person can't post the note (`approvalLimit` of its invoices' rule). */
@@ -184,11 +190,7 @@ export function NoteDocumentForm({
   const [serverError, setServerError] = useState("");
   // The code last chosen in "Default tax": a new line takes it only when no line has a code.
   const [globalTaxCodeId, setGlobalTaxCodeId] = useState(
-    () =>
-      initial.lines[0]?.taxCodeId ||
-      taxCodes.find((taxCode) => taxCode.rateBasisPoints === 500)?.id ||
-      taxCodes[0]?.id ||
-      ""
+    () => initial.lines[0]?.taxCodeId || "",
   );
   const form = useSaveForm<any>({
     resolver: zodResolver(schema),
@@ -250,10 +252,7 @@ export function NoteDocumentForm({
   const minorUnit = selected?.minorUnit ?? getCurrencyMinorUnit(currencyCode);
   const defaultAccount = accounts[0]?.id ?? "";
 
-  const partyOptions = useMemo<ComboboxOption[]>(
-    () => partyList.map((party) => ({ value: party.id, label: party.name })),
-    [partyList],
-  );
+  const partyChoices = useMemo(() => partyOptions(partyList), [partyList]);
   const invoiceOptions = useMemo<ComboboxOption[]>(
     () =>
       eligibleInvoices.map((invoice) => ({
@@ -278,6 +277,16 @@ export function NoteDocumentForm({
     const currentLines: unknown[] = getValues("lines") ?? [];
     currentLines.forEach((_, i) => setValue(`lines.${i}.taxCodeId`, newTaxId, { shouldDirty: true, shouldTouch: true }));
   }
+
+  const noteDate: string = useWatch({ control, name: "date" }) || "";
+  useDefaultTaxCode({
+    // A note made from an invoice keeps the invoice's codes.
+    defaults: invoiceId ? undefined : taxDefaults,
+    date: noteDate,
+    party: partyList.find((party) => party.id === partyId),
+    lineCodes: () => (getValues("lines") ?? []).map((line: { taxCodeId?: string }) => line.taxCodeId ?? ""),
+    apply: updateGlobalTax,
+  });
 
   async function save(values: any, intent: "draft" | "post") {
     setServerError("");
@@ -342,7 +351,7 @@ export function NoteDocumentForm({
                   id={partyField}
                   ariaLabel={config.party.label}
                   ariaInvalid={!!partyError} ariaDescribedBy={partyError ? fieldErrorId(partyField) : undefined}
-                  options={partyOptions}
+                  options={partyChoices}
                   value={field.value ?? ""}
                   onValueChange={(next) => {
                     field.onChange(next);
