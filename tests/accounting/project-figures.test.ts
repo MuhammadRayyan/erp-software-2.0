@@ -5,9 +5,10 @@ import path from "node:path";
 import test from "node:test";
 
 // Project figures: each project gets its share of the invoices and bills it is
-// on (its lines' gross over the invoice gross, in base currency). Receipts,
-// payments, credit/debit notes and the open balance are split by that share,
-// so the overview and the Clients tab agree and projects add up to the invoice.
+// on (its lines' gross over the invoice gross, in base currency). A credit or
+// debit note belongs to the projects of its own lines; receipts, payments and
+// the open balance are split by what the notes leave of the shares. So the
+// overview and the Clients tab agree and projects add up to the invoice.
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-project-figures-")),
   BETTER_AUTH_SECRET: "project-figures-test-key",
@@ -20,7 +21,7 @@ const { createCustomer } = await import("../../src/modules/customers/customer-se
 const { createSupplier } = await import("../../src/modules/suppliers/supplier-service");
 const projects = await import("../../src/modules/projects/project-service");
 const { getProjectOperationalView, getProjectProfitability } = await import("../../src/modules/projects/project-view-service");
-const { projectInvoiceFigures, prorateMinor } = await import("../../src/modules/projects/project-figures");
+const { projectInvoiceFigures, projectInvoiceTotals, prorateMinor } = await import("../../src/modules/projects/project-figures");
 const { createInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
 const { createReceipt } = await import("../../src/modules/receipts/receipt-service");
 const { saveCreditNote } = await import("../../src/modules/sales-credit-notes/credit-note-service");
@@ -30,7 +31,7 @@ const { saveDebitNote } = await import("../../src/modules/debit-notes/debit-note
 const { saveExchangeRate } = await import("../../src/modules/currency/exchange-rate");
 const so = await import("../../src/modules/sales-orders/sales-order-service");
 const { createRefund, voidRefund } = await import("../../src/modules/settlement/refund-service");
-const { applyCreditNoteToInvoice } = await import("../../src/modules/settlement/party-credit-service");
+const { applyCreditNoteToInvoice, applyDebitNoteToPurchaseInvoice } = await import("../../src/modules/settlement/party-credit-service");
 const { createProjectNote } = await import("../../src/modules/projects/project-note-service");
 const { getProjectAttachment, uploadProjectAttachment } = await import("../../src/modules/projects/project-attachment-service");
 const { listProjectOtherResults } = await import("../../src/modules/projects/project-view-service");
@@ -38,6 +39,7 @@ const { marginPercent } = await import("../../src/modules/projects/project-summa
 const { getReportDrilldown } = await import("../../src/modules/reports/drilldown-service");
 const { saveBankTransaction } = await import("../../src/modules/banking/bank-transaction-service");
 const { saveManualJournal, voidManualJournal } = await import("../../src/modules/accounting/services/manual-journal-service");
+const { createAndAddBusinessUser } = await import("../../src/core/permissions/membership-service");
 const spf = await import("../../src/modules/sales-proformas/proforma-service");
 
 const seeded = await seedDemoData();
@@ -188,13 +190,13 @@ test("bills split across projects: supplier payments are shared out, debit notes
 
   const v1 = view(p1);
   const v2 = view(p2);
-  assert.deepEqual([v1.metrics.paidMinor, v2.metrics.paidMinor], [35_000, 15_000]);
-  assert.equal(v1.metrics.paidMinor + v2.metrics.paidMinor, 50_000);
-  assert.equal(v1.payments[0]?.allocated_minor, 35_000);
+  // 735 less its own 210, and 315: the 500 paid is shared 525 to 315.
+  assert.deepEqual([v1.metrics.paidMinor, v2.metrics.paidMinor], [31_250, 18_750]);
+  assert.equal(v1.payments[0]?.allocated_minor, 31_250);
   const f1 = projectInvoiceFigures(sqlite, p1, "purchases").invoices[0]!;
   const f2 = projectInvoiceFigures(sqlite, p2, "purchases").invoices[0]!;
   assert.deepEqual([f1.baseMinor, f2.baseMinor], [73_500, 31_500]);
-  assert.deepEqual([f1.creditedMinor, f2.creditedMinor], [14_700, 6_300], "the 210.00 debit note is shared by the bill's split");
+  assert.deepEqual([f1.creditedMinor, f2.creditedMinor], [21_000, 0], "the debit note is for the project on its line, as in the ledger");
   assert.equal(f1.openMinor + f2.openMinor, 105_000 - 50_000 - 21_000);
   assert.deepEqual([v1.purchaseInvoices[0]?.netMinor, v2.purchaseInvoices[0]?.netMinor], [70_000, 30_000], "the Purchases tab shows each project's own lines");
   assert.deepEqual([v1.metrics.toPayMinor, v2.metrics.toPayMinor], [f1.openMinor, f2.openMinor], "To pay is the open part of the bill, VAT included");
@@ -332,7 +334,78 @@ test("credit of one project used on another: the money moves with it, once", () 
   assert.deepEqual([view(from).receipts.map((row) => row.allocated_minor), view(to).receipts.map((row) => [row.kind, row.allocated_minor])], [[-105_000, 105_000], [["note", 105_000]]]);
 });
 
-test("Paid is less what a supplier paid back; costs open line by line and add up", () => {
+// Notes over several projects, on both sides: the projects together are the invoices less the notes, and the cash.
+for (const side of ["sales", "purchases"] as const) {
+  test(`${side}: a note over two projects is shared by its own lines, wherever it is used`, () => {
+    const partyId = side === "sales" ? createCustomer(b, u, { name: "Two Projects LLC" }) : id(createSupplier(b, u, { name: "Two Projects Trading" } as never));
+    let number = 0;
+    type Lines = readonly [amount: string, projectId?: string][];
+    const issue = (lines: Lines) => side === "sales"
+      ? createInvoice(b, u, { customerId: partyId, invoiceDate: "2034-09-01", dueDate: "2034-10-01", lines: lines.map(([amount, projectId]) => saleLine(amount, projectId)) }, "post")
+      : savePurchaseInvoice(b, u, { supplierId: partyId, supplierInvoiceNumber: `PF-TWO-${++number}`, invoiceDate: "2034-09-01", taxDate: "2034-09-01", dueDate: "2034-10-01", lines: lines.map(([amount, projectId]) => billLine(amount, projectId)) }, "post");
+    const pay = (invoiceId: string, amount: string) => side === "sales"
+      ? createReceipt(b, u, { customerId: partyId, invoiceId, date: "2034-09-02", bankAccountId: settings.bank, amount })
+      : createSupplierPayment(b, u, { supplierId: partyId, purchaseInvoiceId: invoiceId, date: "2034-09-02", bankAccountId: settings.bank, amount });
+    const note = (sourceId: string, lines: Lines) => id(side === "sales"
+      ? saveCreditNote(b, u, { customerId: partyId, sourceInvoiceId: sourceId, date: "2034-09-10", taxDate: "2034-09-10", reason: "Returned", lines: lines.map(([amount, projectId]) => saleLine(amount, projectId)) }, "post")
+      : saveDebitNote(b, u, { supplierId: partyId, purchaseInvoiceId: sourceId, date: "2034-09-10", taxDate: "2034-09-10", lines: lines.map(([amount, projectId]) => billLine(amount, projectId)) }, "post"));
+    const use = (noteId: string, documentId: string, amount: string) => (side === "sales" ? applyCreditNoteToInvoice : applyDebitNoteToPurchaseInvoice)(b, u, { noteId, documentId, amount });
+    /** [invoiced, collected, outstanding] of new projects on what `make` does with them, and that the rows of each add up to it. */
+    const figures = (make: (projectIds: string[]) => void) => {
+      const ids = ["A", "B", "C"].map((name) => newProject(`Case ${side} ${++number} ${name}`));
+      make(ids);
+      return ids.map((projectId) => {
+        const all = projectInvoiceFigures(sqlite, projectId, side);
+        const totals = projectInvoiceTotals(all);
+        assert.equal(all.settlements.reduce((sum, row) => sum + row.allocated_minor, 0), totals.settledMinor, "the list adds up");
+        return [totals.invoicedMinor, totals.settledMinor, totals.openMinor];
+      });
+    };
+    const sum = (rows: number[][]) => [0, 1, 2].map((at) => rows.reduce((total, row) => total + row[at], 0));
+
+    // 210 paid, 210 credited, used on an invoice of A alone: 420 invoiced less 210, 210 in the bank.
+    let result = figures(([a, second]) => {
+      const shared = issue([["100.00", a], ["100.00", second]]);
+      pay(shared, "210.00");
+      const other = issue([["200.00", a]]);
+      use(note(shared, [["100.00", a], ["100.00", second]]), other, "210.00");
+    });
+    assert.deepEqual(result, [[21_000, 21_000, 0], [0, 0, 0], [0, 0, 0]]);
+
+    // On an unpaid invoice of A alone: B's part paid it, so the two add up to nothing.
+    result = figures(([a, second]) => { note(issue([["200.00", a]]), [["100.00", a], ["100.00", second]]); });
+    assert.deepEqual(result, [[10_500, 10_500, 0], [-10_500, -10_500, 0], [0, 0, 0]]);
+    assert.deepEqual(sum(result), [0, 0, 0]);
+
+    // One line of a shared invoice: only its project is credited, and what is paid then is the other's.
+    result = figures(([a, second]) => { note(issue([["100.00", a], ["100.00", second]]), [["100.00", a]]); });
+    assert.deepEqual(result, [[0, 0, 0], [10_500, 0, 10_500], [0, 0, 0]]);
+    result = figures(([a, second]) => { const invoice = issue([["100.00", a], ["100.00", second]]); note(invoice, [["100.00", a]]); pay(invoice, "50.00"); });
+    assert.deepEqual(result, [[0, 0, 0], [10_500, 5_000, 5_500], [0, 0, 0]]);
+
+    // More credit than A has on it: the rest pays what B owes there.
+    result = figures(([a, second]) => { note(issue([["100.00", a], ["100.00", second]]), [["150.00", a]]); });
+    assert.deepEqual(result, [[-5_250, -5_250, 0], [10_500, 5_250, 5_250], [0, 0, 0]]);
+    assert.deepEqual(sum(result), [5_250, 0, 5_250]);
+
+    // A note without a project credits whoever is on its own invoice.
+    result = figures(([a, second]) => { note(issue([["100.00", a], ["300.00", second]]), [["200.00"]]); });
+    assert.deepEqual(result, [[5_250, 0, 5_250], [15_750, 0, 15_750], [0, 0, 0]]);
+
+    // Odd amounts, three projects, a note used on two invoices and paid back in part: to the fils.
+    result = figures(([a, second, third]) => {
+      const first = issue([["33.33", a], ["33.33", second], ["33.35", third]]);
+      pay(first, "105.01");
+      const noteId = note(first, [["33.33", a], ["33.33", second], ["33.35", third]]);
+      use(noteId, issue([["20.00", a], ["0.01", third]]), "17.77");
+      use(noteId, issue([["70.00", second]]), "31.13");
+      refundOf(noteId, "11.11", side === "sales" ? "customer" : "supplier");
+    });
+    assert.deepEqual(sum(result), [2_101 + 7_350, 10_501 - 1_111, 2_101 + 7_350 - (10_501 - 1_111)]);
+  });
+}
+
+test("Paid is less what a supplier paid back; costs open line by line and add up", async () => {
   const supplierId = id(createSupplier(b, u, { name: "Refunding Supplier LLC" } as never));
   const projectId = newProject("Supplier refund");
   const billId = savePurchaseInvoice(b, u, { supplierId, projectId, supplierInvoiceNumber: "PF-REF-1", invoiceDate: "2034-09-01", taxDate: "2034-09-01", dueDate: "2034-10-01", lines: [billLine("1000.00")] }, "post");
@@ -351,8 +424,20 @@ test("Paid is less what a supplier paid back; costs open line by line and add up
 
   const cost = projects.getProject(b, u, projectId)!.costMinor;
   assert.equal(cost, 100_000 - 40_000 + 10_000 + 25_000);
-  const other = listProjectOtherResults(b, u, projectId, "expense");
+  const { rows: other, leftOut } = listProjectOtherResults(b, u, projectId, "expense");
+  assert.equal(leftOut, false);
   assert.deepEqual(other.map((row) => [row.sourceType, row.sourceId, row.amountMinor]), [["manual_journal", kept, 25_000], ["bank_transaction", out, 10_000]], "invoices and notes are listed by themselves, a void entry not at all");
+  // Each entry only for who may view where it is from; the others are not even numbers to them.
+  const seenBy = async (name: string, capabilities: object) => {
+    const member = (await createAndAddBusinessUser(b, u, { name, email: `${name}@projects.test`, password: "password123", role: "standard", capabilities: { projects: ["view"], ...capabilities } } as never)).userId;
+    const seen = listProjectOtherResults(b, member, projectId, "expense");
+    assert.equal(listProjectOtherResults(b, member, projectId, "income").leftOut, false, "nothing there, nothing left out");
+    return [seen.rows.map((row) => row.sourceType), seen.leftOut];
+  };
+  assert.deepEqual(await seenBy("buyer", { purchases: ["view"] }), [[], true]);
+  assert.deepEqual(await seenBy("cashier", { purchases: ["view"], banking: ["view"] }), [["bank_transaction"], true]);
+  assert.deepEqual(await seenBy("bookkeeper", { accounting: ["view"], banking: ["view"] }), [["manual_journal", "bank_transaction"], false]);
+
   const lines = getReportDrilldown(b, u, { kind: "project", projectId, lineKey: "expense" });
   assert.equal(lines.totalNetMinor, cost);
   assert.equal(lines.rows.reduce((sum, row) => sum + row.debitMinor - row.creditMinor, 0), cost);

@@ -111,9 +111,13 @@ function SettlementTable({ businessId, rows, side, currency }: { businessId: str
 
 const settlementTitle = (title: string, rows: readonly ProjectSettlementRow[]) => (rows.some((row) => row.kind === "refund") ? `${title} and refunds` : title);
 
+/** Said without naming them: somebody else's entries. */
+const LEFT_OUT = "Some entries are not shown, because you don't have the right to view them.";
+
 /** Income or costs that are on none of the documents listed on the tab. */
-function OtherResults({ title, rows, links, currency }: { title: string; rows: ReturnType<typeof listProjectOtherResults>; links: ReturnType<typeof openableLinks>; currency: string }) {
-  if (!rows.length) return null;
+function OtherResults({ title, results: { rows, leftOut }, links, currency }: { title: string; results: ReturnType<typeof listProjectOtherResults>; links: ReturnType<typeof openableLinks>; currency: string }) {
+  const note = leftOut && <p className="px-4 py-3 text-sm text-muted-foreground">{LEFT_OUT}</p>;
+  if (!rows.length) return note ? <Panel title={title}>{note}</Panel> : null;
   return (
     <Panel title={rows.length === PROJECT_OTHER_LIMIT ? `${title} (latest ${PROJECT_OTHER_LIMIT})` : title}>
       <div className="overflow-x-auto">
@@ -145,6 +149,7 @@ function OtherResults({ title, rows, links, currency }: { title: string; rows: R
           </tbody>
         </table>
       </div>
+      {note}
     </Panel>
   );
 }
@@ -171,11 +176,12 @@ export default async function ProjectViewPage({ params, searchParams }: { params
   const links = openableLinks(businessId, user.id);
   const otherResults = (side: "income" | "expense") => listProjectOtherResults(businessId, user.id, projectId, side);
   // What the tabs list, newest first; other income and costs go with the tab they are on.
+  const otherActivity = tab !== "activity" ? [] : [...(canViewSales ? [otherResults("income")] : []), ...(canViewPurchases ? [otherResults("expense")] : [])];
   const visibleActivity = tab !== "activity" ? [] : [
     ...operational.activity
       .filter((event) => (!event.href?.startsWith("/sales/") || canViewSales) && (!event.href?.startsWith("/purchases/") || canViewPurchases))
       .map((event) => ({ ...event, href: event.href && `/b/${businessId}${event.href}` })),
-    ...[...(canViewSales ? otherResults("income") : []), ...(canViewPurchases ? otherResults("expense") : [])]
+    ...otherActivity.flatMap(({ rows }) => rows)
       .map((row) => ({ id: `${row.sourceType}-${row.sourceId}-${row.accountNames}`, at: row.date, label: `${journalSourceLabel(row.sourceType)} ${row.number}`, amountMinor: row.amountMinor, href: links.source(row.sourceType, row.sourceId) })),
   ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 30);
 
@@ -286,7 +292,7 @@ export default async function ProjectViewPage({ params, searchParams }: { params
           {operational.receipts.length > 0 && (
             <Panel title={settlementTitle("Receipts", operational.receipts)}><SettlementTable businessId={businessId} rows={operational.receipts} side="sales" currency={currency} /></Panel>
           )}
-          <OtherResults title="Other income" rows={otherResults("income")} links={links} currency={currency} />
+          <OtherResults title="Other income" results={otherResults("income")} links={links} currency={currency} />
         </section>
       )}
 
@@ -299,7 +305,7 @@ export default async function ProjectViewPage({ params, searchParams }: { params
           {operational.payments.length > 0 && (
             <Panel title={settlementTitle("Payments", operational.payments)}><SettlementTable businessId={businessId} rows={operational.payments} side="purchases" currency={currency} /></Panel>
           )}
-          <OtherResults title="Other costs" rows={otherResults("expense")} links={links} currency={currency} />
+          <OtherResults title="Other costs" results={otherResults("expense")} links={links} currency={currency} />
         </section>
       )}
 
@@ -321,6 +327,7 @@ export default async function ProjectViewPage({ params, searchParams }: { params
             ) : (
               <p className="px-4 py-6 text-sm text-muted-foreground">No activity yet.</p>
             )}
+            {otherActivity.some(({ leftOut }) => leftOut) && <p className="px-4 py-3 text-sm text-muted-foreground">{LEFT_OUT}</p>}
           </div>
           <section className="rounded-lg border border-border bg-surface-raised p-4">
             <h2 className="text-sm font-semibold">Notes</h2>

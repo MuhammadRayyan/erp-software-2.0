@@ -2,6 +2,9 @@ import { getBusinessDb } from "@/core/db/business";
 import { validIsoDate } from "@/core/dates";
 import type { ProjectStatus } from "./project-input";
 import { convertToBase } from "@/modules/currency/conversion";
+import { moduleForBusinessPath } from "@/core/permissions/module-access";
+import { hasActionPermission } from "@/core/permissions/permissions";
+import { journalSourceHref } from "@/modules/accounting/journal-source";
 import { listProjectCustomers } from "./project-service";
 import { projectInvoiceFigures, projectOrderBacklogMinor, projectInvoiceTotals } from "./project-figures";
 
@@ -238,25 +241,40 @@ const LISTED_DOCUMENTS: Record<ProjectResultSide, string> = {
 };
 
 /**
+ * What somebody must be able to view for an entry to be listed: the document's
+ * own area; for one without a page the journal; for goods delivered Inventory,
+ * because the amount is what they cost, which the delivery note doesn't say.
+ */
+const areaOf = (businessId: string, sourceType: string) => (sourceType === "delivery_note" ? "inventory"
+  : moduleForBusinessPath((journalSourceHref(businessId, sourceType, "-") ?? `/b/${businessId}/accounting/journal`).split("?")[0])?.module ?? "accounting");
+
+/**
  * Income or costs of a project that are on no invoice or note: other money,
  * journal entries, goods delivered. One row for each document, newest first; a
  * document that was voided, or an earlier version of it, adds up to nothing.
+ * Only what this person may view; `leftOut`: there are others.
  */
 export function listProjectOtherResults(businessId: string, userId: string, projectId: string, side: ProjectResultSide) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const type = `CASE WHEN je.source_type LIKE '%\\_void' ESCAPE '\\' THEN substr(je.source_type, 1, length(je.source_type) - 5)
       WHEN je.source_type LIKE '%\\_superseded' ESCAPE '\\' THEN substr(je.source_type, 1, length(je.source_type) - 11)
       WHEN je.source_type LIKE '%\\_amendment' ESCAPE '\\' THEN substr(je.source_type, 1, length(je.source_type) - 10) ELSE je.source_type END`;
-  return sqlite.prepare(`
-    SELECT ${type} AS sourceType, substr(je.source_id, 1, instr(je.source_id || ':', ':') - 1) AS sourceId, MAX(je.date) AS date,
-      ${LINE_DOCUMENT_NUMBER} AS number, GROUP_CONCAT(DISTINCT a.name) AS accountNames, jl.description, SUM(${SIDE_SIGN[side]}) AS amountMinor
-    FROM journal_lines jl
+  const documents = `FROM journal_lines jl
     INNER JOIN journal_entries je ON je.id = jl.journal_entry_id AND je.status = 'posted'
-    INNER JOIN accounts a ON a.id = jl.account_id AND a.type = ?
-    WHERE jl.project_id = ? AND ${LISTED_DOCUMENTS[side]}
+    INNER JOIN accounts a ON a.id = jl.account_id AND a.type = @side
+    WHERE jl.project_id = @project AND ${LISTED_DOCUMENTS[side]}`;
+  const net = `SUM(${SIDE_SIGN[side]})`;
+  const types = sqlite.prepare(`SELECT DISTINCT sourceType FROM (SELECT ${type} AS sourceType ${documents} GROUP BY 1, substr(je.source_id, 1, instr(je.source_id || ':', ':') - 1) HAVING ${net} <> 0)`)
+    .pluck().all({ side, project: projectId }) as string[];
+  const visible = types.filter((sourceType) => hasActionPermission(businessId, userId, areaOf(businessId, sourceType), "view"));
+  const rows = visible.length ? sqlite.prepare(`
+    SELECT ${type} AS sourceType, substr(je.source_id, 1, instr(je.source_id || ':', ':') - 1) AS sourceId, MAX(je.date) AS date,
+      ${LINE_DOCUMENT_NUMBER} AS number, GROUP_CONCAT(DISTINCT a.name) AS accountNames, jl.description, ${net} AS amountMinor
+    ${documents} AND ${type} IN (SELECT value FROM json_each(@visible))
     GROUP BY 1, 2 HAVING amountMinor <> 0
     ORDER BY date DESC, number DESC LIMIT ${PROJECT_OTHER_LIMIT}
-  `).all(side, projectId) as { sourceType: string; sourceId: string; date: string; number: string; accountNames: string; description: string; amountMinor: number }[];
+  `).all({ side, project: projectId, visible: JSON.stringify(visible) }) as { sourceType: string; sourceId: string; date: string; number: string; accountNames: string; description: string; amountMinor: number }[] : [];
+  return { rows, leftOut: visible.length < types.length };
 }
 
 export function getProjectProfitability(
