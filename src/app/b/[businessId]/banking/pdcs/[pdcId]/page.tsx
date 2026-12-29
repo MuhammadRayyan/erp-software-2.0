@@ -7,7 +7,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { formatDate, formatMoney, getBusinessDateIso } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
 import { getPdc } from "@/modules/banking/pdc-service";
-import { CHEQUE_TYPE_LABELS } from "@/modules/banking/pdc-input";
+import { chequeStatus } from "@/modules/banking/pdc-input";
 import { ChequeActions } from "@/modules/banking/cheque-actions";
 import { Callout } from "@/components/ui/callout";
 import { getInvoice } from "@/modules/sales-invoices/invoice-service";
@@ -45,13 +45,18 @@ export default async function ChequePage({ params }: { params: Promise<{ busines
     ? `/b/${businessId}/${isReceivable ? "sales/receipts" : "purchases/payments"}/${pdc.settlementId}`
     : null;
 
-  const timeline: { label: string; date: string; note?: string }[] = [
+  // Before the money moved: a cheque that bounced can have been deposited again since.
+  const steps: { label: string; date: string; note?: string }[] = [
+    ...(pdc.depositedAt && isReceivable ? [{ label: "Deposited", date: pdc.depositedAt }] : []),
+    ...(pdc.bouncedAt ? [{ label: isReceivable ? "Bounced" : "Returned", date: pdc.bouncedAt, note: pdc.bounceReason ?? undefined }] : []),
+  ].sort((a, b) => a.date.localeCompare(b.date));
+  if (pdc.status !== "bounced" && steps.length === 2 && steps[0]!.date === steps[1]!.date) steps.reverse();
+  const timeline = [
     { label: isReceivable ? "Received" : "Issued", date: pdc.issueDate },
-    ...(pdc.depositedAt ? [{ label: "Deposited", date: pdc.depositedAt }] : []),
-    ...(pdc.clearedAt ? [{ label: "Cleared", date: pdc.clearedAt }] : []),
-    ...(pdc.bouncedAt ? [{ label: "Bounced", date: pdc.bouncedAt, note: pdc.bounceReason ?? undefined }] : []),
+    ...steps,
+    ...(pdc.clearedAt ? [{ label: isReceivable ? "Cleared" : "Paid", date: pdc.clearedAt }] : []),
     ...(pdc.cancelledAt ? [{ label: "Cancelled", date: getBusinessDateIso(pdc.cancelledAt) }] : []),
-  ];
+  ] as { label: string; date: string; note?: string }[];
 
   return (
     <div className="page-container">
@@ -61,11 +66,11 @@ export default async function ChequePage({ params }: { params: Promise<{ busines
         title={pdc.pdcNumber}
         titleClassName="tabular"
         badges={<>
-          <StatusBadge status={pdc.status} />
+          <StatusBadge status={chequeStatus(pdc)} />
         </>}
         meta={<>
           <p className="mt-2 text-sm text-muted-foreground">
-            {CHEQUE_TYPE_LABELS[pdc.chequeType]} · {isReceivable ? "Received" : "Issued"}
+            {isReceivable ? "Received cheque" : "Issued cheque"}
           </p>
           <p className="money mt-3 text-xl font-semibold">{formatMoney(pdc.amountMinor, pdc.currencyCode)}</p>
         </>}
@@ -75,7 +80,7 @@ export default async function ChequePage({ params }: { params: Promise<{ busines
 
       {invoiceOpenMinor !== null && invoiceOpenMinor < pdc.amountMinor && (
         <Callout tone="warning" className="mb-5">
-          {pdc.invoiceNumber} now has {formatMoney(invoiceOpenMinor, pdc.currencyCode)} left to {isReceivable ? "receive" : "pay"}. On clearing, the rest of this cheque is kept as {isReceivable ? "customer" : "supplier"} credit.
+          {pdc.invoiceNumber} now has {formatMoney(invoiceOpenMinor, pdc.currencyCode)} left to {isReceivable ? "receive" : "pay"}. When the money {isReceivable ? "arrives" : "is gone"}, the rest of this cheque is kept as {isReceivable ? "customer" : "supplier"} credit.
         </Callout>
       )}
       <article className="rounded-lg border border-border bg-surface-raised p-5 sm:p-7">
@@ -84,7 +89,7 @@ export default async function ChequePage({ params }: { params: Promise<{ busines
             {partyHref ? <Link href={partyHref} className="font-medium text-primary hover:underline">{partyName}</Link> : "—"}
           </Field>
           <Field label="Cheque number">{pdc.chequeNumber}</Field>
-          {(isReceivable || pdc.chequeBankName) && <Field label="Drawn on bank">{pdc.chequeBankName ?? "—"}</Field>}
+          {pdc.chequeBankName && <Field label="Drawn on bank">{pdc.chequeBankName}</Field>}
           <Field label="Cheque date">{formatDate(pdc.maturityDate)}</Field>
           <Field label={isReceivable ? "Paid into" : "Paid from"}>
             <Link href={`/b/${businessId}/banking/accounts/${pdc.bankAccountId}`} className="text-primary hover:underline">{pdc.bankAccountName}</Link>

@@ -4,7 +4,7 @@ import { PageHeader } from "@/components/page-header";
 import { notFound, redirect } from "next/navigation";
 import { requireModule } from "@/core/permissions/require-module";
 import { minorToDecimalString } from "@/core/format";
-import { getPdc } from "@/modules/banking/pdc-service";
+import { getPdc, isWaiting } from "@/modules/banking/pdc-service";
 import { ChequeForm } from "@/modules/banking/cheque-form";
 import { loadChequeFormOptions } from "@/modules/banking/cheque-form-options";
 
@@ -15,7 +15,7 @@ export default async function EditChequePage({ params }: { params: Promise<{ bus
   const { user } = await requireModule(businessId, "banking");
   const pdc = getPdc(businessId, user.id, pdcId);
   if (!pdc) notFound();
-  if (pdc.status !== "held" || pdc.isLegacy) redirect(`/b/${businessId}/banking/pdcs/${pdcId}`);
+  if (!isWaiting(pdc) || pdc.isLegacy) redirect(`/b/${businessId}/banking/pdcs/${pdcId}`);
   const isReceivable = pdc.direction === "receivable";
   // Keep the cheque's own choices selectable even if they are no longer open/active.
   const options = loadChequeFormOptions(businessId, user.id);
@@ -40,14 +40,12 @@ export default async function EditChequePage({ params }: { params: Promise<{ bus
         {...options}
         initial={{
           version: recordVersion(businessId, user.id, "post_dated_cheques", pdcId),
-          chequeType: pdc.chequeType,
           direction: pdc.direction,
           partyId,
           bankAccountId: pdc.bankAccountId,
           invoiceId,
           amount: minorToDecimalString(pdc.amountMinor, pdc.currencyCode),
           chequeNumber: pdc.chequeNumber,
-          chequeBankName: pdc.chequeBankName ?? "",
           issueDate: pdc.issueDate,
           maturityDate: pdc.maturityDate,
           notes: pdc.notes ?? "",

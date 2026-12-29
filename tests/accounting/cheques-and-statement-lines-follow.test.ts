@@ -75,6 +75,8 @@ const chequeInput = (side: Side, invoiceId: string, amount: string) => ({
   ...(side === "sales" ? { customerId: customer, salesInvoiceId: invoiceId } : { supplierId: supplier, purchaseInvoiceId: invoiceId }),
 });
 const cheque = (side: Side, invoiceId: string, amount: string) => cheques.createPdc(b, user, chequeInput(side, invoiceId, amount) as never);
+/** A received cheque goes to the bank; one of ours just waits until it is paid. */
+const deposit = (side: Side, id: string) => { if (side === "sales") cheques.depositPdc(b, user, id, ago(10)); };
 const chequeNow = (id: string) => cheques.getPdc(b, user, id)!;
 const correct = (side: Side, id: string) => cancelOrCorrectInvoice(b, user, side, id, { choice: "copy", way: "void", reason: "Wrong text" }).copyId!;
 
@@ -84,7 +86,7 @@ for (const side of ["sales", "purchases"] as const) {
   test(`${side}: cheques held or deposited go to the corrected copy and settle it when they clear`, () => {
     const id = make("300");
     const held = cheque(side, id, "100"), deposited = cheque(side, id, "115"), cancelled = cheque(side, id, "50");
-    cheques.depositPdc(b, user, deposited, ago(10));
+    deposit(side, deposited);
     cheques.cancelPdc(b, user, cancelled);
     const plan = getCancelPlan(b, user, side, id);
     const lines = plan.outcomes.find((entry) => entry.choice === "copy" && entry.way === "void")!.lines;
@@ -99,7 +101,7 @@ for (const side of ["sales", "purchases"] as const) {
     assert.equal(chequeNow(held).amountMinor, 11_000);
 
     post(copy);
-    cheques.depositPdc(b, user, held, ago(10));
+    deposit(side, held);
     cheques.clearPdc(b, user, held, ago(5));
     cheques.clearPdc(b, user, deposited, ago(5));
     assert.equal(getOpenState(sqlite, config, copy)!.foreign_open_minor, 31_500 - 11_000 - 11_500);
@@ -110,7 +112,7 @@ for (const side of ["sales", "purchases"] as const) {
   test(`${side}: a cheque clears while the copy is a draft, and a deleted copy gives its cheques back`, () => {
     const id = make("300");
     const clears = cheque(side, id, "315"), waits = cheque(side, id, "20");
-    cheques.depositPdc(b, user, clears, ago(10));
+    deposit(side, clears);
     const copy = correct(side, id);
     cheques.clearPdc(b, user, clears, ago(5));
     assert.equal(chequeNow(clears).status, "cleared");

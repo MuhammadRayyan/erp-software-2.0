@@ -1078,7 +1078,7 @@ export function voidSettlement(
     const chequeColumn = config.partyType === "customer" ? "receipt_id" : "supplier_payment_id";
     sqlite.prepare(`
       UPDATE post_dated_cheques
-      SET status = 'deposited', cleared_at = NULL, ${chequeColumn} = NULL, updated_at = ?
+      SET status = CASE direction WHEN 'payable' THEN 'held' ELSE 'deposited' END, cleared_at = NULL, ${chequeColumn} = NULL, updated_at = ?
       WHERE ${chequeColumn} = ? AND status = 'cleared'
     `).run(now, paymentId);
   };
