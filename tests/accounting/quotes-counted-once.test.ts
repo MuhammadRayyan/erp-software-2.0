@@ -308,7 +308,7 @@ test("drafts made from a quote follow it to its new revision; an issued order st
   assert.equal(row("sales_orders", orderId).sales_quote_id, quoteId);
   const before = String(row("sales_orders", orderId).updated_at);
   sq.issueSalesQuote(b, u, revision);
-  assert.equal(row("sales_orders", orderId).sales_quote_id, revision);
+  assert.deepEqual([row("sales_orders", orderId).sales_quote_id, row("sales_quotes", revision).document_status], [revision, "accepted"], "a quote with an order is accepted");
   assert.notEqual(String(row("sales_orders", orderId).updated_at), before, "a form opened before can't put the old quote back");
   assert.throws(() => so.saveSalesOrder(b, u, { customerId, date: today, salesQuoteId: revision, version: before, lines: [{}].map(line(VAT)) } as never, "draft", orderId), /changed/);
   // Issued while a draft revision waits: the revision can't take the quote's place any more.

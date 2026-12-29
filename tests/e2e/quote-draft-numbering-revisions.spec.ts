@@ -38,10 +38,15 @@ test.describe("Quote draft numbering and revisions", () => {
     const base = (await heading(page).textContent())!.trim();
     const quoteUrl = page.url();
 
-    // R1, issued.
+    // R1 is a draft beside the quote, which stays in force: whoever leaves the form has changed nothing.
     await revise(page);
     await expect(heading(page)).toHaveText(`${base}-R1`);
     const r1Url = page.url();
+    await expect(page.getByText(`${base} stays in force until this revision is issued.`)).toBeVisible();
+    await page.goto(quoteUrl);
+    await expect(page.getByRole("button", { name: "Convert to order" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "New Revision" })).toHaveCount(0);
+    await page.getByText("Revision 1 is a draft").getByRole("link", { name: `${base}-R1` }).click();
     await page.getByRole("button", { name: "Issue Quote" }).click();
     await expect(page.getByRole("button", { name: "New Revision" })).toBeVisible();
 
@@ -61,16 +66,20 @@ test.describe("Quote draft numbering and revisions", () => {
 
     // R2 now points back to R1 as the current quote, not the newest revision.
     await page.goto(r2Url);
-    await expect(page.getByRole("link", { name: `Switch to current quote (${base}-R1) →` })).toBeVisible();
+    await expect(page.getByText(`This is an earlier version. The current one is ${base}-R1.`)).toBeVisible();
     await page.goto(r1Url);
 
     // More changes: the next revision is R3 (the customer already has R2).
     await revise(page);
     await expect(heading(page)).toHaveText(`${base}-R3`);
 
-    // The original quote is history and can be made current too, but not while a draft revision is open.
-    await page.goto(quoteUrl);
-    await page.getByRole("button", { name: "Make current" }).click();
-    await expect(page.getByText(`Delete the draft revision ${base}-R3 first.`)).toBeVisible();
+    // Declined by mistake: Reopen takes it back.
+    await page.goto(r1Url);
+    await page.getByRole("button", { name: "More" }).click();
+    await page.getByRole("menuitem", { name: "Decline" }).click();
+    await expect(page.locator("main").getByText("Declined", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "More" }).click();
+    await page.getByRole("menuitem", { name: "Reopen" }).click();
+    await expect(page.locator("main").getByText("Sent", { exact: true })).toBeVisible();
   });
 });

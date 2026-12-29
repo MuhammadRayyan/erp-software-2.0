@@ -55,7 +55,7 @@ export default async function QuoteViewPage({ params, searchParams }: { params: 
       key: "quote",
       label: "Sales quote",
       documentNumber: quote.quoteNumber,
-      statusLabel: quote.documentStatus,
+      statusLabel: quoteStatus(quote.documentStatus, quote.expiryDate),
       state: "current",
     },
     // Invoiced in full straight from the quote: there is no order step to take.

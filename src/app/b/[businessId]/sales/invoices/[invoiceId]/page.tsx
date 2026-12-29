@@ -150,8 +150,9 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
             ) : (
               <>
                 <span className="money text-xl font-semibold">{formatMoney(invoice.totalMinor, currency)}</span>
+                <LessNotes kind="credit" notes={record.lessNotes} currency={currency} />
                 {invoice.documentStatus === "posted" ? (
-                  <span className="money text-sm text-muted-foreground">Balance <strong className="font-semibold text-foreground">{formatMoney(record.balanceMinor, currency)}</strong><LessNotes kind="credit" notes={record.lessNotes} currency={currency} /></span>
+                  <span className="money text-sm text-muted-foreground">Balance <strong className="font-semibold text-foreground">{formatMoney(record.balanceMinor, currency)}</strong></span>
                 ) : null}
               </>
             )}

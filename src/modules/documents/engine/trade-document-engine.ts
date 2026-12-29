@@ -326,6 +326,11 @@ export function replaceRevisionInForce(sqlite: Sqlite, config: TradeDocumentConf
   return (current?.[config.numberColumn] as string | undefined) ?? "";
 }
 
+/** An issued quote that drafts came along to (`followers`) is accepted, as any quote something is made from. */
+function acceptIfMadeInto(sqlite: Sqlite, config: TradeDocumentConfig, documentId: string) {
+  if (config.wordsWhenClosed && config.liveDownstream?.(sqlite, documentId)) updateRow(sqlite, config.table, documentId, { [config.statusColumn]: config.statuses.closed });
+}
+
 /** Before a document is deleted: its pro formas just let go of it (they are never tied to it). */
 function releaseFollowers(sqlite: Sqlite, config: TradeDocumentConfig, documentId: string) {
   for (const follower of config.followers ?? []) {
@@ -666,6 +671,7 @@ export function saveTradeDocument(
       sqlite.prepare(`UPDATE ${source.table} SET document_status = 'accepted' WHERE id = ? AND document_status = 'sent'`).run(resolvedSourceId);
     }
     if (releaseAfterUpdate) releaseSourceIfUnused(sqlite, config, id, releaseAfterUpdate);
+    if (documentId && finalStatus === config.statuses.open) acceptIfMadeInto(sqlite, config, id);
     config.afterSave?.(sqlite, id);
   });
 
@@ -772,6 +778,7 @@ export function issueTradeDocument(
       action: "posted",
       verb: config.activity.issueVerb,
     });
+    acceptIfMadeInto(sqlite, config, documentId);
   });
   return config.statuses.open;
 }

@@ -72,7 +72,7 @@ export default async function PurchaseQuoteViewPage({ params }: {
       key: "quote",
       label: "Purchase quote",
       documentNumber: quote.quoteNumber,
-      statusLabel: quote.documentStatus,
+      statusLabel: quoteStatus(quote.documentStatus, quote.expiryDate),
       state: "current",
     },
     // Invoiced straight from the quote: there is no order step to take.
