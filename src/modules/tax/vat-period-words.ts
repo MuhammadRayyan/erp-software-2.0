@@ -29,16 +29,17 @@ type Badge = { label: string; tone: StatusTone };
 /**
  * What a VAT period says about itself: "To file" or "Overdue by 62 days" until
  * it is finalized, with how far it is beside it. A return that was filed and
- * reopened is not overdue: it was filed.
+ * reopened is not overdue, also once it is prepared again: it was filed.
  */
 export function vatPeriodBadges(period: { status: string; filing_due_date: string; filed_at: string | null }, today: string): Badge[] {
   if (period.status === "filed_externally") return [{ label: "Filed", tone: "success" }];
   if (period.status === "finalized") return [{ label: "Finalized", tone: "info" }];
-  if (period.status === "reopened" && period.filed_at) return [{ label: "Reopened after filing", tone: "warning" }];
+  const prepared: Badge[] = period.status === "prepared" ? [{ label: "Prepared", tone: "neutral" }] : [];
+  if (period.filed_at) return [{ label: "Reopened after filing", tone: "warning" }, ...prepared];
   const late = daysBetweenIso(period.filing_due_date, today);
   return [
     late > 0 ? { label: `Overdue by ${countLabel(late, "day")}`, tone: "danger" } : { label: "To file", tone: "neutral" },
-    ...(period.status === "prepared" ? [{ label: "Prepared", tone: "neutral" } as const] : []),
+    ...prepared,
     ...(period.status === "reopened" ? [{ label: "Reopened", tone: "neutral" } as const] : []),
   ];
 }

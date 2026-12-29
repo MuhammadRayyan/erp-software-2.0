@@ -214,6 +214,11 @@ test("after reopening, what was filed is there with its figures, and how much di
   assert.match(print({ snapshotId: found.snapshotId }), /Filed,2026-10-27 · VAT-Q3-551[\s\S]*14,Payable tax for the period,,4218\.50/);
   assert.match(print({}), /Status,Reopened after filing[\s\S]*14,Payable tax for the period,,4228\.50/);
   assert.throws(() => print({ snapshotId: "missing" }), /was not found/);
+  // Prepared again it is still one that was filed, in the CSV, in the comparison and for the Overview.
+  V.markVatPeriodPrepared(b, u, id);
+  assert.match(print({}), /Status,"?Reopened after filing, Prepared"?\r?\n/);
+  assert.equal(compare()!.differenceMinor, 1_000);
+  assert.equal(getNextVatReturn(b, u, "2026-12-29"), null);
   // Filed again: two filings, each with its own figures.
   V.finalizeVatPeriod(b, u, id);
   assert.equal(compare()!.differenceMinor, 1_000, "finalized, not filed yet");
@@ -286,8 +291,8 @@ test("words: the period's name from its dates, its status, and what closing ahea
     ["2026-10-01", "2026-12-31"], ["2026-12-01", "2026-12-31"], ["2026-02-01", "2026-04-30"], ["2026-11-01", "2027-01-31"], ["2026-01-01", "2026-12-31"], ["2028-02-01", "2028-02-29"], ["2026-12-01", "2026-12-13"], ["2026-12-31", "2026-12-01"], ["", "2026-12-31"],
   ].map(([from, to]) => vatPeriodName(from!, to!)), ["Q4 2026", "Dec 2026", "Feb – Apr 2026", "Nov 2026 – Jan 2027", "2026", "Feb 2028", "01 Dec 2026 – 13 Dec 2026", "", ""]);
   const badges = (status: string, filed_at: string | null = null, filing_due_date = "2026-10-28") => vatPeriodBadges({ status, filed_at, filing_due_date }, "2026-12-29").map((badge) => badge.label);
-  assert.deepEqual([badges("open"), badges("open", null, "2026-12-28"), badges("open", null, "2026-12-29"), badges("prepared"), badges("reopened"), badges("reopened", "2026-10-27"), badges("finalized"), badges("filed_externally", "2026-10-27")],
-    [["Overdue by 62 days"], ["Overdue by 1 day"], ["To file"], ["Overdue by 62 days", "Prepared"], ["Overdue by 62 days", "Reopened"], ["Reopened after filing"], ["Finalized"], ["Filed"]]);
+  assert.deepEqual([badges("open"), badges("open", null, "2026-12-28"), badges("open", null, "2026-12-29"), badges("prepared"), badges("reopened"), badges("reopened", "2026-10-27"), badges("prepared", "2026-10-27"), badges("finalized"), badges("finalized", "2026-10-27"), badges("filed_externally", "2026-10-27")],
+    [["Overdue by 62 days"], ["Overdue by 1 day"], ["To file"], ["Overdue by 62 days", "Prepared"], ["Overdue by 62 days", "Reopened"], ["Reopened after filing"], ["Reopened after filing", "Prepared"], ["Finalized"], ["Finalized"], ["Filed"]]);
   assert.equal(closingAhead("2026-12-28", "2026-12-29"), null);
   assert.match(closingAhead("2027-12-31", "2026-12-29")!, /Until then nothing dated up to 31 Dec 2027 can be entered\.$/);
   assert.match(closingAhead("2026-12-29", "2026-12-29")!, /^Today is not over yet\./);
