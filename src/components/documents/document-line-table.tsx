@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { formatMoney } from "@/core/format";
 import Decimal from "decimal.js";
+import { projectOptions } from "@/modules/projects/project-options";
 import { currencyDecimalsError, itemPriceInput, minorToCurrencyInput } from "@/modules/currency/conversion";
 import { cn } from "@/lib/cn";
 import { lineTaxCodeIds, type DocumentLinePreview, type DocumentLineTaxOption } from "./document-calculations";
@@ -55,7 +56,8 @@ interface DocumentLineProjectOption {
   name: string;
   code?: string;
   customerId?: string | null;
-  supplierId?: string | null;
+  /** Whose it is, for a project of another customer. */
+  note?: string;
 }
 
 export function resolvePastedTSVRow({
@@ -466,15 +468,7 @@ export function DocumentLineTable({
     [taxCodes],
   );
 
-  const projectComboboxOptions = useMemo<ComboboxOption[]>(
-    () =>
-      (projects ?? []).map((project) => ({
-        value: project.id,
-        label: "code" in project && project.code ? `${project.code} — ${project.name}` : project.name,
-        keywords: ["code" in project && project.code ? project.code : "", project.name].filter(Boolean),
-      })),
-    [projects],
-  );
+  const projectComboboxOptions = useMemo(() => projectOptions(projects ?? []), [projects]);
 
   // Default multi-row TSV clipboard paste handler (Excel / Google Sheets import)
   const defaultPasteTSV = useCallback(

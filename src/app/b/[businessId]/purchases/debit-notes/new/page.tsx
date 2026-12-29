@@ -124,12 +124,7 @@ export default async function NewDebitNotePage({
           }))}
           expenseAccounts={expenseAccounts.map(({ id, name }) => ({ id, name }))}
           taxCodes={taxCodes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
-          projects={projects.map((p) => ({
-            id: p.id,
-            code: p.code,
-            name: p.name,
-            supplierId: null,
-          }))}
+          projects={projects}
           currency={access.business.currency} approvalLimit={approvalLimit(businessId, user.id, "purchase_invoice")}
           initial={{
             currencyCode: documentCurrency,

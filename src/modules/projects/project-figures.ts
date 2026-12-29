@@ -2,6 +2,7 @@ import type Database from "better-sqlite3";
 import { allocateByLargestRemainder } from "@/modules/accounting/calculations/category-vat";
 import { roundMinorRatio } from "@/modules/accounting/calculations/money";
 import { convertToBase } from "@/modules/currency/conversion";
+import { REFUND_LINES } from "@/modules/settlement/refund-sql";
 import { getOrderInvoicing, PURCHASE_ORDER_SIDE, SALES_ORDER_SIDE } from "@/modules/documents/engine/order-invoicing";
 
 /**
@@ -14,6 +15,12 @@ import { getOrderInvoicing, PURCHASE_ORDER_SIDE, SALES_ORDER_SIDE } from "@/modu
  * is still open on the invoice is split by those shares with largest
  * remainder, in a fixed order, so the projects on one invoice always add up
  * to the invoice exactly, whichever project is looked at.
+ *
+ * A credit (debit) note is shared out the same way by its own lines. What it
+ * took off an invoice of the project is that invoice's credit. The rest of it
+ * still belongs to the project: paid back in a refund, or used on an invoice
+ * of another project, it is money that left the project again; not used yet, it
+ * is owed the other way round. So a fully refunded project collected nothing.
  *
  * Everything is in base currency (the invoice's base total and the base
  * carrying amounts the settlements released), as AR/AP ageing uses.
@@ -31,24 +38,31 @@ export type ProjectInvoiceShare = {
   baseMinor: number;
   /** Receipts (sales) or supplier payments (purchases). */
   settledMinor: number;
-  /** Credit notes (sales) or debit notes (purchases) allocated to the invoice. */
+  /** Its credit notes (sales) or debit notes (purchases); credit from another project counts as settled. */
   creditedMinor: number;
   /** What is still owed on the invoice. */
   openMinor: number;
 };
 
 export type ProjectSettlementRow = {
+  /** What moved the money: a receipt (payment), a refund, or credit used on another project's invoice. */
+  kind: "payment" | "refund" | "note";
   id: string;
   number: string;
   date: string;
-  invoice_id: string;
-  invoice_number: string;
-  /** The project's share of what this receipt (payment) settled on the invoice. */
+  /** The invoice it settled, or the credit (debit) note a refund paid back. */
+  against: { kind: "invoice" | "note"; id: string; number: string };
+  /** The project's share of it; below zero for what left the project again. */
   allocated_minor: number;
 };
 
+/** What of a credit (debit) note is on none of the project's invoices: gone again (refunded or used elsewhere), or still open. */
+export type ProjectNoteShare = { noteId: string; partyId: string; leftMinor: number; openMinor: number };
+
 export type ProjectInvoiceFigures = {
   invoices: ProjectInvoiceShare[];
+  notes: ProjectNoteShare[];
+  /** Newest first; together the project's Collected (Paid). */
   settlements: ProjectSettlementRow[];
 };
 
@@ -60,7 +74,8 @@ const SIDES = {
     settlements: "receipt_allocations", settlementParent: "receipt_id", settlementInvoice: "sales_invoice_id",
     settlementDocuments: "receipts", settlementNumber: "receipt_number",
     credits: "sales_credit_note_allocations", creditParent: "credit_note_id", creditInvoice: "sales_invoice_id",
-    creditDocuments: "sales_credit_notes",
+    creditDocuments: "sales_credit_notes", creditNumber: "credit_note_number", creditDate: "date", creditSource: "source_invoice_id",
+    creditLines: "sales_credit_note_lines", refundLines: REFUND_LINES.customer,
   },
   purchases: {
     invoices: "purchase_invoices", lines: "purchase_invoice_lines", lineParent: "purchase_invoice_id",
@@ -68,7 +83,8 @@ const SIDES = {
     settlements: "supplier_payment_allocations", settlementParent: "payment_id", settlementInvoice: "purchase_invoice_id",
     settlementDocuments: "supplier_payments", settlementNumber: "payment_number",
     credits: "debit_note_allocations", creditParent: "debit_note_id", creditInvoice: "purchase_invoice_id",
-    creditDocuments: "debit_notes",
+    creditDocuments: "debit_notes", creditNumber: "debit_note_number", creditDate: "debit_note_date", creditSource: "purchase_invoice_id",
+    creditLines: "debit_note_lines", refundLines: REFUND_LINES.supplier,
   },
 } as const;
 
@@ -95,104 +111,157 @@ export function prorateMinor(total: number, weights: readonly number[]): number[
   return shares;
 }
 
-export function projectInvoiceFigures(sqlite: Sqlite, projectId: string, side: ProjectInvoiceSide): ProjectInvoiceFigures {
-  const s = SIDES[side];
-  const touched = `touched AS (
-    SELECT DISTINCT d.id FROM ${s.invoices} d
-    INNER JOIN ${s.lines} l ON l.${s.lineParent} = d.id
-    WHERE d.document_status = 'posted' AND COALESCE(l.project_id, d.project_id) = @projectId
-  )`;
-  // One row per invoice and project share, in a fixed order (unassigned first).
-  const buckets = sqlite.prepare(`
-    WITH ${touched}
-    SELECT d.id, d.${s.number} AS number, d.${s.party} AS party_id, d.base_total_minor,
+type SharedInvoice = { id: string; number: string; partyId: string; baseTotalMinor: number; weights: number[]; index: number };
+
+/** The posted invoices (or notes) the project is on, each with its lines' gross per project, unassigned first. */
+function postedShares(sqlite: Sqlite, projectId: string, d: { table: string; lines: string; parent: string; number: string; party: string }) {
+  const rows = sqlite.prepare(`
+    WITH touched AS (
+      SELECT DISTINCT d.id FROM ${d.table} d
+      INNER JOIN ${d.lines} l ON l.${d.parent} = d.id
+      WHERE d.document_status = 'posted' AND COALESCE(l.project_id, d.project_id) = @projectId
+    )
+    SELECT d.id, d.${d.number} AS number, d.${d.party} AS party_id, d.base_total_minor,
       COALESCE(l.project_id, d.project_id) AS project_id,
       SUM(l.gross_amount_minor) AS gross_minor
     FROM touched t
-    INNER JOIN ${s.invoices} d ON d.id = t.id
-    INNER JOIN ${s.lines} l ON l.${s.lineParent} = d.id
+    INNER JOIN ${d.table} d ON d.id = t.id
+    INNER JOIN ${d.lines} l ON l.${d.parent} = d.id
     GROUP BY d.id, COALESCE(l.project_id, d.project_id)
     ORDER BY d.id, project_id
-  `).all({ projectId }) as {
-    id: string; number: string; party_id: string; base_total_minor: number; project_id: string | null; gross_minor: number;
-  }[];
-  if (!buckets.length) return { invoices: [], settlements: [] };
+  `).all({ projectId }) as { id: string; number: string; party_id: string; base_total_minor: number; project_id: string | null; gross_minor: number }[];
+  const documents = new Map<string, SharedInvoice>();
+  for (const row of rows) {
+    let document = documents.get(row.id);
+    if (!document) {
+      document = { id: row.id, number: row.number, partyId: row.party_id, baseTotalMinor: Number(row.base_total_minor), weights: [], index: -1 };
+      documents.set(row.id, document);
+    }
+    if (row.project_id === projectId) document.index = document.weights.length;
+    document.weights.push(Number(row.gross_minor));
+  }
+  return documents;
+}
+
+const shareOf = (document: SharedInvoice, amount: number) => prorateMinor(amount, document.weights)[document.index] ?? 0;
+
+type MoneyRow = Omit<ProjectSettlementRow, "allocated_minor"> & { documentId: string; base_minor: number; created_at: string };
+
+/**
+ * Each row gets the step in the project's share of its document's running
+ * total (up to `mostOf`), so the listed rows add up to the project's share exactly.
+ */
+function shareRows(documents: ReadonlyMap<string, SharedInvoice>, rows: readonly MoneyRow[], mostOf: (documentId: string) => number, sign: 1 | -1): ProjectSettlementRow[] {
+  const running = new Map<string, number>();
+  return rows.flatMap(({ kind, id, number, date, against, documentId, base_minor }) => {
+    const document = documents.get(documentId)!;
+    const before = running.get(documentId) ?? 0;
+    const after = before + Number(base_minor);
+    running.set(documentId, after);
+    const most = mostOf(documentId);
+    const share = shareOf(document, Math.min(after, most)) - shareOf(document, Math.min(before, most));
+    return share === 0 ? [] : [{ kind, id, number, date, against, allocated_minor: sign * share }];
+  });
+}
+
+export function projectInvoiceFigures(sqlite: Sqlite, projectId: string, side: ProjectInvoiceSide): ProjectInvoiceFigures {
+  const s = SIDES[side];
+  const invoices = postedShares(sqlite, projectId, { table: s.invoices, lines: s.lines, parent: s.lineParent, number: s.number, party: s.party });
+  const notes = postedShares(sqlite, projectId, { table: s.creditDocuments, lines: s.creditLines, parent: s.creditParent, number: s.creditNumber, party: s.party });
+  if (!invoices.size && !notes.size) return { invoices: [], notes: [], settlements: [] };
+  const ids = { invoices: JSON.stringify([...invoices.keys()]), notes: JSON.stringify([...notes.keys()]) };
 
   // Oldest first, so each receipt's share can be worked out from the running total.
-  const settlementRows = sqlite.prepare(`
-    WITH ${touched}
-    SELECT a.${s.settlementInvoice} AS invoice_id, sd.id, sd.${s.settlementNumber} AS number, sd.date,
-      a.base_carrying_amount_released AS base_minor
+  const receipts = (sqlite.prepare(`
+    SELECT a.${s.settlementInvoice} AS invoice_id, sd.id, sd.${s.settlementNumber} AS number, sd.date, sd.created_at, a.base_carrying_amount_released AS base_minor
     FROM ${s.settlements} a
     INNER JOIN ${s.settlementDocuments} sd ON sd.id = a.${s.settlementParent} AND sd.document_status = 'posted'
-    WHERE a.${s.settlementInvoice} IN (SELECT id FROM touched)
+    WHERE a.${s.settlementInvoice} IN (SELECT value FROM json_each(@invoices))
     ORDER BY sd.date, sd.created_at, sd.rowid
-  `).all({ projectId }) as { invoice_id: string; id: string; number: string; date: string; base_minor: number }[];
+  `).all(ids) as { invoice_id: string; id: string; number: string; date: string; created_at: string; base_minor: number }[]);
 
-  const creditRows = sqlite.prepare(`
-    WITH ${touched}
-    SELECT a.${s.creditInvoice} AS invoice_id, COALESCE(SUM(a.base_carrying_amount_released), 0) AS base_minor
+  const credits = sqlite.prepare(`
+    SELECT a.${s.creditParent} AS note_id, cd.${s.creditNumber} AS note_number, cd.${s.creditDate} AS date, cd.created_at, cd.${s.creditSource} AS source_id,
+      a.${s.creditInvoice} AS invoice_id, d.${s.number} AS invoice_number, a.base_carrying_amount_released AS base_minor
     FROM ${s.credits} a
     INNER JOIN ${s.creditDocuments} cd ON cd.id = a.${s.creditParent} AND cd.document_status = 'posted'
-    WHERE a.${s.creditInvoice} IN (SELECT id FROM touched)
-    GROUP BY a.${s.creditInvoice}
-  `).all({ projectId }) as { invoice_id: string; base_minor: number }[];
+    INNER JOIN ${s.invoices} d ON d.id = a.${s.creditInvoice}
+    WHERE a.${s.creditInvoice} IN (SELECT value FROM json_each(@invoices)) OR a.${s.creditParent} IN (SELECT value FROM json_each(@notes))
+    ORDER BY cd.${s.creditDate}, cd.created_at, cd.rowid
+  `).all(ids) as { note_id: string; note_number: string; date: string; created_at: string; source_id: string | null; invoice_id: string; invoice_number: string; base_minor: number }[];
 
-  type Invoice = { number: string; partyId: string; baseTotalMinor: number; weights: number[]; index: number };
-  const invoices = new Map<string, Invoice>();
-  for (const row of buckets) {
-    let invoice = invoices.get(row.id);
-    if (!invoice) {
-      invoice = { number: row.number, partyId: row.party_id, baseTotalMinor: Number(row.base_total_minor), weights: [], index: -1 };
-      invoices.set(row.id, invoice);
-    }
-    if (row.project_id === projectId) invoice.index = invoice.weights.length;
-    invoice.weights.push(Number(row.gross_minor));
+  const refunds = sqlite.prepare(`
+    SELECT r.id, r.refund_number AS number, r.date, r.created_at, r.${s.creditParent} AS note_id, r.released_carrying_amount_minor AS base_minor
+    FROM ${s.refundLines} r
+    WHERE r.document_status = 'posted' AND r.${s.creditParent} IN (SELECT value FROM json_each(@notes))
+    ORDER BY r.date, r.created_at
+  `).all(ids) as { id: string; number: string; date: string; created_at: string; note_id: string; base_minor: number }[];
+
+  const add = (totals: Map<string, number>, key: string, amount: number) => totals.set(key, (totals.get(key) ?? 0) + Number(amount));
+  const credited = new Map<string, number>();
+  const settled = new Map<string, number>();
+  const settledRows: MoneyRow[] = [];
+  for (const { invoice_id, ...row } of receipts) {
+    add(settled, invoice_id, row.base_minor);
+    settledRows.push({ ...row, kind: "payment", documentId: invoice_id, against: { kind: "invoice", id: invoice_id, number: invoices.get(invoice_id)!.number } });
   }
-  const share = (invoice: Invoice, amount: number) => prorateMinor(amount, invoice.weights)[invoice.index] ?? 0;
-
-  const creditTotals = new Map(creditRows.map((row) => [row.invoice_id, Number(row.base_minor)]));
-  const settledTotals = new Map<string, number>();
-  for (const row of settlementRows) settledTotals.set(row.invoice_id, (settledTotals.get(row.invoice_id) ?? 0) + Number(row.base_minor));
+  // On the notes: what stayed on the project's own invoices, and what left the project.
+  const kept = new Map<string, number>();
+  const left = new Map<string, number>();
+  const leftRows: MoneyRow[] = [];
+  for (const row of credits) {
+    const onProject = notes.has(row.note_id);
+    const against = { kind: "invoice", id: row.invoice_id, number: row.invoice_number } as const;
+    if (invoices.has(row.invoice_id)) {
+      if (onProject) add(kept, row.note_id, row.base_minor);
+      if (onProject || row.source_id === row.invoice_id) add(credited, row.invoice_id, row.base_minor);
+      else {
+        // Credit of another project: it pays this one's invoice.
+        add(settled, row.invoice_id, row.base_minor);
+        settledRows.push({ kind: "note", id: row.note_id, number: row.note_number, date: row.date, created_at: row.created_at, base_minor: row.base_minor, documentId: row.invoice_id, against });
+      }
+    } else {
+      add(left, row.note_id, row.base_minor);
+      leftRows.push({ kind: "note", id: row.note_id, number: row.note_number, date: row.date, created_at: row.created_at, base_minor: row.base_minor, documentId: row.note_id, against });
+    }
+  }
+  for (const { note_id, ...row } of refunds) {
+    add(left, note_id, row.base_minor);
+    leftRows.push({ ...row, kind: "refund", documentId: note_id, against: { kind: "note", id: note_id, number: notes.get(note_id)!.number } });
+  }
+  for (const rows of [settledRows, leftRows]) rows.sort((a, b) => a.date.localeCompare(b.date) || a.created_at.localeCompare(b.created_at));
 
   // The invoice's base total is split into credited, settled and open, and each part is
   // shared out on its own, so a project's row always adds up (credited + settled + open =
   // its share of the invoice) and the projects add up to each part of the invoice. Credits
   // and settlements above the invoice (none in practice) are customer credit, not the project's.
-  const parts = new Map<string, { credited: number; settled: number; open: number }>();
-  for (const [invoiceId, invoice] of invoices) {
+  const parts = new Map([...invoices.values()].map((invoice) => {
     const room = Math.max(0, invoice.baseTotalMinor);
-    const credited = Math.min(Math.max(0, creditTotals.get(invoiceId) ?? 0), room);
-    const settled = Math.min(Math.max(0, settledTotals.get(invoiceId) ?? 0), room - credited);
-    parts.set(invoiceId, { credited, settled, open: invoice.baseTotalMinor - credited - settled });
-  }
+    const creditedPart = Math.min(Math.max(0, credited.get(invoice.id) ?? 0), room);
+    const settledPart = Math.min(Math.max(0, settled.get(invoice.id) ?? 0), room - creditedPart);
+    return [invoice.id, { credited: creditedPart, settled: settledPart, open: invoice.baseTotalMinor - creditedPart - settledPart }];
+  }));
 
-  // Each receipt (payment) gets the step in the project's share of the running total, so
-  // the listed rows add up to the project's settled share exactly.
-  const settlements: ProjectSettlementRow[] = [];
-  const runningTotals = new Map<string, number>();
-  for (const row of settlementRows) {
-    const invoice = invoices.get(row.invoice_id);
-    const part = parts.get(row.invoice_id);
-    if (!invoice || !part) continue;
-    const before = runningTotals.get(row.invoice_id) ?? 0;
-    const after = before + Number(row.base_minor);
-    runningTotals.set(row.invoice_id, after);
-    const allocated = share(invoice, Math.min(after, part.settled)) - share(invoice, Math.min(before, part.settled));
-    if (allocated === 0) continue;
-    settlements.push({ id: row.id, number: row.number, date: row.date, invoice_id: row.invoice_id, invoice_number: invoice.number, allocated_minor: allocated });
-  }
-  settlements.reverse(); // newest first
+  const settlements = [
+    ...shareRows(invoices, settledRows, (id) => parts.get(id)!.settled, 1),
+    ...shareRows(notes, leftRows, (id) => left.get(id) ?? 0, -1),
+  ].map((row, index) => ({ row, index })).sort((a, b) => b.row.date.localeCompare(a.row.date) || b.index - a.index).map(({ row }) => row);
 
-  const result: ProjectInvoiceShare[] = [];
-  for (const [invoiceId, invoice] of invoices) {
-    const part = parts.get(invoiceId)!;
-    const creditedMinor = share(invoice, part.credited);
-    const settledMinor = share(invoice, part.settled);
-    const openMinor = share(invoice, part.open);
-    result.push({ invoiceId, invoiceNumber: invoice.number, partyId: invoice.partyId, baseMinor: creditedMinor + settledMinor + openMinor, settledMinor, creditedMinor, openMinor });
-  }
-  return { invoices: result, settlements };
+  return {
+    invoices: [...invoices.values()].map((invoice) => {
+      const part = parts.get(invoice.id)!;
+      const creditedMinor = shareOf(invoice, part.credited);
+      const settledMinor = shareOf(invoice, part.settled);
+      const openMinor = shareOf(invoice, part.open);
+      return { invoiceId: invoice.id, invoiceNumber: invoice.number, partyId: invoice.partyId, baseMinor: creditedMinor + settledMinor + openMinor, settledMinor, creditedMinor, openMinor };
+    }),
+    notes: [...notes.values()].flatMap((note) => {
+      const leftMinor = shareOf(note, left.get(note.id) ?? 0);
+      const openMinor = shareOf(note, note.baseTotalMinor - (kept.get(note.id) ?? 0) - (left.get(note.id) ?? 0));
+      return leftMinor || openMinor ? [{ noteId: note.id, partyId: note.partyId, leftMinor, openMinor }] : [];
+    }),
+    settlements,
+  };
 }
 
 /** Documents shared out by line, for the order figures below. Code constants. */
@@ -267,15 +336,24 @@ export function projectOrderBacklogMinor(sqlite: Sqlite, projectId: string, side
   return total;
 }
 
-/** Totals of a set of invoice shares. */
-export function sumProjectInvoiceShares(rows: readonly ProjectInvoiceShare[]) {
-  return rows.reduce(
-    (sum, row) => ({
-      baseMinor: sum.baseMinor + row.baseMinor,
-      settledMinor: sum.settledMinor + row.settledMinor,
-      creditedMinor: sum.creditedMinor + row.creditedMinor,
-      openMinor: sum.openMinor + row.openMinor,
-    }),
-    { baseMinor: 0, settledMinor: 0, creditedMinor: 0, openMinor: 0 },
-  );
+/**
+ * Invoiced less credit notes, what came in (less what went back) and what is
+ * still owed, for the project or one customer (supplier) on it. Invoiced −
+ * settled = open, always; below zero, the project owes them.
+ */
+export function projectInvoiceTotals({ invoices, notes }: Pick<ProjectInvoiceFigures, "invoices" | "notes">, partyId?: string) {
+  const totals = { invoicedMinor: 0, settledMinor: 0, openMinor: 0 };
+  for (const row of invoices) {
+    if (partyId && row.partyId !== partyId) continue;
+    totals.invoicedMinor += row.baseMinor - row.creditedMinor;
+    totals.settledMinor += row.settledMinor;
+    totals.openMinor += row.openMinor;
+  }
+  for (const row of notes) {
+    if (partyId && row.partyId !== partyId) continue;
+    totals.invoicedMinor -= row.leftMinor + row.openMinor;
+    totals.settledMinor -= row.leftMinor;
+    totals.openMinor -= row.openMinor;
+  }
+  return totals;
 }

@@ -22,6 +22,7 @@ import { FIELD_WIDTH } from "@/components/ui/form-field";
 import { FormRevealField } from "@/components/ui/reveal-field";
 import { formatDate, getBusinessTodayIso } from "@/core/format";
 import { useItemPricesInCurrency } from "@/modules/currency/use-item-prices-in-currency";
+import { projectOptions, projectsForCustomer } from "@/modules/projects/project-options";
 import { itemPriceInput } from "@/modules/currency/conversion";
 import { DocumentCurrencyFields, type DocumentCurrencyOption, type DocumentRateOption } from "@/modules/currency/document-currency-fields";
 import { useDefaultTaxCode } from "@/modules/tax/use-default-tax-code";
@@ -169,16 +170,7 @@ export function InvoiceForm({
   const minorUnit = currencies.find((entry) => entry.code === currencyCode)?.minorUnit ?? 2;
   const baseMinorUnit = currencies.find((entry) => entry.code === currency)?.minorUnit ?? 2;
 
-  const availableProjects = useMemo(
-    () =>
-      projectList.filter((project) => {
-        if (!customerId) return true;
-        const cids = (project as any).customerIds as string[] | undefined;
-        if (cids && cids.length > 0) return cids.includes(customerId);
-        return !project.customerId || project.customerId === customerId;
-      }),
-    [projectList, customerId],
-  );
+  const availableProjects = useMemo(() => projectsForCustomer(projectList, customerId), [projectList, customerId]);
   // The customer's orders and quotes, plus the ones linked now (still shown after the customer is changed, so the link is visible).
   const linkedOrderId = useWatch({ control, name: "salesOrderId" });
   const linkedQuoteId = useWatch({ control, name: "quoteId" });
@@ -200,10 +192,7 @@ export function InvoiceForm({
     () => availableQuotes.map((q) => ({ value: q.id, label: q.quoteNumber, description: q.date ? formatDate(q.date) : undefined })),
     [availableQuotes],
   );
-  const projectOptions = useMemo<ComboboxOption[]>(
-    () => availableProjects.map((p) => ({ value: p.id, label: `${p.code} — ${p.name}`, keywords: [p.code, p.name] })),
-    [availableProjects],
-  );
+  const projectChoices = useMemo(() => projectOptions(availableProjects), [availableProjects]);
   const taxOptions = useMemo<ComboboxOption[]>(
     () => taxCodes.map((t) => ({ value: t.id, label: t.name })),
     [taxCodes],
@@ -440,7 +429,7 @@ export function InvoiceForm({
                     id="projectId"
                     ariaLabel="Project"
                     ariaInvalid={!!errors.projectId} ariaDescribedBy={errors.projectId ? fieldErrorId("projectId") : undefined}
-                    options={projectOptions}
+                    options={projectChoices}
                     value={field.value ?? ""}
                     onValueChange={field.onChange}
                     allowClear

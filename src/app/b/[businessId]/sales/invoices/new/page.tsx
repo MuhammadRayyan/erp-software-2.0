@@ -125,7 +125,7 @@ export default async function NewInvoicePage({
     fromDelivery?.initial.customerId ??
     sourceOrder?.order.customerId ??
     sourceQuote?.quote.customerId ??
-    selectedProject?.customer_id ??
+    selectedProject?.customerId ??
     (customers.some((customer) => customer.isActive && customer.id === query.customerId) ? query.customerId! : "");
 
   const documentCurrency =
@@ -205,12 +205,7 @@ export default async function NewInvoicePage({
           paymentTerms={paymentTerms}
           salesAccounts={salesAccounts.map(({ id, name }) => ({ id, name }))}
           taxCodes={taxCodes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
-          projects={projects.map((project) => ({
-            id: project.id,
-            code: project.code,
-            name: project.name,
-            customerId: project.customer_id,
-          }))}
+          projects={projects}
           items={items.map(({ id, sku, name, salesPriceMinor, salesAccountId }) => ({
             id,
             sku,

@@ -3,7 +3,7 @@ import { validIsoDate } from "@/core/dates";
 import type { ProjectStatus } from "./project-input";
 import { convertToBase } from "@/modules/currency/conversion";
 import { listProjectCustomers } from "./project-service";
-import { projectInvoiceFigures, projectOrderBacklogMinor, sumProjectInvoiceShares } from "./project-figures";
+import { projectInvoiceFigures, projectOrderBacklogMinor, projectInvoiceTotals } from "./project-figures";
 
 export type ProjectDocumentRow = {
   id: string;
@@ -47,6 +47,22 @@ function creditNotes(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], project
     GROUP BY n.id
     HAVING net_minor <> 0 OR n.project_id = ?
     ORDER BY n.date DESC, n.created_at DESC
+  `).all(projectId, projectId) as Record<string, string | number>[];
+}
+
+function debitNotes(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], projectId: string) {
+  return sqlite.prepare(`
+    SELECT n.id, COALESCE(n.debit_note_number, n.draft_number) AS number, n.debit_note_date AS date, s.name AS party,
+      n.document_status AS status, n.total_minor, n.base_total_minor, n.currency_code,
+      n.exchange_rate_to_base, ccy.minor_unit,
+      SUM(CASE WHEN COALESCE(l.project_id, n.project_id) = ? THEN l.net_amount_minor ELSE 0 END) AS net_minor
+    FROM debit_notes n
+    INNER JOIN suppliers s ON s.id = n.supplier_id
+    INNER JOIN currencies ccy ON ccy.code = n.currency_code
+    INNER JOIN debit_note_lines l ON l.debit_note_id = n.id
+    GROUP BY n.id
+    HAVING net_minor <> 0 OR n.project_id = ?
+    ORDER BY n.debit_note_date DESC, n.created_at DESC
   `).all(projectId, projectId) as Record<string, string | number>[];
 }
 
@@ -126,6 +142,7 @@ export function getProjectOperationalView(businessId: string, userId: string, pr
   const purchaseQuotes = normalizeDocuments(revisedDocuments(sqlite, projectId, { table: "purchase_quotes", lineTable: "purchase_quote_lines", lineParent: "quote_id", number: "quote_number", date: "quote_date", partyTable: "suppliers", partyColumn: "supplier_id" }), baseMinorUnit);
   const invoices = normalizeDocuments(salesInvoices(sqlite, projectId), baseMinorUnit);
   const notes = normalizeDocuments(creditNotes(sqlite, projectId), baseMinorUnit);
+  const supplierNotes = normalizeDocuments(debitNotes(sqlite, projectId), baseMinorUnit);
   const orders = normalizeDocuments(purchaseOrders(sqlite, projectId), baseMinorUnit);
   const bills = normalizeDocuments(purchaseInvoices(sqlite, projectId), baseMinorUnit);
   // Each project's share of the invoices and bills it is on (shared with the Clients tab).
@@ -133,8 +150,8 @@ export function getProjectOperationalView(businessId: string, userId: string, pr
   const purchaseFigures = projectInvoiceFigures(sqlite, projectId, "purchases");
   const receipts = salesFigures.settlements;
   const payments = purchaseFigures.settlements;
-  const salesTotals = sumProjectInvoiceShares(salesFigures.invoices);
-  const purchaseTotals = sumProjectInvoiceShares(purchaseFigures.invoices);
+  const salesTotals = projectInvoiceTotals(salesFigures);
+  const purchaseTotals = projectInvoiceTotals(purchaseFigures);
 
   const projectNotes = sqlite.prepare(`SELECT id, body, created_by, created_at, updated_at FROM project_notes WHERE project_id = ? ORDER BY created_at DESC`).all(projectId) as {
     id: string; body: string; created_by: string; created_at: string; updated_at: string | null;
@@ -151,6 +168,7 @@ export function getProjectOperationalView(businessId: string, userId: string, pr
     ...notes.map((row) => ({ id: `credit-${row.id}`, at: row.date, label: `Sales Credit Note ${row.number} ${row.status}`, amountMinor: -row.totalMinor, href: `/sales/credit-notes/${row.id}` })),
     ...orders.map((row) => ({ id: `order-${row.id}`, at: row.date, label: `Purchase Order ${row.number} ${row.status}`, amountMinor: row.totalMinor, href: `/purchases/orders/${row.id}` })),
     ...bills.map((row) => ({ id: `bill-${row.id}`, at: row.date, label: `Purchase Invoice ${row.number} ${row.status}`, amountMinor: row.totalMinor, href: `/purchases/invoices/${row.id}` })),
+    ...supplierNotes.map((row) => ({ id: `debit-${row.id}`, at: row.date, label: `Debit Note ${row.number} ${row.status}`, amountMinor: -row.totalMinor, href: `/purchases/debit-notes/${row.id}` })),
     ...projectNotes.map((row) => ({ id: `note-${row.id}`, at: row.created_at, label: "Project note added", amountMinor: null, href: null })),
   ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 30);
 
@@ -163,6 +181,7 @@ export function getProjectOperationalView(businessId: string, userId: string, pr
     purchaseQuotes,
     salesInvoices: invoices,
     creditNotes: notes,
+    debitNotes: supplierNotes,
     purchaseOrders: orders,
     purchaseInvoices: bills,
     receipts,
@@ -185,6 +204,59 @@ export function getProjectOperationalView(businessId: string, userId: string, pr
       paidMinor: purchaseTotals.settledMinor,
     },
   };
+}
+
+/** What a project's Income or Expenses consists of. */
+export type ProjectResultSide = "income" | "expense";
+const SIDE_SIGN: Record<ProjectResultSide, string> = { income: "jl.credit_minor - jl.debit_minor", expense: "jl.debit_minor - jl.credit_minor" };
+/** The number of the document behind a ledger line; a journal entry's reference is whatever was typed. */
+const LINE_DOCUMENT_NUMBER = "CASE WHEN je.source_type LIKE 'manual_journal%' THEN (SELECT mj.journal_number FROM manual_journals mj WHERE mj.id = je.source_id) ELSE COALESCE(jl.reference, je.entry_number) END";
+
+/** Every ledger line of a project's Income or Expenses, oldest first: together they are that figure. */
+export function getProjectLedgerLines(businessId: string, userId: string, projectId: string, side: ProjectResultSide) {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  return sqlite.prepare(`
+    SELECT je.id AS entryId, jl.position, je.date, je.source_type AS sourceType, je.source_id AS sourceId, ${LINE_DOCUMENT_NUMBER} AS number,
+      a.name AS accountName, jl.description, jl.debit_minor AS debitMinor, jl.credit_minor AS creditMinor, ${SIDE_SIGN[side]} AS amountMinor
+    FROM journal_lines jl
+    INNER JOIN journal_entries je ON je.id = jl.journal_entry_id AND je.status = 'posted'
+    INNER JOIN accounts a ON a.id = jl.account_id AND a.type = ?
+    WHERE jl.project_id = ?
+    ORDER BY je.date, je.entry_number, jl.position
+  `).all(side, projectId) as {
+    entryId: string; position: number; date: string; sourceType: string; sourceId: string; number: string;
+    accountName: string; description: string; debitMinor: number; creditMinor: number; amountMinor: number;
+  }[];
+}
+
+/** How many of a project's other costs (income) its page lists; Expenses (Income) opens them all. */
+export const PROJECT_OTHER_LIMIT = 100;
+/** Entries of the documents the project's tabs list by themselves. */
+const LISTED_DOCUMENTS: Record<ProjectResultSide, string> = {
+  income: "je.source_type NOT LIKE 'sales_invoice%' AND je.source_type NOT LIKE 'sales_credit_note%'",
+  expense: "je.source_type NOT LIKE 'purchase_invoice%' AND je.source_type NOT LIKE 'debit_note%'",
+};
+
+/**
+ * Income or costs of a project that are on no invoice or note: other money,
+ * journal entries, goods delivered. One row for each document, newest first; a
+ * document that was voided, or an earlier version of it, adds up to nothing.
+ */
+export function listProjectOtherResults(businessId: string, userId: string, projectId: string, side: ProjectResultSide) {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const type = `CASE WHEN je.source_type LIKE '%\\_void' ESCAPE '\\' THEN substr(je.source_type, 1, length(je.source_type) - 5)
+      WHEN je.source_type LIKE '%\\_superseded' ESCAPE '\\' THEN substr(je.source_type, 1, length(je.source_type) - 11)
+      WHEN je.source_type LIKE '%\\_amendment' ESCAPE '\\' THEN substr(je.source_type, 1, length(je.source_type) - 10) ELSE je.source_type END`;
+  return sqlite.prepare(`
+    SELECT ${type} AS sourceType, substr(je.source_id, 1, instr(je.source_id || ':', ':') - 1) AS sourceId, MAX(je.date) AS date,
+      ${LINE_DOCUMENT_NUMBER} AS number, GROUP_CONCAT(DISTINCT a.name) AS accountNames, jl.description, SUM(${SIDE_SIGN[side]}) AS amountMinor
+    FROM journal_lines jl
+    INNER JOIN journal_entries je ON je.id = jl.journal_entry_id AND je.status = 'posted'
+    INNER JOIN accounts a ON a.id = jl.account_id AND a.type = ?
+    WHERE jl.project_id = ? AND ${LISTED_DOCUMENTS[side]}
+    GROUP BY 1, 2 HAVING amountMinor <> 0
+    ORDER BY date DESC, number DESC LIMIT ${PROJECT_OTHER_LIMIT}
+  `).all(side, projectId) as { sourceType: string; sourceId: string; date: string; number: string; accountNames: string; description: string; amountMinor: number }[];
 }
 
 export function getProjectProfitability(

@@ -218,6 +218,10 @@ export function moduleForBusinessPath(pathname: string): { businessId: string; m
     if (subsection === "activity-log" || subsection === "profile" || subsection === "appearance" || subsection === "preferences") return null;
     return { businessId, module: "settings" };
   }
+  // A page that leads on to the document of a ledger entry: that document's right.
+  if (section === "sources") {
+    return { businessId, module: subsection?.startsWith("employee_") ? "payroll" : /^(customer|receipt|sales)_/.test(subsection ?? "") ? "sales" : "purchases" };
+  }
   if (section === "payroll") return { businessId, module: "payroll" };
   if (
     section === "banking" ||

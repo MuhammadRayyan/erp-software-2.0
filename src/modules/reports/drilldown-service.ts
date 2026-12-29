@@ -1,6 +1,9 @@
 import { getBusinessDb } from "@/core/db/business";
 import { journalSourceHref, journalSourceLabel } from "@/modules/accounting/journal-source";
 import { getGeneralLedger } from "./report-service";
+import { hasActionPermission } from "@/core/permissions/permissions";
+import { openableLinks } from "@/modules/accounting/services/source-links";
+import { getProjectLedgerLines } from "@/modules/projects/project-view-service";
 import { getVatTransactionDetail } from "@/modules/tax/vat-report-service";
 import { emirateLabels, vatReportBuckets, type Emirate } from "@/modules/tax/uae-vat-config";
 import { validIsoDate } from "@/core/dates";
@@ -37,7 +40,7 @@ export type DrilldownResult = {
   rows: DrilldownRow[];
 };
 
-export const DRILLDOWN_KINDS = ["account", "cash_pnl", "retained_earnings", "vat_bucket", "sales", "purchases", "cash_flow"] as const;
+export const DRILLDOWN_KINDS = ["account", "cash_pnl", "retained_earnings", "vat_bucket", "sales", "purchases", "cash_flow", "project"] as const;
 
 export type DrilldownParams = {
   kind: (typeof DRILLDOWN_KINDS)[number];
@@ -52,7 +55,7 @@ export type DrilldownParams = {
   itemId?: string;
   text?: string;
   projectId?: string;
-  /** The line of the cash flow statement. */
+  /** The line of the cash flow statement, or a project's "income" or "expense". */
   lineKey?: string;
 };
 
@@ -384,6 +387,35 @@ export function getReportDrilldown(
         debitMinor: Math.max(entry.amountMinor, 0),
         creditMinor: Math.max(-entry.amountMinor, 0),
         netMinor: entry.amountMinor,
+      })),
+    };
+  }
+
+  if (params.kind === "project" && params.projectId && (params.lineKey === "income" || params.lineKey === "expense")) {
+    if (!hasActionPermission(businessId, userId, "projects", "view")) throw new Error("You do not have access to projects.");
+    const project = sqlite.prepare("SELECT code, name FROM projects WHERE id = ?").get(params.projectId) as { code: string; name: string } | undefined;
+    if (!project) throw new Error("Project not found.");
+    const lines = getProjectLedgerLines(businessId, userId, params.projectId, params.lineKey);
+    const links = openableLinks(businessId, userId);
+    return {
+      title: params.lineKey === "income" ? "Income" : "Expenses",
+      subtitle: `${project.code} · ${project.name}`,
+      fullReportHref: "",
+      fullReportLabel: "",
+      totalNetMinor: addMinor(lines.map((line) => line.amountMinor)),
+      rows: lines.map((line) => ({
+        id: `${line.entryId}-${line.position}`,
+        date: line.date,
+        documentNumber: line.number,
+        sourceType: line.sourceType,
+        sourceLabel: journalSourceLabel(line.sourceType),
+        sourceHref: links.source(line.sourceType, line.sourceId),
+        journalHref: links.entry(line.entryId),
+        partyOrAccount: line.accountName,
+        description: line.description,
+        debitMinor: line.debitMinor,
+        creditMinor: line.creditMinor,
+        netMinor: line.amountMinor,
       })),
     };
   }

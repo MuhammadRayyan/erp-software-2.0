@@ -19,6 +19,7 @@ import { listInventoryItems } from "@/modules/inventory/inventory-item-service";
 import { listInventoryLocations, usesInventoryLocations } from "@/modules/inventory/inventory-location-service";
 import { formatQuantityMicros, formatUnitCostMicros, movementTypeLabel, MOVEMENT_TYPE_LABELS } from "@/modules/inventory/inventory-format";
 import { getInventoryMovementReport, getItemsToDeliverReport, getItemsToReceiveReport, getStockOnHandReport, type ItemsOutstandingRow } from "@/modules/inventory/inventory-report-service";
+import { marginPercent } from "@/modules/projects/project-summary";
 import { getProject } from "@/modules/projects/project-service";
 import { getProjectProfitability } from "@/modules/projects/project-view-service";
 import { emirateLabels, taxDirectionLabels, vatCategoryLabels, vatReportBuckets, type Emirate, type VatCategory } from "@/modules/tax/uae-vat-config";
@@ -392,7 +393,10 @@ function salesByItem(context: Context): ReportPrint {
 function projectProfitability({ businessId, userId, currency, query, day }: Context): ReportPrint {
   const rows = getProjectProfitability(businessId, userId, query);
   const amount = amounts(currency);
-  const cells = (revenue: number, cost: number) => [amount(revenue), amount(cost), amount(revenue - cost), revenue ? `${(((revenue - cost) / revenue) * 100).toFixed(1)}%` : NONE];
+  const cells = (revenue: number, cost: number) => {
+    const margin = marginPercent(revenue, cost);
+    return [amount(revenue), amount(cost), amount(revenue - cost), margin === null ? NONE : `${margin.toFixed(1)}%`];
+  };
   return {
     title: "PROJECT PROFITABILITY",
     details: [

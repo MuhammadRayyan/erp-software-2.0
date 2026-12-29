@@ -240,8 +240,6 @@ const deliveryNoteDocument: StockDocumentConfig<DeliveryNoteData, StoredLine> = 
     validateProjectReferences(sqlite, {
       headerProjectId: data.projectId,
       lineProjectIds: data.lines.map((line) => line.projectId),
-      customerId: data.customerId,
-      customerFacing: true,
       keptProjectIds: keptRecords(sqlite, [["delivery_notes", documentId], ["sales_quotes", data.salesQuoteId], ["sales_orders", data.salesOrderId], ["sales_invoices", data.salesInvoiceId]]).projectIds,
     });
   },

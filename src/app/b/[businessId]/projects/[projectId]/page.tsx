@@ -10,8 +10,13 @@ import { TabNav } from "@/components/ui/tab-indicator";
 import { ProjectFiles, ProjectNotes } from "@/modules/projects/project-collaboration";
 import { getProject } from "@/modules/projects/project-service";
 import { ProjectStatusBadge } from "@/modules/projects/project-status";
-import { ProjectViewActions } from "@/modules/projects/project-view-actions";
-import { getProjectOperationalView, type ProjectDocumentRow } from "@/modules/projects/project-view-service";
+import { ProjectMenu } from "@/modules/projects/project-menu";
+import type { ProjectSettlementRow } from "@/modules/projects/project-figures";
+import { getProjectOperationalView, listProjectOtherResults, PROJECT_OTHER_LIMIT, type ProjectDocumentRow } from "@/modules/projects/project-view-service";
+import { journalSourceLabel } from "@/modules/accounting/journal-source";
+import { openableLinks } from "@/modules/accounting/services/source-links";
+import { Button } from "@/components/ui/button";
+import { Pencil } from "lucide-react";
 import { ProjectStakeholders } from "@/modules/projects/project-stakeholders";
 import { listCustomers } from "@/modules/customers/customer-service";
 import { Breadcrumbs } from "@/components/breadcrumbs";
@@ -31,7 +36,7 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number][0];
 
-type DocumentKind = "sales/quotes" | "sales/orders" | "sales/invoices" | "sales/credit-notes" | "purchases/quotes" | "purchases/orders" | "purchases/invoices";
+type DocumentKind = "sales/quotes" | "sales/orders" | "sales/invoices" | "sales/credit-notes" | "purchases/quotes" | "purchases/orders" | "purchases/invoices" | "purchases/debit-notes";
 
 function Panel({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -74,32 +79,73 @@ function DocumentTable({ businessId, rows, kind, partyLabel }: { businessId: str
   );
 }
 
-function SettlementTable({ businessId, rows, kind, currency }: { businessId: string; rows: { id: string; number: string; date: string; invoice_id: string; invoice_number: string; allocated_minor: number }[]; kind: "receipts" | "payments"; currency: string }) {
-  const paymentPath = kind === "receipts" ? "sales/receipts" : "purchases/payments";
-  const invoicePath = kind === "receipts" ? "sales/invoices" : "purchases/invoices";
+function SettlementTable({ businessId, rows, side, currency }: { businessId: string; rows: ProjectSettlementRow[]; side: "sales" | "purchases"; currency: string }) {
+  const paths = side === "sales"
+    ? { payment: "sales/receipts", refund: "sales/refunds", note: "sales/credit-notes", invoice: "sales/invoices" }
+    : { payment: "purchases/payments", refund: "purchases/refunds", note: "purchases/debit-notes", invoice: "purchases/invoices" };
   return (
     <div className="overflow-x-auto">
       <table className="data-table min-w-table-md">
         <thead>
           <tr>
-            <th>{kind === "receipts" ? "Receipt" : "Payment"}</th>
+            <th>Number</th>
             <th>Date</th>
-            <th>Invoice</th>
-            <th className="text-right!">Allocated</th>
+            <th>For</th>
+            <th className="text-right!">Amount</th>
           </tr>
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={`${row.id}-${row.invoice_id}`}>
-              <td><Link href={`/b/${businessId}/${paymentPath}/${row.id}`} className="tabular font-medium text-primary hover:underline">{row.number}</Link></td>
+            <tr key={`${row.kind}-${row.id}-${row.against.id}`}>
+              <td><Link href={`/b/${businessId}/${paths[row.kind]}/${row.id}`} className="tabular font-medium text-primary hover:underline">{row.number}</Link></td>
               <td>{formatDate(row.date)}</td>
-              <td><Link href={`/b/${businessId}/${invoicePath}/${row.invoice_id}`} className="tabular text-primary hover:underline">{row.invoice_number}</Link></td>
+              <td><Link href={`/b/${businessId}/${paths[row.against.kind]}/${row.against.id}`} className="tabular text-primary hover:underline">{row.against.number}</Link></td>
               <td className="money text-right">{formatMoney(row.allocated_minor, currency)}</td>
             </tr>
           ))}
         </tbody>
       </table>
     </div>
+  );
+}
+
+const settlementTitle = (title: string, rows: readonly ProjectSettlementRow[]) => (rows.some((row) => row.kind === "refund") ? `${title} and refunds` : title);
+
+/** Income or costs that are on none of the documents listed on the tab. */
+function OtherResults({ title, rows, links, currency }: { title: string; rows: ReturnType<typeof listProjectOtherResults>; links: ReturnType<typeof openableLinks>; currency: string }) {
+  if (!rows.length) return null;
+  return (
+    <Panel title={rows.length === PROJECT_OTHER_LIMIT ? `${title} (latest ${PROJECT_OTHER_LIMIT})` : title}>
+      <div className="overflow-x-auto">
+        <table className="data-table min-w-table-lg">
+          <thead>
+            <tr>
+              <th>Number</th>
+              <th>Date</th>
+              <th>Type</th>
+              <th>Account</th>
+              <th>Description</th>
+              <th className="text-right!">Amount</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => {
+              const href = links.source(row.sourceType, row.sourceId);
+              return (
+                <tr key={`${row.sourceType}-${row.sourceId}`}>
+                  <td>{href ? <Link href={href} className="tabular font-medium text-primary hover:underline">{row.number}</Link> : <span className="tabular font-medium">{row.number}</span>}</td>
+                  <td>{formatDate(row.date)}</td>
+                  <td>{journalSourceLabel(row.sourceType)}</td>
+                  <td>{row.accountNames.replaceAll(",", ", ")}</td>
+                  <td className="max-w-80 truncate">{row.description}</td>
+                  <td className="money text-right">{formatMoney(row.amountMinor, currency)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </Panel>
   );
 }
 
@@ -110,6 +156,7 @@ export default async function ProjectViewPage({ params, searchParams }: { params
   // Sales and purchase documents are shown only to people who may view them.
   const canViewSales = hasActionPermission(businessId, user.id, "sales", "view");
   const canViewPurchases = hasActionPermission(businessId, user.id, "purchases", "view");
+  const canViewReports = hasActionPermission(businessId, user.id, "reports", "view");
   const tabs = TABS.filter(([key]) => (key !== "sales" || canViewSales) && (key !== "purchases" || canViewPurchases));
   const tab: Tab = tabs.some(([key]) => key === tabParam) ? (tabParam as Tab) : "overview";
   const project = getProject(businessId, user.id, projectId);
@@ -145,7 +192,8 @@ export default async function ProjectViewPage({ params, searchParams }: { params
           ) : undefined
         }
       >
-        <ProjectViewActions businessId={businessId} projectId={projectId} />
+        <Button press permission="edit" asChild variant="secondary"><DetourLink back="pass" href={`${projectHref}/edit`}><Pencil className="size-4" /> Edit</DetourLink></Button>
+        <ProjectMenu businessId={businessId} project={{ id: projectId, code: project.code, name: project.name, status: project.status }} onPage />
       </PageHeader>
 
       <TabNav
@@ -164,7 +212,7 @@ export default async function ProjectViewPage({ params, searchParams }: { params
             cardSnapshot={decodeColumnSnapshots(listPreferences(businessId, user.id))["project-cards"]}
           >
             <div className="flex justify-end"><CardCustomizeMenu /></div>
-            <ProjectSummaryCards cards={summaryCards} currency={currency} />
+            <ProjectSummaryCards cards={summaryCards} currency={currency} opens={canViewReports ? { businessId, projectId } : undefined} />
           </CardCustomization>
           <div className="grid gap-5 lg:grid-cols-2">
             <section className="rounded-lg border border-border bg-surface-raised p-5">
@@ -227,8 +275,9 @@ export default async function ProjectViewPage({ params, searchParams }: { params
           <Panel title="Sales invoices"><DocumentTable businessId={businessId} rows={operational.salesInvoices} kind="sales/invoices" partyLabel="Customer" /></Panel>
           <Panel title="Sales credit notes"><DocumentTable businessId={businessId} rows={operational.creditNotes} kind="sales/credit-notes" partyLabel="Customer" /></Panel>
           {operational.receipts.length > 0 && (
-            <Panel title="Receipts"><SettlementTable businessId={businessId} rows={operational.receipts} kind="receipts" currency={currency} /></Panel>
+            <Panel title={settlementTitle("Receipts", operational.receipts)}><SettlementTable businessId={businessId} rows={operational.receipts} side="sales" currency={currency} /></Panel>
           )}
+          <OtherResults title="Other income" rows={listProjectOtherResults(businessId, user.id, projectId, "income")} links={openableLinks(businessId, user.id)} currency={currency} />
         </section>
       )}
 
@@ -237,9 +286,11 @@ export default async function ProjectViewPage({ params, searchParams }: { params
           <Panel title="Purchase quotes"><DocumentTable businessId={businessId} rows={operational.purchaseQuotes} kind="purchases/quotes" partyLabel="Supplier" /></Panel>
           <Panel title="Purchase orders"><DocumentTable businessId={businessId} rows={operational.purchaseOrders} kind="purchases/orders" partyLabel="Supplier" /></Panel>
           <Panel title="Purchase invoices"><DocumentTable businessId={businessId} rows={operational.purchaseInvoices} kind="purchases/invoices" partyLabel="Supplier" /></Panel>
+          <Panel title="Debit notes"><DocumentTable businessId={businessId} rows={operational.debitNotes} kind="purchases/debit-notes" partyLabel="Supplier" /></Panel>
           {operational.payments.length > 0 && (
-            <Panel title="Payments"><SettlementTable businessId={businessId} rows={operational.payments} kind="payments" currency={currency} /></Panel>
+            <Panel title={settlementTitle("Payments", operational.payments)}><SettlementTable businessId={businessId} rows={operational.payments} side="purchases" currency={currency} /></Panel>
           )}
+          <OtherResults title="Other costs" rows={listProjectOtherResults(businessId, user.id, projectId, "expense")} links={openableLinks(businessId, user.id)} currency={currency} />
         </section>
       )}
 

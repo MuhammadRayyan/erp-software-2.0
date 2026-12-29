@@ -23,6 +23,7 @@ import { FormRevealField } from "@/components/ui/reveal-field";
 import { Textarea } from "@/components/ui/textarea";
 import { formatMoney } from "@/core/format";
 import { applyServerFieldErrors, fieldErrorId, fieldErrorProps, focusFirstInvalidField, refuseSave } from "@/lib/form-errors";
+import { projectOptions, projectsForCustomer } from "@/modules/projects/project-options";
 import { itemPriceInput } from "@/modules/currency/conversion";
 import { sectionFormError, sectionServerError, useDocumentSectionSlots } from "@/modules/document-sections/components/document-section-slots";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
@@ -72,7 +73,7 @@ const CONFIG = {
 } as const;
 
 type Item = { id: string; sku: string | null; name: string; salesPriceMinor: number | null; purchasePriceMinor: number | null };
-type Project = { id: string; code: string; name: string; customer_id?: string | null; customerIds?: string[] };
+type Project = { id: string; code: string; name: string; customerId?: string | null; customerIds?: string[]; customerName?: string | null };
 
 export type StockDocumentFormProps = {
   kind: StockDocumentKind;
@@ -152,13 +153,7 @@ export function StockDocumentForm({
   const currencyCode = (useWatch({ control, name: "currencyCode" }) as string | undefined) || baseCurrency;
   const minorUnit = currencies.find((entry) => entry.code === currencyCode)?.minorUnit ?? 2;
 
-  const availableProjects = useMemo(
-    () =>
-      kind === "goods-receipt" || !partyId
-        ? projects
-        : projects.filter((project) => (project.customerIds?.length ? project.customerIds.includes(partyId) : !project.customer_id || project.customer_id === partyId)),
-    [kind, projects, partyId],
-  );
+  const availableProjects = useMemo(() => projectsForCustomer(projects, kind === "goods-receipt" ? null : partyId), [kind, projects, partyId]);
 
   function selectItem(index: number, itemId: string) {
     const item = items.find((entry) => entry.id === itemId);
@@ -292,7 +287,7 @@ export function StockDocumentForm({
                   ref={field.ref}
                   id="projectId"
                   ariaLabel="Project"
-                  options={availableProjects.map((project) => ({ value: project.id, label: `${project.code} — ${project.name}`, keywords: [project.code, project.name] }))}
+                  options={projectOptions(availableProjects)}
                   value={field.value ?? ""}
                   onValueChange={field.onChange}
                   allowClear

@@ -16,6 +16,8 @@ export type ProjectSummaryCard = {
   /** Small line under the value. */
   note: string | null;
   hidden: boolean;
+  /** The ledger lines it is the sum of. */
+  lines?: "income" | "expense";
 };
 
 export type ProjectSummaryFigures = {
@@ -33,6 +35,9 @@ export type ProjectSummaryFigures = {
   paidMinor: number;
 };
 
+/** Profit in percent of income; null when there is none, or more was credited than invoiced: a loss over it would read as a gain. */
+export const marginPercent = (incomeMinor: number, costMinor: number) => (incomeMinor > 0 ? ((incomeMinor - costMinor) / incomeMinor) * 100 : null);
+
 type Area = "ledger" | "sales" | "purchases";
 
 export function buildProjectSummaryCards(
@@ -41,8 +46,8 @@ export function buildProjectSummaryCards(
 ): ProjectSummaryCard[] {
   const profitMinor = figures.incomeMinor - figures.expensesMinor;
   const cards: (ProjectSummaryCard & { area: Area })[] = [
-    { id: "income", label: "Income", valueMinor: figures.incomeMinor, note: null, hidden: false, area: "ledger" },
-    { id: "expenses", label: "Expenses", valueMinor: figures.expensesMinor, note: null, hidden: false, area: "ledger" },
+    { id: "income", label: "Income", valueMinor: figures.incomeMinor, note: null, hidden: false, area: "ledger", lines: "income" },
+    { id: "expenses", label: "Expenses", valueMinor: figures.expensesMinor, note: null, hidden: false, area: "ledger", lines: "expense" },
     { id: "profit", label: "Profit", valueMinor: profitMinor, note: figures.marginPercent === null ? null : `${figures.marginPercent.toFixed(1)}% margin`, hidden: false, area: "ledger" },
     { id: "revised-profit", label: "Revised profit", valueMinor: profitMinor - figures.committedMinor, note: null, hidden: true, area: "purchases" },
     { id: "quoted", label: "Quoted", valueMinor: figures.quotedMinor, note: null, hidden: true, area: "sales" },

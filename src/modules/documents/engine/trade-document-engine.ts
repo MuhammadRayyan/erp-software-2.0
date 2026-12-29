@@ -31,6 +31,7 @@ import { recordDocumentTemplateInTransaction } from "@/modules/document-template
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import type { CustomFieldEntityType } from "@/modules/custom-fields/custom-field-input";
 import { keptRecords, type KeptFrom } from "./kept-records";
+import { addCustomerToProjects } from "@/modules/projects/project-clients";
 import { validateProjectReferences } from "@/modules/projects/project-validation";
 import { ordersOfQuotes, type MadeDocument } from "./made-from-quote";
 import { assertQuoteLinkable, type DocumentReference, findDocumentByReference, inForceSql, UNLINKABLE_QUOTE_STATUSES, insertLineRows, insertRow, updateRow, type ColumnValues } from "./document-sql";
@@ -613,6 +614,7 @@ export function saveTradeDocument(
   runImmediateTransaction(sqlite, () => {
     let oldLineIds: string[] = [];
     let detachedLinks: unknown;
+    if (config.party.table === "customers") addCustomerToProjects(sqlite, businessId, userId, partyId, [data.projectId, ...data.lines.map((line) => line.projectId)], { module: config.module, id: documentId });
     if (documentId) {
       oldLineIds = (sqlite.prepare(`SELECT id FROM ${config.lines.table} WHERE ${config.lines.parentColumn} = ?`).all(documentId) as { id: string }[]).map((row) => row.id);
       const current = requireHeader(sqlite, config, documentId);

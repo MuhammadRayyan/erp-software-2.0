@@ -26,6 +26,7 @@ import { saveDocumentExtrasInTransaction } from "@/modules/documents/document-ex
 import type { DocumentExtras } from "@/modules/documents/document-extras-input";
 import { saveLineCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { addCustomerToProjects } from "@/modules/projects/project-clients";
 import { effectiveProjectId } from "@/modules/projects/project-validation";
 import { logOnInvoice } from "./invoice-deliveries";
 import { PURCHASE_FULFILMENT, SALES_FULFILMENT } from "./order-fulfilment";
@@ -271,6 +272,7 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
     const side = config.table === "delivery_notes" ? SALES_FULFILMENT : PURCHASE_FULFILMENT;
     const invoiceId = header[side.documentInvoice] as string | null;
     const previousInvoiceId = documentId ? (sqlite.prepare(`SELECT ${side.documentInvoice} FROM ${config.table} WHERE id = ?`).pluck().get(documentId) as string | null) : null;
+    if (header.customer_id) addCustomerToProjects(sqlite, businessId, userId, header.customer_id as string, [data.projectId, ...data.lines.map((line) => line.projectId)], { module: config.scope, id: documentId });
     markDocumentImagesUsed(sqlite, header.content_sections as string | null);
     const oldLineIds = (sqlite.prepare(`SELECT id FROM ${config.lines.table} WHERE ${config.lines.parentColumn} = ?`).all(id) as { id: string }[]).map((row) => row.id);
     if (documentId) {
