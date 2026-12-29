@@ -59,9 +59,9 @@ export function PayslipTable({ businessId, currency, list, serverSnapshot, emplo
     return [
       selectionColumn<PayslipListRow>((row) => row.number),
       { accessorKey: "number", header: "Payslip", enableHiding: false, cell: ({ row }: any) => <Link href={`${base}/payslips/${row.original.id}`} className="tabular font-medium text-primary hover:underline">{row.original.number}</Link> },
-      { accessorKey: "period", header: "Month", cell: ({ row }: any) => periodLabel(row.original.period) },
+      { accessorKey: "period", header: "Month", meta: { name: Boolean(employeeId) }, cell: ({ row }: any) => periodLabel(row.original.period) },
       { accessorKey: "date", header: "Date", cell: ({ row }: any) => formatDate(row.original.date) },
-      ...(employeeId ? [] : [{ accessorKey: "employeeName", header: "Employee", cell: ({ row }: any) => <Link href={`${base}/employees/${row.original.employeeId}`} className="hover:text-primary hover:underline">{row.original.employeeName}</Link> }]),
+      ...(employeeId ? [] : [{ accessorKey: "employeeName", header: "Employee", meta: { name: true }, cell: ({ row }: any) => <Link href={`${base}/employees/${row.original.employeeId}`} className="hover:text-primary hover:underline">{row.original.employeeName}</Link> }]),
       money("grossMinor", "Gross"),
       money("deductionsMinor", "Deductions", "-"),
       money("netMinor", "Net pay"),
@@ -126,7 +126,7 @@ export function PayslipTable({ businessId, currency, list, serverSnapshot, emplo
       <ListTableCard>
         <DataTable table={table} density={density} framed={false} minWidth="min-w-table-lg" noResultsMessage="No payslips match" onClearFilters={resetFilters} getRowHref={(row: PayslipListRow) => `${base}/payslips/${row.id}`} />
         {list.total > 0 && (
-          <TableTotalsBar filteredCount={list.total} totalCount={list.unfilteredTotal} itemLabel="payslips" metrics={[
+          <TableTotalsBar count={list.total} itemLabel="payslips" metrics={[
             { label: "Net pay", value: formatMoney(totals?.net ?? 0, currency), tone: "primary" },
             { label: "To pay", value: formatMoney(totals?.balance ?? 0, currency), tone: totals?.balance ? "danger" : "default" },
           ]} />

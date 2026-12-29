@@ -57,7 +57,7 @@ export function BankAccountForm({ businessId, accountId, initial, currencies, ba
   return <form onSubmit={handleSubmit(save, focusFirstInvalidField)} className="space-y-7 max-w-4xl" noValidate>
     {serverError && <FormError message={serverError} />}
     <section className="border-b border-border pb-7"><h2 className="text-base font-semibold">Account details</h2><div className="mt-5 space-y-5">
-      <div className={cn("space-y-1.5", FIELD_WIDTH.md)}><Label htmlFor="name" required>Account name</Label><Input id="name" autoFocus={!accountId} {...register("name")} {...fieldErrorProps("name", errors.name)} /><FieldError name="name" message={errors.name?.message} /></div>
+      <div className={cn("space-y-1.5", FIELD_WIDTH.md)}><Label htmlFor="name" required>Account name</Label><Input id="name" {...register("name")} {...fieldErrorProps("name", errors.name)} /><FieldError name="name" message={errors.name?.message} /></div>
       <div className={cn("space-y-1.5", FIELD_WIDTH.md)}><Label htmlFor="currencyCode" required={!currencyLocked}>Currency</Label>{currencyLocked
         ? <Input id="currencyCode" readOnly className="bg-surface-muted" {...register("currencyCode")} />
         : <Controller control={control} name="currencyCode" render={({ field }) => <Combobox ref={field.ref} id="currencyCode" ariaLabel="Currency" options={currencyOptions} value={field.value ?? ""} onValueChange={field.onChange} placeholder="Choose currency" searchPlaceholder="Search currency…" />} />}

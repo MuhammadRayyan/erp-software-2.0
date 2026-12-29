@@ -22,6 +22,14 @@ function ignoreWhileClosing(event: React.SyntheticEvent<HTMLElement>) {
 }
 export const closingGuard = { onClickCapture: ignoreWhileClosing, onSubmitCapture: ignoreWhileClosing };
 
+/**
+ * Escape and a click outside belong to an open list or explanation first; the
+ * window stays. Popovers keep their own list of open layers, so ask the page.
+ */
+export function keepsLayerAbove(event: { preventDefault: () => void }) {
+  if (document.querySelector('[data-radix-popper-content-wrapper] [role="dialog"]')) event.preventDefault();
+}
+
 export const DialogRoot = Dialog.Root;
 export const DialogTrigger = Dialog.Trigger;
 export const DialogClose = Dialog.Close;
@@ -50,9 +58,12 @@ export function DialogContent({
         )}
         {...props}
         onEscapeKeyDown={(event) => {
-          // Popovers keep their own list of open layers: Escape closes an open explanation or list first.
-          if (document.querySelector('[data-radix-popper-content-wrapper] [role="dialog"]')) event.preventDefault();
+          keepsLayerAbove(event);
           props.onEscapeKeyDown?.(event);
+        }}
+        onPointerDownOutside={(event) => {
+          keepsLayerAbove(event);
+          props.onPointerDownOutside?.(event);
         }}
       >
         <DialogPortalContainerContext.Provider value={portalContainer}>

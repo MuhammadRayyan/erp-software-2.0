@@ -113,7 +113,7 @@ export function SidebarNav({
                     type="button"
                     onClick={() => setClosedGroups({ [collapseKey]: !isGroupCollapsed })}
                     aria-expanded={!isGroupCollapsed}
-                    className="group/heading mb-0.5 flex h-7 w-full items-center justify-between gap-2 rounded-[6px] pr-1 pl-2.5 text-left text-[10px] font-semibold tracking-[0.12em] text-muted-foreground/80 uppercase transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="group/heading mb-0.5 flex h-7 w-full items-center justify-between gap-2 rounded-[6px] pr-1 pl-2.5 text-left text-[10px] font-semibold tracking-[0.12em] text-muted-foreground uppercase transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <span className="truncate">{group.label}</span>
                     <Tooltip>

@@ -3,7 +3,7 @@ import { getPayablesAging, getReceivablesAging } from "./aging-service";
 import { listCashAllocations, type CashAllocationRow } from "./cash-basis";
 import { getBusinessDb } from "@/core/db/business";
 import { SALES_ALLOCATED_BASE_EXPR, SALES_ALLOCATED_CTE } from "@/modules/shared/list-query-helpers";
-import { getBusinessTodayIso } from "@/core/format";
+import { formatDate, getBusinessTodayIso } from "@/core/format";
 import { validIsoDate } from "@/core/dates";
 import { sectionOfAccount } from "@/modules/accounting/chart-layout";
 import { getChartLayout } from "@/modules/accounting/services/account-group-service";
@@ -614,29 +614,29 @@ export function resolveComparativeBalanceDates(params: {
   const today = getBusinessTodayIso();
   const baseDate = validIsoDate(params.throughDate) ?? today;
   const dates: Array<{ label: string; throughDate?: string }> = [
-    { label: `As of ${baseDate}`, throughDate: baseDate },
+    { label: `As of ${formatDate(baseDate)}`, throughDate: baseDate },
   ];
   const mode = params.compareMode;
   if (!mode || mode === "none") return dates;
 
   if (mode === "custom") {
     const cmp = validIsoDate(params.compareThroughDate);
-    if (cmp) dates.push({ label: `As of ${cmp}`, throughDate: cmp });
+    if (cmp) dates.push({ label: `As of ${formatDate(cmp)}`, throughDate: cmp });
     return dates;
   }
   if (mode === "prior_month") {
     const cmp = shiftIsoDate(baseDate, 0, 0, -1);
-    dates.push({ label: `As of ${cmp}`, throughDate: cmp });
+    dates.push({ label: `As of ${formatDate(cmp)}`, throughDate: cmp });
     return dates;
   }
   if (mode === "prior_quarter") {
     const cmp = shiftIsoDate(baseDate, 0, 0, -3);
-    dates.push({ label: `As of ${cmp}`, throughDate: cmp });
+    dates.push({ label: `As of ${formatDate(cmp)}`, throughDate: cmp });
     return dates;
   }
   if (mode === "prior_year") {
     const cmp = shiftIsoDate(baseDate, 0, -1, 0);
-    dates.push({ label: `As of ${cmp}`, throughDate: cmp });
+    dates.push({ label: `As of ${formatDate(cmp)}`, throughDate: cmp });
     return dates;
   }
   return dates;

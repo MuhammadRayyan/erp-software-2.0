@@ -1,5 +1,6 @@
 import Decimal from "decimal.js";
 import { minorToDecimalString } from "@/core/format";
+import { ungroupNumber } from "@/lib/number-text";
 
 const MoneyDecimal = Decimal.clone({ precision: 60, rounding: Decimal.ROUND_HALF_UP });
 const MONEY_SCALE = 100n;
@@ -7,7 +8,7 @@ const QUANTITY_SCALE = 10_000n;
 const BASIS_POINT_SCALE = 10_000n;
 
 function parseScaledDecimal(value: string, decimals: number, label: string) {
-  const normalized = value.trim();
+  const normalized = ungroupNumber(value);
   // A currency without decimals (JPY) takes whole numbers: "\d{1,0}" is not a valid pattern.
   const pattern = new RegExp(`^\\d{1,12}${decimals > 0 ? `(?:\\.\\d{1,${decimals}})?` : ""}$`);
   if (!pattern.test(normalized)) {

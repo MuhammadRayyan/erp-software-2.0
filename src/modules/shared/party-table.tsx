@@ -159,6 +159,7 @@ export function PartyTable<T extends PartyTableRow>({
       {
         accessorKey: "name",
         header: "Name",
+        meta: { name: true },
         enableHiding: false,
         cell: ({ row }: any) => (
           <Link className="font-medium text-primary hover:underline" href={`${basePath}/${row.original.id}`}>
@@ -333,8 +334,7 @@ export function PartyTable<T extends PartyTableRow>({
         />
         {summary.filteredTotal > 0 && (
           <TableTotalsBar
-            filteredCount={summary.filteredTotal}
-            totalCount={summary.unfilteredTotal}
+            count={summary.filteredTotal}
             itemLabel={plural}
             metrics={[
               { label: "Active", value: String(summary.activeCount), tone: "primary" },

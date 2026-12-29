@@ -1,8 +1,7 @@
+import { ReportFilter, ReportFilterBar } from "@/components/reports/report-filter-bar";
 import { BackLink } from "@/components/back-link";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
-import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import { PartyStatementPanel } from "./party-statement-panel";
@@ -24,9 +23,8 @@ export function StatementReportPage({ business, userId, side, parties, partyId, 
     <div className="page-container">
       <BackLink href={`/b/${business.id}/reports`}>Reports</BackLink>
       <PageHeader title={`${label} statement`} />
-      <form className="mb-3 flex flex-wrap items-end gap-3">
-        <Label className="space-y-1 text-xs font-normal text-muted-foreground">
-          {label}
+      <ReportFilterBar submitLabel="View statement">
+        <ReportFilter label={label}>
           <Select
             searchable
             key={selected?.id ?? ""}
@@ -36,9 +34,8 @@ export function StatementReportPage({ business, userId, side, parties, partyId, 
             className="mt-1 text-foreground"
             options={[{ value: "", label: `Choose a ${side}…` }, ...parties.map((party) => ({ value: party.id, label: party.name }))]}
           />
-        </Label>
-        <Label className="space-y-1 text-xs font-normal text-muted-foreground">
-          Currency
+        </ReportFilter>
+        <ReportFilter label="Currency">
           <Select
             searchable
             key={`currency-${filters.currency ?? ""}`}
@@ -48,11 +45,10 @@ export function StatementReportPage({ business, userId, side, parties, partyId, 
             className="mt-1 text-foreground"
             options={[{ value: "", label: "All currencies" }, ...currencies.map((currency) => ({ value: currency.code, label: `${currency.code} — ${currency.name}` }))]}
           />
-        </Label>
+        </ReportFilter>
         {filters.from && <input type="hidden" name="from" value={filters.from} />}
         {filters.to && <input type="hidden" name="to" value={filters.to} />}
-        <Button type="submit" variant="secondary">View statement</Button>
-      </form>
+      </ReportFilterBar>
       {selected
         ? <PartyStatementPanel key={selected.id} business={business} userId={userId} side={side} partyId={selected.id} filters={filters} />
         : <EmptyState title={`Choose a ${side}`} description={side === "customer" ? "The statement shows invoices, receipts, credits and the running balance." : "The statement shows purchase invoices, payments and the running balance."} />}

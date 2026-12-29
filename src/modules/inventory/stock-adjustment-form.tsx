@@ -172,7 +172,8 @@ export function StockAdjustmentForm({
             </div>
             <Input
               id="quantityChange"
-              inputMode="decimal"
+              type="number"
+              inputMode="text"
               {...register("quantityChange")}
               {...fieldErrorProps("quantityChange", errors.quantityChange)}
             />

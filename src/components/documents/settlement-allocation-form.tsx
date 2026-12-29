@@ -373,7 +373,6 @@ export function SettlementAllocationForm({
 
   const activeCurrencyOption = currencies.find((c) => c.code === currencyCode);
   const minorUnit = activeCurrencyOption?.minorUnit ?? 2;
-  const amountStep = minorUnit === 0 ? "1" : `0.${"0".repeat(minorUnit - 1)}1`;
 
   const counterpartyOptions = useMemo<ComboboxOption[]>(() => {
     if (!refund) return counterpartyList.map((c) => ({ value: c.id, label: c.name }));
@@ -661,8 +660,6 @@ export function SettlementAllocationForm({
             <Input
               id="amount"
               type="number"
-              min={amountStep}
-              step={amountStep}
               className="money text-right font-medium text-base tabular-nums"
               {...register("amount", { onChange: (event) => { if (refund) spreadRefund(event.target.value); } })}
               {...fieldErrorProps("amount", errors.amount)}
@@ -798,8 +795,6 @@ export function SettlementAllocationForm({
                           render={({ field }) => (
                             <Input ref={field.ref}
                               type="number"
-                              step={doc.minorUnit === 0 ? "1" : `0.${"0".repeat(doc.minorUnit - 1)}1`}
-                              min="0"
                               aria-label={`${copy.allocationHeader} for ${doc.documentNumber}`}
                               className={`money text-right h-8 text-sm tabular-nums ${
                                 isLineOverAllocated

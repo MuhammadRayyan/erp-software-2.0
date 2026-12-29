@@ -76,6 +76,7 @@ export function BankAccountTable({
       {
         accessorKey: "name",
         header: "Account",
+        meta: { name: true },
         enableHiding: false,
         cell: ({ row }: { row: { original: BankAccountRow } }) => (
           <Link href={`/b/${businessId}/banking/accounts/${row.original.id}`} className="font-medium text-primary hover:underline">
@@ -228,8 +229,7 @@ export function BankAccountTable({
         />
         {rows.length > 0 && (
           <TableTotalsBar
-            filteredCount={rows.length}
-            totalCount={accounts.length}
+            count={rows.length}
             itemLabel="accounts"
             metrics={[{ label: "Total balance", value: formatMoney(totalBookBalance, baseCurrency), tone: "primary" }]}
           />

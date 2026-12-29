@@ -25,8 +25,6 @@ import { getAdvance } from "@/modules/payroll/services/advance-service";
 import { listPayrollBankAccounts } from "@/modules/payroll/services/payroll-accounts";
 import { PartyDetailsCard } from "@/modules/shared/party-page";
 
-export const metadata = { title: "Advance" };
-
 export default async function AdvancePage({ params, searchParams }: { params: Promise<{ businessId: string; advanceId: string }>; searchParams: Promise<{ notice?: string }> }) {
   const { businessId, advanceId } = await params;
   const query = await searchParams;

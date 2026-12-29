@@ -77,7 +77,7 @@ export function CashFlowRunwayView({
             <TrendingDown className="size-3.5 text-warning" />
           </div>
           <p className="money mt-1 text-lg font-semibold text-warning">
-            -{formatMoney(summary.totalOutflowsMinor, currency)}
+            {formatMoney(-summary.totalOutflowsMinor, currency)}
           </p>
           <span className="text-[11px] text-muted-foreground">
             {countLabel(outflowCount, "payment")} due

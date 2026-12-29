@@ -21,6 +21,8 @@ export type PaginationInfo = {
 
 /** Page-size options offered in the selector. `0` means "all rows". */
 const DEFAULT_PAGE_SIZE_OPTIONS = [25, 50, 100, 200] as const;
+/** Up to here a list has one page whatever is chosen: nothing to turn or to choose, so no bar. */
+export const SMALLEST_PAGE = DEFAULT_PAGE_SIZE_OPTIONS[0];
 
 function buildPageHref(pathname: string, searchParams: URLSearchParams, page: number): string {
   const next = new URLSearchParams(searchParams);
@@ -72,7 +74,7 @@ function PaginationBar({
   target: PagerTarget;
   className?: string;
 }) {
-  if (info.total === 0) return null;
+  if (info.total <= Math.min(...pageSizeOptions) && info.totalPages <= 1) return null;
   const safeTotalPages = Math.max(1, info.totalPages);
   const safePage = Math.min(Math.max(1, info.page), safeTotalPages);
   const start = rangeStart(safePage, info.pageSize);
@@ -112,7 +114,7 @@ function PaginationBar({
           </div>
         </Label>
       </div>
-      <div className="flex items-center gap-1.5">
+      {safeTotalPages > 1 && <div className="flex items-center gap-1.5">
         {target.kind === "link" ? (
           <Link
             href={target.prevHref}
@@ -152,7 +154,7 @@ function PaginationBar({
             Next <ChevronRight className="size-3.5" />
           </button>
         )}
-      </div>
+      </div>}
     </nav>
   );
 }

@@ -37,7 +37,7 @@ export function PageHeader({ title, eyebrow, badges, description, meta, children
         {description && <p className="page-description">{description}</p>}
         {meta}
       </div>
-      {children && <div className="flex flex-wrap gap-2">{children}</div>}
+      {children && <div className="page-header-actions flex min-w-0 flex-wrap gap-2">{children}</div>}
     </div>
   );
 }

@@ -78,6 +78,7 @@ export function InventoryLocationTable({
       {
         accessorKey: "name",
         header: "Location",
+        meta: { name: true },
         enableHiding: false,
         cell: ({ row }: { row: { original: InventoryLocationRow } }) => (
           <>
@@ -209,8 +210,7 @@ export function InventoryLocationTable({
         />
         {rows.length > 0 && (
           <TableTotalsBar
-            filteredCount={rows.length}
-            totalCount={locations.length}
+            count={rows.length}
             itemLabel="locations"
             metrics={[{ label: "Total value", value: formatMoney(totalValue, currency), tone: "primary" }]}
           />

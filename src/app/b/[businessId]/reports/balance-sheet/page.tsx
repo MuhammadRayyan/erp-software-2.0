@@ -19,7 +19,7 @@ import { BalanceSheetFilterForm } from "@/components/reports/comparative-report-
 import { ReportDrilldownButton } from "@/components/reports/report-drilldown-button";
 import { SavedReportToolbar } from "@/components/reports/saved-report-toolbar";
 
-export const metadata = { title: "Balance sheet report" };
+export const metadata = { title: "Balance sheet" };
 
 export default async function BalanceSheetReportPage({
   params,
@@ -233,12 +233,12 @@ export default async function BalanceSheetReportPage({
             activeViewId={filters.viewId}
             basePath={`/b/${businessId}/reports/balance-sheet`}
           />
-          <ReportExportButtons businessId={businessId} report="balance-sheet" csv={false} />
           <ExportCsvButton
             filename={`balance-sheet-${getBusinessTodayIso()}.csv`}
             columns={csvColumns}
             data={csvData}
           />
+          <ReportExportButtons businessId={businessId} report="balance-sheet" csv={false} />
         </div>
       </PageHeader>
 
@@ -249,7 +249,7 @@ export default async function BalanceSheetReportPage({
         compareThroughDate={filters.compareThroughDate}
       />
 
-      <div className="data-panel overflow-x-auto p-6">
+      <div className="data-panel overflow-x-auto p-3 sm:p-6">
         <table className="w-full min-w-table-md text-sm">
           <thead>
             <tr className="border-b border-border text-xs uppercase tracking-wider text-muted-foreground">

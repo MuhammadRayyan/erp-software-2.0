@@ -1,11 +1,19 @@
 import { cn } from "@/lib/cn";
 
+/** The status colour, moved towards the text colour until it reads on its own pale background (4.5:1, light and dark). */
+const TEXT = {
+  info: "text-[color-mix(in_srgb,var(--info)_72%,var(--foreground))]",
+  warning: "text-[color-mix(in_srgb,var(--warning)_72%,var(--foreground))]",
+  success: "text-[color-mix(in_srgb,var(--success)_72%,var(--foreground))]",
+  danger: "text-[color-mix(in_srgb,var(--danger)_66%,var(--foreground))]",
+};
+
 const styles = {
   neutral: "border-border-strong/70 bg-surface-muted text-muted-foreground",
-  info: "border-info/35 bg-info/12 text-info dark:border-info/40 dark:bg-info/18",
-  warning: "border-warning/35 bg-warning/12 text-warning dark:border-warning/40 dark:bg-warning/18",
-  success: "border-success/35 bg-success/12 text-success dark:border-success/40 dark:bg-success/18",
-  danger: "border-danger/35 bg-danger/12 text-danger dark:border-danger/40 dark:bg-danger/18",
+  info: `bg-info/12 dark:bg-info/18 ${TEXT.info}`,
+  warning: `bg-warning/12 dark:bg-warning/18 ${TEXT.warning}`,
+  success: `bg-success/12 dark:bg-success/18 ${TEXT.success}`,
+  danger: `bg-danger/12 dark:bg-danger/18 ${TEXT.danger}`,
 };
 
 export function Badge({

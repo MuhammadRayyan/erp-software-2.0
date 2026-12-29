@@ -67,7 +67,6 @@ export default async function EInvoiceRegisterPage({
           businessId={businessId}
           rows={rows}
           total={pagination.total}
-          allCount={allCount}
           counts={counts}
           customers={listEInvoiceRegisterCustomers(businessId, user.id)}
           today={getBusinessTodayIso()}

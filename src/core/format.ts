@@ -76,9 +76,8 @@ export function minorToDecimalString(minor: number = 0, currency = "AED", minorU
 const moneyFormatterCache = new Map<string, Intl.NumberFormat>();
 
 export function formatMoney(minor?: number | null, currency = "AED", minorUnit = knownMinorUnits[currency?.toUpperCase() ?? "AED"] ?? 2) {
-  if (minor == null || Number.isNaN(minor)) {
-    minor = 0;
-  }
+  // Also for -0, which would print as "-AED 0.00".
+  if (!minor) minor = 0;
   const key = `${currency}:${minorUnit}`;
   let fmt = moneyFormatterCache.get(key);
   if (!fmt) {

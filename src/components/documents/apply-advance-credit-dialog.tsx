@@ -70,7 +70,6 @@ export function ApplyAdvanceCreditDialog({
   const maxApplicableMinor = selectedItem
     ? Math.min(balanceMinor, selectedItem.unallocatedAmountMinor)
     : 0;
-  const inputStep = minorUnit > 0 ? (10 ** -minorUnit).toFixed(minorUnit) : "1";
 
   const [amountStr, setAmountStr] = useState(
     maxApplicableMinor > 0 ? minorToCurrencyInput(maxApplicableMinor, minorUnit) : ""
@@ -233,8 +232,6 @@ export function ApplyAdvanceCreditDialog({
                 <Input
                   id="applyAmount"
                   type="number"
-                  step={inputStep}
-                  min={inputStep}
                   className="money text-right font-medium"
                   value={amountStr}
                   onChange={(e) => setAmountStr(e.target.value)}

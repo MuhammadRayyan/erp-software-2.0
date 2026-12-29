@@ -69,16 +69,16 @@ export default async function VatTransactionsPage({
           activeViewId={query.viewId}
           basePath={`/b/${businessId}/reports/vat-transactions`}
         />
-        <ReportExportButtons businessId={businessId} report="vat-transactions" csv={false} />
         <Button permission={"export"} asChild variant="secondary">
           <a href={`/api/businesses/${businessId}/tax/vat/export?type=detail&${detailQuery}`}>
             <Download className="size-4" /> Export CSV
           </a>
         </Button>
+        <ReportExportButtons businessId={businessId} report="vat-transactions" csv={false} />
       </div>
     </PageHeader>
 
-    <form method="get" className="mb-5 rounded-lg border border-border bg-surface-raised p-4">
+    <form method="get" className="report-filters mb-5 rounded-lg border border-border bg-surface-raised p-4">
       {query.bucket && <input type="hidden" name="bucket" value={query.bucket} />}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="space-y-1"><Label htmlFor="periodId">VAT period</Label><Select searchable key={query.periodId ?? ""} id="periodId" name="periodId" ariaLabel="VAT period" defaultValue={query.periodId ?? ""} options={[{ value: "", label: "Custom / all dates" }, ...options.periods.map((period) => ({ value: period.id, label: period.period_reference }))]} /></div>
@@ -90,7 +90,7 @@ export default async function VatTransactionsPage({
         <div className="space-y-1"><Label htmlFor="emirate">Emirate</Label><Select key={query.emirate ?? ""} id="emirate" name="emirate" ariaLabel="Emirate" defaultValue={query.emirate ?? ""} options={[{ value: "", label: "All emirates" }, ...emirates.map((emirate) => ({ value: emirate, label: emirateLabels[emirate] }))]} /></div>
         <div className="space-y-1"><Label htmlFor="sourceType">Document type</Label><Select key={query.sourceType ?? ""} id="sourceType" name="sourceType" ariaLabel="Document type" defaultValue={query.sourceType ?? ""} options={VAT_SOURCE_OPTIONS} /></div>
         <div className="space-y-1 sm:col-span-2 lg:col-span-3"><Label htmlFor="party">Customer / supplier</Label><Input id="party" name="party" defaultValue={query.party ?? ""} /></div>
-        <div className="flex items-end gap-2"><Button press={false} type="submit" className="flex-1"><Search className="size-4" /> Apply filters</Button><Button asChild type="button" variant="ghost"><Link href={`/b/${businessId}/reports/vat-transactions`}><X className="size-4" /> Clear</Link></Button></div>
+        <div className="flex items-end gap-2"><Button press={false} type="submit" className="flex-1"><Search className="size-4" /> Apply</Button><Button asChild type="button" variant="ghost"><Link href={`/b/${businessId}/reports/vat-transactions`}><X className="size-4" /> Clear</Link></Button></div>
       </div>
     </form>
 

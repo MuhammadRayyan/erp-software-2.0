@@ -17,8 +17,6 @@ import { PayrollViewActions } from "@/modules/payroll/components/payroll-view-ac
 import { periodLabel } from "@/modules/payroll/payroll-periods";
 import { getPayslipWithLines } from "@/modules/payroll/services/payslip-service";
 
-export const metadata = { title: "Payslip" };
-
 export default async function PayslipPage({ params, searchParams }: {
   params: Promise<{ businessId: string; payslipId: string }>;
   searchParams: Promise<{ notice?: string }>;

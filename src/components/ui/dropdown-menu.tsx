@@ -18,14 +18,16 @@ export const DropdownMenuRadioGroup = Dropdown.RadioGroup;
 export function DropdownMenuContent({
   className,
   sideOffset = 6,
+  collisionPadding = 8,
   ...props
 }: React.ComponentProps<typeof Dropdown.Content>) {
   return (
     <Dropdown.Portal>
       <Dropdown.Content
         sideOffset={sideOffset}
+        collisionPadding={collisionPadding}
         className={cn(
-          "erp-popover-animate z-[70] min-w-44 overflow-hidden rounded-lg border border-border bg-surface-raised p-1 text-foreground shadow-[0_12px_32px_rgb(15_23_42/0.14)] dark:shadow-[0_14px_36px_rgb(0_0_0/0.45)]",
+          "erp-popover-animate z-[70] max-h-(--radix-dropdown-menu-content-available-height) min-w-44 overflow-x-hidden overflow-y-auto rounded-lg border border-border bg-surface-raised p-1 text-foreground shadow-[0_12px_32px_rgb(15_23_42/0.14)] dark:shadow-[0_14px_36px_rgb(0_0_0/0.45)]",
           className,
         )}
         {...props}

@@ -8,7 +8,7 @@ import { cn } from "@/lib/cn";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useAccountFeature } from "@/components/permissions-provider";
-import { LayoutPaper } from "./layout-paper";
+import { LayoutPaper, PAPER_WIDTH } from "./layout-paper";
 import { DocumentTemplatePicker, type DocumentTemplatePickerData } from "./document-template-picker";
 import { DocumentFieldsButton, DocumentFieldsPanel, useDocumentFieldOverrides } from "./document-field-overrides";
 import type { DocumentTemplateData, DocumentTemplateVariant } from "../types";
@@ -50,22 +50,25 @@ export interface DocumentViewLayoutProps {
 /** The Fields list sits beside the paper from this width of the document area (the A4 paper with its desk, plus the panel). */
 const DOCKED_FIELDS_MIN_WIDTH = 1160;
 
-/** Whether an element is at least `min` pixels wide (null until measured). */
-function useWiderThan(ref: RefObject<HTMLElement | null>, min: number): boolean | null {
-  const [wide, setWide] = useState<boolean | null>(null);
+/** The room inside an element in pixels (null until measured). `key`: a new value when the element is another one. */
+function useInnerWidth(ref: RefObject<HTMLElement | null>, key: unknown): number | null {
+  const [width, setWidth] = useState<number | null>(null);
   useEffect(() => {
     const element = ref.current;
     if (!element) return;
-    const observer = new ResizeObserver(([entry]) => setWide(entry.contentRect.width >= min));
+    const observer = new ResizeObserver(([entry]) => setWidth(Math.floor(entry.contentRect.width)));
     observer.observe(element);
     return () => observer.disconnect();
-  }, [ref, min]);
-  return wide;
+  }, [ref, key]);
+  return width;
 }
+
+/** "Fit" also makes the page larger where there is room, up to here. */
+const LARGEST_FIT = 1.25;
 
 const ZOOM_OPTIONS = [
   { value: "75", label: "75%", title: "Scale to 75%" },
-  { value: "fit", label: "Fit", title: "Fit to container width" },
+  { value: "fit", label: "Fit", title: "As wide as there is room" },
   { value: "100", label: "100%", title: "100% standard size" },
 ] as const;
 
@@ -91,7 +94,7 @@ export function DocumentViewLayout({
     window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
   };
   const extraTab = extraTabs.find((tab) => tab.value === activeTab);
-  const [zoom, setZoom] = useState<"fit" | "75" | "100">("100");
+  const [zoom, setZoom] = useState<"fit" | "75" | "100" | null>(null);
   // Unsaved print-field choices show at once; the next settings from the server replace them.
   const [preview, setPreview] = useState<{ base: TemplateSettings; value: TemplateSettings } | null>(null);
   const shownSettings = preview && preview.base === settings ? preview.value : settings;
@@ -100,8 +103,14 @@ export function DocumentViewLayout({
   const fields = useAccountFeature("pdf.print_fields") ? fieldsModel : null;
   // The Fields list: a panel beside the paper where there is room, else over the page.
   const area = useRef<HTMLDivElement>(null);
-  const wide = useWiderThan(area, DOCKED_FIELDS_MIN_WIDTH);
+  const areaWidth = useInnerWidth(area, activeTab);
+  const wide = areaWidth === null ? null : areaWidth >= DOCKED_FIELDS_MIN_WIDTH;
   const docked = wide === true;
+  // The page starts at its real size, or as wide as the screen where that is less (a phone).
+  const desk = useRef<HTMLDivElement>(null);
+  const room = useInnerWidth(desk, activeTab) ?? PAPER_WIDTH;
+  const shownZoom = zoom ?? (room < PAPER_WIDTH ? "fit" : "100");
+  const scale = shownZoom === "75" ? 0.75 : shownZoom === "100" ? 1 : Math.min(LARGEST_FIT, room / PAPER_WIDTH);
   // Whether it is open beside the paper is one choice for every document.
   const [panelOpen = false, setPanelOpen] = useUiState("pdfFieldsOpen");
   const showPanel = Boolean(fields) && docked && panelOpen && activeTab === "document";
@@ -122,7 +131,7 @@ export function DocumentViewLayout({
           value={activeTab}
           onValueChange={setActiveTab}
         >
-          <TabsList aria-label="Document view modes" className="max-w-full overflow-x-auto no-scrollbar">
+          <TabsList aria-label="Document view modes">
             <TabsTrigger value="document" className="gap-2">
               <FileText className="size-3.5" />
               <span>Document</span>
@@ -150,8 +159,7 @@ export function DocumentViewLayout({
             {/* Zoom Controls */}
             <SegmentedControl
               ariaLabel="Zoom"
-              className="hidden sm:inline-flex"
-              value={zoom}
+              value={shownZoom}
               onValueChange={setZoom}
               options={ZOOM_OPTIONS}
             />
@@ -169,19 +177,9 @@ export function DocumentViewLayout({
           style={{ gridTemplateColumns: showPanel ? "minmax(0,1fr) 19rem" : "minmax(0,1fr) 0rem" }}
         >
           <div className="min-w-0 space-y-4">
-            {/* Manager.io Realistic Desk Canvas */}
-            <div className="print-document-container w-full rounded-2xl bg-surface-muted/90 border border-border p-3 sm:p-8 flex justify-center overflow-x-auto min-h-[600px] transition-all">
-              <div
-                className={`transition-transform duration-200 origin-top flex justify-center w-full ${
-                  zoom === "75"
-                    ? "scale-75 max-w-[820px]"
-                    : zoom === "fit"
-                    ? "w-full max-w-full"
-                    : "w-full max-w-[820px]"
-                }`}
-              >
-                <LayoutPaper data={data} settings={shownSettings} variant={variant} />
-              </div>
+            {/* The desk the page lies on. */}
+            <div ref={desk} className="print-document-container w-full overflow-x-auto rounded-2xl border border-border bg-surface-muted/90 p-2 sm:min-h-[600px] sm:p-8">
+              <LayoutPaper data={data} settings={shownSettings} variant={variant} scale={scale} />
             </div>
           </div>
           {fields && docked ? (

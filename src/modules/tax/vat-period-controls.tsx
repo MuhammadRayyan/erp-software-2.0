@@ -114,8 +114,8 @@ export function VatAdjustmentForm({ businessId, periodId, disabled }: { business
     <h2 className="font-semibold">Manual VAT adjustment</h2>
     <div className="mt-4 grid gap-3 md:grid-cols-5">
       <div className="space-y-1"><Label htmlFor="vat-adjustment-type" required>Adjustment type</Label><Select id="vat-adjustment-type" ariaLabel="Adjustment type" value={values.reportBucket} onValueChange={(value) => setValues((current) => ({ ...current, reportBucket: value }))} options={ADJUSTMENT_TYPE_OPTIONS} /></div>
-      <div className="space-y-1"><Label htmlFor="vat-adjustment-net" required>Net amount</Label><Input id="vat-adjustment-net" value={values.amount} onChange={(event) => setValues((current) => ({ ...current, amount: event.target.value }))} inputMode="decimal" /></div>
-      <div className="space-y-1"><Label htmlFor="vat-adjustment-vat" required>VAT amount</Label><Input id="vat-adjustment-vat" value={values.vatAmount} onChange={(event) => setValues((current) => ({ ...current, vatAmount: event.target.value }))} inputMode="decimal" /></div>
+      <div className="space-y-1"><Label htmlFor="vat-adjustment-net" required>Net amount</Label><Input id="vat-adjustment-net" value={values.amount} onChange={(event) => setValues((current) => ({ ...current, amount: event.target.value }))} type="number" inputMode="text" /></div>
+      <div className="space-y-1"><Label htmlFor="vat-adjustment-vat" required>VAT amount</Label><Input id="vat-adjustment-vat" value={values.vatAmount} onChange={(event) => setValues((current) => ({ ...current, vatAmount: event.target.value }))} type="number" inputMode="text" /></div>
       <div className="space-y-1"><Label htmlFor="vat-adjustment-reason" required>Reason</Label><Input id="vat-adjustment-reason" value={values.reason} onChange={(event) => setValues((current) => ({ ...current, reason: event.target.value }))} /></div>
       <div className="space-y-1"><Label htmlFor="vat-adjustment-reference">Reference</Label><Input id="vat-adjustment-reference" value={values.reference} onChange={(event) => setValues((current) => ({ ...current, reference: event.target.value }))} /></div>
     </div>

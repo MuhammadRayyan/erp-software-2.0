@@ -1,3 +1,4 @@
+import { ReportDate, ReportFilter, ReportFilterBar } from "@/components/reports/report-filter-bar";
 import type { ReactNode } from "react";
 import { BackLink } from "@/components/back-link";
 import { EmptyState } from "@/components/empty-state";
@@ -7,9 +8,6 @@ import { ReportDrilldownButton } from "@/components/reports/report-drilldown-but
 import { ReportExportButtons } from "@/components/reports/report-export-buttons";
 import { ReportSortHeader } from "@/components/reports/report-sort-header";
 import { SavedReportToolbar } from "@/components/reports/saved-report-toolbar";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import Link from "@/components/ui/link";
 import { Select } from "@/components/ui/select";
 import { formatMoney } from "@/core/format";
@@ -23,7 +21,6 @@ import { getSalesByItem, getTradeByParty, ITEM_COLUMNS, PARTY_REPORTS, type Item
 export type TradeReportQuery = { dateFrom?: string; dateTo?: string; projectId?: string; customerId?: string; sort?: string; dir?: string; viewId?: string };
 type Props = { business: { id: string; currency: string }; modules: readonly string[]; userId: string; query: TradeReportQuery };
 
-const FIELD = "space-y-1 text-xs font-normal text-muted-foreground";
 const TOTAL = "h-11 px-3";
 
 /** Title, saved views, CSV and PDF, and the period and other filters of a report. `children`: its table. */
@@ -37,14 +34,13 @@ export function PeriodReportShell({ business, userId, report, title, query, filt
         <SavedReportToolbar businessId={business.id} reportType={reportType} currentConfig={currentConfig} savedViews={listSavedReports(business.id, userId, reportType)} activeViewId={viewId} basePath={`/b/${business.id}/reports/${report}`} />
         <ReportExportButtons businessId={business.id} report={report} />
       </PageHeader>
-      <form key={JSON.stringify(query)} className="mb-3 flex flex-wrap items-end gap-3">
-        <Label className={FIELD}>Date from<Input name="dateFrom" type="date" defaultValue={query.dateFrom} className="mt-1 w-40 text-foreground" /></Label>
-        <Label className={FIELD}>Date to<Input name="dateTo" type="date" defaultValue={query.dateTo} className="mt-1 w-40 text-foreground" /></Label>
+      <ReportFilterBar key={JSON.stringify(query)}>
+        <ReportDate label="From" name="dateFrom" value={query.dateFrom} />
+        <ReportDate label="To" name="dateTo" value={query.dateTo} />
         {filters}
         {query.sort ? <input type="hidden" name="sort" value={query.sort} /> : null}
         {query.dir ? <input type="hidden" name="dir" value={query.dir} /> : null}
-        <Button type="submit" variant="secondary">Apply</Button>
-      </form>
+      </ReportFilterBar>
       {children}
     </div>
   );
@@ -54,7 +50,7 @@ function ProjectFilter({ business, modules, userId, query }: Props) {
   if (!modules.includes("projects")) return null;
   const projects = listProjects(business.id, userId);
   if (!projects.length) return null;
-  return <Label className={FIELD}>Project<Select searchable name="projectId" ariaLabel="Project" defaultValue={query.projectId ?? ""} className="mt-1 min-w-48" options={[{ value: "", label: "All projects" }, ...projects.map((project) => ({ value: project.id, label: `${project.code} · ${project.name}` }))]} /></Label>;
+  return <ReportFilter label="Project"><Select searchable name="projectId" ariaLabel="Project" defaultValue={query.projectId ?? ""} className="mt-1 min-w-48" options={[{ value: "", label: "All projects" }, ...projects.map((project) => ({ value: project.id, label: `${project.code} · ${project.name}` }))]} /></ReportFilter>;
 }
 
 const Amount = ({ minor, currency, className = "" }: { minor: number | null; currency: string; className?: string }) =>
@@ -140,7 +136,7 @@ export function SalesByItemReportPage(props: Props) {
   const descriptions = freeText.rows.map((row) => <tr key={row.id}><td className={nested ? "pl-8!" : ""}>{row.name}</td>{cells(row, drill({ text: row.id }))}</tr>);
   return (
     <PeriodReportShell {...props} report="sales-by-item" title="Sales by item" filters={<>
-      <Label className={FIELD}>Customer<Select searchable name="customerId" ariaLabel="Customer" defaultValue={query.customerId ?? ""} className="mt-1 min-w-48" options={[{ value: "", label: "All customers" }, ...listCustomers(businessId, userId).map((customer) => ({ value: customer.id, label: customer.name }))]} /></Label>
+      <ReportFilter label="Customer"><Select searchable name="customerId" ariaLabel="Customer" defaultValue={query.customerId ?? ""} className="mt-1 min-w-48" options={[{ value: "", label: "All customers" }, ...listCustomers(businessId, userId).map((customer) => ({ value: customer.id, label: customer.name }))]} /></ReportFilter>
       <ProjectFilter {...props} />
     </>}>
       {items.length || descriptions.length ? (

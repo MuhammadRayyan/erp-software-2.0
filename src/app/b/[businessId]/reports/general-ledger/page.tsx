@@ -1,10 +1,9 @@
+import { ReportDate, ReportFilter, ReportFilterBar } from "@/components/reports/report-filter-bar";
 import { ReportExportButtons } from "@/components/reports/report-export-buttons";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { ArrowUpRight } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { requireModule } from "@/core/permissions/require-module";
 import { formatDate, formatMoney } from "@/core/format";
 import { listAccounts } from "@/modules/accounting/services/account-service";
@@ -15,7 +14,6 @@ import { listSavedReports } from "@/modules/reports/saved-report-service";
 import { Select } from "@/components/ui/select";
 import { BackLink } from "@/components/back-link";
 import { SavedReportToolbar } from "@/components/reports/saved-report-toolbar";
-import { Label } from "@/components/ui/label";
 import { ListPagination } from "@/components/list-pagination";
 import { pageRows, REPORT_PAGE_SIZE } from "@/lib/page-rows";
 
@@ -62,17 +60,10 @@ export default async function GeneralLedgerPage({
         />
         <ReportExportButtons businessId={businessId} report="general-ledger" />
       </PageHeader>
-      <form className="mb-3 flex flex-wrap items-end gap-3">
-        <Label className="space-y-1 text-xs font-normal text-muted-foreground">
-          Date from
-          <Input name="dateFrom" type="date" defaultValue={filters.dateFrom} className="mt-1 w-40 text-foreground" />
-        </Label>
-        <Label className="space-y-1 text-xs font-normal text-muted-foreground">
-          Date to
-          <Input name="dateTo" type="date" defaultValue={filters.dateTo} className="mt-1 w-40 text-foreground" />
-        </Label>
-        <Label className="space-y-1 text-xs font-normal text-muted-foreground">
-          Account
+      <ReportFilterBar>
+        <ReportDate label="From" name="dateFrom" value={filters.dateFrom} />
+        <ReportDate label="To" name="dateTo" value={filters.dateTo} />
+        <ReportFilter label="Account">
           <Select searchable
             key={filters.accountId ?? ""}
             name="accountId"
@@ -81,9 +72,8 @@ export default async function GeneralLedgerPage({
             options={[{ value: "", label: "All accounts" }, ...accounts.map((account) => ({ value: account.id, label: account.name }))]}
             className="mt-1 min-w-52 text-foreground"
           />
-        </Label>
-        <Label className="space-y-1 text-xs font-normal text-muted-foreground">
-          Customer
+        </ReportFilter>
+        <ReportFilter label="Customer">
           <Select searchable
             key={filters.customerId ?? ""}
             name="customerId"
@@ -92,9 +82,8 @@ export default async function GeneralLedgerPage({
             options={[{ value: "", label: "All customers" }, ...customers.map((customer) => ({ value: customer.id, label: customer.name }))]}
             className="mt-1 min-w-48 text-foreground"
           />
-        </Label>
-        <Button type="submit" variant="secondary">Apply</Button>
-      </form>
+        </ReportFilter>
+      </ReportFilterBar>
       {rows.length ? (
         <div className="data-panel">
           <div className="overflow-x-auto">

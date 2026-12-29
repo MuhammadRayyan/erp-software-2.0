@@ -192,9 +192,9 @@ test.describe("Manager-style UI", () => {
     await expect(page.getByRole("checkbox", { name: "Payment terms" })).not.toBeChecked();
     await expect(page.getByRole("checkbox", { name: "Credit limit" })).not.toBeChecked();
     await page.getByRole("checkbox", { name: "Credit limit" }).click();
-    await page.getByRole("spinbutton", { name: "Credit limit" }).fill("5000");
+    await page.getByRole("textbox", { name: "Credit limit" }).fill("5000");
     await page.getByRole("checkbox", { name: "Payment terms" }).click();
-    await page.getByRole("spinbutton", { name: "Payment terms in days" }).fill("30");
+    await page.getByRole("textbox", { name: "Payment terms in days" }).fill("30");
     const customerName = `Reveal Customer ${Date.now()}`;
     await page.getByLabel("Customer name").fill(customerName);
     await shot(page, "05-customer-form");
@@ -286,7 +286,7 @@ test.describe("Manager-style UI", () => {
     try {
       await page.goto(`/b/${businessId}/customers/new`);
       await expect(page.getByRole("checkbox", { name: "Credit limit" })).toHaveCount(0);
-      await expect(page.getByRole("spinbutton", { name: "Credit limit" })).toBeVisible();
+      await expect(page.getByRole("textbox", { name: "Credit limit" })).toBeVisible();
       await page.goto(`/b/${businessId}/banking/accounts/new`);
       await expect(page.getByRole("textbox", { name: "SWIFT/BIC" })).toBeVisible();
       await page.goto(`/b/${businessId}/sales/invoices/new`);

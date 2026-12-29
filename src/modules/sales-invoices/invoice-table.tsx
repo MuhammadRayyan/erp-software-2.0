@@ -75,7 +75,7 @@ const CONFIG: InvoiceListTableConfig = {
     due: { id: "dueDate", header: "Due date", label: "Due date" },
     total: { id: "totalMinor", header: "Total" },
     balance: { id: "balanceMinor", header: "Balance", label: "Balance" },
-    payment: { id: "paymentStatus", header: "Payment status", label: "Payment status" },
+    payment: { id: "paymentStatus", header: "Status", label: "Status" },
     document: { id: "documentStatus", header: "Document status", label: "Document status" },
   },
   renderPaymentStatus: (status) => <PaymentStatusBadge status={status as PaymentStatus} />,

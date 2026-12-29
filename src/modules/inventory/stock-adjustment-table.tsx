@@ -95,7 +95,7 @@ export function StockAdjustmentTable({
         header: "Date",
         cell: ({ row }: { row: { original: StockAdjustmentRow } }) => formatDate(row.original.date),
       },
-      { accessorKey: "item_name", header: "Item" },
+      { accessorKey: "item_name", header: "Item", meta: { name: true } },
       ...(usesLocations ? [{ accessorKey: "location_code", header: "Location", meta: { className: "tabular" } }] : []),
       { accessorKey: "reason", header: "Reason" },
       {
@@ -215,8 +215,7 @@ export function StockAdjustmentTable({
         />
         {rows.length > 0 && (
           <TableTotalsBar
-            filteredCount={rows.length}
-            totalCount={rawRows.length}
+            count={rows.length}
             itemLabel="adjustments"
             metrics={[{ label: "Net value impact", value: formatMoney(netValue, currency), tone: "primary" }]}
           />

@@ -66,7 +66,7 @@ export function MoneyDocumentTable({ list, businessId, baseCurrency, page, serve
         id: config.ids.party,
         accessorKey: "partyName",
         header: config.partyHeader,
-        meta: { wrap: true },
+        meta: { name: true },
         // Other money may have no name: what it was for tells it apart.
         cell: ({ row: { original: row } }: Cell) => row.partyName || <span className="text-muted-foreground">{row.description || "—"}</span>,
       },
@@ -195,8 +195,7 @@ export function MoneyDocumentTable({ list, businessId, baseCurrency, page, serve
         />
         {total > 0 && (
           <TableTotalsBar
-            filteredCount={total}
-            totalCount={page.unfilteredTotal}
+            count={total}
             itemLabel={config.nounPlural}
             metrics={[
               {

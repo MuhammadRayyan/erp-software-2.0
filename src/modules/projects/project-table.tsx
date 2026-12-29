@@ -64,6 +64,7 @@ export function ProjectTable({
       {
         accessorKey: "code",
         header: "Project",
+        meta: { name: true },
         enableHiding: false,
         cell: ({ row }: any) => (
           <Link href={`/b/${row.original.businessId}/projects/${row.original.id}`} className="font-medium text-primary hover:underline">
@@ -284,8 +285,7 @@ export function ProjectTable({
       />
       {rows.length > 0 && (
         <TableTotalsBar
-          filteredCount={rows.length}
-          totalCount={projects.length}
+          count={rows.length}
           itemLabel="projects"
           metrics={[
             { label: "Revenue", value: formatMoney(totalRevenue, currency) },

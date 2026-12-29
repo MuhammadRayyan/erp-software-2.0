@@ -507,9 +507,7 @@ function MarginInput({ settingKey, label, max, value, onSettings }: { settingKey
       <Input
         id={id}
         type="number"
-        min={0}
-        max={max}
-        step={5}
+        inputMode="numeric"
         className="h-8 tabular"
         value={draft}
         onChange={(event) => {

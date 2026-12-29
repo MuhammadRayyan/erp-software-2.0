@@ -69,8 +69,7 @@ export function PaymentTermsManager({ businessId, terms }: { businessId: string;
               <Input
                 id="daysCount"
                 type="number"
-                min="0"
-                max="365"
+                inputMode="numeric"
                 value={draft.days}
                 onChange={(event) => setDraft((current) => ({ ...current, days: event.target.value }))}
                 className="w-32"

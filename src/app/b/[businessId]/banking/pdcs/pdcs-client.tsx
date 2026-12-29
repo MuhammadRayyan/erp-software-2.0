@@ -89,7 +89,7 @@ export function PdcsClient({
         id: "party",
         header: "Party",
         accessorFn: (r: PdcRecord) => r.customerName || r.supplierName || "—",
-        meta: { wrap: true },
+        meta: { name: true },
       },
       {
         accessorKey: "maturityDate",
@@ -340,8 +340,7 @@ export function PdcsClient({
         />
         {filtered.length > 0 && (
           <TableTotalsBar
-            filteredCount={filtered.length}
-            totalCount={initialPdcs.length}
+            count={filtered.length}
             itemLabel="cheques"
             metrics={[
               {

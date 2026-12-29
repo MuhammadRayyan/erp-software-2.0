@@ -77,7 +77,7 @@ export function CurrencySettingsForm({
         <div><Label htmlFor="currency-code" required>Code</Label><Input id="currency-code" maxLength={3} value={newCurrency.code} onChange={(event) => setNewCurrency((current) => ({ ...current, code: event.target.value.toUpperCase() }))} /></div>
         <div><Label htmlFor="currency-name" required>Name</Label><Input id="currency-name" value={newCurrency.name} onChange={(event) => setNewCurrency((current) => ({ ...current, name: event.target.value }))} /></div>
         <div><Label htmlFor="currency-symbol">Symbol</Label><Input id="currency-symbol" value={newCurrency.symbol} onChange={(event) => setNewCurrency((current) => ({ ...current, symbol: event.target.value }))} /></div>
-        <div><Label htmlFor="minor-unit" required>Decimals</Label><Input id="minor-unit" type="number" min={0} max={6} value={newCurrency.minorUnit} onChange={(event) => setNewCurrency((current) => ({ ...current, minorUnit: Number(event.target.value) }))} /></div>
+        <div><Label htmlFor="minor-unit" required>Decimals</Label><Input id="minor-unit" type="number" inputMode="numeric" value={newCurrency.minorUnit} onChange={(event) => setNewCurrency((current) => ({ ...current, minorUnit: Number(event.target.value) }))} /></div>
         <Button permission={"save"} className="self-end" loading={pending === "currency"} disabled={Boolean(pending) && pending !== "currency"} onClick={() => run("currency", () => saveCurrencyAction(businessId, newCurrency), "Currency saved")}><Plus className="size-4" /> {currencies.some((currency) => currency.code === newCurrency.code) ? "Save currency" : "Add currency"}</Button>
       </div>}
       </div> },

@@ -9,13 +9,14 @@ import { debounce, useQueryStates } from "nuqs";
 import { toast } from "@/lib/toast";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
 import { useActionPermission, useCanRecordPayment, useMayEditDocument, useStatusOptions, useSubmitsForApproval } from "@/components/permissions-provider";
-import { MoreHorizontal, FileEdit, Download, CircleDollarSign, CheckCircle2, FileArchive, Ban } from "lucide-react";
+import { MoreHorizontal, FileEdit, Download, CircleDollarSign, CheckCircle2, Ban } from "lucide-react";
 import { useTable, type RowSelectionState } from "@tanstack/react-table";
 import { serverListTableFeatures } from "@/components/ui/table-features";
 import { useColumns } from "@/components/columns-dropdown";
 import { ListToolbar, SearchInput, ToolbarSelect, DateRangeFilter, StatusFilterSelect, ActiveFiltersRow, FilterChip } from "@/components/list-toolbar";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { DownloadZipButton } from "@/components/batch/download-zip-button";
 import { DataTable, ListTableCard } from "@/components/ui/data-table";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { formatDate, formatMoney, minorToDecimalString, getBusinessTodayIso } from "@/core/format";
@@ -106,12 +107,12 @@ export type InvoiceListTableConfig = {
   /** Shown in the search box, e.g. "invoices". */
   listName: string;
   dateFormat?: Intl.DateTimeFormatOptions;
-  minWidth: "min-w-table-md" | "min-w-table-2xl";
+  minWidth: "min-w-table-xl" | "min-w-table-2xl";
   noResultsMessage: string;
   noResultsSubtext?: string;
   columns: {
     number: ColumnText;
-    party: ColumnText & { wrap?: boolean };
+    party: ColumnText;
     /** `hidden`: off until ticked under Columns. */
     reference?: ColumnText & { csvHeader: string; hidden?: boolean };
     /** The order the invoice is part of, linked to it; `basePath` is the orders list inside the business. */
@@ -274,7 +275,7 @@ export function InvoiceListTable({
         id: party.id,
         accessorFn: (row: InvoiceListRow) => row.partyName,
         header: party.header,
-        ...(party.wrap ? { meta: { wrap: true } } : {}),
+        meta: { name: true },
       },
     ];
 
@@ -293,7 +294,7 @@ export function InvoiceListTable({
         id: order.id,
         accessorFn: (row: InvoiceListRow) => row.orderNumber ?? "",
         header: order.header,
-        meta: { label: order.label },
+        meta: { label: order.label, defaultHidden: true },
         cell: ({ row }: any) => row.original.orderId && row.original.orderNumber
           ? <Link href={`/b/${businessId}${order.basePath}/${row.original.orderId}`} className="tabular text-primary hover:underline">{row.original.orderNumber}</Link>
           : <span className="text-muted-foreground">—</span>,
@@ -344,6 +345,8 @@ export function InvoiceListTable({
         id: document.id,
         accessorFn: (row: InvoiceListRow) => row.documentStatus,
         header: document.header,
+        // The payment status says "Draft" or "Void" where the document has no payment.
+        meta: { defaultHidden: true, phone: false },
         cell: ({ row }: any) => config.renderDocumentStatus(row.original.documentStatus),
       },
     );
@@ -516,28 +519,6 @@ export function InvoiceListTable({
     });
   };
 
-  const handleDownloadZip = async () => {
-    try {
-      toast.loading("Generating batch PDF archive…", { id: "batch-pdf" });
-      const res = await fetch(`/api/businesses/${businessId}/documents/${config.pdfKind}/batch-pdf`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ documentIds: selected.map((i) => i.id) }),
-      });
-      if (!res.ok) throw new Error("Batch download failed");
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${config.zipFilePrefix}-${getBusinessTodayIso()}.zip`;
-      a.click();
-      URL.revokeObjectURL(url);
-      toast.success("Download started", { id: "batch-pdf" });
-    } catch {
-      toast.error("Could not create the PDF archive. Try again.", { id: "batch-pdf" });
-    }
-  };
-
   const handleBatchVoid = () =>
     batchRunner.run(() => config.actions.void(businessId, selectedPosted.map((i) => i.id)), {
       noun: { one, many },
@@ -643,8 +624,7 @@ export function InvoiceListTable({
 
         {summary.filteredTotal > 0 && (
           <TableTotalsBar
-            filteredCount={summary.filteredTotal}
-            totalCount={summary.unfilteredTotal}
+            count={summary.filteredTotal}
             itemLabel={many}
             metrics={[
               { label: config.totals.totalLabel, value: totalStr, tone: "primary" },
@@ -689,17 +669,7 @@ export function InvoiceListTable({
 
         {renderBatchActions?.(batchContext)}
 
-        <Button
-          permission="export"
-          type="button"
-          variant="secondary"
-          size="sm"
-          onClick={handleDownloadZip}
-          disabled={isPending}
-          className="h-8 gap-1.5 text-xs"
-        >
-          <FileArchive className="size-3.5" /> Download ZIP
-        </Button>
+        <DownloadZipButton businessId={businessId} kind={config.pdfKind} ids={selected.map((invoice) => invoice.id)} disabled={isPending} filePrefix={config.zipFilePrefix} />
 
         <Button press permission="delete"
           type="button"

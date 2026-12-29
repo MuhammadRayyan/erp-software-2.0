@@ -8,8 +8,6 @@ import { EndOfServiceSettlement } from "@/modules/payroll/components/end-of-serv
 import { END_OF_SERVICE_STATUS } from "@/modules/payroll/components/end-of-service-text";
 import { getSettlement } from "@/modules/payroll/services/end-of-service-service";
 
-export const metadata = { title: "End of service" };
-
 export default async function EndOfServicePersonPage({ params, searchParams }: {
   params: Promise<{ businessId: string; employeeId: string }>;
   /** `lastDay`: the last working day the settlement is worked out for. */

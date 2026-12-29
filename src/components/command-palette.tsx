@@ -153,7 +153,7 @@ export function CommandPalette({
     <CommandDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Command palette"
+      title="Search"
       shouldFilter={false}
     >
       <CommandInput
@@ -186,7 +186,7 @@ export function CommandPalette({
                     </div>
                     {item.shortcut ? (
                       <CommandShortcut>{item.shortcut}</CommandShortcut>
-                    ) : item.hint ? (
+                    ) : item.hint && item.hint !== groupName ? (
                       <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
                         {item.hint}
                       </span>

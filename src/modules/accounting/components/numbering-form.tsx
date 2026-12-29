@@ -318,7 +318,7 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
                       id={sequence.nextKey}
                       aria-label={`${sequence.label} next number`}
                       type="number"
-                      min="1"
+                      inputMode="numeric"
                       value={next}
                       disabled={!canEdit}
                       onChange={(e) => setValues((c) => ({ ...c, [sequence.nextKey]: Number(e.target.value) }))}
@@ -334,8 +334,7 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
                       id={pKey}
                       aria-label={`${sequence.label} digits`}
                       type="number"
-                      min="1"
-                      max="10"
+                      inputMode="numeric"
                       value={padValue}
                       disabled={!canEdit}
                       onChange={(e) => setValues((c) => ({ ...c, [pKey]: Number(e.target.value) }))}

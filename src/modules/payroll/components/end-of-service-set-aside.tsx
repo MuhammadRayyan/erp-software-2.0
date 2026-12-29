@@ -134,8 +134,7 @@ export function EndOfServiceSetAside({ businessId, currency, preview, months, le
         <ListTableCard>
           <DataTable table={table} density={density} framed={false} minWidth="min-w-table-xl" getRowHref={(row: Row) => `/b/${businessId}/payroll/end-of-service/${row.employeeId}`} />
           <TableTotalsBar
-            filteredCount={rows.length}
-            totalCount={rows.length}
+            count={rows.length}
             itemLabel="employees"
             metrics={[
               { label: "Owed at month end", value: money(preview.closingProvisionMinor) },

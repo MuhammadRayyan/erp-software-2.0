@@ -5,6 +5,7 @@ import { ThemedToaster } from "@/components/ui/themed-toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { NavigationProgress } from "@/components/navigation-progress";
 import { DatePickerAssist } from "@/components/date-picker-assist";
+import { NumberFieldAssist } from "@/components/number-field-assist";
 import { Suspense } from "react";
 import { NuqsAdapter } from "nuqs/adapters/next/app";
 import { ThemeProvider } from "@/core/theme/theme-provider";
@@ -89,6 +90,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
               {children}
               <ThemedToaster />
               <DatePickerAssist />
+              <NumberFieldAssist />
             </TooltipProvider>
           </ThemeProvider>
         </NuqsAdapter>

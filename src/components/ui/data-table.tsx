@@ -41,6 +41,65 @@ function rowKeys(rows: any[]): string[] {
   return new Set(ids).size === ids.length ? ids : rows.map((row) => row.id);
 }
 
+/** What a list's columns say about themselves in `meta` (the chooser reads more: ColumnChooserMeta). */
+type ColumnMeta = {
+  className?: string;
+  /** An amount or a count: right aligned, never cut. */
+  numeric?: boolean;
+  /** Text that may take as many lines as it needs. */
+  wrap?: boolean;
+  /**
+   * Who or what the row is about. One rule for all lists: at least 180 and at
+   * most 320 px wide, two lines, then dots, so a long name never pushes the
+   * figures out. A list with a name column shows each row as two lines on a phone.
+   */
+  name?: boolean;
+  /** Its place in the two lines of a phone, when it is not the one `phonePlaces` picks; `false`: not there. */
+  phone?: "amount" | "status" | "detail" | "detail2" | false;
+};
+
+const metaOf = (column: any) => (column.columnDef.meta ?? {}) as ColumnMeta;
+
+/**
+ * On a phone a row reads: name and amount; under them the first column (the
+ * number), the date and the status; ticks and menu at the edges. The other
+ * columns are left out there, they are on the record.
+ */
+function phonePlaces(columns: any[]): Record<string, string> | null {
+  if (!columns.some((column) => metaOf(column).name)) return null;
+  const places: Record<string, string> = {};
+  const taken = new Set<string>();
+  const give = (place: string, column: any) => {
+    if (!column || taken.has(place)) return;
+    places[column.id] = place;
+    taken.add(place);
+  };
+  const header = (column: any) => (typeof column.columnDef.header === "string" ? column.columnDef.header : "");
+  for (const column of columns) {
+    const { phone, name } = metaOf(column);
+    if (column.id === "select" || column.id === "actions") give(column.id, column);
+    else if (name) give("name", column);
+    else if (phone) give(phone, column);
+  }
+  const free = columns.filter((column) => !places[column.id] && metaOf(column).phone !== false);
+  give("amount", free.find((column) => metaOf(column).numeric));
+  give("status", free.find((column) => /status/i.test(column.id) || /^status$/i.test(header(column))));
+  give("detail", free.find((column) => !places[column.id] && !metaOf(column).numeric));
+  give("detail2", free.find((column) => !places[column.id] && /date|month/i.test(`${column.id} ${header(column)}`)));
+  return places;
+}
+
+function cellClasses(column: any, pinned: boolean) {
+  const meta = metaOf(column);
+  return cn(
+    meta.numeric && "col-numeric whitespace-nowrap",
+    meta.name ? "col-name" : meta.wrap ? "col-wrap" : "truncate",
+    pinned && "sticky-col",
+    column.id === "actions" && "col-actions",
+    meta.className,
+  );
+}
+
 interface DataTableProps {
   table: any;
   minWidth?: string;
@@ -128,29 +187,22 @@ export function DataTable({
     window.open(href, "_blank", "noopener,noreferrer");
   }
 
+  const places = phonePlaces(table.getVisibleLeafColumns());
+
   return (
     <div
-      className={framed ? "data-panel" : "overflow-x-auto overflow-y-auto"}
+      className={framed ? "data-panel" : "table-scroll overflow-x-auto overflow-y-auto"}
       style={{ ...(maxHeight ? (framed ? { "--table-max-height": maxHeight } : { maxHeight }) as any : {}) }}
     >
-      <table className={`data-table ${minWidth}`} data-density={density}>
+      <table className={cn("data-table", minWidth, places && "phone-rows")} data-density={density}>
         <thead>
           {table.getHeaderGroups().map((headerGroup: any) => (
             <tr key={headerGroup.id}>
               {headerGroup.headers.map((header: any, index: number) => {
                 const isSorted = header.column.getIsSorted();
                 const canSort = header.column.getCanSort();
-                const meta = header.column.columnDef.meta as
-                  | { className?: string; numeric?: boolean; wrap?: boolean }
-                  | undefined;
-
-                const isSticky = pinFirstColumn && index === 0;
-                let classes = meta?.className || "";
-                if (meta?.numeric) classes += " col-numeric whitespace-nowrap min-w-30";
-                if (meta?.wrap) classes += " col-wrap";
-                else classes += " truncate";
-                if (isSticky) classes += " sticky-col";
-                classes += " select-none group/th";
+                const meta = metaOf(header.column);
+                const classes = cellClasses(header.column, pinFirstColumn && index === 0);
 
                 const ariaSort = canSort
                   ? isSorted === "asc"
@@ -169,7 +221,7 @@ export function DataTable({
                     key={header.id}
                     scope="col"
                     aria-sort={ariaSort}
-                    className={classes.trim()}
+                    className={cn(classes, "select-none group/th")}
                   >
                     {canSort ? (
                       <button
@@ -178,7 +230,7 @@ export function DataTable({
                         className={cn(
                           "inline-flex w-full items-center gap-1.5 rounded-sm py-1 text-left transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                           // The arrow on the left, so the heading ends where its numbers do.
-                          meta?.numeric && "flex-row-reverse text-right",
+                          meta.numeric && "flex-row-reverse text-right",
                         )}
                       >
                         {headerContent}
@@ -194,7 +246,7 @@ export function DataTable({
                         )}
                       </button>
                     ) : (
-                      <div className={cn("flex items-center gap-1.5", meta?.numeric && "justify-end")}>
+                      <div className={cn("flex items-center gap-1.5", meta.numeric && "justify-end")}>
                         {headerContent}
                       </div>
                     )}
@@ -216,20 +268,11 @@ export function DataTable({
                 className={cn("group", isClickable && "cursor-pointer")}
               >
                 {row.getVisibleCells().map((cell: any, index: number) => {
-                  const meta = cell.column.columnDef.meta as
-                    | { className?: string; numeric?: boolean; wrap?: boolean }
-                    | undefined;
-
-                  const isSticky = pinFirstColumn && index === 0;
-                  let classes = meta?.className || "";
-                  if (meta?.numeric) classes += " col-numeric whitespace-nowrap min-w-30";
-                  if (meta?.wrap) classes += " col-wrap";
-                  else classes += " truncate";
-                  if (isSticky) classes += " sticky-col";
-
+                  const content = flexRender(cell.column.columnDef.cell, cell.getContext());
+                  const value = metaOf(cell.column).name ? cell.getValue() : undefined;
                   return (
-                    <td key={cell.id} className={classes.trim()}>
-                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                    <td key={cell.id} className={cellClasses(cell.column, pinFirstColumn && index === 0)} data-place={places?.[cell.column.id]} title={typeof value === "string" ? value : undefined}>
+                      {metaOf(cell.column).name ? <div className="line-clamp-2">{content}</div> : content}
                     </td>
                   );
                 })}

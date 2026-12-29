@@ -66,7 +66,10 @@ export function InfoTip({
         onPointerLeave={(event) => {
           if (event.pointerType === "mouse") closeSoon();
         }}
-        onFocus={openSoon}
+        // Only for a keyboard: a window that opens puts the focus on its first control, which may be this one.
+        onFocus={(event) => {
+          if (event.currentTarget.matches(":focus-visible")) openSoon();
+        }}
         onBlur={closeSoon}
         className={cn(
           "inline-flex size-4 shrink-0 cursor-help items-center justify-center rounded-full text-muted-foreground/70 transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -85,6 +88,7 @@ export function InfoTip({
           collisionPadding={12}
           avoidCollisions
           onOpenAutoFocus={(event) => event.preventDefault()}
+          onEscapeKeyDown={() => setOpen(false)}
           onCloseAutoFocus={(event) => event.preventDefault()}
           onPointerEnter={clear}
           onPointerLeave={(event) => {

@@ -181,7 +181,7 @@ export function PlatformEmailForm({
                 <Input id="pe-host" value={smtpHost} onChange={(e) => setSmtpHost(e.target.value)} />
               </FormField>
               <FormField label="Port" htmlFor="pe-port" required error={errors.smtpPort}>
-                <Input id="pe-port" type="number" value={smtpPort} onChange={(e) => setSmtpPort(e.target.value)} />
+                <Input id="pe-port" type="number" inputMode="numeric" value={smtpPort} onChange={(e) => setSmtpPort(e.target.value)} />
               </FormField>
               <FormField label="Security" htmlFor="pe-secure">
                 <Select

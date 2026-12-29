@@ -1,5 +1,6 @@
 import Decimal from "decimal.js";
 import { minorToDecimalString } from "@/core/format";
+import { ungroupNumber } from "@/lib/number-text";
 import type { RateSnapshot } from "./validation";
 import { addMinor } from "@/modules/accounting/calculations/money";
 
@@ -38,7 +39,7 @@ export function validateExchangeRate(rateToBase: string) {
 
 export function parseCurrencyAmountToMinor(value: string, minorUnit: number, label = "Amount") {
   validateMinorUnit(minorUnit);
-  const normalized = value.trim();
+  const normalized = ungroupNumber(value);
   const pattern = new RegExp(`^\\d{1,12}${minorUnit > 0 ? `(?:\\.\\d{1,${minorUnit}})?` : ""}$`);
   if (!pattern.test(normalized)) {
     if (!/^\d{1,12}(?:\.\d+)?$/.test(normalized)) throw new Error(`${label} must be a positive number.`);
@@ -73,11 +74,6 @@ export function itemPriceInput(priceMinor: number, minorUnit: number) {
   validateMinorUnit(minorUnit);
   const rescaled = safeMinor(new Decimal(priceMinor).mul(powerOfTen(minorUnit - ITEM_PRICE_MINOR_UNIT)), "Item price");
   return minorToCurrencyInput(rescaled, minorUnit);
-}
-
-/** The `step` of a number input for amounts in a currency ("1", "0.01", "0.001"). */
-export function currencyInputStep(minorUnit: number) {
-  return minorUnit > 0 ? `0.${"0".repeat(minorUnit - 1)}1` : "1";
 }
 
 export function minorToCurrencyInput(amountMinor: number, minorUnit: number) {

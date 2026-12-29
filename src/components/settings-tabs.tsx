@@ -71,7 +71,7 @@ export function SettingsTabs({
   return (
     <Tabs value={activeTab} onValueChange={changeTab} className={cn("space-y-5", className)}>
       <div className="border-b border-border pb-3">
-        <TabsList aria-label={ariaLabel} className="no-scrollbar max-w-full overflow-x-auto">
+        <TabsList aria-label={ariaLabel}>
           {tabs.map((tab) => (
             <TabsTrigger key={tab.value} value={tab.value} className="px-3.5 text-[13px]">
               {tab.icon}

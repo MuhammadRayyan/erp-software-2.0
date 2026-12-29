@@ -16,6 +16,7 @@
  */
 import { addMinor, calculateDiscount, minorToInput, multiplyMoneyByQuantity, roundMinorRatio } from "@/modules/accounting/calculations/money";
 import { allocateByLargestRemainder } from "@/modules/accounting/calculations/category-vat";
+import { ungroupNumber } from "@/lib/number-text";
 import { priceDocumentLines, type DiscountType } from "@/modules/accounting/calculations/document-pricing";
 
 export type InvoicingStatus = "not_invoiced" | "partly_invoiced" | "invoiced";
@@ -138,7 +139,7 @@ export type OrderInvoicePlan = {
 
 /** Parses "40" / "12.5" (percent) or "5,000.00" (amount) as a positive number; null when it is not one. */
 export function parsePositiveNumber(value: string): number | null {
-  const text = value.trim().replace(/,/g, "");
+  const text = ungroupNumber(value);
   if (!/^\d+(\.\d+)?$/.test(text)) return null;
   const number = Number(text);
   return Number.isFinite(number) && number > 0 ? number : null;

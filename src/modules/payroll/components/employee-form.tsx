@@ -136,7 +136,7 @@ export function EmployeeForm({ businessId, employeeId, initial, departments: ini
         <h2 className="text-base font-semibold">Details</h2>
         <div className="mt-5 grid gap-5 sm:grid-cols-2">
           <FormField label="Name" htmlFor="name" required error={errors.name?.message}>
-            <Input id="name" autoFocus={!employeeId} {...register("name", { validate: (value) => value.trim().length > 1 || "Enter the employee's name" })} {...fieldErrorProps("name", errors.name)} />
+            <Input id="name" {...register("name", { validate: (value) => value.trim().length > 1 || "Enter the employee's name" })} {...fieldErrorProps("name", errors.name)} />
           </FormField>
           <FormField label="Employee ID" htmlFor="code" info={employeeId ? undefined : "Leave it empty to number it automatically."} error={errors.code?.message}>
             <Input id="code" {...register("code")} {...fieldErrorProps("code", errors.code)} />

@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { formatMoney } from "@/core/format";
 import Decimal from "decimal.js";
-import { currencyDecimalsError, currencyInputStep, itemPriceInput, minorToCurrencyInput } from "@/modules/currency/conversion";
+import { currencyDecimalsError, itemPriceInput, minorToCurrencyInput } from "@/modules/currency/conversion";
 import { cn } from "@/lib/cn";
 import { lineTaxCodeIds, type DocumentLinePreview, type DocumentLineTaxOption } from "./document-calculations";
 import { SearchableItemSelect } from "./searchable-item-select";
@@ -633,12 +633,10 @@ export function DocumentLineTable({
               data-grid-col-id="quantity"
               aria-invalid={Boolean(lineError?.quantity)}
               className={cn(
-                "money text-right w-full min-w-0 text-xs h-8 px-1.5 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none",
+                "money text-right w-full min-w-0 text-xs h-8 px-1.5",
                 lineError?.quantity && "border-destructive focus-visible:ring-destructive"
               )}
               type="number"
-              step="0.0001"
-              min="0.0001"
               aria-label={`Line ${index + 1} quantity`}
               {...register(`lines.${index}.quantity`)}
               onKeyDown={(e) => handleKeyDown(e, "quantity")}
@@ -671,12 +669,10 @@ export function DocumentLineTable({
               data-grid-col-id="unitPrice"
               aria-invalid={Boolean(priceError)}
               className={cn(
-                "money text-right w-full min-w-0 text-xs h-8 px-1.5 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none",
+                "money text-right w-full min-w-0 text-xs h-8 px-1.5",
                 priceError && "border-destructive focus-visible:ring-destructive"
               )}
               type="number"
-              step={currencyInputStep(cellMinorUnit)}
-              min="0"
               aria-label={`Line ${index + 1} ${(plainPrice?.label ?? "Unit price").toLowerCase()}`}
               {...register(`lines.${index}.${priceField}`)}
               onKeyDown={(e) => handleKeyDown(e, "unitPrice")}
@@ -719,10 +715,10 @@ export function DocumentLineTable({
               data-grid-row={index}
               data-grid-col-id="discountValue"
               aria-label={`Line ${index + 1} discount value`}
-              className="money h-full w-full min-w-0 bg-transparent text-right px-1.5 text-xs text-foreground outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-              type="number"
-              step="any"
-              min="0"
+              className="money h-full w-full min-w-0 bg-transparent text-right px-1.5 text-xs text-foreground outline-none"
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
               {...register(`lines.${index}.discountValue`)}
               onKeyDown={(e) => handleKeyDown(e, "discountValue")}
             />

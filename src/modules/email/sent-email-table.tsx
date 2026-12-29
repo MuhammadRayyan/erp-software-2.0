@@ -71,7 +71,7 @@ export function SentEmailTable({
         accessorKey: "subject",
         header: "Subject",
         enableHiding: false,
-        meta: { wrap: true },
+        meta: { name: true },
         cell: ({ row }: { row: { original: SentEmailRow } }) => (
           <Link href={`/b/${businessId}/emails/${row.original.id}`} className="font-medium text-primary hover:underline">
             {row.original.subject}
@@ -214,7 +214,7 @@ export function SentEmailTable({
           getRowHref={(row: SentEmailRow) => `/b/${businessId}/emails/${row.id}`}
         />
         {rows.length > 0 && (
-          <TableTotalsBar filteredCount={rows.length} totalCount={emails.length} itemLabel="emails" />
+          <TableTotalsBar count={rows.length} itemLabel="emails" />
         )}
         <ClientListPagination info={paginationInfo} onPageChange={setPage} onPageSizeChange={setPageSize} />
       </ListTableCard>
