@@ -39,6 +39,8 @@ export interface RecordActivityInput {
 }
 
 export interface ActivityLogItem {
+  /** Deleted for good, with its history kept: that has a page. */
+  hasHistory?: boolean;
   id: string;
   businessId: string;
   userId: string;
@@ -238,7 +240,8 @@ export function listActivityLogs(
     .prepare(`
       SELECT id, business_id, user_id, user_name, user_email,
              action, entity_type, entity_id, entity_number,
-             summary, details_json, ip_address, created_at
+             summary, details_json, ip_address, created_at,
+             action = 'deleted' AND EXISTS (SELECT 1 FROM document_history h WHERE h.document_type = activity_logs.entity_type AND h.document_id = activity_logs.entity_id) AS has_history
       FROM activity_logs
       WHERE ${whereClause}
       ORDER BY ${resolveSortSql(filters.sort, filters.dir, ACTIVITY_SORT_COLUMNS, "created_at DESC, rowid DESC")}
@@ -256,6 +259,7 @@ export function listActivityLogs(
       entity_number: string | null;
       summary: string;
       details_json: string | null;
+      has_history: number;
       ip_address: string | null;
       created_at: string;
     }[];
@@ -281,6 +285,7 @@ export function listActivityLogs(
       entityNumber: r.entity_number,
       summary: r.summary,
       details,
+      hasHistory: Boolean(r.has_history),
       ipAddress: r.ip_address,
       createdAt: r.created_at,
     };

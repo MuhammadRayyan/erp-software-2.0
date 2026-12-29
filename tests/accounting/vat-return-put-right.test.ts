@@ -184,7 +184,7 @@ test("a period cleared by a journal entry is deleted once the entry is void", ()
   const owed = typeof made === "string" ? made : (made as { id: string }).id;
   const journal = saveManualJournal(b, u, { ...entry, lines: entry.lines.map((line) => ({ ...line, accountId: line.accountId || owed })) }, "post") as unknown as string;
   const journalId = typeof journal === "string" ? journal : pluck<string>("SELECT id FROM manual_journals");
-  assert.throws(() => V.deleteVatPeriod(b, u, id), /clears the VAT of this period\. Void or delete that first\./);
+  assert.throws(() => V.deleteVatPeriod(b, u, id), /clears the VAT of this period\. Delete that first\./);
   voidManualJournal(b, u, journalId);
   V.deleteVatPeriod(b, u, id);
   assert.equal(pluck("SELECT COUNT(*) FROM manual_journals WHERE vat_period_id IS NOT NULL"), 0);

@@ -28,6 +28,8 @@ const { reverseTransaction } = await import("../../src/modules/accounting/servic
 const { getDocumentHistory } = await import("../../src/modules/history/history-view");
 const { deletePostedDocument } = await import("../../src/modules/history/delete-posted-service");
 const { getReceivablesAging } = await import("../../src/modules/reports/aging-service");
+const { listActivityLogs } = await import("../../src/modules/activity-log/activity-log-service");
+const { activityEntityHref } = await import("../../src/modules/activity-log/activity-entities");
 const V = await import("../../src/modules/tax/vat-period-service");
 const { getVatWorkingPaper } = await import("../../src/modules/tax/vat-report-service");
 
@@ -115,6 +117,8 @@ test("a posted receipt is deleted for good: the invoice opens, the log says it o
   const [step, ...rest] = getDocumentHistory(b, u, "receipt", id);
   assert.deepEqual([step.action, rest.length, step.before.header!.amount_minor, step.before.entries[0].lines.length], ["deleted", 0, 10_500, 2]);
   assert.throws(() => deletePostedDocument(b, u, "receipt", id), /not found/);
+  const logged = listActivityLogs(b, u, { entityType: "receipt" }).logs.find((entry) => entry.action === "deleted")!;
+  assert.equal(activityEntityHref(b, logged), `/b/${b}/history/receipt/${id}`, "the log leads to what is left of it");
 
   // One that is void already goes too; a journal entry likewise.
   const second = receive(invoice, "5.00");

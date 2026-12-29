@@ -125,8 +125,9 @@ export function activityFilterOptions(found: { types: string[]; actions: string[
   };
 }
 
-/** The page an entry opens, or null: no page of its own, or the record was deleted. */
-export function activityEntityHref(businessId: string, entry: { entityType: string; entityId: string | null; action: string }): string | null {
+/** The page an entry opens: the history of a posted document that was deleted; null for one without a page. */
+export function activityEntityHref(businessId: string, entry: { entityType: string; entityId: string | null; action: string; hasHistory?: boolean }): string | null {
+  if (entry.entityId && entry.hasHistory) return `/b/${businessId}/history/${entry.entityType}/${entry.entityId}`;
   if (!entry.entityId || entry.action === "deleted") return null;
   const path = ACTIVITY_ENTITIES[entry.entityType]?.path?.(entry.entityId);
   return path ? `/b/${businessId}/${path}` : null;
