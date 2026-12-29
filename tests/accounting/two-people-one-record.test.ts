@@ -174,6 +174,19 @@ test("a project's main customer changed in its client list is not undone by an o
   assert.equal(main(), null);
 });
 
+test("a payment term deleted meanwhile is not put back on a customer or supplier by an open form", async () => {
+  const terms = await import("../../src/modules/payment-terms/payment-terms-service");
+  const paymentTermsId = terms.createPaymentTerm(b, u, { name: "Net 13", days: 13 }).id;
+  const customer = idOf(customers.createCustomer(b, u, { name: "Two Tabs Terms", paymentTermsId } as never));
+  const supplier = idOf(suppliers.createSupplier(b, u, { name: "Two Tabs Terms", paymentTermsId } as never));
+  const opened = [recordVersion(b, u, "customers", customer), recordVersion(b, u, "suppliers", supplier)];
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  terms.deletePaymentTerm(b, u, paymentTermsId);
+  assert.throws(() => customers.updateCustomer(b, u, customer, { name: "Two Tabs Terms", paymentTermsId, version: opened[0] } as never), /after you opened it/);
+  assert.throws(() => suppliers.updateSupplier(b, u, supplier, { name: "Two Tabs Terms", paymentTermsId, version: opened[1] } as never), /after you opened it/);
+  for (const [table, id] of [["customers", customer], ["suppliers", supplier]]) assert.equal(pluck(`SELECT payment_terms_days FROM ${table} WHERE id = ?`, id), 13);
+});
+
 test("the business profile: a second tab does not put old values back", () => {
   const before = profile.getBusinessProfile(b, u);
   profile.updateBusinessProfile(b, u, { ...before, companyRegistrationNumber: "TAB-ONE", version: before.updatedAt } as never);

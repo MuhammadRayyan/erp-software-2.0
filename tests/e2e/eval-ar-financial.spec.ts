@@ -54,9 +54,11 @@ test.describe('Evaluation Suite C: AR/AP Financial Integrity', () => {
     await page.locator('#amount').fill(fullAmount);
     await allocInput.fill(fullAmount);
     await page.getByRole('button', { name: /post receipt/i }).click();
-    await expect(page.getByText('POSTED').first()).toBeVisible();
+    // The form leads back to the invoice it was opened from.
+    await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}$/);
+    await expect(page.getByText('Paid', { exact: true }).first()).toBeVisible();
 
-    // Go back to invoice to check status
+    // The list says the same
     await page.goto(`/b/${businessId}/sales/invoices`);
     await page.getByRole('row', { name: customerName }).first().getByRole('link').first().click();
     await expect(page.getByText('PAID').first()).toBeVisible();

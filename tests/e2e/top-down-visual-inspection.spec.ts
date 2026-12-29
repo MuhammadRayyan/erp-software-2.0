@@ -37,7 +37,7 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
     // 2. The paper: the PDF's own HTML in a frame on the page
     await expect(documentPaperFrame(page)).toBeVisible();
     // Print CSS: the sheet around the frame drops its shadow and fills the printed page.
-    await expect(documentPaperFrame(page).locator('xpath=..')).toHaveClass(/print-document-paper/);
+    await expect(page.locator('.print-document-paper').filter({ has: documentPaperFrame(page) })).toBeVisible();
     const paperSheet = documentPaper(page);
     const invoiceNumber = (await page.locator('h1.page-title').textContent())!.trim();
 

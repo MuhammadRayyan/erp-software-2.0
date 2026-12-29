@@ -205,6 +205,20 @@ test("the first Back after a save or Cancel leads to the page before the one the
   }
 });
 
+test("saving an edit opened by its address stays on the record, never a page further back", async ({ page }) => {
+  const record = `/customers/${own.customerId}`;
+  // A full page load takes long enough for a second step back to come in between.
+  await page.route(`**${own.base}${record}`, async (route) => { await new Promise((resolve) => setTimeout(resolve, 400)); await route.continue(); });
+  await page.goto(`${own.base}/suppliers`);
+  await page.goto(`${own.base}${record}`);
+  await page.goto(`${own.base}${record}/edit`);
+  await page.getByLabel("Postal code").fill(String(Date.now() % 100_000));
+  await save(page);
+  await at(page, record);
+  await page.waitForTimeout(2_000);
+  await at(page, record);
+});
+
 test("Back after a save leads to the page before the form, without the message again", async ({ page }) => {
   await page.goto(`${own.base}/customers?q=back`);
   await page.getByRole("main").getByRole("link", { name: own.customerName }).click();

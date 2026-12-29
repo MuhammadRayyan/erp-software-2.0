@@ -175,8 +175,11 @@ test.describe("Partial invoicing of a sales order", () => {
     await expect(row).toContainText("Invoiced");
     await shot(page, "06-order-list");
 
-    // The invoice list shows each invoice's order, linked to it.
+    // The invoice list can show each invoice's order, linked to it.
     await page.goto(`/b/${businessId}/sales/invoices`);
+    await page.getByRole("button", { name: "Columns", exact: true }).click();
+    await page.locator("[data-column-chooser]").getByRole("checkbox", { name: "Order" }).click();
+    await page.keyboard.press("Escape");
     const orderLink = page.getByRole("link", { name: orderNumber, exact: true }).first();
     await expect(orderLink).toBeVisible();
     await orderLink.click();

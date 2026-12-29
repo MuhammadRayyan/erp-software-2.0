@@ -137,8 +137,9 @@ export function deletePaymentTerm(businessId: string, userId: string, id: string
   const term = getPaymentTerm(businessId, userId, id);
   if (!term) return;
   sqlite.transaction(() => {
-    // Whoever agreed it keeps its number of days.
-    for (const table of ["customers", "suppliers"]) sqlite.prepare(`UPDATE ${table} SET payment_terms_days = ?, payment_terms_id = NULL WHERE payment_terms_id = ?`).run(term.is_eom ? 0 : term.days, id);
+    // Whoever agreed it keeps its number of days. A form opened before must not put the deleted term back.
+    const now = new Date().toISOString();
+    for (const table of ["customers", "suppliers"]) sqlite.prepare(`UPDATE ${table} SET payment_terms_days = ?, payment_terms_id = NULL, updated_at = ? WHERE payment_terms_id = ?`).run(term.is_eom ? 0 : term.days, now, id);
     sqlite.prepare(`DELETE FROM payment_terms WHERE id = ?`).run(id);
     logPaymentTerm(businessId, userId, sqlite, "deleted", id, term.name, `Deleted payment term "${term.name}"`);
   })();

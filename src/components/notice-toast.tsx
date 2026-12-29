@@ -5,6 +5,9 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { toast } from "@/lib/toast";
 import { SEE, businessOfPath, insidePath, withParams } from "@/lib/way-back";
 
+/** The entry a step back was taken from. The step takes a moment, and a second one meanwhile (the message leaves the address) would lead one page too far. */
+let leaving = "";
+
 /**
  * A form that is saved or cancelled gives its place in the history to the page
  * it was opened from, which is then there twice: the first Back would show the
@@ -12,9 +15,11 @@ import { SEE, businessOfPath, insidePath, withParams } from "@/lib/way-back";
  * tell which page came before keep both.
  */
 function dropRepeatedPage() {
-  const { navigation } = window as { navigation?: { currentEntry: { index: number; url: string | null } | null; entries(): { url: string | null }[] } };
+  const { navigation } = window as { navigation?: { currentEntry: { index: number; key: string; url: string | null } | null; entries(): { url: string | null }[] } };
   const here = navigation?.currentEntry;
-  if (here?.url && here.index > 0 && navigation?.entries()[here.index - 1]?.url === here.url) window.history.back();
+  if (!here?.url || here.index === 0 || here.key === leaving || navigation?.entries()[here.index - 1]?.url !== here.url) return;
+  leaving = here.key;
+  window.history.back();
 }
 
 /**

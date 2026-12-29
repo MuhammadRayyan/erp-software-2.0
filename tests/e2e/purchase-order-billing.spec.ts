@@ -119,8 +119,11 @@ test.describe("Billing a purchase order in parts", () => {
     await expect(page.locator("tr").filter({ hasText: orderNumber }).first()).toContainText("Invoiced");
     await shot(page, "03-order-list");
 
-    // The purchase invoice list shows each bill's order, linked to it.
+    // The purchase invoice list can show each bill's order, linked to it.
     await page.goto(`/b/${businessId}/purchases/invoices`);
+    await page.getByRole("button", { name: "Columns", exact: true }).click();
+    await page.locator("[data-column-chooser]").getByRole("checkbox", { name: "Order" }).click();
+    await page.keyboard.press("Escape");
     await expect(page.getByRole("link", { name: orderNumber, exact: true })).toHaveCount(3);
     await page.getByRole("link", { name: orderNumber, exact: true }).first().click();
     await expect(page).toHaveURL(new RegExp(`${orderUrl.split("/").pop()}`));
