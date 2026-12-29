@@ -1,4 +1,5 @@
 import type Database from "better-sqlite3";
+import { formatDate } from "@/core/format";
 import { categoryIsVatAffecting, type VatCategory } from "./uae-vat-config";
 
 function lockDate(sqlite: Database.Database) {
@@ -9,7 +10,7 @@ function lockDate(sqlite: Database.Database) {
 
 function lockedError(date: string) {
   return new Error(
-    `This VAT period is finalized. Reopen the period before changing VAT-affecting transactions dated on or before ${date}.`,
+    `This VAT period is finalized, up to ${formatDate(date)}. Choose a later date, or reopen the period in UAE VAT return.`,
   );
 }
 
@@ -76,7 +77,7 @@ function vatPeriodForDate(sqlite: Database.Database, date: string) {
  * A void reverses the document's VAT today, with no credit note. It is
  * allowed only when that reversal lands in the same VAT return as the
  * original: its tax date and today fall in the same, unfiled VAT period.
- * Periods are set up by hand (Settings → VAT returns); while neither date is
+ * Periods are set up by hand (UAE VAT return); while neither date is
  * in one, only the VAT lock applies. Otherwise the correction is a tax credit
  * note.
  */

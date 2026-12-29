@@ -161,7 +161,7 @@ test("Activity & Audit Logging Suite", async (suite) => {
     const lockLog = settingsLogs.logs.find((l) => l.action === "settings_changed");
     assert.ok(lockLog, "Financial lock date change should be recorded");
     assert.equal(lockLog.userId, adminId);
-    assert.match(lockLog.summary, /2026-09-30/);
+    assert.equal(lockLog.summary, "Closed the books up to 30 Sep 2026");
   });
 
   await suite.test("5. Role-based isolation: Admin sees all logs; standard user sees only their own", () => {

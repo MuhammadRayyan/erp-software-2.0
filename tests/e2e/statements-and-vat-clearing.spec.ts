@@ -122,6 +122,9 @@ test("Clear VAT on a finalized period opens a journal entry with the VAT account
   const period = page.url();
   await expect(page.getByRole("link", { name: "Clear VAT" })).toHaveCount(0);
   await page.getByRole("button", { name: "Finalize period" }).click();
+  // The year is not over, so it asks first.
+  await expect(page.getByRole("alertdialog")).toContainText("Until then nothing with VAT dated up to");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Finalize", exact: true }).click();
   await page.getByRole("link", { name: "Clear VAT" }).click();
   await page.waitForURL(/journal\/new\?vatPeriod=/);
   await expect(page.locator("#narration")).toHaveValue(/^VAT for /);

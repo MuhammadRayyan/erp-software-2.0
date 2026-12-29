@@ -331,8 +331,8 @@ test("the name on other money, and the supplier's TRN on a debit note, reach the
     const rows = generateFtaAuditFile(books.b, user, { dateFrom: ago(30), dateTo: today }).csvContent.split("\r\n").map((row) => row.split(",").map((cell) => cell.replaceAll('"', "")));
     return rows.slice(rows.findIndex(([first]) => first === `${name}Start`) + 2, rows.findIndex(([first]) => first === `${name}End`));
   };
-  assert.deepEqual(section("PurData").map(([name, trn]) => [name, trn]), [["Supplier", "100000000000003"], ["Supplier", "100000000000003"], ["Petrol station", ""]]);
-  assert.deepEqual(section("SupData").map((row) => [row[0], row[9]]), [["Abroad", "SA"], ["Abroad", "SA"]]);
+  assert.deepEqual(section("PurData").map(([name, , trn]) => [name, trn]), [["Supplier", "100000000000003"], ["Supplier", "100000000000003"], ["Petrol station", ""]]);
+  assert.deepEqual(section("SupData").map((row) => [row[0], row[11]]), [["Abroad", "SA"], ["Abroad", "SA"]]);
 });
 
 for (const [label, paidOn, applied] of [["an advance used on it", 85, true], ["a payment made for it", 5, false]] as const) {

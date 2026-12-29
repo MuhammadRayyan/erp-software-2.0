@@ -11,7 +11,7 @@ import { approvalTest } from "../support/approvals";
 
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
-const { getBusinessTodayIso } = await import("../../src/core/format");
+const { formatDate, getBusinessTodayIso } = await import("../../src/core/format");
 const { addDaysIso } = await import("../../src/core/dates");
 const { reconcileBusinessDatabase } = await import("../../src/core/db/reconciliation");
 const { createSupplier } = await import("../../src/modules/suppliers/supplier-service");
@@ -197,7 +197,7 @@ test("sales, why it can't be voided: closed period, finalized VAT return, anothe
   sqlite.prepare("UPDATE business_tax_settings SET tax_lock_date = ? WHERE id = 'default'").run(yesterday);
   assert.equal(because(first), "its VAT return is finalized");
   sqlite.prepare("UPDATE business_tax_settings SET tax_lock_date = ? WHERE id = 'default'").run(today);
-  assert.equal(outcome("sales", last, "cancel", "note")!.blocked, `This VAT period is finalized. Reopen the period before changing VAT-affecting transactions dated on or before ${today}.`, "neither way");
+  assert.equal(outcome("sales", last, "cancel", "note")!.blocked, `This VAT period is finalized, up to ${formatDate(today)}. Choose a later date, or reopen the period in UAE VAT return.`, "neither way");
   assert.throws(() => run("sales", last, "cancel", "note", "x"), /VAT period is finalized/);
   sqlite.prepare("UPDATE business_tax_settings SET tax_lock_date = NULL WHERE id = 'default'").run();
 

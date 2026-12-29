@@ -388,8 +388,8 @@ test("refunds, cheques, reconciliations and lock dates", () => {
 
   const old = receipts.createReceipt(b, u, terms(who, { amount: "10.00", date: "2026-01-05" }));
   setFinancialLockDate(b, u, "2026-01-31");
-  assert.throws(() => receipts.updateReceipt(b, u, old.id, terms(who, { amount: "11.00" })), /is closed/);
-  assert.throws(() => receipts.updateReceipt(b, u, cheque.id, terms(who, { amount: "60.00", date: "2026-01-10" })), /is closed/);
+  assert.throws(() => receipts.updateReceipt(b, u, old.id, terms(who, { amount: "11.00" })), /Books are closed/);
+  assert.throws(() => receipts.updateReceipt(b, u, cheque.id, terms(who, { amount: "60.00", date: "2026-01-10" })), /Books are closed/);
   assert.equal(pluck("SELECT amount_minor FROM receipts WHERE id = ?", old.id), 1_000);
   toDraft(old.id);
   receipts.updateReceipt(b, u, old.id, terms(who, { amount: "10.00" }));

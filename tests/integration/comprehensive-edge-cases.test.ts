@@ -296,13 +296,13 @@ test("Top-Down Rigorous Edge Cases & Stress Invariants Suite", async (suite) => 
     // Date on lock date must throw
     assert.throws(
       () => assertDateNotLocked(sqlite, "2026-06-30", "Posting"),
-      /period on or before 30 Jun 2026 is closed/
+      /Books are closed up to 30 Jun 2026/
     );
 
     // Date before lock date must throw
     assert.throws(
       () => assertDateNotLocked(sqlite, "2026-06-29", "Posting"),
-      /period on or before 30 Jun 2026 is closed/
+      /Books are closed up to 30 Jun 2026/
     );
 
     // Date after lock date must succeed without throwing

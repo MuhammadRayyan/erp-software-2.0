@@ -3,7 +3,7 @@
  * query parameters as its page, so the PDF shows what the screen shows. One
  * entry per report page; the page's PDF button names the entry.
  */
-import { formatAmount, formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
+import { formatAmount, formatDate, formatMoney, getBusinessDateIso, getBusinessTodayIso } from "@/core/format";
 import { validIsoDate } from "@/core/dates";
 import type { ModuleKey } from "@/core/permissions/module-access";
 import type { PrintedReport } from "@/modules/document-templates/types";
@@ -22,7 +22,9 @@ import { getInventoryMovementReport, getItemsToDeliverReport, getItemsToReceiveR
 import { getProject } from "@/modules/projects/project-service";
 import { getProjectProfitability } from "@/modules/projects/project-view-service";
 import { emirateLabels, taxDirectionLabels, vatCategoryLabels, vatReportBuckets, type Emirate, type VatCategory } from "@/modules/tax/uae-vat-config";
-import { getVatDetailFilterOptions, getVatTransactionDetail, getVatWorkingPaper } from "@/modules/tax/vat-report-service";
+import { vatPeriodStatusText } from "@/modules/tax/vat-period-words";
+import { getVatSnapshot } from "@/modules/tax/vat-period-service";
+import { getVatDetailFilterOptions, getVatTransactionDetail, getVatWorkingPaper, vatDetailTotals } from "@/modules/tax/vat-report-service";
 import { agingBucketOrder, getPayablesAging, getReceivablesAging, type AgingReport, type AgingRow } from "./aging-service";
 import { getCashFlowForecast } from "./cash-flow-forecast-service";
 import { getCashFlowStatement, type CashFlowLine } from "./cash-flow-statement-service";
@@ -537,17 +539,19 @@ function vatTransactions({ businessId, userId, currency, query, day }: Context):
     tables: [{
       columns: [text("Tax date", "10%"), text("Document", "11%"), text("Customer / supplier"), text("Tax code", "11%"), text("Category", "11%"), text("Emirate", "8%"), number("Net", "11%"), number("VAT", "9%"), number("Claimable", "9%")],
       rows: [
-        ...rows.map((row): Row => ({ cells: [day(row.tax_date), row.source_number, row.party_name ?? NONE, row.tax_code_name, vatCategoryLabels[row.vat_category as VatCategory] ?? row.vat_category, row.supply_emirate ? emirateLabels[row.supply_emirate] : NONE, amount(row.net_amount_minor), amount(row.vat_amount_minor), amount(row.recoverable_vat_minor)] })),
+        ...rows.map((row): Row => ({ cells: [day(row.tax_date), row.supplier_number ? `${row.supplier_number}\n${row.source_number}` : row.source_number, row.party_name ?? NONE, row.tax_code_name, vatCategoryLabels[row.vat_category as VatCategory] ?? row.vat_category, row.supply_emirate ? emirateLabels[row.supply_emirate] : NONE, amount(row.net_amount_minor), amount(row.vat_amount_minor), amount(row.recoverable_vat_minor)] })),
+        ...vatDetailTotals(rows).map((total): Row => ({ kind: "total", cells: [total.label, "", "", "", "", "", amount(total.netMinor), amount(total.vatMinor), amount(total.recoverableMinor)] })),
       ],
     }],
   };
 }
 
-const PERIOD_STATUS: Record<string, string> = { open: "Open", prepared: "Prepared", finalized: "Finalized", filed_externally: "Filed externally", reopened: "Reopened" };
-
+/** The return as the books have it now, or with `snapshotId` as it was when it was filed. */
 function vatReturn({ businessId, userId, currency, query, day }: Context): ReportPrint {
   if (!query.periodId) throw new Error("VAT period not found.");
-  const report = getVatWorkingPaper(businessId, userId, query.periodId);
+  const kept = query.snapshotId ? getVatSnapshot(businessId, userId, query.periodId, query.snapshotId) : null;
+  if (query.snapshotId && !kept) throw new Error("The filed return was not found.");
+  const report = kept ?? getVatWorkingPaper(businessId, userId, query.periodId);
   const { vat201 } = report;
   const amount = (minor: number) => formatAmount(minor, currency);
   const boxes = (list: typeof vat201.outputs) => list.map((box): Row => ({ kind: box.box === "8" || box.box === "11" ? "total" : undefined, cells: [box.box, box.label, amount(box.amountMinor), amount(box.vatMinor)] }));
@@ -556,7 +560,9 @@ function vatReturn({ businessId, userId, currency, query, day }: Context): Repor
     details: [
       { label: "Period", value: `${report.period.period_reference} (${day(report.period.start_date)} – ${day(report.period.end_date)})` },
       { label: "Due", value: day(report.period.filing_due_date) },
-      { label: "Status", value: PERIOD_STATUS[report.period.status] ?? report.period.status },
+      kept
+        ? { label: kept.filedExternally ? "Filed" : "Finalized", value: kept.filedExternally ? [day(kept.filedExternally.filedAt), kept.filedExternally.filingReference].filter(Boolean).join(" · ") : day(getBusinessDateIso(kept.createdAt)) }
+        : { label: "Status", value: vatPeriodStatusText(report.period as Parameters<typeof vatPeriodStatusText>[0], getBusinessTodayIso()) },
       { label: "Needs review", value: report.reviewCount ? `${report.reviewCount} without a VAT category` : null },
       { label: "Currency", value: currency },
     ],

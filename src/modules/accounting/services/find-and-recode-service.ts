@@ -1,3 +1,4 @@
+import { countLabel } from "@/core/format";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessDb } from "@/core/db/business";
@@ -952,7 +953,7 @@ export function recodeSelectedLines(
       success: true,
       updatedLines: affectedLinesCount,
       updatedDocuments: affectedDocIds.size,
-      message: `Successfully recoded ${affectedLinesCount} line(s) across ${affectedDocIds.size} document(s).`,
+      message: `${countLabel(affectedLinesCount, "line")} changed on ${countLabel(affectedDocIds.size, "document")}`,
     };
   })();
 }

@@ -155,15 +155,15 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
 
     // Save Lock Date
     await page.getByRole('button', { name: 'Apply lock date', exact: true }).click();
-    await expect(page.getByText(/Financial period closed through/i)).toBeVisible();
+    await expect(page.getByText(/Books are closed up to/i)).toBeVisible();
 
     // Verify active lock status badge
-    await expect(page.getByText(/Locked through/i)).toBeVisible();
+    await expect(page.getByText(/^Closed up to/i)).toBeVisible();
 
     // Clear lock date
     await page.getByRole('button', { name: 'Remove lock date', exact: true }).click();
-    await expect(page.getByText(/Financial lock date cleared/i)).toBeVisible();
-    await expect(page.getByText(/Open \(No Lock Date\)/i)).toBeVisible();
+    await expect(page.getByText(/Books are open again/i)).toBeVisible();
+    await expect(page.getByText('Open', { exact: true })).toBeVisible();
   });
 
   test('7. Chart of Accounts universal clickable balance drill-down', async ({ page }) => {

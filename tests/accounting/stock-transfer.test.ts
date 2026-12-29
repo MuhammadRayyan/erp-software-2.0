@@ -83,7 +83,7 @@ test("transfers are refused when they cannot be right", () => {
 
   setFinancialLockDate(businessId, adminId, today);
   try {
-    assert.throws(() => transfer(item, a, b, "1"), /period .* is closed/);
+    assert.throws(() => transfer(item, a, b, "1"), /Books are closed up to/);
   } finally {
     setFinancialLockDate(businessId, adminId, null);
   }

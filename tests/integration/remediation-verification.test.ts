@@ -402,7 +402,7 @@ test("Remediation 9: Financial lock date enforcement on stock adjustment, bank t
         amount: "100.00",
         reference: "LOCKED-TRANSFER",
       }),
-    /The financial period on or before 30 Jun 2026 is closed/
+    /Books are closed up to 30 Jun 2026\. Choose a later date, or open the period in Settings\./
   );
 
   // Bank transfer after locked period succeeds
@@ -443,7 +443,7 @@ test("Remediation 9: Financial lock date enforcement on stock adjustment, bank t
         },
         "post"
       ),
-    /The financial period on or before 30 Jun 2026 is closed/
+    /Books are closed up to 30 Jun 2026\. Choose a later date, or open the period in Settings\./
   );
 
   // Bank transaction after locked period succeeds
@@ -490,7 +490,7 @@ test("Remediation 9: Financial lock date enforcement on stock adjustment, bank t
         },
         "post"
       ),
-    /The financial period on or before 30 Jun 2026 is closed/
+    /Books are closed up to 30 Jun 2026\. Choose a later date, or open the period in Settings\./
   );
 
   // Stock adjustment after locked period succeeds

@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { requireApiAuth } from "@/core/auth/api-auth";
-import { getVatTransactionDetail, getVatWorkingPaper } from "@/modules/tax/vat-report-service";
+import { getVatTransactionDetail, getVatWorkingPaper, vatDetailTotals } from "@/modules/tax/vat-report-service";
 import { emirateLabels, vatReportBuckets, type Emirate, type VatReportBucket } from "@/modules/tax/uae-vat-config";
-import { minorToDecimalString } from "@/core/format";
+import { formatDate, getBusinessTodayIso, minorToDecimalString } from "@/core/format";
+import { vatPeriodStatusText } from "@/modules/tax/vat-period-words";
 import { formatCsv } from "@/lib/csv-utils";
 
 export const runtime = "nodejs";
@@ -22,9 +23,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ busi
     const report = getVatWorkingPaper(businessId, session.user.id, periodId);
     const rows: (string | number)[][] = [
       ["VAT Return Working Paper", report.period.period_reference],
-      ["Period", `${report.period.start_date} to ${report.period.end_date}`],
-      ["Due", report.period.filing_due_date],
-      ["Status", report.period.status],
+      ["Period", `${formatDate(report.period.start_date)} to ${formatDate(report.period.end_date)}`],
+      ["Due", formatDate(report.period.filing_due_date)],
+      ["Status", vatPeriodStatusText(report.period, getBusinessTodayIso())],
       [],
       ["Bucket", "Net", "VAT", "Output VAT", "Recoverable VAT", "Transactions"],
       ...vatReportBuckets.map((bucket) => {
@@ -58,8 +59,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ busi
     const filters = Object.fromEntries(url.searchParams.entries());
     const rows = getVatTransactionDetail(businessId, session.user.id, filters);
     body = formatCsv([
-      ["Tax Date", "Document", "Source Type", "Party", "Tax Code", "Category", "Direction", "Emirate", "Net", "VAT", "Output VAT", "Recoverable VAT"],
-      ...rows.map((row) => [row.tax_date, row.source_number, row.source_type, row.party_name, row.tax_code_name, row.vat_category, row.direction, row.supply_emirate ? emirateLabels[row.supply_emirate] : "", amount(row.net_amount_minor), amount(row.vat_amount_minor), amount(row.output_vat_minor), amount(row.recoverable_vat_minor)]),
+      ["Tax Date", "Document", "Supplier Number", "Source Type", "Party", "Tax Code", "Category", "Direction", "Emirate", "Net", "VAT", "Output VAT", "Recoverable VAT"],
+      ...rows.map((row) => [formatDate(row.tax_date), row.source_number, row.supplier_number ?? "", row.source_type, row.party_name, row.tax_code_name, row.vat_category, row.direction, row.supply_emirate ? emirateLabels[row.supply_emirate] : "", amount(row.net_amount_minor), amount(row.vat_amount_minor), amount(row.output_vat_minor), amount(row.recoverable_vat_minor)]),
+      ...vatDetailTotals(rows).map((total) => [total.label, "", "", "", "", "", "", "", "", amount(total.netMinor), amount(total.vatMinor), amount(total.outputMinor), amount(total.recoverableMinor)]),
     ]);
     filename = "vat-transaction-detail.csv";
   }

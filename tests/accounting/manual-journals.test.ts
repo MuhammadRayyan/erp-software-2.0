@@ -318,12 +318,12 @@ test("the financial lock date closes a period; the VAT lock does not concern the
 
   setFinancialLockDate(b, owner, old);
   const open = save(pair("14"), "post", { date: "2025-07-01" });
-  assert.throws(() => save(pair("1"), "post", { date: old }), /is closed/);
-  assert.throws(() => save(pair("1"), "draft", { date: old }), /is closed/);
-  assert.throws(() => J.postManualJournal(b, owner, draft), /is closed/);
-  assert.throws(() => save(pair("1"), "post", { date: "2025-07-01" }, inPeriod), /is closed/, "moving it out");
-  assert.throws(() => save(pair("1"), "post", { date: old }, open), /is closed/, "moving one in");
-  assert.throws(() => J.voidManualJournal(b, owner, inPeriod), /is closed/);
+  assert.throws(() => save(pair("1"), "post", { date: old }), /Books are closed/);
+  assert.throws(() => save(pair("1"), "draft", { date: old }), /Books are closed/);
+  assert.throws(() => J.postManualJournal(b, owner, draft), /Books are closed/);
+  assert.throws(() => save(pair("1"), "post", { date: "2025-07-01" }, inPeriod), /Books are closed/, "moving it out");
+  assert.throws(() => save(pair("1"), "post", { date: old }, open), /Books are closed/, "moving one in");
+  assert.throws(() => J.voidManualJournal(b, owner, inPeriod), /Books are closed/);
   setFinancialLockDate(b, owner, null);
   J.deleteManualJournal(b, owner, draft);
 });
@@ -337,7 +337,7 @@ test("in a closed period the words of an entry can change, the ledger keeps ever
   ]);
   setFinancialLockDate(b, owner, "2025-06-30");
   const before = booked();
-  assert.match(J.journalEditLock(b, owner, J.getManualJournal(b, owner, id)!.journal)!, /is closed\. Only the reference and wording can be changed\./);
+  assert.match(J.journalEditLock(b, owner, J.getManualJournal(b, owner, id)!.journal)!, /^Books are closed up to \d\d \w+ \d{4}\. Only the reference and wording can be changed\./);
   save([{ ...lines[0], description: "May, all machines" }, lines[1]], "post", { date, reference: "NEW", narration: "New text" }, id);
   const saved = J.getManualJournal(b, owner, id)!;
   assert.deepEqual([saved.journal.reference, saved.journal.narration, saved.lines[0].description], ["NEW", "New text", "May, all machines"]);
@@ -364,15 +364,15 @@ test("in a closed period the words of an entry can change, the ledger keeps ever
     [{ ...lines[0], accountId: corporateTax }, lines[1]],
     [{ ...lines[0], projectId: project }, lines[1]],
     [lines[1], lines[0]].map((line, index) => ({ ...line, debit: index ? "" : "21", credit: index ? "21" : "" })),
-  ]) assert.throws(() => save(changed, "post", { date }, id), /is closed/);
-  assert.throws(() => save(lines, "post", { date: "2025-07-01" }, id), /is closed/, "its date");
+  ]) assert.throws(() => save(changed, "post", { date }, id), /Books are closed/);
+  assert.throws(() => save(lines, "post", { date: "2025-07-01" }, id), /Books are closed/, "its date");
   assert.equal(booked(), before);
   // A draft is in no period: it can be moved out of the closed one.
   setFinancialLockDate(b, owner, null);
   const draft = save(lines, "draft", { date });
   setFinancialLockDate(b, owner, "2025-06-30");
   save(lines, "draft", { date: "2025-07-02" }, draft);
-  assert.throws(() => save(lines, "draft", { date }, draft), /is closed/);
+  assert.throws(() => save(lines, "draft", { date }, draft), /Books are closed/);
   setFinancialLockDate(b, owner, null);
   J.deleteManualJournal(b, owner, draft);
   // In an open period the words reach the ledger too.

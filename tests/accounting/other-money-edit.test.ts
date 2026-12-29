@@ -238,9 +238,9 @@ test("a closed month, a finalized VAT return and a completed reconciliation hold
   assert.equal(pluck("SELECT je.source_type FROM bank_reconciliation_items i INNER JOIN journal_entries je ON je.id = i.journal_entry_id"), "bank_transaction");
 
   setFinancialLockDate(b, u, "2026-03-31");
-  assert.match(lockOf(plain)!, /is closed\. Only the name, reference and descriptions can be changed\. For the rest, record the difference as a new payment on an open date\./);
-  assert.throws(() => first(plain, { amount: "32" }), /is closed/);
-  assert.throws(() => edit(plain, { date: "2026-04-05" }), /is closed/);
+  assert.match(lockOf(plain)!, /^Books are closed up to \d\d \w+ \d{4}\. Only the name, reference and descriptions can be changed\. For the rest, record the difference as a new payment on an open date\./);
+  assert.throws(() => first(plain, { amount: "32" }), /Books are closed/);
+  assert.throws(() => edit(plain, { date: "2026-04-05" }), /Books are closed/);
   edit(plain, { contactName: "Landlord", description: "Rent" });
   assert.equal(read(plain).transaction.contact_name, "Landlord");
   setFinancialLockDate(b, u, null);
@@ -343,8 +343,8 @@ test("a transfer from euros to dirhams, edited and voided: the exchange result g
   assert.deepEqual(books4(), [43_000, -43_000, 0, 0, 10_000]);
   const cash = bankOf("Third");
   setFinancialLockDate(b, u, "2026-03-31");
-  assert.match(X.bankTransferEditLock(b, u, id)!, /is closed\. Only the reference and description can be changed/);
-  assert.throws(() => X.updateBankTransfer(b, u, id, { ...now(), toBankAccountId: cash.id }), /is closed/);
+  assert.match(X.bankTransferEditLock(b, u, id)!, /^Books are closed up to \d\d \w+ \d{4}\. Only the reference and description can be changed/);
+  assert.throws(() => X.updateBankTransfer(b, u, id, { ...now(), toBankAccountId: cash.id }), /Books are closed/);
   X.updateBankTransfer(b, u, id, { ...now(), reference: "TT-2" });
   setFinancialLockDate(b, u, null);
   X.voidBankTransfer(b, u, id);
@@ -445,7 +445,7 @@ test("a tax date left on money without VAT changes nothing until the day changes
   setFinancialLockDate(b, u, "2026-03-31");
   edit(id, { ...FORM, description: "Rent" });
   assert.deepEqual([read(id).transaction.description, dates(), entries(id).length], ["Rent", [DAY, "2026-02-10"], 1]);
-  assert.throws(() => edit(id, (now) => ({ ...FORM, lines: [{ ...now.lines[0]!, amount: "31" }] })), /is closed/);
+  assert.throws(() => edit(id, (now) => ({ ...FORM, lines: [{ ...now.lines[0]!, amount: "31" }] })), /Books are closed/);
   setFinancialLockDate(b, u, null);
   edit(id, { ...FORM, date: "2026-03-11" });
   assert.deepEqual([dates(), entries(id).length], [["2026-03-11", "2026-03-11"], 3]);

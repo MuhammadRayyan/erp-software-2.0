@@ -360,10 +360,10 @@ test("an advance from before the books started touches no bank account", () => {
 test("a locked period refuses payslips, advances and payments, and changing old ones", () => {
   setFinancialLockDate(businessId, userId, "2031-02-28");
   try {
-    assert.throws(() => advances.saveAdvance(businessId, userId, { employeeId: ali, date: "2031-02-10", amountMinor: 100, deductFrom: "2031-03", bankAccountId: bank.id }, "post"), /is closed/);
-    assert.throws(() => payments.saveSalaryPayment(businessId, userId, { id: paymentId, date: "2031-03-01", bankAccountId: bank.id, lines: [{ payslipId: january[0], amountMinor: 197_000 }] }, "post"), /is closed/);
-    assert.throws(() => payments.voidSalaryPayment(businessId, userId, paymentId), /is closed/);
-    assert.throws(() => payslips.savePayslip(businessId, userId, { id: january[1], employeeId: sara, period: "2031-01", date: "2031-03-31", lines: [{ itemId: BASIC, type: "earnings", description: "Basic", accountId: "acct-salaries-expense-6100", amountMinor: 1 }] }), /is closed/);
+    assert.throws(() => advances.saveAdvance(businessId, userId, { employeeId: ali, date: "2031-02-10", amountMinor: 100, deductFrom: "2031-03", bankAccountId: bank.id }, "post"), /Books are closed/);
+    assert.throws(() => payments.saveSalaryPayment(businessId, userId, { id: paymentId, date: "2031-03-01", bankAccountId: bank.id, lines: [{ payslipId: january[0], amountMinor: 197_000 }] }, "post"), /Books are closed/);
+    assert.throws(() => payments.voidSalaryPayment(businessId, userId, paymentId), /Books are closed/);
+    assert.throws(() => payslips.savePayslip(businessId, userId, { id: january[1], employeeId: sara, period: "2031-01", date: "2031-03-31", lines: [{ itemId: BASIC, type: "earnings", description: "Basic", accountId: "acct-salaries-expense-6100", amountMinor: 1 }] }), /Books are closed/);
   } finally {
     setFinancialLockDate(businessId, userId, null as never);
   }

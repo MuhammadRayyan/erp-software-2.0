@@ -77,7 +77,7 @@ const nr = (id: string) => pluck<string>("SELECT invoice_number FROM sales_invoi
 /** Everything the closed month was reported from: entries, VAT rows, stock and what settles what. */
 const ledger = () => ["journal_entries", "journal_lines", "tax_entries", "inventory_movements", "receipt_allocations", "supplier_payment_allocations", "sales_credit_note_allocations"].map((table) => rows(`SELECT * FROM ${table} ORDER BY id`));
 const taxLock = (date: string | null) => sqlite.prepare("UPDATE business_tax_settings SET tax_lock_date = ? WHERE id = 'default'").run(date);
-const closedText = `The financial period on or before ${formatDate(lockedTo)} is closed.`;
+const closedText = `Books are closed up to ${formatDate(lockedTo)}.`;
 const HELD = "Only the due date, reference and wording can be changed.";
 
 afterEach(() => {
@@ -106,7 +106,7 @@ test("a delivery note and a goods receipt without stock are not held by a closed
   deliveries.saveDeliveryNote(b, u, plain as never, "post");
   goods.saveGoodsReceipt(b, u, { ...goods.goodsReceiptToInput(goods.getGoodsReceipt(b, u, receipt)!), reference: "R-1" }, "post", receipt);
   // Made to move stock, it would be in the closed month.
-  assert.throws(() => goods.saveGoodsReceipt(b, u, { ...goods.goodsReceiptToInput(goods.getGoodsReceipt(b, u, receipt)!), updatesStock: true }, "post", receipt), /is closed/);
+  assert.throws(() => goods.saveGoodsReceipt(b, u, { ...goods.goodsReceiptToInput(goods.getGoodsReceipt(b, u, receipt)!), updatesStock: true }, "post", receipt), /Books are closed/);
   goods.voidGoodsReceipt(b, u, receipt);
   deliveries.voidDeliveryNote(b, u, draft);
   assert.deepEqual(ledger(), before);
@@ -128,10 +128,10 @@ test("one that moved stock in the closed month stays as it is, and its form says
   const before = ledger();
   goods.saveGoodsReceipt(b, u, { ...input(), reference: "R-7" }, "post", receipt);
   assert.deepEqual([pluck("SELECT reference FROM goods_receipts WHERE id = ?", receipt), ledger()], ["R-7", before], "its wording is in no ledger");
-  assert.throws(() => goods.saveGoodsReceipt(b, u, { ...input(), date: today }, "post", receipt), /is closed/);
-  assert.throws(() => goods.saveGoodsReceipt(b, u, { ...input(), updatesStock: false }, "post", receipt), /is closed/, "nor is its stock taken back");
-  assert.throws(() => goods.voidGoodsReceipt(b, u, receipt), /is closed/);
-  assert.throws(() => deliveries.saveDeliveryNote(b, u, { customerId, date: old, locationId: location, updatesStock: true, lines: [{ itemId: item, description: "Valve", quantity: "1" }] } as never, "post"), /is closed/);
+  assert.throws(() => goods.saveGoodsReceipt(b, u, { ...input(), date: today }, "post", receipt), /Books are closed/);
+  assert.throws(() => goods.saveGoodsReceipt(b, u, { ...input(), updatesStock: false }, "post", receipt), /Books are closed/, "nor is its stock taken back");
+  assert.throws(() => goods.voidGoodsReceipt(b, u, receipt), /Books are closed/);
+  assert.throws(() => deliveries.saveDeliveryNote(b, u, { customerId, date: old, locationId: location, updatesStock: true, lines: [{ itemId: item, description: "Valve", quantity: "1" }] } as never, "post"), /Books are closed/);
 });
 
 for (const side of ["sales", "purchases"] as const) {
@@ -171,7 +171,7 @@ for (const side of ["sales", "purchases"] as const) {
     setFinancialLockDate(b, u, null);
     const open = post(side, undefined, { invoiceDate: today, dueDate: today });
     setFinancialLockDate(b, u, lockedTo);
-    assert.throws(() => edit(side, open, undefined, { invoiceDate: old }), /is closed/, "nor is one moved into the closed month");
+    assert.throws(() => edit(side, open, undefined, { invoiceDate: old }), /Books are closed/, "nor is one moved into the closed month");
   });
 
   test(`${side}: a finalized VAT return holds the same, and keeps its rows whatever the settings are now`, () => {

@@ -10,7 +10,10 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { FormError } from "@/components/form-error";
 import { updateFinancialLockDateAction } from "../actions";
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
+import { formatDate, getBusinessTodayIso } from "@/core/format";
 import { saveAnswer } from "@/lib/action-result";
+import { closingAhead } from "../closing-ahead";
 
 export function FinancialLockForm({
   businessId,
@@ -23,6 +26,7 @@ export function FinancialLockForm({
   const [lockDate, setLockDate] = useState<string>(currentLockDate ?? "");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>("");
+  const { ask, dialog } = useConfirmDialog();
 
   async function handleSave(newDate: string | null) {
     setPending(true);
@@ -33,8 +37,14 @@ export function FinancialLockForm({
       setError(res.error);
       return;
     }
-    toast.success(newDate ? `Financial period closed through ${newDate}` : "Financial lock date cleared");
+    toast.success(newDate ? `Books are closed up to ${formatDate(newDate)}` : "Books are open again");
     router.refresh();
+  }
+
+  function apply() {
+    const ahead = closingAhead(lockDate, getBusinessTodayIso());
+    if (!ahead) return void handleSave(lockDate);
+    ask({ title: "Close the books already?", description: ahead, confirmLabel: "Close the books", tone: "warning", onConfirm: () => handleSave(lockDate) });
   }
 
   const isLocked = Boolean(currentLockDate);
@@ -51,7 +61,7 @@ export function FinancialLockForm({
               <div className="flex items-center gap-2">
                 <h2 className="text-base font-semibold">Lock date</h2>
                 <Badge tone={isLocked ? "warning" : "neutral"}>
-                  {isLocked ? `Locked through ${currentLockDate}` : "Open (no lock date)"}
+                  {isLocked ? `Closed up to ${formatDate(currentLockDate)}` : "Open"}
                 </Badge>
               </div>
             </div>
@@ -78,7 +88,7 @@ export function FinancialLockForm({
 
             <div className="flex flex-wrap items-center gap-3 pt-2">
               <Button
-                onClick={() => handleSave(lockDate || null)}
+                onClick={apply}
                 disabled={pending || !lockDate}
               >
                 <Lock className="size-4" /> Apply lock date
@@ -100,7 +110,7 @@ export function FinancialLockForm({
           </div>
         </div>
       </div>
-
+      {dialog}
     </div>
   );
 }

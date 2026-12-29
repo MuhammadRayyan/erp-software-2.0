@@ -383,7 +383,7 @@ test("closed periods: neither posting, editing nor voiding a refund reaches into
   const { id } = refund("customer", [from("payment", receipt.id, "10.00")], { date: "2026-01-06" });
   setFinancialLockDate(b, u, "2026-01-31");
   const edit = (date: string) => () => refunds.updateRefund(b, u, "customer", id, { date, bankAccountId: main.ledger, lines: [from("payment", receipt.id, "11.00")] });
-  for (const attempt of [() => refund("customer", [from("payment", receipt.id, "1.00")], { date: "2026-01-07" }), edit(LATER), () => refunds.voidRefund(b, u, "customer", id)]) assert.throws(attempt, /is closed/);
+  for (const attempt of [() => refund("customer", [from("payment", receipt.id, "1.00")], { date: "2026-01-07" }), edit(LATER), () => refunds.voidRefund(b, u, "customer", id)]) assert.throws(attempt, /Books are closed/);
   setFinancialLockDate(b, u, null);
 });
 

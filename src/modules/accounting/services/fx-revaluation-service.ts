@@ -1,4 +1,4 @@
-import { formatMoney } from "@/core/format";
+import { formatDate, formatMoney } from "@/core/format";
 import { randomUUID } from "node:crypto";
 import { insertAccountRow } from "./account-group-service";
 import { addDaysIso } from "@/core/dates";
@@ -271,14 +271,14 @@ export function postFxRevaluation(businessId: string, userId: string, input: FxR
     }
     const active = sqlite.prepare("SELECT revaluation_number FROM fx_revaluations WHERE date = ? AND status = 'posted'")
       .get(preview.date) as { revaluation_number: string } | undefined;
-    if (active) throw new Error(`${active.revaluation_number} already revalues ${preview.date}. Void it before posting a new run.`);
+    if (active) throw new Error(`${active.revaluation_number} already revalues ${formatDate(preview.date)}. Void it before posting a new run.`);
     const adjusted = preview.lines.filter((line) => line.adjustmentMinor !== 0);
     if (adjusted.length === 0) throw new Error("Nothing to revalue: every open balance is already at these rates.");
 
     const unrealized = unrealizedFxAccount(sqlite, true);
     const count = (sqlite.prepare("SELECT COUNT(*) AS count FROM fx_revaluations").get() as { count: number }).count;
     revaluationNumber = `FXR-${String(count + 1).padStart(4, "0")}`;
-    const description = `Unrealized FX revaluation ${revaluationNumber} at ${preview.date}`;
+    const description = `Unrealized FX revaluation ${revaluationNumber} at ${formatDate(preview.date)}`;
     const journalLines: JournalLineInput[] = adjusted.map((line) => {
       const amount = Math.abs(line.adjustmentMinor);
       return {
@@ -375,7 +375,7 @@ export function voidFxRevaluation(businessId: string, userId: string, revaluatio
     entityType: "fx_revaluation",
     entityId: run.id,
     entityNumber: run.revaluation_number,
-    summary: `Voided FX revaluation ${run.revaluation_number} at ${run.date}`,
+    summary: `Voided FX revaluation ${run.revaluation_number} at ${formatDate(run.date)}`,
   });
 }
 
