@@ -1,10 +1,11 @@
+import { getBusinessDb } from "@/core/db/business";
 import { VatQuestion } from "@/modules/tax/vat-question";
 import { defaultTaxCodeId } from "@/modules/tax/default-tax-code";
 import { PageHeader } from "@/components/page-header";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { requireModule } from "@/core/permissions/require-module";
 import { getBusinessTodayIso } from "@/core/format";
-import { newRateInput } from "@/modules/documents/engine/document-input-helpers";
+import { rateInputFrom } from "@/modules/documents/engine/document-input-helpers";
 import { orderLinesFromQuote } from "@/modules/documents/engine/document-prefill";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 import { defaultTermsSections } from "@/modules/document-sections/terms-options";
@@ -52,7 +53,7 @@ export default async function NewSalesProformaPage({
         taxDefaults={taxDefaults}
         currency={access.business.currency}
         initial={{
-          ...newRateInput(currencyCode, access.business.currency),
+          ...rateInputFrom(getBusinessDb(businessId, user.id).sqlite, source, currencyCode, access.business.currency),
           customerId,
           projectId,
           salesOrderId: order?.order.id ?? "",

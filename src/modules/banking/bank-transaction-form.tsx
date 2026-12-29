@@ -156,7 +156,7 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, r
           exchangeRateSource={exchangeRateSource ?? ""}
           relevantDate={(taxed && taxDate) || date}
           bankRate={!taxed}
-          onChange={(field, value) => { if (field !== "currencyCode") setValue(field, value as never, { shouldDirty: value === "Typed" }); }}
+          onChange={(field, value, byHand) => { if (field !== "currencyCode") setValue(field, value as never, { shouldDirty: byHand }); }}
         />
       )}
       {type === "money_in" && taxed && <div className="space-y-1.5"><Label htmlFor="supplyEmirate">Emirate</Label><FormSelect control={control} name="supplyEmirate" id="supplyEmirate" ariaLabel="Emirate" options={SUPPLY_EMIRATE_OPTIONS} /></div>}

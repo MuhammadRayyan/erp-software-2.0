@@ -58,9 +58,10 @@ export function withLineAccount<Field extends "salesAccountId" | "expenseAccount
 /**
  * Exchange-rate fields for a new document dated today, made from a stored one:
  * its rate only when that is today's and wasn't typed there, else blank (today's
- * stored rate is taken).
+ * stored rate is taken); a typed one too when none is stored (`correctedCopyRate`).
  */
 export function exchangeRateToInput(
+  sqlite: Database.Database,
   header: { currencyCode: string; exchangeRateToBase: string | number; exchangeRateDate: string | null; exchangeRateSource: string | null },
   fallbackSource: "Manual" | "Base",
 ) {
@@ -69,12 +70,25 @@ export function exchangeRateToInput(
     exchangeRateToBase: String(header.exchangeRateToBase),
     exchangeRateDate: header.exchangeRateDate || "",
     exchangeRateSource: (header.exchangeRateSource || fallbackSource) as "" | RateSource,
-    ...correctedCopyRate({ exchangeRateSource: header.exchangeRateSource || fallbackSource, exchangeRateDate: header.exchangeRateDate || "" }, getBusinessTodayIso()),
+    ...correctedCopyRate(sqlite, { currencyCode: header.currencyCode, exchangeRateSource: header.exchangeRateSource || fallbackSource, exchangeRateDate: header.exchangeRateDate || "" }, getBusinessTodayIso()),
   };
 }
 
-/** A new document's rate: 1 in the base currency, else filled in by the form. */
-export function newRateInput(currencyCode: string, baseCode: string): { currencyCode: string; exchangeRateToBase: string; exchangeRateDate: string; exchangeRateSource: "" | "Base" } {
+/** 1 in the base currency, else filled in by the form. */
+function newRateInput(currencyCode: string, baseCode: string): { currencyCode: string; exchangeRateToBase: string; exchangeRateDate: string; exchangeRateSource: "" | "Base" } {
   if (currencyCode === baseCode) return { currencyCode, exchangeRateToBase: "1", exchangeRateDate: getBusinessTodayIso(), exchangeRateSource: "Base" };
   return { currencyCode, exchangeRateToBase: "", exchangeRateDate: "", exchangeRateSource: "" };
+}
+
+type SourceRate = { currencyCode: string; exchangeRateToBase: string; exchangeRateDate: string; exchangeRateSource: string };
+
+/**
+ * The rate of a new document, also one made from another (an invoice from its
+ * order): that of its own date, never the source's. Only while none is known
+ * for the currency does the one typed on the source go along, or the new
+ * document would count as 0.
+ */
+export function rateInputFrom(sqlite: Database.Database, source: SourceRate | null | undefined, currencyCode: string, baseCode: string) {
+  if (source?.currencyCode === currencyCode && source.exchangeRateSource === "Typed") return exchangeRateToInput(sqlite, source, "Manual");
+  return newRateInput(currencyCode, baseCode);
 }

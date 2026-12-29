@@ -1536,7 +1536,7 @@ export function duplicateInvoice(
       exchangeRateToBase: record.invoice.exchangeRateToBase,
       exchangeRateDate: record.invoice.currencyCode === baseCurrency.code ? today : record.invoice.exchangeRateDate,
       exchangeRateSource: record.invoice.exchangeRateSource as "Base" | "Manual" | "CBUAE" | "Typed",
-      ...correctedCopyRate(record.invoice, today, { replaces: Boolean(options.replacesInvoiceId) }),
+      ...correctedCopyRate(context.sqlite, record.invoice, today, { replaces: Boolean(options.replacesInvoiceId) }),
       projectId: record.invoice.projectId ?? "",
       invoiceDate: today,
       taxDate: today,

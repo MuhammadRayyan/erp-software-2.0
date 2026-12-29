@@ -34,7 +34,8 @@ type PickedRate = Pick<DocumentRateOption, "rateDate" | "rateToBase" | "source">
  * The rate a document gets by itself, as `resolveRateSnapshot` finds it: the
  * Central Bank's newest on or before its date, then the dollar's fixed one, and
  * only then another. Money received or paid (`bankRate`) goes by the newest,
- * whoever it is from; a rate typed on such money counts nowhere else.
+ * whoever it is from, also one of a later day when there is no other; a rate
+ * typed on such money counts nowhere else.
  */
 export function pickAutoExchangeRate(
   rates: readonly DocumentRateOption[],
@@ -42,12 +43,13 @@ export function pickAutoExchangeRate(
   relevantDate: string,
   { baseCurrencyCode, bankRate = false }: { baseCurrencyCode: string; bankRate?: boolean },
 ): PickedRate | undefined {
-  const known = rates
-    .filter((rate) => rate.currencyCode === currencyCode && rate.rateDate <= relevantDate)
+  const all = rates
+    .filter((rate) => rate.currencyCode === currencyCode)
     .sort((a, b) => b.rateDate.localeCompare(a.rateDate) || (a.source === b.source ? 0 : a.source === "CBUAE" ? -1 : 1));
+  const known = all.filter((rate) => rate.rateDate <= relevantDate);
   const fixed = fixedRateOf(currencyCode, baseCurrencyCode);
   const fixedRate = fixed ? { rateToBase: fixed, rateDate: relevantDate, source: "CBUAE" as const } : undefined;
-  if (bankRate) return known[0] ?? fixedRate;
+  if (bankRate) return known[0] ?? fixedRate ?? all[0];
   return known.find((rate) => rate.source === "CBUAE") ?? fixedRate ?? known.find((rate) => rate.sourceReference !== BANK_RATE_REFERENCE);
 }
 
@@ -100,7 +102,8 @@ export function DocumentCurrencyFields({
   compact?: boolean;
   /** Just the rate: the currency is that of the bank account chosen. */
   rateOnly?: boolean;
-  onChange: (field: "currencyCode" | "exchangeRateToBase" | "exchangeRateDate" | "exchangeRateSource", value: string) => void;
+  /** `byHand`: the person chose or typed it, so the form has changed; else the app filled it in. */
+  onChange: (field: "currencyCode" | "exchangeRateToBase" | "exchangeRateDate" | "exchangeRateSource", value: string, byHand: boolean) => void;
 }) {
   const businessId = businessOfPath(usePathname());
   const foreign = currencyCode !== baseCurrencyCode;
@@ -116,10 +119,10 @@ export function DocumentCurrencyFields({
   );
   const matchedRate = useMemo(() => (foreign ? rateFor(currencyCode) : undefined), [foreign, rateFor, currencyCode]);
 
-  const setRate = useCallback((rate: PickedRate | undefined) => {
-    onChange("exchangeRateToBase", rate?.rateToBase ?? "");
-    onChange("exchangeRateDate", rate?.rateDate ?? "");
-    onChange("exchangeRateSource", rate?.source ?? "");
+  const setRate = useCallback((rate: PickedRate | undefined, byHand = false) => {
+    onChange("exchangeRateToBase", rate?.rateToBase ?? "", byHand);
+    onChange("exchangeRateDate", rate?.rateDate ?? "", byHand);
+    onChange("exchangeRateSource", rate?.source ?? "", byHand);
   }, [onChange]);
 
   // The rate follows the document's date, and a newer one that was added since,
@@ -130,12 +133,12 @@ export function DocumentCurrencyFields({
     pickedFor.current = { relevantDate, bankRate };
     if (!foreign || (disabled && !(followsDate && changed))) return;
     if (disabled && relevantDate === opened.relevantDate) {
-      for (const field of ["exchangeRateToBase", "exchangeRateDate", "exchangeRateSource"] as const) onChange(field, opened[field]);
+      for (const field of ["exchangeRateToBase", "exchangeRateDate", "exchangeRateSource"] as const) onChange(field, opened[field], false);
       return;
     }
     if (disabled && opened.exchangeRateSource !== "Typed") return setRate(matchedRate);
     if (typed) {
-      if (exchangeRateDate !== relevantDate) onChange("exchangeRateDate", relevantDate);
+      if (exchangeRateDate !== relevantDate) onChange("exchangeRateDate", relevantDate, false);
       return;
     }
     const known = hasRate(exchangeRateToBase);
@@ -149,9 +152,9 @@ export function DocumentCurrencyFields({
   }, [disabled, followsDate, opened, foreign, typed, relevantDate, bankRate, matchedRate, exchangeRateToBase, exchangeRateDate, exchangeRateSource, onChange, setRate]);
 
   function typeRate(value: string) {
-    onChange("exchangeRateToBase", value);
-    onChange("exchangeRateDate", relevantDate);
-    onChange("exchangeRateSource", "Typed");
+    onChange("exchangeRateToBase", value, true);
+    onChange("exchangeRateDate", relevantDate, true);
+    onChange("exchangeRateSource", "Typed", true);
   }
 
   const currencyOptions = useMemo<ComboboxOption[]>(
@@ -167,11 +170,11 @@ export function DocumentCurrencyFields({
 
   function selectCurrency(code: string) {
     if (!code) return;
-    onChange("currencyCode", code);
+    onChange("currencyCode", code, true);
     if (code === baseCurrencyCode) {
-      onChange("exchangeRateToBase", "1");
-      onChange("exchangeRateDate", relevantDate);
-      onChange("exchangeRateSource", "Base");
+      onChange("exchangeRateToBase", "1", false);
+      onChange("exchangeRateDate", relevantDate, false);
+      onChange("exchangeRateSource", "Base", false);
       return;
     }
     setRate(rateFor(code));
@@ -185,8 +188,8 @@ export function DocumentCurrencyFields({
   useImperativeHandle(ref, () => ({
     confirmRate: () => {
       const key = `${currencyCode} ${exchangeRateToBase}`;
-      // Before the first rate in the list, the newest of all is the last one known.
-      const last = matchedRate ?? pickAutoExchangeRate(rates, currencyCode, "9999-12-31", { baseCurrencyCode, bankRate });
+      // Before the first rate in the list, the newest of all is the last one known; without any other, a receipt's.
+      const last = matchedRate ?? [bankRate, true].map((bank) => pickAutoExchangeRate(rates, currencyCode, "9999-12-31", { baseCurrencyCode, bankRate: bank })).find(Boolean);
       if (locked || !foreign || !typed || !last || agreed.current === key || !farFromLastRate(exchangeRateToBase, last.rateToBase)) return Promise.resolve(true);
       return new Promise((resolve) => setQuestion({
         rate: exchangeRateToBase,
@@ -244,7 +247,7 @@ export function DocumentCurrencyFields({
               className="h-8 w-24 text-xs tabular-nums"
               value={hasRate(exchangeRateToBase) || typed ? exchangeRateToBase : ""}
               onChange={(event) => typeRate(event.target.value.trim())}
-              onBlur={() => { if (typed && !hasRate(exchangeRateToBase)) setRate(matchedRate); }}
+              onBlur={() => { if (typed && !hasRate(exchangeRateToBase)) setRate(matchedRate, true); }}
             />
             <span>{baseCurrencyCode}</span>
             {hasRate(exchangeRateToBase) && exchangeRateDate && exchangeRateDate !== relevantDate ? <span className={cn(old ? "text-warning" : "text-muted-foreground")}>of {formatDate(exchangeRateDate)}</span> : null}

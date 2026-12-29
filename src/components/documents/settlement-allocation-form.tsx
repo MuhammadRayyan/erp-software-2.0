@@ -626,13 +626,12 @@ export function SettlementAllocationForm({
             relevantDate={settlementDate}
             disabled={editing?.posted}
             bankRate
-            onChange={(field, val) => {
+            onChange={(field, val, byHand) => {
               if (field === "currencyCode" && val !== currencyCode) {
                 setValue("allocations", {}, { shouldDirty: true });
                 if (refund) spreadRefund(watchedAmount, documentsOf(documents, counterpartyId, val));
               }
-              // The rate is filled in by the app: only another currency is a change.
-              setValue(field, val, { shouldDirty: field === "currencyCode" });
+              setValue(field, val, { shouldDirty: byHand });
             }}
           />}
 

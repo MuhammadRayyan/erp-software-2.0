@@ -327,3 +327,47 @@ test("a rate typed beside an invoice goes along to the full form", async ({ page
   await expect(page.getByText("Receipt posted").first()).toBeVisible();
   expect(read("SELECT exchange_rate_to_base FROM receipts WHERE currency_code = 'USD'")).toBe("3.65");
 });
+
+test("a rate typed by hand is a change of the form; one the app fills in is not", async ({ page }) => {
+  const { getSystemSqlite } = await import("../../src/core/db/system");
+  const { createInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
+  const { savePurchaseInvoice } = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
+  const { saveSalesQuote } = await import("../../src/modules/sales-quotes/quote-service");
+  const { createSupplier } = await import("../../src/modules/suppliers/supplier-service");
+  const { saveCurrency, saveExchangeRate } = await import("../../src/modules/currency/exchange-rate");
+  const admin = (getSystemSqlite().prepare("SELECT id FROM user WHERE email = ?").get("admin@demo.local") as { id: string }).id;
+  const business = own.base.replace("/b/", "");
+  const today = new Date().toISOString().slice(0, 10);
+  saveCurrency(business, admin, { code: "EUR", name: "Euro", symbol: "", minorUnit: 2, isActive: true });
+  const supplierId = createSupplier(business, admin, { name: "Euro supplier", isActive: true } as never) as unknown as string | { id: string };
+  const line = { itemId: "", description: "Euros", quantity: "1", unitPrice: "100.00", taxCodeId: "tax-out-of-scope", projectId: "", discountType: "none", discountValue: "0" };
+  const euro = { customerId: own.customerId, currencyCode: "EUR", date: today, invoiceDate: today, dueDate: today };
+  const idOf = (saved: unknown) => (typeof saved === "string" ? saved : (saved as { id: string }).id);
+  const drafts = {
+    "sales/invoices": idOf(createInvoice(business, admin, { ...euro, lines: [{ ...line, salesAccountId: read("SELECT id FROM accounts WHERE type = 'income' LIMIT 1") }] } as never, "draft")),
+    "sales/quotes": idOf(saveSalesQuote(business, admin, { ...euro, lines: [line] } as never, "draft")),
+    "purchases/invoices": idOf(savePurchaseInvoice(business, admin, { ...euro, supplierId: idOf(supplierId), supplierInvoiceNumber: "EUR-1", lines: [{ ...line, expenseAccountId: read("SELECT id FROM accounts WHERE type = 'expense' LIMIT 1") }] } as never, "draft")),
+  };
+  // Drafts saved without a rate; the form fills this one in.
+  saveExchangeRate(business, admin, { currencyCode: "EUR", rateDate: today, rateToBase: "4.30", source: "CBUAE" });
+  const rate = page.getByLabel("Exchange rate, AED for 1 EUR");
+  const question = page.getByText("Leave without saving?");
+  const list = (path: string) => page.getByRole("navigation", { name: "Business modules" }).locator(`a[href="${own.base}/${path}"]`).click();
+  const forms = [...Object.entries(drafts).map(([path, id]) => [path, `${path}/${id}/edit`]), ["sales/receipts", `sales/receipts/new?customerId=${own.customerId}&currency=EUR`]];
+  for (const [path, form] of forms) {
+    await page.goto(`${own.base}/${form}`);
+    await expect(rate).toHaveValue("4.30");
+    await list(path);
+    await at(page, `/${path}`);
+    await page.goto(`${own.base}/${form}`);
+    await expect(rate).toHaveValue("4.30");
+    await rate.fill("43.0");
+    await list(path);
+    await expect(question, path).toBeVisible();
+    await page.getByRole("button", { name: "Leave", exact: true }).click();
+    await at(page, `/${path}`);
+    await page.goto(`${own.base}/${form}`);
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await expect(rate).toHaveValue("43.0");
+  }
+});

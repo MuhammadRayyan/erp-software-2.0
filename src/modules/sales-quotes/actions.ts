@@ -111,7 +111,7 @@ export async function convertSalesQuoteToOrderAction(businessId: string, quoteId
       // Notes from before sections (v60) still print; carried over as a purchase quote's are.
       notes: quote.notes || "",
       terms: quote.terms || "",
-      ...exchangeRateToInput(quote, "Manual"),
+      ...exchangeRateToInput(getBusinessDb(businessId, user.id).sqlite, quote, "Manual"),
       lines: pricedLinesToInput(quoteData.lines, quote.currencyCode),
     }, "draft");
 
@@ -158,7 +158,7 @@ export async function duplicateSalesQuoteAction(businessId: string, quoteId: str
       reference: quote.reference || "",
       notes: quote.notes || "",
       terms: quote.terms || "",
-      ...exchangeRateToInput(quote, "Base"),
+      ...exchangeRateToInput(getBusinessDb(businessId, user.id).sqlite, quote, "Base"),
       lines: pricedLinesToInput(quoteData.lines, quote.currencyCode, { minorUnit, customFields: true }),
     }, "draft");
   } catch (error) {

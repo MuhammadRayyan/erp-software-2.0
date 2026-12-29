@@ -46,12 +46,20 @@ export function storedRateSnapshot(
 /**
  * The rate fields of a copy dated `date`: the original's while that is the rate
  * of the same day, else blank, so the one that counts on `date` is taken
- * (`resolveRateSnapshot`). One typed on the original stays there; only the copy
- * that `replaces` it, being the same document, has it too.
+ * (`resolveRateSnapshot`). One typed on the original stays there, unless no
+ * other is known on `date`: without it the copy would have none at all. The
+ * copy that `replaces` the original, being the same document, has it on the same day.
  */
-export function correctedCopyRate(original: { exchangeRateSource: string; exchangeRateDate: string }, date: string, { replaces = false } = {}) {
+export function correctedCopyRate(
+  sqlite: Database.Database,
+  original: { currencyCode: string; exchangeRateSource: string; exchangeRateDate: string },
+  date: string,
+  { replaces = false } = {},
+) {
   if (original.exchangeRateSource === "Base") return {};
-  if (original.exchangeRateDate === date && (replaces || original.exchangeRateSource !== "Typed")) return {};
+  const typed = original.exchangeRateSource === "Typed";
+  if (original.exchangeRateDate === date && (replaces || !typed)) return {};
+  if (typed && !automaticRate(sqlite, original.currencyCode, getBaseCurrency(sqlite).code, date)) return { exchangeRateDate: date };
   return { exchangeRateToBase: "", exchangeRateDate: "", exchangeRateSource: "" as const };
 }
 
@@ -99,16 +107,17 @@ function newestRate(sqlite: Database.Database, currencyCode: string, date: strin
 type RatePurpose = "vat" | "bank" | "other";
 
 /**
- * The rate a document gets by itself (`pickAutoExchangeRate` on the form). With
- * VAT the Central Bank's, then the dollar's fixed one, and only then another;
- * for other documents and for money moved the newest, then the fixed one.
+ * The rate a document gets by itself, the same as `pickAutoExchangeRate` shows
+ * on the form: whoever saves must get what they saw. The Central Bank's newest
+ * on or before the date, then the dollar's fixed one, and only then one by hand,
+ * with VAT or without. Money moved (`bank`) takes the newest, whoever it is
+ * from, then the fixed one, and as a last resort one of a later day.
  */
-function automaticRate(sqlite: Database.Database, currencyCode: string, baseCode: string, date: string, purpose: RatePurpose): StoredRate | undefined {
+function automaticRate(sqlite: Database.Database, currencyCode: string, baseCode: string, date: string, purpose: RatePurpose = "other"): StoredRate | undefined {
   const fixed = fixedRateOf(currencyCode, baseCode);
   const fixedRow = fixed ? { rate_to_base: fixed, rate_date: date, source: "CBUAE" as const } : undefined;
-  if (purpose === "vat") return newestRate(sqlite, currencyCode, date, "CBUAE") ?? fixedRow ?? newestRate(sqlite, currencyCode, date, "Manual");
-  const of = purpose === "bank" ? "bank" : "any";
-  return newestRate(sqlite, currencyCode, date, of) ?? fixedRow ?? newestRate(sqlite, currencyCode, "9999-12-31", of);
+  if (purpose === "bank") return newestRate(sqlite, currencyCode, date, "bank") ?? fixedRow ?? newestRate(sqlite, currencyCode, "9999-12-31", "bank");
+  return newestRate(sqlite, currencyCode, date, "CBUAE") ?? fixedRow ?? newestRate(sqlite, currencyCode, date, "Manual");
 }
 
 /** With VAT the Central Bank's rate counts; on other money moved the bank's. */
@@ -169,7 +178,7 @@ export function moveToRate(sqlite: Database.Database, table: "sales_invoices" | 
  * 1. the one typed on it, marked "Typed", unless it is the very rate of 3;
  * 2. the one it has, unless VAT is on it and the Central Bank has one on or
  *    before its tax date (newer, when its own is the Central Bank's too);
- * 3. `automaticRate`: with VAT the Central Bank's newest on or before the date.
+ * 3. `automaticRate`: the Central Bank's newest on or before the date first.
  * "CBUAE" is given only to a rate that is the Central Bank's.
  *
  * VAT in a foreign currency is converted at the Central Bank's rate on the date
@@ -229,7 +238,9 @@ export function resolveRateSnapshot(
 /**
  * A rate typed on a document stays on that document. Only while no rate at all
  * is stored for its currency is it kept for later ones, as an entry by hand, so
- * that nobody has to type it again; it never changes a stored rate. Whoever may
+ * that nobody has to type it again; it never changes a stored rate. The list has
+ * one rate by hand a day: beside a receipt's of the same day none is kept, and
+ * the next document asks again. Whoever may
  * post the document may do this; the Central Bank's rates are entered in
  * Settings → Currencies. Call it only when the document is posted: a rate on a
  * draft or a quote may be a mistake, or agreed for that one deal.
@@ -240,10 +251,11 @@ export function rememberTypedRate(sqlite: Database.Database, businessId: string,
   // The bank's rate of money moved is for such money only (`newestRate`): other documents still have none.
   const bank = ratePurpose(sqlite, request) === "bank";
   if (newestRate(sqlite, rate.currencyCode, "9999-12-31", bank ? "bank" : "any")) return;
-  sqlite.prepare(`INSERT INTO exchange_rates (id, currency_code, rate_date, rate_to_base, source, source_reference, created_by, created_at)
+  const { changes } = sqlite.prepare(`INSERT INTO exchange_rates (id, currency_code, rate_date, rate_to_base, source, source_reference, created_by, created_at)
     VALUES (?, ?, ?, ?, 'Manual', ?, ?, ?)
-    ON CONFLICT(currency_code, rate_date, source) DO UPDATE SET rate_to_base = excluded.rate_to_base, source_reference = excluded.source_reference, created_by = excluded.created_by, created_at = excluded.created_at`)
+    ON CONFLICT(currency_code, rate_date, source) DO NOTHING`)
     .run(randomUUID(), rate.currencyCode, rate.exchangeRateDate, rate.exchangeRateToBase, bank ? BANK_RATE_REFERENCE : null, userId, new Date().toISOString());
+  if (!changes) return;
   recordActivity(businessId, {
     userId, action: "settings_changed", entityType: "currency", entityId: rate.currencyCode, entityNumber: rate.currencyCode,
     summary: `Kept the first ${rate.currencyCode} exchange rate, typed on a ${bank ? "receipt or payment" : "document"} of ${rate.exchangeRateDate}: ${rate.exchangeRateToBase}`,

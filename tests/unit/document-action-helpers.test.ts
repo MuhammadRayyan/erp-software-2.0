@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import Database from "better-sqlite3";
+import { migrateBusinessDatabase } from "../../src/core/db/business-migrations";
 
 const {
   pricedLinesToInput,
@@ -39,15 +41,17 @@ test("invoice lines from an order all start on the given account", () => {
 
 test("a document made today keeps today's exchange rate, and leaves an older one blank", () => {
   const today = getBusinessTodayIso();
-  assert.deepEqual(exchangeRateToInput({ currencyCode: "USD", exchangeRateToBase: "3.6725", exchangeRateDate: today, exchangeRateSource: null }, "Manual"), {
+  const sqlite = new Database(":memory:");
+  migrateBusinessDatabase(sqlite, "copy-rate-test");
+  assert.deepEqual(exchangeRateToInput(sqlite, { currencyCode: "USD", exchangeRateToBase: "3.6725", exchangeRateDate: today, exchangeRateSource: null }, "Manual"), {
     currencyCode: "USD", exchangeRateToBase: "3.6725", exchangeRateDate: today, exchangeRateSource: "Manual",
   });
   for (const exchangeRateDate of ["2020-01-01", null]) {
-    assert.deepEqual(exchangeRateToInput({ currencyCode: "USD", exchangeRateToBase: "3.6725", exchangeRateDate, exchangeRateSource: "CBUAE" }, "Manual"), {
+    assert.deepEqual(exchangeRateToInput(sqlite, { currencyCode: "USD", exchangeRateToBase: "3.6725", exchangeRateDate, exchangeRateSource: "CBUAE" }, "Manual"), {
       currencyCode: "USD", exchangeRateToBase: "", exchangeRateDate: "", exchangeRateSource: "",
     });
   }
-  assert.equal(exchangeRateToInput({ currencyCode: "AED", exchangeRateToBase: "1", exchangeRateDate: "2020-01-01", exchangeRateSource: null }, "Base").exchangeRateToBase, "1");
+  assert.equal(exchangeRateToInput(sqlite, { currencyCode: "AED", exchangeRateToBase: "1", exchangeRateDate: "2020-01-01", exchangeRateSource: null }, "Base").exchangeRateToBase, "1");
 });
 
 test("business paths are rooted at the business", () => {

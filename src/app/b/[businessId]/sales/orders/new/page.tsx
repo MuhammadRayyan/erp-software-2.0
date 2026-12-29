@@ -1,3 +1,4 @@
+import { getBusinessDb } from "@/core/db/business";
 import { VatQuestion } from "@/modules/tax/vat-question";
 import { defaultTaxCodeId } from "@/modules/tax/default-tax-code";
 import { getTaxDefaults } from "@/modules/tax/tax-defaults-service";
@@ -9,7 +10,7 @@ import { listCustomers } from "@/modules/customers/customer-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
 import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-service";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
-import { newRateInput } from "@/modules/documents/engine/document-input-helpers";
+import { rateInputFrom } from "@/modules/documents/engine/document-input-helpers";
 import { orderLinesFromQuote } from "@/modules/documents/engine/document-prefill";
 import { getSalesQuote, listSalesQuotes } from "@/modules/sales-quotes/quote-service";
 import { SalesOrderForm } from "@/modules/sales-orders/sales-order-form";
@@ -116,7 +117,7 @@ export default async function NewOrderPage({
           sourceReference: rate.source_reference,
         }))}
         initial={{
-          ...newRateInput(documentCurrency, access.business.currency),
+          ...rateInputFrom(getBusinessDb(businessId, user.id).sqlite, sourceQuote?.quote, documentCurrency, access.business.currency),
           salesQuoteId: sourceQuote?.quote.id ?? "",
           customerId,
           projectId,

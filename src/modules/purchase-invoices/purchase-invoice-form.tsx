@@ -495,7 +495,7 @@ export function PurchaseInvoiceForm({
               relevantDate={taxDate}
               disabled={documentStatus === "posted"}
               followsDate
-              onChange={(field, value) => setValue(field, value, { shouldDirty: field === "currencyCode" })}
+              onChange={(field, value, byHand) => setValue(field, value, { shouldDirty: byHand })}
             />
             }
           />

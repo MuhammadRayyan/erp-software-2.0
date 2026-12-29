@@ -16,7 +16,7 @@ import { getPurchaseOrder, listPurchaseOrders, purchaseOrderBillInput } from "@/
 import { purchaseProformaBillInput } from "@/modules/purchase-proformas/proforma-service";
 import { OrderInvoicingError } from "@/modules/documents/engine/order-invoicing-math";
 import type { OrderInvoiceChoice } from "@/modules/documents/engine/order-invoicing";
-import { newRateInput, withLineAccount } from "@/modules/documents/engine/document-input-helpers";
+import { rateInputFrom, withLineAccount } from "@/modules/documents/engine/document-input-helpers";
 import { listAllSuppliers } from "@/modules/suppliers/supplier-service";
 import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-service";
 import { invoiceLinesFromOrder } from "@/modules/documents/engine/document-prefill";
@@ -240,8 +240,7 @@ export default async function NewPurchaseInvoicePage({
           sourceReference: rate.source_reference,
         }))}
         initial={{
-          // Never the order's rate: a VAT invoice needs the rate of its own date.
-          ...newRateInput(documentCurrency, access.business.currency),
+          ...rateInputFrom(getBusinessDb(businessId, user.id).sqlite, sourceOrder?.order, documentCurrency, access.business.currency),
           supplierId,
           projectId,
           supplierInvoiceNumber: "",
@@ -261,7 +260,7 @@ export default async function NewPurchaseInvoicePage({
             ? {
                 supplierId: fromProforma.record.proforma.supplierId,
                 projectId: fromProforma.record.proforma.projectId ?? "",
-                ...newRateInput(fromProforma.record.proforma.currencyCode, access.business.currency),
+                ...rateInputFrom(getBusinessDb(businessId, user.id).sqlite, fromProforma.record.proforma, fromProforma.record.proforma.currencyCode, access.business.currency),
                 reference: "",
                 purchaseOrderId: fromProforma.orderId ?? "",
                 amountsIncludeTax: fromProforma.amountsIncludeTax,

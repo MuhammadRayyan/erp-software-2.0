@@ -126,7 +126,7 @@ export async function convertPurchaseQuoteToOrderAction(businessId: string, quot
       purchaseQuoteId: quoteId,
       notes: quote.notes || "",
       terms: quote.terms || "",
-      ...exchangeRateToInput(quote, "Manual"),
+      ...exchangeRateToInput(getBusinessDb(businessId, user.id).sqlite, quote, "Manual"),
       lines: pricedLinesToInput(quoteData.lines, quote.currencyCode),
     }, "draft");
 
@@ -174,7 +174,7 @@ export async function duplicatePurchaseQuoteAction(businessId: string, quoteId: 
       reference: "",
       notes: quote.notes || "",
       terms: quote.terms || "",
-      ...exchangeRateToInput(quote, "Base"),
+      ...exchangeRateToInput(getBusinessDb(businessId, user.id).sqlite, quote, "Base"),
       lines: pricedLinesToInput(quoteData.lines, quote.currencyCode, { minorUnit, customFields: true }),
     }, "draft");
   } catch (error) {

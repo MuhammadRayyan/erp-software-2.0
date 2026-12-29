@@ -2,7 +2,7 @@ import "server-only";
 
 import { getBusinessDb } from "@/core/db/business";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
-import { newRateInput } from "@/modules/documents/engine/document-input-helpers";
+import { rateInputFrom } from "@/modules/documents/engine/document-input-helpers";
 import { assertCanBeInvoiced } from "@/modules/documents/engine/invoice-deliveries";
 import { invoiceLinesFromDelivery } from "@/modules/documents/engine/invoice-from-delivery";
 import { PURCHASE_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
@@ -71,8 +71,7 @@ export function goodsReceiptBillInput(businessId: string, userId: string, receip
     initial: {
       supplierId: supplier.id,
       projectId,
-      // Never the order's rate: a VAT invoice needs the rate of its own date.
-      ...newRateInput(currencyCode, base.code),
+      ...rateInputFrom(sqlite, header, currencyCode, base.code),
       reference: "",
       purchaseOrderId: order && (order.order.status === "issued" || order.order.status === "closed") ? order.order.id : "",
       amountsIncludeTax: Boolean(header?.amountsIncludeTax),

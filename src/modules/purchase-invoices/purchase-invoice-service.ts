@@ -1019,7 +1019,7 @@ export function duplicatePurchaseInvoice(
     exchangeRateDate: record.invoice.currencyCode === baseCurrency.code ? today : record.invoice.exchangeRateDate,
     exchangeRateSource: record.invoice.exchangeRateSource as "Base" | "Manual" | "CBUAE" | "Typed",
     // With its dates it keeps its rate: the bill was posted with it on that day.
-    ...(keepDates ? {} : correctedCopyRate(record.invoice, taxDate, { replaces: corrects })),
+    ...(keepDates ? {} : correctedCopyRate(context.sqlite, record.invoice, taxDate, { replaces: corrects })),
     // Every other bill has a number of its own: typed before the copy can be posted.
     supplierInvoiceNumber: corrects ? record.invoice.supplierInvoiceNumber : "",
     invoiceDate: keepDates ? record.invoice.invoiceDate : today,
