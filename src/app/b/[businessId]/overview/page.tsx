@@ -202,7 +202,7 @@ export default async function OverviewPage({
       attention: unreconciled.count > 0,
     }] : []),
     // Approvals concern sales/purchase documents; users without either module
-    // (e.g. warehouse-only) keep the "Module access required" state.
+    // (e.g. warehouse-only) keep the "You can't open this page" state.
     ...(approvalsEnabled() && !isChartView && (canViewSales || canViewPurchases) ? [{
       id: "approvals",
       icon: "approvals" as const,
@@ -269,7 +269,7 @@ export default async function OverviewPage({
             sectionSnapshot={columnSnapshots["overview-sections"]}
           >
           <div className="space-y-5">
-            <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
               {/* The picker goes when nothing shown depends on the period. */}
               <CardGate ids={PERIOD_CARD_IDS} sectionIds={PERIOD_SECTION_IDS}>
                 <OverviewControls from={from} to={to} serverRange={serverRange} businessId={businessId} />
@@ -305,7 +305,7 @@ export default async function OverviewPage({
                 </div>
                 {recentInvoices.length ? (
                   <div className="overflow-x-auto">
-                    <table className="data-table min-w-table-lg">
+                    <table className="data-table phone-rows min-w-table-lg">
                       <thead>
                         <tr>
                           <th>Invoice</th>
@@ -318,21 +318,18 @@ export default async function OverviewPage({
                       <tbody>
                         {recentInvoices.map((invoice) => (
                           <tr key={invoice.id} className="hover:bg-surface-muted/40">
-                            <td>
+                            <td data-place="detail">
                               <Link href={`/b/${businessId}/sales/invoices/${invoice.id}`} className="tabular font-medium text-primary hover:underline">
                                 {invoice.invoiceNumber}
                               </Link>
                             </td>
-                            <td>{invoice.customerName}</td>
-                            <td>{formatDate(invoice.invoiceDate, { day: "2-digit", month: "short" })}</td>
-                            <td className="money text-right">
+                            <td className="col-name" data-place="name"><div className="line-clamp-2">{invoice.customerName}</div></td>
+                            <td data-place="detail2">{formatDate(invoice.invoiceDate, { day: "2-digit", month: "short" })}</td>
+                            <td className="money text-right" data-place="amount">
                               {formatMoney(invoice.totalMinor, invoice.currencyCode, invoice.currencyMinorUnit)}
                             </td>
-                            <td>
-                              <div className="flex gap-1.5">
-                                <DocumentStatusBadge status={invoice.documentStatus} />
-                                {invoice.paymentStatus && <PaymentStatusBadge status={invoice.paymentStatus} />}
-                              </div>
+                            <td data-place="status">
+                              {invoice.paymentStatus ? <PaymentStatusBadge status={invoice.paymentStatus} /> : <DocumentStatusBadge status={invoice.documentStatus} />}
                             </td>
                           </tr>
                         ))}
@@ -412,7 +409,7 @@ export default async function OverviewPage({
                   </div>
                   {pdcSummary.upcomingCheques.length > 0 ? (
                     <div className="overflow-x-auto">
-                      <table className="data-table min-w-table-md">
+                      <table className="data-table phone-rows min-w-table-md">
                         <thead>
                           <tr>
                             <th>Number</th>
@@ -426,12 +423,12 @@ export default async function OverviewPage({
                         <tbody>
                           {pdcSummary.upcomingCheques.map((pdc) => (
                             <tr key={pdc.id}>
-                              <td><Link href={`/b/${businessId}/banking/pdcs/${pdc.id}`} className="tabular font-medium text-primary hover:underline">{pdc.pdcNumber}</Link></td>
+                              <td data-place="detail"><Link href={`/b/${businessId}/banking/pdcs/${pdc.id}`} className="tabular font-medium text-primary hover:underline">{pdc.pdcNumber}</Link></td>
                               <td className="text-xs">{pdc.direction === "receivable" ? "To receive" : "To pay"}</td>
-                              <td>{pdc.customerName || pdc.supplierName || "—"}</td>
-                              <td className={pdc.maturityDate < pdcSummary.today ? "text-danger font-medium" : ""}>{formatDate(pdc.maturityDate)}</td>
-                              <td className="money text-right">{formatMoney(pdc.amountMinor, pdc.currencyCode)}</td>
-                              <td><StatusBadge status={pdc.status} /></td>
+                              <td className="col-name" data-place="name"><div className="line-clamp-2">{pdc.customerName || pdc.supplierName || "—"}</div></td>
+                              <td data-place="detail2" className={pdc.maturityDate < pdcSummary.today ? "text-danger font-medium" : ""}>{formatDate(pdc.maturityDate)}</td>
+                              <td className="money text-right" data-place="amount">{formatMoney(pdc.amountMinor, pdc.currencyCode)}</td>
+                              <td data-place="status"><StatusBadge status={pdc.status} /></td>
                             </tr>
                           ))}
                         </tbody>

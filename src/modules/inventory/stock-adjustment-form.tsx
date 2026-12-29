@@ -177,9 +177,7 @@ export function StockAdjustmentForm({
               {...register("quantityChange")}
               {...fieldErrorProps("quantityChange", errors.quantityChange)}
             />
-            {errors.quantityChange && (
-              <p className="field-error">{errors.quantityChange.message}</p>
-            )}
+            <FieldError name="quantityChange" message={errors.quantityChange?.message} />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="reason" required>Reason</Label>

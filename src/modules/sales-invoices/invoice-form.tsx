@@ -442,7 +442,8 @@ export function InvoiceForm({
 
           <div className="space-y-1.5">
             <Label htmlFor="reference">Customer PO no.</Label>
-            <Input id="reference" {...register("reference")} />
+            <Input id="reference" {...register("reference")} {...fieldErrorProps("reference", errors.reference)} />
+            <FieldError name="reference" message={errors.reference?.message as string | undefined} />
           </div>
 
           <FormRevealField control={control} setValue={setValue} names={["subject"]} label="Subject" className="md:col-span-3 self-end" contentClassName={FIELD_WIDTH.lg}>

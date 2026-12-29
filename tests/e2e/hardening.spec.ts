@@ -8,7 +8,7 @@ test("warehouse users see a useful permission state and no financial data", asyn
   await login(page, "warehouse");
   await page.goto(`/b/${businessId()}/overview`);
   await expect(page.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Module access required" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "You can't open this page" })).toBeVisible();
   await expect(page.getByText("Posted sales", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Bank & cash", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Recent Invoices" })).toHaveCount(0);
@@ -17,7 +17,7 @@ test("warehouse users see a useful permission state and no financial data", asyn
 test("view-only sales users cannot open create forms or export invoices", async ({ page }) => {
   await login(page, "salesviewer");
   await page.goto(`/b/${businessId()}/sales/invoices/new`);
-  await expect(page.getByRole("heading", { name: "Action permission required" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "You can't open this page" })).toBeVisible();
   await expect(page.getByRole("button", { name: /save|post/i })).toHaveCount(0);
   const response = await page.request.get(`/api/businesses/${businessId()}/documents/sales-invoice/not-a-document/pdf`);
   expect(response.status()).toBe(403);
@@ -47,6 +47,6 @@ test("mobile restricted overview stays within the viewport", async ({ page }) =>
   await page.setViewportSize({ width: 390, height: 844 });
   await login(page, "warehouse");
   await page.goto(`/b/${businessId()}/overview`);
-  await expect(page.getByRole("heading", { name: "Module access required" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "You can't open this page" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
 });

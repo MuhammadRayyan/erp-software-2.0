@@ -1,5 +1,5 @@
 import Link from "@/components/ui/link";
-import { FileInput, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { ListPagination } from "@/components/list-pagination";
 import { PageHeader } from "@/components/page-header";
@@ -104,9 +104,8 @@ export default async function PurchaseInvoicesPage({
         />
       ) : (
         <EmptyState
-          icon={<FileInput className="mx-auto mb-3 size-7 text-muted-foreground" />}
+          page="/purchases/invoices"
           title="No purchase invoices yet"
-          description="Create your first purchase invoice."
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/purchases/invoices/new`}>

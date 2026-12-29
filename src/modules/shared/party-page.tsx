@@ -150,7 +150,7 @@ export function PartyDocumentList<T extends { id: string }>({
   return (
     <section aria-label={label} className="data-panel">
       <div className="overflow-x-auto">
-        <table className={cn("data-table", minWidth)}>
+        <table className={cn("data-table", minWidth === "min-w-table-lg" ? "sm:min-w-table-lg" : minWidth)}>
           <thead>
             <tr>
               {columns.map((column) => (

@@ -31,7 +31,7 @@ export const manualJournalInputSchema = z.object({
   date: z.iso.date("Enter a valid date"),
   reference: z.string().trim().max(100).optional().default(""),
   narration: z.string().trim().max(500).optional().default(""),
-  lines: z.array(manualJournalLineSchema).min(1, "Add at least one line").max(200),
+  lines: z.array(manualJournalLineSchema).min(1, "Fill in at least one line").max(200),
   /** When editing: the version the form was opened on, so a change made meanwhile is not overwritten. */
   updatedAt: z.string().optional(),
   /** A new entry that clears a VAT period. */

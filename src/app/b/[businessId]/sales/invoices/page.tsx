@@ -1,5 +1,5 @@
 import Link from "@/components/ui/link";
-import { Plus, ReceiptText } from "lucide-react";
+import { Plus } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { ListPagination } from "@/components/list-pagination";
 import { PageHeader } from "@/components/page-header";
@@ -109,9 +109,8 @@ export default async function InvoiceListPage({
         />
       ) : (
         <EmptyState
-          icon={<ReceiptText className="mx-auto mb-3 size-7 text-muted-foreground" />}
+          page="/sales/invoices"
           title="No sales invoices yet"
-          description="Create your first sales invoice."
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/sales/invoices/new`}>

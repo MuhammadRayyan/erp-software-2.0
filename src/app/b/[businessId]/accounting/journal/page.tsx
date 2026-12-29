@@ -1,5 +1,5 @@
 import Link from "@/components/ui/link";
-import { BookOpen, Coins, Plus, SlidersHorizontal } from "lucide-react";
+import { Coins, Plus, SlidersHorizontal } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -55,7 +55,7 @@ export default async function JournalPage({
         />
       ) : (
         <EmptyState
-          icon={<BookOpen className="mx-auto mb-3 size-7 text-muted-foreground" />}
+          page="/accounting/journal"
           title="No journal entries yet"
           description="Entries appear here when you post invoices, receipts or payments."
         />

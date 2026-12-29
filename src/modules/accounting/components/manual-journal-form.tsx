@@ -193,7 +193,7 @@ export function ManualJournalForm({ businessId, journalId, status = "draft", cur
 
   return (
     <form className="space-y-7" noValidate onSubmit={(event) => event.preventDefault()}>
-      {serverError && <FormError message={serverError} />}
+      {serverError && <FormError message={serverError} reveal />}
       <section className="grid gap-5 border-b border-border pb-7 md:grid-cols-3">
         <div className="space-y-1.5">
           <Label htmlFor="date" required>Date</Label>

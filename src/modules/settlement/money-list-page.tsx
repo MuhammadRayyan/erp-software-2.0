@@ -47,7 +47,7 @@ export async function MoneyListPage({ list, params, searchParams }: {
           serverSnapshot={decodeColumnSnapshots(listPreferences(businessId, user.id))[config.storageKey]}
         />
       ) : (
-        <EmptyState title={`No ${config.nounPlural} yet`} action={record} />
+        <EmptyState page={config.basePath} title={`No ${config.nounPlural} yet`} action={record} />
       )}
     </div>
   );

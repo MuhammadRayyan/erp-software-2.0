@@ -742,16 +742,16 @@ export function SettlementAllocationForm({
           </Callout>
         ) : (
           <div className="mt-4 overflow-x-auto rounded-lg border border-border">
-            <table className="data-table min-w-table-lg">
+            <table className="data-table sm:min-w-table-lg">
               <thead>
                 <tr>
                   <th>{copy.docNumberHeader}</th>
-                  <th>Date</th>
-                  {!refund && <th>Due date</th>}
-                  <th className="col-numeric">{copy.docTotalHeader}</th>
+                  <th className="max-sm:hidden">Date</th>
+                  {!refund && <th className="max-sm:hidden">Due date</th>}
+                  <th className="col-numeric max-sm:hidden">{copy.docTotalHeader}</th>
                   <th className="col-numeric">{copy.balanceHeader}</th>
-                  <th className="col-numeric w-44">{copy.allocationHeader}</th>
-                  {!refund && <th className="text-center! w-24">Action</th>}
+                  <th className="col-numeric w-32 sm:w-44">{copy.allocationHeader}</th>
+                  {!refund && <th className="text-center! w-24 max-sm:hidden">Action</th>}
                 </tr>
               </thead>
               <tbody>
@@ -769,11 +769,11 @@ export function SettlementAllocationForm({
                         </span>
                         {doc.note && <span className="block text-xs text-muted-foreground whitespace-nowrap">{doc.note}</span>}
                       </td>
-                      <td className="text-xs text-muted-foreground whitespace-nowrap">
+                      <td className="text-xs text-muted-foreground whitespace-nowrap max-sm:hidden">
                         {formatDate(doc.invoiceDate)}
                       </td>
                       {!refund && (
-                        <td className="text-xs whitespace-nowrap">
+                        <td className="text-xs whitespace-nowrap max-sm:hidden">
                           {formatDate(doc.dueDate)}
                           {isOverdue && (
                             <Badge tone="danger" className="ml-2 text-[10px] py-0 px-1">
@@ -782,7 +782,7 @@ export function SettlementAllocationForm({
                           )}
                         </td>
                       )}
-                      <td className="col-numeric money text-xs">
+                      <td className="col-numeric money text-xs max-sm:hidden">
                         {formatMoney(doc.totalMinor, doc.currencyCode, doc.minorUnit)}
                       </td>
                       <td className="col-numeric money font-medium">
@@ -845,7 +845,7 @@ export function SettlementAllocationForm({
                           </div>
                         )}
                       </td>
-                      {!refund && <td className="text-center">
+                      {!refund && <td className="text-center max-sm:hidden">
                         <Button press
                           type="button"
                           variant="ghost"

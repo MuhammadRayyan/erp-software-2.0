@@ -1,4 +1,3 @@
-import { Landmark } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { requireModule } from "@/core/permissions/require-module";
@@ -33,7 +32,7 @@ export default async function BankAccountsPage({ params }: { params: Promise<{ b
         />
       ) : (
         <EmptyState
-          icon={<Landmark className="mx-auto mb-3 size-7 text-muted-foreground" />}
+          page="/banking/accounts"
           title="No accounts yet"
           action={<NewAccountMenu businessId={businessId} />}
         />

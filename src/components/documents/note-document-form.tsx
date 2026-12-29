@@ -357,9 +357,7 @@ export function NoteDocumentForm({
                 />
               )}
             />
-            {partyError && (
-              <p className="field-error">{String(partyError.message ?? "")}</p>
-            )}
+            <FieldError name={partyField} message={partyError?.message as string | undefined} />
           </div>
 
           <div className="space-y-1.5">
@@ -406,9 +404,7 @@ export function NoteDocumentForm({
                 <InfoTip label="About the maximum">{config.invoice.maximumInfo}</InfoTip>
               </p>
             )}
-            {invoiceError && (
-              <p className="field-error">{String(invoiceError.message ?? "")}</p>
-            )}
+            <FieldError name={invoiceField} message={invoiceError?.message as string | undefined} />
           </div>
 
           <div className="space-y-1.5">

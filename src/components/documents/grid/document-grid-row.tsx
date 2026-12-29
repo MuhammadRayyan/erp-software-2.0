@@ -139,6 +139,8 @@ function DocumentGridRowInner<TLine = any>({
           <td
             key={col.id}
             data-col-id={col.id}
+            // Over the field where a line is stacked (a phone), as the headings are gone there.
+            data-label={typeof col.header === "string" ? col.header : undefined}
             className={cn(
               "p-1.5 text-xs align-top transition-colors border-b border-border/50 min-w-0",
               col.align === "right" && "text-right",

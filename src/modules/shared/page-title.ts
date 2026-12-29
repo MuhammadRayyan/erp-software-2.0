@@ -50,6 +50,9 @@ const RECORDS: Record<string, RecordPage> = {
   "tax/vat/periods": { table: "vat_periods", column: "period_reference", noun: "VAT period", named: "VAT return" },
 };
 
+/** Money that came or went is recorded, not made: as the buttons say. */
+const MONEY = new Set(["sales/receipts", "purchases/payments"]);
+
 /** What follows a record's name on its other pages. */
 const PARTS: Record<string, string> = { reconcile: "Reconciliation", import: "Import statement", statement: "Statement" };
 
@@ -87,7 +90,7 @@ export async function pageTitle(businessId: string, pathname: string): Promise<s
   if (known) return known;
   const [, section, id, part] = /^(.+?)\/([^/]+)(?:\/(edit|reconcile|import|statement))?$/.exec(path) ?? [];
   const record = RECORDS[section];
-  if (record && id === "new") return `New ${record.noun}`;
+  if (record && id === "new") return `${MONEY.has(section) ? "Record" : "New"} ${record.noun}`;
   if (record) {
     const session = await getCurrentSession();
     const scope = moduleForBusinessPath(pathname);

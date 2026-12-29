@@ -1,5 +1,5 @@
 import Link from "@/components/ui/link";
-import { Plus, ReceiptText } from "lucide-react";
+import { Plus } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -45,9 +45,8 @@ export default async function OrderListPage({
         />
       ) : (
         <EmptyState
-          icon={<ReceiptText className="mx-auto mb-3 size-7 text-muted-foreground" />}
+          page="/sales/orders"
           title="No sales orders yet"
-          description="Create your first sales order for a customer."
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/sales/orders/new`}>

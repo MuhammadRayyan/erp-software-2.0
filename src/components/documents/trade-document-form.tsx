@@ -405,7 +405,8 @@ export function TradeDocumentForm({
 
           <div className={quoteField ? "space-y-1.5" : "space-y-1.5 md:col-span-2"}>
             <Label htmlFor="reference">{config.referenceLabel ?? "Reference"}</Label>
-            <Input id="reference" {...register("reference")} />
+            <Input id="reference" {...register("reference")} {...fieldErrorProps("reference", errors.reference)} />
+            <FieldError name="reference" message={errors.reference?.message as string | undefined} />
           </div>
 
           {config.expectedDateOptional && (

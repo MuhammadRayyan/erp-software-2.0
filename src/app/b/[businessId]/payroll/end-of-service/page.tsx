@@ -1,4 +1,4 @@
-import { Plus, Users } from "lucide-react";
+import { Plus } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -48,7 +48,7 @@ function Employees({ businessId, userId, currency, columns }: TabProps) {
   if (rows.length) return <EndOfServiceList businessId={businessId} currency={currency} rows={rows} serverSnapshot={columns["end-of-service"]} />;
   return (
     <EmptyState
-      icon={<Users className="mx-auto mb-3 size-7 text-muted-foreground" />}
+      page="/payroll/end-of-service"
       title="No employees yet"
       action={<Button permission="create" asChild><Link href={`/b/${businessId}/payroll/employees/new`}><Plus className="size-4" /> New employee</Link></Button>}
     />

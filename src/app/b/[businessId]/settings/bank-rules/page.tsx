@@ -7,7 +7,7 @@ import { listBankAccounts } from "@/modules/banking/bank-account-service";
 import { BankRulesManager } from "./bank-rules-manager";
 
 export const metadata = {
-  title: "Bank rules & auto-categorization",
+  title: "Bank rules",
 };
 
 export default async function BankRulesPage({

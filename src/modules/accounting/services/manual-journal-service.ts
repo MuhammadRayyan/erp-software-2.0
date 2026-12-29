@@ -227,7 +227,7 @@ function prepareLines(sqlite: Sqlite, input: ReturnType<typeof manualJournalInpu
     creditMinor: amount(line.credit, "Credit"),
     projectId: line.projectId || null,
   }));
-  if (lines.length === 0) throw new Error("Add at least one line.");
+  if (lines.length === 0) throw new Error("Fill in at least one line.");
   assertJournalAccounts(sqlite, lines.map((line) => line.accountId));
   validateProjectReferences(sqlite, { lineProjectIds: lines.map((line) => line.projectId) });
   return lines;

@@ -1,5 +1,5 @@
 import Link from "@/components/ui/link";
-import { FileCode2, Settings } from "lucide-react";
+import { Settings } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { ListPagination } from "@/components/list-pagination";
 import { LiveRefresh } from "@/components/live-refresh";
@@ -61,7 +61,7 @@ export default async function EInvoiceRegisterPage({
         <Callout tone="warning" className="mb-4"><strong className="font-medium">Practice mode.</strong> Nothing reaches your customers or the FTA.</Callout>
       )}
       {allCount === 0 ? (
-        <EmptyState icon={<FileCode2 className="mx-auto mb-3 size-7 text-muted-foreground" />} title="No e-invoices yet" />
+        <EmptyState page="/einvoicing" title="No e-invoices yet" />
       ) : (
         <EInvoiceRegisterTable
           businessId={businessId}

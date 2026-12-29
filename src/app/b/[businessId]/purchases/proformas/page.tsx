@@ -1,5 +1,5 @@
 import Link from "@/components/ui/link";
-import { FileClock, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -41,9 +41,8 @@ export default async function PurchaseProformaListPage({
         <PurchaseProformaTable businessId={businessId} list={list} serverSnapshot={columnSnapshots["purchase-proformas"]} />
       ) : (
         <EmptyState
-          icon={<FileClock className="mx-auto mb-3 size-7 text-muted-foreground" />}
+          page="/purchases/proformas"
           title="No supplier pro formas yet"
-          description="Record a supplier's pro forma invoice and the advance you pay against it."
           action={newButton}
         />
       )}

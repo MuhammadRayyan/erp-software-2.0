@@ -1,4 +1,3 @@
-import { ArrowRightLeft } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { LiveRefresh } from "@/components/live-refresh";
 import { PageHeader } from "@/components/page-header";
@@ -30,7 +29,7 @@ export default async function CashMovementsPage({ params }: { params: Promise<{ 
           serverSnapshot={decodeColumnSnapshots(listPreferences(businessId, user.id))["cash-movements"]}
         />
       ) : (
-        <EmptyState icon={<ArrowRightLeft className="mx-auto mb-3 size-7 text-muted-foreground" />} title="No account transfers yet" action={<NewCashMovementMenu businessId={businessId} />} />
+        <EmptyState page="/banking/transactions" title="No account transfers yet" action={<NewCashMovementMenu businessId={businessId} />} />
       )}
     </div>
   );

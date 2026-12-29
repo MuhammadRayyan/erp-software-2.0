@@ -1,5 +1,5 @@
 import Link from "@/components/ui/link";
-import { Plus, FileText } from "lucide-react";
+import { Plus } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -47,9 +47,8 @@ export default async function PurchaseQuotesPage({
         />
       ) : (
         <EmptyState
-          icon={<FileText className="mx-auto mb-3 size-7 text-muted-foreground" />}
+          page="/purchases/quotes"
           title="No purchase quotes yet"
-          description="Create your first purchase quote."
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/purchases/quotes/new`}>

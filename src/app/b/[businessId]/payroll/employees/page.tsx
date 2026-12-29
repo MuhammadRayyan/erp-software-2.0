@@ -1,4 +1,4 @@
-import { Building2, Plus, Users } from "lucide-react";
+import { Building2, Plus } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { ListPagination } from "@/components/list-pagination";
 import { LiveRefresh } from "@/components/live-refresh";
@@ -70,7 +70,7 @@ export default async function EmployeesPage({ params, searchParams }: {
           footer={<ListPagination pathname={`${base}/employees`} searchParams={buildPreservedSearchParams({ q: query.q, status: query.status, departmentId: query.departmentId, sort: query.sort, dir: query.sort ? query.dir : undefined, pageSize })} info={pagination} />}
         />
       ) : (
-        <EmptyState icon={<Users className="mx-auto mb-3 size-7 text-muted-foreground" />} title="No employees yet" action={newEmployee} />
+        <EmptyState page="/payroll/employees" title="No employees yet" action={newEmployee} />
       )}
     </div>
   );
