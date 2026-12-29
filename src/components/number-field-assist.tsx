@@ -17,18 +17,21 @@ const setValue = (input: HTMLInputElement, value: string) => Object.getOwnProper
  */
 export function NumberFieldAssist() {
   useEffect(() => {
-    // The field the pointer has just entered: the browser sets the cursor after the focus, so it is marked on release.
-    let entered: HTMLInputElement | null = null;
+    // The field the pointer has just entered: browsers set the cursor after the focus, so it is marked when the pointer lets go.
+    let entered: { input: HTMLInputElement; x: number } | null = null;
     const onPointerDown = (event: PointerEvent) => {
       const input = numberField(event.target);
-      entered = input && document.activeElement !== input ? input : null;
+      entered = input && document.activeElement !== input ? { input, x: event.clientX } : null;
     };
     const onFocus = (event: FocusEvent) => numberField(event.target)?.select();
-    const onClick = (event: MouseEvent) => {
-      const input = numberField(event.target);
+    const onRelease = (event: MouseEvent) => {
       // Dragging over part of the number chooses that part.
-      if (input && input === entered && input.selectionStart === input.selectionEnd) input.select();
-      entered = null;
+      if (entered && event.target === entered.input && Math.abs(event.clientX - entered.x) < 5) {
+        // Safari puts the cursor in only now, unless told not to.
+        event.preventDefault();
+        entered.input.select();
+      }
+      if (event.type === "click") entered = null;
     };
     // Before React hears of the change.
     const onInput = (event: Event) => {
@@ -44,12 +47,14 @@ export function NumberFieldAssist() {
     };
     document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("focusin", onFocus);
-    document.addEventListener("click", onClick);
+    document.addEventListener("mouseup", onRelease);
+    document.addEventListener("click", onRelease);
     window.addEventListener("input", onInput, true);
     return () => {
       document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("focusin", onFocus);
-      document.removeEventListener("click", onClick);
+      document.removeEventListener("mouseup", onRelease);
+      document.removeEventListener("click", onRelease);
       window.removeEventListener("input", onInput, true);
     };
   }, []);

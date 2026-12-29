@@ -6,10 +6,11 @@ test.describe("Fields and lists that every page shares", () => {
     await openDemoBusiness(page);
   });
 
-  test("a click marks the number, the wheel leaves it alone, and a copied amount is read", async ({ page, context }) => {
+  test("a click marks the number, the wheel leaves it alone, and a copied amount is read", async ({ page, context, browserName, hasTouch }) => {
     await page.goto(`/b/${demoBusinessId()}/sales/quotes/new`);
-    // The cursor waits in the first field.
-    await expect(page.getByRole("combobox", { name: /^Customer/ }).first()).toBeFocused();
+    // The cursor waits in the first field; not on a touch screen, where it would bring up the keyboard.
+    const customer = page.getByRole("combobox", { name: /^Customer/ }).first();
+    if (!hasTouch) await expect(customer).toBeFocused();
     const quantity = page.getByLabel("Line 1 quantity");
     const price = page.getByLabel("Line 1 unit price");
     await quantity.click();
@@ -18,9 +19,13 @@ test.describe("Fields and lists that every page shares", () => {
     await price.click();
     await page.keyboard.type("1,850.75");
     await expect(price).toHaveValue("1850.75");
-    await price.hover();
-    await page.mouse.wheel(0, 120);
-    await expect(price).toHaveValue("1850.75");
+    if (!hasTouch) {
+      await price.hover();
+      await page.mouse.wheel(0, 120);
+      await expect(price).toHaveValue("1850.75");
+    }
+    // Only Chromium lets a test write to the clipboard.
+    if (browserName !== "chromium") return;
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.evaluate(() => navigator.clipboard.writeText("AED 8,665.25"));
     await quantity.click();
