@@ -118,7 +118,7 @@ export function DocumentRowMenus<Row extends RowDocument>({ businessId, kind, wi
     void run(name, row.id);
   }
 
-  async function confirm() {
+  async function goAhead() {
     if (!asked) return;
     setPending(true);
     const answer = await run(asked.name, asked.row.id, { quiet: true });
@@ -182,7 +182,7 @@ export function DocumentRowMenus<Row extends RowDocument>({ businessId, kind, wi
           cancelLabel={refusal ? "Close" : step.asks?.tone === "primary" ? "Cancel" : KEEP_IT}
           tone={refusal ? "warning" : step.asks?.tone ?? "danger"}
           pending={pending}
-          onConfirm={confirm}
+          onConfirm={goAhead}
         />
       )}
     </RowMenus>
