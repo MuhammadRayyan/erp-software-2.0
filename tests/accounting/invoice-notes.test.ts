@@ -96,7 +96,7 @@ test("an invoice with posted credit notes keeps its customer and does not go bel
   voidReceipt(b, u, receiptId);
   assert.equal(sales.allocatedForInvoice(sqlite, id), 3_151, "without the receipt the notes settle their own invoice again");
   assert.deepEqual(view(id).cancelledBy, [], "credited in part is not cancelled");
-  assert.throws(() => sales.voidInvoice(b, u, id), /^Error: Credit notes CN-\d+, CN-\d+ are issued against this invoice\. Void them first\.$/);
+  assert.throws(() => sales.voidInvoice(b, u, id), /^Error: Credit notes CN-\d+, CN-\d+ are issued against this invoice\. Use Cancel or correct\.$/);
   assert.throws(() => sales.updateInvoice(b, u, id, invoiceInput("100", { customerId: otherCustomer }), "post"), /are issued against this invoice, so its customer stays\. For another customer, use Cancel or correct\./);
   // 30.01 + 5% (1.00 + 0.50) = 31.51 credited.
   assert.throws(() => sales.updateInvoice(b, u, id, invoiceInput("30.00"), "post"), /take AED 31\.51 off this invoice, so its total can't be lower than that/);

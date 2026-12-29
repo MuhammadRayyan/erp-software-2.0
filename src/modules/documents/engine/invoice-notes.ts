@@ -136,10 +136,9 @@ export function draftNoteOn(sqlite: Sqlite, side: NoteSide, invoiceId: string): 
 export function noteVoidBlock(sqlite: Sqlite, side: NoteSide, invoice: { id: string; totalMinor: number }): string | null {
   const notes = postedNotesAgainst(sqlite, side, invoice.id);
   if (!notes.length) return draftNoteOn(sqlite, side, invoice.id)?.message ?? null;
-  const state = sumOf(notes) >= invoice.totalMinor
-    ? `${named(side, notes, "already cancels", "already cancel")} this ${side.invoiceLabel}.`
-    : `${named(side, notes, "is", "are")} issued against this ${side.invoiceLabel}.`;
-  return `${state} Void ${notes.length > 1 ? "them" : "it"} first.`;
+  return sumOf(notes) >= invoice.totalMinor
+    ? `${named(side, notes, "already cancels", "already cancel")} this ${side.invoiceLabel}. Void ${notes.length > 1 ? "them" : "it"} first.`
+    : `${named(side, notes, "is", "are")} issued against this ${side.invoiceLabel}. Use ${CANCEL_OR_CORRECT}.`;
 }
 
 /** What is applied to an invoice from elsewhere: receipts (payments), and notes issued against other invoices. */
