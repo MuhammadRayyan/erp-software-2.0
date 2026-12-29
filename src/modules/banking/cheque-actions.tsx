@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useDetour } from "@/hooks/use-way-back";
 import { AlertTriangle, Ban, CheckCircle2, MoreHorizontal, Pencil, Send, Trash2 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
@@ -43,6 +44,7 @@ function actionLabel(action: ChequeAction) {
 
 export function ChequeActions({ businessId, pdc, variant }: { businessId: string; pdc: PdcRecord; variant: "menu" | "buttons" }) {
   const router = useRouter();
+  const detour = useDetour();
   const today = getBusinessTodayIso();
   const actions = availableChequeActions(pdc);
   const [open, setOpen] = useState<ChequeAction | null>(null);
@@ -58,7 +60,8 @@ export function ChequeActions({ businessId, pdc, variant }: { businessId: string
 
   function start(action: ChequeAction) {
     if (action === "edit") {
-      router.push(`/b/${businessId}/banking/pdcs/${pdc.id}/edit`);
+      const href = `/b/${businessId}/banking/pdcs/${pdc.id}/edit`;
+      router.push(variant === "buttons" ? href : detour(href, "save"));
       return;
     }
     setError("");

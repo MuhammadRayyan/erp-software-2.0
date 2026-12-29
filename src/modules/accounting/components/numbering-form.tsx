@@ -1,4 +1,5 @@
 "use client";
+import { CHANGES_SAVED } from "@/lib/saved-notice";
 import { FormError } from "@/components/form-error";
 
 import { useState } from "react";
@@ -31,7 +32,7 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
     setErrors(result.fieldErrors ?? {});
     if (result.error) return setServerError(result.error);
     setSaved(values);
-    toast.success("Document numbering updated");
+    toast.success(CHANGES_SAVED);
   }
 
   const groups = [

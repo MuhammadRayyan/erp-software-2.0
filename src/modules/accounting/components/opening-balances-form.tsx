@@ -1,5 +1,6 @@
 "use client";
 
+import { CHANGES_SAVED } from "@/lib/saved-notice";
 import { useMemo, useState } from "react";
 import { Scale, CheckCircle2, AlertCircle, Save } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -115,7 +116,7 @@ export function OpeningBalancesForm({
       return;
     }
 
-    toast.success("Opening balances saved");
+    toast.success(CHANGES_SAVED);
     router.refresh();
   }
 

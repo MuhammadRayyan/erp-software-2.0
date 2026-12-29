@@ -1,5 +1,6 @@
 "use client";
 
+import { CHANGES_SAVED } from "@/lib/saved-notice";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ShieldCheck } from "lucide-react";
@@ -119,7 +120,7 @@ export function ApprovalRulesClient({
         toast.error(res.error);
         return;
       }
-      toast.success("Approval settings saved");
+      toast.success(CHANGES_SAVED);
       router.refresh();
     } finally {
       setSavingAll(false);

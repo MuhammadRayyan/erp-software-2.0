@@ -1,5 +1,6 @@
 "use client";
 
+import { recordNotice } from "@/lib/saved-notice";
 import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowDown, ArrowUp, Plus, Star } from "lucide-react";
@@ -115,7 +116,7 @@ export function SettingsListManager<T, D>({
       setError(result.error);
       return;
     }
-    toast.success(editing.id ? `${capitalized} updated` : `${capitalized} added`);
+    toast.success(recordNotice(capitalized, !editing.id));
     setEditing(null);
     router.refresh();
   }

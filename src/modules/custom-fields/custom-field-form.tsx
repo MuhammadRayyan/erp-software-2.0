@@ -1,5 +1,6 @@
 "use client";
 
+import { recordNotice } from "@/lib/saved-notice";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
@@ -190,7 +191,7 @@ export function CustomFieldsManager({
     setErrors(result.fieldErrors ?? {});
     if (result.error) return setServerError(result.error);
     setEditing(undefined);
-    toast.success(editing ? "Custom field updated" : "Custom field created");
+    toast.success(recordNotice("Custom field", !editing));
     router.refresh();
   }
 

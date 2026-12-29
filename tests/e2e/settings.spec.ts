@@ -104,7 +104,7 @@ test.describe('Settings Module', () => {
     // Update quote prefix
     await page.locator('#salesQuotePrefix').fill('QUO-');
     await page.getByRole('button', { name: 'Save changes', exact: true }).click();
-    await expect(page.getByText(/Document numbering updated/i)).toBeVisible();
+    await expect(page.getByText("Changes saved")).toBeVisible();
   });
 
   test('can configure form defaults per document', async ({ page }) => {
@@ -122,7 +122,7 @@ test.describe('Settings Module', () => {
     await selectComboboxOption(page, page.locator('#defaultPaymentTerm'), 'Net 45');
     await expect(page.locator('#defaultNotes')).toHaveCount(0);
     await page.getByRole('button', { name: 'Save changes' }).click();
-    await expect(page.getByText(/Form defaults saved/i)).toBeVisible();
+    await expect(page.getByText("Changes saved")).toBeVisible();
     await page.reload();
     await expect(page.locator('#defaultPaymentTerm')).toContainText('Net 45');
   });

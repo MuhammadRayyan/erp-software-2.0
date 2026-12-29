@@ -20,7 +20,7 @@ test.describe('Settings Reactivity, PDF Generations, and System Health Flows', (
     await page.locator('#prefix').fill('AUTOINV-');
     await page.locator('#padding').fill('5');
     await page.getByRole('button', { name: 'Save changes' }).click();
-    await expect(page.getByText(/document numbering updated/i).first()).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("Changes saved").first()).toBeVisible({ timeout: 10000 });
 
     // ── B. Business Profile & Branding Reactivity ───────────────────────────
     await page.goto(`/b/${businessId}/settings/business-profile`);

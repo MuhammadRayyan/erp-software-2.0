@@ -1,5 +1,6 @@
 "use client";
 
+import { recordNotice } from "@/lib/saved-notice";
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
@@ -72,7 +73,7 @@ export function PayrollSetupTable<T extends SetupRow, D>({ businessId, title, st
     const result = await editor.save(editing.draft, editing.id);
     setSaving(false);
     if (result.error) return setError(result.error);
-    toast.success(`${noun.one.charAt(0).toUpperCase()}${noun.one.slice(1)} ${editing.id ? "updated" : "added"}`);
+    toast.success(recordNotice(`${noun.one.charAt(0).toUpperCase()}${noun.one.slice(1)}`, !editing.id));
     setEditing(null);
     router.refresh();
   }

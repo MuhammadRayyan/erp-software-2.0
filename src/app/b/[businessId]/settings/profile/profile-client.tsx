@@ -1,5 +1,6 @@
 "use client";
 
+import { CHANGES_SAVED } from "@/lib/saved-notice";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, KeyRound, Shield, UserRound } from "lucide-react";
@@ -67,7 +68,7 @@ export function ProfileClient({ user, role }: ProfileProps) {
       setDisplayName(trimmed);
       setSavedName(trimmed);
       setNameSuccess(true);
-      toast.success("Display name updated successfully");
+      toast.success(CHANGES_SAVED);
       router.refresh();
       setTimeout(() => setNameSuccess(false), 4000);
     }

@@ -1,5 +1,6 @@
 "use client";
 
+import { recordNotice } from "@/lib/saved-notice";
 import { Fragment, useMemo, useState } from "react";
 import Link from "@/components/ui/link";
 import { ArrowDown, ArrowUp, ArrowUpDown, BookOpenText, FolderPlus, Pencil, Plus } from "lucide-react";
@@ -147,7 +148,7 @@ export function AccountManager({
     setErrors(result.fieldErrors ?? {});
     if (result.error) return setServerError(result.error);
     setEditing(undefined);
-    toast.success(editing ? "Account updated" : "Account created");
+    toast.success(recordNotice("Account", !editing));
     router.refresh();
   }
 
@@ -189,7 +190,7 @@ export function AccountManager({
     setPending(false);
     setGroupErrors(result.fieldErrors ?? {});
     if (result.error) return setGroupError(result.error);
-    toast.success(groupDraft.id ? "Group renamed" : "Group created");
+    toast.success(recordNotice("Group", !groupDraft.id));
     setGroupDraft(null);
     router.refresh();
   }

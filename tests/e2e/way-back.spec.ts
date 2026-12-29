@@ -1,6 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
 import Database from "better-sqlite3";
-import { selectComboboxOption } from "./helpers/combobox";
 import { login } from "./helpers/session";
 
 // Going away and coming back (docs/ARCHITECTURE.md, "The way back"), in a business of its own.
