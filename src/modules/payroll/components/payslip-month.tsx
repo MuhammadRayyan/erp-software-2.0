@@ -135,7 +135,8 @@ export function PayslipMonth({ businessId, month, currency, minorUnit, today, ba
       money("deductions", "Deductions", (row) => row.deductionsMinor, { sign: "-" }),
       money("advances", "Of which advances", (row) => row.advancesMinor, { sign: "-", defaultHidden: true }),
       {
-        ...money("net", "Net pay", (row) => row.netMinor),
+        // On a phone too: what somebody gets says more than the salary.
+        ...money("net", "Net pay", (row) => row.netMinor), meta: { numeric: true, phone: "amount" },
         cell: ({ row }: any) => (
           <span className="inline-flex items-center gap-1.5">
             {row.original.note && <InfoTip label={`About the pay of ${row.original.name}`} tone="warning">{row.original.note}</InfoTip>}

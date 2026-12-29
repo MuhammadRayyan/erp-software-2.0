@@ -126,7 +126,7 @@ export function EmployeeTable({ businessId, currency, minorUnit, today, nextPeri
     if (!row.isActive || !row.nextExpiry || row.nextExpiry > expiringBefore) return null;
     const document = row.documents.find((entry) => entry.expiryDate === row.nextExpiry)!;
     const isExpired = row.nextExpiry < today;
-    return <Badge tone={isExpired ? "danger" : "warning"}>{documentLabel(document.type)} {isExpired ? "expired" : "expires"} {formatDate(row.nextExpiry)}</Badge>;
+    return <Badge tone={isExpired ? "danger" : "warning"} className="h-auto min-h-[22px] py-1 whitespace-normal">{documentLabel(document.type)} {isExpired ? "expired" : "expires"} {formatDate(row.nextExpiry)}</Badge>;
   }, [expiringBefore, today]);
   const askLastDay = useCallback((rows: EmployeeListRow[], clear: () => void) => setLeaving({ employees: rows, clear }), []);
 
