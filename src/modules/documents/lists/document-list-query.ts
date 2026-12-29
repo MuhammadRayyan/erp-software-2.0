@@ -34,6 +34,8 @@ export type DocumentListSource<Row extends { id: string }> = {
   columns: Record<string, string>;
   /** Turns a database row into the table's row. */
   toRow?: (row: Record<string, unknown>) => Row;
+  /** Adds what is worked out for the rows of the page only (not for the CSV), all at once. */
+  complete?: (sqlite: Sqlite, rows: Record<string, unknown>[]) => Record<string, unknown>[];
   /** What the search box matches, joined with spaces. */
   search: readonly string[];
   /** URL filter → SQL condition with one parameter. */
@@ -116,9 +118,10 @@ export function queryDocumentList<Row extends { id: string }>(
   const total = groups.reduce((sum, group) => sum + group.n, 0);
   const { offset, ...info } = resolvePage(total, query);
 
-  const raw = sqlite.prepare(`${lookup.sql} SELECT ${as(source.columns)} ${from} ${where}
+  const read = sqlite.prepare(`${lookup.sql} SELECT ${as(source.columns)} ${from} ${where}
     ORDER BY ${resolveSortSql(query.sort, query.dir, source.sort, source.orderBy)} ${options.all ? "" : "LIMIT ? OFFSET ?"}`)
     .all(...lookup.params, ...params, ...(options.all ? [] : [info.pageSize, offset])) as Record<string, unknown>[];
+  const raw = source.complete && !options.all ? source.complete(sqlite, read) : read;
   const rows = source.toRow ? raw.map(source.toRow) : (raw as unknown as Row[]);
 
   // The list of one employee counts theirs alone.

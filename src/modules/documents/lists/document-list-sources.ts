@@ -8,7 +8,7 @@ import type { JournalEntryRow } from "@/modules/accounting/components/journal-ta
 import type { PermissionScope } from "@/core/permissions/module-access";
 import type { CustomFieldEntityType } from "@/modules/custom-fields/custom-field-input";
 import { quoteStatusSql } from "@/modules/documents/quote-status";
-import { convertibleQuote, listOrderInvoicing, PURCHASE_ORDER_SIDE, SALES_ORDER_SIDE, type OrderSide } from "@/modules/documents/engine/order-invoicing";
+import { convertibleQuotes, listOrderInvoicing, PURCHASE_ORDER_SIDE, SALES_ORDER_SIDE, type OrderSide } from "@/modules/documents/engine/order-invoicing";
 import { INVOICING_STATUSES } from "@/modules/documents/engine/order-invoicing-math";
 import { canBeInvoiced } from "@/modules/documents/engine/invoice-deliveries";
 import { PURCHASE_FULFILMENT, SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
@@ -82,7 +82,7 @@ function tradeList({ scope, table, lines, parent, noun, party, date, expected, s
     currencyCode: "d.currency_code",
     currencyMinorUnit: "cur.minor_unit",
     status: statusSql,
-    ...(quotes ? { shownStatus, convertible: convertibleQuote(quotes, "d") } : {}),
+    ...(quotes ? { shownStatus } : {}),
     ...(invoicing ? { invoicingStatus: invoicing.status, invoicedMinor: invoicing.minor } : {}),
     ...(proforma
       ? { asked: "d.request_total_minor", orderId: `d.${proforma.order}_id`, orderNumber: "o.order_number", invoiceId: `d.${proforma.invoice}_id`, invoiceNumber: `i.${proforma.invoiceNumber}` }
@@ -107,6 +107,10 @@ function tradeList({ scope, table, lines, parent, noun, party, date, expected, s
     toRow: proforma
       ? ({ asked, orderId, orderNumber, invoiceId, invoiceNumber, ...row }) => ({ ...row, extra: { asked, orderId, orderNumber, invoiceId, invoiceNumber } }) as unknown as TradeDocumentRow
       : undefined,
+    complete: quotes && ((sqlite, rows) => {
+      const convertible = convertibleQuotes(sqlite, quotes, rows as { id: string; status: string }[]);
+      return rows.map((row) => ({ ...row, convertible: convertible.has(row.id as string) }));
+    }),
     search: [columns.number, "p.name"],
     filters: {
       status: `${shownStatus} = ?`,

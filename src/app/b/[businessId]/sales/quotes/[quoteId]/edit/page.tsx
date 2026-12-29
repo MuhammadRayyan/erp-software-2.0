@@ -58,7 +58,7 @@ export default async function EditQuotePage({ params }: { params: Promise<{ busi
       ]}
     />
     <PageHeader title="Edit sales quote" />
-    <QuoteEditNotice party="customer" accepted={wordsOnly} reopen={record.state.reopen !== null} emailedAt={record.quote.documentStatus === "draft" ? null : lastEmailedAt(businessId, user.id, "sales_quote", quoteId)} />
+    <QuoteEditNotice party="customer" accepted={wordsOnly} state={record.state} emailedAt={record.quote.documentStatus === "draft" ? null : lastEmailedAt(businessId, user.id, "sales_quote", quoteId)} />
     <SalesQuoteForm
         formExtras={getDocumentFormExtras(businessId, user.id, "sales-quote", quoteId)}
       businessId={businessId}

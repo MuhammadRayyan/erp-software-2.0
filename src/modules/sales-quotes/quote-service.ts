@@ -75,7 +75,7 @@ export const salesQuoteDocument: TradeDocumentConfig = {
     const invoice = firstLiveInvoice(sqlite, SALES_ORDER_SIDE, "quote_id", quoteId, { beyondDraft });
     return invoice ? `invoice ${invoice}` : null;
   },
-  deliveredOn: (sqlite, quoteId) => sqlite.prepare(`SELECT id, delivery_number AS number FROM delivery_notes WHERE sales_quote_id IN (${quoteFamilySql("sales_quotes")}) AND document_status = 'posted' ORDER BY date, created_at`).all(quoteId) as { id: string; number: string }[],
+  deliveredOn: (sqlite, quoteId) => sqlite.prepare(`SELECT id, delivery_number AS number, customer_id AS partyId FROM delivery_notes WHERE sales_quote_id IN (${quoteFamilySql("sales_quotes")}) AND document_status = 'posted' ORDER BY date, created_at`).all(quoteId) as { id: string; number: string; partyId: string }[],
 };
 
 export function listSalesQuotes(

@@ -81,7 +81,7 @@ export function PurchaseQuoteViewActions({
       } : undefined}
       decline={status === "sent" ? { run: () => declinePurchaseQuoteAction(businessId, quoteId), success: "Purchase quote declined" } : undefined}
       reopen={state.reopen && canEdit ? { run: () => reopenPurchaseQuoteAction(businessId, quoteId), success: "Purchase quote reopened", permission: status === "cancelled" && state.reopen === "issued" ? "approve" : "edit" } : undefined}
-      cancel={(status === "draft" && !state.draftRevision) || status === "sent" ? {
+      cancel={(status === "draft" && !state.draftRevision) || status === "sent" || state.heldByDeliveries ? {
         label: "Cancel quote",
         description: `${delivered.length ? `${andList(delivered)} ${delivered.length === 1 ? "was" : "were"} received on this quote. ` : ""}The quote will be retained as cancelled.`,
         run: () => cancelPurchaseQuoteAction(businessId, quoteId),

@@ -89,14 +89,70 @@ test("a quote of 10,500 invoiced for 40% offers the other 6,300, and the last pa
   si.postInvoice(b, u, first);
   assert.deepEqual(amounts(quoteId), [420_000, 0, 630_000]);
   assert.deepEqual(Q(quoteId).invoicing.invoices.map((entry) => entry.number), [row("sales_invoices", first).invoice_number]);
-  const listed = () => (listDocuments("sales-quote", b, u, { q: String(row("sales_quotes", quoteId).quote_number) }).rows[0] as unknown as { convertible: number }).convertible;
-  assert.equal(listed(), 1, "the row menu still offers it");
+  const listed = () => (listDocuments("sales-quote", b, u, { q: String(row("sales_quotes", quoteId).quote_number) }).rows[0] as unknown as { convertible: boolean }).convertible;
+  assert.equal(listed(), true, "the row menu still offers it");
   const rest = createInvoiceFromSalesQuote(b, u, quoteId, { mode: "remaining" });
   assert.equal(total(first) + total(rest), 1_050_000);
   assert.throws(() => quoteInvoicePart(b, u, quoteId, { mode: "remaining" }), /Nothing is left/);
-  assert.equal(listed(), 0);
+  assert.equal(listed(), false);
   si.deleteInvoice(b, u, rest);
   assert.deepEqual(amounts(quoteId), [420_000, 0, 630_000]);
+});
+
+test("the quotes list offers Convert as each quote's own page does: currencies, orders, pro formas, revisions, credit", () => {
+  const usd = { currencyCode: "USD", exchangeRateToBase: "3.6725", exchangeRateDate: today, exchangeRateSource: "Manual" };
+  const foreign = quote([{ unitPrice: "1000" }], usd);
+  // 40% of it, invoiced in AED (older data): 1,469 is more than 1,000, but not of it.
+  const inAed = invoice("1469", { quoteId: foreign });
+  sqlite.prepare("UPDATE sales_invoices SET sales_order_id = NULL WHERE id = ?").run(inAed);
+  assert.equal(row("sales_invoices", inAed).currency_code, "AED");
+  assert.deepEqual([Q(foreign).invoicing.invoicing.amounts.invoiced.total, Q(foreign).invoicing.invoicing.amounts.remaining.total], [42_000, 63_000]);
+  const free = quote();
+  const nothing = quote([{ unitPrice: "0" }]);
+  const ordered = quote();
+  const orderId = order([{}], { salesQuoteId: ordered }, "draft");
+  const full = quote();
+  const whole = createInvoiceFromSalesQuote(b, u, full, { mode: "remaining" });
+  const credited = quote();
+  const back = createInvoiceFromSalesQuote(b, u, credited, { mode: "remaining" });
+  si.postInvoice(b, u, back);
+  cn.cancelInvoiceWithCreditNote(b, u, back);
+  // Through a pro forma, on a quote that was revised since.
+  const first = quote();
+  const proforma = spf.saveSalesProforma(b, u, { customerId, date: today, salesQuoteId: first, lines: [{}].map(line(VAT)) } as never, "issue");
+  const revised = sq.createSalesQuoteRevision(b, u, first);
+  sq.issueSalesQuote(b, u, revised);
+  spf.createInvoiceFromSalesProforma(b, u, proforma, { mode: "remaining" });
+  const declined = quote();
+  sq.declineSalesQuote(b, u, declined);
+  const listed = () => new Map(listDocuments("sales-quote", b, u, { pageSize: "200" } as never).rows.map((entry) => [entry.id, entry.convertible]));
+  const now = listed();
+  assert.deepEqual([foreign, free, nothing, ordered, full, credited, revised, declined].map((quoteId) => now.get(quoteId)), [true, true, true, false, false, true, false, false]);
+  for (const [quoteId, convertible] of now) {
+    const { quote: { documentStatus }, linkedOrders, invoicing: { invoicing } } = Q(quoteId);
+    assert.equal(convertible, ["sent", "accepted"].includes(documentStatus) && !linkedOrders.length && (!invoicing.invoiceCount || invoicing.amounts.remaining.net > 0), String(row("sales_quotes", quoteId).quote_number));
+  }
+  so.deleteSalesOrder(b, u, orderId);
+  si.deleteInvoice(b, u, whole);
+  assert.deepEqual([ordered, full].map((quoteId) => listed().get(quoteId)), [true, true]);
+  // Purchases: until an order is made from it.
+  const theirs = [supplierQuote(), supplierQuote()];
+  purchaseOrder([{}], { purchaseQuoteId: theirs[0] }, "draft");
+  const purchases = new Map(listDocuments("purchase-quote", b, u, {}).rows.map((entry) => [entry.id, entry.convertible]));
+  assert.deepEqual(theirs.map((quoteId) => purchases.get(quoteId)), [false, true]);
+});
+
+test("the quotes list reads the same number of times however many quotes it shows", () => {
+  const prepare = sqlite.prepare.bind(sqlite);
+  const reads = (pageSize: string) => {
+    let count = 0;
+    sqlite.prepare = ((sql: string) => { count += 1; return prepare(sql); }) as never;
+    try { listDocuments("sales-quote", b, u, { pageSize } as never); } finally { sqlite.prepare = prepare as never; }
+    return count;
+  };
+  for (let n = 0; n < 12; n += 1) quote();
+  assert.ok(listDocuments("sales-quote", b, u, {}).rows.length > 10);
+  assert.equal(reads("50"), reads("10"));
 });
 
 test("a void, a credit note and a corrected copy: the quote counts what still stands, by SQL too", () => {
@@ -319,6 +375,115 @@ test("drafts made from a quote follow it to its new revision; an issued order st
   assert.throws(() => sq.createSalesQuoteRevision(b, u, revision), /linked to order/);
 });
 
+const SIDES = {
+  sales: { quotes: "sales_quotes", orders: "sales_orders", party: "customer_id", orderStatus: "document_status", link: "sales_quote_id", active: "active", ...FAMILIES["sales quote"], order: FAMILIES["sales order"],
+    makeOrder: (quoteId: string, intent: "draft" | "issue" = "draft") => order([{}], { salesQuoteId: quoteId }, intent), decline: sq.declineSalesQuote,
+    save: (quoteId: string, partyId: string) => quote([{}], { customerId: partyId }, "draft", quoteId), other: () => createCustomer(b, u, { name: "Another Customer LLC", isActive: true }),
+    deliver: (quoteId: string) => id(saveDeliveryNote(b, u, { customerId, date: today, salesQuoteId: quoteId, updatesStock: false, lines: [{ description: "Work", quantity: "0.4" }] } as never, "post")), state: (quoteId: string) => Q(quoteId).state },
+  purchases: { quotes: "purchase_quotes", orders: "purchase_orders", party: "supplier_id", orderStatus: "status", link: "purchase_quote_id", active: "issued", ...FAMILIES["purchase quote"], order: FAMILIES["purchase order"],
+    makeOrder: (quoteId: string, intent: "draft" | "issue" = "draft") => purchaseOrder([{}], { purchaseQuoteId: quoteId }, intent), decline: pq.declinePurchaseQuote,
+    save: (quoteId: string, partyId: string) => pq.savePurchaseQuote(b, u, { supplierId: partyId, date: today, lines: [{}].map(line(VAT_IN)) } as never, "draft", quoteId), other: () => id(createSupplier(b, u, { name: "Another Supplier LLC" } as never)),
+    deliver: (quoteId: string) => id(saveGoodsReceipt(b, u, { supplierId, date: today, purchaseQuoteId: quoteId, updatesStock: false, lines: [{ description: "Work", quantity: "0.4", unitCost: "1" }] } as never, "post")), state: (quoteId: string) => pq.getPurchaseQuote(b, u, quoteId)!.state },
+} as const;
+
+for (const [name, s] of Object.entries(SIDES)) {
+  const statusOf = (quoteId: string) => row(s.quotes, quoteId).document_status;
+
+  test(`${name}: Make current takes the draft order along, and the quote is accepted`, () => {
+    const quoteId = id(s.make());
+    const revision = s.revise(b, u, quoteId);
+    s.issue(b, u, revision);
+    const orderId = id(s.makeOrder(revision));
+    assert.equal(s.current(b, u, quoteId), "accepted");
+    assert.deepEqual([row(s.orders, orderId)[s.link], statusOf(quoteId), statusOf(revision)], [quoteId, "accepted", "superseded"]);
+    assert.match(JSON.stringify(sqlite.prepare("SELECT * FROM activity_logs WHERE entity_id = ? AND summary LIKE 'Made revision%'").get(quoteId)), /newStatus[\\":]+accepted/);
+    s.order.issue(b, u, orderId);
+    assert.throws(() => s.current(b, u, revision), /linked to order .* Changes are made there/);
+    // Nothing made from it: the status it had.
+    const free = id(s.make());
+    s.issue(b, u, s.revise(b, u, free));
+    assert.equal(s.current(b, u, free), "sent");
+  });
+
+  test(`${name}: a draft revision of an order needs its quote alive when it is issued`, () => {
+    const quoteId = id(s.make());
+    const orderId = id(s.makeOrder(quoteId, "issue"));
+    const revision = s.order.revise(b, u, orderId);
+    s.order.cancel(b, u, orderId);
+    s.cancel(b, u, quoteId);
+    const refused = (reason: RegExp) => {
+      assert.throws(() => s.order.issue(b, u, revision), reason);
+      assert.deepEqual([row(s.orders, revision)[s.orderStatus], row(s.orders, revision).is_latest_revision, row(s.orders, orderId).is_latest_revision], ["draft", 0, 1], "nothing half done");
+    };
+    refused(/Its quote .* is cancelled. Reopen the quote first/);
+    s.reopen(b, u, quoteId);
+    s.decline(b, u, quoteId);
+    refused(/Its quote .* is declined. Reopen the quote first/);
+    s.reopen(b, u, quoteId);
+    // Revised meanwhile: the draft came along to the new revision.
+    const next = s.revise(b, u, quoteId);
+    s.issue(b, u, next);
+    s.order.issue(b, u, revision);
+    assert.deepEqual([row(s.orders, revision)[s.orderStatus], row(s.orders, revision)[s.link], statusOf(next)], [s.active, next, "accepted"]);
+  });
+
+  test(`${name}: a revision for somebody else can't take what was made for the first one`, () => {
+    const quoteId = id(s.make());
+    const orderId = id(s.makeOrder(quoteId));
+    const revision = s.revise(b, u, quoteId);
+    const other = s.other();
+    s.save(revision, other);
+    assert.throws(() => s.issue(b, u, revision), new RegExp(`is for another (customer|supplier), but ${row(s.orders, orderId).order_number} was made from .* Make a new (sales|purchase) quote instead, or delete`));
+    assert.deepEqual([row(s.orders, orderId)[s.link], statusOf(quoteId), statusOf(revision)], [quoteId, "accepted", "draft"]);
+    s.order.remove(b, u, orderId);
+    const note = s.deliver(quoteId);
+    assert.throws(() => s.issue(b, u, revision), /or void .* first/);
+    sqlite.prepare(`UPDATE ${name === "sales" ? "delivery_notes" : "goods_receipts"} SET document_status = 'void' WHERE id = ?`).run(note);
+    s.issue(b, u, revision);
+    assert.deepEqual([statusOf(revision), row(s.quotes, revision)[s.party]], ["sent", other]);
+    // And back: an order for the other one stops Make current.
+    if (name === "sales") {
+      order([{}], { customerId: other, salesQuoteId: revision }, "draft");
+      assert.throws(() => s.current(b, u, quoteId), /is for another customer, but/);
+    } else s.current(b, u, quoteId);
+  });
+
+  test(`${name}: an accepted quote that only a delivery holds says so, and can be cancelled or revised`, () => {
+    const quoteId = id(s.make());
+    s.deliver(quoteId);
+    assert.equal(s.state(quoteId).heldByDeliveries, false, "issued: it can be edited");
+    s.close(b, u, quoteId);
+    assert.deepEqual([s.state(quoteId).reopen, s.state(quoteId).heldByDeliveries, s.state(quoteId).revisable], [null, true, true]);
+    assert.throws(() => s.reopen(b, u, quoteId), /was (delivered|received) on this quote. Change it in a new revision, or void it first/);
+    s.cancel(b, u, quoteId);
+    assert.equal(statusOf(quoteId), "cancelled");
+    s.reopen(b, u, quoteId);
+    assert.equal(statusOf(quoteId), "sent");
+    s.close(b, u, quoteId);
+    s.issue(b, u, s.revise(b, u, quoteId));
+    // Without a delivery it is reopened, not cancelled; with an order neither.
+    const plain = id(s.make());
+    s.close(b, u, plain);
+    assert.throws(() => s.cancel(b, u, plain), /Reopen it first/);
+    const both = id(s.make());
+    s.deliver(both);
+    s.makeOrder(both);
+    assert.equal(s.state(both).heldByDeliveries, false);
+    assert.throws(() => s.cancel(b, u, both), /is linked to order/);
+  });
+}
+
+test("a cancelled pro forma of the first customer stays with the version it was made from; an issued one stops the change", () => {
+  const quoteId = quote();
+  const proforma = spf.saveSalesProforma(b, u, { customerId, date: today, salesQuoteId: quoteId, lines: [{}].map(line(VAT)) } as never, "issue");
+  const revision = sq.createSalesQuoteRevision(b, u, quoteId);
+  quote([{}], { customerId: createCustomer(b, u, { name: "Third Customer LLC", isActive: true }) }, "draft", revision);
+  assert.throws(() => sq.issueSalesQuote(b, u, revision), /or cancel .* first/);
+  spf.cancelSalesProforma(b, u, proforma);
+  sq.issueSalesQuote(b, u, revision);
+  assert.equal(row("sales_proformas", proforma).sales_quote_id, quoteId);
+});
+
 test("a draft that replaced its document at once (older data) is issued or deleted as before", () => {
   const old = () => {
     const quoteId = quote();
@@ -418,9 +583,9 @@ test("an accepted quote: its reference, validity and wording stay free, its pric
   const after = row("sales_quotes", quoteId);
   assert.deepEqual([after.document_status, after.reference, after.expiry_date, after.total_minor], ["accepted", "RFQ-77", "2027-01-31", 1_050_000]);
   assert.match(String(after.terms_sections), /Notes/);
-  assert.throws(() => save({}, [{ unitPrice: "9999" }]), /Reopen it to change more/);
-  assert.throws(() => save({}, [{}, {}]), /Reopen it to change more/);
-  assert.throws(() => save({ date: "2026-01-01" }), /Reopen it to change more/);
+  assert.throws(() => save({}, [{ unitPrice: "9999" }]), /Reopen it, or make a new revision, to change more/);
+  assert.throws(() => save({}, [{}, {}]), /Reopen it, or make a new revision, to change more/);
+  assert.throws(() => save({ date: "2026-01-01" }), /Reopen it, or make a new revision, to change more/);
   assert.equal(row("sales_quotes", quoteId).reference, "RFQ-77");
   assert.throws(() => save({ version: "2020-01-01T00:00:00.000Z" }), /changed/, "two people on one quote");
   const purchase = supplierQuote();

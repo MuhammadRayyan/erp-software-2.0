@@ -68,7 +68,7 @@ export const purchaseQuoteDocument: TradeDocumentConfig = {
     const order = sqlite.prepare(`SELECT o.order_number FROM purchase_orders o WHERE o.purchase_quote_id = ? AND ${inForceSql("o", "status")} ${beyondDraft ? "AND o.status <> 'draft'" : ""} LIMIT 1`).pluck().get(quoteId) as string | undefined;
     return order ? `order ${order}` : null;
   },
-  deliveredOn: (sqlite, quoteId) => sqlite.prepare(`SELECT id, receipt_number AS number FROM goods_receipts WHERE purchase_quote_id IN (${quoteFamilySql("purchase_quotes")}) AND document_status = 'posted' ORDER BY date, created_at`).all(quoteId) as { id: string; number: string }[],
+  deliveredOn: (sqlite, quoteId) => sqlite.prepare(`SELECT id, receipt_number AS number, supplier_id AS partyId FROM goods_receipts WHERE purchase_quote_id IN (${quoteFamilySql("purchase_quotes")}) AND document_status = 'posted' ORDER BY date, created_at`).all(quoteId) as { id: string; number: string; partyId: string }[],
 };
 
 export function listPurchaseQuotes(

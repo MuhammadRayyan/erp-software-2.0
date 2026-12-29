@@ -68,7 +68,7 @@ export default async function EditPurchaseQuotePage({
         ]}
       />
       <PageHeader title="Edit purchase quote" />
-      <QuoteEditNotice party="supplier" accepted={wordsOnly} reopen={record.state.reopen !== null} emailedAt={record.quote.documentStatus === "draft" ? null : lastEmailedAt(businessId, user.id, "purchase_quote", quoteId)} />
+      <QuoteEditNotice party="supplier" accepted={wordsOnly} state={record.state} emailedAt={record.quote.documentStatus === "draft" ? null : lastEmailedAt(businessId, user.id, "purchase_quote", quoteId)} />
       <PurchaseQuoteForm
         formExtras={getDocumentFormExtras(businessId, user.id, "purchase-quote", quoteId)} termsOptions={termsOptions}
         businessId={businessId}

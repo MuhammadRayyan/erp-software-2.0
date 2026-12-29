@@ -10,6 +10,7 @@ import { documentCurrencyMinorUnit } from "@/modules/documents/engine/document-i
 import { inForceSql, quoteFamilySql } from "@/modules/documents/engine/document-sql";
 import {
   computeOrderInvoicing,
+  leavesSomethingToInvoice,
   lineBaseMinor,
   lineMatchKey,
   orderLinesLeft,
@@ -391,45 +392,72 @@ const PROFORMA_COLUMNS = {
 } as const satisfies Record<OrderSide["party"], ProformaColumns>;
 
 /**
- * What a quote without an order is invoiced: the invoices made straight from
- * it, any revision, and those its pro formas were copied to (the only link a
+ * What quotes without an order are invoiced: the invoices made straight from
+ * each, any revision, and those its pro formas were copied to (the only link a
  * supplier's quote has), without an order. A pro forma (`proformaId`) also
  * counts the invoice it was copied to itself, whatever became of its quote.
  * Counted as on an order: not void, not replaced by a live corrected copy (the
- * copy counts), not credited in full. Oldest first.
+ * copy counts), not credited in full. Oldest first, one read for all quotes;
+ * `quote_root` says whose an invoice is. CROSS JOIN makes SQLite start at the
+ * quotes: it would read every invoice first.
  */
-function unorderedInvoices(sqlite: Sqlite, side: OrderSide, target: OrderHeaderRow, source: { quoteId?: string | null; proformaId?: string }): (DocumentInvoice & { own: boolean })[] {
+function unorderedInvoices(sqlite: Sqlite, side: OrderSide, source: { quoteIds: readonly string[]; proformaId?: string }): UnorderedInvoiceRow[] {
   const pf = PROFORMA_COLUMNS[side.party];
-  const family = quoteFamilySql(side.quote.table, "@quote");
-  const rows = sqlite.prepare(`WITH RECURSIVE
-      own(id) AS (SELECT ${pf.invoiceColumn} FROM ${pf.table} WHERE id = @proforma UNION SELECT r.id FROM ${side.invoices} r INNER JOIN own ON r.${side.replaces} = own.id),
-      copied(id) AS (SELECT ${pf.invoiceColumn} FROM ${pf.table} WHERE ${pf.quoteColumn} IN (${family}) UNION SELECT r.id FROM ${side.invoices} r INNER JOIN copied ON r.${side.replaces} = copied.id)
-    SELECT ${invoiceColumns(side)}, si.${side.invoiceNumber} AS number, si.id IN (SELECT id FROM own) AS own
-    FROM ${side.invoices} si
-    WHERE (si.id IN (SELECT id FROM own) OR (si.${side.invoiceOrder} IS NULL AND (si.id IN (SELECT id FROM copied) ${side.quoteColumn ? `OR si.${side.quoteColumn} IN (${family})` : ""})))
-      AND si.document_status <> 'void'
+  const { table } = side.quote;
+  return sqlite.prepare(`WITH RECURSIVE
+      roots(id) AS (SELECT DISTINCT COALESCE(root_quote_id, id) FROM ${table} WHERE id IN (SELECT value FROM json_each(@quotes))),
+      family(id, root) AS MATERIALIZED (SELECT q.id, roots.id FROM roots INNER JOIN ${table} q ON q.root_quote_id = roots.id UNION SELECT id, id FROM roots),
+      own(id) AS (SELECT ${pf.invoiceColumn} FROM ${pf.table} WHERE id = @proforma AND ${pf.invoiceColumn} IS NOT NULL UNION SELECT r.id FROM ${side.invoices} r INNER JOIN own ON r.${side.replaces} = own.id),
+      copied(id, root) AS (SELECT p.${pf.invoiceColumn}, family.root FROM family CROSS JOIN ${pf.table} p ON p.${pf.quoteColumn} = family.id WHERE p.${pf.invoiceColumn} IS NOT NULL
+        UNION SELECT r.id, copied.root FROM ${side.invoices} r INNER JOIN copied ON r.${side.replaces} = copied.id),
+      made(id, root) AS (SELECT id, (SELECT root FROM family) FROM own
+        UNION SELECT copied.id, copied.root FROM copied CROSS JOIN ${side.invoices} i ON i.id = copied.id WHERE i.${side.invoiceOrder} IS NULL
+        ${side.quoteColumn ? `UNION SELECT i.id, family.root FROM family CROSS JOIN ${side.invoices} i ON i.${side.quoteColumn} = family.id WHERE i.${side.invoiceOrder} IS NULL` : ""})
+    SELECT ${invoiceColumns(side)}, si.${side.invoiceNumber} AS number, made.root AS quote_root, si.id IN (SELECT id FROM own) AS own
+    FROM made CROSS JOIN ${side.invoices} si ON si.id = made.id
+    WHERE si.document_status <> 'void'
       AND NOT EXISTS (SELECT 1 FROM ${side.invoices} r WHERE r.${side.replaces} = si.id AND r.document_status <> 'void')
       AND ${notFullyCredited(side)}
-    ORDER BY si.created_at, si.rowid`).all({ quote: source.quoteId ?? null, proforma: source.proformaId ?? null }) as (CountedInvoiceRow & { number: string; own: number })[];
-  return invoicesForOrder(target, rows).map((invoice, index) => ({ ...invoice, number: rows[index].number, own: Boolean(rows[index].own) }));
+    ORDER BY si.created_at, si.rowid`).all({ quotes: JSON.stringify(source.quoteIds), proforma: source.proformaId ?? null }) as UnorderedInvoiceRow[];
 }
+type UnorderedInvoiceRow = CountedInvoiceRow & { number: string; quote_root: string | null; own: number };
 
-/** SQL on a quote `q`: it is in force, has no order, and its own invoices (sales) leave something to invoice. */
-export function convertibleQuote(side: OrderSide, q: string) {
-  const direct = `FROM ${side.invoices} si WHERE si.${side.quoteColumn} = ${q}.id AND si.${side.invoiceOrder} IS NULL AND si.document_status <> 'void'
-      AND NOT EXISTS (SELECT 1 FROM ${side.invoices} r WHERE r.${side.replaces} = si.id AND r.document_status <> 'void') AND ${notFullyCredited(side)}`;
-  return `(${q}.document_status IN ('sent', 'accepted')
-    AND NOT EXISTS (SELECT 1 FROM ${side.orders} o WHERE o.${side.quote.column} = ${q}.id AND ${inForceSql("o", side.orderStatus)})
-    ${side.quoteColumn ? `AND (NOT EXISTS (SELECT 1 ${direct}) OR (SELECT SUM(si.subtotal_minor) ${direct}) < ${q}.subtotal_minor)` : ""})`;
-}
+const documentInvoices = (target: Pick<OrderHeaderRow, "currency_code" | "subtotal_minor" | "base_subtotal_minor">, rows: readonly UnorderedInvoiceRow[]) =>
+  invoicesForOrder(target, rows).map((invoice, index) => ({ ...invoice, number: rows[index].number, own: Boolean(rows[index].own) }));
 
 export type DocumentInvoicing = { invoicing: OrderInvoicing; invoices: DocumentInvoice[]; /** A pro forma: the invoice it was itself copied to counts. */ copied: boolean };
 
-/** How much of a quote without an order is invoiced, and by which invoices. */
+/** How much of each quote without an order is invoiced, and by which invoices, by quote id. */
+function listQuoteInvoicing(sqlite: Sqlite, side: OrderSide, quoteIds: readonly string[]) {
+  const quotes = sqlite.prepare(`SELECT id, COALESCE(root_quote_id, id) AS root, currency_code, subtotal_minor, total_minor, amounts_include_tax, base_subtotal_minor
+    FROM ${side.quote.table} WHERE id IN (SELECT value FROM json_each(?))`).all(JSON.stringify(quoteIds)) as (OrderHeaderRow & { root: string })[];
+  const rows = Map.groupBy(unorderedInvoices(sqlite, side, { quoteIds }), (row) => row.quote_root);
+  return new Map(quotes.map((quote): [string, DocumentInvoicing] => {
+    const invoices = documentInvoices(quote, rows.get(quote.root) ?? []);
+    return [quote.id, { invoices, invoicing: computeOrderInvoicing(amountsOf(quote), invoices), copied: false }];
+  }));
+}
+
 export function getQuoteInvoicing(sqlite: Sqlite, side: OrderSide, quoteId: string): DocumentInvoicing {
-  const quote = loadDocument(sqlite, side.quote, quoteId);
-  const invoices = unorderedInvoices(sqlite, side, quote, { quoteId });
-  return { invoices, invoicing: computeOrderInvoicing(amountsOf(quote), invoices), copied: false };
+  const invoicing = listQuoteInvoicing(sqlite, side, [quoteId]).get(quoteId);
+  if (!invoicing) throw new Error("Quote not found.");
+  return invoicing;
+}
+
+/**
+ * Which of these quotes (a page of a list) can be turned into an order or
+ * invoice, as their own pages offer it: in force, without an order, and (sales)
+ * not invoiced in full by invoices of their own. One read each for all of them.
+ */
+export function convertibleQuotes(sqlite: Sqlite, side: OrderSide, quotes: readonly { id: string; status: string }[]): Set<string> {
+  const inForce = quotes.filter(({ status }) => status === "sent" || status === "accepted").map(({ id }) => id);
+  if (!inForce.length) return new Set();
+  const ordered = new Set(sqlite.prepare(`SELECT o.${side.quote.column} FROM ${side.orders} o WHERE o.${side.quote.column} IN (SELECT value FROM json_each(?)) AND ${inForceSql("o", side.orderStatus)}`)
+    .pluck().all(JSON.stringify(inForce)) as string[]);
+  const free = inForce.filter((id) => !ordered.has(id));
+  if (!side.quoteColumn) return new Set(free);
+  const invoicing = listQuoteInvoicing(sqlite, side, free);
+  return new Set(free.filter((id) => leavesSomethingToInvoice(invoicing.get(id)!.invoicing)));
 }
 
 /**
@@ -444,7 +472,7 @@ export function getProformaInvoicing(sqlite: Sqlite, side: OrderSide, proformaId
   const quoteId = sqlite.prepare(`SELECT ${quoteColumn} FROM ${table} WHERE id = ?`).pluck().get(proformaId) as string | null;
   const quote = quoteId ? loadDocument(sqlite, side.quote, quoteId) : null;
   let elsewhere = quote?.currency_code === proforma.currency_code ? Math.max(0, quote.subtotal_minor - proforma.subtotal_minor) : 0;
-  const all = unorderedInvoices(sqlite, side, proforma, { quoteId, proformaId });
+  const all = documentInvoices(proforma, unorderedInvoices(sqlite, side, { quoteIds: quoteId ? [quoteId] : [], proformaId }));
   const invoices = all.flatMap(({ own, ...invoice }): DocumentInvoice[] => {
     const aside = own ? 0 : Math.min(elsewhere, Math.max(0, invoice.subtotalMinor));
     if (!aside) return [invoice];

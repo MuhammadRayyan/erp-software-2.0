@@ -44,7 +44,7 @@ export type TradeDocumentRow = {
   status: string;
   /** Quotes: the word on the badge ("expired" once its validity has passed), and whether it can still be ordered or invoiced. */
   shownStatus?: string;
-  convertible?: number;
+  convertible?: boolean;
   /** Sales and purchase orders: not_invoiced / partly_invoiced / invoiced. */
   invoicingStatus?: string;
   /** Sales and purchase orders: posted invoices with VAT, in the order's currency. */

@@ -109,6 +109,10 @@ export function computeOrderInvoicing(order: { subtotalMinor: number; taxMinor?:
   };
 }
 
+/** Nothing is invoiced yet, or something is left: a quote can still be turned into an order or invoice. */
+export const leavesSomethingToInvoice = ({ invoiceCount, amounts }: Pick<OrderInvoicing, "invoiceCount"> & { amounts: Pick<OrderInvoicing["amounts"], "remaining"> }) =>
+  invoiceCount === 0 || amounts.remaining.net > 0;
+
 export type OrderLineForInvoicing = {
   id: string;
   quantityMicros: number;

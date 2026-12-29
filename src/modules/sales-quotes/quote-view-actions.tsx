@@ -9,7 +9,7 @@ import { useActionPermission } from "@/components/permissions-provider";
 import { ALREADY_MADE, AlreadyMade, type NamedDocument } from "@/components/documents/already-made";
 import { ConvertOrderDialog } from "@/components/documents/convert-order-dialog";
 import { deleteAction, TradeDocumentViewActions } from "@/components/documents/trade-document-view-actions";
-import type { AmountBreakdown } from "@/modules/documents/engine/order-invoicing-math";
+import { leavesSomethingToInvoice, type AmountBreakdown } from "@/modules/documents/engine/order-invoicing-math";
 import type { TradeDocumentState } from "@/modules/documents/engine/trade-document-engine";
 import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 import { andList } from "@/lib/and-list";
@@ -52,7 +52,7 @@ export function SalesQuoteViewActions({
   const delivered = state.delivered.map((note) => note.number);
   const inForce = status === "sent" || status === "accepted";
   // Until it is invoiced in full: by its own invoices, or through an order.
-  const convertible = inForce && !hasOrders && canCreate && !(invoicing.invoices.length > 0 && invoicing.amounts.remaining.net <= 0);
+  const convertible = inForce && !hasOrders && canCreate && leavesSomethingToInvoice({ invoiceCount: invoicing.invoices.length, amounts: invoicing.amounts });
   const preview = useCallback(
     (choice: Parameters<typeof previewSalesQuoteInvoiceAction>[2]) => previewSalesQuoteInvoiceAction(businessId, quoteId, choice),
     [businessId, quoteId],
@@ -108,7 +108,7 @@ export function SalesQuoteViewActions({
         } : undefined}
         decline={status === "sent" ? { run: () => declineSalesQuoteAction(businessId, quoteId), success: "Sales quote declined" } : undefined}
         reopen={reopen && canEdit ? { run: () => reopenSalesQuoteAction(businessId, quoteId), success: "Sales quote reopened", permission: status === "cancelled" && reopen === "issued" ? "approve" : "edit" } : undefined}
-        cancel={(status === "draft" && !draftRevision) || status === "sent" ? {
+        cancel={(status === "draft" && !draftRevision) || status === "sent" || state.heldByDeliveries ? {
           label: "Cancel quote",
           description: `${delivered.length ? `${andList(delivered)} ${delivered.length === 1 ? "was" : "were"} delivered on this quote. ` : ""}The quote will be retained as cancelled.`,
           run: () => cancelSalesQuoteAction(businessId, quoteId),
