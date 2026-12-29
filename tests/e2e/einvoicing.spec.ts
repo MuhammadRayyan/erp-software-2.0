@@ -246,7 +246,7 @@ test.describe("E-invoicing (mock provider)", () => {
     await expect(page.getByRole("tab", { name: "Document", exact: true })).toHaveAttribute("data-state", "active");
     await expect(tab(page)).toHaveCount(0);
 
-    // Amend a posted invoice through the form: the header gets an "Amended" badge that opens the posting history.
+    // Amend a posted invoice through the form: the header gets an "Amended" badge that opens the history.
     const overdueId = idByReference("sales_invoices", "DEMO-OVERDUE");
     await page.goto(`/b/${businessId}/sales/invoices/${overdueId}/edit`);
     // Only a ledger-affecting change creates an amendment (notes alone are saved in place).
@@ -257,11 +257,7 @@ test.describe("E-invoicing (mock provider)", () => {
     await page.waitForURL((url) => url.pathname.endsWith(`/sales/invoices/${overdueId}`));
     await page.getByRole("link", { name: /Amended 1×/ }).click();
     await expect(page).toHaveURL(/tab=operations/);
-    const history = page.locator("details").filter({ hasText: "Posting history" });
-    await history.locator("summary").click();
-    await expect(history.locator("tbody tr")).toHaveCount(2);
-    await expect(history).toContainText("Earlier posting (replaced)");
-    await expect(history).toContainText("Reversal of an earlier posting");
+    await expect(page.getByRole("region", { name: "History" })).toContainText("Changed");
     await shot(page, "13-posting-history");
 
     // Credit-note list: e-invoice column with a link to the tab.

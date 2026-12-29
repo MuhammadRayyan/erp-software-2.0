@@ -78,7 +78,7 @@ function books() {
   const lineStatus = (id: string) => pluck<string>("SELECT match_status FROM bank_statement_lines WHERE id = ?", id);
   const agrees = () => {
     assert.ok(Object.values(reconcileBusinessDatabase(sqlite)).every((count) => count === 0));
-    assert.equal(pluck("SELECT SUM(debit_minor) - SUM(credit_minor) FROM journal_lines"), 0);
+    assert.equal(pluck("SELECT COALESCE(SUM(debit_minor) - SUM(credit_minor), 0) FROM journal_lines"), 0);
   };
   return { b, sqlite, pluck, all, bankOf, bank, input, save, read, edit, balance, vat, entries, bankLine, lineStatus, agrees };
 }

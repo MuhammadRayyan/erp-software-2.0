@@ -139,7 +139,7 @@ test("one refund pays back an overpayment and a credit note: a line for each, on
   // Found by its number, and with its own page.
   assert.deepEqual(searchBusiness(b, u, created.refundNumber).map((hit) => [hit.kind, hit.path]), [["Customer refund", `/sales/refunds/${created.id}`]]);
 
-  assert.throws(() => receipts.voidReceipt(b, u, receipt.id), /Void the refund first/);
+  assert.throws(() => receipts.voidReceipt(b, u, receipt.id), /Delete the refund first/);
   refunds.voidRefund(b, u, "customer", created.id);
   assert.deepEqual([left("customer", "payment", receipt.id), left("customer", "note", note), balance(main.ledger) - before], [20_000, 12_000, 0]);
   assert.match(summaries(note).at(-1)!, /^Voided refund CRF-\d+ \(AED 100\.50\)/);

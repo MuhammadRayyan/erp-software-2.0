@@ -4,6 +4,18 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## Unreleased (One entry per document, History, deleting money, opening closed months; business schema v97)
+
+- **One document, one journal entry.** Editing a posted document overwrites its entry, which keeps its number. No more *earlier version* and *reversal* lines in the journal, the ledger and the VAT lists. Old ones move into the history; no figure changes.
+- **History** on every posted document: who changed what and when, from what to what, also a tax code of the same rate or a word in the notes. *Earlier versions* shows the document in full as it was. Nobody can change or delete it, and nothing is saved when it can't be written.
+- **A void leaves its own month**, not today's. An older month or VAT return that is still open is no obstacle any more. Closed months, finalized VAT returns, sent e-invoices and completed bank reconciliations hold as before.
+- **Delete** instead of *Void* for receipts, payments, refunds, other money, transfers and journal entries, one or many. Invoices, credit and debit notes, payslips and stock papers keep their number and are marked *Void*.
+- **Open for a while** (*Settings → Books setup → Lock date*): an administrator opens closed months from a day on, with a reason, only for themselves or for everyone, until the end of today or for 3 or 7 days. They close by themselves, and the page lists what was changed meanwhile. Moving the lock date back or removing it asks for a reason too.
+- **VAT emirate:** saving it in the VAT details gives it to sales in open returns that have none. A sale that has one keeps it.
+- **VAT return:** *Documents* counts documents, not their lines, and sales without an emirate have a row of their own, so the emirates add up to the total.
+- **Payslips:** a deduction that stands under Earnings (or the other way round) is no longer posted; the message says where to put it.
+- **Bank reconciliation:** a payment that a completed reconciliation counts as paid can't be deleted or changed; if the money came back, record that on its day.
+
 ## 2026-12-28 (One form for receipts and payments, refunds, delivery notes linked from the invoice, Cancel or correct; business schema v95)
 
 - **Approvals are put away for now.** The approval queue, the approval rules, *Always needs approval* and every "Submit for approval" are gone from the screens, and nothing asks for an approver any more, whatever the lines below say about it. Rights stay: whoever may not post keeps a draft. Documents that were waiting are drafts again. The notification bell is hidden too: every notification was about an approval. In *Users*, the right called *Approve* is now called *Post*, which is what it does: post and issue. The process can be switched on again later.

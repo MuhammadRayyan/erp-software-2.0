@@ -185,7 +185,7 @@ test("closed months open with a reason, for whom it says, and close by themselve
   const period = V.createVatPeriod(b, u, { periodReference: "Q1", startDate: "2026-01-01", endDate: "2026-03-31", filingDueDate: "2026-04-28" }) as unknown as string;
   V.finalizeVatPeriod(b, u, period);
   L.openBooks(b, u, { from: "2026-03-01", reason: "VAT", onlyMe: true, days: 0 });
-  assert.throws(() => editAs(u, "130.00"), /VAT period is finalized/);
+  assert.throws(() => editAs(u, "130.00"), /VAT return is finalized/);
   sound();
 });
 

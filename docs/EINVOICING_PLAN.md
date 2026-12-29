@@ -323,10 +323,10 @@ Phase 0 shows no e-invoicing feature yet, but it changes everyday screens. Check
 - [ ] Sales invoice form: *Payment method* and *Pay into* (bank account with IBAN).
 - [ ] Credit note form: *Credit reason code* (DL8.61.1.A–E, VD); creating a credit note from an invoice carries the items.
 - [ ] Posted sales invoice: More → *Cancel or correct* → *Cancel it*, the customer has it: *Yes* → *Issue credit note* issues and posts a full credit note (reason DL8.61.1.A).
-- [ ] Editing a posted credit note or debit note: the journal shows the original as "superseded", a reversal and the new version (no in-place rewrite); a notes-only edit adds nothing.
+- [ ] Editing a posted credit note or debit note: the journal keeps one entry with the new amounts, and the History of the note shows the version before.
 - [ ] A user who needs approval cannot change the total or VAT of a posted sales or purchase invoice; an approver can.
 - [ ] Batch void (sales and purchase invoices) voids only posted documents and leaves drafts untouched.
-- [ ] Find & Recode (tax code): foreign-currency documents keep correct base totals; tax-inclusive documents keep their gross; a change that would drop a total below the paid amount is refused; the journal shows the old version as superseded, a reversal and the recoded version.
+- [ ] Find & Recode (tax code): foreign-currency documents keep correct base totals; tax-inclusive documents keep their gross; a change that would drop a total below the paid amount is refused; the entry is overwritten and the History shows the version before.
 - [ ] Receipts and supplier payments: the journal reads "Customer Receipt REC-…" / "Supplier Payment PAY-…" (never "undefined") and the customer or supplier statement lists them.
 - [ ] PDFs of quotes, credit notes and purchase documents keep their own title when only the sales invoice has a custom template.
 

@@ -352,7 +352,7 @@ export function getReconciliationSnapshot(
       SELECT e.journal_entry_id, e.entry_number, e.date, e.source_type, e.source_id, ${ENTRY_TEXTS}
       FROM (${bankEntriesSql("ba.id = @account AND je.id IN (SELECT value FROM json_each(@ids))")}) e ${ENTRY_JOINS}
     `).all({ account: at.account, ids: JSON.stringify(rows.map((row) => row.journal_entry_id)) }) as Omit<SnapshotEntry, "amount_minor" | "doc_id" | "booked_later" | "is_before" | "matched_later">[]).map((row) => [row.journal_entry_id, row]));
-    for (const { posted_at: _posted, doc_id: _doc, amount_minor: _amount, ...entry } of changed) found.set(entry.journal_entry_id, entry);
+    for (const entry of changed) found.set(entry.journal_entry_id, entry);
     return rows.map((row): SnapshotEntry => {
       const entry = found.get(row.journal_entry_id)!;
       return { ...entry, doc_id: row.doc_id, amount_minor: row.amount_minor, booked_later: entry.date > at.date ? 1 : 0, is_before: row.is_before ? 1 : 0, matched_later: row.matched_later ? 1 : 0 };

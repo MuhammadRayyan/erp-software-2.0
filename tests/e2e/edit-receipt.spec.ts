@@ -27,7 +27,5 @@ test("a posted receipt is edited in place: new amount and date, same number, wit
   await expect(page.getByRole("heading", { level: 1, name: number })).toBeVisible();
   await expect(page.locator("header, main").getByText("AED 80.50").first()).toBeVisible();
   await page.getByRole("link", { name: /Amended 1×/ }).click();
-  await page.getByText("Posting history", { exact: true }).click();
-  await expect(page.getByText("Earlier posting (replaced)")).toBeVisible();
-  await expect(page.getByText("Reversal of an earlier posting")).toBeVisible();
+  await expect(page.getByRole("region", { name: "History" })).toContainText("Changed");
 });

@@ -140,7 +140,7 @@ export function settleDebitedGoods(sqlite: Database.Database, actor: { businessI
       AND EXISTS (SELECT 1 FROM debit_note_lines l WHERE l.debit_note_id = n.id AND l.item_id IS NOT NULL)
     ORDER BY n.posted_at, n.rowid`).all({ bills: JSON.stringify(billIds), orders: JSON.stringify(orderIds) }) as { id: string; billId: string }[];
   for (const { id, billId } of notes) {
-    const { note, lines, taxDate, settled } = postingOfNote(sqlite, id);
+    const { note, lines, settled } = postingOfNote(sqlite, id);
     if (settled || (!billIds.includes(billId) && isDateLocked(sqlite, note.date))) continue;
     assertDateNotLocked(sqlite, note.date, `Debit note ${note.debitNoteNumber}`);
     keepVersion(sqlite, { type: "debit_note", id, action: "edited", userId: actor.userId, reason: "What was received of its goods changed" });

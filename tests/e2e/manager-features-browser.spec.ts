@@ -155,7 +155,7 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
     await lockDateInput.fill('2026-06-30');
 
     // Save Lock Date
-    await page.getByRole('button', { name: 'Apply lock date', exact: true }).click();
+    await page.getByRole('button', { name: 'Close the books', exact: true }).click();
     await expect(page.getByText(/Books are closed up to/i)).toBeVisible();
 
     // Verify active lock status badge
@@ -163,6 +163,8 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
 
     // Clear lock date
     await page.getByRole('button', { name: 'Remove lock date', exact: true }).click();
+    await page.getByLabel('Reason').fill('Browser check');
+    await page.getByRole('dialog').getByRole('button', { name: 'Remove lock date', exact: true }).click();
     await expect(page.getByText(/Books are open again/i)).toBeVisible();
     await expect(page.getByText('Open', { exact: true })).toBeVisible();
   });

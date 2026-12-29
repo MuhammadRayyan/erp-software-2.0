@@ -1192,7 +1192,7 @@ result: {"id":"#496","refundNumber":"CRF-0001","documentStatus":"posted"}
 + journal_lines[+27] {"id":"#501","journal_entry_id":"#500","account_id":"acct-ar-1100","description":"Customer refund CRF-0001 for REC-0007","debit_minor":5000,"credit_minor":0,"customer_id":"#4","reference":"CRF-0001","position":0,"supplier_id":null,"project_id":null,"currency_amount_minor":null}
 + journal_lines[+28] {"id":"#502","journal_entry_id":"#500","account_id":"acct-bank-1010","description":"Customer refund CRF-0001 for REC-0007","debit_minor":0,"credit_minor":5000,"customer_id":null,"reference":"CRF-0001","position":1,"supplier_id":null,"project_id":null,"currency_amount_minor":null}
 ## RC void refunded rejected
-error: Part of this receipt was refunded. Void the refund first.
+error: Part of this receipt was refunded. Delete the refund first.
 ## RC void
 result: undefined
 + activity_logs[+127] {"id":"#503","business_id":"#3","user_id":"<admin>","user_name":"Demo Administrator","user_email":"admin@demo.local","action":"voided","entity_type":"receipt","entity_id":"#430","entity_number":"REC-0004","summary":"Voided payment receipt REC-0004","details_json":"{\"customerId\":\"#4\"}","ip_address":null,"created_at":"<ts>"}
@@ -1449,7 +1449,7 @@ result: {"id":"#603","refundNumber":"SRF-0001","documentStatus":"posted"}
 + supplier_refund_lines[+1] {"id":"#609","refund_id":"#603","debit_note_id":null,"supplier_payment_id":"#557","amount_minor":5000,"released_carrying_amount_minor":5000,"realized_fx_amount_minor":0,"position":1}
 + supplier_refunds[+1] {"id":"#603","refund_number":"SRF-0001","supplier_id":"#150","date":"2035-03-20","bank_account_id":"acct-bank-1010","amount_minor":5000,"currency_code":"AED","exchange_rate_to_base":"1","exchange_rate_date":"2035-03-20","exchange_rate_source":"Base","base_amount_minor":5000,"released_carrying_amount_minor":5000,"realized_fx_amount_minor":0,"reference":"SRF-1","description":null,"document_status":"posted","created_by":"<admin>","created_at":"<ts>","posted_at":"<ts>","voided_at":null}
 ## SP void refunded rejected
-error: Part of this payment was refunded. Void the refund first.
+error: Part of this payment was refunded. Delete the refund first.
 ## SP void
 result: undefined
 + activity_logs[+147] {"id":"#610","business_id":"#3","user_id":"<admin>","user_name":"Demo Administrator","user_email":"admin@demo.local","action":"voided","entity_type":"supplier_payment","entity_id":"#533","entity_number":"PAY-0004","summary":"Voided payment PAY-0004","details_json":"{\"supplierId\":\"#150\"}","ip_address":null,"created_at":"<ts>"}

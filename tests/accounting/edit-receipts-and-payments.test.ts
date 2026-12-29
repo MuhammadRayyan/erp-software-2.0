@@ -337,11 +337,11 @@ test("refunds, cheques, reconciliations and lock dates", () => {
   const target = invoice(who, "100.00");
   const refunded = receipts.createReceipt(b, u, terms(who, { amount: "90.00" }));
   credit.createCustomerRefund(b, u, { sourceKind: "payment", sourceId: refunded.id, amount: "40.00", date: DAY, bankAccountId: bank } as never);
-  assert.throws(() => receipts.updateReceipt(b, u, refunded.id, terms(who, { amount: "95.00" })), /refunded\. Void the refund first/);
+  assert.throws(() => receipts.updateReceipt(b, u, refunded.id, terms(who, { amount: "95.00" })), /refunded\. Delete the refund first/);
   receipts.updateReceipt(b, u, refunded.id, terms(who, { amount: "90.00", reference: "ok" }));
   // Not even the 50 that is left can go on an invoice here, so money paid back is never used twice.
   for (const amount of ["90.00", "50.01", "50.00"]) {
-    assert.throws(() => receipts.updateReceipt(b, u, refunded.id, terms(who, { amount: "90.00", allocations: [{ invoiceId: target, amount }] })), /refunded\. Void the refund first/, amount);
+    assert.throws(() => receipts.updateReceipt(b, u, refunded.id, terms(who, { amount: "90.00", allocations: [{ invoiceId: target, amount }] })), /refunded\. Delete the refund first/, amount);
   }
   assert.throws(() => credit.applyPartyCredit(b, u, "customer", { sourceKind: "payment", sourceId: refunded.id, documentId: target, amount: "50.01" }), /50\.00|credit/i);
   assert.equal(open(target), 10_000);
@@ -350,16 +350,16 @@ test("refunds, cheques, reconciliations and lock dates", () => {
   const paid = payments.createSupplierPayment(b, u, payTerms(vendor, { amount: "90.00" }));
   credit.createSupplierRefund(b, u, { sourceKind: "payment", sourceId: paid.id, amount: "40.00", date: DAY, bankAccountId: bank } as never);
   for (const amount of ["90.00", "50.01"]) {
-    assert.throws(() => payments.updateSupplierPayment(b, u, paid.id, payTerms(vendor, { amount: "90.00", allocations: [{ invoiceId: owed, amount }] })), /refunded\. Void the refund first/, amount);
+    assert.throws(() => payments.updateSupplierPayment(b, u, paid.id, payTerms(vendor, { amount: "90.00", allocations: [{ invoiceId: owed, amount }] })), /refunded\. Delete the refund first/, amount);
   }
   assert.equal(bills.getPurchaseInvoice(b, u, owed)!.balanceMinor, 10_000);
 
   const cheque = receipts.createReceipt(b, u, terms(who, { amount: "60.00" }));
   insertRow("post_dated_cheques", { pdc_number: "PDC-77", status: "cleared", receipt_id: cheque.id, direction: "receivable" });
-  assert.throws(() => receipts.updateReceipt(b, u, cheque.id, terms(who, { amount: "61.00" })), /^Error: This receipt was made when the money of cheque PDC-77 arrived, which fixes its customer, date, account and amount\. Void it, then record the cheque again\.$/);
+  assert.throws(() => receipts.updateReceipt(b, u, cheque.id, terms(who, { amount: "61.00" })), /^Error: This receipt was made when the money of cheque PDC-77 arrived, which fixes its customer, date, account and amount\. Delete it, then record the cheque again\.$/);
   const byCheque = payments.createSupplierPayment(b, u, payTerms(vendor, { amount: "20.00" }));
   insertRow("post_dated_cheques", { pdc_number: "PDC-78", status: "cleared", supplier_payment_id: byCheque.id, direction: "payable" });
-  assert.throws(() => payments.updateSupplierPayment(b, u, byCheque.id, payTerms(vendor, { amount: "21.00" })), /made when the bank paid cheque PDC-78, .*Void it, then record the cheque again/);
+  assert.throws(() => payments.updateSupplierPayment(b, u, byCheque.id, payTerms(vendor, { amount: "21.00" })), /made when the bank paid cheque PDC-78, .*Delete it, then record the cheque again/);
   receipts.updateReceipt(b, u, cheque.id, terms(who, { amount: "60.00", allocations: [{ invoiceId: target, amount: "60.00" }] }));
   assert.equal(open(target), 4_000, "what it settles can still change");
 

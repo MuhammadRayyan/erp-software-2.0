@@ -186,7 +186,7 @@ test("a paid invoice of which a part was credited: the rest becomes credit, and 
 
   // Voiding it: the refund stands in the way, named and linked.
   const lock = noteVoidLock(sqlite, SALES_NOTES, { id: noteId!, number: nr(noteId!), documentStatus: "posted", date: today, taxDate: today, invoiceId: id, currencyCode: "AED" });
-  assert.deepEqual([lock?.text, lock?.links?.map((link) => link.number)], [`AED 600.00 of ${nr(noteId!)} is paid back with ${number}. Void the refund first.`, [number]]);
+  assert.deepEqual([lock?.text, lock?.links?.map((link) => link.number)], [`AED 600.00 of ${nr(noteId!)} is paid back with ${number}. Delete the refund first.`, [number]]);
   assert.equal(refusal(() => creditNotes.voidCreditNote(b, u, noteId!)).text, lock?.text, "the save says the same");
   voidCustomerRefund(b, u, idOf(refund));
   creditNotes.voidCreditNote(b, u, noteId!);

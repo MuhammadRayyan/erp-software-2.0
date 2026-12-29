@@ -365,7 +365,6 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
     let number: string;
     let shouldPost = intent === "post";
     let replace = false;
-    let previousTaxDate: string | null = null;
     
     if (noteId) {
       const current = context.db.select().from(debitNotes).where(eq(debitNotes.id, noteId)).get();
@@ -378,7 +377,6 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
       number = current.debitNoteNumber;
       shouldPost = current.documentStatus === "posted" || intent === "post";
       replace = current.documentStatus === "posted";
-      previousTaxDate = current.taxDate;
       // Whoever needs approval to post it can change its wording and dates, not its supplier, amounts or lines.
       if (edit?.linesChanged) assertMayPostAlone(businessId, userId, PURCHASE_NOTES.approval, Math.max(base.baseTotalMinor, noteBaseTotal(context.sqlite, current, edit.before)), context.sqlite, "debit note");
 

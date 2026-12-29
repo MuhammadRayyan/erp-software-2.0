@@ -121,7 +121,7 @@ test("receipt credit can be refunded; the receipt cannot be voided until the ref
   // No credit left to apply, and the receipt is locked by its refund.
   const later = invoice(customerId, "2035-02-04", "100.00");
   assert.throws(() => applyPartyCredit(businessId, adminId, "customer", { sourceKind: "payment", sourceId: receipt.id, documentId: later, amount: "1.00" }), /No unallocated credit/);
-  assert.throws(() => voidReceipt(businessId, adminId, receipt.id), /refunded\. Void the refund first/);
+  assert.throws(() => voidReceipt(businessId, adminId, receipt.id), /refunded\. Delete the refund first/);
 
   voidCustomerRefund(businessId, adminId, refund.id);
   assert.equal(getCreditState(sqlite, "customer", "payment", receipt.id)?.unallocatedMinor, 50_000);
@@ -251,7 +251,7 @@ test("supplier payment credit: refund, removal and void keep AP tied out", () =>
   assert.equal(getCreditState(sqlite, "supplier", "payment", payment.id)?.unallocatedMinor, 90_000);
   assert.equal(apGap(), gapBefore);
 
-  assert.throws(() => voidSupplierPayment(businessId, adminId, payment.id), /Void the refund first/);
+  assert.throws(() => voidSupplierPayment(businessId, adminId, payment.id), /Delete the refund first/);
   voidSupplierRefund(businessId, adminId, refund.id);
   voidSupplierPayment(businessId, adminId, payment.id);
   assert.equal(apGap(), gapBefore);

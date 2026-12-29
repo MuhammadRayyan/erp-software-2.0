@@ -329,7 +329,7 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
     const oldLineIds = noteId ? (context.sqlite.prepare("SELECT id FROM sales_credit_note_lines WHERE credit_note_id = ?").all(noteId) as { id: string }[]).map((row) => row.id) : [];
     if (intent === "post" && existingNote?.documentStatus !== "posted") assertMayPostAlone(businessId, userId, SALES_NOTES.approval, base.baseTotalMinor, context.sqlite);
     addCustomerToProjects(context.sqlite, businessId, userId, data.customerId, [data.projectId, ...data.lines.map((line) => line.projectId)], { module: "sales", id: noteId });
-    let number: string; let shouldPost = intent === "post"; let replace = false; let previousTaxDate: string | null = null;
+    let number: string; let shouldPost = intent === "post"; let replace = false;
     if (noteId) {
       const current = context.db.select().from(salesCreditNotes).where(eq(salesCreditNotes.id, noteId)).get();
       if (!current) throw new Error("Credit note not found.");
@@ -340,7 +340,6 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
       if (edit?.change === "figures") assertVatSourceUnlocked(context.sqlite, "sales_credit_note", noteId, current.taxDate);
       if (current.documentStatus === "posted" && current.date !== data.date) assertNotAfterVoidedRefund(context.sqlite, "customer", "note", noteId, data.date);
       number = current.creditNoteNumber; shouldPost = current.documentStatus === "posted" || intent === "post"; replace = current.documentStatus === "posted";
-      previousTaxDate = current.taxDate;
       context.sqlite.prepare(`
         UPDATE sales_credit_notes
         SET customer_id = ?, project_id = ?, source_invoice_id = ?, date = ?, tax_date = ?, supply_emirate = ?, reference = ?, reason = ?,
