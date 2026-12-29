@@ -239,25 +239,27 @@ function AddUserDialog({
               </div>
             )}
 
-            {/* Beside the buttons: the top of this window is out of sight from here. */}
-            <FormError message={error} attempt={attempt} />
-            <div className="flex flex-wrap justify-end gap-2">
-              <Button
-                variant="secondary"
-                disabled={pending}
-                onClick={() => {
-                  setOpen(false);
-                  reset();
-                }}
-              >
-                Cancel
-              </Button>
-              <Button variant="secondary" disabled={pending} onClick={() => submit(false)}>
-                <Copy className="size-4" /> Create link
-              </Button>
-              <Button loading={pending} onClick={() => submit(true)}>
-                <Send className="size-4" /> Send invite
-              </Button>
+            {/* Always in sight, with the reason of a refusal: the top of this window is far away from here. */}
+            <div className="sticky -bottom-5 -mx-5 -mb-5 space-y-2 border-t border-border bg-surface-raised px-5 py-3">
+              <FormError message={error} attempt={attempt} />
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button
+                  variant="secondary"
+                  disabled={pending}
+                  onClick={() => {
+                    setOpen(false);
+                    reset();
+                  }}
+                >
+                  Cancel
+                </Button>
+                <Button variant="secondary" disabled={pending} onClick={() => submit(false)}>
+                  <Copy className="size-4" /> Create link
+                </Button>
+                <Button loading={pending} onClick={() => submit(true)}>
+                  <Send className="size-4" /> Send invite
+                </Button>
+              </div>
             </div>
           </div>
         )}

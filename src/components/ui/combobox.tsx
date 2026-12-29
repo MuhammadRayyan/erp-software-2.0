@@ -303,7 +303,8 @@ export function Combobox({
     setOpen(false);
   }
 
-  const clearRow = allowClear && showsClearRow(clearLabel, search) ? (
+  const nothingYet = options.length === 0 && Boolean(noneYet);
+  const clearRow = allowClear && !nothingYet && showsClearRow(clearLabel, search) ? (
     <CommandGroup>
       <CommandItem
         value={`__clear__ ${clearLabel}`}
@@ -493,14 +494,14 @@ export function Combobox({
               runCreate();
               return;
             }
-            // The link to the first record: Enter follows it, Tab goes to it.
-            const firstOne = options.length === 0 ? contentRef.current?.querySelector<HTMLAnchorElement>("a[href]") : null;
-            if (firstOne && event.target !== firstOne && !event.nativeEvent.isComposing && (event.key === "Enter" || (event.key === "Tab" && !event.shiftKey))) {
+            // The link to the first record: Enter follows it (the list would swallow the key), Tab goes to it as the browser does.
+            const firstOne = nothingYet ? contentRef.current?.querySelector<HTMLAnchorElement>("a[href]") : null;
+            if (firstOne && event.key === "Enter" && !event.nativeEvent.isComposing) {
               event.preventDefault();
-              if (event.key === "Enter") firstOne.click();
-              else firstOne.focus();
+              firstOne.click();
               return;
             }
+            if (firstOne && event.key === "Tab" && !event.shiftKey && event.target !== firstOne) return;
             if (event.key === "Tab") {
               if (
                 !event.shiftKey &&
@@ -535,7 +536,7 @@ export function Combobox({
               {search.trim() ? null : clearRow}
 
               {filteredOptions.length === 0 ? (search.trim() && clearRow ? null :
-                <div className="px-3 py-6 text-center text-xs text-muted-foreground">{options.length === 0 && noneYet ? noneYet : emptyText}</div>
+                <div className="px-3 py-6 text-center text-xs text-muted-foreground">{nothingYet ? noneYet : emptyText}</div>
               ) : shouldVirtualize ? (
                   <div
                     ref={setScrollElement}

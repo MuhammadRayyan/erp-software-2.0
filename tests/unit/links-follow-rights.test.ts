@@ -55,8 +55,8 @@ test("what a page takes: its module, a form the right to create or edit, a trans
 
 test("Sent emails: the same answer from the menu, a link and a new load, for who sells or buys; not for who does neither", () => {
   const sent = `${B}/settings/email?tab=sent-emails`;
-  for (const module of ["sales", "purchases", "settings"] as const) assert.equal(mayOpen(rights({ [module]: ["view"] }), sent), true, module);
-  for (const module of ["payroll", "inventory", "banking"] as const) assert.equal(mayOpen(rights({ [module]: ["view"] }), sent), false, module);
+  for (const key of ["sales", "purchases", "settings"] as const) assert.equal(mayOpen(rights({ [key]: ["view"] }), sent), true, key);
+  for (const key of ["payroll", "inventory", "banking"] as const) assert.equal(mayOpen(rights({ [key]: ["view"] }), sent), false, key);
   // Only the page with tabs; its neighbours stay with Settings.
   assert.equal(mayOpen(rights({ sales: ["view"] }), `${B}/settings/email-templates`), false);
 });
