@@ -59,7 +59,7 @@ export function handleRefreshJob(sqlite: Database.Database, businessId: string, 
   `).all({ start: settings.startDate, after: (job?.payload as { after?: string } | undefined)?.after ?? "" }) as { source_type: EInvoiceSourceType; source_id: string; key: string }[];
   const until = Date.now() + PASS_MS;
   for (const [index, row] of rows.entries()) {
-    recordEInvoiceAtPosting(sqlite, { businessId, userId: SYSTEM_ACTOR.userId, sourceType: row.source_type, sourceId: row.source_id, reason: "recheck" });
+    recordEInvoiceAtPosting(sqlite, { businessId, userId: SYSTEM_ACTOR.userId, sourceType: row.source_type, sourceId: row.source_id, reason: "recheck", background: true });
     if (job && index < rows.length - 1 && Date.now() > until) {
       sqlite.prepare("UPDATE background_jobs SET payload_json = ? WHERE id = ?").run(JSON.stringify({ after: row.key }), job.id);
       throw new JobDeferred("More documents to check.", 1_000);

@@ -69,7 +69,7 @@ export const salesProformaDocument: TradeDocumentConfig = {
   statuses: { open: "sent", closed: "invoiced" },
   messages: {
     lockedStatuses: ["cancelled"],
-    notEditable: "A cancelled pro forma invoice cannot be edited.",
+    notEditable: "This pro forma is cancelled. Reopen it to change it.",
     issueOnlyDraft: "Only a draft pro forma invoice can be issued.",
     closeOnlyOpen: "A pro forma invoice is not closed.",
     cancelClosed: "A pro forma invoice is not closed.",

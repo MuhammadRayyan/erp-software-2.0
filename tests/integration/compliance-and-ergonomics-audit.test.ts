@@ -776,7 +776,7 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
     assert.equal(poRestored?.order.status, "issued", "Purchase order must revert to issued after posted bill is voided");
   });
 
-  await suite.test("15. Legal Entity Snapshot Immutability on Posted Document Edits", () => {
+  await suite.test("15. A posted invoice keeps the customer it was posted with until somebody saves it again", () => {
     const custId = createCustomer(businessId, adminId, {
       name: "Immutable Customer LLC",
       email: "immutable@client.ae",
@@ -805,6 +805,9 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
       isActive: true,
     });
 
+    const snapshot = () => context.sqlite.prepare("SELECT customer_legal_name, customer_trn, customer_address FROM sales_invoices WHERE id = ?").get(invId) as any;
+    assert.deepEqual([snapshot().customer_legal_name, snapshot().customer_trn], ["Immutable Customer LLC", "100111222333003"], "the customer holds the paper: it never changes by itself");
+
     const record = getInvoice(businessId, adminId, invId)!;
     // Edit posted invoice (e.g. updating notes)
     updateInvoice(businessId, adminId, invId, {
@@ -827,15 +830,10 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
       })),
     }, "post");
 
-    // Snapshot in DB must STILL have original customer details!
-    const row = context.sqlite.prepare(`
-      SELECT customer_legal_name, customer_trn, customer_address
-      FROM sales_invoices WHERE id = ?
-    `).get(invId) as any;
-
-    assert.equal(row.customer_legal_name, "Immutable Customer LLC", "Posted invoice customer legal name must remain immutable on edit");
-    assert.equal(row.customer_trn, "100111222333003", "Posted invoice customer TRN must remain immutable on edit");
-    assert.ok(row.customer_address.includes("Al Saada Tower"), "Posted invoice customer address must remain immutable on edit");
+    // Edit and Save takes the corrected details, while no e-invoice was sent and its period is open.
+    const row = snapshot();
+    assert.deepEqual([row.customer_legal_name, row.customer_trn], ["Radically Changed Customer Name", "100999999999003"]);
+    assert.ok(row.customer_address.includes("Changed Address"));
 
     // Switching the posted invoice to a different customer takes that customer's snapshot.
     const otherId = createCustomer(businessId, adminId, {

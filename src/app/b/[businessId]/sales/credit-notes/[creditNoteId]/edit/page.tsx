@@ -3,6 +3,10 @@ import { formattedDescription } from "@/modules/documents/line-description";
 import { PageHeader } from "@/components/page-header";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import { notFound } from "next/navigation";
+import { EditLockNotice } from "@/components/documents/held-fields";
+import { SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
+import { noteEditLock } from "@/modules/documents/engine/note-edit-lock";
+import { knownNoteAmounts } from "@/modules/documents/engine/note-rest";
 import { getBusinessDb } from "@/core/db/business";
 import { differingSupplyEmirate } from "@/modules/tax/tax-entry-service";
 import { requireModule } from "@/core/permissions/require-module";
@@ -43,6 +47,8 @@ export default async function EditCreditNotePage({ params }: { params: Promise<{
   const projects = listProjectOptions(businessId, user.id, [record.note.projectId, ...record.lines.map((line) => line.projectId)]);
   const currencySettings = getCurrencySettings(businessId, user.id);
   const minorUnits = new Map(currencySettings.currencies.map((currency) => [currency.code, currency.minor_unit]));
+  const { sqlite } = getBusinessDb(businessId, user.id);
+  const lock = noteEditLock(sqlite, SALES_NOTES, { ...record.note, number: record.note.creditNoteNumber, invoiceId: record.note.sourceInvoiceId });
   const otherEmirate = differingSupplyEmirate(getBusinessDb(businessId, user.id).sqlite, "sales_credit_note", record.note, record.lines.map((line) => taxes.find((code) => code.id === line.taxCodeId)));
   return <div className="page-container">
     <Breadcrumbs
@@ -54,7 +60,9 @@ export default async function EditCreditNotePage({ params }: { params: Promise<{
       ]}
     />
     <PageHeader title="Edit sales credit note" />
+    <EditLockNotice lock={lock} />
     <CreditNoteForm
+        held={lock?.held}
         formExtras={getDocumentFormExtras(businessId, user.id, "sales-credit-note", creditNoteId)} lineCustomFields={lineFields.definitions} termsOptions={termsOptions}
       businessId={businessId}
       noteId={creditNoteId}
@@ -69,7 +77,7 @@ export default async function EditCreditNotePage({ params }: { params: Promise<{
       initial={{
         version: recordVersion(businessId, user.id, "sales_credit_notes", creditNoteId),
         // Preview totals with the VAT method the posted document was calculated with (D3).
-        ...({ calculationVersion: record.note.documentStatus === "posted" ? record.note.calculationVersion : 2 } as object),
+        ...({ calculationVersion: record.note.documentStatus === "posted" ? record.note.calculationVersion : 2, knownAmounts: knownNoteAmounts(sqlite, SALES_NOTES, { ...record.note, invoiceId: record.note.sourceInvoiceId }) } as object),
         currencyCode: record.note.currencyCode,
         exchangeRateToBase: record.note.exchangeRateToBase,
         exchangeRateDate: record.note.exchangeRateDate,
@@ -84,8 +92,10 @@ export default async function EditCreditNotePage({ params }: { params: Promise<{
         supplyEmirate: otherEmirate ?? (record.note.supplyEmirate as typeof otherEmirate) ?? "",
         reference: record.note.reference ?? "",
         reason: record.note.reason ?? "",
+        notes: record.note.notes ?? "",
         einvoiceReasonCode: (record.note.eInvoiceReasonCode ?? "") as any,
         lines: record.lines.map((line) => ({
+          itemId: line.itemId ?? "",
           description: line.description,
           ...formattedDescription(line),
           quantity: quantityMicrosToInput(line.quantityMicros),

@@ -1,5 +1,6 @@
 "use server";
 
+import { laterDateRefusal } from "@/modules/documents/engine/later-date";
 import { openSaved } from "@/lib/open-saved";
 import { COPIED_NOTICE, documentNotice } from "@/lib/saved-notice";
 import { actionFieldErrors } from "@/lib/action-result";
@@ -44,6 +45,8 @@ export async function saveSalesQuoteAction(
     const { user } = await requireSavePermission(businessId, "sales", quoteId, intent);
     const parsed = salesQuoteInputSchema.safeParse(input);
     if (!parsed.success) return { error: "Check the sales quote fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
+    const dates = laterDateRefusal(businessId, user.id, "sales_quotes", quoteId, parsed.data);
+    if (dates) return dates;
     before = quoteId ? getSalesQuote(businessId, user.id, quoteId)?.quote.documentStatus : undefined;
     id = saveSalesQuote(businessId, user.id, parsed.data, intent, quoteId ?? undefined);
   } catch (error) { return { error: actionErrorMessage(error, "The sales quote could not be saved."), fieldErrors: actionFieldErrors(error) }; }

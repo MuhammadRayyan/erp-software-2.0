@@ -209,7 +209,7 @@ test("formatting that no longer says what the description says is dropped, and n
     ["empty", "", doc(p(""))],
   ];
   for (const [why, description, rich] of cases) {
-    const stored = linesOf(saveQuote([line(description, rich)]))[0];
+    const stored = linesOf(saveQuote([line(description, rich), line("Labour")]))[0];
     assert.deepEqual([stored.description, stored.descriptionRich], [description, null], why);
   }
   // Changed behind its back: the plain text prints.

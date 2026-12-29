@@ -174,7 +174,7 @@ test("reopen and cancel an order closed by hand; one closed by its invoices stay
   si.postInvoice(b, u, id(so.createInvoiceFromSalesOrder(b, u, billed, { mode: "remaining" })));
   assert.equal(O(billed)!.s, "completed");
   assert.throws(() => so.reopenSalesOrder(b, u, billed), /cancelled or closed by hand/);
-  assert.throws(() => so.cancelSalesOrder(b, u, billed), /cannot be cancelled/);
+  assert.throws(() => so.cancelSalesOrder(b, u, billed), /was invoiced on this order, so it isn't cancelled\. It is completed already\./);
   const p = id(po.savePurchaseOrder(b, u, { supplierId, date: today, lines: [pLine("100")] } as never, "issue"));
   po.closePurchaseOrder(b, u, p);
   po.reopenPurchaseOrder(b, u, p);

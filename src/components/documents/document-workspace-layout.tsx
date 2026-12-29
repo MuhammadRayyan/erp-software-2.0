@@ -4,10 +4,13 @@ import type { FormEventHandler, ReactNode } from "react";
 import { FormError } from "@/components/form-error";
 import { LineToolsPlace, LineToolsProvider } from "@/components/documents/line-tools";
 import { cn } from "@/lib/cn";
+import type { DocumentLink } from "@/lib/document-links";
 
 export interface DocumentWorkspaceLayoutProps {
   banner?: ReactNode;
   serverError?: string | null;
+  /** The documents the refusal names. */
+  serverErrorLinks?: readonly DocumentLink[];
   headerTitle: string;
   headerSubtitle?: string;
   header: ReactNode;
@@ -32,6 +35,7 @@ export interface DocumentWorkspaceLayoutProps {
 export function DocumentWorkspaceLayout({
   banner,
   serverError,
+  serverErrorLinks,
   headerTitle,
   headerSubtitle,
   header,
@@ -56,7 +60,7 @@ export function DocumentWorkspaceLayout({
       noValidate
     >
       {banner}
-      {serverError && <div><FormError message={serverError} /></div>}
+      {serverError && <div><FormError message={serverError} links={serverErrorLinks} /></div>}
 
       <section className="form-section">
         <div className="flex flex-wrap items-center justify-between gap-2">

@@ -1,3 +1,6 @@
+import { FieldInputError } from "@/lib/action-result";
+import { LinkedError } from "@/lib/document-links";
+import type { CancelBlock } from "@/modules/documents/engine/order-cancel";
 import { assertUnchanged } from "@/modules/shared/record-version";
 import { markDocumentImagesUsed } from "@/modules/document-images/document-image-service";
 import { storedFormattedDescription } from "@/modules/documents/line-description";
@@ -191,6 +194,8 @@ export type TradeDocumentConfig = {
    * quote to its new revision (`followers`).
    */
   liveDownstream?: (sqlite: Sqlite, documentId: string, beyondDraft?: boolean) => string | null;
+  /** Orders: why it can't be cancelled and what to do instead (`order-cancel.ts`). */
+  cancelBlock?: (sqlite: Sqlite, documentId: string) => CancelBlock | null;
   /** No revisions (pro formas): deleting a draft removes it and nothing is restored. */
   withoutRevisions?: boolean;
   /**
@@ -499,6 +504,11 @@ function saveWordsOfClosed(config: TradeDocumentConfig, businessId: string, user
   });
 }
 
+/** An empty document stays a draft. A total of zero may go out: work for free is offered too. */
+function assertSaysSomething(lines: readonly { itemId?: string | null; description?: string | null }[]) {
+  if (!lines.some((line) => line.itemId || line.description?.trim())) throw new FieldInputError("lines.0.description", "Add at least one line with a description.");
+}
+
 /**
  * Creates (no `documentId`) or updates a document with freshly calculated
  * lines. Requires create/edit (plus approve when saving with "issue"); a
@@ -527,6 +537,7 @@ export function saveTradeDocument(
     saveWordsOfClosed(config, businessId, userId, sqlite, documentId, data);
     return documentId;
   }
+  if (intent !== "draft") assertSaysSomething(data.lines as unknown as { itemId?: string; description?: string }[]);
   const partyId = data[config.party.field] as string;
   const party = sqlite.prepare(`SELECT is_active, default_currency_code FROM ${config.party.table} WHERE id = ?`).get(partyId) as
     | { is_active: number; default_currency_code: string | null }
@@ -768,6 +779,7 @@ export function issueTradeDocument(
   assertPostDraftPermission(businessId, userId, config.module, forApproval);
   if (header[config.statusColumn] !== "draft") throw new Error(config.messages.issueOnlyDraft);
   assertCurrentRevision(config, header);
+  assertSaysSomething(sqlite.prepare(`SELECT item_id AS itemId, description FROM ${config.lines.table} WHERE ${config.lines.parentColumn} = ?`).all(documentId) as { itemId: string | null; description: string }[]);
 
   if (config.approval && forApproval) {
     const approval = config.approval;
@@ -833,7 +845,7 @@ export function declineTradeDocument(config: TradeDocumentConfig, businessId: st
   assertCurrentRevision(config, header);
   if (header[config.statusColumn] !== config.statuses.open) throw new Error(`Only an issued ${config.label} can be declined.`);
   const linked = config.liveDownstream?.(sqlite, documentId);
-  if (linked) throw new Error(`${label(config)} ${header[config.numberColumn]} is linked to ${linked}. Void or delete it before declining.`);
+  if (linked) throw new Error(`${label(config)} ${header[config.numberColumn]} is linked to ${linked}. Cancel or delete that first.`);
   applyStatusChange(config, businessId, sqlite, userId, header, { status: declined, action: "updated", verb: "Declined" });
 }
 
@@ -897,6 +909,8 @@ export type TradeDocumentState = {
   delivered: { id: string; number: string }[];
   /** An accepted quote that only those keep from being reopened: it can be cancelled or revised. */
   heldByDeliveries: boolean;
+  /** An order that is completed instead of cancelled, or has a draft in the way. */
+  cancelBlock: CancelBlock | null;
 };
 
 export function tradeDocumentState(config: TradeDocumentConfig, businessId: string, userId: string, documentId: string): TradeDocumentState {
@@ -915,6 +929,7 @@ export function tradeDocumentState(config: TradeDocumentConfig, businessId: stri
       : status === config.statuses.declined || (closedByHand(config, header) && (config.editClosed || !(linked || delivered.length))) ? "issued" : null,
     delivered,
     heldByDeliveries: current && !linked && delivered.length > 0 && status === config.statuses.closed,
+    cancelBlock: status === "cancelled" ? null : config.cancelBlock?.(sqlite, documentId) ?? null,
   };
 }
 
@@ -927,11 +942,13 @@ export function cancelTradeDocument(config: TradeDocumentConfig, businessId: str
   if (status === "cancelled") throw new Error(`${label(config)} has already been cancelled.`);
   assertCurrentRevision(config, header);
   if (Number(header.revision_number) && isDraft(config, header)) throw new Error(`${header[config.numberColumn]} is a draft revision: delete it instead. The ${config.label} it was made from stays in force.`);
+  const block = config.cancelBlock?.(sqlite, documentId);
+  if (block) throw new LinkedError(block.text, block.links);
   const linked = config.liveDownstream?.(sqlite, documentId);
   // An order its invoices completed says so; a quote names what was made from it.
   const closed = status === config.statuses.closed && !(config.editClosed && closedByHand(config, header));
   if (closed && (config.editClosed || !(linked || config.deliveredOn?.(sqlite, documentId).length))) throw new Error(config.messages.cancelClosed);
-  if (linked) throw new Error(`${label(config)} ${header[config.numberColumn]} is linked to ${linked}. Void or delete it before cancelling.`);
+  if (linked) throw new Error(`${label(config)} ${header[config.numberColumn]} is linked to ${linked}. Cancel or delete that first.`);
   runImmediateTransaction(sqlite, () => {
     applyStatusChange(config, businessId, sqlite, userId, header, {
       status: "cancelled",

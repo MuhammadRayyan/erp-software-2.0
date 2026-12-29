@@ -1,5 +1,6 @@
 "use server";
 
+import { errorLinks, type DocumentLink } from "@/lib/document-links";
 import { openSaved } from "@/lib/open-saved";
 import { COPIED_NOTICE, documentNotice } from "@/lib/saved-notice";
 import { actionFieldErrors } from "@/lib/action-result";
@@ -20,7 +21,7 @@ import { deleteCreditNote, duplicateCreditNote, saveCreditNote, voidCreditNote, 
 
 import { formatZodFieldErrors } from "@/lib/zod-errors";
 
-export type CreditNoteActionResult = { error?: string; fieldErrors?: Record<string, string[]> };
+export type CreditNoteActionResult = { error?: string; links?: DocumentLink[]; fieldErrors?: Record<string, string[]> };
 
 const SECTION = "sales/credit-notes";
 
@@ -41,7 +42,7 @@ export async function saveCreditNoteAction(
     before = recordStatus(businessId, user.id, "sales_credit_notes", noteId);
     id = saveCreditNote(businessId, user.id, parsed.data, intent, noteId ?? undefined);
   } catch (error) {
-    return { error: actionErrorMessage(error, "The credit note could not be saved."), fieldErrors: actionFieldErrors(error) };
+    return { error: actionErrorMessage(error, "The credit note could not be saved."), fieldErrors: actionFieldErrors(error), links: errorLinks(error) };
   }
   revalidateBusinessDocument(businessId, SECTION, [noteId, id]);
   return openSaved(businessId, { path: `${businessPath(businessId, SECTION)}/${id}`, notice: documentNotice("Credit note", before, intent === "post" ? "posted" : "draft"), created: !noteId });

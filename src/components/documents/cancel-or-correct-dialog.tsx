@@ -1,5 +1,7 @@
 "use client";
 
+import { LinkedText } from "@/components/linked-text";
+import { CANCEL_OR_CORRECT, KEEP_IT, VOID } from "@/lib/undo-words";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { LoaderCircle } from "lucide-react";
@@ -18,8 +20,8 @@ import { cancelOrCorrectInvoiceAction, getCancelPlanAction } from "@/modules/doc
 import type { CancelChoice, CancelPlan, InvoiceSide } from "@/modules/documents/engine/cancel-or-correct";
 
 const CONFIRM = {
-  sales: { void: "Void invoice", note: "Issue credit note" },
-  purchases: { void: "Void purchase invoice", note: "Issue debit note" },
+  sales: { void: `${VOID} invoice`, note: "Issue credit note" },
+  purchases: { void: `${VOID} purchase invoice`, note: "Issue debit note" },
 } as const;
 
 /**
@@ -80,7 +82,7 @@ export function CancelOrCorrectDialog({ businessId, side, invoiceId, invoiceNumb
   return (
     <DialogRoot open onOpenChange={(open) => !open && !pending && onClose()}>
       <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto" aria-describedby={undefined}>
-        <DialogTitle className="pr-8">{choices.size === 1 && chosen === "copy" ? "Make a corrected copy of" : "Cancel or correct"} {invoiceNumber}</DialogTitle>
+        <DialogTitle className="pr-8">{choices.size === 1 && chosen === "copy" ? "Make a corrected copy of" : CANCEL_OR_CORRECT} {invoiceNumber}</DialogTitle>
         <form onSubmit={submit} className="mt-4 space-y-4">
           {error && <FormError message={error} />}
           {!plan && !error && <LoaderCircle className="mx-auto my-6 size-5 animate-spin text-muted-foreground" aria-label="Loading" />}
@@ -99,8 +101,8 @@ export function CancelOrCorrectDialog({ businessId, side, invoiceId, invoiceNumb
           {outcome && (
             <Callout tone={outcome.blocked ? "warning" : "info"}>
               <div className="space-y-1.5" aria-live="polite">
-                {outcome.lines.map((line) => <p key={line}>{line}</p>)}
-                {outcome.blocked && <p>{outcome.blocked}</p>}
+                {outcome.lines.map((line) => <p key={line}><LinkedText text={line} links={outcome.links} /></p>)}
+                {outcome.blocked && <p><LinkedText text={outcome.blocked} links={outcome.links} /></p>}
               </div>
             </Callout>
           )}
@@ -110,7 +112,7 @@ export function CancelOrCorrectDialog({ businessId, side, invoiceId, invoiceNumb
             </FormField>
           )}
           <div className="flex justify-end gap-2">
-            <Button type="button" press variant="secondary" disabled={pending} onClick={onClose}>Close</Button>
+            <Button type="button" press variant="secondary" disabled={pending} onClick={onClose}>{outcome && !outcome.blocked && chosen === "cancel" ? KEEP_IT : "Close"}</Button>
             {outcome && !outcome.blocked && (
               <Button type="submit" loading={pending}>{outcome.choice === "copy" ? "Make corrected copy" : CONFIRM[side][outcome.way === "void" ? "void" : "note"]}</Button>
             )}

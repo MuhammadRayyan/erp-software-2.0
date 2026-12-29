@@ -1,3 +1,4 @@
+import { orderCancelBlock } from "@/modules/documents/engine/order-cancel";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { asc, eq } from "drizzle-orm";
 import { listRelatedPurchaseInvoices } from "@/modules/purchase-invoices/related-invoices";
@@ -58,10 +59,10 @@ export const purchaseOrderDocument: TradeDocumentConfig = {
   statuses: { open: "issued", closed: "closed" },
   messages: {
     lockedStatuses: ["cancelled"],
-    notEditable: "Cancelled purchase orders cannot be edited.",
+    notEditable: "This order is cancelled. Reopen it to change it.",
     issueOnlyDraft: "Only a draft purchase order can be issued.",
     closeOnlyOpen: "Only an issued purchase order can be completed.",
-    cancelClosed: "A completed purchase order cannot be cancelled.",
+    cancelClosed: "This order is completed already.",
   },
   activity: { saveIssueVerb: "Issued", issueVerb: "Issued", closeVerb: "Completed", revisionSource: "purchase order", revisionSourceIdKey: "sourceOrderId" },
   revision: {
@@ -132,6 +133,7 @@ export const purchaseOrderDocument: TradeDocumentConfig = {
       throw new Error("This purchase order is pending approval. Withdraw or reject it to draft before creating a revision.");
     }
   },
+  cancelBlock: (sqlite, orderId) => orderCancelBlock(sqlite, PURCHASE_FULFILMENT, orderId),
   liveDownstream(sqlite, orderId) {
     // A bill debited in full no longer counts (the order is open again), so it doesn't hold the order either.
     const invoice = firstLiveInvoice(sqlite, PURCHASE_ORDER_SIDE, "purchase_order_id", orderId);

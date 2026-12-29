@@ -1,5 +1,6 @@
 "use client";
 
+import { MARK_AS_COMPLETED, NO_LONGER_COUNTS } from "@/lib/undo-words";
 import { DetourLink } from "@/components/detour-link";
 import { StockDocumentMenuItem } from "@/modules/inventory/stock-document-menu-item";
 import { useCallback } from "react";
@@ -30,7 +31,7 @@ export function PurchaseOrderViewActions({
 }: {
   businessId: string; orderId: string; orderNumber: string; status: PurchaseOrderStatus;
   /** Its revisions and the way back; closed by hand it can also be cancelled while nothing is made from it. */
-  state: Pick<TradeDocumentState, "draftRevision" | "revisable" | "reopen">;
+  state: Pick<TradeDocumentState, "draftRevision" | "revisable" | "reopen" | "cancelBlock">;
   emailDefaults: DocumentEmailDefaults;
   /** Shown when the order has exactly one bill; with more, the flow strip lists them. */
   invoicing: {
@@ -81,7 +82,7 @@ export function PurchaseOrderViewActions({
         </DropdownMenuItem>}
       </>}
       close={status === "issued" ? {
-        label: "Mark as completed",
+        label: MARK_AS_COMPLETED,
         description: "Nothing more is expected on this order. Purchase invoices and goods received stay.",
         run: () => closePurchaseOrderAction(businessId, orderId),
         success: "Purchase order completed",
@@ -89,10 +90,11 @@ export function PurchaseOrderViewActions({
       reopen={state.reopen && canEdit ? { run: () => reopenPurchaseOrderAction(businessId, orderId), success: "Purchase order reopened", permission: status === "cancelled" && state.reopen === "issued" ? "approve" : "edit" } : undefined}
       cancel={(status === "draft" && !state.draftRevision) || status === "issued" || (status === "closed" && state.reopen && !invoicing.hasInvoices) ? {
         label: "Cancel order",
-        description: "The order will be retained as cancelled.",
+        description: NO_LONGER_COUNTS,
         run: () => cancelPurchaseOrderAction(businessId, orderId),
         success: "Purchase order cancelled",
       } : undefined}
+      cancelBlock={state.cancelBlock}
       remove={deleteAction(status, "purchase order", () => deletePurchaseOrderAction(businessId, orderId))}
       // Under an approval policy (or without approve rights) a draft is submitted instead of issued.
       issue={status === "draft" && (mustSubmitForApproval ? canEdit : canApprove) ? {

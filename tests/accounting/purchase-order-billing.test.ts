@@ -132,7 +132,7 @@ test("closing by hand, voiding and deleting: the status follows the bills", () =
   editOrder(orderId, [{ description: "Cement", quantity: "12", unitPrice: "100" }]);
   assert.equal(order(orderId).order.status, "issued", "editing a hand-closed order reopens it");
   // Cancelling an order that has bills is refused.
-  assert.throws(() => orders.cancelPurchaseOrder(businessId, userId, orderId), /purchase invoice/);
+  assert.throws(() => orders.cancelPurchaseOrder(businessId, userId, orderId), /was billed on this order/);
 });
 
 test("debit notes: one for the bill's full amount takes it out of the order; a partial one is only debited", () => {

@@ -1,5 +1,6 @@
 "use server";
 
+import { laterDateRefusal } from "@/modules/documents/engine/later-date";
 import { openSaved } from "@/lib/open-saved";
 import { COPIED_NOTICE, documentNotice } from "@/lib/saved-notice";
 import { redirect } from "next/navigation";
@@ -44,6 +45,8 @@ export async function savePurchaseProformaAction(
     const { user } = await requireSavePermission(businessId, "purchases", proformaId, intent);
     const parsed = purchaseProformaInputSchema.safeParse(input);
     if (!parsed.success) return { error: "Check the supplier pro forma fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
+    const dates = laterDateRefusal(businessId, user.id, "purchase_proformas", proformaId, parsed.data);
+    if (dates) return dates;
     before = proformaId ? getPurchaseProforma(businessId, user.id, proformaId)?.proforma.documentStatus : undefined;
     id = savePurchaseProforma(businessId, user.id, parsed.data, intent, proformaId ?? undefined);
   } catch (error) {

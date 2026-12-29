@@ -1,3 +1,4 @@
+import { EditLockNotice } from "@/components/documents/held-fields";
 import { getPaymentTermRules } from "@/modules/payment-terms/payment-terms-service";
 import { recordVersion } from "@/modules/shared/record-version";
 import { formattedDescription } from "@/modules/documents/line-description";
@@ -7,7 +8,6 @@ import { getTermsSectionOptions } from "@/modules/document-sections/terms-settin
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { Callout } from "@/components/ui/callout";
 import { getBusinessDb } from "@/core/db/business";
 import { requireModule } from "@/core/permissions/require-module";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
@@ -73,8 +73,8 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ bu
       ]}
     />
     <PageHeader title="Edit sales invoice" />
-    {record.editLock && <Callout className="mb-5">{record.editLock}</Callout>}
-    <InvoiceForm termsOptions={termsOptions}
+    <EditLockNotice lock={record.editLock} />
+    <InvoiceForm held={record.editLock?.held} termsOptions={termsOptions}
       eInvoicingActive={eInvoiceHintsActive(businessId, user.id)}
       businessId={businessId}
       invoiceId={invoiceId}

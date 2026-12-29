@@ -13,7 +13,7 @@ import { hasActionPermission } from "@/core/permissions/permissions";
 import { formatDate, formatMoney, getCurrencyMinorUnit } from "@/core/format";
 import { getPurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { goodsReceiptLinesFromSource } from "@/modules/inventory/goods-receipt-service";
-import { getCorrectionLinks } from "@/modules/documents/engine/cancel-or-correct";
+import { getCorrectionLinks, moneyAfterCancelling } from "@/modules/documents/engine/cancel-or-correct";
 import { deliveryLinkRights } from "@/modules/documents/engine/delivery-links";
 import { AddDeliveriesButton, RemoveDeliveryButton } from "@/modules/inventory/delivery-links-ui";
 import { PurchaseInvoiceViewActions } from "@/modules/purchase-invoices/purchase-invoice-view-actions";
@@ -171,7 +171,7 @@ export default async function PurchaseInvoiceViewPage({ params }: {
         />
       </div>
 
-      <InvoiceCorrectionNotice cancelledBy={record.cancelledBy} noteLabel="debit note" notesPath={`/b/${businessId}/purchases/debit-notes`} invoicesPath={`/b/${businessId}/purchases/invoices`} links={corrections} />
+      <InvoiceCorrectionNotice cancelledBy={record.cancelledBy} money={moneyAfterCancelling(businessId, user.id, "purchases", invoiceId, record.cancelledBy)} noteLabel="debit note" notesPath={`/b/${businessId}/purchases/debit-notes`} invoicesPath={`/b/${businessId}/purchases/invoices`} links={corrections} />
       {cashWarning && <Callout tone="warning" className="mb-5">{cashWarning}</Callout>}
       {availableCredits.length > 0 && (
         <PartyCreditBanner

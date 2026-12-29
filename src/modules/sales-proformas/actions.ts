@@ -1,5 +1,6 @@
 "use server";
 
+import { laterDateRefusal } from "@/modules/documents/engine/later-date";
 import { openSaved } from "@/lib/open-saved";
 import { COPIED_NOTICE, documentNotice } from "@/lib/saved-notice";
 import { redirect } from "next/navigation";
@@ -44,6 +45,8 @@ export async function saveSalesProformaAction(
     const { user } = await requireSavePermission(businessId, "sales", proformaId, intent);
     const parsed = salesProformaInputSchema.safeParse(input);
     if (!parsed.success) return { error: "Check the pro forma invoice fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
+    const dates = laterDateRefusal(businessId, user.id, "sales_proformas", proformaId, parsed.data);
+    if (dates) return dates;
     before = proformaId ? getSalesProforma(businessId, user.id, proformaId)?.proforma.documentStatus : undefined;
     id = saveSalesProforma(businessId, user.id, parsed.data, intent, proformaId ?? undefined);
   } catch (error) {

@@ -1,3 +1,4 @@
+import { orderCancelBlock } from "@/modules/documents/engine/order-cancel";
 import type { KeptFrom } from "@/modules/documents/engine/kept-records";
 import { getPaymentTermRules } from "@/modules/payment-terms/payment-terms-service";
 import { dueDateFor, type AgreedTerms } from "@/modules/payment-terms/terms";
@@ -59,10 +60,10 @@ export const salesOrderDocument: TradeDocumentConfig = {
   statuses: { open: "active", closed: "completed" },
   messages: {
     lockedStatuses: ["cancelled"],
-    notEditable: "Cancelled sales orders cannot be edited.",
+    notEditable: "This order is cancelled. Reopen it to change it.",
     issueOnlyDraft: "Only a draft sales order can be issued.",
     closeOnlyOpen: "Only an active sales order can be completed.",
-    cancelClosed: "A completed sales order cannot be cancelled.",
+    cancelClosed: "This order is completed already.",
   },
   activity: { saveIssueVerb: "Issued", issueVerb: "Issued", closeVerb: "Completed", revisionSource: "sales order", revisionSourceIdKey: "sourceOrderId" },
   revision: { headerTable: "sales_orders", lineTable: "sales_order_lines", headerIdColumn: "id", lineHeaderIdColumn: "order_id", documentNumberColumn: "order_number" },
@@ -84,6 +85,7 @@ export const salesOrderDocument: TradeDocumentConfig = {
     { table: "sales_invoices", column: "sales_order_id", numberColumn: "invoice_number", label: "invoice" },
     { table: "delivery_notes", column: "sales_order_id", numberColumn: "delivery_number", label: "delivery note" },
   ]),
+  cancelBlock: (sqlite, orderId) => orderCancelBlock(sqlite, SALES_FULFILMENT, orderId),
   liveDownstream(sqlite, orderId) {
     // An invoice credited in full no longer counts (the order is open again), so it doesn't hold the order either.
     const invoice = firstLiveInvoice(sqlite, SALES_ORDER_SIDE, "sales_order_id", orderId);

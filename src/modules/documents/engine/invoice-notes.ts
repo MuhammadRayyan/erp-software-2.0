@@ -1,8 +1,12 @@
+import { CANCEL_OR_CORRECT } from "@/lib/undo-words";
 import "server-only";
 
 import type Database from "better-sqlite3";
 import { getBusinessDb } from "@/core/db/business";
-import { minorToDecimalString } from "@/core/format";
+import { moneyText } from "@/core/format";
+import { shortList } from "@/lib/and-list";
+import { LinkedError, type DocumentLink } from "@/lib/document-links";
+import { sideSql, sourceSql, type PartySide } from "@/modules/settlement/credit-sources";
 import { evaluateApprovalRequirement } from "@/modules/approvals/approval-policy";
 import { convertDocumentLinesToBase } from "@/modules/currency/conversion";
 import { storedRateSnapshot } from "@/modules/currency/validation";
@@ -37,7 +41,7 @@ export type NoteSide = {
   label: string;
   /** "invoice" / "purchase invoice". */
   invoiceLabel: string;
-  party: string;
+  party: PartySide;
   /** Whose approval rule a note follows: that of the invoice it takes back, or it would be a way to cancel one alone. */
   approval: "sales_invoice" | "purchase_invoice";
 };
@@ -112,8 +116,8 @@ export function notesOnInvoice(notes: readonly InvoiceNote[]): { numbers: string
 const sumOf = (notes: { totalMinor: number }[]) => notes.reduce((sum, note) => sum + note.totalMinor, 0);
 
 function postedNotesAgainst(sqlite: Sqlite, side: NoteSide, invoiceId: string) {
-  return sqlite.prepare(`SELECT ${side.numberColumn} AS number, total_minor AS totalMinor FROM ${side.notes}
-    WHERE ${side.invoiceColumn} = ? AND document_status = 'posted' ORDER BY ${side.dateColumn}, created_at`).all(invoiceId) as { number: string; totalMinor: number }[];
+  return sqlite.prepare(`SELECT id, ${side.numberColumn} AS number, total_minor AS totalMinor FROM ${side.notes}
+    WHERE ${side.invoiceColumn} = ? AND document_status = 'posted' ORDER BY ${side.dateColumn}, created_at`).all(invoiceId) as { id: string; number: string; totalMinor: number }[];
 }
 
 /** "Credit note CN-0004 is" / "Credit notes CN-0004, CN-0005 are": the notes with the verb that fits. */
@@ -122,39 +126,69 @@ function named(side: NoteSide, notes: { number: string }[], one: string, many: s
   return `${side.label}${several ? "s" : ""} ${notes.map((note) => note.number).join(", ")} ${several ? many : one}`;
 }
 
-/**
- * Why the notes issued against the invoice stop it from being cancelled, or null:
- * posted ones take part or all of it off already, and a draft could never be
- * posted afterwards.
- */
+/** A draft note on the invoice, which could never be posted once that is cancelled. */
+export function draftNoteOn(sqlite: Sqlite, side: NoteSide, invoiceId: string): { message: string; link: DocumentLink } | null {
+  const draft = sqlite.prepare(`SELECT id, ${side.numberColumn} AS number FROM ${side.notes} WHERE ${side.invoiceColumn} = ? AND document_status = 'draft' ORDER BY created_at LIMIT 1`).get(invoiceId) as { id: string; number: string } | undefined;
+  return draft ? { message: `${side.label} ${draft.number} is a draft on this ${side.invoiceLabel}. Delete or post it first.`, link: noteLinks(side, [draft])[0] } : null;
+}
+
+/** Why the posted or draft notes issued against the invoice stop it from being voided, or null. */
 export function noteVoidBlock(sqlite: Sqlite, side: NoteSide, invoice: { id: string; totalMinor: number }): string | null {
   const notes = postedNotesAgainst(sqlite, side, invoice.id);
-  if (!notes.length) {
-    const draft = sqlite.prepare(`SELECT 1 FROM ${side.notes} WHERE ${side.invoiceColumn} = ? AND document_status = 'draft' LIMIT 1`).get(invoice.id);
-    return draft ? `This ${side.invoiceLabel} has a draft ${side.label.toLowerCase()}. Delete the draft first.` : null;
-  }
+  if (!notes.length) return draftNoteOn(sqlite, side, invoice.id)?.message ?? null;
   const state = sumOf(notes) >= invoice.totalMinor
     ? `${named(side, notes, "already cancels", "already cancel")} this ${side.invoiceLabel}.`
     : `${named(side, notes, "is", "are")} issued against this ${side.invoiceLabel}.`;
   return `${state} Void ${notes.length > 1 ? "them" : "it"} first.`;
 }
 
-/** An edited invoice keeps the party its posted notes were issued to and a total no lower than what they took off. */
-export function assertNotesStillFit(
+/** What is applied to an invoice from elsewhere: receipts (payments), and notes issued against other invoices. */
+function paidOn(sqlite: Sqlite, side: NoteSide, invoiceId: string): { amountMinor: number; link: DocumentLink }[] {
+  const t = sideSql[side.party];
+  const payment = sourceSql(side.party, "payment");
+  const rows = sqlite.prepare(`
+    SELECT p.id, p.${t.paymentNumberColumn} AS number, SUM(${payment.allocationForeignExpr}) AS amount, 1 AS paid FROM ${t.paymentAllocationTable} a INNER JOIN ${t.paymentTable} p ON p.id = a.${t.paymentAllocationColumn}
+    WHERE a.${t.allocationDocumentColumn} = @id AND p.document_status = 'posted' GROUP BY p.id
+    UNION ALL SELECT n.id, n.${side.numberColumn}, a.amount_minor, 0 FROM ${side.allocations} a INNER JOIN ${side.notes} n ON n.id = a.${side.allocationNote}
+    WHERE a.${side.allocationInvoice} = @id AND n.document_status = 'posted' AND n.${side.invoiceColumn} IS NOT @id`).all({ id: invoiceId }) as { id: string; number: string; amount: number; paid: number }[];
+  const sections = side.party === "customer" ? ["receipts", "credit-notes"] : ["payments", "debit-notes"];
+  return rows.filter((row) => row.amount > 0).map((row) => ({ amountMinor: row.amount, link: { number: row.number, path: `${t.module}/${sections[row.paid ? 0 : 1]}/${row.id}` } }));
+}
+
+const noteLinks = (side: NoteSide, notes: readonly { id: string; number: string }[]): DocumentLink[] =>
+  notes.map((note) => ({ number: note.number, path: `${side.party === "customer" ? "sales/credit-notes" : "purchases/debit-notes"}/${note.id}` }));
+
+/**
+ * An edited invoice keeps its party while money or a note is on it, and a total
+ * no lower than what was paid and credited.
+ */
+export function assertSettledStillFits(
   sqlite: Sqlite,
   side: NoteSide,
   invoiceId: string,
   edited: { partyChanged: boolean; totalMinor: number; currencyCode: string; minorUnit: number },
 ) {
   const notes = postedNotesAgainst(sqlite, side, invoiceId);
-  if (!notes.length) return;
-  if (edited.partyChanged) {
-    throw new Error(`${named(side, notes, "is", "are")} issued against this ${side.invoiceLabel}, so its ${side.party} cannot change.`);
+  const paid = paidOn(sqlite, side, invoiceId);
+  const money = (minor: number) => moneyText(minor, edited.currencyCode, edited.minorUnit);
+  const numbers = shortList(paid.map((entry) => entry.link.number));
+  if (edited.partyChanged && notes.length) {
+    throw new LinkedError(`${named(side, notes, "is", "are")} issued against this ${side.invoiceLabel}, so its ${side.party} stays. For another ${side.party}, use ${CANCEL_OR_CORRECT}.`, noteLinks(side, notes));
   }
-  const notedMinor = sumOf(notes);
-  if (edited.totalMinor < notedMinor) {
-    throw new Error(`${named(side, notes, "takes", "take")} ${edited.currencyCode} ${minorToDecimalString(notedMinor, undefined, edited.minorUnit)} off this ${side.invoiceLabel}, so its total cannot be lower than that.`);
+  if (edited.partyChanged && paid.length) {
+    throw new LinkedError(`${numbers} ${paid.length > 1 ? "are" : "is"} on this ${side.invoiceLabel}. Take ${paid.length > 1 ? "them" : "it"} off first, then change the ${side.party}.`, paid.map((entry) => entry.link));
   }
+  const paidMinor = sumOf(paid.map((entry) => ({ totalMinor: entry.amountMinor })));
+  const noted = sumOf(notes);
+  // The notes' own part of the balance; what they have left is the party's credit and holds nothing here.
+  const ownMinor = notes.length ? Math.min(noted, notesOnInvoice(listInvoiceNotes(sqlite, side, invoiceId)).totalMinor) : 0;
+  if (edited.totalMinor >= paidMinor + ownMinor && edited.totalMinor >= noted) return;
+  const who = side.party === "customer" ? "The customer" : "You";
+  const links = [...paid.map((entry) => entry.link), ...noteLinks(side, notes)];
+  if (!notes.length) throw new LinkedError(`${who} already paid ${money(paidMinor)} (${numbers}), so the total can't be lower. Use ${CANCEL_OR_CORRECT}.`, links);
+  const taken = `${named(side, notes, "takes", "take")} ${money(noted)} off this ${side.invoiceLabel}`;
+  if (edited.totalMinor < noted || !paid.length) throw new LinkedError(`${taken}, so its total can't be lower than that.`, links);
+  throw new LinkedError(`${who} already paid ${money(paidMinor)} (${numbers}) and ${taken.charAt(0).toLowerCase()}${taken.slice(1)}, so the total can't be lower than ${money(paidMinor + ownMinor)}. Use ${CANCEL_OR_CORRECT}.`, links);
 }
 
 /** The live corrected copy that stands in for an invoice: its own, or the copy of a void one. */

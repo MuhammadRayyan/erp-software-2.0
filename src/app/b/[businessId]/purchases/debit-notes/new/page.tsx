@@ -11,17 +11,16 @@ import { approvalLimit } from "@/modules/approvals/approval-policy";
 import { getExpenseAccountOptions } from "@/modules/accounting/services/account-service";
 import { getAccountingSettings } from "@/modules/accounting/services/accounting-settings-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
-import { debitNoteLinesFromBill } from "@/modules/documents/engine/document-prefill";
+import { noteFormStart } from "@/modules/documents/note-start-service";
 import { listPurchaseInvoices } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { debitableSourceBill, listDebitableBillAmounts } from "@/modules/debit-notes/debit-note-service";
 import { listAllSuppliers } from "@/modules/suppliers/supplier-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
 import { DebitNoteForm } from "@/modules/debit-notes/debit-note-form";
-import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { getBusinessTodayIso } from "@/core/format";
-import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
+import type { DebitNoteInput } from "@/modules/debit-notes/debit-note-input";
 import { getDocumentFormExtras, getLineCustomFieldsForForm } from "@/modules/documents/document-form-extras";
 
 export default async function NewDebitNotePage({
@@ -39,6 +38,7 @@ export default async function NewDebitNotePage({
   const formDefaults = getFormDefaults(businessId, user.id, "debit-note");
 
   const sourceInvoice = debitableSourceBill(businessId, user.id, query.invoiceId);
+  const start = noteFormStart(businessId, user.id, "purchases", sourceInvoice?.invoice.id);
   // What the bill uses is shown by name, also when it was made inactive since.
   const usedLines = sourceInvoice?.lines ?? [];
   const suppliers = listAllSuppliers(businessId, user.id);
@@ -55,7 +55,6 @@ export default async function NewDebitNotePage({
     .filter((inv) => inv.document_status === "posted")
     .map((inv) => ({ ...inv, balanceMinor: debitable.get(inv.id) ?? 0 }))
     .filter((inv) => inv.balanceMinor > 0);
-  const currencySettings = getCurrencySettings(businessId, user.id);
 
   const selectedSupplierId =
     sourceInvoice?.invoice.supplierId ??
@@ -70,9 +69,6 @@ export default async function NewDebitNotePage({
     suppliers.find((s) => s.id === selectedSupplierId)?.defaultCurrencyCode ??
     access.business.currency;
 
-  const documentMinorUnit =
-    currencySettings.currencies.find((c) => c.code === documentCurrency)?.minor_unit ?? 2;
-
   // The business's own (UAE) date, so a document started after 20:00 UTC is not dated yesterday.
   const today = getBusinessTodayIso();
   const taxDefaults = getTaxDefaults(businessId, user.id, "purchases", formDefaults.defaultTaxCodeId);
@@ -81,8 +77,8 @@ export default async function NewDebitNotePage({
     (formDefaults.defaultExpenseAccountId ? expenseAccounts.find((a) => a.id === formDefaults.defaultExpenseAccountId)?.id : undefined) ??
     settings.defaultPurchaseExpenseAccountId;
 
-  const lines = sourceInvoice?.lines.length
-    ? debitNoteLinesFromBill(sourceInvoice.lines, sourceInvoice.invoice.currencyCode, documentMinorUnit, defaultExpenseAccountId ?? "", defaultTax)
+  const lines = start?.lines.length
+    ? (start.lines as unknown as DebitNoteInput["lines"])
     : [
         {
           description: "",
@@ -117,6 +113,7 @@ export default async function NewDebitNotePage({
           invoices={eligibleInvoices.map((inv) => ({
             id: inv.id,
             invoiceNumber: inv.internal_number,
+            theirNumber: inv.supplier_invoice_number,
             supplierId: inv.supplier_id,
             balanceMinor: inv.balanceMinor,
             currencyCode: inv.currency_code,
@@ -148,14 +145,13 @@ export default async function NewDebitNotePage({
             supplierId: selectedSupplierId,
             projectId: selectedProject?.id ?? "",
             purchaseInvoiceId: sourceInvoice?.invoice.id ?? "",
-            amountsIncludeTax: sourceInvoice ? Boolean(sourceInvoice.invoice.amountsIncludeTax) : Boolean(formDefaults.amountsIncludeTax),
-            ...documentDiscountInputOf(sourceInvoice?.invoice),
+            amountsIncludeTax: start?.amountsIncludeTax ?? Boolean(formDefaults.amountsIncludeTax),
+            documentDiscountType: start?.documentDiscountType ?? "none",
+            documentDiscountValue: start?.documentDiscountValue ?? "",
+            ...({ knownAmounts: start?.knownAmounts ?? [] } as object),
             date: today,
             taxDate: "",
-            reference:
-              sourceInvoice?.invoice.supplierInvoiceNumber ||
-              sourceInvoice?.invoice.internalNumber ||
-              "",
+            reference: start?.reference ?? "",
             lines,
           }}
         />

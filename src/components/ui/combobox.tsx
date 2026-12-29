@@ -447,7 +447,7 @@ export function Combobox({
               onValueChange("");
               triggerRef.current?.focus();
             }}
-            className="absolute right-6 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground transition-colors hover:bg-surface-muted hover:text-foreground"
+            className="disabled:hidden absolute right-6 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground transition-colors hover:bg-surface-muted hover:text-foreground"
           >
             <X className="size-3" />
           </button>

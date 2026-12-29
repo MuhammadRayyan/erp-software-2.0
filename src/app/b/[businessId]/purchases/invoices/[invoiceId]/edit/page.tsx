@@ -1,3 +1,4 @@
+import { EditLockNotice } from "@/components/documents/held-fields";
 import { getPaymentTermRules } from "@/modules/payment-terms/payment-terms-service";
 import { recordVersion } from "@/modules/shared/record-version";
 import { formattedDescription } from "@/modules/documents/line-description";
@@ -18,7 +19,6 @@ import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import Link from "@/components/ui/link";
 import { Button } from "@/components/ui/button";
-import { Callout } from "@/components/ui/callout";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
@@ -61,8 +61,8 @@ export default async function EditPurchaseInvoicePage({ params }: { params: Prom
         ]}
       />
       <PageHeader title="Edit purchase invoice" />
-      {record.editLock && <Callout className="mb-5">{record.editLock}</Callout>}
-      <PurchaseInvoiceForm
+      <EditLockNotice lock={record.editLock} />
+      <PurchaseInvoiceForm held={record.editLock?.held}
         formExtras={getDocumentFormExtras(businessId, user.id, "purchase-invoice", invoiceId)} termsOptions={termsOptions}
         businessId={businessId}
         invoiceId={invoiceId}

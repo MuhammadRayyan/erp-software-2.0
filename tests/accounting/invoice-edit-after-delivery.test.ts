@@ -56,7 +56,7 @@ const deliver = (invoiceId: string, quantity: string, options: { stock?: boolean
 const links = (deliveryId: string) => sqlite.prepare(`SELECT dl.description AS note, il.description AS invoice, il.invoice_id AS invoiceId
   FROM delivery_note_lines dl LEFT JOIN sales_invoice_lines il ON il.id = dl.sales_invoice_line_id WHERE dl.delivery_note_id = ? ORDER BY dl.position`).all(deliveryId) as { note: string; invoice: string | null; invoiceId: string | null }[];
 const toDeliver = (itemId: string) => getInventoryItem(businessId, userId, itemId)!.toDeliverMicros;
-const lockOf = (invoiceId: string) => invoices.getInvoice(businessId, userId, invoiceId)!.editLock;
+const lockOf = (invoiceId: string) => invoices.getInvoice(businessId, userId, invoiceId)!.editLock?.text ?? null;
 
 // Stock to deliver from.
 receipts.saveGoodsReceipt(businessId, userId, { supplierId, date: today, locationId: location, lines: [valve, pump].map((itemId) => ({ itemId, description: "Opening", quantity: "100", unitCost: "10" })) } as never, "post");

@@ -1,5 +1,6 @@
 "use client";
 
+import { MARK_AS_COMPLETED, NO_LONGER_COUNTS } from "@/lib/undo-words";
 import { DetourLink } from "@/components/detour-link";
 import { StockDocumentMenuItem } from "@/modules/inventory/stock-document-menu-item";
 import { useCallback } from "react";
@@ -34,7 +35,7 @@ export function SalesOrderViewActions({
   orderNumber: string;
   documentStatus: SalesOrderStatus;
   /** Its revisions and the way back; closed by hand it can also be cancelled while nothing is made from it. */
-  state: Pick<TradeDocumentState, "draftRevision" | "revisable" | "reopen">;
+  state: Pick<TradeDocumentState, "draftRevision" | "revisable" | "reopen" | "cancelBlock">;
   emailDefaults: DocumentEmailDefaults;
   /** Shown only when the order has exactly one invoice; with more, the page lists them. */
   /** Net of VAT, in the order's currency. */
@@ -80,7 +81,7 @@ export function SalesOrderViewActions({
         </>
       }
       close={status === "active" ? {
-        label: "Mark as completed",
+        label: MARK_AS_COMPLETED,
         description: "Nothing more is expected on this order. Invoices already made stay.",
         run: () => closeSalesOrderAction(businessId, orderId),
         success: "Sales order completed",
@@ -88,10 +89,11 @@ export function SalesOrderViewActions({
       reopen={state.reopen && canEdit ? { run: () => reopenSalesOrderAction(businessId, orderId), success: "Sales order reopened", permission: status === "cancelled" && state.reopen === "issued" ? "approve" : "edit" } : undefined}
       cancel={(status === "draft" && !state.draftRevision) || status === "active" || (status === "completed" && state.reopen && !invoicing.hasInvoices) ? {
         label: "Cancel order",
-        description: "The order will be retained as cancelled.",
+        description: NO_LONGER_COUNTS,
         run: () => cancelSalesOrderAction(businessId, orderId),
         success: "Sales order cancelled",
       } : undefined}
+      cancelBlock={state.cancelBlock}
       remove={deleteAction(status, "sales order", () => deleteSalesOrderAction(businessId, orderId))}
       issue={status === "draft" && canApprove ? {
         label: "Issue order",

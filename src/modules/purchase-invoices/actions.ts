@@ -1,5 +1,7 @@
 "use server";
 
+import { errorLinks, type DocumentLink } from "@/lib/document-links";
+import { laterDateRefusal } from "@/modules/documents/engine/later-date";
 import { openSaved } from "@/lib/open-saved";
 import { COPIED_NOTICE, documentNotice } from "@/lib/saved-notice";
 import { actionFieldErrors } from "@/lib/action-result";
@@ -32,7 +34,7 @@ import {
 
 import { formatZodFieldErrors } from "@/lib/zod-errors";
 
-export type PurchaseInvoiceActionResult = { error?: string; fieldErrors?: Record<string, string[]> };
+export type PurchaseInvoiceActionResult = { error?: string; links?: DocumentLink[]; fieldErrors?: Record<string, string[]> };
 
 const SECTION = "purchases/invoices";
 
@@ -52,10 +54,12 @@ export async function savePurchaseInvoiceAction(
     userId = user.id;
     const parsed = purchaseInvoiceInputSchema.safeParse(input);
     if (!parsed.success) return { error: "Check the purchase invoice fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
+    const dates = laterDateRefusal(businessId, user.id, "purchase_invoices", invoiceId, parsed.data);
+    if (dates) return dates;
     appliedPrepayment = Boolean(parsed.data.applyAvailablePrepayment);
     before = recordStatus(businessId, user.id, "purchase_invoices", invoiceId);
     id = savePurchaseInvoice(businessId, user.id, parsed.data, intent, invoiceId ?? undefined);
-  } catch (error) { return { error: actionErrorMessage(error, "The purchase invoice could not be saved."), fieldErrors: actionFieldErrors(error) }; }
+  } catch (error) { return { error: actionErrorMessage(error, "The purchase invoice could not be saved."), fieldErrors: actionFieldErrors(error), links: errorLinks(error) }; }
   const saved = getPurchaseInvoice(businessId, userId, id);
   const notice = documentNotice("Purchase invoice", before, saved?.invoice.documentStatus, appliedPrepayment ? "posted, prepayment used" : "posted");
   revalidateBusinessDocument(businessId, SECTION, [id], APPROVALS_AND_OVERVIEW);

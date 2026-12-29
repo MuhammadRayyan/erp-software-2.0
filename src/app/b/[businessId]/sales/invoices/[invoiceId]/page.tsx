@@ -1,3 +1,5 @@
+import { CustomerChangedNotice } from "@/components/documents/customer-changed-notice";
+import { customerDetailsChanged } from "@/modules/documents/buyer-details-service";
 import { VatChargedNotice } from "@/modules/tax/vat-charged-notice";
 import { DetourLink } from "@/components/detour-link";
 import { PageHeader } from "@/components/page-header";
@@ -10,7 +12,7 @@ import { getInvoice } from "@/modules/sales-invoices/invoice-service";
 import { deliverableLines } from "@/modules/inventory/stock-document-form-data";
 import { deliveryLinkRights } from "@/modules/documents/engine/delivery-links";
 import { AddDeliveriesButton, RemoveDeliveryButton } from "@/modules/inventory/delivery-links-ui";
-import { getCorrectionLinks } from "@/modules/documents/engine/cancel-or-correct";
+import { getCorrectionLinks, moneyAfterCancelling } from "@/modules/documents/engine/cancel-or-correct";
 import { DocumentStatusBadge, PaymentStatusBadge } from "@/modules/sales-invoices/invoice-status";
 import { InvoiceViewActions } from "@/modules/sales-invoices/invoice-view-actions";
 import { getLatestApprovalForEntity } from "@/modules/approvals/approval-service";
@@ -171,7 +173,8 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
         />
       </div>
       {invoice.documentStatus !== "void" && <VatChargedNotice businessId={businessId} userId={user.id} document="invoice" date={invoice.taxDate} lines={record.lines} />}
-      <InvoiceCorrectionNotice cancelledBy={record.cancelledBy} noteLabel="credit note" notesPath={`/b/${businessId}/sales/credit-notes`} invoicesPath={`/b/${businessId}/sales/invoices`} links={corrections} />
+      <InvoiceCorrectionNotice cancelledBy={record.cancelledBy} money={moneyAfterCancelling(businessId, user.id, "sales", invoiceId, record.cancelledBy)} noteLabel="credit note" notesPath={`/b/${businessId}/sales/credit-notes`} invoicesPath={`/b/${businessId}/sales/invoices`} links={corrections} />
+      {record.cancelledBy.length === 0 && customerDetailsChanged(businessId, user.id, "sales_invoice", invoiceId) && <CustomerChangedNotice businessId={businessId} source="sales_invoice" documentId={invoiceId} />}
       <EInvoiceAttentionNotice panel={eInvoice} />
       {availableCredits.length > 0 && (
         <PartyCreditBanner

@@ -1,5 +1,6 @@
 "use client";
 
+import type { CancelBlock } from "@/modules/documents/engine/order-cancel";
 import { useState, type ComponentType, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { GitBranch, RefreshCw, RotateCcw, ThumbsDown } from "lucide-react";
@@ -9,7 +10,7 @@ import { DocumentViewActions } from "@/components/document-view-actions";
 import { MakeRevisionCurrentButton } from "@/components/documents/make-revision-current-button";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
 import type { ActionKey } from "@/core/permissions/module-access";
-import { useMayEditDocument } from "@/components/permissions-provider";
+import { useActionPermission, useMayEditDocument } from "@/components/permissions-provider";
 import { toast } from "@/lib/toast";
 import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 import { actionErrorMessage, isRedirectError, saveAnswer } from "@/lib/action-result";
@@ -65,6 +66,7 @@ export function TradeDocumentViewActions({
   menuItems,
   close,
   cancel,
+  cancelBlock,
   reopen,
   decline,
   remove,
@@ -96,6 +98,8 @@ export function TradeDocumentViewActions({
   /** The customer said no (a menu item: Reopen takes it back). */
   decline?: { run: () => Promise<Result>; success: string };
   cancel?: TradeDocumentConfirmAction;
+  /** Orders: what was made from it holds it, so it is completed instead, or a draft goes first. */
+  cancelBlock?: CancelBlock | null;
   /** Delete a draft, or a cancelled document nothing refers to. */
   remove?: TradeDocumentConfirmAction;
   issue?: { label: string; icon: Icon; permission: ActionKey; run: () => Promise<Result & { status?: string }>; success: (result: { status?: string }) => string };
@@ -108,6 +112,7 @@ export function TradeDocumentViewActions({
 }) {
   const router = useRouter();
   const mayEdit = useMayEditDocument();
+  const canEdit = useActionPermission("edit");
   const [emailOpen, setEmailOpen] = useState(false);
   const [pending, setPending] = useState<"issue" | "revise" | "convert" | null>(null);
   const listHref = `/b/${businessId}${basePath}`;
@@ -199,7 +204,12 @@ export function TradeDocumentViewActions({
           ) : undefined
         }
         onClose={confirmAction(close, "refresh")}
-        onVoid={confirmAction(cancel, "refresh")}
+        onVoid={cancel && cancelBlock ? {
+          label: cancel.label, description: cancelBlock.text, links: cancelBlock.links,
+          ...(cancelBlock.completes && close && canEdit
+            ? { action: confirmAction(close, "refresh")!.action, confirmLabel: close.label, tone: "primary" as const }
+            : { action: null }),
+        } : confirmAction(cancel, "refresh")}
         onDelete={confirmAction(remove, "list")}
         extraPrimaryActions={
           hasExtraPrimary ? (

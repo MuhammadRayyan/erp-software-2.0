@@ -14,6 +14,7 @@ import {
   type PricedDocument,
   type PricingLine,
 } from "@/modules/accounting/calculations/document-pricing";
+import { amountsKey, applyKnownAmounts, type KnownAmounts } from "@/modules/accounting/calculations/note-rest";
 import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { isSelfAssessedVatCategory } from "@/modules/tax/uae-vat-config";
 
@@ -124,6 +125,18 @@ export type DocumentTotals = {
   documentDiscountNetMinor: number;
 };
 
+/** `amountsKey` of the lines as typed; null while one can't be read. */
+function typedAmountsKey(lines: PreviewLine[], minorUnit: number, amountsIncludeTax: boolean, discount: DocumentDiscount) {
+  try {
+    return amountsKey(lines.map((line) => ({
+      quantityMicros: parseQuantityToMicros(String(line.quantity)), unitPriceMinor: parseCurrencyAmountToMinor(String(line.unitPrice), minorUnit, "Unit price"),
+      discountType: line.discountType, discountValue: String(line.discountValue ?? "0"), taxCodeId: line.taxCodeId ?? null,
+    })), { amountsIncludeTax, discount });
+  } catch {
+    return null;
+  }
+}
+
 export function computeDocumentTotals(
   lines: any[],
   taxCodes: DocumentLineTaxOption[],
@@ -131,8 +144,18 @@ export function computeDocumentTotals(
   amountsIncludeTax: boolean,
   calculationVersion = 2,
   discount: DocumentDiscount = NO_DOCUMENT_DISCOUNT,
+  /** Notes: amounts known beside the lines, as the server settles them (`note-rest.ts`). */
+  known: readonly KnownAmounts[] = [],
 ): DocumentTotals {
-  const priced = safePrice((lines ?? []).map((line) => pricingLine(line, taxCodes, minorUnit)), { amountsIncludeTax, calculationVersion, discount, minorUnit });
+  const pricing = (lines ?? []).map((line) => pricingLine(line, taxCodes, minorUnit));
+  const priced = safePrice(pricing, { amountsIncludeTax, calculationVersion, discount, minorUnit });
+  if (known.length) {
+    const key = typedAmountsKey(lines ?? [], minorUnit, amountsIncludeTax, discount);
+    if (key && known.some((amounts) => applyKnownAmounts(priced.lines, (index) => pricing[index], { key, amountsIncludeTax, discounted: discount.type !== "none" }, amounts))) {
+      const sum = (field: "netAmountMinor" | "taxAmountMinor" | "grossAmountMinor" | "documentDiscountNetMinor") => priced.lines.reduce((total, line) => total + line[field], 0);
+      Object.assign(priced, { subtotalMinor: sum("netAmountMinor"), taxMinor: sum("taxAmountMinor"), totalMinor: sum("grossAmountMinor"), documentDiscountNetMinor: sum("documentDiscountNetMinor") });
+    }
+  }
   return {
     // A line's own figures before the document discount, as the line table shows them.
     previews: priced.lines.map((row) => ({
@@ -168,9 +191,11 @@ export function useDocumentTotals<TFieldValues extends FieldValues = any>({
   const discountValue = useWatch({ control, name: "documentDiscountValue" as any }) as unknown;
   const discount = useMemo(() => normalizeDocumentDiscount(discountType, discountValue), [discountType, discountValue]);
 
+  const known = useWatch({ control, name: "knownAmounts" as any }) as unknown as KnownAmounts[] | undefined;
+
   const totals = useMemo(
-    () => computeDocumentTotals(lines, taxCodes, minorUnit, amountsIncludeTax, calculationVersion, discount),
-    [lines, taxCodes, minorUnit, amountsIncludeTax, calculationVersion, discount]
+    () => computeDocumentTotals(lines, taxCodes, minorUnit, amountsIncludeTax, calculationVersion, discount, known),
+    [lines, taxCodes, minorUnit, amountsIncludeTax, calculationVersion, discount, known]
   );
 
   return { lines, amountsIncludeTax, discount, ...totals };

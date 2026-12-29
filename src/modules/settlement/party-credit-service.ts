@@ -65,21 +65,6 @@ export function listPartyNoteCredits(businessId: string, userId: string, side: P
     .map((state) => ({ ...state, noteId: state.sourceId }));
 }
 
-/**
- * Whether a posted note's credit has been used beyond its source document (applied
- * elsewhere or refunded). Such a note cannot be edited or voided until those are undone.
- */
-export function noteCreditInUse(sqlite: Database.Database, side: PartySide, noteId: string, sourceDocumentId: string | null) {
-  const t = sideSql[side];
-  const applied = sqlite.prepare(`
-    SELECT 1 FROM ${t.noteAllocationTable} WHERE ${t.noteAllocationColumn} = ? AND (? IS NULL OR ${t.allocationDocumentColumn} <> ?) LIMIT 1
-  `).get(noteId, sourceDocumentId, sourceDocumentId);
-  const refunded = sqlite.prepare(`
-    SELECT 1 FROM ${REFUND_LINES[side]} WHERE ${t.refundNoteColumn} = ? AND document_status = 'posted' LIMIT 1
-  `).get(noteId);
-  return Boolean(applied || refunded);
-}
-
 /** Applies a note's unallocated credit to an open document of the same party; one it is on already gets more of it. */
 function applyNoteCredit(businessId: string, userId: string, side: PartySide, input: ApplyNoteCreditInput) {
   const t = sideSql[side];

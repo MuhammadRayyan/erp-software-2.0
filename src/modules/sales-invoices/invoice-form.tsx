@@ -1,5 +1,8 @@
 "use client";
 
+import { Held, holds } from "@/components/documents/held-fields";
+import type { EditLock } from "@/modules/documents/engine/invoice-edit-lock";
+import type { DocumentLink } from "@/lib/document-links";
 import { partyOptions } from "@/components/documents/party-options";
 import { saveAnswer } from "@/lib/action-result";
 import { sectionFormError, sectionServerError, useDocumentSectionSlots } from "@/modules/document-sections/components/document-section-slots";
@@ -29,7 +32,7 @@ import {
   firstMissingRequiredCustomField,
   haveCustomFieldValuesChanged,
 } from "@/modules/custom-fields/custom-field-display";
-import { createInvoiceAction, updateInvoiceAction } from "./actions";
+import { createInvoiceAction, updateInvoiceAction, type InvoiceActionResult } from "./actions";
 import { invoiceInputSchema, type InvoiceInput } from "./invoice-input";
 import type { DocumentStatus, InvoiceSaveIntent } from "./invoice-service";
 import { DocumentFormFooter, DocumentSaveButton } from "@/components/document-form-footer";
@@ -85,7 +88,10 @@ export function InvoiceForm({
   termsOptions = [],
   eInvoicingActive = false,
   showSupplyEmirate = false,
+  held,
 }: {
+  /** What can't be changed on it (`invoiceEditLock`): those fields are grey. */
+  held?: EditLock["held"];
   termsOptions?: TermsSectionOption[];
   /** E-invoicing is on: the form shows what the invoice's e-invoice would still miss. */
   eInvoicingActive?: boolean;
@@ -116,6 +122,7 @@ export function InvoiceForm({
   /** Active non-cash bank accounts the customer can pay into. */
 }) {
   const [serverError, setServerError] = useState("");
+  const [errorLinks, setErrorLinks] = useState<readonly DocumentLink[]>();
   const [customerList, setCustomerList] = useState(customers);
   const [projectList, setProjectList] = useState(projects);
   const [itemList, setItemList] = useState(items);
@@ -281,7 +288,7 @@ export function InvoiceForm({
       return;
     }
 
-    const result = await saveAnswer(invoiceId
+    const result: InvoiceActionResult = await saveAnswer(invoiceId
       ? updateInvoiceAction(businessId, invoiceId, values, intent, customValues)
       : createInvoiceAction(businessId, values, intent, customValues, afterSave));
     if (result.fieldErrors) {
@@ -291,6 +298,7 @@ export function InvoiceForm({
     }
     if (result.error) {
       setError("root.serverError", { message: result.error });
+      setErrorLinks(result.links);
       setServerError(result.error);
     }
   }
@@ -307,60 +315,65 @@ export function InvoiceForm({
     <DocumentWorkspaceLayout
       banner={<UnfinishedBanner unfinished={form.unfinished} />}
       serverError={serverError}
+      serverErrorLinks={errorLinks}
       headerTitle="Invoice details"
       header={
         <div className="grid gap-4 md:grid-cols-3">
-          <div className="space-y-1.5">
-            <Label htmlFor="customerId" required>Customer</Label>
-            <Controller
-              control={control}
-              name="customerId"
-              render={({ field }) => (
-                <Combobox ref={field.ref}
-                  id="customerId"
-                  ariaLabel="Customer"
-                  ariaInvalid={!!errors.customerId} ariaDescribedBy={errors.customerId ? fieldErrorId("customerId") : undefined}
-                  options={customerOptions}
-                  value={field.value ?? ""}
-                  onValueChange={(next) => {
-                    field.onChange(next);
-                    handleCustomerChange(next);
-                  }}
-                  placeholder="Choose a customer…"
-                  searchPlaceholder="Search customer…"
-                />
-              )}
-            />
-            <FieldError name="customerId" message={errors.customerId?.message} />
-          </div>
+          <Held when={holds(held, "party")}>
+            <div className="space-y-1.5">
+              <Label htmlFor="customerId" required>Customer</Label>
+              <Controller
+                control={control}
+                name="customerId"
+                render={({ field }) => (
+                  <Combobox ref={field.ref}
+                    id="customerId"
+                    ariaLabel="Customer"
+                    ariaInvalid={!!errors.customerId} ariaDescribedBy={errors.customerId ? fieldErrorId("customerId") : undefined}
+                    options={customerOptions}
+                    value={field.value ?? ""}
+                    onValueChange={(next) => {
+                      field.onChange(next);
+                      handleCustomerChange(next);
+                    }}
+                    placeholder="Choose a customer…"
+                    searchPlaceholder="Search customer…"
+                  />
+                )}
+              />
+              <FieldError name="customerId" message={errors.customerId?.message} />
+            </div>
+          </Held>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="salesOrderId">Sales order</Label>
-            <Controller
-              control={control}
-              name="salesOrderId"
-              render={({ field }) => (
-                <Combobox ref={field.ref}
-                  id="salesOrderId"
-                  ariaLabel="Sales order"
-                  options={orderOptions}
-                  value={field.value ?? ""}
-                  onValueChange={(next) => {
-                    field.onChange(next);
-                    const ord = orders?.find((item) => item.id === next);
-                    if (ord) {
-                      if (!getValues("customerId")) setValue("customerId", ord.customerId);
-                      if (!getValues("reference") && ord.customerReference) setValue("reference", ord.customerReference);
-                    }
-                  }}
-                  allowClear
-                  clearLabel="No linked sales order"
-                  placeholder="No linked sales order"
-                  searchPlaceholder="Search order…"
-                />
-              )}
-            />
-          </div>
+          <Held when={holds(held, "order")}>
+            <div className="space-y-1.5">
+              <Label htmlFor="salesOrderId">Sales order</Label>
+              <Controller
+                control={control}
+                name="salesOrderId"
+                render={({ field }) => (
+                  <Combobox ref={field.ref}
+                    id="salesOrderId"
+                    ariaLabel="Sales order"
+                    options={orderOptions}
+                    value={field.value ?? ""}
+                    onValueChange={(next) => {
+                      field.onChange(next);
+                      const ord = orders?.find((item) => item.id === next);
+                      if (ord) {
+                        if (!getValues("customerId")) setValue("customerId", ord.customerId);
+                        if (!getValues("reference") && ord.customerReference) setValue("reference", ord.customerReference);
+                      }
+                    }}
+                    allowClear
+                    clearLabel="No linked sales order"
+                    placeholder="No linked sales order"
+                    searchPlaceholder="Search order…"
+                  />
+                )}
+              />
+            </div>
+          </Held>
 
           <div className="space-y-1.5">
             <Label htmlFor="quoteId">Sales quote</Label>
@@ -389,22 +402,24 @@ export function InvoiceForm({
             />
           </div>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="invoiceDate" required>Invoice date</Label>
-            <Input
-              id="invoiceDate"
-              type="date"
-              {...register("invoiceDate", {
-                onChange: (event) => {
-                  if (documentStatus === "draft" && paymentTerms && isDateOnly(event.target.value)) {
-                    setValue("dueDate", dueDateFor(event.target.value, customerList.find((c) => c.id === customerId), paymentTerms));
-                  }
-                },
-              })}
-              {...fieldErrorProps("invoiceDate", errors.invoiceDate)}
-            />
-            <FieldError name="invoiceDate" message={errors.invoiceDate?.message} />
-          </div>
+          <Held when={holds(held, "dates")}>
+            <div className="space-y-1.5">
+              <Label htmlFor="invoiceDate" required>Invoice date</Label>
+              <Input
+                id="invoiceDate"
+                type="date"
+                {...register("invoiceDate", {
+                  onChange: (event) => {
+                    if (documentStatus === "draft" && paymentTerms && isDateOnly(event.target.value)) {
+                      setValue("dueDate", dueDateFor(event.target.value, customerList.find((c) => c.id === customerId), paymentTerms));
+                    }
+                  },
+                })}
+                {...fieldErrorProps("invoiceDate", errors.invoiceDate)}
+              />
+              <FieldError name="invoiceDate" message={errors.invoiceDate?.message} />
+            </div>
+          </Held>
 
           <div className="space-y-1.5">
             <Label htmlFor="dueDate" required>Due date</Label>
@@ -412,30 +427,32 @@ export function InvoiceForm({
             <FieldError name="dueDate" message={errors.dueDate?.message} />
           </div>
 
-          {showSupplyEmirate && <SupplyEmirateField control={control as never} />}
+          {showSupplyEmirate && <Held when={holds(held, "lines")}><SupplyEmirateField control={control as never} /></Held>}
 
-          <div className="space-y-1.5">
-            <Label htmlFor="projectId">Project</Label>
-            <Controller
-              control={control}
-              name="projectId"
-              render={({ field }) => (
-                <Combobox ref={field.ref}
-                  id="projectId"
-                  ariaLabel="Project"
-                  ariaInvalid={!!errors.projectId} ariaDescribedBy={errors.projectId ? fieldErrorId("projectId") : undefined}
-                  options={projectOptions}
-                  value={field.value ?? ""}
-                  onValueChange={field.onChange}
-                  allowClear
-                  clearLabel="No project"
-                  placeholder="No project"
-                  searchPlaceholder="Search project…"
-                />
-              )}
-            />
-            <FieldError name="projectId" message={errors.projectId?.message} />
-          </div>
+          <Held when={holds(held, "projects")}>
+            <div className="space-y-1.5">
+              <Label htmlFor="projectId">Project</Label>
+              <Controller
+                control={control}
+                name="projectId"
+                render={({ field }) => (
+                  <Combobox ref={field.ref}
+                    id="projectId"
+                    ariaLabel="Project"
+                    ariaInvalid={!!errors.projectId} ariaDescribedBy={errors.projectId ? fieldErrorId("projectId") : undefined}
+                    options={projectOptions}
+                    value={field.value ?? ""}
+                    onValueChange={field.onChange}
+                    allowClear
+                    clearLabel="No project"
+                    placeholder="No project"
+                    searchPlaceholder="Search project…"
+                  />
+                )}
+              />
+              <FieldError name="projectId" message={errors.projectId?.message} />
+            </div>
+          </Held>
 
           <div className="space-y-1.5">
             <Label htmlFor="reference">Customer PO no.</Label>
@@ -503,12 +520,13 @@ export function InvoiceForm({
           minorUnit={minorUnit}
           itemRate={itemRate}
           lineCustomFields={lineCustomFields}
+          held={held}
           {...colVis.tableProps}
         />
       }
       bottomLeft={
         <>
-          <DocumentPricingOptions
+          <Held when={holds(held, "lines")}><DocumentPricingOptions
             control={control}
             defaultTax={{ options: taxOptions, value: globalTaxCodeId, onChange: updateGlobalTax }}
             showAmountsIncludeTaxToggle
@@ -528,7 +546,7 @@ export function InvoiceForm({
               onChange={(field, value) => setValue(field, value, { shouldDirty: field === "currencyCode" })}
             />
             }
-          />
+          /></Held>
 
         </>
       }

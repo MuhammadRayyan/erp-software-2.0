@@ -23,6 +23,7 @@ const { createReceipt } = await import("../../src/modules/receipts/receipt-servi
 const { createSupplierPayment } = await import("../../src/modules/supplier-payments/supplier-payment-service");
 const { saveCreditNote } = await import("../../src/modules/sales-credit-notes/credit-note-service");
 const orders = await import("../../src/modules/purchase-orders/purchase-order-service");
+const { createProject } = await import("../../src/modules/projects/project-service");
 const deliveries = await import("../../src/modules/inventory/delivery-note-service");
 const goods = await import("../../src/modules/inventory/goods-receipt-service");
 const invoices = await import("../../src/modules/sales-invoices/invoice-service");
@@ -50,6 +51,7 @@ const location = pluck<string>("SELECT id FROM inventory_locations WHERE is_acti
 const customerId = createCustomer(b, u, { name: "Rules Customer", isActive: true });
 const otherCustomer = createCustomer(b, u, { name: "Another Customer", isActive: true });
 const supplierId = idOf(createSupplier(b, u, { name: "Rules Supplier" } as never));
+const projectId = idOf(createProject(b, u, { name: "Villa works", code: "VILLA", customerId, status: "active" } as never));
 const item = idOf(saveInventoryItem(b, u, {
   sku: "RUL-1", name: "Valve", unitId: pluck<string>("SELECT id FROM units_of_measure LIMIT 1"), salesPrice: "20", purchasePrice: "10",
   salesAccountId: INCOME, inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true,
@@ -144,7 +146,7 @@ for (const side of ["sales", "purchases"] as const) {
     assert.equal(get(side, id).paymentStatus, "overdue");
     setFinancialLockDate(b, u, lockedTo);
     const lock = `${closedText} ${HELD} For the rest, use Cancel or correct.`;
-    assert.equal(get(side, id).editLock, lock);
+    assert.deepEqual(get(side, id).editLock, { text: lock, held: ["party", "dates", "lines", "goods", "accounts", "projects"] });
 
     const before = ledger();
     const aging = () => (side === "sales" ? getReceivablesAging(b, u) : getPayablesAging(b, u));
@@ -174,17 +176,28 @@ for (const side of ["sales", "purchases"] as const) {
     assert.throws(() => edit(side, open, undefined, { invoiceDate: old }), /is closed/, "nor is one moved into the closed month");
   });
 
-  test(`${side}: a finalized VAT return holds the same, and keeps its rows whatever the settings are now`, () => {
+  test(`${side}: a finalized VAT return holds party, dates, amounts and VAT, not accounts and projects, and keeps its rows`, () => {
     const id = post(side);
     taxLock(lockedTo);
-    assert.equal(get(side, id).editLock, `This VAT period is finalized. ${HELD} For the rest, reopen the VAT period or use Cancel or correct.`);
+    const held = `Its VAT return is finalized, so the ${side === "sales" ? "customer" : "supplier"}, dates, amounts and VAT stay. To change those, reopen the VAT period or use Cancel or correct.`;
+    assert.deepEqual(get(side, id).editLock, { text: held, held: ["party", "dates", "lines", "goods"] });
     const emirate = pluck("SELECT default_supply_emirate FROM business_tax_settings WHERE id = 'default'");
     sqlite.prepare("UPDATE business_tax_settings SET default_supply_emirate = ? WHERE id = 'default'").run(emirate === "sharjah" ? "dubai" : "sharjah");
     const before = ledger();
     edit(side, id, undefined, { dueDate: day(5), reference: "PO-1" });
     assert.deepEqual(ledger(), before);
     sqlite.prepare("UPDATE business_tax_settings SET default_supply_emirate = ? WHERE id = 'default'").run(emirate);
-    assert.throws(() => edit(side, id, [work]), /VAT period is finalized/);
+    assert.throws(() => edit(side, id, [work]), { message: held });
+    assert.throws(() => edit(side, id, undefined, { invoiceDate: today, dueDate: today }), { message: held });
+    // An account and a project are in no box of the return: the journal is posted anew, the VAT rows only follow to the project.
+    const vat = () => rows(`SELECT * FROM tax_entries ORDER BY id`) as Record<string, unknown>[];
+    const vatBefore = vat();
+    const account = side === "sales" ? { salesAccountId: pluck<string>("SELECT id FROM accounts WHERE type = 'income' AND is_active = 1 AND id <> ?", INCOME) } : { expenseAccountId: pluck<string>("SELECT id FROM accounts WHERE type = 'expense' AND is_active = 1 AND id <> ? AND id NOT LIKE '%cost%'", EXPENSE) };
+    edit(side, id, [{ ...work, ...account }, more], { dueDate: day(5), projectId });
+    const withoutProject = (list: Record<string, unknown>[]) => list.map((row) => ({ ...row, project_id: null }));
+    assert.deepEqual(withoutProject(vat()), withoutProject(vatBefore), "every VAT row as it was, but for its project");
+    assert.deepEqual(rows(`SELECT DISTINCT project_id FROM tax_entries WHERE source_id = ?`, id), [{ project_id: projectId }]);
+    assert.equal(pluck(`SELECT SUM(jl.debit_minor + jl.credit_minor) FROM journal_lines jl INNER JOIN journal_entries je ON je.id = jl.journal_entry_id WHERE je.source_id = ? AND jl.account_id = ? AND jl.project_id = ?`, id, Object.values(account)[0], projectId), 20_000);
     // Out of scope of VAT, the return doesn't hold it.
     taxLock(null);
     const outside = post(side, [{ ...work, taxCodeId: "tax-out-of-scope" }]);
@@ -222,7 +235,7 @@ test("the customer of an invoice in a closed period stays; its credit note and s
   const before = [ledger(), statement()];
   edit("sales", id, undefined, { dueDate: day(12) });
   assert.deepEqual([ledger(), statement()], before);
-  assert.throws(() => edit("sales", id, undefined, { customerId: otherCustomer }), /customer/i);
+  assert.throws(() => edit("sales", id, undefined, { customerId: otherCustomer }), /is closed\. Only the due date/, "the period is what holds it");
 });
 
 test("a bill whose goods are in stock: due date, reference and wording can change, amounts, goods and order can't", () => {
@@ -232,7 +245,7 @@ test("a bill whose goods are in stock: due date, reference and wording can chang
   const receipt = idOf(goods.saveGoodsReceipt(b, u, { supplierId, purchaseInvoiceId: id, date: today, locationId: location, lines: get("purchases", id).lines.map((row, index) => ({ itemId: item, description: row.description, quantity: index ? "2" : "4", unitCost: "10", purchaseInvoiceLineId: row.id })) } as never, "post"));
   const number = pluck<string>("SELECT receipt_number FROM goods_receipts WHERE id = ?", receipt);
   const lock = `Goods receipt ${number} moved stock for this purchase invoice. ${HELD} For the rest, void the goods receipt first.`;
-  assert.equal(get("purchases", id).editLock, lock);
+  assert.equal(get("purchases", id).editLock?.text, lock);
   const links = () => rows("SELECT gl.quantity_micros AS received, pl.quantity_micros AS billed FROM goods_receipt_lines gl INNER JOIN purchase_invoice_lines pl ON pl.id = gl.purchase_invoice_line_id WHERE gl.goods_receipt_id = ? ORDER BY gl.position", receipt);
   const stock = () => rows("SELECT * FROM inventory_movements ORDER BY id");
   const before = [stock(), links(), rows("SELECT * FROM journal_entries ORDER BY id")];

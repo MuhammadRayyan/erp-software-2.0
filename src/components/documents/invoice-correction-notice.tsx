@@ -1,5 +1,6 @@
 import { CancelledWithNotes } from "@/components/documents/cancelled-with-notes";
 import { Callout } from "@/components/ui/callout";
+import type { DocumentLink } from "@/lib/document-links";
 import Link from "@/components/ui/link";
 import type { CorrectionLinks } from "@/modules/documents/engine/cancel-or-correct";
 
@@ -7,8 +8,9 @@ import type { CorrectionLinks } from "@/modules/documents/engine/cancel-or-corre
  * At the top of a sales or purchase invoice: the notes that cancel it in full,
  * its corrected copy, or the invoice it corrects, with the reason.
  */
-export function InvoiceCorrectionNotice({ cancelledBy, noteLabel, notesPath, invoicesPath, links: { replaces, replacedBy } }: {
+export function InvoiceCorrectionNotice({ cancelledBy, money, noteLabel, notesPath, invoicesPath, links: { replaces, replacedBy } }: {
   cancelledBy: { id: string; number: string }[];
+  money: { text: string; links: DocumentLink[] }[];
   /** "credit note" or "debit note". */
   noteLabel: string;
   notesPath: string;
@@ -19,7 +21,7 @@ export function InvoiceCorrectionNotice({ cancelledBy, noteLabel, notesPath, inv
   if (!cancelledBy.length && !line) return null;
   return (
     <Callout className="mb-5">
-      {cancelledBy.length > 0 && <CancelledWithNotes notes={cancelledBy} noteLabel={noteLabel} basePath={notesPath} />}
+      {cancelledBy.length > 0 && <CancelledWithNotes notes={cancelledBy} noteLabel={noteLabel} basePath={notesPath} money={money} />}
       {line && (
         <p>{line.label} <Link href={`${invoicesPath}/${line.id}`} className="font-medium text-primary hover:underline">{line.number}</Link>{line.reason ? ` · ${line.reason}` : ""}</p>
       )}

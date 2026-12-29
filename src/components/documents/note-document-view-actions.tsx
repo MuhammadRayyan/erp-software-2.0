@@ -1,5 +1,7 @@
 "use client";
 
+import type { DocumentLink } from "@/lib/document-links";
+import { NO_LONGER_COUNTS, VOID } from "@/lib/undo-words";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { BookOpenText } from "lucide-react";
@@ -24,7 +26,6 @@ export type NoteDocumentViewConfig = {
   documentType: string;
   /** "Credit note": sentence-case noun for toasts. */
   noun: string;
-  voidDescription: string;
 };
 
 /**
@@ -40,6 +41,7 @@ export function NoteDocumentViewActions({
   journalEntryId,
   emailDefaults,
   locked = false,
+  voidLock,
   needsApproval,
   post,
   duplicate,
@@ -56,6 +58,8 @@ export function NoteDocumentViewActions({
   emailDefaults?: DocumentEmailDefaults;
   /** Editing and voiding are blocked (credit notes: the e-invoice is queued with the module on, sent or accepted). */
   locked?: boolean;
+  /** What stands in the way of voiding it (`noteVoidLock`). */
+  voidLock: { text: string; links?: readonly DocumentLink[] } | null;
   /** A draft this person can't post alone (`draftNoteNeedsApprover`). */
   needsApproval: boolean;
   post: () => Promise<Result>;
@@ -84,9 +88,10 @@ export function NoteDocumentViewActions({
           if (result?.error) throw new Error(result.error);
         }}
         onVoid={documentStatus === "posted" && !locked ? {
-          label: "Void",
-          description: config.voidDescription,
-          action: async () => {
+          label: VOID,
+          description: voidLock?.text ?? NO_LONGER_COUNTS,
+          links: voidLock?.links,
+          action: voidLock ? null : async () => {
             const result = await voidNote();
             if (result.error) throw new Error(result.error);
             toast.success(`${config.noun} voided`);

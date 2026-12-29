@@ -1,5 +1,6 @@
 "use client";
 
+import { CANCEL_OR_CORRECT, VOID } from "@/lib/undo-words";
 import { useMemo, type ReactNode } from "react";
 import { BookOpenText } from "lucide-react";
 import { countLabel } from "@/core/format";
@@ -65,8 +66,8 @@ const CONFIG: InvoiceListTableConfig = {
   voidDialog: {
     title: "Void selected purchase invoices",
     description:
-      "Posted purchase invoices are kept and their amounts are reversed. Drafts are not affected; delete them separately. For those that were paid, use Cancel or correct on the purchase invoice.",
-    confirmLabel: "Void purchase invoices",
+      `They stay in the list and no longer count. Drafts are not affected; delete them separately. For those that were paid, use ${CANCEL_OR_CORRECT} on the purchase invoice.`,
+    confirmLabel: `${VOID} purchase invoices`,
     itemLabel: "purchase invoices",
   },
   deleteDialog: {

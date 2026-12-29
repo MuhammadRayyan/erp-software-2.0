@@ -393,7 +393,8 @@ export function TradeDocumentForm({
           {config.expectedDateOptional ? null : (
             <div className="space-y-1.5">
               <Label htmlFor={expectedDateField}>{config.expectedDateLabel}</Label>
-              <Input id={expectedDateField} type="date" {...register(expectedDateField)} />
+              <Input id={expectedDateField} type="date" {...register(expectedDateField)} {...fieldErrorProps(expectedDateField, errors[expectedDateField])} />
+              <FieldError name={expectedDateField} message={errorMessage(expectedDateField)} />
             </div>
           )}
 
@@ -427,7 +428,8 @@ export function TradeDocumentForm({
 
           {config.expectedDateOptional && (
             <FormRevealField control={control} setValue={setValue} names={["expectedDate"]} label={config.expectedDateLabel} className="md:col-span-3" contentClassName={FIELD_WIDTH.sm}>
-              <Input id="expectedDate" aria-label={config.expectedDateLabel} type="date" {...register("expectedDate")} />
+              <Input id="expectedDate" aria-label={config.expectedDateLabel} type="date" {...register("expectedDate")} {...fieldErrorProps("expectedDate", errors.expectedDate)} />
+              <FieldError name="expectedDate" message={errorMessage("expectedDate")} />
             </FormRevealField>
           )}
           {config.showSubject && !wordsOnly && (

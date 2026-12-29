@@ -1,5 +1,6 @@
 "use client";
 
+import { CANCEL_OR_CORRECT } from "@/lib/undo-words";
 import { DetourLink } from "@/components/detour-link";
 import { useMemo, useState, useTransition, type ComponentType, type ReactNode } from "react";
 import { CancelOrCorrectDialog } from "@/components/documents/cancel-or-correct-dialog";
@@ -411,7 +412,7 @@ export function InvoiceListTable({
                 ))}
                 {canCancel && (
                   <DropdownMenuItem onSelect={() => setCancelTarget({ id: inv.id, number: inv.number })}>
-                    <Ban className="size-4 text-muted-foreground" /> Cancel or correct
+                    <Ban className="size-4 text-muted-foreground" /> {CANCEL_OR_CORRECT}
                   </DropdownMenuItem>
                 )}
               </DropdownMenuContent>
