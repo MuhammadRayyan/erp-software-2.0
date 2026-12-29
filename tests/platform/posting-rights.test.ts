@@ -241,6 +241,20 @@ test("with approvals on: sending a draft for approval still takes Edit, posting 
   });
 });
 
+test("a draft says who can finish it, to those who can't; a posted document doesn't", async () => {
+  const HINT = /Someone with the right to post in ([^<]+?) can (post|issue) this\./;
+  const invoice = (intent: "draft" | "post") => idOf(invoices.createInvoice(b, admin, invoiceInput("10.00"), intent));
+  const said = async (which: Page, user: string, address: string, params: Record<string, string>) => HINT.exec((await open(which, user, address, params)).replaceAll("&amp;", "&"))?.slice(1);
+  const [draft, posted] = [invoice("draft"), invoice("post")];
+  for (const user of [typist, viewer]) assert.deepEqual(await said(page.invoice, user, `/sales/invoices/${draft}`, { invoiceId: draft }), ["Sales & invoicing", "post"]);
+  for (const user of [admin, poster]) assert.equal(await said(page.invoice, user, `/sales/invoices/${draft}`, { invoiceId: draft }), undefined);
+  assert.equal(await said(page.invoice, typist, `/sales/invoices/${posted}`, { invoiceId: posted }), undefined);
+  const order = idOf(salesOrders.saveSalesOrder(b, admin, orderInput({ customerId }, "5.00"), "draft"));
+  assert.deepEqual(await said(page.order, typist, `/sales/orders/${order}`, { orderId: order }), ["Sales & invoicing", "issue"]);
+  const money = idOf(banking.saveBankTransaction(b, admin, bankInput("money_in", "7.00"), "draft"));
+  assert.equal((await said(page.bank, typist, `/banking/transactions/${money}`, { transactionId: money }))?.[1], "post");
+});
+
 test("a draft of other money is posted from its page: same lines, VAT and bank statement line", async () => {
   const vat = pluck<string>("SELECT id FROM tax_codes WHERE direction = 'purchases' AND rate_basis_points = 500 AND vat_category = 'standard' AND is_active = 1 LIMIT 1");
   const id = idOf(banking.saveBankTransaction(b, typist, bankInput("money_out", "105.00", { lines: [{ accountId: expense, taxCodeId: vat, description: "Fuel", amount: "105.00" }, { accountId: expense, taxCodeId: "tax-out-of-scope", description: "Tip", amount: "0.05" }] }), "draft"));

@@ -106,7 +106,7 @@ export function PartyCreditPanel(props: PartyCreditPanelProps) {
       {hasRows && (
         <div className="mt-4 overflow-x-auto">
           <table className="data-table">
-            <thead><tr><th>Used for</th><th>Date</th><th className="text-right!">Amount</th><th /></tr></thead>
+            <thead><tr><th>{kind === "payment" ? "Document" : DOCUMENT_WORDS.usedFor}</th><th>Date</th><th className="text-right!">Amount</th><th /></tr></thead>
             <tbody>
               {props.applications.map((row) => (
                 <tr key={`a-${row.allocationId}`}>

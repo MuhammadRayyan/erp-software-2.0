@@ -234,7 +234,7 @@ export function columnsTheLinesNeed(lines: any[] | null | undefined) {
 
 /** "Unit price incl. VAT" while "Prices include VAT" is ticked. */
 function PriceHeading({ control }: { control: any }) {
-  return useWatch({ control, name: "amountsIncludeTax" }) ? DOCUMENT_WORDS.unitPriceInclVat : DOCUMENT_WORDS.unitPrice;
+  return useWatch({ control, name: "amountsIncludeTax" }) ? <span className="block leading-tight whitespace-normal">{DOCUMENT_WORDS.unitPriceInclVat}</span> : DOCUMENT_WORDS.unitPrice;
 }
 
 /**

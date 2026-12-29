@@ -37,7 +37,7 @@ export function DocumentFactLine({ businessId, userId, kind, id, facts, referenc
   ].filter(Boolean);
   return (
     <p className="mt-1 text-sm text-muted-foreground">
-      {entries.map((entry, index) => <span key={index}>{index > 0 && " · "}{entry}</span>)}
+      {entries.map((entry, index) => <span key={index} className="inline-block whitespace-pre-wrap">{entry}{index < entries.length - 1 && " · "}</span>)}
     </p>
   );
 }
