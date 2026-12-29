@@ -3,6 +3,7 @@ import { getBusinessDb } from "@/core/db/business";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { whatChanged } from "@/modules/activity-log/what-changed";
 import { emirateLabels } from "./uae-vat-config";
+import { fillMissingSupplyEmirates } from "./tax-entry-service";
 import { taxSettingsInputSchema, type TaxSettingsInput } from "./tax-settings-input";
 import { markVatAnswered } from "./vat-answer";
 import { checkEInvoicesAgain } from "@/modules/einvoicing/outbox/refresh";
@@ -39,6 +40,13 @@ export function getTaxSettings(businessId: string, userId: string) {
     taxLockDate: row.tax_lock_date,
     updatedAt: row.updated_at,
   };
+}
+
+/** For the log: which sales got the emirate they had none of. */
+export function filledEmirateText(numbers: readonly string[], emirate: string | null) {
+  if (!numbers.length || !emirate) return "";
+  const shown = numbers.length > 5 ? `${numbers.slice(0, 5).join(", ")} and ${numbers.length - 5} more` : numbers.join(", ");
+  return `; ${emirateLabels[emirate as keyof typeof emirateLabels] ?? emirate} filled in on ${shown}`;
 }
 
 export function updateTaxSettings(
@@ -80,6 +88,7 @@ export function updateTaxSettings(
     );
 
     markVatAnswered(sqlite, now);
+    const filled = fillMissingSupplyEmirates(sqlite);
 
     recordActivity(businessId, {
       userId,
@@ -92,8 +101,8 @@ export function updateTaxSettings(
         { label: "Registered from", from: before.vatRegistrationEffectiveDate, to: data.vatRegistrationEffectiveDate },
         { label: "Deregistered from", from: before.vatDeregistrationDate, to: data.vatDeregistrationDate },
         { label: "VAT emirate", from: emirate(before.defaultSupplyEmirate), to: emirate(normalizedSupplyEmirate) },
-      ]) || "nothing changed"}`,
-      details: { vatRegistered: data.vatRegistered, trn: normalizedTrn, defaultSupplyEmirate: normalizedSupplyEmirate },
+      ]) || "nothing changed"}${filledEmirateText(filled, normalizedSupplyEmirate)}`,
+      details: { vatRegistered: data.vatRegistered, trn: normalizedTrn, defaultSupplyEmirate: normalizedSupplyEmirate, ...(filled.length ? { emirateFilledIn: filled } : {}) },
       sqlite,
     });
   }).immediate();

@@ -29,7 +29,7 @@ import { getProjectProfitability } from "@/modules/projects/project-view-service
 import { emirateLabels, taxDirectionLabels, vatCategoryLabels, vatReportBuckets, type Emirate, type VatCategory } from "@/modules/tax/uae-vat-config";
 import { vatPeriodStatusText } from "@/modules/tax/vat-period-words";
 import { getVatSnapshot } from "@/modules/tax/vat-period-service";
-import { getVatDetailFilterOptions, getVatTransactionDetail, getVatWorkingPaper, vatDetailTotals } from "@/modules/tax/vat-report-service";
+import { getVatDetailFilterOptions, getVatTransactionDetail, getVatWorkingPaper, vatDetailTotals, NO_EMIRATE } from "@/modules/tax/vat-report-service";
 import { AGING_SIDES, agingBucketLabel, agingBucketOrder, agingByParty, CREDIT_LABELS, getPayablesAging, getReceivablesAging, type AgingReport, type AgingRow } from "./aging-service";
 import { getCashFlowForecast } from "./cash-flow-forecast-service";
 import { forecastDaysToShow } from "./cash-flow-forecast-words";
@@ -541,7 +541,7 @@ function vatTransactions({ businessId, userId, currency, query, day }: Context):
       { label: "Tax code", value: options.taxCodes.find((code) => code.id === query.taxCodeId)?.name },
       { label: "Category", value: query.category ? vatCategoryLabels[query.category as VatCategory] : null },
       { label: "Type", value: query.direction ? taxDirectionLabels[query.direction as "sales" | "purchases"] : null },
-      { label: "Emirate", value: query.emirate ? emirateLabels[query.emirate as Emirate] : null },
+      { label: "Emirate", value: query.emirate === NO_EMIRATE ? "No emirate" : query.emirate ? emirateLabels[query.emirate as Emirate] : null },
       { label: "Document type", value: query.sourceType ? journalSourceLabel(query.sourceType) : null },
       { label: "Return line", value: vatReportBuckets.find((bucket) => bucket.id === query.bucket)?.label },
       { label: "Name", value: query.party },

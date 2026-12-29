@@ -18,7 +18,7 @@ import {
   type Emirate,
   type VatCategory,
 } from "@/modules/tax/uae-vat-config";
-import { getVatDetailFilterOptions, getVatTransactionDetail, vatDetailTotals } from "@/modules/tax/vat-report-service";
+import { getVatDetailFilterOptions, getVatTransactionDetail, NO_EMIRATE, vatDetailTotals } from "@/modules/tax/vat-report-service";
 import { listSavedReports } from "@/modules/reports/saved-report-service";
 import { SavedReportToolbar } from "@/components/reports/saved-report-toolbar";
 import { openableLinks } from "@/modules/accounting/services/source-links";
@@ -88,7 +88,7 @@ export default async function VatTransactionsPage({
         <div className="space-y-1"><Label htmlFor="taxCodeId">Tax code</Label><Select searchable key={query.taxCodeId ?? ""} id="taxCodeId" name="taxCodeId" ariaLabel="Tax code" defaultValue={query.taxCodeId ?? ""} options={[{ value: "", label: "All tax codes" }, ...options.taxCodes.map((code) => ({ value: code.id, label: code.name }))]} /></div>
         <div className="space-y-1"><Label htmlFor="category">Category</Label><Select key={query.category ?? ""} id="category" name="category" ariaLabel="Category" defaultValue={query.category ?? ""} options={[{ value: "", label: "All categories" }, ...vatCategories.map((category) => ({ value: category, label: vatCategoryLabels[category] }))]} /></div>
         <div className="space-y-1"><Label htmlFor="direction">Sales or purchases</Label><Select key={query.direction ?? ""} id="direction" name="direction" ariaLabel="Sales or purchases" defaultValue={query.direction ?? ""} options={[{ value: "", label: "Sales and purchases" }, ...(["sales", "purchases"] as const).map((direction) => ({ value: direction, label: taxDirectionLabels[direction] }))]} /></div>
-        <div className="space-y-1"><Label htmlFor="emirate">Emirate</Label><Select key={query.emirate ?? ""} id="emirate" name="emirate" ariaLabel="Emirate" defaultValue={query.emirate ?? ""} options={[{ value: "", label: "All emirates" }, ...emirates.map((emirate) => ({ value: emirate, label: emirateLabels[emirate] }))]} /></div>
+        <div className="space-y-1"><Label htmlFor="emirate">Emirate</Label><Select key={query.emirate ?? ""} id="emirate" name="emirate" ariaLabel="Emirate" defaultValue={query.emirate ?? ""} options={[{ value: "", label: "All emirates" }, ...emirates.map((emirate) => ({ value: emirate, label: emirateLabels[emirate] })), { value: NO_EMIRATE, label: "No emirate" }]} /></div>
         <div className="space-y-1"><Label htmlFor="sourceType">Document type</Label><Select key={query.sourceType ?? ""} id="sourceType" name="sourceType" ariaLabel="Document type" defaultValue={query.sourceType ?? ""} options={VAT_SOURCE_OPTIONS} /></div>
         <div className="space-y-1 sm:col-span-2 lg:col-span-3"><Label htmlFor="party">Customer / supplier</Label><Input id="party" name="party" defaultValue={query.party ?? ""} /></div>
         <div className="flex items-end gap-2"><Button press={false} type="submit" className="flex-1"><Search className="size-4" /> Apply</Button><Button asChild type="button" variant="ghost"><Link href={`/b/${businessId}/reports/vat-transactions`}><X className="size-4" /> Clear</Link></Button></div>

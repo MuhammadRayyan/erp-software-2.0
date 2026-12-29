@@ -19,6 +19,8 @@ import {
 } from "./business-profile-input";
 import { normalizeTrnInput, validateUaeTrn } from "@/modules/tax/trn-validation";
 import { emirateLabels, type Emirate } from "@/modules/tax/uae-vat-config";
+import { fillMissingSupplyEmirates } from "@/modules/tax/tax-entry-service";
+import { filledEmirateText } from "@/modules/tax/tax-settings-service";
 import { checkEInvoicesAgain } from "@/modules/einvoicing/outbox/refresh";
 
 const EMIRATE_TITLE_TO_SLUG: Record<string, Emirate> = Object.fromEntries(
@@ -276,6 +278,8 @@ export function updateBusinessProfile(
         );
     }
 
+    let filledEmirates: string[] = [];
+    let filledEmirate: string | null = null;
     // 2. The TRN is written to its single owner, business_tax_settings.
     if (hasTaxId || hasEmirate) {
       const nextTrn = hasTaxId ? (normalizedTaxId ?? null) : (taxRow?.trn ?? null);
@@ -299,7 +303,9 @@ export function updateBusinessProfile(
               updated_at = excluded.updated_at
           `)
           .run(nextTrn, nextSupplyEmirate, now, now);
+        filledEmirate = nextSupplyEmirate;
       } catch { /* ignore if schema missing */ }
+      if (filledEmirate) filledEmirates = fillMissingSupplyEmirates(sqlite);
     }
 
     recordActivity(businessId, {
@@ -325,7 +331,7 @@ export function updateBusinessProfile(
         { label: "WPS bank routing code", from: existing?.wpsBankRoutingCode, to: data.wpsBankRoutingCode },
         // The picture itself is no text.
         { label: "Logo", from: "before", to: (existing?.logoUrl ?? "") === data.logoUrl ? "before" : data.logoUrl ? "changed" : "removed" },
-      ], 8) || "nothing changed"}`,
+      ], 8) || "nothing changed"}${filledEmirateText(filledEmirates, filledEmirate)}`,
       details: { legalName: data.legalName, tradingName: data.tradingName, trn: effectiveTaxId, country: data.country },
       sqlite,
     });

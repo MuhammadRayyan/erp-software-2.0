@@ -20,7 +20,7 @@ const { bankTransactionToInput, getBankTransaction, saveBankTransaction, voidBan
 const { recodeSelectedLines } = await import("../../src/modules/accounting/services/find-and-recode-service");
 const { setFinancialLockDate } = await import("../../src/modules/accounting/services/financial-lock-service");
 const { getEmployee, saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
-const { getPayslipWithLines, deleteDraftPayslip, savePayslip } = await import("../../src/modules/payroll/services/payslip-service");
+const { getPayslipWithLines, deleteDraftPayslip, postPayslipToLedger, savePayslip } = await import("../../src/modules/payroll/services/payslip-service");
 const { savePayslipItem } = await import("../../src/modules/payroll/services/payslip-item-service");
 const { getAdvance, saveAdvance, voidAdvance } = await import("../../src/modules/payroll/services/advance-service");
 const { listUnpaidPayslips, saveSalaryPayment, getSalaryPayment } = await import("../../src/modules/payroll/services/salary-payment-service");
@@ -488,4 +488,23 @@ test("the first salary of someone already paid by hand adds no difference that w
   const shown = previewSalaryDifference(b, u, input).difference?.amountMinor ?? 0;
   saveSalary(b, u, input);
   assert.deepEqual([row("2026-02", id).salaryMinor, row("2026-02", id).additionsMinor], [600_000, shown]);
+});
+
+test("a deduction that stands among the earnings is not posted; one posted before can still get other words", () => {
+  const { b, sqlite, line, itemAccount, employee } = books("Wrong side LLC");
+  const DEDUCTION = "item-other-deduction";
+  const huda = employee("Huda", 500_000);
+  const input = (lines: object[], extra: object = {}) => ({ employeeId: huda, period: "2026-03", date: "2026-03-31", lines, ...extra }) as never;
+  const wrong = [line(BASIC, 500_000), line(DEDUCTION, 50_000, "earnings")];
+  // Saving the draft is allowed: nothing is lost, and posting says what to do.
+  const draft = savePayslip(b, u, input(wrong));
+  assert.throws(() => postPayslipToLedger(b, u, draft), /is a deduction but stands under Earnings/);
+  assert.throws(() => savePayslip(b, u, input([line(BASIC, 500_000), line(BONUS, 10_000, "deduction")], { id: draft, autoPost: true })), /is an earning but stands under Deductions/);
+  savePayslip(b, u, input([line(BASIC, 500_000), line(DEDUCTION, 50_000, "deduction")], { id: draft, autoPost: true }));
+  assert.equal(getPayslipWithLines(b, u, draft)!.payslip.netAmountMinor, 450_000);
+  // Made and posted by an earlier version of the app.
+  sqlite.prepare("UPDATE payslip_lines SET type = 'earnings' WHERE payslip_id = ? AND item_id = ?").run(draft, DEDUCTION);
+  savePayslip(b, u, input(wrong, { id: draft, notes: "Checked" }));
+  assert.throws(() => savePayslip(b, u, input([...wrong, line(UNPAID, 1_000, "earnings")], { id: draft })), /is a deduction but stands under Earnings/, "but no further one goes there");
+  assert.ok(itemAccount(DEDUCTION));
 });

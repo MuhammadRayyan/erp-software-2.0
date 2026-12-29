@@ -27,7 +27,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ busi
       ["Due", formatDate(report.period.filing_due_date)],
       ["Status", vatPeriodStatusText(report.period, getBusinessTodayIso())],
       [],
-      ["Bucket", "Net", "VAT", "Output VAT", "Recoverable VAT", "Transactions"],
+      ["Bucket", "Net", "VAT", "Output VAT", "Recoverable VAT", "Documents"],
       ...vatReportBuckets.map((bucket) => {
         const value = report.buckets[bucket.id as VatReportBucket];
         return [bucket.label, amount(value.netMinor), amount(value.vatMinor), amount(value.outputVatMinor), amount(value.recoverableVatMinor), value.count];
@@ -39,8 +39,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ busi
       ["13", "Total value of recoverable tax for the period", "", amount(report.vat201.box13RecoverableMinor)],
       ["14", "Payable tax for the period", "", amount(report.vat201.box14PayableMinor)],
       [],
-      ["Standard-rated Sales by Emirate", "Net", "Output VAT", "Transactions"],
+      ["Standard-rated Sales by Emirate", "Net", "Output VAT", "Documents"],
       ...report.emirateBreakdown.map((row) => [emirateLabels[row.emirate as Emirate], amount(row.netMinor), amount(row.vatMinor), row.count]),
+      ...(report.noEmirate ? [["No emirate", amount(report.noEmirate.netMinor), amount(report.noEmirate.vatMinor), report.noEmirate.count]] : []),
       [],
       ["Calculated Output VAT", amount(report.calculatedOutputVatMinor)],
       ["Output adjustments", amount(report.outputAdjustmentMinor)],

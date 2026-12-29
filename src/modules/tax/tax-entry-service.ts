@@ -11,6 +11,7 @@ import {
 } from "./uae-vat-config";
 import { convertToBase } from "@/modules/currency/conversion";
 import { getBaseCurrency } from "@/modules/currency/currency";
+import { isVatDateLocked } from "./tax-lock-service";
 import type { RateSnapshot } from "@/modules/currency/validation";
 
 export type TaxPostingLine = {
@@ -97,6 +98,44 @@ const EMIRATE_TABLES = { sales_invoice: "sales_invoices", sales_credit_note: "sa
 export function keepSupplyEmirate(sqlite: Database.Database, sourceType: keyof typeof EMIRATE_TABLES, sourceId: string) {
   const emirate = postedSupplyEmirate(sqlite, sourceType, sourceId);
   if (emirate) sqlite.prepare(`UPDATE ${EMIRATE_TABLES[sourceType]} SET supply_emirate = ? WHERE id = ? AND supply_emirate IS NULL`).run(emirate, sourceId);
+}
+
+/** The document a VAT row belongs to: a void and the versions an edit left behind carry the same id. */
+const VAT_DOCUMENT_ID = "CASE WHEN instr(source_id, ':') > 0 THEN substr(source_id, 1, instr(source_id, ':') - 1) ELSE source_id END";
+const VAT_DOCUMENT_TYPE = "replace(replace(replace(source_type, '_void', ''), '_superseded', ''), '_amendment', '')";
+
+/**
+ * Sales with 5% VAT that were posted before the business had a VAT emirate get
+ * the one of the VAT details. One that has an emirate keeps it, and so does
+ * everything of a document with VAT in a finalized return: that was reported as
+ * it is. Returns the numbers of the documents that got it.
+ */
+export function fillMissingSupplyEmirates(sqlite: Database.Database): string[] {
+  const emirate = defaultSupplyEmirate(sqlite);
+  if (!emirate) return [];
+  const missing = sqlite.prepare(`
+    SELECT DISTINCT ${VAT_DOCUMENT_TYPE} AS type, ${VAT_DOCUMENT_ID} AS id, source_number AS number FROM tax_entries
+    WHERE direction = 'sales' AND vat_category = 'standard' AND supply_emirate IS NULL ORDER BY tax_date, source_number
+  `).all() as { type: string; id: string; number: string }[];
+  const rowsOf = sqlite.prepare(`SELECT id, tax_date AS taxDate, supply_emirate AS emirate, vat_category AS category, direction FROM tax_entries WHERE ${VAT_DOCUMENT_TYPE} = ? AND ${VAT_DOCUMENT_ID} = ?`);
+  const fill = sqlite.prepare("UPDATE tax_entries SET supply_emirate = ? WHERE id = ?");
+  const filled: string[] = [];
+  for (const document of missing) {
+    const rows = rowsOf.all(document.type, document.id) as { id: string; taxDate: string; emirate: string | null; category: string; direction: string }[];
+    if (rows.some((row) => isVatDateLocked(sqlite, row.taxDate))) continue;
+    // Edited since it got one: its earlier version follows, so that both stand in the same place.
+    const own = rows.find((row) => row.emirate)?.emirate ?? emirate;
+    for (const row of rows) if (!row.emirate && row.direction === "sales" && row.category === "standard") fill.run(own, row.id);
+    if (document.type in EMIRATE_TABLES) {
+      const type = document.type as keyof typeof EMIRATE_TABLES;
+      // One sent as an e-invoice is closed for every change; its VAT rows say it.
+      const sent = sqlite.prepare("SELECT 1 FROM einvoice_documents WHERE source_type = ? AND source_id = ? AND status IN ('Submitting', 'Submitted', 'Accepted')").get(type, document.id);
+      if (!sent) keepSupplyEmirate(sqlite, type, document.id);
+    }
+    sqlite.prepare("DELETE FROM vat_data_review WHERE source_type = ? AND source_id = ? AND issue_type = 'missing_emirate'").run(document.type, document.id);
+    filled.push(document.number);
+  }
+  return filled;
 }
 
 export function replaceTaxEntries(

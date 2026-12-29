@@ -161,18 +161,29 @@ export function getVatTransactionDetail(
     WHERE te.tax_date BETWEEN ? AND ?
       AND (? = '' OR te.vat_category = ?)
       AND (? = '' OR te.direction = ?)
-      AND (? = '' OR te.supply_emirate = ?)
+      AND (? = '' OR te.supply_emirate = ? OR (? = '${NO_EMIRATE}' AND te.supply_emirate IS NULL AND te.direction = 'sales' AND te.vat_category = 'standard'))
       AND (? = '' OR te.tax_code_id = ?)
       AND (? = '' OR te.source_type = ? OR te.source_type IN (? || '_void', ? || '_superseded', ? || '_amendment'))
       AND (? = '' OR lower(COALESCE(te.party_name, '')) LIKE '%' || lower(?) || '%')
     ORDER BY te.tax_date, te.source_number, te.source_line_id
   `).all(dateFrom, dateTo, filters.category ?? "", filters.category ?? "",
-    filters.direction ?? "", filters.direction ?? "", filters.emirate ?? "", filters.emirate ?? "",
+    filters.direction ?? "", filters.direction ?? "", filters.emirate ?? "", filters.emirate ?? "", filters.emirate ?? "",
     filters.taxCodeId ?? "", filters.taxCodeId ?? "", filters.sourceType ?? "", filters.sourceType ?? "", filters.sourceType ?? "",
     filters.sourceType ?? "", filters.sourceType ?? "",
     filters.party ?? "", filters.party ?? "") as VatDetailRow[];
   return filters.bucket ? rows.filter((row) => matchesBucket(row, filters.bucket!)) : rows;
 }
+
+/** The document a VAT row is of: its void and the versions an edit left behind belong to it too. */
+const documentKey = (row: Pick<VatDetailRow, "source_type" | "source_id">) => `${row.source_type.replace(/_(void|superseded|amendment)$/, "")}:${row.source_id.split(":")[0]}`;
+
+/** How many documents make up these rows. One whose rows cancel each other (void, in the same return) is no part of the figure. */
+export function countVatDocuments(rows: readonly VatDetailRow[]) {
+  return [...Map.groupBy(rows, documentKey).values()].filter((own) => addMinor(own.map((row) => row.net_amount_minor)) !== 0 || addMinor(own.map((row) => row.vat_amount_minor)) !== 0).length;
+}
+
+/** The filter for standard-rated sales whose emirate nobody gave. */
+export const NO_EMIRATE = "none";
 
 export function getVatDetailFilterOptions(businessId: string, userId: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
@@ -201,13 +212,16 @@ export function getVatWorkingPaper(businessId: string, userId: string, periodId:
       vatMinor: addMinor(rows.map((row) => row.vat_amount_minor)),
       outputVatMinor: addMinor(rows.map((row) => row.output_vat_minor)),
       recoverableVatMinor: addMinor(rows.map((row) => row.recoverable_vat_minor)),
-      count: rows.length,
+      count: countVatDocuments(rows),
     }];
   })) as Record<VatReportBucket, { netMinor: number; vatMinor: number; outputVatMinor: number; recoverableVatMinor: number; count: number }>;
-  const emirateBreakdown = emirates.map((emirate) => {
-    const rows = details.filter((row) => row.direction === "sales" && row.vat_category === "standard" && row.supply_emirate === emirate);
-    return { emirate, netMinor: addMinor(rows.map((row) => row.net_amount_minor)), vatMinor: addMinor(rows.map((row) => row.output_vat_minor)), count: rows.length };
-  });
+  const standardSales = (emirate: Emirate | null) => {
+    const rows = details.filter((row) => row.direction === "sales" && row.vat_category === "standard" && (row.supply_emirate ?? null) === emirate);
+    return { netMinor: addMinor(rows.map((row) => row.net_amount_minor)), vatMinor: addMinor(rows.map((row) => row.output_vat_minor)), count: countVatDocuments(rows) };
+  };
+  const emirateBreakdown = emirates.map((emirate) => ({ emirate, ...standardSales(emirate) }));
+  /** What the emirates leave out, so that they and this add up to the standard-rated sales. */
+  const noEmirate = standardSales(null);
   const calculatedOutputVatMinor = addMinor(details.map((row) => row.output_vat_minor));
   const calculatedRecoverableVatMinor = addMinor(details.map((row) => row.recoverable_vat_minor));
   const adjustments = sqlite.prepare(`
@@ -248,6 +262,7 @@ export function getVatWorkingPaper(businessId: string, userId: string, periodId:
     details,
     buckets,
     emirateBreakdown,
+    noEmirate: noEmirate.count ? noEmirate : null,
     vat201,
     adjustments,
     reviewCount,

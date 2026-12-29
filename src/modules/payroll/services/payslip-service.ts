@@ -376,6 +376,25 @@ function assertStillDue(sqlite: Sqlite, payslip: PayslipRecord, lines: readonly 
 }
 
 /** What must hold when a payslip reaches the ledger, also when it was drafted a while ago. */
+/**
+ * Pay items that stand on the wrong side: a deduction among the earnings raises
+ * the pay it should lower. The form offers each side its own items, but a draft
+ * from before it did can still hold one. What takes back an earlier month
+ * (`correctsPeriod`) goes either way.
+ */
+function wrongSideItems(sqlite: Sqlite, lines: readonly PayslipLineRecord[]) {
+  const typeOf = new Map(readPayslipItems(sqlite).map((item) => [item.id, item.type]));
+  return lines.filter((line) => line.amountMinor > 0 && !line.advanceId && !line.correctsPeriod && line.itemId && typeOf.has(line.itemId) && typeOf.get(line.itemId) !== line.type);
+}
+
+function assertItemSides(sqlite: Sqlite, lines: readonly PayslipLineRecord[], had: ReadonlySet<string | null> = new Set()) {
+  const wrong = wrongSideItems(sqlite, lines).find((line) => !had.has(line.itemId));
+  if (!wrong) return;
+  throw new Error(wrong.type === "earnings"
+    ? `"${wrong.description}" is a deduction but stands under Earnings, so it would raise the pay. Remove it there and add it under Deductions.`
+    : `"${wrong.description}" is an earning but stands under Deductions, so it would lower the pay. Remove it there and add it under Earnings.`);
+}
+
 function assertPostable(sqlite: Sqlite, payslip: PayslipRecord, lines: readonly PayslipLineRecord[]) {
   if (payslip.grossAmountMinor <= 0) throw new Error("There is nothing to pay on this payslip.");
   const taken = new Map<string, number>();
@@ -394,6 +413,7 @@ function postPayslip(businessId: string, userId: string, sqlite: Sqlite, payslip
   assertPostable(sqlite, payslip, lines);
   assertPaidToLastDay(sqlite, payslip, lines);
   if (!payslip.postedAt) {
+    assertItemSides(sqlite, lines);
     assertSettledOnce(sqlite, payslip, lines);
     assertStillDue(sqlite, payslip, lines, payslip.createdAt);
   }
@@ -464,6 +484,8 @@ export function savePayslip(businessId: string, userId: string, input: PayslipIn
 
     const now = new Date().toISOString();
     const settledBefore = posted ? settledKinds(readLines(sqlite, id)) : undefined;
+    // A posted one that has it already can still get other words.
+    const wrongBefore = new Set(posted ? wrongSideItems(sqlite, readLines(sqlite, id)).map((line) => line.itemId) : []);
     const before = posted ? JSON.stringify([current.payslipNumber, current.date, current.period, payslipJournal(sqlite, current)]) : null;
     const number = data.payslipNumber ?? current?.payslipNumber ?? allocateNumber(sqlite, "payslip");
     const lastDay = data.leavingDate ?? current?.lastDay ?? null;
@@ -486,6 +508,7 @@ export function savePayslip(businessId: string, userId: string, input: PayslipIn
     if (posted) {
       const saved = readPayslip(sqlite, id)!;
       assertPostable(sqlite, saved, readLines(sqlite, id));
+      assertItemSides(sqlite, readLines(sqlite, id), wrongBefore);
       assertSettledOnce(sqlite, saved, readLines(sqlite, id), settledBefore);
       if (JSON.stringify([saved.payslipNumber, saved.date, saved.period, payslipJournal(sqlite, saved)]) !== before) {
         // Moved into a closed period, or in one already.
