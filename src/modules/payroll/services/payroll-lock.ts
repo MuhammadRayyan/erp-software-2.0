@@ -1,5 +1,4 @@
 import type Database from "better-sqlite3";
-import { getBusinessTodayIso } from "@/core/format";
 import { closedPeriodText, lockDateOf } from "@/modules/accounting/services/financial-lock-service";
 
 /** Why a document of payroll can't be voided, for the window that asks and for the refusal; `links`: numbers in the text that open. */

@@ -6,7 +6,6 @@ import type Database from "better-sqlite3";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { getBusinessDb } from "@/core/db/business";
-import { getBusinessTodayIso } from "@/core/format";
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
 import { allocateNumber } from "@/modules/accounting/services/numbering-service";
 import { addMinor } from "@/modules/accounting/calculations/money";
@@ -372,7 +371,6 @@ function refundEngine(side: PartySide): SettlementEngine<RefundLine> {
     void(sqlite, id) {
       const row = readRefund(sqlite, side, id);
       if (row.document_status !== "posted") throw new Error("Only a posted refund can be voided.");
-      const today = getBusinessTodayIso();
       assertDateNotLocked(sqlite, row.date, "Refund void");
       releaseStatementMatchesForSource(sqlite, type, id);
       keepVersion(sqlite, { type: type, id: id, action: "voided" });
