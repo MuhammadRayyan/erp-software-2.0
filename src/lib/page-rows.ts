@@ -21,3 +21,22 @@ export function pageRows<T>(rows: readonly T[], query: Query): { rows: T[]; info
   const page = Math.min(parsePageParam(searchParams.get("page") ?? undefined) ?? 1, totalPages);
   return { rows: rows.slice((page - 1) * pageSize, page * pageSize), info: { page, pageSize, total: rows.length, totalPages }, searchParams };
 }
+
+/**
+ * `pageRows` for a report in groups (the ledger by account, the ageing by
+ * customer): the groups of the page, each with the part of its rows that falls
+ * on it. A group without rows takes the place of one. `start`: how many of its
+ * rows are on earlier pages; `last`: nothing of it follows.
+ */
+export function pageGroups<G, R>(groups: readonly G[], rowsOf: (group: G) => readonly R[], query: Query) {
+  const places = groups.flatMap((group) => Array.from({ length: Math.max(1, rowsOf(group).length) }, (_, index) => ({ group, index })));
+  const { rows, ...page } = pageRows(places, query);
+  return {
+    ...page,
+    groups: [...Map.groupBy(rows, (place) => place.group)].map(([group, own]) => {
+      const all = rowsOf(group);
+      const start = own[0].index;
+      return { group, rows: all.slice(start, start + own.length), start, last: start + own.length >= all.length };
+    }),
+  };
+}

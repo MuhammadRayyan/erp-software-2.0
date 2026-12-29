@@ -1,5 +1,6 @@
 import { recordVersion } from "@/modules/shared/record-version";
 import { MONEY_LISTS } from "@/components/documents/settlement-document-config";
+import { BankMatchNote } from "@/modules/banking/bank-match-note";
 import { PageHeader } from "@/components/page-header";
 import { notFound } from "next/navigation";
 import { requireModule } from "@/core/permissions/require-module";
@@ -23,6 +24,7 @@ export default async function EditBankTransactionPage({ params }: { params: Prom
     <div className="page-container">
       <Breadcrumbs businessId={businessId} items={[{ label: `${list.numberHeader}s`, href: `/b/${businessId}${list.basePath}` }, { label: number, href: `/b/${businessId}/banking/transactions/${transactionId}` }, { label: "Edit" }]} />
       <PageHeader title={`Edit ${list.noun} ${number}`} />
+      <BankMatchNote businessId={businessId} userId={user.id} type="bank_transaction" id={transactionId} />
       <BankTransactionForm businessId={businessId} transactionId={transactionId} posted={posted} editLock={editLock} currency={access.business.currency} {...form} initial={{ ...(posted ? input : offeredInput(input, form)), version: recordVersion(businessId, user.id, "bank_transactions", transactionId) }} />
     </div>
   );

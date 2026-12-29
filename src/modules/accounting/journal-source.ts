@@ -3,7 +3,7 @@ const AMENDMENT_SUFFIX = /_(superseded|amendment)$/;
 
 export function journalSourceLabel(sourceType: string): string {
   const amended = AMENDMENT_SUFFIX.exec(sourceType);
-  if (amended) return `${journalSourceLabel(sourceType.slice(0, amended.index))}${amended[1] === "superseded" ? " (superseded version)" : " amendment reversal"}`;
+  if (amended) return `${journalSourceLabel(sourceType.slice(0, amended.index))}${amended[1] === "superseded" ? " (earlier version)" : " amendment reversal"}`;
   const labels: Record<string, string> = {
     manual_journal: "Journal entry",
     manual_journal_void: "Journal entry void",

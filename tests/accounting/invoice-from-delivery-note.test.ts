@@ -32,6 +32,7 @@ const receipts = await import("../../src/modules/inventory/goods-receipt-service
 const deliveries = await import("../../src/modules/inventory/delivery-note-service");
 const formData = await import("../../src/modules/inventory/stock-document-form-data");
 const { priceBeforeDiscount } = await import("../../src/modules/documents/engine/order-invoicing-math");
+const { getSalesByItem } = await import("../../src/modules/reports/trade-report-service");
 const { listDocuments } = await import("../../src/modules/documents/lists/document-list-sources");
 const { getDocumentViewData } = await import("../../src/modules/document-templates/document-data-extractor");
 
@@ -179,6 +180,9 @@ test("an advance invoice first: only the rest of the price, also when that advan
   assert.equal(noticeOf(last), `${order(parts).order.orderNumber}: AED 500.00 of these goods is already invoiced on ${invoiceNumber(partsAdvance)}.`, "the advance, not the first note's own invoice");
   assert.equal(amounts(invoiceNote(last))[0], 10_000);
   assert.deepEqual(status(parts), ["completed", "invoiced", 100_000, 100_000]);
+  // Two orders of 10, each invoiced as an advance and the goods: 20 pumps, not 30.
+  const sold = getSalesByItem(businessId, userId, { itemId: item }).items[0];
+  assert.deepEqual([sold.quantityMicros, sold.netMinor, sold.averageMinor], [200_000, 200_000, 10_000]);
 
   // Credited in full and re-issued, it counts once.
   const again = newOrder([{ itemId: item, description: "Pump", quantity: "10", unitPrice: "100" }]);

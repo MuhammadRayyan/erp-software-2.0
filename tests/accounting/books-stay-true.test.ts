@@ -310,8 +310,7 @@ test("the ledger links only to what a person may open", async () => {
   assert.deepEqual(hrefs(await member("hr")), only(1, 2));
   // The breakdown of a figure: the entry's own page instead.
   const [first] = getReportDrilldown(x.b, accountant, { kind: "account", accountId: FIXED }).rows;
-  assert.equal(first.sourceHref, null);
-  assert.match(first.journalHref!, /accounting\/journal\//);
+  assert.match(first.href!, /accounting\/journal\//);
 });
 
 test("in a journal entry the bank, customers and suppliers are listed with what to use instead", () => {
@@ -355,5 +354,5 @@ test("an entry of payroll names its document by its number, never what was typed
   x.sqlite.exec("UPDATE journal_lines SET reference = NULL WHERE journal_entry_id IN (SELECT id FROM journal_entries WHERE source_type = 'payslip')");
   assert.deepEqual(numbers(), expected);
   nowhere();
-  assert.deepEqual(getBankTransactionHistory(x.b, u, x.bankId).map((row) => row.reference), [expected[1], "ADV-0001", "ADV-0001"]);
+  assert.deepEqual(getBankTransactionHistory(x.b, u, x.bankId).map((row) => [row.number, row.reference]), [[expected[1], null], ["ADV-0001", null], ["ADV-0001", null]]);
 });

@@ -196,7 +196,7 @@ test("Remediation 4: Supplier payment voiding blocked when reconciled with bank 
   // Attempt to void the supplier payment; it MUST be rejected because it is reconciled!
   assert.throws(
     () => voidSupplierPayment(businessId, adminId, payment.id),
-    /Cannot reverse a payment included in a completed bank reconciliation/
+    /It is in the reconciliation of 31 Mar 2026\. Undo that first/
   );
 });
 

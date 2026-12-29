@@ -22,6 +22,7 @@ import { isRowOpenClick } from "@/components/ui/data-table";
 import { Label } from "@/components/ui/label";
 import { moveBesideShown } from "@/components/reorder-list-model";
 import { SmoothRows } from "@/components/smooth-order";
+import { LaterBalance } from "@/components/later-balance";
 import { formatMoney } from "@/core/format";
 import type { BatchActionResult } from "@/modules/shared/batch";
 import { addMinor } from "../calculations/money";
@@ -58,7 +59,10 @@ type AccountRow = {
   isActive: boolean;
   /** Why it can't be deleted ("it has transactions"), or null. */
   inUse?: string | null;
+  /** Up to today. */
   balanceMinor?: number;
+  /** What the entries dated ahead add to it. */
+  laterMinor?: number;
 };
 
 type GroupDraft = { id: string | null; name: string; section: AccountSection };
@@ -126,7 +130,7 @@ export function AccountManager({
   }, [arranged, accounts]);
 
   const shownAccounts = useMemo(
-    () => new Set(accounts.filter((account) => !hideZero || balanceOf(account) !== 0).map((account) => account.id)),
+    () => new Set(accounts.filter((account) => !hideZero || balanceOf(account) !== 0 || account.laterMinor).map((account) => account.id)),
     [accounts, hideZero],
   );
   const isGroupShown = (group: ArrangedGroup<AccountRow>) => !hideZero || group.rows.some((row) => shownAccounts.has(row.id));
@@ -348,6 +352,7 @@ export function AccountManager({
               >
                 {formatMoney(balanceOf(account), currency)}
               </Link>
+              <LaterBalance balanceMinor={balanceOf(account)} laterMinor={account.laterMinor ?? 0} currency={currency} />
             </td>
             <td className="text-right">
               <ListRowActions

@@ -1,22 +1,23 @@
 import { ReportExportButtons } from "@/components/reports/report-export-buttons";
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
-import { formatMoney, minorToDecimalString, getBusinessTodayIso } from "@/core/format";
+import { formatMoney } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
 import {
   computeVariance,
   getComparativeBalanceSheet,
-  resolveComparativeBalanceDates,
   type ComparativeBalanceSheetRow,
 } from "@/modules/reports/report-service";
-import { arrangeBalanceSheet, groupNameByRow, type ReportGroup } from "@/modules/reports/report-groups";
+import { countLaterEntries } from "@/modules/reports/later-entries";
+import { arrangeBalanceSheet, type ReportGroup } from "@/modules/reports/report-groups";
+import { COMPARE_WORDS, resolveComparativeBalanceDates } from "@/modules/reports/report-periods";
 import { listSavedReports } from "@/modules/reports/saved-report-service";
 import { getChartLayout } from "@/modules/accounting/services/account-group-service";
 import { BackLink } from "@/components/back-link";
-import { ExportCsvButton } from "@/components/export-csv-button";
 import { BalanceSheetFilterForm } from "@/components/reports/comparative-report-filters";
 import { ReportDrilldownButton } from "@/components/reports/report-drilldown-button";
+import { LaterEntries } from "@/components/reports/report-notes";
 import { SavedReportToolbar } from "@/components/reports/saved-report-toolbar";
 
 export const metadata = { title: "Balance sheet" };
@@ -44,7 +45,7 @@ export default async function BalanceSheetReportPage({
     compareThroughDate: filters.compareThroughDate,
   });
 
-  const { accounts: rows, retainedEarningsMinor } = getComparativeBalanceSheet(
+  const { accounts: rows, retainedEarningsMinor, profit } = getComparativeBalanceSheet(
     businessId,
     user.id,
     dates,
@@ -55,39 +56,8 @@ export default async function BalanceSheetReportPage({
 
   // The chart's groups (presentation only): totals are those of the rows.
   const sheet = arrangeBalanceSheet(rows, retainedEarningsMinor, getChartLayout(businessId, user.id), dates.length);
-  const listed = [...sheet.assets, ...sheet.liabilities, ...sheet.equity];
-  const groupOf = groupNameByRow(listed);
   const totalAssets = sheet.totalAssetsMinor;
   const totalLiabilitiesAndEquity = sheet.totalLiabilitiesAndEquityMinor;
-
-  const csvData = listed.flatMap((group) => group.rows).map((r) => {
-    const obj: Record<string, string> = {
-      name: r.name,
-      type: r.type,
-      group: groupOf.get(r.id) ?? "",
-    };
-    dates.forEach((_, idx) => {
-      obj[`date_${idx}`] = minorToDecimalString(r.amountsMinor[idx], access.business.currency);
-    });
-    if (showVariance) {
-      obj.variance = r.varianceMinor !== null ? minorToDecimalString(r.varianceMinor, access.business.currency) : "";
-      obj.variance_pct = r.variancePercent !== null ? `${r.variancePercent}%` : "";
-    }
-    return obj;
-  });
-
-  const csvColumns = [
-    { header: "Account", accessorKey: "name" },
-    { header: "Type", accessorKey: "type" },
-    { header: "Group", accessorKey: "group" },
-    ...dates.map((d, idx) => ({ header: d.label, accessorKey: `date_${idx}` })),
-    ...(showVariance
-      ? [
-          { header: "Change", accessorKey: "variance" },
-          { header: "Change %", accessorKey: "variance_pct" },
-        ]
-      : []),
-  ];
 
   function renderVarianceCells(amounts: number[]) {
     if (!showVariance) return null;
@@ -104,50 +74,64 @@ export default async function BalanceSheetReportPage({
     );
   }
 
+  const amountCell = (key: string, idx: number, minor: number, content: (label: string) => ReactNode) => (
+    <td key={`${key}-${idx}`} className="money py-2 text-right">
+      {minor !== 0 ? content(formatMoney(minor, access.business.currency)) : <span className="text-muted-foreground">—</span>}
+    </td>
+  );
+
   function renderRow(row: ComparativeBalanceSheetRow, indent: string) {
+    // Receivables, payables and what stands on their other side open the ageing: it has the same totals.
+    const ageing = (day: string) => `/b/${businessId}/reports/${row.ageing}?asOf=${day}`;
     return (
       <tr key={row.id} className="hover:bg-surface-muted/40">
         <td className={`${indent} py-2`}>
           <Link
-            href={row.reclassifiedFrom
-              ? `/b/${businessId}/reports/${row.reclassifiedFrom === "customer" ? "accounts-receivable" : "accounts-payable"}${dates[0]?.throughDate ? `?asOf=${encodeURIComponent(dates[0].throughDate)}` : ""}`
-              : `/b/${businessId}/reports/general-ledger?accountId=${encodeURIComponent(row.id)}${dates[0]?.throughDate ? `&dateTo=${encodeURIComponent(dates[0].throughDate)}` : ""}`}
+            href={row.ageing ? ageing(dates[0].throughDate) : `/b/${businessId}/reports/general-ledger?accountId=${encodeURIComponent(row.id)}&dateTo=${dates[0].throughDate}`}
             className="hover:underline"
           >
             {row.name}
           </Link>
         </td>
-        {dates.map((d, idx) => (
-          <td key={`${row.id}-${idx}`} className="money py-2 text-right">
-            {row.amountsMinor[idx] !== 0 && row.reclassifiedFrom ? (
-              formatMoney(row.amountsMinor[idx], access.business.currency)
-            ) : row.amountsMinor[idx] !== 0 ? (
-              <ReportDrilldownButton
-                businessId={businessId}
-                currency={access.business.currency}
-                label={formatMoney(row.amountsMinor[idx], access.business.currency)}
-                query={{
-                  kind: "account",
-                  accountId: row.id,
-                  dateTo: d.throughDate,
-                }}
-                title={`Drill down into ${row.name} (${d.label})`}
-              />
-            ) : (
-              <span className="text-muted-foreground">—</span>
-            )}
-          </td>
-        ))}
+        {dates.map((d, idx) => amountCell(row.id, idx, row.amountsMinor[idx], (label) => row.ageing ? (
+          <Link href={ageing(d.throughDate)} className="tabular font-medium text-primary hover:underline">{label}</Link>
+        ) : (
+          <ReportDrilldownButton
+            businessId={businessId}
+            currency={access.business.currency}
+            label={label}
+            query={{ kind: "account", accountId: row.id, dateTo: d.throughDate }}
+            title={`${row.name}, ${d.label}`}
+          />
+        )))}
         {renderVarianceCells(row.amountsMinor)}
       </tr>
     );
   }
 
+  /** The profit to date, on the lines that have any. */
+  const profitRows = profit.filter((line) => line.amountsMinor.some((minor) => minor !== 0)).map((line) => (
+    <tr key={line.key} className="hover:bg-surface-muted/40">
+      <td className="pl-6 py-2">
+        <Link href={`/b/${businessId}/reports/profit-loss?${new URLSearchParams({ ...line.periods[0] })}`} className="hover:underline">{line.name}</Link>
+      </td>
+      {dates.map((d, idx) => amountCell(line.key, idx, line.amountsMinor[idx], (label) => (
+        <ReportDrilldownButton
+          businessId={businessId}
+          currency={access.business.currency}
+          label={label}
+          query={{ kind: "profit", ...line.periods[idx] }}
+          title={`${line.name}, ${d.label}`}
+        />
+      )))}
+      {renderVarianceCells(line.amountsMinor)}
+    </tr>
+  ));
+
   // Group sub-headings and subtotals where a section has more than one group;
   // a section whose lines all sit in one group lists them plainly.
   function renderSection(title: string, groups: ReportGroup<ComparativeBalanceSheetRow>[], totals: number[]) {
     if (groups.length === 0 && title !== "Equity") return null;
-    const hasRetained = title === "Equity" && retainedEarningsMinor.some((v) => v !== 0);
     const flat = groups.length <= 1;
     return (
       <>
@@ -173,32 +157,7 @@ export default async function BalanceSheetReportPage({
             </tr>
           </Fragment>
         ))}
-        {hasRetained && (
-          <tr className="hover:bg-surface-muted/40">
-            <td className="pl-6 py-2">
-              <span className="text-muted-foreground">Retained earnings (current period)</span>
-            </td>
-            {dates.map((d, idx) => (
-              <td key={`re-${idx}`} className="money py-2 text-right">
-                {retainedEarningsMinor[idx] !== 0 ? (
-                  <ReportDrilldownButton
-                    businessId={businessId}
-                    currency={access.business.currency}
-                    label={formatMoney(retainedEarningsMinor[idx], access.business.currency)}
-                    query={{
-                      kind: "retained_earnings",
-                      dateTo: d.throughDate,
-                    }}
-                    title={`Inspect retained earnings (${d.label})`}
-                  />
-                ) : (
-                  <span className="text-muted-foreground">—</span>
-                )}
-              </td>
-            ))}
-            {renderVarianceCells(retainedEarningsMinor)}
-          </tr>
-        )}
+        {title === "Equity" && profitRows}
         <tr>
           <td className="pl-6 pt-2 pb-2 font-medium">Total {title}</td>
           {totals.map((val, idx) => (
@@ -233,18 +192,13 @@ export default async function BalanceSheetReportPage({
             activeViewId={filters.viewId}
             basePath={`/b/${businessId}/reports/balance-sheet`}
           />
-          <ExportCsvButton
-            filename={`balance-sheet-${getBusinessTodayIso()}.csv`}
-            columns={csvColumns}
-            data={csvData}
-          />
-          <ReportExportButtons businessId={businessId} report="balance-sheet" csv={false} />
+          <ReportExportButtons businessId={businessId} report="balance-sheet" />
         </div>
       </PageHeader>
 
       <BalanceSheetFilterForm
-        key={`${filters.throughDate ?? ""}|${compareMode}|${filters.compareThroughDate ?? ""}|${filters.viewId ?? ""}`}
-        throughDate={filters.throughDate}
+        key={`${dates[0].throughDate}|${compareMode}|${filters.compareThroughDate ?? ""}|${filters.viewId ?? ""}`}
+        throughDate={dates[0].throughDate}
         compareMode={compareMode}
         compareThroughDate={filters.compareThroughDate}
       />
@@ -261,8 +215,8 @@ export default async function BalanceSheetReportPage({
               ))}
               {showVariance && (
                 <>
-                  <th className="pb-3 text-right font-semibold">Change</th>
-                  <th className="pb-3 text-right font-semibold">Chg %</th>
+                  <th className="pb-3 text-right font-semibold">{COMPARE_WORDS.change}</th>
+                  <th className="pb-3 text-right font-semibold">{COMPARE_WORDS.changePercent}</th>
                 </>
               )}
             </tr>
@@ -293,6 +247,7 @@ export default async function BalanceSheetReportPage({
           </tbody>
         </table>
       </div>
+      <LaterEntries count={countLaterEntries(businessId, user.id, "all", { dateTo: dates[0].throughDate })} />
     </div>
   );
 }

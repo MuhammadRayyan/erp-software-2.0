@@ -18,10 +18,9 @@ const {
   getTrialBalance,
   getComparativeProfitAndLoss,
   getComparativeBalanceSheet,
-  resolveComparativePnlPeriods,
-  resolveComparativeBalanceDates,
   computeVariance,
 } = await import("../../src/modules/reports/report-service");
+const { resolveComparativePnlPeriods, resolveComparativeBalanceDates } = await import("../../src/modules/reports/report-periods");
 const { getReportDrilldown } = await import("../../src/modules/reports/drilldown-service");
 const {
   saveCustomReportView,
@@ -86,7 +85,7 @@ test("financial report drill-down returns ledger transactions matching P&L/BS/VA
     dateTo: "2099-12-31",
   });
   assert.ok(drill.rows.length > 0);
-  assert.ok(drill.rows.some((r) => Boolean(r.sourceHref)), "Expected navigable source voucher href");
+  assert.ok(drill.rows.some((r) => Boolean(r.href)), "Expected navigable source voucher href");
   assert.ok(drill.fullReportHref.includes(incomeAcct.id));
 
   const periods = listVatPeriods(businessId, adminId);

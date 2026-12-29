@@ -2,6 +2,7 @@ import "server-only";
 import { getBankAccountOptions } from "@/modules/accounting/services/account-service";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import { getBusinessDb } from "@/core/db/business";
+import { getBankMatch } from "@/modules/banking/matching-service";
 import { settlementVersion, type SettlementConfig } from "./settlement-service";
 
 /** `row` first when the list has lost it: an edited document keeps what it uses, active or not. */
@@ -46,5 +47,7 @@ export const settlementEditing = (businessId: string, userId: string, config: Se
   id: record.id,
   posted: record.document_status === "posted",
   refundedMinor: record.refunded_amount_minor,
+  /** Reconciled: date, account and amount stay (`BankMatchNote` says why). */
+  heldByBank: Boolean(getBankMatch(businessId, userId, config.partyType === "customer" ? "receipt" : "supplier_payment", record.id)?.reconciliation),
   version: settlementVersion(getBusinessDb(businessId, userId).sqlite, config, record.id),
 });

@@ -3,7 +3,7 @@
  * query parameters as its page, so the PDF shows what the screen shows. One
  * entry per report page; the page's PDF button names the entry.
  */
-import { formatAmount, formatDate, formatMoney, getBusinessDateIso, getBusinessTodayIso } from "@/core/format";
+import { formatAmount, formatMoney, getBusinessDateIso, getBusinessTodayIso } from "@/core/format";
 import { validIsoDate } from "@/core/dates";
 import type { ModuleKey } from "@/core/permissions/module-access";
 import type { PrintedReport } from "@/modules/document-templates/types";
@@ -12,40 +12,45 @@ import { journalSourceLabel } from "@/modules/accounting/journal-source";
 import { getChartLayout } from "@/modules/accounting/services/account-group-service";
 import { listAccounts } from "@/modules/accounting/services/account-service";
 import { listBankAccounts } from "@/modules/banking/bank-account-service";
+import { bankReportFilters } from "@/modules/banking/bank-entries";
 import { getAllBankTransactionsReport, getReconciliationSummary } from "@/modules/banking/banking-report-service";
+import { BANK_LINES_TO_CHECK, BANK_SAID, ENTRY_STATE, NOT_ON_STATEMENT } from "@/modules/banking/words";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import { getCustomer } from "@/modules/customers/customer-service";
 import { listInventoryItems } from "@/modules/inventory/inventory-item-service";
 import { listInventoryLocations, usesInventoryLocations } from "@/modules/inventory/inventory-location-service";
 import { formatQuantityMicros, formatUnitCostMicros, movementTypeLabel, MOVEMENT_TYPE_LABELS } from "@/modules/inventory/inventory-format";
 import { getInventoryMovementReport, getItemsToDeliverReport, getItemsToReceiveReport, getStockOnHandReport, type ItemsOutstandingRow } from "@/modules/inventory/inventory-report-service";
+import { getSupplier } from "@/modules/suppliers/supplier-service";
+import { ownPurchaseNumber, purchaseDocumentName } from "@/modules/documents/engine/purchase-document-name";
 import { getProject } from "@/modules/projects/project-service";
 import { getProjectProfitability } from "@/modules/projects/project-view-service";
 import { emirateLabels, taxDirectionLabels, vatCategoryLabels, vatReportBuckets, type Emirate, type VatCategory } from "@/modules/tax/uae-vat-config";
 import { vatPeriodStatusText } from "@/modules/tax/vat-period-words";
 import { getVatSnapshot } from "@/modules/tax/vat-period-service";
 import { getVatDetailFilterOptions, getVatTransactionDetail, getVatWorkingPaper, vatDetailTotals } from "@/modules/tax/vat-report-service";
-import { agingBucketOrder, getPayablesAging, getReceivablesAging, type AgingReport, type AgingRow } from "./aging-service";
+import { AGING_SIDES, agingBucketLabel, agingBucketOrder, agingByParty, CREDIT_LABELS, getPayablesAging, getReceivablesAging, type AgingReport, type AgingRow } from "./aging-service";
 import { getCashFlowForecast } from "./cash-flow-forecast-service";
+import { forecastDaysToShow } from "./cash-flow-forecast-words";
 import { getCashFlowStatement, type CashFlowLine } from "./cash-flow-statement-service";
 import { arrangeBalanceSheet, arrangeProfitAndLoss, type ReportGroup } from "./report-groups";
 import {
   computeVariance,
   getComparativeBalanceSheet,
   getComparativeProfitAndLoss,
-  getGeneralLedger,
-  getLedgerOpenings,
+  getLedgerByAccount,
   getTrialBalance,
-  resolveComparativeBalanceDates,
-  resolveComparativePnlPeriods,
+  ledgerFilters,
+  ledgerWords,
 } from "./report-service";
+import { BROUGHT_FORWARD, COMPARE_WORDS, reportEnd, resolveComparativeBalanceDates, resolveComparativePnlPeriods } from "./report-periods";
 import { getSalesByItem, getTradeByParty, ITEM_COLUMNS, PARTY_REPORTS, type ItemTradeRow, type PartyTradeRow, type ProfitLossCheck } from "./trade-report-service";
 
 type Query = Record<string, string | undefined>;
 type Column = PrintedReport["tables"][number]["columns"][number];
 type Row = PrintedReport["tables"][number]["rows"][number];
 /** `day` writes a date the way the business prints dates; one never breaks across lines. */
-type Context = { businessId: string; userId: string; currency: string; query: Query; day: Day };
+type Context = { businessId: string; userId: string; currency: string; query: Query; day: Day; /** Of the financial year. */ startMonth?: number };
 type Day = (iso: string) => string;
 
 export type ReportPrint = PrintedReport & {
@@ -65,17 +70,16 @@ const blank = (columns: number) => Array.from({ length: columns }, () => "");
 /** A zero is a dash, as on the page. */
 const amounts = (currency: string, minorUnit?: number) => (minor: number | null | undefined) => (minor ? formatAmount(minor, currency, minorUnit) : NONE);
 
-/** A period's own label ("2026-01-01 – 2026-03-31", "2026-01..2026-03") with readable dates. */
-const readable = (label: string, day: Day) =>
-  label
-    .replace(/^(\d{4}-\d\d)\.\.(\d{4}-\d\d)$/, (_whole, from: string, to: string) => `${formatDate(`${from}-01`).slice(3)} – ${formatDate(`${to}-01`).slice(3)}`)
-    .replace(/\d{4}-\d\d-\d\d/g, day);
-
 function period({ query, day }: Pick<Context, "query" | "day">) {
   const from = validIsoDate(query.dateFrom);
   const to = validIsoDate(query.dateTo);
   if (from && to) return `${day(from)} – ${day(to)}`;
   return from ? `From ${day(from)}` : to ? `Up to ${day(to)}` : "All dates";
+}
+
+/** The period of a report that ends today when no other day is chosen. */
+function periodToDate({ query, day }: Pick<Context, "query" | "day">) {
+  return period({ query: { ...query, dateTo: reportEnd(query.dateTo, query.dateFrom) }, day });
 }
 
 /** The decimals of each currency the business uses, as set in its currency list. */
@@ -84,7 +88,7 @@ const minorUnits = ({ businessId, userId }: Context) => new Map(getCurrencySetti
 const percent = (value: number | null) => (value === null ? NONE : `${value > 0 ? "+" : ""}${value}%`);
 
 /** Lines, subtotals and changes shared by the profit and loss and the balance sheet. */
-function comparative(currency: string, columns: number, day: Day) {
+function comparative(currency: string, columns: number) {
   const amount = amounts(currency);
   const changes = columns === 2;
   const cells = (label: string, values: readonly number[]) => {
@@ -92,7 +96,7 @@ function comparative(currency: string, columns: number, day: Day) {
     return [label, ...values.map(amount), ...(changes ? [amount(varianceMinor), percent(variancePercent)] : [])];
   };
   return {
-    columns: (labels: string[]): Column[] => [text("Account"), ...labels.map((label) => number(readable(label, day), columns > 2 ? "15%" : "20%")), ...(changes ? [number("Change", "16%"), number("Change %", "11%")] : [])],
+    columns: (labels: string[]): Column[] => [text("Account"), ...labels.map((label) => number(label, columns > 2 ? "15%" : "20%")), ...(changes ? [number(COMPARE_WORDS.change, "16%"), number(COMPARE_WORDS.changePercent, "11%")] : [])],
     heading: (label: string, indent?: number): Row => ({ kind: "heading", indent, cells: [label, ...blank(columns + (changes ? 2 : 0))] }),
     line: (label: string, values: readonly number[], indent = 1): Row => ({ indent, cells: cells(label, values) }),
     total: (label: string, values: readonly number[], indent?: number): Row => ({ kind: "total", indent, cells: cells(label, values) }),
@@ -100,12 +104,12 @@ function comparative(currency: string, columns: number, day: Day) {
   };
 }
 
-function profitAndLoss({ businessId, userId, currency, query, day }: Context): ReportPrint {
+function profitAndLoss({ businessId, userId, currency, query, day, startMonth }: Context): ReportPrint {
   const basis = query.basis === "cash" ? "cash" : "accrual";
-  const periods = resolveComparativePnlPeriods(query);
+  const periods = resolveComparativePnlPeriods(query, startMonth);
   const rows = getComparativeProfitAndLoss(businessId, userId, periods, basis);
   const pnl = arrangeProfitAndLoss(rows, getChartLayout(businessId, userId), periods.length);
-  const print = comparative(currency, periods.length, day);
+  const print = comparative(currency, periods.length);
   const group = (entry: ReportGroup<(typeof rows)[number]>): Row[] => [
     print.heading(entry.name),
     ...entry.rows.map((row) => print.line(row.name, row.amountsMinor)),
@@ -114,7 +118,7 @@ function profitAndLoss({ businessId, userId, currency, query, day }: Context): R
   return {
     title: "PROFIT & LOSS",
     details: [
-      ...(periods.length === 1 ? [{ label: "Period", value: period({ query, day }) }] : []),
+      ...(periods.length === 1 ? [{ label: "Period", value: periodToDate({ query, day }) }] : []),
       { label: "Basis", value: basis === "cash" ? "Cash" : "Accrual" },
       { label: "Currency", value: currency },
     ],
@@ -134,9 +138,9 @@ function profitAndLoss({ businessId, userId, currency, query, day }: Context): R
 
 function balanceSheet({ businessId, userId, currency, query, day }: Context): ReportPrint {
   const dates = resolveComparativeBalanceDates(query);
-  const { accounts, retainedEarningsMinor } = getComparativeBalanceSheet(businessId, userId, dates);
+  const { accounts, retainedEarningsMinor, profit } = getComparativeBalanceSheet(businessId, userId, dates);
   const sheet = arrangeBalanceSheet(accounts, retainedEarningsMinor, getChartLayout(businessId, userId), dates.length);
-  const print = comparative(currency, dates.length, day);
+  const print = comparative(currency, dates.length);
   const section = (title: string, groups: ReportGroup<(typeof accounts)[number]>[], totals: number[]): Row[] => {
     if (groups.length === 0 && title !== "Equity") return [];
     const flat = groups.length <= 1;
@@ -145,14 +149,14 @@ function balanceSheet({ businessId, userId, currency, query, day }: Context): Re
       ...groups.flatMap((entry) => flat
         ? entry.rows.map((row) => print.line(row.name, row.amountsMinor))
         : [print.heading(entry.name, 1), ...entry.rows.map((row) => print.line(row.name, row.amountsMinor, 2)), print.total(`Total ${entry.name}`, entry.totalsMinor, 1)]),
-      ...(title === "Equity" && retainedEarningsMinor.some(Boolean) ? [print.line("Retained earnings (current period)", retainedEarningsMinor)] : []),
+      ...(title === "Equity" ? profit.filter((line) => line.amountsMinor.some(Boolean)).map((line) => print.line(line.name, line.amountsMinor)) : []),
       print.total(`Total ${title}`, totals),
     ];
   };
   return {
     title: "BALANCE SHEET",
     details: [
-      ...(dates.length === 1 ? [{ label: "As at", value: day(dates[0].throughDate ?? getBusinessTodayIso()) }] : []),
+      ...(dates.length === 1 ? [{ label: "As at", value: day(dates[0].throughDate) }] : []),
       { label: "Currency", value: currency },
     ],
     tables: [{
@@ -187,72 +191,77 @@ function trialBalance({ businessId, userId, currency, query, day }: Context): Re
 }
 
 /** The ledger by account: what was brought forward, its entries, and the balance they leave; also accounts that only carry a balance. */
-function generalLedger({ businessId, userId, currency, query, day }: Context): ReportPrint {
+function generalLedger({ businessId, userId, currency, query: asked, day }: Context): ReportPrint {
+  const query = ledgerFilters(asked);
   const amount = amounts(currency);
-  const rows = getGeneralLedger(businessId, userId, query);
-  const accounts = listAccounts(businessId, userId);
-  const byAccount = Map.groupBy(rows, (row) => row.account_id);
+  const accounts = getLedgerByAccount(businessId, userId, query);
   const from = validIsoDate(query.dateFrom);
-  const openings = getLedgerOpenings(businessId, userId, query);
-  const shown = accounts.filter((account) => byAccount.has(account.id) || openings.get(account.id));
   return {
     title: "GENERAL LEDGER",
     details: [
-      { label: "Period", value: period({ query, day }) },
-      { label: "Account", value: accounts.find((account) => account.id === query.accountId)?.name },
+      { label: "Period", value: periodToDate({ query, day }) },
+      { label: "Account", value: query.accountId ? listAccounts(businessId, userId).find((account) => account.id === query.accountId)?.name : null },
       { label: "Customer", value: query.customerId ? getCustomer(businessId, userId, query.customerId)?.name : null },
+      { label: "Supplier", value: query.supplierId ? getSupplier(businessId, userId, query.supplierId)?.name : null },
+      { label: "Project", value: query.projectId ? projectName(businessId, userId, query.projectId) : null },
       { label: "Currency", value: currency },
     ],
     tables: [{
-      columns: [text("Date", "11%"), text("Entry", "11%"), text("Document", "15%"), text("Description"), number("Debit", "13%"), number("Credit", "13%"), number("Balance", "14%")],
-      rows: shown.flatMap((account): Row[] => {
-        const entries = byAccount.get(account.id) ?? [];
-        const opening = openings.get(account.id) ?? 0;
-        return [
-          { kind: "heading", cells: [account.name, ...blank(6)] },
-          ...(from ? [{ cells: [day(from), "", "", "Balance brought forward", "", "", formatAmount(opening, currency)] }] : []),
-          ...entries.map((row) => ({ cells: [day(row.date), row.entry_number, journalSourceLabel(row.source_type), row.description, amount(row.debit_minor), amount(row.credit_minor), formatAmount(row.balanceMinor, currency)] })),
-          { kind: "total", cells: ["Total", "", "", "", amount(sum(entries, "debit_minor")), amount(sum(entries, "credit_minor")), formatAmount(entries.at(-1)?.balanceMinor ?? opening, currency)] },
-        ];
-      }),
+      columns: [text("Date", "11%"), text("Document", "19%"), text("Description"), number("Debit", "13%"), number("Credit", "13%"), number("Balance", "14%"), text("Entry", "9%")],
+      rows: accounts.flatMap((account): Row[] => [
+        { kind: "heading", cells: [account.name, ...blank(6)] },
+        ...(from ? [{ cells: [day(from), "", BROUGHT_FORWARD, "", "", formatAmount(account.openingMinor, currency), ""] }] : []),
+        ...account.entries.map((row) => {
+          const { name, words } = ledgerWords(row);
+          return { cells: [day(row.date), [journalSourceLabel(row.source_type), row.reference].filter(Boolean).join("\n"), [name, words].filter(Boolean).join("\n"), amount(row.debit_minor), amount(row.credit_minor), formatAmount(row.balanceMinor, currency), row.entry_number] };
+        }),
+        { kind: "total", cells: ["Total", "", "", amount(account.debitMinor), amount(account.creditMinor), formatAmount(account.closingMinor, currency), ""] },
+      ]),
     }],
   };
 }
 
-const CREDIT_LABELS: Record<AgingRow["document_kind"], string> = { invoice: "Overpaid", receipt: "Unapplied receipt", credit_note: "Unapplied credit note", payment: "Unapplied payment", debit_note: "Unapplied debit note" };
+/** The supplier's own number with ours behind it; one number where there is no other. */
+const documentNames = (row: AgingRow) => {
+  const name = { supplierInvoiceNumber: row.supplier_number, internalNumber: row.document_number };
+  return [purchaseDocumentName(name), ownPurchaseNumber(name)].filter((part): part is string => Boolean(part));
+};
 
 function aging(side: "receivable" | "payable", report: AgingReport, context: Context): ReportPrint {
   const { currency, day } = context;
   const units = minorUnits(context);
   const { tieOut } = report;
   const amount = amounts(currency);
-  const byParty = Map.groupBy(report.rows, (row) => row.party_id);
+  const words = AGING_SIDES[side];
+  const { parties, owedMinor, creditsMinor } = agingByParty(report.rows);
+  const totalRow = (label: string, minor: number, kind: Row["kind"]): Row => ({ kind, cells: [label, "", "", "", "", formatAmount(minor, currency)] });
   return {
     title: side === "receivable" ? "ACCOUNTS RECEIVABLE" : "ACCOUNTS PAYABLE",
     details: [{ label: "As at", value: day(report.asOfDate) }, { label: "Currency", value: currency }],
     tables: [
       {
-        columns: agingBucketOrder.map((bucket) => number(bucket === "Credit" ? "Unapplied credits" : bucket === "Current" ? "Not due" : `${bucket} days`)).concat(number("Total")),
+        columns: agingBucketOrder.map((bucket) => number(agingBucketLabel(bucket))).concat(number("Total")),
         rows: [{ cells: [...agingBucketOrder.map((bucket) => amount(report.bucketTotals[bucket])), amount(tieOut.subledgerMinor)] }],
       },
       {
-        columns: [text(side === "receivable" ? "Customer" : "Supplier"), text("Date", "13%"), text("Due", "13%"), text("Age", "10%"), number("Open amount", "18%"), number(`In ${currency}`, "16%")],
+        columns: [text(words.party), text("Date", "13%"), text("Due", "13%"), text("Age", "10%"), number("Open amount", "18%"), number(`In ${currency}`, "16%")],
         rows: [
-          ...[...byParty.values()].flatMap((rows): Row[] => [
-            { kind: "heading", cells: [rows[0].party_name, "", "", "", "", formatAmount(sum(rows, "base_carrying_minor"), currency)] },
+          ...parties.flatMap(({ name, totalMinor, rows }): Row[] => [
+            { kind: "heading", cells: [name, "", "", "", "", formatAmount(totalMinor, currency)] },
             ...rows.map((row): Row => ({
               indent: 1,
               cells: [
-                row.age_bucket === "Credit" ? `${row.document_number} · ${CREDIT_LABELS[row.document_kind]}` : row.document_number,
+                [...documentNames(row), ...(row.age_bucket === "Credit" ? [CREDIT_LABELS[row.document_kind]] : [])].join(" · "),
                 day(row.document_date),
                 row.document_kind === "invoice" ? day(row.due_date) : NONE,
-                row.age_bucket === "Current" ? "Not due" : row.age_bucket,
+                row.age_bucket === "Credit" ? NONE : agingBucketLabel(row.age_bucket),
                 formatMoney(row.foreign_open_minor, row.currency_code, units.get(row.currency_code)),
                 formatAmount(row.base_carrying_minor, currency),
               ],
             })),
           ]),
-          { kind: "grand", cells: ["Total", "", "", "", "", formatAmount(tieOut.subledgerMinor, currency)] },
+          ...(creditsMinor ? [totalRow(words.owed, owedMinor, "total"), totalRow(words.credits, creditsMinor, "total")] : []),
+          totalRow("Total", tieOut.subledgerMinor, "grand"),
         ],
       },
       {
@@ -260,6 +269,7 @@ function aging(side: "receivable" | "payable", report: AgingReport, context: Con
         columns: [text(""), number("Amount", "20%")],
         rows: [
           { cells: ["Total of this report", formatAmount(tieOut.subledgerMinor, currency)] },
+          ...tieOut.revaluations.map((run): Row => ({ cells: [`FX revaluation ${run.number}`, formatAmount(run.amountMinor, currency)] })),
           { cells: [tieOut.controlAccountId ? `Ledger balance · ${tieOut.controlAccountName}` : "Ledger balance (no account set)", formatAmount(tieOut.glMinor, currency)] },
           { kind: "total", cells: [`Difference (${tieOut.differenceMinor ? "does not match" : "matches"})`, formatAmount(tieOut.differenceMinor, currency)] },
         ],
@@ -285,7 +295,7 @@ function cashFlowForecast({ businessId, userId, currency, query, day }: Context)
   });
   return {
     title: "CASH FLOW FORECAST",
-    details: [{ label: "From", value: day(summary.asOfDate) }, { label: "Days", value: String(horizonDays) }, { label: "Currency", value: currency }],
+    details: [{ label: "From", value: day(summary.asOfDate) }, { label: "Days ahead", value: String(horizonDays) }, { label: "Currency", value: currency }],
     tables: [
       {
         columns: [number("Cash now"), number("Money in"), number("Money out"), number(`Cash in ${horizonDays} days`), number("Lowest cash"), number("On")],
@@ -294,8 +304,7 @@ function cashFlowForecast({ businessId, userId, currency, query, day }: Context)
       {
         title: "By day",
         columns: [text("Date"), number("Opening", "20%"), number("Money in", "20%"), number("Money out", "20%"), number("Closing", "20%")],
-        // Only the days something moves, and the last one.
-        rows: dailyLedger.filter((entry, index) => entry.inflowsMinor || entry.outflowsMinor || index === dailyLedger.length - 1).map((entry) => ({
+        rows: forecastDaysToShow(dailyLedger).map((entry) => ({
           cells: [entry.isToday ? `${day(entry.date)} (today and overdue)` : day(entry.date), formatAmount(entry.openingBalanceMinor, currency), amount(entry.inflowsMinor), amount(-entry.outflowsMinor), formatAmount(entry.closingBalanceMinor, currency)],
         })),
       },
@@ -311,7 +320,7 @@ function cashFlowStatement({ businessId, userId, currency, query, day }: Context
   const line = (indent?: number) => ({ name, amountMinor }: CashFlowLine): Row => ({ indent, cells: [name, amount(amountMinor)] });
   return {
     title: "CASH FLOW STATEMENT",
-    details: [{ label: "Period", value: period({ query, day }) }, { label: "Currency", value: currency }],
+    details: [{ label: "Period", value: periodToDate({ query, day }) }, { label: "Currency", value: currency }],
     tables: [
       {
         columns: [text("Cash flow"), number("Amount", "25%")],
@@ -345,7 +354,7 @@ function profitLossCheck(check: ProfitLossCheck | null, currency: string): Repor
 }
 
 const tradeDetails = ({ businessId, userId, currency, query, day }: Context) => [
-  { label: "Period", value: period({ query, day }) },
+  { label: "Period", value: periodToDate({ query, day }) },
   { label: "Project", value: query.projectId ? projectName(businessId, userId, query.projectId) : null },
   { label: "Currency", value: currency },
 ];
@@ -398,7 +407,7 @@ function projectProfitability({ businessId, userId, currency, query, day }: Cont
   return {
     title: "PROJECT PROFITABILITY",
     details: [
-      { label: "Period", value: period({ query, day }) },
+      { label: "Period", value: periodToDate({ query, day }) },
       { label: "Status", value: query.status ? capital(query.status) : null },
       { label: "Customer", value: query.customerId ? getCustomer(businessId, userId, query.customerId)?.name : null },
       { label: "Project", value: query.projectId ? projectName(businessId, userId, query.projectId) : null },
@@ -470,14 +479,14 @@ const BANK_SOURCES: Record<string, string> = { receipt: "Receipts", supplier_pay
 function bankTransactions(context: Context): ReportPrint {
   const { businessId, userId, query, day } = context;
   const units = minorUnits(context);
-  const rows = getAllBankTransactionsReport(businessId, userId, { ...query, reconciled: query.reconciled === "yes" || query.reconciled === "no" ? query.reconciled : undefined });
+  const rows = getAllBankTransactionsReport(businessId, userId, bankReportFilters(query));
   const byAccount = [...Map.groupBy(rows, (row) => row.bank_account_id).values()].sort((a, b) => a[0].bank_account_name.localeCompare(b[0].bank_account_name));
   return {
     title: "BANK TRANSACTIONS",
     details: [
-      { label: "Period", value: period({ query, day }) },
+      { label: "Period", value: periodToDate({ query, day }) },
       { label: "Account", value: query.bankAccountId ? listBankAccounts(businessId, userId).find((account) => account.id === query.bankAccountId)?.name : null },
-      { label: "Source", value: query.sourceType ? BANK_SOURCES[query.sourceType] : null },
+      { label: "Type", value: query.sourceType ? BANK_SOURCES[query.sourceType] : null },
       { label: "Reconciled", value: query.reconciled ? capital(query.reconciled) : null },
     ],
     tables: byAccount.map((entries) => {
@@ -485,10 +494,10 @@ function bankTransactions(context: Context): ReportPrint {
       const amount = amounts(currency, units.get(currency));
       return {
         title: `${entries[0].bank_account_name} (${currency})`,
-        columns: [text("Date", "11%"), text("Source", "13%"), text("Reference", "13%"), text("Description"), text("Reconciled", "10%"), number("Money in", "12%"), number("Money out", "12%"), number("Balance", "13%")],
+        columns: [text("Date", "10%"), text("Type", "13%"), text("Name"), text("Reference", "12%"), number("Money in", "12%"), number("Money out", "12%"), number("Balance", "12%"), text("Bank statement", "12%")],
         rows: [
-          ...entries.toReversed().map((row): Row => ({ cells: [day(row.date), journalSourceLabel(row.source_type), row.reference || row.entry_number || "", row.description || "", row.reconciled ? "Yes" : "No", amount(row.money_in_minor), amount(row.money_out_minor), formatAmount(row.balance_minor, currency, units.get(currency))] })),
-          { kind: "total", cells: ["Total", "", "", "", "", amount(sum(entries, "money_in_minor")), amount(sum(entries, "money_out_minor")), ""] },
+          ...entries.toReversed().map((row): Row => ({ cells: [day(row.date), [journalSourceLabel(row.source_type), row.number].filter(Boolean).join("\n"), [row.name, row.description].filter(Boolean).join("\n"), row.reference ?? "", amount(row.money_in_minor), amount(row.money_out_minor), formatAmount(row.balance_minor, currency, units.get(currency)), row.state ? ENTRY_STATE[row.state] : ""] })),
+          { kind: "total", cells: ["Total", "", "", "", amount(sum(entries, "money_in_minor")), amount(sum(entries, "money_out_minor")), "", ""] },
         ],
       };
     }),
@@ -503,15 +512,13 @@ function reconciliationSummary(context: Context): ReportPrint {
     title: "RECONCILIATION SUMMARY",
     details: [{ label: "As at", value: day(getBusinessTodayIso()) }],
     tables: [{
-      columns: [text("Bank account"), text("Last reconciled", "15%"), number("Statement balance", "18%"), number("Balance in your books", "18%"), number("Difference", "15%"), number("Unmatched", "11%")],
-      rows: getReconciliationSummary(businessId, userId).map((row) => ({
+      columns: [text("Bank account"), text("Last reconciled", "13%"), number(BANK_SAID, "15%"), number(NOT_ON_STATEMENT, "15%"), number("In your books", "15%"), number("Difference", "12%"), number(BANK_LINES_TO_CHECK, "10%")],
+      rows: getReconciliationSummary(businessId, userId).map(({ last, ...row }) => ({
         cells: [
           row.name,
-          row.last_reconciled_date ? day(row.last_reconciled_date) : "Never",
-          row.statement_balance_minor === null ? NONE : money(row.statement_balance_minor, row.currency_code),
-          money(row.book_balance_minor, row.currency_code),
-          row.statement_balance_minor === null ? NONE : money(row.statement_balance_minor - row.book_balance_minor, row.currency_code),
-          String(row.outstanding_count),
+          last ? day(last.date) : "Never",
+          ...[last?.statementMinor, last?.notOnStatementMinor, last?.bookMinor, last?.differenceMinor].map((minor) => (minor === undefined ? NONE : money(minor, row.currency_code))),
+          String(row.lines_to_check),
         ],
       })),
     }],

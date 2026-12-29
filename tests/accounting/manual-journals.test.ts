@@ -347,9 +347,7 @@ test("in a closed period the words of an entry can change, the ledger keeps ever
   assert.deepEqual([listed(), listed("New text"), listed("Old text")], [["New text"], ["New text"], []]);
   const inLedger = () => getGeneralLedger(b, owner, {} as never).filter((row) => row.source_id === id && row.source_type === "manual_journal").map((row) => [row.description, row.debit_minor, row.credit_minor]);
   assert.deepEqual(inLedger(), [["May, all machines", 2100, 0], ["New text", 0, 2100]]);
-  for (const params of [{ kind: "account", accountId: depreciation }, { kind: "retained_earnings" }] as const) {
-    assert.ok(getReportDrilldown(b, owner, params).rows.some((row) => row.description === "May, all machines"), params.kind);
-  }
+  assert.ok(getReportDrilldown(b, owner, { kind: "account", accountId: depreciation }).rows.some((row) => row.description === "May, all machines"));
   // Without words it is called as it is when it is posted.
   save(lines.map((line) => ({ ...line, description: "" })), "post", { date, narration: "" }, id);
   assert.deepEqual([listed(), inLedger().map((row) => row[0])], [[`Journal entry ${saved.journal.journal_number}`], Array(2).fill(`Journal entry ${saved.journal.journal_number}`)]);

@@ -179,8 +179,9 @@ test("a receipt into a USD bank books the bank in USD and base, with realized FX
   }), /USD bank account can only receive payments in USD/);
 
   const account = getBankAccount(businessId, adminId, usdBank.id)!;
-  assert.equal(account.book_balance_minor, 101_000, "balance in USD");
-  assert.equal(account.base_balance_minor, 368_600, "GL balance in AED");
+  assert.deepEqual([account.book_balance_minor, account.later_balance_minor], [0, 101_000], "all of it is dated ahead");
+  assert.equal(account.base_balance_minor, 0);
+  assert.equal(sqlite.prepare("SELECT SUM(debit_minor - credit_minor) FROM journal_lines WHERE account_id = ?").pluck().get(account.ledger_account_id), 368_600, "ledger balance in AED");
   assert.throws(() => saveBankAccount(businessId, adminId, {
     name: "USD Account", accountCode: "", bankName: "", accountNumberMasked: "", currencyCode: "EUR",
     ledgerAccountId: usdBank.ledgerAccountId, isCashAccount: false, isActive: true,
@@ -253,7 +254,7 @@ test("transfers between currencies take both amounts and book the conversion dif
   const last = history.at(-1)!;
   // 1,000 + 10 − 400 − 50 + 1,000 − 100 = 1,460 USD
   assert.equal(last.balance_minor, 146_000);
-  assert.equal(getBankAccount(businessId, adminId, eurBank.id)!.book_balance_minor, 9_000);
+  assert.equal(getBankAccount(businessId, adminId, eurBank.id)!.later_balance_minor, 9_000);
 });
 
 test("statement import, matching and reconciliation run in the bank account's currency", () => {
@@ -335,7 +336,7 @@ test("FX revaluation restates open AR, AP, advances and foreign bank balances, t
   assert.equal(glBalance(unrealized.id, "2036-01-31"), -preview.netAdjustmentMinor, "net gain is a credit to Unrealized FX");
   assert.equal(glBalance(usdBank.ledgerAccountId, "2036-01-31") - usdBankBaseBefore, usdBankLine.adjustmentMinor);
   assert.equal(glBalance(usdBank.ledgerAccountId, "2036-01-31"), 614_200, "bank carried at the closing rate");
-  assert.equal(getBankAccount(businessId, adminId, usdBank.id)!.book_balance_minor, 166_000, "USD balance unchanged");
+  assert.equal(getBankAccount(businessId, adminId, usdBank.id)!.later_balance_minor, 166_000, "USD balance unchanged");
 
   // At the revaluation date GL departs from the subledger by exactly the revaluation…
   const arGapAt = glBalance(settings.ar, "2036-01-31") - arSubledger();

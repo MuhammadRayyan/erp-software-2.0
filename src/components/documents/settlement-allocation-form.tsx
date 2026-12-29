@@ -21,6 +21,7 @@ import { DocumentFormFooter } from "@/components/document-form-footer";
 import { FormError } from "@/components/form-error";
 import { useActionPermission, useSubmitsForApproval } from "@/components/permissions-provider";
 import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
+import { cn } from "@/lib/cn";
 import type { DocumentExtras, DocumentFormExtras } from "@/modules/documents/document-extras-input";
 import { useDocumentFormExtras } from "@/modules/documents/use-document-form-extras";
 import { minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
@@ -228,12 +229,14 @@ export interface SettlementAllocationFormProps {
   rates: DocumentRateOption[];
   initial: SettlementFormValues;
   /** Set when a recorded one is edited: a posted one keeps its currency and exchange rate. */
-  editing?: { posted: boolean; /** Paid back already: no credit any more. */ refundedMinor?: number };
+  editing?: { posted: boolean; /** Paid back already: no credit any more. */ refundedMinor?: number; /** In a completed reconciliation: date, account and amount stay. */ heldByBank?: boolean };
   formExtras?: DocumentFormExtras;
   cancelHref: string;
   onSubmitAction: (payload: SettlementSubmitPayload) => Promise<SettlementSubmitResult>;
 }
 
+/** Read-only rather than disabled: its value is saved with the rest. */
+const HELD_FIELD = "bg-surface-muted";
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -397,6 +400,7 @@ export function SettlementAllocationForm({
   }, [bankOptions, selectedBankAccountId, setValue]);
 
   const refundedMinor = editing?.refundedMinor ?? 0;
+  const held = editing?.heldByBank ?? false;
   const filteredDocuments = useMemo(() => documentsOf(documents, counterpartyId, currencyCode), [counterpartyId, documents, currencyCode]);
 
   const { totalAmountMinor, totalAllocatedMinor, unallocatedMinor, isOverAllocated } = useMemo(
@@ -600,6 +604,7 @@ export function SettlementAllocationForm({
               render={({ field }) => (
                 <Combobox ref={field.ref}
                   id="bankAccountId"
+                  disabled={held}
                   options={bankOptions}
                   value={field.value ?? ""}
                   onValueChange={(next) => field.onChange(next)}
@@ -637,7 +642,7 @@ export function SettlementAllocationForm({
 
           <div className="space-y-1.5">
             <Label htmlFor="date" required>{copy.dateLabel}</Label>
-            <Input id="date" type="date" {...register("date")} {...fieldErrorProps("date", errors.date)} />
+            <Input id="date" type="date" readOnly={held} className={cn(held && HELD_FIELD)} {...register("date")} {...fieldErrorProps("date", errors.date)} />
             <FieldError name="date" message={errors.date?.message} />
           </div>
 
@@ -648,7 +653,8 @@ export function SettlementAllocationForm({
             <Input
               id="amount"
               type="number"
-              className="money text-right font-medium text-base tabular-nums"
+              readOnly={held}
+              className={cn("money text-right font-medium text-base tabular-nums", held && HELD_FIELD)}
               {...register("amount", { onChange: (event) => { if (refund) spreadRefund(event.target.value); } })}
               {...fieldErrorProps("amount", errors.amount)}
             />
@@ -690,7 +696,7 @@ export function SettlementAllocationForm({
               >
                 <Sparkles className="size-3.5 text-warning" /> Pay oldest first
               </Button>
-              <Button press
+              {!held && <Button press
                 type="button"
                 variant="secondary"
                 size="sm"
@@ -698,7 +704,7 @@ export function SettlementAllocationForm({
                 className="text-xs"
               >
                 <CheckCheck className="size-3.5 text-success" /> Pay all open
-              </Button>
+              </Button>}
               <Button
                 type="button"
                 variant="ghost"
@@ -820,7 +826,7 @@ export function SettlementAllocationForm({
                                   minorToCurrencyInput(doc.balanceMinor, doc.minorUnit),
                                   { shouldDirty: true },
                                 );
-                                if (totalAmountMinor < currentAllocMinor) {
+                                if (!held && totalAmountMinor < currentAllocMinor) {
                                   setValue("amount", currentAllocStr, {
                                     shouldValidate: true,
                                     shouldDirty: true,

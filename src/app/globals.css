@@ -503,6 +503,8 @@ button, a { -webkit-tap-highlight-color: transparent; }
   .phone-rows td[data-place="detail2"] { grid-area: 2 / 3 / 3 / 4; color: var(--muted-foreground); font-size: 12.5px; }
   .phone-rows td[data-place="status"] { grid-area: 2 / 4 / 3 / 5; justify-self: end; }
   .phone-rows td[data-place="actions"] { grid-area: 1 / 5 / 3 / 6; position: static; box-shadow: none; }
+  .phone-rows td[data-place="wide"] { grid-area: 3 / 2 / 4 / 6; position: static; box-shadow: none; margin-top: 6px; }
+  .phone-rows td[data-place="wide"]:empty { display: none; }
 }
 
 @media (max-width: 479px) {

@@ -15,7 +15,7 @@ type BankingDocument =
   | { kind: "transfer"; status: "draft" | "posted" | "void" };
 
 /** Header actions of other money or a transfer: edit, duplicate (a void one too), post or delete a draft, void a posted one. Other money prints as a receipt or a payment. */
-export function BankingDocumentActions({ businessId, id, number, ...document }: { businessId: string; id: string; number: string } & BankingDocument) {
+export function BankingDocumentActions({ businessId, id, number, voidNote, ...document }: { businessId: string; id: string; number: string; /** What voiding it does to the bank lines it is matched with (`voidMatchText`). */ voidNote?: string } & BankingDocument) {
   const router = useRouter();
   const detour = useDetour();
   const mayEdit = useMayEditDocument();
@@ -36,7 +36,7 @@ export function BankingDocumentActions({ businessId, id, number, ...document }: 
         : <PostDocumentButton label={draft.type === "money_in" ? "Post receipt" : "Post payment"} success={`${label} posted`} action={() => postDraftBankTransactionAction(businessId, id)} />)}
       onVoid={document.status === "posted" ? {
         label: "Void",
-        description: "Its amounts are reversed in your books. Items in a completed reconciliation can’t be voided.",
+        description: ["Its amounts are reversed in your books.", voidNote].filter(Boolean).join(" "),
         action: async () => {
           const result = document.kind === "transaction" ? await saveAnswer(voidBankTransactionAction(businessId, id)) : await saveAnswer(voidBankTransferAction(businessId, id));
           if (result.error) return result;

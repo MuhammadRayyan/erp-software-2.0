@@ -36,9 +36,12 @@ const { cancelOrCorrectInvoice, getCancelPlan } = await import("../../src/module
 const { saveBankAccount } = await import("../../src/modules/banking/bank-account-service");
 const cheques = await import("../../src/modules/banking/pdc-service");
 const { importBankStatement } = await import("../../src/modules/banking/statement-service");
+const { confirmStatementMatch, findReconciliationOfRecord } = await import("../../src/modules/banking/matching-service");
+const { completeReconciliation, startReconciliation } = await import("../../src/modules/banking/reconciliation-service");
 const { saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
 const { savePayslip } = await import("../../src/modules/payroll/services/payslip-service");
-const { saveAdvance } = await import("../../src/modules/payroll/services/advance-service");
+const { recordAdvanceRepayment, saveAdvance, voidAdvanceRepayment } = await import("../../src/modules/payroll/services/advance-service");
+const { saveSalaryPayment } = await import("../../src/modules/payroll/services/salary-payment-service");
 const { createReceiptAction } = await import("../../src/modules/receipts/actions");
 const { createSupplierPaymentAction } = await import("../../src/modules/supplier-payments/actions");
 const { createRefundAction } = await import("../../src/modules/settlement/refund-actions");
@@ -267,4 +270,48 @@ test("salaries and an advance paid back are matched too; a draft salary payment 
   const both = statementLine("120.00");
   await run(() => recordAdvanceRepaymentsAction(b, { date: ago(3), bankAccountId: bankId, reference: "", lines: [{ advanceId, amountMinor: 5_000 }, { advanceId: second, amountMinor: 7_000 }], statementLineId: both }));
   isNow(both, "multiple");
+});
+
+test("an advance and a salary payment keep their bank line on any date up to its own, as receipts do; another amount or a later date opens it", () => {
+  const employeeId = saveEmployee(b, user, { name: "Omar", joiningDate: "2020-01-01", payItems: [{ itemId: "item-basic-salary", amountMinor: 100_000 }] } as never);
+  const bank = saveBankAccount(b, user, { name: "Dates", currencyCode: "AED" } as never) as string;
+  const lineAt = (amount: string) => {
+    const text = `Dates ${++statements}`;
+    importBankStatement(b, user, bank, `d${statements}.csv`, `Date,Description,Amount\n${ago(3)},${text},${amount}`, { date: "Date", description: "Description", amount: "Amount" } as never);
+    return sqlite.prepare("SELECT id FROM bank_statement_lines WHERE description = ?").pluck().get(text) as string;
+  };
+  const terms = { employeeId, date: ago(5), amountMinor: 30_000, monthlyDeductionMinor: null, deductFrom: today.slice(0, 7), bankAccountId: bank };
+  const advanceId = saveAdvance(b, user, terms, "post");
+  const payslipId = savePayslip(b, user, { employeeId, period: lastMonth, date: ago(6), autoPost: true, lines: [{ type: "earnings", description: "Basic salary", accountId: "acct-salaries-expense-6100", amountMinor: 100_000 }] });
+  const salary = { date: ago(5), bankAccountId: bank, reference: null, notes: null };
+  const [salaryId] = [saveSalaryPayment(b, user, { ...salary, lines: [{ payslipId, amountMinor: 50_000 }] } as never, "post")].flat() as string[];
+  const change = {
+    employee_advance: (date: string, more = 0) => saveAdvance(b, user, { ...terms, id: advanceId, date, amountMinor: 30_000 + more }, "post"),
+    salary_payment: (date: string, more = 0) => saveSalaryPayment(b, user, { ...salary, id: salaryId, date, lines: [{ payslipId, amountMinor: 50_000 + more }] } as never, "post"),
+  };
+  for (const [type, id, amount] of [["employee_advance", advanceId, "-300.00"], ["salary_payment", salaryId, "-500.00"]] as const) {
+    const lineId = lineAt(amount);
+    const match = () => { confirmStatementMatch(b, user, lineId, type, id); isNow(lineId, type); };
+    match();
+    change[type](ago(4)); isNow(lineId, type);
+    change[type](ago(5)); isNow(lineId, type);
+    change[type](ago(3)); isNow(lineId, type);
+    change[type](ago(2)); isNow(lineId, null);
+    match();
+    change[type](ago(4)); isNow(lineId, type);
+    change[type](ago(4), 1_000); isNow(lineId, null);
+    change[type](ago(4)); match();
+  }
+
+  // Reconciled, the day is held in both directions. A repayment is found by its own id: its page is the advance's.
+  recordAdvanceRepayment(b, user, advanceId, { date: ago(3), amountMinor: 10_000, bankAccountId: bank, reference: "" });
+  const repaymentId = sqlite.prepare("SELECT id FROM employee_advance_repayments WHERE advance_id = ?").pluck().get(advanceId) as string;
+  const back = lineAt("100.00");
+  assert.equal(findReconciliationOfRecord(b, user, repaymentId), null);
+  confirmStatementMatch(b, user, back, "employee_advance_repayment", repaymentId);
+  const id = startReconciliation(b, user, bank, { statementDate: ago(3), statementEndingBalance: "-700.00" });
+  completeReconciliation(b, user, bank, id);
+  for (const date of [ago(5), ago(3)]) for (const type of ["employee_advance", "salary_payment"] as const) assert.throws(() => change[type](date), /^Error: Date, account and amount can't be changed\. It is in the reconciliation of/);
+  assert.throws(() => voidAdvanceRepayment(b, user, repaymentId), /It is in the reconciliation of .* Undo that first/);
+  assert.equal(findReconciliationOfRecord(b, user, repaymentId)?.id, id);
 });

@@ -8,6 +8,7 @@ import { requirePermission } from "@/core/permissions/require-module";
 import {
   postFxRevaluation,
   previewFxRevaluation,
+  redoFxRevaluation,
   voidFxRevaluation,
   fxRevaluationInputSchema,
   type FxRevaluationInput,
@@ -63,5 +64,23 @@ export async function voidFxRevaluationAction(
     return {};
   } catch (error) {
     return { error: actionErrorMessage(error, "The revaluation could not be voided.") };
+  }
+}
+
+/** Do it again: the old run is voided and a new one posted at the same rates. */
+export async function redoFxRevaluationAction(
+  businessId: string,
+  revaluationId: string,
+): Promise<ActionResult<{ id: string; revaluationNumber: string | null }>> {
+  try {
+    await requirePermission(businessId, "accounting", "post");
+    const { user } = await requirePermission(businessId, "accounting", "delete");
+    const id = z.string().trim().min(1, "Choose a revaluation.").safeParse(revaluationId);
+    if (!id.success) return zodActionError(id.error);
+    const result = redoFxRevaluation(businessId, user.id, id.data);
+    revalidate(businessId);
+    return { id: result.id, revaluationNumber: result.revaluationNumber };
+  } catch (error) {
+    return { error: actionErrorMessage(error, "The revaluation could not be done again.") };
   }
 }

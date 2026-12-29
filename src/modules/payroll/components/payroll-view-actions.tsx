@@ -23,7 +23,7 @@ const KINDS = {
 } satisfies Record<string, { type: string; noun: string; path: string; post: Call; void: Call; remove: Call; voidText: string }>;
 
 /** The buttons of a payslip, an advance or a salary payment: edit, post, PDF, void, delete, and what each adds. */
-export function PayrollViewActions({ businessId, kind, id, number, status, pdfHref, payHref, isFinal, needsApproval, children }: {
+export function PayrollViewActions({ businessId, kind, id, number, status, pdfHref, payHref, isFinal, needsApproval, voidNote, children }: {
   businessId: string;
   kind: keyof typeof KINDS;
   id: string;
@@ -34,6 +34,8 @@ export function PayrollViewActions({ businessId, kind, id, number, status, pdfHr
   isFinal?: boolean;
   /** A draft this person may not post alone. */
   needsApproval?: boolean;
+  /** What voiding it does to the bank line it is matched with (`voidMatchText`). */
+  voidNote?: string;
   /** An unpaid payslip: where it is paid. */
   payHref?: string;
   /** More buttons, before the others. */
@@ -63,7 +65,7 @@ export function PayrollViewActions({ businessId, kind, id, number, status, pdfHr
           {status === "draft" && !needsApproval && <PostDocumentButton label={`Post ${config.noun}`} success={`${config.type} posted`} action={() => config.post(businessId, id)} />}
         </>
       }
-      onVoid={status === "posted" ? { label: "Void", description: `${config.voidText}${isFinal ? " The leaving date stays on the employee." : ""}`, action: () => run(config.void, `${config.type} voided`) } : undefined}
+      onVoid={status === "posted" ? { label: "Void", description: `${config.voidText}${isFinal ? " The leaving date stays on the employee." : ""}${voidNote ? ` ${voidNote}` : ""}`, action: () => run(config.void, `${config.type} voided`) } : undefined}
       onDelete={status === "draft" ? { label: "Delete draft", description: "This permanently removes the draft.", action: () => run(config.remove, "Draft deleted", () => router.push(listHref)) } : undefined}
     />
   );

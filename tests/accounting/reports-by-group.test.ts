@@ -14,7 +14,7 @@ const { seedDemoData } = await import("../../src/core/db/seed");
 const { createBusiness } = await import("../../src/core/businesses/business-service");
 const { getBusinessDb } = await import("../../src/core/db/business");
 const R = await import("../../src/modules/reports/report-service");
-const { arrangeBalanceSheet, arrangeProfitAndLoss, groupNameByRow } = await import("../../src/modules/reports/report-groups");
+const { arrangeBalanceSheet, arrangeProfitAndLoss } = await import("../../src/modules/reports/report-groups");
 const { sortByChart, accountSections, sectionOfAccount } = await import("../../src/modules/accounting/chart-layout");
 const G = await import("../../src/modules/accounting/services/account-group-service");
 const { createAccount, updateAccount } = await import("../../src/modules/accounting/services/account-service");
@@ -119,6 +119,8 @@ function plainBalanceSheet(sheet: ReturnType<typeof R.getComparativeBalanceSheet
   const equity = sum("equity");
   return { assets: sum("asset"), liabilitiesAndEquity: liabilities.map((value, idx) => value + equity[idx] + sheet.retainedEarningsMinor[idx]) };
 }
+/** Row id → the name of the group it is listed under. */
+const groupNameByRow = (groups: { name: string; rows: { id: string }[] }[]) => new Map(groups.flatMap((group) => group.rows.map((row) => [row.id, group.name] as const)));
 const rowIds = (groups: { rows: { id: string }[] }[]) => groups.flatMap((group) => group.rows.map((row) => row.id));
 
 function assertPnlUnchanged(basis: "accrual" | "cash", reportPeriods: typeof periods, chart: Layout = layout()) {
@@ -181,7 +183,7 @@ test("grouping never changes the balance sheet; report-only lines sit in current
   assert.equal(groupOf.get("reclass:supplier-advances"), "Current assets");
   const currentAssets = grouped.assets.find((group) => group.id === "grp-current-assets")!;
   assert.equal(currentAssets.rows.at(-1)?.id, "reclass:supplier-advances", "last in its group");
-  // Equity holds only accounts; retained earnings is added to its total on its own.
+  // Equity holds only accounts; the profit to date is added to its total on its own.
   assert.ok(!rowIds(grouped.equity).includes("retained-earnings"));
   sheet.retainedEarningsMinor.forEach((retained, idx) =>
     assert.equal(grouped.totalEquityMinor[idx], grouped.equity.reduce((sum, group) => sum + group.totalsMinor[idx], 0) + retained));
@@ -250,5 +252,5 @@ test("the Overview follows the same groups and figures as the reports", () => {
   const grouped = arrangeBalanceSheet(sheet.accounts, sheet.retainedEarningsMinor, layout(), 1);
   assert.equal(summary.assets.totalMinor, grouped.totalAssetsMinor[0]);
   assert.equal(summary.liabilities.totalMinor + summary.equity.totalMinor, grouped.totalLiabilitiesAndEquityMinor[0]);
-  assert.equal(summary.equity.groups.at(-1)?.key, "retained-earnings");
+  assert.equal(summary.equity.groups.at(-1)?.key, "profit-this-year");
 });

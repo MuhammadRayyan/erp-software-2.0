@@ -14,6 +14,8 @@ export type MatchCandidate = {
   reference: string | null;
   journalEntryId: string;
   dateDistance: number;
+  /** Close enough in date to be proposed. */
+  near: boolean;
   referenceMatch: boolean;
 };
 

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { TabNav } from "@/components/ui/tab-indicator";
 import { SegmentedControl } from "@/components/ui/segmented-control";
-import Link from "@/components/ui/link";
+import { OpenableLink } from "@/components/reports/openable-link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
@@ -16,11 +16,11 @@ import {
   ShieldAlert,
   Wallet,
 } from "lucide-react";
-import { formatMoney, formatDate, minorToDecimalString } from "@/core/format";
+import { countLabel, formatMoney, formatDate } from "@/core/format";
 import { ReportExportButtons } from "@/components/reports/report-export-buttons";
-import { ExportCsvButton } from "@/components/export-csv-button";
-import { ClientListPagination } from "@/components/list-pagination";
-import { pageRows } from "@/lib/page-rows";
+import { EmptyState } from "@/components/empty-state";
+import { useRowsPage } from "@/hooks/use-rows-page";
+import { forecastDaysToShow, FORECAST_WORDS } from "./cash-flow-forecast-words";
 import { Badge } from "@/components/ui/badge";
 import type {
   CashFlowForecastData,
@@ -31,19 +31,11 @@ type Props = {
   businessId: string;
   data: CashFlowForecastData;
   currency: string;
+  /** Whether this person may open sales and purchases. */
+  open: { sales: boolean; purchases: boolean };
 };
 
-/** One page of a list that is already in the browser, and its pager when there is more than one. */
-function useRowsPage<T>(all: readonly T[]) {
-  const [state, setState] = useState<{ page: number; pageSize?: number }>({ page: 1 });
-  const { rows, info } = pageRows(all, { page: String(state.page), pageSize: state.pageSize?.toString() });
-  const pager = info.total > info.pageSize || state.pageSize
-    ? <ClientListPagination info={info} onPageChange={(page) => setState({ ...state, page })} onPageSizeChange={(pageSize) => setState({ page: 1, pageSize })} />
-    : null;
-  return { rows, pager };
-}
-
-export function CashFlowForecastView({ businessId, data, currency }: Props) {
+export function CashFlowForecastView({ businessId, data, currency, open }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [activeTab, setActiveTab] = useState<"timeline" | "inflows" | "outflows" | "accounts">("timeline");
@@ -58,31 +50,10 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
     router.push(`/b/${businessId}/reports/cash-flow-forecast?${params.toString()}`);
   };
 
-  const csvRows = dailyLedger.map((d) => ({
-    date: d.date,
-    day: d.isToday ? "Today / overdue" : `Day +${d.dayOffset}`,
-    opening_balance: minorToDecimalString(d.openingBalanceMinor, currency),
-    inflows: minorToDecimalString(d.inflowsMinor, currency),
-    inflows_count: d.inflowCount,
-    outflows: minorToDecimalString(d.outflowsMinor, currency),
-    outflows_count: d.outflowCount,
-    net_change: minorToDecimalString(d.netChangeMinor, currency),
-    closing_balance: minorToDecimalString(d.closingBalanceMinor, currency),
-    status: d.isDeficit ? "DEFICIT" : "HEALTHY",
-  }));
-
-  const csvColumns = [
-    { header: "Date", accessorKey: "date" },
-    { header: "Timeline Offset", accessorKey: "day" },
-    { header: "Opening Balance", accessorKey: "opening_balance" },
-    { header: "Inflows", accessorKey: "inflows" },
-    { header: "Inflow Count", accessorKey: "inflows_count" },
-    { header: "Outflows", accessorKey: "outflows" },
-    { header: "Outflow Count", accessorKey: "outflows_count" },
-    { header: "Net Movement", accessorKey: "net_change" },
-    { header: "Closing Balance", accessorKey: "closing_balance" },
-    { header: "Status", accessorKey: "status" },
-  ];
+  const days = forecastDaysToShow(dailyLedger);
+  const due = (item: { isOverdue: boolean; daysFromAsOf: number }) => (item.isOverdue
+    ? <span className="font-medium text-danger">{countLabel(-item.daysFromAsOf, "day")} overdue</span>
+    : item.daysFromAsOf === 0 ? "Today" : `In ${countLabel(item.daysFromAsOf, "day")}`);
 
   // Visual trend calculation: find min and max closing balances to normalize chart
   const balances = dailyLedger.map((d) => d.closingBalanceMinor);
@@ -93,49 +64,44 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
   return (
     <div className="space-y-6">
       {/* Horizon Controls & Summary Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-4">
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-medium text-muted-foreground">Horizon</span>
+      <div className="flex flex-wrap items-center justify-between gap-4">
           <SegmentedControl
-            ariaLabel="Forecast horizon"
+            ariaLabel="Days ahead"
             value={String(summary.horizonDays)}
             onValueChange={(value) => handleHorizonChange(Number(value) as CashFlowHorizon)}
             options={[
-              { value: "30", label: "30 days" },
-              { value: "60", label: "60 days" },
-              { value: "90", label: "90 days" },
+              { value: "30", label: FORECAST_WORDS.next(30) },
+              { value: "60", label: FORECAST_WORDS.next(60) },
+              { value: "90", label: FORECAST_WORDS.next(90) },
             ]}
           />
-        </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <span className="text-xs text-muted-foreground">
-            As of: <span className="font-semibold text-foreground">{formatDate(summary.asOfDate)}</span>
+            As of <span className="font-semibold text-foreground">{formatDate(summary.asOfDate)}</span>
           </span>
-          <ExportCsvButton
-            filename={`cash-flow-forecast-${summary.horizonDays}d-${summary.asOfDate}.csv`}
-            columns={csvColumns}
-            data={csvRows}
-            variant="secondary"
-          />
-          <ReportExportButtons businessId={businessId} report="cash-flow-forecast" csv={false} />
+          <ReportExportButtons businessId={businessId} report="cash-flow-forecast" />
         </div>
       </div>
 
+      {inflows.length + outflows.length === 0 ? (
+        <EmptyState title={FORECAST_WORDS.nothingOpen} description={summary.startingCashMinor ? `Cash now: ${formatMoney(summary.startingCashMinor, currency)}` : undefined} />
+      ) : (
+      <>
       {/* KPI Cards Grid */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {/* Card 1: Starting Cash */}
         <div className="rounded-xl border border-border bg-surface p-4 shadow-2xs">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-muted-foreground uppercase">Cash now</span>
             <Wallet className="size-4 text-success" />
           </div>
-          <div className="mt-2 text-2xl font-bold tracking-tight text-foreground">
+          <div className="mt-2 money text-xl font-bold tracking-tight text-foreground">
             {formatMoney(summary.startingCashMinor, currency)}
           </div>
           <div className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
             <Landmark className="size-3.5" />
-            <span>Across {accounts.length} active account{accounts.length === 1 ? "" : "s"}</span>
+            <span>In {countLabel(accounts.length, "account")}</span>
           </div>
         </div>
 
@@ -145,7 +111,7 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
             <span className="text-xs font-semibold text-muted-foreground uppercase">Money coming in</span>
             <ArrowDownRight className="size-4 text-success" />
           </div>
-          <div className="mt-2 text-2xl font-bold tracking-tight text-success">
+          <div className="mt-2 money text-xl font-bold tracking-tight text-success">
             +{formatMoney(summary.totalInflowsMinor, currency)}
           </div>
           <div className="mt-1 text-xs text-muted-foreground">
@@ -154,7 +120,7 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
                 {formatMoney(summary.overdueInflowsMinor, currency)} overdue
               </span>
             ) : (
-              <span>All invoices current</span>
+              <span>{FORECAST_WORDS.nothingOverdue}</span>
             )}
           </div>
         </div>
@@ -165,16 +131,16 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
             <span className="text-xs font-semibold text-muted-foreground uppercase">Money going out</span>
             <ArrowUpRight className="size-4 text-danger" />
           </div>
-          <div className="mt-2 text-2xl font-bold tracking-tight text-danger">
+          <div className="mt-2 money text-xl font-bold tracking-tight text-danger">
             {formatMoney(-summary.totalOutflowsMinor, currency)}
           </div>
           <div className="mt-1 text-xs text-muted-foreground">
             {summary.overdueOutflowsMinor > 0 ? (
               <span className="text-danger font-medium">
-                {formatMoney(summary.overdueOutflowsMinor, currency)} overdue purchase invoices
+                {formatMoney(summary.overdueOutflowsMinor, currency)} overdue
               </span>
             ) : (
-              <span>No overdue purchase invoices</span>
+              <span>{FORECAST_WORDS.nothingOverdue}</span>
             )}
           </div>
         </div>
@@ -185,7 +151,7 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
             <span className="text-xs font-semibold text-muted-foreground uppercase">Cash in {summary.horizonDays} days</span>
             <LineChart className="size-4 text-primary" />
           </div>
-          <div className={`mt-2 text-2xl font-bold tracking-tight ${
+          <div className={`mt-2 money text-xl font-bold tracking-tight ${
             summary.projectedClosingCashMinor < 0 ? "text-danger" : "text-foreground"
           }`}>
             {formatMoney(summary.projectedClosingCashMinor, currency)}
@@ -239,12 +205,12 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
       <div className="rounded-xl border border-border bg-surface p-4 shadow-2xs">
         <div className="mb-3 flex items-center justify-between">
           <div>
-            <h3 className="text-sm font-semibold text-foreground">Cash by day, next {summary.horizonDays} days</h3>
+            <h3 className="text-sm font-semibold text-foreground">Cash by day</h3>
           </div>
           {summary.deficitDaysCount > 0 && (
             <div className="flex items-center gap-1.5 rounded-full bg-danger/10 px-3 py-1 text-xs font-medium text-danger">
               <AlertTriangle className="size-3.5" />
-              <span>{summary.deficitDaysCount} day{summary.deficitDaysCount === 1 ? "" : "s"} below zero</span>
+              <span>{countLabel(summary.deficitDaysCount, "day")} below zero</span>
             </div>
           )}
         </div>
@@ -264,7 +230,7 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
                 {/* Tooltip */}
                 <div className="pointer-events-none absolute bottom-full mb-2 hidden -translate-x-1/2 left-1/2 z-20 whitespace-nowrap rounded-md bg-foreground px-2 py-1 text-[11px] text-background shadow-lg group-hover:block">
                   <div className="font-semibold">{d.isToday ? "Today" : formatDate(d.date)}</div>
-                  <div>Closing: {formatMoney(d.closingBalanceMinor, currency)}</div>
+                  <div>{formatMoney(d.closingBalanceMinor, currency)}</div>
                   {d.inflowsMinor > 0 && <div className="text-success">+{formatMoney(d.inflowsMinor, currency)} in</div>}
                   {d.outflowsMinor > 0 && <div className="text-danger">-{formatMoney(d.outflowsMinor, currency)} out</div>}
                 </div>
@@ -287,51 +253,13 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
           })}
         </div>
         <div className="flex justify-between border-t border-border pt-1.5 text-[11px] text-muted-foreground">
-          <span>Today ({formatDate(summary.asOfDate)})</span>
-          <span>Day +{Math.round(summary.horizonDays / 2)}</span>
-          <span>Day +{summary.horizonDays} ({formatDate(dailyLedger[dailyLedger.length - 1]?.date || summary.asOfDate)})</span>
+          <span>{formatDate(summary.asOfDate)}</span>
+          <span>{formatDate(dailyLedger[Math.round(summary.horizonDays / 2)]?.date)}</span>
+          <span>{formatDate(dailyLedger.at(-1)?.date)}</span>
         </div>
       </div>
 
-      {/* Horizon Bucket Distribution Matrix */}
-      <div className="rounded-xl border border-border bg-surface p-4 shadow-2xs">
-        <h3 className="mb-3 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-          Liquidity inflows vs outflows by aging bucket
-        </h3>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-          {[
-            { label: "Overdue / immediate", data: summary.bucketSummaries.overdue, isOverdue: true },
-            { label: "Next 1–7 days", data: summary.bucketSummaries.days1To7 },
-            { label: "8–30 days", data: summary.bucketSummaries.days8To30 },
-            { label: "31–60 days", data: summary.bucketSummaries.days31To60 },
-            { label: "61–90 days", data: summary.bucketSummaries.days61To90 },
-          ].map((b) => (
-            <div
-              key={b.label}
-              className={`rounded-lg border p-3 ${
-                b.isOverdue && (b.data.inflowsMinor > 0 || b.data.outflowsMinor > 0)
-                  ? "border-border bg-warning/10 shadow-[inset_3px_0_0_var(--warning)]"
-                  : "border-border bg-surface-raised"
-              }`}
-            >
-              <div className="text-[11px] font-semibold text-muted-foreground uppercase">{b.label}</div>
-              <div className="mt-1 text-xs text-success font-medium">
-                +{formatMoney(b.data.inflowsMinor, currency)}
-              </div>
-              <div className="text-xs text-danger font-medium">
-                {formatMoney(-b.data.outflowsMinor, currency)}
-              </div>
-              <div className="mt-1 border-t border-border pt-1 text-xs font-bold">
-                Net:{" "}
-                <span className={b.data.netMinor >= 0 ? "text-success" : "text-danger"}>
-                  {b.data.netMinor > 0 ? "+" : ""}{formatMoney(b.data.netMinor, currency)}
-                </span>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-
+      <h2 className="text-base font-semibold">{FORECAST_WORDS.moneyInAndOut}</h2>
       {/* Tabs Navigation */}
       <TabNav
         ariaLabel="Forecast views"
@@ -339,94 +267,40 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
         onSelect={(key) => setActiveTab(key as typeof activeTab)}
         itemClassName="text-sm"
         items={[
-          { key: "timeline", label: <><Calendar className="size-4" /><span>By day</span><span className="ml-1 rounded-full bg-surface-raised px-2 py-0.5 text-xs font-normal">{dailyLedger.length} days</span></> },
+          { key: "timeline", label: <><Calendar className="size-4" /><span>By day</span></> },
           { key: "inflows", label: <><ArrowDownRight className="size-4 text-success" /><span>Money in</span><span className="ml-1 rounded-full bg-success/10 px-2 py-0.5 text-xs text-success font-medium">{inflows.length}</span></> },
           { key: "outflows", label: <><ArrowUpRight className="size-4 text-danger" /><span>Money out</span><span className="ml-1 rounded-full bg-danger/10 px-2 py-0.5 text-xs text-danger font-medium">{outflows.length}</span></> },
           { key: "accounts", label: <><Landmark className="size-4 text-primary" /><span>Bank and cash accounts</span><span className="ml-1 rounded-full bg-surface-raised px-2 py-0.5 text-xs font-normal">{accounts.length}</span></> },
         ]}
       />
 
-      {/* Tab 1: Daily Forecast Ledger */}
+      {/* By day: the days something moves, and the last one, as it prints */}
       {activeTab === "timeline" && (
         <div className="data-panel overflow-x-auto">
-          <table className="data-table min-w-table-xl">
+          <table className="data-table min-w-table-md">
             <thead>
               <tr>
                 <th>Date</th>
-                <th>Timeline</th>
-                <th className="text-right!">Opening cash</th>
-                <th className="text-right!">Inflows</th>
-                <th className="text-right!">Outflows</th>
-                <th className="text-right!">Net change</th>
-                <th className="text-right!">Closing cash</th>
-                <th className="text-center!">Status</th>
+                <th className="text-right! max-sm:hidden">Opening</th>
+                <th className="text-right! max-sm:hidden">Money in</th>
+                <th className="text-right! max-sm:hidden">Money out</th>
+                <th className="text-right! sm:hidden">Change</th>
+                <th className="text-right!">Closing</th>
               </tr>
             </thead>
             <tbody>
-              {dailyLedger.map((d) => (
-                <tr
-                  key={d.date}
-                  className={
-                    d.isDeficit
-                      ? "bg-danger/10 font-medium"
-                      : d.isToday
-                      ? "bg-primary/5 font-medium"
-                      : undefined
-                  }
-                >
-                  <td className="font-medium">
-                    {formatDate(d.date)}
-                    {d.isToday && (
-                      <Badge tone="info" className="ml-2">
-                        Today
-                      </Badge>
-                    )}
+              {days.map((day) => (
+                <tr key={day.date} className={day.isDeficit ? "bg-danger/10" : undefined}>
+                  <td className="whitespace-nowrap max-sm:whitespace-normal">
+                    {formatDate(day.date)}
+                    {day.isToday && <span className="ml-2 text-xs text-muted-foreground">Today and overdue</span>}
+                    {day.isDeficit && <Badge tone="danger" className="ml-2">Below zero</Badge>}
                   </td>
-                  <td className="text-xs text-muted-foreground">
-                    {d.isToday ? "Immediate / overdue" : `+${d.dayOffset} day${d.dayOffset === 1 ? "" : "s"}`}
-                  </td>
-                  <td className="money text-right">
-                    {formatMoney(d.openingBalanceMinor, currency)}
-                  </td>
-                  <td className="money text-right text-success">
-                    {d.inflowsMinor > 0 ? (
-                      <span>+{formatMoney(d.inflowsMinor, currency)} <span className="text-[10px] text-muted-foreground">({d.inflowCount})</span></span>
-                    ) : (
-                      "-"
-                    )}
-                  </td>
-                  <td className="money text-right text-danger">
-                    {d.outflowsMinor > 0 ? (
-                      <span>-{formatMoney(d.outflowsMinor, currency)} <span className="text-[10px] text-muted-foreground">({d.outflowCount})</span></span>
-                    ) : (
-                      "-"
-                    )}
-                  </td>
-                  <td className="money text-right font-medium">
-                    {d.netChangeMinor !== 0 ? (
-                      <span className={d.netChangeMinor > 0 ? "text-success" : "text-danger"}>
-                        {d.netChangeMinor > 0 ? "+" : ""}{formatMoney(d.netChangeMinor, currency)}
-                      </span>
-                    ) : (
-                      "-"
-                    )}
-                  </td>
-                  <td className={`money text-right font-bold ${
-                    d.closingBalanceMinor < 0 ? "text-danger" : "text-foreground"
-                  }`}>
-                    {formatMoney(d.closingBalanceMinor, currency)}
-                  </td>
-                  <td className="text-center">
-                    {d.isDeficit ? (
-                      <Badge tone="danger" className="gap-1">
-                        <AlertTriangle className="size-3" /> Deficit
-                      </Badge>
-                    ) : (
-                      <Badge tone="success" className="gap-1">
-                        <CheckCircle2 className="size-3" /> Safe
-                      </Badge>
-                    )}
-                  </td>
+                  <td className="money text-right max-sm:hidden">{formatMoney(day.openingBalanceMinor, currency)}</td>
+                  <td className="money text-right text-success max-sm:hidden">{day.inflowsMinor ? formatMoney(day.inflowsMinor, currency) : "—"}</td>
+                  <td className="money text-right text-danger max-sm:hidden">{day.outflowsMinor ? formatMoney(-day.outflowsMinor, currency) : "—"}</td>
+                  <td className="money text-right sm:hidden">{formatMoney(day.netChangeMinor, currency)}</td>
+                  <td className="money text-right font-medium">{formatMoney(day.closingBalanceMinor, currency)}</td>
                 </tr>
               ))}
             </tbody>
@@ -434,59 +308,43 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
         </div>
       )}
 
-      {/* Tab 2: Expected Inflows */}
+      {/* Money in */}
       {activeTab === "inflows" && (
         <div className="data-panel">
           {inflows.length === 0 ? (
             <div className="py-12 text-center text-sm text-muted-foreground">
-              No outstanding receivables invoices found.
+              No open invoices.
             </div>
           ) : (
             <div className="overflow-x-auto">
-            <table className="data-table min-w-table-xl">
+            <table className="data-table min-w-table-lg">
               <thead>
                 <tr>
                   <th>Customer</th>
-                  <th>Invoice #</th>
+                  <th>Invoice</th>
                   <th>Invoice date</th>
-                  <th>Due date</th>
-                  <th>Bucket / days</th>
+                  <th>Due</th>
+                  <th />
                   <th className="text-right!">Open amount</th>
-                  <th className="text-right!">Base open ({currency})</th>
+                  <th className="text-right!">In {currency}</th>
                 </tr>
               </thead>
               <tbody>
                 {inflowsPage.rows.map((item) => (
                   <tr key={item.documentId}>
                     <td>
-                      <Link
-                        href={item.href ?? `/b/${businessId}/customers/${item.customerId}`}
-                        className="font-medium text-primary hover:underline"
-                      >
+                      <OpenableLink href={item.href !== undefined ? item.href : open.sales ? `/b/${businessId}/customers/${item.customerId}` : null} className="font-medium">
                         {item.customerName}
-                      </Link>
+                      </OpenableLink>
                     </td>
                     <td>
-                      <Link
-                        href={`/b/${businessId}/sales/invoices/${item.documentId}`}
-                        className="tabular font-medium text-primary hover:underline"
-                      >
+                      <OpenableLink href={open.sales && item.documentNumber ? `/b/${businessId}/sales/invoices/${item.documentId}` : null} className="tabular font-medium">
                         {item.documentNumber}
-                      </Link>
+                      </OpenableLink>
                     </td>
-                    <td className="text-xs text-muted-foreground">{formatDate(item.invoiceDate)}</td>
-                    <td className="text-xs font-medium">{formatDate(item.dueDate)}</td>
-                    <td>
-                      {item.isOverdue ? (
-                        <Badge tone="warning">
-                          Overdue ({Math.abs(item.daysFromAsOf)}d)
-                        </Badge>
-                      ) : (
-                        <span className="inline-flex items-center rounded-md bg-surface-raised px-2 py-0.5 text-xs text-muted-foreground">
-                          In {item.daysFromAsOf}d ({item.ageBucket})
-                        </span>
-                      )}
-                    </td>
+                    <td className="whitespace-nowrap">{formatDate(item.invoiceDate)}</td>
+                    <td className="whitespace-nowrap">{formatDate(item.dueDate)}</td>
+                    <td className="whitespace-nowrap text-muted-foreground">{due(item)}</td>
                     <td className="money text-right">
                       {formatMoney(item.foreignOpenMinor, item.currencyCode)}
                     </td>
@@ -503,7 +361,7 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
         </div>
       )}
 
-      {/* Tab 3: Expected Outflows */}
+      {/* Money out */}
       {activeTab === "outflows" && (
         <div className="data-panel">
           {outflows.length === 0 ? (
@@ -512,50 +370,33 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
             </div>
           ) : (
             <div className="overflow-x-auto">
-            <table className="data-table min-w-table-xl">
+            <table className="data-table min-w-table-lg">
               <thead>
                 <tr>
                   <th>Paid to</th>
-                  <th>Internal #</th>
-                  <th>Supplier invoice no.</th>
-                  <th>Due date</th>
-                  <th>Bucket / days</th>
+                  <th>Invoice</th>
+                  <th>Due</th>
+                  <th />
                   <th className="text-right!">Open amount</th>
-                  <th className="text-right!">Base open ({currency})</th>
+                  <th className="text-right!">In {currency}</th>
                 </tr>
               </thead>
               <tbody>
                 {outflowsPage.rows.map((item) => (
                   <tr key={item.documentId}>
                     <td>
-                      <Link
-                        href={item.href ?? `/b/${businessId}/suppliers/${item.supplierId}`}
-                        className="font-medium text-primary hover:underline"
-                      >
+                      <OpenableLink href={item.href !== undefined ? item.href : open.purchases ? `/b/${businessId}/suppliers/${item.supplierId}` : null} className="font-medium">
                         {item.supplierName}
-                      </Link>
+                      </OpenableLink>
                     </td>
                     <td>
-                      <Link
-                        href={`/b/${businessId}/purchases/invoices/${item.documentId}`}
-                        className="tabular font-medium text-primary hover:underline"
-                      >
-                        {item.documentNumber}
-                      </Link>
+                      <OpenableLink href={open.purchases && item.documentNumber ? `/b/${businessId}/purchases/invoices/${item.documentId}` : null} className="tabular font-medium">
+                        {item.supplierInvoiceNumber || item.documentNumber}
+                      </OpenableLink>
+                      {item.supplierInvoiceNumber && <span className="ml-2 text-xs text-muted-foreground">{item.documentNumber}</span>}
                     </td>
-                    <td className="text-xs text-muted-foreground">{item.supplierInvoiceNumber || "-"}</td>
-                    <td className="text-xs font-medium">{formatDate(item.dueDate)}</td>
-                    <td>
-                      {item.isOverdue ? (
-                        <Badge tone="danger">
-                          Overdue ({Math.abs(item.daysFromAsOf)}d)
-                        </Badge>
-                      ) : (
-                        <span className="inline-flex items-center rounded-md bg-surface-raised px-2 py-0.5 text-xs text-muted-foreground">
-                          In {item.daysFromAsOf}d ({item.ageBucket})
-                        </span>
-                      )}
-                    </td>
+                    <td className="whitespace-nowrap">{formatDate(item.dueDate)}</td>
+                    <td className="whitespace-nowrap text-muted-foreground">{due(item)}</td>
                     <td className="money text-right">
                       {formatMoney(item.foreignOpenMinor, item.currencyCode)}
                     </td>
@@ -572,62 +413,46 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
         </div>
       )}
 
-      {/* Tab 4: Liquid Accounts */}
+      {/* Bank and cash accounts */}
       {activeTab === "accounts" && (
         <div className="data-panel overflow-x-auto">
           <table className="data-table min-w-table-lg">
             <thead>
               <tr>
-                <th>Account name</th>
+                <th>Account</th>
                 <th>Type</th>
                 <th>Bank</th>
                 <th>Account number</th>
                 <th>Currency</th>
-                <th className="text-right!">Current liquid balance ({currency})</th>
-                <th className="text-right!">Share of cash</th>
+                <th className="text-right!">Balance in {currency}</th>
               </tr>
             </thead>
             <tbody>
-              {accounts.map((acc) => {
-                const sharePercent =
-                  summary.startingCashMinor > 0
-                    ? Math.max(0, Math.round((acc.balance_minor / summary.startingCashMinor) * 100))
-                    : 0;
-
-                return (
-                  <tr key={acc.id}>
-                    <td className="font-semibold text-foreground">{acc.name}</td>
-                    <td>
-                      <span className="inline-flex items-center rounded-md bg-surface-raised px-2 py-0.5 text-xs font-medium capitalize text-muted-foreground">
-                        {acc.subtype}
-                      </span>
-                    </td>
-                    <td className="text-xs text-muted-foreground">{acc.bank_name || "-"}</td>
-                    <td className="font-mono text-xs text-muted-foreground">{acc.account_number_masked || "-"}</td>
-                    <td className="text-xs">{acc.currency_code}</td>
-                    <td className="money text-right font-bold">
-                      {formatMoney(acc.balance_minor, currency)}
-                    </td>
-                    <td className="text-right text-xs text-muted-foreground">
-                      {sharePercent}%
-                    </td>
-                  </tr>
-                );
-              })}
+              {accounts.map((acc) => (
+                <tr key={acc.id}>
+                  <td className="font-medium">{acc.name}</td>
+                  <td className="capitalize">{acc.subtype}</td>
+                  <td>{acc.bank_name || "—"}</td>
+                  <td className="tabular">{acc.account_number_masked || "—"}</td>
+                  <td>{acc.currency_code}</td>
+                  <td className="money text-right">{formatMoney(acc.balance_minor, currency)}</td>
+                </tr>
+              ))}
             </tbody>
             <tfoot>
               <tr className="border-t border-border-strong bg-surface font-semibold">
                 <td colSpan={5} className="h-11 px-3">
-                  Total liquid cash reserves
+                  Total
                 </td>
                 <td className="money h-11 px-3 text-right font-bold text-foreground">
                   {formatMoney(summary.startingCashMinor, currency)}
                 </td>
-                <td className="h-11 px-3 text-right text-xs">100%</td>
               </tr>
             </tfoot>
           </table>
         </div>
+      )}
+      </>
       )}
     </div>
   );

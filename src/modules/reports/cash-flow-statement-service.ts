@@ -2,6 +2,7 @@ import { getBusinessDb } from "@/core/db/business";
 import { validIsoDate } from "@/core/dates";
 import { addMinor } from "@/modules/accounting/calculations/money";
 import { sortByChart } from "@/modules/accounting/chart-layout";
+import { reportEnd } from "./report-periods";
 import { getChartLayout } from "@/modules/accounting/services/account-group-service";
 
 /*
@@ -63,7 +64,7 @@ function cashMovements(businessId: string, userId: string, filters: { dateFrom?:
       WHERE cash.journal_entry_id = je.id AND ca.subtype IN ('bank', 'cash'))
     GROUP BY je.id, a.id
     ORDER BY je.date, je.entry_number
-  `).all({ from: validIsoDate(filters.dateFrom) ?? "0000-01-01", to: validIsoDate(filters.dateTo) ?? "9999-12-31" }) as EntryLine[];
+  `).all({ from: validIsoDate(filters.dateFrom) ?? "0000-01-01", to: reportEnd(filters.dateTo, filters.dateFrom) }) as EntryLine[];
 
   const accounts = new Map<string, EntryLine>();
   const movements = [...Map.groupBy(rows, (row) => row.entryId).values()].flatMap((entry): Movement[] => {
@@ -102,7 +103,7 @@ function cashBalances(businessId: string, userId: string, filters: { dateFrom?: 
     INNER JOIN journal_entries je ON je.id = jl.journal_entry_id AND je.status = 'posted' AND je.date <= @to
     WHERE a.subtype IN ('bank', 'cash')
     GROUP BY a.id
-  `).all({ from: validIsoDate(filters.dateFrom) ?? "0000-01-01", to: validIsoDate(filters.dateTo) ?? "9999-12-31" }) as { id: string; name: string; type: string; subtype: string; openingMinor: number; closingMinor: number }[]);
+  `).all({ from: validIsoDate(filters.dateFrom) ?? "0000-01-01", to: reportEnd(filters.dateTo, filters.dateFrom) }) as { id: string; name: string; type: string; subtype: string; openingMinor: number; closingMinor: number }[]);
 }
 
 export function getCashFlowStatement(businessId: string, userId: string, filters: { dateFrom?: string; dateTo?: string }) {

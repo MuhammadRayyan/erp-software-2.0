@@ -2,6 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { PageHeader } from "@/components/page-header";
 import { requireModule } from "@/core/permissions/require-module";
+import { BankMatchNote } from "@/modules/banking/bank-match-note";
 import { AdvanceForm } from "@/modules/payroll/components/advance-form";
 import { advanceFormData } from "@/modules/payroll/components/advance-form-data";
 
@@ -19,6 +20,7 @@ export default async function EditAdvancePage({ params }: { params: Promise<{ bu
     <div className="page-container">
       <Breadcrumbs businessId={businessId} items={[{ label: "Advances", href: listHref }, { label: number, href: `${listHref}/${advanceId}` }, { label: "Edit" }]} />
       <PageHeader title={`Edit ${number}`} />
+      <BankMatchNote businessId={businessId} userId={user.id} type="employee_advance" id={advanceId} />
       <AdvanceForm {...data.form} />
     </div>
   );

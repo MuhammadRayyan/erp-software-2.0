@@ -1,4 +1,5 @@
 import { getBusinessDb } from "@/core/db/business";
+import { reportEnd } from "@/modules/reports/report-periods";
 import { validIsoDate } from "@/core/dates";
 import type { ProjectStatus } from "./project-input";
 import { convertToBase } from "@/modules/currency/conversion";
@@ -207,9 +208,10 @@ export function getProjectProfitability(
   const conditions = ["je.status = 'posted'", "a.type IN ('income', 'expense')"];
   const values: string[] = [];
   const dateFrom = validIsoDate(filters.dateFrom);
-  const dateTo = validIsoDate(filters.dateTo);
+  const dateTo = reportEnd(filters.dateTo, filters.dateFrom);
   if (dateFrom) { conditions.push("je.date >= ?"); values.push(dateFrom); }
-  if (dateTo) { conditions.push("je.date <= ?"); values.push(dateTo); }
+  conditions.push("je.date <= ?");
+  values.push(dateTo);
   const outerConditions: string[] = [];
   if (filters.status && ["draft", "active", "on_hold", "completed", "cancelled"].includes(filters.status)) { outerConditions.push("p.status = ?"); values.push(filters.status); }
   if (filters.projectId) { outerConditions.push("p.id = ?"); values.push(filters.projectId); }

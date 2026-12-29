@@ -1,5 +1,11 @@
 import type { AgingBuckets } from "./party-statement-service";
 
+/** "Sales invoice INV-1" as the customer or supplier reads it: "Invoice INV-1". */
+export function transactionName(description: string) {
+  const name = description.replace(/^(Sales|Customer|Purchase|Supplier) /, "");
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
 /** One currency's line in a statement's totals: a party can owe in several currencies. */
 export type StatementCurrencyTotal = {
   currencyCode: string;

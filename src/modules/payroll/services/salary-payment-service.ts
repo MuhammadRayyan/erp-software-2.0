@@ -12,7 +12,7 @@ import { postTransaction, reverseTransaction } from "@/modules/accounting/servic
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { assertMayPostAlone } from "@/modules/approvals/approval-policy";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
-import { releaseStatementMatchesForSource } from "@/modules/banking/matching-service";
+import { releaseStatementMatchesForChange, releaseStatementMatchesForSource } from "@/modules/banking/matching-service";
 import { paySalariesInputSchema, salaryPaymentInputSchema, type PayMethod, type PaySalariesInput, type SalaryPaymentInput } from "../payroll-input";
 import { payrollBankLedger, payrollPayableAccountId } from "./payroll-accounts";
 import { payslipPaidSql } from "./payroll-sql";
@@ -28,7 +28,6 @@ import { payslipPaidSql } from "./payroll-sql";
  */
 
 type Sqlite = ReturnType<typeof getBusinessDb>["sqlite"];
-const RECONCILED = "This salary payment is in a completed bank reconciliation, so its date, amounts and account can't be changed.";
 
 type SalaryPaymentStatus = "draft" | "posted" | "void";
 export type SalaryPaymentRecord = {
@@ -179,13 +178,13 @@ export function saveSalaryPayment(businessId: string, userId: string, input: Sal
       if (data.bankAccountId !== current.bankAccountId) payrollBankLedger(sqlite, data.bankAccountId);
       const totalMinor = addMinor(data.lines.map((line) => line.amountMinor));
       const key = (rows: readonly { payslipId: string; amountMinor: number }[]) => rows.map((row) => `${row.payslipId}:${row.amountMinor}`).sort().join();
-      const bankChanged = current.date !== data.date || current.totalMinor !== totalMinor || current.bankAccountId !== data.bankAccountId;
-      const ledgerChanged = bankChanged || key(readLines(sqlite, id)) !== key(data.lines);
+      const accountOrAmount = current.totalMinor !== totalMinor || current.bankAccountId !== data.bankAccountId;
+      const ledgerChanged = accountOrAmount || current.date !== data.date || key(readLines(sqlite, id)) !== key(data.lines);
       let note = "";
       if (!posted || ledgerChanged) assertDateNotLocked(sqlite, data.date, "Salary payment");
       if (posted && ledgerChanged) {
         assertDateNotLocked(sqlite, current.date, "Salary payment");
-        if (bankChanged) releaseStatementMatchesForSource(sqlite, "salary_payment", id, RECONCILED);
+        releaseStatementMatchesForChange(sqlite, "salary_payment", id, { accountOrAmount, from: current.date, to: data.date });
         const amendment = supersedePosting(sqlite, { sourceType: "salary_payment", documentId: id, documentLabel: "salary payment", documentNumber: current.paymentNumber, taxDate: current.date });
         note = `; journal ${amendment.supersededEntryNumber} reversed by ${amendment.reversalEntryNumber} and posted again`;
       }
@@ -272,7 +271,7 @@ export function voidSalaryPayment(businessId: string, userId: string, id: string
     const today = getBusinessTodayIso();
     assertDateNotLocked(sqlite, payment.date, "Salary payment");
     assertDateNotLocked(sqlite, today, "Salary payment void");
-    releaseStatementMatchesForSource(sqlite, "salary_payment", id, "This salary payment is in a completed bank reconciliation and can't be voided.");
+    releaseStatementMatchesForSource(sqlite, "salary_payment", id);
     reverseTransaction(sqlite, {
       originalSourceType: "salary_payment", originalSourceId: id, reversalSourceType: "salary_payment_void", reversalSourceId: id,
       date: today, description: `Reverse salary payment ${payment.paymentNumber}`,

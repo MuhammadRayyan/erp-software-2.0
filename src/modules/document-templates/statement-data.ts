@@ -7,7 +7,8 @@ import { getBusinessProfile } from "@/modules/business-profile/business-profile-
 import { getCustomer } from "@/modules/customers/customer-service";
 import { getCustomerAging, getCustomerStatement } from "@/modules/reports/customer-statement-service";
 import type { AgingBuckets, StatementOptions } from "@/modules/reports/party-statement-service";
-import { statementAgings, statementTotalsByCurrency } from "@/modules/reports/statement-summary";
+import { datesReversed, FROM_AFTER_TO } from "@/modules/reports/report-periods";
+import { statementAgings, statementTotalsByCurrency, transactionName } from "@/modules/reports/statement-summary";
 import { getSupplierAging, getSupplierStatement } from "@/modules/reports/supplier-statement-service";
 import { formatPartyAddress } from "@/modules/shared/party-identity";
 import { getSupplier } from "@/modules/suppliers/supplier-service";
@@ -41,12 +42,6 @@ export function statementQuery({ fromDate, toDate, currencyCode }: StatementOpti
   return query.size ? `?${query}` : "";
 }
 
-/** "Sales invoice INV-1" as the customer or supplier reads it: "Invoice INV-1". */
-function transactionName(description: string) {
-  const name = description.replace(/^(Sales|Customer|Purchase|Supplier) /, "");
-  return name.charAt(0).toUpperCase() + name.slice(1);
-}
-
 function periodLabel({ fromDate, toDate }: StatementOptions, asOf: string, formatDate: (value: string) => string) {
   if (fromDate) return `${formatDate(fromDate)} – ${formatDate(asOf)}`;
   return `${toDate ? "Up" : "All transactions"} to ${formatDate(asOf)}`;
@@ -54,6 +49,7 @@ function periodLabel({ fromDate, toDate }: StatementOptions, asOf: string, forma
 
 /** What a customer's or supplier's statement of account prints: its party's id is the document id. */
 export function buildStatementData(businessId: string, userId: string, businessName: string, documentType: StatementType, partyId: string, options: StatementOptions = {}): ExtractedDocumentData {
+  if (datesReversed({ dateFrom: options.fromDate ?? undefined, dateTo: options.toDate ?? undefined })) throw new Error(`${FROM_AFTER_TO}.`);
   const customer = documentType === "customer-statement";
   const party = customer ? getCustomer(businessId, userId, partyId) : getSupplier(businessId, userId, partyId);
   if (!party) throw new Error(customer ? "Customer not found" : "Supplier not found");

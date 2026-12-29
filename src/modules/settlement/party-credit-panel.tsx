@@ -163,6 +163,7 @@ export function PartyCreditPanel(props: PartyCreditPanelProps) {
         description="The amount goes back to the unused credit."
         confirmLabel="Void refund"
         tone="danger"
+        record={voidTarget?.id}
         pending={pending}
         error={confirmError}
         onConfirm={() => {

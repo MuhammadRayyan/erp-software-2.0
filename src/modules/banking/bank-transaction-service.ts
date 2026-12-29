@@ -17,7 +17,7 @@ import { bankTransactionInputSchema, type BankTransactionInput, type BankTransac
 import { postStoredBankTransaction, repostBankTransaction } from "./bank-transaction-posting";
 import { defaultSupplyEmirate, postedSupplyEmirate, reverseTaxEntries } from "@/modules/tax/tax-entry-service";
 import { assertVatDateUnlocked, assertVatSourceUnlocked, isVatDateLocked, isVatSourceLocked } from "@/modules/tax/tax-lock-service";
-import { assertSourceNotReconciled, recordMatchItems, releaseStatementMatchesForSource } from "./matching-service";
+import { recordMatchItems, releaseStatementMatchesForChange, releaseStatementMatchesForSource } from "./matching-service";
 import { reachesApprovalLimit } from "@/modules/approvals/approval-constants";
 import { approvalLimit, assertMayPostAlone } from "@/modules/approvals/approval-policy";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
@@ -100,19 +100,11 @@ function editLock(sqlite: Sqlite, transaction: { id: string; type: string; date:
   return `This VAT period is finalized. ${CLOSED_WORDS} For the rest, reopen the VAT period, or ${instead}.`;
 }
 
-const reconciledText = (type: string) => `This ${type === "money_in" ? "receipt" : "payment"} is in a completed bank reconciliation, so its date, account and amount can’t be changed.`;
-
-/** What of a posted transaction can't be changed any more, or null. For its form. */
+/** What a closed month or a finalized VAT return holds of a posted transaction, or null. For its form; what the bank holds is said by `BankMatchNote`. */
 export function bankTransactionEditLock(businessId: string, userId: string, transaction: Record<string, unknown>): string | null {
   if (transaction.document_status !== "posted") return null;
   const { sqlite } = getBusinessDb(businessId, userId);
-  const row = transaction as { id: string; type: string; date: string; tax_date: string };
-  const locked = editLock(sqlite, row);
-  if (locked) return locked;
-  try {
-    assertSourceNotReconciled(sqlite, "bank_transaction", row.id, reconciledText(row.type));
-    return null;
-  } catch (error) { return (error as Error).message; }
+  return editLock(sqlite, transaction as { id: string; type: string; date: string; tax_date: string });
 }
 
 function validateStatementLine(
@@ -277,11 +269,9 @@ export function saveBankTransaction(
         assertVatDateUnlocked(sqlite, taxDate, lines.map((line) => line.taxCodeId));
         assertNotPayrollAccount(sqlite, lines.map((line) => line.accountId));
         assertMayPostAlone(businessId, userId, approvalRuleOf[data.type], Math.max(baseTotalMinor, current.base_total_minor), sqlite, noun);
-        const reconciled = reconciledText(current.type);
-        if (data.bankAccountId !== current.bank_account_id || data.type !== current.type || totalMinor !== current.total_minor) releaseStatementMatchesForSource(sqlite, "bank_transaction", id, reconciled);
-        // Moved past the statement line it is matched to, it would keep that statement from ever agreeing with the books.
-        else if (data.date > current.date) releaseStatementMatchesForSource(sqlite, "bank_transaction", id, reconciled, { datedBefore: data.date });
-        else if (data.date !== current.date) assertSourceNotReconciled(sqlite, "bank_transaction", id, reconciled);
+        releaseStatementMatchesForChange(sqlite, "bank_transaction", id, {
+          accountOrAmount: data.bankAccountId !== current.bank_account_id || data.type !== current.type || totalMinor !== current.total_minor, from: current.date, to: data.date,
+        });
         const amendment = repostBankTransaction(sqlite, { id, number, type: current.type, taxDate: current.tax_date }, () => store(number));
         // The bank line it was made from is open again, and free for something else.
         sqlite.prepare("UPDATE bank_transactions SET statement_line_id = NULL WHERE id = ? AND statement_line_id IN (SELECT id FROM bank_statement_lines WHERE match_status = 'unmatched')").run(id);
@@ -435,8 +425,7 @@ export function voidBankTransaction(businessId: string, userId: string, transact
     assertDateNotLocked(context.sqlite, transaction.date, "Bank transaction");
     assertDateNotLocked(context.sqlite, getBusinessTodayIso(), "Bank transaction void");
     assertVatSourceUnlocked(context.sqlite, "bank_transaction", transactionId, transaction.tax_date);
-    releaseStatementMatchesForSource(context.sqlite, "bank_transaction", transactionId,
-      "This bank transaction is in a completed reconciliation and can’t be voided.");
+    releaseStatementMatchesForSource(context.sqlite, "bank_transaction", transactionId);
     reverseTransaction(context.sqlite, {
       originalSourceType: "bank_transaction", originalSourceId: transactionId,
       reversalSourceType: "bank_transaction_void", reversalSourceId: transactionId,

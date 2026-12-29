@@ -17,7 +17,7 @@ export type SummaryLink =
   | { kind: "receivables" }
   | { kind: "payables" }
   | { kind: "vat" }
-  | { kind: "retained_earnings" }
+  | { kind: "profit"; dateFrom?: string; dateTo: string }
   | { kind: "profit_loss" }
   | { kind: "balance_sheet" };
 
@@ -27,7 +27,7 @@ export type SummaryGroup = {
   label: string;
   totalMinor: number;
   lines: SummaryLine[];
-  /** A line of its own (Retained earnings): never under a sub-heading, and not counted as one of the section's groups. */
+  /** A line of its own (the profit to date): never under a sub-heading, and not counted as one of the section's groups. */
   standalone?: boolean;
 };
 export type SummarySection = { key: string; label: string; totalMinor: number; groups: SummaryGroup[] };
@@ -109,7 +109,7 @@ export function buildSummarySection(key: string, label: string, section: Account
 }
 
 /**
- * A line closing a section on its own, after its groups (Retained earnings at
+ * A line closing a section on its own, after its groups (the profit to date at
  * the end of Equity).
  */
 export function appendSummaryLine(section: SummarySection, line: SummaryLine): SummarySection {
@@ -143,8 +143,8 @@ export function summaryLinkHref(businessId: string, link: SummaryLink, period: {
       return `${base}/reports/accounts-payable${query({ asOf: period.to })}`;
     case "vat":
       return `${base}/tax/vat`;
-    case "retained_earnings":
-      return `${base}/reports/profit-loss${query({ dateTo: period.to })}`;
+    case "profit":
+      return `${base}/reports/profit-loss${query({ dateFrom: link.dateFrom, dateTo: link.dateTo })}`;
     case "profit_loss":
       return `${base}/reports/profit-loss${query({ dateFrom: period.from, dateTo: period.to })}`;
     case "balance_sheet":

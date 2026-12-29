@@ -5,7 +5,7 @@ import { z } from "zod";
 import { requireInputSavePermission, requirePermission } from "@/core/permissions/require-module";
 import { actionErrorMessage, type ActionResult } from "@/lib/action-result";
 import { zodActionError } from "@/lib/zod-errors";
-import { matchRecordedLine } from "@/modules/banking/matching-service";
+import { matchRecordedLine, watchBankMatch } from "@/modules/banking/matching-service";
 import { runBatch, type BatchActionResult } from "@/modules/shared/batch";
 import {
   advanceInputSchema, advanceRepaymentInputSchema, advanceRepaymentsInputSchema, departmentNameSchema, employeeInputSchema, leaveInputSchema, paySalariesInputSchema, payrollEntriesInputSchema, payrollMonthInputSchema, payslipInputSchema,
@@ -322,15 +322,16 @@ export async function savePayrollMonthAction(businessId: string, input: unknown)
 
 // Advances
 
-export async function saveAdvanceAction(businessId: string, input: unknown, intent: unknown): Promise<ActionResult<{ id: string }>> {
+export async function saveAdvanceAction(businessId: string, input: unknown, intent: unknown): Promise<ActionResult<{ id: string; openedLines: string }>> {
   try {
     const { user } = await requireInputSavePermission(businessId, "payroll", input);
     const parsed = advanceInputSchema.safeParse(input);
     if (!parsed.success) return zodActionError(parsed.error);
+    const openedLines = watchBankMatch(businessId, user.id, "employee_advance", parsed.data.id || "");
     const id = saveAdvance(businessId, user.id, parsed.data, intentSchema.parse(intent));
     matchRecordedLine(businessId, user.id, input, "employee_advance", [id]);
     refreshMoney(businessId);
-    return { id };
+    return { id, openedLines: openedLines() };
   } catch (error) { return failed(error, "The advance could not be saved."); }
 }
 
@@ -395,15 +396,16 @@ export async function voidAdvanceRepaymentAction(businessId: string, repaymentId
 
 // Salary payments
 
-export async function saveSalaryPaymentAction(businessId: string, input: unknown, intent: unknown): Promise<ActionResult<{ ids: string[] }>> {
+export async function saveSalaryPaymentAction(businessId: string, input: unknown, intent: unknown): Promise<ActionResult<{ ids: string[]; openedLines: string }>> {
   try {
     const { user } = await requireInputSavePermission(businessId, "payroll", input);
     const parsed = salaryPaymentInputSchema.safeParse(input);
     if (!parsed.success) return zodActionError(parsed.error);
+    const openedLines = watchBankMatch(businessId, user.id, "salary_payment", parsed.data.id || "");
     const ids = saveSalaryPayment(businessId, user.id, parsed.data, intentSchema.parse(intent));
     matchRecordedLine(businessId, user.id, input, "salary_payment", ids);
     refreshMoney(businessId);
-    return { ids };
+    return { ids, openedLines: openedLines() };
   } catch (error) { return failed(error, "The salary payment could not be saved."); }
 }
 

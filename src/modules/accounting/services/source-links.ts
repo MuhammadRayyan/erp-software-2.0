@@ -10,16 +10,19 @@ import { journalSourceHref } from "../journal-source";
  */
 export function openableLinks(businessId: string, userId: string) {
   const asked = new Map<string, boolean>();
-  const open = (href: string | null) => {
+  const open = <Href extends string | null>(href: Href): Href | null => {
     const scope = href && moduleForBusinessPath(href.split("?")[0])?.module;
     if (!scope) return href;
     if (!asked.has(scope)) asked.set(scope, hasActionPermission(businessId, userId, scope, "view"));
     return asked.get(scope) ? href : null;
   };
   return {
+    open,
     /** The document an entry was posted by. */
     source: (sourceType: string, sourceId: string) => open(journalSourceHref(businessId, sourceType, sourceId)),
     /** The entry's own page. */
     entry: (entryId: string) => open(`/b/${businessId}/accounting/journal/${entryId}`),
+    /** A page of the business by its address, such as `customers/<id>`. */
+    page: (path: string) => open(`/b/${businessId}/${path}`),
   };
 }

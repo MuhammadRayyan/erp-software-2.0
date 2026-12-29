@@ -13,7 +13,7 @@ import { postTransaction, reverseTransaction, type JournalLineInput } from "@/mo
 import { listAmendmentHistory, supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { assertDateNotLocked, closedPeriodText } from "@/modules/accounting/services/financial-lock-service";
 import { bankTransferInputSchema, type BankTransferInput } from "./bank-transfer-input";
-import { assertSourceNotReconciled, releaseStatementMatchesForSource } from "./matching-service";
+import { releaseStatementMatchesForChange, releaseStatementMatchesForSource } from "./matching-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 
 type Sqlite = ReturnType<typeof getBusinessDb>["sqlite"];
@@ -174,19 +174,12 @@ const closedText = (sqlite: Sqlite, date: string) => {
   const closed = closedPeriodText(sqlite, date);
   return closed && `${closed} Only the reference and description can be changed. For the rest, record another transfer on an open date.`;
 };
-const RECONCILED = "This transfer is in a completed bank reconciliation, so its date, account and amount there can’t be changed.";
 
-/** What of a posted transfer can't be changed any more, or null. For its form. */
+/** What a closed month holds of a posted transfer, or null. For its form; what the bank holds is said by `BankMatchNote`. */
 export function bankTransferEditLock(businessId: string, userId: string, transferId: string): string | null {
   const { sqlite } = getBusinessDb(businessId, userId);
   const row = readTransfer(sqlite, transferId);
-  if (row?.document_status !== "posted") return null;
-  const closed = closedText(sqlite, row.date);
-  if (closed) return closed;
-  try {
-    assertSourceNotReconciled(sqlite, "bank_transfer", transferId, RECONCILED);
-    return null;
-  } catch (error) { return (error as Error).message; }
+  return row?.document_status === "posted" ? closedText(sqlite, row.date) : null;
 }
 
 /**
@@ -216,10 +209,7 @@ export function updateBankTransfer(businessId: string, userId: string, transferI
       if (closed) throw new Error(closed);
       assertDateNotLocked(sqlite, data.date, "Bank transfer");
       for (const [changed, bankAccountId] of [[sideChanged.from, current.from_bank_account_id], [sideChanged.to, current.to_bank_account_id]] as const) {
-        if (changed) releaseStatementMatchesForSource(sqlite, "bank_transfer", transferId, RECONCILED, { bankAccountId });
-        // Moved past the statement line it is matched to, it would keep that statement from ever agreeing with the books.
-        else if (data.date > current.date) releaseStatementMatchesForSource(sqlite, "bank_transfer", transferId, RECONCILED, { bankAccountId, datedBefore: data.date });
-        else if (data.date !== current.date) assertSourceNotReconciled(sqlite, "bank_transfer", transferId, RECONCILED, bankAccountId);
+        releaseStatementMatchesForChange(sqlite, "bank_transfer", transferId, { accountOrAmount: changed, from: current.date, to: data.date, bankAccountId });
       }
       const legs = valueTransferLegs(sqlite, data.date, sides.from, sides.to);
       const number = current.transfer_number;
@@ -296,8 +286,7 @@ export function voidBankTransfer(businessId: string, userId: string, transferId:
     if (transfer.document_status !== "posted") throw new Error("Only a posted transfer can be voided.");
     assertDateNotLocked(context.sqlite, transfer.date, "Bank transfer");
     assertDateNotLocked(context.sqlite, getBusinessTodayIso(), "Bank transfer void");
-    releaseStatementMatchesForSource(context.sqlite, "bank_transfer", transferId,
-      "This transfer is in a completed reconciliation and can’t be voided.");
+    releaseStatementMatchesForSource(context.sqlite, "bank_transfer", transferId);
     reverseTransaction(context.sqlite, {
       originalSourceType: "bank_transfer", originalSourceId: transferId,
       reversalSourceType: "bank_transfer_void", reversalSourceId: transferId,

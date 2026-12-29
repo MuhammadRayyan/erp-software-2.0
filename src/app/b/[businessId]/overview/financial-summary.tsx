@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "@/components/ui/link";
+import { LaterEntries } from "@/components/reports/report-notes";
+import { countLaterEntries } from "@/modules/reports/later-entries";
 import { getOverviewSummary } from "@/modules/reports/report-service";
 import {
   summaryLinkHref,
@@ -126,7 +128,8 @@ export function FinancialSummary({
   );
 
   return (
-    <div className="mt-6 grid gap-5 lg:grid-cols-2">
+    <div className="mt-6">
+    <div className="grid gap-5 lg:grid-cols-2">
       <SummaryCard title="Balance sheet" caption={balanceSheetCaption}>
         {section(summary.assets, "Assets", balanceSheetHref)}
         {section(summary.liabilities, "Liabilities", balanceSheetHref)}
@@ -145,6 +148,8 @@ export function FinancialSummary({
         {section(summary.expenses, "Less: Expenses", profitLossHref)}
         <TotalRow label="Net profit (loss)" value={summary.netProfitMinor} href={profitLossHref} currency={currency} strong />
       </SummaryCard>
+    </div>
+    <LaterEntries count={countLaterEntries(businessId, userId, "all", { dateFrom: from, dateTo: to })} />
     </div>
   );
 }

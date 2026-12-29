@@ -297,7 +297,7 @@ test("a failed log entry never stops the change, and reaches the error log once"
 test("the log's entries open their record, unless it was deleted", () => {
   const href = (entityType: string, action = "updated", entityId: string | null = "ID") => activityEntityHref("B", { entityType, entityId, action });
   assert.equal(href("bank_transaction"), "/b/B/banking/transactions/ID");
-  assert.equal(href("bank_reconciliation"), "/b/B/banking/accounts/ID/reconcile");
+  assert.equal(href("bank_reconciliation"), "/b/B/banking/accounts/ID?section=reconciliation");
   assert.equal(href("delivery_note"), "/b/B/sales/delivery-notes/ID");
   assert.equal(href("vat_period"), "/b/B/tax/vat/periods/ID");
   assert.equal(href("payslip", "deleted"), null);

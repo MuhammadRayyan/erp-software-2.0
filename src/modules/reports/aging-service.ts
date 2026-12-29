@@ -4,6 +4,7 @@ import { validIsoDate } from "@/core/dates";
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
 import { compareNames } from "@/lib/compare-text";
+import { addMinor } from "@/modules/accounting/calculations/money";
 
 /**
  * AR / AP aging as of a date, with a tie-out to the GL control account.
@@ -33,6 +34,8 @@ export type AgingRow = {
   party_name: string;
   document_id: string;
   document_number: string;
+  /** What the supplier calls his invoice; only on purchase invoices. */
+  supplier_number?: string | null;
   document_date: string;
   due_date: string;
   currency_code: string;
@@ -51,9 +54,22 @@ type AgingTieOut = {
   controlAccountId: string | null;
   controlAccountName: string | null;
   subledgerMinor: number;
+  /** Posted revaluations of foreign money that stand on that day: in the ledger, not in the documents. */
+  revaluations: { id: string; number: string; amountMinor: number }[];
   glMinor: number;
   differenceMinor: number;
 };
+
+/** What a credit is called, on the page and in print; an invoice settled twice is one too. */
+export const CREDIT_LABELS: Record<AgingRow["document_kind"], string> = {
+  invoice: "Overpaid", receipt: "Unused receipt", credit_note: "Unused credit note", payment: "Unused payment", debit_note: "Unused debit note",
+};
+export const agingBucketLabel = (bucket: AgingBucket) => (bucket === "Credit" ? "Unused credits" : bucket === "Current" ? "Not due" : `${bucket} days`);
+/** The two sides of the total, in the words of the balance sheet, which shows them apart. */
+export const AGING_SIDES = {
+  receivable: { party: "Customer", owed: "Customers who owe you", credits: "Customer credits" },
+  payable: { party: "Supplier", owed: "Suppliers to pay", credits: "Supplier advances" },
+} as const;
 
 export type AgingReport = {
   asOfDate: string;
@@ -161,13 +177,22 @@ function controlBalance(
     INNER JOIN accounts a ON a.id = s.${accountColumn}
     WHERE s.id = 'default'
   `).get() as { id: string; name: string } | undefined;
-  if (!account) return { id: null, name: null, balance: 0 };
+  if (!account) return { id: null, name: null, balance: 0, revaluations: [] };
   const row = sqlite.prepare(`
     SELECT COALESCE(SUM(jl.debit_minor - jl.credit_minor), 0) AS balance
     FROM journal_lines jl INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
     WHERE jl.account_id = ? AND je.status = 'posted' AND je.date <= ?
   `).get(account.id, asOf) as { balance: number };
-  return { id: account.id, name: account.name, balance: normal === "debit" ? row.balance : -row.balance };
+  const sign = normal === "debit" ? 1 : -1;
+  // A revaluation is taken back the next day, so usually only one of that very day is left.
+  const revaluations = (sqlite.prepare(`
+    SELECT fr.id, fr.revaluation_number AS number, SUM(jl.debit_minor - jl.credit_minor) AS balance
+    FROM fx_revaluations fr
+    INNER JOIN journal_entries je ON je.source_id = fr.id AND je.source_type IN ('fx_revaluation', 'fx_revaluation_reversal', 'fx_revaluation_void', 'fx_revaluation_reversal_void') AND je.status = 'posted' AND je.date <= ?
+    INNER JOIN journal_lines jl ON jl.journal_entry_id = je.id AND jl.account_id = ?
+    GROUP BY fr.id HAVING balance <> 0 ORDER BY fr.date, fr.revaluation_number
+  `).all(asOf, account.id) as { id: string; number: string; balance: number }[]).map(({ id, number, balance }) => ({ id, number, amountMinor: sign * balance }));
+  return { id: account.id, name: account.name, balance: sign * row.balance, revaluations };
 }
 
 function tieOut(subledgerMinor: number, control: ReturnType<typeof controlBalance>): AgingTieOut {
@@ -175,9 +200,19 @@ function tieOut(subledgerMinor: number, control: ReturnType<typeof controlBalanc
     controlAccountId: control.id,
     controlAccountName: control.name,
     subledgerMinor,
+    revaluations: control.revaluations,
     glMinor: control.balance,
-    differenceMinor: subledgerMinor - control.balance,
+    differenceMinor: addMinor([subledgerMinor, ...control.revaluations.map((run) => run.amountMinor), -control.balance]),
   };
+}
+
+export type AgingParty = { id: string; name: string; totalMinor: number; rows: AgingRow[] };
+
+/** The report customer by customer (or supplier): what each owes in all, and what they come to apart from those in credit. */
+export function agingByParty(rows: readonly AgingRow[]) {
+  const parties = [...Map.groupBy(rows, (row) => row.party_id)].map(([id, own]): AgingParty => ({ id, name: own[0].party_name, totalMinor: addMinor(own.map((row) => row.base_carrying_minor)), rows: own }));
+  const sum = (sign: 1 | -1) => addMinor(parties.filter((party) => sign * party.totalMinor > 0).map((party) => party.totalMinor));
+  return { parties, owedMinor: sum(1), creditsMinor: sum(-1) };
 }
 
 export function getReceivablesAging(
@@ -258,6 +293,10 @@ export function getReceivablesAging(
   return { asOfDate: asOf, ...finished, tieOut: tieOut(subledger, controlBalance(sqlite, "accounts_receivable_account_id", asOf, "debit")) };
 }
 
+/** What customers owe today, invoice by invoice: the ageing's documents without the credits. */
+export const openInvoicesToday = (businessId: string, userId: string) =>
+  getReceivablesAging(businessId, userId).rows.filter((row) => row.document_kind === "invoice" && row.foreign_open_minor > 0);
+
 export function getPayablesAging(
   businessId: string,
   userId: string,
@@ -299,7 +338,7 @@ export function getPayablesAging(
         AND ${laterDateSql("pi.invoice_date", "dn.debit_note_date")} <= @asOf AND ${liveInvoice}
     )
     SELECT 'invoice' AS document_kind, s.id AS party_id, s.name AS party_name, pi.id AS document_id,
-      pi.internal_number AS document_number, pi.invoice_date AS document_date, COALESCE(NULLIF(pi.due_date, ''), pi.invoice_date) AS due_date,
+      pi.internal_number AS document_number, NULLIF(TRIM(pi.supplier_invoice_number), '') AS supplier_number, pi.invoice_date AS document_date, COALESCE(NULLIF(pi.due_date, ''), pi.invoice_date) AS due_date,
       pi.currency_code,
       pi.total_minor
         - COALESCE((SELECT SUM(foreign_minor) FROM payment_alloc WHERE purchase_invoice_id = pi.id), 0)
@@ -310,7 +349,7 @@ export function getPayablesAging(
     FROM purchase_invoices pi INNER JOIN suppliers s ON s.id = pi.supplier_id
     WHERE pi.invoice_date <= @asOf AND ${liveInvoice} ${currencySql("pi", options)}
     UNION ALL
-    SELECT 'payment', s.id, s.name, sp.id, sp.payment_number, sp.date, sp.date, sp.currency_code,
+    SELECT 'payment', s.id, s.name, sp.id, sp.payment_number, NULL, sp.date, sp.date, sp.currency_code,
       -(sp.amount_minor - COALESCE((SELECT SUM(foreign_minor) FROM payment_alloc WHERE payment_id = sp.id), 0)
         - COALESCE((SELECT SUM(foreign_minor) FROM refund_use WHERE supplier_payment_id = sp.id), 0)),
       -(sp.base_amount_minor - COALESCE((SELECT SUM(settlement_minor) FROM payment_alloc WHERE payment_id = sp.id), 0)
@@ -318,7 +357,7 @@ export function getPayablesAging(
     FROM supplier_payments sp INNER JOIN suppliers s ON s.id = sp.supplier_id
     WHERE sp.date <= @asOf AND ${livePayment} ${currencySql("sp", options)}
     UNION ALL
-    SELECT 'debit_note', s.id, s.name, dn.id, dn.debit_note_number, dn.debit_note_date, dn.debit_note_date, dn.currency_code,
+    SELECT 'debit_note', s.id, s.name, dn.id, dn.debit_note_number, NULL, dn.debit_note_date, dn.debit_note_date, dn.currency_code,
       -(dn.total_minor - COALESCE((SELECT SUM(foreign_minor) FROM debit_alloc WHERE debit_note_id = dn.id), 0)
         - COALESCE((SELECT SUM(foreign_minor) FROM refund_use WHERE debit_note_id = dn.id), 0)),
       -(dn.base_total_minor - COALESCE((SELECT SUM(settlement_minor) FROM debit_alloc WHERE debit_note_id = dn.id), 0)

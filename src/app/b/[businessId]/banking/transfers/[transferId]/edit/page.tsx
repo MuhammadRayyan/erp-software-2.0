@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { Breadcrumbs } from "@/components/breadcrumbs";
+import { BankMatchNote } from "@/modules/banking/bank-match-note";
 import { PageHeader } from "@/components/page-header";
 import { requirePermission } from "@/core/permissions/require-module";
 import { listBankAccounts } from "@/modules/banking/bank-account-service";
@@ -23,6 +24,7 @@ export default async function EditBankTransferPage({ params }: { params: Promise
     <div className="page-container">
       <Breadcrumbs businessId={businessId} items={[{ label: "Accounts", href: `/b/${businessId}/banking/accounts` }, { label: number, href: `/b/${businessId}/banking/transfers/${transferId}` }, { label: "Edit" }]} />
       <PageHeader title={`Edit transfer ${number}`} />
+      <BankMatchNote businessId={businessId} userId={user.id} type="bank_transfer" id={transferId} />
       <BankTransferForm businessId={businessId} transferId={transferId} editLock={bankTransferEditLock(businessId, user.id, transferId)} accounts={accounts} initial={initial} />
     </div>
   );

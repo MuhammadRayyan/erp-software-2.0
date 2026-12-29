@@ -5,6 +5,7 @@ import Link from "@/components/ui/link";
 import { formatMoney } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
 import { getCashFlowStatement, type CashFlowLine } from "@/modules/reports/cash-flow-statement-service";
+import { countLaterEntries } from "@/modules/reports/later-entries";
 import { PeriodReportShell } from "@/modules/reports/trade-report-page";
 
 type Query = { dateFrom?: string; dateTo?: string; viewId?: string };
@@ -21,12 +22,12 @@ export default async function CashFlowStatementPage({ params, searchParams }: { 
   const line = ({ key, name, amountMinor }: CashFlowLine, className = "") => (
     <tr key={key}>
       <td className={className}>{name}</td>
-      <td className="money text-right"><ReportDrilldownButton businessId={businessId} currency={currency} label={money(amountMinor)} query={{ kind: "cash_flow", lineKey: key, dateFrom, dateTo }} title="Show entries" /></td>
+      <td className="money text-right"><ReportDrilldownButton businessId={businessId} currency={currency} label={money(amountMinor)} query={{ kind: "cash_flow", lineKey: key, dateFrom, dateTo }} title={name} /></td>
     </tr>
   );
   const total = (label: string, minor: number) => <tr className="bg-surface font-semibold"><td>{label}</td><td className="money text-right">{money(minor)}</td></tr>;
   return (
-    <PeriodReportShell business={access.business} userId={user.id} report="cash-flow-statement" title="Cash flow statement" query={query}>
+    <PeriodReportShell business={access.business} userId={user.id} report="cash-flow-statement" title="Cash flow statement" query={query} later={countLaterEntries(businessId, user.id, "cash", query)}>
       {statement.accounts.length || statement.sections.length || statement.otherLines.length ? (
         <>
           <div className="data-panel overflow-x-auto">
