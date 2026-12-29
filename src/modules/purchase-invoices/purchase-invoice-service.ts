@@ -1,3 +1,4 @@
+import { LinkedError } from "@/lib/document-links";
 import { CANCEL_OR_CORRECT } from "@/lib/undo-words";
 import { getPaymentTermRules } from "@/modules/payment-terms/payment-terms-service";
 import { dueDateFor } from "@/modules/payment-terms/terms";
@@ -93,7 +94,7 @@ function assertSupplierInvoiceNumberAvailable(
     internal_number: string;
   } | undefined;
   if (duplicate) {
-    throw new Error(`Supplier invoice number already exists on Purchase Invoice ${duplicate.internal_number}.`);
+    throw new LinkedError(`Supplier invoice number ${supplierInvoiceNumber.trim()} is already on ${duplicate.internal_number}.`, [{ number: duplicate.internal_number, path: `purchases/invoices/${duplicate.id}` }]);
   }
 }
 

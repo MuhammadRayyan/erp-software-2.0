@@ -37,7 +37,7 @@ export function FormError({ message, links, attempt }: { message?: string | null
   const wayOut = wayOutOf(message);
   return (
     <p ref={ref} className="field-error" role="alert">
-      <LinkedText text={message} links={links} />
+      <LinkedText text={message} links={links} newTab />
       {wayOut === "sign-in" && <>{" "}<a href="/login" target="_blank" rel="noreferrer" className="font-medium underline underline-offset-2">Sign in</a></>}
       {wayOut === "reload" && <>{" "}<button type="button" onClick={reload} className="font-medium underline underline-offset-2">Show the new version</button></>}
     </p>

@@ -433,7 +433,7 @@ test("a bill in a closed period: a full debit note, and its copy takes the suppl
   assert.deepEqual(sqlite.prepare("SELECT total_minor AS total, notes, document_status AS status FROM debit_notes WHERE id = ?").get(noteId), { total, notes: "Cancellation of invoice CLEAN-1: Wrong supplier", status: "posted" });
   assert.deepEqual([bills.getPurchaseInvoice(b, u, id)!.cancelledBy.map((note) => note.id), on(proof), pluck("SELECT supplier_invoice_number FROM purchase_invoices WHERE id = ?", copyId)], [[noteId], copyId, "CLEAN-1"]);
   bills.postPurchaseInvoiceDoc(b, u, copyId!);
-  assert.throws(() => bill([work], { supplierInvoiceNumber: "clean-1" }), /Supplier invoice number already exists/, "the copy holds the number now");
+  assert.throws(() => bill([work], { supplierInvoiceNumber: "clean-1" }), /Supplier invoice number clean-1 is already on PI-\d+\.$/, "the copy holds the number now");
   assert.throws(() => debitNotes.voidDebitNote(b, u, noteId!), { message: `${nr(id)} has a corrected copy, ${nr(copyId!)}. Void or delete ${nr(copyId!)} first.` });
 
   // The copy voided: the receipt goes back to the bill, which is cancelled but not void.
