@@ -193,6 +193,8 @@ export type ImportResult = {
   problems: number;
   /** Something about the file as a whole, such as debits that don't equal credits. */
   note?: string;
+  /** Units of the file that are none of the business's, and those to choose from: each is chosen once for all its rows. */
+  units?: { words: string[]; options: { value: string; label: string }[] };
   /** False for a preview, and when a problem kept every row out. */
   imported: boolean;
 };

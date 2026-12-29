@@ -221,7 +221,7 @@ test("without a server key the switch can't make Upload bill appear", () => {
 // --- Units, line numbers, terms, attachments ---------------------------------------------------------
 
 const attachments = await import("../../src/modules/attachments/document-attachment-service");
-const { matchUnit } = await import("../../src/modules/bill-scans/bill-prefill");
+const { matchUnit } = await import("../../src/modules/units-of-measure/unit-words");
 const units = sqlite.prepare("SELECT id, code, name FROM units_of_measure WHERE is_active = 1").all() as { id: string; code: string; name: string }[];
 const unitId = (code: string) => units.find((unit) => unit.code === code)!.id;
 

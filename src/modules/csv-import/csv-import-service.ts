@@ -23,6 +23,7 @@ import { saveLeave } from "@/modules/payroll/services/leave-service";
 import { listPaymentTerms, termForDays } from "@/modules/payment-terms/payment-terms-service";
 import { createSupplier } from "@/modules/suppliers/supplier-service";
 import { listActiveUnitOptions } from "@/modules/units-of-measure/uom-service";
+import { matchUnit } from "@/modules/units-of-measure/unit-words";
 import { assertImportPermission } from "./import-access";
 import {
   IMPORT_DEFINITIONS,
@@ -128,11 +129,30 @@ const employeeColumn = ([key, index, part]: PropertyKey[]): PropertyKey =>
       : key;
 
 type Reader = (field: ImportField, cell: string) => string | boolean;
+type Units = ReturnType<typeof listActiveUnitOptions>;
 
-function cellReader(businessId: string, userId: string, type: ImportType, { code: currency, minor_unit: minorUnit }: ReturnType<typeof getBaseCurrency>): Reader {
+/** Units by code, name or another common word ("hour", "Piece", "mtr"); for the rest, what the person chose for the word. */
+function unitReader(units: Units, chosen: Record<string, string>) {
+  const byName = finder(units.map(({ id, code, name }) => ({ id, names: [code, name] })), "");
+  const chosenFor = new Map(Object.entries(chosen).map(([word, id]) => [sameName(word), id]));
+  /** Words that are no unit of the business, as the file writes them. */
+  const unknown = new Map<string, string>();
+  const read = (cell: string) => {
+    let id = "";
+    try { id = byName(cell); } catch { id = matchUnit(units, cell); }
+    if (id) return id;
+    if (!unknown.has(sameName(cell))) unknown.set(sameName(cell), cell);
+    const choice = chosenFor.get(sameName(cell));
+    if (!choice || !units.some((unit) => unit.id === choice)) throw new Error("Choose what this unit is");
+    return choice;
+  };
+  return { read, unknown };
+}
+
+function cellReader(businessId: string, userId: string, type: ImportType, { code: currency, minor_unit: minorUnit }: ReturnType<typeof getBaseCurrency>, unit: (cell: string) => string): Reader {
   const byName = (accounts: { id: string; name: string }[], kind: string) => finder(accounts.map(({ id, name }) => ({ id, names: [name] })), `No active ${kind} account has this name`);
   const item = type === "inventory_items" ? {
-    unit: finder(listActiveUnitOptions(businessId, userId).map(({ id, code, name }) => ({ id, names: [code, name] })), "No active unit has this code or name"),
+    unit,
     salesAccount: byName(getSalesAccountOptions(businessId, userId), "income"),
     assetAccount: byName(getAssetAccountOptions(businessId, userId), "asset"),
     expenseAccount: byName(getExpenseAccountOptions(businessId, userId), "expense"),
@@ -388,7 +408,7 @@ export function importCsv(
   userId: string,
   type: ImportType,
   bytes: Uint8Array,
-  options: { mapping: ImportMapping; fileName?: string; date?: string; commit?: boolean },
+  options: { mapping: ImportMapping; /** The unit chosen for a word of the file that is none. */ units?: Record<string, string>; fileName?: string; date?: string; commit?: boolean },
 ): ImportResult {
   assertImportPermission(businessId, userId, type);
   const file = readFile(bytes);
@@ -403,7 +423,9 @@ export function importCsv(
   // An apostrophe before a value is Excel's mark for "text", not part of it.
   const rows: FileRow[] = file.rows.map(({ row, cells }) => ({ row, cells: Object.fromEntries(fields.map(({ key }) => [key, (cells[mapping[key]] ?? "").replace(/^'/, "").trim()])) }));
   const { sqlite } = getBusinessDb(businessId, userId);
-  const read = cellReader(businessId, userId, type, getBaseCurrency(sqlite));
+  const units = type === "inventory_items" ? listActiveUnitOptions(businessId, userId) : [];
+  const { read: readUnit, unknown: unknownUnits } = unitReader(units, options.units ?? {});
+  const read = cellReader(businessId, userId, type, getBaseCurrency(sqlite), readUnit);
   const column = (sql: string) => sqlite.prepare(sql).pluck().all() as string[];
 
   let result!: ImportResult;
@@ -433,7 +455,7 @@ export function importCsv(
       }) };
     }
     const count = (kind: ImportRow["result"]) => done.rows.filter((row) => row.result === kind).length;
-    result = { ...done, added: count("add"), skipped: count("skip"), problems: count("problem"), imported: false };
+    result = { ...done, added: count("add"), skipped: count("skip"), problems: count("problem"), imported: false, ...(unknownUnits.size ? { units: { words: [...unknownUnits.values()], options: units.map(({ id, code, name }) => ({ value: id, label: `${code} — ${name}` })) } } : {}) };
     if (!options.commit || result.problems || !result.added) throw new Undo();
     recordActivity(businessId, {
       userId, action: "imported", entityType: ENTITY_TYPES[type],
