@@ -22,6 +22,8 @@ const profile = await import("../../src/modules/business-profile/business-profil
 const { saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
 const { saveManualJournal } = await import("../../src/modules/accounting/services/manual-journal-service");
 const { recodeSelectedLines } = await import("../../src/modules/accounting/services/find-and-recode-service");
+const { putOnInvoice, takeOffInvoice } = await import("../../src/modules/documents/engine/invoice-deliveries");
+const { SALES_FULFILMENT } = await import("../../src/modules/documents/engine/order-fulfilment");
 const { recordVersion } = await import("../../src/modules/shared/record-version");
 
 const seeded = await seedDemoData();
@@ -130,6 +132,22 @@ test("Find & recode: a form that was open meanwhile does not put the old account
       assert.throws(() => save(u, id, opened), /^Error: Huda Colleague changed this .+ at .+, after you opened it\.$/, `${type} ${action.type}`);
     }
     assert.deepEqual(sqlite.prepare(`SELECT ${account} AS account, project_id AS project FROM ${lines} WHERE id = ?`).get(lineId), { account: target, project: projectId }, type);
+  }
+});
+
+test("a delivery note put on an invoice, or taken off, meanwhile keeps that when an open form is saved", async () => {
+  const goods = { customerId, date: DAY, lines: [{ itemId: "", description: "Work", quantity: "1", projectId: "" }] };
+  const id = idOf(deliveries.saveDeliveryNote(b, u, goods as never, "post"));
+  const linked = () => pluck("SELECT sales_invoice_id FROM delivery_notes WHERE id = ?", id);
+  for (const [change, now] of [
+    [() => putOnInvoice(sqlite, SALES_FULFILMENT, id, { id: invoiceId, partyId: customerId }), invoiceId],
+    [() => takeOffInvoice(sqlite, SALES_FULFILMENT, id, invoiceId), null],
+  ] as const) {
+    const [opened, before] = [recordVersion(b, u, "delivery_notes", id), linked()];
+    await pause();
+    change();
+    assert.throws(() => deliveries.saveDeliveryNote(b, u, { ...goods, salesInvoiceId: before ?? "", version: opened } as never, "post", id), /after you opened it/);
+    assert.equal(linked(), now);
   }
 });
 
