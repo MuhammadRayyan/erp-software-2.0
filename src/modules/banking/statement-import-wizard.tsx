@@ -149,7 +149,7 @@ export function StatementImportWizard({ businessId, accountId, currency }: { bus
           {preview.problem && <FormError message={preview.problem} />}
           {preview.dateQuestion && (
             <div className="flex flex-wrap items-center gap-3 text-sm">
-              <span className="font-medium">{preview.dateQuestion.text} is</span>
+              <span className="font-medium">Which day is {preview.dateQuestion.text}?</span>
               <SegmentedControl
                 ariaLabel={`Which day is ${preview.dateQuestion.text}?`}
                 size="md"
@@ -208,7 +208,6 @@ function Lines({ preview, currency }: { preview: StatementPreview; currency: str
       )}
       {lines.length > 0 && (
         <section aria-label="New lines">
-          <h3 className="mb-2 text-sm font-semibold">New lines</h3>
           <div className="data-panel">
             <table className="data-table phone-rows min-w-table-md">
               <thead><tr><th>Date</th><th>Description</th><th className="text-right!">Money in</th><th className="text-right!">Money out</th></tr></thead>

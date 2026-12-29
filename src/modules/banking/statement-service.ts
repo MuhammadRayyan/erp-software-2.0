@@ -2,7 +2,7 @@ import { assertMutationPermission } from "@/core/permissions/mutation-permission
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
 import { validIsoDate } from "@/core/dates";
-import { countLabel, formatMoney } from "@/core/format";
+import { countLabel, formatDate, formatMoney } from "@/core/format";
 import type { DocumentListQuery } from "@/lib/list-query-params";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { buildLikePattern, resolvePage, resolveSortSql } from "@/modules/shared/list-query-helpers";
@@ -58,7 +58,7 @@ export function previewBankStatement(businessId: string, userId: string, bankAcc
   const fresh = lines.filter((line) => !line.here);
   const all: StatementLeftOut[] = [
     ...leftOut.filter((row) => row.wrong), ...leftOut.filter((row) => !row.wrong),
-    ...lines.filter((line) => line.here).map((line) => ({ row: line.row, text: `${line.transactionDate} · ${line.description} · ${formatMoney(line.amountMinor, currency.code, currency.minorUnit)}`, reason: "Already imported", wrong: false })),
+    ...lines.filter((line) => line.here).map((line) => ({ row: line.row, text: `${formatDate(line.transactionDate)} · ${line.description} · ${formatMoney(line.amountMinor, currency.code, currency.minorUnit)}`, reason: "Already imported", wrong: false })),
   ];
   return {
     ...preview, problem, dateQuestion,

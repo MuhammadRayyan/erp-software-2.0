@@ -69,7 +69,8 @@ const accountOption = (account: AccountOption) => ({ value: account.id, label: `
 
 /** A rule records money in or out of the bank: self-assessed VAT belongs on a purchase invoice. */
 function usableByRule(code: TaxCodeOption, direction: BankRuleDirection) {
-  if (!code.vatCategory || isSelfAssessedVatCategory(code.vatCategory)) return false;
+  // "No VAT (0%)" at the top of the list is this code already.
+  if (code.id === "tax-no-vat" || !code.vatCategory || isSelfAssessedVatCategory(code.vatCategory)) return false;
   return (direction === "money_out" || taxCodeUsableFor(code, "sales")) && (direction === "money_in" || taxCodeUsableFor(code, "purchases"));
 }
 

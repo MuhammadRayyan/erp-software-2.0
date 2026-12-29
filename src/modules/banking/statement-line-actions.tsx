@@ -62,14 +62,18 @@ export function StatementLineActions({ businessId, accountId, ledgerAccountId, c
   );
 
   if (line.match_status !== "unmatched") {
-    // A line something was recorded from is freed by voiding that; one in a completed reconciliation stays.
-    if (line.match_status === "created" || line.reconciled) return null;
     const ignored = line.match_status === "ignored";
+    // A line something was recorded from is freed by voiding that; one in a completed reconciliation stays.
+    const canReset = line.match_status !== "created" && !line.reconciled;
+    if (!canReset && !line.sourceHref) return null;
     return (
-      <div className="flex justify-end">
-        <Button permission="edit" variant="ghost" size="sm" disabled={pending} onClick={() => reset(ignored ? "Line taken back" : "Match undone")}>
-          <RotateCcw className="size-3.5" /> {ignored ? "Take back" : "Unmatch"}
-        </Button>
+      <div className="flex justify-end gap-1">
+        {line.sourceHref && <Button press asChild variant="ghost" size="sm"><Link href={line.sourceHref}><ExternalLink className="size-3.5" /> Open</Link></Button>}
+        {canReset && (
+          <Button permission="edit" variant="ghost" size="sm" disabled={pending} onClick={() => reset(ignored ? "Line taken back" : "Match undone")}>
+            <RotateCcw className="size-3.5" /> {ignored ? "Take back" : "Unmatch"}
+          </Button>
+        )}
       </div>
     );
   }

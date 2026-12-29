@@ -75,10 +75,7 @@ export function ImportedLinesTable({ businessId, accountId, ledgerAccountId, cur
     {
       accessorKey: "match_status",
       header: "Status",
-      cell: ({ row: { original: line } }: Cell) => {
-        const badge = <Badge tone={STATUS[line.match_status].tone}>{line.reconciled ? "Reconciled" : STATUS[line.match_status].label}</Badge>;
-        return line.sourceHref ? <Link href={line.sourceHref} className="hover:underline">{badge}</Link> : badge;
-      },
+      cell: ({ row: { original: line } }: Cell) => <Badge tone={STATUS[line.match_status].tone}>{line.reconciled ? "Reconciled" : STATUS[line.match_status].label}</Badge>,
     },
     {
       id: "actions",

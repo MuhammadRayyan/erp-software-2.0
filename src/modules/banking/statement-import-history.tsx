@@ -19,7 +19,7 @@ export function StatementImportHistory({ businessId, accountId, imports }: { bus
     const kept = item.line_count - item.free_count;
     ask({
       title: `Delete import ${item.file_name}?`,
-      description: `${item.free_count ? `${countLabel(item.free_count, "line")} ${item.free_count === 1 ? "is" : "are"} deleted. ` : ""}${kept ? `${countLabel(kept, "line")} in use ${kept === 1 ? "stays" : "stay"}. ` : ""}Your books stay as they are.`,
+      description: `${item.free_count ? `Deletes ${countLabel(item.free_count, "line")}. ` : ""}${kept ? `${countLabel(kept, "line")} in use ${kept === 1 ? "stays" : "stay"}. ` : ""}Your books stay as they are.`,
       confirmLabel: "Delete import",
       tone: "danger",
       onConfirm: async () => {
