@@ -1,3 +1,5 @@
+import { HeldCheques } from "@/modules/banking/held-cheques";
+import { listHeldCheques } from "@/modules/banking/invoice-cheques";
 import { VatChargedNotice } from "@/modules/tax/vat-charged-notice";
 import { DetourLink } from "@/components/detour-link";
 import { PageHeader } from "@/components/page-header";
@@ -146,6 +148,10 @@ export default async function PurchaseInvoiceViewPage({ params }: {
               </>
             )}
           </div>
+          <HeldCheques cheques={listHeldCheques(businessId, user.id, "purchase_invoice_id", invoiceId).get(invoiceId)} direction="payable" className="money mt-2 text-sm text-muted-foreground" />
+          {record.stockDifferences.map(({ amountMinor, why }) => (
+            <p key={why} className="money mt-2 text-sm text-muted-foreground">{formatMoney(Math.abs(amountMinor))} of the price {amountMinor > 0 ? "is a cost of sales" : "came off the cost of sales"}: {why}.</p>
+          ))}
         </>}
       >
         <PurchaseInvoiceViewActions

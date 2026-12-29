@@ -1,3 +1,5 @@
+import { HeldCheques } from "@/modules/banking/held-cheques";
+import { listHeldCheques } from "@/modules/banking/invoice-cheques";
 import { CustomerChangedNotice } from "@/components/documents/customer-changed-notice";
 import { customerDetailsChanged } from "@/modules/documents/buyer-details-service";
 import { VatChargedNotice } from "@/modules/tax/vat-charged-notice";
@@ -159,6 +161,7 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
               </>
             )}
           </div>
+          <HeldCheques cheques={listHeldCheques(businessId, user.id, "sales_invoice_id", invoiceId).get(invoiceId)} direction="receivable" className="money mt-2 text-sm text-muted-foreground" />
           {eInvoiceLock && invoice.documentStatus === "posted" && record.cancelledBy.length === 0 && <p className="mt-2 text-sm text-muted-foreground">{eInvoiceLock}</p>}
         </>}
       >

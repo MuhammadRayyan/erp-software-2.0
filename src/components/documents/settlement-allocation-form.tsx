@@ -1,5 +1,6 @@
 "use client";
 
+import { HeldCheques } from "@/modules/banking/held-cheques";
 import { partyOptions } from "@/components/documents/party-options";
 import { useEffect, useMemo, useState } from "react";
 import { Controller, useWatch, type Resolver } from "react-hook-form";
@@ -752,6 +753,7 @@ export function SettlementAllocationForm({
                           {doc.documentNumber}
                         </span>
                         {doc.note && <span className="block text-xs text-muted-foreground max-sm:[overflow-wrap:anywhere] sm:whitespace-nowrap">{doc.note}</span>}
+                        <HeldCheques cheques={doc.cheques} direction={copy.module === "sales" ? "receivable" : "payable"} back="resume" className="money text-xs text-warning max-sm:[overflow-wrap:anywhere] sm:whitespace-nowrap" />
                       </td>
                       <td className="text-xs text-muted-foreground whitespace-nowrap max-sm:hidden">
                         {formatDate(doc.invoiceDate)}

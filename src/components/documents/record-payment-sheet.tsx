@@ -7,6 +7,8 @@ import { withParams } from "@/lib/way-back";
 import { useRouter } from "next/navigation";
 import { CircleDollarSign, LoaderCircle } from "lucide-react";
 import { toast } from "@/lib/toast";
+import { HeldCheques } from "@/modules/banking/held-cheques";
+import { Callout } from "@/components/ui/callout";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
@@ -44,6 +46,7 @@ const COPY = {
     dateLabel: "Receipt date",
     bankLabel: "Paid into",
     party: "Customer",
+    cheque: "It pays this invoice when it clears. Record a receipt only for other money.",
     success: "Receipt posted",
     pending: "Receipt submitted for approval",
     fullForm: (businessId: string, id: string) => `/b/${businessId}/sales/receipts/new?invoiceId=${id}`,
@@ -55,6 +58,7 @@ const COPY = {
     dateLabel: "Payment date",
     bankLabel: "Paid from",
     party: "Supplier",
+    cheque: "It pays this invoice when it clears. Record a payment only for other money.",
     success: "Payment posted",
     pending: "Payment submitted for approval",
     fullForm: (businessId: string, id: string) => `/b/${businessId}/purchases/payments/new?invoiceId=${id}`,
@@ -105,11 +109,13 @@ export function RecordPaymentSheet({
       }
       const loaded = result.context;
       const foreign = loaded.currencyCode !== loaded.baseCurrencyCode;
+      // What no cheque covers; with a cheque for all of it, nothing is typed for them.
+      const uncovered = loaded.balanceMinor - loaded.cheques.reduce((sum, cheque) => sum + cheque.amountMinor, 0);
       setContext(loaded);
       setValues({
         date: loaded.today,
         bankAccountId: loaded.defaultBankAccountId,
-        amount: minorToCurrencyInput(loaded.balanceMinor, loaded.minorUnit),
+        amount: uncovered > 0 ? minorToCurrencyInput(uncovered, loaded.minorUnit) : "",
         reference: "",
         exchangeRateToBase: foreign ? "" : "1",
         exchangeRateDate: foreign ? "" : loaded.today,
@@ -223,15 +229,24 @@ export function RecordPaymentSheet({
                     {formatMoney(context.balanceMinor, context.currencyCode, context.minorUnit)}
                   </p>
                 </div>
+                {context.cheques.length > 0 && (
+                  <Callout tone="warning">
+                    <HeldCheques cheques={context.cheques} direction={kind === "receipt" ? "receivable" : "payable"} className="money" />
+                    <p className="mt-1.5">{copy.cheque}</p>
+                    {context.cheques[0].href && (
+                      <Button asChild size="sm" className="mt-2.5"><DetourLink href={context.cheques[0].href} autoFocus>Open the cheque</DetourLink></Button>
+                    )}
+                  </Callout>
+                )}
                 <FormField label="Amount" htmlFor="record-payment-amount" required error={errors.amount}
-                  info={`Starts at the full amount still owed. Enter less to record a partial ${kind}.`}>
+                  info={`Starts at the full amount still owed, less cheques for it. Enter less to record a partial ${kind}.`}>
                   <Input
                     id="record-payment-amount"
                     inputMode="decimal"
                     className="tabular"
                     value={values.amount}
                     onChange={(event) => update("amount", event.target.value)}
-                    autoFocus
+                    autoFocus={!context.cheques[0]?.href}
                   />
                 </FormField>
                 <div className="grid gap-4 sm:grid-cols-2">

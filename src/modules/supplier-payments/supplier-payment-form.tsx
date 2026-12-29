@@ -1,5 +1,6 @@
 "use client";
 
+import type { HeldCheque } from "@/modules/banking/invoice-cheques";
 import { useMemo } from "react";
 import { SettlementAllocationForm } from "@/components/documents/settlement-allocation-form";
 import { settlementFormInitial, settlementPayloadFields } from "@/components/documents/settlement-form-initial";
@@ -23,6 +24,7 @@ export type InvoiceOption = {
   minorUnit: number;
   /** The supplier's invoice number and our order, to tell bills apart. */
   note?: string;
+  cheques?: HeldCheque[];
 };
 
 export function SupplierPaymentForm({

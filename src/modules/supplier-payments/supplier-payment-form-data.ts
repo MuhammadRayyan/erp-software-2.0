@@ -1,4 +1,5 @@
 import "server-only";
+import { listHeldCheques } from "@/modules/banking/invoice-cheques";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { getDocumentFormExtras } from "@/modules/documents/document-form-extras";
 import { listPurchaseInvoices } from "@/modules/purchase-invoices/purchase-invoice-service";
@@ -15,6 +16,7 @@ export function getSupplierPaymentFormData(businessId: string, userId: string, b
   const open = listPurchaseInvoices(businessId, userId, { status: "payment:open" }).filter((invoice) => invoice.document_status === "posted" && invoice.balanceMinor > 0);
   const own = payment ? ownShares(payment.document_status, record.allocations) : new Map<string, number>();
   const invoices = settleableDocuments(open, () => listPurchaseInvoices(businessId, userId, { supplierId: payment!.supplier_id }), own);
+  const cheques = listHeldCheques(businessId, userId, "purchase_invoice_id");
   return {
     ...options,
     minorUnitOf,
@@ -32,6 +34,7 @@ export function getSupplierPaymentFormData(businessId: string, userId: string, b
       currencyCode: invoice.currency_code,
       minorUnit: minorUnitOf(invoice.currency_code),
       note: [invoice.supplier_invoice_number ? `Supplier inv. ${invoice.supplier_invoice_number}` : "", invoice.order_number ?? ""].filter(Boolean).join(" · ") || undefined,
+      cheques: cheques.get(invoice.id),
     })),
     formExtras: getDocumentFormExtras(businessId, userId, "supplier-payment", payment?.id),
   };

@@ -7,6 +7,7 @@ import { getBusinessDb } from "@/core/db/business";
 import { getInvoice } from "@/modules/sales-invoices/invoice-service";
 import { getPurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { getBankAccountOptions } from "@/modules/accounting/services/account-service";
+import { listHeldCheques, type HeldCheque } from "@/modules/banking/invoice-cheques";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import type { DocumentCurrencyOption, DocumentRateOption } from "@/modules/currency/document-currency-fields";
 
@@ -22,6 +23,8 @@ export type RecordPaymentContext = {
   minorUnit: number;
   baseCurrencyCode: string;
   balanceMinor: number;
+  /** Cheques that will settle it when they clear. */
+  cheques: HeldCheque[];
   today: string;
   defaultBankAccountId: string;
   bankAccounts: { id: string; name: string }[];
@@ -94,6 +97,7 @@ export async function getRecordPaymentContextAction(
         minorUnit: currency?.minor_unit ?? settings.base.minor_unit,
         baseCurrencyCode: settings.base.code,
         balanceMinor: document.balanceMinor,
+        cheques: listHeldCheques(businessId, user.id, kind === "receipt" ? "sales_invoice_id" : "purchase_invoice_id", documentId).get(documentId) ?? [],
         today: getBusinessTodayIso(),
         defaultBankAccountId,
         bankAccounts,
