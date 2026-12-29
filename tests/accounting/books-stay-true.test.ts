@@ -22,6 +22,11 @@ const O = await import("../../src/modules/accounting/services/opening-balances-s
 const J = await import("../../src/modules/accounting/services/manual-journal-service");
 const { getJournalEntry } = await import("../../src/modules/accounting/services/journal-query-service");
 const { journalSourceHref } = await import("../../src/modules/accounting/journal-source");
+const { openableLinks } = await import("../../src/modules/accounting/services/source-links");
+const { stillOnAccount } = await import("../../src/modules/accounting/chart-layout");
+const { capabilitiesForPreset } = await import("../../src/core/permissions/permission-presets");
+const { moduleKeys } = await import("../../src/core/permissions/module-access");
+const { createAndAddBusinessUser } = await import("../../src/core/permissions/membership-service");
 const { createCustomer } = await import("../../src/modules/customers/customer-service");
 const { createSupplier } = await import("../../src/modules/suppliers/supplier-service");
 const { createProject, getProject } = await import("../../src/modules/projects/project-service");
@@ -251,6 +256,14 @@ test("one name, one account: whatever the capitals and spaces, active or not; do
   // The ledger behind a bank account is made by the app: it takes a name that is free.
   const adcb = idOf(saveBankAccount(x.b, u, { name: "Office rent", currencyCode: "AED", isActive: true } as never));
   assert.equal(x.pluck("SELECT a.name FROM accounts a INNER JOIN bank_accounts ba ON ba.ledger_account_id = a.id WHERE ba.id = ?", adcb), "Office rent (2)");
+  // It follows the bank account's name, with and without a number; one named by hand stays.
+  const rename = (name: string) => {
+    saveBankAccount(x.b, u, { name, currencyCode: "AED", isActive: true } as never, adcb);
+    return x.pluck<string>("SELECT a.name FROM accounts a INNER JOIN bank_accounts ba ON ba.ledger_account_id = a.id WHERE ba.id = ?", adcb);
+  };
+  assert.deepEqual(["Mashreq", "Office rent", "Office rent", "Shop rent", "Mashreq"].map(rename), ["Mashreq", "Office rent (2)", "Office rent (2)", "Shop rent (2)", "Mashreq"]);
+  x.sqlite.prepare("UPDATE accounts SET name = 'Mashreq (old)' WHERE name = 'Mashreq'").run();
+  assert.equal(rename("ADCB"), "Mashreq (old)");
   createAccountGroup(x.b, u, { name: "Shops", section: "expense" });
   assert.throws(() => createAccountGroup(x.b, u, { name: "SHOPS ", section: "expense" }), /already has a group called "Shops"/);
 });
@@ -264,10 +277,41 @@ test("an account in use says so before Delete is pressed; the account for the ow
   assert.equal(row(rent).inUse, "it has transactions");
   assert.throws(() => A.deleteAccount(x.b, u, rent), /Shop rent can't be deleted: it has transactions\. Make it inactive instead\./);
   assert.equal(row(EQUITY).isSystem, true);
+  // With something on it, switching off isn't possible either, so it isn't offered.
+  const van = A.createAccount(x.b, u, { name: "Van", groupId: "grp-fixed-assets" });
+  x.bill([{ accountId: van, amount: "10" }]);
+  const left = (id: string) => stillOnAccount(row(id), row(id).balanceMinor, "AED")?.replace(/\u00a0/g, " ") ?? null;
+  assert.deepEqual([van, VAT_IN, "acct-ap-2000", rent, FIXED].map(left), ["Van still has AED 10.00. Move that to another account first.", "VAT Recoverable / Input VAT still has AED 1.00. Move that to another account first.", "Accounts Payable still has AED 21.00. Move that to another account first.", null, null]);
+  assert.throws(() => A.deleteAccount(x.b, u, van), /it has transactions\. Van still has AED.10\.00\. Move that/);
+  J.saveManualJournal(x.b, u, { date: DAY, lines: [{ accountId: FIXED, debit: "10" }, { accountId: van, credit: "10" }] } as never, "post");
+  assert.equal(left(van), null);
+  assert.throws(() => A.deleteAccount(x.b, u, van), /Make it inactive instead\./);
   assert.throws(() => A.deleteAccount(x.b, u, EQUITY), /built into the app/);
   A.updateAccount(x.b, u, EQUITY, { name: "Owner's capital", groupId: "grp-equity", isActive: false });
   assert.deepEqual([row(EQUITY).name, row(EQUITY).isActive], ["Owner's capital", true], "it can be renamed, not switched off");
   assert.throws(() => A.updateAccount(x.b, u, EQUITY, { name: "Owner's capital", groupId: "grp-current-liabilities", isActive: true }), /stays in Equity/);
+});
+
+test("the ledger links only to what a person may open", async () => {
+  const x = books();
+  O.saveOpeningBalances(x.b, u, "2025-12-31", [{ accountId: FIXED, debitMinor: 100, creditMinor: 0 }]);
+  const member = async (preset: "accountant" | "sales" | "hr") => (await createAndAddBusinessUser(x.b, u, { name: preset, email: `${preset}@books.test`, password: "password123", role: "standard", capabilities: capabilitiesForPreset(preset, moduleKeys) } as never)).userId;
+  const at = (path: string) => `/b/${x.b}/${path}`;
+  const hrefs = (user: string) => {
+    const links = openableLinks(x.b, user);
+    return [links.source("opening_balance", "o"), links.source("payslip", "p"), links.source("employee_advance_repayment_void", "r"), links.source("receipt", "c"), links.source("sales_credit_note_allocation", "a"), links.source("purchase_invoice_amendment", "b:1"), links.source("fx_revaluation", "f"), links.entry("e"), links.source("unknown", "x")];
+  };
+  const all = [at("settings/opening-balances"), at("payroll/payslips/p"), at("sources/employee_advance_repayment_void/r"), at("sales/receipts/c"), at("sources/sales_credit_note_allocation/a"), at("purchases/invoices/b"), at("accounting/fx-revaluation?run=f"), at("accounting/journal/e"), null];
+  const only = (...shown: number[]) => all.map((href, index) => (shown.includes(index) ? href : null));
+  const accountant = await member("accountant");
+  assert.deepEqual(hrefs(u), all);
+  assert.deepEqual(hrefs(accountant), only(3, 4, 5, 6, 7));
+  assert.deepEqual(hrefs(await member("sales")), only(3, 4));
+  assert.deepEqual(hrefs(await member("hr")), only(1, 2));
+  // The breakdown of a figure: the entry's own page instead.
+  const [first] = getReportDrilldown(x.b, accountant, { kind: "account", accountId: FIXED }).rows;
+  assert.equal(first.sourceHref, null);
+  assert.match(first.journalHref!, /accounting\/journal\//);
 });
 
 test("in a journal entry the bank, customers and suppliers are listed with what to use instead", () => {

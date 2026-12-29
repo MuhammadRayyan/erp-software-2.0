@@ -34,6 +34,7 @@ const { setFinancialLockDate } = await import("../../src/modules/accounting/serv
 const { findRecodableLines, recodeSelectedLines } = await import("../../src/modules/accounting/services/find-and-recode-service");
 const { getAccountingSettings, updateInvoiceNumbering } = await import("../../src/modules/accounting/services/accounting-settings-service");
 const { getComparativeBalanceSheet, getGeneralLedger, getProfitAndLoss, getTrialBalance } = await import("../../src/modules/reports/report-service");
+const { getReportDrilldown } = await import("../../src/modules/reports/drilldown-service");
 const { createProject, deleteProject, getProject } = await import("../../src/modules/projects/project-service");
 const { createCustomer } = await import("../../src/modules/customers/customer-service");
 const { createInvoice, voidInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
@@ -341,6 +342,18 @@ test("in a closed period the words of an entry can change, the ledger keeps ever
   const saved = J.getManualJournal(b, owner, id)!;
   assert.deepEqual([saved.journal.reference, saved.journal.narration, saved.lines[0].description], ["NEW", "New text", "May, all machines"]);
   assert.equal(booked(), before, "no journal row is written");
+  // The list, its search and order, the ledger and the breakdowns show the words of the entry.
+  const listed = (search = "") => listDocuments("journal", b, owner, { q: search }, { all: true }).rows.filter((row) => row.manual_journal_id === id).map((row) => row.description);
+  assert.deepEqual([listed(), listed("New text"), listed("Old text")], [["New text"], ["New text"], []]);
+  const inLedger = () => getGeneralLedger(b, owner, {} as never).filter((row) => row.source_id === id && row.source_type === "manual_journal").map((row) => [row.description, row.debit_minor, row.credit_minor]);
+  assert.deepEqual(inLedger(), [["May, all machines", 2100, 0], ["New text", 0, 2100]]);
+  for (const params of [{ kind: "account", accountId: depreciation }, { kind: "retained_earnings" }] as const) {
+    assert.ok(getReportDrilldown(b, owner, params).rows.some((row) => row.description === "May, all machines"), params.kind);
+  }
+  // Without words it is called as it is when it is posted.
+  save(lines.map((line) => ({ ...line, description: "" })), "post", { date, narration: "" }, id);
+  assert.deepEqual([listed(), inLedger().map((row) => row[0])], [[`Journal entry ${saved.journal.journal_number}`], Array(2).fill(`Journal entry ${saved.journal.journal_number}`)]);
+  assert.equal(booked(), before);
   // Also when an account of it was made inactive since.
   sqlite.prepare("UPDATE accounts SET is_active = 0 WHERE id = ?").run(accumulated);
   save(lines, "post", { date, narration: "Again" }, id);

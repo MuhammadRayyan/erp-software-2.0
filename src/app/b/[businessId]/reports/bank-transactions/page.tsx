@@ -5,7 +5,8 @@ import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { formatDate, formatMoney, minorToDecimalString, getBusinessTodayIso } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
-import { journalSourceHref, journalSourceLabel } from "@/modules/accounting/journal-source";
+import { journalSourceLabel } from "@/modules/accounting/journal-source";
+import { openableLinks } from "@/modules/accounting/services/source-links";
 import { listBankAccounts } from "@/modules/banking/bank-account-service";
 import { getAllBankTransactionsReport } from "@/modules/banking/banking-report-service";
 import { Select } from "@/components/ui/select";
@@ -56,6 +57,7 @@ export default async function BankTransactionsReportPage({
   await requireModule(businessId, "banking");
 
   const accounts = listBankAccounts(businessId, user.id);
+  const links = openableLinks(businessId, user.id);
   const allRows = getAllBankTransactionsReport(businessId, user.id, filters);
 
   const { rows, info, searchParams: pageParams } = pageRows(allRows, filters);
@@ -151,7 +153,7 @@ export default async function BankTransactionsReportPage({
               </thead>
               <tbody>
                 {rows.map((row) => {
-                  const href = journalSourceHref(businessId, row.source_type, row.source_id);
+                  const href = links.source(row.source_type, row.source_id);
                   return (
                     <tr key={`${row.bank_account_id}-${row.journal_entry_id}`}>
                       <td>

@@ -1,6 +1,6 @@
 import { assertUnchanged } from "@/modules/shared/record-version";
 import { assertSavePermission, assertMutationPermission } from "@/core/permissions/mutation-permissions";
-import { freeAccountName, insertAccountRow } from "@/modules/accounting/services/account-group-service";
+import { freeAccountName, insertAccountRow, isNameGivenFor } from "@/modules/accounting/services/account-group-service";
 import { cache } from "react";
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
@@ -182,8 +182,11 @@ export function saveBankAccount(
   validateLedger(context.sqlite, data.ledgerAccountId, data.isCashAccount, bankAccountId);
   // A ledger that carries the account's name follows a rename.
   if (current && current.name !== data.name && current.ledger_account_id === data.ledgerAccountId) {
-    context.sqlite.prepare("UPDATE accounts SET name = ?, updated_at = ? WHERE id = ? AND name = ? AND is_system = 0")
-      .run(freeAccountName(context.sqlite, data.name, data.ledgerAccountId), now, data.ledgerAccountId, current.name);
+    const ledger = context.sqlite.prepare("SELECT name FROM accounts WHERE id = ? AND is_system = 0").get(data.ledgerAccountId) as { name: string } | undefined;
+    if (ledger && isNameGivenFor(ledger.name, current.name)) {
+      context.sqlite.prepare("UPDATE accounts SET name = ?, updated_at = ? WHERE id = ?")
+        .run(freeAccountName(context.sqlite, data.name, data.ledgerAccountId), now, data.ledgerAccountId);
+    }
   }
   const hasBankingActivity = () => Boolean(bankAccountId && context.sqlite.prepare(`
     SELECT 1 FROM (

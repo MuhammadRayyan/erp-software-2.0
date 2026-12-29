@@ -15,12 +15,12 @@ import {
   placementSubtypeOfGroup,
   sectionOfAccount,
   sortByChart,
+  stillOnAccount,
   typeOfSection,
   type AccountSubtype,
   type AccountType,
   type ChartGroup,
 } from "../chart-layout";
-import { formatMoney } from "@/core/format";
 import { getBaseCurrency } from "@/modules/currency/currency";
 import { accountNamed, insertAccountRow, nameKey, nextSortOrderInGroup, readAccountGroup, readAccountGroups } from "./account-group-service";
 import { accountFits, accountsForUse } from "./account-use-service";
@@ -91,17 +91,10 @@ const balanceOnAccount = (sqlite: Database.Database, accountId: string) => sqlit
   INNER JOIN journal_entries je ON je.id = jl.journal_entry_id AND je.status = 'posted' WHERE jl.account_id = ?
 `).pluck().get(accountId) as number;
 
-/**
- * An asset, a debt or the owner's money doesn't go away because its account is
- * switched off. Income and costs are what happened in a year, not something
- * that is still there, so those can be switched off at any time.
- */
-function assertNothingLeft(sqlite: Database.Database, account: { id: string; name: string; type: string }) {
-  if (account.type === "income" || account.type === "expense") return;
+/** Why an account can't be made inactive yet, or null. */
+function leftOnAccount(sqlite: Database.Database, account: { id: string; name: string; type: string }) {
   const balance = balanceOnAccount(sqlite, account.id);
-  if (balance === 0) return;
-  const shown = account.type === "asset" ? balance : -balance;
-  throw new Error(`${account.name} still has ${formatMoney(shown, getBaseCurrency(sqlite).code)}. Move that to another account first.`);
+  return stillOnAccount(account, account.type === "asset" ? balance : -balance, getBaseCurrency(sqlite).code);
 }
 
 /** A new account, last in its group; its type and subtype follow from the group. */
@@ -160,7 +153,10 @@ export function updateAccount(
     if (!group) throw new Error("Choose a group.");
     const builtIn = isBuiltIn(current);
     if (nameKey(current.name) !== nameKey(data.name)) assertNameFree(sqlite, data.name, accountId);
-    if (current.isActive && !data.isActive && !builtIn) assertNothingLeft(sqlite, current);
+    if (current.isActive && !data.isActive && !builtIn) {
+      const left = leftOnAccount(sqlite, current);
+      if (left) throw new Error(left);
+    }
     const fromSection = sectionOfAccount(current);
     // Same group as stored: only the name or status changes. Type and subtype stay, even when
     // older or hand-edited data left the account in a group of another section (shown under "Other").
@@ -243,7 +239,7 @@ export function deleteAccount(businessId: string, userId: string, accountId: str
     deletedAccountName = account.name;
 
     const usage = accountsInUse(context.sqlite).get(accountId);
-    if (usage) throw new Error(`${account.name} can't be deleted: ${usage}.${account.isActive ? " Make it inactive instead." : ""}`);
+    if (usage) throw new Error(`${account.name} can't be deleted: ${usage}.${account.isActive ? ` ${leftOnAccount(context.sqlite, account) ?? "Make it inactive instead."}` : ""}`);
     context.db.delete(accounts).where(eq(accounts.id, accountId)).run();
   });
   run.immediate();

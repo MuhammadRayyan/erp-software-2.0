@@ -29,7 +29,8 @@ export interface ConfirmDialogProps {
   overlayClassName?: string;
   /** Fields the confirmation needs (e.g. a reason), shown under the description. */
   children?: React.ReactNode;
-  onConfirm: () => void | Promise<void>;
+  /** Left out when there is nothing to confirm: the window only says why, and closes. */
+  onConfirm?: () => void | Promise<void>;
 }
 
 const TONE_ICON_STYLES: Record<ConfirmDialogTone, string> = {
@@ -44,7 +45,7 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel = "Confirm",
-  cancelLabel = "Cancel",
+  cancelLabel,
   tone = "danger",
   pending = false,
   error,
@@ -109,16 +110,18 @@ export function ConfirmDialog({
             disabled={pending}
             onClick={() => onOpenChange(false)}
           >
-            {cancelLabel}
+            {cancelLabel ?? (onConfirm ? "Cancel" : "Close")}
           </Button>
-          <Button
-            type="button"
-            variant={tone === "danger" ? "danger" : "primary"}
-            loading={pending}
-            onClick={() => void onConfirm()}
-          >
-            {confirmLabel}
-          </Button>
+          {onConfirm && (
+            <Button
+              type="button"
+              variant={tone === "danger" ? "danger" : "primary"}
+              loading={pending}
+              onClick={() => void onConfirm()}
+            >
+              {confirmLabel}
+            </Button>
+          )}
         </div>
       </DialogContent>
     </DialogRoot>
@@ -131,7 +134,8 @@ export type ConfirmDialogRequest = {
   confirmLabel?: string;
   cancelLabel?: string;
   tone?: ConfirmDialogTone;
-  onConfirm: () => void | Promise<void>;
+  /** Left out when there is nothing to confirm: the window only says why, and closes. */
+  onConfirm?: () => void | Promise<void>;
 };
 
 export function useConfirmDialog() {
@@ -155,7 +159,7 @@ export function useConfirmDialog() {
   }, [pending]);
 
   const handleConfirm = React.useCallback(async () => {
-    if (!request || pendingRef.current) return;
+    if (!request?.onConfirm || pendingRef.current) return;
     pendingRef.current = true;
     setPending(true);
     setError("");
@@ -184,7 +188,7 @@ export function useConfirmDialog() {
       tone={request.tone}
       pending={pending}
       error={error}
-      onConfirm={handleConfirm}
+      onConfirm={request.onConfirm && handleConfirm}
     />
   ) : null;
 

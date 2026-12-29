@@ -8,7 +8,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatDate, formatMoney } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
-import { journalSourceHref, journalSourceLabel } from "@/modules/accounting/journal-source";
+import { journalSourceLabel } from "@/modules/accounting/journal-source";
+import { openableLinks } from "@/modules/accounting/services/source-links";
 import { getBankAccount } from "@/modules/banking/bank-account-service";
 import {
   BankAccountImportedTable,
@@ -44,10 +45,11 @@ export default async function BankAccountViewPage({ params, searchParams }: {
   const visibleSections = account.is_cash_account ? (["transactions", "details"] as const) : sections;
   const section: Section = (visibleSections as readonly string[]).includes(query.section as string) ? (query.section as Section) : "transactions";
   const history = section === "transactions" ? getBankTransactionHistory(businessId, user.id, accountId) : [];
+  const links = openableLinks(businessId, user.id);
   const serializedHistory: SerializedBankHistoryRow[] = history.map((row) => ({
     ...row,
     sourceLabel: journalSourceLabel(row.source_type),
-    sourceHref: journalSourceHref(businessId, row.source_type, row.source_id),
+    sourceHref: links.source(row.source_type, row.source_id),
   }));
   const statementLines = section === "imported" ? listStatementLines(businessId, user.id, accountId) : [];
   const imports = section === "imported" ? listStatementImports(businessId, user.id, accountId) : [];

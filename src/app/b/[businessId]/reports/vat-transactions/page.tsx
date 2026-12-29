@@ -20,7 +20,7 @@ import {
 import { getVatDetailFilterOptions, getVatTransactionDetail } from "@/modules/tax/vat-report-service";
 import { listSavedReports } from "@/modules/reports/saved-report-service";
 import { SavedReportToolbar } from "@/components/reports/saved-report-toolbar";
-import { journalSourceHref } from "@/modules/accounting/journal-source";
+import { openableLinks } from "@/modules/accounting/services/source-links";
 import { Select } from "@/components/ui/select";
 import { ListPagination } from "@/components/list-pagination";
 import { pageRows, REPORT_PAGE_SIZE } from "@/lib/page-rows";
@@ -33,10 +33,6 @@ const VAT_SOURCE_OPTIONS = [
   { value: "bank_transaction", label: "Bank transaction" },
 ];
 
-function sourceHref(businessId: string, type: string, id: string) {
-  return journalSourceHref(businessId, type, id) ?? "#";
-}
-
 export default async function VatTransactionsPage({
   params,
   searchParams,
@@ -48,6 +44,7 @@ export default async function VatTransactionsPage({
   const { page, pageSize, ...query } = await searchParams;
   const { user, access } = await requireModule(businessId, "reports");
   const { rows, info, searchParams: pageParams } = pageRows(getVatTransactionDetail(businessId, user.id, query), { ...query, page, pageSize });
+  const links = openableLinks(businessId, user.id);
   const options = getVatDetailFilterOptions(businessId, user.id);
   const savedViews = listSavedReports(businessId, user.id, "vat_transactions");
   const detailQuery = new URLSearchParams(
@@ -98,9 +95,9 @@ export default async function VatTransactionsPage({
       <div className="overflow-x-auto">
       <table className="data-table min-w-table-2xl">
         <thead><tr><th>Tax date</th><th>Document</th><th>Customer / supplier</th><th>Tax code</th><th>Category</th><th>Emirate</th><th className="text-right!">Net</th><th className="text-right!">VAT</th><th className="text-right!">Claimable</th></tr></thead>
-        <tbody>{rows.length ? rows.map((row) => <tr key={row.id}>
+        <tbody>{rows.length ? rows.map((row) => { const href = links.source(row.source_type, row.source_id); return <tr key={row.id}>
           <td>{row.tax_date}</td>
-          <td className="font-medium"><Link className="text-primary hover:underline" href={sourceHref(businessId, row.source_type, row.source_id)}>{row.source_number}</Link></td>
+          <td className="font-medium">{href ? <Link className="text-primary hover:underline" href={href}>{row.source_number}</Link> : row.source_number}</td>
           <td>{row.party_name ?? "—"}</td>
           <td>{row.tax_code_name}</td>
           <td>{vatCategoryLabels[row.vat_category as VatCategory] ?? row.vat_category.replaceAll("_", " ")}</td>
@@ -108,7 +105,7 @@ export default async function VatTransactionsPage({
           <td className="money text-right">{formatMoney(row.net_amount_minor, access.business.currency)}</td>
           <td className="money text-right">{formatMoney(row.vat_amount_minor, access.business.currency)}</td>
           <td className="money text-right">{formatMoney(row.recoverable_vat_minor, access.business.currency)}</td>
-        </tr>) : <tr><td colSpan={9} className="py-8 text-center text-muted-foreground">No VAT transactions match these filters.</td></tr>}</tbody>
+        </tr>; }) : <tr><td colSpan={9} className="py-8 text-center text-muted-foreground">No VAT transactions match these filters.</td></tr>}</tbody>
       </table>
       </div>
       {info.total > info.pageSize && (

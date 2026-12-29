@@ -6,11 +6,11 @@ import { StatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui/badge";
 import Link from "@/components/ui/link";
 import { formatDate } from "@/core/format";
-import { hasActionPermission } from "@/core/permissions/permissions";
 import { requireModule } from "@/core/permissions/require-module";
 import { JournalLinesTable } from "@/modules/accounting/components/journal-lines-table";
 import { ManualJournalActions } from "@/modules/accounting/components/manual-journal-actions-menu";
-import { journalSourceHref, journalSourceLabel } from "@/modules/accounting/journal-source";
+import { journalSourceLabel } from "@/modules/accounting/journal-source";
+import { openableLinks } from "@/modules/accounting/services/source-links";
 import { getJournalEntry, listDocumentJournals } from "@/modules/accounting/services/journal-query-service";
 import { getManualJournal } from "@/modules/accounting/services/manual-journal-service";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
@@ -64,8 +64,7 @@ export default async function JournalEntryPage({ params }: { params: Promise<{ b
   const record = getJournalEntry(businessId, user.id, journalEntryId);
   if (!record) notFound();
   const { entry, lines } = record;
-  // Only for who may open it.
-  const sourceHref = entry.source_type === "opening_balance" && !hasActionPermission(businessId, user.id, "settings", "view") ? null : journalSourceHref(businessId, entry.source_type, entry.source_id);
+  const sourceHref = openableLinks(businessId, user.id).source(entry.source_type, entry.source_id);
   // The ledger side of an entry made by hand opens the entry itself.
   if (entry.source_type === "manual_journal" && sourceHref) redirect(sourceHref);
   const source = [journalSourceLabel(entry.source_type), record.sourceNumber].filter(Boolean).join(" ");

@@ -32,6 +32,7 @@ import {
   arrangeByGroups,
   BANK_CASH_GROUP_ID,
   sectionOfAccount,
+  stillOnAccount,
   type AccountSection,
   type AccountSubtype,
   type AccountType,
@@ -164,6 +165,9 @@ export function AccountManager({
 
   function confirmDeleteAccount(account: AccountRow) {
     if (account.inUse) {
+      const left = stillOnAccount(account, balanceOf(account), currency);
+      // Neither deleting nor switching off is possible yet: only say what to do.
+      if (left) return ask({ title: `${account.name} can’t be deleted`, description: left, tone: "warning" });
       ask({
         title: `${account.name} can’t be deleted`,
         description: `${account.inUse.charAt(0).toUpperCase()}${account.inUse.slice(1)}. Make it inactive instead.`,

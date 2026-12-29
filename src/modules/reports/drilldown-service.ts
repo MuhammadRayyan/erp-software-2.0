@@ -1,6 +1,8 @@
 import { DOCUMENT_NUMBER_SQL } from "@/modules/accounting/services/document-number-sql";
+import { LINE_WORDS_SQL } from "@/modules/accounting/services/journal-words-sql";
+import { openableLinks } from "@/modules/accounting/services/source-links";
 import { getBusinessDb } from "@/core/db/business";
-import { journalSourceHref, journalSourceLabel } from "@/modules/accounting/journal-source";
+import { journalSourceLabel } from "@/modules/accounting/journal-source";
 import { getGeneralLedger } from "./report-service";
 import { getVatTransactionDetail } from "@/modules/tax/vat-report-service";
 import { emirateLabels, vatReportBuckets, type Emirate } from "@/modules/tax/uae-vat-config";
@@ -63,6 +65,7 @@ export function getReportDrilldown(
   params: DrilldownParams,
 ): DrilldownResult {
   const { sqlite } = getBusinessDb(businessId, userId);
+  const links = openableLinks(businessId, userId);
   const dateFrom = validIsoDate(params.dateFrom);
   const dateTo = validIsoDate(params.dateTo);
 
@@ -91,8 +94,8 @@ export function getReportDrilldown(
         documentNumber: row.entry_number,
         sourceType: row.source_type,
         sourceLabel: journalSourceLabel(row.source_type),
-        sourceHref: journalSourceHref(businessId, row.source_type, row.source_id),
-        journalHref: `/b/${businessId}/accounting/journal/${row.journal_entry_id}`,
+        sourceHref: links.source(row.source_type, row.source_id),
+        journalHref: links.entry(row.journal_entry_id),
         partyOrAccount: row.reference || account.name,
         description: row.description,
         debitMinor: row.debit_minor,
@@ -132,7 +135,7 @@ export function getReportDrilldown(
     const directRows = sqlite
       .prepare(`
         SELECT je.id AS journal_entry_id, je.entry_number, je.date, je.source_type, je.source_id,
-               jl.position, jl.description, jl.debit_minor, jl.credit_minor, ${DOCUMENT_NUMBER_SQL} AS reference
+               jl.position, ${LINE_WORDS_SQL} AS description, jl.debit_minor, jl.credit_minor, ${DOCUMENT_NUMBER_SQL} AS reference
         FROM journal_lines jl
         INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
           AND je.status = 'posted'
@@ -167,8 +170,8 @@ export function getReportDrilldown(
         documentNumber: r.entry_number,
         sourceType: r.source_type,
         sourceLabel: journalSourceLabel(r.source_type),
-        sourceHref: journalSourceHref(businessId, r.source_type, r.source_id),
-        journalHref: `/b/${businessId}/accounting/journal/${r.journal_entry_id}`,
+        sourceHref: links.source(r.source_type, r.source_id),
+        journalHref: links.entry(r.journal_entry_id),
         partyOrAccount: r.reference || "Cash entry",
         description: r.description,
         debitMinor: r.debit_minor,
@@ -193,7 +196,7 @@ export function getReportDrilldown(
           documentNumber: first.documentNumber,
           sourceType,
           sourceLabel: journalSourceLabel(sourceType),
-          sourceHref: journalSourceHref(businessId, sourceType, first.documentId),
+          sourceHref: links.source(sourceType, first.documentId),
           journalHref: null,
           partyOrAccount: first.partyName,
           description: `${first.settledNumber}: ${[...new Set(group.map((line) => line.lineDescription))].join(", ")}`,
@@ -226,7 +229,7 @@ export function getReportDrilldown(
     const glRows = sqlite
       .prepare(`
         SELECT je.id AS journal_entry_id, je.entry_number, je.date, je.source_type,
-               je.source_id, jl.position, jl.description, jl.debit_minor,
+               je.source_id, jl.position, ${LINE_WORDS_SQL} AS description, jl.debit_minor,
                jl.credit_minor, a.name AS account_name, a.type AS account_type
         FROM journal_lines jl
         INNER JOIN journal_entries je ON je.id = jl.journal_entry_id AND je.status = 'posted' AND je.date <= ?
@@ -254,8 +257,8 @@ export function getReportDrilldown(
       documentNumber: row.entry_number,
       sourceType: row.source_type,
       sourceLabel: journalSourceLabel(row.source_type),
-      sourceHref: journalSourceHref(businessId, row.source_type, row.source_id),
-      journalHref: `/b/${businessId}/accounting/journal/${row.journal_entry_id}`,
+      sourceHref: links.source(row.source_type, row.source_id),
+      journalHref: links.entry(row.journal_entry_id),
       partyOrAccount: row.account_name,
       description: row.description,
       debitMinor: row.debit_minor,
@@ -290,7 +293,7 @@ export function getReportDrilldown(
         documentNumber: row.source_number,
         sourceType: row.source_type,
         sourceLabel: journalSourceLabel(row.source_type),
-        sourceHref: journalSourceHref(businessId, row.source_type, row.source_id),
+        sourceHref: links.source(row.source_type, row.source_id),
         journalHref: null,
         partyOrAccount: row.party_name ?? "—",
         description: `${row.tax_code_name}${row.supply_emirate ? ` · ${emirateLabels[row.supply_emirate as Emirate] ?? row.supply_emirate}` : ""}`,
@@ -338,8 +341,8 @@ export function getReportDrilldown(
         documentNumber: first.number,
         sourceType: first.sourceType,
         sourceLabel: journalSourceLabel(first.sourceType),
-        sourceHref: journalSourceHref(businessId, first.sourceType, first.documentId),
-        journalHref: `/b/${businessId}/accounting/journal/${first.entryId}`,
+        sourceHref: links.source(first.sourceType, first.documentId),
+        journalHref: links.entry(first.entryId),
         partyOrAccount: first.partyName,
         description: own.map((line) => line.title).join(", "),
         debitMinor: netMinor,
@@ -378,8 +381,8 @@ export function getReportDrilldown(
         documentNumber: entry.entryNumber,
         sourceType: entry.sourceType,
         sourceLabel: journalSourceLabel(entry.sourceType),
-        sourceHref: journalSourceHref(businessId, entry.sourceType, entry.sourceId),
-        journalHref: `/b/${businessId}/accounting/journal/${entry.entryId}`,
+        sourceHref: links.source(entry.sourceType, entry.sourceId),
+        journalHref: links.entry(entry.entryId),
         partyOrAccount: "",
         description: entry.description,
         debitMinor: Math.max(entry.amountMinor, 0),

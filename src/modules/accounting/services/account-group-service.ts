@@ -92,6 +92,10 @@ export function freeAccountName(sqlite: Sqlite, name: string, exceptId = "") {
   return free;
 }
 
+/** Whether `accountName` is what `freeAccountName` made of `name`: the name itself, or with a number behind it. */
+export const isNameGivenFor = (accountName: string, name: string) =>
+  accountName === name || (accountName.startsWith(`${name} (`) && /^\(\d+\)$/.test(accountName.slice(name.length + 1)));
+
 /**
  * Inserts an account row, last in its group (`groupId`, or the group for its
  * subtype). The one place accounts are inserted, so every account is grouped.

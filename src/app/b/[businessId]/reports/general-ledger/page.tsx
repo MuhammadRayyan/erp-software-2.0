@@ -7,7 +7,8 @@ import { ArrowUpRight } from "lucide-react";
 import { requireModule } from "@/core/permissions/require-module";
 import { formatDate, formatMoney } from "@/core/format";
 import { listAccounts } from "@/modules/accounting/services/account-service";
-import { journalSourceHref, journalSourceLabel } from "@/modules/accounting/journal-source";
+import { journalSourceLabel } from "@/modules/accounting/journal-source";
+import { openableLinks } from "@/modules/accounting/services/source-links";
 import { listCustomers } from "@/modules/customers/customer-service";
 import { getGeneralLedger } from "@/modules/reports/report-service";
 import { listSavedReports } from "@/modules/reports/saved-report-service";
@@ -39,6 +40,7 @@ export default async function GeneralLedgerPage({
   const customers = listCustomers(businessId, user.id);
   // Balances run over every line; the page shows a part of them.
   const { rows, info, searchParams: pageParams } = pageRows(getGeneralLedger(businessId, user.id, filters), filters);
+  const links = openableLinks(businessId, user.id);
   const savedViews = listSavedReports(businessId, user.id, "general_ledger");
 
   return (
@@ -102,18 +104,16 @@ export default async function GeneralLedgerPage({
             </thead>
             <tbody>
               {rows.map((row) => {
-                const voucherHref = journalSourceHref(businessId, row.source_type, row.source_id);
+                const voucherHref = links.source(row.source_type, row.source_id);
+                const entryHref = links.entry(row.journal_entry_id);
                 return (
                   <tr key={`${row.journal_entry_id}-${row.position}`}>
                     <td><span className="font-medium">{row.account_name}</span></td>
                     <td className="whitespace-nowrap">{formatDate(row.date)}</td>
                     <td className="whitespace-nowrap">
-                      <Link
-                        href={`/b/${businessId}/accounting/journal/${row.journal_entry_id}`}
-                        className="tabular font-medium text-primary hover:underline"
-                      >
-                        {row.entry_number}
-                      </Link>
+                      {entryHref
+                        ? <Link href={entryHref} className="tabular font-medium text-primary hover:underline">{row.entry_number}</Link>
+                        : <span className="tabular font-medium">{row.entry_number}</span>}
                     </td>
                     <td>
                       {voucherHref ? (
