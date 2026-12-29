@@ -229,7 +229,7 @@ test("books and settings: each change is logged once; secrets are not", () => {
   const one = (run: () => unknown) => { const entries = logged(run); assert.equal(entries.length, 1, JSON.stringify(entries)); return entries[0]; };
   const equity = pluck<string>("SELECT id FROM accounts WHERE type = 'equity' LIMIT 1");
   assert.equal(one(() => saveOpeningBalances(businessId, userId, "2020-01-01", [{ accountId: expense, debitMinor: 100, creditMinor: 0 }, { accountId: equity, debitMinor: 0, creditMinor: 100 }])).summary, "Saved opening balances as of 2020-01-01");
-  assert.equal(one(() => saveOpeningBalances(businessId, userId, "2020-01-01", [])).summary, "Cleared opening balances as of 2020-01-01");
+  assert.equal(one(() => saveOpeningBalances(businessId, userId, "2020-01-01", [expense, equity].map((accountId) => ({ accountId, debitMinor: 0, creditMinor: 0 })))).summary, "Cleared opening balances as of 2020-01-01");
   fails(() => saveOpeningBalances(businessId, userId, "2020-01-01", [{ accountId: expense, debitMinor: -1, creditMinor: 0 }]), /non-negative/);
 
   const settings = getAccountingSettings(businessId, userId);

@@ -64,6 +64,8 @@ const ledger = (id: string, type = "manual_journal") =>
   sqlite.prepare("SELECT id, entry_number, date, description FROM journal_entries WHERE source_type = ? AND source_id = ?").get(type, id) as { id: string; entry_number: string; date: string; description: string } | undefined;
 const balance = (id: string) =>
   (sqlite.prepare("SELECT COALESCE(SUM(debit_minor - credit_minor), 0) AS n FROM journal_lines WHERE account_id = ?").get(id) as { n: number }).n;
+const ledgerLines = (id: string) =>
+  sqlite.prepare("SELECT jl.account_id, jl.debit_minor, jl.credit_minor FROM journal_lines jl INNER JOIN journal_entries je ON je.id = jl.journal_entry_id WHERE je.source_type = 'manual_journal' AND je.source_id = ? ORDER BY jl.position").all(id) as { account_id: string; debit_minor: number; credit_minor: number }[];
 const counts = () => sqlite.prepare("SELECT (SELECT COUNT(*) FROM manual_journals) AS journals, (SELECT COUNT(*) FROM manual_journal_lines) AS lines, (SELECT COUNT(*) FROM journal_entries) AS entries").get();
 const trialBalanced = () => {
   const row = sqlite.prepare("SELECT SUM(debit_minor) AS d, SUM(credit_minor) AS c FROM journal_lines").get() as { d: number; c: number };
@@ -156,7 +158,8 @@ function getAccountingSettingsRow() {
 
 test("accounts kept by another part of the app, and inactive ones, are refused", () => {
   const s = getAccountingSettingsRow();
-  const options = new Set(J.listJournalAccountOptions(b, owner).map((account) => account.id));
+  const offered = J.listJournalAccountOptions(b, owner);
+  const options = new Set(offered.filter((account) => !account.hint).map((account) => account.id));
   const now = new Date().toISOString();
   sqlite.prepare("INSERT OR IGNORE INTO accounts (id, name, type, subtype, is_system, is_active, created_at, updated_at) VALUES ('acct-eosb-provision-2250', 'End of Service Benefits Provision', 'liability', 'current_liability', 1, 1, ?, ?)").run(now, now);
   for (const [id, hint] of [
@@ -167,7 +170,8 @@ test("accounts kept by another part of the app, and inactive ones, are refused",
     [s.default_inventory_asset_account_id, /stock adjustment/],
     ["acct-eosb-provision-2250", /gratuity/],
   ] as [string, RegExp][]) {
-    assert.equal(options.has(id), false, `${id} is not offered`);
+    assert.equal(options.has(id), false, `${id} can't be chosen`);
+    if (id !== "acct-eosb-provision-2250") assert.match(offered.find((account) => account.id === id)!.hint!, hint, `${id} is listed with what to use instead`);
     for (const intent of ["draft", "post"] as const) {
       assert.throws(() => save([{ accountId: depreciation, debit: "5" }, { accountId: id, credit: "5" }], intent), hint, id);
     }
@@ -321,6 +325,63 @@ test("the financial lock date closes a period; the VAT lock does not concern the
   assert.throws(() => J.voidManualJournal(b, owner, inPeriod), /is closed/);
   setFinancialLockDate(b, owner, null);
   J.deleteManualJournal(b, owner, draft);
+});
+
+test("in a closed period the words of an entry can change, the ledger keeps every byte; anything booked stays refused", () => {
+  const date = "2025-05-31";
+  const lines = [{ accountId: depreciation, debit: "21", description: "May" }, { accountId: accumulated, credit: "21" }];
+  const id = save(lines, "post", { date, reference: "OLD", narration: "Old text" });
+  const booked = () => JSON.stringify([
+    sqlite.prepare("SELECT * FROM journal_entries ORDER BY id").all(), sqlite.prepare("SELECT * FROM journal_lines ORDER BY id").all(),
+  ]);
+  setFinancialLockDate(b, owner, "2025-06-30");
+  const before = booked();
+  assert.match(J.journalEditLock(b, owner, J.getManualJournal(b, owner, id)!.journal)!, /is closed\. Only the reference and wording can be changed\./);
+  save([{ ...lines[0], description: "May, all machines" }, lines[1]], "post", { date, reference: "NEW", narration: "New text" }, id);
+  const saved = J.getManualJournal(b, owner, id)!;
+  assert.deepEqual([saved.journal.reference, saved.journal.narration, saved.lines[0].description], ["NEW", "New text", "May, all machines"]);
+  assert.equal(booked(), before, "no journal row is written");
+  // Also when an account of it was made inactive since.
+  sqlite.prepare("UPDATE accounts SET is_active = 0 WHERE id = ?").run(accumulated);
+  save(lines, "post", { date, narration: "Again" }, id);
+  sqlite.prepare("UPDATE accounts SET is_active = 1 WHERE id = ?").run(accumulated);
+  const project = createProject(b, owner, { name: "Closed", code: "CLOSED", customerId: "", status: "active" });
+  for (const changed of [
+    [{ ...lines[0], debit: "22" }, { ...lines[1], credit: "22" }],
+    [{ ...lines[0], accountId: corporateTax }, lines[1]],
+    [{ ...lines[0], projectId: project }, lines[1]],
+    [lines[1], lines[0]].map((line, index) => ({ ...line, debit: index ? "" : "21", credit: index ? "21" : "" })),
+  ]) assert.throws(() => save(changed, "post", { date }, id), /is closed/);
+  assert.throws(() => save(lines, "post", { date: "2025-07-01" }, id), /is closed/, "its date");
+  assert.equal(booked(), before);
+  // A draft is in no period: it can be moved out of the closed one.
+  setFinancialLockDate(b, owner, null);
+  const draft = save(lines, "draft", { date });
+  setFinancialLockDate(b, owner, "2025-06-30");
+  save(lines, "draft", { date: "2025-07-02" }, draft);
+  assert.throws(() => save(lines, "draft", { date }, draft), /is closed/);
+  setFinancialLockDate(b, owner, null);
+  J.deleteManualJournal(b, owner, draft);
+  // In an open period the words reach the ledger too.
+  save(lines, "post", { date, narration: "Open again" }, id);
+  assert.equal(ledger(id)!.description, "Open again");
+});
+
+test("a posted entry keeps an account made inactive since; a copy and a draft need another", () => {
+  const id = save(pair("9"));
+  sqlite.prepare("UPDATE accounts SET is_active = 0 WHERE id = ?").run(accumulated);
+  assert.equal(J.listJournalAccountOptions(b, owner).some((account) => account.id === accumulated), false);
+  assert.equal(J.listJournalAccountOptions(b, owner, [accumulated]).find((account) => account.id === accumulated)?.name, "Accumulated depreciation");
+  save(pair("9"), "post", { narration: "Text" }, id);
+  save(pair("10"), "post", {}, id);
+  assert.equal(ledgerLines(id).find((line) => line.account_id === accumulated)!.credit_minor, 1000);
+  assert.throws(() => save(pair("10")), /Accumulated depreciation is inactive/);
+  // Another line of it can still be recoded.
+  const line = J.getManualJournal(b, owner, id)!.lines.find((entry) => entry.account_id === depreciation)!;
+  recodeSelectedLines(b, owner, { lines: [{ sourceType: "manual_journal", sourceId: id, lineId: line.id }], action: { type: "account", targetAccountId: corporateTax } });
+  sqlite.prepare("UPDATE accounts SET is_active = 1 WHERE id = ?").run(accumulated);
+  J.voidManualJournal(b, owner, id);
+  assert.equal(J.getManualJournal(b, owner, id)!.lines.length, 2, "a void entry keeps its lines to show");
 });
 
 test("rights: view only, no post right, no delete right, read-only account", async () => {

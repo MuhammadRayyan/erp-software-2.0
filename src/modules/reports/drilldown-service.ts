@@ -1,3 +1,4 @@
+import { DOCUMENT_NUMBER_SQL } from "@/modules/accounting/services/document-number-sql";
 import { getBusinessDb } from "@/core/db/business";
 import { journalSourceHref, journalSourceLabel } from "@/modules/accounting/journal-source";
 import { getGeneralLedger } from "./report-service";
@@ -131,7 +132,7 @@ export function getReportDrilldown(
     const directRows = sqlite
       .prepare(`
         SELECT je.id AS journal_entry_id, je.entry_number, je.date, je.source_type, je.source_id,
-               jl.position, jl.description, jl.debit_minor, jl.credit_minor, jl.reference
+               jl.position, jl.description, jl.debit_minor, jl.credit_minor, ${DOCUMENT_NUMBER_SQL} AS reference
         FROM journal_lines jl
         INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
           AND je.status = 'posted'

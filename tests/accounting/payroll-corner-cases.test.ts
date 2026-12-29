@@ -427,12 +427,16 @@ test("voiding an old bank entry: salaries it had paid are owed again, a loan now
   clean();
 });
 
-test("a corrected reference of an advance reaches the ledger", () => {
+test("a typed reference stays on the advance; the ledger has its number, and correcting it writes nothing there", () => {
   const { b, sqlite, bankAccountId, employee } = books("References LLC");
   const input = { employeeId: employee("Ali", 100_000), date: "2026-01-05", amountMinor: 50_000, deductFrom: "2026-02", bankAccountId };
   const id = saveAdvance(b, u, { ...input, reference: "OLD-1" } as never, "post");
+  const booked = () => sqlite.prepare("SELECT l.*, e.source_type FROM journal_lines l INNER JOIN journal_entries e ON e.id = l.journal_entry_id ORDER BY l.id").all() as { reference: string }[];
+  const before = booked();
   saveAdvance(b, u, { ...input, id, reference: "NEW-2" } as never, "post");
-  assert.deepEqual(sqlite.prepare("SELECT DISTINCT l.reference FROM journal_lines l INNER JOIN journal_entries e ON e.id = l.journal_entry_id WHERE e.source_type = 'employee_advance' AND e.source_id = ?").pluck().all(id), ["NEW-2"]);
+  assert.equal(sqlite.prepare("SELECT reference FROM employee_advances WHERE id = ?").pluck().get(id), "NEW-2");
+  assert.deepEqual(booked(), before);
+  assert.deepEqual([...new Set(before.map((line) => line.reference))], ["ADV-0001"]);
 });
 
 test("a new payslip knows an item that was switched off but is still part of the salary", () => {

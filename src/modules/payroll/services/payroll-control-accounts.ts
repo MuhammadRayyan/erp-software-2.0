@@ -20,6 +20,14 @@ export function payrollAccountHint(sqlite: Database.Database, accountId: string)
   return null;
 }
 
+/** The same accounts all at once, for lists. */
+export function payrollHeldAccountIds(sqlite: Database.Database): Set<string> {
+  return new Set(sqlite.prepare(`
+    SELECT ? WHERE EXISTS (SELECT 1 FROM payslips WHERE document_status = 'posted')
+    UNION SELECT account_id FROM employee_advances WHERE document_status = 'posted'
+  `).pluck().all(PAYROLL_PAYABLE) as string[]);
+}
+
 /** Refuses the first account payroll keeps, naming it. */
 export function assertNotPayrollAccount(sqlite: Database.Database, accountIds: Iterable<string>) {
   for (const id of new Set(accountIds)) {

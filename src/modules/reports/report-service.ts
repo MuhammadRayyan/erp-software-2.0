@@ -1,3 +1,4 @@
+import { DOCUMENT_NUMBER_SQL } from "@/modules/accounting/services/document-number-sql";
 import { addMinor, sumMinorRatios } from "@/modules/accounting/calculations/money";
 import { getPayablesAging, getReceivablesAging } from "./aging-service";
 import { listCashAllocations, type CashAllocationRow } from "./cash-basis";
@@ -72,7 +73,7 @@ export function getGeneralLedger(
     .prepare(`
       SELECT je.id AS journal_entry_id, je.entry_number, je.date, je.source_type,
              je.source_id, jl.position, jl.description, jl.debit_minor,
-             jl.credit_minor, jl.reference, a.id AS account_id, a.name AS account_name, a.type AS account_type
+             jl.credit_minor, ${DOCUMENT_NUMBER_SQL} AS reference, a.id AS account_id, a.name AS account_name, a.type AS account_type
       FROM journal_lines jl
       INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
       INNER JOIN accounts a ON a.id = jl.account_id

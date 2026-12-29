@@ -1,6 +1,6 @@
 import { assertUnchanged } from "@/modules/shared/record-version";
 import { assertSavePermission, assertMutationPermission } from "@/core/permissions/mutation-permissions";
-import { insertAccountRow } from "@/modules/accounting/services/account-group-service";
+import { freeAccountName, insertAccountRow } from "@/modules/accounting/services/account-group-service";
 import { cache } from "react";
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
@@ -183,7 +183,7 @@ export function saveBankAccount(
   // A ledger that carries the account's name follows a rename.
   if (current && current.name !== data.name && current.ledger_account_id === data.ledgerAccountId) {
     context.sqlite.prepare("UPDATE accounts SET name = ?, updated_at = ? WHERE id = ? AND name = ? AND is_system = 0")
-      .run(data.name, now, data.ledgerAccountId, current.name);
+      .run(freeAccountName(context.sqlite, data.name, data.ledgerAccountId), now, data.ledgerAccountId, current.name);
   }
   const hasBankingActivity = () => Boolean(bankAccountId && context.sqlite.prepare(`
     SELECT 1 FROM (

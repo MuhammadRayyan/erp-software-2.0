@@ -10,7 +10,7 @@ import { debitNoteInputSchema, type DebitNoteInput } from "./debit-note-input";
 import type { DebitNoteStatus } from "./debit-note-service";
 
 type Option = { id: string; name: string; isActive?: boolean; countryCode?: string | null; trn?: string | null };
-type AccountOption = { id: string; name: string };
+type AccountOption = { id: string; name: string; group?: string };
 type TaxOption = { id: string; name: string; rateBasisPoints: number; vatCategory?: string | null };
 type InvoiceOption = {
   id: string;
@@ -57,7 +57,7 @@ const CONFIG: NoteDocumentFormConfig = {
   referencePlacement: "header",
   projectMatchesParty: (project, supplierId) => !project.supplierId || project.supplierId === supplierId,
   linesTitle: "Debited items",
-  account: { field: "expenseAccountId", columnLabel: "Expense account", ariaLabel: "expense account" },
+  account: { field: "expenseAccountId", columnLabel: "Account", ariaLabel: "expense account" },
 };
 
 export function DebitNoteForm({

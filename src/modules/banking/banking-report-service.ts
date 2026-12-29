@@ -1,5 +1,6 @@
 import { getBusinessDb } from "@/core/db/business";
 import { BANK_AMOUNT_SQL, CURRENT_ENTRIES_SQL } from "./bank-currency";
+import { DOCUMENT_NUMBER_SQL } from "@/modules/accounting/services/document-number-sql";
 import { validIsoDate } from "@/core/dates";
 
 export type BankHistoryFilters = {
@@ -31,7 +32,7 @@ export function getBankTransactionHistory(
   `).get(bank.ledger_account_id, dateFrom) as { balance_minor: number }).balance_minor : 0;
   const rows = sqlite.prepare(`
     SELECT je.id AS journal_entry_id, je.entry_number, je.date, je.source_type,
-      je.source_id, jl.reference,
+      je.source_id, ${DOCUMENT_NUMBER_SQL} AS reference,
       -- What the user (or a cleared cheque) wrote on the receipt or payment says more than "Customer Receipt RCT-1".
       COALESCE(
         CASE je.source_type

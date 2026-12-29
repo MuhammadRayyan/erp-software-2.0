@@ -1,5 +1,6 @@
 import type Database from "better-sqlite3";
 import { REFUND_LINES } from "@/modules/settlement/refund-sql";
+import { DOCUMENT_NUMBER_SQL } from "./document-number-sql";
 import { getBusinessDb } from "@/core/db/business";
 import { hasActionPermission } from "@/core/permissions/permissions";
 
@@ -7,9 +8,10 @@ function journalLines(sqlite: Database.Database, entryId: string) {
   return sqlite
     .prepare(`
       SELECT jl.id, jl.description, jl.debit_minor, jl.credit_minor,
-             jl.customer_id, jl.project_id, jl.reference, a.id AS account_id, a.name,
+             jl.customer_id, jl.project_id, ${DOCUMENT_NUMBER_SQL} AS reference, a.id AS account_id, a.name,
              p.code AS project_code, p.name AS project_name
       FROM journal_lines jl
+      INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
       INNER JOIN accounts a ON a.id = jl.account_id
       LEFT JOIN projects p ON p.id = jl.project_id
       WHERE jl.journal_entry_id = ?
@@ -58,6 +60,8 @@ export function getJournalEntry(
     lines,
     debitMinor: lines.reduce((sum, line) => sum + line.debit_minor, 0),
     creditMinor: lines.reduce((sum, line) => sum + line.credit_minor, 0),
+    /** Of the document it was posted by. */
+    sourceNumber: lines.find((line) => line.reference)?.reference ?? null,
   };
 }
 

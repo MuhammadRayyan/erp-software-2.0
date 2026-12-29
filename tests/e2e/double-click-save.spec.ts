@@ -241,7 +241,7 @@ const OTHERS: Form[] = [
     name: "journal entry",
     path: "/accounting/journal/new",
     fill: async (page, mark) => {
-      await page.getByLabel("Narration").fill(mark);
+      await page.locator("#narration").fill(mark);
       await selectComboboxOption(page, page.getByLabel("Line 1 account"), OPERATING_EXPENSES);
       await page.getByLabel("Line 1 debit").fill("10");
       await selectComboboxOption(page, page.getByLabel("Line 2 account"), GENERAL_PURCHASES);

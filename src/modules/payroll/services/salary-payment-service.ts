@@ -137,8 +137,8 @@ function postPayment(sqlite: Sqlite, id: string) {
   postTransaction(sqlite, {
     sourceType: "salary_payment", sourceId: id, date: payment.date, description: `Salary payment ${payment.paymentNumber}`,
     lines: [
-      ...lines.map((line) => ({ accountId: payable, description: `Salary paid ${line.payslipNumber}`, debitMinor: line.amountMinor, reference: payment.reference })),
-      { accountId: bank.id, description: `Salary payment ${payment.paymentNumber}`, creditMinor: payment.totalMinor, reference: payment.reference },
+      ...lines.map((line) => ({ accountId: payable, description: `Salary paid ${line.payslipNumber}`, debitMinor: line.amountMinor, reference: payment.paymentNumber })),
+      { accountId: bank.id, description: `Salary payment ${payment.paymentNumber}`, creditMinor: payment.totalMinor, reference: payment.paymentNumber },
     ],
   });
 }
@@ -180,7 +180,7 @@ export function saveSalaryPayment(businessId: string, userId: string, input: Sal
       const totalMinor = addMinor(data.lines.map((line) => line.amountMinor));
       const key = (rows: readonly { payslipId: string; amountMinor: number }[]) => rows.map((row) => `${row.payslipId}:${row.amountMinor}`).sort().join();
       const bankChanged = current.date !== data.date || current.totalMinor !== totalMinor || current.bankAccountId !== data.bankAccountId;
-      const ledgerChanged = bankChanged || (current.reference ?? null) !== data.reference || key(readLines(sqlite, id)) !== key(data.lines);
+      const ledgerChanged = bankChanged || key(readLines(sqlite, id)) !== key(data.lines);
       let note = "";
       if (!posted || ledgerChanged) assertDateNotLocked(sqlite, data.date, "Salary payment");
       if (posted && ledgerChanged) {

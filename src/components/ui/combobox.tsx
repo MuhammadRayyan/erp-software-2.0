@@ -343,7 +343,7 @@ export function Combobox({
           <div className="min-w-0 flex-1">
             <div className="truncate font-medium">{opt.label}</div>
             {opt.description && (
-              <div className="truncate text-[11px] text-muted-foreground">{opt.description}</div>
+              <div className={cn("text-[11px] text-muted-foreground", !opt.disabled && "truncate")}>{opt.description}</div>
             )}
           </div>
         </div>

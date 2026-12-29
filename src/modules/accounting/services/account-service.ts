@@ -20,7 +20,10 @@ import {
   type AccountType,
   type ChartGroup,
 } from "../chart-layout";
-import { insertAccountRow, nextSortOrderInGroup, readAccountGroup, readAccountGroups } from "./account-group-service";
+import { formatMoney } from "@/core/format";
+import { getBaseCurrency } from "@/modules/currency/currency";
+import { accountNamed, insertAccountRow, nameKey, nextSortOrderInGroup, readAccountGroup, readAccountGroups } from "./account-group-service";
+import { accountFits, accountsForUse } from "./account-use-service";
 
 
 /** All accounts, in chart order (section, group, position, name). */
@@ -68,6 +71,39 @@ function logAccountActivity(
   });
 }
 
+/** The account for the owner's money: receipts and opening balances need it, so it is built in like the ones marked so. */
+const OWNER_EQUITY_ACCOUNT_ID = "acct-equity-3000";
+const isBuiltIn = (account: { id: string; isSystem: boolean | number }) => Boolean(account.isSystem) || account.id === OWNER_EQUITY_ACCOUNT_ID;
+
+/** Two accounts with one name can't be told apart in any list. Doubles from before stay as they are. */
+function assertNameFree(sqlite: Database.Database, name: string, exceptId?: string) {
+  const other = accountNamed(sqlite, name, exceptId);
+  if (!other) return;
+  const section = accountSectionLabels[sectionOfAccount(other)];
+  throw new Error(other.isActive
+    ? `${section} already has an account called "${other.name}".`
+    : `${section} already has an account called "${other.name}", but it is inactive. Activate it instead.`);
+}
+
+/** What stands on an account, debits positive. */
+const balanceOnAccount = (sqlite: Database.Database, accountId: string) => sqlite.prepare(`
+  SELECT COALESCE(SUM(jl.debit_minor - jl.credit_minor), 0) FROM journal_lines jl
+  INNER JOIN journal_entries je ON je.id = jl.journal_entry_id AND je.status = 'posted' WHERE jl.account_id = ?
+`).pluck().get(accountId) as number;
+
+/**
+ * An asset, a debt or the owner's money doesn't go away because its account is
+ * switched off. Income and costs are what happened in a year, not something
+ * that is still there, so those can be switched off at any time.
+ */
+function assertNothingLeft(sqlite: Database.Database, account: { id: string; name: string; type: string }) {
+  if (account.type === "income" || account.type === "expense") return;
+  const balance = balanceOnAccount(sqlite, account.id);
+  if (balance === 0) return;
+  const shown = account.type === "asset" ? balance : -balance;
+  throw new Error(`${account.name} still has ${formatMoney(shown, getBaseCurrency(sqlite).code)}. Move that to another account first.`);
+}
+
 /** A new account, last in its group; its type and subtype follow from the group. */
 export function createAccount(businessId: string, userId: string, input: AccountInput) {
   assertMutationPermission(businessId, userId, "accounting", "create");
@@ -78,6 +114,7 @@ export function createAccount(businessId: string, userId: string, input: Account
     const group = readAccountGroup(context.sqlite, data.groupId);
     if (!group) throw new Error("Choose a group.");
     if (group.id === BANK_CASH_GROUP_ID) throw new Error("Bank and cash accounts are added in Banking › Accounts.");
+    assertNameFree(context.sqlite, data.name);
     const { type, subtype } = placementOfAccount(null, group);
     insertAccountRow(context.sqlite, { id, name: data.name, type, subtype, isSystem: false, isActive: data.isActive, groupId: group.id });
     return { group, type, subtype };
@@ -121,6 +158,9 @@ export function updateAccount(
     if (!current) throw new Error("Account not found.");
     const group = readAccountGroup(sqlite, data.groupId);
     if (!group) throw new Error("Choose a group.");
+    const builtIn = isBuiltIn(current);
+    if (nameKey(current.name) !== nameKey(data.name)) assertNameFree(sqlite, data.name, accountId);
+    if (current.isActive && !data.isActive && !builtIn) assertNothingLeft(sqlite, current);
     const fromSection = sectionOfAccount(current);
     // Same group as stored: only the name or status changes. Type and subtype stay, even when
     // older or hand-edited data left the account in a group of another section (shown under "Other").
@@ -128,7 +168,7 @@ export function updateAccount(
     if (!sameGroup && group.id === BANK_CASH_GROUP_ID && current.subtype !== "bank" && current.subtype !== "cash") {
       throw new Error("Bank and cash accounts are added in Banking › Accounts.");
     }
-    if (!sameGroup && current.isSystem && group.section !== fromSection) {
+    if (!sameGroup && builtIn && group.section !== fromSection) {
       throw new Error(`"${current.name}" is built into the app, so it stays in ${accountSectionLabels[fromSection]}.`);
     }
     const next = sameGroup ? { type: current.type, subtype: current.subtype } : placementOfAccount(current, group);
@@ -150,7 +190,7 @@ export function updateAccount(
     const moved = current.groupId !== group.id;
     sqlite.prepare(`
       UPDATE accounts SET name = ?, is_active = ?, type = ?, subtype = ?, group_id = ?, sort_order = ?, updated_at = ? WHERE id = ?
-    `).run(data.name, current.isSystem || data.isActive ? 1 : 0, next.type, next.subtype, group.id,
+    `).run(data.name, builtIn || data.isActive ? 1 : 0, next.type, next.subtype, group.id,
       moved ? nextSortOrderInGroup(sqlite, group.id) : current.sortOrder, new Date().toISOString(), accountId);
     return { movedTo: moved ? group : null, saved: { type: next.type, subtype: next.subtype, groupId: group.id } };
   }).immediate();
@@ -163,30 +203,38 @@ export function updateAccount(
 }
 
 /** What uses an account, in the words of the refusal to delete it. */
-const ACCOUNT_USAGE: { table: string; query: string; reason: string }[] = [
-  { table: "journal_lines", query: "SELECT 1 FROM journal_lines WHERE account_id = ? LIMIT 1", reason: "it has transactions" },
-  { table: "business_accounting_settings", query: `SELECT 1 FROM business_accounting_settings WHERE ${SETTINGS_ACCOUNT_COLUMNS.map((column) => `${column} = ?`).join(" OR ")} LIMIT 1`, reason: "it is chosen in accounting settings" },
-  { table: "bank_accounts", query: "SELECT 1 FROM bank_accounts WHERE ledger_account_id = ? LIMIT 1", reason: "a bank or cash account uses it as its ledger" },
-  { table: "sales_invoice_lines", query: "SELECT 1 FROM sales_invoice_lines WHERE sales_account_id = ? LIMIT 1", reason: "sales invoices use it" },
-  { table: "sales_credit_note_lines", query: "SELECT 1 FROM sales_credit_note_lines WHERE sales_account_id = ? LIMIT 1", reason: "credit notes use it" },
-  { table: "receipts", query: "SELECT 1 FROM receipts WHERE bank_account_id = ? LIMIT 1", reason: "receipts use it" },
-  { table: "purchase_invoice_lines", query: "SELECT 1 FROM purchase_invoice_lines WHERE expense_account_id = ? LIMIT 1", reason: "purchase invoices use it" },
-  { table: "debit_note_lines", query: "SELECT 1 FROM debit_note_lines WHERE expense_account_id = ? LIMIT 1", reason: "debit notes use it" },
-  { table: "supplier_payments", query: "SELECT 1 FROM supplier_payments WHERE bank_account_id = ? LIMIT 1", reason: "payments use it" },
-  { table: "bank_transaction_lines", query: "SELECT 1 FROM bank_transaction_lines WHERE account_id = ? LIMIT 1", reason: "bank transactions use it" },
-  { table: "manual_journal_lines", query: "SELECT 1 FROM manual_journal_lines WHERE account_id = ? LIMIT 1", reason: "journal entries use it" },
-  { table: "tax_codes", query: "SELECT 1 FROM tax_codes WHERE sales_tax_account_id = ? OR purchase_tax_account_id = ? LIMIT 1", reason: "a tax code uses it" },
-  { table: "bank_rules", query: "SELECT 1 FROM bank_rules WHERE target_account_id = ? LIMIT 1", reason: "a bank rule uses it" },
-  {
-    table: "inventory_items",
-    query: "SELECT 1 FROM inventory_items WHERE sales_account_id = ? OR inventory_asset_account_id = ? OR cost_of_sales_account_id = ? LIMIT 1",
-    reason: "inventory items use it",
-  },
-  { table: "stock_adjustments", query: "SELECT 1 FROM stock_adjustments WHERE account_id = ? LIMIT 1", reason: "stock adjustments use it" },
-  { table: "payslip_items", query: "SELECT 1 FROM payslip_items WHERE account_id = ? LIMIT 1", reason: "payslip items use it" },
-  { table: "payslip_lines", query: "SELECT 1 FROM payslip_lines WHERE account_id = ? LIMIT 1", reason: "payslips use it" },
-  { table: "employee_advances", query: "SELECT 1 FROM employee_advances WHERE account_id = ? LIMIT 1", reason: "employee advances use it" },
+const ACCOUNT_USAGE: { table: string; columns: readonly string[]; reason: string }[] = [
+  { table: "journal_lines", columns: ["account_id"], reason: "it has transactions" },
+  { table: "business_accounting_settings", columns: SETTINGS_ACCOUNT_COLUMNS, reason: "it is chosen in accounting settings" },
+  { table: "bank_accounts", columns: ["ledger_account_id"], reason: "a bank or cash account uses it as its ledger" },
+  { table: "sales_invoice_lines", columns: ["sales_account_id"], reason: "sales invoices use it" },
+  { table: "sales_credit_note_lines", columns: ["sales_account_id"], reason: "credit notes use it" },
+  { table: "receipts", columns: ["bank_account_id"], reason: "receipts use it" },
+  { table: "purchase_invoice_lines", columns: ["expense_account_id"], reason: "purchase invoices use it" },
+  { table: "debit_note_lines", columns: ["expense_account_id"], reason: "debit notes use it" },
+  { table: "supplier_payments", columns: ["bank_account_id"], reason: "payments use it" },
+  { table: "bank_transaction_lines", columns: ["account_id"], reason: "bank transactions use it" },
+  { table: "manual_journal_lines", columns: ["account_id"], reason: "journal entries use it" },
+  { table: "tax_codes", columns: ["sales_tax_account_id", "purchase_tax_account_id"], reason: "a tax code uses it" },
+  { table: "bank_rules", columns: ["target_account_id"], reason: "a bank rule uses it" },
+  { table: "inventory_items", columns: ["sales_account_id", "inventory_asset_account_id", "cost_of_sales_account_id"], reason: "inventory items use it" },
+  { table: "stock_adjustments", columns: ["account_id"], reason: "stock adjustments use it" },
+  { table: "payslip_items", columns: ["account_id"], reason: "payslip items use it" },
+  { table: "payslip_lines", columns: ["account_id"], reason: "payslips use it" },
+  { table: "employee_advances", columns: ["account_id"], reason: "employee advances use it" },
 ];
+
+/** Every account in use, with the first thing that uses it. */
+function accountsInUse(sqlite: Database.Database) {
+  const existingTables = tableNames(sqlite);
+  const inUse = new Map<string, string>();
+  for (const { table, columns, reason } of ACCOUNT_USAGE) {
+    if (!existingTables.has(table)) continue;
+    const ids = sqlite.prepare(columns.map((column) => `SELECT ${column} FROM ${table}`).join(" UNION ")).pluck().all() as (string | null)[];
+    for (const id of ids) if (id && !inUse.has(id)) inUse.set(id, reason);
+  }
+  return inUse;
+}
 
 export function deleteAccount(businessId: string, userId: string, accountId: string) {
   assertMutationPermission(businessId, userId, "accounting", "delete");
@@ -195,16 +243,11 @@ export function deleteAccount(businessId: string, userId: string, accountId: str
   const run = context.sqlite.transaction(() => {
     const account = context.db.select().from(accounts).where(eq(accounts.id, accountId)).get();
     if (!account) throw new Error("Account not found.");
-    if (account.isSystem) throw new Error(`"${account.name}" is built into the app, so it cannot be deleted.`);
+    if (isBuiltIn(account)) throw new Error(`"${account.name}" is built into the app, so it cannot be deleted.`);
     deletedAccountName = account.name;
 
-    const existingTables = tableNames(context.sqlite);
-    const usage = ACCOUNT_USAGE.find(({ table, query }) => {
-      if (!existingTables.has(table)) return false;
-      const values = Array.from({ length: query.match(/\?/g)?.length ?? 0 }, () => accountId);
-      return Boolean(context.sqlite.prepare(query).get(...values));
-    });
-    if (usage) throw new Error(`Cannot delete this account because ${usage.reason}.`);
+    const usage = accountsInUse(context.sqlite).get(accountId);
+    if (usage) throw new Error(`${account.name} can't be deleted: ${usage}.${account.isActive ? " Make it inactive instead." : ""}`);
     context.db.delete(accounts).where(eq(accounts.id, accountId)).run();
   });
   run.immediate();
@@ -230,14 +273,13 @@ function defaultFirst<T extends { id: string }>(accounts: T[], defaultId: string
   return index > 0 ? [accounts[index], ...accounts.slice(0, index), ...accounts.slice(index + 1)] : accounts;
 }
 
-/** Active accounts of a type, the default first. `usedIds`: those on the document that is opened, which come last when they are inactive. */
-function lineAccountOptions(businessId: string, userId: string, type: "income" | "expense", defaultId: string | null, usedIds: readonly string[]) {
-  const accounts = listAccounts(businessId, userId).filter((account) => account.type === type);
+/** Active accounts, the default first. `usedIds`: those on the document that is opened, which come last when they are inactive. */
+function lineAccountOptions<T extends { id: string; isActive: boolean }>(accounts: readonly T[], defaultId: string | null, usedIds: readonly string[]) {
   return [...defaultFirst(accounts.filter((account) => account.isActive), defaultId), ...accounts.filter((account) => !account.isActive && usedIds.includes(account.id))];
 }
 
 export const getSalesAccountOptions = (businessId: string, userId: string, usedIds: readonly string[] = []) =>
-  lineAccountOptions(businessId, userId, "income", defaultLineAccountIds(businessId, userId).sales, usedIds);
+  lineAccountOptions(listAccounts(businessId, userId).filter((account) => account.type === "income"), defaultLineAccountIds(businessId, userId).sales, usedIds);
 
 /**
  * Active Bank/Cash ledgers. `currencyCode` is the currency of the bank account
@@ -258,7 +300,30 @@ export function getBankAccountOptions(businessId: string, userId: string) {
 }
 
 export const getExpenseAccountOptions = (businessId: string, userId: string, usedIds: readonly string[] = []) =>
-  lineAccountOptions(businessId, userId, "expense", defaultLineAccountIds(businessId, userId).purchase, usedIds);
+  lineAccountOptions(listAccounts(businessId, userId).filter((account) => account.type === "expense"), defaultLineAccountIds(businessId, userId).purchase, usedIds);
+
+/**
+ * What a line of a purchase invoice or debit note can be booked on: the costs,
+ * then under their group's name the assets, for what is bought to keep (a van,
+ * a laptop). Stock adjustments and exchange losses are booked by the app
+ * itself, so they are offered only where they are used already.
+ */
+export function getPurchaseAccountOptions(businessId: string, userId: string, usedIds: readonly string[] = []) {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const forUse = accountsForUse(sqlite);
+  const defaultId = defaultLineAccountIds(businessId, userId).purchase;
+  const own = sqlite.prepare("SELECT inventory_adjustment_account_id, realized_fx_loss_account_id, unrealized_fx_account_id FROM business_accounting_settings WHERE id = 'default'").raw().get() as (string | null)[] | undefined;
+  const bookedByApp = new Set(own);
+  const groups = new Map(readAccountGroups(sqlite).map((group) => [group.id, group.name]));
+  const fitting = listAccounts(businessId, userId).filter((account) => usedIds.includes(account.id) || account.id === defaultId || !bookedByApp.has(account.id))
+    .filter((account) => accountFits("purchase_invoice", forUse.get(account.id)!));
+  const costs = lineAccountOptions(fitting.filter((account) => account.type === "expense"), defaultId, usedIds);
+  const assets = lineAccountOptions(fitting.filter((account) => account.type === "asset"), null, usedIds);
+  return [
+    ...costs.map(({ id, name }) => ({ id, name })),
+    ...assets.map(({ id, name, groupId }) => ({ id, name, group: (groupId && groups.get(groupId)) || "Other" })),
+  ] as { id: string; name: string; group?: string }[];
+}
 
 export function getAssetAccountOptions(businessId: string, userId: string) {
   return listAccounts(businessId, userId).filter(
@@ -266,9 +331,10 @@ export function getAssetAccountOptions(businessId: string, userId: string) {
   );
 }
 
-/** Every account with its ledger balance (posted entries), in chart order. */
+/** Every account with its ledger balance (posted entries), in chart order. `inUse`: why it can't be deleted. */
 export function listAccountsWithBalances(businessId: string, userId: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
+  const inUse = accountsInUse(sqlite);
   const rows = sqlite
     .prepare(`
       SELECT a.id, a.name, a.type, a.subtype, a.is_system as isSystem, a.is_active as isActive,
@@ -303,8 +369,9 @@ export function listAccountsWithBalances(businessId: string, userId: string) {
       name: r.name,
       type: r.type,
       subtype: r.subtype,
-      isSystem: Boolean(r.isSystem),
+      isSystem: isBuiltIn(r),
       isActive: Boolean(r.isActive),
+      inUse: inUse.get(r.id) ?? null,
       groupId: r.groupId,
       sortOrder: r.sortOrder,
       balanceMinor: netBalanceMinor,

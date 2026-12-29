@@ -53,7 +53,7 @@ import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvali
 import { documentDiscountError, newLineTaxCodeId } from "@/components/documents/document-calculations";
 import { isDateOnly } from "@/core/dates";
 
-type AccountOption = { id: string; name: string };
+type AccountOption = { id: string; name: string; group?: string };
 type TaxOption = {
   id: string;
   rateBasisPoints: number;

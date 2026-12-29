@@ -519,14 +519,14 @@ export function clearPdc(
             description: `Bank deposit from cleared PDC ${pdc.pdc_number}`,
             debitMinor: pdc.amount_minor,
             customerId: pdc.customer_id,
-            reference: pdc.cheque_number,
+            reference: pdc.pdc_number,
           },
           {
             accountId: accounts.pdcReceivableId,
             description: `PDC Receivable cleared (${pdc.pdc_number})`,
             creditMinor: pdc.amount_minor,
             customerId: pdc.customer_id,
-            reference: pdc.cheque_number,
+            reference: pdc.pdc_number,
           },
         ],
       });
@@ -542,14 +542,14 @@ export function clearPdc(
             description: `PDC Payable cleared (${pdc.pdc_number})`,
             debitMinor: pdc.amount_minor,
             supplierId: pdc.supplier_id,
-            reference: pdc.cheque_number,
+            reference: pdc.pdc_number,
           },
           {
             accountId: pdc.ledger_account_id,
             description: `Bank withdrawal for cleared PDC ${pdc.pdc_number}`,
             creditMinor: pdc.amount_minor,
             supplierId: pdc.supplier_id,
-            reference: pdc.cheque_number,
+            reference: pdc.pdc_number,
           },
         ],
       });

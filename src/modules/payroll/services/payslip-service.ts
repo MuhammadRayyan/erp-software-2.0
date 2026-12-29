@@ -236,7 +236,7 @@ function payslipJournal(sqlite: Sqlite, payslip: PayslipRecord): JournalLineInpu
   if (payslip.netAmountMinor > 0) {
     journal.push({ accountId: payrollPayableAccountId(sqlite), description: `Net Salary Payable (${number})`, creditMinor: payslip.netAmountMinor });
   }
-  return journal;
+  return journal.map((line) => ({ ...line, reference: number }));
 }
 
 type MadeFrom = Pick<PayslipRecord, "salaryMinor" | "paidDays" | "leaveMicros">;

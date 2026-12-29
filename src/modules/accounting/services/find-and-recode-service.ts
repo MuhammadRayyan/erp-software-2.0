@@ -1,4 +1,3 @@
-import { assertNotPayrollAccount } from "@/modules/payroll/services/payroll-control-accounts";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessDb } from "@/core/db/business";
@@ -9,7 +8,9 @@ import { isSelfAssessedVatCategory } from "@/modules/tax/uae-vat-config";
 import { assertSourceMutable } from "@/modules/documents/source-mutability";
 import { recordEInvoiceAtPosting } from "@/modules/einvoicing/outbox/document-service";
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
-import { foreignBankLedgers } from "@/modules/accounting/services/posting-service";
+import { accountFits, accountRefusal, accountsForUse, type RecodableSourceType } from "@/modules/accounting/services/account-use-service";
+import { listAccounts } from "@/modules/accounting/services/account-service";
+import { readAccountGroups } from "@/modules/accounting/services/account-group-service";
 import { recodeManualJournalLines } from "@/modules/accounting/services/manual-journal-service";
 import { postSalesInvoice } from "@/modules/accounting/services/invoice-posting-service";
 import { postPurchaseInvoice } from "@/modules/accounting/services/purchase-invoice-posting-service";
@@ -19,11 +20,7 @@ import { replaceTaxEntries } from "@/modules/tax/tax-entry-service";
 import { supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { assertVatDateUnlocked } from "@/modules/tax/tax-lock-service";
 
-export type RecodableSourceType =
-  | "sales_invoice"
-  | "purchase_invoice"
-  | "bank_transaction"
-  | "manual_journal";
+export type { RecodableSourceType };
 
 export type FindLinesFilters = {
   sourceType?: "all" | RecodableSourceType;
@@ -56,6 +53,8 @@ export type RecodableLine = {
   grossAmountMinor: number;
   currencyCode: string;
   isLocked: boolean;
+  /** A stock item on a purchase invoice: its cost goes into stock, so its account stays. */
+  isStock: boolean;
 };
 
 type RecodeAction =
@@ -71,6 +70,49 @@ export type RecodePayload = {
   }>;
   action: RecodeAction;
 };
+
+export type RecodeAccount = {
+  id: string;
+  name: string;
+  group: string;
+  isActive: boolean;
+  /** The kinds of document whose lines can be moved to it; none for an inactive one. */
+  fits: RecodableSourceType[];
+};
+
+const KINDS: RecodableSourceType[] = ["sales_invoice", "purchase_invoice", "bank_transaction", "manual_journal"];
+
+/** Every account in chart order, with the kinds of document that can use it. */
+export function listRecodeAccounts(businessId: string, userId: string): RecodeAccount[] {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const forUse = accountsForUse(sqlite);
+  const groups = new Map(readAccountGroups(sqlite).map((group) => [group.id, group.name]));
+  return listAccounts(businessId, userId).map(({ id, name, isActive, groupId }) => ({
+    id, name, isActive, group: (groupId && groups.get(groupId)) || "Other",
+    fits: isActive ? KINDS.filter((kind) => accountFits(kind, forUse.get(id)!)) : [],
+  }));
+}
+
+/**
+ * Lines go only to accounts the form of their document offers: moved onto the
+ * bank or the VAT, a cost would change a balance no money and no return
+ * belongs to, and the document could not be edited any more.
+ */
+function assertAccountFits(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], targetAccountId: string, lines: RecodePayload["lines"]) {
+  const account = accountsForUse(sqlite).get(targetAccountId);
+  if (!account) throw new Error("The account could not be found.");
+  if (!account.isActive) throw new Error(`${account.name} is inactive. Choose another, or activate it first.`);
+  for (const kind of new Set(lines.map((line) => line.sourceType))) {
+    const refusal = accountRefusal(kind, account);
+    if (refusal) throw new Error(refusal);
+  }
+  const stock = sqlite.prepare(`
+    SELECT i.name AS item, pi.internal_number AS number FROM purchase_invoice_lines l
+    INNER JOIN inventory_items i ON i.id = l.item_id INNER JOIN purchase_invoices pi ON pi.id = l.purchase_invoice_id
+    WHERE l.id IN (SELECT value FROM json_each(?)) LIMIT 1
+  `).get(JSON.stringify(lines.filter((line) => line.sourceType === "purchase_invoice").map((line) => line.lineId))) as { item: string; number: string } | undefined;
+  if (stock) throw new Error(`${stock.item} on ${stock.number} is a stock item, so its cost stays in stock. Leave that line out.`);
+}
 
 export function findRecodableLines(
   businessId: string,
@@ -144,7 +186,8 @@ export function findRecodableLines(
         sil.net_amount_minor,
         sil.tax_amount_minor,
         sil.gross_amount_minor,
-        si.currency_code
+        si.currency_code,
+        0 AS is_stock
       FROM sales_invoice_lines sil
       INNER JOIN sales_invoices si ON si.id = sil.invoice_id
       INNER JOIN customers c ON c.id = si.customer_id
@@ -210,7 +253,8 @@ export function findRecodableLines(
         pil.net_amount_minor,
         pil.tax_amount_minor,
         pil.gross_amount_minor,
-        pi.currency_code
+        pi.currency_code,
+        pil.item_id IS NOT NULL AS is_stock
       FROM purchase_invoice_lines pil
       INNER JOIN purchase_invoices pi ON pi.id = pil.purchase_invoice_id
       INNER JOIN suppliers s ON s.id = pi.supplier_id
@@ -276,7 +320,8 @@ export function findRecodableLines(
         btl.net_amount_minor,
         btl.tax_amount_minor,
         btl.gross_amount_minor,
-        ba.currency_code
+        ba.currency_code,
+        0 AS is_stock
       FROM bank_transaction_lines btl
       INNER JOIN bank_transactions bt ON bt.id = btl.bank_transaction_id
       INNER JOIN bank_accounts ba ON ba.id = bt.bank_account_id
@@ -336,7 +381,8 @@ export function findRecodableLines(
         mjl.debit_minor + mjl.credit_minor AS net_amount_minor,
         0 AS tax_amount_minor,
         mjl.debit_minor + mjl.credit_minor AS gross_amount_minor,
-        ? AS currency_code
+        ? AS currency_code,
+        0 AS is_stock
       FROM manual_journal_lines mjl
       INNER JOIN manual_journals mj ON mj.id = mjl.manual_journal_id
       INNER JOIN accounts a ON a.id = mjl.account_id
@@ -376,6 +422,7 @@ export function findRecodableLines(
     tax_amount_minor: number;
     gross_amount_minor: number;
     currency_code: string;
+    is_stock: number;
   }>;
 
   return rawRows.map((r) => {
@@ -400,6 +447,7 @@ export function findRecodableLines(
       grossAmountMinor: Number(r.gross_amount_minor),
       currencyCode: r.currency_code,
       isLocked,
+      isStock: Boolean(r.is_stock),
     };
   });
 }
@@ -487,31 +535,7 @@ export function recodeSelectedLines(
 
   // 1. Validation for target entities
   if (payload.action.type === "account") {
-    const targetAccountId = payload.action.targetAccountId;
-    const account = sqlite
-      .prepare("SELECT id, name, type, is_active FROM accounts WHERE id = ?")
-      .get(targetAccountId) as { id: string; name: string; type: string; is_active: number } | undefined;
-    if (!account || !account.is_active) {
-      throw new Error("Target account does not exist or is inactive.");
-    }
-    // Disallow system control accounts
-    const settings = sqlite
-      .prepare(`
-        SELECT accounts_receivable_account_id, accounts_payable_account_id
-        FROM business_accounting_settings WHERE id = 'default'
-      `)
-      .get() as { accounts_receivable_account_id: string; accounts_payable_account_id: string } | undefined;
-    if (
-      settings &&
-      (targetAccountId === settings.accounts_receivable_account_id ||
-        targetAccountId === settings.accounts_payable_account_id)
-    ) {
-      throw new Error("Cannot recode lines directly into accounts receivable or accounts payable control accounts.");
-    }
-    assertNotPayrollAccount(sqlite, [targetAccountId]);
-    if (foreignBankLedgers(sqlite, [targetAccountId]).size > 0) {
-      throw new Error("Cannot recode lines into a foreign-currency bank account.");
-    }
+    assertAccountFits(sqlite, payload.action.targetAccountId, payload.lines);
   } else if (payload.action.type === "project") {
     if (payload.action.targetProjectId) {
       const project = sqlite

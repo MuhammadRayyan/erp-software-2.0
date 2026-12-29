@@ -8,7 +8,7 @@ import { Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { requireModule } from "@/core/permissions/require-module";
 import { approvalLimit } from "@/modules/approvals/approval-policy";
-import { getExpenseAccountOptions } from "@/modules/accounting/services/account-service";
+import { getPurchaseAccountOptions } from "@/modules/accounting/services/account-service";
 import { getAccountingSettings } from "@/modules/accounting/services/accounting-settings-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { debitNoteLinesFromBill } from "@/modules/documents/engine/document-prefill";
@@ -42,7 +42,7 @@ export default async function NewDebitNotePage({
   // What the bill uses is shown by name, also when it was made inactive since.
   const usedLines = sourceInvoice?.lines ?? [];
   const suppliers = listAllSuppliers(businessId, user.id);
-  const expenseAccounts = getExpenseAccountOptions(businessId, user.id, usedLines.map((line) => line.expenseAccountId));
+  const expenseAccounts = getPurchaseAccountOptions(businessId, user.id, usedLines.map((line) => line.expenseAccountId));
   const taxCodes = getActiveTaxCodes(businessId, user.id, usedLines.map((line) => line.taxCodeId)).filter(
     (code) => code.vatCategory && ["purchases", "both"].includes(code.direction),
   );
@@ -125,7 +125,7 @@ export default async function NewDebitNotePage({
             exchangeRateDate: inv.exchange_rate_date ?? "",
             exchangeRateSource: inv.exchange_rate_source ?? "Base",
           }))}
-          expenseAccounts={expenseAccounts.map(({ id, name }) => ({ id, name }))}
+          expenseAccounts={expenseAccounts}
           taxCodes={taxCodes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
           projects={projects.map((p) => ({
             id: p.id,
@@ -164,7 +164,7 @@ export default async function NewDebitNotePage({
           <Truck className="size-6 text-primary" />
           <h2 className="mt-4 text-base font-semibold">Debit note setup needs attention</h2>
           <p className="mt-1.5 text-sm text-muted-foreground">
-            Add a supplier and ensure at least one active expense account and tax code exist.
+            Add a supplier and ensure at least one active cost account and tax code exist.
           </p>
           <Button permission="create" asChild className="mt-5">
             <DetourLink back="resume" href={`/b/${businessId}/suppliers/new`}>New supplier</DetourLink>

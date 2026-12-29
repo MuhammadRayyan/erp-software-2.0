@@ -213,7 +213,7 @@ test("status words, source labels, counts and unit costs read as plain sentence-
 
 // ---------------------------------------------------------------- debit note from a stock bill
 
-test("a debit note from a bill with a stock line: the stock line asks for an expense account; saved on one, it posts", () => {
+test("a debit note from a bill with a stock line: the stock line asks for another account; saved on one, it posts", () => {
   const supplierId = createSupplier(businessId, userId, { name: "Stock Bill Supplier LLC" } as never) as unknown as string;
   const unitId = sqlite.prepare("SELECT id FROM units_of_measure LIMIT 1").pluck().get() as string;
   const itemId = saveInventoryItem(businessId, userId, { sku: "DN-STOCK", name: "Debit stock", unitId, salesPrice: "20.00", purchasePrice: "10.00", salesAccountId: SALES, inventoryAssetAccountId: INVENTORY, costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never) as unknown as string;
@@ -232,8 +232,8 @@ test("a debit note from a bill with a stock line: the stock line asks for an exp
   // Saved on the inventory account (e.g. an old prefill): a field error on that line, not a crash.
   const onInventory = { supplierId, purchaseInvoiceId: billId, date: today, currencyCode: "AED", lines: [{ ...lines[0], expenseAccountId: INVENTORY }, lines[1]] };
   let refusal: unknown;
-  assert.throws(() => { try { debitNotes.saveDebitNote(businessId, userId, onInventory as never, "post"); } catch (error) { refusal = error; throw error; } }, /Line 1: choose an expense account\./);
-  assert.deepEqual(actionFieldErrors(refusal), { "lines.0.expenseAccountId": ["Line 1: choose an expense account."] });
+  assert.throws(() => { try { debitNotes.saveDebitNote(businessId, userId, onInventory as never, "post"); } catch (error) { refusal = error; throw error; } }, /Line 1: choose an account\./);
+  assert.deepEqual(actionFieldErrors(refusal), { "lines.0.expenseAccountId": ["Line 1: choose an account."] });
 
   const noteId = debitNotes.saveDebitNote(businessId, userId, { ...onInventory, lines: [{ ...lines[0], expenseAccountId: EXPENSE }, lines[1]] } as never, "post");
   const note = sqlite.prepare("SELECT total_minor, document_status FROM debit_notes WHERE id = ?").get(noteId) as { total_minor: number; document_status: string };

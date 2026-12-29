@@ -6,7 +6,7 @@ import { getTermsSectionOptions } from "@/modules/document-sections/terms-settin
 import { notFound } from "next/navigation";
 import { requireModule } from "@/core/permissions/require-module";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
-import { getExpenseAccountOptions } from "@/modules/accounting/services/account-service";
+import { getPurchaseAccountOptions } from "@/modules/accounting/services/account-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
 import { PurchaseInvoiceForm } from "@/modules/purchase-invoices/purchase-invoice-form";
@@ -41,7 +41,7 @@ export default async function EditPurchaseInvoicePage({ params }: { params: Prom
   }
   // What it uses is shown by name, also when it was made inactive since.
   const suppliers = listAllSuppliers(businessId, user.id);
-  const accounts = getExpenseAccountOptions(businessId, user.id, record.lines.map((line) => line.expenseAccountId));
+  const accounts = getPurchaseAccountOptions(businessId, user.id, record.lines.map((line) => line.expenseAccountId));
   const taxes = getActiveTaxCodes(businessId, user.id, record.lines.map((line) => line.taxCodeId)).filter((code) => code.vatCategory && ["purchases", "both"].includes(code.direction));
   // Orders it can be linked to: issued or closed ones, and the one it is already linked to.
   const orders = listPurchaseOrders(businessId, user.id, { withInvoicing: false }).filter((order) => order.status === "issued" || order.status === "closed" || order.id === record.invoice.purchaseOrderId);
@@ -70,7 +70,7 @@ export default async function EditPurchaseInvoicePage({ params }: { params: Prom
         lineCustomFields={lineCustomFields}
         suppliers={suppliers.map(({ id, name, isActive, defaultCurrencyCode, paymentTermsDays, paymentTermsId }) => ({ id, name, isActive, defaultCurrencyCode, paymentTermsDays, paymentTermsId }))}
         paymentTerms={getPaymentTermRules(businessId, user.id, "purchases")}
-        expenseAccounts={accounts.map(({ id, name }) => ({ id, name }))}
+        expenseAccounts={accounts}
         taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory: vatCategory! }))}
         orders={orders.map((order) => ({ id: order.id, orderNumber: order.order_number, supplierId: order.supplier_id }))}
         projects={projects}

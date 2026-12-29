@@ -205,8 +205,8 @@ function postAdvance(sqlite: Sqlite, id: string) {
     date: advance.date,
     description: `Employee advance ${advance.advanceNumber}`,
     lines: [
-      { accountId: advance.accountId, description: `Advance ${advance.advanceNumber}`, debitMinor: advance.amountMinor, reference: advance.reference },
-      ...from.map(({ accountId, amountMinor }) => ({ accountId, description: `Employee advance ${advance.advanceNumber}`, creditMinor: amountMinor, reference: advance.reference })),
+      { accountId: advance.accountId, description: `Advance ${advance.advanceNumber}`, debitMinor: advance.amountMinor, reference: advance.advanceNumber },
+      ...from.map(({ accountId, amountMinor }) => ({ accountId, description: `Employee advance ${advance.advanceNumber}`, creditMinor: amountMinor, reference: advance.advanceNumber })),
     ],
   });
 }
@@ -232,10 +232,9 @@ export function saveAdvance(businessId: string, userId: string, input: AdvanceIn
 
     const values = [data.employeeId, data.date, data.amountMinor, data.monthlyDeductionMinor, data.deductFrom, data.bankAccountId, data.reference, data.notes, now] as const;
     const moneyChanged = !current || current.date !== data.date || current.amountMinor !== data.amountMinor || current.bankAccountId !== data.bankAccountId || current.employeeId !== data.employeeId;
-    const entryChanged = moneyChanged || (current.reference ?? null) !== data.reference;
     // How a posted advance is taken back can be agreed again at any time: only a changed entry meets the lock.
-    if (!posted || entryChanged) assertDateNotLocked(sqlite, data.date, "Advance");
-    if (posted && entryChanged) {
+    if (!posted || moneyChanged) assertDateNotLocked(sqlite, data.date, "Advance");
+    if (posted && moneyChanged) {
       assertDateNotLocked(sqlite, current.date, "Advance");
       const recovered = current.deductedMinor + current.repaidMinor;
       if (data.employeeId !== current.employeeId && (recovered || onPayslips(sqlite, id).length)) throw new Error("Part of this advance is already on a payslip or repaid, so it stays with this employee.");
@@ -248,7 +247,7 @@ export function saveAdvance(businessId: string, userId: string, input: AdvanceIn
       supersedePosting(sqlite, { sourceType: "employee_advance", documentId: id, documentLabel: "advance", documentNumber: current.advanceNumber, taxDate: current.date });
     }
     // One given before the books started moves no money now.
-    if ((data.bankAccountId || (posted && current.bankAccountId)) && (posted ? entryChanged : intent === "post")) assertMayPostAlone(businessId, userId, "supplier_payment", Math.max(data.amountMinor, posted ? current.amountMinor : 0), sqlite, posted ? "advance" : undefined);
+    if ((data.bankAccountId || (posted && current.bankAccountId)) && (posted ? moneyChanged : intent === "post")) assertMayPostAlone(businessId, userId, "supplier_payment", Math.max(data.amountMinor, posted ? current.amountMinor : 0), sqlite, posted ? "advance" : undefined);
     let number = current?.advanceNumber;
     if (current) {
       sqlite.prepare(`UPDATE employee_advances SET employee_id = ?, date = ?, amount_minor = ?, monthly_deduction_minor = ?, deduct_from = ?, bank_account_id = ?,
@@ -262,7 +261,7 @@ export function saveAdvance(businessId: string, userId: string, input: AdvanceIn
       recordDocumentTemplateInTransaction(sqlite, "employee-advance", id);
     }
     if (intent === "post" || posted) {
-      if (!posted || entryChanged) postAdvance(sqlite, id);
+      if (!posted || moneyChanged) postAdvance(sqlite, id);
       if (!posted) sqlite.prepare("UPDATE employee_advances SET document_status = 'posted', posted_at = ? WHERE id = ?").run(now, id);
     }
     log(businessId, userId, sqlite, intent === "post" && !posted ? "posted" : current ? "updated" : "created", { id, number: number!, employeeId: data.employeeId },
@@ -352,8 +351,8 @@ export function recordAdvanceRepayment(businessId: string, userId: string, advan
     postTransaction(sqlite, {
       sourceType: "employee_advance_repayment", sourceId: id, date: data.date, description: `Repayment of employee advance ${advance.advanceNumber}`,
       lines: [
-        { accountId: bank.id, description: `Repayment of employee advance ${advance.advanceNumber}`, debitMinor: data.amountMinor, reference: data.reference },
-        { accountId: advance.accountId, description: `Repayment of ${advance.advanceNumber}`, creditMinor: data.amountMinor, reference: data.reference },
+        { accountId: bank.id, description: `Repayment of employee advance ${advance.advanceNumber}`, debitMinor: data.amountMinor, reference: advance.advanceNumber },
+        { accountId: advance.accountId, description: `Repayment of ${advance.advanceNumber}`, creditMinor: data.amountMinor, reference: advance.advanceNumber },
       ],
     });
     log(businessId, userId, sqlite, "updated", { id: advanceId, number: advance.advanceNumber, employeeId: advance.employeeId }, "Recorded a repayment of");

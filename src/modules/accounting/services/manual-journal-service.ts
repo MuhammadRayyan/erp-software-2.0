@@ -1,5 +1,5 @@
 import { assertUnchanged } from "@/modules/shared/record-version";
-import { afterOldEntryVoided, payrollAccountHint } from "@/modules/payroll/services/payroll-control-accounts";
+import { afterOldEntryVoided } from "@/modules/payroll/services/payroll-control-accounts";
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
@@ -10,7 +10,6 @@ import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { getBaseCurrency } from "@/modules/currency/currency";
 import { minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
-import { GRATUITY_PROVISION_ACCOUNT_ID } from "@/modules/payroll/services/gratuity-accrual-service";
 import { validateProjectReferences } from "@/modules/projects/project-validation";
 import { getVatWorkingPaper } from "@/modules/tax/vat-report-service";
 import { addMinor } from "../calculations/money";
@@ -22,7 +21,8 @@ import {
   type ManualJournalStatus,
 } from "../manual-journal-input";
 import { listAccounts } from "./account-service";
-import { assertDateNotLocked } from "./financial-lock-service";
+import { accountHint, accountRefusal, accountsForUse, type AccountForUse } from "./account-use-service";
+import { assertDateNotLocked, closedPeriodText, isDateLocked } from "./financial-lock-service";
 import { allocateNumber } from "./numbering-service";
 import { postTransaction, reverseTransaction } from "./posting-service";
 
@@ -64,42 +64,20 @@ type LineRow = {
 };
 type PreparedLine = { accountId: string; description: string | null; debitMinor: number; creditMinor: number; projectId: string | null };
 
-const CONTROL_ACCOUNT_HINTS = {
-  receivable: "Use a sales invoice, credit note or receipt.",
-  payable: "Use a purchase invoice, debit note or payment.",
-  bank: "Use a bank transaction or a transfer.",
-  inventory: "Use a stock adjustment.",
-  gratuity: "Use the gratuity page in Payroll.",
-  payroll: "Payroll keeps it: use Salary payments or Advances under HR & payroll.",
-};
-
-type JournalAccount = { id: string; name: string; type: string; is_active: number; control: keyof typeof CONTROL_ACCOUNT_HINTS | "vat" | null };
-
-function journalAccounts(sqlite: Sqlite) {
-  const rows = sqlite.prepare(`
-    SELECT a.id, a.name, a.type, a.is_active,
-      CASE
-        WHEN a.subtype = 'accounts_receivable' OR a.id = s.accounts_receivable_account_id THEN 'receivable'
-        WHEN a.subtype = 'accounts_payable' OR a.id = s.accounts_payable_account_id THEN 'payable'
-        WHEN a.subtype IN ('bank', 'cash') OR EXISTS (SELECT 1 FROM bank_accounts b WHERE b.ledger_account_id = a.id) THEN 'bank'
-        WHEN a.id = s.default_inventory_asset_account_id OR EXISTS (SELECT 1 FROM inventory_items i WHERE i.inventory_asset_account_id = a.id) THEN 'inventory'
-        WHEN a.id = s.vat_output_account_id OR a.id = s.input_vat_account_id
-          OR EXISTS (SELECT 1 FROM tax_codes t WHERE a.id = t.sales_tax_account_id OR a.id = t.purchase_tax_account_id) THEN 'vat'
-        WHEN a.id = ? THEN 'gratuity'
-      END AS control
-    FROM accounts a LEFT JOIN business_accounting_settings s ON s.id = 'default'
-  `).all(GRATUITY_PROVISION_ACCOUNT_ID) as JournalAccount[];
-  return new Map(rows.map((row) => [row.id, row.control === null && payrollAccountHint(sqlite, row.id) ? { ...row, control: "payroll" as const } : row]));
-}
-
-/** Refuses accounts an entry (all its lines) cannot post to: missing, inactive, kept by another part of the app, or VAT with anything but assets and liabilities. */
-function assertJournalAccounts(sqlite: Sqlite, accountIds: string[]) {
-  const accounts = journalAccounts(sqlite);
+/**
+ * Refuses accounts an entry (all its lines) cannot post to: missing, inactive,
+ * kept by another part of the app, or VAT with anything but assets and
+ * liabilities. `keptIds`: those a posted entry stands on already, which may be
+ * inactive since.
+ */
+function assertJournalAccounts(sqlite: Sqlite, accountIds: string[], keptIds: readonly string[] = []) {
+  const accounts = accountsForUse(sqlite);
   const used = [...new Set(accountIds)].map((accountId) => {
     const account = accounts.get(accountId);
     if (!account) throw new Error("An account on a line could not be found.");
-    if (!account.is_active) throw new Error(`${account.name} is inactive.`);
-    if (account.control && account.control !== "vat") throw new Error(`${account.name} can't be used in a journal entry. ${CONTROL_ACCOUNT_HINTS[account.control]}`);
+    if (!account.isActive && !keptIds.includes(accountId)) throw new Error(`${account.name} is inactive.`);
+    const refusal = accountRefusal("manual_journal", account);
+    if (refusal) throw new Error(refusal);
     return account;
   });
   const vat = used.find((account) => account.control === "vat");
@@ -109,12 +87,28 @@ function assertJournalAccounts(sqlite: Sqlite, accountIds: string[]) {
   }
 }
 
-/** The accounts a journal entry can use, in chart order. */
-export function listJournalAccountOptions(businessId: string, userId: string) {
-  const accounts = journalAccounts(getBusinessDb(businessId, userId).sqlite);
-  return listAccounts(businessId, userId)
-    .filter((account) => account.isActive && [undefined, null, "vat"].includes(accounts.get(account.id)?.control))
-    .map((account) => ({ id: account.id, name: account.name }));
+export type JournalAccountOption = { id: string; name: string; /** Why it can't be chosen, and what to use instead. */ hint?: string; keywords?: string[] };
+
+/**
+ * The accounts a journal entry can use, in chart order, then those it can't
+ * with what to use instead: somebody looking for the bank finds the way there.
+ * `usedIds`: those on the entry that is opened, listed when inactive too.
+ */
+export function listJournalAccountOptions(businessId: string, userId: string, usedIds: readonly string[] = []): JournalAccountOption[] {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const forUse = accountsForUse(sqlite);
+  const banks = Map.groupBy(sqlite.prepare("SELECT ledger_account_id AS id, name FROM bank_accounts WHERE is_active = 1 ORDER BY name").all() as { id: string; name: string }[], (bank) => bank.id);
+  const listed = listAccounts(businessId, userId).filter((account) => account.isActive || usedIds.includes(account.id)).map((account) => forUse.get(account.id)!);
+  const fits = (account: AccountForUse) => !accountRefusal("manual_journal", account);
+  return [
+    ...listed.filter(fits).map(({ id, name }) => ({ id, name })),
+    ...listed.filter((account) => !fits(account)).map((account) => ({
+      // A bank is looked for by the name it has in Banking.
+      id: account.id, name: banks.get(account.id)?.map((bank) => bank.name).join(" / ") ?? account.name,
+      hint: accountHint(account),
+      keywords: [account.name, ...(account.control === "receivable" ? ["Customers"] : account.control === "payable" ? ["Suppliers"] : [])],
+    })),
+  ];
 }
 
 /** The entry that clears a VAT period, if there is one that is not void. */
@@ -189,12 +183,12 @@ function snapshot(journal: Pick<JournalRow, "date" | "reference" | "narration">,
   };
 }
 
-/** Posts the stored entry, replacing its ledger lines when it was posted before. */
-function postStoredJournal(sqlite: Sqlite, journalId: string) {
+/** Posts the stored entry, replacing its ledger lines when it was posted before. `keptIds`: `assertJournalAccounts`; null leaves its accounts as they are. */
+function postStoredJournal(sqlite: Sqlite, journalId: string, keptIds: readonly string[] | null) {
   const journal = readJournal(sqlite, journalId)!;
   const lines = readLines(sqlite, journalId);
   if (lines.length < 2) throw new Error("A journal entry needs at least two lines.");
-  assertJournalAccounts(sqlite, lines.map((line) => line.account_id));
+  if (keptIds) assertJournalAccounts(sqlite, lines.map((line) => line.account_id), keptIds);
   const difference = addMinor(lines.map((line) => line.debit_minor)) - addMinor(lines.map((line) => line.credit_minor));
   if (difference !== 0) {
     throw new Error(`Debits and credits must be equal. The difference is ${formatMoney(Math.abs(difference), getBaseCurrency(sqlite).code)}.`);
@@ -229,12 +223,27 @@ function prepareLines(sqlite: Sqlite, input: ReturnType<typeof manualJournalInpu
     projectId: line.projectId || null,
   }));
   if (lines.length === 0) throw new Error("Fill in at least one line.");
-  assertJournalAccounts(sqlite, lines.map((line) => line.accountId));
-  validateProjectReferences(sqlite, { lineProjectIds: lines.map((line) => line.projectId) });
   return lines;
 }
 
-/** Creates or edits a journal entry. A posted one stays posted, so editing it needs the post right too. */
+/** What the books have of an entry: another date, account, amount or project is a change of them, a word is not. */
+const bookedAs = (date: string, lines: readonly PreparedLine[]) =>
+  JSON.stringify([date, lines.map((line) => [line.accountId, line.debitMinor, line.creditMinor, line.projectId])]);
+
+const toPrepared = (line: LineRow): PreparedLine =>
+  ({ accountId: line.account_id, description: line.description, debitMinor: line.debit_minor, creditMinor: line.credit_minor, projectId: line.project_id });
+
+/** What of a posted entry can't be changed any more, or null. For the form. */
+export function journalEditLock(businessId: string, userId: string, journal: Pick<JournalRow, "date" | "document_status">) {
+  const closed = journal.document_status === "posted" ? closedPeriodText(getBusinessDb(businessId, userId).sqlite, journal.date) : null;
+  return closed && `${closed} Only the reference and wording can be changed.`;
+}
+
+/**
+ * Creates or edits a journal entry. A posted one stays posted, so editing it
+ * needs the post right too. Its words can change in a closed period as well:
+ * they are saved on the entry, and what the ledger has stays as it is.
+ */
 export function saveManualJournal(
   businessId: string,
   userId: string,
@@ -256,11 +265,22 @@ export function saveManualJournal(
     const wasPosted = current?.document_status === "posted";
     const shouldPost = wasPosted || intent === "post";
     if (shouldPost) assertMutationPermission(businessId, userId, "accounting", "post");
-    if (current) assertDateNotLocked(sqlite, current.date, "Journal entries");
-    assertDateNotLocked(sqlite, data.date, "Journal entries");
-
-    const before = current ? snapshot(current, readLines(sqlite, id)) : null;
     const lines = prepareLines(sqlite, data);
+    const linesBefore = current ? readLines(sqlite, id) : [];
+    const before = current ? snapshot(current, linesBefore) : null;
+    const onlyWords = wasPosted && bookedAs(current.date, linesBefore.map(toPrepared)) === bookedAs(data.date, lines);
+    const closed = onlyWords && isDateLocked(sqlite, data.date);
+    if (!onlyWords) {
+      // A draft is in no period yet, so its date can still be moved to an open one.
+      if (wasPosted) assertDateNotLocked(sqlite, current.date, "Journal entries");
+      assertDateNotLocked(sqlite, data.date, "Journal entries");
+    }
+    // A posted entry keeps the accounts and projects it stands on, also when they were made inactive since.
+    const keptIds = wasPosted ? linesBefore.map((line) => line.account_id) : [];
+    if (!onlyWords) {
+      assertJournalAccounts(sqlite, lines.map((line) => line.accountId), keptIds);
+      validateProjectReferences(sqlite, { lineProjectIds: lines.map((line) => line.projectId), keptProjectIds: wasPosted ? linesBefore.map((line) => line.project_id) : [] });
+    }
     const number = current?.journal_number ?? allocateNumber(sqlite, "manualJournal");
     if (current) {
       sqlite.prepare("UPDATE manual_journals SET date = ?, reference = ?, narration = ?, updated_at = ? WHERE id = ?")
@@ -284,7 +304,7 @@ export function saveManualJournal(
     lines.forEach((line, position) => {
       insertLine.run(randomUUID(), id, line.accountId, line.description, line.debitMinor, line.creditMinor, line.projectId, position);
     });
-    if (shouldPost) markPosted(sqlite, id, now);
+    if (shouldPost && !closed) markPosted(sqlite, id, now, onlyWords ? null : keptIds);
 
     const saved = snapshot(readJournal(sqlite, id)!, readLines(sqlite, id));
     const posting = shouldPost && !wasPosted;
@@ -302,8 +322,8 @@ export function saveManualJournal(
   return id;
 }
 
-function markPosted(sqlite: Sqlite, journalId: string, now: string) {
-  postStoredJournal(sqlite, journalId);
+function markPosted(sqlite: Sqlite, journalId: string, now: string, keptIds: readonly string[] | null = []) {
+  postStoredJournal(sqlite, journalId, keptIds);
   sqlite.prepare("UPDATE manual_journals SET document_status = 'posted', posted_at = COALESCE(posted_at, ?), updated_at = ? WHERE id = ?")
     .run(now, now, journalId);
 }
@@ -378,9 +398,10 @@ export function recodeManualJournalLines(
   const update = "accountId" in change
     ? { sql: "UPDATE manual_journal_lines SET account_id = ? WHERE id = ? AND manual_journal_id = ?", value: change.accountId }
     : { sql: "UPDATE manual_journal_lines SET project_id = ? WHERE id = ? AND manual_journal_id = ?", value: change.projectId };
+  const keptIds = readLines(sqlite, journalId).map((line) => line.account_id);
   let changed = 0;
   for (const lineId of lineIds) changed += sqlite.prepare(update.sql).run(update.value, lineId, journalId).changes;
-  if (changed) markPosted(sqlite, journalId, new Date().toISOString());
+  if (changed) markPosted(sqlite, journalId, new Date().toISOString(), keptIds);
   return changed;
 }
 

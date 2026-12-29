@@ -55,6 +55,8 @@ type AccountRow = {
   sortOrder: number;
   isSystem: boolean;
   isActive: boolean;
+  /** Why it can't be deleted ("it has transactions"), or null. */
+  inUse?: string | null;
   balanceMinor?: number;
 };
 
@@ -161,9 +163,23 @@ export function AccountManager({
   }
 
   function confirmDeleteAccount(account: AccountRow) {
+    if (account.inUse) {
+      ask({
+        title: `${account.name} can’t be deleted`,
+        description: `${account.inUse.charAt(0).toUpperCase()}${account.inUse.slice(1)}. Make it inactive instead.`,
+        confirmLabel: "Make inactive",
+        tone: "warning",
+        onConfirm: async () => {
+          const result = await saveAnswer(saveAccountAction(businessId, account.id, { name: account.name, groupId: account.groupId ?? "", isActive: false }));
+          if (result.error) throw new Error(result.error);
+          toast.success("Account deactivated");
+          router.refresh();
+        },
+      });
+      return;
+    }
     ask({
       title: `Delete ${account.name}?`,
-      description: "An account can only be deleted if no transaction or setting uses it.",
       confirmLabel: "Delete account",
       tone: "danger",
       onConfirm: async () => {
@@ -274,6 +290,7 @@ export function AccountManager({
     const realGroups = sectionGroups.filter((entry) => entry.id);
     const position = realGroups.indexOf(group);
     const groupId = group.id;
+    const ledgerHref = (account: AccountRow) => `/b/${businessId}/reports/general-ledger?accountId=${account.id}`;
     return (
       <Fragment key={groupId ?? `other-${group.section}`}>
         <tr data-group-row={group.name}>
@@ -308,18 +325,20 @@ export function AccountManager({
           <tr
             key={account.id}
             data-account-row={account.name}
-            className={canEdit ? "cursor-pointer" : undefined}
-            onClick={canEdit ? (event) => { if (isRowOpenClick(event)) openEditor(account); } : undefined}
+            className={canViewReports ? "cursor-pointer" : undefined}
+            onClick={canViewReports ? (event) => { if (isRowOpenClick(event)) router.push(ledgerHref(account)); } : undefined}
           >
             <td>
               <span className="flex items-center gap-2 pl-5">
-                <span className={canEdit ? "font-medium text-primary hover:underline" : "font-medium"}>{account.name}</span>
+                {canViewReports
+                  ? <Link href={ledgerHref(account)} className="font-medium text-primary hover:underline">{account.name}</Link>
+                  : <span className="font-medium">{account.name}</span>}
                 {!account.isActive && <StatusBadge status="inactive" />}
               </span>
             </td>
             <td className="money text-right">
               <Link
-                href={`/b/${businessId}/reports/general-ledger?accountId=${account.id}`}
+                href={ledgerHref(account)}
                 className="tabular font-medium text-primary hover:underline"
                 title={`Open the ledger for ${account.name}`}
               >
@@ -331,13 +350,13 @@ export function AccountManager({
                 className="row-actions"
                 name={account.name}
                 onEdit={() => openEditor(account)}
-                onDelete={account.isSystem ? undefined : () => confirmDeleteAccount(account)}
+                onDelete={account.isSystem || (account.inUse && (!account.isActive || !canEdit || !groupId)) ? undefined : () => confirmDeleteAccount(account)}
                 deletePermission="delete"
                 reserveMenuSpace={hasAccountMenu}
                 menu={hasAccountMenu ? (
                   <>
                     <DropdownMenuItem permission="view" permissionModule="reports" asChild>
-                      <Link href={`/b/${businessId}/reports/general-ledger?accountId=${account.id}`}>
+                      <Link href={ledgerHref(account)}>
                         <BookOpenText className="size-4 text-muted-foreground" /> General ledger
                       </Link>
                     </DropdownMenuItem>

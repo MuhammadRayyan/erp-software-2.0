@@ -7,7 +7,7 @@ import { getPaymentTermRules } from "@/modules/payment-terms/payment-terms-servi
 import { dueDateFor } from "@/modules/payment-terms/terms";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { requireModule } from "@/core/permissions/require-module";
-import { getExpenseAccountOptions } from "@/modules/accounting/services/account-service";
+import { getPurchaseAccountOptions } from "@/modules/accounting/services/account-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
 import { goodsReceiptBillInput } from "@/modules/purchase-invoices/bill-from-receipt";
@@ -48,7 +48,7 @@ export default async function NewPurchaseInvoicePage({
   const termsOptions = getTermsSectionOptions(businessId, user.id);
   const formDefaults = getFormDefaults(businessId, user.id, "purchase-invoice");
 
-  const accounts = getExpenseAccountOptions(businessId, user.id);
+  const accounts = getPurchaseAccountOptions(businessId, user.id);
   const taxes = getActiveTaxCodes(businessId, user.id).filter(
     (code) => code.vatCategory && ["purchases", "both"].includes(code.direction),
   );
@@ -211,7 +211,7 @@ export default async function NewPurchaseInvoicePage({
         suppliers={suppliers.map(({ id, name, isActive, defaultCurrencyCode, paymentTermsDays, paymentTermsId, countryCode, trn }) => ({ id, name, isActive, defaultCurrencyCode, paymentTermsDays, paymentTermsId, countryCode, trn }))}
         taxDefaults={taxDefaults}
         paymentTerms={paymentTerms}
-        expenseAccounts={accounts.map(({ id, name }) => ({ id, name }))}
+        expenseAccounts={accounts}
         taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({
           id,
           name,
