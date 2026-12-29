@@ -280,8 +280,9 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
               <tr>
                 <th>Date</th>
                 <th className="text-right! max-sm:hidden">Opening</th>
-                <th className="text-right!">Money in</th>
-                <th className="text-right!">Money out</th>
+                <th className="text-right! max-sm:hidden">Money in</th>
+                <th className="text-right! max-sm:hidden">Money out</th>
+                <th className="text-right! sm:hidden">Change</th>
                 <th className="text-right!">Closing</th>
               </tr>
             </thead>
@@ -294,8 +295,9 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
                     {day.isDeficit && <Badge tone="danger" className="ml-2">Below zero</Badge>}
                   </td>
                   <td className="money text-right max-sm:hidden">{formatMoney(day.openingBalanceMinor, currency)}</td>
-                  <td className="money text-right text-success">{day.inflowsMinor ? formatMoney(day.inflowsMinor, currency) : "—"}</td>
-                  <td className="money text-right text-danger">{day.outflowsMinor ? formatMoney(-day.outflowsMinor, currency) : "—"}</td>
+                  <td className="money text-right text-success max-sm:hidden">{day.inflowsMinor ? formatMoney(day.inflowsMinor, currency) : "—"}</td>
+                  <td className="money text-right text-danger max-sm:hidden">{day.outflowsMinor ? formatMoney(-day.outflowsMinor, currency) : "—"}</td>
+                  <td className="money text-right sm:hidden">{formatMoney(day.netChangeMinor, currency)}</td>
                   <td className="money text-right font-medium">{formatMoney(day.closingBalanceMinor, currency)}</td>
                 </tr>
               ))}

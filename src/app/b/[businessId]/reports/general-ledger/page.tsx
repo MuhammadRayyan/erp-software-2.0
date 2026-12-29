@@ -142,7 +142,7 @@ export default async function GeneralLedgerPage({
                         {!filters.accountId && <tr><th scope="rowgroup" colSpan={8} className="text-left">{account.name}</th></tr>}
                         {(before || from) && (
                           <tr className="text-muted-foreground">
-                            <td className="whitespace-nowrap">{formatDate(before?.date ?? from)}</td>
+                            <td className="sm:whitespace-nowrap">{formatDate(before?.date ?? from)}</td>
                             <td className="sm:hidden" colSpan={2}>{BROUGHT_FORWARD}</td>
                             <td className="max-sm:hidden" colSpan={4}>{BROUGHT_FORWARD}</td>
                             <td className="money text-right">{money(balance)}</td>
@@ -158,8 +158,8 @@ export default async function GeneralLedgerPage({
                           balance = row.balanceMinor;
                           return (
                             <tr key={`${row.journal_entry_id}-${row.position}`}>
-                              <td className="whitespace-nowrap">{formatDate(row.date)}</td>
-                              <td>
+                              <td className="sm:whitespace-nowrap">{formatDate(row.date)}</td>
+                              <td className="sm:whitespace-nowrap">
                                 {href ? <Link href={href} className="font-medium text-primary hover:underline">{document}</Link> : document}
                                 <span className="block text-muted-foreground sm:hidden">{name ?? words}</span>
                               </td>

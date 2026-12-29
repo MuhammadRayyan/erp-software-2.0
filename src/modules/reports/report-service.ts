@@ -195,7 +195,7 @@ export function describeEntries(businessId: string, userId: string, entryIds: re
 /** What a ledger line says beside the document's number: who, and what was typed. Words that only repeat the number are left out. */
 export function ledgerWords(row: Pick<LedgerRow, "party_name" | "description" | "reference">) {
   const repeats = Boolean(row.reference && row.description.trim().toLowerCase().endsWith(row.reference.toLowerCase()));
-  return { name: row.party_name, words: repeats && row.party_name ? null : row.description || null };
+  return { name: row.party_name, words: repeats ? null : row.description || null };
 }
 
 export function getTrialBalance(businessId: string, userId: string, throughDate?: string) {

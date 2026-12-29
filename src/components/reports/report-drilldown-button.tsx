@@ -41,7 +41,7 @@ function DrilldownTable({ result, currency, onLeave }: { result: DrilldownResult
               const words = [row.sourceLabel, row.description].filter(Boolean).join(" · ");
               return (
                 <tr key={row.id}>
-                  <td className="whitespace-nowrap">{formatDate(row.date)}</td>
+                  <td className="sm:whitespace-nowrap">{formatDate(row.date)}</td>
                   <td className="tabular whitespace-nowrap">
                     {row.href ? <Link href={row.href} onClick={onLeave} className="font-medium text-primary hover:underline">{row.documentNumber}</Link> : <span className="font-medium">{row.documentNumber}</span>}
                     <span className="block whitespace-normal text-muted-foreground sm:hidden">{row.name || words}</span>
