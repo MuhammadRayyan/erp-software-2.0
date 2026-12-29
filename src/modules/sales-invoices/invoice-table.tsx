@@ -82,7 +82,7 @@ const CONFIG: InvoiceListTableConfig = {
   renderDocumentStatus: (status) => <DocumentStatusBadge status={status as DocumentStatus} />,
   statusFilterLabel: (token) => filterLabels[token] ?? token,
   payment: { kind: "receipt", label: "Record receipt" },
-  totals: { totalLabel: "Total invoiced", balanceLabel: "Balance due", overdueValue: (count) => `${count} overdue` },
+  totals: { totalLabel: "Total invoiced", balanceLabel: "Balance due", overdueValue: (count) => String(count) },
   postedToast: (count) => `Posted ${count} ${count === 1 ? "invoice" : "invoices"}.`,
   voidDialog: {
     title: "Void selected invoices",

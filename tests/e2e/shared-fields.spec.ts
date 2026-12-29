@@ -1,0 +1,52 @@
+import { expect, test } from "@playwright/test";
+import { demoBusinessId, openDemoBusiness } from "./helpers/session";
+
+test.describe("Fields and lists that every page shares", () => {
+  test.beforeEach(async ({ page }) => {
+    await openDemoBusiness(page);
+  });
+
+  test("a click marks the number, the wheel leaves it alone, and a copied amount is read", async ({ page, context }) => {
+    await page.goto(`/b/${demoBusinessId()}/sales/quotes/new`);
+    // The cursor waits in the first field.
+    await expect(page.getByRole("combobox", { name: /^Customer/ }).first()).toBeFocused();
+    const quantity = page.getByLabel("Line 1 quantity");
+    const price = page.getByLabel("Line 1 unit price");
+    await quantity.click();
+    await page.keyboard.type("3");
+    await expect(quantity).toHaveValue("3");
+    await price.click();
+    await page.keyboard.type("1,850.75");
+    await expect(price).toHaveValue("1850.75");
+    await price.hover();
+    await page.mouse.wheel(0, 120);
+    await expect(price).toHaveValue("1850.75");
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.evaluate(() => navigator.clipboard.writeText("AED 8,665.25"));
+    await quantity.click();
+    await price.click();
+    await page.keyboard.press("ControlOrMeta+v");
+    await expect(price).toHaveValue("8665.25");
+  });
+
+  test("Escape closes the list first and then the window", async ({ page }) => {
+    await page.goto(`/b/${demoBusinessId()}/accounting/chart-of-accounts`);
+    await page.getByRole("button", { name: "New account" }).click();
+    const dialog = page.getByRole("dialog", { name: "New account" });
+    await dialog.getByRole("combobox", { name: "Group" }).click();
+    await expect(page.locator("[cmdk-list]")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("[cmdk-list]")).toHaveCount(0);
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+  });
+
+  test("on a phone a list shows name, amount, status and menu without pushing it sideways", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 760 });
+    await page.goto(`/b/${demoBusinessId()}/sales/invoices`);
+    const row = page.locator(".phone-rows tbody tr").first();
+    for (const place of ["name", "amount", "status", "actions"]) await expect(row.locator(`[data-place="${place}"]`)).toBeInViewport({ ratio: 1 });
+    await expect(page).toHaveTitle("Sales invoices · UAE Manager");
+  });
+});

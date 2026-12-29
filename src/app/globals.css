@@ -851,8 +851,9 @@ input[aria-invalid="true"]:focus, select[aria-invalid="true"]:focus, button[role
     display: block !important; width: 100% !important; max-width: none !important; min-height: 0 !important; height: auto !important;
     margin: 0 !important; padding: 0 !important; border: 0 !important; background: transparent !important; box-shadow: none !important; transform: none !important; overflow: visible !important;
   }
+  /* The whole page: what comes after the paper would else start a new, empty one. */
+  body:has(.print-document-paper) { page: paper; }
   .print-document-paper {
-    page: paper;
     width: 794px !important;
     max-width: none !important;
     /* A hair less than the page, or rounding adds an empty one. */

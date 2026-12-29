@@ -305,7 +305,7 @@ export default async function OverviewPage({
                 </div>
                 {recentInvoices.length ? (
                   <div className="overflow-x-auto">
-                    <table className="data-table phone-rows min-w-table-lg">
+                    <table className="data-table phone-rows min-w-table-md">
                       <thead>
                         <tr>
                           <th>Invoice</th>

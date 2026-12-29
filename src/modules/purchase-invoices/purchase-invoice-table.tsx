@@ -60,7 +60,7 @@ const CONFIG: InvoiceListTableConfig = {
   statusFilterLabel: (token) => (token === "payment:open" ? "Open (all unsettled)" : statusLabel(token.split(":")[1] ?? "")),
   payment: { kind: "payment", label: "Record payment" },
   rowLinks: [{ label: "Debit note", icon: BookOpenText, href: (row) => `/purchases/debit-notes/new?invoiceId=${row.id}` }],
-  totals: { totalLabel: "Total billed", balanceLabel: "Balance payable", overdueValue: (count) => `${count} overdue` },
+  totals: { totalLabel: "Total billed", balanceLabel: "Balance payable", overdueValue: (count) => String(count) },
   postedToast: (count) => `Posted ${countLabel(count, "purchase invoice")}`,
   voidDialog: {
     title: "Void selected purchase invoices",
