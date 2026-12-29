@@ -149,6 +149,7 @@ function normalize(text: string) {
       return tokens.get(key)!;
     })
     .replace(ISO_TS, "<ts>")
+    .replace(/\\?"content_hash\\?":\\?"[0-9a-f]{64}\\?"/g, `"content_hash":"<hash>"`)
     .replace(ISO_DATE, relativeDate);
 }
 
