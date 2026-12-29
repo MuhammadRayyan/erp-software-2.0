@@ -94,16 +94,16 @@ test("Phase 9 foreign Sales posting, VAT snapshot, settlement, and immutability"
 });
 
 test("Phase 9 VAT policy and exact partial carrying residual", async (suite) => {
-  await suite.test("a foreign document with VAT keeps its rate, unless the Central Bank has a newer one up to its date", () => {
-    const invoiceAt = (day: string, exchangeRateToBase: string, exchangeRateDate: string) => {
+  await suite.test("a rate typed on a foreign document with VAT stays; any other gives way to the last published one up to its date", () => {
+    const invoiceAt = (day: string, exchangeRateToBase: string, exchangeRateDate: string, exchangeRateSource: "Manual" | "Typed" = "Manual") => {
       const id = createInvoice(businessId, adminId, {
-        currencyCode: "USD", exchangeRateToBase, exchangeRateDate, exchangeRateSource: "Manual",
+        currencyCode: "USD", exchangeRateToBase, exchangeRateDate, exchangeRateSource,
         customerId: foreignCustomer.id, invoiceDate: day, taxDate: day, dueDate: "2031-02-10",
         lines: [{ description: "VAT rate", quantity: "1", unitPrice: "100.00", salesAccountId: accounting.default_sales_account_id, taxCodeId: taxCodes.salesVat }],
       }, "post");
       return sqlite.prepare("SELECT exchange_rate_to_base AS rate, exchange_rate_date AS day, exchange_rate_source AS source, base_tax_minor AS vat FROM sales_invoices WHERE id = ?").get(id);
     };
-    assert.deepEqual(invoiceAt("2031-01-10", "3.700000", "2031-01-10"), { rate: "3.700000", day: "2031-01-10", source: "Manual", vat: 1_850 });
+    assert.deepEqual(invoiceAt("2031-01-10", "3.700000", "2031-01-10", "Typed"), { rate: "3.700000", day: "2031-01-10", source: "Typed", vat: 1_850 });
     saveExchangeRate(businessId, adminId, { currencyCode: "USD", rateDate: "2031-01-12", rateToBase: "3.680000", source: "CBUAE" });
     assert.deepEqual(invoiceAt("2031-01-14", "3.700000", "2031-01-10"), { rate: "3.680000", day: "2031-01-12", source: "CBUAE", vat: 1_840 }, "the last published rate, with its own date");
   });

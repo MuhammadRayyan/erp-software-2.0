@@ -4,8 +4,9 @@ import { addDaysIso } from "../../src/core/dates";
 import { formatDate, getBusinessTodayIso } from "../../src/core/format";
 
 // Documents in another currency: a draft is never refused for a rate, the last
-// published one counts and keeps its date, one typed on a document is kept for
-// the next, and a posted, unpaid invoice can get another date.
+// published one counts and keeps its date, one typed on a document stays there
+// and never becomes the Central Bank's, and a posted, unpaid invoice can get
+// another date.
 
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
@@ -19,6 +20,7 @@ const { bankTransactionToInput, getBankTransaction, postDraftBankTransaction, sa
 const invoices = await import("../../src/modules/sales-invoices/invoice-service");
 const bills = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
 const quotes = await import("../../src/modules/sales-quotes/quote-service");
+const { createAndAddBusinessUser } = await import("../../src/core/permissions/membership-service");
 const { getDocumentViewData } = await import("../../src/modules/document-templates/document-data-extractor");
 
 const seeded = await seedDemoData();
@@ -71,35 +73,110 @@ test("dollars start at 3.6725; the last published rate counts and keeps its own 
 const rates = (currencyCode: string) => sqlite.prepare("SELECT rate_to_base, rate_date, source, source_reference FROM exchange_rates WHERE currency_code = ? ORDER BY rate_date, rate_to_base").all(currencyCode).map((row) => Object.values(row as object));
 const typedRate = (exchangeRateToBase: string) => ({ exchangeRateToBase, exchangeRateDate: "", exchangeRateSource: "Typed" });
 
-test("a rate typed on a document is the rate of its day for the next one once it is posted; earlier documents keep theirs", () => {
-  const before = invoice("EUR", day(2), "draft");
+const lastLog = (entityType: string) => pluck<string>("SELECT summary FROM activity_logs WHERE entity_type = ? ORDER BY created_at DESC, rowid DESC LIMIT 1", entityType);
+const settingsLogs = () => pluck<number>("SELECT COUNT(*) FROM activity_logs WHERE entity_type = 'currency'");
+const paper = (id: string) => JSON.stringify(getDocumentViewData(b, u, "Demo", "AED", "sales-invoice", id));
+
+test("a slip on an invoice stays on that invoice: the Central Bank's rate is kept, the paper doesn't name it, the next one starts with it", () => {
   const known = rates("EUR");
-  const typed = invoice("EUR", day(2), "draft", typedRate("4.2"));
-  assert.deepEqual([rateOf(typed), rateOf(before)[0]], [["4.2", day(2), "CBUAE", 44_100], "4.00"]);
-  assert.deepEqual(rates("EUR"), known, "a draft's rate stays on the draft");
-  assert.equal(rateOf(invoice("EUR", day(1), "draft"))[0], "4.00");
-  invoices.postInvoice(b, u, typed);
-  assert.equal(rateOf(typed)[0], "4.2");
-  assert.deepEqual(rateOf(invoice("EUR", day(1)))[0], "4.2");
-  const count = rates("EUR").length;
-  invoice("EUR", day(2), "post", typedRate("4.20"));
-  assert.equal(rates("EUR").length, count, "the same number is no new rate");
-  assert.match(pluck<string>("SELECT summary FROM activity_logs WHERE entity_type = 'currency' ORDER BY created_at DESC, rowid DESC LIMIT 1"), /^Typed the EUR exchange rate for .+ on a document: 4\.2$/);
+  const logs = settingsLogs();
+  const slip = invoice("EUR", day(2), "post", { ...typedRate("43.0"), lines: [line({ salesAccountId: "acct-sales-4000", unitPrice: "1000" })] });
+  assert.deepEqual(rateOf(slip), ["43.0", day(2), "Typed", 4_515_000]);
+  assert.deepEqual(rates("EUR"), known);
+  assert.equal(settingsLogs(), logs, "the rates list didn't change, and the log doesn't say so");
+  assert.match(lastLog("sales_invoice"), /^Posted sales invoice .+ for EUR 1050\.00 \(rate typed: 1 EUR = 43\.0 AED\)$/);
+  assert.match(paper(slip), /Rate: 1 EUR = 43\.0 AED •/);
+  assert.doesNotMatch(paper(slip), /CBUAE/);
+  assert.deepEqual(rateOf(invoice("EUR", day(1))), ["4.00", day(10), "CBUAE", 42_000]);
+  // Another day's copy and a copy of the same day are new documents.
+  const today43 = invoice("EUR", today, "post", typedRate("43.0"));
+  assert.equal(rateOf(idOf(invoices.duplicateInvoice(b, u, today43)))[0], "4.00");
+  // The corrected copy is the same document: it has the typed rate while the date is the same.
+  assert.deepEqual(rateOf(idOf(invoices.duplicateInvoice(b, u, today43, { replacesInvoiceId: today43 }))).slice(0, 3), ["43.0", today, "Typed"]);
+});
+
+test("a small difference stays on the document too, through a draft, another date and posting; the same number is the Central Bank's", () => {
+  const known = rates("EUR");
+  const draft = invoice("EUR", day(2), "draft", typedRate("4.01"));
+  assert.deepEqual(rateOf(draft), ["4.01", day(2), "Typed", 42_105]);
+  invoices.updateInvoice(b, u, draft, input("EUR", day(1), typedRate("4.01")), "draft");
+  assert.deepEqual(rateOf(draft).slice(0, 3), ["4.01", day(1), "Typed"]);
+  invoices.postInvoice(b, u, draft);
+  assert.deepEqual(rateOf(draft), ["4.01", day(1), "Typed", 42_105]);
+  assert.equal(pluck("SELECT rate_source FROM tax_entries WHERE source_id = ?", draft), "Typed");
+  // Posted and unpaid, it moves to another day with the rate typed on it.
+  invoices.updateInvoice(b, u, draft, input("EUR", day(3), { exchangeRateToBase: "4.01", exchangeRateDate: day(1), exchangeRateSource: "Typed" }), "post");
+  assert.deepEqual(rateOf(draft), ["4.01", day(3), "Typed", 42_105]);
+  assert.deepEqual(rateOf(invoice("EUR", day(2), "post", typedRate("4.0"))).slice(0, 3), ["4.00", day(10), "CBUAE"], "it is that rate");
+  assert.deepEqual(rates("EUR"), known);
   assert.throws(() => invoice("EUR", day(2), "draft", typedRate("4,2")), /Exchange rate must be a positive decimal/);
   assert.throws(() => invoice("EUR", day(2), "draft", typedRate("-1")), /Exchange rate must be a positive decimal/);
 });
 
-test("a slip spreads to no other document: not from a quote or a draft, and not when it is far off", () => {
+test("quotes, bills and a number sent as the Central Bank's that isn't in the list: marked as typed", () => {
   const known = rates("EUR");
-  const quote = idOf(quotes.saveSalesQuote(b, u, { customerId, date: day(1), currencyCode: "EUR", ...typedRate("42.0"), lines: [line()] } as never, "issue"));
-  assert.equal(rateOf(quote, "sales_quotes")[0], "42.0");
-  invoice("EUR", day(1), "draft", typedRate("42.0"));
-  assert.equal(rateOf(invoice("EUR", day(1), "post", typedRate("42.0")))[0], "42.0", "what somebody insists on goes on that document");
+  const quote = idOf(quotes.saveSalesQuote(b, u, { customerId, date: day(1), currencyCode: "EUR", ...typedRate("4.5"), lines: [line()] } as never, "issue"));
+  assert.deepEqual(rateOf(quote, "sales_quotes").slice(0, 3), ["4.5", day(1), "Typed"]);
+  assert.match(lastLog("sales_quote"), /\(rate typed: 1 EUR = 4\.5 AED\)$/);
+  const bill = idOf(bills.savePurchaseInvoice(b, u, { supplierId, supplierInvoiceNumber: "TYPED-1", invoiceDate: day(1), dueDate: today, currencyCode: "EUR", ...typedRate("4.5"), lines: [line({ expenseAccountId: "acct-purchases-6100" })] } as never, "post"));
+  assert.deepEqual(rateOf(bill, "purchase_invoices"), ["4.5", day(1), "Typed", 47_250]);
+  assert.deepEqual(rateOf(invoice("EUR", day(1), "post", { exchangeRateToBase: "4.9", exchangeRateDate: day(1), exchangeRateSource: "CBUAE" })).slice(0, 3), ["4.9", day(1), "Typed"]);
   assert.deepEqual(rates("EUR"), known);
-  assert.equal(rateOf(invoice("EUR", today))[0], "4.2");
   // The dollar keeps its fixed rate, whatever was agreed for one deal.
-  assert.equal(rateOf(invoice("USD", day(1), "post", typedRate("3.68")))[0], "3.68");
-  assert.deepEqual([rates("USD"), rateOf(invoice("USD", today))[0]], [[], "3.6725"]);
+  assert.deepEqual(rateOf(invoice("USD", day(1), "post", typedRate("3.68"))).slice(0, 3), ["3.68", day(1), "Typed"]);
+  assert.deepEqual([rates("USD"), rateOf(invoice("USD", today)).slice(0, 3)], [[], ["3.6725", today, "CBUAE"]]);
+  assert.equal(rateOf(invoice("USD", today, "post", typedRate("3.6725")))[2], "CBUAE");
+  ties();
+});
+
+test("only the very first rate of a currency is kept for later documents, as one by hand; the Central Bank's goes first once there is one", () => {
+  saveCurrency(b, u, { code: "SEK", name: "Swedish krona", symbol: "", minorUnit: 2, isActive: true });
+  // Neither a draft nor a quote keeps it.
+  invoice("SEK", day(9), "draft", typedRate("0.38"));
+  quotes.saveSalesQuote(b, u, { customerId, date: day(9), currencyCode: "SEK", ...typedRate("0.38"), lines: [line()] } as never, "issue");
+  assert.deepEqual(rates("SEK"), []);
+  invoices.postInvoice(b, u, invoice("SEK", day(9), "draft", typedRate("0.38")));
+  assert.deepEqual(rates("SEK"), [["0.38", day(9), "Manual", null]]);
+  assert.match(lastLog("currency"), /^Kept the first SEK exchange rate, typed on a document of .+: 0\.38$/);
+  // With VAT and without, and never named as the Central Bank's.
+  const next = invoice("SEK", day(5));
+  assert.deepEqual(rateOf(next).slice(0, 3), ["0.38", day(9), "Manual"]);
+  assert.doesNotMatch(paper(next), /CBUAE|Manual/);
+  assert.equal(rateOf(invoice("SEK", day(5), "post", { lines: [line({ salesAccountId: "acct-sales-4000", taxCodeId: "tax-out-of-scope" })] }))[0], "0.38");
+  invoice("SEK", day(5), "post", typedRate("0.39"));
+  invoice("SEK", day(9), "post", typedRate("0.37"));
+  assert.deepEqual(rates("SEK"), [["0.38", day(9), "Manual", null]], "a later one changes nothing");
+  // A draft with it takes the Central Bank's when that comes, although its date is older.
+  const waiting = invoice("SEK", day(5), "draft");
+  rate("SEK", day(15), "0.385");
+  invoices.postInvoice(b, u, waiting);
+  assert.deepEqual(rateOf(waiting).slice(0, 3), ["0.385", day(15), "CBUAE"]);
+  // One typed stays what it is.
+  assert.equal(rateOf(invoice("SEK", day(5), "post", typedRate("0.38")))[2], "Typed");
+  ties();
+});
+
+test("somebody with rights to sales only changes no stored rate", async () => {
+  const { userId: salesOnly } = await createAndAddBusinessUser(b, u, { name: "Sales Only", email: "sales-only@example.com", password: "password123", role: "standard", capabilities: { sales: ["view", "create", "edit", "post"] } } as never) as { userId: string };
+  const known = rates("EUR");
+  for (const source of ["Typed", "CBUAE", "Manual", ""]) {
+    invoices.createInvoice(b, salesOnly, input("EUR", day(10), { exchangeRateToBase: "43.0", exchangeRateDate: day(10), exchangeRateSource: source }), "post");
+    assert.deepEqual(rates("EUR"), known, source || "no source");
+  }
+  assert.throws(() => saveExchangeRate(b, salesOnly, { currencyCode: "EUR", rateDate: day(10), rateToBase: "43.0", source: "CBUAE" }));
+});
+
+test("a business without VAT: the newest rate counts, a typed one stays on its document", () => {
+  sqlite.prepare("UPDATE business_tax_settings SET vat_registered = 0 WHERE id = 'default'").run();
+  try {
+    const without = (date: string, extra: object = {}) => invoice("EUR", date, "post", { lines: [line({ salesAccountId: "acct-sales-4000", taxCodeId: "tax-out-of-scope" })], ...extra });
+    const known = rates("EUR");
+    assert.deepEqual(rateOf(without(day(2))).slice(0, 3), ["4.10", day(6), "Manual"]);
+    assert.deepEqual(rateOf(without(day(2), typedRate("4.2"))).slice(0, 3), ["4.2", day(2), "Typed"]);
+    assert.deepEqual(rates("EUR"), known);
+  } finally {
+    sqlite.prepare("UPDATE business_tax_settings SET vat_registered = 1 WHERE id = 'default'").run();
+  }
 });
 
 test("the bank's rate on a receipt or payment is for money only, never for the VAT of an invoice", () => {
@@ -119,6 +196,14 @@ test("the bank's rate on a receipt or payment is for money only, never for the V
   rate("CHF", today, "4.55", "Manual");
   receive("CHF", typedRate("4.61"));
   assert.deepEqual(rates("CHF"), [["4.55", today, "Manual", null]]);
+  // While the list has none but a receipt's, the first one typed on an invoice is kept beside it.
+  sqlite.prepare("DELETE FROM exchange_rates WHERE currency_code = 'CHF'").run();
+  receive("CHF", typedRate("4.60"));
+  receive("CHF", typedRate("4.70"));
+  assert.deepEqual(rates("CHF"), [["4.60", today, "Manual", "Receipt or payment"]]);
+  invoice("CHF", day(1), "post", typedRate("4.55"));
+  assert.deepEqual(rates("CHF"), [["4.55", day(1), "Manual", null], ["4.60", today, "Manual", "Receipt or payment"]]);
+  assert.equal(rateOf(invoice("CHF", today))[0], "4.55");
   ties();
 });
 
@@ -133,13 +218,13 @@ test("other money from an account in another currency: the rate typed on it, the
   assert.deepEqual(rates("CHF"), []);
   postDraftBankTransaction(b, u, draft);
   const stored = (id: string) => Object.values(sqlite.prepare("SELECT exchange_rate_to_base, exchange_rate_source, base_total_minor FROM bank_transactions WHERE id = ?").get(id) as object);
-  assert.deepEqual(stored(draft), ["4.6", "Manual", 23_000]);
+  assert.deepEqual(stored(draft), ["4.6", "Typed", 23_000]);
   assert.deepEqual(rates("CHF"), [["4.6", today, "Manual", "Receipt or payment"]]);
   assert.deepEqual(stored(pay("post")), ["4.6", "Manual", 23_000]);
-  // With VAT the bank's rate doesn't count; one typed is the Central Bank's.
+  // With VAT the bank's rate doesn't count; one typed stays, and is the first for other documents.
   assert.throws(() => pay("post", VAT), /Type the Central Bank's rate on the document/);
-  assert.deepEqual(stored(pay("post", VAT, typedRate("4.5"))), ["4.5", "CBUAE", 22_500]);
-  assert.equal(rateOf(invoice("CHF", today))[0], "4.5");
+  assert.deepEqual(stored(pay("post", VAT, typedRate("4.5"))), ["4.5", "Typed", 22_500]);
+  assert.deepEqual(rateOf(invoice("CHF", today)).slice(0, 3), ["4.5", today, "Manual"]);
   // A rate left from an account in the base currency is not taken for the other currency.
   assert.deepEqual(stored(pay("post", VAT, { exchangeRateToBase: "1", exchangeRateDate: today, exchangeRateSource: "Base" }))[0], "4.5");
   ties();

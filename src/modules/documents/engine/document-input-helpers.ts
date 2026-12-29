@@ -1,6 +1,7 @@
 import type Database from "better-sqlite3";
 import { getBusinessTodayIso, getCurrencyMinorUnit } from "@/core/format";
 import { getCurrency } from "@/modules/currency/currency";
+import type { RateSource } from "@/modules/currency/rates";
 import { correctedCopyRate } from "@/modules/currency/validation";
 import type { PricedLineInput } from "./document-prefill";
 
@@ -56,7 +57,8 @@ export function withLineAccount<Field extends "salesAccountId" | "expenseAccount
 
 /**
  * Exchange-rate fields for a new document dated today, made from a stored one:
- * its rate only when that is today's, else blank (today's stored rate is taken).
+ * its rate only when that is today's and wasn't typed there, else blank (today's
+ * stored rate is taken).
  */
 export function exchangeRateToInput(
   header: { currencyCode: string; exchangeRateToBase: string | number; exchangeRateDate: string | null; exchangeRateSource: string | null },
@@ -66,7 +68,7 @@ export function exchangeRateToInput(
     currencyCode: header.currencyCode,
     exchangeRateToBase: String(header.exchangeRateToBase),
     exchangeRateDate: header.exchangeRateDate || "",
-    exchangeRateSource: (header.exchangeRateSource || fallbackSource) as "" | "Manual" | "CBUAE" | "Base",
+    exchangeRateSource: (header.exchangeRateSource || fallbackSource) as "" | RateSource,
     ...correctedCopyRate({ exchangeRateSource: header.exchangeRateSource || fallbackSource, exchangeRateDate: header.exchangeRateDate || "" }, getBusinessTodayIso()),
   };
 }

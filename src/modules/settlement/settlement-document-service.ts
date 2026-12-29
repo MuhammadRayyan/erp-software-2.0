@@ -1,4 +1,5 @@
 import { assertMutationPermission, assertPostDraftPermission } from "@/core/permissions/mutation-permissions";
+import { typedRateNote } from "@/modules/currency/rates";
 import { rememberTypedRate, storedRateSnapshot } from "@/modules/currency/validation";
 import { applySettlementCredit, type SettlementConfig } from "./settlement-service";
 import { logReappliedCredit } from "./note-credit";
@@ -114,13 +115,8 @@ function recordPendingApproval(
   });
 }
 
-/** A rate typed on a posted receipt, payment or refund is offered on the next one of that day too, but on no other document. */
-function keepTypedRate(businessId: string, userId: string, sqlite: Sqlite, table: string, id: string, status: string, data: unknown) {
-  const { exchangeRateSource, date } = data as { exchangeRateSource?: string; date: string };
-  if (exchangeRateSource !== "Typed" || status !== "posted") return;
-  const row = sqlite.prepare(`SELECT currency_code AS currencyCode, exchange_rate_to_base AS exchangeRateToBase, exchange_rate_date AS exchangeRateDate, exchange_rate_source AS exchangeRateSource FROM ${table} WHERE id = ?`).get(id);
-  rememberTypedRate(sqlite, businessId, userId, storedRateSnapshot(sqlite, row as never), { typed: true, relevantDate: date, bankRate: true });
-}
+const savedRate = (sqlite: Sqlite, table: string, id: string) =>
+  storedRateSnapshot(sqlite, sqlite.prepare(`SELECT currency_code AS currencyCode, exchange_rate_to_base AS exchangeRateToBase, exchange_rate_date AS exchangeRateDate, exchange_rate_source AS exchangeRateSource FROM ${table} WHERE id = ?`).get(id) as never);
 
 export function createSettlementDocument<Input, Line extends SettledLine>(
   businessId: string,
@@ -144,7 +140,8 @@ export function createSettlementDocument<Input, Line extends SettledLine>(
       capBusinessId: businessId,
     });
 
-    keepTypedRate(businessId, userId, context.sqlite, definition.engine.table, result.id, result.documentStatus, data);
+    // The first rate of a currency is offered on the next receipt, payment or refund too, but on no other document.
+    if (result.documentStatus === "posted") rememberTypedRate(context.sqlite, businessId, userId, savedRate(context.sqlite, definition.engine.table, result.id), { bankRate: true });
     saveCustomFields(context.sqlite, definition, result.id, data);
     if (result.documentStatus === "pending_approval") {
       recordPendingApproval(businessId, userId, definition, context.sqlite, result);
@@ -163,7 +160,7 @@ export function createSettlementDocument<Input, Line extends SettledLine>(
     summary:
       result.documentStatus === "pending_approval"
         ? `Submitted ${definition.recordNoun} ${number} for approval (${result.currencyCode} ${amount})`
-        : `Recorded ${definition.recordNoun} ${number} for ${result.currencyCode} ${amount}`,
+        : `Recorded ${definition.recordNoun} ${number} for ${result.currencyCode} ${amount}${typedRateNote(savedRate(context.sqlite, definition.engine.table, result.id))}`,
     details: { [definition.partyKey]: result.partyId, amount, currency: result.currencyCode, status: result.documentStatus },
   });
 
@@ -191,7 +188,6 @@ export function updateSettlementDocument<Input, Line extends SettledLine>(
       assertMayChangePosted: (baseAmountMinor) => assertMayPostAlone(businessId, userId, definition.entityType, baseAmountMinor, sqlite, definition.draftNoun),
     });
     logReappliedCredit(businessId, userId, sqlite, engine.side, result.reapplied);
-    keepTypedRate(businessId, userId, sqlite, engine.table, paymentId, result.updated.documentStatus, data);
     return result.updated;
   });
 
@@ -207,7 +203,7 @@ export function updateSettlementDocument<Input, Line extends SettledLine>(
     entityType: definition.entityType,
     entityId: paymentId,
     entityNumber: updated.paymentNumber,
-    summary: `Updated ${updated.documentStatus === "posted" ? "" : "draft "}${definition.draftNoun} ${updated.paymentNumber}${amountChanged ? ` from ${was} to ${now}` : ""}${amendment ? `; journal ${amendment.supersededEntryNumber} reversed by ${amendment.reversalEntryNumber} and posted again` : ""}${settled ? `; ${definition.settledVerb} ${list(settled.after)} instead of ${list(settled.before)}` : ""}`,
+    summary: `Updated ${updated.documentStatus === "posted" ? "" : "draft "}${definition.draftNoun} ${updated.paymentNumber}${amountChanged ? ` from ${was} to ${now}` : ""}${updated.documentStatus === "posted" ? "" : typedRateNote(savedRate(sqlite, engine.table, paymentId))}${amendment ? `; journal ${amendment.supersededEntryNumber} reversed by ${amendment.reversalEntryNumber} and posted again` : ""}${settled ? `; ${definition.settledVerb} ${list(settled.after)} instead of ${list(settled.before)}` : ""}`,
     details: { [definition.partyKey]: updated.partyId, before: { partyId: before.party_id, date: before.date, bankAccountId: before.bank_account_id, amountMinor: before.amount_minor, currency: before.currency_code }, ...(settled ? { settled } : {}), amount, currency: updated.currencyCode, date: data.date, bankAccountId: data.bankAccountId },
   });
   return updated;
@@ -254,7 +250,7 @@ export function submitOrPostDraftSettlementDocument<Input, Line extends SettledL
 
     if (submitted.documentStatus === "pending_approval") {
       recordPendingApproval(businessId, userId, definition, context.sqlite, submitted);
-    }
+    } else rememberTypedRate(context.sqlite, businessId, userId, savedRate(context.sqlite, definition.engine.table, paymentId), { bankRate: true });
     return submitted;
   });
 

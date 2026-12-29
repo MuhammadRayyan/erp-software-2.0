@@ -18,6 +18,7 @@ import { allocateDocumentNumber, assignFiscalNumberAtPosting } from "@/modules/a
 import { calculateLines, documentDiscountHeaderValues, documentDiscountLineColumns, documentDiscountOf, totalsForLines, type StoredLine } from "@/modules/accounting/services/document-line-calculator";
 import { evaluateApprovalRequirement, recordPendingApprovalInTransaction } from "@/modules/approvals/approval-policy";
 import { convertDocumentLinesToBase } from "@/modules/currency/conversion";
+import { typedRateNote } from "@/modules/currency/rates";
 import { resolveRateSnapshot } from "@/modules/currency/validation";
 import { saveLineCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
 import { saveDocumentExtrasInTransaction } from "@/modules/documents/document-extras";
@@ -548,7 +549,7 @@ export function saveTradeDocument(
     entityType: config.entityType,
     entityId: id,
     entityNumber: number,
-    summary: `${verb} ${config.label} ${number}`,
+    summary: `${verb} ${config.label} ${number}${typedRateNote(rate)}`,
     details,
     sqlite,
   });

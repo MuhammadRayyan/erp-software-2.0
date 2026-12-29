@@ -78,7 +78,7 @@ export default async function EditOrderPage({ params }: { params: Promise<{ busi
         currencyCode: record.order.currencyCode,
         exchangeRateToBase: record.order.exchangeRateToBase,
         exchangeRateDate: record.order.exchangeRateDate,
-        exchangeRateSource: record.order.exchangeRateSource as "Base" | "Manual" | "CBUAE",
+        exchangeRateSource: record.order.exchangeRateSource as "Base" | "Manual" | "CBUAE" | "Typed",
         customerId: record.order.customerId,
         projectId: record.order.projectId ?? "",
         salesQuoteId: record.order.salesQuoteId ?? "",

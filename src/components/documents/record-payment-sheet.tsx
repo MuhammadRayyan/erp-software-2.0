@@ -1,7 +1,7 @@
 "use client";
 
 import { hasRate } from "@/modules/currency/rates";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { DetourLink } from "@/components/detour-link";
 import { withParams } from "@/lib/way-back";
 import { useRouter } from "next/navigation";
@@ -17,7 +17,7 @@ import { fieldErrorId } from "@/lib/form-errors";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
 import { formatMoney } from "@/core/format";
 import { minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
-import { DocumentCurrencyFields } from "@/modules/currency/document-currency-fields";
+import { DocumentCurrencyFields, type DocumentCurrencyFieldsHandle } from "@/modules/currency/document-currency-fields";
 import { createReceiptAction } from "@/modules/receipts/actions";
 import { createSupplierPaymentAction } from "@/modules/supplier-payments/actions";
 import {
@@ -145,6 +145,7 @@ export function RecordPaymentSheet({
     return next;
   }
 
+  const currencyFields = useRef<DocumentCurrencyFieldsHandle>(null);
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!context || !values) return;
@@ -155,6 +156,7 @@ export function RecordPaymentSheet({
       document.getElementById(firstInvalid === "exchangeRateToBase" ? firstInvalid : `record-payment-${firstInvalid}`)?.focus();
       return;
     }
+    if (await currencyFields.current?.confirmRate() === false) return;
     setSubmitting(true);
     setServerError("");
     const shared = {
@@ -256,6 +258,7 @@ export function RecordPaymentSheet({
                 {foreign ? (
                   <div className="space-y-1.5">
                     <DocumentCurrencyFields
+                      ref={currencyFields}
                       baseCurrencyCode={context.baseCurrencyCode}
                       currencies={[context.currency]}
                       rates={context.rates}

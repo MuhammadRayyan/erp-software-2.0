@@ -73,7 +73,7 @@ export default async function EditQuotePage({ params }: { params: Promise<{ busi
         currencyCode: record.quote.currencyCode,
         exchangeRateToBase: record.quote.exchangeRateToBase,
         exchangeRateDate: record.quote.exchangeRateDate,
-        exchangeRateSource: record.quote.exchangeRateSource as "Base" | "Manual" | "CBUAE",
+        exchangeRateSource: record.quote.exchangeRateSource as "Base" | "Manual" | "CBUAE" | "Typed",
         customerId: record.quote.customerId,
         projectId: record.quote.projectId ?? "",
         date: record.quote.quoteDate,

@@ -103,7 +103,7 @@ export default async function EditDebitNotePage({
           currencyCode: record.note.currencyCode,
           exchangeRateToBase: record.note.exchangeRateToBase,
           exchangeRateDate: record.note.exchangeRateDate,
-          exchangeRateSource: record.note.exchangeRateSource as "Base" | "Manual" | "CBUAE",
+          exchangeRateSource: record.note.exchangeRateSource as "Base" | "Manual" | "CBUAE" | "Typed",
           supplierId: record.note.supplierId,
           projectId: record.note.projectId ?? "",
           purchaseInvoiceId: record.note.purchaseInvoiceId ?? "",

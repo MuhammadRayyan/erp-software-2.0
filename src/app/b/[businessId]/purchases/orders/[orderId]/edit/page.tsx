@@ -86,7 +86,7 @@ export default async function EditPurchaseOrderPage({ params }: { params: Promis
           currencyCode: record.order.currencyCode,
           exchangeRateToBase: record.order.exchangeRateToBase,
           exchangeRateDate: record.order.exchangeRateDate,
-          exchangeRateSource: record.order.exchangeRateSource as "Base" | "Manual" | "CBUAE",
+          exchangeRateSource: record.order.exchangeRateSource as "Base" | "Manual" | "CBUAE" | "Typed",
           supplierId: record.order.supplierId,
           projectId: record.order.projectId ?? "",
           purchaseQuoteId: record.order.purchaseQuoteId ?? "",

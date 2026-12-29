@@ -2,6 +2,7 @@ import type Database from "better-sqlite3";
 import { allocateByLargestRemainder } from "@/modules/accounting/calculations/category-vat";
 import { roundMinorRatio } from "@/modules/accounting/calculations/money";
 import { convertToBase } from "@/modules/currency/conversion";
+import { hasRate } from "@/modules/currency/rates";
 import { getOrderInvoicing, PURCHASE_ORDER_SIDE, SALES_ORDER_SIDE } from "@/modules/documents/engine/order-invoicing";
 
 /**
@@ -256,15 +257,18 @@ function documentShareInBase(document: SharedDocument, amountMinor: number, base
  * never below 0); an order on several projects gives each the share of its
  * lines' net, converted at the order's rate. Completed or closed orders count
  * 0 (by their invoices nothing is left; by hand nothing more is expected).
+ * Orders whose currency has no rate yet are left out and counted.
  */
 export function projectOrderBacklogMinor(sqlite: Sqlite, projectId: string, side: ProjectInvoiceSide, baseMinorUnit: number) {
   const orderSide = side === "sales" ? SALES_ORDER_SIDE : PURCHASE_ORDER_SIDE;
-  let total = 0;
+  let minor = 0;
+  let withoutRate = 0;
   for (const order of projectSharedDocuments(sqlite, projectId, side === "sales" ? "salesOrders" : "purchaseOrders")) {
     const remaining = getOrderInvoicing(sqlite, orderSide, order.id)?.remainingMinor ?? 0;
-    total += documentShareInBase(order, remaining, baseMinorUnit);
+    if (hasRate(order.rateToBase)) minor += documentShareInBase(order, remaining, baseMinorUnit);
+    else if (remaining > 0) withoutRate += 1;
   }
-  return total;
+  return { minor, withoutRate };
 }
 
 /** Totals of a set of invoice shares. */

@@ -1,7 +1,7 @@
 "use client";
 
 import { partyOptions } from "@/components/documents/party-options";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Controller, useWatch, type Resolver } from "react-hook-form";
 import { useSaveForm } from "@/hooks/use-save-form";
 import { saveAnswer } from "@/lib/action-result";
@@ -26,6 +26,7 @@ import { useDocumentFormExtras } from "@/modules/documents/use-document-form-ext
 import { minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import {
   DocumentCurrencyFields,
+  type DocumentCurrencyFieldsHandle,
   type DocumentCurrencyOption,
   type DocumentRateOption,
 } from "@/modules/currency/document-currency-fields";
@@ -353,6 +354,7 @@ export function SettlementAllocationForm({
   const exchangeRateToBase = useWatch({ control, name: "exchangeRateToBase" }) || "";
   const exchangeRateDate = useWatch({ control, name: "exchangeRateDate" }) || "";
   const exchangeRateSource = useWatch({ control, name: "exchangeRateSource" }) || "";
+  const currencyFields = useRef<DocumentCurrencyFieldsHandle>(null);
   const settlementDate = useWatch({ control, name: "date" }) || "";
   const rawWatchedAllocations = useWatch({ control, name: "allocations" });
   const watchedAllocations = useMemo(() => rawWatchedAllocations ?? {}, [rawWatchedAllocations]);
@@ -514,6 +516,7 @@ export function SettlementAllocationForm({
       return;
     }
 
+    if (await currencyFields.current?.confirmRate() === false) return;
     const result = await saveAnswer(onSubmitAction({
       counterpartyId: values.counterpartyId,
       bankAccountId: values.bankAccountId,
@@ -611,6 +614,8 @@ export function SettlementAllocationForm({
           </div>
 
           {!isPayroll && <DocumentCurrencyFields
+            ref={currencyFields}
+            saved={Boolean(editing)}
             baseCurrencyCode={currency}
             currencies={currencies}
             rates={rates}

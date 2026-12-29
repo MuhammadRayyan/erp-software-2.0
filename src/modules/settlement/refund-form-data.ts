@@ -56,7 +56,7 @@ export function refundToInput({ refund, lines }: RefundRecord, minorUnit: number
     currencyCode: refund.currency_code,
     exchangeRateToBase: refund.exchange_rate_to_base,
     exchangeRateDate: refund.exchange_rate_date,
-    exchangeRateSource: refund.exchange_rate_source as "Base" | "Manual" | "CBUAE",
+    exchangeRateSource: refund.exchange_rate_source as "Base" | "Manual" | "CBUAE" | "Typed",
     reference: refund.reference ?? "",
     description: refund.description ?? "",
     lines: lines.map((line) => ({ sourceKind: line.kind, sourceId: line.sourceId, amount: minorToCurrencyInput(line.amountMinor, minorUnit) })),

@@ -53,7 +53,7 @@ export default async function EditPurchaseProformaPage({ params }: { params: Pro
           currencyCode: proforma.currencyCode,
           exchangeRateToBase: proforma.exchangeRateToBase,
           exchangeRateDate: proforma.exchangeRateDate,
-          exchangeRateSource: proforma.exchangeRateSource as "Base" | "Manual" | "CBUAE",
+          exchangeRateSource: proforma.exchangeRateSource as "Base" | "Manual" | "CBUAE" | "Typed",
           supplierId: proforma.supplierId,
           projectId: proforma.projectId ?? "",
           purchaseOrderId: proforma.purchaseOrderId ?? "",

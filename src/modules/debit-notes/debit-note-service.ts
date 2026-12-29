@@ -16,7 +16,7 @@ import { DebitNoteInput } from "./debit-note-input";
 import { allocateDocumentNumber, assignFiscalNumberAtPosting } from "@/modules/accounting/services/numbering-service";
 import { postingFingerprint, supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { calculateLines, postedLinesOf, calculationVersionForNote, totalsForLines, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections, type StoredLine } from "@/modules/accounting/services/document-line-calculator";
-import { rememberTypedRate, resolveRateSnapshot, storedRateSnapshot } from "@/modules/currency/validation";
+import { rememberTypedRate, resolveRateSnapshot, sameRate, storedRateSnapshot } from "@/modules/currency/validation";
 import { convertDocumentLinesToBase, convertToBase, proportionalCarryingRelease } from "@/modules/currency/conversion";
 import { assertMayPostAlone } from "@/modules/approvals/approval-policy";
 import { assertNoteNotNeeded, debitNoteStockBlock, noteBaseTotal, PURCHASE_NOTES } from "@/modules/documents/engine/invoice-notes";
@@ -220,19 +220,21 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
   if (linkedBill && data.currencyCode && data.currencyCode.toUpperCase() !== linkedBill.currencyCode) {
     throw new Error(`This debit note must use the linked ${linkedBill.currencyCode} purchase invoice currency.`);
   }
-  const rate = linkedBill
-    ? storedRateSnapshot(context.sqlite, linkedBill)
-    : resolveRateSnapshot(context.sqlite, {
-        currencyCode: data.currencyCode ?? "AED",
-        exchangeRateToBase: data.exchangeRateToBase,
-        exchangeRateDate: data.exchangeRateDate,
-        exchangeRateSource: data.exchangeRateSource,
-        relevantDate: taxDate,
-        taxCodeIds: data.lines.map((l) => l.taxCodeId),
-        // A posted note keeps its rate.
-        enforceVatPolicy: existingNote?.documentStatus !== "posted",
-        draft: existingNote?.documentStatus !== "posted" && intent === "draft",
-      });
+  const rateInput = {
+    currencyCode: data.currencyCode ?? "AED",
+    exchangeRateToBase: data.exchangeRateToBase,
+    exchangeRateDate: data.exchangeRateDate,
+    exchangeRateSource: data.exchangeRateSource,
+    relevantDate: taxDate,
+    taxCodeIds: data.lines.map((l) => l.taxCodeId),
+    enforceVatPolicy: existingNote?.documentStatus !== "posted",
+    draft: existingNote?.documentStatus !== "posted" && intent === "draft",
+  };
+  // A posted note keeps its rate, whatever became of the rates list since.
+  const keepsRate = existingNote?.documentStatus === "posted" && existingNote.currencyCode === rateInput.currencyCode && sameRate(rateInput.exchangeRateToBase ?? "", existingNote.exchangeRateToBase);
+  const rate = linkedBill || keepsRate
+    ? storedRateSnapshot(context.sqlite, linkedBill ?? existingNote!)
+    : resolveRateSnapshot(context.sqlite, rateInput);
   const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, {
     accountTypeFilter: "expense",
     taxDirection: "purchases",
@@ -324,7 +326,7 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
 
   context.sqlite.transaction(() => {
     if (!linkedBill && intent === "post" && existingNote?.documentStatus !== "posted") {
-      rememberTypedRate(context.sqlite, businessId, userId, rate, { typed: data.exchangeRateSource === "Typed", wasDraft: Boolean(existingNote), relevantDate: taxDate });
+      rememberTypedRate(context.sqlite, businessId, userId, rate, rateInput);
     }
     if (intent === "post" && existingNote?.documentStatus !== "posted") assertMayPostAlone(businessId, userId, PURCHASE_NOTES.approval, base.baseTotalMinor, context.sqlite);
     let oldLineIds: string[] = [];

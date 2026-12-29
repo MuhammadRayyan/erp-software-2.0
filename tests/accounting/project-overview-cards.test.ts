@@ -29,7 +29,7 @@ const pi = await import("../../src/modules/purchase-invoices/purchase-invoice-se
 const spf = await import("../../src/modules/sales-proformas/proforma-service");
 const rc = await import("../../src/modules/receipts/receipt-service");
 const { saveCreditNote } = await import("../../src/modules/sales-credit-notes/credit-note-service");
-const { saveExchangeRate } = await import("../../src/modules/currency/exchange-rate");
+const { saveCurrency, saveExchangeRate } = await import("../../src/modules/currency/exchange-rate");
 
 const seeded = await seedDemoData();
 const b = seeded.business.id;
@@ -110,6 +110,21 @@ test("To invoice: a USD order is converted to base currency at the order's rate"
   const projectId = projects.createProject(b, u, { name: "Dollar order", code: "", customerId: dollarClient, status: "active", description: "", startDate: "", targetEndDate: "", actualEndDate: "", budgetRevenue: "", budgetCost: "", managerName: "" });
   salesOrder([docLine("1000.00", projectId)], { customerId: dollarClient, currencyCode: "USD", exchangeRateToBase: "3.672500", exchangeRateDate: "2034-07-01", exchangeRateSource: "CBUAE" });
   assert.equal(metrics(projectId).toInvoiceMinor, 367_250, "USD 1,000 net × 3.6725");
+});
+
+test("quotes and orders whose currency has no rate yet are left out of the figures and counted", () => {
+  saveCurrency(b, u, { code: "CHF", name: "Swiss franc", symbol: "", minorUnit: 2, isActive: true });
+  const client = createCustomer(b, u, { name: "Franc Cards AG" });
+  const projectId = projects.createProject(b, u, { name: "Franc order", code: "", customerId: client, status: "active", description: "", startDate: "", targetEndDate: "", actualEndDate: "", budgetRevenue: "", budgetCost: "", managerName: "" });
+  salesOrder([docLine("500.00", projectId)], { customerId: client });
+  salesOrder([docLine("1000.00", projectId)], { customerId: client, currencyCode: "CHF" });
+  const figures = metrics(projectId);
+  assert.deepEqual([figures.orderedMinor, figures.toInvoiceMinor], [50_000, 50_000]);
+  assert.deepEqual(figures.withoutRate, { quoted: 0, ordered: 1, toInvoice: 1, committed: 0 });
+  const cards = buildProjectSummaryCards({ incomeMinor: 0, expensesMinor: 0, marginPercent: null, ...figures }, { canViewSales: true, canViewPurchases: true });
+  assert.deepEqual(cards.filter((card) => card.note).map((card) => [card.id, card.note]), [["ordered", "1 without a rate"], ["to-invoice", "1 without a rate"], ["outstanding", "incl. VAT"], ["collected", "incl. VAT"], ["to-pay", "incl. VAT"], ["paid", "incl. VAT"]]);
+  const feed = getProjectOperationalView(b, u, projectId).activity.filter((row) => row.id.startsWith("sorder-")).map((row) => row.amountMinor);
+  assert.deepEqual(feed.map((amount) => amount === null).sort(), [false, true], "no AED 0.00 for the one without a rate");
 });
 
 test("Committed: issued purchase orders less what is billed (drafts held back); closed and draft orders count nothing", () => {

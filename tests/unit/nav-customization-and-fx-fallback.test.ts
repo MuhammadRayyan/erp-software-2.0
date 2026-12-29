@@ -17,6 +17,7 @@ import {
   pickAutoExchangeRate,
   type DocumentRateOption,
 } from "../../src/modules/currency/document-currency-fields";
+import { farFromLastRate } from "../../src/modules/currency/rates";
 import { resolveRateSnapshot } from "../../src/modules/currency/validation";
 
 test("nav customization normalizes hidden items and resolves landing fallback safely", () => {
@@ -131,6 +132,16 @@ test("pickAutoExchangeRate selects exact/latest rate on or before relevantDate a
   assert.deepEqual([pick("GBP", "2026-08-27")?.id, pick("GBP", "2026-08-27", true)?.id, pick("GBP", "2026-07-01")], ["e1", "e2", undefined]);
   // Missing currency returns undefined
   assert.equal(pick("EUR", "2026-08-27"), undefined);
+});
+
+test("a typed rate is asked about when it is more than 2% from the last one", () => {
+  const asked = (rate: string, last = "4.30") => farFromLastRate(rate, last);
+  assert.deepEqual(["43.0", "0.43", "4.39", "4.21"].map((rate) => asked(rate)), [true, true, true, true]);
+  // 2% itself is 4.386 and 4.214.
+  assert.deepEqual(["4.31", "4.30", "4.3", "4.386", "4.214"].map((rate) => asked(rate)), [false, false, false, false, false]);
+  assert.deepEqual([asked("3.68", "3.6725"), asked("0.02460", "0.0245"), asked("0.0251", "0.0245")], [false, false, true]);
+  // Nothing to compare, or no number: the form says that by itself.
+  assert.deepEqual([asked("4.3", "0"), asked(""), asked("4,3"), asked("-4.3")], [false, false, false, false]);
 });
 
 test("resolveRateSnapshot auto-resolves backend rates when rate inputs are omitted the Central Bank first with VAT", () => {

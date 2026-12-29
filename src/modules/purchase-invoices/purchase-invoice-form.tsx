@@ -5,7 +5,7 @@ import { saveAnswer } from "@/lib/action-result";
 import { sectionFormError, sectionServerError, useDocumentSectionSlots } from "@/modules/document-sections/components/document-section-slots";
 import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
 import { SUPPLIER_CREATED_EVENT, type SupplierCreatedDetail } from "@/modules/suppliers/supplier-events";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 
 import { Controller, useFieldArray, useWatch } from "react-hook-form";
@@ -28,6 +28,7 @@ import {
 import type { PurchaseInvoiceIntent, PurchaseInvoiceStatus } from "./purchase-invoice-service";
 import {
   DocumentCurrencyFields,
+  type DocumentCurrencyFieldsHandle,
   type DocumentCurrencyOption,
   type DocumentRateOption,
 } from "@/modules/currency/document-currency-fields";
@@ -170,8 +171,9 @@ export function PurchaseInvoiceForm({
   const exchangeRateDate = useWatch({ control, name: "exchangeRateDate" }) || "";
   const exchangeRateSource = useWatch({ control, name: "exchangeRateSource" }) || "";
   const invoiceDate = useWatch({ control, name: "invoiceDate" }) || "";
-  // The VAT date is the invoice date (as on sales invoices); the field isn't shown.
-  const taxDate = invoiceDate;
+  // The VAT date is the invoice date (as on sales invoices), unless the bill was saved with its own; the field isn't shown.
+  const taxDate = initial.taxDate || invoiceDate;
+  const currencyFields = useRef<DocumentCurrencyFieldsHandle>(null);
   const minorUnit = currencies.find((entry) => entry.code === currencyCode)?.minorUnit ?? 2;
   const baseMinorUnit = currencies.find((entry) => entry.code === currency)?.minorUnit ?? 2;
 
@@ -250,6 +252,7 @@ export function PurchaseInvoiceForm({
       setError("documentDiscountValue", { message: discountError }, { shouldFocus: true });
       return;
     }
+    if (await currencyFields.current?.confirmRate() === false) return;
     const result = await saveAnswer(savePurchaseInvoiceAction(
       businessId,
       invoiceId ?? null,
@@ -306,7 +309,7 @@ export function PurchaseInvoiceForm({
                       if (code !== getValues("currencyCode")) {
                         setValue("currencyCode", code);
                         setValue("exchangeRateToBase", code === currency ? "1" : "");
-                        setValue("exchangeRateDate", code === currency ? taxDate || invoiceDate : "");
+                        setValue("exchangeRateDate", code === currency ? taxDate : "");
                         setValue("exchangeRateSource", code === currency ? "Base" : "");
                       }
                       if (paymentTerms) setValue("dueDate", dueDateFor(invoiceDate || getBusinessTodayIso(), supplier, paymentTerms));
@@ -479,6 +482,8 @@ export function PurchaseInvoiceForm({
             showDocumentDiscount
             currency={
               <DocumentCurrencyFields
+              ref={currencyFields}
+              saved={Boolean(invoiceId)}
               compact
               baseCurrencyCode={currency}
               currencies={currencies}
@@ -487,8 +492,9 @@ export function PurchaseInvoiceForm({
               exchangeRateToBase={exchangeRateToBase}
               exchangeRateDate={exchangeRateDate}
               exchangeRateSource={exchangeRateSource}
-              relevantDate={taxDate || invoiceDate}
+              relevantDate={taxDate}
               disabled={documentStatus === "posted"}
+              followsDate
               onChange={(field, value) => setValue(field, value, { shouldDirty: field === "currencyCode" })}
             />
             }

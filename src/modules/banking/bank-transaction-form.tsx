@@ -3,7 +3,7 @@
 import { DocumentFormFooter } from "@/components/document-form-footer";
 import { FormError } from "@/components/form-error";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Plus, Trash2 } from "lucide-react";
 import { Controller, useFieldArray, useWatch } from "react-hook-form";
@@ -16,7 +16,7 @@ import { FIELD_WIDTH } from "@/components/ui/form-field";
 import { FormRevealField } from "@/components/ui/reveal-field";
 import { formatMoney, getCurrencyMinorUnit, minorToDecimalString } from "@/core/format";
 import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
-import { DocumentCurrencyFields, type DocumentRateOption } from "@/modules/currency/document-currency-fields";
+import { DocumentCurrencyFields, type DocumentCurrencyFieldsHandle, type DocumentRateOption } from "@/modules/currency/document-currency-fields";
 import { saveAnswer } from "@/lib/action-result";
 import { saveBankTransactionAction } from "./actions";
 import { bankTransactionInputSchema, type BankTransactionInput } from "./bank-transaction-input";
@@ -81,9 +81,11 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, r
   const taxed = hasTaxedLine(watchedLines, taxCodes);
   // One line says what the text above says; more of them can each say their own.
   const describeLines = watchedLines.length > 1 || watchedLines.some((line) => line?.description);
+  const currencyFields = useRef<DocumentCurrencyFieldsHandle>(null);
   async function save(entered: BankTransactionInput) {
     const values = taxed ? entered : { ...entered, taxDate: "" };
     setServerError("");
+    if (await currencyFields.current?.confirmRate() === false) return;
     const result = await saveAnswer(saveBankTransactionAction(businessId, transactionId ?? null, intent, values));
     if (result.fieldErrors) {
       const { lines: _lines, ...headerErrors } = result.fieldErrors;
@@ -142,6 +144,8 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, r
       <div className="space-y-1.5"><Label htmlFor="date" required>Date</Label><Input id="date" type="date" {...register("date")} {...fieldErrorProps("date", errors.date)} /><FieldError name="date" message={errors.date?.message} /></div>
       {currency !== baseCurrency && (
         <DocumentCurrencyFields
+          ref={currencyFields}
+          saved={Boolean(transactionId)}
           rateOnly
           baseCurrencyCode={baseCurrency}
           currencies={[]}

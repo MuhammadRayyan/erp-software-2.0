@@ -73,7 +73,7 @@ export default async function EditCreditNotePage({ params }: { params: Promise<{
         currencyCode: record.note.currencyCode,
         exchangeRateToBase: record.note.exchangeRateToBase,
         exchangeRateDate: record.note.exchangeRateDate,
-        exchangeRateSource: record.note.exchangeRateSource as "Base" | "Manual" | "CBUAE",
+        exchangeRateSource: record.note.exchangeRateSource as "Base" | "Manual" | "CBUAE" | "Typed",
         customerId: record.note.customerId,
         projectId: record.note.projectId ?? "",
         sourceInvoiceId: record.note.sourceInvoiceId,

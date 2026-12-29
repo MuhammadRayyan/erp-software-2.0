@@ -31,6 +31,8 @@ export type ProjectSummaryFigures = {
   committedMinor: number;
   toPayMinor: number;
   paidMinor: number;
+  /** Quotes and orders left out of a figure because their currency has no rate yet. */
+  withoutRate?: { quoted: number; ordered: number; toInvoice: number; committed: number };
 };
 
 type Area = "ledger" | "sales" | "purchases";
@@ -40,17 +42,18 @@ export function buildProjectSummaryCards(
   access: { canViewSales: boolean; canViewPurchases: boolean },
 ): ProjectSummaryCard[] {
   const profitMinor = figures.incomeMinor - figures.expensesMinor;
+  const without = (count = 0) => (count ? `${count} without a rate` : null);
   const cards: (ProjectSummaryCard & { area: Area })[] = [
     { id: "income", label: "Income", valueMinor: figures.incomeMinor, note: null, hidden: false, area: "ledger" },
     { id: "expenses", label: "Expenses", valueMinor: figures.expensesMinor, note: null, hidden: false, area: "ledger" },
     { id: "profit", label: "Profit", valueMinor: profitMinor, note: figures.marginPercent === null ? null : `${figures.marginPercent.toFixed(1)}% margin`, hidden: false, area: "ledger" },
-    { id: "revised-profit", label: "Revised profit", valueMinor: profitMinor - figures.committedMinor, note: null, hidden: true, area: "purchases" },
-    { id: "quoted", label: "Quoted", valueMinor: figures.quotedMinor, note: null, hidden: true, area: "sales" },
-    { id: "ordered", label: "Ordered", valueMinor: figures.orderedMinor, note: null, hidden: true, area: "sales" },
-    { id: "to-invoice", label: "To invoice", valueMinor: figures.toInvoiceMinor, note: null, hidden: false, area: "sales" },
+    { id: "revised-profit", label: "Revised profit", valueMinor: profitMinor - figures.committedMinor, note: without(figures.withoutRate?.committed), hidden: true, area: "purchases" },
+    { id: "quoted", label: "Quoted", valueMinor: figures.quotedMinor, note: without(figures.withoutRate?.quoted), hidden: true, area: "sales" },
+    { id: "ordered", label: "Ordered", valueMinor: figures.orderedMinor, note: without(figures.withoutRate?.ordered), hidden: true, area: "sales" },
+    { id: "to-invoice", label: "To invoice", valueMinor: figures.toInvoiceMinor, note: without(figures.withoutRate?.toInvoice), hidden: false, area: "sales" },
     { id: "outstanding", label: "Outstanding", valueMinor: figures.outstandingMinor, note: "incl. VAT", hidden: false, area: "sales" },
     { id: "collected", label: "Collected", valueMinor: figures.collectedMinor, note: "incl. VAT", hidden: true, area: "sales" },
-    { id: "committed", label: "Committed", valueMinor: figures.committedMinor, note: null, hidden: false, area: "purchases" },
+    { id: "committed", label: "Committed", valueMinor: figures.committedMinor, note: without(figures.withoutRate?.committed), hidden: false, area: "purchases" },
     { id: "to-pay", label: "To pay", valueMinor: figures.toPayMinor, note: "incl. VAT", hidden: true, area: "purchases" },
     { id: "paid", label: "Paid", valueMinor: figures.paidMinor, note: "incl. VAT", hidden: true, area: "purchases" },
   ];

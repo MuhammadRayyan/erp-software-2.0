@@ -57,6 +57,7 @@ import {
 } from "@/modules/shared/list-query-helpers";
 import { convertDocumentLinesToBase, minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
+import { typedRateNote } from "@/modules/currency/rates";
 import { correctedCopyRate, moveToRate, rateOfPostedEdit, rememberTypedRate, resolveRateSnapshot } from "@/modules/currency/validation";
 import { calculateLines, calculationVersionFor, postedLinesOf, totalsForLines, type StoredLine, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections } from "@/modules/accounting/services/document-line-calculator";
 import { getCustomerUnallocatedCredit, receiptConfig } from "@/modules/receipts/receipt-service";
@@ -812,7 +813,7 @@ export function createInvoice(
   const customer = context.db.select().from(customers).where(eq(customers.id, data.customerId)).get();
   if (!customer) throw new Error("Customer not found.");
   const taxDate = data.taxDate || data.invoiceDate;
-  const rate = resolveRateSnapshot(context.sqlite, {
+  const rateInput = {
     currencyCode: input.currencyCode ?? customer.defaultCurrencyCode ?? data.currencyCode,
     exchangeRateToBase: data.exchangeRateToBase,
     exchangeRateDate: data.exchangeRateDate,
@@ -821,7 +822,8 @@ export function createInvoice(
     taxCodeIds: data.lines.map((line) => line.taxCodeId),
     enforceVatPolicy: true,
     draft: intent === "draft",
-  });
+  };
+  const rate = resolveRateSnapshot(context.sqlite, rateInput);
   const { postedLines, keptProjectIds } = postedVersionOf(context.sqlite, options.replacesInvoiceId);
   validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), customerId: data.customerId, customerFacing: true, keptProjectIds: [...keptProjectIds, ...keptOf(context.sqlite, data).projectIds, ...keptRecords(context.sqlite, options.copiedFrom ? [options.copiedFrom] : []).projectIds] });
   const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "income", taxDirection: "sales", supportItems: true, accountFieldOnLine: "salesAccountId", amountsIncludeTax: data.amountsIncludeTax, documentDiscount: documentDiscountOf(data), postedLines });
@@ -858,7 +860,7 @@ export function createInvoice(
 
   context.sqlite.transaction(() => {
     if (effectiveIntent === "post") {
-      rememberTypedRate(context.sqlite, businessId, userId, rate, { typed: data.exchangeRateSource === "Typed", relevantDate: taxDate });
+      rememberTypedRate(context.sqlite, businessId, userId, rate, rateInput);
       assertVatDateUnlocked(context.sqlite, taxDate, lines.map((line) => line.taxCodeId));
     }
     // D1: only a posted invoice takes a fiscal number; drafts and invoices awaiting
@@ -1040,7 +1042,7 @@ export function createInvoice(
     entityType: "sales_invoice",
     entityId: id,
     entityNumber: recordedInvoiceNumber,
-    summary: `${effectiveIntent === "post" ? "Posted" : effectiveIntent === "submit_approval" ? "Submitted for approval" : "Created draft"} sales invoice ${recordedInvoiceNumber} for ${rate.currencyCode} ${formattedTotal}`,
+    summary: `${effectiveIntent === "post" ? "Posted" : effectiveIntent === "submit_approval" ? "Submitted for approval" : "Created draft"} sales invoice ${recordedInvoiceNumber} for ${rate.currencyCode} ${formattedTotal}${typedRateNote(rate)}`,
     details: { customerId: data.customerId, totalMinor: totals.totalMinor, currency: rate.currencyCode, status: effectiveIntent === "post" ? "posted" : effectiveIntent === "submit_approval" ? "pending_approval" : "draft" },
   });
   logDeliveries(businessId, userId, SALES_FULFILMENT, invoicedDeliveries, (note) => `Added ${note} to sales invoice ${recordedInvoiceNumber}`, { salesInvoiceId: id });
@@ -1218,7 +1220,7 @@ export function updateInvoice(
   runImmediateTransaction(context.sqlite, () => {
     assertUnchanged(context.sqlite, "sales_invoices", invoiceId, data.version, "invoice");
     assertSourceMutable(context.sqlite, "sales_invoice", invoiceId, "fiscal", { businessId, userId });
-    if (shouldPost) rememberTypedRate(context.sqlite, businessId, userId, rate, { typed: data.exchangeRateSource === "Typed", wasDraft: !isPostedAmendment, relevantDate: taxDate });
+    if (shouldPost && !isPostedAmendment) rememberTypedRate(context.sqlite, businessId, userId, rate, rateInput);
     if (postingChanged) {
       assertDateNotLocked(context.sqlite, current.invoiceDate, "Sales invoice");
       assertVatSourceUnlocked(context.sqlite, "sales_invoice", invoiceId, current.taxDate);
@@ -1461,7 +1463,7 @@ export function updateInvoice(
     entityType: "sales_invoice",
     entityId: invoiceId,
     entityNumber: documentNumber,
-    summary: `${action === "posted" ? "Posted" : shouldSubmitApproval ? "Submitted for approval" : "Updated"} sales invoice ${documentNumber}${documentNumber !== current.invoiceNumber ? ` (draft ${current.invoiceNumber})` : ""} for ${rate.currencyCode} ${formattedTotal}`,
+    summary: `${action === "posted" ? "Posted" : shouldSubmitApproval ? "Submitted for approval" : "Updated"} sales invoice ${documentNumber}${documentNumber !== current.invoiceNumber ? ` (draft ${current.invoiceNumber})` : ""} for ${rate.currencyCode} ${formattedTotal}${typedRateNote(rate)}`,
     details: { customerId: data.customerId, totalMinor: totals.totalMinor, currency: rate.currencyCode, status: finalStatus },
   });
   logDeliveries(businessId, userId, SALES_FULFILMENT, returnedDeliveries, (note, returnedTo) => `Moved ${note} back to sales invoice ${returnedTo}: its corrected copy ${documentNumber} is for another customer or order`);
@@ -1533,8 +1535,8 @@ export function duplicateInvoice(
       currencyCode: record.invoice.currencyCode,
       exchangeRateToBase: record.invoice.exchangeRateToBase,
       exchangeRateDate: record.invoice.currencyCode === baseCurrency.code ? today : record.invoice.exchangeRateDate,
-      exchangeRateSource: record.invoice.exchangeRateSource as "Base" | "Manual" | "CBUAE",
-      ...correctedCopyRate(record.invoice, today),
+      exchangeRateSource: record.invoice.exchangeRateSource as "Base" | "Manual" | "CBUAE" | "Typed",
+      ...correctedCopyRate(record.invoice, today, { replaces: Boolean(options.replacesInvoiceId) }),
       projectId: record.invoice.projectId ?? "",
       invoiceDate: today,
       taxDate: today,
@@ -1642,7 +1644,7 @@ function buildInvoiceInputFromRecord(
     currencyCode: record.invoice.currencyCode,
     exchangeRateToBase: record.invoice.exchangeRateToBase,
     exchangeRateDate: record.invoice.exchangeRateDate,
-    exchangeRateSource: record.invoice.exchangeRateSource as "Base" | "Manual" | "CBUAE",
+    exchangeRateSource: record.invoice.exchangeRateSource as "Base" | "Manual" | "CBUAE" | "Typed",
     projectId: record.invoice.projectId ?? "",
     invoiceDate: record.invoice.invoiceDate,
     taxDate: record.invoice.taxDate,

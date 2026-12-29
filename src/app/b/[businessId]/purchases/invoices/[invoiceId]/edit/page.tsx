@@ -85,7 +85,7 @@ export default async function EditPurchaseInvoicePage({ params }: { params: Prom
           currencyCode: record.invoice.currencyCode,
           exchangeRateToBase: record.invoice.exchangeRateToBase,
           exchangeRateDate: record.invoice.exchangeRateDate,
-          exchangeRateSource: record.invoice.exchangeRateSource as "Base" | "Manual" | "CBUAE",
+          exchangeRateSource: record.invoice.exchangeRateSource as "Base" | "Manual" | "CBUAE" | "Typed",
           supplierId: record.invoice.supplierId,
           projectId: record.invoice.projectId ?? "",
           supplierInvoiceNumber: record.invoice.supplierInvoiceNumber,

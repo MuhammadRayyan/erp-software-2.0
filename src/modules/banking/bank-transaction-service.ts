@@ -7,7 +7,7 @@ import { minorToDecimalString, getBusinessTodayIso } from "@/core/format";
 import { addMinor, splitTaxInclusive } from "@/modules/accounting/calculations/money";
 import { convertDocumentLinesToBase, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { rememberTypedRate, resolveRateSnapshot } from "@/modules/currency/validation";
-import { hasRate } from "@/modules/currency/rates";
+import { hasRate, typedRateNote } from "@/modules/currency/rates";
 import { bankAccountCurrency } from "./bank-currency";
 import { allocateNumber } from "@/modules/accounting/services/numbering-service";
 import { reverseTransaction } from "@/modules/accounting/services/posting-service";
@@ -172,7 +172,7 @@ export function saveBankTransaction(
     const totalMinor = addMinor(lines.map((line) => line.grossAmountMinor));
     // Amounts are in the bank account's currency; a foreign account also keeps
     // the rate (the Central Bank's when VAT applies, else the bank's) and base total.
-    const rate = resolveRateSnapshot(context.sqlite, {
+    const rateInput = {
       currencyCode: bankCurrency.code,
       exchangeRateToBase: data.exchangeRateToBase,
       exchangeRateDate: data.exchangeRateDate,
@@ -182,10 +182,11 @@ export function saveBankTransaction(
       enforceVatPolicy: true,
       bankRate: true,
       draft: intent === "draft",
-    });
+    };
+    const rate = resolveRateSnapshot(context.sqlite, rateInput);
     const baseTotalMinor = convertDocumentLinesToBase(lines, rate).baseTotalMinor;
     if (intent === "post") {
-      rememberTypedRate(context.sqlite, businessId, userId, rate, { typed: data.exchangeRateSource === "Typed", wasDraft: Boolean(current), relevantDate: taxDate, bankRate: true });
+      rememberTypedRate(context.sqlite, businessId, userId, rate, rateInput);
       assertVatDateUnlocked(context.sqlite, taxDate, lines.map((line) => line.taxCodeId));
     }
     if (data.statementLineId) validateStatementLine(context.sqlite, data.statementLineId,
@@ -249,7 +250,7 @@ export function saveBankTransaction(
       entityType: "bank_transaction",
       entityId: id,
       entityNumber: transactionNumber,
-      summary: `${intent === "post" ? "Posted" : transactionId ? "Updated draft" : "Created draft"} bank transaction ${transactionNumber}: ${data.type === "money_in" ? "money in" : "money out"} ${bankCurrency.code} ${minorToDecimalString(totalMinor, bankCurrency.code, bankCurrency.minorUnit)}`,
+      summary: `${intent === "post" ? "Posted" : transactionId ? "Updated draft" : "Created draft"} bank transaction ${transactionNumber}: ${data.type === "money_in" ? "money in" : "money out"} ${bankCurrency.code} ${minorToDecimalString(totalMinor, bankCurrency.code, bankCurrency.minorUnit)}${typedRateNote(rate)}`,
       details: { type: data.type, totalMinor, currency: bankCurrency.code, bankAccountId: data.bankAccountId, date: data.date, ...(data.contactName ? { name: data.contactName } : {}) },
       sqlite: context.sqlite,
     });
@@ -299,7 +300,7 @@ export function bankTransactionToInput(record: NonNullable<ReturnType<typeof get
     statementLineId: String(transaction.statement_line_id ?? ""),
     exchangeRateToBase: hasRate(String(transaction.exchange_rate_to_base ?? "")) ? String(transaction.exchange_rate_to_base) : "",
     exchangeRateDate: String(transaction.exchange_rate_date ?? ""),
-    exchangeRateSource: transaction.exchange_rate_source as "Base" | "Manual" | "CBUAE",
+    exchangeRateSource: transaction.exchange_rate_source as "Base" | "Manual" | "CBUAE" | "Typed",
     lines: record.lines.map((line) => ({
       accountId: String(line.account_id), taxCodeId: String(line.tax_code_id ?? ""),
       projectId: String(line.project_id ?? ""), description: line.description === transaction.description ? "" : String(line.description),

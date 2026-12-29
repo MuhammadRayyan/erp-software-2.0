@@ -47,7 +47,7 @@ export function receiptToInput({ receipt, allocations }: ReceiptRecord, minorUni
     currencyCode: receipt.currency_code,
     exchangeRateToBase: receipt.exchange_rate_to_base,
     exchangeRateDate: receipt.exchange_rate_date,
-    exchangeRateSource: receipt.exchange_rate_source as "Base" | "Manual" | "CBUAE",
+    exchangeRateSource: receipt.exchange_rate_source as "Base" | "Manual" | "CBUAE" | "Typed",
     reference: receipt.reference ?? "",
     description: receipt.description ?? "",
     allocations: allocations.map((row) => ({ invoiceId: row.invoice_id, amount: minorToCurrencyInput(row.amount_minor, minorUnit) })),
