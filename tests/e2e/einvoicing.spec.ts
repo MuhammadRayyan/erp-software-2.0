@@ -124,7 +124,7 @@ test.describe("E-invoicing (mock provider)", () => {
     await page.getByRole("button", { name: "Send e-invoice" }).click();
     await expect(page.getByRole("heading", { name: "Rejected", exact: true })).toBeVisible({ timeout: 60_000 });
     await expect(page.getByText(/refused it before sending it on/)).toBeVisible();
-    await expect(page.locator(`a[href$="/sales/invoices/${invoiceId}/edit"]`).first()).toBeVisible();
+    await expect(page.locator(`a[href*="/sales/invoices/${invoiceId}/edit"]`).first()).toBeVisible();
     await shot(page, "05-provider-rejected");
 
     // The provider returns the same answer for the same file; correct something, check again, send.
@@ -135,7 +135,7 @@ test.describe("E-invoicing (mock provider)", () => {
     await page.getByRole("button", { name: "Send e-invoice" }).click();
     await expect(page.getByRole("heading", { name: "Delivered", exact: true })).toBeVisible({ timeout: 60_000 });
     await expect(page.getByRole("link", { name: /E-invoice: Delivered/ })).toBeVisible();
-    await expect(page.locator(`a[href$="/sales/invoices/${invoiceId}/edit"]`)).toHaveCount(0);
+    await expect(page.locator(`a[href*="/sales/invoices/${invoiceId}/edit"]`)).toHaveCount(0);
     await expect(page.getByText("Sending history")).toBeVisible();
     await page.getByText("Technical details").click();
     await expect(page.getByRole("link", { name: "Download XML" })).toBeVisible();
@@ -166,7 +166,7 @@ test.describe("E-invoicing (mock provider)", () => {
     await page.goto(`/b/${businessId}/sales/credit-notes/${creditId}?tab=einvoice`);
     // The demo credit note has no reason code (ibr-158-ae): the fix points at the document itself.
     await expect(page.getByText("Choose a credit reason code on the credit note.")).toBeVisible();
-    await expect(page.getByRole("link", { name: "Edit document" })).toHaveAttribute("href", new RegExp(`/credit-notes/${creditId}/edit$`));
+    await expect(page.getByRole("link", { name: "Edit document" })).toHaveAttribute("href", new RegExp(`/credit-notes/${creditId}/edit\\?returnTo=`));
     withDb((db) => db.prepare("UPDATE sales_credit_notes SET einvoice_reason_code = 'DL8.61.1.A' WHERE id = ?").run(creditId));
     await page.getByRole("button", { name: "Check again" }).click();
     await expect(page.getByRole("heading", { name: "Ready to send", exact: true })).toBeVisible();
@@ -174,7 +174,7 @@ test.describe("E-invoicing (mock provider)", () => {
     await page.getByRole("button", { name: "Send e-invoice" }).click();
     await expect(page.getByRole("heading", { name: "Rejected", exact: true })).toBeVisible({ timeout: 60_000 });
     await expect(page.getByText(/cannot be changed any more/)).toBeVisible();
-    await expect(page.locator(`a[href$="/sales/credit-notes/${creditId}/edit"]`)).toHaveCount(0);
+    await expect(page.locator(`a[href*="/sales/credit-notes/${creditId}/edit"]`)).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Send again" })).toHaveCount(0);
     await expect(tab(page).locator(".bg-danger")).toBeVisible();
     await shot(page, "08-credit-note-reporting-rejected");
