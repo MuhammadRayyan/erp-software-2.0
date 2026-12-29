@@ -22,18 +22,20 @@ const { createSupplier } = await import("../../src/modules/suppliers/supplier-se
 const { createInvoice, voidInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
 const { saveCreditNote } = await import("../../src/modules/sales-credit-notes/credit-note-service");
 const { savePurchaseInvoice } = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
+const { saveBankAccount } = await import("../../src/modules/banking/bank-account-service");
 const { saveDebitNote } = await import("../../src/modules/debit-notes/debit-note-service");
 const quotes = await import("../../src/modules/sales-quotes/quote-service");
 const purchaseOrders = await import("../../src/modules/purchase-orders/purchase-order-service");
 const { createCustomFieldDefinition } = await import("../../src/modules/custom-fields/custom-field-service");
+const { isPrintedAddress } = await import("../../src/modules/einvoicing/mapping/parties");
 const { buildCanonicalDocument } = await import("../../src/modules/einvoicing/mapping/build-canonical");
 const { readEInvoiceSettings } = await import("../../src/modules/einvoicing/settings-service");
-const { buyerDiffers } = await import("../../src/modules/documents/engine/buyer-details");
+const { bringBuyerUpToDate, buyerDiffers, buyerOnSave } = await import("../../src/modules/documents/engine/buyer-details");
 const { getDocumentViewData } = await import("../../src/modules/document-templates/document-data-extractor");
 const { composeHtmlTemplate } = await import("../../src/modules/document-templates/html-templates/render");
 const { renderLayoutDocument } = await import("../../src/modules/document-templates/layout/layout-html");
 const { expandPage, presetPage } = await import("../../src/modules/document-templates/layout/parts");
-const { formatPartyAddress, sameAddress } = await import("../../src/modules/shared/party-identity");
+const { formatPartyAddress, isAddressOf } = await import("../../src/modules/shared/party-identity");
 const { resolveDocumentVariant } = await import("../../src/modules/document-templates/document-variant");
 
 const seeded = await seedDemoData();
@@ -162,7 +164,37 @@ test("one address on drafts and posted papers, with the P.O. Box, and the custom
   updateCustomer(b, u, customerId, customer as never);
   assert.equal(formatPartyAddress({ addressLine1: "PO Box 5, Port Road", city: "Dubai", postalCode: "5", countryCode: "AE" }), "PO Box 5, Port Road, Dubai, United Arab Emirates");
   assert.equal(formatPartyAddress({ addressLine1: "1 High St", city: "London", postalCode: "SW1A 1AA", countryCode: "GB" }), "1 High St, London, SW1A 1AA, United Kingdom of Great Britain and Northern Ireland");
-  assert.equal(sameAddress("Tower 1, Dubai", "Tower 2, Dubai"), false);
+  assert.equal(isAddressOf({ addressLine1: "Tower 1", city: "Dubai" }, "Tower 2, Dubai"), false);
+});
+
+test("the same words in another order are another address, on paper and e-invoice", () => {
+  const at = (addressLine1: string, more: object = {}) => ({ ...customer, addressLine1, city: "Dubai", countrySubdivision: "dubai", ...more });
+  const move = (to: object) => updateCustomer(b, u, customerId, to as never);
+  move(at("Office 12, Floor 5, Bay Tower"));
+  const posted = invoice([{ quantity: "1", unitPrice: "10" }]);
+  const printed = "Office 12, Floor 5, Bay Tower, P.O. Box 12345, Dubai, United Arab Emirates";
+  const former = "Office 12, Floor 5, Bay Tower, Dubai, Dubai 12345, United Arab Emirates";
+  const paper = (text: string) => sqlite.prepare("UPDATE sales_invoices SET customer_address = ? WHERE id = ?").run(text, posted);
+  for (const text of [printed, former]) {
+    paper(text);
+    move(at("Office 12, Floor 5, Bay Tower"));
+    assert.equal(buyerDiffers(sqlite, "sales_invoice", posted), false, text);
+    // Saved again in the same place: the customer's details were not changed on it.
+    assert.equal(buyerOnSave(sqlite, "sales_invoice", posted, customerId).changed, false);
+    for (const other of [at("Office 5, Floor 12, Bay Tower"), at("Office 12, Floor 5, Bay Tower", { postalCode: "54321" }), at("Office 12, Floor 12, Bay Tower 5")]) {
+      move(other);
+      assert.equal(buyerDiffers(sqlite, "sales_invoice", posted), true, `${text} / ${JSON.stringify(other)}`);
+      // Nobody asked: the paper keeps its address, and the e-invoice is told it isn't the present one.
+      const kept = bringBuyerUpToDate(sqlite, "sales_invoice", posted, false)!;
+      assert.deepEqual([kept.changed, kept.presentAddress, kept.buyer.address], [false, false, text]);
+    }
+  }
+  const parts = { line1: "Office 12, Floor 5, Bay Tower", line2: null, city: "Dubai", subdivision: "DXB", postalCode: "12345", countryCode: "AE" };
+  assert.ok(isPrintedAddress(parts, printed) && isPrintedAddress(parts, former));
+  assert.equal(isPrintedAddress({ ...parts, line1: "Office 5, Floor 12, Bay Tower" }, printed), false);
+  // Asked for: the present address comes onto the paper.
+  assert.deepEqual([bringBuyerUpToDate(sqlite, "sales_invoice", posted, true)!.changed, buyerDiffers(sqlite, "sales_invoice", posted)], [true, false]);
+  move(customer);
 });
 
 test("a cancelled quote says CANCELLED and thanks nobody; own footers stay", () => {
@@ -204,10 +236,24 @@ test("bank details without an IBAN: the document knows which account lacks it", 
   const documentId = invoice([{ quantity: "1", unitPrice: "10" }]);
   const shown = view("sales-invoice", documentId);
   assert.equal(shown.data.bank, undefined);
-  assert.ok(shown.templatePicker.bankWithoutIban?.name);
-  sqlite.prepare("UPDATE bank_accounts SET iban = 'AE070331234567890123456' WHERE id = ?").run(shown.templatePicker.bankWithoutIban!.id);
+  const lacking = shown.templatePicker.missingBank!;
+  assert.ok(lacking.reason === "no-iban" && lacking.name);
+  sqlite.prepare("UPDATE bank_accounts SET iban = 'AE070331234567890123456' WHERE id = ?").run(lacking.id);
   const put = view("sales-invoice", documentId);
-  assert.ok(put.data.bank?.iban && put.templatePicker.bankWithoutIban === undefined);
+  assert.ok(put.data.bank?.iban && put.templatePicker.missingBank === undefined);
   const billId = bill([{ quantity: "1", unitPrice: "10", taxCodeId: "tax-uae-vat-5-purchases" }]);
-  assert.equal(view("purchase-invoice", billId).templatePicker.bankWithoutIban, undefined, "a bill never prints ours");
+  assert.equal(view("purchase-invoice", billId).templatePicker.missingBank, undefined, "a bill never prints ours");
+  // The main account inactive, another one there: it has to be chosen, a new one wouldn't print either.
+  const reason = () => view("sales-invoice", documentId).templatePicker.missingBank?.reason;
+  sqlite.prepare("UPDATE bank_accounts SET iban = NULL").run();
+  sqlite.prepare("UPDATE bank_accounts SET is_active = 0 WHERE is_cash_account = 0").run();
+  assert.equal(reason(), "inactive");
+  const second = saveBankAccount(b, u, { name: "Second Bank", currencyCode: "AED", iban: "AE070331234567890123456", isCashAccount: false, isActive: true } as never);
+  assert.equal(reason(), "none-chosen");
+  sqlite.prepare("UPDATE business_einvoice_settings SET default_payment_bank_account_id = ? WHERE id = 'default'").run(second);
+  assert.equal(reason(), undefined);
+  assert.ok(view("sales-invoice", documentId).data.bank?.iban, "the chosen one prints");
+  sqlite.prepare("UPDATE business_einvoice_settings SET default_payment_bank_account_id = NULL WHERE id = 'default'").run();
+  sqlite.prepare("UPDATE bank_accounts SET is_cash_account = 1").run();
+  assert.equal(reason(), "no-account", "cash alone is no bank account");
 });

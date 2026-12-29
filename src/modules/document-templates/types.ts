@@ -177,3 +177,6 @@ export interface DocumentTemplateVariant {
   /** Whether its lines have a quantity, unit and unit price (a settlement or payslip line is an amount only). */
   showLineDetails: boolean;
 }
+
+/** Why a document has no bank details to print: the account it would print lacks its IBAN, none is chosen among the active ones, all are inactive, or there is none. */
+export type MissingBankDetails = { reason: "no-iban" | "none-chosen" | "inactive" | "no-account"; id?: string; name?: string };

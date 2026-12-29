@@ -2,7 +2,7 @@ import { sellerTrnOn } from "@/modules/shared/document-party-snapshot";
 import { canPrint, canonicalDocumentType, isPurchase, type DocumentCapability } from "./document-capabilities";
 import { REFUND_LINES } from "@/modules/settlement/refund-sql";
 import { isTrialBusiness } from "@/core/permissions/account-state";
-import { bankWithoutIban, printedBankDetails } from "./bank-details";
+import { missingBankDetails, printedBankDetails } from "./bank-details";
 import { companyDetails } from "./company-details";
 import type { RichDoc } from "@/modules/document-sections/rich-text";
 import { formattedDescription } from "@/modules/documents/line-description";
@@ -1152,7 +1152,7 @@ export function getDocumentViewData(
       documentType,
       documentId,
       module: getDocumentPdfModule(documentType),
-      ...(canPrint(documentType, "bankAccount") && !extracted.data.bank ? { bankWithoutIban: bankWithoutIban(getBusinessDb(businessId, userId).sqlite, documentType, documentId) } : {}),
+      ...(canPrint(documentType, "bankAccount") && !extracted.data.bank ? { missingBank: missingBankDetails(getBusinessDb(businessId, userId).sqlite, documentType, documentId) } : {}),
       ...getDocumentTemplateOptions(businessId, userId, documentType, documentId),
       fieldOverrides: fieldState.overrides,
       templateStamp: fieldState.templateStamp,

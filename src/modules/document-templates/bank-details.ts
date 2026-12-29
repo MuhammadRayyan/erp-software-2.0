@@ -2,7 +2,7 @@ import "server-only";
 import type Database from "better-sqlite3";
 import { getBusinessDb } from "@/core/db/business";
 import { formatIban } from "@/modules/banking/iban";
-import type { PrintedBankDetails } from "./types";
+import type { MissingBankDetails, PrintedBankDetails } from "./types";
 import { typesThatPrint } from "./document-capabilities";
 
 /** Documents a customer pays from: they print where to pay. */
@@ -28,10 +28,13 @@ export function printedBankDetails(sqlite: Database.Database, documentType: stri
   };
 }
 
-/** Why a document that can print where to pay has nothing to print: the account that lacks its IBAN (none: there is no bank account to print). */
-export function bankWithoutIban(sqlite: Database.Database, documentType: string, documentId: string | null): { id: string; name: string } | null {
+/** Why a document that can print where to pay has nothing to print. */
+export function missingBankDetails(sqlite: Database.Database, documentType: string, documentId: string | null): MissingBankDetails {
   const [bank] = candidates(sqlite, documentType, documentId);
-  return bank ? { id: bank.id, name: bank.name } : null;
+  if (bank) return { reason: "no-iban", id: bank.id, name: bank.name };
+  const other = sqlite.prepare("SELECT id, name, is_active AS active FROM bank_accounts WHERE is_cash_account = 0 ORDER BY is_active DESC, name LIMIT 1").get() as { id: string; name: string; active: number } | undefined;
+  if (!other) return { reason: "no-account" };
+  return other.active ? { reason: "none-chosen" } : { reason: "inactive", id: other.id, name: other.name };
 }
 
 /** The accounts a document could print, the first that applies in front. */

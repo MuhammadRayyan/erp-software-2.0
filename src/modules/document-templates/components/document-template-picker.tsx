@@ -11,6 +11,7 @@ import { changeDocumentTemplateAction } from "../actions";
 import type { FieldOverrides } from "../field-overrides";
 import type { PrintOptionChoices } from "../print-fields";
 import type { GapChoices } from "../layout/spacing";
+import type { MissingBankDetails } from "../types";
 import { saveAnswer } from "@/lib/action-result";
 
 type TemplateOption = { id: string; name: string; isDefault: boolean };
@@ -21,8 +22,8 @@ export type DocumentTemplatePickerData = {
   documentType: string;
   documentId: string;
   module: PermissionScope | null;
-  /** Nothing to print as bank details: the account without an IBAN (null: no bank account at all). Absent when there is, or the type has none. */
-  bankWithoutIban?: { id: string; name: string } | null;
+  /** Why there are no bank details to print. Absent when there are, or the type has none. */
+  missingBank?: MissingBankDetails;
   templates: TemplateOption[];
   selectedId: string | null;
   /** The document's own PDF field choices (null: prints as the template). */

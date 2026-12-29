@@ -3,8 +3,8 @@ import "server-only";
 import type Database from "better-sqlite3";
 import { isDateLocked } from "@/modules/accounting/services/financial-lock-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
-import { formatPartyAddress, sameAddress } from "@/modules/shared/party-identity";
-import { customerSnapshot, type PartySnapshot } from "@/modules/shared/document-party-snapshot";
+import { formatPartyAddress } from "@/modules/shared/party-identity";
+import { customerSnapshot, isCustomerAddress, type PartySnapshot } from "@/modules/shared/document-party-snapshot";
 import { isVatSourceLocked } from "@/modules/tax/tax-lock-service";
 
 /**
@@ -36,7 +36,9 @@ function paperOf(sqlite: Sqlite, source: BuyerSource, id: string): Paper | undef
 }
 
 const PARTS = ["legalName", "trn", "address"] as const;
-const differs = (part: (typeof PARTS)[number], a: PartySnapshot, b: PartySnapshot) => (part === "address" ? !sameAddress(a.address, b.address) : a[part] !== b[part]);
+/** Whether taking `next` changes what the paper says. The customer's present address in the older order of its words is no change. */
+const differs = (sqlite: Sqlite, part: (typeof PARTS)[number], next: PartySnapshot, paper: Paper) =>
+  next[part] !== paper[part] && !(part === "address" && isCustomerAddress(sqlite, paper.customerId, paper.address));
 /** Not on the paper yet. A customer without an address is printed with his country alone, which is no address either. */
 function missing(sqlite: Sqlite, part: (typeof PARTS)[number], paper: Paper) {
   if (!paper[part]) return true;
@@ -55,7 +57,7 @@ function details(sqlite: Sqlite, source: BuyerSource, id: string, paper: Paper, 
   const present = customerSnapshot(sqlite, paper.customerId);
   const part = (name: (typeof PARTS)[number]) => (!held && (ask || missing(sqlite, name, paper)) ? present[name] : paper[name]);
   const buyer = { legalName: part("legalName"), trn: part("trn"), address: part("address") };
-  return { ...buyer, changed: PARTS.some((name) => differs(name, buyer, paper)) };
+  return { ...buyer, changed: PARTS.some((name) => differs(sqlite, name, buyer, paper)) };
 }
 
 /** What to print on a document that is saved again. `changed`: a posted one gets other details of the same customer (`logBuyerDetails`). */
@@ -69,7 +71,7 @@ export function buyerDiffers(sqlite: Sqlite, source: BuyerSource, id: string): b
   const paper = paperOf(sqlite, source, id);
   if (!paper) return false;
   const present = customerSnapshot(sqlite, paper.customerId);
-  return PARTS.some((part) => differs(part, present, paper));
+  return PARTS.some((part) => differs(sqlite, part, present, paper));
 }
 
 /** They differ, and this posted document could take them over. */
@@ -98,5 +100,5 @@ export function bringBuyerUpToDate(sqlite: Sqlite, source: BuyerSource, id: stri
     sqlite.prepare(`UPDATE ${TABLES[source].table} SET customer_legal_name = ?, customer_trn = ?, customer_address = ?, updated_at = ? WHERE id = ?`)
       .run(buyer.legalName || null, buyer.trn || null, buyer.address || null, new Date().toISOString(), id);
   }
-  return { buyer, changed, presentAddress: sameAddress(buyer.address, customerSnapshot(sqlite, paper.customerId).address), held: buyerIsHeld(sqlite, source, { id, ...paper }) };
+  return { buyer, changed, presentAddress: isCustomerAddress(sqlite, paper.customerId, buyer.address), held: buyerIsHeld(sqlite, source, { id, ...paper }) };
 }

@@ -5,7 +5,7 @@ import { ListChecks, LoaderCircle, X } from "lucide-react";
 import Link from "@/components/ui/link";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { useActionPermission } from "@/components/permissions-provider";
+import { useActionPermission, useMayOpen, usePermissionChecker } from "@/components/permissions-provider";
 import { toast } from "@/lib/toast";
 import { setDocumentFieldOverridesAction } from "../actions";
 import type { FieldChoices } from "../field-overrides";
@@ -24,7 +24,7 @@ import {
 } from "../print-fields";
 import { applyGaps, pageSections, type GapChoices, type PageSection } from "../layout/spacing";
 import type { TemplateSettings } from "../template-settings";
-import type { DocumentTemplateData, DocumentTemplateVariant } from "../types";
+import type { DocumentTemplateData, DocumentTemplateVariant, MissingBankDetails } from "../types";
 import type { DocumentTemplatePickerData } from "./document-template-picker";
 import { CollapsibleGroup, PrintFieldChecklist } from "./print-field-checklist";
 import { SpacingControls } from "./print-spacing";
@@ -189,7 +189,7 @@ export function useDocumentFieldOverrides(
 
   return {
     documentType: picker.documentType,
-    bankNote: picker.bankWithoutIban === undefined ? null : <BankNote businessId={picker.businessId} bank={picker.bankWithoutIban} />,
+    bankNote: picker.missingBank ? <BankNote businessId={picker.businessId} missing={picker.missingBank} /> : null,
     list,
     shown,
     isChanged,
@@ -209,12 +209,21 @@ export function useDocumentFieldOverrides(
   };
 }
 
-function BankNote({ businessId, bank }: { businessId: string; bank: { id: string; name: string } | null }) {
-  const accounts = `/b/${businessId}/banking/accounts`;
+/** The reason, and the way out for who may take it. */
+function BankNote({ businessId, missing }: { businessId: string; missing: MissingBankDetails }) {
+  const can = usePermissionChecker();
+  const mayOpen = useMayOpen();
+  const base = `/b/${businessId}`;
+  const { text, link, href, allowed } = {
+    "no-iban": { text: `${missing.name} has no IBAN yet.`, link: "Add it", href: `${base}/banking/accounts/${missing.id}/edit`, allowed: can("edit", "banking") },
+    "none-chosen": { text: "No bank account is chosen to pay into.", link: "Choose one", href: `${base}/settings/tax?tab=einvoicing`, allowed: can("configure", "einvoicing") },
+    inactive: { text: `${missing.name} is inactive.`, link: "Activate it", href: `${base}/banking/accounts/${missing.id}`, allowed: can("edit", "banking") },
+    "no-account": { text: "There is no bank account yet.", link: "Add one", href: `${base}/banking/accounts/new`, allowed: can("create", "banking") },
+  }[missing.reason];
   return (
     <p className="pl-6 text-xs text-muted-foreground">
-      {bank ? `${bank.name} has no IBAN yet.` : "There is no bank account yet."}{" "}
-      <Link className="text-primary hover:underline" href={bank ? `${accounts}/${bank.id}/edit` : `${accounts}/new`}>{bank ? "Add it" : "Add one"}</Link>
+      {text}
+      {allowed && mayOpen(href) ? <> <Link className="text-primary hover:underline" href={href}>{link}</Link></> : null}
     </p>
   );
 }

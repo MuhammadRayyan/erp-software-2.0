@@ -1,7 +1,7 @@
 import type Database from "better-sqlite3";
 import type { ResolvedBusinessProfile } from "@/modules/business-profile/business-profile-service";
 import { vatRegisteredOn } from "@/modules/tax/vat-registration";
-import { formatPartyAddress } from "./party-identity";
+import { formatPartyAddress, isAddressOf } from "./party-identity";
 
 export type PartySnapshot = { legalName: string; trn: string; address: string };
 
@@ -32,8 +32,7 @@ export function sellerTrnOn(sqlite: Database.Database, date: string): string | n
   return tax && vatRegisteredOn({ vatRegistered: Boolean(tax.vat_registered), effectiveDate: tax.effective, deregistrationDate: tax.ended }, date) ? tax.trn : null;
 }
 
-/** Customer identity frozen on a sales document. */
-export function customerSnapshot(sqlite: Database.Database, customerId: string): PartySnapshot {
+function customerIdentity(sqlite: Database.Database, customerId: string) {
   const row = sqlite.prepare(`
     SELECT name, trn, address_line_1, address_line_2, city, country_subdivision, postal_code, country_code
     FROM customers WHERE id = ?
@@ -41,17 +40,29 @@ export function customerSnapshot(sqlite: Database.Database, customerId: string):
     name: string; trn: string | null; address_line_1: string | null; address_line_2: string | null;
     city: string | null; country_subdivision: string | null; postal_code: string | null; country_code: string | null;
   } | undefined;
-  if (!row) return { legalName: "", trn: "", address: "" };
+  if (!row) return null;
   return {
     legalName: row.name || "",
     trn: row.trn ?? "",
-    address: formatPartyAddress({
+    address: {
       addressLine1: row.address_line_1,
       addressLine2: row.address_line_2,
       city: row.city,
       countrySubdivision: row.country_subdivision,
       postalCode: row.postal_code,
       countryCode: row.country_code,
-    }),
+    },
   };
+}
+
+/** Customer identity frozen on a sales document. */
+export function customerSnapshot(sqlite: Database.Database, customerId: string): PartySnapshot {
+  const customer = customerIdentity(sqlite, customerId);
+  return customer ? { ...customer, address: formatPartyAddress(customer.address) } : { legalName: "", trn: "", address: "" };
+}
+
+/** Whether `address`, as a document prints it, is where the customer is now. */
+export function isCustomerAddress(sqlite: Database.Database, customerId: string, address: string): boolean {
+  const customer = customerIdentity(sqlite, customerId);
+  return customer ? isAddressOf(customer.address, address) : !address;
 }

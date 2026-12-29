@@ -132,6 +132,19 @@ test("an old address is never sent with the customer's new city and emirate", ()
   assert.deepEqual(errors(both.id).map(([, target]) => target), ["customer"]);
 });
 
+test("office and floor changed places at the customer: the e-invoice keeps the address the paper prints", () => {
+  const at = (addressLine1: string) => ({ ...IN_DUBAI, addressLine1, postalCode: "12345" });
+  const { id, customerId } = make({ ...at("Office 12, Floor 5, Bay Tower"), trn: "" });
+  updateCustomer(b, u, customerId, { name: "Swapped Buyer", ...at("Office 5, Floor 12, Bay Tower") } as never);
+  handleRefreshJob(sqlite, b);
+  const printed = () => (getDocumentViewData(b, u, "Northstar", "AED", "sales-invoice", id).data as unknown as Record<string, string>).customerAddress;
+  assert.match(printed(), /^Office 12, Floor 5, Bay Tower/);
+  assert.deepEqual([address(id).line1, customerDetailsChanged(b, u, "sales_invoice", id)], ["Office 12, Floor 5, Bay Tower", true]);
+  takeCustomerDetails(b, u, "sales_invoice", id);
+  assert.match(printed(), /^Office 5, Floor 12, Bay Tower/);
+  assert.deepEqual([address(id).line1, customerDetailsChanged(b, u, "sales_invoice", id)], ["Office 5, Floor 12, Bay Tower", false]);
+});
+
 test("in a closed month nothing is filled in, by itself or on saving, and the e-invoice says why it waits", () => {
   const { id, customerId } = make({ ...complete, trn: "" });
   const name = named(id).paper[0];
