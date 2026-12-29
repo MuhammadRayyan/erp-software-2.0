@@ -7,8 +7,6 @@ import { SupplierPaymentForm } from "@/modules/supplier-payments/supplier-paymen
 import { getSupplierPaymentFormData, supplierPaymentToInput } from "@/modules/supplier-payments/supplier-payment-form-data";
 import { getSupplierPayment } from "@/modules/supplier-payments/supplier-payment-service";
 
-export const metadata = { title: "Edit payment" };
-
 export default async function EditPaymentPage({ params }: { params: Promise<{ businessId: string; paymentId: string }> }) {
   const { businessId, paymentId } = await params;
   const { user, access } = await requirePermission(businessId, "purchases", "edit");

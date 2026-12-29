@@ -20,7 +20,7 @@ async function menuItem(page: Page, name: string | RegExp) {
 }
 
 async function untickInclusive(page: Page) {
-  const inclusive = page.getByRole("checkbox", { name: "Amounts are tax inclusive" });
+  const inclusive = page.getByRole("checkbox", { name: "Prices include VAT" });
   if (await inclusive.isChecked()) await inclusive.click();
 }
 

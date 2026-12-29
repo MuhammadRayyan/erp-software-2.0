@@ -14,6 +14,8 @@ export const DOCUMENT_WORDS = {
   unitPriceInclVat: "Unit price incl. VAT",
   amount: "Amount",
   amountInclVat: "Amount incl. VAT",
+  /** The documents a receipt, payment or credit went to. */
+  usedFor: "Used for",
   /** The title of a sales quote on paper. */
   quotation: "QUOTATION",
 } as const;

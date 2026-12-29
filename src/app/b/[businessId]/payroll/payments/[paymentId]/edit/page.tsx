@@ -6,8 +6,6 @@ import { BankMatchNote } from "@/modules/banking/bank-match-note";
 import { SalaryPaymentForm } from "@/modules/payroll/components/salary-payment-form";
 import { salaryPaymentFormData } from "@/modules/payroll/components/salary-payment-form-data";
 
-export const metadata = { title: "Edit salary payment" };
-
 export default async function EditSalaryPaymentPage({ params }: { params: Promise<{ businessId: string; paymentId: string }> }) {
   const { businessId, paymentId } = await params;
   const { user } = await requireModule(businessId, "payroll");

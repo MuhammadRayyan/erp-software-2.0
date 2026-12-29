@@ -1,5 +1,6 @@
 "use client";
 
+import { CreditLimitNote } from "@/modules/customers/credit-limit-note";
 import { NoneYet } from "@/components/none-yet";
 import { partyOptions } from "@/components/documents/party-options";
 import { saveAnswer } from "@/lib/action-result";
@@ -73,7 +74,7 @@ export type TradeDocumentFormConfig = {
   referenceLabel?: string;
 };
 
-export type TradeDocumentParty = { id: string; name: string; isActive?: boolean; defaultCurrencyCode: string | null; countryCode?: string | null; trn?: string | null };
+export type TradeDocumentParty = { id: string; name: string; isActive?: boolean; defaultCurrencyCode: string | null; countryCode?: string | null; trn?: string | null; /** Customers of quotes and orders. */ creditLimitMinor?: number | null };
 export type TradeDocumentTaxCode = { id: string; name: string; rateBasisPoints: number; vatCategory?: string | null };
 export type TradeDocumentProject = { id: string; code: string; name: string; customerId?: string | null; customerIds?: string[]; customerName?: string | null };
 export type TradeDocumentItem = {
@@ -341,6 +342,7 @@ export function TradeDocumentForm({
               )}
             />
             <FieldError name={partyField} message={errorMessage(partyField)} />
+            {isSales && <CreditLimitNote businessId={businessId} customer={partyList.find((party) => party.id === partyId)} currency={currency} />}
           </div>
 
           {slots?.afterParty?.(slot)}

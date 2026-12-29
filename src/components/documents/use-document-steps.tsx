@@ -11,11 +11,11 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
 import { actionErrorMessage, isRedirectError, saveAnswer } from "@/lib/action-result";
-import type { ActionKey } from "@/core/permissions/module-access";
+import { someoneElseCan, type ActionKey } from "@/core/permissions/module-access";
 import type { DocumentLink } from "@/lib/document-links";
 import { COMPOSE_EMAIL, CONVERT } from "@/lib/open-window";
 import { toast } from "@/lib/toast";
-import { KEEP_IT } from "@/lib/undo-words";
+import { keepWord } from "@/lib/undo-words";
 import { DOCUMENT_STEPS, offersOf, STEP_GROUPS, type DocumentKind, type Step, type StepAnswer, type StepName } from "@/modules/documents/document-steps";
 
 /** Which steps this person is offered for documents of one kind, and how each runs: for a document's page and for its row in the list. */
@@ -41,7 +41,10 @@ export function useDocumentSteps(businessId: string, kind: DocumentKind) {
   }
   const stepOf = (name: StepName): Step => (name === "issue" && submits ? { ...steps.issue!, label: "Submit for approval" } : steps[name]!);
 
-  /** Runs a step, says what happened and shows it: the document it made, or this page again (`after`: somewhere else). */
+  /** Said on a draft this person can't post or issue. */
+  const hintOf = (status: string) => (steps.issue && offersOf(kind, status).includes("issue") && !offered("issue", status) ? someoneElseCan(module, steps.issue.label) : undefined);
+
+  /** Runs a step, says what happened and shows it: the document it made, or this page again (`after`: somewhere else; a deleted draft revision leads to the version in force). */
   async function run(name: StepName, id: string, options: { quiet?: boolean; after?: string } = {}): Promise<StepAnswer> {
     const step = steps[name]!;
     let answer: StepAnswer;
@@ -65,12 +68,12 @@ export function useDocumentSteps(businessId: string, kind: DocumentKind) {
     const submitted = (answer.status ?? answer.documentStatus) === "pending_approval";
     if (submitted) toast.success("Submitted for approval");
     else if (step.success) toast.success(step.success);
-    const opens = step.opens?.(answer) ?? options.after;
+    const opens = step.opens?.(answer) ?? (options.after && typeof answer.currentId === "string" ? page(answer.currentId) : options.after);
     if (opens) router.push(opens.startsWith("/b/") ? opens : `/b/${businessId}${opens}`);
     if (!opens || options.after) router.refresh();
     return { ...answer, left: Boolean(opens) };
   }
-  return { offered, stepOf, run, page, may: (action?: ActionKey | ActionKey[]) => may(action, module), listHref: `/b/${businessId}${path}` };
+  return { offered, stepOf, hintOf, run, page, may: (action?: ActionKey | ActionKey[]) => may(action, module), listHref: `/b/${businessId}${path}` };
 }
 
 /** Drawn once the menu is open: a page of the list has up to 200 closed ones. */
@@ -179,7 +182,7 @@ export function DocumentRowMenus<Row extends RowDocument>({ businessId, kind, wi
           title={`${step.label} ${asked.row.number}${refusal ? "" : "?"}`}
           description={refusal ? <LinkedText text={refusal.error} links={refusal.links} /> : step.asks?.description}
           confirmLabel={refusal ? null : step.label}
-          cancelLabel={refusal ? "Close" : step.asks?.tone === "primary" ? "Cancel" : KEEP_IT}
+          cancelLabel={refusal ? "Close" : step.asks?.tone === "primary" ? "Cancel" : keepWord(step.label)}
           tone={refusal ? "warning" : step.asks?.tone ?? "danger"}
           pending={pending}
           onConfirm={goAhead}

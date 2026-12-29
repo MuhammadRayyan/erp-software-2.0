@@ -114,7 +114,7 @@ export function CancelOrCorrectDialog({ businessId, side, invoiceId, invoiceNumb
           <div className="flex justify-end gap-2">
             <Button type="button" press variant="secondary" disabled={pending} onClick={onClose}>{outcome && !outcome.blocked && chosen === "cancel" ? KEEP_IT : "Close"}</Button>
             {outcome && !outcome.blocked && (
-              <Button type="submit" loading={pending}>{outcome.choice === "copy" ? "Make corrected copy" : CONFIRM[side][outcome.way === "void" ? "void" : "note"]}</Button>
+              <Button type="submit" variant={outcome.choice !== "copy" && outcome.way === "void" ? "danger" : "primary"} loading={pending}>{outcome.choice === "copy" ? "Make corrected copy" : CONFIRM[side][outcome.way === "void" ? "void" : "note"]}</Button>
             )}
           </div>
         </form>

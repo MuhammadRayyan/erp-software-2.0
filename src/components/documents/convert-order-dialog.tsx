@@ -3,17 +3,14 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useDetour } from "@/hooks/use-way-back";
-import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { FormError } from "@/components/form-error";
-import { DialogRoot, DialogTrigger, DialogContent, DialogTitle, DialogClose } from "@/components/ui/dialog";
+import { DialogRoot, DialogContent, DialogTitle, DialogClose } from "@/components/ui/dialog";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
-import { useOpenedBy } from "@/hooks/use-opened-by";
-import { CONVERT } from "@/lib/open-window";
 import { toast } from "@/lib/toast";
 import { parsePositiveNumber, type AmountBreakdown, type OrderInvoiceMode } from "@/modules/documents/engine/order-invoicing-math";
 import { InvoicingOverview } from "./invoicing-overview";
@@ -23,7 +20,7 @@ type Choice = { mode: OrderInvoiceMode; value: string; amountIncludesVat: boolea
 /**
  * "Convert to invoice" on a sales or purchase order, and on a quote without an
  * order: an invoice for what is left (all of it the first time), a percentage, or an
- * amount (excluding or including VAT). Several invoices can be made from one
+ * amount (excluding or including VAT). Mount it when it opens. Several invoices can be made from one
  * order; their lines can be changed freely, the order counts their totals.
  *  - Sales: `create` makes a draft invoice and the dialog opens it.
  *  - Purchases: `create` gives the bill form's address, filled in with this
@@ -39,11 +36,10 @@ export function ConvertOrderDialog({
   submitLabel = "Create draft invoice",
   successMessage,
   initial,
-  triggerLabel = "Convert to invoice",
+  title = "Convert to invoice",
   noun = "order",
   notice,
-  open: openFromOutside,
-  onOpenChange,
+  onClose,
 }: {
   currencyCode: string;
   minorUnit: number;
@@ -58,22 +54,18 @@ export function ConvertOrderDialog({
   successMessage?: string;
   /** The choice the dialog opens with (a pro forma: what it asked for). */
   initial?: Choice;
-  triggerLabel?: string;
+  title?: string;
   /** What the amounts are a part of: "order", "quote" or "pro forma". */
   noun?: string;
   /** Said before anything is chosen, e.g. that the quote has several orders, or an invoice already. */
   notice?: ReactNode;
-  /** Opened from a menu: then there is no button of its own. */
-  open?: boolean;
-  onOpenChange?: (open: boolean) => void;
+  onClose: () => void;
 }) {
   const router = useRouter();
   const detour = useDetour();
-  const [openHere, setOpen] = useState(false);
-  const open = openFromOutside ?? openHere;
   // Once nothing is left (a completed order), a further invoice is an amount above the order.
   const nothingLeft = amounts.remaining.net <= 0;
-  // Where the dialog starts each time it opens: the caller's choice, else what is left.
+  // Where the dialog starts: the caller's choice, else what is left.
   const start = {
     mode: (nothingLeft && (initial?.mode ?? "remaining") === "remaining" ? "amount" : initial?.mode ?? "remaining") as OrderInvoiceMode,
     percentage: initial?.mode === "percentage" ? initial.value : "",
@@ -89,8 +81,6 @@ export function ConvertOrderDialog({
   const [preview, setPreview] = useState<{ key: string; amounts: AmountBreakdown | null; error?: string } | null>(null);
   const started = amounts.invoiced.total !== 0 || amounts.inDraft.total !== 0;
 
-  useOpenedBy(CONVERT, () => handleOpenChange(true));
-
   const value = mode === "percentage" ? percentage : mode === "amount" ? amount : "";
   const amountIncludesVat = mode === "amount" && includesVat;
   const valid = mode === "remaining" ? amounts.remaining.net > 0 : parsePositiveNumber(value) !== null;
@@ -98,7 +88,7 @@ export function ConvertOrderDialog({
 
   // Exactly what the invoice will come to, worked out on the server as it will be created.
   useEffect(() => {
-    if (!open || !valid) return;
+    if (!valid) return;
     let cancelled = false;
     const timer = setTimeout(() => {
       void previewChoice({ mode, value, amountIncludesVat }).then((result) => {
@@ -106,23 +96,10 @@ export function ConvertOrderDialog({
       });
     }, 250);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [open, valid, previewChoice, mode, value, amountIncludesVat, previewKey]);
+  }, [valid, previewChoice, mode, value, amountIncludesVat, previewKey]);
   const shown = valid && preview?.key === previewKey ? preview : null;
   const thisInvoice = shown?.amounts ?? null;
   const aboveRemaining = thisInvoice !== null && mode !== "remaining" && thisInvoice.net > amounts.remaining.net;
-
-  function handleOpenChange(next: boolean) {
-    setOpen(next);
-    onOpenChange?.(next);
-    if (next) {
-      setMode(start.mode);
-      setPercentage(start.percentage);
-      setAmount(start.amount);
-      setIncludesVat(start.includesVat);
-      setError("");
-      setPreview(null);
-    }
-  }
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -147,16 +124,9 @@ export function ConvertOrderDialog({
   }
 
   return (
-    <DialogRoot open={open} onOpenChange={handleOpenChange}>
-      {openFromOutside === undefined && (
-        <DialogTrigger asChild>
-          <Button press permission="create" variant="secondary">
-            <RefreshCw className="size-4" /> {triggerLabel}
-          </Button>
-        </DialogTrigger>
-      )}
+    <DialogRoot open onOpenChange={(open) => !open && !pending && onClose()}>
       <DialogContent className="max-w-xl">
-        <DialogTitle>{triggerLabel}</DialogTitle>
+        <DialogTitle>{title}</DialogTitle>
         <form onSubmit={submit} className="mt-4 space-y-4">
           {/* The live check below already says what is wrong with the input: shown once. */}
           {error && error !== shown?.error && <FormError message={error} />}

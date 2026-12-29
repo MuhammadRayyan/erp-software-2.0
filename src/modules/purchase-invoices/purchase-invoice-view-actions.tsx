@@ -28,7 +28,7 @@ export function PurchaseInvoiceViewActions({
   /** Something on the bill has not been received yet. */
   goodsToReceive: boolean;
 }) {
-  const { offered, stepOf, run, page, listHref, may } = useDocumentSteps(businessId, "purchase-invoice");
+  const { offered, stepOf, hintOf, run, page, listHref, may } = useDocumentSteps(businessId, "purchase-invoice");
   const canCreate = may("create");
   const canViewAccounting = useActionPermission("view", "accounting");
   const [posting, setPosting] = useState(false);
@@ -62,7 +62,8 @@ export function PurchaseInvoiceViewActions({
         description: stepOf("deleteDraft").asks!.description,
         action: async () => run("deleteDraft", invoiceId, { quiet: true, after: listHref }),
       } : undefined}
-      extraPrimaryActions={
+      hint={hintOf(documentStatus)}
+        extraPrimaryActions={
         has("issue") || showRecordPayment ? (
           <>
             {has("issue") && (
@@ -71,7 +72,7 @@ export function PurchaseInvoiceViewActions({
               </Button>
             )}
             {showRecordPayment && (
-              <Button press variant="secondary" onClick={() => setPaymentOpen(true)}>
+              <Button onClick={() => setPaymentOpen(true)}>
                 <CircleDollarSign className="size-4" /> {stepOf("pay").label}
               </Button>
             )}

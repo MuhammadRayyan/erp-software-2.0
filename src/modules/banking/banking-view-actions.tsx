@@ -1,11 +1,12 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMayEditDocument } from "@/components/permissions-provider";
+import { useActionPermission, useMayEditDocument } from "@/components/permissions-provider";
 import { useDetour } from "@/hooks/use-way-back";
 import { toast } from "@/lib/toast";
 import { DocumentViewActions } from "@/components/document-view-actions";
-import { AskApprover } from "@/components/documents/ask-approver";
+import { someoneElseCan } from "@/core/permissions/module-access";
+import { ASK_APPROVER_TO_POST } from "@/modules/approvals/approval-constants";
 import { PostDocumentButton } from "@/components/documents/post-document-button";
 import { deleteDraftBankTransactionAction, postDraftBankTransactionAction, voidBankTransactionAction, voidBankTransferAction } from "./actions";
 import { saveAnswer } from "@/lib/action-result";
@@ -19,6 +20,7 @@ export function BankingDocumentActions({ businessId, id, number, voidNote, ...do
   const router = useRouter();
   const detour = useDetour();
   const mayEdit = useMayEditDocument();
+  const canPost = useActionPermission("post", "banking");
   const draft = document.kind === "transaction" && document.status === "draft" ? document : null;
   const label = document.kind === "transfer" ? "Bank transfer" : document.type === "money_in" ? "Receipt" : "Payment";
   const pdfHref = document.kind === "transaction" ? `/api/businesses/${businessId}/documents/${document.type === "money_in" ? "money-in" : "money-out"}/${id}/pdf` : undefined;
@@ -31,9 +33,8 @@ export function BankingDocumentActions({ businessId, id, number, voidNote, ...do
       editHref={document.status !== "void" && mayEdit(document.status) ? `/b/${businessId}/banking/${document.kind === "transfer" ? "transfers" : "transactions"}/${id}/edit` : undefined}
       // Its form opens filled in; nothing is saved until it is posted or kept as a draft.
       onDuplicate={async () => router.push(detour(copyHref, "cancel"))}
-      extraPrimaryActions={draft && (draft.needsApproval
-        ? <AskApprover />
-        : <PostDocumentButton label={draft.type === "money_in" ? "Post receipt" : "Post payment"} success={`${label} posted`} action={() => postDraftBankTransactionAction(businessId, id)} />)}
+      hint={draft?.needsApproval ? ASK_APPROVER_TO_POST : draft && !canPost ? someoneElseCan("banking", "Post") : undefined}
+      extraPrimaryActions={draft && canPost && !draft.needsApproval && <PostDocumentButton label={draft.type === "money_in" ? "Post receipt" : "Post payment"} success={`${label} posted`} action={() => postDraftBankTransactionAction(businessId, id)} />}
       onVoid={document.status === "posted" ? {
         label: "Void",
         description: ["Its amounts are reversed in your books.", voidNote].filter(Boolean).join(" "),

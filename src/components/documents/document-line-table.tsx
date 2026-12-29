@@ -1,5 +1,6 @@
 "use client";
 
+import { DOCUMENT_WORDS } from "@/modules/documents/document-words";
 import { Held, holds } from "@/components/documents/held-fields";
 import type { HeldField } from "@/modules/documents/engine/invoice-edit-lock";
 import React, { useState, useMemo, useCallback, useEffect } from "react";
@@ -664,7 +665,7 @@ export function DocumentLineTable({
     // 5. Rate / Unit Price
     cols.push({
       id: "unitPrice",
-      header: plainPrice?.label ?? "Unit price",
+      header: plainPrice?.label ?? (amountsIncludeTax ? DOCUMENT_WORDS.unitPriceInclVat : DOCUMENT_WORDS.unitPrice),
       isVisible: plainPrice?.shown ?? true,
       width: 96,
       resizable: true,
@@ -1136,6 +1137,7 @@ export function DocumentLineTable({
     ) }));
   }, [
     held,
+    amountsIncludeTax,
     showLineNumber,
     items,
     plainPrice,

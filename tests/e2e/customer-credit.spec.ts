@@ -47,7 +47,7 @@ test.describe("Customer credit", () => {
 
     // The receipt shows where its money went, with the unallocated part.
     await page.goto(`/b/${businessId}/sales/receipts/${receiptId}`);
-    const allocations = page.getByRole("region", { name: "Allocations" });
+    const allocations = page.getByRole("region", { name: "Used for" });
     await expect(allocations).toContainText("Unallocated");
     await expect(allocations).toContainText("2,000.00");
     await shot(page, "02-receipt-allocations");

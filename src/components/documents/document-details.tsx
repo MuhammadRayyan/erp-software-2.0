@@ -2,15 +2,18 @@ import type { ReactNode } from "react";
 import { DocumentFlowStepper, type FlowStep } from "./document-flow-stepper";
 
 /**
- * The Details tab of a document: where it sits in its flow and the documents
- * linked to it. Everything about the document itself (party, dates, lines,
- * totals, custom fields) is on the Document tab, the PDF view.
+ * The Details tab of a document: where it sits in its flow, the documents
+ * linked to it and who made it. Everything about the document itself (party,
+ * dates, lines, totals, custom fields) is on the Document tab, the PDF view.
+ * `flow`: a step without a document is null and left out; one alone says nothing.
  */
-export function DocumentDetails({ flow, children }: { flow?: FlowStep[]; children?: ReactNode }) {
+export function DocumentDetails({ flow = [], madeBy, children }: { flow?: (FlowStep | null)[]; madeBy?: string | null; children?: ReactNode }) {
+  const steps = flow.filter((step) => step !== null);
   return (
     <div className="space-y-5">
-      {flow?.length ? <DocumentFlowStepper steps={flow} /> : null}
+      {steps.length > 1 && <DocumentFlowStepper steps={steps} />}
       {children}
+      {madeBy && <p className="text-sm text-muted-foreground">Made by {madeBy}</p>}
     </div>
   );
 }

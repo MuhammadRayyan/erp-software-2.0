@@ -104,7 +104,7 @@ test("an order with a service on it is delivered: the goods go out, the service 
   const first = deliveries.saveDeliveryNote(b, u, goodsOnly, "post");
   const lines = orders.getSalesOrder(b, u, orderId)!.lines;
   assert.deepEqual(deliveredLines(lines).map((row) => row.itemId), [compressor]);
-  assert.equal(fulfillmentFlowStep(lines, { key: "f", label: "Fulfillment", kind: "delivery" }).state, "completed", "the service doesn't hold it open");
+  assert.equal(fulfillmentFlowStep(lines, { kind: "delivery", documents: [{ id: "n", number: "DN-1", href: "", status: "posted" }] })!.state, "completed", "the service doesn't hold it open");
   assert.equal(getItemsToDeliverReport(b, u).some((row) => row.document_id === orderId), false);
   deliveries.voidDeliveryNote(b, u, first);
 

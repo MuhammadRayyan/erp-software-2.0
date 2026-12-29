@@ -1,9 +1,11 @@
+import { DocumentFactLine } from "@/modules/documents/document-fact-line";
+import { documentFacts } from "@/modules/documents/document-facts";
 import { DetourLink } from "@/components/detour-link";
 import "server-only";
 
 import { Fragment } from "react";
 import { notFound } from "next/navigation";
-import { AmendedBadge, PostingHistory } from "@/components/documents/posting-history";
+import { PostingHistory } from "@/components/documents/posting-history";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { DocumentApprovalBanner } from "@/components/approvals/document-approval-banner";
 import { DocumentDetails } from "@/components/documents/document-details";
@@ -27,7 +29,6 @@ import type { PartySide } from "./credit-sources";
 import { creditSourcePath } from "./party-credit-service";
 import { getRefund } from "./refund-service";
 import { RefundViewActions } from "./refund-view-actions";
-import { EmailedLine } from "@/modules/email/emailed-line";
 import { getSettlementEmailDefaults } from "./settlement-email";
 
 /** What differs between the two: a customer's refund is money out, with the payments; a supplier's is money in, with the receipts. */
@@ -78,7 +79,7 @@ export function RefundView({ businessId, userId, access, side, refundId }: {
       href: credits.length === 1 ? credits[0].href : undefined,
       state: "completed",
     },
-    { key: "refund", label: "Refund", documentNumber: number, statusLabel: status, state: "current" },
+    { key: "refund", label: "Refund", documentNumber: number, state: "current" },
   ];
 
   const viewBundle = getDocumentViewData(businessId, userId, access.business.name, base, text.document, refundId);
@@ -93,6 +94,8 @@ export function RefundView({ businessId, userId, access, side, refundId }: {
     partyEmail: refund.party_email,
   });
 
+  const facts = documentFacts(businessId, userId, text.document, refundId);
+
   return (
     <div className="page-container">
       <Breadcrumbs businessId={businessId} items={[{ label: `${text.list.numberHeader}s`, href: listHref }, { label: number }]} />
@@ -100,25 +103,23 @@ export function RefundView({ businessId, userId, access, side, refundId }: {
         stacked
         title={number}
         titleClassName="tabular"
-        badges={<>
-          <StatusBadge status={status} />
-          <AmendedBadge journals={record.amendmentJournals} />
-        </>}
+        badges={<StatusBadge status={status} />}
         meta={<>
           <p className="mt-2 font-medium">
             <DetourLink href={partyHref} className="hover:text-primary hover:underline transition-colors">{refund.party_name}</DetourLink>
           </p>
-          <p className="mt-1 text-sm text-muted-foreground">{formatDate(refund.date)}</p>
-          <EmailedLine businessId={businessId} userId={userId} type={text.document} id={refundId} />
-          <p className="mt-1 text-sm text-muted-foreground">
-            Refund of{" "}
-            {credits.map((credit, index) => (
-              <Fragment key={credit.id}>
-                {index > 0 && ", "}
-                <Link href={credit.href} className="tabular text-primary hover:underline">{credit.number}</Link>
-              </Fragment>
-            ))}
-          </p>
+          <DocumentFactLine businessId={businessId} userId={userId} kind={text.document} id={refundId} facts={facts} amended={record.amendmentJournals}>
+            {formatDate(refund.date)}
+            <>
+              Refund of{" "}
+              {credits.map((credit, index) => (
+                <Fragment key={credit.id}>
+                  {index > 0 && ", "}
+                  <Link href={credit.href} className="tabular text-primary hover:underline">{credit.number}</Link>
+                </Fragment>
+              ))}
+            </>
+          </DocumentFactLine>
           <p className="money mt-3 text-xl font-semibold">{formatMoney(refund.amount_minor, currency)}</p>
           {currency !== base && (
             <p className="mt-1 text-sm text-muted-foreground">
@@ -157,7 +158,7 @@ export function RefundView({ businessId, userId, access, side, refundId }: {
         documentNumber={number}
         extraTabs={attachmentsTab(businessId, userId, access, text.entity, refundId)}
       >
-        <DocumentDetails flow={flow}>
+        <DocumentDetails flow={flow} madeBy={facts.madeBy}>
           <SettlementAllocations
             title="Pays back"
             documentLabel="Credit"

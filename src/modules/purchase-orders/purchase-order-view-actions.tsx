@@ -52,7 +52,7 @@ export function PurchaseOrderViewActions({
       cancelBlock={state.cancelBlock}
       reopenPermission={status === "cancelled" && state.reopen === "issued" ? "approve" : "edit"}
       // An order can be billed in parts while issued and, above its amount, once closed (as in Manager).
-      invoiceButton={<ConvertOrderDialog key="invoice" currencyCode={invoicing.currencyCode} minorUnit={invoicing.minorUnit} amountsIncludeTax={invoicing.amountsIncludeTax} amounts={invoicing.amounts} preview={previewBill} create={openBill} submitLabel="Continue" />}
+      invoicing={{ next: invoicing.amounts.remaining.net > 0, window: (onClose) => <ConvertOrderDialog onClose={onClose} currencyCode={invoicing.currencyCode} minorUnit={invoicing.minorUnit} amountsIncludeTax={invoicing.amountsIncludeTax} amounts={invoicing.amounts} preview={previewBill} create={openBill} submitLabel="Continue" /> }}
     />
   );
 }

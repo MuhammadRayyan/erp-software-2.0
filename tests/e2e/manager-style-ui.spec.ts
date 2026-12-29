@@ -36,7 +36,7 @@ async function expectNoClippedCells(page: Page) {
 async function showAllColumns(page: Page) {
   await page.getByRole("button", { name: "Line columns" }).click();
   for (const name of ["Line number", "Description", "Discount", "Tax code", "Project"]) {
-    const box = page.getByRole("checkbox", { name: `Column ${name}` });
+    const box = page.getByRole("checkbox", { name, exact: true });
     if ((await box.count()) && !(await box.isChecked())) await box.click();
   }
   await page.keyboard.press("Escape");

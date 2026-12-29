@@ -85,8 +85,8 @@ const current = (run: Step["run"]): Step => ({ label: "Make current", icon: Hist
 const reopen = (noun: string, run: Step["run"]): Step => ({ label: "Reopen", icon: RotateCcw, permission: "edit", run, success: `${capital(noun)} reopened` });
 const decline = (noun: string, run: Step["run"]): Step => ({ label: "Decline", icon: ThumbsDown, permission: "edit", run, success: `${capital(noun)} declined` });
 const accept = (noun: string, run: Step["run"]): Step => ({ label: "Accept quote", icon: CheckCircle2, permission: "edit", run, success: `${capital(noun)} accepted`, asks: { description: "The quote is marked as accepted.", tone: "primary" } });
-const complete = (noun: string, stays: string, run: Step["run"]): Step => ({ label: MARK_AS_COMPLETED, icon: Ban, permission: "edit", run, success: `${capital(noun)} completed`, asks: { description: `Nothing more is expected on this order. ${stays} stay.` } });
-const cancel = (label: string, noun: string, run: Step["run"], description = NO_LONGER_COUNTS): Step => ({ label, icon: Ban, permission: "delete", run, success: `${capital(noun)} cancelled`, asks: { description } });
+const complete = (noun: string, stays: string, run: Step["run"]): Step => ({ label: MARK_AS_COMPLETED, icon: CheckCircle2, permission: "edit", run, success: `${capital(noun)} completed`, asks: { description: `Nothing more is expected on this order. ${stays} stay.`, tone: "primary" } });
+const cancel = (label: string, noun: string, run: Step["run"]): Step => ({ label, icon: Ban, permission: "delete", run, success: `${capital(noun)} cancelled`, asks: { description: NO_LONGER_COUNTS } });
 const takeBack = (noun: string, run: Step["run"], description = NO_LONGER_COUNTS): Step => ({ label: VOID, icon: Ban, permission: "delete", run, success: `${capital(noun)} voided`, asks: { description } });
 const deleteDraft = (noun: string, run: Step["run"]): Step => ({ label: "Delete draft", icon: Trash2, permission: "delete", run, success: `Draft ${noun} deleted`, asks: { description: "This permanently removes the draft." } });
 const remove = (noun: string, run: Step["run"], versions = false): Step => ({ label: "Delete", icon: Trash2, permission: "delete", run, success: `Cancelled ${noun} deleted`, asks: { description: `This permanently removes the cancelled ${noun}${versions ? " and its earlier versions" : ""}.` } });
@@ -100,7 +100,7 @@ const correct: Step = { label: CANCEL_OR_CORRECT, icon: Ban, permission: "view" 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 const quoteOffers = (more: readonly StepName[]) => ({
-  draft: ["edit", "issue", "email", "pdf", "deliver", "duplicate", "deleteDraft"],
+  draft: ["edit", "issue", "email", "pdf", "duplicate", "deleteDraft"],
   sent: ["edit", "email", "pdf", "order", ...more, "deliver", "proforma", "revise", "duplicate", "accept", "decline", "cancel"],
   accepted: ["edit", "email", "pdf", "order", ...more, "deliver", "proforma", "revise", "duplicate", "reopen"],
   rejected: ["email", "pdf", "revise", "duplicate", "reopen"],
@@ -133,7 +133,7 @@ export const DOCUMENT_STEPS: Record<DocumentKind, Kind> = {
       invoice: invoice(), deliver: deliver("quoteId"), proforma: proforma("quoteId"),
       revise: revise(createSalesQuoteRevisionAction, "/sales/quotes", "quoteId"), duplicate: duplicate(duplicateSalesQuoteAction),
       accept: accept("sales quote", closeSalesQuoteAction), decline: decline("sales quote", declineSalesQuoteAction), current: current(makeSalesQuoteRevisionCurrentAction),
-      reopen: reopen("sales quote", reopenSalesQuoteAction), cancel: cancel("Cancel quote", "sales quote", cancelSalesQuoteAction, "The quote will be retained as cancelled."),
+      reopen: reopen("sales quote", reopenSalesQuoteAction), cancel: cancel("Cancel quote", "sales quote", cancelSalesQuoteAction),
       deleteDraft: deleteDraft("sales quote", deleteSalesQuoteAction), delete: remove("sales quote", deleteSalesQuoteAction, true),
     },
   },
@@ -146,7 +146,7 @@ export const DOCUMENT_STEPS: Record<DocumentKind, Kind> = {
       deliver: receive("quoteId"), proforma: supplierProforma("quoteId"),
       revise: revise(createPurchaseQuoteRevisionAction, "/purchases/quotes", "quoteId"), duplicate: duplicate(duplicatePurchaseQuoteAction),
       accept: accept("purchase quote", closePurchaseQuoteAction), decline: decline("purchase quote", declinePurchaseQuoteAction), current: current(makePurchaseQuoteRevisionCurrentAction),
-      reopen: reopen("purchase quote", reopenPurchaseQuoteAction), cancel: cancel("Cancel quote", "purchase quote", cancelPurchaseQuoteAction, "The quote will be retained as cancelled."),
+      reopen: reopen("purchase quote", reopenPurchaseQuoteAction), cancel: cancel("Cancel quote", "purchase quote", cancelPurchaseQuoteAction),
       deleteDraft: deleteDraft("purchase quote", deletePurchaseQuoteAction), delete: remove("purchase quote", deletePurchaseQuoteAction, true),
     },
   },
@@ -180,7 +180,7 @@ export const DOCUMENT_STEPS: Record<DocumentKind, Kind> = {
       edit, email, pdf,
       issue: issue("Issue pro forma", "Pro forma invoice issued", issueSalesProformaAction),
       invoice: invoice("Copy to invoice"), duplicate: duplicate(duplicateSalesProformaAction),
-      reopen: reopen("pro forma invoice", reopenSalesProformaAction), cancel: cancel("Cancel pro forma", "pro forma invoice", cancelSalesProformaAction, "The pro forma invoice will be kept as cancelled."),
+      reopen: reopen("pro forma invoice", reopenSalesProformaAction), cancel: cancel("Cancel pro forma", "pro forma invoice", cancelSalesProformaAction),
       deleteDraft: deleteDraft("pro forma invoice", deleteSalesProformaAction), delete: remove("pro forma invoice", deleteSalesProformaAction),
     },
   },
@@ -190,7 +190,7 @@ export const DOCUMENT_STEPS: Record<DocumentKind, Kind> = {
       edit, email, pdf,
       issue: issue("Record pro forma", "Supplier pro forma recorded", issuePurchaseProformaAction),
       invoice: invoice("Copy to purchase invoice"), duplicate: duplicate(duplicatePurchaseProformaAction),
-      reopen: reopen("supplier pro forma", reopenPurchaseProformaAction), cancel: cancel("Cancel pro forma", "supplier pro forma", cancelPurchaseProformaAction, "The supplier pro forma will be kept as cancelled."),
+      reopen: reopen("supplier pro forma", reopenPurchaseProformaAction), cancel: cancel("Cancel pro forma", "supplier pro forma", cancelPurchaseProformaAction),
       deleteDraft: deleteDraft("supplier pro forma", deletePurchaseProformaAction), delete: remove("supplier pro forma", deletePurchaseProformaAction),
     },
   },

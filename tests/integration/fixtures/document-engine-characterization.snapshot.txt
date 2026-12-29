@@ -134,7 +134,7 @@ result: undefined
 - sales_quote_lines[+6]
 - sales_quotes[+3]
 ## SQ delete draft revision leaves parent
-result: undefined
+result: "#1"
 + activity_logs[+14] {"id":"#60","business_id":"#3","user_id":"<admin>","user_name":"Demo Administrator","user_email":"admin@demo.local","action":"deleted","entity_type":"sales_quote","entity_id":"#48","entity_number":"SQ-0001-R1","summary":"Deleted draft sales quote SQ-0001-R1","details_json":"{\"quoteNumber\":\"SQ-0001-R1\",\"previousStatus\":\"draft\"}","ip_address":null,"created_at":"<ts>"}
 - custom_field_values[+9]
 - custom_field_values[+10]
@@ -294,7 +294,7 @@ result: "#106"
 - sales_order_lines[+6]
 ~ sales_orders[+3] {"id":"#106","order_number":"SO-0001","customer_id":"#4","sales_quote_id":null,"project_id":null,"order_date":"2035-03-03","delivery_date":"2035-03-15","reference":"SO-REF-7","document_status":"active","amounts_include_tax":0,"subtotal_minor":55038,"tax_minor":2752,"total_minor":57790,"currency_code":"AED","exchange_rate_to_base":"1","exchange_rate_date":"2035-03-03","exchange_rate_source":"Base","base_subtotal_minor":55038,"base_tax_minor":2752,"base_total_minor":57790,"created_by":"<admin>","created_at":"<ts>","updated_at":"<ts>","notes":"Order notes 7","terms":null,"base_order_number":null,"root_order_id":null,"revision_number":0,"is_latest_revision":1,"draft_number":"DRAFT-SO-0003","superseded_from_status":null,"previous_revision_id":null,"document_discount_type":"none","document_discount_value":"0","document_discount_minor":0,"content_sections":null,"terms_sections":null,"subject":null,"completed_by_invoicing":0}
 ## SO delete draft revision
-result: undefined
+result: "#106"
 + activity_logs[+31] {"id":"#129","business_id":"#3","user_id":"<admin>","user_name":"Demo Administrator","user_email":"admin@demo.local","action":"deleted","entity_type":"sales_order","entity_id":"#118","entity_number":"SO-0001-R1","summary":"Deleted draft sales order SO-0001-R1","details_json":"{\"orderNumber\":\"SO-0001-R1\",\"previousStatus\":\"draft\"}","ip_address":null,"created_at":"<ts>"}
 - custom_field_values[+23]
 - custom_field_values[+24]
@@ -414,7 +414,7 @@ result: "#168"
 ## PQ second draft revision rejected
 error: Issue the purchase quote before creating a revision; a draft can be edited directly.
 ## PQ delete draft revision
-result: undefined
+result: "#148"
 + activity_logs[+45] {"id":"#174","business_id":"#3","user_id":"<admin>","user_name":"Demo Administrator","user_email":"admin@demo.local","action":"deleted","entity_type":"purchase_quote","entity_id":"#168","entity_number":"PQ-0001-R1","summary":"Deleted draft purchase quote PQ-0001-R1","details_json":"{\"quoteNumber\":\"PQ-0001-R1\",\"previousStatus\":\"draft\"}","ip_address":null,"created_at":"<ts>"}
 - custom_field_values[+31]
 - custom_field_values[+32]
@@ -662,7 +662,7 @@ result: "#270"
 + purchase_order_lines[+14] {"id":"#275","purchase_order_id":"#270","description":"Freight v13","quantity_micros":10000,"unit_price_minor":7550,"tax_code_id":"tax-import-vat-purchases","net_amount_minor":7361,"tax_amount_minor":368,"gross_amount_minor":7361,"position":1,"project_id":null,"item_id":null,"discount_type":"percentage","discount_value":"2.5","unit_id":"uom_ea","document_discount_net_minor":0,"document_discount_tax_minor":0,"document_discount_gross_minor":0,"description_rich":null}
 + purchase_orders[+7] {"id":"#270","order_number":"PO-0008-R1","supplier_id":"#150","date":"2035-03-03","expected_date":"2035-03-12","reference":"PO-REF-13","notes":"PO notes 13","status":"draft","subtotal_minor":52361,"tax_minor":2618,"total_minor":52361,"created_by":"<admin>","created_at":"<ts>","updated_at":"<ts>","issued_at":null,"closed_at":null,"cancelled_at":null,"project_id":"#11","currency_code":"AED","exchange_rate_to_base":"1","exchange_rate_date":"2035-03-03","exchange_rate_source":"Base","base_subtotal_minor":52361,"base_tax_minor":2618,"base_total_minor":52361,"amounts_include_tax":0,"purchase_quote_id":null,"terms":"Net 45","base_order_number":"PO-0008","root_order_id":"#259","revision_number":1,"is_latest_revision":0,"draft_number":null,"superseded_from_status":null,"previous_revision_id":"#259","document_discount_type":"none","document_discount_value":"0","document_discount_minor":0,"content_sections":null,"terms_sections":null,"subject":null,"closed_by_invoicing":0}
 ## PO delete draft revision
-result: undefined
+result: "#259"
 + activity_logs[+70] {"id":"#276","business_id":"#3","user_id":"<admin>","user_name":"Demo Administrator","user_email":"admin@demo.local","action":"deleted","entity_type":"purchase_order","entity_id":"#270","entity_number":"PO-0008-R1","summary":"Deleted draft purchase order PO-0008-R1","details_json":"{\"orderNumber\":\"PO-0008-R1\",\"previousStatus\":\"draft\"}","ip_address":null,"created_at":"<ts>"}
 - custom_field_values[+47]
 - custom_field_values[+48]

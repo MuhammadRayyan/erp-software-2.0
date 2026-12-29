@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { DocumentViewActions } from "@/components/document-view-actions";
 import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
+import { someoneElseCan } from "@/core/permissions/module-access";
 import { useActionPermission, useMayEditDocument, useSubmitsForApproval } from "@/components/permissions-provider";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
 import { toast } from "@/lib/toast";
@@ -85,6 +86,7 @@ export function SettlementDocumentViewActions({
       editHref={(status === "draft" || status === "posted") && mayEdit(status) ? `/b/${businessId}${config.basePath}/${documentId}/edit` : undefined}
       pdfHref={`/api/businesses/${businessId}/documents/${config.pdfType}/${documentId}/pdf`}
       onEmail={emailDefaults ? () => { setEmailOpen(true); } : undefined}
+      hint={status === "draft" && !showSubmitOrPost ? someoneElseCan(config.basePath.startsWith("/sales") ? "sales" : "purchases", "Post") : undefined}
       extraPrimaryActions={
         showSubmitOrPost ? (
           <Button permission={mustSubmitForApproval ? "edit" : "post"} loading={submitting} onClick={handleSubmitOrPost}>

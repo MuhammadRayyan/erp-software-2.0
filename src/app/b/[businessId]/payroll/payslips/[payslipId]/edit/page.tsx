@@ -5,8 +5,6 @@ import { requireModule } from "@/core/permissions/require-module";
 import { PayslipForm } from "@/modules/payroll/components/payslip-form";
 import { editPayslipFormData } from "@/modules/payroll/components/payslip-form-data";
 
-export const metadata = { title: "Edit payslip" };
-
 export default async function EditPayslipPage({ params }: { params: Promise<{ businessId: string; payslipId: string }> }) {
   const { businessId, payslipId } = await params;
   const { user } = await requireModule(businessId, "payroll");

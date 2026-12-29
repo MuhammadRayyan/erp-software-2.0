@@ -1,4 +1,5 @@
-import { EmailedLine } from "@/modules/email/emailed-line";
+import { DocumentFactLine } from "@/modules/documents/document-fact-line";
+import { documentFacts } from "@/modules/documents/document-facts";
 import { DetourLink } from "@/components/detour-link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/page-header";
@@ -14,7 +15,7 @@ import { getPurchaseProforma, purchaseProformaInvoicingBasis } from "@/modules/p
 import { PurchaseProformaViewActions } from "@/modules/purchase-proformas/proforma-view-actions";
 import { proformaFlowSteps } from "@/modules/proformas/proforma-flow";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
-import { DetailsSection, DocumentDetails } from "@/components/documents/document-details";
+import { DocumentDetails } from "@/components/documents/document-details";
 
 export default async function PurchaseProformaViewPage({
   params,
@@ -34,7 +35,7 @@ export default async function PurchaseProformaViewPage({
   const flowSteps = proformaFlowSteps({
     businessId,
     side: "purchases",
-    proforma: { number: proforma.proformaNumber, status: proforma.documentStatus },
+    proforma: { number: proforma.proformaNumber },
     links,
   });
   const emailContext = buildDocumentEmailContext(
@@ -44,6 +45,8 @@ export default async function PurchaseProformaViewPage({
     supplier.email ?? "",
   );
   const emailDefaults = buildDocumentEmailDefaults(emailContext, supplier.email ?? "", { businessId, userId: user.id, templateType: "purchase-proforma" });
+
+  const facts = documentFacts(businessId, user.id, "purchase-proforma", proformaId);
 
   return (
     <div className="page-container">
@@ -57,10 +60,11 @@ export default async function PurchaseProformaViewPage({
           <p className="mt-2 text-base font-medium">
             <DetourLink href={`${b}/suppliers/${supplier.id}`} className="hover:text-primary hover:underline transition-colors">{supplier.name}</DetourLink>
           </p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Date: {formatDate(proforma.proformaDate)}{proforma.expiryDate ? ` · Valid until: ${formatDate(proforma.expiryDate)}` : ""} · Not a tax invoice
-          </p>
-          <EmailedLine businessId={businessId} userId={user.id} type="purchase-proforma" id={proformaId} />
+          <DocumentFactLine businessId={businessId} userId={user.id} kind="purchase-proforma" id={proformaId} facts={facts}>
+            {`Date: ${formatDate(proforma.proformaDate)}`}
+            {proforma.expiryDate && `Valid until: ${formatDate(proforma.expiryDate)}`}
+            Not a tax invoice
+          </DocumentFactLine>
           <p className="money mt-3 text-xl font-semibold">{formatMoney(proforma.requestTotalMinor, currency)}</p>
           {proforma.requestMode !== "full" && (
             <p className="mt-1 text-sm text-muted-foreground">{askedLabel} of <span className="money">{formatMoney(proforma.totalMinor, currency)}</span></p>
@@ -97,14 +101,7 @@ export default async function PurchaseProformaViewPage({
         documentNumber={proforma.proformaNumber}
         extraTabs={attachmentsTab(businessId, user.id, access, "purchase_proforma", proformaId)}
       >
-        <DocumentDetails flow={flowSteps}>
-          <DetailsSection title="Amounts">
-            <dl className="grid gap-4 text-sm sm:grid-cols-2">
-              <div><dt className="text-xs text-muted-foreground">Full value</dt><dd className="money mt-1">{formatMoney(proforma.totalMinor, currency)}</dd></div>
-              <div><dt className="text-xs text-muted-foreground">Amount asked for{proforma.requestMode !== "full" ? ` (${askedLabel})` : ""}</dt><dd className="money mt-1 font-semibold">{formatMoney(proforma.requestTotalMinor, currency)}</dd><dd className="text-xs text-muted-foreground">VAT <span className="money">{formatMoney(proforma.requestTaxMinor, currency)}</span></dd></div>
-            </dl>
-          </DetailsSection>
-        </DocumentDetails>
+        <DocumentDetails flow={flowSteps} madeBy={facts.madeBy} />
       </DocumentViewLayout>
     </div>
   );

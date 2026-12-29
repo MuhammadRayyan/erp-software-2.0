@@ -6,7 +6,7 @@ import { BookOpenText } from "lucide-react";
 import Link from "@/components/ui/link";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { DocumentViewActions } from "@/components/document-view-actions";
-import { AskApprover } from "@/components/documents/ask-approver";
+import { ASK_APPROVER_TO_POST } from "@/modules/approvals/approval-constants";
 import { PostDocumentButton } from "@/components/documents/post-document-button";
 import { useDocumentSteps } from "@/components/documents/use-document-steps";
 import { useActionPermission } from "@/components/permissions-provider";
@@ -36,7 +36,7 @@ export function NoteDocumentViewActions({
   /** A draft this person can't post alone (`draftNoteNeedsApprover`). */
   needsApproval: boolean;
 }) {
-  const { offered, stepOf, run, page, listHref } = useDocumentSteps(businessId, kind);
+  const { offered, stepOf, hintOf, run, page, listHref } = useDocumentSteps(businessId, kind);
   const canViewAccounting = useActionPermission("view", "accounting");
   const [emailOpen, setEmailOpen] = useState(false);
   const has = (name: StepName) => offered(name, documentStatus);
@@ -48,9 +48,9 @@ export function NoteDocumentViewActions({
 
   return (
     <>
-      {needsApproval && <AskApprover />}
       <DocumentViewActions
         extraPrimaryActions={has("issue") && !needsApproval ? <PostDocumentButton label={stepOf("issue").label} action={() => run("issue", noteId, { quiet: true })} editHref={has("edit") ? `${page(noteId)}/edit` : undefined} /> : undefined}
+        hint={needsApproval ? ASK_APPROVER_TO_POST : hintOf(documentStatus)}
         documentNumber={noteNumber}
         editHref={has("edit") && !locked ? `${page(noteId)}/edit` : undefined}
         pdfHref={`/api/businesses/${businessId}/documents/${kind}/${noteId}/pdf`}

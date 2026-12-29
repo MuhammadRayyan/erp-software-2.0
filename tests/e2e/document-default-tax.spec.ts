@@ -13,7 +13,7 @@ const lineTaxCode = (page: Page, line: number) => page.getByRole("combobox", { n
 async function newQuote(page: Page) {
   await page.goto(`/b/${demoBusinessId()}/sales/quotes/new`);
   await selectComboboxByIndex(page, page.getByRole("combobox", { name: "Customer" }), 0);
-  const inclusive = page.getByRole("checkbox", { name: "Amounts are tax inclusive" });
+  const inclusive = page.getByRole("checkbox", { name: "Prices include VAT" });
   if (await inclusive.isChecked()) await inclusive.click();
 }
 
@@ -59,7 +59,7 @@ test.describe("Default tax on documents", () => {
     await page.getByLabel("Line 2 unit price").fill("200");
     await page.getByRole("button", { name: "Line columns" }).click();
     for (const name of ["Discount", "Tax code"]) {
-      const box = page.getByRole("checkbox", { name: `Column ${name}` });
+      const box = page.getByRole("checkbox", { name, exact: true });
       if (!(await box.isChecked())) await box.click();
     }
     await page.keyboard.press("Escape");
@@ -95,7 +95,7 @@ test.describe("Default tax on documents", () => {
 
     // Give line 1 its own code through the Tax code column.
     await page.getByRole("button", { name: "Line columns" }).click();
-    await page.getByRole("checkbox", { name: "Column Tax code" }).click();
+    await page.getByRole("checkbox", { name: "Tax code", exact: true }).click();
     await page.keyboard.press("Escape");
     await selectComboboxOption(page, lineTaxCode(page, 1), NO_VAT);
     await expect(defaultTax(page)).toContainText("Mixed");

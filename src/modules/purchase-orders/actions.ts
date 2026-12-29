@@ -52,14 +52,16 @@ export async function savePurchaseOrderAction(businessId: string, orderId: strin
 }
 
 async function runStatusAction(businessId: string, orderId: string, action: "close" | "reopen" | "cancel" | "delete") {
+  let currentId: string | undefined;
   try {
     const { user } = await requirePermission(businessId, "purchases", action === "close" || action === "reopen" ? "edit" : "delete");
     if (action === "close") closePurchaseOrder(businessId, user.id, orderId);
     else if (action === "reopen") reopenPurchaseOrder(businessId, user.id, orderId);
     else if (action === "cancel") cancelPurchaseOrder(businessId, user.id, orderId);
-    else deletePurchaseOrder(businessId, user.id, orderId);
+    // Of a draft revision: the version that is in force.
+    else currentId = deletePurchaseOrder(businessId, user.id, orderId);
     revalidateDocumentPaths(ordersPath(businessId), orderId);
-    return {};
+    return { currentId };
   } catch (error) { return { error: actionErrorMessage(error, "The purchase order could not be updated."), fieldErrors: actionFieldErrors(error) }; }
 }
 

@@ -5,7 +5,7 @@ import { DOCUMENT_TERMS_MAX } from "@/modules/document-sections/sections";
 import { exchangeRateInputShape } from "@/modules/currency/currency-input";
 import {
   itemIdField,
-  moneySchema,
+  unitPriceSchema,
   projectIdField,
   quantitySchema,
 amountsIncludeTaxSchema, documentDiscountShape, discountTypeSchema, discountValueSchema, lineCustomFieldsSchema } from "@/core/validation/document-schemas";
@@ -18,7 +18,7 @@ const salesOrderLineSchema = z.object({
   quantity: quantitySchema,
   discountType: discountTypeSchema,
   discountValue: discountValueSchema,
-  unitPrice: moneySchema,
+  unitPrice: unitPriceSchema,
   taxCodeId: z.string().min(1, "Choose a tax code"),
   projectId: projectIdField,
   customFields: lineCustomFieldsSchema,

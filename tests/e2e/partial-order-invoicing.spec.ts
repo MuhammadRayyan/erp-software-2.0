@@ -12,7 +12,7 @@ async function shot(page: Page, name: string) {
 /** Posts the draft invoice open on the page. */
 async function postInvoice(page: Page) {
   await page.getByRole("button", { name: "Post invoice", exact: true }).click();
-  await expect(page.getByText("Posted").first()).toBeVisible();
+  await expect(page.getByText("Unpaid", { exact: true }).first()).toBeVisible();
 }
 
 /** The order's figures and invoices are on its Details tab. */
@@ -28,7 +28,10 @@ const overviewRow = (scope: Page | Locator, label: string) => {
 };
 
 async function convert(page: Page, mode: "Full" | "Remaining" | "Percentage" | "Amount", value?: string, expectPreview?: string) {
-  await page.getByRole("button", { name: "Convert to invoice" }).click();
+  // The blue button while something is left to invoice; on a completed order under More.
+  const button = page.getByRole("button", { name: "Convert to invoice" });
+  if (!(await button.isVisible())) await page.getByRole("button", { name: "More actions" }).click();
+  await button.or(page.getByRole("menuitem", { name: "Convert to invoice" })).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("heading", { name: "Convert to invoice" })).toBeVisible();
   await dialog.getByRole("tab", { name: mode }).or(dialog.getByRole("radio", { name: mode })).or(dialog.getByRole("button", { name: mode, exact: true })).first().click();
@@ -53,7 +56,7 @@ test.describe("Partial invoicing of a sales order", () => {
     await page.getByLabel("Customer PO no.").fill(po);
     await page.getByLabel("Line 1 description").fill("Fit-out works");
     await page.getByLabel("Line 1 unit price").fill("50000");
-    const inclusive = page.getByRole("checkbox", { name: "Amounts are tax inclusive" });
+    const inclusive = page.getByRole("checkbox", { name: "Prices include VAT" });
     if (await inclusive.isChecked()) await inclusive.click();
     await page.getByRole("button", { name: "Save draft" }).click();
     await expect(page.locator("h1.page-title")).toHaveText(/^DRAFT-SO-\d+$/);
@@ -131,9 +134,8 @@ test.describe("Partial invoicing of a sales order", () => {
     await expect(overviewRow(page, "Invoiced")).toContainText("52,500.00");
     await expect(overviewRow(page, "Remaining")).toContainText("0.00");
     await expect(overviewRow(page, "Balance due")).toContainText("52,500.00");
-    // "3 Invoices" in the flow strip lists them, with their total beside it.
-    await expect(page.getByRole("navigation", { name: "Document lifecycle flow" })).toContainText("52,500.00");
-    await page.getByRole("button", { name: /3 Invoices/ }).click();
+    // "3 invoices" in the flow strip lists them.
+    await page.getByRole("button", { name: /3 invoices/ }).click();
     await expect(page.getByRole("menuitem")).toHaveCount(3);
     await shot(page, "05b-flow-invoices-menu");
     await page.keyboard.press("Escape");

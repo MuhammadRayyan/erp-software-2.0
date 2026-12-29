@@ -27,6 +27,9 @@ export default async function GoodsReceiptPage({ params }: {
   return (
     <StockDocumentView
       businessId={businessId}
+      userId={user.id}
+      kind="goods-receipt"
+      id={receiptId}
       list={{ label: "Goods receipts", path: "purchases/goods-receipts" }}
       label="Goods receipt"
       number={number}

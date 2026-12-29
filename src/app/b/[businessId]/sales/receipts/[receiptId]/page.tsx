@@ -1,4 +1,5 @@
-import { EmailedLine } from "@/modules/email/emailed-line";
+import { DocumentFactLine } from "@/modules/documents/document-fact-line";
+import { documentFacts } from "@/modules/documents/document-facts";
 import { DetourLink } from "@/components/detour-link";
 import { PageHeader } from "@/components/page-header";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
@@ -15,7 +16,7 @@ import { voidMatchText } from "@/modules/banking/words";
 import { DocumentJournalEntries } from "@/modules/accounting/components/document-journal-entries";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import type { FlowStep } from "@/components/documents/document-flow-stepper";
-import { AmendedBadge, PostingHistory } from "@/components/documents/posting-history";
+import { PostingHistory } from "@/components/documents/posting-history";
 import { DocumentDetails } from "@/components/documents/document-details";
 import { SettlementAllocations, SettlementBanking } from "@/components/documents/document-details-sections";
 import { hasActionPermission } from "@/core/permissions/permissions";
@@ -67,7 +68,6 @@ export default async function ReceiptViewPage({ params }: {
       key: "receipt",
       label: "Receipt",
       documentNumber: number,
-      statusLabel: status,
       state: "current",
     },
   ];
@@ -92,6 +92,8 @@ export default async function ReceiptViewPage({ params }: {
     partyEmail: receipt.customer_email,
   });
 
+  const facts = documentFacts(businessId, user.id, "sales-receipt", receiptId);
+
   return (
     <div className="page-container">
       <Breadcrumbs
@@ -105,18 +107,16 @@ export default async function ReceiptViewPage({ params }: {
         stacked
         title={number}
         titleClassName="tabular"
-        badges={<>
-          <StatusBadge status={status} />
-          <AmendedBadge journals={record.amendmentJournals} />
-        </>}
+        badges={<StatusBadge status={status} />}
         meta={<>
           <p className="mt-2 font-medium">
             <DetourLink href={`/b/${businessId}/customers/${String(receipt.customer_id)}`} className="hover:text-primary hover:underline transition-colors">
               {String(receipt.customer_name)}
             </DetourLink>
           </p>
-          <p className="mt-1 text-sm text-muted-foreground">{formatDate(String(receipt.date))}</p>
-          <EmailedLine businessId={businessId} userId={user.id} type="sales-receipt" id={receiptId} />
+          <DocumentFactLine businessId={businessId} userId={user.id} kind="sales-receipt" id={receiptId} facts={facts} amended={record.amendmentJournals}>
+            {formatDate(String(receipt.date))}
+          </DocumentFactLine>
           <p className="money mt-3 text-xl font-semibold">
             {formatMoney(Number(receipt.amount_minor), String(receipt.currency_code))}
           </p>
@@ -152,7 +152,7 @@ export default async function ReceiptViewPage({ params }: {
         documentNumber={number}
         extraTabs={attachmentsTab(businessId, user.id, access, "receipt", receiptId)}
       >
-        <DocumentDetails flow={flowSteps}>
+        <DocumentDetails flow={flowSteps} madeBy={facts.madeBy}>
           {!creditPanel && (
             <SettlementAllocations
               documentLabel="Sales invoice"

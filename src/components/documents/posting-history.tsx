@@ -2,14 +2,21 @@ import Link from "@/components/ui/link";
 import { History } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { formatDateTime } from "@/core/format";
-import { DetailsSection, DetailsTable } from "./document-details";
+import { DetailsTable } from "./document-details";
 
 /** A journal an amended document left behind: the superseded posting or its reversal. */
 export type AmendmentJournal = { id: string; entryNumber: string; kind: "superseded" | "reversal"; postedAt: string | null };
 
-/** "Amended 2×" next to the document status; opens the ledger tab, where the history is listed. */
+const timesAmended = (journals: AmendmentJournal[]) => journals.filter((row) => row.kind === "superseded").length;
+
+/** "Amended 2×" in the line under a document's name; opens Details, where the history is listed. */
+export function AmendedNote({ journals }: { journals: AmendmentJournal[] }) {
+  return <Link href="?tab=operations" scroll={false} className="hover:text-primary hover:underline">Amended {timesAmended(journals)}×</Link>;
+}
+
+/** The same beside the status, on pages without that line (payroll). */
 export function AmendedBadge({ journals }: { journals: AmendmentJournal[] }) {
-  const times = journals.filter((row) => row.kind === "superseded").length;
+  const times = timesAmended(journals);
   if (!times) return null;
   return (
     <Link href="?tab=operations" scroll={false} title="Show the posting history" className="rounded-[5px] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
@@ -18,12 +25,13 @@ export function AmendedBadge({ journals }: { journals: AmendmentJournal[] }) {
   );
 }
 
-/** Earlier postings of an amended document, on the Details tab. */
+/** Earlier postings of an amended document, folded, under its journal entry on the Details tab. */
 export function PostingHistory({ businessId, journals, linkJournals = true }: { businessId: string; journals: AmendmentJournal[]; /** False without the accounting view right: numbers, no links. */ linkJournals?: boolean }) {
   if (!journals.length) return null;
   return (
-    <DetailsSection title="Posting history">
-      <DetailsTable className="data-table min-w-table-sm">
+    <details className="rounded-lg border border-border bg-surface-raised p-4">
+      <summary className="cursor-pointer text-sm font-semibold">Posting history</summary>
+      <div className="mt-3"><DetailsTable className="data-table min-w-table-sm">
           <thead><tr><th>Journal entry</th><th>What it was</th><th>Posted</th></tr></thead>
           <tbody>
             {journals.map((row) => (
@@ -34,7 +42,7 @@ export function PostingHistory({ businessId, journals, linkJournals = true }: { 
               </tr>
             ))}
           </tbody>
-      </DetailsTable>
-    </DetailsSection>
+      </DetailsTable></div>
+    </details>
   );
 }

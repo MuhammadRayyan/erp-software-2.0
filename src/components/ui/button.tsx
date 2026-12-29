@@ -82,7 +82,8 @@ export function Button({
   }
   return (
     <button
-      className={cn(buttonVariants({ variant, size }), className)}
+      // A `title` on a disabled button says why: the pointer has to reach it.
+      className={cn(buttonVariants({ variant, size }), disabled && props.title && "disabled:pointer-events-auto disabled:cursor-not-allowed", className)}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       {...pressAttr}

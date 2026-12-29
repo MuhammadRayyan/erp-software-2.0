@@ -46,14 +46,16 @@ export async function saveSalesOrderAction(businessId: string, orderId: string |
 }
 
 async function runStatusAction(businessId: string, orderId: string, action: "close" | "reopen" | "cancel" | "delete") {
+  let currentId: string | undefined;
   try {
     const { user } = await requirePermission(businessId, "sales", action === "close" || action === "reopen" ? "edit" : "delete");
     if (action === "close") closeSalesOrder(businessId, user.id, orderId);
     else if (action === "reopen") reopenSalesOrder(businessId, user.id, orderId);
     else if (action === "cancel") cancelSalesOrder(businessId, user.id, orderId);
-    else deleteSalesOrder(businessId, user.id, orderId);
+    // Of a draft revision: the version that is in force.
+    else currentId = deleteSalesOrder(businessId, user.id, orderId);
     revalidateDocumentPaths(ordersPath(businessId), orderId);
-    return {};
+    return { currentId };
   } catch (error) { return { error: actionErrorMessage(error, "The sales order could not be updated."), fieldErrors: actionFieldErrors(error) }; }
 }
 

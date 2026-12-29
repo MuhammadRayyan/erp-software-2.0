@@ -25,7 +25,7 @@ test.describe("Discount on total", () => {
     await page.getByLabel("Line 1 unit price").fill("105");
 
     // Tax-exclusive first: 105 net + 5% VAT.
-    const inclusive = page.getByRole("checkbox", { name: "Amounts are tax inclusive" });
+    const inclusive = page.getByRole("checkbox", { name: "Prices include VAT" });
     if (await inclusive.isChecked()) await inclusive.click();
     await expect(page.getByLabel("Discount on total value")).toHaveCount(0);
     await page.getByRole("checkbox", { name: "Discount on total" }).click();
@@ -76,7 +76,7 @@ test.describe("Discount on total", () => {
     const businessId = demoBusinessId();
     await page.goto(`/b/${businessId}/purchases/orders/new`);
     await selectComboboxByIndex(page, page.getByRole("combobox", { name: "Supplier" }), 0);
-    const inclusive = page.getByRole("checkbox", { name: "Amounts are tax inclusive" });
+    const inclusive = page.getByRole("checkbox", { name: "Prices include VAT" });
     if (await inclusive.isChecked()) await inclusive.click();
     await page.getByLabel("Line 1 description").fill("Cable");
     await page.getByLabel("Line 1 unit price").fill("200");

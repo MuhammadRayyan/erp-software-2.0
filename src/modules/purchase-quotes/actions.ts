@@ -75,15 +75,17 @@ export async function savePurchaseQuoteAction(
 }
 
 async function runStatusAction(businessId: string, quoteId: string, action: "close" | "decline" | "reopen" | "cancel" | "delete") {
+  let currentId: string | undefined;
   try {
     const { user } = await requirePermission(businessId, "purchases", action === "cancel" || action === "delete" ? "delete" : "edit");
     if (action === "close") closePurchaseQuote(businessId, user.id, quoteId);
     else if (action === "decline") declinePurchaseQuote(businessId, user.id, quoteId);
     else if (action === "reopen") reopenPurchaseQuote(businessId, user.id, quoteId);
     else if (action === "cancel") cancelPurchaseQuote(businessId, user.id, quoteId);
-    else deletePurchaseQuote(businessId, user.id, quoteId);
+    // Of a draft revision: the version that is in force.
+    else currentId = deletePurchaseQuote(businessId, user.id, quoteId);
     revalidateDocumentPaths(quotesPath(businessId), quoteId);
-    return {};
+    return { currentId };
   } catch (error) {
     return { error: actionErrorMessage(error, "The purchase quote could not be updated."), fieldErrors: actionFieldErrors(error) };
   }

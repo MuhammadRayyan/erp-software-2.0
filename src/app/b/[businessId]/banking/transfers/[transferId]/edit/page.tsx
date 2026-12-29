@@ -8,8 +8,6 @@ import { BankTransferForm } from "@/modules/banking/bank-transfer-form";
 import { moneyAccounts } from "@/modules/banking/money-accounts";
 import { bankTransferEditLock, bankTransferToInput, getBankTransfer } from "@/modules/banking/bank-transfer-service";
 
-export const metadata = { title: "Edit transfer" };
-
 export default async function EditBankTransferPage({ params }: { params: Promise<{ businessId: string; transferId: string }> }) {
   const { businessId, transferId } = await params;
   const { user, access } = await requirePermission(businessId, "banking", "edit");

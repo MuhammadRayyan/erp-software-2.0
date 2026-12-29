@@ -37,9 +37,9 @@ test("6 of 10 delivered, invoiced at the order's price, once", async ({ page }) 
   await expect(async () => {
     await page.getByLabel("Line 1 quantity").fill("6");
     await expect(page.getByLabel("Line 1 quantity")).toHaveValue("6", { timeout: 300 });
-    await expect(page.getByRole("button", { name: "Post delivery" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Post delivery note" })).toBeEnabled();
   }).toPass();
-  await page.getByRole("button", { name: "Post delivery" }).click();
+  await page.getByRole("button", { name: "Post delivery note" }).click();
   await page.waitForURL(/\/sales\/delivery-notes\/[0-9a-f-]{36}/);
   const noteUrl = page.url().split("?")[0];
   const noteNumber = await title(page);

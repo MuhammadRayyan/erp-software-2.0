@@ -7,8 +7,6 @@ import { ManualJournalForm } from "@/modules/accounting/components/manual-journa
 import { getManualJournal, journalEditLock, listJournalAccountOptions, manualJournalToInput } from "@/modules/accounting/services/manual-journal-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
 
-export const metadata = { title: "Edit journal entry" };
-
 export default async function EditJournalEntryPage({ params }: { params: Promise<{ businessId: string; journalEntryId: string }> }) {
   const { businessId, journalEntryId } = await params;
   const { user, access } = await requireModule(businessId, "accounting");

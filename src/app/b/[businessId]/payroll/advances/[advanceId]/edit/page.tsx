@@ -6,8 +6,6 @@ import { BankMatchNote } from "@/modules/banking/bank-match-note";
 import { AdvanceForm } from "@/modules/payroll/components/advance-form";
 import { advanceFormData } from "@/modules/payroll/components/advance-form-data";
 
-export const metadata = { title: "Edit advance" };
-
 export default async function EditAdvancePage({ params }: { params: Promise<{ businessId: string; advanceId: string }> }) {
   const { businessId, advanceId } = await params;
   const { user } = await requireModule(businessId, "payroll");

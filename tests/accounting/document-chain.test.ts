@@ -221,7 +221,7 @@ const shows = (node: ReactNode, text: string) => {
   };
   return walk(node);
 };
-type Step = { key: string; statusLabel?: string; documentNumber?: string; documentsTotal?: string; documents?: { number: string; status: string; amount: string }[] };
+type Step = { key: string; statusLabel?: string; documentNumber?: string; documents?: { number: string; status: string; amount: string }[] };
 
 test.afterEach(() => {
   reconcileBusinessDatabase(sqlite);
@@ -428,7 +428,7 @@ test("Credited on an order is what its own credit or debit notes took off; credi
   }
 });
 
-test("the flow strip of an order and its quote leaves a cancelled invoice out of the total, and shows it as cancelled", async () => {
+test("the flow strip of an order and its quote shows a cancelled invoice as cancelled, and says how the others are", async () => {
   for (const side of SIDES) {
     const s = books[side];
     const partyId = s.party();
@@ -444,9 +444,8 @@ test("the flow strip of an order and its quote leaves a cancelled invoice out of
     }
     assert.deepEqual(s.related(orderId).sort(), [s.cancelled, "unpaid"].sort());
     for (const [page, params] of [[s.orderPage(), { orderId }], [s.quotePage(), { quoteId }]] as const) {
-      const step = passed<Step[]>(await open(page, params), "flow").find((entry) => entry.key === "invoice")!;
-      assert.equal(plain(step.documentsTotal ?? ""), "AED 1,050.00", side);
-      assert.deepEqual([step.statusLabel, step.documents!.map((entry) => entry.status)], ["posted", [s.cancelled, "posted"]]);
+      const step = passed<(Step | null)[]>(await open(page, params), "flow").find((entry) => entry?.key === "invoice")!;
+      assert.deepEqual([step.statusLabel, step.documents!.map((entry) => entry.status)], ["unpaid", [s.cancelled, "unpaid"]], side);
     }
   }
 });
@@ -639,4 +638,66 @@ test("a required custom field the quote doesn't have never stops its order: the 
   const { orderId, error } = await act(() => convertSalesQuoteToOrderAction(b, books.sales.quote(customer())));
   assert.ok(orderId, error);
   sqlite.prepare("DELETE FROM custom_field_definitions WHERE id = ?").run(required);
+});
+
+const { documentFacts } = await import("../../src/modules/documents/document-facts");
+const { listQuoteDeliveries } = await import("../../src/modules/documents/quote-deliveries");
+const { deleteSalesQuoteAction } = await import("../../src/modules/sales-quotes/actions");
+const { customerOwesAction } = await import("../../src/modules/customers/credit-actions");
+const { createProject } = await import("../../src/modules/projects/project-service");
+
+test("every kind of document says its reference, its project and who made it", async () => {
+  const kinds = ["sales-quote", "sales-order", "sales-proforma", "sales-invoice", "sales-credit-note", "delivery-note", "sales-receipt", "customer-refund", "purchase-quote", "purchase-order", "purchase-proforma", "purchase-invoice", "debit-note", "goods-receipt", "supplier-payment", "supplier-refund"] as const;
+  for (const kind of kinds) assert.deepEqual(documentFacts(b, u, kind, "nobody"), { reference: null, projects: [], madeBy: null }, kind);
+  const name = `Tower ${randomUUID().slice(0, 6)}`;
+  const projectId = idOf(createProject(b, u, { code: name.slice(-6), name, status: "active", customerId: "" } as never));
+  for (const side of SIDES) {
+    const s = books[side];
+    const partyId = s.party();
+    const quoteId = s.quote(partyId, { reference: " LPO-7781 ", projectId });
+    const facts = documentFacts(b, u, side === "sales" ? "sales-quote" : "purchase-quote", quoteId);
+    assert.deepEqual([facts.reference, facts.projects.map((project) => project.name), Boolean(facts.madeBy)], ["LPO-7781", [name], true], side);
+    assert.deepEqual(documentFacts(b, u, side === "sales" ? "sales-quote" : "purchase-quote", s.quote(partyId)).projects, []);
+    assert.equal(passed<string>(await open(s.quotePage(), { quoteId }), "madeBy"), facts.madeBy);
+  }
+});
+
+test("a quote lists the goods delivered on it and on its orders, in any version of it", () => {
+  for (const side of SIDES) {
+    const s = books[side];
+    const partyId = s.party();
+    const quoteId = s.quote(partyId, { lines: [s.line({ quantity: "10", unitPrice: "100" })] });
+    assert.deepEqual(listQuoteDeliveries(b, u, side, quoteId), []);
+    const note = s.deliver(quoteId);
+    const revised = s.revise(quoteId);
+    for (const id of [quoteId, revised]) assert.deepEqual(listQuoteDeliveries(b, u, side, id).map((row) => [row.id, row.status]), [[note, "posted"]], side);
+    assert.deepEqual(listQuoteDeliveries(b, u, side, s.quote(partyId)), [], "another quote of the same party has none");
+  }
+  const partyId = books.sales.party();
+  const quoteId = books.sales.quote(partyId, { lines: [sell({ quantity: "2" })] });
+  const orderId = books.sales.order(partyId, quoteId, { lines: [sell({ quantity: "2" })] });
+  const { id } = idOfDelivery(orderId);
+  assert.deepEqual(listQuoteDeliveries(b, u, "sales", quoteId).map((row) => row.id), [id]);
+});
+
+/** A posted delivery note of everything on a sales order. */
+function idOfDelivery(orderId: string) {
+  const input = formData.newDeliveryNoteInput(b, u, { orderId });
+  return { id: idOf(deliveries.saveDeliveryNote(b, u, input, "post")) };
+}
+
+test("deleting a draft revision leads to the version in force; deleting a draft leads nowhere", async () => {
+  const partyId = books.sales.party();
+  const quoteId = books.sales.quote(partyId);
+  const draftId = quotes.createSalesQuoteRevision(b, u, quoteId);
+  assert.deepEqual(await act(() => deleteSalesQuoteAction(b, draftId)), { currentId: quoteId });
+  const alone = quotes.saveSalesQuote(b, u, { customerId: partyId, date: today, lines: [sell()] } as never, "draft");
+  assert.deepEqual(await act(() => deleteSalesQuoteAction(b, idOf(alone))), { currentId: undefined });
+});
+
+test("what a customer owes for the credit limit is the figure of their page, drafts left out", async () => {
+  const partyId = customer();
+  assert.equal(await act(() => customerOwesAction(b, partyId)), 0);
+  books.sales.invoice(partyId);
+  assert.equal(await act(() => customerOwesAction(b, partyId)), 105_000);
 });

@@ -1,61 +1,69 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-const { fulfillmentFlowStep, settlementFlowStep } = await import("../../src/components/documents/flow-steps");
+const { fulfillmentFlowStep, goodsFlowStep, linkedDocumentsFlowStep, madeFromStep, paymentFlowStep, proformaFlowStep } = await import("../../src/components/documents/flow-steps");
 
-const opts = { key: "fulfillment", label: "Fulfillment", kind: "delivery" as const };
 const service = { itemId: null, receivedMicros: 0, remainingMicros: 0 };
 const item = (received: number, remaining: number) => ({ itemId: "item-1", receivedMicros: received, remainingMicros: remaining });
+const note = (n: number, status = "posted") => ({ id: `d${n}`, number: `DN-${n}`, href: `/dn/${n}`, status });
+const goods = (lines: Parameters<typeof fulfillmentFlowStep>[0], documents = [note(1)], more: object = {}) => fulfillmentFlowStep(lines, { kind: "delivery", documents, ...more });
 
-test("an order with only description lines has nothing to deliver, not 'Delivered'", () => {
-  const step = fulfillmentFlowStep([service], opts);
-  assert.equal(step.state, "skipped");
-  assert.equal(step.documentNumber, "Not required");
+test("goods are a step once there is a delivery note, not while they only wait", () => {
+  assert.equal(goods([item(0, 1_000_000)], []), null);
+  assert.equal(goods([service], []), null);
+  assert.equal(goods([item(0, 1_000_000)], [note(1, "void")]), null, "a void note delivers nothing");
 });
 
-test("an order of description lines follows its delivery notes", () => {
-  const note = (status: string) => ({ id: "d", number: "DN-1", href: "/dn", status });
-  assert.equal(fulfillmentFlowStep([service], { ...opts, documents: [note("draft")] }).state, "pending");
-  const done = fulfillmentFlowStep([service], { ...opts, documents: [note("posted")] });
-  assert.deepEqual([done.documentNumber, done.state, done.href], ["DN-1", "completed", "/dn"]);
+test("one word says how far the goods are", () => {
+  const said = (...args: Parameters<typeof goods>) => { const step = goods(...args)!; return [step.documentNumber, step.statusLabel, step.state]; };
+  assert.deepEqual(said([item(0, 1_000_000)], [note(1, "draft")]), ["DN-1", "Draft", "pending"]);
+  assert.deepEqual(said([item(500_000, 500_000)]), ["DN-1", "Partially delivered", "pending"]);
+  assert.deepEqual(said([item(1_000_000, 0), service]), ["DN-1", "Delivered", "completed"]);
+  assert.deepEqual(said([service]), ["DN-1", "Delivered", "completed"], "free text follows its documents");
+  assert.deepEqual(said([item(1_000_000, 0)], [note(1)], { surplusMicros: 200_000 }), ["DN-1", "Over-delivered", "completed"]);
+  assert.deepEqual(said([item(0, 1_000_000)], [note(1)], { kind: "receipt", surplusMicros: 1 }), ["DN-1", "Over-received", "pending"]);
+  assert.deepEqual(said([item(1_000_000, 0)], [note(1)], { kind: "receipt" }), ["DN-1", "Received", "completed"]);
 });
 
-test("item lines drive awaiting, partial and complete", () => {
-  assert.equal(fulfillmentFlowStep([item(0, 1_000_000), service], opts).documentNumber, "Awaiting delivery");
-  const partial = fulfillmentFlowStep([item(500_000, 500_000)], opts);
-  assert.deepEqual([partial.documentNumber, partial.state], ["Partially delivered", "pending"]);
-  const done = fulfillmentFlowStep([item(1_000_000, 0), service], opts);
-  assert.deepEqual([done.documentNumber, done.state], ["Delivered", "completed"]);
-  assert.equal(fulfillmentFlowStep([item(1_000_000, 0)], { ...opts, kind: "receipt" }).documentNumber, "Received");
+test("a quote doesn't claim that everything is delivered", () => {
+  assert.equal(goodsFlowStep([note(1)], { kind: "delivery", complete: null })!.statusLabel, undefined);
+  assert.equal(goodsFlowStep([note(1, "draft")], { kind: "delivery", complete: null })!.statusLabel, "Draft");
 });
 
-test("more than ordered is marked over-delivered / over-received, whether or not everything has arrived", () => {
-  const over = fulfillmentFlowStep([item(1_000_000, 0)], { ...opts, surplusMicros: 200_000 });
-  assert.deepEqual([over.documentNumber, over.statusLabel, over.state], ["Delivered", "Over-delivered", "completed"]);
-  const partlyOver = fulfillmentFlowStep([item(0, 1_000_000)], { ...opts, kind: "receipt", surplusMicros: 1 });
-  assert.deepEqual([partlyOver.documentNumber, partlyOver.statusLabel, partlyOver.state], ["Partially received", "Over-received", "pending"]);
-  // Goods for an item no longer on the order (only description lines left) still show.
-  assert.equal(fulfillmentFlowStep([service], { ...opts, surplusMicros: 10_000 }).statusLabel, "Over-delivered");
-});
-
-test("the delivery notes / goods receipts: one opens directly, several open a list", () => {
-  const doc = (n: number) => ({ id: `d${n}`, number: `DN-${n}`, href: `/dn/${n}`, status: n === 2 ? "draft" : "posted" });
-  const none = fulfillmentFlowStep([item(0, 1_000_000)], opts);
-  assert.deepEqual([none.href, none.documents], [undefined, undefined]);
-  const one = fulfillmentFlowStep([item(500_000, 500_000)], { ...opts, documents: [doc(1)] });
+test("one document opens directly, several open a list", () => {
+  const one = goods([item(500_000, 500_000)])!;
   assert.deepEqual([one.href, one.documents], ["/dn/1", undefined]);
-  const several = fulfillmentFlowStep([item(0, 1_000_000)], { ...opts, documents: [doc(1), doc(2)] });
-  assert.deepEqual([several.documentNumber, several.href, several.documents?.map((d) => d.number)], ["Awaiting delivery", undefined, ["DN-1", "DN-2"]]);
+  const several = goods([item(500_000, 500_000)], [note(1), note(2, "draft")])!;
+  assert.deepEqual([several.documentNumber, several.href, several.documents?.map((d) => d.number)], ["2 delivery notes", undefined, ["DN-1", "DN-2"]]);
 });
 
-test("the last step of an invoice says its payment once, and delivery only when there are goods", () => {
-  const step = (over: object = {}) => settlementFlowStep({ key: "s", label: "Payment & delivery", documentStatus: "posted", paymentStatus: "paid", goods: null, ...over });
-  assert.deepEqual(step(), { key: "s", label: "Payment", documentNumber: "Paid", state: "completed" });
-  // The word of the badge, whatever it is; a draft is unpaid.
-  assert.deepEqual((["partially_paid", "overdue", "unpaid", null] as const).map((paymentStatus) => step({ paymentStatus })).map((s) => [s.documentNumber, s.statusLabel, s.state]),
-    [["Partially paid", undefined, "pending"], ["Overdue", undefined, "pending"], ["Unpaid", undefined, "pending"], ["Unpaid", undefined, "pending"]]);
-  const goods = step({ goods: { done: false, doneLabel: "Delivered" } });
-  assert.deepEqual([goods.label, goods.documentNumber, goods.state], ["Payment & delivery", "Paid", "pending"]);
-  assert.equal(step({ goods: { done: true, doneLabel: "Delivered" } }).documentNumber, "Paid & Delivered");
-  assert.deepEqual([step({ documentStatus: "void", paymentStatus: null }).state], ["skipped"]);
+test("several documents show the status they share, else how many are drafts", () => {
+  const said = (...statuses: string[]) => {
+    const step = linkedDocumentsFlowStep(statuses.map((status, n) => ({ id: `${n}`, number: `INV-${n}`, href: `/${n}`, status })), { key: "invoice", label: "Sales invoice", many: "invoices" });
+    return step && [step.documentNumber, step.statusLabel, step.state];
+  };
+  assert.equal(said(), null);
+  assert.deepEqual(said("unpaid"), ["INV-0", "unpaid", "completed"]);
+  assert.deepEqual(said("draft"), ["INV-0", "draft", "pending"]);
+  assert.deepEqual(said("paid", "paid"), ["2 invoices", "paid", "completed"]);
+  assert.deepEqual(said("unpaid", "draft"), ["2 invoices", "1 draft", "pending"]);
+  assert.deepEqual(said("paid", "draft", "draft"), ["3 invoices", "2 drafts", "pending"]);
+  assert.deepEqual(said("paid", "unpaid"), ["2 invoices", undefined, "completed"]);
+  assert.deepEqual(said("credited", "unpaid"), ["2 invoices", "unpaid", "completed"], "the corrected copy stands for the cancelled one");
+  assert.deepEqual(said("void"), ["INV-0", "void", "completed"]);
+});
+
+test("payment is a step once money came, with the word of the badge", () => {
+  const words = { label: "Receipt", many: "receipts" };
+  assert.equal(paymentFlowStep([], { ...words, paymentStatus: "unpaid" }), null);
+  const step = paymentFlowStep([{ id: "r", number: "REC-1", href: "/r" }], { ...words, paymentStatus: "partially_paid" })!;
+  assert.deepEqual([step.documentNumber, step.href, step.statusLabel, step.state], ["REC-1", "/r", "partially_paid", "pending"]);
+  assert.equal(paymentFlowStep([{ id: "r", number: "REC-1", href: "/r" }], { ...words, paymentStatus: "paid" })!.state, "completed");
+});
+
+test("a supplier's pro forma is Recorded on the strip as in the table; what a document isn't made from is no step", () => {
+  const row = { id: "p", proforma_number: "PPF-1", document_status: "sent", request_total_minor: 100, currency_code: "AED" };
+  const label = (side: "sales" | "purchases") => proformaFlowStep([row], side, "b", String)!.statusLabel;
+  assert.deepEqual([label("purchases"), label("sales")], ["Recorded", "sent"]);
+  assert.equal(madeFromStep("quote", "Sales quote", null), null);
 });

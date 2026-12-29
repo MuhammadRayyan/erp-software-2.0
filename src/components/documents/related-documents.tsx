@@ -1,3 +1,4 @@
+import { DOCUMENT_WORDS } from "@/modules/documents/document-words";
 import type { ReactNode } from "react";
 import Link from "@/components/ui/link";
 import { StatusBadge } from "@/components/status-badge";
@@ -58,7 +59,7 @@ export function RelatedDocuments({
             {has("status") && <th>Status</th>}
             {has("reference") && <th>Reference</th>}
             {has("amount") && <th className="text-right!">Amount</th>}
-            {has("allocated") && <th className="text-right!">Allocated</th>}
+            {has("allocated") && <th className="text-right!">{DOCUMENT_WORDS.usedFor} this</th>}
             {hasActions && <th><span className="sr-only">Actions</span></th>}
           </tr>
         </thead>

@@ -165,7 +165,7 @@ export function cancelPurchaseQuote(businessId: string, userId: string, quoteId:
 }
 
 export function deletePurchaseQuote(businessId: string, userId: string, quoteId: string) {
-  deleteTradeDocument(purchaseQuoteDocument, businessId, userId, quoteId);
+  return deleteTradeDocument(purchaseQuoteDocument, businessId, userId, quoteId);
 }
 
 export function createPurchaseQuoteRevision(businessId: string, userId: string, sourceQuoteId: string): string {

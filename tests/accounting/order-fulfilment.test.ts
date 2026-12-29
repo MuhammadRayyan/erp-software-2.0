@@ -161,8 +161,8 @@ test("receive 12 against a purchase order of 10: allowed, over-received 2; voidi
   let order = po(orderId);
   assert.deepEqual([order.lines[0].receivedMicros, order.lines[0].remainingMicros, order.fulfilment.surplusMicros], [120_000, 0, 20_000]);
   assert.deepEqual(order.fulfilment.documents.map((d) => [d.id, d.status]), [[receiptId, "posted"]]);
-  const step = fulfillmentFlowStep(order.lines, { key: "receipt", label: "Goods receipt", kind: "receipt", surplusMicros: order.fulfilment.surplusMicros, documents: order.fulfilment.documents.map((d) => ({ ...d, href: `/r/${d.id}` })) });
-  assert.deepEqual([step.documentNumber, step.statusLabel, step.state, step.href], ["Received", "Over-received", "completed", `/r/${receiptId}`]);
+  const step = fulfillmentFlowStep(order.lines, { kind: "receipt", surplusMicros: order.fulfilment.surplusMicros, documents: order.fulfilment.documents.map((d) => ({ ...d, href: `/r/${d.id}` })) })!;
+  assert.deepEqual([step.documentNumber, step.statusLabel, step.state, step.href], [order.fulfilment.documents[0].number, "Over-received", "completed", `/r/${receiptId}`]);
   assert.equal(figures(item).toReceive, 0, "a surplus does not go below zero");
   assert.deepEqual(goodsReceiptLinesFromSource(businessId, userId, { orderId }), [], "nothing left to receive on the order");
 
@@ -210,8 +210,8 @@ test("deliver partly from the order and partly from its invoice; over-deliver fr
   deliver(item, "5", { invoiceId });
   order = so(orderId);
   assert.deepEqual([order.lines[0].remainingMicros, order.fulfilment.surplusMicros], [0, 20_000]);
-  const step = fulfillmentFlowStep(order.lines, { key: "fulfillment", label: "Fulfillment", kind: "delivery", surplusMicros: order.fulfilment.surplusMicros, documents: order.fulfilment.documents.map((d) => ({ ...d, href: `/d/${d.id}` })) });
-  assert.deepEqual([step.documentNumber, step.statusLabel, step.documents?.length], ["Delivered", "Over-delivered", 3]);
+  const step = fulfillmentFlowStep(order.lines, { kind: "delivery", surplusMicros: order.fulfilment.surplusMicros, documents: order.fulfilment.documents.map((d) => ({ ...d, href: `/d/${d.id}` })) })!;
+  assert.deepEqual([step.documentNumber, step.statusLabel, step.documents?.length], ["3 delivery notes", "Over-delivered", 3]);
   assert.equal(figures(item).toDeliver, 0);
   assert.throws(() => deliver(item, "1000", { invoiceId }), /are available/, "stock on hand still limits a delivery");
 });
@@ -227,8 +227,8 @@ test("the same item on two order lines fills them in order", () => {
   let order = po(orderId);
   assert.deepEqual(order.lines.map((l) => [l.receivedMicros, l.itemId ? l.remainingMicros : null]), [[60_000, 0], [0, null], [20_000, 20_000]]);
   assert.equal(figures(item).toReceive, 20_000);
-  const step = fulfillmentFlowStep(order.lines, { key: "receipt", label: "Goods receipt", kind: "receipt", surplusMicros: order.fulfilment.surplusMicros });
-  assert.deepEqual([step.documentNumber, step.statusLabel], ["Partially received", "Partial"]);
+  const step = fulfillmentFlowStep(order.lines, { kind: "receipt", surplusMicros: order.fulfilment.surplusMicros, documents: order.fulfilment.documents.map((d) => ({ ...d, href: `/r/${d.id}` })) })!;
+  assert.deepEqual([step.statusLabel, step.state], ["Partially received", "pending"]);
   receive(item, "3", { orderId });
   order = po(orderId);
   assert.deepEqual([order.lines.filter((l) => l.itemId).map((l) => l.remainingMicros), order.fulfilment.surplusMicros], [[0, 0], 10_000]);

@@ -9,6 +9,8 @@ export const CANCEL_OR_CORRECT = "Cancel or correct";
 export const VOID = "Void";
 /** The button that leaves a window which cancels, voids or deletes something. */
 export const KEEP_IT = "Keep it";
+/** The same beside "Cancel quote", where "Cancel" alone could mean either: "Keep quote". */
+export const keepWord = (label: string) => (label.startsWith("Cancel ") ? label.replace("Cancel", "Keep") : KEEP_IT);
 /** What a voided document is afterwards. */
 export const NO_LONGER_COUNTS = "It stays in the list and no longer counts.";
 /** The way to end an order of which something was received, delivered or invoiced. */

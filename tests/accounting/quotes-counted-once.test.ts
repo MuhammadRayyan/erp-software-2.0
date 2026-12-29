@@ -626,14 +626,14 @@ test("a second delivery note offers only what is left of typed lines too; 6 of 5
   const lines = () => so.getSalesOrder(b, u, orderId)!.lines.map((entry) => [entry.receivedMicros, entry.overMicros, entry.remainingMicros]);
   deliver({ orderId }, (all) => withQuantity("3", "6")(all).slice(0, 2));
   assert.deepEqual(offered({ orderId }), ["2", "11.5", "1"]);
-  const step = () => { const { lines: all, fulfilment } = so.getSalesOrder(b, u, orderId)!; return fulfillmentFlowStep(all, { key: "f", label: "Delivery", kind: "delivery", surplusMicros: fulfilment.surplusMicros }).documentNumber; };
+  const step = () => { const { lines: all, fulfilment } = so.getSalesOrder(b, u, orderId)!; return fulfillmentFlowStep(all, { kind: "delivery", surplusMicros: fulfilment.surplusMicros, documents: fulfilment.documents.map((d) => ({ ...d, href: "" })) })!.statusLabel; };
   assert.equal(step(), "Partially delivered");
   // The wording changed on the note: it can't be matched, and is offered in full as before.
   deliver({ orderId }, (all) => [{ ...all[1]!, description: "Extra hours", quantity: "2" }]);
   assert.deepEqual(offered({ orderId }), ["2", "11.5", "1"]);
   deliver({ orderId }, (all) => withQuantity("3", "11.5")(all).slice(0, 2));
   assert.deepEqual(lines(), [[60_000, 10_000, 0], [175_000, 0, 0], [0, 0, 10_000]]);
-  assert.equal(step(), "Delivered", "the survey nobody ever delivers doesn't hold the order open");
+  assert.equal(step(), "Over-delivered", "the survey nobody ever delivers doesn't hold the order open");
   assert.equal(so.getSalesOrder(b, u, orderId)!.fulfilment.surplusMicros, 10_000);
 });
 

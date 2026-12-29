@@ -5,7 +5,8 @@ import { convertDocumentLinesToBase } from "@/modules/currency/conversion";
 import { storedRateSnapshot, type RateSnapshot } from "@/modules/currency/validation";
 import { effectiveProjectId } from "@/modules/projects/project-validation";
 import { supersedePosting } from "./posting-amendment-service";
-import { assertDateNotLocked } from "./financial-lock-service";
+import { formatDate } from "@/core/format";
+import { closedPeriodText } from "./financial-lock-service";
 import { postTransaction, type JournalLineInput } from "./posting-service";
 
 type PostedPurchaseInvoice = { id: string; internalNumber: string; supplierId: string; invoiceDate: string; totalMinor: number; rate: RateSnapshot };
@@ -156,7 +157,9 @@ export function repostPurchaseInvoice(sqlite: Database.Database, billId: string,
   const bill = sqlite.prepare(`SELECT id, internal_number AS internalNumber, supplier_id AS supplierId, project_id AS projectId, invoice_date AS invoiceDate, tax_date AS taxDate, total_minor AS totalMinor,
       currency_code AS currencyCode, exchange_rate_to_base AS exchangeRateToBase, exchange_rate_date AS exchangeRateDate, exchange_rate_source AS exchangeRateSource
     FROM purchase_invoices WHERE id = ?`).get(billId) as PostedPurchaseInvoice & { projectId: string | null; taxDate: string } & Parameters<typeof storedRateSnapshot>[1];
-  assertDateNotLocked(sqlite, bill.invoiceDate, `Purchase invoice ${bill.internalNumber}`);
+  // The date is not up for choice here: goods were added to the bill, or one of its receipts changed.
+  const closed = closedPeriodText(sqlite, bill.invoiceDate);
+  if (closed) throw new Error(`${closed} This changes the entry of purchase invoice ${bill.internalNumber} of ${formatDate(bill.invoiceDate)}: open the period in Settings first, and close it again after.`);
   const lines = sqlite.prepare(`SELECT expense_account_id AS expenseAccountId, tax_code_id AS taxCodeId, project_id AS projectId, item_id AS itemId, net_amount_minor AS netAmountMinor, tax_amount_minor AS taxAmountMinor, gross_amount_minor AS grossAmountMinor
     FROM purchase_invoice_lines WHERE purchase_invoice_id = ? ORDER BY position`).all(billId) as PostedPurchaseInvoiceLine[];
   supersedePosting(sqlite, { sourceType: "purchase_invoice", documentId: billId, documentLabel: "Purchase Invoice", documentNumber: bill.internalNumber, taxDate: bill.taxDate, keepTaxEntries: true });

@@ -49,8 +49,8 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     await expect(page.getByText(/^Total:$/)).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Save draft", exact: true })).toBeVisible();
 
-    // Toggle "Amounts are tax inclusive" Radix Checkbox and verify it stays interactive
-    const taxIncl = page.getByRole("checkbox", { name: "Amounts are tax inclusive" });
+    // Toggle "Prices include VAT" Radix Checkbox and verify it stays interactive
+    const taxIncl = page.getByRole("checkbox", { name: "Prices include VAT" });
     await expect(taxIncl).toBeVisible();
     // New documents start VAT-inclusive (built-in form default).
     await expect(taxIncl).toHaveAttribute("aria-checked", "true");
@@ -129,7 +129,7 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     await page.getByLabel(/^Amount received/).fill("140.00");
     await page.getByRole("button", { name: "Pay oldest first" }).click();
 
-    await expect(page.getByText("Allocated to Invoices")).toBeVisible();
+    await expect(page.getByText("Used for invoices")).toBeVisible();
     await expect(page.locator("text=140.00").first()).toBeVisible();
 
     // Verify purchase payment route uses unified Supplier settlement view cleanly

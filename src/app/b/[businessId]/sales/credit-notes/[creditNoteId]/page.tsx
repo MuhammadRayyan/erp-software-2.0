@@ -1,4 +1,5 @@
-import { EmailedLine } from "@/modules/email/emailed-line";
+import { DocumentFactLine } from "@/modules/documents/document-fact-line";
+import { documentFacts } from "@/modules/documents/document-facts";
 import { CustomerChangedNotice } from "@/components/documents/customer-changed-notice";
 import { customerDetailsChanged } from "@/modules/documents/buyer-details-service";
 import { getBusinessDb } from "@/core/db/business";
@@ -34,7 +35,7 @@ export default async function CreditNoteViewPage({ params }: { params: Promise<{
   if (!record) notFound();
   const { note, customer, invoice, lines } = record;
   const currency = note.currencyCode;
-  const linkedProjects = Array.from(new Map(lines.filter((line) => line.project).map((line) => [line.project!.id, line.project!] as const)).values());
+  const facts = documentFacts(businessId, user.id, "sales-credit-note", creditNoteId);
   const creditPanel = getNoteCreditPanelData(businessId, user.id, "customer", creditNoteId);
 
   const flowSteps: FlowStep[] = [
@@ -49,7 +50,6 @@ export default async function CreditNoteViewPage({ params }: { params: Promise<{
       key: "credit-note",
       label: "Credit note",
       documentNumber: note.creditNoteNumber,
-      statusLabel: note.documentStatus,
       state: "current",
     },
   ];
@@ -101,9 +101,10 @@ export default async function CreditNoteViewPage({ params }: { params: Promise<{
               {customer.name}
             </DetourLink>
           </p>
-          <p className="mt-1 text-sm text-muted-foreground">Credit date: {formatDate(note.date)} · For invoice <Link className="tabular text-primary hover:underline" href={`/b/${businessId}/sales/invoices/${invoice.id}`}>{invoice.invoiceNumber}</Link></p>
-          <EmailedLine businessId={businessId} userId={user.id} type="sales-credit-note" id={creditNoteId} />
-          {linkedProjects.length > 0 && <p className="mt-1 text-sm text-muted-foreground">Project: {linkedProjects.map((project, index) => <span key={project.id}>{index > 0 && ", "}<Link className="font-medium text-primary hover:underline" href={`/b/${businessId}/projects/${project.id}`}>{project.name}</Link></span>)}</p>}
+          <DocumentFactLine businessId={businessId} userId={user.id} kind="sales-credit-note" id={creditNoteId} facts={facts}>
+            {`Credit date: ${formatDate(note.date)}`}
+            <>For invoice <Link className="tabular text-primary hover:underline" href={`/b/${businessId}/sales/invoices/${invoice.id}`}>{invoice.invoiceNumber}</Link></>
+          </DocumentFactLine>
           <p className="money mt-3 text-xl font-semibold">{formatMoney(note.totalMinor, currency)}</p>
           {eInvoiceLock && note.documentStatus === "posted" && <p className="mt-2 text-sm text-muted-foreground">{eInvoiceLock}</p>}
         </>}
@@ -127,7 +128,7 @@ export default async function CreditNoteViewPage({ params }: { params: Promise<{
         documentNumber={note.creditNoteNumber}
         extraTabs={[...(eInvoiceTab ? [eInvoiceTab] : []), ...attachmentsTab(businessId, user.id, access, "sales_credit_note", creditNoteId)]}
       >
-        <DocumentDetails flow={flowSteps}>
+        <DocumentDetails flow={flowSteps} madeBy={facts.madeBy}>
           <DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "sales_credit_note", id: creditNoteId }]} />
         </DocumentDetails>
       </DocumentViewLayout>

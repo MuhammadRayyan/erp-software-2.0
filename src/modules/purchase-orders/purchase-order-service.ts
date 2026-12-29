@@ -304,7 +304,7 @@ export function cancelPurchaseOrder(businessId: string, userId: string, orderId:
 }
 
 export function deletePurchaseOrder(businessId: string, userId: string, orderId: string) {
-  deleteTradeDocument(purchaseOrderDocument, businessId, userId, orderId);
+  return deleteTradeDocument(purchaseOrderDocument, businessId, userId, orderId);
 }
 
 export function createPurchaseOrderRevision(businessId: string, userId: string, sourceOrderId: string): string {

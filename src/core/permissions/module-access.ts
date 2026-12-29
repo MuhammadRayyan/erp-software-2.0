@@ -201,6 +201,12 @@ export function rightToAskFor(scope: string | undefined, action: ActionKey = "vi
   return `Ask an administrator for the right to ${right} ${where}.`;
 }
 
+/** On a draft of somebody who can't finish it: "Someone with the right to post in Sales & invoicing can post this." `step`: the word on the button. */
+export function someoneElseCan(scope: PermissionScope, step: string): string {
+  const { right, where } = wordsOfRight(scope, "post");
+  return `Someone with the right to ${right} ${where} can ${step.split(" ")[0].toLowerCase()} this.`;
+}
+
 function wordsOfRight(scope: string | undefined, action: ActionKey) {
   const modules = (scope ?? "").split(",").filter(Boolean).flatMap((entry) => scopeModules(entry as PermissionScope));
   const names = [...new Set(modules.map((entry) => getModuleDefinition(entry)?.label ?? entry))];

@@ -179,7 +179,7 @@ export function cancelSalesQuote(businessId: string, userId: string, quoteId: st
 }
 
 export function deleteSalesQuote(businessId: string, userId: string, quoteId: string) {
-  deleteTradeDocument(salesQuoteDocument, businessId, userId, quoteId);
+  return deleteTradeDocument(salesQuoteDocument, businessId, userId, quoteId);
 }
 
 export function createSalesQuoteRevision(businessId: string, userId: string, sourceQuoteId: string): string {

@@ -100,7 +100,7 @@ export function FormDefaultsEditor({
         {fields.prices ? (
           <>
             <div className="flex items-center justify-between gap-4">
-              <Label htmlFor="amountsIncludeTax">Amounts include tax</Label>
+              <Label htmlFor="amountsIncludeTax">Prices include VAT</Label>
               <Switch id="amountsIncludeTax" checked={values.amountsIncludeTax} disabled={!canEdit} onCheckedChange={set("amountsIncludeTax")} />
             </div>
             <FormField label="Tax code" htmlFor="defaultTaxCodeId">

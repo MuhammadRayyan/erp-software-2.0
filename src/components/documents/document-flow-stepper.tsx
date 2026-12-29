@@ -9,10 +9,8 @@ export type FlowStep = {
   documentNumber?: string;
   href?: string;
   statusLabel?: string;
-  /** Several documents in this step ("3 Invoices"): the number opens a list of them. */
+  /** Several documents in this step ("3 invoices"): the number opens a list of them. */
   documents?: FlowStepDocument[];
-  /** Their total, shown beside the list ("3 Invoices ▾ AED 52,500.00"). */
-  documentsTotal?: string;
   /** "error": the step ended badly (e.g. a rejected e-invoice). */
   state: "completed" | "current" | "pending" | "skipped" | "error";
 };
@@ -31,7 +29,7 @@ export function DocumentFlowStepper({
       aria-label={ariaLabel}
       className={`mb-5 rounded-xl border border-border/80 bg-surface-raised/70 backdrop-blur-xs p-2.5 sm:p-3 shadow-2xs ${className}`}
     >
-      <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto py-0.5 text-sm no-scrollbar">
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 sm:gap-x-2 py-0.5 text-sm">
         {steps.map((step, idx) => {
           const isLast = idx === steps.length - 1;
           const isCurrent = step.state === "current";
@@ -86,7 +84,7 @@ export function DocumentFlowStepper({
                   </span>
                   <div className="flex items-center gap-1.5">
                     {step.documents && step.documents.length > 1 ? (
-                      <FlowStepDocumentsMenu label={step.documentNumber || `${step.documents.length}`} documents={step.documents} total={step.documentsTotal} />
+                      <FlowStepDocumentsMenu label={step.documentNumber || `${step.documents.length}`} documents={step.documents} />
                     ) : step.href && !isCurrent ? (
                       <Link
                         href={step.href}

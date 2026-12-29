@@ -97,7 +97,7 @@ export default async function NewOrderPage({
         formExtras={getDocumentFormExtras(businessId, user.id, "sales-order", null, [{ documentType: "sales-quote", documentId: sourceQuote?.quote.id }])} termsOptions={termsOptions}
         businessId={businessId}
         taxDefaults={taxDefaults}
-        customers={customers.map(({ id, name, isActive, defaultCurrencyCode }) => ({ id, name, isActive, defaultCurrencyCode }))}
+        customers={customers.map(({ id, name, isActive, defaultCurrencyCode, creditLimitMinor }) => ({ id, name, isActive, defaultCurrencyCode, creditLimitMinor }))}
         taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
         projects={projects}
         items={items.map(({ id, sku, name, description, salesPriceMinor }) => ({

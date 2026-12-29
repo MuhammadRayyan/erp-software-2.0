@@ -1,3 +1,4 @@
+import { DOCUMENT_WORDS } from "@/modules/documents/document-words";
 import Link from "@/components/ui/link";
 import { formatDate, formatMoney } from "@/core/format";
 import type { SourceBankingStatus } from "@/modules/banking/banking-report-service";
@@ -8,7 +9,7 @@ type SettlementStatus = "draft" | "pending_approval" | "posted" | "void";
 
 /** The invoices (or bills) a receipt or supplier payment settles, or the credits a refund pays back. Nothing without any. */
 export function SettlementAllocations({
-  title = "Allocations",
+  title = DOCUMENT_WORDS.usedFor,
   documentLabel,
   currencyCode,
   baseCurrencyCode,

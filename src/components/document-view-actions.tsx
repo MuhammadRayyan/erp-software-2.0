@@ -1,7 +1,7 @@
 "use client";
 import { LinkedText } from "@/components/linked-text";
 import type { DocumentLink } from "@/lib/document-links";
-import { KEEP_IT } from "@/lib/undo-words";
+import { keepWord } from "@/lib/undo-words";
 import { useState } from "react";
 import Link from "@/components/ui/link";
 import { Ban, CheckCircle2, ChevronDown, Copy, Download, FileEdit, FileText, Mail, MoreHorizontal, Trash2 } from "lucide-react";
@@ -58,7 +58,10 @@ type DocumentViewActionsProps = {
   extraActions?: React.ReactNode;
   /** Menu entries that end it or bring it back, beside `onClose` and `onVoid`. */
   moreEndings?: React.ReactNode;
+  /** The next step, the one blue button; nothing when nothing is left to do. */
   extraPrimaryActions?: React.ReactNode;
+  /** Who can finish a draft, for somebody who can't. */
+  hint?: React.ReactNode;
 };
 
 type Asked = TakeBack & { keep: string };
@@ -77,6 +80,7 @@ export function DocumentViewActions({
   extraActions,
   moreEndings,
   extraPrimaryActions,
+  hint,
 }: DocumentViewActionsProps) {
   // The question stays as it was while its window fades out, also when the record it is about has just changed.
   const [asked, setAsked] = useState<Asked | null>(null);
@@ -140,9 +144,9 @@ export function DocumentViewActions({
 
   return (
     <>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2 lg:justify-end">
         {editHref && (
-          <Button press permission="edit" variant={extraPrimaryActions ? "secondary" : "primary"} asChild>
+          <Button press permission="edit" variant="secondary" asChild>
             <Link href={editHref}><FileEdit className="size-4" /> Edit</Link>
           </Button>
         )}
@@ -271,19 +275,20 @@ export function DocumentViewActions({
               {moreEndings}
 
               {onVoid && (
-                <DropdownMenuItem permission="delete" className="text-danger focus:text-danger" onSelect={() => ask({ ...onVoid, keep: onVoid.action ? KEEP_IT : "Close" })}>
+                <DropdownMenuItem permission="delete" className="text-danger focus:text-danger" onSelect={() => ask({ ...onVoid, keep: onVoid.action ? keepWord(onVoid.label) : "Close" })}>
                   <Ban className="size-4" /> {onVoid.label}
                 </DropdownMenuItem>
               )}
 
               {onDelete && (
-                <DropdownMenuItem permission="delete" className="text-danger focus:text-danger" onSelect={() => ask({ ...onDelete, keep: KEEP_IT })}>
+                <DropdownMenuItem permission="delete" className="text-danger focus:text-danger" onSelect={() => ask({ ...onDelete, keep: keepWord(onDelete.label) })}>
                   <Trash2 className="size-4" /> {onDelete.label}
                 </DropdownMenuItem>
               )}
             </DropdownMenuContent>
           </DropdownMenu>
         )}
+        {hint && <p className="basis-full text-[13px] text-muted-foreground lg:text-right">{hint}</p>}
       </div>
 
       <ConfirmDialog

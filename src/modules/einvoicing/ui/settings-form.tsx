@@ -20,7 +20,7 @@ import { UnfinishedBanner } from "@/components/unfinished-banner";
 import { useUnfinished } from "@/hooks/use-unfinished";
 import { useSavedHere } from "@/hooks/use-way-back";
 import { CHANGES_SAVED } from "@/lib/saved-notice";
-import { PAYMENT_MEANS_CODES } from "@/modules/einvoicing/domain/codelists";
+import { paymentMethodOptions } from "@/modules/documents/payment-methods";
 import { LEGAL_REGISTRATION_TYPES } from "@/modules/einvoicing/domain/codelists/registration-types";
 import { CURRENT_PINT_AE_VERSION } from "@/modules/einvoicing/pint-ae/versions";
 import type { CanonicalParty } from "@/modules/einvoicing/domain/canonical";
@@ -51,7 +51,6 @@ const SENDING_OPTIONS = [
   { value: "manual", label: "I’ll press Send" },
 ] as const;
 const REGISTRATION_TYPE_OPTIONS = [{ value: "", label: "Choose…" }, ...SELLER_TYPES.map((type) => ({ value: type.code, label: type.name }))];
-const PAYMENT_MEANS_OPTIONS = [{ value: "", label: "None" }, ...PAYMENT_MEANS_CODES.map((means) => ({ value: means.code, label: means.name }))];
 
 /** What is missing and fixed in one place, with the way there. */
 function Missing({ messages, href }: { messages: string[]; href?: string }) {
@@ -172,12 +171,12 @@ export function EInvoiceSettingsForm({
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="einv-payment">Payment method</Label>
-            <Select id="einv-payment" ariaLabel="Payment method" disabled={!canConfigure} value={values.defaultPaymentMeansCode} onValueChange={(value) => set("defaultPaymentMeansCode", value)} options={PAYMENT_MEANS_OPTIONS} />
+            <Select id="einv-payment" ariaLabel="Payment method" disabled={!canConfigure} value={values.defaultPaymentMeansCode} onValueChange={(value) => set("defaultPaymentMeansCode", value)} options={[{ value: "", label: "None" }, ...paymentMethodOptions(initial.defaultPaymentMeansCode)]} />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="einv-bank">Pay into</Label>
             <Select searchable id="einv-bank" ariaLabel="Pay into" disabled={!canConfigure} value={values.defaultPaymentBankAccountId} onValueChange={(value) => set("defaultPaymentBankAccountId", value)} options={[{ value: "", label: "None" }, ...bankAccounts.map((bank) => ({ value: bank.id, label: `${bank.name}${bank.iban ? ` · ${bank.iban}` : " · no IBAN"}` }))]} />
-            {!paymentReady && values.defaultPaymentMeansCode === "30" && <p className="text-xs text-warning">Credit transfer needs a bank account with an IBAN.</p>}
+            {!paymentReady && values.defaultPaymentMeansCode === "30" && <p className="text-xs text-warning">Bank transfer needs a bank account with an IBAN.</p>}
           </div>
         </div>
       </Step>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback } from "react";
 import { useActionPermission } from "@/components/permissions-provider";
 import { ALREADY_MADE, AlreadyMade, type NamedDocument } from "@/components/documents/already-made";
 import { ConvertOrderDialog } from "@/components/documents/convert-order-dialog";
@@ -26,7 +26,6 @@ export function SalesQuoteViewActions({
   invoicing: { currencyCode: string; minorUnit: number; amountsIncludeTax: boolean; amounts: { ordered: AmountBreakdown; invoiced: AmountBreakdown; inDraft: AmountBreakdown; remaining: AmountBreakdown }; invoices: NamedDocument[] };
 }) {
   const canCreate = useActionPermission("create");
-  const [invoiceOpen, setInvoiceOpen] = useState(false);
   const status = documentStatus;
   const { draftRevision, reopen } = state;
   const delivered = state.delivered.map((note) => note.number);
@@ -43,31 +42,25 @@ export function SalesQuoteViewActions({
   }, [businessId, quoteId]);
 
   return (
-    <>
-      <TradeDocumentViewActions
-        businessId={businessId}
-        documentId={quoteId}
-        documentNumber={quoteNumber}
-        kind="sales-quote"
-        status={status}
-        emailDefaults={emailDefaults}
-        without={[
-          !convertible && "order", !convertible && "invoice",
-          // Once something beyond a draft is made from it, changes are made there.
-          !state.revisable && "revise", !reopen && "reopen", Boolean(draftRevision) && "deliver",
-        ]}
-        // Accepted with goods delivered on it, it can't be reopened, only cancelled.
-        also={[state.heldByDeliveries && "cancel"]}
-        cancelText={delivered.length ? `${andList(delivered)} ${delivered.length === 1 ? "was" : "were"} delivered on this quote.` : undefined}
-        reopenPermission={status === "cancelled" && reopen === "issued" ? "approve" : "edit"}
-        onInvoice={() => setInvoiceOpen(true)}
-        // A further order for the quote (another phase or LPO): starts as a new order filled from it.
-        menuItems={inForce && hasOrders && canCreate ? <NewOrderFromQuote href={`/b/${businessId}/sales/orders/new?quoteId=${quoteId}`} /> : undefined}
-      />
-      {convertible && (
+    <TradeDocumentViewActions
+      businessId={businessId}
+      documentId={quoteId}
+      documentNumber={quoteNumber}
+      kind="sales-quote"
+      status={status}
+      emailDefaults={emailDefaults}
+      without={[
+        !convertible && "order", !convertible && "invoice",
+        // Once something beyond a draft is made from it, changes are made there.
+        !state.revisable && "revise", !reopen && "reopen", Boolean(draftRevision) && "deliver",
+      ]}
+      // Accepted with goods delivered on it, it can't be reopened, only cancelled.
+      also={[state.heldByDeliveries && "cancel"]}
+      cancelText={delivered.length ? `${andList(delivered)} ${delivered.length === 1 ? "was" : "were"} delivered on this quote.` : undefined}
+      reopenPermission={status === "cancelled" && reopen === "issued" ? "approve" : "edit"}
+      invoicing={{ next: convertible, window: (onClose) => (
         <ConvertOrderDialog
-          open={invoiceOpen}
-          onOpenChange={setInvoiceOpen}
+          onClose={onClose}
           currencyCode={invoicing.currencyCode}
           minorUnit={invoicing.minorUnit}
           amountsIncludeTax={invoicing.amountsIncludeTax}
@@ -78,7 +71,9 @@ export function SalesQuoteViewActions({
           notice={<AlreadyMade documents={invoicing.invoices} rest={ALREADY_MADE.fromQuote} />}
           successMessage="Sales invoice created"
         />
-      )}
-    </>
+      ) }}
+      // A further order for the quote (another phase or LPO): starts as a new order filled from it.
+      menuItems={inForce && hasOrders && canCreate ? <NewOrderFromQuote href={`/b/${businessId}/sales/orders/new?quoteId=${quoteId}`} /> : undefined}
+    />
   );
 }

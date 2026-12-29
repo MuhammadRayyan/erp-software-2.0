@@ -1,4 +1,7 @@
-import { EmailedLine } from "@/modules/email/emailed-line";
+import { RelatedDocuments } from "@/components/documents/related-documents";
+import { listQuoteDeliveries } from "@/modules/documents/quote-deliveries";
+import { DocumentFactLine } from "@/modules/documents/document-fact-line";
+import { documentFacts } from "@/modules/documents/document-facts";
 import { DetourLink } from "@/components/detour-link";
 import { PageHeader } from "@/components/page-header";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
@@ -17,7 +20,7 @@ import { quoteStatus } from "@/modules/documents/quote-status";
 import { RevisionBanner } from "@/components/documents/revision-banner";
 import type { FlowStep } from "@/components/documents/document-flow-stepper";
 import { DocumentDetails } from "@/components/documents/document-details";
-import { DONE_INVOICE_STATUSES, DONE_ORDER_STATUSES, linkedDocumentsFlowStep } from "@/components/documents/flow-steps";
+import { goodsFlowStep, linkedDocumentsFlowStep, proformaFlowStep } from "@/components/documents/flow-steps";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 import { LinkedProformas } from "@/modules/proformas/linked-proformas";
@@ -45,6 +48,7 @@ export default async function PurchaseQuoteViewPage({ params }: {
     quoteId
   );
 
+  const facts = documentFacts(businessId, user.id, "purchase-quote", quoteId);
   const revisions = toRevisionItems(listPurchaseQuoteRevisions(businessId, user.id, quoteId));
   const emailContext = buildDocumentEmailContext(
     access.business.name,
@@ -65,33 +69,25 @@ export default async function PurchaseQuoteViewPage({ params }: {
   const carriedOn = ["accepted", "sent"].includes(quote.documentStatus)
     ? record.linkedOrders.filter((order) => order.status !== "draft").map((order) => ({ number: order.order_number, href: `/b/${businessId}/purchases/orders/${order.id}` }))
     : [];
-  // Cancelled by its notes: shown as such on the strip, and left out of the total.
   const invoiceRows = listPurchaseQuoteInvoices(businessId, user.id, quoteId);
-  const cancelled = new Set(invoiceRows.filter((invoice) => invoice.payment_status === "debited").map((invoice) => invoice.id));
-  const flowSteps: FlowStep[] = [
+  const deliveries = listQuoteDeliveries(businessId, user.id, "purchases", quoteId);
+  const flowSteps: (FlowStep | null)[] = [
     {
       key: "quote",
       label: "Purchase quote",
       documentNumber: quote.quoteNumber,
-      statusLabel: quoteStatus(quote.documentStatus, quote.expiryDate),
       state: "current",
     },
-    // Invoiced straight from the quote: there is no order step to take.
-    record.linkedOrders.length === 0 && record.linkedInvoices.length > 0
-      ? { key: "order", label: "Purchase order", documentNumber: "Not required", state: "skipped" }
-      : linkedDocumentsFlowStep(
-          record.linkedOrders.map((order) => ({ id: order.id, number: order.order_number, status: order.status, amount: formatMoney(order.total_minor, order.currency_code) })),
-          { key: "order", label: "Purchase order", href: (id) => `/b/${businessId}/purchases/orders/${id}`, listHref: `/b/${businessId}/purchases/orders`, plural: "Orders", doneStatuses: DONE_ORDER_STATUSES, emptyStatus: quote.documentStatus === "accepted" ? "Ready" : undefined, total: formatMoney(record.linkedOrders.filter((order) => order.currency_code === quote.currencyCode).reduce((sum, order) => sum + order.total_minor, 0), quote.currencyCode) }
-        ),
     linkedDocumentsFlowStep(
-      record.linkedInvoices.map((invoice) => ({ id: invoice.id, number: invoice.internal_number, status: cancelled.has(invoice.id) ? "debited" : invoice.document_status, amount: formatMoney(invoice.total_minor, invoice.currency_code) })),
-      { key: "invoice", label: "Purchase invoice", href: (id) => `/b/${businessId}/purchases/invoices/${id}`, listHref: `/b/${businessId}/purchases/invoices`, plural: "Invoices", doneStatuses: DONE_INVOICE_STATUSES, total: formatMoney(record.linkedInvoices.filter((invoice) => invoice.currency_code === quote.currencyCode && !cancelled.has(invoice.id)).reduce((sum, invoice) => sum + invoice.total_minor, 0), quote.currencyCode) }
+      record.linkedOrders.map((order) => ({ id: order.id, number: order.order_number, href: `/b/${businessId}/purchases/orders/${order.id}`, status: order.status, amount: formatMoney(order.total_minor, order.currency_code) })),
+      { key: "order", label: "Purchase order", many: "orders" },
     ),
-    {
-      key: "receipt",
-      label: "Goods receipt",
-      state: "pending",
-    },
+    proformaFlowStep(proformas, "purchases", businessId, formatMoney),
+    goodsFlowStep(deliveries.map((note) => ({ ...note, href: `/b/${businessId}/purchases/goods-receipts/${note.id}` })), { kind: "receipt", complete: null }),
+    linkedDocumentsFlowStep(
+      invoiceRows.map((invoice) => ({ id: invoice.id, number: invoice.internal_number, href: `/b/${businessId}/purchases/invoices/${invoice.id}`, status: invoice.payment_status ?? invoice.document_status, amount: formatMoney(invoice.total_minor, invoice.currency_code) })),
+      { key: "invoice", label: "Purchase invoice", many: "invoices" },
+    ),
   ];
 
   return (
@@ -120,11 +116,10 @@ export default async function PurchaseQuoteViewPage({ params }: {
               {supplier.name}
             </DetourLink>
           </p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Quote date: {formatDate(quote.quoteDate)}
-            {quote.expiryDate ? ` · Valid until: ${formatDate(quote.expiryDate)}` : ""}
-          </p>
-          <EmailedLine businessId={businessId} userId={user.id} type="purchase-quote" id={quoteId} />
+          <DocumentFactLine businessId={businessId} userId={user.id} kind="purchase-quote" id={quoteId} facts={facts}>
+            {`Quote date: ${formatDate(quote.quoteDate)}`}
+            {quote.expiryDate && `Valid until: ${formatDate(quote.expiryDate)}`}
+          </DocumentFactLine>
           <div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1">
             <span className="money text-xl font-semibold">{formatMoney(quote.totalMinor, currency)}</span>
           </div>
@@ -151,9 +146,16 @@ export default async function PurchaseQuoteViewPage({ params }: {
         documentNumber={quote.quoteNumber}
         extraTabs={attachmentsTab(businessId, user.id, access, "purchase_quote", quoteId)}
       >
-        <DocumentDetails flow={flowSteps}>
+        <DocumentDetails flow={flowSteps} madeBy={facts.madeBy}>
           <LinkedOrders businessId={businessId} side="purchases" rows={record.linkedOrders} />
           <RelatedPurchaseInvoices businessId={businessId} rows={invoiceRows} showOrder />
+          <RelatedDocuments
+            title="Goods receipts"
+            numberLabel="Goods receipt"
+            basePath={`/b/${businessId}/purchases/goods-receipts`}
+            rows={deliveries}
+            columns={["status"]}
+          />
           <LinkedProformas businessId={businessId} side="purchases" rows={proformas} />
         </DocumentDetails>
       </DocumentViewLayout>

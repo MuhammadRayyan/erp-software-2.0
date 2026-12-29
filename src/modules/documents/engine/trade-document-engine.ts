@@ -981,15 +981,17 @@ export function cancelTradeDocument(config: TradeDocumentConfig, businessId: str
  * Deletes a draft, or a cancelled document nothing refers to (with all its
  * revisions). A draft revision goes alone: the document it was made from is in
  * force all along (older data: the revision it replaced is brought back). For orders the source quote returns to
- * "sent" when no other live order still references it. Requires delete.
+ * "sent" when no other live order still references it. Gives the version that
+ * is in force after a draft revision went. Requires delete.
  */
-export function deleteTradeDocument(config: TradeDocumentConfig, businessId: string, userId: string, documentId: string) {
+export function deleteTradeDocument(config: TradeDocumentConfig, businessId: string, userId: string, documentId: string): string | undefined {
   assertMutationPermission(businessId, userId, config.module, "delete");
   const { sqlite, paths } = getBusinessDb(businessId, userId);
   const source = config.source;
   let number = "";
   let status = "";
   let restoredNumber = "";
+  let currentId: string | undefined;
   const filesToRemove: string[] = [];
   runImmediateTransaction(sqlite, () => {
     const header = requireHeader(sqlite, config, documentId);
@@ -1003,6 +1005,7 @@ export function deleteTradeDocument(config: TradeDocumentConfig, businessId: str
       if (reference) throw new Error(`${label(config)} ${number} is referred to by ${reference}, so it can't be deleted.`);
       const current = revisionInForce(sqlite, config, header);
       if (current) moveFollowers(sqlite, config, documentId, current.id as string);
+      currentId = current?.id as string | undefined;
       filesToRemove.push(...removeDocumentRow(sqlite, config, documentId));
     } else if (status === "cancelled") {
       assertCurrentRevision(config, header);
@@ -1030,6 +1033,7 @@ export function deleteTradeDocument(config: TradeDocumentConfig, businessId: str
         else releaseFollowers(sqlite, config, documentId);
         filesToRemove.push(...removeDocumentExtras(sqlite, config, documentId));
       });
+      currentId = restoredId ?? undefined;
       const restored = restoredId ? loadHeader(sqlite, config, restoredId) : undefined;
       if (restored) {
         restoredNumber = restored[config.numberColumn] as string;
@@ -1051,6 +1055,7 @@ export function deleteTradeDocument(config: TradeDocumentConfig, businessId: str
     details: { [config.numberDetailKey]: number, previousStatus: status, ...(restoredNumber ? { restored: restoredNumber } : {}) },
     sqlite,
   });
+  return currentId;
 }
 
 /** Copies a document into a draft revision beside it; the document stays in force until that is issued. Requires create. */

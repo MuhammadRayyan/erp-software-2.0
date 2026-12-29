@@ -8,7 +8,7 @@ import { exchangeRateInputShape } from "@/modules/currency/currency-input";
 import { lineDescriptionShape } from "@/modules/documents/line-description";
 import {
   itemIdField,
-  moneySchema,
+  unitPriceSchema,
   projectIdField,
   quantitySchema,
 amountsIncludeTaxSchema, documentDiscountShape, discountTypeSchema, discountValueSchema, lineCustomFieldsSchema } from "@/core/validation/document-schemas";
@@ -20,7 +20,7 @@ const invoiceLineSchema = z.object({
   quantity: quantitySchema,
   discountType: discountTypeSchema,
   discountValue: discountValueSchema,
-  unitPrice: moneySchema,
+  unitPrice: unitPriceSchema,
   salesAccountId: z.string().min(1, "Choose a sales account"),
   taxCodeId: z.string().min(1, "Choose a tax code"),
   projectId: projectIdField,

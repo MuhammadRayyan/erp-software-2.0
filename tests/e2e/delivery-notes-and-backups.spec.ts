@@ -38,7 +38,7 @@ test("a delivery note from a sales invoice: free text, its link on the page and 
   await page.keyboard.type("Handover of keys");
   const updateStock = page.getByRole("checkbox", { name: "Update stock" });
   if (await updateStock.isVisible()) await updateStock.uncheck();
-  await page.getByRole("button", { name: "Post delivery" }).click();
+  await page.getByRole("button", { name: "Post delivery note" }).click();
   await page.waitForURL(/\/sales\/delivery-notes\/[0-9a-f-]{36}/);
   const paper = documentPaper(page);
   await expect(paper.locator(".l-title").first()).toHaveText("DELIVERY NOTE");

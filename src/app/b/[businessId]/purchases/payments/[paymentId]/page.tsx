@@ -1,4 +1,5 @@
-import { EmailedLine } from "@/modules/email/emailed-line";
+import { DocumentFactLine } from "@/modules/documents/document-fact-line";
+import { documentFacts } from "@/modules/documents/document-facts";
 import { DetourLink } from "@/components/detour-link";
 import { PageHeader } from "@/components/page-header";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
@@ -15,7 +16,7 @@ import { voidMatchText } from "@/modules/banking/words";
 import { DocumentJournalEntries } from "@/modules/accounting/components/document-journal-entries";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import type { FlowStep } from "@/components/documents/document-flow-stepper";
-import { AmendedBadge, PostingHistory } from "@/components/documents/posting-history";
+import { PostingHistory } from "@/components/documents/posting-history";
 import { DocumentDetails } from "@/components/documents/document-details";
 import { SettlementAllocations, SettlementBanking } from "@/components/documents/document-details-sections";
 import { hasActionPermission } from "@/core/permissions/permissions";
@@ -67,7 +68,6 @@ export default async function SupplierPaymentViewPage({ params }: {
       key: "payment",
       label: "Payment",
       documentNumber: number,
-      statusLabel: status,
       state: "current",
     },
   ];
@@ -92,6 +92,8 @@ export default async function SupplierPaymentViewPage({ params }: {
     partyEmail: payment.supplier_email,
   });
 
+  const facts = documentFacts(businessId, user.id, "supplier-payment", paymentId);
+
   return (
     <div className="page-container">
       <Breadcrumbs
@@ -105,18 +107,16 @@ export default async function SupplierPaymentViewPage({ params }: {
         stacked
         title={number}
         titleClassName="tabular"
-        badges={<>
-          <StatusBadge status={status} />
-          <AmendedBadge journals={record.amendmentJournals} />
-        </>}
+        badges={<StatusBadge status={status} />}
         meta={<>
           <p className="mt-2 font-medium">
             <DetourLink href={`/b/${businessId}/suppliers/${String(payment.supplier_id)}`} className="hover:text-primary hover:underline transition-colors">
               {String(payment.supplier_name)}
             </DetourLink>
           </p>
-          <p className="mt-1 text-sm text-muted-foreground">{formatDate(String(payment.date))}</p>
-          <EmailedLine businessId={businessId} userId={user.id} type="supplier-payment" id={paymentId} />
+          <DocumentFactLine businessId={businessId} userId={user.id} kind="supplier-payment" id={paymentId} facts={facts} amended={record.amendmentJournals}>
+            {formatDate(String(payment.date))}
+          </DocumentFactLine>
           <p className="money mt-3 text-xl font-semibold">
             {formatMoney(Number(payment.amount_minor), String(payment.currency_code))}
           </p>
@@ -152,7 +152,7 @@ export default async function SupplierPaymentViewPage({ params }: {
         documentNumber={number}
         extraTabs={attachmentsTab(businessId, user.id, access, "supplier_payment", paymentId)}
       >
-        <DocumentDetails flow={flowSteps}>
+        <DocumentDetails flow={flowSteps} madeBy={facts.madeBy}>
           {!creditPanel && (
             <SettlementAllocations
               documentLabel="Purchase invoice"

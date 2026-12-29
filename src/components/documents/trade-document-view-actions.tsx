@@ -2,9 +2,12 @@
 
 import type { ReactNode } from "react";
 import { useState } from "react";
+import { ReceiptText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { DetourLink } from "@/components/detour-link";
+import { useOpenedBy } from "@/hooks/use-opened-by";
+import { CONVERT } from "@/lib/open-window";
 import { DocumentViewActions, type TakeBack } from "@/components/document-view-actions";
 import { useDocumentSteps } from "@/components/documents/use-document-steps";
 import type { ActionKey } from "@/core/permissions/module-access";
@@ -21,7 +24,7 @@ type TradeKind = Extract<DocumentKind, "sales-quote" | "purchase-quote" | "sales
  * be refused, and adds what its own figures allow (`also`).
  */
 export function TradeDocumentViewActions({
-  businessId, documentId, documentNumber, kind, status, without = [], also = [], emailDefaults, menuItems, cancelText, cancelBlock, reopenPermission, onInvoice, invoiceButton,
+  businessId, documentId, documentNumber, kind, status, without = [], also = [], emailDefaults, menuItems, cancelText, cancelBlock, reopenPermission, invoicing,
 }: {
   businessId: string;
   documentId: string;
@@ -39,15 +42,16 @@ export function TradeDocumentViewActions({
   cancelBlock?: CancelBlock | null;
   /** "approve" when reopening brings it back in force. */
   reopenPermission?: ActionKey;
-  /** Opens the window that asks how much to invoice, from the menu … */
-  onInvoice?: () => void;
-  /** … or as a button of its own. */
-  invoiceButton?: ReactNode;
+  /** The window that asks how much to invoice. `next`: something is left, so it is the next step (unless an order is); else it stands under More. */
+  invoicing?: { next: boolean; window: (onClose: () => void) => ReactNode };
 }) {
-  const { offered, stepOf, run, page, listHref, may } = useDocumentSteps(businessId, kind);
+  const { offered, stepOf, hintOf, run, page, listHref, may } = useDocumentSteps(businessId, kind);
+  const [invoiceOpen, setInvoiceOpen] = useState(false);
   const [emailOpen, setEmailOpen] = useState(false);
   const [pending, setPending] = useState<StepName | null>(null);
   const has = (name: StepName) => !without.includes(name) && (offered(name, status) || (also.includes(name) && may(stepOf(name).permission)));
+
+  useOpenedBy(CONVERT, has("invoice") && invoicing ? () => setInvoiceOpen(true) : undefined);
 
   /** Busy until the page is there: a second click would make another. */
   async function press(name: StepName) {
@@ -75,7 +79,7 @@ export function TradeDocumentViewActions({
     const content = <><step.icon className="size-4" /> {step.label}</>;
     return step.form
       ? <DropdownMenuItem key={name} asChild><DetourLink back="cancel" href={`/b/${businessId}${step.form(documentId)}`}>{content}</DetourLink></DropdownMenuItem>
-      : <DropdownMenuItem key={name} onSelect={() => (name === "invoice" ? onInvoice?.() : void press(name))}>{content}</DropdownMenuItem>;
+      : <DropdownMenuItem key={name} onSelect={() => (name === "invoice" ? setInvoiceOpen(true) : void press(name))}>{content}</DropdownMenuItem>;
   };
   /** Asked first; a refusal stays in the window. */
   const asks = (name: StepName, after?: string) => {
@@ -99,14 +103,13 @@ export function TradeDocumentViewActions({
       ...(cancelBlock.completes && has("complete") ? { action: asks("complete").action, confirmLabel: stepOf("complete").label, tone: "primary" as const } : { action: null }),
     };
   };
-  const made = [...(onInvoice ? ["invoice" as const] : []), "deliver" as const, "proforma" as const].filter(has);
+  // One blue button, the next step: issuing it, then its order, then its invoice until all of it is invoiced.
+  const next = has("issue") ? "issue" : has("order") ? "order" : has("invoice") && invoicing?.next ? "invoice" : null;
+  const made = (["invoice", "deliver", "proforma", "revise"] as const).filter((name) => has(name) && name !== next && (name !== "invoice" || invoicing));
   const back = (["decline", "reopen"] as const).filter((name) => has(name) && (name !== "reopen" || !reopenPermission || may(reopenPermission)));
   const buttons = [
-    has("issue") && button("issue", { primary: true }),
-    has("revise") && button("revise"),
+    next === "invoice" ? <Button key="invoice" onClick={() => setInvoiceOpen(true)}><ReceiptText className="size-4" /> {stepOf("invoice").label}</Button> : next && button(next, { primary: true }),
     has("current") && button("current", { warning: true }),
-    has("invoice") && invoiceButton,
-    has("order") && button("order"),
   ].filter(Boolean);
 
   return (
@@ -118,12 +121,14 @@ export function TradeDocumentViewActions({
         onEmail={has("email") ? () => setEmailOpen(true) : undefined}
         onDuplicate={has("duplicate") ? async () => { await run("duplicate", documentId); } : undefined}
         extraActions={made.length || menuItems ? <>{made.map(entry)}{menuItems}</> : undefined}
-        onClose={ends ? { ...asks(ends), icon: ends === "accept" ? "check" : "ban" } : undefined}
+        onClose={ends ? { ...asks(ends), icon: "check" } : undefined}
         moreEndings={back.length ? back.map(entry) : undefined}
         onVoid={has("cancel") ? cancelling() : undefined}
         onDelete={has("deleteDraft") ? asks("deleteDraft", listHref) : has("delete") ? asks("delete", listHref) : undefined}
         extraPrimaryActions={buttons.length ? <>{buttons}</> : undefined}
+        hint={hintOf(status)}
       />
+      {invoiceOpen && has("invoice") && invoicing?.window(() => setInvoiceOpen(false))}
       <DocumentEmailDialog
         open={emailOpen}
         onOpenChange={setEmailOpen}

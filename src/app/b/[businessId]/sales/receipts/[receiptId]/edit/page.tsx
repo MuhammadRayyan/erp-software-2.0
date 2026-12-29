@@ -7,8 +7,6 @@ import { ReceiptForm } from "@/modules/receipts/receipt-form";
 import { getReceiptFormData, receiptToInput } from "@/modules/receipts/receipt-form-data";
 import { getReceipt } from "@/modules/receipts/receipt-service";
 
-export const metadata = { title: "Edit receipt" };
-
 export default async function EditReceiptPage({ params }: { params: Promise<{ businessId: string; receiptId: string }> }) {
   const { businessId, receiptId } = await params;
   const { user, access } = await requirePermission(businessId, "sales", "edit");

@@ -61,15 +61,17 @@ export async function saveSalesQuoteAction(
 }
 
 async function runStatusAction(businessId: string, quoteId: string, action: "close" | "decline" | "reopen" | "cancel" | "delete") {
+  let currentId: string | undefined;
   try {
     const { user } = await requirePermission(businessId, "sales", action === "cancel" || action === "delete" ? "delete" : "edit");
     if (action === "close") closeSalesQuote(businessId, user.id, quoteId);
     else if (action === "decline") declineSalesQuote(businessId, user.id, quoteId);
     else if (action === "reopen") reopenSalesQuote(businessId, user.id, quoteId);
     else if (action === "cancel") cancelSalesQuote(businessId, user.id, quoteId);
-    else deleteSalesQuote(businessId, user.id, quoteId);
+    // Of a draft revision: the version that is in force.
+    else currentId = deleteSalesQuote(businessId, user.id, quoteId);
     revalidateDocumentPaths(quotesPath(businessId), quoteId);
-    return {};
+    return { currentId };
   } catch (error) { return { error: actionErrorMessage(error, "The sales quote could not be updated."), fieldErrors: actionFieldErrors(error) }; }
 }
 

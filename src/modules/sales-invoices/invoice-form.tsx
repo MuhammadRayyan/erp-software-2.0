@@ -1,5 +1,6 @@
 "use client";
 
+import { CreditLimitNote } from "@/modules/customers/credit-limit-note";
 import { NoneYet } from "@/components/none-yet";
 import { Held, holds } from "@/components/documents/held-fields";
 import type { EditLock } from "@/modules/documents/engine/invoice-edit-lock";
@@ -54,10 +55,9 @@ import { documentDiscountError, newLineTaxCodeId } from "@/components/documents/
 import { isDateOnly } from "@/core/dates";
 import { dueDateFor, type PaymentTermRules } from "@/modules/payment-terms/terms";
 import { FormSelect } from "@/components/ui/select";
-import { PAYMENT_MEANS_CODES } from "@/modules/einvoicing/domain/codelists/generated/payment-means";
+import { paymentMethodOptions } from "@/modules/documents/payment-methods";
 import { EInvoiceDraftHint } from "@/modules/einvoicing/ui/draft-hint";
 
-const PAYMENT_METHOD_OPTIONS = PAYMENT_MEANS_CODES.map((means) => ({ value: means.code, label: means.name }));
 
 type CustomerOption = { id: string; name: string; isActive?: boolean; defaultCurrencyCode: string | null; paymentTermsDays: number; paymentTermsId?: string | null; creditLimitMinor: number | null };
 type AccountOption = { id: string; name: string };
@@ -336,6 +336,7 @@ export function InvoiceForm({
                 )}
               />
               <FieldError name="customerId" message={errors.customerId?.message} />
+              <CreditLimitNote businessId={businessId} customer={customerList.find((customer) => customer.id === customerId)} currency={currency} />
             </div>
           </Held>
 
@@ -460,7 +461,7 @@ export function InvoiceForm({
           </FormRevealField>
 
           <FormRevealField control={control} setValue={setValue} names={["paymentMeansCode"]} label="Payment method" className="self-end">
-            <FormSelect control={control} name="paymentMeansCode" id="paymentMeansCode" ariaLabel="Payment method" options={PAYMENT_METHOD_OPTIONS} />
+            <FormSelect control={control} name="paymentMeansCode" id="paymentMeansCode" ariaLabel="Payment method" options={paymentMethodOptions(initial.paymentMeansCode)} />
           </FormRevealField>
 
           <EInvoiceDraftHint businessId={businessId} control={control} active={eInvoicingActive} className="md:col-span-3" />

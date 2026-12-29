@@ -53,9 +53,10 @@ export function SalesProformaViewActions({
       emailDefaults={emailDefaults}
       without={[!reopen && "reopen"]}
       reopenPermission={reopen === "issued" ? "approve" : "edit"}
-      invoiceButton={(
+      // Copied once, a further copy is the exception.
+      invoicing={{ next: !invoicing.copied && invoicing.amounts.remaining.net > 0, window: (onClose) => (
         <ConvertOrderDialog
-          key="invoice"
+          onClose={onClose}
           currencyCode={invoicing.currencyCode}
           minorUnit={invoicing.minorUnit}
           amountsIncludeTax={invoicing.amountsIncludeTax}
@@ -65,10 +66,10 @@ export function SalesProformaViewActions({
           initial={invoicing.initial}
           noun={invoicing.noun}
           notice={invoicing.notice || <AlreadyMade documents={invoicing.invoices} rest={invoicing.copied && invoicing.invoices.length === 1 ? ALREADY_MADE.fromProforma : ALREADY_MADE.fromQuote} />}
-          triggerLabel="Copy to invoice"
+          title="Copy to invoice"
           successMessage="Sales invoice created"
         />
-      )}
+      ) }}
     />
   );
 }

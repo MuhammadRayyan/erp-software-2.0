@@ -44,7 +44,7 @@ export function LineColumnsMenu({
   onShowLineTaxCodesChange,
 }: LineColumnsMenuProps) {
   const option = (label: string, checked: boolean, onChange: (show: boolean) => void) => (
-    <CheckboxField className="text-xs" checked={checked} onCheckedChange={(value) => onChange(Boolean(value))} aria-label={`Column ${label}`} label={`Column · ${label}`} />
+    <CheckboxField className="text-xs" checked={checked} onCheckedChange={(value) => onChange(Boolean(value))} label={label} />
   );
   return (
     <DropdownMenu>
@@ -132,7 +132,7 @@ export function DocumentPricingOptions<TFieldValues extends FieldValues = FieldV
           control={formControl}
           name={"amountsIncludeTax" as Path<FieldValues>}
           render={({ field }) => (
-            <CheckboxField className="text-xs" checked={Boolean(field.value)} onCheckedChange={(checked) => field.onChange(Boolean(checked))} label="Amounts are tax inclusive" />
+            <CheckboxField className="text-xs" checked={Boolean(field.value)} onCheckedChange={(checked) => field.onChange(Boolean(checked))} label="Prices include VAT" />
           )}
         />
       ) : null}

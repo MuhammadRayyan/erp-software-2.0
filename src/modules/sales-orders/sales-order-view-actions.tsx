@@ -49,7 +49,7 @@ export function SalesOrderViewActions({
       cancelBlock={state.cancelBlock}
       reopenPermission={status === "cancelled" && state.reopen === "issued" ? "approve" : "edit"}
       // An order can take invoices while active and, above its amount, once completed (as in Manager).
-      invoiceButton={<ConvertOrderDialog key="invoice" currencyCode={invoicing.currencyCode} minorUnit={invoicing.minorUnit} amountsIncludeTax={invoicing.amountsIncludeTax} amounts={invoicing.amounts} preview={previewInvoice} create={createInvoice} successMessage="Sales invoice created" />}
+      invoicing={{ next: invoicing.amounts.remaining.net > 0, window: (onClose) => <ConvertOrderDialog onClose={onClose} currencyCode={invoicing.currencyCode} minorUnit={invoicing.minorUnit} amountsIncludeTax={invoicing.amountsIncludeTax} amounts={invoicing.amounts} preview={previewInvoice} create={createInvoice} successMessage="Sales invoice created" /> }}
     />
   );
 }

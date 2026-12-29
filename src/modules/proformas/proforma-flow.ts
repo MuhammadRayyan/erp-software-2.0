@@ -1,5 +1,5 @@
 import type { FlowStep } from "@/components/documents/document-flow-stepper";
-import { DONE_INVOICE_STATUSES } from "@/components/documents/flow-steps";
+import { linkedDocumentsFlowStep, madeFromStep } from "@/components/documents/flow-steps";
 import type { ProformaLinks } from "./proforma-engine";
 
 const WORDS = {
@@ -10,7 +10,7 @@ const WORDS = {
 /**
  * A pro forma's flow strip: quote → order → the pro forma → the invoice it was
  * last copied to (related information only; the invoice's own payment is on
- * the invoice's page). The quote and order are skipped when it names none.
+ * the invoice's page). What it isn't linked to is left out.
  */
 export function proformaFlowSteps({
   businessId,
@@ -20,24 +20,16 @@ export function proformaFlowSteps({
 }: {
   businessId: string;
   side: "sales" | "purchases";
-  proforma: { number: string; status: string };
+  proforma: { number: string };
   links: Pick<ProformaLinks, "quote" | "order" | "invoice">;
-}): FlowStep[] {
+}): (FlowStep | null)[] {
   const words = WORDS[side];
   const b = `/b/${businessId}/${words.path}`;
   const { quote, order, invoice } = links;
   return [
-    { key: "quote", label: words.quote, documentNumber: quote?.number, href: quote ? `${b}/quotes/${quote.id}` : undefined, statusLabel: quote?.status, state: quote ? "completed" : "skipped" },
-    { key: "order", label: words.order, documentNumber: order?.number, href: order ? `${b}/orders/${order.id}` : undefined, statusLabel: order?.status, state: order ? "completed" : "skipped" },
-    {
-      key: "proforma",
-      label: words.proforma,
-      documentNumber: proforma.number,
-      statusLabel: side === "purchases" && proforma.status === "sent" ? "Recorded" : proforma.status,
-      state: "current",
-    },
-    invoice
-      ? { key: "invoice", label: words.invoice, documentNumber: invoice.number, href: `${b}/invoices/${invoice.id}`, statusLabel: invoice.status, state: DONE_INVOICE_STATUSES.includes(invoice.status) ? "completed" : "pending" }
-      : { key: "invoice", label: words.invoice, statusLabel: "Not invoiced", state: "pending" },
+    madeFromStep("quote", words.quote, quote && { ...quote, href: `${b}/quotes/${quote.id}` }),
+    madeFromStep("order", words.order, order && { ...order, href: `${b}/orders/${order.id}` }),
+    { key: "proforma", label: words.proforma, documentNumber: proforma.number, state: "current" },
+    linkedDocumentsFlowStep(invoice ? [{ ...invoice, href: `${b}/invoices/${invoice.id}` }] : [], { key: "invoice", label: words.invoice, many: "invoices" }),
   ];
 }

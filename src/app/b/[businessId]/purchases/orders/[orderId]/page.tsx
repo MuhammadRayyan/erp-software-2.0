@@ -1,4 +1,5 @@
-import { EmailedLine } from "@/modules/email/emailed-line";
+import { DocumentFactLine } from "@/modules/documents/document-fact-line";
+import { documentFacts } from "@/modules/documents/document-facts";
 import { VatChargedNotice } from "@/modules/tax/vat-charged-notice";
 import { DetourLink } from "@/components/detour-link";
 import { PageHeader } from "@/components/page-header";
@@ -17,7 +18,7 @@ import { DocumentRevisionSwitcher } from "@/components/documents/document-revisi
 import { toRevisionItems } from "@/components/documents/revision-items";
 import type { FlowStep } from "@/components/documents/document-flow-stepper";
 import { DetailsSection, DetailsTable, DocumentDetails } from "@/components/documents/document-details";
-import { deliveredLines, DONE_INVOICE_STATUSES, fulfillmentFlowStep, linkedDocumentsFlowStep } from "@/components/documents/flow-steps";
+import { deliveredLines, fulfillmentFlowStep, linkedDocumentsFlowStep, madeFromStep, proformaFlowStep } from "@/components/documents/flow-steps";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { ALREADY_MADE, AlreadyMade } from "@/components/documents/already-made";
 import { RevisionBanner } from "@/components/documents/revision-banner";
@@ -59,38 +60,23 @@ export default async function PurchaseOrderViewPage({ params }: {
     orderId
   );
 
-  const flowSteps: FlowStep[] = [
-    {
-      key: "quote",
-      label: "Purchase quote",
-      documentNumber: record.linkedQuote?.quote_number,
-      href: record.linkedQuote ? `/b/${businessId}/purchases/quotes/${record.linkedQuote.id}` : undefined,
-      statusLabel: record.linkedQuote?.document_status,
-      state: record.linkedQuote ? "completed" : "skipped",
-    },
-    {
-      key: "order",
-      label: "Purchase order",
-      documentNumber: order.orderNumber,
-      statusLabel: order.status,
-      state: "current",
-    },
-    {
-      // One cancelled by its notes is shown as such and left out of the total: a corrected copy stands for it.
-      ...linkedDocumentsFlowStep(
-        record.relatedInvoices.map((invoice) => ({ id: invoice.id, number: invoice.internal_number, status: invoice.payment_status === "debited" ? "debited" : invoice.document_status, amount: formatMoney(invoice.total_minor, invoice.currency_code) })),
-        { key: "invoice", label: "Purchase invoice", href: (id) => `/b/${businessId}/purchases/invoices/${id}`, listHref: `/b/${businessId}/purchases/invoices`, plural: "Invoices", doneStatuses: DONE_INVOICE_STATUSES, emptyStatus: "Not invoiced", total: formatMoney(record.relatedInvoices.filter((invoice) => invoice.currency_code === currency && invoice.payment_status !== "debited").reduce((sum, invoice) => sum + invoice.total_minor, 0), currency) }
-      ),
-      // Partly invoiced stays pending until the invoices cover the order.
-      ...(invoicing.status === "partly_invoiced" ? { statusLabel: "partly_invoiced", state: "pending" as const } : {}),
-    },
+  const facts = documentFacts(businessId, user.id, "purchase-order", orderId);
+  const partlyInvoiced = invoicing.status === "partly_invoiced";
+  const invoiceStep = linkedDocumentsFlowStep(
+    record.relatedInvoices.map((invoice) => ({ id: invoice.id, number: invoice.internal_number, href: `/b/${businessId}/purchases/invoices/${invoice.id}`, status: invoice.payment_status ?? invoice.document_status, amount: formatMoney(invoice.total_minor, invoice.currency_code) })),
+    { key: "invoice", label: "Purchase invoice", many: "invoices" },
+  );
+  const flowSteps: (FlowStep | null)[] = [
+    madeFromStep("quote", "Purchase quote", record.linkedQuote && { number: record.linkedQuote.quote_number, status: record.linkedQuote.document_status, href: `/b/${businessId}/purchases/quotes/${record.linkedQuote.id}` }),
+    { key: "order", label: "Purchase order", documentNumber: order.orderNumber, state: "current" },
+    proformaFlowStep(proformas, "purchases", businessId, formatMoney),
     fulfillmentFlowStep(lines, {
-      key: "receipt",
-      label: "Goods receipt",
       kind: "receipt",
       surplusMicros: record.fulfilment.surplusMicros,
-      documents: record.fulfilment.documents.map((receipt) => ({ id: receipt.id, number: receipt.number, href: `/b/${businessId}/purchases/goods-receipts/${receipt.id}`, status: receipt.status })),
+      documents: record.fulfilment.documents.map((note) => ({ id: note.id, number: note.number, href: `/b/${businessId}/purchases/goods-receipts/${note.id}`, status: note.status })),
     }),
+    // Partly invoiced until the invoices cover the order.
+    invoiceStep && partlyInvoiced ? { ...invoiceStep, statusLabel: "partly_invoiced", state: "pending" } : invoiceStep,
   ];
 
   const emailContext = buildDocumentEmailContext(
@@ -124,8 +110,7 @@ export default async function PurchaseOrderViewPage({ params }: {
         titleClassName="tabular"
         badges={<>
           <DocumentRevisionSwitcher currentId={order.id} baseHref={`/b/${businessId}/purchases/orders`} revisions={revisions} />
-          <StatusBadge status={order.status} />
-          {invoicing.status === "partly_invoiced" && (order.status === "issued" || order.status === "closed") && <StatusBadge status="partly_invoiced" />}
+          <StatusBadge status={partlyInvoiced && order.status === "issued" ? "partly_invoiced" : order.status} />
         </>}
         meta={<>
           <p className="mt-2 text-base font-medium">
@@ -133,13 +118,12 @@ export default async function PurchaseOrderViewPage({ params }: {
               {supplier.name}
             </DetourLink>
           </p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Order date: {formatDate(order.date)}{order.expectedDate ? ` · Expected: ${formatDate(order.expectedDate)}` : ""}
-          </p>
-          <EmailedLine businessId={businessId} userId={user.id} type="purchase-order" id={orderId} />
+          <DocumentFactLine businessId={businessId} userId={user.id} kind="purchase-order" id={orderId} facts={facts}>
+            {`Order date: ${formatDate(order.date)}`}
+            {order.expectedDate && `Expected: ${formatDate(order.expectedDate)}`}
+          </DocumentFactLine>
           <div className="mt-3 flex flex-wrap items-baseline gap-4">
             <span className="money text-xl font-semibold">{formatMoney(order.totalMinor, currency)}</span>
-            
           </div>
         </>}
       >
@@ -173,7 +157,7 @@ export default async function PurchaseOrderViewPage({ params }: {
         documentNumber={order.orderNumber}
         extraTabs={attachmentsTab(businessId, user.id, access, "purchase_order", orderId)}
       >
-        <DocumentDetails flow={flowSteps}>
+        <DocumentDetails flow={flowSteps} madeBy={facts.madeBy}>
           <DetailsSection title="Receiving" hidden={!goods.length}>
             <DetailsTable>
               <thead><tr><th>Item / description</th><th className="text-right!">Ordered</th><th className="text-right!">Received</th><th className="text-right!">To receive</th></tr></thead>
@@ -181,7 +165,7 @@ export default async function PurchaseOrderViewPage({ params }: {
                 {goods.map((line) => (
                   <tr key={line.id}>
                     <td>
-                      {line.item && <span className="font-medium">{line.item?.sku ? `${line.item.sku} · ` : ""}{line.item?.name}</span>}{line.description && <span className={line.item ? "mt-0.5 block whitespace-pre-line text-xs text-muted-foreground" : "whitespace-pre-line font-medium"}>{line.description}</span>}
+                      {line.item && <span className="font-medium">{line.item?.sku ? `${line.item.sku} · ` : ""}{line.item?.name}</span>}{line.description && line.description.trim() !== line.item?.name.trim() && <span className={line.item ? "mt-0.5 block whitespace-pre-line text-xs text-muted-foreground" : "whitespace-pre-line font-medium"}>{line.description}</span>}
                     </td>
                     <td className="money text-right">{quantityMicrosToInput(line.quantityMicros)}</td>
                     <td className={line.overMicros > 0 ? "money text-right text-warning" : "money text-right"}>{quantityMicrosToInput(line.receivedMicros)}</td>

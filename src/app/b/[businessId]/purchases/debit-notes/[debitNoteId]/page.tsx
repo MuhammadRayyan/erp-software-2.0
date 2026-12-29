@@ -1,4 +1,5 @@
-import { EmailedLine } from "@/modules/email/emailed-line";
+import { DocumentFactLine } from "@/modules/documents/document-fact-line";
+import { documentFacts } from "@/modules/documents/document-facts";
 import { Callout } from "@/components/ui/callout";
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { goodsStillInStock } from "@/modules/debit-notes/goods-in-stock";
@@ -85,6 +86,8 @@ export default async function DebitNoteViewPage({ params }: {
   );
   const emailDefaults = buildDocumentEmailDefaults(emailContext, note.supplierEmail ?? "", { businessId, userId: user.id });
 
+  const facts = documentFacts(businessId, user.id, "debit-note", debitNoteId);
+
   return (
     <div className="page-container">
       <Breadcrumbs
@@ -107,10 +110,9 @@ export default async function DebitNoteViewPage({ params }: {
               {note.supplierName}
             </DetourLink>
           </p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Date: {formatDate(note.debitNoteDate)}{note.reference ? ` · Supplier's credit note no.: ${note.reference}` : ""}
-          </p>
-          <EmailedLine businessId={businessId} userId={user.id} type="debit-note" id={debitNoteId} />
+          <DocumentFactLine businessId={businessId} userId={user.id} kind="debit-note" id={debitNoteId} facts={facts} referenceLabel="Supplier's credit note no.">
+            {`Date: ${formatDate(note.debitNoteDate)}`}
+          </DocumentFactLine>
           <div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1">
             <span className="money text-xl font-semibold">{formatMoney(note.totalMinor, currency, currencyMinorUnit)}</span>
           </div>
@@ -156,7 +158,7 @@ export default async function DebitNoteViewPage({ params }: {
         documentNumber={note.debitNoteNumber}
         extraTabs={attachmentsTab(businessId, user.id, access, "debit_note", debitNoteId)}
       >
-        <DocumentDetails flow={flowSteps}>
+        <DocumentDetails flow={flowSteps} madeBy={facts.madeBy}>
           <DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "debit_note", id: debitNoteId }]} />
         </DocumentDetails>
       </DocumentViewLayout>

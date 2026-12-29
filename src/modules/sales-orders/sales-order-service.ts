@@ -187,7 +187,7 @@ export function cancelSalesOrder(businessId: string, userId: string, orderId: st
 }
 
 export function deleteSalesOrder(businessId: string, userId: string, orderId: string) {
-  deleteTradeDocument(salesOrderDocument, businessId, userId, orderId);
+  return deleteTradeDocument(salesOrderDocument, businessId, userId, orderId);
 }
 
 export function createSalesOrderRevision(businessId: string, userId: string, sourceOrderId: string): string {

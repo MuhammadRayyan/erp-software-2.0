@@ -52,7 +52,7 @@ export function InvoiceViewActions({
   /** Set when the e-invoice is queued (module on), sent or accepted: editing and voiding are blocked. */
   eInvoiceLock?: string | null;
 }) {
-  const { offered, stepOf, run, page, listHref, may } = useDocumentSteps(businessId, "sales-invoice");
+  const { offered, stepOf, hintOf, run, page, listHref, may } = useDocumentSteps(businessId, "sales-invoice");
   const canCreate = may("create");
   const canViewAccounting = useActionPermission("view", "accounting");
   const [emailOpen, setEmailOpen] = useState(false);
@@ -90,6 +90,7 @@ export function InvoiceViewActions({
           description: stepOf("deleteDraft").asks!.description,
           action: async () => run("deleteDraft", invoiceId, { quiet: true, after: listHref }),
         } : undefined}
+        hint={hintOf(documentStatus)}
         extraPrimaryActions={
           has("issue") || showReceive ? (
             <>
@@ -99,8 +100,8 @@ export function InvoiceViewActions({
                 </Button>
               )}
               {showReceive && (
-                <Button press variant="secondary" onClick={() => setPaymentOpen(true)}>
-                  <CircleDollarSign className="mr-1.5 size-3.5" /> {stepOf("pay").label}
+                <Button onClick={() => setPaymentOpen(true)}>
+                  <CircleDollarSign className="size-4" /> {stepOf("pay").label}
                 </Button>
               )}
             </>

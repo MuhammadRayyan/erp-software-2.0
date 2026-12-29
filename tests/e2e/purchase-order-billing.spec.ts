@@ -36,7 +36,7 @@ async function saveAndPostBill(page: Page, supplierInvoiceNo: string) {
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(page).toHaveURL(/\/purchases\/invoices\/[a-f0-9-]{36}/);
   await page.getByRole("button", { name: "Post purchase invoice" }).click();
-  await expect(page.getByText("Posted").first()).toBeVisible();
+  await expect(page.getByText("Unpaid", { exact: true }).first()).toBeVisible();
 }
 
 test.describe("Billing a purchase order in parts", () => {
@@ -54,7 +54,7 @@ test.describe("Billing a purchase order in parts", () => {
     await page.getByLabel("Supplier reference").fill(ref);
     await page.getByLabel("Line 1 description").fill("Steel structure");
     await page.getByLabel("Line 1 unit price").fill("40000");
-    const inclusive = page.getByRole("checkbox", { name: "Amounts are tax inclusive" });
+    const inclusive = page.getByRole("checkbox", { name: "Prices include VAT" });
     if (await inclusive.isChecked()) await inclusive.click();
     await page.getByRole("button", { name: "Save draft" }).click();
     await page.getByRole("button", { name: /issue order/i }).click();
@@ -91,7 +91,7 @@ test.describe("Billing a purchase order in parts", () => {
     await expect(page.getByText("Completed").first()).toBeVisible();
     await openDetails(page);
     await expect(overviewRow(page, "Invoiced")).toContainText("42,000.00");
-    await page.getByRole("button", { name: /2 Invoices/ }).click();
+    await page.getByRole("button", { name: /2 invoices/ }).click();
     await expect(page.getByRole("menuitem")).toHaveCount(2);
     await page.keyboard.press("Escape");
     await expect(page.getByRole("region", { name: "Related purchase invoices", exact: true }).locator("tbody tr")).toHaveCount(2);
@@ -104,7 +104,7 @@ test.describe("Billing a purchase order in parts", () => {
     await page.getByLabel("Line 2 unit price").fill("3000");
     await page.getByRole("button", { name: "Save changes" }).click();
     await expect(page.getByText("Changes saved").first()).toBeVisible();
-    await expect(page.getByText("Issued").first()).toBeVisible();
+    await expect(page.getByText("Partly invoiced").first()).toBeVisible();
     await openDetails(page);
     await expect(overviewRow(page, "Remaining")).toContainText("3,150.00");
     await billPart(page, "Remaining", undefined, "3,000.00");

@@ -25,7 +25,7 @@ export function StockDocumentViewActions({ kind, businessId, documentId, number,
   /** For documents that can be emailed. */
   emailDefaults?: DocumentEmailDefaults | null;
 }) {
-  const { offered, stepOf, run, page, listHref } = useDocumentSteps(businessId, kind);
+  const { offered, stepOf, hintOf, run, page, listHref } = useDocumentSteps(businessId, kind);
   const [emailOpen, setEmailOpen] = useState(false);
   const has = (name: StepName) => offered(name, status);
   const edit = has("edit") ? `${page(documentId)}/edit` : undefined;
@@ -40,6 +40,7 @@ export function StockDocumentViewActions({ kind, businessId, documentId, number,
     <>
       <DocumentViewActions
         documentNumber={number}
+        hint={hintOf(status)}
         editHref={edit}
         pdfHref={has("pdf") ? `/api/businesses/${businessId}/documents/${kind}/${documentId}/pdf` : undefined}
         extraPrimaryActions={has("issue") ? (

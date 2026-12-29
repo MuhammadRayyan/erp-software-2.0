@@ -1,5 +1,6 @@
 "use client";
 
+import { DOCUMENT_WORDS } from "@/modules/documents/document-words";
 import Link from "@/components/ui/link";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -81,7 +82,7 @@ export function PartyCreditPanel(props: PartyCreditPanelProps) {
   const [removeTarget, setRemoveTarget] = useState<{ allocationId: string; documentNumber: string; amountMinor: number } | null>(null);
   const [confirmError, setConfirmError] = useState("");
   const money = (amountMinor: number) => formatMoney(amountMinor, currencyCode, minorUnit);
-  const title = kind === "payment" ? "Allocations" : side === "customer" ? "Customer credit" : "Supplier credit";
+  const title = kind === "payment" ? DOCUMENT_WORDS.usedFor : side === "customer" ? "Customer credit" : "Supplier credit";
   const hasRows = props.applications.length > 0 || props.refunds.length > 0 || props.removals.length > 0;
 
   if (kind === "note" && unallocatedMinor <= 0 && props.refunds.length === 0 && props.removals.length === 0 && !props.applications.some((row) => !row.isSource)) return null;
@@ -202,7 +203,7 @@ export function PartyCreditPanel(props: PartyCreditPanelProps) {
               return;
             }
             setRemoveTarget(null);
-            toast.success("Allocation removed");
+            toast.success("Taken off");
             router.refresh();
           });
         }}
@@ -228,10 +229,12 @@ export function ApplyCreditDialog({ businessId, side, kind, sourceId, sourceNumb
     setAmount(target ? minorToCurrencyInput(Math.min(target.openMinor, unallocatedMinor), minorUnit) : "");
   }
 
+  // Nothing it could go to.
+  if (!openDocuments.length) return null;
   return (
     <DialogRoot open={open} onOpenChange={(next) => { setOpen(next); if (next) { setError(""); reset(documentId); } }}>
       <DialogTrigger asChild>
-        <Button type="button" size="sm" variant="secondary" disabled={openDocuments.length === 0} title={openDocuments.length === 0 ? `No open ${currencyCode} ${text.documentLabel}s` : undefined}>
+        <Button type="button" size="sm" variant="secondary">
           <ArrowRightLeft className="size-4" /> Apply
         </Button>
       </DialogTrigger>
