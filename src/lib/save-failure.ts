@@ -31,10 +31,11 @@ export function connectionFailure(error: unknown): string | null {
 /** The end of every refusal because of somebody else's change (`assertUnchanged`). */
 export const CHANGED_AFTER_OPENING = "after you opened it";
 
-export type WayOut = "sign-in" | "reload";
+export type WayOut = "sign-in" | "reload" | "reconciliation";
 
 /** What the person can do about a refused save, if there is one thing. */
 export function wayOutOf(message: string): WayOut | null {
   if (message === SIGNED_OUT) return "sign-in";
+  if (message.includes("It is in the reconciliation of ")) return "reconciliation";
   return message === APP_UPDATED || message.includes(CHANGED_AFTER_OPENING) ? "reload" : null;
 }

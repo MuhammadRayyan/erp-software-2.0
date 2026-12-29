@@ -12,7 +12,9 @@ import { journalSourceLabel } from "@/modules/accounting/journal-source";
 import { getChartLayout } from "@/modules/accounting/services/account-group-service";
 import { listAccounts } from "@/modules/accounting/services/account-service";
 import { listBankAccounts } from "@/modules/banking/bank-account-service";
+import { bankReportFilters } from "@/modules/banking/bank-entries";
 import { getAllBankTransactionsReport, getReconciliationSummary } from "@/modules/banking/banking-report-service";
+import { BANK_LINES_TO_CHECK, BANK_SAID, ENTRY_STATE, NOT_ON_STATEMENT } from "@/modules/banking/words";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import { getCustomer } from "@/modules/customers/customer-service";
 import { listInventoryItems } from "@/modules/inventory/inventory-item-service";
@@ -468,14 +470,14 @@ const BANK_SOURCES: Record<string, string> = { receipt: "Receipts", supplier_pay
 function bankTransactions(context: Context): ReportPrint {
   const { businessId, userId, query, day } = context;
   const units = minorUnits(context);
-  const rows = getAllBankTransactionsReport(businessId, userId, { ...query, reconciled: query.reconciled === "yes" || query.reconciled === "no" ? query.reconciled : undefined });
+  const rows = getAllBankTransactionsReport(businessId, userId, bankReportFilters(query));
   const byAccount = [...Map.groupBy(rows, (row) => row.bank_account_id).values()].sort((a, b) => a[0].bank_account_name.localeCompare(b[0].bank_account_name));
   return {
     title: "BANK TRANSACTIONS",
     details: [
       { label: "Period", value: period({ query, day }) },
       { label: "Account", value: query.bankAccountId ? listBankAccounts(businessId, userId).find((account) => account.id === query.bankAccountId)?.name : null },
-      { label: "Source", value: query.sourceType ? BANK_SOURCES[query.sourceType] : null },
+      { label: "Type", value: query.sourceType ? BANK_SOURCES[query.sourceType] : null },
       { label: "Reconciled", value: query.reconciled ? capital(query.reconciled) : null },
     ],
     tables: byAccount.map((entries) => {
@@ -483,10 +485,10 @@ function bankTransactions(context: Context): ReportPrint {
       const amount = amounts(currency, units.get(currency));
       return {
         title: `${entries[0].bank_account_name} (${currency})`,
-        columns: [text("Date", "11%"), text("Source", "13%"), text("Reference", "13%"), text("Description"), text("Reconciled", "10%"), number("Money in", "12%"), number("Money out", "12%"), number("Balance", "13%")],
+        columns: [text("Date", "10%"), text("Type", "13%"), text("Name"), text("Reference", "12%"), number("Money in", "12%"), number("Money out", "12%"), number("Balance", "12%"), text("Bank statement", "12%")],
         rows: [
-          ...entries.toReversed().map((row): Row => ({ cells: [day(row.date), journalSourceLabel(row.source_type), row.reference || row.entry_number || "", row.description || "", row.reconciled ? "Yes" : "No", amount(row.money_in_minor), amount(row.money_out_minor), formatAmount(row.balance_minor, currency, units.get(currency))] })),
-          { kind: "total", cells: ["Total", "", "", "", "", amount(sum(entries, "money_in_minor")), amount(sum(entries, "money_out_minor")), ""] },
+          ...entries.toReversed().map((row): Row => ({ cells: [day(row.date), [journalSourceLabel(row.source_type), row.number].filter(Boolean).join("\n"), [row.name, row.description].filter(Boolean).join("\n"), row.reference ?? "", amount(row.money_in_minor), amount(row.money_out_minor), formatAmount(row.balance_minor, currency, units.get(currency)), row.state ? ENTRY_STATE[row.state] : ""] })),
+          { kind: "total", cells: ["Total", "", "", "", amount(sum(entries, "money_in_minor")), amount(sum(entries, "money_out_minor")), "", ""] },
         ],
       };
     }),
@@ -501,15 +503,13 @@ function reconciliationSummary(context: Context): ReportPrint {
     title: "RECONCILIATION SUMMARY",
     details: [{ label: "As at", value: day(getBusinessTodayIso()) }],
     tables: [{
-      columns: [text("Bank account"), text("Last reconciled", "15%"), number("Statement balance", "18%"), number("Balance in your books", "18%"), number("Difference", "15%"), number("Unmatched", "11%")],
-      rows: getReconciliationSummary(businessId, userId).map((row) => ({
+      columns: [text("Bank account"), text("Last reconciled", "13%"), number(BANK_SAID, "15%"), number(NOT_ON_STATEMENT, "15%"), number("In your books", "15%"), number("Difference", "12%"), number(BANK_LINES_TO_CHECK, "10%")],
+      rows: getReconciliationSummary(businessId, userId).map(({ last, ...row }) => ({
         cells: [
           row.name,
-          row.last_reconciled_date ? day(row.last_reconciled_date) : "Never",
-          row.statement_balance_minor === null ? NONE : money(row.statement_balance_minor, row.currency_code),
-          money(row.book_balance_minor, row.currency_code),
-          row.statement_balance_minor === null ? NONE : money(row.statement_balance_minor - row.book_balance_minor, row.currency_code),
-          String(row.outstanding_count),
+          last ? day(last.date) : "Never",
+          ...[last?.statementMinor, last?.notOnStatementMinor, last?.bookMinor, last?.differenceMinor].map((minor) => (minor === undefined ? NONE : money(minor, row.currency_code))),
+          String(row.lines_to_check),
         ],
       })),
     }],

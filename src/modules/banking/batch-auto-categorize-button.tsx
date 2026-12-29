@@ -44,7 +44,7 @@ export function BatchAutoCategorizeButton({
     <Callout tone="info">
       <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
         <p className="font-medium text-foreground">
-          {matchesCount} unmatched {matchesCount === 1 ? "line fits" : "lines fit"} your bank rules
+          {matchesCount} {matchesCount === 1 ? "line fits" : "lines fit"} your bank rules
         </p>
         <Button permission="edit" size="sm" loading={pending} onClick={handleBatchApply}>
           <Wand2 className="size-3.5" />

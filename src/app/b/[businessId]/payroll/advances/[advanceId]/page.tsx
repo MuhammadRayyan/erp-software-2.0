@@ -14,6 +14,8 @@ import { cn } from "@/lib/cn";
 import { DocumentJournalEntries } from "@/modules/accounting/components/document-journal-entries";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import { getSourceBankingStatus } from "@/modules/banking/banking-report-service";
+import { getBankMatch } from "@/modules/banking/matching-service";
+import { voidMatchText } from "@/modules/banking/words";
 import { getBaseCurrency } from "@/modules/currency/currency";
 import { RecordRepaymentButton, VoidRepaymentButton } from "@/modules/payroll/components/advance-repayment";
 import { reachesApprovalLimit } from "@/modules/approvals/approval-constants";
@@ -57,7 +59,7 @@ export default async function AdvancePage({ params }: { params: Promise<{ busine
           </>
         }
       >
-        <PayrollViewActions businessId={businessId} kind="advance" id={advanceId} number={advance.advanceNumber} status={advance.status} needsApproval={advance.bankAccountId !== null && reachesApprovalLimit(approvalLimit(businessId, user.id, "supplier_payment"), advance.amountMinor)} pdfHref={`/api/businesses/${businessId}/documents/employee-advance/${advanceId}/pdf`}>
+        <PayrollViewActions voidNote={voidMatchText(getBankMatch(businessId, user.id, "employee_advance", advanceId))} businessId={businessId} kind="advance" id={advanceId} number={advance.advanceNumber} status={advance.status} needsApproval={advance.bankAccountId !== null && reachesApprovalLimit(approvalLimit(businessId, user.id, "supplier_payment"), advance.amountMinor)} pdfHref={`/api/businesses/${businessId}/documents/employee-advance/${advanceId}/pdf`}>
           {advance.balanceMinor > 0 && (
             <RecordRepaymentButton approvalLimit={approvalLimit(businessId, user.id, "receipt")} businessId={businessId} advanceId={advanceId} balanceMinor={advance.balanceMinor} currency={currency.code} minorUnit={currency.minor_unit} today={getBusinessTodayIso()}
               bankAccounts={listPayrollBankAccounts(sqlite).map((account) => ({ value: account.id, label: account.name }))} />

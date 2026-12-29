@@ -15,11 +15,12 @@ import { Input } from "@/components/ui/input";
 import { EmptyState } from "@/components/empty-state";
 import { useActionPermission } from "@/components/permissions-provider";
 import { cn } from "@/lib/cn";
-import { formatDate, formatMoney, minorToDecimalString } from "@/core/format";
+import { countLabel, formatDate, formatMoney, minorToDecimalString } from "@/core/format";
 import { journalSourceLabel } from "@/modules/accounting/journal-source";
 import { ignoreStatementLineAction, matchStatementLineToManyAction, resetStatementLineAction } from "./actions";
 import { getSourceHref, type MatchCandidate, type MatchSourceRef } from "./matching-types";
 import { recordStatementLineHref } from "./statement-line-links";
+import { BANK_LINES_TO_CHECK } from "./words";
 
 export type WorkspaceStatementLine = {
   id: string;
@@ -30,7 +31,7 @@ export type WorkspaceStatementLine = {
 };
 
 export type WorkspaceClearedLine = WorkspaceStatementLine & {
-  entries: { sourceType: string; sourceId: string; entryNumber: string; journalEntryId: string }[];
+  entries: { sourceType: string; sourceId: string; number: string | null; name: string | null; journalEntryId: string }[];
 };
 
 const movementKey = (movement: MatchSourceRef) => `${movement.sourceType}:${movement.sourceId}`;
@@ -171,7 +172,7 @@ export function ReconciliationWorkspace({
           <header className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
             <div>
               <h2 id="statement-pane-title" className="text-sm font-semibold">Bank statement</h2>
-              <p className="text-xs text-muted-foreground">{statementLines.length} unmatched {statementLines.length === 1 ? "line" : "lines"}</p>
+              <p className="text-xs text-muted-foreground">{BANK_LINES_TO_CHECK}: {statementLines.length}</p>
             </div>
             <label className="relative w-44">
               <span className="sr-only">Search statement lines</span>
@@ -184,7 +185,7 @@ export function ReconciliationWorkspace({
               <NoLines searched={statementLines.length > 0} matched={cleared.length} ignored={ignored.length} />
             </div>
           ) : (
-            <div role="listbox" aria-label="Unmatched statement lines" className="max-h-[60vh] flex-1 overflow-y-auto" onKeyDown={moveSelection}>
+            <div role="listbox" aria-label={BANK_LINES_TO_CHECK} className="max-h-[60vh] flex-1 overflow-y-auto" onKeyDown={moveSelection}>
               {visibleLines.map((line) => {
                 const selected = line.id === selectedLineId;
                 return (
@@ -222,9 +223,9 @@ export function ReconciliationWorkspace({
         <section aria-labelledby="book-pane-title" className="flex min-h-[420px] flex-col overflow-hidden rounded-lg border border-border bg-surface-raised">
           <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
             <div>
-              <h2 id="book-pane-title" className="text-sm font-semibold">Book entries</h2>
+              <h2 id="book-pane-title" className="text-sm font-semibold">Your books</h2>
               <p className="text-xs text-muted-foreground">
-                {selectedLine ? "Tick the entries that make up the selected statement line." : "Select a statement line to match."}
+                {selectedLine ? "Tick what makes up the bank line." : "Choose a bank line."}
               </p>
             </div>
             <div className="flex items-center gap-3">
@@ -237,13 +238,13 @@ export function ReconciliationWorkspace({
             </div>
           </header>
           {!selectedLine ? (
-            <div className="flex flex-1 items-center justify-center p-6 text-sm text-muted-foreground">Select a statement line on the left.</div>
+            <div className="flex flex-1 items-center justify-center p-6 text-sm text-muted-foreground">Choose a bank line first.</div>
           ) : (
             <>
               <div className="max-h-[52vh] flex-1 overflow-y-auto">
                 {rankedMovements.length === 0 ? (
                   <p className="px-4 py-6 text-sm text-muted-foreground">
-                    No unmatched book entries{bookQuery ? " match your search" : ""}. Record the transaction below.
+                    {bookQuery ? "Nothing in your books matches your search." : "Nothing left in your books."} Record it below.
                   </p>
                 ) : rankedMovements.map((movement) => {
                   const key = movementKey(movement);
@@ -267,7 +268,7 @@ export function ReconciliationWorkspace({
                         </p>
                         <p className="truncate text-xs text-muted-foreground">
                           {journalSourceLabel(movement.sourceType)} · {formatDate(movement.date)}
-                          {movement.party ? ` · ${movement.party}` : ""}{movement.reference ? ` · ${movement.reference}` : ""}
+                          {movement.party || movement.description ? ` · ${movement.party || movement.description}` : ""}{movement.reference ? ` · ${movement.reference}` : ""}
                         </p>
                       </div>
                       <span className={cn("money shrink-0 text-sm font-semibold", amountTone(movement.amountMinor))}>{money(movement.amountMinor)}</span>
@@ -282,7 +283,7 @@ export function ReconciliationWorkspace({
               </div>
               <footer className="space-y-3 border-t border-border bg-surface px-4 py-3">
                 <dl className="grid grid-cols-3 gap-2 text-xs">
-                  <div><dt className="text-muted-foreground">Statement line</dt><dd className="money mt-0.5 text-sm font-semibold">{money(selectedLine.amountMinor)}</dd></div>
+                  <div><dt className="text-muted-foreground">Bank line</dt><dd className="money mt-0.5 text-sm font-semibold">{money(selectedLine.amountMinor)}</dd></div>
                   <div><dt className="text-muted-foreground">Selected ({pickedMovements.length})</dt><dd className="money mt-0.5 text-sm font-semibold">{money(pickedTotal)}</dd></div>
                   <div>
                     <dt className="text-muted-foreground">Remaining</dt>
@@ -327,7 +328,7 @@ export function ReconciliationWorkspace({
           </div>
           <div className="data-panel">
             <table className="data-table phone-rows min-w-table-md">
-              <thead><tr><th>Date</th><th>Statement line</th><th className="text-right!">Amount</th><th><span className="sr-only">Actions</span></th></tr></thead>
+              <thead><tr><th>Date</th><th>Bank line</th><th className="text-right!">Amount</th><th><span className="sr-only">Actions</span></th></tr></thead>
               <tbody>
                 {ignored.map((line) => (
                   <tr key={line.id}>
@@ -350,30 +351,27 @@ export function ReconciliationWorkspace({
 
       <section>
         <div className="mb-2 flex items-center justify-between gap-3">
-          <h2 className="text-sm font-semibold">Matched / cleared</h2>
-          <span className="text-xs text-muted-foreground">{cleared.length} statement {cleared.length === 1 ? "line" : "lines"}</span>
+          <h2 className="text-sm font-semibold">Matched</h2>
+          <span className="text-xs text-muted-foreground">{countLabel(cleared.length, "bank line")}</span>
         </div>
         {cleared.length ? (
-          <div className="data-panel overflow-x-auto">
-            <table className="data-table min-w-table-lg">
-              <thead><tr><th>Date</th><th>Statement line</th><th>Matched to</th><th className="text-right!">Amount</th><th><span className="sr-only">Actions</span></th></tr></thead>
+          <div className="data-panel">
+            <table className="data-table phone-rows min-w-table-lg">
+              <thead><tr><th>Date</th><th>Bank line</th><th>Matched with</th><th className="text-right!">Amount</th><th><span className="sr-only">Actions</span></th></tr></thead>
               <tbody>
                 {cleared.map((line) => (
                   <tr key={line.id}>
-                    <td>{formatDate(line.transactionDate)}</td>
-                    <td>{line.description}</td>
-                    <td>
-                      <div className="flex flex-wrap gap-x-3 gap-y-1">
-                        {line.entries.map((entry) => {
-                          const href = getSourceHref(businessId, entry.sourceType, entry.sourceId);
-                          return href
-                            ? <Link key={entry.journalEntryId} href={href} className="text-primary hover:underline">{journalSourceLabel(entry.sourceType)} · {entry.entryNumber}</Link>
-                            : <span key={entry.journalEntryId}>{journalSourceLabel(entry.sourceType)} · {entry.entryNumber}</span>;
-                        })}
-                      </div>
+                    <td data-place="detail" className="whitespace-nowrap">{formatDate(line.transactionDate)}</td>
+                    <td data-place="name" className="col-name"><div className="line-clamp-2">{line.description}</div></td>
+                    <td data-place="detail2">
+                      {line.entries.map((entry) => {
+                        const href = getSourceHref(businessId, entry.sourceType, entry.sourceId);
+                        const about = [entry.number ?? journalSourceLabel(entry.sourceType), entry.name].filter(Boolean).join(" · ");
+                        return <div key={entry.journalEntryId} className="truncate">{href ? <Link href={href} className="text-primary hover:underline">{about}</Link> : about}</div>;
+                      })}
                     </td>
-                    <td className="money text-right">{money(line.amountMinor)}</td>
-                    <td className="text-right">
+                    <td data-place="amount" className="money text-right">{money(line.amountMinor)}</td>
+                    <td data-place="actions" className="col-actions text-right">
                       <Button press permission="edit" size="sm" variant="ghost" disabled={pending}
                         onClick={() => run(() => resetStatementLineAction(businessId, accountId, line.id), "Match removed")}>
                         <RotateCcw className="size-3.5" /> Unmatch
@@ -385,7 +383,7 @@ export function ReconciliationWorkspace({
             </table>
           </div>
         ) : (
-          <div className="rounded-md border border-border bg-surface px-4 py-5 text-sm text-muted-foreground">No matched statement lines up to this date.</div>
+          <div className="rounded-md border border-border bg-surface px-4 py-5 text-sm text-muted-foreground">No bank line is matched yet.</div>
         )}
       </section>
     </div>
@@ -395,7 +393,7 @@ export function ReconciliationWorkspace({
 /** Says that every line is matched only when it is so. */
 function NoLines({ searched, matched, ignored }: { searched: boolean; matched: number; ignored: number }) {
   if (searched) return <EmptyState title="No lines match your search" />;
-  if (!matched && !ignored) return <EmptyState title="No statement lines up to this date" />;
+  if (!matched && !ignored) return <EmptyState title="No bank lines up to this date" />;
   if (ignored) return <EmptyState icon={<Check className="size-5" />} title={`No lines left to match, ${ignored} ignored`} />;
-  return <EmptyState icon={<Check className="size-5" />} title="Every statement line is matched" />;
+  return <EmptyState icon={<Check className="size-5" />} title="Every bank line is matched" />;
 }

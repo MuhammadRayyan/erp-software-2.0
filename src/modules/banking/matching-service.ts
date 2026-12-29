@@ -4,6 +4,7 @@ import { assertMutationPermission } from "@/core/permissions/mutation-permission
 import { getBusinessDb } from "@/core/db/business";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import type { MatchCandidate, MatchSourceRef, MatchSourceType } from "./matching-types";
+import { linesOpenText, reconciledText } from "./words";
 
 type Sqlite = ReturnType<typeof getBusinessDb>["sqlite"];
 
@@ -86,18 +87,18 @@ function movementSql() {
     INNER JOIN journal_entries je ON je.source_type = 'bank_transfer' AND je.source_id = bt.id
     WHERE bt.document_status = 'posted'
     UNION ALL
-    -- Payroll: no names here, whoever matches the bank may not see salaries.
-    SELECT 'salary_payment', sp.id, sp.payment_number, sp.date, -sp.total_minor, NULL, je.description, sp.reference, je.id, sp.bank_account_id
+    -- Payroll: its number only, no names or words: whoever matches the bank may not see salaries.
+    SELECT 'salary_payment', sp.id, sp.payment_number, sp.date, -sp.total_minor, NULL, NULL, sp.reference, je.id, sp.bank_account_id
     FROM salary_payments sp
     INNER JOIN journal_entries je ON je.source_type = 'salary_payment' AND je.source_id = sp.id
     WHERE sp.document_status = 'posted'
     UNION ALL
-    SELECT 'employee_advance', ea.id, ea.advance_number, ea.date, -ea.amount_minor, NULL, je.description, ea.reference, je.id, ea.bank_account_id
+    SELECT 'employee_advance', ea.id, ea.advance_number, ea.date, -ea.amount_minor, NULL, NULL, ea.reference, je.id, ea.bank_account_id
     FROM employee_advances ea
     INNER JOIN journal_entries je ON je.source_type = 'employee_advance' AND je.source_id = ea.id
     WHERE ea.document_status = 'posted' AND ea.bank_account_id IS NOT NULL
     UNION ALL
-    SELECT 'employee_advance_repayment', er.id, ea.advance_number, er.date, er.amount_minor, NULL, je.description, er.reference, je.id, er.bank_account_id
+    SELECT 'employee_advance_repayment', er.id, ea.advance_number, er.date, er.amount_minor, NULL, NULL, er.reference, je.id, er.bank_account_id
     FROM employee_advance_repayments er
     INNER JOIN employee_advances ea ON ea.id = er.advance_id
     INNER JOIN journal_entries je ON je.source_type = 'employee_advance_repayment' AND je.source_id = er.id
@@ -331,40 +332,80 @@ export function recordMatchItems(sqlite: Sqlite, statementLineId: string, bankAc
 }
 
 /**
- * Called when a matched book document is voided: blocks if any statement line
- * it clears is in a completed reconciliation, otherwise returns those lines to
- * unmatched (a split line releases all of its other entries too).
+ * Called when a matched book document is voided, or its amount or account
+ * changes: refused while a statement line it clears is in a completed
+ * reconciliation (`held`: what can't change), otherwise those lines are open
+ * again (a split line releases all of its other entries too).
  * `datedBefore`: only the lines dated before it, for a document moved to that date.
  */
-export function releaseStatementMatchesForSource(sqlite: Sqlite, sourceType: MatchSourceType, sourceId: string, reconciledMessage: string, options: { datedBefore?: string } = {}) {
+export function releaseStatementMatchesForSource(sqlite: Sqlite, sourceType: MatchSourceType, sourceId: string, options: { held?: string; datedBefore?: string } = {}) {
   const dateOf = sqlite.prepare("SELECT transaction_date FROM bank_statement_lines WHERE id = ?").pluck();
-  for (const line of assertSourceNotReconciled(sqlite, sourceType, sourceId, reconciledMessage)) {
+  for (const line of assertSourceNotReconciled(sqlite, sourceType, sourceId, options.held)) {
     if (!options.datedBefore || String(dateOf.get(line.id)) < options.datedBefore) unmatchLine(sqlite, line.id);
   }
 }
 
+// Match items are the source of truth; the legacy columns are also read so
+// rows written outside the services (imports, manual fixes) are still found.
+const LINES_OF_SOURCE = `
+  SELECT statement_line_id AS id FROM bank_statement_match_items WHERE source_type = @type AND source_id = @source
+  UNION
+  SELECT id FROM bank_statement_lines
+  WHERE match_status IN ('matched', 'created') AND matched_source_type = @type AND matched_source_id = @source`;
+
 /** Refuses when the source is in a completed reconciliation; returns the statement lines matched to it. */
-export function assertSourceNotReconciled(sqlite: Sqlite, sourceType: MatchSourceType, sourceId: string, reconciledMessage: string) {
-  // Match items are the source of truth; the legacy columns are also read so
-  // rows written outside the services (imports, manual fixes) are still found.
-  const lines = sqlite.prepare(`
-    SELECT statement_line_id AS id FROM bank_statement_match_items WHERE source_type = ? AND source_id = ?
-    UNION
-    SELECT id FROM bank_statement_lines
-    WHERE match_status IN ('matched', 'created') AND matched_source_type = ? AND matched_source_id = ?
-  `).all(sourceType, sourceId, sourceType, sourceId) as { id: string }[];
+export function assertSourceNotReconciled(sqlite: Sqlite, sourceType: MatchSourceType, sourceId: string, held?: string) {
+  const lines = sqlite.prepare(LINES_OF_SOURCE).all({ type: sourceType, source: sourceId }) as { id: string }[];
   for (const line of lines) {
-    if (isReconciled(sqlite, line.id)) throw new Error(reconciledMessage);
+    const reconciliation = reconciliationOf(sqlite, line.id);
+    if (reconciliation) throw new Error(reconciledText(reconciliation.date, held));
   }
   return lines;
 }
 
-function isReconciled(sqlite: Sqlite, statementLineId: string) {
-  return Boolean(sqlite.prepare(`
-    SELECT 1 FROM bank_reconciliation_items bri
+/** The completed reconciliation a statement line is in. */
+function reconciliationOf(sqlite: Sqlite, statementLineId: string) {
+  return sqlite.prepare(`
+    SELECT br.id, br.bank_account_id AS accountId, br.statement_date AS date FROM bank_reconciliation_items bri
     INNER JOIN bank_reconciliations br ON br.id = bri.reconciliation_id AND br.status = 'completed'
     WHERE bri.statement_line_id = ? LIMIT 1
-  `).get(statementLineId));
+  `).get(statementLineId) as { id: string; accountId: string; date: string } | undefined;
+}
+
+export type BankMatch = {
+  /** The bank lines it is matched with (two for a transfer between banks). */
+  lines: { id: string; date: string; amountMinor: number; currencyCode: string }[];
+  /** The completed reconciliation it is in. */
+  reconciliation: { id: string; accountId: string; date: string } | null;
+};
+
+/** The bank lines a receipt, payment, refund … is matched with, for its form and its Void window; null without any. */
+export function getBankMatch(businessId: string, userId: string, sourceType: MatchSourceType, sourceId: string): BankMatch | null {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const lines = sqlite.prepare(`
+    SELECT line.id, line.transaction_date AS date, line.amount_minor AS amountMinor, ba.currency_code AS currencyCode
+    FROM bank_statement_lines line INNER JOIN bank_accounts ba ON ba.id = line.bank_account_id
+    WHERE line.id IN (${LINES_OF_SOURCE}) ORDER BY line.transaction_date
+  `).all({ type: sourceType, source: sourceId }) as BankMatch["lines"];
+  if (!lines.length) return null;
+  return { lines, reconciliation: lines.map((line) => reconciliationOf(sqlite, line.id)).find(Boolean) ?? null };
+}
+
+/** Asked before a record changes; the answer says after it which bank lines are open again, "" when none. */
+export function watchBankMatch(businessId: string, userId: string, sourceType: MatchSourceType, sourceId: string) {
+  const lines = getBankMatch(businessId, userId, sourceType, sourceId)?.lines ?? [];
+  return () => {
+    const left = new Set((lines.length ? getBankMatch(businessId, userId, sourceType, sourceId)?.lines : [])?.map((line) => line.id));
+    const opened = lines.filter((line) => !left.has(line.id));
+    return opened.length ? linesOpenText(opened) : "";
+  };
+}
+
+/** The reconciliation a document or a statement line is in, by its id alone: for the link beside a refusal. */
+export function findReconciliationOfRecord(businessId: string, userId: string, recordId: string) {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const lines = sqlite.prepare("SELECT statement_line_id FROM bank_statement_match_items WHERE source_id = @id UNION SELECT id FROM bank_statement_lines WHERE id = @id").pluck().all({ id: recordId }) as string[];
+  return lines.map((id) => reconciliationOf(sqlite, id)).find(Boolean) ?? null;
 }
 
 function unmatchLine(sqlite: Sqlite, statementLineId: string) {
@@ -376,7 +417,8 @@ function unmatchLine(sqlite: Sqlite, statementLineId: string) {
 }
 
 function ensureNotReconciled(sqlite: Sqlite, statementLineId: string) {
-  if (isReconciled(sqlite, statementLineId)) throw new Error("Completed reconciliation lines cannot be changed.");
+  const reconciliation = reconciliationOf(sqlite, statementLineId);
+  if (reconciliation) throw new Error(reconciledText(reconciliation.date));
 }
 
 export function ignoreStatementLine(businessId: string, userId: string, statementLineId: string) {
@@ -402,6 +444,6 @@ export function resetStatementLine(businessId: string, userId: string, statement
     if (!line) throw new Error("Statement line not found.");
     if (line.match_status === "created") throw new Error("Void the bank transaction created from this line before resetting it.");
     unmatchLine(sqlite, statementLineId);
-    if (line.match_status !== "unmatched") logStatementLine(businessId, userId, sqlite, statementLineId, "Reset");
+    if (line.match_status !== "unmatched") logStatementLine(businessId, userId, sqlite, statementLineId, line.match_status === "ignored" ? "Took back" : "Unmatched");
   }).immediate();
 }

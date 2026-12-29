@@ -12,6 +12,7 @@ export function SupplierPaymentViewActions({
   status,
   journalEntryId,
   reopensInvoices = [],
+  voidNote,
   emailDefaults,
 }: {
   businessId: string;
@@ -21,6 +22,7 @@ export function SupplierPaymentViewActions({
   journalEntryId?: string | null;
   /** Purchase invoices this payment settles; voiding it opens them again. */
   reopensInvoices?: string[];
+  voidNote?: string;
   emailDefaults?: DocumentEmailDefaults;
 }) {
   return (
@@ -32,6 +34,7 @@ export function SupplierPaymentViewActions({
       status={status}
       journalEntryId={journalEntryId}
       reopensDocuments={reopensInvoices}
+      voidNote={voidNote}
       emailDefaults={emailDefaults}
       submitOrPost={(intent) => submitOrPostDraftSupplierPaymentAction(businessId, paymentId, intent)}
       deleteDraft={() => deleteDraftSupplierPaymentAction(businessId, paymentId)}

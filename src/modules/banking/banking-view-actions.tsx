@@ -13,7 +13,7 @@ type BankingDocument =
   | { kind: "transfer"; status: "draft" | "posted" | "void" };
 
 /** Header actions of a bank transaction or transfer: edit, post or delete a draft, void a posted one. A transaction prints as a receipt or a payment. */
-export function BankingDocumentActions({ businessId, id, number, ...document }: { businessId: string; id: string; number: string } & BankingDocument) {
+export function BankingDocumentActions({ businessId, id, number, voidNote, ...document }: { businessId: string; id: string; number: string; /** What voiding it does to the bank lines it is matched with (`voidMatchText`). */ voidNote?: string } & BankingDocument) {
   const router = useRouter();
   const draft = document.kind === "transaction" && document.status === "draft" ? document : null;
   const label = document.kind === "transfer" ? "Bank transfer" : document.type === "money_in" ? "Receipt" : "Payment";
@@ -30,7 +30,7 @@ export function BankingDocumentActions({ businessId, id, number, ...document }: 
         : <PostDocumentButton label={draft.type === "money_in" ? "Post receipt" : "Post payment"} success={`${label} posted`} action={() => postDraftBankTransactionAction(businessId, id)} />)}
       onVoid={document.status === "posted" ? {
         label: "Void",
-        description: "Its amounts are reversed in your books. Items in a completed reconciliation can’t be voided.",
+        description: ["Its amounts are reversed in your books.", voidNote].filter(Boolean).join(" "),
         action: async () => {
           const result = document.kind === "transaction" ? await saveAnswer(voidBankTransactionAction(businessId, id)) : await saveAnswer(voidBankTransferAction(businessId, id));
           if (result.error) return result;

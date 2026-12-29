@@ -18,7 +18,8 @@ import { createBankTransfer, voidBankTransfer } from "./bank-transfer-service";
 import { csvMappingSchema } from "./csv-import";
 import { confirmStatementMatch, confirmStatementMatches, ignoreStatementLine, resetStatementLine } from "./matching-service";
 import { MATCH_SOURCE_TYPES, type MatchSourceRef, type MatchSourceType } from "./matching-types";
-import { completeReconciliation, startReconciliation } from "./reconciliation-service";
+import { completeReconciliation, deleteOpenReconciliations, startReconciliation, undoReconciliation } from "./reconciliation-service";
+import { accountEntryFilters, bankReportFilters, listBankEntries, type BankEntry } from "./bank-entries";
 import { reconciliationInputSchema } from "./reconciliation-input";
 import { deleteStatementImport, importBankStatement, listStatementLines, previewBankStatement, type StatementLineRow } from "./statement-service";
 import type { StatementPreview } from "./statement-file";
@@ -73,11 +74,20 @@ export async function saveBankTransactionAction(
     before = recordStatus(businessId, user.id, "bank_transactions", transactionId);
     id = saveBankTransaction(businessId, user.id, parsed.data, intent, transactionId ?? undefined);
   } catch (error) { return { error: actionErrorMessage(error, "The bank transaction could not be saved.") }; }
+  refreshMoney(businessId);
   return openSaved(businessId, {
     path: `/b/${businessId}/banking/transactions/${id}`,
     notice: documentNotice(type === "money_in" ? "Receipt" : "Payment", before, intent === "post" ? "posted" : "draft"),
     created: !transactionId,
   });
+}
+
+/** Money moved: the accounts and what is matched there, the lists that hold it and the overview, also on the way back from a form. */
+function refreshMoney(businessId: string) {
+  revalidatePath(`/b/${businessId}/banking`, "layout");
+  revalidatePath(`/b/${businessId}/sales/receipts`);
+  revalidatePath(`/b/${businessId}/purchases/payments`);
+  revalidatePath(`/b/${businessId}/overview`);
 }
 
 /** Posts a draft from its page. */
@@ -86,9 +96,7 @@ export async function postDraftBankTransactionAction(businessId: string, transac
     const { user } = await requirePermission(businessId, "banking", "post");
     postDraftBankTransaction(businessId, user.id, transactionId);
   } catch (error) { return { error: actionErrorMessage(error, "The bank transaction could not be posted.") }; }
-  revalidatePath(`/b/${businessId}/banking`, "layout");
-  revalidatePath(`/b/${businessId}/sales/receipts`);
-  revalidatePath(`/b/${businessId}/purchases/payments`);
+  refreshMoney(businessId);
   return {};
 }
 
@@ -96,7 +104,7 @@ export async function voidBankTransactionAction(businessId: string, transactionI
   try {
     const { user } = await requirePermission(businessId, "banking", "delete");
     voidBankTransaction(businessId, user.id, transactionId);
-    revalidatePath(`/b/${businessId}/banking`);
+    refreshMoney(businessId);
     return {};
   } catch (error) { return { error: actionErrorMessage(error, "The bank transaction could not be voided.") }; }
 }
@@ -118,6 +126,7 @@ export async function createBankTransferAction(businessId: string, input: unknow
     if (!parsed.success) return { error: "Check the transfer fields.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
     id = createBankTransfer(businessId, user.id, parsed.data);
   } catch (error) { return { error: actionErrorMessage(error, "The transfer could not be posted.") }; }
+  refreshMoney(businessId);
   return openSaved(businessId, { path: `/b/${businessId}/banking/transfers/${id}`, notice: "Transfer posted", created: true });
 }
 
@@ -125,6 +134,7 @@ export async function voidBankTransferAction(businessId: string, transferId: str
   try {
     const { user } = await requirePermission(businessId, "banking", "delete");
     voidBankTransfer(businessId, user.id, transferId);
+    refreshMoney(businessId);
     return {};
   }
   catch (error) { return { error: actionErrorMessage(error, "The transfer could not be voided.") }; }
@@ -173,13 +183,32 @@ export async function exportStatementLinesAction(businessId: string, bankAccount
   } catch (error) { return { error: actionErrorMessage(error, "The list couldn't be exported. Try again.") }; }
 }
 
+const filtersFrom = (state: unknown) => Object.fromEntries(Object.entries((state ?? {}) as object).filter(([, value]) => typeof value === "string")) as Record<string, string>;
+
+/** Every entry of an account that matches its list's filters, for the CSV. */
+export async function exportBankEntriesAction(businessId: string, bankAccountId: string, state: unknown): Promise<{ rows?: BankEntry[]; error?: string }> {
+  try {
+    const { user } = await requirePermission(businessId, "banking", "export");
+    return { rows: listBankEntries(businessId, user.id, accountEntryFilters(bankAccountId, filtersFrom(state) as DocumentListQuery)) };
+  } catch (error) { return { error: actionErrorMessage(error, "The list couldn't be exported. Try again.") }; }
+}
+
+/** Every row of the report Bank transactions, for the CSV. */
+export async function exportBankReportAction(businessId: string, query: unknown): Promise<{ rows?: BankEntry[]; error?: string }> {
+  try {
+    const { user } = await requirePermission(businessId, "reports", "export");
+    await requirePermission(businessId, "banking", "view");
+    return { rows: listBankEntries(businessId, user.id, bankReportFilters(filtersFrom(query))) };
+  } catch (error) { return { error: actionErrorMessage(error, "The list couldn't be exported. Try again.") }; }
+}
+
 export async function matchStatementLineAction(
   businessId: string, accountId: string, lineId: string, sourceType: MatchSourceType, sourceId: string,
 ) {
   try {
     const { user } = await requirePermission(businessId, "banking", "edit");
     confirmStatementMatch(businessId, user.id, lineId, sourceType, sourceId);
-    revalidatePath(`/b/${businessId}/banking/accounts/${accountId}`);
+    revalidatePath(`/b/${businessId}/banking/accounts/${accountId}`, "layout");
     return {};
   } catch (error) { return { error: actionErrorMessage(error, "The match could not be confirmed.") }; }
 }
@@ -207,7 +236,7 @@ export async function ignoreStatementLineAction(businessId: string, accountId: s
   try {
     const { user } = await requirePermission(businessId, "banking", "edit");
     ignoreStatementLine(businessId, user.id, lineId);
-    revalidatePath(`/b/${businessId}/banking/accounts/${accountId}`);
+    revalidatePath(`/b/${businessId}/banking/accounts/${accountId}`, "layout");
     return {};
   }
   catch (error) { return { error: actionErrorMessage(error, "The statement line could not be ignored.") }; }
@@ -217,7 +246,7 @@ export async function resetStatementLineAction(businessId: string, accountId: st
   try {
     const { user } = await requirePermission(businessId, "banking", "edit");
     resetStatementLine(businessId, user.id, lineId);
-    revalidatePath(`/b/${businessId}/banking/accounts/${accountId}`);
+    revalidatePath(`/b/${businessId}/banking/accounts/${accountId}`, "layout");
     return {};
   }
   catch (error) { return { error: actionErrorMessage(error, "The statement line could not be reset.") }; }
@@ -236,11 +265,32 @@ export async function startReconciliationAction(
   redirect(`/b/${businessId}/banking/accounts/${accountId}/reconcile?reconciliationId=${id}`);
 }
 
-export async function completeReconciliationAction(businessId: string, accountId: string, reconciliationId: string) {
+/** Start again: the account's open reconciliation goes. */
+export async function deleteOpenReconciliationAction(businessId: string, accountId: string) {
+  try {
+    const { user } = await requirePermission(businessId, "banking", "create");
+    deleteOpenReconciliations(businessId, user.id, accountId);
+    revalidatePath(`/b/${businessId}/banking/accounts/${accountId}`, "layout");
+    return {};
+  } catch (error) { return { error: actionErrorMessage(error, "The reconciliation could not be deleted.") }; }
+}
+
+export async function undoReconciliationAction(businessId: string, accountId: string, reconciliationId: string) {
   try {
     const { user } = await requirePermission(businessId, "banking", "post");
-    completeReconciliation(businessId, user.id, accountId, reconciliationId);
-    revalidatePath(`/b/${businessId}/banking/accounts/${accountId}`);
+    undoReconciliation(businessId, user.id, accountId, reconciliationId);
+    // Receipts, payments and refunds in it can change again.
+    revalidatePath(`/b/${businessId}`, "layout");
+    return {};
+  } catch (error) { return { error: actionErrorMessage(error, "The reconciliation could not be undone.") }; }
+}
+
+/** `notYet`: entries from before the first statement that the bank had not paid by then. */
+export async function completeReconciliationAction(businessId: string, accountId: string, reconciliationId: string, notYet: unknown = []) {
+  try {
+    const { user } = await requirePermission(businessId, "banking", "post");
+    completeReconciliation(businessId, user.id, accountId, reconciliationId, z.array(z.string()).max(200).parse(notYet));
+    revalidatePath(`/b/${businessId}/banking/accounts/${accountId}`, "layout");
     return {};
   } catch (error) { return { error: actionErrorMessage(error, "The reconciliation could not be completed.") }; }
 }
@@ -315,7 +365,7 @@ export async function applyBankRuleAction(
   try {
     const { user } = await requirePermission(businessId, "banking", "edit");
     const result = applyBankRule(businessId, user.id, ruleId, statementLineId);
-    revalidatePath(`/b/${businessId}/banking/accounts/${accountId}`);
+    revalidatePath(`/b/${businessId}/banking/accounts/${accountId}`, "layout");
     return { transactionId: result.transactionId };
   } catch (error) {
     return { error: actionErrorMessage(error, "The bank rule could not be applied.") };
@@ -329,7 +379,7 @@ export async function batchApplyBankRulesAction(
   try {
     const { user } = await requirePermission(businessId, "banking", "edit");
     const { appliedCount, leftAlone, refused } = batchApplyBankRules(businessId, user.id, accountId);
-    revalidatePath(`/b/${businessId}/banking/accounts/${accountId}`);
+    revalidatePath(`/b/${businessId}/banking/accounts/${accountId}`, "layout");
     return { run: { appliedCount, leftAlone, refused } };
   } catch (error) {
     return { error: actionErrorMessage(error, "The bank rules could not be applied.") };

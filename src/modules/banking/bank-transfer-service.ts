@@ -181,8 +181,7 @@ export function voidBankTransfer(businessId: string, userId: string, transferId:
     if (transfer.document_status !== "posted") throw new Error("Only a posted transfer can be voided.");
     assertDateNotLocked(context.sqlite, transfer.date, "Bank transfer");
     assertDateNotLocked(context.sqlite, getBusinessTodayIso(), "Bank transfer void");
-    releaseStatementMatchesForSource(context.sqlite, "bank_transfer", transferId,
-      "This transfer is in a completed reconciliation and can’t be voided.");
+    releaseStatementMatchesForSource(context.sqlite, "bank_transfer", transferId);
     reverseTransaction(context.sqlite, {
       originalSourceType: "bank_transfer", originalSourceId: transferId,
       reversalSourceType: "bank_transfer_void", reversalSourceId: transferId,

@@ -25,6 +25,7 @@ const { saveBankTransaction } = await import("../../src/modules/banking/bank-tra
 const { saveManualJournal } = await import("../../src/modules/accounting/services/manual-journal-service");
 const { getOpeningBalances, saveOpeningBalances } = await import("../../src/modules/accounting/services/opening-balances-service");
 const { setFinancialLockDate } = await import("../../src/modules/accounting/services/financial-lock-service");
+const { listBankEntries } = await import("../../src/modules/banking/bank-entries");
 const { listUnmatchedMovements } = await import("../../src/modules/banking/matching-service");
 const { deductionNote, wageOf } = await import("../../src/modules/payroll/payroll-rules");
 const { deleteUnusedRecords } = await import("../../src/modules/shared/delete-unused-service");
@@ -167,6 +168,9 @@ test("one payment pays several employees, in full or in part, as one line on the
 test("the bank can match a salary payment and an advance to its statement", () => {
   const movements = listUnmatchedMovements(businessId, userId, bank.id, "2031-12-31").filter((row) => ["salary_payment", "employee_advance"].includes(row.sourceType));
   assert.deepEqual(movements.map((row) => [row.sourceType, row.amountMinor, row.party]).sort(), [["employee_advance", -50_000, null], ["salary_payment", -297_000, null]]);
+  // The account's list and the bank report: the number, no names or words.
+  const listed = listBankEntries(businessId, userId, { bankAccountId: bank.id }).filter((row) => ["salary_payment", "employee_advance"].includes(row.source_type));
+  assert.deepEqual(listed.map((row) => [row.name, row.description, /^(SAL|ADV)-/.test(row.number ?? "")]), [[null, null, true], [null, null, true]]);
 });
 
 test("a posted payment can be corrected: one employee out, the amount and the ledger follow", () => {

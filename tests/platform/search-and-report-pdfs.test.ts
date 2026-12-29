@@ -200,8 +200,9 @@ test("ageing shows the check against the ledger, and the bank report what is rec
   assert.deepEqual(check.rows.map((row) => row.cells[1]), [tieOut.subledgerMinor, tieOut.glMinor, tieOut.differenceMinor].map((minor) => formatAmount(minor, "AED")));
   const bank = build("bank-transactions");
   assert.ok(bank.tables.length > 0);
-  const column = bank.tables[0].columns.findIndex((entry) => entry.label === "Reconciled");
-  assert.ok(bank.tables.every((table) => table.rows.every((row) => row.kind || ["Yes", "No"].includes(row.cells[column]))));
+  const column = bank.tables[0].columns.findIndex((entry) => entry.label === "Bank statement");
+  assert.ok(column > 0);
+  assert.ok(bank.tables.every((table) => table.rows.every((row) => row.kind || ["", "Reconciled", "Matched", "Not on the statement yet"].includes(row.cells[column]))));
 });
 
 test("a report prints on the letterhead whatever the template hides, escaped, and nothing of a document", async () => {

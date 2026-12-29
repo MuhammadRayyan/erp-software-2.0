@@ -98,7 +98,7 @@ export function AdvanceForm({ businessId, advanceId, status = "draft", initial, 
       applyServerFieldErrors(setError, { ...fields, ...(amountMinor ? { amount: amountMinor } : {}), ...(monthlyDeductionMinor ? { monthly: monthlyDeductionMinor } : {}) });
       return setServerError(result.error);
     }
-    openSaved({ path: `${base}/${result.id}`, notice: documentNotice("Advance", advanceId && status, next === "post" ? "posted" : "draft", "given"), created: !advanceId });
+    openSaved({ path: `${base}/${result.id}`, notice: [documentNotice("Advance", advanceId && status, next === "post" ? "posted" : "draft", "given"), result.openedLines].filter(Boolean).join(". "), created: !advanceId });
     return true;
   }
 

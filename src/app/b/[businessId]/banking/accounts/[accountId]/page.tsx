@@ -8,11 +8,13 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatDate, formatMoney } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
-import { journalSourceHref, journalSourceLabel } from "@/modules/accounting/journal-source";
 import { getBankAccount } from "@/modules/banking/bank-account-service";
-import { BankAccountTransactionsTable, type SerializedBankHistoryRow } from "@/modules/banking/bank-account-section-tables";
+import { BankAccountTransactionsTable } from "@/modules/banking/bank-account-section-tables";
 import { ImportedLinesTable, type ImportedLinesPage } from "@/modules/banking/imported-lines-table";
-import { getBankTransactionHistory } from "@/modules/banking/banking-report-service";
+import { accountEntryFilters, pageBankEntries } from "@/modules/banking/bank-entries";
+import { ReconciliationList } from "@/modules/banking/reconciliation-list";
+import { BANK_LINES_TO_CHECK, BANK_SAID } from "@/modules/banking/words";
+import { LaterBalance } from "@/components/later-balance";
 import { suggestMatchesForLines } from "@/modules/banking/matching-service";
 import { getSourceHref } from "@/modules/banking/matching-types";
 import { listReconciliations } from "@/modules/banking/reconciliation-service";
@@ -41,13 +43,8 @@ export default async function BankAccountViewPage({ params, searchParams }: {
   const isForeign = currency !== baseCurrency;
   const visibleSections = account.is_cash_account ? (["transactions", "details"] as const) : sections;
   const section: Section = (visibleSections as readonly string[]).includes(query.section as string) ? (query.section as Section) : "transactions";
-  const history = section === "transactions" ? getBankTransactionHistory(businessId, user.id, accountId) : [];
-  const serializedHistory: SerializedBankHistoryRow[] = history.map((row) => ({
-    ...row,
-    sourceLabel: journalSourceLabel(row.source_type),
-    sourceHref: journalSourceHref(businessId, row.source_type, row.source_id),
-  }));
-  const imported = section === "imported" ? importedLines(businessId, user.id, accountId, loadDocumentListParams(query)) : null;
+  const listQuery = loadDocumentListParams(query);
+  const imported = section === "imported" ? importedLines(businessId, user.id, accountId, listQuery) : null;
   const reconciliations = section === "reconciliation" ? listReconciliations(businessId, user.id, accountId) : [];
   return <div className="page-container">    <Breadcrumbs
       businessId={businessId}
@@ -62,10 +59,31 @@ export default async function BankAccountViewPage({ params, searchParams }: {
       badges={<><Badge tone={account.is_cash_account ? "neutral" : "info"}>{account.is_cash_account ? "Cash" : "Bank"}</Badge>{!account.is_active && <Badge tone="neutral">Inactive</Badge>}</>}
       meta={!account.is_cash_account && (account.bank_name || account.account_number_masked) && <p className="mt-1 text-sm text-muted-foreground">{[account.bank_name, account.account_number_masked].filter(Boolean).join(" · ")}</p>}
     >{!account.is_cash_account && <Button permission="create" asChild variant="secondary"><Link href={`/b/${businessId}/banking/accounts/${accountId}/import`}><FileUp className="size-4" /> Import statement</Link></Button>}<Button permission="create" asChild><DetourLink back="cancel" href={`/b/${businessId}/banking/transactions/new?accountId=${accountId}`}><Plus className="size-4" /> New transaction</DetourLink></Button><Button press permission="create" asChild variant="secondary"><DetourLink back="cancel" href={`/b/${businessId}/banking/transfers/new?fromAccountId=${accountId}`}><ArrowRightLeft className="size-4" /> Transfer</DetourLink></Button>{!account.is_cash_account && <Button press permission="create" asChild variant="secondary"><Link href={`/b/${businessId}/banking/accounts/${accountId}/reconcile`}><Scale className="size-4" /> Reconcile</Link></Button>}<Button press permission="edit" asChild variant="secondary"><DetourLink back="pass" href={`/b/${businessId}/banking/accounts/${accountId}/edit`}><Pencil className="size-4" /> Edit</DetourLink></Button></PageHeader>
-    <div className={`mb-6 grid gap-px overflow-hidden rounded-lg border border-border bg-border ${account.is_cash_account ? "sm:grid-cols-1" : "sm:grid-cols-3"}`}><div className="bg-surface-raised px-4 py-3"><p className="text-xs text-muted-foreground">Balance</p><p className="money mt-1 text-lg font-semibold">{formatMoney(account.book_balance_minor, currency)}</p>{isForeign ? <p className="mt-1 text-xs text-muted-foreground">Worth <span className="money">{formatMoney(account.base_balance_minor, baseCurrency)}</span></p> : null}</div>{!account.is_cash_account && <><div className="bg-surface-raised px-4 py-3"><p className="text-xs text-muted-foreground">Statement balance</p><p className="money mt-1 text-lg font-semibold">{account.statement_balance_minor === null ? "Not reconciled" : formatMoney(account.statement_balance_minor, currency)}</p><p className="mt-1 text-xs text-muted-foreground">Last reconciliation</p></div><div className="bg-surface-raised px-4 py-3"><p className="text-xs text-muted-foreground">Unmatched statement lines</p><p className="tabular mt-1 text-lg font-semibold">{account.unreconciled_count}</p></div></>}</div>
+    <div className={`mb-6 grid gap-px overflow-hidden rounded-lg border border-border bg-border ${account.is_cash_account ? "sm:grid-cols-1" : "sm:grid-cols-3"}`}>
+      <div className="bg-surface-raised px-4 py-3">
+        <p className="text-xs text-muted-foreground">Balance</p>
+        <p className="money mt-1 text-lg font-semibold">{formatMoney(account.book_balance_minor, currency)}</p>
+        <LaterBalance className="mt-1" balanceMinor={account.book_balance_minor} laterMinor={account.later_balance_minor} currency={currency} />
+        {isForeign ? <p className="mt-1 text-xs text-muted-foreground">Worth <span className="money">{formatMoney(account.base_balance_minor, baseCurrency)}</span></p> : null}
+      </div>
+      {!account.is_cash_account && <>
+        <div className="bg-surface-raised px-4 py-3">
+          <p className="text-xs text-muted-foreground">{BANK_SAID}</p>
+          {account.statement_balance_minor === null || !account.statement_date ? <p className="mt-1 text-lg font-semibold">Not reconciled yet</p> : <>
+            <p className="money mt-1 text-lg font-semibold">{formatMoney(account.statement_balance_minor, currency)}</p>
+            <p className="mt-1 text-xs text-muted-foreground">on {formatDate(account.statement_date)}</p>
+          </>}
+        </div>
+        <div className="bg-surface-raised px-4 py-3">
+          <p className="text-xs text-muted-foreground">{BANK_LINES_TO_CHECK}</p>
+          <p className="tabular mt-1 text-lg font-semibold">{account.unreconciled_count ? <Link href={`/b/${businessId}/banking/accounts/${accountId}?section=imported&status=unmatched`} className="hover:text-primary hover:underline">{account.unreconciled_count}</Link> : 0}</p>
+        </div>
+      </>}
+    </div>
     <TabNav className="mb-4" ariaLabel="Account sections" itemClassName="capitalize" active={section} items={visibleSections.map((item) => ({ key: item, label: item, href: `/b/${businessId}/banking/accounts/${accountId}?section=${item}` }))} />
     {section === "transactions" && (
-      <BankAccountTransactionsTable businessId={businessId} currency={currency} baseCurrency={baseCurrency} rows={serializedHistory} />
+      <BankAccountTransactionsTable businessId={businessId} accountId={accountId} currency={currency} baseCurrency={baseCurrency} isCash={Boolean(account.is_cash_account)}
+        page={pageBankEntries(businessId, user.id, accountEntryFilters(accountId, listQuery), listQuery)} />
     )}
     {imported && (
       <div className="space-y-6">
@@ -74,7 +92,7 @@ export default async function BankAccountViewPage({ params, searchParams }: {
         <StatementImportHistory businessId={businessId} accountId={accountId} imports={listStatementImports(businessId, user.id, accountId)} />
       </div>
     )}
-    {section === "reconciliation" && (reconciliations.length ? <div className="data-panel"><table className="data-table min-w-table-lg"><thead><tr><th>Statement date</th><th className="text-right!">Ending balance</th><th>Status</th><th className="text-right!">Cleared items</th><th>Completed</th></tr></thead><tbody>{reconciliations.map((item) => <tr key={item.id}><td><Link href={`/b/${businessId}/banking/accounts/${accountId}/reconcile?reconciliationId=${item.id}`} className="font-medium text-primary hover:underline">{formatDate(item.statement_date)}</Link></td><td className="money text-right">{formatMoney(item.statement_ending_balance_minor, currency)}</td><td><Badge tone={item.status === "completed" ? "success" : "warning"}>{item.status === "completed" ? "Completed" : "Draft"}</Badge></td><td className="tabular text-right">{item.item_count}</td><td>{item.completed_at ? formatDate(item.completed_at) : "—"}</td></tr>)}</tbody></table></div> : <EmptyState title="No reconciliations yet" action={!account.is_cash_account ? <Button permission="create" asChild><Link href={`/b/${businessId}/banking/accounts/${accountId}/reconcile`}>Start reconciliation</Link></Button> : undefined} />)}
+    {section === "reconciliation" && (reconciliations.length ? <ReconciliationList businessId={businessId} accountId={accountId} currency={currency} rows={reconciliations} /> : <EmptyState title="No reconciliations yet" action={!account.is_cash_account ? <Button permission="create" asChild><Link href={`/b/${businessId}/banking/accounts/${accountId}/reconcile`}>Start reconciliation</Link></Button> : undefined} />)}
     {section === "details" && <dl className="grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-2 lg:grid-cols-5"><div className="bg-surface-raised p-4"><dt className="text-xs text-muted-foreground">Account type</dt><dd className="mt-1 font-medium">{account.is_cash_account ? "Cash" : "Bank"}</dd></div>{!account.is_cash_account && <div className="bg-surface-raised p-4"><dt className="text-xs text-muted-foreground">Bank</dt><dd className="mt-1 font-medium">{account.bank_name || "—"}</dd></div>}<div className="bg-surface-raised p-4"><dt className="text-xs text-muted-foreground">Currency</dt><dd className="mt-1 font-medium">{account.currency_code} · {isForeign ? "Foreign currency" : "Base currency"}</dd></div>{!account.is_cash_account && <><div className="bg-surface-raised p-4"><dt className="text-xs text-muted-foreground">Account number</dt><dd className="mt-1">{account.account_number_masked || "—"}</dd></div><div className="bg-surface-raised p-4"><dt className="text-xs text-muted-foreground">IBAN</dt><dd className="mt-1 font-mono text-sm">{account.iban ? formatIban(account.iban) : "—"}</dd></div>{account.swift_bic ? <div className="bg-surface-raised p-4"><dt className="text-xs text-muted-foreground">SWIFT/BIC</dt><dd className="mt-1 font-mono text-sm">{account.swift_bic}</dd></div> : null}</>}</dl>}
   </div>;
 }

@@ -3,15 +3,16 @@ import { ReportExportButtons } from "@/components/reports/report-export-buttons"
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
-import { formatDate, formatMoney, minorToDecimalString, getBusinessTodayIso } from "@/core/format";
+import { formatDate, formatMoney } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
-import { journalSourceHref, journalSourceLabel } from "@/modules/accounting/journal-source";
 import { listBankAccounts } from "@/modules/banking/bank-account-service";
-import { getAllBankTransactionsReport } from "@/modules/banking/banking-report-service";
+import { bankReportFilters, pageBankEntries } from "@/modules/banking/bank-entries";
+import { EntryStateBadge, EntryType } from "@/modules/banking/entry-cells";
+import { BankReportCsvButton } from "@/modules/reports/bank-report-csv-button";
 import { Select } from "@/components/ui/select";
 
 const SOURCE_OPTIONS = [
-  { value: "", label: "All sources" },
+  { value: "", label: "All types" },
   { value: "receipt", label: "Receipts" },
   { value: "supplier_payment", label: "Payments" },
   { value: "customer_refund", label: "Customer refunds" },
@@ -29,9 +30,10 @@ const RECONCILED_OPTIONS = [
   { value: "no", label: "No" },
 ];
 import { BackLink } from "@/components/back-link";
-import { pageRows, REPORT_PAGE_SIZE } from "@/lib/page-rows";
+import { REPORT_PAGE_SIZE } from "@/lib/page-rows";
+import { sanitizePageSize } from "@/lib/list-query-params";
+import { parsePageParam } from "@/lib/params";
 import { ListPagination } from "@/components/list-pagination";
-import { ExportCsvButton } from "@/components/export-csv-button";
 
 export const metadata = { title: "Bank transactions" };
 
@@ -40,60 +42,27 @@ export default async function BankTransactionsReportPage({
   searchParams,
 }: {
   params: Promise<{ businessId: string }>;
-  searchParams: Promise<{
-    dateFrom?: string;
-    dateTo?: string;
-    bankAccountId?: string;
-    sourceType?: string;
-    reconciled?: "yes" | "no";
-    page?: string;
-    pageSize?: string;
-  }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { businessId } = await params;
-  const filters = await searchParams;
-  const { user, access } = await requireModule(businessId, "reports");
+  const query = await searchParams;
+  const { user } = await requireModule(businessId, "reports");
   await requireModule(businessId, "banking");
 
   const accounts = listBankAccounts(businessId, user.id);
-  const allRows = getAllBankTransactionsReport(businessId, user.id, filters);
-
-  const { rows, info, searchParams: pageParams } = pageRows(allRows, filters);
-
-  const csvData = allRows.map((r: any) => ({
-    bank_account_name: r.bank_account_name,
-    date: r.date,
-    source: journalSourceLabel(r.source_type),
-    reference: r.reference || r.entry_number || "",
-    description: r.description || "",
-    money_in: minorToDecimalString(r.money_in_minor, r.currency_code || access.business.currency),
-    money_out: minorToDecimalString(r.money_out_minor, r.currency_code || access.business.currency),
-    balance: minorToDecimalString(r.balance_minor, r.currency_code || access.business.currency),
-    reconciled: r.reconciled ? "Yes" : "No",
-  }));
-
-  const csvColumns = [
-    { header: "Account", accessorKey: "bank_account_name" },
-    { header: "Date", accessorKey: "date" },
-    { header: "Source", accessorKey: "source" },
-    { header: "Reference", accessorKey: "reference" },
-    { header: "Description", accessorKey: "description" },
-    { header: "Money In", accessorKey: "money_in" },
-    { header: "Money Out", accessorKey: "money_out" },
-    { header: "Balance", accessorKey: "balance" },
-    { header: "Reconciled", accessorKey: "reconciled" },
-  ];
+  const several = !query.bankAccountId;
+  const filters = bankReportFilters(query);
+  const single = new URLSearchParams(Object.entries(query).filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[1] !== ""));
+  const { rows, ...info } = pageBankEntries(businessId, user.id, filters, {
+    page: parsePageParam(single.get("page") ?? undefined), pageSize: sanitizePageSize(Number(single.get("pageSize")), REPORT_PAGE_SIZE),
+  });
 
   return (
     <div className="page-container">
       <BackLink href={`/b/${businessId}/reports`}>Reports</BackLink>
       
       <PageHeader title="Bank transactions">
-        <ExportCsvButton 
-          filename={`bank-transactions-${getBusinessTodayIso()}.csv`} 
-          columns={csvColumns} 
-          data={csvData} 
-        />
+        <BankReportCsvButton businessId={businessId} rows={rows} total={info.total} />
         <ReportExportButtons businessId={businessId} report="bank-transactions" csv={false} />
       </PageHeader>
 
@@ -110,11 +79,11 @@ export default async function BankTransactionsReportPage({
             className="mt-1 min-w-48 text-foreground"
           />
         </ReportFilter>
-        <ReportFilter label="Source">
+        <ReportFilter label="Type">
           <Select
             key={filters.sourceType ?? ""}
             name="sourceType"
-            ariaLabel="Source"
+            ariaLabel="Type"
             defaultValue={filters.sourceType ?? ""}
             options={SOURCE_OPTIONS}
             className="mt-1 min-w-44 text-foreground"
@@ -138,53 +107,49 @@ export default async function BankTransactionsReportPage({
             <table className="data-table min-w-table-2xl">
               <thead>
                 <tr>
-                  <th>Account</th>
+                  {several && <th>Account</th>}
                   <th>Date</th>
-                  <th>Source</th>
+                  <th>Type</th>
+                  <th>Name</th>
                   <th>Reference</th>
-                  <th>Description</th>
                   <th className="text-right!">Money in</th>
                   <th className="text-right!">Money out</th>
                   <th className="text-right!">Balance</th>
-                  <th>Reconciled</th>
+                  <th>Bank statement</th>
                 </tr>
               </thead>
               <tbody>
-                {rows.map((row) => {
-                  const href = journalSourceHref(businessId, row.source_type, row.source_id);
-                  return (
-                    <tr key={`${row.bank_account_id}-${row.journal_entry_id}`}>
+                {rows.map((row) => (
+                  <tr key={`${row.bank_account_id}-${row.journal_entry_id}`}>
+                    {several && (
                       <td>
                         <Link href={`/b/${businessId}/banking/accounts/${row.bank_account_id}`} className="font-medium text-primary hover:underline">
                           {row.bank_account_name}
                         </Link>
                       </td>
-                      <td className="whitespace-nowrap">{formatDate(row.date)}</td>
-                      <td>
-                        {href ? (
-                          <Link href={href} className="text-primary hover:underline">{journalSourceLabel(row.source_type)}</Link>
-                        ) : (
-                          journalSourceLabel(row.source_type)
-                        )}
-                      </td>
-                      <td className="tabular text-muted-foreground">{row.reference || row.entry_number}</td>
-                      <td className="max-w-64 truncate">{row.description}</td>
-                      <td className="money text-right">{row.money_in_minor ? formatMoney(row.money_in_minor, row.currency_code || access.business.currency) : "—"}</td>
-                      <td className="money text-right">{row.money_out_minor ? formatMoney(row.money_out_minor, row.currency_code || access.business.currency) : "—"}</td>
-                      <td className="money text-right">{formatMoney(row.balance_minor, row.currency_code || access.business.currency)}</td>
-                      <td>{row.reconciled ? "Yes" : "No"}</td>
-                    </tr>
-                  );
-                })}
+                    )}
+                    <td className="whitespace-nowrap">{formatDate(row.date)}</td>
+                    <td><EntryType businessId={businessId} sourceType={row.source_type} sourceId={row.source_id} number={row.number} /></td>
+                    <td className="col-name">
+                      <div className="line-clamp-2">{row.name ?? row.description}</div>
+                      {row.name && row.description && <span className="block truncate text-xs text-muted-foreground">{row.description}</span>}
+                    </td>
+                    <td className="max-w-32 truncate text-muted-foreground" title={row.reference ?? undefined}>{row.reference}</td>
+                    <td className="money text-right">{row.money_in_minor ? formatMoney(row.money_in_minor, row.currency_code) : "—"}</td>
+                    <td className="money text-right">{row.money_out_minor ? formatMoney(row.money_out_minor, row.currency_code) : "—"}</td>
+                    <td className="money text-right">{formatMoney(row.balance_minor, row.currency_code)}</td>
+                    <td><EntryStateBadge state={row.state} /></td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
           {info.total > info.pageSize && (
-            <ListPagination pathname={`/b/${businessId}/reports/bank-transactions`} searchParams={pageParams} info={info} defaultPageSize={REPORT_PAGE_SIZE} />
+            <ListPagination pathname={`/b/${businessId}/reports/bank-transactions`} searchParams={single} info={info} defaultPageSize={REPORT_PAGE_SIZE} />
           )}
         </div>
       ) : (
-        <EmptyState title="No bank activity for these filters" description="Adjust the account, date, source, or reconciliation filter." />
+        <EmptyState title="No bank activity for these filters" description="Change the account, date, type or reconciliation filter." />
       )}
     </div>
   );

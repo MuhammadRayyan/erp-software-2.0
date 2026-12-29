@@ -4,7 +4,7 @@ import { z } from "zod";
 import { requirePermission, requirePostDraftPermission } from "@/core/permissions/require-module";
 import { runBatch, type BatchActionResult } from "@/modules/shared/batch";
 import { getBusinessDb } from "@/core/db/business";
-import { matchRecordedLine } from "@/modules/banking/matching-service";
+import { matchRecordedLine, watchBankMatch } from "@/modules/banking/matching-service";
 import type { MatchSourceType } from "@/modules/banking/matching-types";
 import { isRedirectError, type ActionResult } from "@/lib/action-result";
 import {
@@ -118,6 +118,7 @@ export async function updateSettlementDocumentAction<Data>(
   if (!parsed.success) {
     return { error: target.messages.invalidInput, fieldErrors: z.flattenError(parsed.error).fieldErrors as Record<string, string[]> };
   }
+  const openedLines = watchBankMatch(businessId, user.id, target.source, documentId);
   try {
     update(user.id, parsed.data);
   } catch (error) {
@@ -125,7 +126,7 @@ export async function updateSettlementDocumentAction<Data>(
   }
   // The invoices it settled before and settles now, and the statement line it may have been matched to.
   revalidateBusinessDocument(businessId, target.section, [documentId], [{ layout: target.invoices }, { layout: "banking" }, ...APPROVALS_AND_OVERVIEW, ...(target.related ?? [])]);
-  return openSaved(businessId, { path: `${businessPath(businessId, target.section)}/${documentId}`, notice: CHANGES_SAVED });
+  return openSaved(businessId, { path: `${businessPath(businessId, target.section)}/${documentId}`, notice: [CHANGES_SAVED, openedLines()].filter(Boolean).join(". ") });
 }
 
 export async function voidSettlementDocumentAction(

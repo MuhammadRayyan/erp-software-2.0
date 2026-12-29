@@ -33,7 +33,7 @@ export type ImportedLinesPage = PaginationInfo & { rows: ImportedLine[]; moneyIn
 
 type Cell = { row: { original: ImportedLine } };
 const STATUS: Record<LineStatus, { label: string; tone: "warning" | "success" | "neutral" }> = {
-  unmatched: { label: "Unmatched", tone: "warning" },
+  unmatched: { label: "To check", tone: "warning" },
   matched: { label: "Matched", tone: "success" },
   created: { label: "Created", tone: "success" },
   ignored: { label: "Ignored", tone: "neutral" },

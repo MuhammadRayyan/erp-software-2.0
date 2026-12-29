@@ -29,6 +29,7 @@ export function SettlementDocumentViewActions({
   journalEntryId,
   listHref = `/b/${businessId}${config.basePath}`,
   reopensDocuments = [],
+  voidNote,
   emailDefaults,
   submitOrPost,
   deleteDraft,
@@ -44,6 +45,8 @@ export function SettlementDocumentViewActions({
   listHref?: string;
   /** Documents this one settles or pays back; voiding it opens them again. */
   reopensDocuments?: string[];
+  /** What voiding it does to the bank line it is matched with (`voidMatchText`). */
+  voidNote?: string;
   /** Without defaults (not posted) there is no email action. */
   emailDefaults?: DocumentEmailDefaults;
   submitOrPost: (intent: "submit_approval" | "post") => Promise<{ error?: string; documentStatus?: string }>;
@@ -118,9 +121,11 @@ export function SettlementDocumentViewActions({
         status === "posted"
           ? {
               label: "Void",
-              description: reopensDocuments.length
-                ? `Records an opposite entry dated today. ${config.voidEffect}: ${reopensDocuments.join(", ")}.`
-                : "Records an opposite entry dated today.",
+              description: [
+                "Records an opposite entry dated today.",
+                reopensDocuments.length > 0 && `${config.voidEffect}: ${reopensDocuments.join(", ")}.`,
+                voidNote,
+              ].filter(Boolean).join(" "),
               action: async () => {
                 const res = await reverse();
                 if (res.error) throw new Error(res.error);

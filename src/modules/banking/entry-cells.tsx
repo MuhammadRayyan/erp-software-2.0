@@ -1,0 +1,37 @@
+import Link from "@/components/ui/link";
+import { Badge } from "@/components/ui/badge";
+import { journalSourceHref, journalSourceLabel } from "@/modules/accounting/journal-source";
+import { ENTRY_STATE, type EntryState } from "./words";
+
+/** What kind of entry it is, as the link to it, with our own number small beneath. */
+export function EntryType({ businessId, sourceType, sourceId, number }: { businessId: string; sourceType: string; sourceId: string; number: string | null }) {
+  const href = journalSourceHref(businessId, sourceType, sourceId);
+  const label = journalSourceLabel(sourceType);
+  return (
+    <>
+      {href ? <Link href={href} className="font-medium text-primary hover:underline">{label}</Link> : label}
+      {number && <span className="tabular block text-xs text-muted-foreground">{number}</span>}
+    </>
+  );
+}
+
+export function EntryStateBadge({ state }: { state: EntryState }) {
+  if (!state) return null;
+  // Usually the longest list and the longest words: quiet, on two lines.
+  if (state === "open") return <span className="block w-20 whitespace-normal text-xs leading-tight text-muted-foreground max-sm:w-auto">{ENTRY_STATE.open}</span>;
+  return <Badge tone={state === "reconciled" ? "success" : "info"}>{ENTRY_STATE[state]}</Badge>;
+}
+
+/** The columns of every CSV of bank entries; `decimal` writes an amount in the entry's currency. */
+export const entryCsvColumns = <Row extends { source_type: string; number: string | null; name: string | null; description: string | null; reference: string | null; state: EntryState; money_in_minor: number; money_out_minor: number; balance_minor: number }>(decimal: (minor: number, row: Row) => string, options: { cash?: boolean } = {}) => [
+  { header: "Date", accessorKey: "date" as const },
+  { header: "Type", accessorFn: (row: Row) => journalSourceLabel(row.source_type) },
+  { header: "Number", accessorFn: (row: Row) => row.number ?? "" },
+  { header: "Name", accessorFn: (row: Row) => row.name ?? "" },
+  { header: "Description", accessorFn: (row: Row) => row.description ?? "" },
+  { header: "Reference", accessorFn: (row: Row) => row.reference ?? "" },
+  { header: "Money In", accessorFn: (row: Row) => (row.money_in_minor ? decimal(row.money_in_minor, row) : "") },
+  { header: "Money Out", accessorFn: (row: Row) => (row.money_out_minor ? decimal(row.money_out_minor, row) : "") },
+  { header: "Balance", accessorFn: (row: Row) => decimal(row.balance_minor, row) },
+  ...(options.cash ? [] : [{ header: "Bank statement", accessorFn: (row: Row) => (row.state ? ENTRY_STATE[row.state] : "") }]),
+];

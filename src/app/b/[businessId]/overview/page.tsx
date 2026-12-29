@@ -28,6 +28,7 @@ import { parseMailboxes } from "@/modules/email/email-driver";
 import { KpiCards, type KpiCardData } from "./kpi-cards";
 import { CardCustomization, CardCustomizeMenu, CardGate, CustomizableSection } from "@/components/card-customization";
 import { getPayablesDueSummary } from "@/modules/purchase-invoices/purchase-invoice-service";
+import { BANK_LINES_TO_CHECK } from "@/modules/banking/words";
 import { getNextVatReturn, getUnreconciledStatementSummary } from "@/modules/reports/overview-metrics-service";
 import { OverviewControls, type ServerDateRange } from "./overview-controls";
 import { getCashFlowForecastOverview } from "@/modules/reports/cash-flow-forecast-service";
@@ -191,12 +192,12 @@ export default async function OverviewPage({
     ...(unreconciled ? [{
       id: "unreconciled",
       icon: "reconcile" as const,
-      label: "Unreconciled bank lines",
+      label: BANK_LINES_TO_CHECK,
       value: String(unreconciled.count),
-      note: unreconciled.count === 1 ? "statement line to match" : "statement lines to match",
-      tooltip: "Imported bank statement lines not yet matched.",
+      note: "from imported statements",
+      tooltip: "Lines of your bank statement that nothing in your books is matched with yet.",
       href: unreconciled.busiestAccountId
-        ? `/b/${businessId}/banking/accounts/${unreconciled.busiestAccountId}?section=reconciliation`
+        ? `/b/${businessId}/banking/accounts/${unreconciled.busiestAccountId}?section=imported&status=unmatched`
         : `/b/${businessId}/banking/accounts`,
       attention: unreconciled.count > 0,
     }] : []),

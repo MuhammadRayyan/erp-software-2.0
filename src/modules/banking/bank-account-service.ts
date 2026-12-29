@@ -7,6 +7,8 @@ import { getBusinessDb } from "@/core/db/business";
 import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
 import { bankAccountInputSchema, type BankAccountInput } from "./bank-account-input";
 import { BANK_AMOUNT_SQL } from "./bank-currency";
+import { balanceDatedAhead, balanceUpToToday } from "@/modules/accounting/balance-today";
+import { getBusinessTodayIso } from "@/core/format";
 import { runBatch } from "@/modules/shared/batch";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 
@@ -23,53 +25,56 @@ export type BankAccountRow = {
   ledger_name: string;
   is_cash_account: number;
   is_active: number;
-  /** Balance in the account's own currency. */
+  /** Balance up to today, in the account's own currency. */
   book_balance_minor: number;
-  /** Mapped GL balance in the base currency (differs from book_balance_minor for foreign accounts). */
+  /** What the entries dated after today add to it. */
+  later_balance_minor: number;
+  /** The same balance in the base currency of the ledger (another figure for foreign accounts). */
   base_balance_minor: number;
+  /** The bank's balance at the last completed reconciliation, and its date. */
   statement_balance_minor: number | null;
+  statement_date: string | null;
   unreconciled_count: number;
 };
 
-// SQL fragment reused for both list and single-record queries — defined once
-// at module level to avoid rebuilding the string on every invocation.
+/** One account (`@id`) or all of them (`@id` null). */
 const ACCOUNT_SELECT = `
     SELECT ba.id, ba.name, ba.account_code, ba.bank_name, ba.account_number_masked, ba.iban, ba.swift_bic,
       ba.currency_code, ba.ledger_account_id, ba.is_cash_account, ba.is_active,
       a.name AS ledger_name,
-      COALESCE((
-        SELECT SUM(${BANK_AMOUNT_SQL})
-        FROM journal_lines jl
-        INNER JOIN journal_entries je ON je.id = jl.journal_entry_id AND je.status = 'posted'
-        WHERE jl.account_id = ba.ledger_account_id
-      ), 0) AS book_balance_minor,
-      COALESCE((
-        SELECT SUM(jl.debit_minor - jl.credit_minor)
-        FROM journal_lines jl
-        INNER JOIN journal_entries je ON je.id = jl.journal_entry_id AND je.status = 'posted'
-        WHERE jl.account_id = ba.ledger_account_id
-      ), 0) AS base_balance_minor,
-      (
-        SELECT br.statement_ending_balance_minor FROM bank_reconciliations br
-        WHERE br.bank_account_id = ba.id AND br.status = 'completed'
-        ORDER BY br.statement_date DESC, br.completed_at DESC LIMIT 1
-      ) AS statement_balance_minor,
+      COALESCE(held.book_minor, 0) AS book_balance_minor, COALESCE(held.later_minor, 0) AS later_balance_minor,
+      COALESCE(held.base_minor, 0) AS base_balance_minor,
+      last.statement_ending_balance_minor AS statement_balance_minor, last.statement_date,
       (
         SELECT COUNT(*) FROM bank_statement_lines bsl
         WHERE bsl.bank_account_id = ba.id AND bsl.match_status = 'unmatched'
       ) AS unreconciled_count
     FROM bank_accounts ba
     INNER JOIN accounts a ON a.id = ba.ledger_account_id
+    LEFT JOIN (
+      SELECT jl.account_id, ${balanceUpToToday(BANK_AMOUNT_SQL)} AS book_minor, ${balanceDatedAhead(BANK_AMOUNT_SQL)} AS later_minor,
+        ${balanceUpToToday("jl.debit_minor - jl.credit_minor")} AS base_minor
+      FROM journal_lines jl
+      INNER JOIN journal_entries je ON je.id = jl.journal_entry_id AND je.status = 'posted'
+      WHERE jl.account_id IN (SELECT ledger_account_id FROM bank_accounts WHERE @id IS NULL OR id = @id)
+      GROUP BY jl.account_id
+    ) held ON held.account_id = ba.ledger_account_id
+    LEFT JOIN bank_reconciliations last ON last.id = (
+      SELECT br.id FROM bank_reconciliations br
+      WHERE br.bank_account_id = ba.id AND br.status = 'completed'
+      ORDER BY br.statement_date DESC, br.completed_at DESC LIMIT 1
+    )
+    WHERE (@id IS NULL OR ba.id = @id)
   `;
 
 export const listBankAccounts = cache((businessId: string, userId: string, includeInactive = true) => {
   const { sqlite } = getBusinessDb(businessId, userId);
-  return sqlite.prepare(`${ACCOUNT_SELECT} ${includeInactive ? "" : "WHERE ba.is_active = 1"} ORDER BY ba.is_active DESC, ba.name`).all() as BankAccountRow[];
+  return sqlite.prepare(`${ACCOUNT_SELECT} ${includeInactive ? "" : "AND ba.is_active = 1"} ORDER BY ba.is_active DESC, ba.name`).all({ id: null, today: getBusinessTodayIso() }) as BankAccountRow[];
 });
 
 export function getBankAccount(businessId: string, userId: string, bankAccountId: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
-  return sqlite.prepare(`${ACCOUNT_SELECT} WHERE ba.id = ?`).get(bankAccountId) as BankAccountRow | undefined;
+  return sqlite.prepare(ACCOUNT_SELECT).get({ id: bankAccountId, today: getBusinessTodayIso() }) as BankAccountRow | undefined;
 }
 
 function validateLedger(

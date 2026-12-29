@@ -5,6 +5,7 @@ import { Breadcrumbs } from "@/components/breadcrumbs";
 import { MONEY_LISTS, REFUND_CONFIG } from "@/components/documents/settlement-document-config";
 import { PageHeader } from "@/components/page-header";
 import { requirePermission } from "@/core/permissions/require-module";
+import { BankMatchNote } from "@/modules/banking/bank-match-note";
 import type { PartySide } from "./credit-sources";
 import { RefundForm } from "./refund-form";
 import { getRefundFormData, refundToInput } from "./refund-form-data";
@@ -30,6 +31,7 @@ export async function RefundEditPage({ side, params }: { side: PartySide; params
         ]}
       />
       <PageHeader title={`Edit refund ${number}`} />
+      <BankMatchNote businessId={businessId} userId={user.id} type={side === "customer" ? "customer_refund" : "supplier_refund"} id={refundId} />
       <RefundForm businessId={businessId} side={side} {...form} initial={refundToInput(record, minorUnitOf(currency))} />
     </div>
   );

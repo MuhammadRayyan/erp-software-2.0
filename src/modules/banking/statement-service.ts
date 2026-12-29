@@ -123,6 +123,11 @@ export function importBankStatement(
   }).immediate();
 }
 
+/** Whether a statement was ever imported: without one there is nothing to reconcile with. */
+export function hasStatementLines(businessId: string, userId: string, bankAccountId: string) {
+  return Boolean(getBusinessDb(businessId, userId).sqlite.prepare("SELECT 1 FROM bank_statement_lines WHERE bank_account_id = ? LIMIT 1").get(bankAccountId));
+}
+
 /** A statement line nothing stands on: not matched, not in a reconciliation, no draft made from it. */
 const FREE_LINE = `bsl.match_status IN ('unmatched', 'ignored')
   AND NOT EXISTS (SELECT 1 FROM bank_reconciliation_items bri WHERE bri.statement_line_id = bsl.id)

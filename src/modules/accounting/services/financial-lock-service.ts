@@ -64,14 +64,16 @@ export function openDateFor(sqlite: Database.Database, date: string): string {
   return today > lockDate ? today : addDaysIso(lockDate, 1);
 }
 
-export function assertDateNotLocked(sqlite: Database.Database, date: string, actionDesc = "Transactions"): void {
+/** The same words for every record: the person sees what they were doing. `_what` says it for whoever reads the caller. */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+export function assertDateNotLocked(sqlite: Database.Database, date: string, _what?: string): void {
   try {
     const row = sqlite
       .prepare("SELECT financial_lock_date FROM business_accounting_settings WHERE id = 'default'")
       .get() as { financial_lock_date?: string | null } | undefined;
     if (row?.financial_lock_date && date <= row.financial_lock_date) {
       throw new Error(
-        `The financial period on or before ${formatDate(row.financial_lock_date)} is closed. ${actionDesc} cannot be created, posted, or modified.`,
+        `The financial period on or before ${formatDate(row.financial_lock_date)} is closed. Use a later date, or open it again in Books setup.`,
       );
     }
   } catch (err: unknown) {

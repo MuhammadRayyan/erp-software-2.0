@@ -9,8 +9,6 @@
     "/sales/delivery-notes/new": { "kb": 1000, "why": "sends every invoice a delivery note can be linked to" },
     "/reports/cash-flow-forecast": { "kb": 3000, "why": "sends every open invoice and bill for its Money in and Money out tabs" },
     "/reports/sales-by-customer": { "kb": 900, "why": "one row per customer, not paged" },
-    "/reports/bank-transactions": { "kb": 950, "why": "sends every row for the CSV button" },
-    "/banking/accounts/:id": { "kb": 1650, "why": "sends every transaction of the account" },
     "/accounting/find-and-recode": { "kb": 850, "why": "sends every line it found" }
   },
   "sharedScriptKb": 250,

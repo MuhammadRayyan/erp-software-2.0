@@ -205,15 +205,14 @@ export function ChequeActions({ businessId, pdc, variant }: { businessId: string
           >
             {open === "deposit" && dateField("Deposit date")}
 
-            {open === "clear" && (
+            {open === "clear" && !chequeDateClearable && dateField("Cleared on")}
+            {open === "clear" && chequeDateClearable && (
               <fieldset className="space-y-2.5">
                 <legend className="mb-2 text-sm font-medium">Cleared on</legend>
-                {chequeDateClearable && (
-                  <label className="flex items-center gap-2 text-sm">
-                    <input type="radio" name="clear-date" checked={onChequeDate} onChange={() => setOnChequeDate(true)} />
-                    Cheque date ({formatDate(pdc.maturityDate)})
-                  </label>
-                )}
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="radio" name="clear-date" checked={onChequeDate} onChange={() => setOnChequeDate(true)} />
+                  Cheque date ({formatDate(pdc.maturityDate)})
+                </label>
                 <label className="flex items-center gap-2 text-sm">
                   <input type="radio" name="clear-date" checked={!onChequeDate} onChange={() => setOnChequeDate(false)} />
                   Another date

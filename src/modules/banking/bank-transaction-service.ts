@@ -331,8 +331,7 @@ export function voidBankTransaction(businessId: string, userId: string, transact
     assertDateNotLocked(context.sqlite, transaction.date, "Bank transaction");
     assertDateNotLocked(context.sqlite, getBusinessTodayIso(), "Bank transaction void");
     assertVatSourceUnlocked(context.sqlite, "bank_transaction", transactionId, transaction.tax_date);
-    releaseStatementMatchesForSource(context.sqlite, "bank_transaction", transactionId,
-      "This bank transaction is in a completed reconciliation and can’t be voided.");
+    releaseStatementMatchesForSource(context.sqlite, "bank_transaction", transactionId);
     reverseTransaction(context.sqlite, {
       originalSourceType: "bank_transaction", originalSourceId: transactionId,
       reversalSourceType: "bank_transaction_void", reversalSourceId: transactionId,

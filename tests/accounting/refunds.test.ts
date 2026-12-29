@@ -290,8 +290,8 @@ test("both refunds match the bank statement and a reconciliation with them close
   assert.deepEqual([snapshot.differenceMinor, snapshot.outstanding.length, snapshot.cleared.length], [0, 0, 4]);
   completeReconciliation(b, u, bank.id, reconciliation);
   assert.equal(getSourceBankingStatus(b, u, "customer_refund", out.id)?.reconciled, 1);
-  assert.throws(() => refunds.voidRefund(b, u, "customer", out.id), /completed bank reconciliation/);
-  assert.throws(() => refunds.updateRefund(b, u, "supplier", back.id, { date: LATER, bankAccountId: bank.ledger, lines: [from("payment", payment.id, "70.00")] }), /completed bank reconciliation/);
+  assert.throws(() => refunds.voidRefund(b, u, "customer", out.id), /in the reconciliation of .* Undo that first/);
+  assert.throws(() => refunds.updateRefund(b, u, "supplier", back.id, { date: LATER, bankAccountId: bank.ledger, lines: [from("payment", payment.id, "70.00")] }), /in the reconciliation of .* Undo that first/);
   refunds.updateRefund(b, u, "supplier", back.id, { date: LATER, bankAccountId: bank.ledger, lines: [from("payment", payment.id, "75.00")], reference: "Wording is free" });
 
   const report = getAllBankTransactionsReport(b, u, { bankAccountId: bank.id, sourceType: "customer_refund" });
@@ -518,7 +518,7 @@ test("a refund's page links its party, what it pays back, the bank account, its 
   assert.match(html, />\s*Email</);
 
   const details = await page("customer", made.id, u, "tab=operations");
-  for (const expected of ["Pays back", "2 credits", "Credit note ", "Refunds main", "Not matched", "Journal entry"]) assert.ok(details.includes(expected), expected);
+  for (const expected of ["Pays back", "2 credits", "Credit note ", "Refunds main", "Not on the statement yet", "Journal entry"]) assert.ok(details.includes(expected), expected);
   assert.ok([...hrefs(details)].some((href) => href.startsWith("accounting/journal/")));
 
   // Someone with sales only: back to Payments, which lists their refunds, no journal and no link to the bank account.

@@ -14,8 +14,10 @@ import { TableTotalsBar } from "@/components/table-totals-bar";
 import { DataTable, ListTableCard } from "@/components/ui/data-table";
 import { useTableDensity } from "@/components/use-table-density";
 import type { ColumnVisibility } from "@/components/use-column-visibility";
-import { formatMoney, getBusinessTodayIso, minorToDecimalString } from "@/core/format";
+import { formatDate, formatMoney, getBusinessTodayIso, minorToDecimalString } from "@/core/format";
+import { LaterBalance } from "@/components/later-balance";
 import { BankAccountRowActions } from "./bank-account-row-actions";
+import { BANK_LINES_TO_CHECK, BANK_SAID } from "./words";
 
 export type BankAccountRow = {
   id: string;
@@ -25,9 +27,11 @@ export type BankAccountRow = {
   ledger_name: string;
   currency_code: string;
   book_balance_minor: number;
-  /** GL value in base currency. */
-  base_balance_minor?: number;
+  later_balance_minor: number;
+  /** The same in the ledger's currency. */
+  base_balance_minor: number;
   statement_balance_minor: number | null;
+  statement_date: string | null;
   unreconciled_count: number;
   is_active: number | boolean;
 };
@@ -101,24 +105,28 @@ export function BankAccountTable({
         header: "Balance",
         meta: { numeric: true },
         cell: ({ row }: { row: { original: BankAccountRow } }) => (
-          <span className="money font-medium">{formatMoney(row.original.book_balance_minor, row.original.currency_code || baseCurrency)}</span>
+          <>
+            <span className="money font-medium">{formatMoney(row.original.book_balance_minor, row.original.currency_code || baseCurrency)}</span>
+            <LaterBalance balanceMinor={row.original.book_balance_minor} laterMinor={row.original.later_balance_minor} currency={row.original.currency_code || baseCurrency} />
+          </>
         ),
       },
       {
         accessorKey: "statement_balance_minor",
-        header: "Statement balance",
+        header: BANK_SAID,
         meta: { numeric: true },
         cell: ({ row }: { row: { original: BankAccountRow } }) => (
-          <span className="money">
-            {row.original.statement_balance_minor === null
-              ? "Not reconciled"
-              : formatMoney(row.original.statement_balance_minor, row.original.currency_code || baseCurrency)}
-          </span>
+          row.original.statement_balance_minor === null || !row.original.statement_date ? "—" : (
+            <>
+              <span className="money">{formatMoney(row.original.statement_balance_minor, row.original.currency_code || baseCurrency)}</span>
+              <p className="text-xs text-muted-foreground">on {formatDate(row.original.statement_date)}</p>
+            </>
+          )
         ),
       },
       {
         accessorKey: "unreconciled_count",
-        header: "Unmatched",
+        header: BANK_LINES_TO_CHECK,
         meta: { numeric: true },
         cell: ({ row }: { row: { original: BankAccountRow } }) => (
           <span className="tabular">{row.original.is_cash_account ? "—" : row.original.unreconciled_count}</span>
@@ -167,7 +175,7 @@ export function BankAccountTable({
   const hasActiveFilter = Boolean(query || kindFilter || statusFilter);
 
   // Accounts may be kept in different currencies: the total is their GL value in base.
-  const totalBookBalance = useMemo(() => rows.reduce((sum, r) => sum + Number(r.base_balance_minor ?? r.book_balance_minor ?? 0), 0), [rows]);
+  const totalBookBalance = useMemo(() => rows.reduce((sum, row) => sum + row.base_balance_minor, 0), [rows]);
 
   return (
     <>
@@ -203,7 +211,8 @@ export function BankAccountTable({
               { header: "Bank", accessorKey: "bank_name" },
               { header: "Account Type", accessorFn: (r: BankAccountRow) => (r.is_cash_account ? "Cash" : "Bank") },
               { header: "Currency", accessorKey: "currency_code" },
-              { header: "Book Balance", accessorFn: (r: BankAccountRow) => minorToDecimalString(Number(r.book_balance_minor || 0), r.currency_code || baseCurrency) },
+              { header: "Balance", accessorFn: (r: BankAccountRow) => minorToDecimalString(r.book_balance_minor, r.currency_code || baseCurrency) },
+              { header: "Balance With Later Entries", accessorFn: (r: BankAccountRow) => minorToDecimalString(r.book_balance_minor + r.later_balance_minor, r.currency_code || baseCurrency) },
               { header: "Status", accessorFn: (r: BankAccountRow) => (r.is_active ? "Active" : "Inactive") },
             ]}
           />

@@ -13,6 +13,7 @@ import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { assertMayPostAlone } from "@/modules/approvals/approval-policy";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { releaseStatementMatchesForSource } from "@/modules/banking/matching-service";
+import { HELD_BY_BANK } from "@/modules/banking/words";
 import { paySalariesInputSchema, salaryPaymentInputSchema, type PayMethod, type PaySalariesInput, type SalaryPaymentInput } from "../payroll-input";
 import { payrollBankLedger, payrollPayableAccountId } from "./payroll-accounts";
 import { payslipPaidSql } from "./payroll-sql";
@@ -28,7 +29,6 @@ import { payslipPaidSql } from "./payroll-sql";
  */
 
 type Sqlite = ReturnType<typeof getBusinessDb>["sqlite"];
-const RECONCILED = "This salary payment is in a completed bank reconciliation, so its date, amounts and account can't be changed.";
 
 type SalaryPaymentStatus = "draft" | "posted" | "void";
 export type SalaryPaymentRecord = {
@@ -185,7 +185,7 @@ export function saveSalaryPayment(businessId: string, userId: string, input: Sal
       if (!posted || ledgerChanged) assertDateNotLocked(sqlite, data.date, "Salary payment");
       if (posted && ledgerChanged) {
         assertDateNotLocked(sqlite, current.date, "Salary payment");
-        if (bankChanged) releaseStatementMatchesForSource(sqlite, "salary_payment", id, RECONCILED);
+        if (bankChanged) releaseStatementMatchesForSource(sqlite, "salary_payment", id, { held: HELD_BY_BANK });
         const amendment = supersedePosting(sqlite, { sourceType: "salary_payment", documentId: id, documentLabel: "salary payment", documentNumber: current.paymentNumber, taxDate: current.date });
         note = `; journal ${amendment.supersededEntryNumber} reversed by ${amendment.reversalEntryNumber} and posted again`;
       }
@@ -272,7 +272,7 @@ export function voidSalaryPayment(businessId: string, userId: string, id: string
     const today = getBusinessTodayIso();
     assertDateNotLocked(sqlite, payment.date, "Salary payment");
     assertDateNotLocked(sqlite, today, "Salary payment void");
-    releaseStatementMatchesForSource(sqlite, "salary_payment", id, "This salary payment is in a completed bank reconciliation and can't be voided.");
+    releaseStatementMatchesForSource(sqlite, "salary_payment", id);
     reverseTransaction(sqlite, {
       originalSourceType: "salary_payment", originalSourceId: id, reversalSourceType: "salary_payment_void", reversalSourceId: id,
       date: today, description: `Reverse salary payment ${payment.paymentNumber}`,

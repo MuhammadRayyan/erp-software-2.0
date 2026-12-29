@@ -14,6 +14,7 @@ import { calculateSettlementAllocation } from "@/modules/currency/settlement";
 import { resolveRateSnapshot, storedRateSnapshot, type RateSnapshot } from "@/modules/currency/validation";
 import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
 import { assertSourceNotReconciled, releaseStatementMatchesForSource } from "@/modules/banking/matching-service";
+import { HELD_BY_BANK } from "@/modules/banking/words";
 import { assertBankAcceptsCurrency, ledgerBankCurrency } from "@/modules/banking/bank-currency";
 import { getBusinessTodayIso } from "@/core/format";
 
@@ -597,7 +598,7 @@ export function settlementVersion(sqlite: any, config: SettlementConfig, payment
  * as when only the wording, or in one currency what it settles, changes.
  *
  * Refused while part of it is refunded, for what a cleared cheque fixes, and
- * for what a completed bank reconciliation counted.
+ * for the day, account and amount a completed bank reconciliation counted.
  */
 export function updateSettlement(
   sqlite: any,
@@ -674,11 +675,11 @@ export function updateSettlement(
     if (cheque) throw new Error(`This ${noun} was made when cheque ${cheque.number} cleared, which fixes its ${config.partyType}, date, account and amount. Void it to clear the cheque again.`);
   }
 
-  const reconciled = `This ${noun} is in a completed bank reconciliation, so its ${config.partyType}, date, account and amount can't be changed.`;
-  if (posted && bankChanged) releaseStatementMatchesForSource(sqlite, sourceType, paymentId, reconciled);
+  // The bank knows the day, the account and the amount; who it is from or for, and what it settles, stay free.
+  if (posted && bankChanged) releaseStatementMatchesForSource(sqlite, sourceType, paymentId, { held: HELD_BY_BANK });
   // Moved past the statement line it is matched to, it would keep that statement from ever agreeing with the books.
-  else if (posted && data.date > current.date) releaseStatementMatchesForSource(sqlite, sourceType, paymentId, reconciled, { datedBefore: data.date });
-  else if (posted && moneyChanged) assertSourceNotReconciled(sqlite, sourceType, paymentId, reconciled);
+  else if (posted && data.date > current.date) releaseStatementMatchesForSource(sqlite, sourceType, paymentId, { held: HELD_BY_BANK, datedBefore: data.date });
+  else if (posted && data.date !== current.date) assertSourceNotReconciled(sqlite, sourceType, paymentId, HELD_BY_BANK);
 
   sqlite.prepare(`DELETE FROM ${config.allocationTable} WHERE ${config.allocationPaymentIdColumn} = ?`).run(paymentId);
   const plan = planSettlement(sqlite, config, data, terms);
@@ -690,7 +691,6 @@ export function updateSettlement(
     && plan.realizedFxMinor === current.realized_fx_amount_minor && plan.allocations.every((row) => !row.deferredTo || row.realizedFxAmount === 0);
   let amendment: ReturnType<typeof supersedePosting> | null = null;
   if (posted && !sameLedger) {
-    if (!moneyChanged) assertSourceNotReconciled(sqlite, sourceType, paymentId, `This ${noun} is in a completed bank reconciliation, so what it settles can't be changed here.`);
     const documentLabel = label.toLowerCase();
     amendment = supersedePosting(sqlite, { sourceType, documentId: paymentId, documentLabel, documentNumber: current.number, taxDate: current.date });
     for (const entry of sideEntries) supersedePosting(sqlite, { ...entry, documentLabel: `${documentLabel} exchange difference`, documentNumber: current.number, taxDate: current.date });
@@ -1021,8 +1021,7 @@ export function voidSettlement(
       throw new Error(`Part of this ${config.partyType === "customer" ? "receipt" : "payment"} was refunded. Void the refund first.`);
     }
 
-    releaseStatementMatchesForSource(sqlite, config.partyType === "customer" ? "receipt" : "supplier_payment", paymentId,
-      "Cannot reverse a payment included in a completed bank reconciliation.");
+    releaseStatementMatchesForSource(sqlite, config.partyType === "customer" ? "receipt" : "supplier_payment", paymentId);
 
     reverseTransaction(sqlite, {
       originalSourceType: config.partyType === "customer" ? "receipt" : "supplier_payment",
