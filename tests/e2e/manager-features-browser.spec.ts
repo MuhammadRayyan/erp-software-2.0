@@ -106,13 +106,14 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
     await page.getByRole('radio', { name: /Sales Quote/i }).click();
     await expect(page.getByRole('heading', { name: 'Sales quote email' })).toBeVisible();
 
-    // Dynamic variable tokens
-    await expect(page.getByRole('button', { name: '{{customer_name}}' })).toBeVisible();
-    await expect(page.getByRole('button', { name: '{{document_number}}' })).toBeVisible();
-    await expect(page.getByRole('button', { name: '{{total_amount}}' })).toBeVisible();
-
-    // Insert a variable
-    await page.getByRole('button', { name: '{{business_name}}' }).click();
+    // A mistyped field is refused, and a field is chosen by its name.
+    await page.getByLabel('Subject').fill('Quote {{document_nummer}}');
+    await page.getByRole('button', { name: /Save Template/i }).click();
+    await expect(page.getByText('{{document_nummer}} is not a field').first()).toBeVisible();
+    await page.getByLabel('Subject').fill('Quote ');
+    await page.getByRole('button', { name: 'Insert field' }).click();
+    await page.getByRole('menuitem', { name: 'Number', exact: true }).click();
+    await expect(page.getByLabel('Subject')).toHaveValue('Quote {{document_number}}');
 
     // Verify live preview card shows sample interpolation
     await expect(page.getByText('Preview', { exact: true })).toBeVisible();

@@ -415,6 +415,7 @@ export async function inviteBusinessUser(
   const isRegistered = Boolean(user.emailVerified && existingAccount?.password);
 
   let inviteUrl: string | undefined;
+  let linkInstead = signInUrl;
   let emailDeliveryResult: { success: boolean; error?: string } = { success: true };
 
   if (isRegistered) {
@@ -438,7 +439,8 @@ export async function inviteBusinessUser(
     // accounts this business manages; anyone else gets it by email and the
     // admin gets the sign-in link (same reply shape either way).
     const issuable = !userExisted || canIssueDirectCredentialLink(businessId, adminUserId, user.id);
-    inviteUrl = shouldSendEmail ? undefined : issuable ? generatedUrl : signInUrl;
+    linkInstead = issuable ? generatedUrl : signInUrl;
+    inviteUrl = shouldSendEmail ? undefined : linkInstead;
     if (shouldSendEmail || !issuable) {
       const token = (generatedUrl.match(/token=([a-f0-9]+)/) || [])[1];
       const emailRes = await sendInvitationEmail({
@@ -467,6 +469,9 @@ export async function inviteBusinessUser(
       emailDispatched: shouldSendEmail,
     },
   });
+
+  // The email didn't go out: the administrator gets what a link would have been, to share it.
+  if (shouldSendEmail && !emailDeliveryResult.success) inviteUrl = linkInstead;
 
   return {
     userId: user.id,

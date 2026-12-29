@@ -1,3 +1,4 @@
+import { EmailedLine } from "@/modules/email/emailed-line";
 import { DetourLink } from "@/components/detour-link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/page-header";
@@ -17,13 +18,10 @@ import { DetailsSection, DocumentDetails } from "@/components/documents/document
 
 export default async function PurchaseProformaViewPage({
   params,
-  searchParams,
 }: {
   params: Promise<{ businessId: string; proformaId: string }>;
-  searchParams: Promise<{ composeEmail?: string }>;
 }) {
   const { businessId, proformaId } = await params;
-  const { composeEmail } = await searchParams;
   const { user, access } = await requireModule(businessId, "purchases");
   const record = getPurchaseProforma(businessId, user.id, proformaId);
   if (!record) notFound();
@@ -62,6 +60,7 @@ export default async function PurchaseProformaViewPage({
           <p className="mt-1 text-sm text-muted-foreground">
             Date: {formatDate(proforma.proformaDate)}{proforma.expiryDate ? ` · Valid until: ${formatDate(proforma.expiryDate)}` : ""} · Not a tax invoice
           </p>
+          <EmailedLine businessId={businessId} userId={user.id} type="purchase-proforma" id={proformaId} />
           <p className="money mt-3 text-xl font-semibold">{formatMoney(proforma.requestTotalMinor, currency)}</p>
           {proforma.requestMode !== "full" && (
             <p className="mt-1 text-sm text-muted-foreground">{askedLabel} of <span className="money">{formatMoney(proforma.totalMinor, currency)}</span></p>
@@ -74,7 +73,6 @@ export default async function PurchaseProformaViewPage({
           proformaNumber={proforma.proformaNumber}
           documentStatus={proforma.documentStatus}
           emailDefaults={emailDefaults}
-          autoOpenEmail={composeEmail === "1"}
           reopen={record.state.reopen}
           invoicing={{
             noun: basis.noun,

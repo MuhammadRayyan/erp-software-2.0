@@ -58,11 +58,13 @@ function AddUserDialog({
   allowedModules,
   accountBusinesses,
   copySources,
+  emailConnected,
 }: {
   businessId: string;
   allowedModules: ModuleKey[];
   accountBusinesses: { id: string; name: string }[];
   copySources: CopySource[];
+  emailConnected: boolean;
 }) {
   const router = useRouter();
   const modules = moduleKeys.filter((m) => allowedModules.includes(m));
@@ -77,6 +79,7 @@ function AddUserDialog({
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
+  const [notSent, setNotSent] = useState(false);
   const [copied, setCopied] = useState(false);
   const otherBusinesses = accountBusinesses.filter((b) => b.id !== businessId);
 
@@ -88,6 +91,7 @@ function AddUserDialog({
     setExtraBusinessIds([]);
     setError("");
     setInviteUrl(null);
+    setNotSent(false);
     setCopied(false);
   }
 
@@ -112,13 +116,13 @@ function AddUserDialog({
     router.refresh();
     // The reply is the same whether or not the email already has an account.
     const emailFailed = Boolean(data.emailDelivery && !data.emailDelivery.success);
-    if (!sendEmail && data.inviteUrl) {
+    if ((!sendEmail || emailFailed) && data.inviteUrl) {
+      setNotSent(emailFailed);
       setInviteUrl(data.inviteUrl);
       if (await copyToClipboard(data.inviteUrl)) setCopied(true);
       return;
     }
-    if (emailFailed) toast.error(`Couldn't email the invite: ${data.emailDelivery?.error || "email isn't set up"}.`);
-    else toast.success(`Invite sent to ${clean}`);
+    toast.success(`Invite sent to ${clean}`);
     setOpen(false);
     reset();
   }
@@ -140,7 +144,7 @@ function AddUserDialog({
 
         {inviteUrl ? (
           <div className="mt-4 space-y-4">
-            <p className="text-sm text-muted-foreground">Share this link with them.</p>
+            <p className="text-sm text-muted-foreground">{notSent ? "The email couldn't be sent. Share this link with them." : "Share this link with them."}</p>
             <div className="flex gap-2">
               <Input readOnly value={inviteUrl} className="font-mono text-xs" aria-label="Setup link" />
               <Button
@@ -248,12 +252,14 @@ function AddUserDialog({
               >
                 Cancel
               </Button>
-              <Button variant="secondary" disabled={pending} onClick={() => submit(false)}>
+              <Button variant={emailConnected ? "secondary" : "primary"} disabled={emailConnected && pending} loading={!emailConnected && pending} onClick={() => submit(false)}>
                 <Copy className="size-4" /> Create link
               </Button>
-              <Button loading={pending} onClick={() => submit(true)}>
-                <Send className="size-4" /> Send invite
-              </Button>
+              {emailConnected && (
+                <Button loading={pending} onClick={() => submit(true)}>
+                  <Send className="size-4" /> Send invite
+                </Button>
+              )}
             </div>
           </div>
         )}
@@ -275,11 +281,13 @@ export function UsersList({
   rows,
   allowedModules,
   accountBusinesses,
+  emailConnected,
 }: {
   businessId: string;
   rows: MemberRow[];
   allowedModules: ModuleKey[];
   accountBusinesses: { id: string; name: string }[];
+  emailConnected: boolean;
 }) {
   const { approvalsEnabled } = useApprovalPolicy();
   const modules = useMemo(() => moduleKeys.filter((m) => allowedModules.includes(m)), [allowedModules]);
@@ -346,7 +354,7 @@ export function UsersList({
         { header: "Status", accessorFn: (row) => STATUS_BADGE[row.status].label },
       ]}
       rowHref={hrefOf}
-      actions={<AddUserDialog businessId={businessId} allowedModules={allowedModules} accountBusinesses={accountBusinesses} copySources={copySources} />}
+      actions={<AddUserDialog businessId={businessId} allowedModules={allowedModules} accountBusinesses={accountBusinesses} copySources={copySources} emailConnected={emailConnected} />}
     />
   );
 }

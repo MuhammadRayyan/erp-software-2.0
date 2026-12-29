@@ -199,7 +199,7 @@ test("notes, other money and Cancel or correct ask for nobody else either", asyn
   const { postDraftDebitNote, saveDebitNote } = debits;
   for (const user of [flagged, clerk]) {
     const invoice = documents.sales_invoice.create(user, "post");
-    const creditInput = (amount: string) => ({ customerId, sourceInvoiceId: invoice, date: DAY, reason: "Returned", lines: [line(amount)] }) as never;
+    const creditInput = (amount: string) => ({ customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoice, date: DAY, reason: "Returned", lines: [line(amount)] }) as never;
     const credit = idOf(saveCreditNote(b, user, creditInput("10.00"), "draft"));
     postDraftCreditNote(b, user, credit);
     saveCreditNote(b, user, creditInput("20.00"), "post", credit);

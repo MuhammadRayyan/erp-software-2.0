@@ -2,22 +2,18 @@
 
 import { errorLinks, type DocumentLink } from "@/lib/document-links";
 import { openSaved } from "@/lib/open-saved";
-import { COPIED_NOTICE, documentNotice } from "@/lib/saved-notice";
+import { documentNotice } from "@/lib/saved-notice";
 import { actionFieldErrors } from "@/lib/action-result";
 
-import { redirect } from "next/navigation";
-import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
-import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
 import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
 import {
   actionErrorMessage,
   businessPath,
-  documentUrl,
   recordStatus,
   revalidateBusinessDocument,
 } from "@/modules/documents/engine/document-action-helpers";
 import { debitNoteInputSchema } from "./debit-note-input";
-import { deleteDebitNote, duplicateDebitNote, saveDebitNote, voidDebitNote, postDraftDebitNote, keepDebitedGoods } from "./debit-note-service";
+import { deleteDebitNote, saveDebitNote, voidDebitNote, postDraftDebitNote, keepDebitedGoods } from "./debit-note-service";
 
 import { formatZodFieldErrors } from "@/lib/zod-errors";
 
@@ -46,22 +42,6 @@ export async function saveDebitNoteAction(
   }
   revalidateBusinessDocument(businessId, SECTION, [noteId, id]);
   return openSaved(businessId, { path: `${businessPath(businessId, SECTION)}/${id}`, notice: documentNotice("Debit note", before, intent === "post" ? "posted" : "draft"), created: !noteId });
-}
-
-export async function duplicateDebitNoteAction(businessId: string, noteId: string) {
-  let userId: string;
-  let id: string;
-  try {
-    const { user } = await requirePermission(businessId, "purchases", "create");
-    userId = user.id;
-    id = duplicateDebitNote(businessId, user.id, noteId);
-  } catch (error) {
-    return { error: actionErrorMessage(error, "The debit note could not be duplicated.") };
-  }
-  revalidateBusinessDocument(businessId, SECTION, [id]);
-  copyDocumentTemplate(businessId, userId, "debit-note", noteId, id);
-  copyHeaderCustomFields(businessId, userId, "debit-note", noteId, id);
-  redirect(documentUrl(`${businessPath(businessId, SECTION)}/${id}/edit`, { notice: COPIED_NOTICE }));
 }
 
 export async function deleteDebitNoteAction(businessId: string, noteId: string) {

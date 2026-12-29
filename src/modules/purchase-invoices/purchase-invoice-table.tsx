@@ -2,7 +2,6 @@
 
 import { CANCEL_OR_CORRECT, VOID } from "@/lib/undo-words";
 import { useMemo, type ReactNode } from "react";
-import { BookOpenText } from "lucide-react";
 import { countLabel } from "@/core/format";
 import { StatusBadge, statusLabel } from "@/components/status-badge";
 import { InvoiceListTable, type InvoiceListRow, type InvoiceListTableConfig } from "@/components/documents/invoice-list-table";
@@ -59,8 +58,7 @@ const CONFIG: InvoiceListTableConfig = {
   renderPaymentStatus: (status) => <StatusBadge status={status} />,
   renderDocumentStatus: (status) => <StatusBadge status={status} />,
   statusFilterLabel: (token) => (token === "payment:open" ? "Open (all unsettled)" : statusLabel(token.split(":")[1] ?? "")),
-  payment: { kind: "payment", label: "Record payment" },
-  rowLinks: [{ label: "Debit note", icon: BookOpenText, href: (row) => `/purchases/debit-notes/new?invoiceId=${row.id}` }],
+  payment: { kind: "payment" },
   totals: { totalLabel: "Total billed", balanceLabel: "Balance payable", overdueValue: (count) => String(count) },
   postedToast: (count) => `Posted ${countLabel(count, "purchase invoice")}`,
   voidDialog: {
@@ -101,6 +99,7 @@ export function PurchaseInvoiceTable({
       invoices.map((bill) => ({
         id: bill.id,
         number: bill.internal_number,
+        partyId: bill.supplier_id,
         partyName: bill.supplier_name,
         reference: bill.supplier_invoice_number,
         date: bill.invoice_date,

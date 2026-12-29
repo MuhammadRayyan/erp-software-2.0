@@ -554,7 +554,7 @@ test("UAE tax invoice content: date of supply, the rate on each line, foreign cu
 
   // A credit note on it, then a second one: the values the regulation asks for, the second after the first.
   const credit = (description: string, unitPrice: string) => {
-    const saved: unknown = saveCreditNote(businessId, adminId, { customerId: customer.id, sourceInvoiceId: invoiceId, date: "2026-10-20", reason: "Handling over-billed", lines: [{ description, quantity: "1", unitPrice, salesAccountId: income.id, taxCodeId: standard.id }] } as never, "post");
+    const saved: unknown = saveCreditNote(businessId, adminId, { customerId: customer.id, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, date: "2026-10-20", reason: "Handling over-billed", lines: [{ description, quantity: "1", unitPrice, salesAccountId: income.id, taxCodeId: standard.id }] } as never, "post");
     return typeof saved === "string" ? saved : (saved as { id: string }).id;
   };
   const firstId = credit("Handling credit", "200");
@@ -795,7 +795,7 @@ test("tax credit notes: values follow posting order, only with a TRN, in AED on 
   const standard = sqlite.prepare("SELECT id FROM tax_codes WHERE vat_category = 'standard' AND rate_basis_points = 500 AND direction IN ('sales', 'both') AND is_active = 1 LIMIT 1").get() as { id: string };
   const invoiceId = createInvoice(businessId, adminId, { customerId: customer.id, invoiceDate: "2026-10-18", dueDate: "2026-11-17", currencyCode: "AED", lines: [{ description: "Fit-out", quantity: "1", unitPrice: "1000", salesAccountId: income.id, taxCodeId: standard.id }] } as never, "post") as unknown as string;
   const note = (date: string, price: string, intent: "post" | "draft", id?: string) => {
-    const saved: unknown = saveCreditNote(businessId, adminId, { customerId: customer.id, sourceInvoiceId: invoiceId, date, reason: "Adjustment", lines: [{ description: "Credit", quantity: "1", unitPrice: price, salesAccountId: income.id, taxCodeId: standard.id }] } as never, intent, id);
+    const saved: unknown = saveCreditNote(businessId, adminId, { customerId: customer.id, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, date, reason: "Adjustment", lines: [{ description: "Credit", quantity: "1", unitPrice: price, salesAccountId: income.id, taxCodeId: standard.id }] } as never, intent, id);
     return typeof saved === "string" ? saved : (saved as { id: string }).id;
   };
   const values = (id: string) => Object.fromEntries((getDocumentViewData(businessId, adminId, "Demo", "AED", "sales-credit-note", id).data.creditNoteValues ?? []).map((row) => [row.label, row.value.replace(/[^\d.-]/g, "")]));
@@ -824,7 +824,7 @@ test("tax credit notes: values follow posting order, only with a TRN, in AED on 
   // Foreign currency: all four in AED, from the stored base amounts.
   saveExchangeRate(businessId, adminId, { currencyCode: "USD", rateDate: "2026-10-18", rateToBase: "3.672500", source: "CBUAE", sourceReference: "credit values" });
   const usdInvoice = createInvoice(businessId, adminId, { customerId: customer.id, invoiceDate: "2026-10-18", dueDate: "2026-11-17", currencyCode: "USD", exchangeRateToBase: "3.672500", exchangeRateDate: "2026-10-18", exchangeRateSource: "CBUAE", lines: [{ description: "Export", quantity: "1", unitPrice: "1000", salesAccountId: income.id, taxCodeId: standard.id }] } as never, "post") as unknown as string;
-  const saved: unknown = saveCreditNote(businessId, adminId, { customerId: customer.id, sourceInvoiceId: usdInvoice, date: "2026-10-20", reason: "Price", lines: [{ description: "Credit", quantity: "1", unitPrice: "100", salesAccountId: income.id, taxCodeId: standard.id }] } as never, "post");
+  const saved: unknown = saveCreditNote(businessId, adminId, { customerId: customer.id, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: usdInvoice, date: "2026-10-20", reason: "Price", lines: [{ description: "Credit", quantity: "1", unitPrice: "100", salesAccountId: income.id, taxCodeId: standard.id }] } as never, "post");
   const usdNote = typeof saved === "string" ? saved : (saved as { id: string }).id;
   const usdValues = getDocumentViewData(businessId, adminId, "Demo", "AED", "sales-credit-note", usdNote).data.creditNoteValues!;
   assert.deepEqual(usdValues.map((row) => row.label), ["Value on the tax invoice (AED)", "Correct value (AED)", "Difference (AED)", "VAT on the difference (AED)"]);

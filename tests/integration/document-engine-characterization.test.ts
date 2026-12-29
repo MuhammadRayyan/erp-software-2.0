@@ -730,7 +730,7 @@ function runSettlementScenario() {
 function runStatementScenario() {
   const si4 = step("ST invoice for credit note", () => settlementInvoice(customerId, D(21), D(22), "300.00"))!;
   step("ST credit note", () => saveCreditNote(businessId, adminId, {
-    ...rate(D(22)), customerId, sourceInvoiceId: si4, date: D(22), reason: "Return",
+    ...rate(D(22)), customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: si4, date: D(22), reason: "Return",
     lines: [{ description: "Return", quantity: "1", unitPrice: "100.00", salesAccountId: settings.sales, taxCodeId: salesVat }],
   } as never, "post"));
   const pi4 = step("ST bill for debit note", () => settlementBill(supplierId, D(21), D(22), "300.00", "CHAR-B4"))!;

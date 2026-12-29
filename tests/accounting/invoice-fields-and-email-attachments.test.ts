@@ -51,7 +51,7 @@ test("without a VAT date the invoice's VAT date is its date; a credit note follo
   const invoice = row("sales_invoices", invoiceId);
   assert.deepEqual([invoice.tax_date, invoice.supply_emirate, invoice.payment_means_code], ["2026-12-03", "sharjah", null]);
 
-  const noteId = creditNotes.saveCreditNote(businessId, userId, { customerId, sourceInvoiceId: invoiceId, date: "2026-12-04", reason: "Return", lines: [invoiceLine] } as never, "post");
+  const noteId = creditNotes.saveCreditNote(businessId, userId, { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, date: "2026-12-04", reason: "Return", lines: [invoiceLine] } as never, "post");
   const note = row("sales_credit_notes", noteId);
   assert.deepEqual([note.tax_date, note.supply_emirate], ["2026-12-04", "sharjah"]);
 });

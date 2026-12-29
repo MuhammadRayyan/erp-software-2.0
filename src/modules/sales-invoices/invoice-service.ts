@@ -47,6 +47,7 @@ import { saveCustomFieldValuesInTransaction, saveLineCustomFieldValuesInTransact
 import { invoiceInputSchema, type InvoiceInput } from "./invoice-input";
 import type { ListSortDir } from "@/lib/list-query-params";
 import {
+  amountSearch,
   buildLikePattern,
   clampPositiveInt,
   DEFAULT_LIST_PAGE_SIZE,
@@ -206,11 +207,12 @@ function buildSalesInvoiceWhere(
   });
   const likePattern = buildLikePattern(filters?.q);
   if (likePattern) {
+    const amount = amountSearch(filters?.q, ["i.total_minor"], "(SELECT minor_unit FROM currencies WHERE code = i.currency_code)");
     conditions.push(
-      // The invoice number, customer, customer PO no. or the order it is part of.
-      "(lower(i.invoice_number) LIKE ? ESCAPE '\\' OR lower(c.name) LIKE ? ESCAPE '\\' OR lower(COALESCE(i.reference, '')) LIKE ? ESCAPE '\\' OR lower(COALESCE((SELECT so.order_number FROM sales_orders so WHERE so.id = i.sales_order_id), '')) LIKE ? ESCAPE '\\')",
+      // The invoice number, customer, customer PO no., subject, the order it is part of or the total.
+      "(lower(i.invoice_number) LIKE ? ESCAPE '\\' OR lower(c.name) LIKE ? ESCAPE '\\' OR lower(COALESCE(i.reference, '')) LIKE ? ESCAPE '\\' OR lower(COALESCE((SELECT so.order_number FROM sales_orders so WHERE so.id = i.sales_order_id), '')) LIKE ? ESCAPE '\\' OR lower(CONCAT_WS(' ', i.subject, i.draft_number)) LIKE ? ESCAPE '\\'" + (amount ? ` OR ${amount.sql})` : ")"),
     );
-    values.push(likePattern, likePattern, likePattern, likePattern);
+    values.push(likePattern, likePattern, likePattern, likePattern, likePattern, ...(amount?.values ?? []));
   }
   const dateFrom = validIsoDate(filters?.from);
   const dateTo = validIsoDate(filters?.to);
@@ -1491,8 +1493,8 @@ export function duplicateInvoice(
   const dueDate = options.replacesInvoiceId
     ? addDaysIso(today, Math.max(0, daysBetweenIso(record.invoice.invoiceDate, record.invoice.dueDate)))
     : dueDateFor(today, record.customer, getPaymentTermRules(businessId, userId, "sales"));
-  // The customer's PO number carries over; the order link only on a corrected copy.
-  const reference = record.invoice.reference ?? "";
+  // The customer's PO number is given for one job: it stays on a corrected copy, like the order link; a plain duplicate waits for its own.
+  const reference = options.replacesInvoiceId ? record.invoice.reference ?? "" : "";
 
   return createInvoice(
     businessId,

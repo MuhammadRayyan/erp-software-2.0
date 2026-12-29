@@ -1,3 +1,4 @@
+import { EmailedLine } from "@/modules/email/emailed-line";
 import { VatChargedNotice } from "@/modules/tax/vat-charged-notice";
 import { DetourLink } from "@/components/detour-link";
 import { PageHeader } from "@/components/page-header";
@@ -26,9 +27,8 @@ import { LinkedOrders } from "@/components/documents/linked-orders";
 import { RelatedSalesInvoices } from "@/components/documents/related-sales-invoices";
 import { listSalesProformasFor } from "@/modules/sales-proformas/proforma-service";
 
-export default async function QuoteViewPage({ params, searchParams }: { params: Promise<{ businessId: string; quoteId: string }>; searchParams: Promise<{ composeEmail?: string }> }) {
+export default async function QuoteViewPage({ params }: { params: Promise<{ businessId: string; quoteId: string }> }) {
   const { businessId, quoteId } = await params;
-  const { composeEmail } = await searchParams;
   const { user, access } = await requireModule(businessId, "sales");
   const record = getSalesQuote(businessId, user.id, quoteId);
   if (!record) notFound();
@@ -128,6 +128,7 @@ export default async function QuoteViewPage({ params, searchParams }: { params: 
             </DetourLink>
           </p>
           <p className="mt-1 text-sm text-muted-foreground">Quote date: {formatDate(quote.quoteDate)}{quote.expiryDate ? ` · Valid until: ${formatDate(quote.expiryDate)}` : ""}</p>
+          <EmailedLine businessId={businessId} userId={user.id} type="sales-quote" id={quoteId} />
           <div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1">
             <span className="money text-xl font-semibold">{formatMoney(quote.totalMinor, currency)}</span>
             {partlyInvoiced && <span className="money text-sm text-muted-foreground">Left to invoice <strong className="font-semibold text-foreground">{formatMoney(invoicing.amounts.remaining.total, currency)}</strong></span>}
@@ -141,7 +142,6 @@ export default async function QuoteViewPage({ params, searchParams }: { params: 
           quoteNumber={quote.quoteNumber}
           documentStatus={quote.documentStatus}
           emailDefaults={emailDefaults}
-          autoOpenEmail={composeEmail === "1"}
           hasOrders={hasOrders}
           state={record.state}
           invoicing={{ currencyCode: currency, minorUnit: record.currencyMinorUnit, amountsIncludeTax: quote.amountsIncludeTax, amounts: invoicing.amounts, invoices: invoices.map((invoice) => ({ number: invoice.number, href: `${b}/sales/invoices/${invoice.id}` })) }}

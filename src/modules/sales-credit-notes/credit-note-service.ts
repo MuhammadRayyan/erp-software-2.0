@@ -1,3 +1,4 @@
+import { carryHeaderFields, carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
 import { assertUnchanged } from "@/modules/shared/record-version";
 import { formattedDescription, storedFormattedDescription } from "@/modules/documents/line-description";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
@@ -21,6 +22,8 @@ import { effectiveProjectId, validateProjectReferences } from "@/modules/project
 import { keepSupplyEmirate, moveTaxEntriesToProjects, postedSupplyEmirate, renameTaxEntryParty, replaceTaxEntries, reverseTaxEntries } from "@/modules/tax/tax-entry-service";
 import { assertVatDateUnlocked, assertVatSourceUnlocked } from "@/modules/tax/tax-lock-service";
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
+import { CHOOSE_A_REASON } from "./credit-reasons";
+import { FieldInputError } from "@/lib/action-result";
 import { creditNoteInputSchema, type CreditNoteInput } from "./credit-note-input";
 import { convertDocumentLinesToBase, convertToBase, minorToCurrencyInput,  proportionalCarryingRelease } from "@/modules/currency/conversion";
 import { receiptConfig } from "@/modules/receipts/receipt-service";
@@ -319,6 +322,8 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
   const { legalName: customerLegalName, trn: customerTrn, address: customerAddress } = buyer;
 
   context.sqlite.transaction(() => {
+    // A posted note from before this was asked keeps its silence; whatever is posted from now on says why.
+    if (intent === "post" && !data.einvoiceReasonCode && (existingNote?.documentStatus !== "posted" || existingNote.eInvoiceReasonCode)) throw new FieldInputError("einvoiceReasonCode", CHOOSE_A_REASON);
     const oldLineIds = noteId ? (context.sqlite.prepare("SELECT id FROM sales_credit_note_lines WHERE credit_note_id = ?").all(noteId) as { id: string }[]).map((row) => row.id) : [];
     if (intent === "post" && existingNote?.documentStatus !== "posted") assertMayPostAlone(businessId, userId, SALES_NOTES.approval, base.baseTotalMinor, context.sqlite);
     let number: string; let shouldPost = intent === "post"; let replace = false; let previousTaxDate: string | null = null;
@@ -514,14 +519,6 @@ function creditNoteInputOf(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], r
   return input as CreditNoteInput;
 }
 
-export function duplicateCreditNote(businessId: string, userId: string, noteId: string) {
-  assertMutationPermission(businessId, userId, "sales", "create");
-  const record = getCreditNote(businessId, userId, noteId);
-  if (!record) throw new Error("Credit note not found.");
-  const today = getBusinessTodayIso();
-  return saveCreditNote(businessId, userId, creditNoteInputOf(getBusinessDb(businessId, userId).sqlite, record, { date: today, taxDate: today }), "draft");
-}
-
 /** Posts a draft credit note as it was saved (from its page). */
 export function postDraftCreditNote(businessId: string, userId: string, noteId: string) {
   assertMutationPermission(businessId, userId, "sales", "post");
@@ -642,8 +639,9 @@ export function cancelInvoiceWithCreditNote(businessId: string, userId: string, 
       reference: invoice.reference ?? "",
       reason: `Cancellation of invoice ${invoice.invoiceNumber}${options.reason?.trim() ? `: ${options.reason.trim()}` : ""}`,
       einvoiceReasonCode: "DL8.61.1.A",
-      lines: start.lines.map(({ accountId, ...line }) => ({ ...line, salesAccountId: accountId })),
+      lines: carryLineFields(businessId, userId, "sales_credit_note_line", start.lines).map(({ accountId, ...line }) => ({ ...line, salesAccountId: accountId })),
     }, "post");
+    carryHeaderFields(businessId, userId, { documentType: "sales-credit-note", documentId: noteId }, [{ documentType: "sales-invoice", documentId: invoiceId }]);
     if (creditableInvoiceAmount(context.sqlite, invoiceId) !== 0) throw new Error("A tax code on this invoice has changed since it was posted, so a credit note would not match it. Create a credit note and check its amounts.");
     // The invoice's own history says it was cancelled (the credit note logs its issue on itself).
     const noteNumber = (context.sqlite.prepare("SELECT credit_note_number AS number FROM sales_credit_notes WHERE id = ?").get(noteId) as { number: string } | undefined)?.number ?? "";

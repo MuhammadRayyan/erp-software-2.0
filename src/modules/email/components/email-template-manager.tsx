@@ -1,13 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
-import { RotateCcw, Save, Variable, Eye } from "lucide-react";
+import { ChevronDown, Eye, RotateCcw, Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatMajorMoney } from "@/core/format";
 import { useActionPermission } from "@/components/permissions-provider";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -16,9 +17,10 @@ import { FormError } from "@/components/form-error";
 import {
   type EmailTemplate,
   SUPPORTED_TEMPLATE_TYPES,
-  TEMPLATE_VARIABLES,
   DEFAULT_TEMPLATES,
+  PAYMENT_TEXT,
   interpolateEmailTemplate,
+  templateFieldsFor,
 } from "../email-template-types";
 import { saveEmailTemplateAction, resetEmailTemplateAction } from "../actions";
 import { saveAnswer } from "@/lib/action-result";
@@ -63,7 +65,10 @@ export function EmailTemplateManager({
     return map;
   });
 
-  const [activeFocusField, setActiveFocusField] = useState<"subject" | "body">("body");
+  /** Where the cursor was last; null until somebody clicked into a text. */
+  const [activeField, setActiveField] = useState<"subject" | "body" | null>(null);
+  const subjectRef = useRef<HTMLInputElement>(null);
+  const bodyRef = useRef<HTMLTextAreaElement>(null);
   const [saving, setSaving] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [error, setError] = useState("");
@@ -80,6 +85,7 @@ export function EmailTemplateManager({
     balance: formatMajorMoney("12450", currency),
     documentDate: "15 Oct 2026",
     dueDate: "14 Nov 2026",
+    paymentStatus: PAYMENT_TEXT.open(formatMajorMoney("12450", currency), "14 Nov 2026", false),
     currency,
   };
   const sampleInterpolation = interpolateEmailTemplate(currentTemplate, sampleData);
@@ -98,13 +104,18 @@ export function EmailTemplateManager({
     }));
   }
 
-  function insertVariable(variableKey: string) {
-    if (activeFocusField === "subject") {
-      handleSubjectChange(currentTemplate.subject + " " + variableKey);
-    } else {
-      handleBodyChange(currentTemplate.body + " " + variableKey);
-    }
-    toast.info(`Inserted ${variableKey}`);
+  /** Puts the field where the cursor was last, in the subject or the message. */
+  function insertVariable(field: string) {
+    const input = activeField === "subject" ? subjectRef.current : bodyRef.current;
+    const text = currentTemplate[activeField ?? "body"];
+    const start = (activeField && input?.selectionStart) ?? text.length;
+    const next = `${text.slice(0, start)}${field}${text.slice((activeField && input?.selectionEnd) ?? start)}`;
+    if (activeField === "subject") handleSubjectChange(next);
+    else handleBodyChange(next);
+    requestAnimationFrame(() => {
+      input?.focus();
+      input?.setSelectionRange(start + field.length, start + field.length);
+    });
   }
 
   async function handleSave() {
@@ -178,6 +189,7 @@ export function EmailTemplateManager({
         value={selectedType}
         onValueChange={(type) => {
           setSelectedType(type);
+          setActiveField(null);
           setError("");
         }}
         options={SUPPORTED_TEMPLATE_TYPES.map((t) => ({ value: t.type, label: sentenceCase(t.name) }))}
@@ -189,38 +201,32 @@ export function EmailTemplateManager({
         {/* Left Column: Template Editor (7 cols) */}
         <div className="space-y-5 lg:col-span-7">
           <div className="rounded-xl border border-border bg-surface p-5 shadow-xs space-y-4">
-            <h3 className="text-base font-semibold text-foreground">{currentDef ? sentenceCase(currentDef.name) : ""} email</h3>
-
-            {/* Variable Insertion Dock */}
-            <div className="rounded-lg border border-border bg-surface-muted/40 p-3 space-y-2">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                <Variable className="size-3.5 text-primary" />
-                <span>Click a field to add it to the {activeFocusField === "body" ? "message" : "subject"}</span>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {TEMPLATE_VARIABLES.map((v) => (
-                  <button
-                    key={v.key}
-                    type="button"
-                    disabled={!canEdit}
-                    onClick={() => canEdit && insertVariable(v.key)}
-                    className="inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-0.5 text-[11px] font-mono font-medium text-foreground hover:border-primary hover:text-primary transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                    title={`${v.label} (e.g. ${v.example})`}
-                  >
-                    <span>{v.key}</span>
-                  </button>
-                ))}
-              </div>
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="text-base font-semibold text-foreground">{currentDef ? sentenceCase(currentDef.name) : ""} email</h3>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button type="button" variant="secondary" size="sm" disabled={!canEdit}>
+                    Insert field <ChevronDown className="size-3.5" />
+                  </Button>
+                </DropdownMenuTrigger>
+                {/* The cursor stays where the field went. */}
+                <DropdownMenuContent align="end" className="w-52" onCloseAutoFocus={(event) => event.preventDefault()}>
+                  {templateFieldsFor(selectedType).map((field) => (
+                    <DropdownMenuItem key={field.key} onSelect={() => insertVariable(field.key)}>{field.label}</DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
 
             <div className="space-y-1.5">
               <Label htmlFor="subject" required>Subject</Label>
               <Input
                 id="subject"
+                ref={subjectRef}
                 value={currentTemplate.subject}
                 disabled={!canEdit}
                 onChange={(e) => handleSubjectChange(e.target.value)}
-                onFocus={() => setActiveFocusField("subject")}
+                onFocus={() => setActiveField("subject")}
               />
             </div>
 
@@ -228,11 +234,12 @@ export function EmailTemplateManager({
               <Label htmlFor="body" required>Message</Label>
               <Textarea
                 id="body"
+                ref={bodyRef}
                 rows={10}
                 value={currentTemplate.body}
                 disabled={!canEdit}
                 onChange={(e) => handleBodyChange(e.target.value)}
-                onFocus={() => setActiveFocusField("body")}
+                onFocus={() => setActiveField("body")}
                 className="font-mono text-xs leading-relaxed"
               />
             </div>

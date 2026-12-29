@@ -1,6 +1,5 @@
 "use client";
 
-import { FileText, PackageCheck } from "lucide-react";
 import { statusLabel } from "@/lib/status-label";
 import { TradeDocumentTable, type TradeDocumentTableConfig, type TradeDocumentTableProps } from "@/components/documents/trade-document-table";
 
@@ -12,6 +11,7 @@ const CONFIG: TradeDocumentTableConfig = {
   noun: "order",
   listName: "sales orders",
   expectedDateLabel: "Expected",
+  referenceLabel: "Customer PO no.",
   statusColumnId: "documentStatus",
   statusOptions: [
     { value: "draft", label: "Draft" },
@@ -19,12 +19,6 @@ const CONFIG: TradeDocumentTableConfig = {
     { value: "completed", label: "Completed" },
     { value: "superseded", label: statusLabel("superseded") },
     { value: "cancelled", label: "Cancelled" },
-  ],
-  lockedStatuses: ["cancelled", "superseded"],
-  rowLinksStatus: "active",
-  rowLinks: [
-    { label: "Create invoice", icon: FileText, href: (row) => `/sales/invoices/new?orderId=${row.id}` },
-    { label: "New delivery note", icon: PackageCheck, permissionModule: "delivery-notes", href: (row) => `/sales/delivery-notes/new?orderId=${row.id}` },
   ],
   totalLabel: "Total order value",
   countMetric: { label: "Active orders" },

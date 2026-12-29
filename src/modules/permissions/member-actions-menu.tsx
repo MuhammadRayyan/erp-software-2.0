@@ -88,7 +88,7 @@ export function MemberActionsMenu({
                     (r) => {
                       const delivery = r.data?.emailDelivery;
                       if (delivery && !delivery.success) {
-                        toast.warning(`Email not sent: ${delivery.error || "email isn't set up"}.`);
+                        toast.warning("The email couldn't be sent", { description: delivery.error });
                         if (r.data?.inviteUrl) void copyLink(r.data.inviteUrl, "Setup link");
                       } else toast.success(`Invite resent to ${member.email}`);
                       router.refresh();
@@ -120,7 +120,7 @@ export function MemberActionsMenu({
                     (r) => {
                       const delivery = r.data?.emailDelivery;
                       if (delivery && !delivery.success) {
-                        toast.warning(`Email not sent: ${delivery.error || "email isn't set up"}.`);
+                        toast.warning("The email couldn't be sent", { description: delivery.error });
                         if (r.data?.resetUrl) void copyLink(r.data.resetUrl, "Reset link");
                       } else toast.success(`Reset link sent to ${member.email}`);
                     },

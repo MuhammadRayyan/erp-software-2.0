@@ -164,8 +164,10 @@ test.describe("E-invoicing (mock provider)", () => {
     setMockScenario("reporting_rejected");
     const creditId = idByReference("sales_credit_notes", "DEMO-EINVOICE-CREDIT");
     await page.goto(`/b/${businessId}/sales/credit-notes/${creditId}?tab=einvoice`);
-    // The demo credit note has no reason code (ibr-158-ae): the fix points at the document itself.
-    await expect(page.getByText("Choose a credit reason code on the credit note.")).toBeVisible();
+    // A credit note from before a reason was asked for (ibr-158-ae): the fix points at the document itself.
+    withDb((db) => db.prepare("UPDATE sales_credit_notes SET einvoice_reason_code = NULL WHERE id = ?").run(creditId));
+    await page.getByRole("button", { name: "Check again" }).click();
+    await expect(page.getByText("Choose a reason on the credit note.")).toBeVisible();
     await expect(page.getByRole("link", { name: "Edit document" })).toHaveAttribute("href", new RegExp(`/credit-notes/${creditId}/edit\\?returnTo=`));
     withDb((db) => db.prepare("UPDATE sales_credit_notes SET einvoice_reason_code = 'DL8.61.1.A' WHERE id = ?").run(creditId));
     await page.getByRole("button", { name: "Check again" }).click();

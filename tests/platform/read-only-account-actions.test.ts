@@ -180,7 +180,6 @@ test("1b. guards that refuse inside other server actions come back as { error },
     ["purchase invoice save", await PurchaseInvoiceActions.savePurchaseInvoiceAction(business.id, null, {}, "draft")],
     ["purchase invoice post", await PurchaseInvoiceActions.postPurchaseInvoiceAction(business.id, "p")],
     ["debit note save", await DebitNoteActions.saveDebitNoteAction(business.id, null, {}, "draft")],
-    ["debit note duplicate", await DebitNoteActions.duplicateDebitNoteAction(business.id, "d")],
   ] as const);
   for (const [label, result] of results) {
     assert.match(String((result as { error?: string }).error), READ_ONLY_TEXT, label);

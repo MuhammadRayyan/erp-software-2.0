@@ -1,3 +1,4 @@
+import { carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
 import { VatQuestion } from "@/modules/tax/vat-question";
 import { defaultTaxCodeId } from "@/modules/tax/default-tax-code";
 import { PageHeader } from "@/components/page-header";
@@ -46,7 +47,7 @@ export default async function NewSalesProformaPage({
       <VatQuestion businessId={businessId} userId={user.id} />
       <SalesProformaForm
         key={query.fresh ?? "new"}
-        formExtras={getDocumentFormExtras(businessId, user.id, "sales-proforma", null)}
+        formExtras={getDocumentFormExtras(businessId, user.id, "sales-proforma", null, [order ? { documentType: "sales-order", documentId: order.order.id } : { documentType: "sales-quote", documentId: quote?.quote.id }])}
         businessId={businessId}
         {...form}
         taxDefaults={taxDefaults}
@@ -70,7 +71,7 @@ export default async function NewSalesProformaPage({
           ...documentDiscountInputOf(source ?? undefined),
           ...(source ? documentSectionsInputOf(source) : { contentSections: [], termsSections: defaultTermsSections(form.termsOptions) }),
           lines: sourceLines.length
-            ? orderLinesFromQuote(sourceLines, currencyCode, minorUnit, defaultTax)
+            ? carryLineFields(businessId, user.id, "sales_proforma_line", orderLinesFromQuote(sourceLines, currencyCode, minorUnit, defaultTax))
             : [{ itemId: "", description: "", quantity: "1", unitPrice: "0.00", discountType: "none", discountValue: "0", taxCodeId: defaultTax, projectId: "" }],
         }}
       />

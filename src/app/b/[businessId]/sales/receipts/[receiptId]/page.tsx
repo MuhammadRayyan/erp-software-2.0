@@ -1,3 +1,4 @@
+import { EmailedLine } from "@/modules/email/emailed-line";
 import { DetourLink } from "@/components/detour-link";
 import { PageHeader } from "@/components/page-header";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
@@ -113,6 +114,7 @@ export default async function ReceiptViewPage({ params }: {
             </DetourLink>
           </p>
           <p className="mt-1 text-sm text-muted-foreground">{formatDate(String(receipt.date))}</p>
+          <EmailedLine businessId={businessId} userId={user.id} type="sales-receipt" id={receiptId} />
           <p className="money mt-3 text-xl font-semibold">
             {formatMoney(Number(receipt.amount_minor), String(receipt.currency_code))}
           </p>

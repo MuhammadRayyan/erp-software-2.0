@@ -566,7 +566,7 @@ test("PINT AE 1.0.5: upgrade of existing e-invoices, field mapping, adversarial 
     disable();
     const offline = post([{ unitPrice: "90.00" }]);
     enable();
-    const credit = saveCreditNote(businessId, adminId, { ...(creditInput("DL8.61.1.A") as object), sourceInvoiceId: offline } as never, "post");
+    const credit = saveCreditNote(businessId, adminId, { ...(creditInput("DL8.61.1.A") as object), einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: offline } as never, "post");
     const creditRow = doc(credit, "sales_credit_note");
     assert.equal(creditRow.status, "Ready");
     assert.ok(docs.parseValidation(creditRow.validation_json).readiness.some((issue) => issue.ruleId === "CREDIT_PRECEDING_NOT_EINVOICED" && issue.severity === "warning"));

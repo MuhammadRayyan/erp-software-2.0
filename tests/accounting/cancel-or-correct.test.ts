@@ -216,7 +216,7 @@ test("sales, why it can't be voided: closed period, finalized VAT return, anothe
 
 test("notes on it already: a draft goes first, and after a part credit the rest is credited", () => {
   const id = invoice();
-  const credit = (price: string, intent: "draft" | "post") => creditNotes.saveCreditNote(b, u, { customerId, sourceInvoiceId: id, date: today, taxDate: today, currencyCode: "AED", lines: priced([{ ...work, unitPrice: price }], { salesAccountId: INCOME, taxCodeId: VAT }) } as never, intent);
+  const credit = (price: string, intent: "draft" | "post") => creditNotes.saveCreditNote(b, u, { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: id, date: today, taxDate: today, currencyCode: "AED", lines: priced([{ ...work, unitPrice: price }], { salesAccountId: INCOME, taxCodeId: VAT }) } as never, intent);
   const draft = credit("10", "draft");
   assert.deepEqual(plan("sales", id).outcomes.map((entry) => entry.blocked), [`Credit note ${nr(draft)} is a draft on this invoice. Delete or post it first.`]);
   creditNotes.deleteCreditNote(b, u, draft);
@@ -359,7 +359,7 @@ test("a corrected bill: same supplier number, order, receipts, fields and files;
 approvalTest("settled by credit alone: nobody says money was received; receipts and payments waiting for approval are named", async () => {
   const other = invoice();
   receipt(other, "105.00");
-  const credited = creditNotes.saveCreditNote(b, u, { customerId, sourceInvoiceId: other, date: today, taxDate: today, currencyCode: "AED", lines: priced([{ ...work, unitPrice: "50" }], { salesAccountId: INCOME, taxCodeId: VAT }) } as never, "post");
+  const credited = creditNotes.saveCreditNote(b, u, { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: other, date: today, taxDate: today, currencyCode: "AED", lines: priced([{ ...work, unitPrice: "50" }], { salesAccountId: INCOME, taxCodeId: VAT }) } as never, "post");
   const id = invoice();
   applyPartyCredit(b, u, "customer", { sourceKind: "note", sourceId: credited, documentId: id, amount: "52.50" });
   assert.deepEqual(outcome("sales", id, "cancel", "note")!.lines, [`A credit note for the full AED 105.00 is issued today. ${nr(id)} can't be voided, because receipts or credit are applied to it.`, "AED 52.50 already applied to it becomes customer credit. You can refund it or use it on another invoice."]);

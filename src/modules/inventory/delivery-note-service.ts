@@ -1,3 +1,4 @@
+import { assertPostDraftPermission } from "@/core/permissions/mutation-permissions";
 import { formattedDescription, storedFormattedDescription } from "@/modules/documents/line-description";
 import type { BaseStoredLine } from "@/modules/documents/document-types";
 import { getBusinessDb } from "@/core/db/business";
@@ -319,6 +320,15 @@ export function saveDeliveryNote(
   deliveryId?: string,
 ) {
   return saveStockDocument(deliveryNoteDocument, businessId, userId, input, intent, deliveryId);
+}
+
+/** Posts a draft as it was saved (from its page or its list). */
+export function postDraftDeliveryNote(businessId: string, userId: string, deliveryId: string) {
+  assertPostDraftPermission(businessId, userId, "delivery-notes", false);
+  const record = getDeliveryNote(businessId, userId, deliveryId);
+  if (!record) throw new Error("Delivery note not found.");
+  if (record.delivery.document_status !== "draft") throw new Error("Only a draft delivery note can be posted.");
+  return saveStockDocument(deliveryNoteDocument, businessId, userId, deliveryNoteToInput(record), "post", deliveryId, true);
 }
 
 export function voidDeliveryNote(businessId: string, userId: string, deliveryId: string) {

@@ -24,7 +24,7 @@ export const MADE = "made";
 export const SEE = "see";
 
 /** Parameters that say how a page was reached, not which page it is. */
-const PASSING = [RESUME, MADE, "notice", SEE, "fresh", "composeEmail"];
+const PASSING = [RESUME, MADE, "notice", SEE, "fresh", "composeEmail", "convert"];
 
 export type WayBack = {
   /** The whole path, with the business. */

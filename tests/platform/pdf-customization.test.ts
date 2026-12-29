@@ -314,7 +314,7 @@ test("PDF Customization & Letterhead Studio Suite", async (t) => {
 
     // Credit note: the invoice it corrects and the reason.
     const invoiceNumber = getInvoice(businessId, userId, invoiceId)!.invoice.invoiceNumber;
-    const saved: unknown = saveCreditNote(businessId, userId, { customerId, sourceInvoiceId: invoiceId, date: "2026-10-20", reason: "Hours over-billed", lines: [{ description: "Credit", quantity: "1", unitPrice: "450.00", salesAccountId: incomeAccount.id, taxCodeId: standardVat.id }] } as never, "post");
+    const saved: unknown = saveCreditNote(businessId, userId, { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, date: "2026-10-20", reason: "Hours over-billed", lines: [{ description: "Credit", quantity: "1", unitPrice: "450.00", salesAccountId: incomeAccount.id, taxCodeId: standardVat.id }] } as never, "post");
     const creditId = typeof saved === "string" ? saved : (saved as { id: string }).id;
     assert.ok(creditId);
     const credit = view("sales-credit-note", creditId);

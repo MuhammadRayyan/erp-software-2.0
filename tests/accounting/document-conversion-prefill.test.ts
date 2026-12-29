@@ -81,7 +81,7 @@ test("credit note from an invoice keeps line discounts and the discount on the t
     assert.deepEqual(lines.map((line) => line.salesAccountId), [SALES, SALES, SALES]);
     assert.equal(lines[0].projectId, projectId);
     const input = {
-      customerId, sourceInvoiceId: invoiceId, date: today, currencyCode: "AED",
+      customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, date: today, currencyCode: "AED",
       amountsIncludeTax: Boolean(source.invoice.amountsIncludeTax), ...documentDiscountInputOf(source.invoice), lines,
     };
     const noteId = creditNotes.saveCreditNote(businessId, userId, input as never, "draft");
@@ -128,9 +128,6 @@ test("debit note from a bill keeps line discounts: a full debit is exactly the b
     amountsIncludeTax: Boolean(source.invoice.amountsIncludeTax), ...documentDiscountInputOf(source.invoice), lines,
   } as never, "draft");
   assert.equal(header("debit_notes", noteId).total_minor, header("purchase_invoices", billId).total_minor);
-  // Duplicating the debit note (lines without a project) keeps it whole.
-  const copy = debitNotes.duplicateDebitNote(businessId, userId, noteId);
-  assert.equal(header("debit_notes", copy).total_minor, header("debit_notes", noteId).total_minor);
 });
 
 test("purchase quote → order → bill and sales quote → order → invoice keep line discounts, the total discount, tax-inclusive, items and projects", () => {
@@ -228,7 +225,7 @@ test("a fixed discount on the total above the lines is refused on every document
   for (const intent of ["draft", "post"] as const) {
     refused(() => invoices.createInvoice(businessId, userId, { customerId, invoiceDate: today, dueDate: today, currencyCode: "AED", ...big, lines: [{ ...line, salesAccountId: SALES, taxCodeId: VAT5 }] } as never, intent), `invoice ${intent}`);
     refused(() => bills.savePurchaseInvoice(businessId, userId, { supplierId, supplierInvoiceNumber: `PF-BIG-${intent}`, invoiceDate: today, dueDate: today, currencyCode: "AED", ...big, lines: [{ ...line, expenseAccountId: EXPENSE, taxCodeId: PVAT5 }] } as never, intent), `bill ${intent}`);
-    refused(() => creditNotes.saveCreditNote(businessId, userId, { customerId, sourceInvoiceId: posted, date: today, ...big, lines: [{ ...line, salesAccountId: SALES, taxCodeId: VAT5 }] } as never, intent), `credit note ${intent}`);
+    refused(() => creditNotes.saveCreditNote(businessId, userId, { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: posted, date: today, ...big, lines: [{ ...line, salesAccountId: SALES, taxCodeId: VAT5 }] } as never, intent), `credit note ${intent}`);
     refused(() => debitNotes.saveDebitNote(businessId, userId, { supplierId, purchaseInvoiceId: postedBill, date: today, ...big, lines: [{ ...line, expenseAccountId: EXPENSE, taxCodeId: PVAT5 }] } as never, intent), `debit note ${intent}`);
   }
   refused(() => salesQuotes.saveSalesQuote(businessId, userId, { customerId, date: today, ...big, lines: [{ ...line, taxCodeId: VAT5 }] } as never, "draft"), "sales quote");

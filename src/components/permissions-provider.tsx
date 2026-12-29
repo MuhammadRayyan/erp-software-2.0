@@ -99,7 +99,8 @@ export function useStatusOptions<T extends { value: string }>(options: T[]): T[]
   return useMemo(() => (approvalsEnabled ? options : options.filter(({ value }) => !value.endsWith("pending_approval"))), [approvalsEnabled, options]);
 }
 
-function usePermissionChecker() {
+/** For lists of actions: asks one right after the other without a hook for each. */
+export function usePermissionChecker() {
   const context = useContext(PermissionsContext);
   const workflow = useContext(DocumentWorkflowContext);
   const pathname = usePathname() ?? "";

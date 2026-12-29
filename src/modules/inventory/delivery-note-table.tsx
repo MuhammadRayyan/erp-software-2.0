@@ -13,7 +13,7 @@ const CONFIG: StockDocumentTableConfig = {
   partyParam: "customerId",
   plural: "delivery notes",
   dateLabel: "Delivery",
-  editLabel: "Edit note",
+  referenceLabel: "Customer PO no.",
 };
 
 export function DeliveryNoteTable(props: StockDocumentTableProps) {

@@ -1,3 +1,4 @@
+import { carryHeaderFields, carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
 import { assertUnchanged } from "@/modules/shared/record-version";
 import { formattedDescription, storedFormattedDescription } from "@/modules/documents/line-description";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
@@ -515,14 +516,6 @@ function debitNoteInputOf(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], re
   return input as DebitNoteInput;
 }
 
-export function duplicateDebitNote(businessId: string, userId: string, noteId: string) {
-  assertMutationPermission(businessId, userId, "purchases", "create");
-  const record = getDebitNote(businessId, userId, noteId);
-  if (!record) throw new Error("Debit note not found.");
-  const today = getBusinessTodayIso();
-  return saveDebitNote(businessId, userId, debitNoteInputOf(getBusinessDb(businessId, userId).sqlite, record, { date: today, taxDate: today }), "draft");
-}
-
 /** Posts a draft debit note as it was saved (from its page). */
 export function postDraftDebitNote(businessId: string, userId: string, noteId: string) {
   assertMutationPermission(businessId, userId, "purchases", "post");
@@ -642,8 +635,9 @@ export function cancelPurchaseInvoiceWithDebitNote(businessId: string, userId: s
       date: invoice.invoiceDate > today ? invoice.invoiceDate : today,
       taxDate: invoice.taxDate > today ? invoice.taxDate : today,
       reference: "",
-      lines: start.lines.map(({ accountId, ...line }) => ({ ...line, expenseAccountId: accountId })),
+      lines: carryLineFields(businessId, userId, "debit_note_line", start.lines).map(({ accountId, ...line }) => ({ ...line, expenseAccountId: accountId })),
     } as DebitNoteInput, "post");
+    carryHeaderFields(businessId, userId, { documentType: "debit-note", documentId: noteId }, [{ documentType: "purchase-invoice", documentId: invoiceId }]);
     const note = sqlite.prepare("SELECT debit_note_number AS number FROM debit_notes WHERE id = ?").get(noteId) as { number: string };
     if (debitableBillAmount(sqlite, invoiceId) !== 0) throw new Error("A tax code on this purchase invoice has changed since it was posted, so a full debit note would not match it. Create a debit note and check its amounts.");
     // Printed on the note: it has no reason of its own, as a credit note has.

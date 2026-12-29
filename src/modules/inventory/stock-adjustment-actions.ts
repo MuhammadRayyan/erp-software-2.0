@@ -7,7 +7,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
 import { stockAdjustmentInputSchema } from "./stock-adjustment-input";
-import { deleteStockAdjustment, saveStockAdjustment, voidStockAdjustment, type InventoryDocumentIntent } from "./stock-adjustment-service";
+import { deleteStockAdjustment, postDraftStockAdjustment, saveStockAdjustment, voidStockAdjustment, type InventoryDocumentIntent } from "./stock-adjustment-service";
 import { inventoryErrorMessage } from "./inventory-error";
 
 export async function saveStockAdjustmentAction(
@@ -33,6 +33,19 @@ export async function saveStockAdjustmentAction(
   if (adjustmentId) revalidatePath(`/b/${businessId}/inventory/adjustments/${adjustmentId}`);
   revalidatePath(`/b/${businessId}/inventory/adjustments/${id}`);
   return openSaved(businessId, { path: `/b/${businessId}/inventory/adjustments/${id}`, notice: documentNotice("Stock adjustment", before, intent === "post" ? "posted" : "draft"), created: !adjustmentId });
+}
+
+/** Posts a draft from its page or its list. */
+export async function postStockAdjustmentAction(businessId: string, adjustmentId: string) {
+  try {
+    const { user } = await requirePermission(businessId, "inventory", "post");
+    postDraftStockAdjustment(businessId, user.id, adjustmentId);
+    revalidatePath(`/b/${businessId}/inventory/adjustments`);
+    revalidatePath(`/b/${businessId}/inventory/adjustments/${adjustmentId}`);
+    return {};
+  } catch (error) {
+    return { error: inventoryErrorMessage(error, "The stock adjustment could not be posted.") };
+  }
 }
 
 export async function voidStockAdjustmentAction(businessId: string, adjustmentId: string) {

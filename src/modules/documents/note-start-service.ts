@@ -5,6 +5,7 @@ import { getExpenseAccountOptions, getSalesAccountOptions } from "@/modules/acco
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { PURCHASE_NOTES, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { noteStart, type NoteLineStart, type NoteStart } from "@/modules/documents/engine/note-rest";
+import { carriedHeaderFields, carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
 import { listProjectOptions } from "@/modules/projects/project-service";
 import { postedSupplyEmirate } from "@/modules/tax/tax-entry-service";
 
@@ -13,6 +14,8 @@ type Named = { id: string; name: string };
 export type NoteFormStart = Omit<NoteStart, "lines" | "known" | "complete"> & {
   lines: (Omit<NoteLineStart, "accountId"> & { [account: string]: unknown })[];
   knownAmounts: NoteStart["known"];
+  /** The note's own fields that the invoice has under the same name. */
+  customFields: Record<string, string>;
   projectId: string;
   reference: string;
   supplyEmirate: string;
@@ -42,7 +45,8 @@ export function noteFormStart(businessId: string, userId: string, side: "sales" 
     amountsIncludeTax,
     documentDiscountType,
     documentDiscountValue,
-    lines: lines.map(({ accountId, ...line }) => ({ ...line, [sales ? "salesAccountId" : "expenseAccountId"]: accountId })),
+    customFields: carriedHeaderFields(businessId, userId, sales ? "sales-credit-note" : "debit-note", [{ documentType: sales ? "sales-invoice" : "purchase-invoice", documentId: invoiceId }]),
+    lines: carryLineFields(businessId, userId, sales ? "sales_credit_note_line" : "debit_note_line", lines).map(({ accountId, ...line }) => ({ ...line, [sales ? "salesAccountId" : "expenseAccountId"]: accountId })),
     knownAmounts: known,
     projectId: header.projectId ?? "",
     reference: header.reference ?? "",

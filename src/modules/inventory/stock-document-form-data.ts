@@ -1,3 +1,4 @@
+import { carryLineFields, lineFieldsOf } from "@/modules/custom-fields/carry-custom-fields";
 import "server-only";
 
 import { getBusinessDb } from "@/core/db/business";
@@ -69,10 +70,16 @@ export function getStockDocumentFormOptions(kind: StockDocumentKind, businessId:
     stockAvailable: hasActionPermission(businessId, userId, "inventory", "post"),
     currencies: sqlite.prepare("SELECT code, minor_unit AS minorUnit FROM currencies").all() as { code: string; minorUnit: number }[],
     baseCurrency: getBaseCurrency(sqlite).code,
-    formExtras: getDocumentFormExtras(businessId, userId, kind, documentId),
+    formExtras: getDocumentFormExtras(businessId, userId, kind, documentId, documentId ? [] : [madeFrom(kind, linked)]),
     lineCustomFields: getLineCustomFieldsForForm(businessId, userId, kind === "delivery-note" ? "delivery_note_line" : "goods_receipt_line").definitions,
   };
 }
+
+/** The one document a new note is made from: the nearest. */
+const madeFrom = (kind: StockDocumentKind, { quoteId, orderId, invoiceId }: { quoteId?: string; orderId?: string; invoiceId?: string }) => {
+  const [quote, order, invoice] = kind === "delivery-note" ? (["sales-quote", "sales-order", "sales-invoice"] as const) : (["purchase-quote", "purchase-order", "purchase-invoice"] as const);
+  return invoiceId ? { documentType: invoice, documentId: invoiceId } : orderId ? { documentType: order, documentId: orderId } : { documentType: quote, documentId: quoteId };
+};
 
 type SourceHeader = {
   party_id: string;
@@ -107,7 +114,7 @@ export function newDeliveryNoteInput(businessId: string, userId: string, source:
   const header = sourceHeader("delivery-note", businessId, userId, source);
   const currencyCode = header?.currency_code ?? getBaseCurrency(sqlite).code;
   const minorUnit = (sqlite.prepare("SELECT minor_unit AS n FROM currencies WHERE code = ?").get(currencyCode) as { n: number } | undefined)?.n ?? 2;
-  const lines = header ? deliverableLines(businessId, userId, source) : [];
+  const lines = header ? carryLineFields(businessId, userId, "delivery_note_line", deliverableLines(businessId, userId, source)) : [];
   const item = source.itemId ? listInventoryItemOptions(businessId, userId).find((entry) => entry.id === source.itemId) : undefined;
   // Prices follow for people who may see them (a storekeeper gets the quantities only).
   const withPrices = hasActionPermission(businessId, userId, "sales", "view");
@@ -132,6 +139,7 @@ export function newDeliveryNoteInput(businessId: string, userId: string, source:
           unitPrice: withPrices ? minorToCurrencyInput(roundMinorRatio(BigInt(line.netMinor) * BigInt(10_000), BigInt(line.quantityMicros)), minorUnit) : "",
           projectId: line.projectId ?? "",
           salesInvoiceLineId: line.invoiceLineId ?? "",
+          customFields: line.customFields,
         }))
       : [{ itemId: item?.id ?? "", description: item?.name ?? "", quantity: "1", unitPrice: "", projectId: "", salesInvoiceLineId: "" }],
   };
@@ -157,6 +165,7 @@ export function deliverableLines(businessId: string, userId: string, source: Sto
     done = quoteLinesFulfilment(sqlite, SALES_FULFILMENT, source.quoteId!);
   }
   const left = rows.map((row) => ({ row, itemId: row.item_id, description: row.description, left: row.quantity_micros - (done.get(row.id) ?? 0) }));
+  const fields = lineFieldsOf(sqlite, source.invoiceId ? "sales_invoice_line" : source.orderId ? "sales_order_line" : "sales_quote_line", rows.map((row) => row.id));
   return (source.invoiceId ? capToOrder(sqlite, SALES_FULFILMENT, source.invoiceId, left) : left)
     .map(({ row, left: leftMicros }) => ({
       itemId: row.item_id,
@@ -167,6 +176,7 @@ export function deliverableLines(businessId: string, userId: string, source: Sto
       quantityMicros: row.quantity_micros,
       leftMicros,
       invoiceLineId: source.invoiceId ? row.id : null,
+      customFields: fields.get(row.id),
     }))
     .filter((line) => line.leftMicros > 0);
 }

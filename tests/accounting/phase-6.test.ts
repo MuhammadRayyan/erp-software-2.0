@@ -150,7 +150,7 @@ test("Phase 6 UAE VAT working papers and explicit period controls", async (suite
     const creditId = saveCreditNote(businessId, adminId, {
       customerId: customer.id,
       projectId: "",
-      sourceInvoiceId: dubaiInvoiceId,
+      einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: dubaiInvoiceId,
       date: "2030-04-20",
       taxDate: "2030-04-20",
       supplyEmirate: "dubai",

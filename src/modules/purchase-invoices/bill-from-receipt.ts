@@ -1,3 +1,4 @@
+import { carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
 import "server-only";
 
 import { getBusinessDb } from "@/core/db/business";
@@ -21,6 +22,7 @@ type ReceiptLine = {
   unit_cost_minor: number;
   project_id: string | null;
   purchase_order_line_id: string | null;
+  customFields?: Record<string, string>;
 };
 
 /**
@@ -59,7 +61,7 @@ export function goodsReceiptBillInput(businessId: string, userId: string, receip
     projectId,
     lines: (lines as ReceiptLine[]).map((line) => ({
       itemId: line.item_id, description: line.description, descriptionRich: line.description_rich, quantityMicros: line.quantity_micros,
-      projectId: line.project_id, orderLineId: line.purchase_order_line_id, price: priceOf(line),
+      projectId: line.project_id, orderLineId: line.purchase_order_line_id, customFields: line.customFields, price: priceOf(line),
     })),
   }, { order, quote: quote && { order: quote.quote, lines: quote.lines }, orderQuoteId: ofQuote?.orderId ? quoteId : undefined }, currencyCode);
 
@@ -67,7 +69,7 @@ export function goodsReceiptBillInput(businessId: string, userId: string, receip
     number,
     notice: ofQuote?.notice || notice,
     /** In the receipt's order. */
-    lines: billLines,
+    lines: carryLineFields(businessId, userId, "purchase_invoice_line", billLines),
     initial: {
       supplierId: supplier.id,
       projectId,

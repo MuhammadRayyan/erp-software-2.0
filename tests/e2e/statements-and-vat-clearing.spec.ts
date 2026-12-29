@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import Database from "better-sqlite3";
 import { getBusinessPaths, SYSTEM_DB_PATH } from "../../src/core/db/paths";
+import { withEmailConnected } from "./helpers/email";
 import { demoBusinessId, openDemoBusiness } from "./helpers/session";
 
 // Statements of account (one view, a period, the PDF, the email window and the
@@ -68,9 +69,16 @@ test("a customer statement: one view, a period, PDF and email", async ({ page })
   expect(pdf.status()).toBe(200);
   expect(pdf.headers()["content-type"]).toBe("application/pdf");
 
+  // Without a mail account the window says so and offers the PDF.
   await page.getByRole("button", { name: "Email", exact: true }).click();
-  await expect(page.getByRole("dialog")).toContainText("Statement");
-  await expect(page.getByRole("dialog").getByLabel("Subject")).toHaveValue(/^Account Statement from/);
+  await expect(page.getByRole("dialog")).toContainText("Email isn't connected yet.");
+  await expect(page.getByRole("dialog").getByRole("link", { name: "Download PDF" })).toHaveAttribute("href", pdfHref);
+  await page.keyboard.press("Escape");
+  await withEmailConnected(async () => {
+    await page.reload();
+    await page.getByRole("button", { name: "Email", exact: true }).click();
+    await expect(page.getByRole("dialog").getByLabel("Subject")).toHaveValue(/^Account Statement from/);
+  });
   await shot(page, "statement-email");
   expect(errors).toEqual([]);
 });

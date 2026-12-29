@@ -13,7 +13,7 @@ const CONFIG: NoteDocumentTableConfig = {
   party: { param: "customerId", label: "Customer", plural: "customers" },
   columnIds: { number: "credit_note_number", party: "customer_name", date: "date", total: "total_minor", status: "document_status" },
   projectColumn: true,
-  invoice: { columnId: "source_invoice_id", label: "Invoice", basePath: "/sales/invoices", menuLabel: "View invoice" },
+  invoice: { columnId: "source_invoice_id", label: "Invoice", basePath: "/sales/invoices" },
   minWidth: "min-w-table-xl",
   totalLabel: "Total credited",
 };

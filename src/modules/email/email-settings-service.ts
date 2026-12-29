@@ -2,7 +2,7 @@ import { assertMutationPermission } from "@/core/permissions/mutation-permission
 import { assertAccountFeature } from "@/core/permissions/permissions";
 import { getBusinessDb, getBusinessDbForSystem } from "@/core/db/business";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
-import { createNodemailerTransporter, formatMailbox } from "./email-driver";
+import { createNodemailerTransporter, formatMailbox, getGlobalEmailConfigStatus } from "./email-driver";
 import { resolvePublicSmtpHost } from "./smtp-host-guard";
 import { describeSmtpError, type SmtpTestStage } from "./smtp-errors";
 import { isSealedSecret, openSecret, sealSecret, secretOwnerForBusiness } from "@/core/security/secret-box";
@@ -67,6 +67,13 @@ export function sanitizeEmailSettingsForClient(
     smtpPass: null,
     hasPassword: Boolean(settings.smtpPass || settings.hasPassword),
   };
+}
+
+/** Whether an email would leave at all: through the business's own account, or the platform's. */
+export function isEmailConnected(businessId: string, userId: string): boolean {
+  const own = getBusinessDb(businessId, userId).sqlite
+    .prepare("SELECT is_active AND smtp_host IS NOT NULL AND smtp_host <> '' AND smtp_port IS NOT NULL FROM email_settings WHERE id = 'default'").pluck().get();
+  return Boolean(own) || getGlobalEmailConfigStatus().driverName !== "disabled";
 }
 
 /**

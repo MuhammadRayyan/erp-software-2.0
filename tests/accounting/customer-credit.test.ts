@@ -217,7 +217,7 @@ test("credit-note credit applied to another invoice can be removed; its own invo
   const paid = invoice(customerId, "2035-07-01", "500.00");
   createReceipt(businessId, adminId, { customerId, date: "2035-07-02", bankAccountId: settings.bank, amount: "500.00", allocations: [{ invoiceId: paid, amount: "500.00" }] });
   const note = saveCreditNote(businessId, adminId, {
-    customerId, sourceInvoiceId: paid, date: "2035-07-03", reason: "Discount",
+    customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: paid, date: "2035-07-03", reason: "Discount",
     lines: [{ description: "Discount", quantity: "1", unitPrice: "200.00", salesAccountId: settings.sales, taxCodeId: "tax-out-of-scope" }],
   } as never, "post") as unknown as { id: string } | string;
   const noteId = typeof note === "string" ? note : note.id;

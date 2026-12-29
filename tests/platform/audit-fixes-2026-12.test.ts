@@ -545,7 +545,7 @@ test("7. emailing a document needs the export right, like downloading it", () =>
   assert.match(route, /requireApiAuth\(request, \{ businessId, module: requiredModule, action: "export"(, write: true)? \}\)/);
   const actions = readFileSync("src/modules/email/actions.ts", "utf8");
   assert.match(actions, /requireActionAuth\(\{ businessId, module: requiredModule, action: "export" \}\)/, "the compose window's action");
-  assert.match(actions, /module: "sales",\s+action: "export",/, "batch invoice email");
+  assert.match(actions, /module: "sales",\s+action: "export"/, "batch invoice email");
 });
 
 // ---------------------------------------------------------------- 9. cross-origin

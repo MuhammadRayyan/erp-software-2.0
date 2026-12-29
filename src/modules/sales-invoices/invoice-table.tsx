@@ -82,7 +82,7 @@ const CONFIG: InvoiceListTableConfig = {
   renderPaymentStatus: (status) => <PaymentStatusBadge status={status as PaymentStatus} />,
   renderDocumentStatus: (status) => <DocumentStatusBadge status={status as DocumentStatus} />,
   statusFilterLabel: (token) => filterLabels[token] ?? token,
-  payment: { kind: "receipt", label: "Record receipt" },
+  payment: { kind: "receipt" },
   totals: { totalLabel: "Total invoiced", balanceLabel: "Balance due", overdueValue: (count) => String(count) },
   postedToast: (count) => `Posted ${count} ${count === 1 ? "invoice" : "invoices"}.`,
   voidDialog: {
@@ -134,6 +134,7 @@ export function InvoiceTable({
         id: invoice.id,
         number: invoice.invoiceNumber,
         reference: invoice.reference ?? undefined,
+        partyId: invoice.customerId,
         partyName: invoice.customerName,
         partyEmail: invoice.customerEmail,
         date: invoice.invoiceDate,

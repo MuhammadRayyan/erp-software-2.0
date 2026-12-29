@@ -252,7 +252,7 @@ test("a full credit note on an invoice from before per-category VAT rounding equ
   sqlite.prepare("UPDATE sales_invoices SET calculation_version = 1, tax_minor = 0, total_minor = 24, base_tax_minor = 0, base_total_minor = 24 WHERE id = ?").run(invoiceId);
   sqlite.prepare("UPDATE sales_invoice_lines SET tax_amount_minor = 0, gross_amount_minor = net_amount_minor WHERE invoice_id = ?").run(invoiceId);
 
-  const input = { customerId, sourceInvoiceId: invoiceId, date: today, currencyCode: "AED", lines: [line, line, line] };
+  const input = { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, date: today, currencyCode: "AED", lines: [line, line, line] };
   const noteId = creditNotes.saveCreditNote(businessId, userId, input as never, "draft");
   const note = sqlite.prepare("SELECT total_minor, calculation_version FROM sales_credit_notes WHERE id = ?").get(noteId) as { total_minor: number; calculation_version: number };
   assert.deepEqual(note, { total_minor: 24, calculation_version: 1 }, "rounded as its invoice was");
@@ -261,7 +261,7 @@ test("a full credit note on an invoice from before per-category VAT rounding equ
 
   // A credit note on a current invoice stays on the current method.
   const current = invoices.createInvoice(businessId, userId, { customerId, invoiceDate: today, dueDate: today, currencyCode: "AED", lines: [line, line, line] } as never, "post");
-  const currentNote = creditNotes.saveCreditNote(businessId, userId, { ...input, sourceInvoiceId: current } as never, "post");
+  const currentNote = creditNotes.saveCreditNote(businessId, userId, { ...input, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: current } as never, "post");
   assert.deepEqual(sqlite.prepare("SELECT total_minor, calculation_version FROM sales_credit_notes WHERE id = ?").get(currentNote), { total_minor: 25, calculation_version: 2 });
 });
 

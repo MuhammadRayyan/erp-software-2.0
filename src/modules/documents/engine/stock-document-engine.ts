@@ -7,7 +7,7 @@ import type Database from "better-sqlite3";
 import type { z } from "zod";
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
-import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
+import { assertMutationPermission, assertPostDraftPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { parseQuantityToMicros } from "@/modules/accounting/calculations/money";
 import { allocateNumber, type NumberKind } from "@/modules/accounting/services/numbering-service";
 import { assertDateNotLocked, closedPeriodText } from "@/modules/accounting/services/financial-lock-service";
@@ -207,8 +207,11 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
   input: unknown,
   intent: InventoryDocumentIntent,
   documentId?: string,
+  /** A draft posted from its page as it was saved: that takes the right to post and no more. */
+  asSaved = false,
 ) {
-  assertSavePermission(businessId, userId, config.scope, documentId, intent);
+  if (asSaved) assertPostDraftPermission(businessId, userId, config.scope, false);
+  else assertSavePermission(businessId, userId, config.scope, documentId, intent);
   const data = config.schema.parse(input);
   const { sqlite } = getBusinessDb(businessId, userId);
   const now = new Date().toISOString();

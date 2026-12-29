@@ -161,7 +161,7 @@ test("Clients tab: Invoiced is net of credit notes, so Invoiced − Collected = 
   const projectId = newProject("Clients add up");
   const invoiceId = si.createInvoice(b, u, { customerId, projectId, invoiceDate: "2034-08-01", dueDate: "2034-09-01", lines: [saleLine("1000.00")] }, "post");
   rc.createReceipt(b, u, { customerId, invoiceId, date: "2034-08-02", bankAccountId: settings.bank, amount: "300.00" });
-  saveCreditNote(b, u, { customerId, projectId, sourceInvoiceId: invoiceId, date: "2034-08-03", taxDate: "2034-08-03", reason: "Discount", lines: [saleLine("100.00")] }, "post");
+  saveCreditNote(b, u, { customerId, projectId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, date: "2034-08-03", taxDate: "2034-08-03", reason: "Discount", lines: [saleLine("100.00")] }, "post");
   const row = projects.listProjectCustomers(b, u, projectId).find((r) => r.customerId === customerId)!;
   assert.deepEqual([row.invoicedMinor, row.collectedMinor, row.outstandingMinor], [94_500, 30_000, 64_500], "1,050 − 105 credited; 300 paid; 645 owed");
   assert.equal(row.invoicedMinor - row.collectedMinor, row.outstandingMinor);

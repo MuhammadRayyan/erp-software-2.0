@@ -10,7 +10,7 @@ import { DOCUMENT_LIST_FILTERS, type DocumentListQuery } from "@/lib/list-query-
 import type { CustomFieldEntityType } from "@/modules/custom-fields/custom-field-input";
 import type { CustomFieldColumn } from "@/modules/custom-fields/custom-field-display";
 import { customFieldValuesForEntitiesInDb, listedCustomFields } from "@/modules/custom-fields/custom-field-service";
-import { buildLikePattern, resolvePage, resolveSortSql } from "@/modules/shared/list-query-helpers";
+import { amountSearch, buildLikePattern, resolvePage, versionSearch, resolveSortSql } from "@/modules/shared/list-query-helpers";
 
 /**
  * One page of a document list, filtered, sorted, totalled and paged by the
@@ -38,6 +38,10 @@ export type DocumentListSource<Row extends { id: string }> = {
   complete?: (sqlite: Sqlite, rows: Record<string, unknown>[]) => Record<string, unknown>[];
   /** What the search box matches, joined with spaces. */
   search: readonly string[];
+  /** Amounts the search box finds by a typed figure. */
+  searchAmounts?: readonly string[];
+  /** Has versions ("SQ-0004-R1"): its number column. */
+  versions?: string;
   /** URL filter → SQL condition with one parameter. */
   filters: Partial<Record<FilterKey, string>>;
   /** Left out unless a status is asked for. */
@@ -85,8 +89,12 @@ function whereOf(source: DocumentListSource<never>, query: DocumentListQuery) {
   if (source.hidden && !query.status) conditions.push(source.hidden);
   const pattern = buildLikePattern(query.q);
   if (pattern) {
-    conditions.push(`lower(CONCAT_WS(' ', ${source.search.join(", ")})) LIKE ? ESCAPE '\\'`);
-    params.push(pattern);
+    const more = [
+      source.searchAmounts && source.currency ? amountSearch(query.q, source.searchAmounts, source.currency.minorUnit) : null,
+      source.versions ? versionSearch(query.q, source.versions) : null,
+    ].filter((entry) => entry !== null);
+    conditions.push(`(${[`lower(CONCAT_WS(' ', ${source.search.join(", ")})) LIKE ? ESCAPE '\\'`, ...more.map((entry) => entry.sql)].join(" OR ")})`);
+    params.push(pattern, ...more.flatMap((entry) => entry.values as unknown[]));
   }
   return { where: conditions.length ? `WHERE ${conditions.join(" AND ")}` : "", params };
 }

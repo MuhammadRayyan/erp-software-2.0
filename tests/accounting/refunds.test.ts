@@ -83,7 +83,7 @@ const pays = (customerId: string, amount: string, invoiceIds: string[] = [], ext
 const paysSupplier = (supplierId: string, amount: string, invoiceIds: string[] = [], extra: object = {}) =>
   payments.createSupplierPayment(b, u, { supplierId, date: DAY, bankAccountId: main.ledger, amount, currencyCode: "AED", allocations: invoiceIds.map((invoiceId) => ({ invoiceId, amount })), ...extra } as never);
 const creditNote = (customerId: string, sourceInvoiceId: string, amount: string, extra: object = {}) =>
-  idOf(saveCreditNote(b, u, { customerId, sourceInvoiceId, date: LATER, reason: "Returned", lines: [{ ...line(amount), salesAccountId: income }], ...extra } as never, "post"));
+  idOf(saveCreditNote(b, u, { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId, date: LATER, reason: "Returned", lines: [{ ...line(amount), salesAccountId: income }], ...extra } as never, "post"));
 const debitNote = (supplierId: string, purchaseInvoiceId: string, amount: string) =>
   idOf(saveDebitNote(b, u, { supplierId, purchaseInvoiceId, date: LATER, lines: [{ ...line(amount), expenseAccountId: expense }] } as never, "post"));
 const from = (sourceKind: "payment" | "note", sourceId: string, amount: string) => ({ sourceKind, sourceId, amount });

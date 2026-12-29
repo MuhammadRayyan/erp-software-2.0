@@ -6,20 +6,17 @@ import { AddDeliveriesDialog } from "@/modules/inventory/delivery-links-ui";
 import { AddDeliveriesMenuItem, StockDocumentMenuItem } from "@/modules/inventory/stock-document-menu-item";
 import { useState } from "react";
 import Link from "@/components/ui/link";
-import { Ban, BookOpenText, CheckCircle2, CircleDollarSign, FileMinus2 } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { toast } from "@/lib/toast";
+import { Ban, BookOpenText, CircleDollarSign } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
-import { deleteInvoiceAction, duplicateInvoiceAction, postInvoiceAction } from "./actions";
 import type { DocumentStatus } from "./invoice-service";
 import { DocumentViewActions } from "@/components/document-view-actions";
 import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
-import { broadcastLiveRefresh } from "@/components/use-live-refresh";
-import { useActionPermission, useCanRecordPayment, useMayEditDocument, useSubmitsForApproval } from "@/components/permissions-provider";
+import { useActionPermission } from "@/components/permissions-provider";
+import { useDocumentSteps } from "@/components/documents/use-document-steps";
+import type { StepName } from "@/modules/documents/document-steps";
 import { CancelOrCorrectDialog } from "@/components/documents/cancel-or-correct-dialog";
 import { RecordPaymentSheet } from "@/components/documents/record-payment-sheet";
-import { actionErrorMessage, saveAnswer } from "@/lib/action-result";
 
 export function InvoiceViewActions({
   businessId,
@@ -32,7 +29,6 @@ export function InvoiceViewActions({
   journalEntryId,
   reversalJournalEntryId,
   emailDefaults,
-  autoOpenEmail,
   cancelledState,
   eInvoiceLock = null,
 }: {
@@ -48,106 +44,70 @@ export function InvoiceViewActions({
   journalEntryId: string | null;
   reversalJournalEntryId?: string | null;
   emailDefaults: DocumentEmailDefaults;
-  autoOpenEmail?: boolean;
   /** Whether credit notes cancel it in full already, and whether it has its corrected copy. */
   cancelledState: "live" | "cancelled" | "corrected";
   /** Set when the e-invoice is queued (module on), sent or accepted: editing and voiding are blocked. */
   eInvoiceLock?: string | null;
 }) {
-  const router = useRouter();
-  const canPost = useActionPermission("post");
-  const canCreate = useActionPermission("create");
-  const canEditPerm = useActionPermission("edit");
+  const { offered, stepOf, run, page, listHref, may } = useDocumentSteps(businessId, "sales-invoice");
+  const canCreate = may("create");
   const canViewAccounting = useActionPermission("view", "accounting");
-  const mustSubmitForApproval = useSubmitsForApproval(canPost);
   const [emailOpen, setEmailOpen] = useState(false);
   const [posting, setPosting] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [addDeliveriesOpen, setAddDeliveriesOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
-  const canReceive = documentStatus === "posted" && balanceMinor > 0;
-  const canEdit = useMayEditDocument()(documentStatus) && cancelledState === "live" && documentStatus !== "void" && documentStatus !== "pending_approval" && !eInvoiceLock;
-  const canDelete = useActionPermission("delete");
-  const showCreditNote = documentStatus === "posted" && canCreate && cancelledState === "live";
+  const has = (name: StepName) => offered(name, documentStatus);
+  const live = cancelledState === "live";
   // Cancelled in full, all that is left to make is its corrected copy; the dialog says what this person may do.
-  const showCancel = documentStatus === "posted" && (cancelledState === "live" ? canDelete || canPost : cancelledState === "cancelled" && canCreate);
-  const showPost = documentStatus === "draft" && (mustSubmitForApproval ? canEditPerm : canPost);
-  const showReceive = useCanRecordPayment() && canReceive;
-  const hasExtraPrimary = showPost || showReceive;
-  const hasExtraActions = Boolean(goodsToDeliver || canAddDeliveries || showCreditNote || showCancel || (canViewAccounting && (journalEntryId || reversalJournalEntryId)));
+  const showCancel = documentStatus === "posted" && (live ? has("correct") : cancelledState === "cancelled" && canCreate);
+  const showReceive = has("pay") && balanceMinor > 0;
+  const issue = stepOf("issue");
+  const note = stepOf("note");
 
   const handlePost = async () => {
     setPosting(true);
-    try {
-      const result = await postInvoiceAction(
-        businessId,
-        invoiceId,
-        mustSubmitForApproval ? "submit_approval" : "post",
-      );
-      if (result.error) throw new Error(result.error);
-      broadcastLiveRefresh();
-      toast.success(
-        result.documentStatus === "pending_approval"
-          ? "Invoice submitted for approval"
-          : "Invoice posted",
-      );
-      router.refresh();
-    } catch (err) {
-      toast.error(actionErrorMessage(err, "Could not post the invoice. Try again."));
-    } finally {
-      setPosting(false);
-    }
+    await run("issue", invoiceId);
+    setPosting(false);
   };
 
   return (
     <>
       <DocumentViewActions
         documentNumber={invoiceNumber}
-        editHref={canEdit ? `/b/${businessId}/sales/invoices/${invoiceId}/edit` : undefined}
+        editHref={has("edit") && live && !eInvoiceLock ? `${page(invoiceId)}/edit` : undefined}
         pdfHref={`/api/businesses/${businessId}/documents/sales-invoice/${invoiceId}/pdf`}
-        onEmail={() => { setEmailOpen(true); }}
-        autoOpenEmail={autoOpenEmail}
-        onDuplicate={async () => {
-          const result = await saveAnswer(duplicateInvoiceAction(businessId, invoiceId));
-          if (result?.error) throw new Error(result.error);
-        }}
-        onDelete={documentStatus === "draft" ? {
-          label: "Delete draft",
-          description: "This permanently removes the draft.",
-          action: async () => {
-            const result = await saveAnswer(deleteInvoiceAction(businessId, invoiceId));
-            if (result.error) throw new Error(result.error);
-            toast.success("Draft invoice deleted");
-            router.push(`/b/${businessId}/sales/invoices`);
-          }
+        onEmail={has("email") && live ? () => setEmailOpen(true) : undefined}
+        onDuplicate={has("duplicate") ? async () => { await run("duplicate", invoiceId); } : undefined}
+        onDelete={has("deleteDraft") ? {
+          label: stepOf("deleteDraft").label,
+          description: stepOf("deleteDraft").asks!.description,
+          action: async () => run("deleteDraft", invoiceId, { quiet: true, after: listHref }),
         } : undefined}
         extraPrimaryActions={
-          hasExtraPrimary ? (
+          has("issue") || showReceive ? (
             <>
-              {showPost && (
-                <Button permission={mustSubmitForApproval ? "edit" : "post"} onClick={handlePost} loading={posting} className="gap-1.5">
-                  <CheckCircle2 className="size-4" />
-                  {mustSubmitForApproval ? "Submit for approval" : "Post invoice"}
+              {has("issue") && (
+                <Button onClick={handlePost} loading={posting} className="gap-1.5">
+                  <issue.icon className="size-4" /> {issue.label}
                 </Button>
               )}
               {showReceive && (
-                <Button press permission="create" variant="secondary" onClick={() => setPaymentOpen(true)}>
-                  <CircleDollarSign className="mr-1.5 size-3.5" /> Record receipt
+                <Button press variant="secondary" onClick={() => setPaymentOpen(true)}>
+                  <CircleDollarSign className="mr-1.5 size-3.5" /> {stepOf("pay").label}
                 </Button>
               )}
             </>
           ) : undefined
         }
         extraActions={
-          hasExtraActions ? (
+          goodsToDeliver || canAddDeliveries || (has("note") && live) || (canViewAccounting && (journalEntryId || reversalJournalEntryId)) ? (
             <>
               {goodsToDeliver && <StockDocumentMenuItem kind="delivery-note" businessId={businessId} source={{ invoiceId }} />}
               {canAddDeliveries && <AddDeliveriesMenuItem kind="delivery-note" onSelect={() => setAddDeliveriesOpen(true)} />}
-              {showCreditNote && (
-                <DropdownMenuItem permission="create" asChild>
-                  <DetourLink back="cancel" href={`/b/${businessId}/sales/credit-notes/new?invoiceId=${invoiceId}`}>
-                    <FileMinus2 className="size-4" /> New credit note
-                  </DetourLink>
+              {has("note") && live && (
+                <DropdownMenuItem asChild>
+                  <DetourLink back="cancel" href={`/b/${businessId}${note.form!(invoiceId)}`}><note.icon className="size-4" /> {note.label}</DetourLink>
                 </DropdownMenuItem>
               )}
               {canViewAccounting && journalEntryId && (
@@ -160,10 +120,10 @@ export function InvoiceViewActions({
                   <Link href={`/b/${businessId}/accounting/journal/${reversalJournalEntryId}`}><BookOpenText className="size-4 text-danger" /> View reversal journal</Link>
                 </DropdownMenuItem>
               )}
-              {showCancel && <DropdownMenuItem onSelect={() => setCancelOpen(true)}><Ban className="size-4" /> {CANCEL_OR_CORRECT}</DropdownMenuItem>}
             </>
           ) : undefined
         }
+        moreEndings={showCancel ? <DropdownMenuItem onSelect={() => setCancelOpen(true)}><Ban className="size-4" /> {CANCEL_OR_CORRECT}</DropdownMenuItem> : undefined}
       />
       <DocumentEmailDialog
         open={emailOpen}

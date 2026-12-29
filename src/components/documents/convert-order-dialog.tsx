@@ -12,6 +12,8 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { FormError } from "@/components/form-error";
 import { DialogRoot, DialogTrigger, DialogContent, DialogTitle, DialogClose } from "@/components/ui/dialog";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
+import { useOpenedBy } from "@/hooks/use-opened-by";
+import { CONVERT } from "@/lib/open-window";
 import { toast } from "@/lib/toast";
 import { parsePositiveNumber, type AmountBreakdown, type OrderInvoiceMode } from "@/modules/documents/engine/order-invoicing-math";
 import { InvoicingOverview } from "./invoicing-overview";
@@ -86,6 +88,8 @@ export function ConvertOrderDialog({
   const [pending, setPending] = useState(false);
   const [preview, setPreview] = useState<{ key: string; amounts: AmountBreakdown | null; error?: string } | null>(null);
   const started = amounts.invoiced.total !== 0 || amounts.inDraft.total !== 0;
+
+  useOpenedBy(CONVERT, () => handleOpenChange(true));
 
   const value = mode === "percentage" ? percentage : mode === "amount" ? amount : "";
   const amountIncludesVat = mode === "amount" && includesVat;

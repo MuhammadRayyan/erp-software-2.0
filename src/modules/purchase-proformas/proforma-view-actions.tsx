@@ -1,34 +1,23 @@
 "use client";
 
 import { useCallback } from "react";
-import { Send } from "lucide-react";
-import { useActionPermission } from "@/components/permissions-provider";
-import { deleteAction, TradeDocumentViewActions } from "@/components/documents/trade-document-view-actions";
+import { TradeDocumentViewActions } from "@/components/documents/trade-document-view-actions";
 import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 import { ALREADY_MADE, AlreadyMade, type NamedDocument } from "@/components/documents/already-made";
 import { ConvertOrderDialog } from "@/components/documents/convert-order-dialog";
 import type { AmountBreakdown, OrderInvoiceMode } from "@/modules/documents/engine/order-invoicing-math";
-import {
-  cancelPurchaseProformaAction,
-  copyPurchaseProformaToInvoiceAction,
-  deletePurchaseProformaAction,
-  duplicatePurchaseProformaAction,
-  issuePurchaseProformaAction,
-  reopenPurchaseProformaAction,
-  previewPurchaseProformaInvoiceAction,
-} from "./actions";
+import { copyPurchaseProformaToInvoiceAction, previewPurchaseProformaInvoiceAction } from "./actions";
 import type { PurchaseProformaStatus } from "./proforma-service";
 import { saveAnswer } from "@/lib/action-result";
 
 export function PurchaseProformaViewActions({
-  businessId, proformaId, proformaNumber, documentStatus, emailDefaults, autoOpenEmail, reopen, invoicing,
+  businessId, proformaId, proformaNumber, documentStatus, emailDefaults, reopen, invoicing,
 }: {
   businessId: string;
   proformaId: string;
   proformaNumber: string;
   documentStatus: PurchaseProformaStatus;
   emailDefaults: DocumentEmailDefaults;
-  autoOpenEmail?: boolean;
   /** Cancelled: what Reopen makes it. */
   reopen: "issued" | "draft" | null;
   invoicing: {
@@ -44,9 +33,6 @@ export function PurchaseProformaViewActions({
     initial: { mode: OrderInvoiceMode; value: string; amountIncludesVat: boolean };
   };
 }) {
-  const canCreate = useActionPermission("create");
-  const canApprove = useActionPermission("approve");
-  const status = documentStatus;
   const preview = useCallback(
     (choice: Parameters<typeof previewPurchaseProformaInvoiceAction>[2]) => previewPurchaseProformaInvoiceAction(businessId, proformaId, choice),
     [businessId, proformaId],
@@ -62,29 +48,13 @@ export function PurchaseProformaViewActions({
       documentId={proformaId}
       documentNumber={proformaNumber}
       kind="purchase-proforma"
-      basePath="/purchases/proformas"
-      status={status}
-      editable={status === "draft" || status === "sent"}
+      status={documentStatus}
       emailDefaults={emailDefaults}
-      autoOpenEmail={autoOpenEmail}
-      duplicate={() => duplicatePurchaseProformaAction(businessId, proformaId)}
-      reopen={reopen ? { run: () => reopenPurchaseProformaAction(businessId, proformaId), success: "Supplier pro forma reopened", permission: reopen === "issued" ? "approve" : "edit" } : undefined}
-      cancel={status === "draft" || status === "sent" ? {
-        label: "Cancel pro forma",
-        description: "The supplier pro forma will be kept as cancelled.",
-        run: () => cancelPurchaseProformaAction(businessId, proformaId),
-        success: "Supplier pro forma cancelled",
-      } : undefined}
-      remove={deleteAction(status, "supplier pro forma", () => deletePurchaseProformaAction(businessId, proformaId))}
-      issue={status === "draft" && canApprove ? {
-        label: "Record pro forma",
-        icon: Send,
-        permission: "approve",
-        run: () => issuePurchaseProformaAction(businessId, proformaId),
-        success: () => "Supplier pro forma recorded",
-      } : undefined}
-      extraButtons={status === "sent" && canCreate ? (
+      without={[!reopen && "reopen"]}
+      reopenPermission={reopen === "issued" ? "approve" : "edit"}
+      invoiceButton={(
         <ConvertOrderDialog
+          key="invoice"
           currencyCode={invoicing.currencyCode}
           minorUnit={invoicing.minorUnit}
           amountsIncludeTax={invoicing.amountsIncludeTax}
@@ -97,7 +67,7 @@ export function PurchaseProformaViewActions({
           triggerLabel="Copy to purchase invoice"
           submitLabel="Continue"
         />
-      ) : undefined}
+      )}
     />
   );
 }

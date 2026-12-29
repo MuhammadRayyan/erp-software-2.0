@@ -337,7 +337,7 @@ test("credit notes: a full one cancels the invoice for the order (it reopens); a
   assert.equal(order(orderId).order.documentStatus, "completed");
   // A discount of 2,000: still invoiced in full, and shown as credited.
   const discount = creditNotes.saveCreditNote(businessId, userId, {
-    customerId, sourceInvoiceId: full, date: today, currencyCode: "AED",
+    customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: full, date: today, currencyCode: "AED",
     lines: [{ description: "Discount", quantity: "1", unitPrice: "2000", salesAccountId: incomeAccount, taxCodeId: vat5 }],
   } as never, "post");
   let record = order(orderId);
@@ -442,7 +442,7 @@ test("the order list shows what is invoiced, with VAT, in the order's currency (
   const partCreditInvoice = convert(partCredit, "remaining");
   post(partCreditInvoice);
   creditNotes.saveCreditNote(businessId, userId, {
-    customerId, sourceInvoiceId: partCreditInvoice, date: today, currencyCode: "AED",
+    customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: partCreditInvoice, date: today, currencyCode: "AED",
     lines: [{ description: "Discount", quantity: "1", unitPrice: "40", salesAccountId: incomeAccount, taxCodeId: vat5 }],
   } as never, "post");
 

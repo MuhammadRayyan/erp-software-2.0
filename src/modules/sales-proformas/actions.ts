@@ -13,7 +13,7 @@ import { copyDocumentTemplate } from "@/modules/document-templates/template-serv
 import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
-import { actionErrorMessage, documentCurrencyMinorUnit, exchangeRateToInput, pricedLinesToInput, revalidateDocumentPaths } from "@/modules/documents/engine/document-action-helpers";
+import { actionErrorMessage, documentCurrencyMinorUnit, exchangeRateToInput, pricedLinesToInput, sameValidity, revalidateDocumentPaths } from "@/modules/documents/engine/document-action-helpers";
 import type { OrderInvoiceChoice } from "@/modules/documents/engine/order-invoicing";
 import { salesProformaInputSchema } from "./proforma-input";
 import {
@@ -140,8 +140,9 @@ export async function duplicateSalesProformaAction(businessId: string, proformaI
       requestIncludesVat: proforma.requestIncludesVat,
       showFullValue: proforma.showFullValue,
       date: getBusinessTodayIso(),
-      expectedDate: "",
-      reference: proforma.reference || "",
+      expectedDate: sameValidity(proforma.proformaDate, proforma.expiryDate),
+      // A PO number is given for one job; the copy waits for its own.
+      reference: "",
 
       notes: proforma.notes || "",
       terms: proforma.terms || "",

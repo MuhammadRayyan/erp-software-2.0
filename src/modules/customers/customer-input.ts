@@ -75,6 +75,8 @@ export const customerInputSchema = z.object({
   paymentTermsDays: z.coerce.number().int().min(0).max(365).optional().default(0),
   /** Amount in the base currency as typed (e.g. "50000" or "50000.50"); stored in minor units. */
   creditLimit: z.union([z.literal(""), z.string().trim().regex(/^\d{1,13}(\.\d{1,3})?$/, "Enter an amount, e.g. 50000")]).optional().default(""),
+  /** For a new one: the currency its first document starts in; empty: the business's own. After that it follows the documents. */
+  defaultCurrencyCode: z.union([z.literal(""), z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, "Choose a currency")]).optional().default(""),
   isActive: z.boolean().default(true),
 }).superRefine((data, ctx) => {
   refinePartyIdentity(data, ctx);

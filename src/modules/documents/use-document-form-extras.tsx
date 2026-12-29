@@ -43,6 +43,8 @@ export function useDocumentFormExtras(extras: DocumentFormExtras = NONE) {
       values: customValues,
       restore: (values) => setCustomValues(values as Record<string, string>),
     } satisfies TypedBeside,
+    /** What a document chosen in the form brings along; what was typed stays. */
+    bring: (values: Record<string, string>) => setCustomValues((current) => ({ ...values, ...Object.fromEntries(Object.entries(current).filter(([, value]) => value && value !== "false")) })),
     /** Name of the first required custom field left empty, or null. */
     missingRequired: () => firstMissingRequiredCustomField(extras.customFields, customValues),
     payload: (): DocumentExtras => (showFields ? { customFields: customValues } : {}),

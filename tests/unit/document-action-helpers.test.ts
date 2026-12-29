@@ -17,9 +17,9 @@ const stored = [
   { itemId: null, description: "Service", quantityMicros: 10_000, discountType: null, discountValue: null, unitPriceMinor: 5, taxCodeId: null, projectId: null },
 ];
 
-test("converted lines copy prices at the currency's built-in precision and drop custom fields", () => {
+test("converted lines copy prices at the currency's built-in precision; custom fields go along under the ids of the source", () => {
   assert.deepEqual(pricedLinesToInput(stored, "AED"), [
-    { itemId: "item-1", description: "Widget", quantity: "1.5", discountType: "percentage", discountValue: "5", unitPrice: "123.45", taxCodeId: "tax-5", projectId: "prj-1" },
+    { itemId: "item-1", description: "Widget", quantity: "1.5", discountType: "percentage", discountValue: "5", unitPrice: "123.45", taxCodeId: "tax-5", projectId: "prj-1", customFields: { f1: "SER-1" } },
     { itemId: "", description: "Service", quantity: "1", discountType: "none", discountValue: "0", unitPrice: "0.05", taxCodeId: "", projectId: "" },
   ]);
 });

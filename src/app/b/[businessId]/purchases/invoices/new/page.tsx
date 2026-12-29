@@ -1,3 +1,4 @@
+import { carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
 import { ATTACHMENT_ACCEPT } from "@/modules/attachments/document-attachment-service";
 import { VatQuestion } from "@/modules/tax/vat-question";
 import { defaultTaxCodeId } from "@/modules/tax/default-tax-code";
@@ -162,7 +163,7 @@ export default async function NewPurchaseInvoicePage({
   const orderFullyBilled = Boolean(orderPartError) && billChoice.mode === "remaining";
   const blankLine = { itemId: "", description: "", quantity: "1", unitPrice: "0.00", expenseAccountId: defaultExpenseAccount, taxCodeId: defaultTax, projectId: "" };
   const sourceLines = sourceOrder?.lines ?? [];
-  const lines = orderPart
+  const lines = carryLineFields(businessId, user.id, "purchase_invoice_line", orderPart
     ? withLineAccount(orderPart.lines, "expenseAccountId", defaultExpenseAccount)
     : orderBillable
     ? [blankLine]
@@ -178,7 +179,7 @@ export default async function NewPurchaseInvoicePage({
           taxCodeId: defaultTax,
           projectId: "",
         },
-      ];
+      ]);
 
   return (
     <div className="page-container">
@@ -206,7 +207,9 @@ export default async function NewPurchaseInvoicePage({
       {(() => {
         const form = (
       <PurchaseInvoiceForm
-        formExtras={getDocumentFormExtras(businessId, user.id, "purchase-invoice", null)} termsOptions={termsOptions}
+        formExtras={getDocumentFormExtras(businessId, user.id, "purchase-invoice", null, [
+          fromReceipt ? { documentType: "goods-receipt", documentId: query.receiptId } : sourceOrder ? { documentType: "purchase-order", documentId: sourceOrder.order.id } : { documentType: "purchase-proforma", documentId: fromProforma?.record.proforma.id },
+        ])} termsOptions={termsOptions}
         key={query.fresh ?? (scan ? scan.id : "new")}
         businessId={businessId}
         suppliers={suppliers.map(({ id, name, isActive, defaultCurrencyCode, paymentTermsDays, paymentTermsId, countryCode, trn }) => ({ id, name, isActive, defaultCurrencyCode, paymentTermsDays, paymentTermsId, countryCode, trn }))}
@@ -269,7 +272,7 @@ export default async function NewPurchaseInvoicePage({
                 documentDiscountType: fromProforma.part.documentDiscountType,
                 documentDiscountValue: fromProforma.part.documentDiscountValue,
                 ...documentSectionsInputOf(fromProforma.record.proforma),
-                lines: withLineAccount(fromProforma.part.lines, "expenseAccountId", defaultExpenseAccount),
+                lines: carryLineFields(businessId, user.id, "purchase_invoice_line", withLineAccount(fromProforma.part.lines, "expenseAccountId", defaultExpenseAccount)),
                 purchaseProformaId: fromProforma.record.proforma.id,
               }
             : {}),

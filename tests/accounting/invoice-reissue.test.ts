@@ -140,7 +140,7 @@ test("An invoice its credit note cancelled already gets a copy, once", () => {
 test("Posting a draft credit note from its page keeps its line custom fields", () => {
   const invoiceId = invoices.createInvoice(businessId, userId, invoiceInput(), "post");
   const noteId = creditNotes.saveCreditNote(businessId, userId, {
-    customerId, sourceInvoiceId: invoiceId, date: today, taxDate: today, currencyCode: "AED",
+    customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, date: today, taxDate: today, currencyCode: "AED",
     lines: [{ description: "Return", quantity: "1", unitPrice: "10", salesAccountId: incomeAccount, taxCodeId: salesTax, customFields: { [creditLineField]: "RMA-5" } }],
   } as never, "draft");
   creditNotes.postDraftCreditNote(businessId, userId, noteId);

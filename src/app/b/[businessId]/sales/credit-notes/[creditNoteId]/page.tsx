@@ -1,3 +1,4 @@
+import { EmailedLine } from "@/modules/email/emailed-line";
 import { CustomerChangedNotice } from "@/components/documents/customer-changed-notice";
 import { customerDetailsChanged } from "@/modules/documents/buyer-details-service";
 import { getBusinessDb } from "@/core/db/business";
@@ -101,6 +102,7 @@ export default async function CreditNoteViewPage({ params }: { params: Promise<{
             </DetourLink>
           </p>
           <p className="mt-1 text-sm text-muted-foreground">Credit date: {formatDate(note.date)} · For invoice <Link className="tabular text-primary hover:underline" href={`/b/${businessId}/sales/invoices/${invoice.id}`}>{invoice.invoiceNumber}</Link></p>
+          <EmailedLine businessId={businessId} userId={user.id} type="sales-credit-note" id={creditNoteId} />
           {linkedProjects.length > 0 && <p className="mt-1 text-sm text-muted-foreground">Project: {linkedProjects.map((project, index) => <span key={project.id}>{index > 0 && ", "}<Link className="font-medium text-primary hover:underline" href={`/b/${businessId}/projects/${project.id}`}>{project.name}</Link></span>)}</p>}
           <p className="money mt-3 text-xl font-semibold">{formatMoney(note.totalMinor, currency)}</p>
           {eInvoiceLock && note.documentStatus === "posted" && <p className="mt-2 text-sm text-muted-foreground">{eInvoiceLock}</p>}

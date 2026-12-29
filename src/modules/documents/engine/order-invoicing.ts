@@ -447,17 +447,18 @@ export function getQuoteInvoicing(sqlite: Sqlite, side: OrderSide, quoteId: stri
 /**
  * Which of these quotes (a page of a list) can be turned into an order or
  * invoice, as their own pages offer it: in force, without an order, and (sales)
- * not invoiced in full by invoices of their own. One read each for all of them.
+ * not invoiced in full by invoices of their own. `ordered`: those that have an
+ * order, and can take a further one. One read each for all of them.
  */
-export function convertibleQuotes(sqlite: Sqlite, side: OrderSide, quotes: readonly { id: string; status: string }[]): Set<string> {
+export function convertibleQuotes(sqlite: Sqlite, side: OrderSide, quotes: readonly { id: string; status: string }[]): { convertible: Set<string>; ordered: Set<string> } {
   const inForce = quotes.filter(({ status }) => status === "sent" || status === "accepted").map(({ id }) => id);
-  if (!inForce.length) return new Set();
+  if (!inForce.length) return { convertible: new Set(), ordered: new Set() };
   const ordered = new Set(sqlite.prepare(`SELECT o.${side.quote.column} FROM ${side.orders} o WHERE o.${side.quote.column} IN (SELECT value FROM json_each(?)) AND ${inForceSql("o", side.orderStatus)}`)
     .pluck().all(JSON.stringify(inForce)) as string[]);
   const free = inForce.filter((id) => !ordered.has(id));
-  if (!side.quoteColumn) return new Set(free);
+  if (!side.quoteColumn) return { convertible: new Set(free), ordered };
   const invoicing = listQuoteInvoicing(sqlite, side, free);
-  return new Set(free.filter((id) => leavesSomethingToInvoice(invoicing.get(id)!.invoicing)));
+  return { convertible: new Set(free.filter((id) => leavesSomethingToInvoice(invoicing.get(id)!.invoicing))), ordered };
 }
 
 /**

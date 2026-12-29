@@ -3,6 +3,7 @@
 import { actionErrorMessage } from "@/lib/action-result";
 import { requireActionAuth } from "@/core/auth/api-auth";
 import { getDocumentPdfModule } from "@/core/permissions/document-pdf-access";
+import { hasActionPermission } from "@/core/permissions/permissions";
 import { ACCOUNT_FEATURE_OFF_MESSAGE } from "@/core/permissions/account-features";
 import { textToEmailHtml } from "./email-layout";
 import { sendDocumentEmail, type SendDocumentEmailResult } from "./document-email-send";
@@ -74,111 +75,83 @@ export async function resetEmailTemplateAction(businessId: string, templateType:
 
 export type BatchEmailResult = {
   sentCount: number;
-  skippedCount: number;
-  failedCount: number;
-  errors: { id: string; number?: string; error: string }[];
+  /** What was not sent, by number, and why. */
+  notSent: { number: string; error: string }[];
+  error?: string;
 };
 
-export async function batchSendDocumentEmailsAction(
-  businessId: string,
-  documentType: "sales-invoice",
-  documentIds: string[],
-  options?: {
-    customNote?: string;
-    attachPdf?: boolean;
-  }
-): Promise<BatchEmailResult> {
-  const { getInvoice } = await import("@/modules/sales-invoices/invoice-service");
-  const { buildDocumentEmailContext, buildDocumentEmailDefaults } = await import("./email-defaults");
-
-  const { session, access, error: authError } = await requireActionAuth({
-    businessId,
-    module: "sales",
-    action: "export",
-  });
-  if (authError || !session || !access) {
-    throw new Error("Unauthorized");
-  }
-  // Emailing documents switched off for the account: nothing is sent (each send would refuse too).
-  if (!access.features["email.send_documents"]) {
-    return { sentCount: 0, skippedCount: 0, failedCount: documentIds.length, errors: documentIds.map((id) => ({ id, error: ACCOUNT_FEATURE_OFF_MESSAGE })) };
-  }
-
-  const result: BatchEmailResult = { sentCount: 0, skippedCount: 0, failedCount: 0, errors: [] };
-  const attachPdf = options?.attachPdf ?? true;
-
-  for (const documentId of documentIds) {
-    try {
-      const record = getInvoice(businessId, session.user.id, documentId);
-      if (!record) {
-        result.failedCount++;
-        result.errors.push({ id: documentId, error: "Invoice not found" });
-        continue;
-      }
-
-      const email = record.customer.email?.trim();
-      if (!email) {
-        result.skippedCount++;
-        result.errors.push({ id: documentId, number: record.invoice.invoiceNumber, error: "Customer has no email address" });
-        continue;
-      }
-
-      const context = buildDocumentEmailContext(
-        access.business.name,
-        "Invoice",
-        {
-          currencyCode: record.invoice.currencyCode,
-          documentNumber: record.invoice.invoiceNumber,
-          documentDate: record.invoice.invoiceDate,
-          dueDate: record.invoice.dueDate,
-          partyName: record.customer.name,
-          totalMinor: record.invoice.totalMinor,
-          documentStatus: record.invoice.documentStatus,
-          balanceMinor: record.balanceMinor,
-        },
-        email
-      );
-
-      const defaults = buildDocumentEmailDefaults(context, email, {
-        businessId,
-        userId: session.user.id,
-        templateType: "sales-invoice",
-      });
-      // The note goes between the message and the signature, as plain text.
-      const note = options?.customNote ? textToEmailHtml(options.customNote) : "";
-
-      const res = await sendDocumentEmailAction(
-        businessId,
-        documentType,
-        documentId,
-        record.invoice.invoiceNumber,
-        {
-          to: email,
-          subject: defaults.subject,
-          messageHtml: `${defaults.messageHtml}${note}${defaults.signatureHtml}`,
-          attachPdf,
-        }
-      );
-
-      if (!res.error && res.status === "sent") {
-        result.sentCount++;
-      } else {
-        result.failedCount++;
-        result.errors.push({
-          id: documentId,
-          number: record.invoice.invoiceNumber,
-          error: res.error ?? (res.errorMessage || "Send failed"),
-        });
-      }
-    } catch (err) {
-      result.failedCount++;
-      result.errors.push({
-        id: documentId,
-        error: actionErrorMessage(err, "Failed to send email"),
-      });
-    }
-  }
-
-  return result;
+/** Which of the chosen invoices can't be emailed, and why, for the window before it sends; and whether anything can. */
+export async function checkInvoiceEmailsAction(businessId: string, invoiceIds: string[]): Promise<{ error?: string; leftOut?: Record<string, string>; connected?: boolean; canConnect?: boolean }> {
+  const { session, access, error } = await requireActionAuth({ businessId, module: "sales", action: "export" });
+  if (error || !session || !access) return { error: "Unauthorized" };
+  const { getBusinessDb } = await import("@/core/db/business");
+  const { invoicesLeftOut } = await import("./document-email-check");
+  const { isEmailConnected } = await import("./email-settings-service");
+  return {
+    leftOut: Object.fromEntries(invoicesLeftOut(getBusinessDb(businessId, session.user.id).sqlite, invoiceIds)),
+    connected: isEmailConnected(businessId, session.user.id),
+    canConnect: access.membership.role === "administrator" && hasActionPermission(businessId, session.user.id, "settings", "edit"),
+  };
 }
 
+/** Emails each invoice to its customer. Drafts, void and cancelled ones are left out here too, whatever the window that was open said. */
+export async function batchSendInvoiceEmailsAction(
+  businessId: string,
+  invoiceIds: string[],
+  options?: { customNote?: string; attachPdf?: boolean },
+): Promise<BatchEmailResult> {
+  const { getBusinessDb } = await import("@/core/db/business");
+  const { getInvoice } = await import("@/modules/sales-invoices/invoice-service");
+  const { buildDocumentEmailContext, buildDocumentEmailDefaults } = await import("./email-defaults");
+  const { invoicesLeftOut } = await import("./document-email-check");
+
+  const { session, access, error: authError } = await requireActionAuth({ businessId, module: "sales", action: "export" });
+  if (authError || !session || !access) return { sentCount: 0, notSent: [], error: "Unauthorized" };
+  // Emailing documents switched off for the account: nothing is sent (each send would refuse too).
+  if (!access.features["email.send_documents"]) return { sentCount: 0, notSent: [], error: ACCOUNT_FEATURE_OFF_MESSAGE };
+
+  const leftOut = invoicesLeftOut(getBusinessDb(businessId, session.user.id).sqlite, invoiceIds);
+  const result: BatchEmailResult = { sentCount: 0, notSent: [] };
+  for (const id of invoiceIds) {
+    let number = "";
+    try {
+      const record = getInvoice(businessId, session.user.id, id);
+      if (!record) {
+        result.notSent.push({ number: "An invoice", error: "no longer exists" });
+        continue;
+      }
+      const { invoice, customer } = record;
+      number = invoice.invoiceNumber;
+      const why = leftOut.get(id);
+      if (why) {
+        result.notSent.push({ number, error: why });
+        continue;
+      }
+      const email = customer.email!.trim();
+      const context = buildDocumentEmailContext(access.business.name, "Invoice", {
+        currencyCode: invoice.currencyCode,
+        documentNumber: number,
+        documentDate: invoice.invoiceDate,
+        dueDate: invoice.dueDate,
+        partyName: customer.name,
+        totalMinor: invoice.totalMinor,
+        documentStatus: invoice.documentStatus,
+        balanceMinor: record.balanceMinor,
+      }, email);
+      const defaults = buildDocumentEmailDefaults(context, email, { businessId, userId: session.user.id, templateType: "sales-invoice" });
+      // The note goes between the message and the signature, as plain text.
+      const note = options?.customNote ? textToEmailHtml(options.customNote) : "";
+      const sent = await sendDocumentEmailAction(businessId, "sales-invoice", id, number, {
+        to: email,
+        subject: defaults.subject,
+        messageHtml: `${defaults.messageHtml}${note}${defaults.signatureHtml}`,
+        attachPdf: options?.attachPdf ?? true,
+      });
+      if (!sent.error && sent.status === "sent") result.sentCount += 1;
+      else result.notSent.push({ number, error: sent.error ?? sent.failureReason ?? "The mail server didn't accept the message." });
+    } catch (err) {
+      result.notSent.push({ number: number || "An invoice", error: actionErrorMessage(err, "It couldn't be sent.") });
+    }
+  }
+  return result;
+}

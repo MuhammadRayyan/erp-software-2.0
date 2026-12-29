@@ -8,7 +8,8 @@ import { cancelledInvoiceOf } from "@/modules/documents/engine/invoice-deliverie
 import { SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { getDeliveryNote } from "@/modules/inventory/delivery-note-service";
-import { DeliveryNoteViewActions } from "@/modules/inventory/delivery-note-view-actions";
+import { StockDocumentViewActions } from "@/modules/inventory/stock-document-actions-ui";
+import { EmailedLine } from "@/modules/email/emailed-line";
 import { buildDocumentEmailContext, buildDocumentEmailDefaults } from "@/modules/email/email-defaults";
 import type { InventoryDocumentStatus } from "@/modules/inventory/inventory-document";
 import { StockDocumentView } from "@/modules/inventory/stock-document-view";
@@ -56,7 +57,8 @@ export default async function DeliveryNotePage({ params }: {
         { key: "invoice", label: "Sales invoice", id: document.sales_invoice_id, number: document.invoice_number, path: "sales/invoices" },
       ]}
       cancelledInvoice={cancelledInvoiceOf(getBusinessDb(businessId, user.id).sqlite, SALES_FULFILMENT, deliveryId)}
-      actions={<DeliveryNoteViewActions businessId={businessId} deliveryId={deliveryId} number={number} status={status} canBeInvoiced={Boolean(document.can_be_invoiced)} emailDefaults={emailDefaults} />}
+      emailed={<EmailedLine businessId={businessId} userId={user.id} type="delivery-note" id={deliveryId} />}
+      actions={<StockDocumentViewActions kind="delivery-note" businessId={businessId} documentId={deliveryId} number={number} status={status} canBeInvoiced={Boolean(document.can_be_invoiced)} emailDefaults={emailDefaults} />}
       view={view}
       attachments={attachmentsTab(businessId, user.id, access, "delivery_note", deliveryId)}
       journal={<DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "delivery_note", id: deliveryId }]} />}

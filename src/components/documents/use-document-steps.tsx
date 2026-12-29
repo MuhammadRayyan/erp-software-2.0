@@ -1,0 +1,190 @@
+"use client";
+
+import { createContext, use, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { MoreHorizontal } from "lucide-react";
+import { DetourLink } from "@/components/detour-link";
+import { LinkedText } from "@/components/linked-text";
+import { useAccountFeature, useCanRecordPayment, useMayEditDocument, usePermissionChecker, useSubmitsForApproval } from "@/components/permissions-provider";
+import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { broadcastLiveRefresh } from "@/components/use-live-refresh";
+import { actionErrorMessage, isRedirectError, saveAnswer } from "@/lib/action-result";
+import type { ActionKey } from "@/core/permissions/module-access";
+import type { DocumentLink } from "@/lib/document-links";
+import { COMPOSE_EMAIL, CONVERT } from "@/lib/open-window";
+import { toast } from "@/lib/toast";
+import { KEEP_IT } from "@/lib/undo-words";
+import { DOCUMENT_STEPS, offersOf, STEP_GROUPS, type DocumentKind, type Step, type StepAnswer, type StepName } from "@/modules/documents/document-steps";
+
+/** Which steps this person is offered for documents of one kind, and how each runs: for a document's page and for its row in the list. */
+export function useDocumentSteps(businessId: string, kind: DocumentKind) {
+  const router = useRouter();
+  const { path, module, steps } = DOCUMENT_STEPS[kind];
+  const may = usePermissionChecker();
+  const mayEdit = useMayEditDocument();
+  const canRecordPayment = useCanRecordPayment();
+  const emailOn = useAccountFeature("email.send_documents");
+  const submits = useSubmitsForApproval(may(steps.issue?.permission, module)) && Boolean(steps.issue?.approvable);
+  const page = (id: string) => `/b/${businessId}${path}/${id}`;
+
+  function offered(name: StepName, status: string): boolean {
+    const step = steps[name];
+    if (!step || !offersOf(kind, status).includes(name)) return false;
+    if (name === "edit") return mayEdit(status);
+    if (name === "pay") return canRecordPayment;
+    if (name === "correct") return may("delete", module) || may("post", module);
+    if (name === "issue" && submits) return may("edit", module);
+    if (name === "email" && !emailOn) return false;
+    return may(step.permission, step.module ?? module);
+  }
+  const stepOf = (name: StepName): Step => (name === "issue" && submits ? { ...steps.issue!, label: "Submit for approval" } : steps[name]!);
+
+  /** Runs a step, says what happened and shows it: the document it made, or this page again (`after`: somewhere else). */
+  async function run(name: StepName, id: string, options: { quiet?: boolean; after?: string } = {}): Promise<StepAnswer> {
+    const step = steps[name]!;
+    let answer: StepAnswer;
+    try {
+      answer = (await saveAnswer(step.run!(businessId, id, submits))) ?? {};
+    } catch (error) {
+      // A copy: the server opens its form.
+      if (isRedirectError(error)) return { left: true };
+      answer = { error: actionErrorMessage(error, "Something went wrong. Try again.") };
+    }
+    if (answer.error) {
+      if (!options.quiet) {
+        const made = answer.made;
+        toast.error(answer.error, made ? { action: { label: `Open ${made.number}`, onClick: () => router.push(made.href) } } : undefined);
+        // The page is behind: it shows the document now.
+        if (made) router.refresh();
+      }
+      return answer;
+    }
+    broadcastLiveRefresh();
+    const submitted = (answer.status ?? answer.documentStatus) === "pending_approval";
+    if (submitted) toast.success("Submitted for approval");
+    else if (step.success) toast.success(step.success);
+    const opens = step.opens?.(answer) ?? options.after;
+    if (opens) router.push(opens.startsWith("/b/") ? opens : `/b/${businessId}${opens}`);
+    if (!opens || options.after) router.refresh();
+    return { ...answer, left: Boolean(opens) };
+  }
+  return { offered, stepOf, run, page, may: (action?: ActionKey | ActionKey[]) => may(action, module), listHref: `/b/${businessId}${path}` };
+}
+
+/** Drawn once the menu is open: a page of the list has up to 200 closed ones. */
+const WhenOpen = ({ children }: { children: () => ReactNode }) => children();
+
+export type RowDocument = { id: string; number: string; status: string };
+
+const RowMenus = createContext<(row: never) => ReactNode>(() => null);
+/** The menu at the end of a row, inside `DocumentRowMenus`. */
+export const DocumentRowMenu = ({ row }: { row: RowDocument }) => use(RowMenus)(row as never);
+
+/**
+ * Around a list: the menu of each of its rows (`DocumentRowMenu`), and one
+ * confirmation window for all of them. `without`: steps this row's own figures
+ * rule out. `onPay` and `onCorrect` open the windows the table has for them.
+ */
+export function DocumentRowMenus<Row extends RowDocument>({ businessId, kind, without, onPay, onCorrect, more, children }: {
+  businessId: string;
+  kind: DocumentKind;
+  without?: (row: Row) => readonly StepName[];
+  onPay?: (row: Row) => void;
+  onCorrect?: (row: Row) => void;
+  /** Entries of this row alone, among what is made from it. */
+  more?: (row: Row) => { label: string; icon: Step["icon"]; href: string }[];
+  children: ReactNode;
+}) {
+  const router = useRouter();
+  const { offered, stepOf, run, page, may } = useDocumentSteps(businessId, kind);
+  const [asked, setAsked] = useState<{ name: StepName; row: Row } | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [refusal, setRefusal] = useState<{ error: string; links?: readonly DocumentLink[] } | null>(null);
+
+  function choose(name: StepName, row: Row) {
+    if (name === "pay") return onPay?.(row);
+    if (name === "correct") return onCorrect?.(row);
+    if (name === "email") return router.push(`${page(row.id)}?${COMPOSE_EMAIL}=1`);
+    const step = stepOf(name);
+    if (!step.run) return router.push(`${page(row.id)}?${CONVERT}=1`);
+    if (step.asks) {
+      setRefusal(null);
+      setAsked({ name, row });
+      return setAsking(true);
+    }
+    void run(name, row.id);
+  }
+
+  async function goAhead() {
+    if (!asked) return;
+    setPending(true);
+    const answer = await run(asked.name, asked.row.id, { quiet: true });
+    setPending(false);
+    if (answer.error) setRefusal({ error: answer.error, links: answer.links as readonly DocumentLink[] | undefined });
+    else setAsking(false);
+  }
+
+  const item = (name: StepName, row: Row) => {
+    const step = stepOf(name);
+    const content = <><step.icon className="size-4 text-muted-foreground" /> {step.label}</>;
+    if (name === "edit") return <DropdownMenuItem key={name} asChild><DetourLink href={`${page(row.id)}/edit`}>{content}</DetourLink></DropdownMenuItem>;
+    if (name === "pdf") return <DropdownMenuItem key={name} asChild><a href={`/api/businesses/${businessId}/documents/${kind}/${row.id}/pdf`} target="_blank" rel="noreferrer">{content}</a></DropdownMenuItem>;
+    if (step.form) return <DropdownMenuItem key={name} asChild><DetourLink back="cancel" href={`/b/${businessId}${step.form(row.id)}`}>{content}</DetourLink></DropdownMenuItem>;
+    const danger = ["cancel", "void", "deleteDraft", "delete"].includes(name);
+    return (
+      <DropdownMenuItem key={name} className={danger ? "text-danger focus:text-danger" : undefined} onSelect={() => choose(name, row)}>
+        {danger ? <><step.icon className="size-4" /> {step.label}</> : content}
+      </DropdownMenuItem>
+    );
+  };
+
+  const menu = (row: Row) => {
+    const left = without?.(row) ?? [];
+    const groups = STEP_GROUPS.map((names) => names.filter((name) => !left.includes(name) && offered(name, row.status)));
+    const own = more && may("create") ? more(row) : [];
+    if (!own.length && groups.every((names) => !names.length)) return null;
+    const entries = () => groups.map((names, index) => [
+      ...names.map((name) => item(name, row)),
+      ...(index === 1 ? own.map((entry) => (
+        <DropdownMenuItem key={entry.label} asChild><DetourLink back="cancel" href={entry.href}><entry.icon className="size-4 text-muted-foreground" /> {entry.label}</DetourLink></DropdownMenuItem>
+      )) : []),
+    ]).filter((group) => group.length).map((group, index) => [index > 0 && <DropdownMenuSeparator key={`line-${index}`} />, ...group]);
+    return (
+      <div className="flex items-center justify-end gap-1">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-foreground" aria-label={`Actions for ${row.number}`}>
+              <MoreHorizontal className="size-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-52">
+            <WhenOpen>{entries}</WhenOpen>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    );
+  };
+
+  const step = asked && stepOf(asked.name);
+  return (
+    <RowMenus value={menu as (row: never) => ReactNode}>
+      {children}
+      {asked && step && (
+        <ConfirmDialog
+          open={asking}
+          onOpenChange={(open) => { if (!open && !pending) setAsking(false); }}
+          title={`${step.label} ${asked.row.number}${refusal ? "" : "?"}`}
+          description={refusal ? <LinkedText text={refusal.error} links={refusal.links} /> : step.asks?.description}
+          confirmLabel={refusal ? null : step.label}
+          cancelLabel={refusal ? "Close" : step.asks?.tone === "primary" ? "Cancel" : KEEP_IT}
+          tone={refusal ? "warning" : step.asks?.tone ?? "danger"}
+          pending={pending}
+          onConfirm={goAhead}
+        />
+      )}
+    </RowMenus>
+  );
+}

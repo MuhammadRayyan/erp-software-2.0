@@ -298,10 +298,8 @@ test("email: a batch of invoices (mixed: with and without an email address) send
   const mixed = [...invoices, randomUUID()];
   off("email.send_documents");
   const before = sentCount(businessId, ownerId);
-  const result = await as(ownerId, () => EmailActions.batchSendDocumentEmailsAction(businessId, "sales-invoice", mixed));
-  assert.equal(result.sentCount, 0);
-  assert.equal(result.failedCount, mixed.length);
-  assert.ok(result.errors.every((error) => error.error === ACCOUNT_FEATURE_OFF_MESSAGE));
+  const result = await as(ownerId, () => EmailActions.batchSendInvoiceEmailsAction(businessId, mixed));
+  assert.deepEqual(result, { sentCount: 0, notSent: [], error: ACCOUNT_FEATURE_OFF_MESSAGE });
   assert.equal(sentCount(businessId, ownerId), before);
 });
 

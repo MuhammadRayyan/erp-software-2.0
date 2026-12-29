@@ -83,7 +83,7 @@ test("input without sections keeps its own terms text (API and older callers)", 
 test("draft credit and debit notes post from their page with everything they were saved with", () => {
   const invoiceId = invoices.createInvoice(businessId, userId, { customerId, invoiceDate: today, dueDate: today, currencyCode: "AED", lines: [salesLine] } as never, "post");
   const noteId = creditNotes.saveCreditNote(businessId, userId, {
-    customerId, sourceInvoiceId: invoiceId, date: "2026-12-03", reason: "Damaged", termsSections: terms, documentDiscountType: "percentage", documentDiscountValue: "10", lines: [salesLine],
+    customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, date: "2026-12-03", reason: "Damaged", termsSections: terms, documentDiscountType: "percentage", documentDiscountValue: "10", lines: [salesLine],
   } as never, "draft");
   creditNotes.postDraftCreditNote(businessId, userId, noteId);
   const note = header("sales_credit_notes", noteId);

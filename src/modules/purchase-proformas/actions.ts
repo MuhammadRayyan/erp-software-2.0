@@ -13,7 +13,7 @@ import { copyDocumentTemplate } from "@/modules/document-templates/template-serv
 import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
-import { actionErrorMessage, documentCurrencyMinorUnit, exchangeRateToInput, pricedLinesToInput, revalidateDocumentPaths } from "@/modules/documents/engine/document-action-helpers";
+import { actionErrorMessage, documentCurrencyMinorUnit, exchangeRateToInput, pricedLinesToInput, sameValidity, revalidateDocumentPaths } from "@/modules/documents/engine/document-action-helpers";
 import type { OrderInvoiceChoice } from "@/modules/documents/engine/order-invoicing";
 import { purchaseProformaInputSchema } from "./proforma-input";
 import {
@@ -144,7 +144,7 @@ export async function duplicatePurchaseProformaAction(businessId: string, profor
       requestIncludesVat: proforma.requestIncludesVat,
       showFullValue: proforma.showFullValue,
       date: getBusinessTodayIso(),
-      expectedDate: "",
+      expectedDate: sameValidity(proforma.proformaDate, proforma.expiryDate),
       // The supplier's number belongs to one paper of his, not to its copy.
       reference: "",
 

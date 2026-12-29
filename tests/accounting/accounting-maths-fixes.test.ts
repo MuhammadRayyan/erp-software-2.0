@@ -118,7 +118,7 @@ test("BHD: 3 decimals through quote → order → invoice → receipt → credit
   assert.ok(journalBalanced("receipt", id(receipt)));
 
   const noteId = saveCreditNote(businessId, userId, {
-    ...bhd, customerId, sourceInvoiceId: invoiceId, date: "2036-03-03", taxDate: "2036-03-03", supplyEmirate: "dubai", reason: "Return",
+    ...bhd, customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, date: "2036-03-03", taxDate: "2036-03-03", supplyEmirate: "dubai", reason: "Return",
     lines: [saleLine("0.125", VAT5, "2")],
   } as never, "post");
   assert.deepEqual(header("sales_credit_notes", id(noteId)), { subtotal_minor: 250, tax_minor: 13, total_minor: 263, base_total_minor: 256 });
@@ -218,7 +218,7 @@ test("an old reverse-charge code saved as 'both' is refused on every sales docum
     // Mixed with a normal line: still refused (no half-priced document).
     assert.throws(() => createInvoice(businessId, userId, { customerId, invoiceDate: "2036-04-01", dueDate: "2036-04-01", supplyEmirate: "dubai", lines: [saleLine("10.00"), saleLine("1000.00", code)] } as never, "draft"), refused);
     const sourceInvoiceId = createInvoice(businessId, userId, { customerId, invoiceDate: "2036-04-01", dueDate: "2036-04-01", supplyEmirate: "dubai", lines: [saleLine("1000.00")] } as never, "post");
-    assert.throws(() => saveCreditNote(businessId, userId, { customerId, sourceInvoiceId, date: "2036-04-02", reason: "x", lines: [saleLine("100.00", code)] } as never, "post"), refused, `credit note ${code}`);
+    assert.throws(() => saveCreditNote(businessId, userId, { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId, date: "2036-04-02", reason: "x", lines: [saleLine("100.00", code)] } as never, "post"), refused, `credit note ${code}`);
     assert.throws(() => saveBankTransaction(businessId, userId, {
       bankAccountId: (sqlite.prepare("SELECT id FROM bank_accounts WHERE ledger_account_id = ?").pluck().get(BANK) as string), date: "2036-04-01", taxDate: "2036-04-01", supplyEmirate: "dubai", type: "money_in", reference: "", description: "x", statementLineId: "",
       lines: [{ accountId: SALES, taxCodeId: code, projectId: "", description: "x", amount: "105.00" }],
@@ -316,7 +316,7 @@ test("cash P&L: a refunded credit note reduces sales; partial payments count pro
   const customerId = customer("Cash Basis Customer");
   const invoiceId = createInvoice(businessId, userId, { customerId, invoiceDate: "2037-02-01", taxDate: "2037-02-01", dueDate: "2037-02-01", supplyEmirate: "dubai", lines: [saleLine("1000.00")] } as never, "post");
   createReceipt(businessId, userId, { customerId, invoiceId, date: "2037-02-02", bankAccountId: BANK, amount: "1050.00" } as never);
-  const noteId = id(saveCreditNote(businessId, userId, { customerId, sourceInvoiceId: invoiceId, date: "2037-02-03", taxDate: "2037-02-03", supplyEmirate: "dubai", reason: "Return", lines: [saleLine("200.00")] } as never, "post"));
+  const noteId = id(saveCreditNote(businessId, userId, { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, date: "2037-02-03", taxDate: "2037-02-03", supplyEmirate: "dubai", reason: "Return", lines: [saleLine("200.00")] } as never, "post"));
   assert.equal(pnl("2037-02-01", "2037-02-28")[SALES], 100_000, "nothing refunded yet: the credit is still the customer's");
   createCustomerRefund(businessId, userId, { noteId, date: "2037-02-04", bankAccountId: BANK, amount: "210.00" } as never);
   assert.equal(pnl("2037-02-01", "2037-02-28")[SALES], 80_000, "1,000 received − 200 refunded (VAT excluded both ways)");
@@ -325,7 +325,7 @@ test("cash P&L: a refunded credit note reduces sales; partial payments count pro
   const invoice2 = createInvoice(businessId, userId, { customerId, invoiceDate: "2037-03-01", taxDate: "2037-03-01", dueDate: "2037-03-01", supplyEmirate: "dubai", lines: [saleLine("1000.00")] } as never, "post");
   createReceipt(businessId, userId, { customerId, invoiceId: invoice2, date: "2037-03-02", bankAccountId: BANK, amount: "525.00" } as never);
   assert.equal(pnl("2037-03-01", "2037-03-31")[SALES], 50_000, "half paid → half the sales");
-  const note2 = id(saveCreditNote(businessId, userId, { customerId, sourceInvoiceId: invoice2, date: "2037-03-03", taxDate: "2037-03-03", supplyEmirate: "dubai", reason: "Return", lines: [saleLine("1000.00")] } as never, "post"));
+  const note2 = id(saveCreditNote(businessId, userId, { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoice2, date: "2037-03-03", taxDate: "2037-03-03", supplyEmirate: "dubai", reason: "Return", lines: [saleLine("1000.00")] } as never, "post"));
   createCustomerRefund(businessId, userId, { noteId: note2, date: "2037-04-04", bankAccountId: BANK, amount: "105.00" } as never);
   assert.equal(pnl("2037-04-01", "2037-04-30")[SALES], -10_000, "refund 105 incl. VAT → −100 sales");
 });
@@ -379,7 +379,7 @@ test("the monthly trend shows a month with net credit notes as negative revenue"
   const customerId = customer("Trend Customer");
   const invoiceId = createInvoice(businessId, userId, { customerId, invoiceDate: "2020-01-15", taxDate: "2020-01-15", dueDate: "2020-01-15", supplyEmirate: "dubai", lines: [saleLine("100000.00")] } as never, "post");
   const credit = before.revenueMinor + 50_000;
-  saveCreditNote(businessId, userId, { customerId, sourceInvoiceId: invoiceId, date: prior, taxDate: prior, supplyEmirate: "dubai", reason: "Return", lines: [saleLine((credit / 100).toFixed(2))] } as never, "post");
+  saveCreditNote(businessId, userId, { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, date: prior, taxDate: prior, supplyEmirate: "dubai", reason: "Return", lines: [saleLine((credit / 100).toFixed(2))] } as never, "post");
   const after = revenueOf();
   assert.equal(after.revenueMinor, -50_000, "credits 500 above the month's sales");
   assert.equal(after.netIncomeMinor, after.revenueMinor - after.expensesMinor);

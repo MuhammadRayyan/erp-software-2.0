@@ -72,7 +72,7 @@ const billLines = (lines: Line[]) => lines.map(({ accountId, ...line }) => ({ de
 const sale = (customerId: string, date: string, lines: Line[], extra: object = {}, intent: "draft" | "post" = "post") =>
   invoices.createInvoice(b, u, { customerId, invoiceDate: date, dueDate: date, currencyCode: "AED", lines: saleLines(lines), ...extra } as never, intent);
 const credit = (customerId: string, sourceInvoiceId: string, date: string, lines: Line[], extra: object = {}) =>
-  creditNotes.saveCreditNote(b, u, { customerId, sourceInvoiceId, date, reason: "Returned", lines: saleLines(lines), ...extra } as never, "post");
+  creditNotes.saveCreditNote(b, u, { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId, date, reason: "Returned", lines: saleLines(lines), ...extra } as never, "post");
 let billNumber = 0;
 const bill = (supplierId: string, date: string, lines: Line[], extra: object = {}, intent: "draft" | "post" = "post") =>
   idOf(bills.savePurchaseInvoice(b, u, { supplierId, supplierInvoiceNumber: `SUP-${++billNumber}`, invoiceDate: date, dueDate: date, currencyCode: "AED", lines: billLines(lines), ...extra } as never, intent));

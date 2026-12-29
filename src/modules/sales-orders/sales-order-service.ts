@@ -1,3 +1,4 @@
+import { carryHeaderFields, carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
 import { orderCancelBlock } from "@/modules/documents/engine/order-cancel";
 import type { KeptFrom } from "@/modules/documents/engine/kept-records";
 import { getPaymentTermRules } from "@/modules/payment-terms/payment-terms-service";
@@ -249,7 +250,7 @@ export function createDraftInvoiceFromPart(
   const agreed = sqlite.prepare("SELECT payment_terms_id AS paymentTermsId, payment_terms_days AS paymentTermsDays FROM customers WHERE id = ?").get(source.customerId) as AgreedTerms;
   const today = getBusinessTodayIso();
   const accountId = defaultInvoiceLineAccountId(sqlite, "sales", getFormDefaults(businessId, userId, "sales-invoice").defaultSalesAccountId);
-  return createInvoice(businessId, userId, {
+  const invoiceId = createInvoice(businessId, userId, {
     customerId: source.customerId,
     projectId: source.projectId || "",
     amountsIncludeTax: source.amountsIncludeTax,
@@ -265,8 +266,12 @@ export function createDraftInvoiceFromPart(
     terms: source.terms || "",
     // The tax invoice takes the rate for its own date (CBUAE when VAT applies), not the source's.
     currencyCode: source.currencyCode,
-    lines: withLineAccount(part.lines, "salesAccountId", accountId),
+    lines: carryLineFields(businessId, userId, "sales_invoice_line", withLineAccount(part.lines, "salesAccountId", accountId)),
   }, "draft", undefined, { copiedFrom });
+  carryHeaderFields(businessId, userId, { documentType: "sales-invoice", documentId: invoiceId }, [
+    copiedFrom ? { documentType: "sales-proforma", documentId: copiedFrom[1] } : links.salesOrderId ? { documentType: "sales-order", documentId: links.salesOrderId } : { documentType: "sales-quote", documentId: links.quoteId },
+  ]);
+  return invoiceId;
 }
 
 /** Just the order's status (saves need nothing more). */

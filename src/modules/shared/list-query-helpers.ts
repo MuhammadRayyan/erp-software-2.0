@@ -40,6 +40,26 @@ export function buildLikePattern(rawQuery?: string): string | undefined {
   return `%${escapeSqlLike(trimmed.toLowerCase())}%`;
 }
 
+/**
+ * A search for an amount: "15,540", "AED 7647.48". Without decimals it means
+ * the whole amount ("7647" finds 7,647.48), with them exactly that. Null when
+ * the text is no figure.
+ */
+export function amountSearch(rawQuery: string | undefined, columns: readonly string[], minorUnit: string): { sql: string; values: number[] } | null {
+  const typed = /^(?:[a-z]{3}\s*)?(\d{1,3}(?:,\d{3})+|\d{1,12})(\.\d{1,3})?$/i.exec(rawQuery?.trim() ?? "");
+  if (!typed) return null;
+  const amount = Number(`${typed[1].replaceAll(",", "")}${typed[2] ?? ""}`);
+  const minor = `CAST(ROUND(? * CASE ${minorUnit} WHEN 0 THEN 1 WHEN 3 THEN 1000 ELSE 100 END) AS INTEGER)`;
+  const [to, less] = typed[2] ? [amount, 0] : [amount + 1, 1];
+  return { sql: columns.map((column) => `${column} BETWEEN ${minor} AND ${minor} - ?`).join(" OR "), values: columns.flatMap(() => [amount, to, less]) };
+}
+
+/** Searching an earlier version's number ("SQ-0004-R1") means the document: whatever version is in the list. */
+export function versionSearch(rawQuery: string | undefined, numberColumn: string): { sql: string; values: string[] } | null {
+  const base = /^(\S*\d\S*)-r\d+$/i.exec(rawQuery?.trim() ?? "")?.[1].toLowerCase();
+  return base ? { sql: `lower(${numberColumn}) = ? OR lower(${numberColumn}) LIKE ? ESCAPE '\\'`, values: [base, `${escapeSqlLike(base)}-r%`] } : null;
+}
+
 /** Which page of `total` rows to read; a page past the end becomes the last one. */
 export function resolvePage(total: number, query: { page?: number; pageSize?: number }) {
   const pageSize = clampPositiveInt(query.pageSize, DEFAULT_LIST_PAGE_SIZE, MAX_LIST_PAGE_SIZE);

@@ -5,6 +5,7 @@ import { requireModule } from "@/core/permissions/require-module";
 import { listAccountBusinessesForInvite, listBusinessUsers } from "@/core/permissions/membership-service";
 import { listApprovalRules } from "@/modules/approvals/approval-policy";
 import { approvalsEnabled } from "@/modules/approvals/approvals-switch";
+import { isEmailConnected } from "@/modules/email/email-settings-service";
 import { UsersList } from "@/modules/permissions/users-list";
 import { ApprovalRulesClient } from "../approvals/approval-rules-client";
 
@@ -44,6 +45,7 @@ export default async function UsersPage({ params }: { params: Promise<{ business
           rows={rows}
           allowedModules={access.allowedModules}
           accountBusinesses={listAccountBusinessesForInvite(businessId, user.id)}
+          emailConnected={isEmailConnected(businessId, user.id)}
         />
       ),
     });

@@ -80,7 +80,7 @@ test("receivables: invoices, partial receipts, credit notes and FX tie out at ev
     customerId: usdCustomer.id, invoiceId: invoiceB, date: "2035-02-20", bankAccountId: accounting.bank, amount: "60.00", reference: "AGING-RCPT-B",
   });
   saveCreditNote(businessId, adminId, {
-    customerId: aedCustomer.id, sourceInvoiceId: invoiceA, date: "2035-03-10", taxDate: "2035-03-10", reference: "AGING-CN-A",
+    customerId: aedCustomer.id, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceA, date: "2035-03-10", taxDate: "2035-03-10", reference: "AGING-CN-A",
     lines: [{ description: "Aging credit", quantity: "1", unitPrice: "100.00", salesAccountId: accounting.sales, taxCodeId: noVat }],
   }, "post");
   const prepayment = createReceipt(businessId, adminId, {

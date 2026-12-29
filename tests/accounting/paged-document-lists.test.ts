@@ -85,7 +85,7 @@ order("250", "draft");
 so.cancelSalesOrder(b, u, order("9999"));
 idOf(spf.saveSalesProforma(b, u, { customerId: plain, date: day(7), lines: [line("800")], requestMode: "percentage", requestValue: "50", salesOrderId: open } as never, "issue"));
 const credited = invoice("600", { lines: [{ ...line("600", { projectId: project }), salesAccountId: income }] });
-const creditNote = (intent: "draft" | "post") => idOf(cn.saveCreditNote(b, u, { customerId: plain, sourceInvoiceId: credited, date: day(8), reason: "Returned", lines: [{ ...line("50", { projectId: project }), salesAccountId: income }] } as never, intent));
+const creditNote = (intent: "draft" | "post") => idOf(cn.saveCreditNote(b, u, { customerId: plain, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: credited, date: day(8), reason: "Returned", lines: [{ ...line("50", { projectId: project }), salesAccountId: income }] } as never, intent));
 const voided = creditNote("post");
 cn.voidCreditNote(b, u, voided);
 creditNote("draft");
@@ -259,9 +259,9 @@ test("orders: invoicing per row, filter, sort and invoiced total follow the orde
 
 // ---------------------------------------------------------------- columns, rights
 
-test("stock documents show what they are linked to and how much moved", () => {
-  const [row] = list("delivery-note", { q: "Paged" }).rows as unknown as { linkedTo: string; quantityMicros: number; locationCode: string | null }[];
-  assert.deepEqual([row!.linkedTo, row!.quantityMicros, row!.locationCode], [pluck("SELECT order_number FROM sales_orders WHERE id = ?", open), 25000, null]);
+test("stock documents show what they are linked to, and no sum of metres and pieces", () => {
+  const [row] = list("delivery-note", { q: "Paged" }).rows as unknown as Record<string, unknown>[];
+  assert.deepEqual([row!.linkedTo, row!.locationCode, "quantityMicros" in row!], [pluck("SELECT order_number FROM sales_orders WHERE id = ?", open), null, false]);
 });
 
 test("a custom field marked Shows in list comes with the page of any of these documents", () => {

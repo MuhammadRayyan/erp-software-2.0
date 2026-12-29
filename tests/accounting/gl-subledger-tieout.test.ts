@@ -398,7 +398,7 @@ test("crediting a fully paid invoice leaves customer credit that can be applied 
   createReceipt(businessId, adminId, { customerId: aedCustomer.id, invoiceId: paidInvoiceId, date: "2034-08-02", bankAccountId: settings.bank, amount: "1000.00" });
 
   const noteInput = {
-    customerId: aedCustomer.id, sourceInvoiceId: paidInvoiceId, date: "2034-08-05", taxDate: "2034-08-05", reason: "Returned", lines: line("400.00"),
+    customerId: aedCustomer.id, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: paidInvoiceId, date: "2034-08-05", taxDate: "2034-08-05", reason: "Returned", lines: line("400.00"),
   };
   assert.throws(() => saveCreditNote(businessId, adminId, { ...noteInput, lines: line("1000.01") }, "post"), /can't be more than AED 1,000\.00/);
   const noteId = saveCreditNote(businessId, adminId, noteInput, "post");
@@ -444,7 +444,7 @@ test("a foreign-currency customer refund books realized FX and keeps AR tied out
   }, "post");
   createReceipt(businessId, adminId, { ...usd, customerId: usdCustomer.id, invoiceId, date: "2034-09-01", bankAccountId: settings.bank, amount: "100.00" });
   const noteId = saveCreditNote(businessId, adminId, {
-    ...usd, customerId: usdCustomer.id, sourceInvoiceId: invoiceId, date: "2034-09-02", taxDate: "2034-09-02",
+    ...usd, customerId: usdCustomer.id, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, date: "2034-09-02", taxDate: "2034-09-02",
     lines: [{ description: "USD refund", quantity: "1", unitPrice: "100.00", salesAccountId: settings.sales, taxCodeId: "tax-out-of-scope" }],
   }, "post");
   assert.equal(arGap(), gapBefore);

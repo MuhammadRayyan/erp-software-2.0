@@ -23,7 +23,7 @@ function displayMailbox(mailboxes: ReturnType<typeof parseMailboxes>): string {
 
 export default async function SentEmailViewPage({ params }: { params: Promise<{ businessId: string; emailId: string }> }) {
   const { businessId, emailId } = await params;
-  const { user } = await requireAnyModule(businessId, ["sales", "purchases"]);
+  const { user } = await requireAnyModule(businessId, ["sales", "purchases", "inventory"]);
   const email = getSentEmail(businessId, user.id, emailId);
   if (!email) notFound();
   const to = parseMailboxes(email.toAddresses);

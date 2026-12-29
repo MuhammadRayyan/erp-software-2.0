@@ -143,6 +143,8 @@ export function applyKnownAmounts(
 }
 
 export type RestSourceLine = AmountLine & LineRate & {
+  /** The invoice line it comes from. */
+  id?: string;
   itemId: string | null;
   description: string;
   descriptionRich?: string | null;

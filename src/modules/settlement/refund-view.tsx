@@ -25,6 +25,7 @@ import type { PartySide } from "./credit-sources";
 import { creditSourcePath } from "./party-credit-service";
 import { getRefund } from "./refund-service";
 import { RefundViewActions } from "./refund-view-actions";
+import { EmailedLine } from "@/modules/email/emailed-line";
 import { getSettlementEmailDefaults } from "./settlement-email";
 
 /** What differs between the two: a customer's refund is money out, with the payments; a supplier's is money in, with the receipts. */
@@ -106,6 +107,7 @@ export function RefundView({ businessId, userId, access, side, refundId }: {
             <DetourLink href={partyHref} className="hover:text-primary hover:underline transition-colors">{refund.party_name}</DetourLink>
           </p>
           <p className="mt-1 text-sm text-muted-foreground">{formatDate(refund.date)}</p>
+          <EmailedLine businessId={businessId} userId={userId} type={text.document} id={refundId} />
           <p className="mt-1 text-sm text-muted-foreground">
             Refund of{" "}
             {credits.map((credit, index) => (

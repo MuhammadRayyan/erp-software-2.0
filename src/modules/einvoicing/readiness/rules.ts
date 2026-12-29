@@ -271,10 +271,10 @@ export function documentIssues(doc: CanonicalDocument, context: DocumentContext)
   }
   if (doc.creditNote) {
     if (blank(doc.creditNote.reasonCode)) {
-      found.push(issue("CREDIT_REASON", "creditNote.reasonCode", "Choose a credit reason code on the credit note.", ["ibr-158-ae", "ibr-001-ae"], { target: "document" }));
+      found.push(issue("CREDIT_REASON", "creditNote.reasonCode", "Choose a reason on the credit note.", ["ibr-158-ae", "ibr-001-ae"], { target: "document" }));
     } else if (!creditNoteReasons.has(doc.creditNote.reasonCode)) {
       // One code from the list: a combined or unknown value would be a second reason (ibr-198-ae) or an invalid one.
-      found.push(issue("CREDIT_REASON", "creditNote.reasonCode", `Credit reason "${doc.creditNote.reasonCode}" is not a single PINT AE credit reason code.`, ["ibr-001-ae", "ibr-198-ae"], { target: "document" }));
+      found.push(issue("CREDIT_REASON", "creditNote.reasonCode", `Credit reason "${doc.creditNote.reasonCode}" is not one of the official reasons. Choose one on the credit note.`, ["ibr-001-ae", "ibr-198-ae"], { target: "document" }));
     }
     if (!doc.creditNote.precedingInvoice && doc.creditNote.reasonCode !== "VD") {
       found.push(issue("CREDIT_PRECEDING_INVOICE", "creditNote.precedingInvoice", "The credit note must reference the invoice it corrects.", ["ibr-055-ae"], { target: "document" }));

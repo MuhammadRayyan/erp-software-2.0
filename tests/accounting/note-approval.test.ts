@@ -87,7 +87,7 @@ const books = {
     table: "sales_credit_notes", type: "sales_credit_note", rule: "sales_invoice", noun: "credit note", otherAccount: { salesAccountId: otherIncome }, vat: "tax-uae-vat-5-sales",
     invoice: (amount: string, extra: Extra = {}) => idOf(invoices.createInvoice(b, u, { customerId, currencyCode: "AED", invoiceDate: DAY, dueDate: DAY, lines: [line(amount)], ...extra } as never, "post")),
     note: (userId: string, intent: "draft" | "post", invoiceId: string, amount: string, id?: string, extra: Extra = {}) =>
-      idOf(credits.saveCreditNote(b, userId, { customerId, sourceInvoiceId: invoiceId, date: LATER, reason: "Returned", lines: [line(amount)], ...extra } as never, intent, id)),
+      idOf(credits.saveCreditNote(b, userId, { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, date: LATER, reason: "Returned", lines: [line(amount)], ...extra } as never, intent, id)),
     post: (userId: string, id: string) => credits.postDraftCreditNote(b, userId, id),
     void: (userId: string, id: string) => credits.voidCreditNote(b, userId, id),
   },

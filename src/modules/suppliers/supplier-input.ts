@@ -19,6 +19,8 @@ export const supplierInputSchema = z.object({
   /** A term of Settings; empty with 0 days: nothing agreed, the default applies. */
   paymentTermsId: z.string().trim().max(100).optional().default(""),
   paymentTermsDays: z.coerce.number().int().min(0).max(365).optional().default(0),
+  /** For a new one: the currency its first document starts in; empty: the business's own. After that it follows the documents. */
+  defaultCurrencyCode: z.union([z.literal(""), z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, "Choose a currency")]).optional().default(""),
   isActive: z.boolean().default(true),
 }).superRefine(refinePartyIdentity).transform(normalisePartyIdentity);
 
