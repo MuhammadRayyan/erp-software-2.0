@@ -353,7 +353,10 @@ test("refunds, cheques, reconciliations and lock dates", () => {
 
   const cheque = receipts.createReceipt(b, u, terms(who, { amount: "60.00" }));
   insertRow("post_dated_cheques", { pdc_number: "PDC-77", status: "cleared", receipt_id: cheque.id, direction: "receivable" });
-  assert.throws(() => receipts.updateReceipt(b, u, cheque.id, terms(who, { amount: "61.00" })), /when cheque PDC-77 cleared/);
+  assert.throws(() => receipts.updateReceipt(b, u, cheque.id, terms(who, { amount: "61.00" })), /^Error: This receipt was made when the money of cheque PDC-77 arrived, which fixes its customer, date, account and amount\. Void it, then record the cheque again\.$/);
+  const byCheque = payments.createSupplierPayment(b, u, payTerms(vendor, { amount: "20.00" }));
+  insertRow("post_dated_cheques", { pdc_number: "PDC-78", status: "cleared", supplier_payment_id: byCheque.id, direction: "payable" });
+  assert.throws(() => payments.updateSupplierPayment(b, u, byCheque.id, payTerms(vendor, { amount: "21.00" })), /made when the bank paid cheque PDC-78, .*Void it, then record the cheque again/);
   receipts.updateReceipt(b, u, cheque.id, terms(who, { amount: "60.00", allocations: [{ invoiceId: target, amount: "60.00" }] }));
   assert.equal(open(target), 4_000, "what it settles can still change");
 

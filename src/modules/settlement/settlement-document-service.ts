@@ -3,6 +3,7 @@ import { typedRateNote } from "@/modules/currency/rates";
 import { rememberTypedRate, storedRateSnapshot } from "@/modules/currency/validation";
 import { applySettlementCredit, type SettlementConfig } from "./settlement-service";
 import { logReappliedCredit } from "./note-credit";
+import { chequeOfPayment, followToCopy } from "@/modules/banking/invoice-cheques";
 import type { SettledLine, SettlementEngine, SettlementResult } from "./settlement-engine";
 import { assertMayPostAlone, evaluateApprovalRequirement, recordPendingApprovalInTransaction } from "@/modules/approvals/approval-policy";
 import { getBusinessDb, runImmediateTransaction } from "@/core/db/business";
@@ -312,7 +313,9 @@ export function voidSettlementDocument<Input, Line extends SettledLine>(
     .get(paymentId) as { number: string; party_id: string } | undefined;
 
   context.sqlite.transaction(() => {
+    const cheque = chequeOfPayment(context.sqlite, paymentId);
     const { reapplied } = engine.void(context.sqlite, paymentId);
+    if (cheque) followToCopy(businessId, userId, context.sqlite, cheque);
     logReappliedCredit(businessId, userId, context.sqlite, engine.side, reapplied);
   }).immediate();
 

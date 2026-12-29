@@ -814,7 +814,7 @@ function settleClearedPdc(
   const isReceivable = pdc.direction === "receivable";
   const config = isReceivable ? receiptConfig : supplierPaymentConfig;
   const partyId = isReceivable ? pdc.customer_id : pdc.supplier_id;
-  if (!partyId) throw new Error(`Select the ${isReceivable ? "customer" : "supplier"} before clearing this cheque.`);
+  if (!partyId) throw new Error(`This cheque has no ${isReceivable ? "customer" : "supplier"}. Choose one with Edit first.`);
   const partyName = (sqlite.prepare(`SELECT name FROM ${isReceivable ? "customers" : "suppliers"} WHERE id = ?`).get(partyId) as { name: string } | undefined)?.name ?? "";
   const minorUnit = (sqlite.prepare("SELECT minor_unit FROM currencies WHERE code = ?").get(pdc.currency_code) as { minor_unit: number } | undefined)?.minor_unit ?? 2;
 

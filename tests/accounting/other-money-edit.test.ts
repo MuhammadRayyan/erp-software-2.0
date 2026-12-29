@@ -379,6 +379,92 @@ test("a draft of other money takes a draft number, so a deleted one leaves no ho
   assert.equal(number(next), `${final}00077`);
 });
 
+test("the VAT of a receipt is in the emirate its form shows: the one chosen, else the business's", () => {
+  const { b, sqlite, save, read, edit, all, pluck, entries, agrees } = books();
+  const [AJMAN, DUBAI] = ["ajman", "dubai"];
+  /** Of each VAT row now, on the page, and what the return shows of every emirate. */
+  const now = (id: string) => [all("SELECT supply_emirate FROM tax_entries WHERE source_type = 'bank_transaction' AND source_id = ? ORDER BY net_amount_minor", id).map((row) => row.supply_emirate), read(id).transaction.supply_emirate];
+  const perEmirate = () => Object.fromEntries(all("SELECT supply_emirate, SUM(vat_amount_minor) AS vat FROM tax_entries GROUP BY 1 HAVING vat <> 0").map((row) => [row.supply_emirate, row.vat]));
+  const id = save("money_in", [{ accountId: SALES, amount: "1050", taxCodeId: VAT }], { supplyEmirate: AJMAN });
+  assert.deepEqual([now(id), perEmirate()], [[[AJMAN], AJMAN], { ajman: 5_000 }]);
+  edit(id, { supplyEmirate: "" });
+  assert.deepEqual([now(id), perEmirate()], [[[DUBAI], DUBAI], { dubai: 5_000 }], "back to the business's");
+  assert.equal(entries(id).length, 3);
+  edit(id, { supplyEmirate: "" });
+  edit(id, { supplyEmirate: DUBAI, reference: "R" });
+  assert.equal(entries(id).length, 3, "the same one said twice is no change");
+
+  // The business moves: what is posted stays where it was, whatever else is changed, until somebody chooses.
+  sqlite.prepare("UPDATE business_tax_settings SET default_supply_emirate = 'sharjah'").run();
+  edit(id, (input) => ({ lines: [{ ...input.lines[0]!, amount: "2100" }] }));
+  assert.deepEqual([now(id), perEmirate()], [[[DUBAI], DUBAI], { dubai: 10_000 }]);
+  // One posted before the emirate was written on it: only its VAT row says it.
+  const forget = () => sqlite.prepare("UPDATE bank_transactions SET supply_emirate = NULL WHERE id = ?").run(id);
+  forget();
+  assert.equal(T.bankTransactionToInput(read(id)).supplyEmirate, DUBAI);
+  edit(id, { reference: "words" });
+  assert.deepEqual([now(id), entries(id).length], [[[DUBAI], DUBAI], 5]);
+  forget();
+  recodeSelectedLines(b, u, { action: { type: "account", targetAccountId: EQUITY }, lines: [{ lineId: String(read(id).lines[0]!.id), sourceType: "bank_transaction", sourceId: id }] });
+  assert.deepEqual([now(id), perEmirate()], [[[DUBAI], DUBAI], { dubai: 10_000 }], "Find & recode asks nobody, so it keeps it");
+  forget();
+  edit(id, { supplyEmirate: "" });
+  assert.deepEqual([now(id), perEmirate()], [[["sharjah"], "sharjah"], { sharjah: 10_000 }]);
+
+  // Without the standard rate there is no emirate to say.
+  edit(id, (input) => ({ supplyEmirate: AJMAN, lines: [{ ...input.lines[0]!, taxCodeId: NO_VAT }] }));
+  assert.deepEqual([now(id), perEmirate()], [[[], null], {}]);
+  edit(id, (input) => ({ lines: [{ ...input.lines[0]!, accountId: SALES, taxCodeId: VAT }] }));
+  assert.deepEqual(now(id), [["sharjah"], "sharjah"]);
+  // No default any more: it is asked for, not guessed from what it had.
+  sqlite.prepare("UPDATE business_tax_settings SET default_supply_emirate = NULL").run();
+  assert.throws(() => edit(id, { supplyEmirate: "" }), /Choose the supply Emirate/);
+  const draft = save("money_in", [{ accountId: SALES, amount: "105", taxCodeId: VAT }], { supplyEmirate: AJMAN }, "draft");
+  T.postDraftBankTransaction(b, u, draft);
+  assert.deepEqual(now(draft), [[AJMAN], AJMAN]);
+  // Posted without one while not registered: words stay words when the business has one later.
+  sqlite.prepare("UPDATE business_tax_settings SET vat_registered = 0").run();
+  const none = save("money_in", [{ accountId: SALES, amount: "105", taxCodeId: VAT }]);
+  sqlite.prepare("UPDATE business_tax_settings SET vat_registered = 1, default_supply_emirate = 'dubai'").run();
+  setFinancialLockDate(b, u, "2026-03-31");
+  edit(none, { reference: "words" });
+  assert.deepEqual([now(none), entries(none).length], [[[null], null], 1]);
+  setFinancialLockDate(b, u, null);
+  edit(none, (input) => ({ lines: [{ ...input.lines[0]!, amount: "210" }] }));
+  assert.deepEqual(now(none), [[DUBAI], DUBAI]);
+  assert.equal(pluck("SELECT COUNT(*) FROM vat_data_review WHERE source_id = ?", none), 0);
+  agrees();
+});
+
+test("a tax date left on money without VAT changes nothing until the day changes", () => {
+  const { b, sqlite, save, read, edit, entries, balance, bankOf, agrees } = books();
+  /** As the form sends it: without a taxed line the tax date is left out. */
+  const FORM = { taxDate: "" };
+  const id = save("money_out", [{ accountId: OPERATING, amount: "30" }], { taxDate: "2026-02-10" });
+  const dates = () => [read(id).transaction.date, read(id).transaction.tax_date];
+  setFinancialLockDate(b, u, "2026-03-31");
+  edit(id, { ...FORM, description: "Rent" });
+  assert.deepEqual([read(id).transaction.description, dates(), entries(id).length], ["Rent", [DAY, "2026-02-10"], 1]);
+  assert.throws(() => edit(id, (now) => ({ ...FORM, lines: [{ ...now.lines[0]!, amount: "31" }] })), /is closed/);
+  setFinancialLockDate(b, u, null);
+  edit(id, { ...FORM, date: "2026-03-11" });
+  assert.deepEqual([dates(), entries(id).length], [["2026-03-11", "2026-03-11"], 3]);
+  // With VAT it is on the form, so emptied means the day itself.
+  edit(id, (now) => ({ taxDate: "2026-02-10", lines: [{ ...now.lines[0]!, taxCodeId: VAT }] }));
+  edit(id, { ...FORM });
+  assert.deepEqual([dates(), sqlite.prepare("SELECT tax_date FROM tax_entries WHERE source_type = 'bank_transaction' AND source_id = ?").pluck().get(id)], [["2026-03-11", "2026-03-11"], "2026-03-11"]);
+
+  // In a foreign currency the rate stays as well.
+  const dollars = bankOf("Dollars", "USD");
+  for (const [rateDate, rateToBase] of [["2026-02-01", "3.60"], ["2026-03-01", "3.70"]]) saveExchangeRate(b, u, { currencyCode: "USD", rateDate, rateToBase, source: "Manual" });
+  const foreign = save("money_out", [{ accountId: COSTS, amount: "100" }], { bankAccountId: dollars.id, taxDate: "2026-02-10" });
+  edit(foreign, { ...FORM, reference: "R" });
+  assert.deepEqual([entries(foreign).length, balance(COSTS)], [1, 36_000]);
+  edit(foreign, (now) => ({ ...FORM, lines: [{ ...now.lines[0]!, amount: "200" }] }));
+  assert.equal(balance(COSTS), 72_000);
+  agrees();
+});
+
 test("Find & recode writes the VAT rows a line needs on its new account", () => {
   const { b, save, read, vat, entries, balance, agrees } = books();
   const id = save("money_in", [{ accountId: EQUITY, amount: "100" }, { accountId: SALES, amount: "1" }]);

@@ -15,7 +15,7 @@ import { reverseTransaction } from "@/modules/accounting/services/posting-servic
 import { assertDateNotLocked, closedPeriodText } from "@/modules/accounting/services/financial-lock-service";
 import { bankTransactionInputSchema, type BankTransactionInput, type BankTransactionIntent } from "./bank-transaction-input";
 import { postStoredBankTransaction, repostBankTransaction } from "./bank-transaction-posting";
-import { reverseTaxEntries } from "@/modules/tax/tax-entry-service";
+import { defaultSupplyEmirate, postedSupplyEmirate, reverseTaxEntries } from "@/modules/tax/tax-entry-service";
 import { assertVatDateUnlocked, assertVatSourceUnlocked, isVatDateLocked, isVatSourceLocked } from "@/modules/tax/tax-lock-service";
 import { assertSourceNotReconciled, recordMatchItems, releaseStatementMatchesForSource } from "./matching-service";
 import { reachesApprovalLimit } from "@/modules/approvals/approval-constants";
@@ -184,7 +184,6 @@ export function saveBankTransaction(
   const { sqlite } = getBusinessDb(businessId, userId);
   const id = transactionId ?? randomUUID();
   const now = new Date().toISOString();
-  const taxDate = data.taxDate || data.date;
   const noun = data.type === "money_in" ? "receipt" : "payment";
   sqlite.transaction(() => {
     const current = transactionId ? sqlite.prepare(`
@@ -207,6 +206,14 @@ export function saveBankTransaction(
     const before = posted ? readLines(sqlite, id) : [];
     const lines = prepareLines(sqlite, data, bank.ledger_account_id, bankCurrency.minorUnit, before);
     const totalMinor = addMinor(lines.map((line) => line.grossAmountMinor));
+    const [hadVat, vatNow] = [hasVat(sqlite, before), hasVat(sqlite, lines)];
+    // Without VAT the form doesn't show the tax date, so one stored before stays until the day changes.
+    const keepsTaxDate = posted && !hadVat && !vatNow && data.date === current.date;
+    const taxDate = data.taxDate || (keepsTaxDate ? current.tax_date : data.date);
+    // Posted, it says which emirate its VAT is in: the one chosen, else the business's.
+    const emirateBefore = posted ? emirateOf(sqlite, current, before) : null;
+    const emirate = !post ? data.supplyEmirate || null
+      : hasEmirate(sqlite, data.type, lines) ? data.supplyEmirate || defaultSupplyEmirate(sqlite) : null;
     // Amounts are in the bank account's currency; a foreign account also keeps
     // the rate (the Central Bank's when VAT applies, else the bank's) and base total.
     const rateInput = {
@@ -221,7 +228,7 @@ export function saveBankTransaction(
       draft: !post,
     };
     // A posted one keeps its rate, unless its day changes or VAT is put on it.
-    const rate = posted && hasVat(sqlite, before) === hasVat(sqlite, lines)
+    const rate = posted && hadVat === vatNow
       ? rateOfPostedEdit(sqlite, {
         currencyCode: current.currency_code, exchangeRateToBase: current.exchange_rate_to_base, exchangeRateDate: current.exchange_rate_date ?? current.date,
         exchangeRateSource: current.exchange_rate_source, taxDate: current.tax_date,
@@ -231,8 +238,8 @@ export function saveBankTransaction(
     // On a statement line the money has moved already, so recording it needs nobody's approval.
     const statementLineId = posted ? current.statement_line_id : data.statementLineId || null;
 
-    const store = (number: string) => {
-      const values = [number, data.bankAccountId, data.date, taxDate, data.supplyEmirate || null, data.type, data.contactName || null, data.reference || null, data.description,
+    const store = (number: string, supplyEmirate: string | null = emirate) => {
+      const values = [number, data.bankAccountId, data.date, taxDate, supplyEmirate, data.type, data.contactName || null, data.reference || null, data.description,
         totalMinor, rate.exchangeRateToBase, rate.exchangeRateDate, rate.exchangeRateSource, baseTotalMinor, statementLineId, post ? "posted" : "draft", now, post ? now : null];
       if (current) {
         sqlite.prepare("DELETE FROM bank_transaction_lines WHERE bank_transaction_id = ?").run(id);
@@ -259,8 +266,8 @@ export function saveBankTransaction(
     if (posted) {
       const booked = (of: { bankAccountId: string; type: string; date: string; taxDate: string; emirate: string | null; rate: string; lines: readonly Omit<LineBefore, "id">[] }) =>
         postingFingerprint({ partyId: [of.bankAccountId, of.type, of.rate].join("|"), date: of.date, taxDate: of.taxDate, supplyEmirate: of.emirate, lines: of.lines });
-      const change = booked({ bankAccountId: current.bank_account_id, type: current.type, date: current.date, taxDate: current.tax_date, emirate: current.supply_emirate, rate: current.exchange_rate_to_base, lines: before })
-        !== booked({ bankAccountId: data.bankAccountId, type: data.type, date: data.date, taxDate, emirate: data.supplyEmirate || null, rate: rate.exchangeRateToBase, lines });
+      const change = booked({ bankAccountId: current.bank_account_id, type: current.type, date: current.date, taxDate: current.tax_date, emirate: emirateBefore, rate: current.exchange_rate_to_base, lines: before })
+        !== booked({ bankAccountId: data.bankAccountId, type: data.type, date: data.date, taxDate, emirate: data.supplyEmirate || emirateBefore ? emirate : null, rate: rate.exchangeRateToBase, lines });
       const number = current.transaction_number;
       let journal = "";
       if (change) {
@@ -282,7 +289,7 @@ export function saveBankTransaction(
       } else {
         // Words alone: the ledger stays, and the VAT rows only take the name (those a finalized return was made from not even that).
         keepLineIds(lines, before, lines);
-        store(number);
+        store(number, emirateBefore);
         if (!isVatDateLocked(sqlite, taxDate)) sqlite.prepare("UPDATE tax_entries SET party_name = ? WHERE source_type = 'bank_transaction' AND source_id = ?").run(data.contactName || null, id);
       }
       const was = `${current.currency_code} ${minorToDecimalString(current.total_minor, current.currency_code)}`;
@@ -342,6 +349,15 @@ const hasVat = (sqlite: Sqlite, lines: readonly { taxCodeId: string }[]) => Bool
   SELECT 1 FROM tax_codes WHERE id IN (SELECT value FROM json_each(?)) AND vat_category IS NOT 'out_of_scope' LIMIT 1
 `).get(JSON.stringify(lines.map((line) => line.taxCodeId))));
 
+/** Whether the VAT return asks for an emirate: only for sales with the standard rate. */
+const hasEmirate = (sqlite: Sqlite, type: string, lines: readonly { taxCodeId: string }[]) => type === "money_in" && Boolean(sqlite.prepare(`
+  SELECT 1 FROM tax_codes WHERE id IN (SELECT value FROM json_each(?)) AND vat_category = 'standard' LIMIT 1
+`).get(JSON.stringify(lines.map((line) => line.taxCodeId))));
+
+/** The emirate the VAT of a posted one is in; one from before has it only on its VAT rows. */
+const emirateOf = (sqlite: Sqlite, transaction: { id: string; type: string; supply_emirate: string | null }, lines: readonly { taxCodeId: string }[]) =>
+  hasEmirate(sqlite, transaction.type, lines) ? transaction.supply_emirate ?? postedSupplyEmirate(sqlite, "bank_transaction", transaction.id) : null;
+
 export function getBankTransaction(businessId: string, userId: string, transactionId: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const transaction = sqlite.prepare(`
@@ -354,7 +370,7 @@ export function getBankTransaction(businessId: string, userId: string, transacti
   `).get(transactionId) as Record<string, unknown> | undefined;
   if (!transaction) return null;
   const lines = sqlite.prepare(`
-    SELECT btl.*, a.name AS account_name, tc.name AS tax_name,
+    SELECT btl.*, a.name AS account_name, tc.name AS tax_name, tc.vat_category,
       p.code AS project_code, p.name AS project_name
     FROM bank_transaction_lines btl
     INNER JOIN accounts a ON a.id = btl.account_id
@@ -362,6 +378,9 @@ export function getBankTransaction(businessId: string, userId: string, transacti
     LEFT JOIN projects p ON p.id = btl.project_id
     WHERE btl.bank_transaction_id = ? ORDER BY btl.position
   `).all(transactionId) as Record<string, unknown>[];
+  if (transaction.document_status !== "draft") {
+    transaction.supply_emirate = emirateOf(sqlite, transaction as Parameters<typeof emirateOf>[1], lines.map((line) => ({ taxCodeId: String(line.tax_code_id) })));
+  }
   const journals = sqlite.prepare(`
     SELECT id, entry_number, source_type, date FROM journal_entries
     WHERE source_id = ? AND source_type IN ('bank_transaction', 'bank_transaction_void')

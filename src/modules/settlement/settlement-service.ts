@@ -671,7 +671,7 @@ export function updateSettlement(
   if (moneyChanged) {
     const chequeColumn = config.partyType === "customer" ? "receipt_id" : "supplier_payment_id";
     const cheque = sqlite.prepare(`SELECT pdc_number AS number FROM post_dated_cheques WHERE ${chequeColumn} = ? AND status = 'cleared'`).get(paymentId) as { number: string } | undefined;
-    if (cheque) throw new Error(`This ${noun} was made when cheque ${cheque.number} cleared, which fixes its ${config.partyType}, date, account and amount. Void it to clear the cheque again.`);
+    if (cheque) throw new Error(`This ${noun} was made when ${config.partyType === "customer" ? `the money of cheque ${cheque.number} arrived` : `the bank paid cheque ${cheque.number}`}, which fixes its ${config.partyType}, date, account and amount. Void it, then record the cheque again.`);
   }
 
   const reconciled = `This ${noun} is in a completed bank reconciliation, so its ${config.partyType}, date, account and amount can't be changed.`;

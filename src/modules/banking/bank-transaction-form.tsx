@@ -83,8 +83,9 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, r
   const limit = fromLine ? null : approvalLimits[type];
   // The base value of a foreign amount is worked out by the server, which then refuses to post it.
   const needsApproval = reachesApprovalLimit(limit, currency === baseCurrency ? totalMinor : null);
-  // The date the VAT is reported on and the emirate only matter with a tax on a line.
+  // The date the VAT is reported on only matters with a tax on a line, the emirate only with the standard rate.
   const taxed = hasTaxedLine(watchedLines, taxCodes);
+  const asksEmirate = type === "money_in" && watchedLines.some((line) => taxCodes.find((tax) => tax.id === line?.taxCodeId)?.vatCategory === "standard");
   // A posted one keeps its rate; another account's currency, or VAT put on it, brings its own (`saveBankTransaction`).
   const openedCurrency = bankAccounts.find((account) => account.id === initial.bankAccountId)?.currency_code ?? baseCurrency;
   const keepsRate = posted && currency === openedCurrency && taxed === hasTaxedLine(initial.lines, taxCodes);
@@ -171,7 +172,7 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, r
           onChange={(field, value, byHand) => { if (field !== "currencyCode") setValue(field, value as never, { shouldDirty: byHand }); }}
         />
       )}
-      {type === "money_in" && taxed && <div className="space-y-1.5"><Label htmlFor="supplyEmirate">Emirate</Label><FormSelect control={control} name="supplyEmirate" id="supplyEmirate" ariaLabel="Emirate" options={SUPPLY_EMIRATE_OPTIONS} /></div>}
+      {asksEmirate && <div className="space-y-1.5"><Label htmlFor="supplyEmirate">Emirate</Label><FormSelect control={control} name="supplyEmirate" id="supplyEmirate" ariaLabel="Emirate" options={SUPPLY_EMIRATE_OPTIONS} /></div>}
       {!other && <FormRevealField className="col-span-full" control={control} setValue={setValue} names={["contactName"]} label="Name" contentClassName={FIELD_WIDTH.md}>{nameInput}</FormRevealField>}
       <FormRevealField className="col-span-full" control={control} setValue={setValue} names={["reference"]} label="Reference" contentClassName={FIELD_WIDTH.md}><Input id="reference" aria-label="Reference" {...register("reference")} {...fieldErrorProps("reference", errors.reference)} /><FieldError name="reference" message={errors.reference?.message} /></FormRevealField>
       <OtherTaxDate control={control as never} register={register as never} setValue={setValue as never} taxCodes={taxCodes} error={errors.taxDate} />

@@ -5,7 +5,7 @@ import { storedRateSnapshot, type RateSnapshot } from "@/modules/currency/valida
 import { getBaseCurrency } from "@/modules/currency/currency";
 import { supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { afterOldEntryVoided } from "@/modules/payroll/services/payroll-control-accounts";
-import { replaceTaxEntries } from "@/modules/tax/tax-entry-service";
+import { keepSupplyEmirate, replaceTaxEntries } from "@/modules/tax/tax-entry-service";
 
 type PostingLine = {
   accountId: string;
@@ -211,6 +211,8 @@ export function repostBankTransaction(
   change: () => void,
   options: { keepTaxEntries?: boolean } = {},
 ) {
+  // One posted before the emirate was written on it: the new VAT rows keep it, unless `change` writes another.
+  keepSupplyEmirate(sqlite, "bank_transaction", transaction.id);
   const amendment = supersedePosting(sqlite, {
     sourceType: "bank_transaction", documentId: transaction.id, documentLabel: transaction.type === "money_in" ? "receipt" : "payment",
     documentNumber: transaction.number, taxDate: transaction.taxDate, ...options,

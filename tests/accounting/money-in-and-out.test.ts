@@ -541,7 +541,8 @@ test("other money leads back to Receipts or Payments, and says only what applies
   const moneyIn = await open(nameless);
   assert.match(trail(moneyIn), /Receipts/);
   assert.ok(moneyIn.includes(`href="/b/${b}/sales/receipts"`));
-  assert.match(plain(moneyIn), /Paid into Money bank .*Emirate Business default/);
+  assert.match(plain(moneyIn), /Paid into Money bank/);
+  assert.doesNotMatch(plain(moneyIn), /Emirate/, "only with the standard rate");
   const waiting = other("money_out", "6.00", {}, "draft");
   const moneyOut = await open(waiting);
   assert.match(trail(moneyOut), /Payments/);
