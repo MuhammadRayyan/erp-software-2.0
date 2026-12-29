@@ -1,3 +1,4 @@
+import { versionInput } from "@/modules/shared/record-version-input";
 import { z } from "zod";
 import {
   normalisePartyIdentity,
@@ -9,6 +10,7 @@ import {
 const optionalEmail = z.union([z.literal(""), z.email("Enter a valid email address")]);
 
 export const supplierInputSchema = z.object({
+  version: versionInput,
   name: z.string().trim().min(2, "Enter a supplier name").max(160),
   email: optionalEmail.optional().default(""),
   phone: phoneSchema,

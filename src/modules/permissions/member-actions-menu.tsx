@@ -22,6 +22,7 @@ import {
   sendPasswordResetAction,
   toggleUserSuspensionAction,
 } from "./actions";
+import { saveAnswer } from "@/lib/action-result";
 
 export type MemberRef = {
   membershipId: string;
@@ -167,7 +168,7 @@ export function MemberActionsMenu({
                 confirmLabel: "Remove",
                 tone: "danger",
                 onConfirm: async () => {
-                  const result = await removeBusinessUserAction(businessId, member.membershipId);
+                  const result = await saveAnswer(removeBusinessUserAction(businessId, member.membershipId));
                   if (result.error) throw new Error(result.error);
                   toast.success(`${member.name} removed`);
                   onRemoved?.();

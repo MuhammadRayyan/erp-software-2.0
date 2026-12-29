@@ -18,6 +18,7 @@ import { formatDate, formatMoney, getBusinessDateIso } from "@/core/format";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { applyPartyCreditAction, removeCreditAllocationAction } from "./party-credit-actions";
 import { createRefundAction, voidRefundAction } from "./refund-actions";
+import { saveAnswer } from "@/lib/action-result";
 
 type Side = "customer" | "supplier";
 type Kind = "payment" | "note";
@@ -168,7 +169,7 @@ export function PartyCreditPanel(props: PartyCreditPanelProps) {
           const target = voidTarget;
           if (!target) return;
           startTransition(async () => {
-            const result = await voidRefundAction(businessId, side, target.id);
+            const result = await saveAnswer(voidRefundAction(businessId, side, target.id));
             if (result.error) {
               setConfirmError(result.error);
               return;
@@ -192,7 +193,7 @@ export function PartyCreditPanel(props: PartyCreditPanelProps) {
           const target = removeTarget;
           if (!target) return;
           startTransition(async () => {
-            const result = await removeCreditAllocationAction(businessId, side, kind, target.allocationId);
+            const result = await saveAnswer(removeCreditAllocationAction(businessId, side, kind, target.allocationId));
             if (result.error) {
               setConfirmError(result.error);
               return;
@@ -240,7 +241,7 @@ export function ApplyCreditDialog({ businessId, side, kind, sourceId, sourceNumb
             event.preventDefault();
             setError("");
             startTransition(async () => {
-              const result = await applyPartyCreditAction(businessId, side, { sourceKind: kind, sourceId, documentId: selected?.id ?? "", amount });
+              const result = await saveAnswer(applyPartyCreditAction(businessId, side, { sourceKind: kind, sourceId, documentId: selected?.id ?? "", amount }));
               if (result.error) {
                 setError(result.error);
                 return;
@@ -316,13 +317,13 @@ export function RefundDialog({ businessId, side, kind, sourceId, sourceNumber, s
             event.preventDefault();
             setError("");
             startTransition(async () => {
-              const result = await createRefundAction(businessId, side, {
+              const result = await saveAnswer(createRefundAction(businessId, side, {
                 currencyCode,
                 lines: [{ sourceKind: kind, sourceId, amount: form.amount }],
                 date: form.date,
                 bankAccountId: form.bankAccountId,
                 reference: form.reference,
-              }, "stay");
+              }, "stay"));
               if (result.error || !result.saved) {
                 setError(result.error ?? "The refund could not be saved.");
                 return;

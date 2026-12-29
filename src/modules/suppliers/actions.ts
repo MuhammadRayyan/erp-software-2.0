@@ -1,8 +1,9 @@
 "use server";
 
+import { openSaved } from "@/lib/open-saved";
+import { CHANGES_SAVED, recordNotice } from "@/lib/saved-notice";
 import { actionErrorMessage } from "@/lib/action-result";
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requirePermission } from "@/core/permissions/require-module";
 import { supplierInputSchema } from "./supplier-input";
@@ -36,7 +37,7 @@ export async function createSupplierAction(
   revalidatePath(`/b/${businessId}/suppliers`);
   revalidatePath(`/b/${businessId}/suppliers/${supplierId}`);
   if (options.stay) return { supplierId };
-  redirect(`/b/${businessId}/suppliers/${supplierId}?notice=Supplier created`);
+  return openSaved(businessId, { path: `/b/${businessId}/suppliers/${supplierId}`, notice: recordNotice("Supplier", true), created: `supplier:${supplierId}` });
 }
 
 export async function updateSupplierAction(
@@ -55,7 +56,7 @@ export async function updateSupplierAction(
   } catch (error) { return { error: actionErrorMessage(error, "The supplier could not be updated.") }; }
   revalidatePath(`/b/${businessId}/suppliers`);
   revalidatePath(`/b/${businessId}/suppliers/${supplierId}`);
-  redirect(`/b/${businessId}/suppliers/${supplierId}?notice=Supplier updated`);
+  return openSaved(businessId, { path: `/b/${businessId}/suppliers/${supplierId}`, notice: CHANGES_SAVED });
 }
 
 export async function batchSetSuppliersActiveAction(businessId: string, ids: string[], active: boolean): Promise<BatchActionResult> {

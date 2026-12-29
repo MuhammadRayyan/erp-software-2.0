@@ -239,7 +239,7 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
 
     await expect(page.locator('div.sticky.bottom-0')).toHaveCount(0);
     await expect(page.getByText('Total:', { exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Cancel', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Save draft', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: /Create & Post/i })).toHaveCount(0);
     await expect(page.locator('dl > div').filter({ has: page.locator('dt', { hasText: /^Total$/ }) })).toBeVisible();

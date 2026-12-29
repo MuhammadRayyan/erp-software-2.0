@@ -3,7 +3,6 @@ import { Breadcrumbs } from "@/components/breadcrumbs";
 import { DetailsTable } from "@/components/documents/document-details";
 import { SettlementBanking } from "@/components/documents/document-details-sections";
 import { AmendedBadge, PostingHistory } from "@/components/documents/posting-history";
-import { NoticeToast } from "@/components/notice-toast";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import Link from "@/components/ui/link";
@@ -24,9 +23,8 @@ import { PartyDetailsCard } from "@/modules/shared/party-page";
 
 export const metadata = { title: "Salary payment" };
 
-export default async function SalaryPaymentPage({ params, searchParams }: { params: Promise<{ businessId: string; paymentId: string }>; searchParams: Promise<{ notice?: string }> }) {
+export default async function SalaryPaymentPage({ params }: { params: Promise<{ businessId: string; paymentId: string }> }) {
   const { businessId, paymentId } = await params;
-  const query = await searchParams;
   const { user, access } = await requireModule(businessId, "payroll");
   const record = getSalaryPayment(businessId, user.id, paymentId);
   if (!record) notFound();
@@ -38,7 +36,6 @@ export default async function SalaryPaymentPage({ params, searchParams }: { para
 
   return (
     <div className="page-container">
-      <NoticeToast message={query.notice} />
       <Breadcrumbs businessId={businessId} items={[{ label: "Salary payments", href: `${base}/payments` }, { label: payment.paymentNumber }]} />
       <PageHeader
         stacked

@@ -1,5 +1,6 @@
 import { getPaymentTermRules } from "@/modules/payment-terms/payment-terms-service";
 import { dueDateFor } from "@/modules/payment-terms/terms";
+import { assertUnchanged } from "@/modules/shared/record-version";
 import { formattedDescription, storedFormattedDescription } from "@/modules/documents/line-description";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
@@ -700,6 +701,7 @@ export function savePurchaseInvoice(
   let returnedReceipts: Delivery[] = [];
   let revaluations: ReceiptRevaluation[] = [];
   runImmediateTransaction(context.sqlite, () => {
+    if (invoiceId) assertUnchanged(context.sqlite, "purchase_invoices", invoiceId, data.version, "purchase invoice");
     let internalNumber: string;
     let shouldPost = intent === "post" && !approvalEval.requiresApproval;
     let shouldSubmitApproval = !shouldPost && (intent === "submit_approval" || (intent === "post" && approvalEval.requiresApproval));

@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef } from "react";
-import { useParams } from "next/navigation";
+import { usePathname } from "next/navigation";
+import { DetourLink } from "@/components/detour-link";
+import { businessOfPath } from "@/lib/way-back";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import Link from "@/components/ui/link";
 import { formatDate } from "@/core/format";
 import { BANK_RATE_REFERENCE, farFromLastRate, fixedRateOf, hasRate } from "./rates";
 
@@ -81,8 +82,8 @@ export function DocumentCurrencyFields({
   rateOnly?: boolean;
   onChange: (field: "currencyCode" | "exchangeRateToBase" | "exchangeRateDate" | "exchangeRateSource", value: string) => void;
 }) {
+  const businessId = businessOfPath(usePathname());
   const foreign = currencyCode !== baseCurrencyCode;
-  const businessId = useParams<{ businessId?: string }>()?.businessId;
   const pickedFor = useRef({ relevantDate, bankRate });
   const typed = exchangeRateSource === "Typed";
 
@@ -199,7 +200,7 @@ export function DocumentCurrencyFields({
       )}
       {missing && !disabled && (
         <p className="text-xs text-danger">
-          No rate for {currencyCode} on this date yet. Type it here, or add it in <Link href={`/b/${businessId}/settings/currencies`} className="font-medium underline">Currencies</Link>.
+          No rate for {currencyCode} on this date yet. Type it here, or add it in <DetourLink back="resume" href={`/b/${businessId}/settings/currencies?tab=rates`} className="font-medium underline underline-offset-2">Currencies</DetourLink>.
         </p>
       )}
       {farOff && !disabled && (

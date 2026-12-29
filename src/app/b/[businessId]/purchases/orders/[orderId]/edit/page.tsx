@@ -1,3 +1,4 @@
+import { recordVersion } from "@/modules/shared/record-version";
 import { formattedDescription } from "@/modules/documents/line-description";
 import { PageHeader } from "@/components/page-header";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
@@ -81,6 +82,7 @@ export default async function EditPurchaseOrderPage({ params }: { params: Promis
         currencies={currencySettings.currencies.filter((currency) => currency.is_active || currency.code === record.order.currencyCode).map((currency) => ({ code: currency.code, name: currency.name, minorUnit: currency.minor_unit }))}
         rates={currencySettings.rates.map((rate) => ({ id: rate.id, currencyCode: rate.currency_code, rateDate: rate.rate_date, rateToBase: rate.rate_to_base, source: rate.source, sourceReference: rate.source_reference }))}
         initial={{
+          version: recordVersion(businessId, user.id, "purchase_orders", orderId),
           currencyCode: record.order.currencyCode,
           exchangeRateToBase: record.order.exchangeRateToBase,
           exchangeRateDate: record.order.exchangeRateDate,

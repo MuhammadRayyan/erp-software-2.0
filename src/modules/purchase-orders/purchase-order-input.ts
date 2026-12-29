@@ -1,3 +1,4 @@
+import { versionInput } from "@/modules/shared/record-version-input";
 import { documentSectionsShape } from "@/modules/document-sections/sections";
 import { z } from "zod";
 import { exchangeRateInputShape } from "@/modules/currency/currency-input";
@@ -23,6 +24,7 @@ const purchaseOrderLineSchema = z.object({
 });
 
 export const purchaseOrderInputSchema = z.object({
+  version: versionInput,
   ...documentHeaderCustomFieldsShape,
   ...exchangeRateInputShape,
   supplierId: z.string().uuid("Choose a supplier"),

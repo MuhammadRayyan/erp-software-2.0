@@ -21,6 +21,7 @@ import {
   interpolateEmailTemplate,
 } from "../email-template-types";
 import { saveEmailTemplateAction, resetEmailTemplateAction } from "../actions";
+import { saveAnswer } from "@/lib/action-result";
 
 
 /** "Sales Invoice" → "Sales invoice" for labels (the name itself also seeds email text). */
@@ -118,12 +119,12 @@ export function EmailTemplateManager({
 
     setSaving(true);
     setError("");
-    const res = await saveEmailTemplateAction(
+    const res = await saveAnswer(saveEmailTemplateAction(
       businessId,
       selectedType,
       currentTemplate.subject,
       currentTemplate.body
-    );
+    ));
     setSaving(false);
 
     if (res.error) {
@@ -145,7 +146,7 @@ export function EmailTemplateManager({
         setResetting(true);
         setError("");
         try {
-          const res = await resetEmailTemplateAction(businessId, selectedType);
+          const res = await saveAnswer(resetEmailTemplateAction(businessId, selectedType));
           if (res.error) {
             setError(res.error);
             throw new Error(res.error);

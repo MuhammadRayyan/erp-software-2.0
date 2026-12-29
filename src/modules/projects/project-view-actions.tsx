@@ -11,6 +11,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { useActionPermission } from "@/components/permissions-provider";
 import { deleteProjectAction } from "./actions";
 import { FormError } from "@/components/form-error";
+import { saveAnswer } from "@/lib/action-result";
 
 export function ProjectViewActions({ businessId, projectId }: { businessId: string; projectId: string }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -20,7 +21,7 @@ export function ProjectViewActions({ businessId, projectId }: { businessId: stri
   const canDeleteProject = useActionPermission("delete", "projects");
   async function remove() {
     setPending(true); setError("");
-    const result = await deleteProjectAction(businessId, projectId);
+    const result = await saveAnswer(deleteProjectAction(businessId, projectId));
     setPending(false);
     if (result.error) return setError(result.error);
     toast.success("Project deleted");

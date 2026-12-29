@@ -2,7 +2,6 @@ import { VatQuestion } from "@/modules/tax/vat-question";
 import { defaultTaxCodeId } from "@/modules/tax/default-tax-code";
 import { PageHeader } from "@/components/page-header";
 import { Breadcrumbs } from "@/components/breadcrumbs";
-import { NoticeToast } from "@/components/notice-toast";
 import { requireModule } from "@/core/permissions/require-module";
 import { getBusinessTodayIso } from "@/core/format";
 import { newRateInput } from "@/modules/documents/engine/document-input-helpers";
@@ -21,7 +20,7 @@ export default async function NewPurchaseProformaPage({
   searchParams,
 }: {
   params: Promise<{ businessId: string }>;
-  searchParams: Promise<{ supplierId?: string; projectId?: string; orderId?: string; quoteId?: string; notice?: string; fresh?: string }>;
+  searchParams: Promise<{ supplierId?: string; projectId?: string; orderId?: string; quoteId?: string; fresh?: string }>;
 }) {
   const { businessId } = await params;
   const query = await searchParams;
@@ -43,14 +42,12 @@ export default async function NewPurchaseProformaPage({
   return (
     <div className="page-container">
       <Breadcrumbs businessId={businessId} items={[{ label: "Supplier pro formas", href: `/b/${businessId}/purchases/proformas` }, { label: "New supplier pro forma" }]} />
-      <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
       <PageHeader title="New supplier pro forma" />
       <VatQuestion businessId={businessId} userId={user.id} />
       <PurchaseProformaForm
         key={query.fresh ?? "new"}
         formExtras={getDocumentFormExtras(businessId, user.id, "purchase-proforma", null)}
         businessId={businessId}
-        isPrefilled={Boolean(source || query.supplierId || query.projectId)}
         {...form}
         taxDefaults={taxDefaults}
         currency={access.business.currency}

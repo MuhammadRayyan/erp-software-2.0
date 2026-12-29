@@ -1,4 +1,5 @@
 import { VatChargedNotice } from "@/modules/tax/vat-charged-notice";
+import { DetourLink } from "@/components/detour-link";
 import { PageHeader } from "@/components/page-header";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import { LinkedProformas } from "@/modules/proformas/linked-proformas";
@@ -6,7 +7,6 @@ import { listPurchaseProformasFor } from "@/modules/purchase-proformas/proforma-
 import { getBillScanForPurchaseInvoice } from "@/modules/bill-scans/bill-scan-service";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
-import { NoticeToast } from "@/components/notice-toast";
 import { StatusBadge } from "@/components/status-badge";
 import { requireModule } from "@/core/permissions/require-module";
 import { hasActionPermission } from "@/core/permissions/permissions";
@@ -34,15 +34,10 @@ import { getDocumentViewData } from "@/modules/document-templates/document-data-
 import { AmendedBadge, PostingHistory } from "@/components/documents/posting-history";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 
-export default async function PurchaseInvoiceViewPage({
-  params,
-  searchParams,
-}: {
+export default async function PurchaseInvoiceViewPage({ params }: {
   params: Promise<{ businessId: string; invoiceId: string }>;
-  searchParams: Promise<{ notice?: string }>;
 }) {
   const { businessId, invoiceId } = await params;
-  const { notice } = await searchParams;
   const { user, access } = await requireModule(businessId, "purchases");
   const record = getPurchaseInvoice(businessId, user.id, invoiceId);
   const proformas = listPurchaseProformasFor(businessId, user.id, "invoice", invoiceId);
@@ -105,7 +100,6 @@ export default async function PurchaseInvoiceViewPage({
 
   return (
     <div className="page-container">
-      <NoticeToast message={notice} />
       <Breadcrumbs
         businessId={businessId}
         items={[
@@ -124,9 +118,9 @@ export default async function PurchaseInvoiceViewPage({
         </>}
         meta={<>
           <p className="mt-2 text-base font-medium">
-            <Link href={`/b/${businessId}/suppliers/${supplier.id}`} className="hover:text-primary hover:underline transition-colors">
+            <DetourLink href={`/b/${businessId}/suppliers/${supplier.id}`} className="hover:text-primary hover:underline transition-colors">
               {supplier.name}
-            </Link>
+            </DetourLink>
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
             Supplier invoice no.: {invoice.supplierInvoiceNumber || "—"} · Invoice date: {formatDate(invoice.invoiceDate)} · Due: {formatDate(invoice.dueDate)}

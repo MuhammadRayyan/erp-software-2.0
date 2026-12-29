@@ -1,3 +1,4 @@
+import { assertUnchanged } from "@/modules/shared/record-version";
 import { assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { cache } from "react";
 import { listActiveUnitOptions, resolveUnitId } from "@/modules/units-of-measure/uom-service";
@@ -187,6 +188,7 @@ export function saveInventoryItem(businessId: string, userId: string, input: Inv
     if (itemId) {
       const current = sqlite.prepare("SELECT id FROM inventory_items WHERE id = ?").get(itemId);
       if (!current) throw new Error("Inventory item not found.");
+      assertUnchanged(sqlite, "inventory_items", itemId, data.version, "item");
       sqlite.prepare(`UPDATE inventory_items SET sku = ?, name = ?, description = ?, unit_id = ?, item_type = ?, hs_code = ?,
         service_accounting_code = ?, sales_price_minor = ?, purchase_price_minor = ?, sales_account_id = ?, inventory_asset_account_id = ?,
         cost_of_sales_account_id = ?, is_active = ?, updated_at = ? WHERE id = ?`)

@@ -7,7 +7,7 @@ import path from "node:path";
 import test from "node:test";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { createElement, type ReactNode } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderNode } from "../support/render-node";
 import { withApprovals } from "../support/approvals";
 
 // The approval process is put away unless the server runs with
@@ -316,7 +316,7 @@ const asUser = <T>(userId: string, run: () => Promise<T>): Promise<T> => {
 const html = (userId: string, address: string, node: ReactNode) => {
   const access = getBusinessAccess(b, userId)!;
   const permissions: Parameters<typeof PermissionsProvider>[0] = { capabilities: access.capabilities, isAdministrator: access.membership.role === "administrator", requiresApproval: access.requiresApproval, children: createElement(TooltipProvider, null, node) };
-  return renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: {} as never },
+  return renderNode(createElement(AppRouterContext.Provider, { value: {} as never },
     createElement(PathnameContext.Provider, { value: `/b/${b}${address}` },
       createElement(SearchParamsContext.Provider, { value: new URLSearchParams() }, createElement(NuqsTestingAdapter, null, createElement(PermissionsProvider, permissions))))));
 };
@@ -344,11 +344,11 @@ test("the menu, the search and the addresses lead to no approvals", async () => 
 
 test("Users: no approval column, setting or tab, and saving a member keeps the mark", async () => {
   const users = await asUser(admin, () => page.users({ params: params() }));
-  assert.doesNotMatch(html(admin, "/settings/users", users), /approv/i);
+  assert.doesNotMatch(await html(admin, "/settings/users", users), /approv/i);
   const row = () => listBusinessUsers(b, admin).find((entry) => entry.user.id === flagged)!;
   const { membership, standardCapabilities, standardRequiresApproval } = row();
   assert.equal(getMemberDetail(b, admin, membership.id)!.approvalTypes, null);
-  const detail = html(admin, `/settings/users/${membership.id}`, await asUser(admin, () => page.member({ params: params({ membershipId: membership.id }) })));
+  const detail = await html(admin, `/settings/users/${membership.id}`, await asUser(admin, () => page.member({ params: params({ membershipId: membership.id }) })));
   assert.doesNotMatch(detail, /approval|Approve/);
   assert.ok(detail.includes("member-role"));
   updateMembership(b, admin, membership.id, "standard", standardCapabilities, standardRequiresApproval);
@@ -387,7 +387,7 @@ test("the page of a document that waited: a draft, with Post for whoever may pos
   ];
   for (const [address, load] of pages) {
     for (const user of [admin, flagged, typist]) {
-      const markup = html(user, address, await asUser(user, () => load(user)));
+      const markup = await html(user, address, await asUser(user, () => load(user)));
       assert.doesNotMatch(markup, /approv/i, address);
       assert.match(markup, /Draft/, address);
       assert.equal(/Post (receipt|payment|refund)/.test(markup), user !== typist, address);

@@ -9,6 +9,7 @@ import type { BatchActionResult } from "@/modules/shared/batch";
 import { UNECE_UNITS } from "@/modules/einvoicing/domain/codelists/generated/units";
 import type { UnitOfMeasure } from "../uom-service";
 import { createUnitOfMeasureAction, deleteUnitOfMeasureAction, setDefaultUnitAction, setUnitUneceCodeAction, toggleUnitOfMeasureAction } from "../actions";
+import { saveAnswer } from "@/lib/action-result";
 
 const UNECE_OPTIONS = UNECE_UNITS.map((unit) => ({ value: unit.code, label: `${unit.code} — ${unit.name}`, keywords: [unit.name] }));
 
@@ -19,7 +20,7 @@ export function UomManager({ businessId, units }: { businessId: string; units: U
   async function setActive(ids: string[], active: boolean): Promise<BatchActionResult> {
     const errors: BatchActionResult["errors"] = [];
     for (const id of ids) {
-      const result = await toggleUnitOfMeasureAction(businessId, id, active);
+      const result = await saveAnswer(toggleUnitOfMeasureAction(businessId, id, active));
       if (result.error) errors.push({ id, error: result.error });
     }
     return { successCount: ids.length - errors.length, failedCount: errors.length, errors };

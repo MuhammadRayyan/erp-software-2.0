@@ -1,5 +1,6 @@
 "use client";
 
+import { DetourLink } from "@/components/detour-link";
 import { useEffect, useState } from "react";
 import { AlertTriangle, Download, FileSpreadsheet } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -7,7 +8,6 @@ import { Callout } from "@/components/ui/callout";
 import { DialogContent, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
-import Link from "@/components/ui/link";
 import { Select } from "@/components/ui/select";
 import { countLabel, formatMoney } from "@/core/format";
 import { actionErrorMessage } from "@/lib/action-result";
@@ -45,7 +45,7 @@ export function WpsFileButton({ businessId, paymentId }: { businessId: string; p
       {list.map((issue) => (
         <li key={issue.message}>
           {issue.message}
-          {issue.employeeId && <> <Link href={`/b/${businessId}/payroll/employees/${issue.employeeId}/edit`} className="font-medium whitespace-nowrap underline">Open</Link></>}
+          {issue.employeeId && <> <DetourLink href={`/b/${businessId}/payroll/employees/${issue.employeeId}/edit`} className="font-medium whitespace-nowrap underline">Open</DetourLink></>}
         </li>
       ))}
     </ul>

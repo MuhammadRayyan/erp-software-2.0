@@ -1,5 +1,6 @@
 import "server-only";
 
+import { recordVersion } from "@/modules/shared/record-version";
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
 import { getBaseCurrency } from "@/modules/currency/currency";
@@ -59,6 +60,7 @@ export function editPayslipFormData(businessId: string, userId: string, payslipI
   const { payslip, lines } = record;
   const data = shared(businessId, userId, payslip.employeeId, new Set(lines.flatMap((line) => line.itemId ?? [])));
   const initial: PayslipFormValues = {
+    version: recordVersion(businessId, userId, "payslips", payslipId),
     employeeId: payslip.employeeId, period: payslip.period, date: payslip.date, payslipNumber: payslip.payslipNumber, notes: payslip.notes ?? "",
     lines: payslipFormLines(lines, data.minorUnit),
   };

@@ -1,6 +1,6 @@
+import { Breadcrumbs } from "@/components/breadcrumbs";
+import { recordVersion } from "@/modules/shared/record-version";
 import { PageHeader } from "@/components/page-header";
-import Link from "@/components/ui/link";
-import { ArrowLeft } from "lucide-react";
 import { notFound, redirect } from "next/navigation";
 import { requireModule } from "@/core/permissions/require-module";
 import { minorToDecimalString } from "@/core/format";
@@ -32,15 +32,14 @@ export default async function EditChequePage({ params }: { params: Promise<{ bus
 
   return (
     <div className="page-container">
-      <Link href={`/b/${businessId}/banking/pdcs/${pdcId}`} className="mb-5 inline-flex items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground">
-        <ArrowLeft className="size-4" /> {pdc.pdcNumber}
-      </Link>
+      <Breadcrumbs businessId={businessId} items={[{ label: "Cheques", href: `/b/${businessId}/banking/pdcs` }, { label: pdc.pdcNumber, href: `/b/${businessId}/banking/pdcs/${pdcId}` }, { label: "Edit" }]} />
       <PageHeader title={<>Edit {pdc.pdcNumber}</>} />
       <ChequeForm
         businessId={businessId}
         pdcId={pdcId}
         {...options}
         initial={{
+          version: recordVersion(businessId, user.id, "post_dated_cheques", pdcId),
           chequeType: pdc.chequeType,
           direction: pdc.direction,
           partyId,

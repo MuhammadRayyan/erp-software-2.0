@@ -1,3 +1,4 @@
+import { refuseChanged } from "@/modules/shared/record-version";
 import type Database from "better-sqlite3";
 import { assertNotAfterVoidedRefund } from "./credit-sources";
 import { REFUND_LINES } from "./refund-sql";
@@ -626,7 +627,7 @@ export function updateSettlement(
   if (!current) throw new Error(`${label} not found.`);
   if (current.document_status === "void") throw new Error(`A void ${noun} cannot be edited.`);
   if (current.document_status === "pending_approval") throw new Error(`This ${noun} is waiting for approval. Withdraw or reject it to draft before editing.`);
-  if (data.version && data.version !== settlementVersion(sqlite, config, paymentId)) throw new Error(`This ${noun} was changed after you opened it. Reload the page and try again.`);
+  if (data.version && data.version !== settlementVersion(sqlite, config, paymentId)) refuseChanged(sqlite, paymentId, noun);
   const posted = current.document_status === "posted";
   if (posted) assertDateNotLocked(sqlite, current.date, label);
   assertDateNotLocked(sqlite, data.date, label);

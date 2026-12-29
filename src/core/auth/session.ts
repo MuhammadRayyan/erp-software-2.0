@@ -2,6 +2,7 @@ import { cache } from "react";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "./auth";
+import { SignedOutError } from "@/lib/save-failure";
 import { assertActiveUser } from "./active-user";
 
 export const getCurrentSession = cache(async () => {
@@ -10,6 +11,8 @@ export const getCurrentSession = cache(async () => {
 
 export const requireUser = cache(async () => {
   const session = await getCurrentSession();
+  // A form that is being saved stays open and says so; opening the sign-in page over it would take away what was typed.
+  if (!session && (await headers()).has("next-action")) throw new SignedOutError();
   if (!session) redirect("/login");
   try { assertActiveUser(session.user.id); } catch { redirect("/login?suspended=1"); }
   const user = session.user as typeof session.user & { status?: string };
@@ -35,7 +38,7 @@ export async function requireSuperAdmin() {
 /** For server actions: refuse with an error instead of redirecting (a redirect inside try/catch surfaces as "NEXT_REDIRECT"). */
 export async function requireSuperAdminForAction() {
   const session = await getCurrentSession();
-  if (!session) throw new Error("Your session has ended. Sign in again.");
+  if (!session) throw new SignedOutError();
   const user = assertActiveUser(session.user.id);
   if (!user.isSuperAdmin) throw new Error("Only the platform admin can do this.");
   return session.user;

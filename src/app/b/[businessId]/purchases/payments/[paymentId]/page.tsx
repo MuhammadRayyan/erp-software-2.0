@@ -1,6 +1,6 @@
+import { DetourLink } from "@/components/detour-link";
 import { PageHeader } from "@/components/page-header";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
-import Link from "@/components/ui/link";
 import { findChequeForSettlement } from "@/modules/banking/pdc-service";
 import { notFound } from "next/navigation";
 import { StatusBadge } from "@/components/status-badge";
@@ -20,20 +20,14 @@ import { getDocumentViewData } from "@/modules/document-templates/document-data-
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 import { getLatestApprovalForEntity } from "@/modules/approvals/approval-service";
 import { DocumentApprovalBanner } from "@/components/approvals/document-approval-banner";
-import { NoticeToast } from "@/components/notice-toast";
 import { getCreditPanelData } from "@/modules/settlement/party-credit-service";
 import { PartyCreditPanel } from "@/modules/settlement/party-credit-panel";
 import { getSettlementEmailDefaults } from "@/modules/settlement/settlement-email";
 
-export default async function SupplierPaymentViewPage({
-  params,
-  searchParams,
-}: {
+export default async function SupplierPaymentViewPage({ params }: {
   params: Promise<{ businessId: string; paymentId: string }>;
-  searchParams: Promise<{ notice?: string }>;
 }) {
   const { businessId, paymentId } = await params;
-  const query = await searchParams;
   const { user, access } = await requireModule(businessId, "purchases");
   const record = getSupplierPayment(businessId, user.id, paymentId);
   if (!record) notFound();
@@ -97,7 +91,6 @@ export default async function SupplierPaymentViewPage({
 
   return (
     <div className="page-container">
-      <NoticeToast message={query.notice} />
       <Breadcrumbs
         businessId={businessId}
         items={[
@@ -115,9 +108,9 @@ export default async function SupplierPaymentViewPage({
         </>}
         meta={<>
           <p className="mt-2 font-medium">
-            <Link href={`/b/${businessId}/suppliers/${String(payment.supplier_id)}`} className="hover:text-primary hover:underline transition-colors">
+            <DetourLink href={`/b/${businessId}/suppliers/${String(payment.supplier_id)}`} className="hover:text-primary hover:underline transition-colors">
               {String(payment.supplier_name)}
-            </Link>
+            </DetourLink>
           </p>
           <p className="mt-1 text-sm text-muted-foreground">{formatDate(String(payment.date))}</p>
           <p className="money mt-3 text-xl font-semibold">

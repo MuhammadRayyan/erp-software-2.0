@@ -1,5 +1,6 @@
 "use client";
 
+import { DetourLink } from "@/components/detour-link";
 import Link from "@/components/ui/link";
 import { useMemo } from "react";
 import { MoreHorizontal, FileEdit, ReceiptText, FileInput, BarChart3 } from "lucide-react";
@@ -149,23 +150,23 @@ export function ProjectTable({
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-52">
                   <DropdownMenuItem permission="edit" asChild>
-                    <Link href={`/b/${prj.businessId}/projects/${prj.id}/edit`}>
+                    <DetourLink href={`/b/${prj.businessId}/projects/${prj.id}/edit`}>
                       <FileEdit className="size-4 text-muted-foreground" /> Edit project
-                    </Link>
+                    </DetourLink>
                   </DropdownMenuItem>
                   {canEditProject && hasSecondaryActions && <DropdownMenuSeparator />}
                   {canCreateSales && (
                     <DropdownMenuItem permission="create" permissionModule="sales" asChild>
-                      <Link href={`/b/${prj.businessId}/sales/invoices/new?projectId=${prj.id}`}>
+                      <DetourLink back="cancel" href={`/b/${prj.businessId}/sales/invoices/new?projectId=${prj.id}`}>
                         <ReceiptText className="size-4 text-muted-foreground" /> New invoice
-                      </Link>
+                      </DetourLink>
                     </DropdownMenuItem>
                   )}
                   {canCreatePurchases && (
                     <DropdownMenuItem permission="create" permissionModule="purchases" asChild>
-                      <Link href={`/b/${prj.businessId}/purchases/invoices/new?projectId=${prj.id}`}>
+                      <DetourLink back="cancel" href={`/b/${prj.businessId}/purchases/invoices/new?projectId=${prj.id}`}>
                         <FileInput className="size-4 text-muted-foreground" /> New purchase invoice
-                      </Link>
+                      </DetourLink>
                     </DropdownMenuItem>
                   )}
                   <DropdownMenuItem permission="view" permissionModule="reports" asChild>

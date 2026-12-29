@@ -1,9 +1,9 @@
 "use client";
 
+import { DetourLink } from "@/components/detour-link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRightLeft, SlidersHorizontal } from "lucide-react";
-import Link from "@/components/ui/link";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -19,6 +19,7 @@ import { getBusinessTodayIso } from "@/core/format";
 import type { ActionKey } from "@/core/permissions/module-access";
 import { formatQuantityMicros } from "./inventory-format";
 import { createStockTransferAction, deleteStockTransferAction } from "./stock-transfer-actions";
+import { saveAnswer } from "@/lib/action-result";
 
 export type TransferLocation = { id: string; code: string; name: string; isActive: boolean; quantityMicros: number };
 type TransferItem = { id: string; name: string; unit: string };
@@ -57,7 +58,7 @@ function StockTransferDialog({
     event.preventDefault();
     setPending(true);
     setError("");
-    const result = await createStockTransferAction(businessId, { date, itemId: item.id, fromLocationId: from, toLocationId: to, quantity });
+    const result = await saveAnswer(createStockTransferAction(businessId, { date, itemId: item.id, fromLocationId: from, toLocationId: to, quantity }));
     setPending(false);
     setFieldErrors(result.fieldErrors ?? {});
     if (result.error) return setError(result.error);
@@ -143,9 +144,9 @@ export function StockAtLocationActions({ businessId, item, locations, locationId
           <>
             {mayAdjust ? (
               <DropdownMenuItem asChild>
-                <Link href={`/b/${businessId}/inventory/adjustments/new?itemId=${item.id}&locationId=${locationId}`}>
+                <DetourLink back="cancel" href={`/b/${businessId}/inventory/adjustments/new?itemId=${item.id}&locationId=${locationId}`}>
                   <SlidersHorizontal className="size-4 text-muted-foreground" /> Adjust stock
-                </Link>
+                </DetourLink>
               </DropdownMenuItem>
             ) : null}
             {mayTransfer ? (
@@ -176,7 +177,7 @@ export function DeleteStockTransferButton({ businessId, transferId, description 
           confirmLabel: "Delete transfer",
           tone: "danger",
           onConfirm: async () => {
-            const result = await deleteStockTransferAction(businessId, transferId);
+            const result = await saveAnswer(deleteStockTransferAction(businessId, transferId));
             if (result.error) throw new Error(result.error);
             toast.success("Transfer deleted");
             router.refresh();

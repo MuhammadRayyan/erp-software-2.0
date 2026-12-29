@@ -1,3 +1,4 @@
+import { recordVersion } from "@/modules/shared/record-version";
 import { notFound } from "next/navigation";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { PageHeader } from "@/components/page-header";
@@ -12,7 +13,7 @@ export default async function EditGoodsReceiptPage({ params }: { params: Promise
   const { user } = await requireModule(businessId, "goods-receipts");
   const record = getGoodsReceipt(businessId, user.id, receiptId);
   if (!record || record.receipt.document_status === "void") notFound();
-  const initial = goodsReceiptToInput(record);
+  const initial = { ...goodsReceiptToInput(record), version: recordVersion(businessId, user.id, "goods_receipts", receiptId) };
   const number = String(record.receipt.receipt_number);
   return (
     <div className="page-container">

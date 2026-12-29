@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "@/components/ui/link";
+import { DetourLink } from "@/components/detour-link";
 import { useState } from "react";
 import { Download, FileEdit, FileInput, MoreHorizontal } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -11,6 +11,7 @@ import { DocumentViewActions } from "@/components/document-view-actions";
 import { useActionPermission, useMayEditDocument } from "@/components/permissions-provider";
 import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 import type { InventoryDocumentStatus } from "./inventory-document";
+import { saveAnswer } from "@/lib/action-result";
 
 /** The new invoice a delivery note (goods receipt) can be made into; its module is the one that has to allow it. */
 export type InvoiceAction = { href: string; label: string; module: "sales" | "purchases" };
@@ -58,16 +59,16 @@ export function StockDocumentRowActions({
         <DropdownMenuContent align="end" className="w-48">
           {canEdit && (
             <DropdownMenuItem permission="edit" asChild>
-              <Link href={editHref}>
+              <DetourLink href={editHref}>
                 <FileEdit className="size-4 text-muted-foreground" /> {editLabel}
-              </Link>
+              </DetourLink>
             </DropdownMenuItem>
           )}
           {invoiceAction && (
             <DropdownMenuItem permission="create" permissionModule={invoiceAction.module} asChild>
-              <Link href={invoiceAction.href}>
+              <DetourLink back="cancel" href={invoiceAction.href}>
                 <FileInput className="size-4 text-muted-foreground" /> {invoiceAction.label}
-              </Link>
+              </DetourLink>
             </DropdownMenuItem>
           )}
           <DropdownMenuItem permission="export" asChild>
@@ -119,12 +120,11 @@ export function StockDocumentViewActions({
     <>
       <DocumentViewActions
         documentNumber={number}
-        documentType="Document"
         editHref={canEdit ? `${basePath}/${documentId}/edit` : undefined}
         pdfHref={pdfHref}
         extraPrimaryActions={invoiceAction && canInvoice ? (
           <Button permission="create" permissionModule={invoiceAction.module} asChild>
-            <Link href={invoiceAction.href}><FileInput className="size-4" /> {invoiceAction.label}</Link>
+            <DetourLink back="cancel" href={invoiceAction.href}><FileInput className="size-4" /> {invoiceAction.label}</DetourLink>
           </Button>
         ) : undefined}
         onEmail={email ? () => { setEmailOpen(true); } : undefined}
@@ -132,7 +132,7 @@ export function StockDocumentViewActions({
           label: "Void",
           description: text.voidDescription,
           action: async () => {
-            const result = await voidAction();
+            const result = await saveAnswer(voidAction());
             if (result.error) return result;
             toast.success(text.voided);
             router.refresh();
@@ -142,7 +142,7 @@ export function StockDocumentViewActions({
           label: "Delete draft",
           description: "This permanently removes the draft.",
           action: async () => {
-            const result = await deleteAction();
+            const result = await saveAnswer(deleteAction());
             if (result.error) return result;
             toast.success(text.deleted);
             router.push(basePath);

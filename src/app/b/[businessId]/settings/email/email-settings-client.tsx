@@ -24,6 +24,7 @@ import { EMAIL_PROVIDERS, detectEmailProvider, getEmailProvider, securityLabel, 
 import { saveEmailSettingsAction, sendTestEmailAction } from "@/modules/email/email-settings-actions";
 import type { SmtpTestStage } from "@/modules/email/smtp-errors";
 import { EmailTestChecklist, type EmailTestResult } from "./email-test-checklist";
+import { saveAnswer } from "@/lib/action-result";
 
 /** How email is delivered while the business has not connected its own account. */
 export type EmailFallback = { kind: "platform"; fromEmail: string | null } | { kind: "simulated" } | { kind: "none" };
@@ -195,7 +196,7 @@ export function EmailSettingsClient({
   ) {
     setResult({ status: "running" });
     startTesting(async () => {
-      const res = await sendTestEmailAction(businessId, { recipient: recipient.trim(), ...(payload ?? {}) });
+      const res = await saveAnswer(sendTestEmailAction(businessId, { recipient: recipient.trim(), ...(payload ?? {}) }));
       if (res.settings) setSettings(res.settings);
       if (!res.error) {
         setResult({ status: "passed", message: res.message ?? "Test message sent." });
@@ -227,11 +228,11 @@ export function EmailSettingsClient({
 
   function finish(turnOn: boolean) {
     startSaving(async () => {
-      const res = await saveEmailSettingsAction(businessId, {
+      const res = await saveAnswer(saveEmailSettingsAction(businessId, {
         ...connectionPayload(),
         replyToEmail: draft.replyTo.trim() || "",
         isActive: turnOn,
-      });
+      }));
       if (!res.error && res.settings) {
         setSettings(res.settings);
         setMode("overview");
@@ -246,7 +247,7 @@ export function EmailSettingsClient({
 
   function setActive(isActive: boolean) {
     startSaving(async () => {
-      const res = await saveEmailSettingsAction(businessId, { isActive });
+      const res = await saveAnswer(saveEmailSettingsAction(businessId, { isActive }));
       if (!res.error && res.settings) {
         setSettings(res.settings);
         setConfirmOff(false);

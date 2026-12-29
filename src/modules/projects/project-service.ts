@@ -1,4 +1,6 @@
+import { assertUnchanged } from "@/modules/shared/record-version";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
+import type Database from "better-sqlite3";
 import { cache } from "react";
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
@@ -424,6 +426,7 @@ export function updateProject(businessId: string, userId: string, projectId: str
 
   const now = new Date().toISOString();
   sqlite.transaction(() => {
+    assertUnchanged(sqlite, "projects", projectId, data.version, "project");
     sqlite.prepare(`
       UPDATE projects SET code = ?, name = ?, customer_id = ?, status = ?, description = ?,
         start_date = ?, target_end_date = ?, actual_end_date = ?, budget_revenue_minor = ?,
@@ -466,7 +469,7 @@ export function addProjectCustomer(
   assertMutationPermission(businessId, userId, "projects", "edit");
   const data = projectCustomerInputSchema.parse(input);
   const { sqlite } = getBusinessDb(businessId, userId);
-  const project = sqlite.prepare("SELECT id, customer_id FROM projects WHERE id = ?").get(projectId) as { id: string; customer_id: string | null } | undefined;
+  const project = sqlite.prepare("SELECT id, code, customer_id FROM projects WHERE id = ?").get(projectId) as { id: string; code: string; customer_id: string | null } | undefined;
   if (!project) throw new Error("Project not found.");
   ensureCustomer(sqlite, data.customerId);
 
@@ -475,7 +478,7 @@ export function addProjectCustomer(
     const isPrimary = Boolean(data.isPrimary || data.role === "primary_client");
     if (isPrimary) {
       sqlite.prepare("UPDATE project_customers SET is_primary = 0 WHERE project_id = ?").run(projectId);
-      sqlite.prepare("UPDATE projects SET customer_id = ? WHERE id = ?").run(data.customerId, projectId);
+      sqlite.prepare("UPDATE projects SET customer_id = ?, updated_at = ? WHERE id = ?").run(data.customerId, now, projectId);
     }
 
     sqlite.prepare(`
@@ -499,13 +502,24 @@ export function addProjectCustomer(
       now,
       now,
     );
+    recordClientChange(sqlite, businessId, userId, project, data.customerId, isPrimary ? "Made" : "Added");
   }).immediate();
+}
+
+/** Who changed a project's clients: for its history, and for a form that was open meanwhile (`refuseChanged`). */
+function recordClientChange(sqlite: Database.Database, businessId: string, userId: string, project: { id: string; code: string }, customerId: string, change: "Made" | "Added" | "Removed") {
+  const customer = sqlite.prepare("SELECT name FROM customers WHERE id = ?").pluck().get(customerId) as string;
+  const what = { Made: `Made "${customer}" the primary client of`, Added: `Added client "${customer}" to`, Removed: `Removed client "${customer}" from` }[change];
+  recordActivity(businessId, {
+    userId, action: "updated", entityType: "project", entityId: project.id, entityNumber: project.code,
+    summary: `${what} project ${project.code}`, details: { customerId }, sqlite,
+  });
 }
 
 export function removeProjectCustomer(businessId: string, userId: string, projectId: string, customerId: string) {
   assertMutationPermission(businessId, userId, "projects", "delete");
   const { sqlite } = getBusinessDb(businessId, userId);
-  const project = sqlite.prepare("SELECT id, customer_id FROM projects WHERE id = ?").get(projectId) as { id: string; customer_id: string | null } | undefined;
+  const project = sqlite.prepare("SELECT id, code, customer_id FROM projects WHERE id = ?").get(projectId) as { id: string; code: string; customer_id: string | null } | undefined;
   if (!project) throw new Error("Project not found.");
 
   if (project.customer_id === customerId) {
@@ -526,8 +540,9 @@ export function removeProjectCustomer(businessId: string, userId: string, projec
   sqlite.transaction(() => {
     sqlite.prepare("DELETE FROM project_customers WHERE project_id = ? AND customer_id = ?").run(projectId, customerId);
     if (project.customer_id === customerId) {
-      sqlite.prepare("UPDATE projects SET customer_id = NULL WHERE id = ?").run(projectId);
+      sqlite.prepare("UPDATE projects SET customer_id = NULL, updated_at = ? WHERE id = ?").run(new Date().toISOString(), projectId);
     }
+    recordClientChange(sqlite, businessId, userId, project, customerId, "Removed");
   }).immediate();
 }
 

@@ -23,7 +23,6 @@ const shared = {
     invalidInput: "Check the refund fields.",
     submittedNotice: "Refund submitted for approval",
     postedNotice: "Refund posted",
-    updatedNotice: "Refund updated",
     updateFailed: "The refund could not be updated.",
     createFailed: "The refund could not be posted.",
     voidFailed: "The refund could not be voided.",

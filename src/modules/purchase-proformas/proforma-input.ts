@@ -1,3 +1,4 @@
+import { versionInput } from "@/modules/shared/record-version-input";
 import { z } from "zod";
 import { exchangeRateInputShape } from "@/modules/currency/currency-input";
 import { documentSectionsShape } from "@/modules/document-sections/sections";
@@ -10,6 +11,7 @@ import { documentHeaderCustomFieldsShape } from "@/modules/documents/document-ex
 import { proformaLineSchema, proformaRequestShape, refineProformaRequest } from "@/modules/proformas/proforma-request-input";
 
 export const purchaseProformaInputSchema = z.object({
+  version: versionInput,
   ...documentHeaderCustomFieldsShape,
   ...exchangeRateInputShape,
   supplierId: z.string().uuid("Choose a supplier"),

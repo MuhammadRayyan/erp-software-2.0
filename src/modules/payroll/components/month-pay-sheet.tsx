@@ -14,8 +14,7 @@ import { Select } from "@/components/ui/select";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetRoot, SheetTitle } from "@/components/ui/sheet";
 import { formatDate, formatMoney } from "@/core/format";
-import { useGuardedClose } from "@/hooks/use-guarded-close";
-import { actionErrorMessage } from "@/lib/action-result";
+import { actionErrorMessage, saveAnswer } from "@/lib/action-result";
 import { toast } from "@/lib/toast";
 import { deleteDraftPayslipAction, getMonthPayAction, saveEntriesAction } from "../actions/payroll-actions";
 import { unpaidLeaveMinor } from "../payroll-rules";
@@ -81,7 +80,6 @@ export function MonthPaySheet({ businessId, employeeId, period, currency, minorU
     + boxes.reduce((sum, box) => (box.unit === "days" ? sum - unpaidMinor : sum + (box.type === "earnings" ? 1 : -1) * amountOf(valueOf(box).amount, minorUnit)), 0)
     - pay.advances.reduce((sum, advance) => sum + amountOf(advanceValue(advance.id, advance.deductionMinor), minorUnit), 0) : pay.row.netMinor;
 
-  const { close, dialog: discardDialog } = useGuardedClose(dirty && !saving, onClose);
   const place = order.indexOf(employeeId);
   const [before, after] = [order[place - 1], place >= 0 ? order[place + 1] : undefined];
 
@@ -102,7 +100,7 @@ export function MonthPaySheet({ businessId, employeeId, period, currency, minorU
       return false;
     }
     setSaving(true);
-    const result = await saveEntriesAction(businessId, { period, rows: [row] });
+    const result = await saveAnswer(saveEntriesAction(businessId, { period, rows: [row] }));
     setSaving(false);
     if (result.error) {
       setError(result.error);
@@ -119,7 +117,7 @@ export function MonthPaySheet({ businessId, employeeId, period, currency, minorU
     confirmLabel: "Delete draft",
     tone: "danger",
     onConfirm: async () => {
-      const result = await deleteDraftPayslipAction(businessId, pay!.row.payslip!.id);
+      const result = await saveAnswer(deleteDraftPayslipAction(businessId, pay!.row.payslip!.id));
       if (result.error) throw new Error(result.error);
       toast.success("Draft deleted");
       router.refresh();
@@ -181,7 +179,7 @@ export function MonthPaySheet({ businessId, employeeId, period, currency, minorU
 
   return (
     <>
-    <SheetRoot open onOpenChange={(open) => !open && close()}>
+    <SheetRoot unsaved={dirty && !saving} open onOpenChange={(open) => !open && onClose()}>
       <SheetContent aria-describedby={undefined} onOpenAutoFocus={(event) => event.preventDefault()} onCloseAutoFocus={(event) => event.preventDefault()}>
         <form ref={body} className="flex min-h-0 flex-1 flex-col" noValidate onSubmit={async (event) => { event.preventDefault(); if (editable && dirty && await save()) onClose(); }}>
         <SheetHeader>
@@ -222,7 +220,7 @@ export function MonthPaySheet({ businessId, employeeId, period, currency, minorU
         </form>
       </SheetContent>
     </SheetRoot>
-    {discardDialog}
+    
     {confirmDialog}
     </>
   );

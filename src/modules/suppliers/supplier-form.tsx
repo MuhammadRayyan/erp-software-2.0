@@ -1,7 +1,7 @@
 "use client";
 import { FormError } from "@/components/form-error";
 
-import Link from "@/components/ui/link";
+import { DocumentFormFooter } from "@/components/document-form-footer";
 import { useMemo, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller } from "react-hook-form";
@@ -15,7 +15,8 @@ import { FormRevealField } from "@/components/ui/reveal-field";
 import { Textarea } from "@/components/ui/textarea";
 import { CustomFieldInputs, type CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import { buildInitialCustomFieldValues, firstMissingRequiredCustomField, haveCustomFieldValuesChanged } from "@/modules/custom-fields/custom-field-display";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
+import { UnfinishedBanner } from "@/components/unfinished-banner";
+import { saveAnswer } from "@/lib/action-result";
 import { createSupplierAction, updateSupplierAction } from "./actions";
 import { PartyAddressFields, PartyEInvoicingFields, PartyTaxFields, hasEInvoicingError } from "@/modules/shared/party-identity-fields";
 import { supplierInputSchema, type SupplierInput } from "./supplier-input";
@@ -49,10 +50,11 @@ export function SupplierForm({ businessId, supplierId, initial, paymentTerms, cu
     mode: "onSubmit",
     reValidateMode: "onChange",
     defaultValues: initial,
+  }, {
+    beside: { dirty: haveCustomFieldValuesChanged(initialCustomValues, customValues), values: customValues, restore: (values) => setCustomValues(values as Record<string, string>) },
+    keep: !onCreated,
   });
-  const { register, control, handleSubmit, setError, formState: { errors, isSubmitting, isDirty, isSubmitSuccessful } } = form;
-  const customDirty = haveCustomFieldValuesChanged(initialCustomValues, customValues);
-  useUnsavedChanges((isDirty || customDirty) && !isSubmitSuccessful && !onCreated);
+  const { register, control, handleSubmit, setError, formState: { errors, isSubmitting } } = form;
   // The e-invoicing section is collapsible; it opens itself when one of its
   // fields fails validation so the error is never hidden behind the fold.
   const [eInvoicingOpen, setEInvoicingOpen] = useState(false);
@@ -60,9 +62,9 @@ export function SupplierForm({ businessId, supplierId, initial, paymentTerms, cu
     setServerError("");
     const missingCustomField = firstMissingRequiredCustomField(customFields, customValues);
     if (missingCustomField) return refuseSave(setError, setServerError, `"${missingCustomField}" is required.`);
-    const result = supplierId
-      ? await updateSupplierAction(businessId, supplierId, values, customValues)
-      : await createSupplierAction(businessId, values, customValues, { stay: Boolean(onCreated) });
+    const result = await saveAnswer(supplierId
+      ? updateSupplierAction(businessId, supplierId, values, customValues)
+      : createSupplierAction(businessId, values, customValues, { stay: Boolean(onCreated) }));
     if (result.fieldErrors) {
       if (hasEInvoicingError(Object.keys(result.fieldErrors))) setEInvoicingOpen(true);
       applyServerFieldErrors(setError, result.fieldErrors);
@@ -83,6 +85,7 @@ export function SupplierForm({ businessId, supplierId, initial, paymentTerms, cu
       className="space-y-7 max-w-4xl"
       noValidate
     >
+      <UnfinishedBanner unfinished={form.unfinished} />
       {serverError && <FormError message={serverError} />}
 
       <section className="border-b border-border pb-7">
@@ -150,14 +153,11 @@ export function SupplierForm({ businessId, supplierId, initial, paymentTerms, cu
         </section>
       )}
 
-      <div className="flex justify-end gap-2">
-        {onCancel
-          ? <Button press type="button" variant="ghost" onClick={onCancel}>Cancel</Button>
-          : <Button press asChild variant="ghost"><Link href={cancelHref}>Cancel</Link></Button>}
+      <DocumentFormFooter {...(onCancel ? { onCancel } : { cancelHref })}>
         <Button permission={"save"} type="submit" loading={isSubmitting}>
           {supplierId ? "Save changes" : "Save supplier"}
         </Button>
-      </div>
+      </DocumentFormFooter>
     </form>
   );
 }

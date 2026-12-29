@@ -3,10 +3,11 @@
 import { VatQuestion } from "@/modules/tax/vat-question";
 import { defaultTaxCodeId } from "@/modules/tax/default-tax-code";
 import { getTaxDefaults } from "@/modules/tax/tax-defaults-service";
+import { madeOf } from "@/lib/way-back";
+import { DetourLink } from "@/components/detour-link";
 import { PageHeader } from "@/components/page-header";
 import { getPaymentTermRules } from "@/modules/payment-terms/payment-terms-service";
 import { dueDateFor } from "@/modules/payment-terms/terms";
-import Link from "@/components/ui/link";
 import { ContactRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { requireModule } from "@/core/permissions/require-module";
@@ -28,7 +29,6 @@ import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-ser
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 
 import { Breadcrumbs } from "@/components/breadcrumbs";
-import { NoticeToast } from "@/components/notice-toast";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { getBusinessDb } from "@/core/db/business";
 import { defaultInvoiceLineAccountId, withLineAccount } from "@/modules/documents/engine/document-action-helpers";
@@ -45,10 +45,11 @@ export default async function NewInvoicePage({
   searchParams,
 }: {
   params: Promise<{ businessId: string }>;
-  searchParams: Promise<{ customerId?: string; projectId?: string; quoteId?: string; orderId?: string; deliveryId?: string; notice?: string; fresh?: string }>;
+  searchParams: Promise<{ customerId?: string; made?: string; projectId?: string; quoteId?: string; orderId?: string; deliveryId?: string; fresh?: string }>;
 }) {
   const { businessId } = await params;
-  const query = await searchParams;
+  const asked = await searchParams;
+  const query = { ...asked, customerId: asked.customerId ?? madeOf(asked.made, "customer") };
   const { user, access } = await requireModule(businessId, "sales");
   const termsOptions = getTermsSectionOptions(businessId, user.id);
 
@@ -173,7 +174,6 @@ export default async function NewInvoicePage({
           { label: "New invoice" },
         ]}
       />
-      <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
       <PageHeader title="New sales invoice" />
       <VatQuestion businessId={businessId} userId={user.id} />
       {orderInvoiceable && !orderPart && <p className="mb-4 text-sm text-warning">{sourceOrder.order.orderNumber}: fully invoiced, so this invoice is above the order.</p>}
@@ -184,7 +184,6 @@ export default async function NewInvoicePage({
           eInvoicingActive={eInvoiceHintsActive(businessId, user.id)}
           key={query.fresh ?? "new"}
           businessId={businessId}
-          isPrefilled={Boolean(query.quoteId || query.orderId || query.deliveryId || query.customerId || query.projectId)}
           customers={customers as any}
           taxDefaults={taxDefaults}
           paymentTerms={paymentTerms}
@@ -262,7 +261,7 @@ export default async function NewInvoicePage({
             Add a customer and ensure at least one active sales account and tax code exist.
           </p>
           <Button permission="create" asChild className="mt-5">
-            <Link href={`/b/${businessId}/customers/new`}>New customer</Link>
+            <DetourLink back="resume" href={`/b/${businessId}/customers/new`}>New customer</DetourLink>
           </Button>
         </div>
       )}

@@ -211,7 +211,7 @@ test("a form opened before something else changed the receipt is refused, and wh
   };
   const stale = opened();
   credit.applyPartyCredit(b, u, "customer", { sourceKind: "payment", sourceId: id, documentId: two, amount: "50.00" } as never);
-  assert.throws(() => receipts.updateReceipt(b, u, id, { ...stale, description: "Typo" }), /changed after you opened it\. Reload/);
+  assert.throws(() => receipts.updateReceipt(b, u, id, { ...stale, description: "Typo" }), /changed this receipt .*after you opened it/);
   assert.equal(open(two), 0, "the credit applied meanwhile stays");
   assert.equal(pluck("SELECT description FROM receipts WHERE id = ?", id), null);
 

@@ -3,9 +3,9 @@ import { Select } from "@/components/ui/select";
 import { FormError } from "@/components/form-error";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { CircleCheck, CircleSlash, Plus } from "lucide-react";
-import { toast } from "@/lib/toast";
+import { useSavedHere } from "@/hooks/use-way-back";
+import { saveAnswer } from "@/lib/action-result";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { ListRowActions } from "@/components/list-row-actions";
@@ -37,7 +37,7 @@ export function CurrencySettingsForm({
   businessId: string; baseCode: string; baseLocked: boolean; isAdmin: boolean; currencies: Currency[]; rates: Rate[];
   gainAccounts: Account[]; lossAccounts: Account[]; gainAccountId: string; lossAccountId: string;
 }) {
-  const router = useRouter();
+  const savedHere = useSavedHere();
   const today = getBusinessTodayIso();
   const foreign = currencies.filter((currency) => !currency.is_base && currency.is_active);
   const [rate, setRate] = useState({ currencyCode: foreign[0]?.code ?? "USD", rateDate: today, rateToBase: fixedRateOf(foreign[0]?.code ?? "USD", baseCode) ?? "", source: "CBUAE" as const, sourceReference: "" });
@@ -50,10 +50,10 @@ export function CurrencySettingsForm({
 
   async function run(key: string, action: () => Promise<{ error?: string }>, success: string) {
     setPending(key); setError("");
-    const result = await action();
+    const result = await saveAnswer(action());
     setPending("");
     if (result.error) return setError(result.error);
-    toast.success(success); router.refresh();
+    savedHere(success);
   }
 
   return <div className="space-y-5 max-w-4xl">
@@ -65,7 +65,7 @@ export function CurrencySettingsForm({
 
       <div className="overflow-x-auto rounded-lg border border-border bg-surface-raised [contain:layout_paint]">
         <table className="data-table min-w-table-xl"><thead><tr><th>Code</th><th>Name</th><th className="text-right!">Decimals</th><th>Status</th><th className="text-right!">Base</th><th className="text-right!">Actions</th></tr></thead><tbody>
-          {currencies.map((currency) => <tr key={currency.code}><td className="font-medium">{currency.code}</td><td>{currency.name}</td><td className="money text-right">{currency.minor_unit}</td><td>{currency.is_active ? "Enabled" : "Disabled"}</td><td className="text-right">{currency.is_base ? <span className="font-medium">Base currency</span> : <Button size="sm" variant="ghost" loading={pending === `base-${currency.code}`} disabled={!isAdmin || baseLocked || !currency.is_active || (Boolean(pending) && pending !== `base-${currency.code}`)} onClick={() => run(`base-${currency.code}`, () => changeBaseCurrencyAction(businessId, currency.code), `Base currency changed to ${currency.code}`)}>Make base</Button>}</td><td><ListRowActions name={currency.code} canEdit={isAdmin} reserveMenuSpace={isAdmin} disabled={Boolean(pending)} onEdit={() => setNewCurrency({ code: currency.code, name: currency.name, symbol: currency.symbol ?? "", minorUnit: currency.minor_unit, isActive: Boolean(currency.is_active) })} menu={isAdmin && !currency.is_base ? <DropdownMenuItem permission="edit" onSelect={() => run(`toggle-${currency.code}`, () => saveCurrencyAction(businessId, { code: currency.code, name: currency.name, symbol: currency.symbol ?? "", minorUnit: currency.minor_unit, isActive: !currency.is_active }), `${currency.code} ${currency.is_active ? "disabled" : "enabled"}.`)}>{currency.is_active ? <><CircleSlash className="size-4 text-muted-foreground" /> Disable</> : <><CircleCheck className="size-4 text-muted-foreground" /> Enable</>}</DropdownMenuItem> : null} /></td></tr>)}
+          {currencies.map((currency) => <tr key={currency.code}><td className="font-medium">{currency.code}</td><td>{currency.name}</td><td className="money text-right">{currency.minor_unit}</td><td>{currency.is_active ? "Enabled" : "Disabled"}</td><td className="text-right">{currency.is_base ? <span className="font-medium">Base currency</span> : <Button size="sm" variant="ghost" loading={pending === `base-${currency.code}`} disabled={!isAdmin || baseLocked || !currency.is_active || (Boolean(pending) && pending !== `base-${currency.code}`)} onClick={() => run(`base-${currency.code}`, () => changeBaseCurrencyAction(businessId, currency.code), `Base currency changed to ${currency.code}`)}>Make base</Button>}</td><td><ListRowActions name={currency.code} canEdit={isAdmin} reserveMenuSpace={isAdmin} disabled={Boolean(pending)} onEdit={() => setNewCurrency({ code: currency.code, name: currency.name, symbol: currency.symbol ?? "", minorUnit: currency.minor_unit, isActive: Boolean(currency.is_active) })} menu={isAdmin && !currency.is_base ? <DropdownMenuItem permission="edit" onSelect={() => run(`toggle-${currency.code}`, () => saveCurrencyAction(businessId, { code: currency.code, name: currency.name, symbol: currency.symbol ?? "", minorUnit: currency.minor_unit, isActive: !currency.is_active }), `${currency.code} ${currency.is_active ? "disabled" : "enabled"}`)}>{currency.is_active ? <><CircleSlash className="size-4 text-muted-foreground" /> Disable</> : <><CircleCheck className="size-4 text-muted-foreground" /> Enable</>}</DropdownMenuItem> : null} /></td></tr>)}
         </tbody></table>
       </div>
       {baseLocked && <p className="text-xs text-muted-foreground">The base currency can’t be changed once you have transactions.</p>}

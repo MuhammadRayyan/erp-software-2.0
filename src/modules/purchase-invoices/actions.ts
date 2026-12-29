@@ -1,5 +1,7 @@
 "use server";
 
+import { openSaved } from "@/lib/open-saved";
+import { COPIED_NOTICE, documentNotice } from "@/lib/saved-notice";
 import { actionFieldErrors } from "@/lib/action-result";
 
 import { redirect } from "next/navigation";
@@ -12,7 +14,7 @@ import {
   businessPath,
   documentUrl,
   revalidateBusinessDocument,
-  savedDocumentNotice,
+  recordStatus,
 } from "@/modules/documents/engine/document-action-helpers";
 import { purchaseInvoiceInputSchema } from "./purchase-invoice-input";
 import {
@@ -44,25 +46,24 @@ export async function savePurchaseInvoiceAction(
   let userId: string;
   let id: string;
   let appliedPrepayment: boolean;
+  let before: string | undefined;
   try {
     const { user } = await requireSavePermission(businessId, "purchases", invoiceId, intent);
     userId = user.id;
     const parsed = purchaseInvoiceInputSchema.safeParse(input);
     if (!parsed.success) return { error: "Check the purchase invoice fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
     appliedPrepayment = Boolean(parsed.data.applyAvailablePrepayment);
+    before = recordStatus(businessId, user.id, "purchase_invoices", invoiceId);
     id = savePurchaseInvoice(businessId, user.id, parsed.data, intent, invoiceId ?? undefined);
   } catch (error) { return { error: actionErrorMessage(error, "The purchase invoice could not be saved."), fieldErrors: actionFieldErrors(error) }; }
   const saved = getPurchaseInvoice(businessId, userId, id);
-  const notice = savedDocumentNotice(saved?.invoice.documentStatus, {
-    posted: appliedPrepayment ? "Purchase invoice posted & prepayment applied" : "Purchase invoice posted",
-    draft: "Draft saved",
-  });
+  const notice = documentNotice("Purchase invoice", before, saved?.invoice.documentStatus, appliedPrepayment ? "posted, prepayment used" : "posted");
   revalidateBusinessDocument(businessId, SECTION, [id], APPROVALS_AND_OVERVIEW);
   const basePath = businessPath(businessId, SECTION);
   if (!invoiceId && afterSave === "new") {
     redirect(documentUrl(`${basePath}/new`, { notice, fresh: Date.now() }));
   }
-  redirect(documentUrl(`${basePath}/${id}`, { notice }));
+  return openSaved(businessId, { path: `${basePath}/${id}`, notice, created: !invoiceId });
 }
 
 export async function duplicatePurchaseInvoiceAction(businessId: string, invoiceId: string) {
@@ -78,7 +79,7 @@ export async function duplicatePurchaseInvoiceAction(businessId: string, invoice
   revalidateBusinessDocument(businessId, SECTION, [id]);
   copyDocumentTemplate(businessId, userId, "purchase-invoice", invoiceId, id);
   copyHeaderCustomFields(businessId, userId, "purchase-invoice", invoiceId, id);
-  redirect(documentUrl(`${businessPath(businessId, SECTION)}/${id}`, { notice: "Purchase invoice duplicated as draft" }));
+  redirect(documentUrl(`${businessPath(businessId, SECTION)}/${id}/edit`, { notice: COPIED_NOTICE }));
 }
 
 export async function deletePurchaseInvoiceAction(businessId: string, invoiceId: string) {

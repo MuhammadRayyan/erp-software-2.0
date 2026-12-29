@@ -1,3 +1,4 @@
+import { DetourLink } from "@/components/detour-link";
 import { PageHeader } from "@/components/page-header";
 import { EmptyState } from "@/components/empty-state";
 import Link from "@/components/ui/link";
@@ -5,7 +6,6 @@ import { ArrowRightLeft, FileUp, Pencil, Plus, Scale } from "lucide-react";
 import { notFound } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { NoticeToast } from "@/components/notice-toast";
 import { formatDate, formatMoney } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
 import { journalSourceHref, journalSourceLabel } from "@/modules/accounting/journal-source";
@@ -32,7 +32,7 @@ type Section = (typeof sections)[number];
 
 export default async function BankAccountViewPage({ params, searchParams }: {
   params: Promise<{ businessId: string; accountId: string }>;
-  searchParams: Promise<{ section?: string; notice?: string }>;
+  searchParams: Promise<{ section?: string }>;
 }) {
   const { businessId, accountId } = await params; const query = await searchParams;
   const { user, access } = await requireModule(businessId, "banking");
@@ -88,8 +88,7 @@ export default async function BankAccountViewPage({ params, searchParams }: {
     }
   }
   const reconciliations = section === "reconciliation" ? listReconciliations(businessId, user.id, accountId) : [];
-  return <div className="page-container"><NoticeToast message={query.notice} />
-    <Breadcrumbs
+  return <div className="page-container">    <Breadcrumbs
       businessId={businessId}
       items={[
         { label: "Accounts", href: `/b/${businessId}/banking/accounts` },
@@ -101,7 +100,7 @@ export default async function BankAccountViewPage({ params, searchParams }: {
       title={account.name}
       badges={<><Badge tone={account.is_cash_account ? "neutral" : "info"}>{account.is_cash_account ? "Cash" : "Bank"}</Badge>{!account.is_active && <Badge tone="neutral">Inactive</Badge>}</>}
       meta={!account.is_cash_account && (account.bank_name || account.account_number_masked) && <p className="mt-1 text-sm text-muted-foreground">{[account.bank_name, account.account_number_masked].filter(Boolean).join(" · ")}</p>}
-    >{!account.is_cash_account && <Button permission="create" asChild variant="secondary"><Link href={`/b/${businessId}/banking/accounts/${accountId}/import`}><FileUp className="size-4" /> Import statement</Link></Button>}<Button permission="create" asChild><Link href={`/b/${businessId}/banking/transactions/new?accountId=${accountId}`}><Plus className="size-4" /> New transaction</Link></Button><Button press permission="create" asChild variant="secondary"><Link href={`/b/${businessId}/banking/transfers/new?fromAccountId=${accountId}`}><ArrowRightLeft className="size-4" /> Transfer</Link></Button>{!account.is_cash_account && <Button press permission="create" asChild variant="secondary"><Link href={`/b/${businessId}/banking/accounts/${accountId}/reconcile`}><Scale className="size-4" /> Reconcile</Link></Button>}<Button press permission="edit" asChild variant="secondary"><Link href={`/b/${businessId}/banking/accounts/${accountId}/edit`}><Pencil className="size-4" /> Edit</Link></Button></PageHeader>
+    >{!account.is_cash_account && <Button permission="create" asChild variant="secondary"><Link href={`/b/${businessId}/banking/accounts/${accountId}/import`}><FileUp className="size-4" /> Import statement</Link></Button>}<Button permission="create" asChild><DetourLink back="cancel" href={`/b/${businessId}/banking/transactions/new?accountId=${accountId}`}><Plus className="size-4" /> New transaction</DetourLink></Button><Button press permission="create" asChild variant="secondary"><DetourLink back="cancel" href={`/b/${businessId}/banking/transfers/new?fromAccountId=${accountId}`}><ArrowRightLeft className="size-4" /> Transfer</DetourLink></Button>{!account.is_cash_account && <Button press permission="create" asChild variant="secondary"><Link href={`/b/${businessId}/banking/accounts/${accountId}/reconcile`}><Scale className="size-4" /> Reconcile</Link></Button>}<Button press permission="edit" asChild variant="secondary"><DetourLink back="pass" href={`/b/${businessId}/banking/accounts/${accountId}/edit`}><Pencil className="size-4" /> Edit</DetourLink></Button></PageHeader>
     <div className={`mb-6 grid gap-px overflow-hidden rounded-lg border border-border bg-border ${account.is_cash_account ? "sm:grid-cols-1" : "sm:grid-cols-3"}`}><div className="bg-surface-raised px-4 py-3"><p className="text-xs text-muted-foreground">Balance</p><p className="money mt-1 text-lg font-semibold">{formatMoney(account.book_balance_minor, currency)}</p>{isForeign ? <p className="mt-1 text-xs text-muted-foreground">Worth <span className="money">{formatMoney(account.base_balance_minor, baseCurrency)}</span></p> : null}</div>{!account.is_cash_account && <><div className="bg-surface-raised px-4 py-3"><p className="text-xs text-muted-foreground">Statement balance</p><p className="money mt-1 text-lg font-semibold">{account.statement_balance_minor === null ? "Not reconciled" : formatMoney(account.statement_balance_minor, currency)}</p><p className="mt-1 text-xs text-muted-foreground">Last reconciliation</p></div><div className="bg-surface-raised px-4 py-3"><p className="text-xs text-muted-foreground">Unmatched statement lines</p><p className="tabular mt-1 text-lg font-semibold">{account.unreconciled_count}</p></div></>}</div>
     <TabNav className="mb-4" ariaLabel="Account sections" itemClassName="capitalize" active={section} items={visibleSections.map((item) => ({ key: item, label: item, href: `/b/${businessId}/banking/accounts/${accountId}?section=${item}` }))} />
     {section === "transactions" && (

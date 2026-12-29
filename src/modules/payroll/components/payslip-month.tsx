@@ -1,7 +1,9 @@
 "use client";
 
+import { DetourLink } from "@/components/detour-link";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { RESUME } from "@/lib/way-back";
 import { useTable, type RowSelectionState } from "@tanstack/react-table";
 import { Banknote, CheckCircle2, PencilLine, Plus } from "lucide-react";
 import { BatchActionBar } from "@/components/batch-action-bar";
@@ -69,7 +71,6 @@ export function PayslipMonth({ businessId, month, currency, minorUnit, today, ba
   const { query, state, status, departmentId, sorting, setFilter, setPage, setPageSize, onSortingChange, resetFilters, buildPagination } = useUrlListState({ defaultSort: "name", defaultDir: "asc" });
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const [openId, setOpenId] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<{ kind: "enter" | "post" | "pay"; rows: Row[] } | null>(null);
   const base = `/b/${businessId}/payroll`;
 
   const canEdit = useActionPermission("edit");
@@ -83,6 +84,12 @@ export function PayslipMonth({ businessId, month, currency, minorUnit, today, ba
       && (!departmentId || row.departmentId === departmentId)
       && (!words || [row.name, row.code, row.designation, row.department, row.payslip?.number].filter(Boolean).join(" ").toLowerCase().includes(words)));
   }, [all, departmentId, query, status]);
+  // Back from completing somebody's bank details: the Pay window is open again.
+  const resuming = useSearchParams().has(RESUME);
+  const [dialog, setDialog] = useState<{ kind: "enter" | "post" | "pay"; rows: Row[] } | null>(() => {
+    const unpaid = resuming && canAct ? rows.filter((row) => row.toPayMinor > 0) : [];
+    return unpaid.length ? { kind: "pay", rows: unpaid } : null;
+  });
 
   // A further payslip has no panel: it is an ordinary payslip of its own.
   const open = useCallback((row: Row) => (row.isExtra ? router.push(`${base}/payslips/${row.payslip!.id}`) : setOpenId(row.employeeId)), [base, router]);
@@ -116,7 +123,7 @@ export function PayslipMonth({ businessId, month, currency, minorUnit, today, ba
       {
         ...money("salary", "Salary", (row) => row.salaryMinor),
         cell: ({ row }: any) => (row.original.hasNoSalary && !row.original.payslip
-          ? canEdit ? <Link href={`${base}/employees/${row.original.employeeId}?tab=salary`} className="text-primary hover:underline">Set salary</Link> : <span className="text-muted-foreground">—</span>
+          ? canEdit ? <DetourLink href={`${base}/employees/${row.original.employeeId}?tab=salary`} className="text-primary hover:underline">Set salary</DetourLink> : <span className="text-muted-foreground">—</span>
           : row.original.isExtra && !row.original.salaryMinor ? <span className="text-muted-foreground">—</span>
           : <span className="money">{formatMoney(row.original.salaryMinor, currency, minorUnit)}{row.original.days && <span className="block text-xs text-muted-foreground">{row.original.days}</span>}</span>),
       },
@@ -222,7 +229,7 @@ export function PayslipMonth({ businessId, month, currency, minorUnit, today, ba
           )}
           <ClientListPagination info={paginationInfo} onPageChange={setPage} onPageSizeChange={setPageSize} />
         </ListTableCard>
-      ) : <EmptyState title={`No employees in ${periodLabel(month.period)}`} action={<Button permission="create" asChild><Link href={`${base}/employees/new`}><Plus className="size-4" /> New employee</Link></Button>} />}
+      ) : <EmptyState title={`No employees in ${periodLabel(month.period)}`} action={<Button permission="create" asChild><DetourLink href={`${base}/employees/new`}><Plus className="size-4" /> New employee</DetourLink></Button>} />}
 
       <BatchActionBar selectedCount={selected.length} totalCount={rows.length} onClearSelection={() => setRowSelection({})} onSelectAll={() => setRowSelection(Object.fromEntries(rows.map((row) => [row.id, true])))}>
         {canType(selected).length > 0 && <Button permission="create" variant="secondary" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => setDialog({ kind: "enter", rows: canType(selected) })}><PencilLine className="size-3.5" /> Enter amounts</Button>}

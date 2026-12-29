@@ -11,7 +11,7 @@ import { DialogContent, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import { actionErrorMessage } from "@/lib/action-result";
+import { actionErrorMessage, saveAnswer } from "@/lib/action-result";
 import { toast } from "@/lib/toast";
 import { reachesApprovalLimit } from "@/modules/approvals/approval-constants";
 import { recordAdvanceRepaymentAction, voidAdvanceRepaymentAction } from "../actions/payroll-actions";
@@ -47,7 +47,7 @@ export function RecordRepaymentButton({ businessId, advanceId, balanceMinor, min
       return setError(actionErrorMessage(problem, "Check the amount."));
     }
     setSaving(true);
-    const result = await recordAdvanceRepaymentAction(businessId, advanceId, { date, amountMinor, bankAccountId, reference });
+    const result = await saveAnswer(recordAdvanceRepaymentAction(businessId, advanceId, { date, amountMinor, bankAccountId, reference }));
     setSaving(false);
     if (result.error) return setError(result.error);
     toast.success("Repayment recorded");
@@ -89,7 +89,7 @@ export function VoidRepaymentButton({ businessId, repaymentId }: { businessId: s
         confirmLabel: "Void repayment",
         tone: "danger",
         onConfirm: async () => {
-          const result = await voidAdvanceRepaymentAction(businessId, repaymentId);
+          const result = await saveAnswer(voidAdvanceRepaymentAction(businessId, repaymentId));
           if (result.error) throw new Error(result.error);
           toast.success("Repayment voided");
           router.refresh();

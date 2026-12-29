@@ -6,6 +6,7 @@ import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ChevronDown } from "lucide-react";
 import { Controller, useWatch } from "react-hook-form";
+import { UnfinishedBanner } from "@/components/unfinished-banner";
 import { useSaveForm } from "@/hooks/use-save-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,6 +18,7 @@ import { InfoTip } from "@/components/ui/info-tip";
 import { cn } from "@/lib/cn";
 import { createBusinessAction } from "../actions";
 import { FormSelect, Select } from "@/components/ui/select";
+import { saveAnswer } from "@/lib/action-result";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorId, fieldErrorProps, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
 
@@ -40,7 +42,7 @@ const EMIRATE_OPTIONS = [{ value: "", label: "Choose…" }, ...emirates.map((emi
 export function BusinessForm() {
   const [serverError, setServerError] = useState("");
   const [showDetails, setShowDetails] = useState(false);
-  const { register, handleSubmit, setError, setValue, control, formState: { errors, isSubmitting } } = useSaveForm<Values>({
+  const { register, handleSubmit, setError, setValue, control, unfinished, formState: { errors, isSubmitting } } = useSaveForm<Values>({
     resolver: zodResolver(newBusinessInputSchema),
     // Validate on submit, then live as the user corrects fields. Blur validation
     // inserted error text that shifted the Save button mid-click.
@@ -64,14 +66,14 @@ export function BusinessForm() {
   async function submit(values: Values) {
     setServerError("");
     if (!showDetails) values = { ...values, addressLine1: "", city: "", emirate: "", vatStatus: "later", trn: "", vatEffectiveDate: "" };
-    const result = await createBusinessAction(values);
+    const result = await saveAnswer(createBusinessAction(values));
     if (result.fieldErrors) applyServerFieldErrors(setError, result.fieldErrors);
     if (result.error) setServerError(result.error);
   }
 
   return (
     <form onSubmit={handleSubmit(submit, focusFirstInvalidField)} className="space-y-7" noValidate>
-      {serverError && <FormError message={serverError} />}
+      <UnfinishedBanner unfinished={unfinished} />{serverError && <FormError message={serverError} />}
       <section className="border-b border-border pb-7">
         <h2 className="text-base font-semibold">Business details</h2>
         <div className="mt-5 grid gap-5 sm:grid-cols-2">

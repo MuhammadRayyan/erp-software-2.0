@@ -1,5 +1,7 @@
 "use client";
 
+import { saveAnswer } from "@/lib/action-result";
+import { DetourLink } from "@/components/detour-link";
 import { Badge } from "@/components/ui/badge";
 import Link from "@/components/ui/link";
 import { useMemo, useState, useTransition, type KeyboardEvent } from "react";
@@ -130,7 +132,7 @@ export function ReconciliationWorkspace({
 
   function run(action: () => Promise<{ error?: string }>, success: string, advance = false) {
     startTransition(async () => {
-      const result = await action();
+      const result = await saveAnswer(action());
       if (result.error) {
         toast.error(result.error);
         return;
@@ -288,15 +290,15 @@ export function ReconciliationWorkspace({
                   <div className="flex flex-wrap gap-1.5">
                     {isMoneyIn ? (
                       <Button press permission="create" permissionModule="payments" asChild size="sm" variant="secondary">
-                        <Link href={recordHref}><Plus className="size-3.5" /> Receipt</Link>
+                        <DetourLink href={recordHref}><Plus className="size-3.5" /> Receipt</DetourLink>
                       </Button>
                     ) : (
                       <Button press permission="create" permissionModule="payments" asChild size="sm" variant="secondary">
-                        <Link href={recordHref}><Plus className="size-3.5" /> Payment</Link>
+                        <DetourLink href={recordHref}><Plus className="size-3.5" /> Payment</DetourLink>
                       </Button>
                     )}
                     <Button press permission="create" asChild size="sm" variant="secondary">
-                      <Link href={`/b/${businessId}/banking/transactions/new?accountId=${accountId}&statementLineId=${selectedLine.id}`}><Plus className="size-3.5" /> Bank transaction</Link>
+                      <DetourLink href={`/b/${businessId}/banking/transactions/new?accountId=${accountId}&statementLineId=${selectedLine.id}`}><Plus className="size-3.5" /> Bank transaction</DetourLink>
                     </Button>
                     <Button press permission="edit" size="sm" variant="ghost" disabled={pending}
                       onClick={() => run(() => ignoreStatementLineAction(businessId, accountId, selectedLine.id), "Statement line ignored", true)}>

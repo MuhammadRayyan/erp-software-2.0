@@ -1,5 +1,7 @@
 "use server";
 
+import { openSaved } from "@/lib/open-saved";
+import { COPIED_NOTICE, documentNotice } from "@/lib/saved-notice";
 import { redirect } from "next/navigation";
 import { actionFieldErrors } from "@/lib/action-result";
 import { formatZodFieldErrors } from "@/lib/zod-errors";
@@ -36,21 +38,20 @@ export async function savePurchaseProformaAction(
   afterSave: "view" | "new" | "email" = "view",
 ): Promise<PurchaseProformaActionResult> {
   let id: string;
-  let wasIssued = false;
+  let before: string | undefined;
   try {
     const { user } = await requireSavePermission(businessId, "purchases", proformaId, intent);
     const parsed = purchaseProformaInputSchema.safeParse(input);
     if (!parsed.success) return { error: "Check the supplier pro forma fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
-    wasIssued = Boolean(proformaId && getPurchaseProforma(businessId, user.id, proformaId)?.proforma.documentStatus !== "draft");
+    before = proformaId ? getPurchaseProforma(businessId, user.id, proformaId)?.proforma.documentStatus : undefined;
     id = savePurchaseProforma(businessId, user.id, parsed.data, intent, proformaId ?? undefined);
   } catch (error) {
     return { error: actionErrorMessage(error, "The supplier pro forma could not be saved."), fieldErrors: actionFieldErrors(error) };
   }
-  const notice = wasIssued ? "Changes saved" : intent === "issue" ? "Supplier pro forma recorded" : "Draft saved";
+  const notice = documentNotice("Supplier pro forma", before, intent === "issue" ? "issued" : "draft", "issued");
   revalidateDocumentPaths(proformasPath(businessId), proformaId, id);
   if (!proformaId && afterSave === "new") redirect(`${proformasPath(businessId)}/new?notice=${encodeURIComponent(notice)}&fresh=${Date.now()}`);
-  if (afterSave === "email") redirect(`${proformasPath(businessId)}/${id}?composeEmail=1&notice=${encodeURIComponent(notice)}`);
-  redirect(`${proformasPath(businessId)}/${id}?notice=${encodeURIComponent(notice)}`);
+  return openSaved(businessId, { path: `${proformasPath(businessId)}/${id}`, notice, created: !proformaId, params: afterSave === "email" ? { composeEmail: 1 } : undefined });
 }
 
 async function runStatusAction(businessId: string, proformaId: string, action: "cancel" | "delete") {
@@ -135,7 +136,8 @@ export async function duplicatePurchaseProformaAction(businessId: string, profor
       showFullValue: proforma.showFullValue,
       date: getBusinessTodayIso(),
       expectedDate: "",
-      reference: proforma.reference || "",
+      // The supplier's number belongs to one paper of his, not to its copy.
+      reference: "",
 
       notes: proforma.notes || "",
       terms: proforma.terms || "",
@@ -148,5 +150,5 @@ export async function duplicatePurchaseProformaAction(businessId: string, profor
   revalidateDocumentPaths(proformasPath(businessId), newId);
   copyDocumentTemplate(businessId, userId, "purchase-proforma", proformaId, newId);
   copyHeaderCustomFields(businessId, userId, "purchase-proforma", proformaId, newId);
-  redirect(`${proformasPath(businessId)}/${newId}?notice=Supplier pro forma duplicated as draft`);
+  redirect(`${proformasPath(businessId)}/${newId}/edit?notice=${COPIED_NOTICE}`);
 }

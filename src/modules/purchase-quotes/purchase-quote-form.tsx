@@ -39,7 +39,6 @@ export function PurchaseQuoteForm({
 }: {
   businessId: string;
   quoteId?: string;
-  isPrefilled?: boolean;
   status?: PurchaseQuoteStatus;
   suppliers: TradeDocumentParty[];
   taxCodes: TradeDocumentTaxCode[];

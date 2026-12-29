@@ -1,3 +1,4 @@
+import { assertUnchanged } from "@/modules/shared/record-version";
 import { formattedDescription, storedFormattedDescription } from "@/modules/documents/line-description";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { assertBillStillHoldsNumber, getPurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
@@ -337,6 +338,7 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
       const current = context.db.select().from(debitNotes).where(eq(debitNotes.id, noteId)).get();
       if (!current) throw new Error("Debit note not found.");
       if (current.documentStatus === "void") throw new Error("A void debit note cannot be edited.");
+      assertUnchanged(context.sqlite, "debit_notes", noteId, data.version, "debit note");
       if (current.documentStatus === "posted") {
         assertDateNotLocked(context.sqlite, current.debitNoteDate, "Debit note");
         assertVatSourceUnlocked(context.sqlite, "debit_note", noteId, current.taxDate);

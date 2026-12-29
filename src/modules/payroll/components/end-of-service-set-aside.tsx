@@ -28,6 +28,7 @@ import { addMinor } from "@/modules/accounting/calculations/money";
 import { postGratuityAccrualAction, reverseGratuityAccrualAction } from "../actions/payroll-actions";
 import { periodLabel } from "../payroll-periods";
 import type { GratuityAccrualLine, GratuityAccrualPreview, GratuityAccrualRun } from "../services/gratuity-accrual-service";
+import { saveAnswer } from "@/lib/action-result";
 
 type Row = GratuityAccrualLine & { id: string };
 type Cell<T> = { row: { original: T } };
@@ -86,7 +87,7 @@ export function EndOfServiceSetAside({ businessId, currency, preview, months, le
     confirmLabel: existing ? "Update" : releases ? "Release" : "Set aside",
     tone: "primary",
     onConfirm: async () => {
-      const result = await postGratuityAccrualAction(businessId, period);
+      const result = await saveAnswer(postGratuityAccrualAction(businessId, period));
       if (result.error) throw new Error(result.error);
       toast.success(`${month} ${result.replaced ? "updated" : "set aside"}`);
       router.refresh();
@@ -99,7 +100,7 @@ export function EndOfServiceSetAside({ businessId, currency, preview, months, le
     confirmLabel: "Undo",
     tone: "danger",
     onConfirm: async () => {
-      const result = await reverseGratuityAccrualAction(businessId, run.period);
+      const result = await saveAnswer(reverseGratuityAccrualAction(businessId, run.period));
       if (result.error) throw new Error(result.error);
       toast.success(`${periodLabel(run.period)} undone`);
       router.refresh();

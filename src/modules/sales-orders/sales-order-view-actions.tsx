@@ -1,9 +1,9 @@
 "use client";
 
+import { DetourLink } from "@/components/detour-link";
 import { StockDocumentMenuItem } from "@/modules/inventory/stock-document-menu-item";
 import { useCallback } from "react";
 import { CheckCircle2, FileClock } from "lucide-react";
-import Link from "@/components/ui/link";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useActionPermission } from "@/components/permissions-provider";
 import { deleteAction, TradeDocumentViewActions } from "@/components/documents/trade-document-view-actions";
@@ -23,6 +23,7 @@ import {
 import type { SalesOrderStatus } from "./sales-order-service";
 import { ConvertOrderDialog } from "@/components/documents/convert-order-dialog";
 import type { AmountBreakdown } from "@/modules/documents/engine/order-invoicing-math";
+import { saveAnswer } from "@/lib/action-result";
 
 export function SalesOrderViewActions({
   businessId, orderId, orderNumber, documentStatus, closedByHand, emailDefaults, invoicing,
@@ -49,7 +50,7 @@ export function SalesOrderViewActions({
     [businessId, orderId],
   );
   const createInvoice = useCallback(async (choice: Parameters<typeof convertSalesOrderToInvoiceAction>[2]) => {
-    const result = await convertSalesOrderToInvoiceAction(businessId, orderId, choice);
+    const result = await saveAnswer(convertSalesOrderToInvoiceAction(businessId, orderId, choice));
     return { error: result.error, href: result.invoiceId ? `/b/${businessId}/sales/invoices/${result.invoiceId}` : undefined };
   }, [businessId, orderId]);
 
@@ -59,7 +60,6 @@ export function SalesOrderViewActions({
       documentId={orderId}
       documentNumber={orderNumber}
       kind="sales-order"
-      documentType="Sales order"
       basePath="/sales/orders"
       status={status}
       editable={status === "draft" || status === "active" || status === "completed"}
@@ -71,9 +71,9 @@ export function SalesOrderViewActions({
           {/* A pro forma asks for an advance on the order before the tax invoice. */}
           {(status === "draft" || status === "active" || status === "completed") && canCreate && (
             <DropdownMenuItem permission="create" asChild>
-              <Link href={`${b}/sales/proformas/new?orderId=${orderId}`}>
+              <DetourLink back="cancel" href={`${b}/sales/proformas/new?orderId=${orderId}`}>
                 <FileClock className="size-4" /> New pro forma invoice
-              </Link>
+              </DetourLink>
             </DropdownMenuItem>
           )}
         </>
@@ -102,7 +102,7 @@ export function SalesOrderViewActions({
       // Only the current, issued revision can be revised, and only while nothing is made from it yet; after that the order is edited.
       revise={(status === "active" || status === "completed") && invoicing.revisable && canCreate ? {
         run: async () => {
-          const result = await createSalesOrderRevisionAction(businessId, orderId);
+          const result = await saveAnswer(createSalesOrderRevisionAction(businessId, orderId));
           return { error: result.error, id: result.orderId };
         },
         success: "New order revision created",

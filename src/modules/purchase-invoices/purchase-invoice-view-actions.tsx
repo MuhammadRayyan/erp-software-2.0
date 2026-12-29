@@ -1,5 +1,6 @@
 "use client";
 
+import { DetourLink } from "@/components/detour-link";
 import { AddDeliveriesDialog } from "@/modules/inventory/delivery-links-ui";
 import { AddDeliveriesMenuItem, StockDocumentMenuItem } from "@/modules/inventory/stock-document-menu-item";
 import { useState } from "react";
@@ -16,7 +17,7 @@ import { broadcastLiveRefresh } from "@/components/use-live-refresh";
 import { useActionPermission, useCanRecordPayment, useMayEditDocument, useSubmitsForApproval } from "@/components/permissions-provider";
 import { CancelOrCorrectDialog } from "@/components/documents/cancel-or-correct-dialog";
 import { RecordPaymentSheet } from "@/components/documents/record-payment-sheet";
-import { actionErrorMessage } from "@/lib/action-result";
+import { actionErrorMessage, saveAnswer } from "@/lib/action-result";
 
 export function PurchaseInvoiceViewActions({
   businessId, invoiceId, internalNumber, documentStatus, balanceMinor, journalEntryId, reversalJournalEntryId, cancelledState, canAddDeliveries, goodsToReceive
@@ -78,18 +79,17 @@ export function PurchaseInvoiceViewActions({
     <>
     <DocumentViewActions
       documentNumber={internalNumber}
-      documentType="Purchase invoice"
       editHref={canEdit ? `/b/${businessId}/purchases/invoices/${invoiceId}/edit` : undefined}
       pdfHref={`/api/businesses/${businessId}/documents/purchase-invoice/${invoiceId}/pdf`}
       onDuplicate={async () => {
-        const result = await duplicatePurchaseInvoiceAction(businessId, invoiceId);
+        const result = await saveAnswer(duplicatePurchaseInvoiceAction(businessId, invoiceId));
         if (result?.error) throw new Error(result.error);
       }}
       onDelete={documentStatus === "draft" ? {
         label: "Delete draft",
         description: "This permanently removes the draft.",
         action: async () => {
-          const result = await deletePurchaseInvoiceAction(businessId, invoiceId);
+          const result = await saveAnswer(deletePurchaseInvoiceAction(businessId, invoiceId));
           if (result.error) throw new Error(result.error);
           toast.success("Draft purchase invoice deleted");
           router.push(`/b/${businessId}/purchases/invoices`);
@@ -119,9 +119,9 @@ export function PurchaseInvoiceViewActions({
             {canAddDeliveries && <AddDeliveriesMenuItem kind="goods-receipt" onSelect={() => setAddDeliveriesOpen(true)} />}
             {showDebitNote && (
               <DropdownMenuItem permission="create" asChild>
-                <Link href={`/b/${businessId}/purchases/debit-notes/new?invoiceId=${invoiceId}`}>
+                <DetourLink back="cancel" href={`/b/${businessId}/purchases/debit-notes/new?invoiceId=${invoiceId}`}>
                   <BookOpenText className="size-4" /> New debit note
-                </Link>
+                </DetourLink>
               </DropdownMenuItem>
             )}
             {canViewAccounting && journalEntryId && (

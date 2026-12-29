@@ -1,9 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import { Plus, Trash2 } from "lucide-react";
-import { Controller, useFieldArray, useForm, useWatch } from "react-hook-form";
+import { Controller, useFieldArray, useWatch } from "react-hook-form";
 import { DocumentFormFooter } from "@/components/document-form-footer";
 import { FormError } from "@/components/form-error";
 import { Button } from "@/components/ui/button";
@@ -19,8 +18,11 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { FormSelect } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { formatMoney } from "@/core/format";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
-import { actionErrorMessage } from "@/lib/action-result";
+import { UnfinishedBanner } from "@/components/unfinished-banner";
+import { useSaveForm } from "@/hooks/use-save-form";
+import { useOpenSaved } from "@/hooks/use-way-back";
+import { recordNotice } from "@/lib/saved-notice";
+import { actionErrorMessage, saveAnswer } from "@/lib/action-result";
 import { applyServerFieldErrors, fieldErrorProps, focusFirstInvalidField } from "@/lib/form-errors";
 import { toast } from "@/lib/toast";
 import { buildInitialCustomFieldValues, firstMissingRequiredCustomField, haveCustomFieldValuesChanged } from "@/modules/custom-fields/custom-field-display";
@@ -30,6 +32,8 @@ import { EMPLOYEE_DOCUMENT_LABELS, EMPLOYEE_DOCUMENT_TYPES, PAY_METHOD_LABELS, P
 import { amountOf, readAmount } from "./money-text";
 
 export type EmployeeFormValues = {
+  /** Of an existing employee (`recordVersion`). */
+  version?: string;
   name: string;
   code: string;
   designation: string;
@@ -68,15 +72,15 @@ export function EmployeeForm({ businessId, employeeId, initial, departments: ini
   customFields?: CustomFieldInputDefinition[];
   customFieldValues?: Record<string, string>;
 }) {
-  const router = useRouter();
+  const openSaved = useOpenSaved();
   const [serverError, setServerError] = useState("");
-  const [saved, setSaved] = useState(false);
   const [departments, setDepartments] = useState(initialDepartments);
   const initialCustom = useMemo(() => buildInitialCustomFieldValues(customFields, customFieldValues), [customFields, customFieldValues]);
   const [custom, setCustom] = useState(initialCustom);
-  const form = useForm<EmployeeFormValues>({ defaultValues: initial });
-  const { register, control, handleSubmit, setValue, setError, formState: { errors, isDirty, isSubmitting } } = form;
-  useUnsavedChanges((isDirty || haveCustomFieldValuesChanged(initialCustom, custom)) && !saved);
+  const form = useSaveForm<EmployeeFormValues>({ defaultValues: initial }, {
+    beside: { dirty: haveCustomFieldValuesChanged(initialCustom, custom), values: custom, restore: (values) => setCustom(values as Record<string, string>) },
+  });
+  const { register, control, handleSubmit, setValue, setError, formState: { errors, isSubmitting } } = form;
   const pay = useFieldArray({ control, name: "payItems" });
   const documents = useFieldArray({ control, name: "documents" });
   const [showDocuments, setShowDocuments] = useState(initial.documents.length > 0);
@@ -90,14 +94,13 @@ export function EmployeeForm({ businessId, employeeId, initial, departments: ini
   const cancelHref = `/b/${businessId}/payroll/employees${employeeId ? `/${employeeId}` : ""}`;
 
   async function addDepartment(name: string) {
-    const result = await createDepartmentAction(businessId, name);
+    const result = await saveAnswer(createDepartmentAction(businessId, name));
     if (result.error) return void toast.error(result.error);
     setDepartments((current) => [...current, { value: result.id!, label: name.trim() }].sort((a, b) => a.label.localeCompare(b.label)));
     setValue("departmentId", result.id!, { shouldDirty: true });
   }
 
   async function submit(values: EmployeeFormValues) {
-    if (saved) return;
     setServerError("");
     const missing = firstMissingRequiredCustomField(customFields, custom);
     if (missing) return setServerError(`"${missing}" is required.`);
@@ -115,13 +118,13 @@ export function EmployeeForm({ businessId, employeeId, initial, departments: ini
     } catch (error) {
       return setServerError(actionErrorMessage(error, "Check the salary amounts."));
     }
-    const result = await saveEmployeeAction(businessId, input, custom);
+    const result = await saveAnswer(saveEmployeeAction(businessId, input, custom));
     if (result.error) {
       applyServerFieldErrors(setError, result.fieldErrors);
       return setServerError(result.error);
     }
-    setSaved(true);
-    router.push(`/b/${businessId}/payroll/employees/${result.id}?notice=${employeeId ? "Employee updated" : "Employee added"}`);
+    openSaved({ path: `/b/${businessId}/payroll/employees/${result.id}`, notice: recordNotice("Employee", !employeeId), created: !employeeId });
+    return true;
   }
 
   return (
@@ -130,7 +133,8 @@ export function EmployeeForm({ businessId, employeeId, initial, departments: ini
       className="max-w-4xl space-y-7"
       noValidate
     >
-      <FormError message={serverError} reveal />
+      <UnfinishedBanner unfinished={form.unfinished} />
+      <FormError message={serverError} />
 
       <section className="border-b border-border pb-7">
         <h2 className="text-base font-semibold">Details</h2>
@@ -331,7 +335,7 @@ export function EmployeeForm({ businessId, employeeId, initial, departments: ini
       )}
 
       <DocumentFormFooter cancelHref={cancelHref}>
-        <Button permission="save" type="submit" loading={isSubmitting || saved}>{employeeId ? "Save changes" : "Save employee"}</Button>
+        <Button permission="save" type="submit" loading={isSubmitting}>{employeeId ? "Save changes" : "Save employee"}</Button>
       </DocumentFormFooter>
     </form>
   );

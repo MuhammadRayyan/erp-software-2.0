@@ -41,7 +41,6 @@ export function PurchaseProformaForm({
 }: {
   businessId: string;
   proformaId?: string;
-  isPrefilled?: boolean;
   status?: PurchaseProformaStatus;
   suppliers: TradeDocumentParty[];
   orders: ProformaLinkOption[];

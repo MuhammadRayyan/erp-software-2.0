@@ -1,5 +1,6 @@
 "use client";
 
+import { DetourLink } from "@/components/detour-link";
 import { useMemo, useState, useTransition, type ComponentType, type ReactNode } from "react";
 import { CancelOrCorrectDialog } from "@/components/documents/cancel-or-correct-dialog";
 import { RecordPaymentSheet } from "@/components/documents/record-payment-sheet";
@@ -382,9 +383,9 @@ export function InvoiceListTable({
               <DropdownMenuContent align="end" className="w-48">
                 {canEdit && (
                   <DropdownMenuItem permission="edit" asChild>
-                    <Link href={`${listHref}/${inv.id}/edit`}>
+                    <DetourLink href={`${listHref}/${inv.id}/edit`}>
                       <FileEdit className="size-4 text-muted-foreground" /> Edit {config.noun.one}
-                    </Link>
+                    </DetourLink>
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuItem permission="export" asChild>

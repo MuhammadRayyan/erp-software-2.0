@@ -1,3 +1,4 @@
+import { assertUnchanged } from "@/modules/shared/record-version";
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
 import { formatDate, getBusinessTodayIso } from "@/core/format";
@@ -221,6 +222,7 @@ export function saveAdvance(businessId: string, userId: string, input: AdvanceIn
     const current = data.id ? readAdvance(sqlite, id) : null;
     if (data.id && !current) throw new Error("Advance not found.");
     if (current?.status === "void") throw new Error("A void advance can't be changed.");
+    if (current) assertUnchanged(sqlite, "employee_advances", id, data.version, "advance");
     const posted = current?.status === "posted";
     if (posted) assertMutationPermission(businessId, userId, "payroll", "post");
     const employee = sqlite.prepare("SELECT name, is_active AS isActive FROM employees WHERE id = ?").get(data.employeeId) as { name: string; isActive: number } | undefined;

@@ -13,8 +13,7 @@ import { Input } from "@/components/ui/input";
 import { MonthInput } from "@/components/ui/month-input";
 import { Select } from "@/components/ui/select";
 import { formatMoney } from "@/core/format";
-import { useGuardedClose } from "@/hooks/use-guarded-close";
-import { actionErrorMessage } from "@/lib/action-result";
+import { actionErrorMessage, saveAnswer } from "@/lib/action-result";
 import { toast } from "@/lib/toast";
 import { previewSalaryDifferenceAction, saveSalaryAction } from "../actions/payroll-actions";
 import { periodLabel } from "../payroll-periods";
@@ -98,7 +97,6 @@ export function ChangeSalaryDialog({ businessId, employee, salaries, editId, fro
     return () => { left = true; clearTimeout(timer); };
   }, [amounts, businessId, employee.id, from, salary?.id]);
 
-  const { close, dialog } = useGuardedClose((touched || reason !== (salary?.reason ?? "")) && !saving, onClose);
 
   async function save() {
     setError("");
@@ -109,7 +107,7 @@ export function ChangeSalaryDialog({ businessId, employee, salaries, editId, fro
       return setError(actionErrorMessage(problem, "Check the amounts."));
     }
     setSaving(true);
-    const result = await saveSalaryAction(businessId, input);
+    const result = await saveAnswer(saveSalaryAction(businessId, input));
     setSaving(false);
     if (result.error) return setError(result.error);
     toast.success(`Salary saved from ${periodLabel(from)}`);
@@ -120,7 +118,7 @@ export function ChangeSalaryDialog({ businessId, employee, salaries, editId, fro
   const free = items.filter((item) => !rows.some((row) => row.itemId === item.id));
   return (
     <>
-    <DialogRoot open onOpenChange={(open) => !open && close()}>
+    <DialogRoot unsaved={(touched || reason !== (salary?.reason ?? "")) && !saving} open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[90vh] max-w-xl overflow-y-auto" aria-describedby={undefined} onOpenAutoFocus={(event) => { event.preventDefault(); document.querySelector<HTMLInputElement>("[data-first-amount]")?.select(); }}>
         <form onSubmit={(event) => { event.preventDefault(); void save(); }} noValidate>
         <DialogTitle>{salary ? `Correct the salary from ${periodLabel(from)}` : before.length ? "Change salary" : "Set salary"}</DialogTitle>
@@ -159,13 +157,12 @@ export function ChangeSalaryDialog({ businessId, employee, salaries, editId, fro
           <FormError message={error} />
         </div>
         <div className="mt-5 flex justify-end gap-2">
-          <Button press type="button" variant="ghost" onClick={close}>Cancel</Button>
+          <Button press type="button" variant="ghost" onClick={onClose}>Cancel</Button>
           <Button press type="submit" permission="edit" loading={saving}>Save</Button>
         </div>
         </form>
       </DialogContent>
     </DialogRoot>
-    {dialog}
     </>
   );
 }

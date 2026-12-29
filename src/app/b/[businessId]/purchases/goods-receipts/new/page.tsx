@@ -22,7 +22,6 @@ export default async function NewGoodsReceiptPage({
       <StockDocumentForm
         kind="goods-receipt"
         businessId={businessId}
-        isPrefilled={Boolean(quoteId || orderId || invoiceId || itemId)}
         {...getStockDocumentFormOptions("goods-receipt", businessId, user.id, { quoteId, orderId, invoiceId }, undefined, initial)}
         initial={initial}
       />

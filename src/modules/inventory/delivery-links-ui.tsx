@@ -12,7 +12,7 @@ import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DialogContent, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
 import { formatDate } from "@/core/format";
-import { actionErrorMessage } from "@/lib/action-result";
+import { actionErrorMessage, saveAnswer } from "@/lib/action-result";
 import { toast } from "@/lib/toast";
 import type { DeliveryLinkKind, LinkableDelivery } from "@/modules/documents/engine/delivery-links";
 import { addDeliveriesToInvoiceAction, listLinkableDeliveriesAction, removeDeliveryFromInvoiceAction } from "./delivery-link-actions";
@@ -157,7 +157,7 @@ export function RemoveDeliveryButton({ businessId, kind, invoiceId, delivery }: 
           confirmLabel: "Remove",
           tone: "warning",
           onConfirm: async () => {
-            const result = await removeDeliveryFromInvoiceAction(businessId, kind, invoiceId, delivery.id);
+            const result = await saveAnswer(removeDeliveryFromInvoiceAction(businessId, kind, invoiceId, delivery.id));
             if (result.error) throw new Error(result.error);
             toast.success(`${delivery.number} taken off`);
             broadcastLiveRefresh();

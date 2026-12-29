@@ -1,8 +1,8 @@
+import { DetourLink } from "@/components/detour-link";
 import type { ReactNode } from "react";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { DocumentDetails } from "@/components/documents/document-details";
 import type { FlowStep } from "@/components/documents/document-flow-stepper";
-import { NoticeToast } from "@/components/notice-toast";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import { Callout } from "@/components/ui/callout";
@@ -14,7 +14,7 @@ import { DocumentViewLayout, type DocumentViewTab } from "@/modules/document-tem
 type LinkedDocument = { key: string; label: string; id: unknown; number: unknown; path: string };
 
 /** The page of a delivery note or goods receipt: the paper, and in Details where it sits in its flow, and its journal. */
-export function StockDocumentView({ businessId, list, label, number, status, date, location, party, linked, cancelledInvoice, notice, actions, view, attachments, journal }: {
+export function StockDocumentView({ businessId, list, label, number, status, date, location, party, linked, cancelledInvoice, actions, view, attachments, journal }: {
   businessId: string;
   list: { label: string; path: string };
   label: string;
@@ -28,7 +28,6 @@ export function StockDocumentView({ businessId, list, label, number, status, dat
   linked: LinkedDocument[];
   /** The invoice in `linked` is cancelled and still holds this document: what to do about it (`cancelledInvoiceOf`). */
   cancelledInvoice?: { advice: string } | null;
-  notice?: string;
   actions: ReactNode;
   view: DocumentViewBundle;
   attachments: DocumentViewTab[];
@@ -44,7 +43,6 @@ export function StockDocumentView({ businessId, list, label, number, status, dat
   const invoice = cancelledInvoice && links.find((link) => link.key === "invoice");
   return (
     <div className="page-container">
-      <NoticeToast message={notice} />
       <Breadcrumbs businessId={businessId} items={[{ label: list.label, href: `/b/${businessId}/${list.path}` }, { label: number }]} />
       <PageHeader
         stacked
@@ -53,7 +51,7 @@ export function StockDocumentView({ businessId, list, label, number, status, dat
         badges={<StatusBadge status={status} />}
         meta={<>
           <p className="mt-2 font-medium">
-            <Link href={party.href} className="hover:text-primary hover:underline transition-colors">{party.name}</Link>
+            <DetourLink href={party.href} className="hover:text-primary hover:underline transition-colors">{party.name}</DetourLink>
           </p>
           <p className="mt-1 text-sm text-muted-foreground">{[formatDate(date), location].filter(Boolean).join(" · ")}</p>
         </>}

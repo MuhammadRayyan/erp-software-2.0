@@ -6,6 +6,7 @@ import { DocumentViewActions } from "@/components/document-view-actions";
 import { AskApprover } from "@/components/documents/ask-approver";
 import { PostDocumentButton } from "@/components/documents/post-document-button";
 import { deleteDraftBankTransactionAction, postDraftBankTransactionAction, voidBankTransactionAction, voidBankTransferAction } from "./actions";
+import { saveAnswer } from "@/lib/action-result";
 
 type BankingDocument =
   | { kind: "transaction"; type: "money_in" | "money_out"; status: "draft" | "posted" | "void"; /** Where a deleted draft leads back to. */ listHref: string; /** A draft this person may not post alone. */ needsApproval: boolean }
@@ -22,7 +23,6 @@ export function BankingDocumentActions({ businessId, id, number, ...document }: 
   return (
     <DocumentViewActions
       documentNumber={number}
-      documentType={label}
       pdfHref={pdfHref}
       editHref={draft ? `/b/${businessId}/banking/transactions/${id}/edit` : undefined}
       extraPrimaryActions={draft && (draft.needsApproval
@@ -32,7 +32,7 @@ export function BankingDocumentActions({ businessId, id, number, ...document }: 
         label: "Void",
         description: "Its amounts are reversed in your books. Items in a completed reconciliation can’t be voided.",
         action: async () => {
-          const result = document.kind === "transaction" ? await voidBankTransactionAction(businessId, id) : await voidBankTransferAction(businessId, id);
+          const result = document.kind === "transaction" ? await saveAnswer(voidBankTransactionAction(businessId, id)) : await saveAnswer(voidBankTransferAction(businessId, id));
           if (result.error) return result;
           toast.success(`${label} voided`);
           router.refresh();
@@ -42,7 +42,7 @@ export function BankingDocumentActions({ businessId, id, number, ...document }: 
         label: "Delete draft",
         description: "This permanently removes the draft.",
         action: async () => {
-          const result = await deleteDraftBankTransactionAction(businessId, id);
+          const result = await saveAnswer(deleteDraftBankTransactionAction(businessId, id));
           if (result.error) return result;
           toast.success(`Draft ${label.toLowerCase()} deleted`);
           router.push(draft.listHref);

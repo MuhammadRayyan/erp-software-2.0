@@ -10,6 +10,7 @@ import { importStatementAction } from "./actions";
 import type { CsvMapping } from "./csv-import";
 import { FormError } from "@/components/form-error";
 import { Select } from "@/components/ui/select";
+import { saveAnswer } from "@/lib/action-result";
 
 type Parsed = { headers: string[]; rows: string[][] };
 
@@ -54,7 +55,7 @@ export function StatementImportWizard({ businessId, accountId, accountName }: { 
   }
   async function runImport() {
     setPending(true); setError("");
-    const response = await importStatementAction(businessId, accountId, fileName, text, mapping);
+    const response = await saveAnswer(importStatementAction(businessId, accountId, fileName, text, mapping));
     setPending(false); if (response.error) return setError(response.error);
     setResult({ importedCount: response.importedCount ?? 0, duplicateCount: response.duplicateCount ?? 0 }); setStep(4);
   }

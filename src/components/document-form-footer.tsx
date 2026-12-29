@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/button";
 import Link from "@/components/ui/link";
 import { cn } from "@/lib/cn";
 import { DocumentWorkflowPermissions } from "@/components/permissions-provider";
-import { requestGuardedNavigation } from "@/hooks/use-unsaved-changes";
+import { REPLACE_ATTRIBUTE, requestGuardedNavigation } from "@/hooks/use-unsaved-changes";
+import { useWayBack } from "@/hooks/use-way-back";
 
 /**
  * The actions at the end of a form: Cancel and the save button(s), right
@@ -21,19 +22,21 @@ export function DocumentFormFooter({
   className,
 }: {
   children: React.ReactNode;
-  /** Cancel goes back: a handler (guarded when the form has unsaved changes) or a link. */
-  onCancel?: () => void;
+  /** Where Cancel leads when the form was opened on its own; opened from another page it goes back there. */
   cancelHref?: string;
+  /** Instead, for a form in a window (guarded when it has unsaved changes). */
+  onCancel?: () => void;
   cancelLabel?: string;
   /** Workflow status, for the permission rules of the buttons (not shown). */
   status?: string;
   className?: string;
 }) {
+  const back = useWayBack();
   return (
     <div className={cn("flex flex-wrap items-center justify-end gap-2", className)}>
       {cancelHref ? (
         <Button press asChild variant="ghost">
-          <Link href={cancelHref}>{cancelLabel}</Link>
+          <Link href={back?.href ?? cancelHref} replace {...{ [REPLACE_ATTRIBUTE]: "" }}>{cancelLabel}</Link>
         </Button>
       ) : (
         <Button press variant="ghost" type="button" onClick={() => onCancel && requestGuardedNavigation("#cancel", onCancel)}>

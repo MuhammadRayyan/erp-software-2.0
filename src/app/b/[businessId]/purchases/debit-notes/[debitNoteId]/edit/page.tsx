@@ -1,3 +1,4 @@
+import { recordVersion } from "@/modules/shared/record-version";
 import { formattedDescription } from "@/modules/documents/line-description";
 import { PageHeader } from "@/components/page-header";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
@@ -96,6 +97,7 @@ export default async function EditDebitNotePage({
         }))}
         currency={access.business.currency} approvalLimit={approvalLimit(businessId, user.id, "purchase_invoice")}
         initial={{
+          version: recordVersion(businessId, user.id, "debit_notes", debitNoteId),
           // Preview totals with the VAT method the posted document was calculated with (D3).
           ...({ calculationVersion: record.note.documentStatus === "posted" ? record.note.calculationVersion : 2 } as object),
           currencyCode: record.note.currencyCode,

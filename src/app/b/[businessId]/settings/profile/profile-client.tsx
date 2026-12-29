@@ -1,5 +1,6 @@
 "use client";
 
+import { CHANGES_SAVED } from "@/lib/saved-notice";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, KeyRound, Shield, UserRound } from "lucide-react";
@@ -14,6 +15,7 @@ import { InfoTip } from "@/components/ui/info-tip";
 import { Badge } from "@/components/ui/badge";
 import { FormError } from "@/components/form-error";
 import { changePasswordAction, updateDisplayNameAction } from "./actions";
+import { saveAnswer } from "@/lib/action-result";
 
 type ProfileProps = {
   user: {
@@ -56,7 +58,7 @@ export function ProfileClient({ user, role }: ProfileProps) {
     }
 
     setNamePending(true);
-    const res = await updateDisplayNameAction(trimmed);
+    const res = await saveAnswer(updateDisplayNameAction(trimmed));
     setNamePending(false);
 
     if (res.error) {
@@ -66,7 +68,7 @@ export function ProfileClient({ user, role }: ProfileProps) {
       setDisplayName(trimmed);
       setSavedName(trimmed);
       setNameSuccess(true);
-      toast.success("Display name updated successfully");
+      toast.success(CHANGES_SAVED);
       router.refresh();
       setTimeout(() => setNameSuccess(false), 4000);
     }
@@ -98,7 +100,7 @@ export function ProfileClient({ user, role }: ProfileProps) {
     }
 
     setPasswordPending(true);
-    const res = await changePasswordAction(currentPassword, newPassword, revokeOthers);
+    const res = await saveAnswer(changePasswordAction(currentPassword, newPassword, revokeOthers));
     setPasswordPending(false);
 
     if (res.error) {

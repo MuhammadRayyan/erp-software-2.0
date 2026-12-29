@@ -30,7 +30,6 @@ const RECEIPTS = {
     invalidInput: "Check the receipt fields.",
     submittedNotice: "Receipt submitted for approval",
     postedNotice: "Receipt posted",
-    updatedNotice: "Receipt updated",
     updateFailed: "The receipt could not be updated.",
     createFailed: "The receipt could not be posted.",
     voidFailed: "The receipt could not be voided.",

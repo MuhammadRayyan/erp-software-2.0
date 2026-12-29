@@ -328,6 +328,7 @@ export async function saveAdvanceAction(businessId: string, input: unknown, inte
     const parsed = advanceInputSchema.safeParse(input);
     if (!parsed.success) return zodActionError(parsed.error);
     const id = saveAdvance(businessId, user.id, parsed.data, intentSchema.parse(intent));
+    matchRecordedLine(businessId, user.id, input, "employee_advance", [id]);
     refreshMoney(businessId);
     return { id };
   } catch (error) { return failed(error, "The advance could not be saved."); }

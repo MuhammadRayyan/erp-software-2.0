@@ -30,7 +30,6 @@ const PAYMENTS = {
     invalidInput: "Check the payment fields.",
     submittedNotice: "Payment submitted for approval",
     postedNotice: "Payment posted",
-    updatedNotice: "Payment updated",
     updateFailed: "The payment could not be updated.",
     createFailed: "The payment could not be posted.",
     voidFailed: "The payment could not be voided.",

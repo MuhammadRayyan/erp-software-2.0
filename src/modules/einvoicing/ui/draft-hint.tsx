@@ -1,8 +1,8 @@
 "use client";
 
+import { DetourLink } from "@/components/detour-link";
 import { useEffect, useMemo, useState } from "react";
 import { useWatch, type Control, type FieldValues } from "react-hook-form";
-import Link from "@/components/ui/link";
 import { cn } from "@/lib/cn";
 import { draftEInvoiceIssuesAction } from "@/modules/einvoicing/actions";
 import type { ReadinessFixTarget } from "@/modules/einvoicing/readiness/rules";
@@ -30,6 +30,14 @@ export function EInvoiceDraftHint<T extends FieldValues>({ businessId, control, 
   }), [values.customerId, values.invoiceDate, values.currencyCode, values.paymentMeansCode, values.lines]);
   const [hints, setHints] = useState<Hint[]>([]);
 
+  // Something it lacks may have been filled in on another tab.
+  const [asked, askAgain] = useState(0);
+  useEffect(() => {
+    const onFocus = () => askAgain((count) => count + 1);
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, []);
+
   useEffect(() => {
     const payload = JSON.parse(request) as { customerId: string };
     if (!active || !payload.customerId) { setHints([]); return; }
@@ -38,7 +46,7 @@ export function EInvoiceDraftHint<T extends FieldValues>({ businessId, control, 
       draftEInvoiceIssuesAction(businessId, payload).then((found) => { if (current) setHints(found); }).catch(() => { if (current) setHints([]); });
     }, 600);
     return () => { current = false; clearTimeout(timer); };
-  }, [active, businessId, request]);
+  }, [active, businessId, request, asked]);
 
   if (!hints.length) return null;
   const fixes = new Map<string, Hint["fix"]>();
@@ -49,9 +57,9 @@ export function EInvoiceDraftHint<T extends FieldValues>({ businessId, control, 
       {[...fixes.values()].map((fix) => (
         <span key={`${fix.target}:${fix.id ?? ""}`}>
           {" · "}
-          <Link href={fixHref(businessId, { target: fix.target as ReadinessFixTarget, id: fix.id }, "")} target="_blank" className="font-medium text-primary hover:underline">
+          <DetourLink back="resume" href={fixHref(businessId, { target: fix.target as ReadinessFixTarget, id: fix.id }, "")} className="font-medium text-primary hover:underline">
             {FIX_GROUP[fix.target as ReadinessFixTarget].action}
-          </Link>
+          </DetourLink>
         </span>
       ))}
     </p>

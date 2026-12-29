@@ -77,8 +77,6 @@ export function ReceiptForm({
       initial={formInitial}
       editing={editing}
       formExtras={formExtras}
-      // Only an empty new form keeps a recoverable draft; one opened from an invoice starts fresh.
-      draftStorageKey={editing || initial.customerId || initial.invoiceId ? null : `erp-draft:${businessId}:receipt:new`}
       onSubmitAction={async (payload) => {
         const { singleDocumentId, ...fields } = settlementPayloadFields(payload);
         const input = { ...fields, customerId: payload.counterpartyId, invoiceId: singleDocumentId, statementLineId };

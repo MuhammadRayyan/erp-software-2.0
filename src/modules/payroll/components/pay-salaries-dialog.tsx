@@ -1,5 +1,6 @@
 "use client";
 
+import { DetourLink } from "@/components/detour-link";
 import { Fragment, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AskApprover } from "@/components/documents/ask-approver";
@@ -10,7 +11,6 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { DialogContent, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
-import Link from "@/components/ui/link";
 import { Select } from "@/components/ui/select";
 import { countLabel, formatMoney } from "@/core/format";
 import { toast } from "@/lib/toast";
@@ -19,6 +19,7 @@ import { paySalariesAction } from "../actions/payroll-actions";
 import { PAY_METHOD_LABELS, PAY_METHODS, type PayMethod } from "../payroll-input";
 import { periodLabel } from "../payroll-periods";
 import type { MonthRow } from "../services/payroll-month-service";
+import { saveAnswer } from "@/lib/action-result";
 
 /**
  * Pays what is left of a month in full. WPS, transfers and cash are a payment
@@ -71,7 +72,7 @@ export function PaySalariesDialog({ businessId, period, rows, currency, minorUni
     const missing = chosen.find((group) => !accounts[group.method]);
     if (missing) return setError(`Choose the account for ${PAY_METHOD_LABELS[missing.method]}.`);
     setSaving(true);
-    const result = await paySalariesAction(businessId, { date, groups: chosen.map((group) => ({ bankAccountId: accounts[group.method], lines: group.rows.map((row) => ({ payslipId: row.payslip!.id, amountMinor: row.toPayMinor })) })) }, needsApproval ? "draft" : "post");
+    const result = await saveAnswer(paySalariesAction(businessId, { date, groups: chosen.map((group) => ({ bankAccountId: accounts[group.method], lines: group.rows.map((row) => ({ payslipId: row.payslip!.id, amountMinor: row.toPayMinor })) })) }, needsApproval ? "draft" : "post"));
     if (result.error || !result.ids) {
       setSaving(false);
       return setError(result.error ?? "The salaries could not be paid.");
@@ -101,7 +102,7 @@ export function PaySalariesDialog({ businessId, period, rows, currency, minorUni
                     <td>
                       {PAY_METHOD_LABELS[group.method]}
                       <span className="block text-xs text-muted-foreground">
-                        {countLabel(group.rows.length, "payslip")}{formHref(group) && <> · <Link href={formHref(group)!} className="text-primary hover:underline">Change amounts</Link></>}
+                        {countLabel(group.rows.length, "payslip")}{formHref(group) && <> · <DetourLink back="cancel" href={formHref(group)!} className="text-primary hover:underline">Change amounts</DetourLink></>}
                       </span>
                     </td>
                     <td className="money text-right font-medium">{formatMoney(totalOf(group.rows), currency, minorUnit)}</td>
@@ -113,7 +114,7 @@ export function PaySalariesDialog({ businessId, period, rows, currency, minorUni
           </div>
           {lacking.length > 0 && (
             <Callout tone="warning">
-              The WPS file can&apos;t be made until the bank details of {lacking.slice(0, 4).map((row, index) => <Fragment key={row.id}>{index > 0 && ", "}<Link href={`/b/${businessId}/payroll/employees/${row.employeeId}/edit`} className="font-medium underline">{row.name}</Link></Fragment>)}{lacking.length > 4 && ` and ${lacking.length - 4} more`} are complete.
+              The WPS file can&apos;t be made until the bank details of {lacking.slice(0, 4).map((row, index) => <Fragment key={row.id}>{index > 0 && ", "}<DetourLink back="resume" href={`/b/${businessId}/payroll/employees/${row.employeeId}/edit`} className="font-medium underline">{row.name}</DetourLink></Fragment>)}{lacking.length > 4 && ` and ${lacking.length - 4} more`} are complete.
             </Callout>
           )}
           <FormError message={error} />

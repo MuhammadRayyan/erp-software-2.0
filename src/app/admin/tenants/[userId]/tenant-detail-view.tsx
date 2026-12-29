@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { PageHeader } from "@/components/page-header";
-import { Breadcrumbs } from "@/components/breadcrumbs";
+import { BreadcrumbTrail } from "@/components/breadcrumb-trail";
 import { EmptyState } from "@/components/empty-state";
 import { SimpleList } from "@/components/simple-list";
 import { FormField } from "@/components/ui/form-field";
@@ -342,7 +342,7 @@ export function TenantDetailView({ details, businessRows }: { details: TenantDet
 
   return (
     <>
-      <Breadcrumbs items={[{ label: "Accounts", href: "/admin" }, { label: user.name }]} />
+      <BreadcrumbTrail items={[{ label: "Accounts", href: "/admin" }, { label: user.name }]} />
 
       <PageHeader
         title={user.name}

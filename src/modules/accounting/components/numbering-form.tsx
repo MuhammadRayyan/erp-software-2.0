@@ -1,4 +1,5 @@
 "use client";
+import { CHANGES_SAVED } from "@/lib/saved-notice";
 import { FormError } from "@/components/form-error";
 
 import { useState } from "react";
@@ -8,16 +9,18 @@ import { Input } from "@/components/ui/input";
 import { InfoTip } from "@/components/ui/info-tip";
 import { SaveBar } from "@/components/ui/save-bar";
 import { SettingsTabs } from "@/components/settings-tabs";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
+import { UnfinishedBanner } from "@/components/unfinished-banner";
+import { useUnfinished } from "@/hooks/use-unfinished";
 import { updateInvoiceNumberingAction } from "../actions";
 import type { InvoiceNumberingInput } from "../numbering-input";
+import { saveAnswer } from "@/lib/action-result";
 
 export function NumberingForm({ businessId, initial }: { businessId: string; initial: InvoiceNumberingInput }) {
   const canEdit = useActionPermission("edit");
   const [saved, setSaved] = useState(initial);
   const [values, setValues] = useState(initial);
   const dirty = JSON.stringify(values) !== JSON.stringify(saved);
-  useUnsavedChanges(dirty);
+  const unfinished = useUnfinished({ name: "numbering", dirty, values, restore: setValues });
   const [errors, setErrors] = useState<Record<string, string[]>>({});
   const [serverError, setServerError] = useState("");
   const [pending, setPending] = useState(false);
@@ -25,12 +28,12 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
   async function save() {
     setPending(true);
     setServerError("");
-    const result = await updateInvoiceNumberingAction(businessId, values);
+    const result = await saveAnswer(updateInvoiceNumberingAction(businessId, values));
     setPending(false);
     setErrors(result.fieldErrors ?? {});
     if (result.error) return setServerError(result.error);
     setSaved(values);
-    toast.success("Document numbering updated");
+    toast.success(CHANGES_SAVED);
   }
 
   const groups = [
@@ -362,6 +365,7 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
 
   return (
     <div className="max-w-4xl space-y-5">
+      <UnfinishedBanner unfinished={unfinished} />
       <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
         Numbers are given out automatically when documents are created.
         <InfoTip label="How document numbers work">

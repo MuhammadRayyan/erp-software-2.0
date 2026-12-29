@@ -33,7 +33,7 @@ test.describe("Default tax on documents", () => {
     await page.waitForTimeout(1_600);
 
     await page.reload();
-    await page.getByRole("button", { name: "Restore draft" }).click();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
     await expect(page.getByLabel("Line 1 description")).toHaveValue("Annual retainer");
     await expect(defaultTax(page)).toContainText("No VAT");
 
@@ -74,7 +74,7 @@ test.describe("Default tax on documents", () => {
     await page.reload();
     await expect(lineTaxCode(page, 1)).toHaveCount(0);
     await expect(page.getByLabel("Line 1 discount value")).toHaveCount(0);
-    await page.getByRole("button", { name: "Restore draft" }).click();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
     await expect(lineTaxCode(page, 1)).toContainText("No VAT");
     await expect(lineTaxCode(page, 2)).toContainText("UAE VAT 5%");
     await expect(page.getByLabel("Line 2 discount value")).toHaveValue("10");

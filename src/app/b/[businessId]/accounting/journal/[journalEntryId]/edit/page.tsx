@@ -32,7 +32,7 @@ export default async function EditJournalEntryPage({ params }: { params: Promise
         currency={access.business.currency}
         accounts={listJournalAccountOptions(businessId, user.id)}
         projects={listProjectOptions(businessId, user.id)}
-        initial={{ ...manualJournalToInput(record), updatedAt: journal.updated_at }}
+        initial={{ ...manualJournalToInput(record), version: journal.updated_at }}
       />
     </div>
   );

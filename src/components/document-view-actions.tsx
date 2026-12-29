@@ -19,7 +19,6 @@ type CopyToAction = {
 
 type DocumentViewActionsProps = {
   documentNumber: string;
-  documentType: string;
   editHref?: string;
   pdfHref?: string;
   xmlHref?: string;
@@ -41,11 +40,10 @@ type DocumentViewActionsProps = {
   extraPrimaryActions?: React.ReactNode;
 };
 
-type ConfirmState = "duplicate" | "void" | "delete" | "close" | null;
+type Asked = { label: string; description: string; tone?: "primary" | "danger"; action: () => Promise<void | { error?: string }> };
 
 export function DocumentViewActions({
   documentNumber,
-  documentType,
   editHref,
   pdfHref,
   xmlHref,
@@ -59,7 +57,9 @@ export function DocumentViewActions({
   extraActions,
   extraPrimaryActions,
 }: DocumentViewActionsProps) {
-  const [confirm, setConfirm] = useState<ConfirmState>(null);
+  // The question stays as it was while its window fades out, also when the record it is about has just changed.
+  const [asked, setAsked] = useState<Asked | null>(null);
+  const [asking, setAsking] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const autoOpenedRef = useRef(false);
@@ -89,23 +89,38 @@ export function DocumentViewActions({
     }
   }, [autoOpenEmail, onEmail, canExport]);
 
+  const ask = (next: Asked) => {
+    setError("");
+    setAsked(next);
+    setAsking(true);
+  };
+
+  /** Only makes a draft, so nothing is asked: its form opens. Busy until then, or a second click would make another. */
+  async function duplicate() {
+    if (!onDuplicate || pending) return;
+    setPending(true);
+    try {
+      const result = await onDuplicate();
+      if (result?.error) toast.error(result.error);
+    } catch (err) {
+      if (isRedirectError(err)) return;
+      toast.error(actionErrorMessage(err, "Something went wrong. Try again."));
+    }
+    setPending(false);
+  }
+
   async function handleConfirm() {
     setPending(true);
     setError("");
     let leaving = false;
     try {
-      let res: void | { error?: string } = undefined;
-      if (confirm === "duplicate" && onDuplicate) res = await onDuplicate();
-      if (confirm === "void" && onVoid) res = await onVoid.action();
-      if (confirm === "delete" && onDelete) res = await onDelete.action();
-      if (confirm === "close" && onClose) res = await onClose.action();
-      if (res && typeof res === "object" && "error" in res && res.error) {
+      const res = await asked?.action();
+      if (res?.error) {
         setError(res.error);
         return;
       }
-      setConfirm(null);
+      setAsking(false);
     } catch (err) {
-      // Duplicate opens the copy: busy until then, or a second click would make another.
       leaving = isRedirectError(err);
       if (!leaving) setError(actionErrorMessage(err, "Something went wrong. Try again."));
     } finally {
@@ -226,7 +241,7 @@ export function DocumentViewActions({
               )}
 
               {onDuplicate && (
-                <DropdownMenuItem permission="create" disabled={pending} onSelect={() => { setError(""); setConfirm("duplicate"); }}>
+                <DropdownMenuItem permission="create" disabled={pending} onSelect={() => void duplicate()}>
                   <Copy className="size-4" /> Duplicate
                 </DropdownMenuItem>
               )}
@@ -238,19 +253,19 @@ export function DocumentViewActions({
               )}
 
               {onClose && (
-                <DropdownMenuItem permission="edit" onSelect={() => { setError(""); setConfirm("close"); }}>
+                <DropdownMenuItem permission="edit" onSelect={() => ask(onClose)}>
                   {onClose.icon === "check" ? <CheckCircle2 className="size-4" /> : <Ban className="size-4" />} {onClose.label}
                 </DropdownMenuItem>
               )}
 
               {onVoid && (
-                <DropdownMenuItem permission="delete" className="text-danger focus:text-danger" onSelect={() => { setError(""); setConfirm("void"); }}>
+                <DropdownMenuItem permission="delete" className="text-danger focus:text-danger" onSelect={() => ask(onVoid)}>
                   <Ban className="size-4" /> {onVoid.label}
                 </DropdownMenuItem>
               )}
 
               {onDelete && (
-                <DropdownMenuItem permission="delete" className="text-danger focus:text-danger" onSelect={() => { setError(""); setConfirm("delete"); }}>
+                <DropdownMenuItem permission="delete" className="text-danger focus:text-danger" onSelect={() => ask(onDelete)}>
                   <Trash2 className="size-4" /> {onDelete.label}
                 </DropdownMenuItem>
               )}
@@ -260,44 +275,14 @@ export function DocumentViewActions({
       </div>
 
       <ConfirmDialog
-        open={confirm !== null}
+        open={asking}
         onOpenChange={(open) => {
-          if (!open && !pending) setConfirm(null);
+          if (!open && !pending) setAsking(false);
         }}
-        title={
-          confirm === "duplicate"
-            ? `Duplicate ${documentType.charAt(0).toLowerCase()}${documentType.slice(1)}?`
-            : confirm === "void"
-              ? `${onVoid?.label} ${documentNumber}?`
-              : confirm === "delete"
-                ? `${onDelete?.label} ${documentNumber}?`
-                : `${onClose?.label} ${documentNumber}?`
-        }
-        description={
-          confirm === "duplicate"
-            ? `Are you sure you want to duplicate ${documentNumber}? A new draft will be created.`
-            : confirm === "void"
-              ? onVoid?.description
-              : confirm === "delete"
-                ? onDelete?.description
-                : onClose?.description
-        }
-        confirmLabel={
-          confirm === "duplicate"
-            ? "Duplicate"
-            : confirm === "void"
-              ? (onVoid?.label ?? "Confirm")
-              : confirm === "delete"
-                ? (onDelete?.label ?? "Delete")
-                : (onClose?.label ?? "Confirm")
-        }
-        tone={
-          confirm === "duplicate"
-            ? "primary"
-            : confirm === "close"
-              ? (onClose?.tone ?? "danger")
-              : "danger"
-        }
+        title={`${asked?.label} ${documentNumber}?`}
+        description={asked?.description}
+        confirmLabel={asked?.label}
+        tone={asked?.tone ?? "danger"}
         pending={pending}
         error={error}
         onConfirm={handleConfirm}

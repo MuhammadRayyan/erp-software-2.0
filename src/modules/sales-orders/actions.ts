@@ -1,5 +1,7 @@
 "use server";
 
+import { openSaved } from "@/lib/open-saved";
+import { COPIED_NOTICE, documentNotice } from "@/lib/saved-notice";
 import { actionFieldErrors } from "@/lib/action-result";
 
 import { redirect } from "next/navigation";
@@ -29,18 +31,17 @@ const ordersPath = (businessId: string) => `/b/${businessId}/sales/orders`;
 
 export async function saveSalesOrderAction(businessId: string, orderId: string | null, input: unknown, intent: SalesOrderIntent): Promise<SalesOrderActionResult> {
   let id: string;
-  let wasIssued = false;
+  let before: string | undefined;
   try {
     const { user } = await requireSavePermission(businessId, "sales", orderId, intent);
     const parsed = salesOrderInputSchema.safeParse(input);
     if (!parsed.success) return { error: "Check the sales order fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
-    wasIssued = Boolean(orderId && salesOrderStatus(businessId, user.id, orderId) !== "draft");
+    before = orderId ? salesOrderStatus(businessId, user.id, orderId) : undefined;
     id = saveSalesOrder(businessId, user.id, parsed.data, intent, orderId ?? undefined);
   } catch (error) { return { error: actionErrorMessage(error, "The sales order could not be saved."), fieldErrors: actionFieldErrors(error) }; }
   revalidateDocumentPaths(ordersPath(businessId), orderId, id);
-  // Editing an active or completed order saves changes; it is not issued again.
-  const notice = wasIssued ? "Changes saved" : intent === "issue" ? "Sales order issued" : "Draft saved";
-  redirect(`${ordersPath(businessId)}/${id}?notice=${encodeURIComponent(notice)}`);
+  const notice = documentNotice("Sales order", before, intent === "issue" ? "issued" : "draft", "issued");
+  return openSaved(businessId, { path: `${ordersPath(businessId)}/${id}`, notice, created: !orderId });
 }
 
 async function runStatusAction(businessId: string, orderId: string, action: "close" | "reopen" | "cancel" | "delete") {
@@ -158,7 +159,7 @@ export async function duplicateSalesOrderAction(businessId: string, orderId: str
   revalidateDocumentPaths(ordersPath(businessId), newOrderId);
   copyDocumentTemplate(businessId, userId, "sales-order", orderId, newOrderId);
   copyHeaderCustomFields(businessId, userId, "sales-order", orderId, newOrderId);
-  redirect(`${ordersPath(businessId)}/${newOrderId}?notice=Sales order duplicated as draft`);
+  redirect(`${ordersPath(businessId)}/${newOrderId}/edit?notice=${COPIED_NOTICE}`);
 }
 
 export async function makeSalesOrderRevisionCurrentAction(businessId: string, revisionId: string) {

@@ -63,6 +63,7 @@ export function ConfirmDialog({
   return (
     <DialogRoot
       open={open}
+      unsaved={false}
       onOpenChange={(next) => {
         if (!pending) onOpenChange(next);
       }}

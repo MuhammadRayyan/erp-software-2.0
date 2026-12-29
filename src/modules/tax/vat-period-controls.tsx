@@ -17,6 +17,7 @@ import {
 import { addDaysIso, isDateOnly } from "@/core/dates";
 import { Select } from "@/components/ui/select";
 import { getBusinessTodayIso } from "@/core/format";
+import { saveAnswer } from "@/lib/action-result";
 
 const ADJUSTMENT_TYPE_OPTIONS = [
   { value: "output_vat_adjustment", label: "Output VAT adjustment" },
@@ -33,7 +34,7 @@ export function NewVatPeriodForm({ businessId }: { businessId: string }) {
   async function create() {
     setPending(true);
     setError("");
-    const result = await createVatPeriodAction(businessId, values);
+    const result = await saveAnswer(createVatPeriodAction(businessId, values));
     setPending(false);
     if (result.error) return setError(result.error);
     router.push(`/b/${businessId}/tax/vat/periods/${result.id}`);
@@ -63,7 +64,7 @@ export function VatWorkflowControls({ businessId, periodId, status, isAdmin }: {
   async function run(action: () => Promise<{ error?: string }>, success: string) {
     setPending(true);
     setError("");
-    const result = await action();
+    const result = await saveAnswer(action());
     setPending(false);
     if (result.error) return setError(result.error);
     toast.success(success);
@@ -102,7 +103,7 @@ export function VatAdjustmentForm({ businessId, periodId, disabled }: { business
   async function add() {
     setPending(true);
     setError("");
-    const result = await addVatAdjustmentAction(businessId, periodId, values);
+    const result = await saveAnswer(addVatAdjustmentAction(businessId, periodId, values));
     setPending(false);
     if (result.error) return setError(result.error);
     toast.success("VAT adjustment added with audit metadata");

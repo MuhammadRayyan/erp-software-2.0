@@ -1,3 +1,4 @@
+import { assertUnchanged } from "@/modules/shared/record-version";
 import { formattedDescription, storedFormattedDescription } from "@/modules/documents/line-description";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { getInvoice } from "@/modules/sales-invoices/invoice-service";
@@ -290,6 +291,7 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
       const current = context.db.select().from(salesCreditNotes).where(eq(salesCreditNotes.id, noteId)).get();
       if (!current) throw new Error("Credit note not found.");
       if (current.documentStatus === "void") throw new Error("A void credit note cannot be edited.");
+      assertUnchanged(context.sqlite, "sales_credit_notes", noteId, data.version, "credit note");
       assertSourceMutable(context.sqlite, "sales_credit_note", noteId, "fiscal", { businessId, userId });
       if (current.documentStatus === "posted") {
         assertDateNotLocked(context.sqlite, current.date, "Sales credit note");

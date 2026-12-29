@@ -15,6 +15,7 @@ import { formatDate, formatMoney } from "@/core/format";
 import { postFxRevaluationAction, previewFxRevaluationAction, voidFxRevaluationAction } from "./fx-revaluation-actions";
 import type { FxRevaluationKind, FxRevaluationPreview } from "./services/fx-revaluation-service";
 import { InfoTip } from "@/components/ui/info-tip";
+import { saveAnswer } from "@/lib/action-result";
 
 export type FxRateDefault = {
   code: string; name: string; minorUnit: number; rateToBase: string; rateDate: string | null; source: string | null;
@@ -106,7 +107,7 @@ export function FxRevaluationWorkspace({ businessId, baseCurrency, date, rateDef
   function runPreview() {
     setError("");
     startTransition(async () => {
-      const result = await previewFxRevaluationAction(businessId, { date: revaluationDate, rates });
+      const result = await saveAnswer(previewFxRevaluationAction(businessId, { date: revaluationDate, rates }));
       if (result.error) { setError(result.error); setPreview(null); return; }
       setPreview(result.preview ?? null);
     });
@@ -115,7 +116,7 @@ export function FxRevaluationWorkspace({ businessId, baseCurrency, date, rateDef
   function post() {
     setError("");
     startTransition(async () => {
-      const result = await postFxRevaluationAction(businessId, { date: revaluationDate, rates });
+      const result = await saveAnswer(postFxRevaluationAction(businessId, { date: revaluationDate, rates }));
       setConfirmPost(false);
       if (result.error) { setError(result.error); return; }
       toast.success(`Posted ${result.revaluationNumber}; it reverses automatically on the next day`);
@@ -129,7 +130,7 @@ export function FxRevaluationWorkspace({ businessId, baseCurrency, date, rateDef
     if (!voidTarget) return;
     setVoidError("");
     startTransition(async () => {
-      const result = await voidFxRevaluationAction(businessId, voidTarget.id);
+      const result = await saveAnswer(voidFxRevaluationAction(businessId, voidTarget.id));
       if (result.error) { setVoidError(result.error); return; }
       toast.success(`Voided ${voidTarget.revaluation_number}`);
       setVoidTarget(null);

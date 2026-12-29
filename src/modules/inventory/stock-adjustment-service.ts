@@ -1,3 +1,4 @@
+import { assertUnchanged } from "@/modules/shared/record-version";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { assertSavePermission, assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "node:crypto";
@@ -305,6 +306,7 @@ export function saveStockAdjustment(
       if (current.document_status === "void") {
         throw new Error("A void stock adjustment cannot be edited.");
       }
+      assertUnchanged(context.sqlite, "stock_adjustments", adjustmentId, data.version, "stock adjustment");
       if (!onlyNotes) assertDateNotLocked(context.sqlite, current.date, "Stock adjustment");
       number = current.adjustment_number;
       wasPosted = current.document_status === "posted";

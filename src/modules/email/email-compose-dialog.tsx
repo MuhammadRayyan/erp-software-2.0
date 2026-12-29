@@ -252,7 +252,7 @@ function DocumentEmailCompose({
     : "";
 
   return (
-    <DialogRoot open={open} onOpenChange={onOpenChange}>
+    <DialogRoot unsaved={false} open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[92vh] max-w-3xl overflow-y-auto" aria-describedby={undefined}>
         <DialogTitle className="flex items-center gap-2">
           <Mail className="size-4 text-muted-foreground" />

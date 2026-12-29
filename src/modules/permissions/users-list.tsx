@@ -22,6 +22,7 @@ import { inviteBusinessUserAction } from "./actions";
 import { ListRowActions } from "@/components/list-row-actions";
 import { MemberActionsMenu } from "./member-actions-menu";
 import { PermissionEditor, SelectAllClear, StartFromSelect, countEnabledModules, type CopySource } from "./permission-editor";
+import { saveAnswer } from "@/lib/action-result";
 
 export type MemberRow = {
   membershipId: string;
@@ -96,7 +97,7 @@ function AddUserDialog({
     if (role === "standard" && countEnabledModules(capabilities, modules) === 0) return setError("Turn on at least one module.");
     setPending(true);
     setError("");
-    const result = await inviteBusinessUserAction(businessId, {
+    const result = await saveAnswer(inviteBusinessUserAction(businessId, {
       email: clean,
       role,
       modules: role === "standard" ? modules.filter((m) => (capabilities[m]?.length ?? 0) > 0) : [...moduleKeys],
@@ -104,7 +105,7 @@ function AddUserDialog({
       requiresApproval: role === "standard" ? alwaysApproval : false,
       sendEmail,
       businessIds: extraBusinessIds,
-    });
+    }));
     setPending(false);
     if (result.error || !result.data) return setError(result.error ?? "Could not add the user.");
     const data = result.data;

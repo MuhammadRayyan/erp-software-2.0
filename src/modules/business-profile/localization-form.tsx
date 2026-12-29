@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Calendar, DollarSign } from "lucide-react";
-import { toast } from "@/lib/toast";
 import { ChoiceCard, ChoiceCardGroup } from "@/components/ui/choice-card";
 import { InfoTip } from "@/components/ui/info-tip";
 import { SaveBar } from "@/components/ui/save-bar";
@@ -10,10 +9,13 @@ import { Combobox } from "@/components/ui/combobox";
 import { Label } from "@/components/ui/label";
 import { FormError } from "@/components/form-error";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
+import { useSavedHere } from "@/hooks/use-way-back";
+import { CHANGES_SAVED } from "@/lib/saved-notice";
 import { updateLocalizationAction } from "./actions";
 import type { LocalizationInput } from "./business-profile-input";
 import type { ResolvedBusinessProfile } from "./business-profile-service";
 import { Callout } from "@/components/ui/callout";
+import { saveAnswer } from "@/lib/action-result";
 
 const MONTH_NAMES = [
   "January", "February", "March", "April", "May", "June",
@@ -46,6 +48,7 @@ export function LocalizationForm({
   const [values, setValues] = useState<LocalizationInput>(baseline);
   const [saved, setSaved] = useState<LocalizationInput>(baseline);
 
+  const savedHere = useSavedHere();
   const [serverError, setServerError] = useState("");
   const [pending, setPending] = useState(false);
 
@@ -66,15 +69,14 @@ export function LocalizationForm({
     setPending(true);
     setServerError("");
 
-    const res = await updateLocalizationAction(businessId, values);
+    const res = await saveAnswer(updateLocalizationAction(businessId, values));
     setPending(false);
 
     if (res.error) {
       setServerError(res.error);
-      toast.error(res.error);
     } else {
       setSaved(values);
-      toast.success("Regional and localization settings updated");
+      savedHere(CHANGES_SAVED);
     }
   }
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { DetourLink } from "@/components/detour-link";
 import { useMemo } from "react";
 import Link from "@/components/ui/link";
 import { Download, FileEdit, FileText, MoreHorizontal } from "lucide-react";
@@ -190,9 +191,9 @@ export function NoteDocumentTable({ businessId, list, config, serverSnapshot, eI
                 <DropdownMenuContent align="end" className="w-48">
                   {canEdit && (
                     <DropdownMenuItem permission="edit" asChild>
-                      <Link href={`${listHref}/${note.id}/edit`}>
+                      <DetourLink href={`${listHref}/${note.id}/edit`}>
                         <FileEdit className="size-4 text-muted-foreground" /> Edit {config.documentType.charAt(0).toLowerCase()}{config.documentType.slice(1)}
-                      </Link>
+                      </DetourLink>
                     </DropdownMenuItem>
                   )}
                   <DropdownMenuItem permission="export" asChild>

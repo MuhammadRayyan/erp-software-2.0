@@ -85,6 +85,9 @@ for (const purchase of [false, true]) {
     await selectComboboxOption(page, page.getByRole("combobox", { name: purchase ? "Paid from" : "Paid into", exact: true }), f.bankAccountId);
     await page.getByLabel(/^Amount (paid|received)/).fill("200.00");
     await page.getByRole("button", { name: purchase ? "Post payment" : "Post receipt", exact: true }).click();
+    // Opened from the invoice, it goes back there; the message leads on to the receipt or payment.
+    await expect(page).toHaveURL(new RegExp(`/${area}/invoices/${invoiceId}(?:\\?.*)?$`));
+    await page.getByRole("button", { name: "View", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/${area}/${purchase ? "payments" : "receipts"}/[a-f0-9-]{36}(?:\\?.*)?$`));
     const settlementId = new URL(page.url()).pathname.split("/").pop()!;
     const allocations = query<{ paid: number }>(`SELECT SUM(amount_minor) paid FROM ${purchase ? "supplier_payment_allocations" : "receipt_allocations"} WHERE ${purchase ? "purchase_invoice_id" : "sales_invoice_id"}=?`, invoiceId);

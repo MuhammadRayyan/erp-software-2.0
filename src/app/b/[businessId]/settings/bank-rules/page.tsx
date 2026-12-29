@@ -1,5 +1,6 @@
 import { requireModule } from "@/core/permissions/require-module";
 import { SettingsShell } from "@/components/settings-shell";
+import { settingsWayBack } from "@/modules/shared/way-back-label";
 import { listBankRules } from "@/modules/banking/bank-rule-service";
 import { listAccounts } from "@/modules/accounting/services/account-service";
 import { listTaxCodes } from "@/modules/accounting/services/tax-code-service";
@@ -29,6 +30,7 @@ export default async function BankRulesPage({
   return (
     <SettingsShell
       businessId={businessId}
+      {...await settingsWayBack(businessId)}
       title="Bank rules"
       maxWidth="max-w-5xl"
     >

@@ -1,9 +1,8 @@
 import { VatChargedNotice } from "@/modules/tax/vat-charged-notice";
+import { DetourLink } from "@/components/detour-link";
 import { PageHeader } from "@/components/page-header";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
-import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
-import { NoticeToast } from "@/components/notice-toast";
 import { requireModule } from "@/core/permissions/require-module";
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { formatDate, formatMoney, getCurrencyMinorUnit } from "@/core/format";
@@ -34,9 +33,9 @@ import { AmendedBadge, PostingHistory } from "@/components/documents/posting-his
 import { LinkedProformas } from "@/modules/proformas/linked-proformas";
 import { listSalesProformasFor } from "@/modules/sales-proformas/proforma-service";
 
-export default async function InvoiceViewPage({ params, searchParams }: { params: Promise<{ businessId: string; invoiceId: string }>; searchParams: Promise<{ notice?: string; composeEmail?: string }> }) {
+export default async function InvoiceViewPage({ params, searchParams }: { params: Promise<{ businessId: string; invoiceId: string }>; searchParams: Promise<{ composeEmail?: string }> }) {
   const { businessId, invoiceId } = await params;
-  const { notice, composeEmail } = await searchParams;
+  const { composeEmail } = await searchParams;
   const { user, access } = await requireModule(businessId, "sales");
   const record = getInvoice(businessId, user.id, invoiceId);
   if (!record) notFound();
@@ -118,7 +117,6 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
   const eInvoiceTab = eInvoiceViewTab({ businessId, panel: eInvoice, sourceType: "sales_invoice", sourceId: invoice.id, editHref: `/b/${businessId}/sales/invoices/${invoice.id}/edit` });
   return (
     <div className="page-container">
-      <NoticeToast message={notice} />
       <Breadcrumbs
         businessId={businessId}
         items={[
@@ -138,9 +136,9 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
         </>}
         meta={<>
           <p className="mt-2 text-base font-medium">
-            <Link href={`/b/${businessId}/customers/${customer.id}`} className="hover:text-primary hover:underline transition-colors">
+            <DetourLink href={`/b/${businessId}/customers/${customer.id}`} className="hover:text-primary hover:underline transition-colors">
               {customer.name}
-            </Link>
+            </DetourLink>
           </p>
           <p className="mt-1 text-sm text-muted-foreground">Invoice date: {formatDate(invoice.invoiceDate)}{invoice.dueDate ? ` · Due: ${formatDate(invoice.dueDate)}` : ""}</p>
           <div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1">

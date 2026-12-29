@@ -1,5 +1,6 @@
 "use client";
 
+import { DetourLink } from "@/components/detour-link";
 import Link from "@/components/ui/link";
 import { MoreHorizontal, FileEdit, CheckCheck, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -50,9 +51,9 @@ export function BankAccountRowActions({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-48">
           <DropdownMenuItem permission="edit" asChild>
-            <Link href={`/b/${businessId}/banking/accounts/${accountId}/edit`}>
+            <DetourLink href={`/b/${businessId}/banking/accounts/${accountId}/edit`}>
               <FileEdit className="size-4 text-muted-foreground" /> Edit account
-            </Link>
+            </DetourLink>
           </DropdownMenuItem>
           {showBankTools && (
             <>

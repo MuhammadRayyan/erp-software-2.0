@@ -1,5 +1,6 @@
 "use client";
 
+import { recordNotice } from "@/lib/saved-notice";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
@@ -26,6 +27,7 @@ import { createCustomFieldAction, deleteCustomFieldAction, moveCustomFieldAction
 import type { CustomFieldEntityType, CustomFieldFieldType } from "./custom-field-input";
 import { fieldErrorProps } from "@/lib/form-errors";
 import { InfoTip } from "@/components/ui/info-tip";
+import { saveAnswer } from "@/lib/action-result";
 
 const entityTypeLabels: Record<CustomFieldEntityType, string> = {
   customer: "Customers",
@@ -183,20 +185,20 @@ export function CustomFieldsManager({
       selectOptions: values.selectOptions.map((option) => option.trim()).filter((option) => option !== ""),
     };
     const result = editing
-      ? await updateCustomFieldAction(businessId, editing.id, payload)
-      : await createCustomFieldAction(businessId, payload);
+      ? await saveAnswer(updateCustomFieldAction(businessId, editing.id, payload))
+      : await saveAnswer(createCustomFieldAction(businessId, payload));
     setPending(false);
     setErrors(result.fieldErrors ?? {});
     if (result.error) return setServerError(result.error);
     setEditing(undefined);
-    toast.success(editing ? "Custom field updated" : "Custom field created");
+    toast.success(recordNotice("Custom field", !editing));
     router.refresh();
   }
 
   async function remove() {
     if (!deleting) return;
     setDeletePending(true);
-    const result = await deleteCustomFieldAction(businessId, deleting.id);
+    const result = await saveAnswer(deleteCustomFieldAction(businessId, deleting.id));
     setDeletePending(false);
     if (result.error) return toast.error(result.error);
     setDeleting(null);

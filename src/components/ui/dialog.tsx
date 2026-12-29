@@ -3,6 +3,7 @@
 import * as React from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
+import { GuardProvider, GuardStart, useGuardedPanel, useWindowGuard } from "@/components/ui/window-guard";
 import { cn } from "@/lib/cn";
 
 const DialogPortalContainerContext = React.createContext<HTMLElement | null>(null);
@@ -16,13 +17,30 @@ export function useDialogPortalContainer() {
  * screen then, and the second click of a double click would record a payment or refund twice.
  */
 function ignoreWhileClosing(event: React.SyntheticEvent<HTMLElement>) {
-  if (event.currentTarget.dataset.state !== "closed") return;
+  if (event.currentTarget.dataset.state !== "closed") return false;
   event.preventDefault();
   event.stopPropagation();
+  return true;
 }
-export const closingGuard = { onClickCapture: ignoreWhileClosing, onSubmitCapture: ignoreWhileClosing };
 
-export const DialogRoot = Dialog.Root;
+/** What the panel of a dialog or sheet listens to; see also `window-guard.tsx`. */
+export function usePanelGuard() {
+  const { onInputCapture, asks } = useGuardedPanel();
+  return {
+    onInputCapture,
+    onSubmitCapture: (event: React.FormEvent<HTMLElement>) => void ignoreWhileClosing(event),
+    onClickCapture: (event: React.MouseEvent<HTMLElement>) => {
+      if (ignoreWhileClosing(event) || !asks(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+    },
+  };
+}
+
+export function DialogRoot({ onOpenChange, unsaved, children, ...props }: React.ComponentProps<typeof Dialog.Root> & { /** See `useWindowGuard`. */ unsaved?: boolean }) {
+  const { change, guard } = useWindowGuard({ onOpenChange, unsaved });
+  return <Dialog.Root {...props} onOpenChange={change}><GuardProvider guard={guard}>{children}</GuardProvider></Dialog.Root>;
+}
 export const DialogTrigger = Dialog.Trigger;
 export const DialogClose = Dialog.Close;
 
@@ -33,6 +51,7 @@ export function DialogContent({
   ...props
 }: React.ComponentProps<typeof Dialog.Content> & { overlayClassName?: string }) {
   const [portalContainer, setPortalContainer] = React.useState<HTMLDivElement | null>(null);
+  const guard = usePanelGuard();
   return (
     <Dialog.Portal>
       <Dialog.Overlay
@@ -43,7 +62,7 @@ export function DialogContent({
       />
       <Dialog.Content
         ref={setPortalContainer}
-        {...closingGuard}
+        {...guard}
         className={cn(
           "erp-dialog-animate fixed top-1/2 left-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface-raised p-5 shadow-[0_24px_64px_rgb(15_23_42/0.22)] outline-none",
           className,
@@ -55,6 +74,7 @@ export function DialogContent({
           props.onEscapeKeyDown?.(event);
         }}
       >
+        <GuardStart />
         <DialogPortalContainerContext.Provider value={portalContainer}>
           {children}
         </DialogPortalContainerContext.Provider>

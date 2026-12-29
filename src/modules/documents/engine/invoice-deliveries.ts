@@ -113,6 +113,9 @@ export function cancelledInvoiceOf(sqlite: Sqlite, side: FulfilmentSide, deliver
   return { canCopy, advice: `To invoice these goods again, ${canCopy ? "make a corrected copy of it" : "void its debit note, then use Cancel or correct on it"}.` };
 }
 
+/** A delivery note's form holds its invoice and order: one that is open must not put the old ones back (`assertUnchanged`). */
+const CHANGED = "updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
+
 /**
  * Links the delivery's lines to the invoice lines they became; a line that is
  * linked stays as it is. `sameGoods`: see `matchEditedLines`; lines the other
@@ -137,7 +140,7 @@ export function putOnInvoice(sqlite: Sqlite, side: FulfilmentSide, deliveryId: s
   if (partyId !== invoice.partyId) throw new Error(`${WORDS[side.documents].title} ${number} is from another ${WORDS[side.documents].party}.`);
   const full = sameGoods ? fullLines(sqlite, side, invoice.id) : undefined;
   sqlite.prepare(`UPDATE ${side.documentLines} SET ${side.documentInvoiceLine} = NULL WHERE ${side.documentLineParent} = ?`).run(deliveryId);
-  sqlite.prepare(`UPDATE ${side.documents} SET ${side.documentInvoice} = ? WHERE id = ?`).run(invoice.id, deliveryId);
+  sqlite.prepare(`UPDATE ${side.documents} SET ${CHANGED}, ${side.documentInvoice} = ? WHERE id = ?`).run(invoice.id, deliveryId);
   assertDeliveriesOfOrder(sqlite, side, invoice.id);
   linkDeliveryLines(sqlite, side, deliveryId, invoice.id, full && { full });
   return { id: deliveryId, number };
@@ -273,7 +276,7 @@ export function takeOffInvoice(sqlite: Sqlite, side: FulfilmentSide, deliveryId:
       : `${words.title} ${row.number} moved stock for this ${words.invoice}, so it stays on it. Void the ${words.label} instead.`);
   }
   sqlite.prepare(`UPDATE ${side.documentLines} SET ${side.documentInvoiceLine} = NULL WHERE ${side.documentLineParent} = ?`).run(deliveryId);
-  sqlite.prepare(`UPDATE ${side.documents} SET ${side.documentInvoice} = NULL WHERE id = ?`).run(deliveryId);
+  sqlite.prepare(`UPDATE ${side.documents} SET ${CHANGED}, ${side.documentInvoice} = NULL WHERE id = ?`).run(deliveryId);
   return { id: deliveryId, number: row.number };
 }
 
@@ -306,7 +309,7 @@ export function returnDeliveries(sqlite: Sqlite, side: FulfilmentSide, invoiceId
       WHERE si.id = @invoice AND d.document_status <> 'void' AND d.created_at < si.created_at AND NOT ${onOther("@party", "@order")} ${olderLocks ? `AND NOT ${movedStock(side)}` : ""} ${next ? `AND ${onOther("@nextParty", "@nextOrder")}` : ""}`)
     .all({ invoice: invoiceId, party: original.partyId, order: original.orderId, ...(next ? { nextParty: next.partyId, nextOrder: next.orderId } : {}) }) as Delivery[];
   moveLines(sqlite, side, deliveries, invoiceId, original.id);
-  const move = sqlite.prepare(`UPDATE ${side.documents} SET ${side.documentInvoice} = ? WHERE id = ?`);
+  const move = sqlite.prepare(`UPDATE ${side.documents} SET ${CHANGED}, ${side.documentInvoice} = ? WHERE id = ?`);
   for (const delivery of deliveries) move.run(original.id, delivery.id);
   return deliveries.map((delivery) => ({ ...delivery, returnedTo: original.number }));
 }
@@ -321,7 +324,7 @@ export function releaseDeliveries(sqlite: Sqlite, side: FulfilmentSide, invoiceI
   const deliveries = sqlite.prepare(`SELECT id, ${side.documentNumber} AS number, document_status AS status FROM ${side.documents}
       WHERE ${side.documentInvoice} = ? ${kind === "voided" ? "AND document_status <> 'void'" : ""}`).all(invoiceId) as (Delivery & { status: string })[];
   const releaseLines = sqlite.prepare(`UPDATE ${side.documentLines} SET ${side.documentInvoiceLine} = NULL WHERE ${side.documentLineParent} = ?`);
-  const release = sqlite.prepare(`UPDATE ${side.documents} SET ${side.documentInvoice} = NULL, ${side.documentOrder} = ${orderKept(side)} WHERE id = @id`);
+  const release = sqlite.prepare(`UPDATE ${side.documents} SET ${CHANGED}, ${side.documentInvoice} = NULL, ${side.documentOrder} = ${orderKept(side)} WHERE id = @id`);
   for (const delivery of deliveries) {
     releaseLines.run(delivery.id);
     release.run({ invoice: invoiceId, id: delivery.id });
@@ -337,7 +340,7 @@ export function moveDeliveriesToInvoice(sqlite: Sqlite, side: FulfilmentSide, fr
   const live = `${side.documentInvoice} = @invoice AND document_status <> 'void'`;
   const deliveries = sqlite.prepare(`SELECT id, ${side.documentNumber} AS number FROM ${side.documents} WHERE ${live}`).all({ invoice: fromId }) as Delivery[];
   moveLines(sqlite, side, deliveries, fromId, toId);
-  sqlite.prepare(`UPDATE ${side.documents} SET ${side.documentInvoice} = @to, ${side.documentOrder} = ${orderKept(side)} WHERE ${live}`).run({ invoice: fromId, to: toId });
+  sqlite.prepare(`UPDATE ${side.documents} SET ${CHANGED}, ${side.documentInvoice} = @to, ${side.documentOrder} = ${orderKept(side)} WHERE ${live}`).run({ invoice: fromId, to: toId });
   return deliveries;
 }
 
@@ -459,5 +462,5 @@ export function moveDeliveriesToOrder(sqlite: Sqlite, side: FulfilmentSide, invo
     // Found again by item when the receipt is saved.
     sqlite.prepare(`UPDATE ${side.documentLines} SET ${side.documentOrderLine} = NULL WHERE ${side.documentLineParent} IN (SELECT id FROM ${side.documents} WHERE ${where})`).run(values);
   }
-  sqlite.prepare(`UPDATE ${side.documents} SET ${side.documentOrder} = @order WHERE ${where}`).run({ ...values, order: orderId });
+  sqlite.prepare(`UPDATE ${side.documents} SET ${CHANGED}, ${side.documentOrder} = @order WHERE ${where}`).run({ ...values, order: orderId });
 }

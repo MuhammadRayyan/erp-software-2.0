@@ -1,7 +1,9 @@
+import { versionInput } from "@/modules/shared/record-version-input";
 import { z } from "zod";
 import { phoneSchema } from "@/core/validation/party-schemas";
 
 export const businessProfileInputSchema = z.object({
+  version: versionInput,
   legalName: z.string().trim().max(150).optional().default(""),
   tradingName: z.string().trim().max(150).optional().default(""),
   companyRegistrationNumber: z.string().trim().max(100).optional().default(""),

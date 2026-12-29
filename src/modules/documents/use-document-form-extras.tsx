@@ -7,6 +7,7 @@ import {
   firstMissingRequiredCustomField,
   haveCustomFieldValuesChanged,
 } from "@/modules/custom-fields/custom-field-display";
+import type { TypedBeside } from "@/hooks/use-save-form";
 import type { DocumentExtras, DocumentFormExtras } from "./document-extras-input";
 
 const NONE: DocumentFormExtras = { customFields: [], customFieldValues: {} };
@@ -36,7 +37,12 @@ export function useDocumentFormExtras(extras: DocumentFormExtras = NONE) {
 
   return {
     headerFields,
-    dirty: haveCustomFieldValuesChanged(initialValues, customValues),
+    /** For `useSaveForm`: they are kept and put back with the rest of the form. */
+    beside: {
+      dirty: haveCustomFieldValuesChanged(initialValues, customValues),
+      values: customValues,
+      restore: (values) => setCustomValues(values as Record<string, string>),
+    } satisfies TypedBeside,
     /** Name of the first required custom field left empty, or null. */
     missingRequired: () => firstMissingRequiredCustomField(extras.customFields, customValues),
     payload: (): DocumentExtras => (showFields ? { customFields: customValues } : {}),

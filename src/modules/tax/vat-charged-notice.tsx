@@ -1,5 +1,5 @@
 import { Callout } from "@/components/ui/callout";
-import Link from "@/components/ui/link";
+import { DetourLink } from "@/components/detour-link";
 import { formatDate } from "@/core/format";
 import { listTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { getTaxSettings } from "./tax-settings-service";
@@ -17,7 +17,7 @@ export function VatChargedNotice({ businessId, userId, document, date, lines, pu
   const what = `This ${document} ${purchases ? "claims VAT back" : "charges VAT"}`;
   return (
     <Callout tone="warning" className="mb-5">
-      {what}, but {when.startsWith("is ") ? "it " : ""}{when}. Use the tax code No VAT, or check <Link href={`/b/${businessId}/settings/tax`} className="font-medium text-primary hover:underline">Settings → Tax</Link>.
+      {what}, but {when.startsWith("is ") ? "it " : ""}{when}. Use the tax code No VAT, or check <DetourLink href={`/b/${businessId}/settings/tax`} className="font-medium text-primary hover:underline">Settings → Tax</DetourLink>.
     </Callout>
   );
 }

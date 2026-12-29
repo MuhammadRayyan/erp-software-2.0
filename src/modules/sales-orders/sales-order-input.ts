@@ -1,3 +1,4 @@
+import { versionInput } from "@/modules/shared/record-version-input";
 import { documentSectionsShape } from "@/modules/document-sections/sections";
 import { z } from "zod";
 import { DOCUMENT_TERMS_MAX } from "@/modules/document-sections/sections";
@@ -24,6 +25,7 @@ const salesOrderLineSchema = z.object({
 });
 
 export const salesOrderInputSchema = z.object({
+  version: versionInput,
   ...documentHeaderCustomFieldsShape,
   ...exchangeRateInputShape,
   customerId: z.string().uuid("Choose a customer"),

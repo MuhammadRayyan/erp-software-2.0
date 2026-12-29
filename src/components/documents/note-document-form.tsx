@@ -4,12 +4,10 @@ import { OtherTaxDate } from "@/components/documents/other-tax-date";
 import { partyOptions } from "@/components/documents/party-options";
 import { saveAnswer } from "@/lib/action-result";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useFieldArray, useWatch, type Control, type UseFormRegister, type UseFormSetValue } from "react-hook-form";
 import { useSaveForm } from "@/hooks/use-save-form";
-import { DraftRecoveryBanner } from "@/components/documents/draft-recovery-banner";
-import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
+import { UnfinishedBanner } from "@/components/unfinished-banner";
 import type { z } from "zod";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
@@ -30,7 +28,6 @@ import {
 } from "@/components/documents";
 import { useDefaultTaxCode } from "@/modules/tax/use-default-tax-code";
 import type { TaxDefaults } from "@/modules/tax/default-tax-code";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { useDocumentFormExtras } from "@/modules/documents/use-document-form-extras";
 import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
@@ -177,7 +174,6 @@ export function NoteDocumentForm({
   lineCustomFields?: CustomFieldInputDefinition[];
   onSave: (values: any, intent: "draft" | "post") => Promise<{ error?: string; fieldErrors?: Record<string, string[]> }>;
 }) {
-  const router = useRouter();
   const partyField = config.party.field;
   const invoiceField = config.invoice.field;
   const [partyList, setPartyList] = useState(parties);
@@ -193,10 +189,11 @@ export function NoteDocumentForm({
   const [globalTaxCodeId, setGlobalTaxCodeId] = useState(
     () => initial.lines[0]?.taxCodeId || "",
   );
+  const extras = useDocumentFormExtras(formExtras);
   const form = useSaveForm<any>({
     resolver: zodResolver(schema),
     defaultValues: initial,
-  });
+  }, { beside: extras.beside });
   const {
     register,
     control,
@@ -204,19 +201,8 @@ export function NoteDocumentForm({
     setError,
     setValue,
     getValues,
-    formState: { errors, isSubmitting, isDirty, isSubmitSuccessful },
+    formState: { errors, isSubmitting },
   } = form;
-  const extras = useDocumentFormExtras(formExtras);
-  useUnsavedChanges((isDirty || extras.dirty) && !isSubmitSuccessful);
-  // A new note opened from an invoice starts fresh; an empty new note keeps a recoverable draft.
-  const draftRecovery = useFormDraftRecovery({
-    storageKey: `erp-draft:${businessId}:${config.basePath}:new`,
-    enabled: !noteId && !initial[invoiceField] && !initial[partyField],
-    watch: form.watch,
-    reset: form.reset,
-    isDirty,
-    isSubmitSuccessful,
-  });
   const { fields, append, remove, insert, move } = useFieldArray({ control, name: "lines" });
   const sectionSlots = useDocumentSectionSlots({ control, setValue, getValues, termsOptions });
   const colVis = useDocumentColumnVisibility({ lineTaxCodes: true, lines: initial.lines });
@@ -281,6 +267,7 @@ export function NoteDocumentForm({
 
   const noteDate: string = useWatch({ control, name: "date" }) || "";
   useDefaultTaxCode({
+    putBackCount: form.unfinished.putBackCount,
     // A note made from an invoice keeps the invoice's codes.
     defaults: invoiceId ? undefined : taxDefaults,
     date: noteDate,
@@ -299,9 +286,7 @@ export function NoteDocumentForm({
       setError("documentDiscountValue", { message: discountError }, { shouldFocus: true });
       return;
     }
-    draftRecovery.clearDraft();
     const result = await saveAnswer(onSave({ ...values, ...extras.payload() }, intent));
-    if (result.fieldErrors || result.error) draftRecovery.preserveDraft(values);
     applyServerFieldErrors(setError, result.fieldErrors);
     const sectionError = sectionServerError(result.fieldErrors);
     const message = result.error ?? sectionError;
@@ -331,14 +316,7 @@ export function NoteDocumentForm({
     <>
     <DocumentWorkspaceLayout
       serverError={serverError}
-      banner={
-        <DraftRecoveryBanner
-          hasDraft={draftRecovery.hasDraft}
-          savedAt={draftRecovery.savedAt}
-          onRestore={draftRecovery.restoreDraft}
-          onDiscard={draftRecovery.discardDraft}
-        />
-      }
+      banner={<UnfinishedBanner unfinished={form.unfinished} />}
       headerTitle={config.headerTitle}
       header={
         <div className="grid gap-4 md:grid-cols-3">
@@ -535,7 +513,7 @@ export function NoteDocumentForm({
       }
       afterBottom={sectionSlots.termsEditor}
       footer={
-        <DocumentFormFooter onCancel={() => router.push(cancelHref)} status={documentStatus}>
+        <DocumentFormFooter cancelHref={cancelHref} status={documentStatus}>
           {approvalLimit !== null && documentStatus === "draft" && (
             <AskApproverFromLimit limit={approvalLimit} control={control} taxCodes={taxCodes} minorUnit={minorUnit} baseMinorUnit={getCurrencyMinorUnit(currency)} exchangeRateToBase={exchangeRateToBase} />
           )}

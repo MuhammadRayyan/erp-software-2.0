@@ -238,7 +238,7 @@ test("the VAT accounts can be cleared to assets and liabilities, never against i
   for (const intent of ["draft", "post"] as const) assert.throws(() => again(intent), /already cleared by MJ-/);
   const copy = J.manualJournalToInput(J.getManualJournal(b, owner, cleared)!);
   assert.equal(copy.vatPeriodId, undefined, "a duplicate clears nothing");
-  save(copy.lines as Line[], "post", { ...copy, updatedAt: undefined, narration: "Edited" }, cleared);
+  save(copy.lines as Line[], "post", { ...copy, version: undefined, narration: "Edited" }, cleared);
   assert.equal(J.getVatClearingJournal(b, owner, periodId)!.id, cleared, "still after an edit");
   J.voidManualJournal(b, owner, cleared);
   assert.deepEqual([balance(output), balance(input)], balances);
@@ -261,8 +261,8 @@ test("editing a posted entry replaces its ledger lines, keeps its number, and lo
   assert.equal(balance(depreciation), before);
 
   sqlite.prepare("UPDATE manual_journals SET updated_at = '2026-01-01T00:00:00.000Z' WHERE id = ?").run(id);
-  assert.throws(() => save(pair("250"), "post", { updatedAt: opened }, id), /changed since you opened it/);
-  save(pair("250"), "post", { updatedAt: "2026-01-01T00:00:00.000Z", narration: "" }, id);
+  assert.throws(() => save(pair("250"), "post", { version: opened }, id), /changed this journal entry .*after you opened it/);
+  save(pair("250"), "post", { version: "2026-01-01T00:00:00.000Z", narration: "" }, id);
   const edited = ledger(id)!;
   assert.deepEqual([edited.id, edited.entry_number], [original.id, original.entry_number]);
   assert.equal(edited.description, `Journal entry ${original.entry_number}`, "no narration");
@@ -386,7 +386,7 @@ test("a duplicate starts from the entry's lines", () => {
   const input = J.manualJournalToInput(J.getManualJournal(b, owner, id)!);
   assert.deepEqual(input.lines.map((line) => [line.debit, line.credit, line.description]), [["1000.50", "", "June"], ["", "1000.50", ""]]);
   assert.equal(input.reference, "R1");
-  assert.equal(input.updatedAt, undefined);
+  assert.equal(input.version, undefined);
   assert.ok(J.saveManualJournal(b, owner, input, "post"));
 });
 

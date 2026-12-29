@@ -4,6 +4,14 @@ import { selectComboboxByIndex } from "./helpers/combobox";
 
 const heading = (page: Page) => page.locator("h1.page-title");
 
+/** The revision opens in its form; Cancel leads to its own page. */
+async function revise(page: Page) {
+  await page.getByRole("button", { name: "New Revision" }).click();
+  await expect(page).toHaveURL((url) => url.pathname.endsWith("/edit"));
+  await page.getByRole("link", { name: "Cancel", exact: true }).click();
+  await expect(page).toHaveURL((url) => !url.pathname.endsWith("/edit"));
+}
+
 // Draft quotes carry a DRAFT- reference; the quote number is given when issued.
 // Revisions: going back to an earlier one with "Make current", numbering forward.
 test.describe("Quote draft numbering and revisions", () => {
@@ -31,14 +39,14 @@ test.describe("Quote draft numbering and revisions", () => {
     const quoteUrl = page.url();
 
     // R1, issued.
-    await page.getByRole("button", { name: "New Revision" }).click();
+    await revise(page);
     await expect(heading(page)).toHaveText(`${base}-R1`);
     const r1Url = page.url();
     await page.getByRole("button", { name: "Issue Quote" }).click();
     await expect(page.getByRole("button", { name: "New Revision" })).toBeVisible();
 
     // R2, issued.
-    await page.getByRole("button", { name: "New Revision" }).click();
+    await revise(page);
     await expect(heading(page)).toHaveText(`${base}-R2`);
     const r2Url = page.url();
     await page.getByRole("button", { name: "Issue Quote" }).click();
@@ -57,7 +65,7 @@ test.describe("Quote draft numbering and revisions", () => {
     await page.goto(r1Url);
 
     // More changes: the next revision is R3 (the customer already has R2).
-    await page.getByRole("button", { name: "New Revision" }).click();
+    await revise(page);
     await expect(heading(page)).toHaveText(`${base}-R3`);
 
     // The original quote is history and can be made current too, but not while a draft revision is open.

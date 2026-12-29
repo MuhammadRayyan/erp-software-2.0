@@ -1,3 +1,4 @@
+import { DetourLink } from "@/components/detour-link";
 import "server-only";
 
 import { Fragment } from "react";
@@ -9,7 +10,6 @@ import { DocumentDetails } from "@/components/documents/document-details";
 import { SettlementAllocations, SettlementBanking } from "@/components/documents/document-details-sections";
 import { MONEY_LISTS } from "@/components/documents/settlement-document-config";
 import type { FlowStep } from "@/components/documents/document-flow-stepper";
-import { NoticeToast } from "@/components/notice-toast";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import Link from "@/components/ui/link";
@@ -40,13 +40,12 @@ const SIDES = {
 } as const;
 
 /** The page of a customer or supplier refund. The route has checked that the person may open it. */
-export function RefundView({ businessId, userId, access, side, refundId, notice }: {
+export function RefundView({ businessId, userId, access, side, refundId }: {
   businessId: string;
   userId: string;
   access: BusinessAccess;
   side: PartySide;
   refundId: string;
-  notice?: string;
 }) {
   const record = getRefund(businessId, userId, side, refundId);
   if (!record) notFound();
@@ -93,7 +92,6 @@ export function RefundView({ businessId, userId, access, side, refundId, notice 
 
   return (
     <div className="page-container">
-      <NoticeToast message={notice} />
       <Breadcrumbs businessId={businessId} items={[{ label: `${text.list.numberHeader}s`, href: listHref }, { label: number }]} />
       <PageHeader
         stacked
@@ -105,7 +103,7 @@ export function RefundView({ businessId, userId, access, side, refundId, notice 
         </>}
         meta={<>
           <p className="mt-2 font-medium">
-            <Link href={partyHref} className="hover:text-primary hover:underline transition-colors">{refund.party_name}</Link>
+            <DetourLink href={partyHref} className="hover:text-primary hover:underline transition-colors">{refund.party_name}</DetourLink>
           </p>
           <p className="mt-1 text-sm text-muted-foreground">{formatDate(refund.date)}</p>
           <p className="mt-1 text-sm text-muted-foreground">

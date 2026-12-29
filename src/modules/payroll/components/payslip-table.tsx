@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useDetour } from "@/hooks/use-way-back";
 import { useTable, type RowSelectionState } from "@tanstack/react-table";
 import { Banknote } from "lucide-react";
 import { BatchDocumentActions } from "@/components/batch/batch-document-actions";
@@ -46,6 +47,7 @@ export function PayslipTable({ businessId, currency, list, serverSnapshot, emplo
   employeeId?: string;
 }) {
   const router = useRouter();
+  const detour = useDetour();
   const { density } = useTableDensity();
   const { state, query, status, type: period, departmentId, fromDate, toDate, sorting, setFilter, setPage, setPageSize, onSortingChange, resetFilters } = useUrlListState({ server: true });
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
@@ -146,7 +148,7 @@ export function PayslipTable({ businessId, currency, list, serverSnapshot, emplo
         deleteDrafts={(ids) => batchDeleteDraftPayslipsAction(businessId, ids)}
       >
         {unpaid.length > 0 && (
-          <Button press permission="create" type="button" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => router.push(`${base}/payments/new?payslips=${unpaid.map((row) => row.id).join(",")}`)}>
+          <Button press permission="create" type="button" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => router.push(detour(`${base}/payments/new?payslips=${unpaid.map((row) => row.id).join(",")}`, "cancel"))}>
             <Banknote className="size-3.5" /> Pay ({unpaid.length})
           </Button>
         )}

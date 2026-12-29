@@ -3,7 +3,6 @@ import { Breadcrumbs } from "@/components/breadcrumbs";
 import { DetailsTable } from "@/components/documents/document-details";
 import { SettlementBanking } from "@/components/documents/document-details-sections";
 import { AmendedBadge, PostingHistory } from "@/components/documents/posting-history";
-import { NoticeToast } from "@/components/notice-toast";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import Link from "@/components/ui/link";
@@ -27,9 +26,8 @@ import { PartyDetailsCard } from "@/modules/shared/party-page";
 
 export const metadata = { title: "Advance" };
 
-export default async function AdvancePage({ params, searchParams }: { params: Promise<{ businessId: string; advanceId: string }>; searchParams: Promise<{ notice?: string }> }) {
+export default async function AdvancePage({ params }: { params: Promise<{ businessId: string; advanceId: string }> }) {
   const { businessId, advanceId } = await params;
-  const query = await searchParams;
   const { user, access } = await requireModule(businessId, "payroll");
   const record = getAdvance(businessId, user.id, advanceId);
   if (!record) notFound();
@@ -48,7 +46,6 @@ export default async function AdvancePage({ params, searchParams }: { params: Pr
 
   return (
     <div className="page-container">
-      <NoticeToast message={query.notice} />
       <Breadcrumbs businessId={businessId} items={[{ label: "Advances", href: `${base}/advances` }, { label: advance.advanceNumber }]} />
       <PageHeader
         stacked

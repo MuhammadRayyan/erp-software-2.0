@@ -1,3 +1,4 @@
+import { assertUnchanged } from "@/modules/shared/record-version";
 import { markDocumentImagesUsed } from "@/modules/document-images/document-image-service";
 import { storedFormattedDescription } from "@/modules/documents/line-description";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
@@ -446,6 +447,7 @@ export function saveTradeDocument(
     if (documentId) {
       oldLineIds = (sqlite.prepare(`SELECT id FROM ${config.lines.table} WHERE ${config.lines.parentColumn} = ?`).all(documentId) as { id: string }[]).map((row) => row.id);
       const current = requireHeader(sqlite, config, documentId);
+      assertUnchanged(sqlite, config.table, documentId, data.version as string | undefined, config.label);
       if (config.messages.lockedStatuses.includes(current[config.statusColumn] as string)) throw new Error(config.messages.notEditable);
       assertCurrentRevision(config, current);
       config.assertEditable?.(sqlite, current, documentId, options);

@@ -39,7 +39,6 @@ test("actionErrorMessage strips internal codes and falls back for non-errors", (
 });
 
 test("actionErrorMessage hides network, JSON and framework errors", () => {
-  assert.equal(actionErrorMessage(new TypeError("Failed to fetch"), "Could not save."), "Could not save.");
   assert.equal(actionErrorMessage(new SyntaxError("Unexpected token < in JSON at position 0"), "Could not save."), "Could not save.");
   assert.equal(
     actionErrorMessage(new Error("An error occurred in the Server Components render. The specific message is omitted in production builds."), "Could not save."),
@@ -47,6 +46,20 @@ test("actionErrorMessage hides network, JSON and framework errors", () => {
   );
   assert.equal(actionErrorMessage(new Error("SQLITE_CONSTRAINT: UNIQUE constraint failed: items.code"), "Could not save."), "Could not save.");
   assert.equal(actionErrorMessage(new Error(""), "Could not save."), "Could not save.");
+});
+
+test("a lost connection, an ended session and an update of the app are named, and the way out offered", async () => {
+  const { saveAnswer } = await import("../../src/lib/action-result");
+  const { SIGNED_OUT, SignedOutError, wayOutOf } = await import("../../src/lib/save-failure");
+  for (const text of ["Failed to fetch", "NetworkError when attempting to fetch resource.", "Load failed"]) assert.match(actionErrorMessage(new TypeError(text), "x"), /^No connection\./);
+  assert.equal(actionErrorMessage(new SignedOutError(), "x"), SIGNED_OUT);
+  // Next.js hides the text of what an action throws, not its digest.
+  assert.equal(actionErrorMessage(Object.assign(new Error("An error occurred in the Server Components render."), { digest: "ERP_SIGNED_OUT" }), "x"), SIGNED_OUT);
+  assert.deepEqual(await saveAnswer(Promise.reject(new TypeError("Failed to fetch"))), { error: "No connection. What you typed is still here. Try again in a moment." });
+  assert.deepEqual(await saveAnswer(Promise.resolve({ id: "1" })), { id: "1" });
+  // The next page opening is no failure.
+  await assert.rejects(saveAnswer(Promise.reject(Object.assign(new Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;replace;/x;307;" }))));
+  assert.deepEqual([wayOutOf(SIGNED_OUT), wayOutOf("Huda changed this customer at 5:02 pm, after you opened it."), wayOutOf("Name is required.")], ["sign-in", "reload", null]);
 });
 
 test("minorToDecimalString keeps every fraction digit for 0, 2 and 3 minor units", () => {

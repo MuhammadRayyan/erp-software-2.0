@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { CANCEL_TO, RETURN_TO } from "@/lib/way-back";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 
 /** The first choice of a new receipt or payment: whose money it is. Kept in the address, so the page loads only what that kind needs. */
@@ -35,8 +36,10 @@ export function MoneyKindSwitch({ choice, typed, onSwitch }: {
       const value = text ?? search.get(key);
       if (value) query.set(key, value);
     }
-    const line = search.get("statementLineId");
-    if (line) query.set("statementLineId", line);
+    for (const key of ["statementLineId", RETURN_TO, CANCEL_TO]) {
+      const value = search.get(key);
+      if (value) query.set(key, value);
+    }
     onSwitch?.();
     router.replace(`${pathname}?${query}`, { scroll: false });
   }

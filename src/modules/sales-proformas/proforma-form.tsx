@@ -41,7 +41,6 @@ export function SalesProformaForm({
 }: {
   businessId: string;
   proformaId?: string;
-  isPrefilled?: boolean;
   status?: SalesProformaStatus;
   customers: TradeDocumentParty[];
   orders: ProformaLinkOption[];

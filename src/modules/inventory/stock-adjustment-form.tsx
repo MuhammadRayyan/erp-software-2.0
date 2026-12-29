@@ -22,7 +22,8 @@ import {
 } from "./stock-adjustment-input";
 import type { InventoryDocumentStatus } from "./inventory-document";
 import { FormSelect } from "@/components/ui/select";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
+import { UnfinishedBanner } from "@/components/unfinished-banner";
+import { saveAnswer } from "@/lib/action-result";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
 
@@ -82,20 +83,14 @@ export function StockAdjustmentForm({
     setError,
     setValue,
     control,
-    formState: { errors, isSubmitting, isDirty, isSubmitSuccessful },
+    formState: { errors, isSubmitting },
   } = form;
-  useUnsavedChanges(isDirty && !isSubmitSuccessful);
   const reason = useWatch({ control, name: "reason" });
   const defaultAccountName = accounts.find((account) => account.id === defaultAccountId)?.name ?? "Default account";
 
   async function save(values: StockAdjustmentInput, intent: "draft" | "post") {
     setServerError("");
-    const result = await saveStockAdjustmentAction(
-      businessId,
-      adjustmentId ?? null,
-      usesLocations ? values : { ...values, locationId: "" },
-      intent,
-    );
+    const result = await saveAnswer(saveStockAdjustmentAction(businessId, adjustmentId ?? null, usesLocations ? values : { ...values, locationId: "" }, intent));
     if (result.fieldErrors) {
       applyServerFieldErrors(setError, result.fieldErrors);
     }
@@ -104,9 +99,8 @@ export function StockAdjustmentForm({
 
   return (
     <form className="space-y-7 max-w-none" noValidate>
-      {serverError && (
-        <FormError message={serverError} />
-      )}
+      <UnfinishedBanner unfinished={form.unfinished} />
+      {serverError && <FormError message={serverError} />}
 
       <section className="border-b border-border pb-7">
         <h2 className="text-base font-semibold">Adjustment details</h2>

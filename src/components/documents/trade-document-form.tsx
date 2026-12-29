@@ -3,7 +3,6 @@
 import { partyOptions } from "@/components/documents/party-options";
 import { saveAnswer } from "@/lib/action-result";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useFieldArray, useWatch, type Control, type FieldErrors, type UseFormGetValues, type UseFormRegister, type UseFormSetValue } from "react-hook-form";
 import { useSaveForm } from "@/hooks/use-save-form";
@@ -23,12 +22,10 @@ import {
   LineColumnsMenu,
   useDocumentColumnVisibility,
 } from "@/components/documents";
-import { DraftRecoveryBanner } from "@/components/documents/draft-recovery-banner";
+import { UnfinishedBanner } from "@/components/unfinished-banner";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { useDocumentFormExtras } from "@/modules/documents/use-document-form-extras";
 import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
-import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
 import { applyServerFieldErrors, fieldErrorId, fieldErrorProps, focusFirstInvalidField, refuseSave } from "@/lib/form-errors";
 import { documentDiscountError, newLineTaxCodeId } from "@/components/documents/document-calculations";
 import type { ActionResult } from "@/lib/action-result";
@@ -105,7 +102,6 @@ export function TradeDocumentForm({
   schema,
   businessId,
   documentId,
-  isPrefilled = false,
   status = "draft",
   parties,
   taxCodes,
@@ -127,7 +123,6 @@ export function TradeDocumentForm({
   schema: z.ZodType<any, any, any>;
   businessId: string;
   documentId?: string;
-  isPrefilled?: boolean;
   status?: string;
   parties: TradeDocumentParty[];
   taxCodes: TradeDocumentTaxCode[];
@@ -157,7 +152,6 @@ export function TradeDocumentForm({
     afterTotals?: (slot: TradeDocumentFormSlot) => ReactNode;
   };
 }) {
-  const router = useRouter();
   const isSales = config.direction === "sales";
   const partyField = isSales ? "customerId" : "supplierId";
   const partyLabel = isSales ? "Customer" : "Supplier";
@@ -176,6 +170,7 @@ export function TradeDocumentForm({
   const [globalTaxCodeId, setGlobalTaxCodeId] = useState<string>(
     () => initial.lines[0]?.taxCodeId || "",
   );
+  const extras = useDocumentFormExtras(formExtras);
   const form = useSaveForm<any>({
     resolver: zodResolver(schema),
     // Validate on submit, then live as the user corrects fields. Blur validation
@@ -183,19 +178,8 @@ export function TradeDocumentForm({
     mode: "onSubmit",
     reValidateMode: "onChange",
     defaultValues: initial,
-  });
-  const { register, control, handleSubmit, reset, watch, setError, setValue, getValues, formState: { errors, isSubmitting, isDirty, isSubmitSuccessful } } = form;
-  const extras = useDocumentFormExtras(formExtras);
-  const keepsDraft = !documentId && !isPrefilled;
-  useUnsavedChanges((isDirty || extras.dirty) && !isSubmitSuccessful, { draftKept: keepsDraft });
-  const draftRecovery = useFormDraftRecovery({
-    storageKey: `erp-draft:${businessId}:${config.kind}:new`,
-    enabled: keepsDraft,
-    watch,
-    reset,
-    isDirty,
-    isSubmitSuccessful,
-  });
+  }, { beside: extras.beside });
+  const { register, control, handleSubmit, setError, setValue, getValues, formState: { errors, isSubmitting } } = form;
   const { fields, append, remove, insert, move } = useFieldArray({ control, name: "lines" });
   const sectionSlots = useDocumentSectionSlots({ control, setValue, getValues, termsOptions });
   const colVis = useDocumentColumnVisibility({ lineTaxCodes: false, lines: initial.lines });
@@ -246,6 +230,7 @@ export function TradeDocumentForm({
     currentLines.forEach((_, i) => setValue(`lines.${i}.taxCodeId`, newTaxId, { shouldDirty: true, shouldTouch: true }));
   }
   useDefaultTaxCode({
+    putBackCount: form.unfinished.putBackCount,
     defaults: taxDefaults,
     date: documentDate,
     party: partyList.find((party) => party.id === partyId),
@@ -255,6 +240,7 @@ export function TradeDocumentForm({
   const itemPriceOf = (item: TradeDocumentItem | undefined) => (isSales ? item?.salesPriceMinor : item?.purchasePriceMinor);
   const itemRate = currencyCode === currency ? "1" : exchangeRateToBase;
   useItemPricesInCurrency({
+    putBackCount: form.unfinished.putBackCount,
     minorUnit,
     rateToBase: itemRate,
     lines: () => (getValues("lines") ?? []).map((line: { itemId?: string; unitPrice: string }) => ({ itemPriceMinor: itemPriceOf(itemList.find((item) => item.id === line.itemId)), unitPrice: line.unitPrice })),
@@ -280,9 +266,7 @@ export function TradeDocumentForm({
       setError("documentDiscountValue", { message: discountError }, { shouldFocus: true });
       return;
     }
-    draftRecovery.clearDraft();
     const result = await saveAnswer(onSave({ ...values, ...extras.payload() }, intent));
-    if (result.fieldErrors || result.error) draftRecovery.preserveDraft(values);
     if (result.fieldErrors) {
       applyServerFieldErrors(setError, result.fieldErrors);
       const sectionError = sectionServerError(result.fieldErrors);
@@ -311,14 +295,7 @@ export function TradeDocumentForm({
 
   return (
     <DocumentWorkspaceLayout
-      banner={
-        <DraftRecoveryBanner
-          hasDraft={draftRecovery.hasDraft}
-          savedAt={draftRecovery.savedAt}
-          onRestore={draftRecovery.restoreDraft}
-          onDiscard={draftRecovery.discardDraft}
-        />
-      }
+      banner={<UnfinishedBanner unfinished={form.unfinished} />}
       serverError={serverError}
       headerTitle={config.headerTitle}
       header={
@@ -506,7 +483,7 @@ export function TradeDocumentForm({
               exchangeRateSource={exchangeRateSource}
               relevantDate={documentDate}
               disabled={issued}
-              onChange={(field, value) => setValue(field, value)}
+              onChange={(field, value) => setValue(field, value, { shouldDirty: field === "currencyCode" })}
             />
           }
         />
@@ -527,7 +504,7 @@ export function TradeDocumentForm({
       }
       afterBottom={sectionSlots.termsEditor}
       footer={
-        <DocumentFormFooter onCancel={() => router.push(cancelHref)} status={status}>
+        <DocumentFormFooter cancelHref={cancelHref} status={status}>
           <DocumentSaveButton
             issued={issued}
             issuedPermission="approve"

@@ -1,5 +1,8 @@
 "use client";
 
+import { UnfinishedBanner } from "@/components/unfinished-banner";
+import { useUnfinished } from "@/hooks/use-unfinished";
+import { CHANGES_SAVED } from "@/lib/saved-notice";
 import { useMemo, useState } from "react";
 import { Scale, CheckCircle2, AlertCircle, Save } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -13,6 +16,7 @@ import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { saveOpeningBalancesAction } from "../actions";
 import type { OpeningBalancesData } from "../services/opening-balances-service";
 import { InfoTip } from "@/components/ui/info-tip";
+import { saveAnswer } from "@/lib/action-result";
 
 export function OpeningBalancesForm({
   businessId,
@@ -38,6 +42,16 @@ export function OpeningBalancesForm({
       };
     }
     return map;
+  });
+
+  const [saved, setSaved] = useState({ openingDate, entries });
+  const unfinished = useUnfinished({
+    dirty: JSON.stringify({ openingDate, entries }) !== JSON.stringify(saved),
+    values: { openingDate, entries },
+    restore: (typed) => {
+      setOpeningDate(typed.openingDate);
+      setEntries(typed.entries);
+    },
   });
 
   const [pending, setPending] = useState(false);
@@ -107,14 +121,15 @@ export function OpeningBalancesForm({
     setPending(true);
     setError("");
 
-    const res = await saveOpeningBalancesAction(businessId, openingDate, payload);
+    const res = await saveAnswer(saveOpeningBalancesAction(businessId, openingDate, payload));
     setPending(false);
     if (res.error) {
       setError(res.error);
       return;
     }
 
-    toast.success("Opening balances saved");
+    setSaved({ openingDate, entries });
+    toast.success(CHANGES_SAVED);
     router.refresh();
   }
 
@@ -144,6 +159,7 @@ export function OpeningBalancesForm({
 
   return (
     <div className="space-y-6">
+      <UnfinishedBanner unfinished={unfinished} />
       <div className="data-panel p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="max-w-md space-y-1">

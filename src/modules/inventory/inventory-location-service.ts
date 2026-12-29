@@ -1,3 +1,4 @@
+import { assertUnchanged } from "@/modules/shared/record-version";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { cache } from "react";
 import { randomUUID } from "node:crypto";
@@ -71,6 +72,7 @@ export function saveInventoryLocation(businessId: string, userId: string, input:
   const now = new Date().toISOString();
   const id = locationId ?? randomUUID();
   sqlite.transaction(() => {
+    if (locationId) assertUnchanged(sqlite, "inventory_locations", locationId, data.version, "location");
     if (data.isDefault) sqlite.prepare("UPDATE inventory_locations SET is_default = 0, updated_at = ?").run(now);
     if (locationId) {
       const current = sqlite.prepare("SELECT name, is_default FROM inventory_locations WHERE id = ?").get(locationId) as { name: string; is_default: number } | undefined;

@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/lib/toast";
 import { setOptionalFieldsAsTickBoxesAction } from "./actions";
+import { saveAnswer } from "@/lib/action-result";
 
 /** Settings → Document defaults → Form defaults: optional fields behind tick boxes, or always shown. */
 export function OptionalFieldsSettings({ businessId, enabled }: { businessId: string; enabled: boolean }) {
@@ -18,7 +19,7 @@ export function OptionalFieldsSettings({ businessId, enabled }: { businessId: st
   async function change(next: boolean) {
     setOn(next);
     setSaving(true);
-    const result = await setOptionalFieldsAsTickBoxesAction(businessId, next);
+    const result = await saveAnswer(setOptionalFieldsAsTickBoxesAction(businessId, next));
     setSaving(false);
     if (result.error) {
       setOn(!next);

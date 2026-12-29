@@ -1,5 +1,6 @@
 "use client";
 
+import { CHANGES_SAVED } from "@/lib/saved-notice";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
@@ -84,7 +85,7 @@ export function FormDefaultsEditor({
         return;
       }
       setSaved(values);
-      toast.success("Form defaults saved");
+      toast.success(CHANGES_SAVED);
       router.refresh();
     } catch {
       toast.error("Could not save form defaults. Try again.");

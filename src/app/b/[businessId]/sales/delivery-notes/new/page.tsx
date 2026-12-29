@@ -22,7 +22,6 @@ export default async function NewDeliveryNotePage({
       <StockDocumentForm
         kind="delivery-note"
         businessId={businessId}
-        isPrefilled={Boolean(quoteId || orderId || invoiceId || itemId)}
         {...getStockDocumentFormOptions("delivery-note", businessId, user.id, { quoteId, orderId, invoiceId }, undefined, initial)}
         initial={initial}
       />

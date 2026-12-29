@@ -28,7 +28,7 @@ export type ReadinessIssue = {
   message: string;
   /** Official rule(s) this check pre-empts. */
   specRules: string[];
-  fix: { target: ReadinessFixTarget; id?: string | null };
+  fix: { target: ReadinessFixTarget; id?: string | null; /** The tab of the page that has the field. */ tab?: string };
 };
 
 const AE_SUBDIVISIONS = new Set(Object.values(EMIRATE_PINT_CODES));
@@ -119,7 +119,7 @@ export function sellerIssues(seller: CanonicalParty, options: { vatRegistered?: 
   } else {
     found.push(...registrationIssues(seller, "seller", { target: "einvoice-settings" }));
   }
-  found.push(...addressIssues(seller, "seller", { target: "business-profile" }));
+  found.push(...addressIssues(seller, "seller", { target: "business-profile", tab: "contact" }));
   return found;
 }
 

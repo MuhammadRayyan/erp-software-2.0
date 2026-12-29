@@ -1,5 +1,7 @@
 "use client";
 
+import { saveAnswer } from "@/lib/action-result";
+import { DetourLink } from "@/components/detour-link";
 import Link from "@/components/ui/link";
 import { useState, useTransition } from "react";
 import { Check, ExternalLink, MoreHorizontal, Plus, RotateCcw, Search, Sparkles, Wand2, X } from "lucide-react";
@@ -63,7 +65,7 @@ export function StatementLineActions({
   function run(action: () => Promise<{ error?: string }>) {
     setError("");
     startTransition(async () => {
-      const result = await action();
+      const result = await saveAnswer(action());
       if (result.error) setError(result.error);
       else router.refresh();
     });
@@ -134,9 +136,9 @@ export function StatementLineActions({
             variant={matchedRule || candidates[0] ? "secondary" : "primary"}
             size="sm"
           >
-            <Link href={recordHref}>
+            <DetourLink href={recordHref}>
               <Plus className="size-3.5" /> Record receipt
-            </Link>
+            </DetourLink>
           </Button>
         )}
 
@@ -148,9 +150,9 @@ export function StatementLineActions({
             variant={matchedRule || candidates[0] ? "secondary" : "primary"}
             size="sm"
           >
-            <Link href={recordHref}>
+            <DetourLink href={recordHref}>
               <Plus className="size-3.5" /> Record payment
-            </Link>
+            </DetourLink>
           </Button>
         )}
 
@@ -184,18 +186,18 @@ export function StatementLineActions({
               <Search className="size-4" /> Find other{candidates.length ? ` (${candidates.length})` : ""}
             </DropdownMenuItem>
             <DropdownMenuItem permission="create" asChild>
-              <Link
+              <DetourLink
                 href={`/b/${businessId}/banking/transactions/new?accountId=${accountId}&statementLineId=${lineId}`}
               >
                 <Plus className="size-4" /> Bank transaction
-              </Link>
+              </DetourLink>
             </DropdownMenuItem>
             <DropdownMenuItem permission="edit" permissionModule="settings" asChild>
-              <Link
+              <DetourLink
                 href={`/b/${businessId}/settings/bank-rules?create=1&matchText=${encodeURIComponent(description)}&direction=${isMoneyIn ? "money_in" : "money_out"}&bankAccountId=${accountId}`}
               >
                 <Sparkles className="size-4 text-primary" /> Create bank rule
-              </Link>
+              </DetourLink>
             </DropdownMenuItem>
             {canEdit && <DropdownMenuSeparator />}
             <DropdownMenuItem

@@ -266,7 +266,7 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export",
   await page.getByLabel("TRN (15 digits)").fill(verifiedTrn);
   await expect(page.getByText("Valid TRN", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Save changes", exact: true }).click();
-  await expect(page.getByText("VAT registration settings saved")).toBeVisible();
+  await expect(page.getByText("Changes saved").first()).toBeVisible();
 
   await page.goto(`/b/${f.businessId}/tax/vat`);
   await expect(page.getByText("Valid TRN", { exact: true }).first()).toBeVisible();

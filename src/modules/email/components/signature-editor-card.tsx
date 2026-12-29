@@ -1,5 +1,6 @@
 "use client";
 
+import { saveAnswer } from "@/lib/action-result";
 import { useState, useTransition, type ReactNode } from "react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
@@ -43,7 +44,7 @@ export function SignatureEditorCard({
   const save = (value: string) => {
     startTransition(async () => {
       const action = kind === "business" ? saveBusinessSignatureAction : savePersonalSignatureAction;
-      const res = await action(businessId, value);
+      const res = await saveAnswer(action(businessId, value));
       if (res.error) {
         toast.error("Signature not saved.", { description: res.error });
         return;

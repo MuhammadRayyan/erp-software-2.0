@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { FormError } from "@/components/form-error";
 import { updateFinancialLockDateAction } from "../actions";
+import { saveAnswer } from "@/lib/action-result";
 
 export function FinancialLockForm({
   businessId,
@@ -26,7 +27,7 @@ export function FinancialLockForm({
   async function handleSave(newDate: string | null) {
     setPending(true);
     setError("");
-    const res = await updateFinancialLockDateAction(businessId, newDate);
+    const res = await saveAnswer(updateFinancialLockDateAction(businessId, newDate));
     setPending(false);
     if (res.error) {
       setError(res.error);

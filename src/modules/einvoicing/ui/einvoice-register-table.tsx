@@ -1,5 +1,6 @@
 "use client";
 
+import { saveAnswer } from "@/lib/action-result";
 import { useMemo, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { RefreshCw, Send } from "lucide-react";
@@ -100,7 +101,7 @@ export function EInvoiceRegisterTable({
 
   const columns: any[] = useMemo(() => {
     type Cell = { row: { original: RegisterRow } };
-    const href = (row: RegisterRow) => `/b/${businessId}/sales/${row.sourceType === "sales_invoice" ? "invoices" : "credit-notes"}/${row.sourceId}`;
+    const href = (row: RegisterRow) => `/b/${businessId}/sales/${row.sourceType === "sales_invoice" ? "invoices" : "credit-notes"}/${row.sourceId}?tab=einvoice`;
     return [
       ...(canSubmit ? [{
         id: "select",
@@ -169,7 +170,7 @@ export function EInvoiceRegisterTable({
 
   function run(action: () => Promise<{ error?: string; message?: string; warning?: string }>) {
     startTransition(async () => {
-      const result = await action();
+      const result = await saveAnswer(action());
       if (result.error) toast.error(result.error);
       else if (result.warning) toast.warning(result.warning);
       else toast.success(result.message ?? "Done");

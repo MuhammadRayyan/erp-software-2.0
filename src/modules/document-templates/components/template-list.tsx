@@ -22,6 +22,7 @@ import { createDocumentTemplateAction, deleteDocumentTemplateAction, renameDocum
 import { TYPE_LABELS } from "../template-labels";
 import { DEFAULT_PRESET_KEY, PAGE_PRESETS } from "../layout/parts";
 import type { TemplateListEntry } from "../template-service";
+import { saveAnswer } from "@/lib/action-result";
 
 /** "All documents" or the document types a template is used for. */
 function usedForLabel(documentTypes: string[]) {
@@ -86,14 +87,14 @@ export function TemplateList({ businessId, templates }: { businessId: string; te
     setBusy(true);
     setError("");
     if (dialog.kind !== "rename") {
-      const result = await createDocumentTemplateAction(businessId, dialog.kind === "new" ? { name, preset } : { name, copyFromId: fromId || null });
+      const result = await saveAnswer(createDocumentTemplateAction(businessId, dialog.kind === "new" ? { name, preset } : { name, copyFromId: fromId || null }));
       setBusy(false);
       if (result.error || !result.id) return setError(result.error ?? "Could not create the template.");
       setDialog(null);
       toast.success(`Template ${name.trim()} created`);
       router.push(editHref(result.id));
     } else {
-      const result = await renameDocumentTemplateAction(businessId, dialog.template.id, name);
+      const result = await saveAnswer(renameDocumentTemplateAction(businessId, dialog.template.id, name));
       setBusy(false);
       if (result.error) return setError(result.error);
       setDialog(null);
@@ -110,7 +111,7 @@ export function TemplateList({ businessId, templates }: { businessId: string; te
       confirmLabel: "Delete template",
       tone: "danger",
       onConfirm: async () => {
-        const result = await deleteDocumentTemplateAction(businessId, template.id);
+        const result = await saveAnswer(deleteDocumentTemplateAction(businessId, template.id));
         if (result.error) throw new Error(result.error);
         toast.success(`Template ${template.name} deleted`);
         router.refresh();

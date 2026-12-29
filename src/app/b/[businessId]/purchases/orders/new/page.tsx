@@ -100,7 +100,6 @@ export default async function NewPurchaseOrderPage({
       <PurchaseOrderForm
         formExtras={getDocumentFormExtras(businessId, user.id, "purchase-order", null)} termsOptions={termsOptions}
         businessId={businessId}
-        isPrefilled={Boolean(query.quoteId || query.supplierId || query.projectId)}
         suppliers={suppliers.map(({ id, name, isActive, defaultCurrencyCode, countryCode, trn }) => ({ id, name, isActive, defaultCurrencyCode, countryCode, trn }))}
         taxDefaults={taxDefaults}
         taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}

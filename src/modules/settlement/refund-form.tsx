@@ -61,7 +61,6 @@ export function RefundForm({ businessId, side, currency, parties, credits, bankA
       cancelHref={`/b/${businessId}${editing ? `${REFUND_CONFIG[side].basePath}/${editing.id}` : MONEY_LISTS[side === "customer" ? "payments" : "receipts"].basePath}`}
       initial={formInitial}
       editing={editing}
-      draftStorageKey={editing ? null : `erp-draft:${businessId}:${side}-refund:new`}
       onSubmitAction={async (payload) => {
         const { allocations, singleDocumentId: _unused, ...fields } = settlementPayloadFields(payload);
         void _unused;

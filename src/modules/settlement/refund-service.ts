@@ -1,3 +1,4 @@
+import { refuseChanged } from "@/modules/shared/record-version";
 import { createHash, randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
@@ -291,7 +292,7 @@ function refundEngine(side: PartySide): SettlementEngine<RefundLine> {
       const current = readRefund(sqlite, side, id);
       if (current.document_status === "void") throw new Error("A void refund cannot be edited.");
       if (current.document_status === "pending_approval") throw new Error("This refund is waiting for approval. Withdraw or reject it to draft before editing.");
-      if (data.version && data.version !== refundVersion(sqlite, side, id)) throw new Error("This refund was changed after you opened it. Reload the page and try again.");
+      if (data.version && data.version !== refundVersion(sqlite, side, id)) refuseChanged(sqlite, id, "refund");
       const posted = current.document_status === "posted";
       if (posted) assertDateNotLocked(sqlite, current.date, label);
       assertDateNotLocked(sqlite, data.date, label);

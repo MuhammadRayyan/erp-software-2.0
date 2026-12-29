@@ -51,7 +51,7 @@ test("6 of 10 delivered, invoiced at the order's price, once", async ({ page }) 
   await shot(page, "delivery-note-row-menu");
   await page.getByRole("menuitem", newInvoice).click();
   await expect(page).toHaveURL(/\/sales\/invoices\/new\?deliveryId=/);
-  await expect(page.locator("main").getByRole("link", { name: noteNumber, exact: true })).toBeVisible();
+  await expect(page.locator("main").getByRole("link", { name: "Delivery notes", exact: true })).toHaveAttribute("href", `${base}/sales/delivery-notes?q=${noteNumber}`);
   await expect(page.getByLabel("Line 1 quantity")).toHaveValue("6");
   await expect(page.getByLabel("Line 1 unit price")).toHaveValue("25.00");
   await shot(page, "invoice-form");

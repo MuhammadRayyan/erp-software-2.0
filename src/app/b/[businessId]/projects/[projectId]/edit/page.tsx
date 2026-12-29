@@ -1,3 +1,4 @@
+import { recordVersion } from "@/modules/shared/record-version";
 import { PageHeader } from "@/components/page-header";
 import { notFound } from "next/navigation";
 import { requireModule } from "@/core/permissions/require-module";
@@ -12,5 +13,5 @@ export default async function EditProjectPage({ params }: { params: Promise<{ bu
   const project = getProject(businessId, user.id, projectId);
   if (!project) notFound();
   const customers = listCustomers(businessId, user.id);
-  return <div className="page-container"><Breadcrumbs businessId={businessId} items={[{ label: "Projects", href: `/b/${businessId}/projects` }, { label: project.code, href: `/b/${businessId}/projects/${projectId}` }, { label: "Edit" }]} /><PageHeader title="Edit project" /><ProjectForm businessId={businessId} projectId={projectId} customers={customers.map(({ id, name }) => ({ id, name }))} initial={projectToInput(project)} /></div>;
+  return <div className="page-container"><Breadcrumbs businessId={businessId} items={[{ label: "Projects", href: `/b/${businessId}/projects` }, { label: project.code, href: `/b/${businessId}/projects/${projectId}` }, { label: "Edit" }]} /><PageHeader title="Edit project" /><ProjectForm businessId={businessId} projectId={projectId} customers={customers.map(({ id, name }) => ({ id, name }))} initial={{ ...projectToInput(project), version: recordVersion(businessId, user.id, "projects", projectId) }} /></div>;
 }

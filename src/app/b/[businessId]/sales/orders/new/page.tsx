@@ -91,7 +91,6 @@ export default async function NewOrderPage({
       <SalesOrderForm
         formExtras={getDocumentFormExtras(businessId, user.id, "sales-order", null)} termsOptions={termsOptions}
         businessId={businessId}
-        isPrefilled={Boolean(query.quoteId || query.customerId || query.projectId)}
         taxDefaults={taxDefaults}
         customers={customers.map(({ id, name, isActive, defaultCurrencyCode }) => ({ id, name, isActive, defaultCurrencyCode }))}
         taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}

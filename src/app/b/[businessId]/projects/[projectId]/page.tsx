@@ -1,6 +1,6 @@
+import { DetourLink } from "@/components/detour-link";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
-import { NoticeToast } from "@/components/notice-toast";
 import { StatusBadge } from "@/components/status-badge";
 import { PageHeader } from "@/components/page-header";
 import { requireModule } from "@/core/permissions/require-module";
@@ -103,9 +103,9 @@ function SettlementTable({ businessId, rows, kind, currency }: { businessId: str
   );
 }
 
-export default async function ProjectViewPage({ params, searchParams }: { params: Promise<{ businessId: string; projectId: string }>; searchParams: Promise<{ notice?: string; tab?: string }> }) {
+export default async function ProjectViewPage({ params, searchParams }: { params: Promise<{ businessId: string; projectId: string }>; searchParams: Promise<{ tab?: string }> }) {
   const { businessId, projectId } = await params;
-  const { notice, tab: tabParam } = await searchParams;
+  const { tab: tabParam } = await searchParams;
   const { user, access } = await requireModule(businessId, "projects");
   // Sales and purchase documents are shown only to people who may view them.
   const canViewSales = hasActionPermission(businessId, user.id, "sales", "view");
@@ -125,7 +125,6 @@ export default async function ProjectViewPage({ params, searchParams }: { params
 
   return (
     <div className="page-container">
-      <NoticeToast message={notice} />
       <Breadcrumbs businessId={businessId} items={[{ label: "Projects", href: `/b/${businessId}/projects` }, { label: project.name }]} />
       <PageHeader
         stacked
@@ -139,9 +138,9 @@ export default async function ProjectViewPage({ params, searchParams }: { params
         meta={
           project.customerId ? (
             <p className="mt-2 text-sm text-muted-foreground">
-              <Link href={`/b/${businessId}/customers/${project.customerId}`} className="font-medium text-foreground hover:text-primary hover:underline">
+              <DetourLink href={`/b/${businessId}/customers/${project.customerId}`} className="font-medium text-foreground hover:text-primary hover:underline">
                 {project.customerName}
-              </Link>
+              </DetourLink>
             </p>
           ) : undefined
         }

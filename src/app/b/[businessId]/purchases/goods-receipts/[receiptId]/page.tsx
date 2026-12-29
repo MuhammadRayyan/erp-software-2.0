@@ -11,15 +11,10 @@ import { GoodsReceiptViewActions } from "@/modules/inventory/goods-receipt-view-
 import type { InventoryDocumentStatus } from "@/modules/inventory/inventory-document";
 import { StockDocumentView } from "@/modules/inventory/stock-document-view";
 
-export default async function GoodsReceiptPage({
-  params,
-  searchParams,
-}: {
+export default async function GoodsReceiptPage({ params }: {
   params: Promise<{ businessId: string; receiptId: string }>;
-  searchParams: Promise<{ notice?: string }>;
 }) {
   const { businessId, receiptId } = await params;
-  const { notice } = await searchParams;
   const { user, access } = await requireModule(businessId, "goods-receipts");
   const record = getGoodsReceipt(businessId, user.id, receiptId);
   if (!record) notFound();
@@ -43,7 +38,6 @@ export default async function GoodsReceiptPage({
         { key: "invoice", label: "Purchase invoice", id: document.purchase_invoice_id, number: document.internal_number, path: "purchases/invoices" },
       ]}
       cancelledInvoice={cancelledInvoiceOf(getBusinessDb(businessId, user.id).sqlite, PURCHASE_FULFILMENT, receiptId)}
-      notice={notice}
       actions={<GoodsReceiptViewActions businessId={businessId} receiptId={receiptId} number={number} status={status} canBeInvoiced={Boolean(document.can_be_invoiced)} />}
       view={getDocumentViewData(businessId, user.id, access.business.name, access.business.currency, "goods-receipt", receiptId)}
       attachments={attachmentsTab(businessId, user.id, access, "goods_receipt", receiptId)}

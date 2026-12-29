@@ -2,7 +2,8 @@
 
 import { hasRate } from "@/modules/currency/rates";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import Link from "@/components/ui/link";
+import { DetourLink } from "@/components/detour-link";
+import { withParams } from "@/lib/way-back";
 import { useRouter } from "next/navigation";
 import { CircleDollarSign, LoaderCircle } from "lucide-react";
 import { toast } from "@/lib/toast";
@@ -24,6 +25,7 @@ import {
   type RecordPaymentContext,
   type RecordPaymentKind,
 } from "@/modules/settlement/record-payment-actions";
+import { saveAnswer } from "@/lib/action-result";
 
 type Values = {
   date: string;
@@ -168,8 +170,8 @@ export function RecordPaymentSheet({
     };
     try {
       const result = kind === "receipt"
-        ? await createReceiptAction(businessId, { ...shared, customerId: context.partyId, invoiceId: context.documentId }, "stay")
-        : await createSupplierPaymentAction(businessId, { ...shared, supplierId: context.partyId, purchaseInvoiceId: context.documentId }, "stay");
+        ? await saveAnswer(createReceiptAction(businessId, { ...shared, customerId: context.partyId, invoiceId: context.documentId }, "stay"))
+        : await saveAnswer(createSupplierPaymentAction(businessId, { ...shared, supplierId: context.partyId, purchaseInvoiceId: context.documentId }, "stay"));
       if (result.error || !result.saved) {
         setServerError(result.error ?? "Could not record this payment.");
         if (result.fieldErrors) {
@@ -280,9 +282,12 @@ export function RecordPaymentSheet({
             )}
           </SheetBody>
           <SheetFooter className="justify-between">
-            <Link href={copy.fullForm(businessId, documentId)} className="text-[13px] font-medium text-primary hover:underline">
+            <DetourLink
+              href={withParams(copy.fullForm(businessId, documentId), values ? { amount: values.amount, currency: context?.currencyCode, date: values.date, bankAccountId: values.bankAccountId || null, reference: values.reference || null } : {})}
+              className="text-[13px] font-medium text-primary hover:underline"
+            >
               Open full form
-            </Link>
+            </DetourLink>
             <div className="flex gap-2">
               <Button press type="button" variant="secondary" onClick={() => onOpenChange(false)} disabled={submitting}>Cancel</Button>
               <Button type="submit" disabled={!context} loading={submitting} className="gap-1.5">

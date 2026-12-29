@@ -7,7 +7,7 @@ import { cn } from "@/lib/cn";
 /**
  * The one save bar for settings forms: pinned to the bottom of the viewport,
  * "Save changes" is enabled only when something changed, and "Discard" puts
- * the form back. Pair it with `useUnsavedChanges(dirty)` so leaving the page
+ * the form back. Pair it with `useUnfinished` so leaving the page
  * asks first.
  */
 export function SaveBar({

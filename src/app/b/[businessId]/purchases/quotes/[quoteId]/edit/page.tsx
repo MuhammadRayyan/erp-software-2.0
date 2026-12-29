@@ -1,3 +1,4 @@
+import { recordVersion } from "@/modules/shared/record-version";
 import { formattedDescription } from "@/modules/documents/line-description";
 import { PageHeader } from "@/components/page-header";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
@@ -83,6 +84,7 @@ export default async function EditPurchaseQuotePage({
           sourceReference: rate.source_reference,
         }))}
         initial={{
+          version: recordVersion(businessId, user.id, "purchase_quotes", quoteId),
           currencyCode: record.quote.currencyCode,
           exchangeRateToBase: record.quote.exchangeRateToBase,
           exchangeRateDate: record.quote.exchangeRateDate,
