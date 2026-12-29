@@ -299,8 +299,8 @@ test("account and ledger account go by one name, whichever is renamed; the chart
   chart.updateAccount(b, u, CASH, { name: "Shop cash", groupId: group, isActive: true });
   assert.equal(pluck("SELECT name FROM bank_accounts WHERE ledger_account_id = ?", CASH), "Shop cash");
   for (const [id, name] of [[CASH, "Shop cash"], [BANK, "Main Bank"]]) {
-    assert.throws(() => chart.updateAccount(b, u, id, { name, groupId: group, isActive: false }), new RegExp(`"${name}" belongs to the account ${name}\\. Deactivate that under Accounts\\.`));
-    assert.throws(() => chart.deleteAccount(b, u, id), /Delete that under Accounts/);
+    assert.throws(() => chart.updateAccount(b, u, id, { name, groupId: group, isActive: false }), new RegExp(`${name} is kept under Accounts\\. Deactivate it there\\.`));
+    assert.throws(() => chart.deleteAccount(b, u, id), /is kept under Accounts\. Delete it there\./);
   }
   A.setBankAccountsActive(b, u, [idOf("Shop cash")], false);
   const row = () => chart.listAccountsWithBalances(b, u).find((entry) => entry.id === CASH)!;

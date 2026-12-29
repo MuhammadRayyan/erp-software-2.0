@@ -104,6 +104,9 @@ function leftOnAccount(sqlite: Database.Database, account: { id: string; name: s
 const moneyAccountOf = (sqlite: Database.Database, accountId: string) =>
   sqlite.prepare("SELECT name, is_active AS isActive FROM bank_accounts WHERE ledger_account_id = ? ORDER BY is_active DESC, name LIMIT 1").get(accountId) as { name: string; isActive: number } | undefined;
 
+const keptUnderAccounts = (name: string, accountName: string, verb: string) =>
+  `${isNameGivenFor(name, accountName) ? `${accountName} is kept` : `${name} belongs to ${accountName}`} under Accounts. ${verb} it there.`;
+
 /** A new account, last in its group; its type and subtype follow from the group. */
 export function createAccount(businessId: string, userId: string, input: AccountInput) {
   assertMutationPermission(businessId, userId, "accounting", "create");
@@ -161,7 +164,7 @@ export function updateAccount(
     const builtIn = isBuiltIn(current);
     if (nameKey(current.name) !== nameKey(data.name)) assertNameFree(sqlite, data.name, accountId);
     const money = moneyAccountOf(sqlite, accountId);
-    if (money && data.isActive !== Boolean(money.isActive)) throw new Error(`"${current.name}" belongs to the account ${money.name}. ${data.isActive ? "Activate" : "Deactivate"} that under Accounts.`);
+    if (money && data.isActive !== Boolean(money.isActive)) throw new Error(keptUnderAccounts(current.name, money.name, data.isActive ? "Activate" : "Deactivate"));
     if (!money && current.isActive && !data.isActive && !builtIn) {
       const left = leftOnAccount(sqlite, current);
       if (left) throw new Error(left);
@@ -246,7 +249,7 @@ export function deleteAccount(businessId: string, userId: string, accountId: str
     const account = context.db.select().from(accounts).where(eq(accounts.id, accountId)).get();
     if (!account) throw new Error("Account not found.");
     const money = moneyAccountOf(context.sqlite, accountId);
-    if (money) throw new Error(`"${account.name}" belongs to the account ${money.name}. Delete that under Accounts.`);
+    if (money) throw new Error(keptUnderAccounts(account.name, money.name, "Delete"));
     if (isBuiltIn(account)) throw new Error(`"${account.name}" is built into the app, so it cannot be deleted.`);
     deletedAccountName = account.name;
 

@@ -320,7 +320,7 @@ test("Top-Down Rigorous Edge Cases & Stress Invariants Suite", async (suite) => 
   // =========================================================================
   await suite.test("7. Account Relational Invariants & Atomic Delete Guard", () => {
     // 1. System account deletion rejection
-    const systemAcct = sqlite.prepare("SELECT id FROM accounts WHERE is_system = 1 LIMIT 1").get() as { id: string };
+    const systemAcct = sqlite.prepare("SELECT id FROM accounts WHERE is_system = 1 AND subtype <> 'bank' LIMIT 1").get() as { id: string };
     assert.throws(
       () => deleteAccount(businessId, adminId, systemAcct.id),
       /is built into the app, so it cannot be deleted/
