@@ -67,6 +67,8 @@ type Sources = {
 };
 export type CorrectionOptions = {
   employeeId?: string;
+  /** Only these, where it is about a few. */
+  employeeIds?: readonly string[];
   /** Left out, because it is the payslip being made. */
   exceptPayslipId?: string;
   /** A final payslip: the last working day stands in for the leaving date, and its own month, when posted already, is corrected too. */
@@ -75,9 +77,9 @@ export type CorrectionOptions = {
   since?: string;
 };
 
-function readSources(sqlite: Sqlite, period: string, { employeeId, exceptPayslipId = "" }: CorrectionOptions, since = shiftPeriod(period, -12)) {
-  const params = { except: exceptPayslipId, since, until: period, ...(employeeId ? { employee: employeeId } : {}) };
-  const who = employeeId ? "AND p.employee_id = @employee" : "";
+function readSources(sqlite: Sqlite, period: string, { employeeId, employeeIds, exceptPayslipId = "" }: CorrectionOptions, since = shiftPeriod(period, -12)) {
+  const params = { except: exceptPayslipId, since, until: period, ...(employeeId ? { employee: employeeId } : employeeIds ? { employees: JSON.stringify(employeeIds) } : {}) };
+  const who = employeeId ? "AND p.employee_id = @employee" : employeeIds ? "AND p.employee_id IN (SELECT value FROM json_each(@employees))" : "";
   // A raise can reach further back than the leave and the dates looked at.
   const window = "p.period <= @until AND (p.period >= @since OR p.period >= (SELECT MIN(s.from_period) FROM employee_salaries s WHERE s.employee_id = p.employee_id AND s.pay_difference = 1))";
   const months = sqlite.prepare(`
@@ -266,7 +268,7 @@ export function readPaidTooMuch(sqlite: Sqlite, { employeeId, lastDay }: { emplo
     .map((row) => ({ ...row, days: employedDays(row.period, row.joiningDate, row.lastDay) })).filter((row) => row.paidDays > row.days);
   if (!rows.length) return new Map();
   const last = rows.at(-1)!.period;
-  const corrections = readCorrections(sqlite, lastDay ? last : shiftPeriod(last, 1), { employeeId, lastDay, since: rows[0].period });
+  const corrections = readCorrections(sqlite, lastDay ? last : shiftPeriod(last, 1), { employeeId, employeeIds: [...new Set(rows.map((row) => row.employeeId))], lastDay, since: rows[0].period });
   return groupByEmployee(rows.flatMap(({ employeeId: id, payslipId, number, period, lastDay: until, paidDays, days, netMinor, isPaid }) => {
     const amountMinor = -(corrections.get(id)?.earlier.find((entry) => entry.period === period)?.amountMinor ?? 0);
     return amountMinor > 0 ? [{ employeeId: id, payslipId, number, period, lastDay: until, paidDays, days, amountMinor, dueMinor: netMinor - amountMinor, isPaid: Boolean(isPaid) }] : [];

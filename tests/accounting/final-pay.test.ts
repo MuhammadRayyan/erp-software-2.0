@@ -17,6 +17,7 @@ const { createAndAddBusinessUser } = await import("../../src/core/permissions/me
 const { saveOpeningBalances } = await import("../../src/modules/accounting/services/opening-balances-service");
 const { saveBankAccount } = await import("../../src/modules/banking/bank-account-service");
 const { newPayslipFormData } = await import("../../src/modules/payroll/components/payslip-form-data");
+const { salaryPaymentFormData } = await import("../../src/modules/payroll/components/salary-payment-form-data");
 const { salaryDialogData } = await import("../../src/modules/payroll/components/salary-dialog-data");
 const { leaveAtStartOf, leaveBalanceOf } = await import("../../src/modules/payroll/leave-balance");
 const { payslipDate, periodEnd, shiftPeriod } = await import("../../src/modules/payroll/payroll-periods");
@@ -171,6 +172,9 @@ test("paid too much and paid out: the text has the right amount, and the correct
   edit(id, { leavingDate: "2026-12-20" });
   assert.match(row(DEC, id)!.note!, /AED\s1,100.00 too much. It should pay AED\s2,000.00\.$/);
   assert.throws(() => voidPayslip(b, u, payslipId), /is on salary payment/);
+  assert.throws(() => savePayslip(b, u, { id: payslipId, employeeId: id, period: DEC, date: "2026-12-31", lines: [{ itemId: BASIC, type: "earnings", description: "Basic Salary", accountId: SALARIES, amountMinor: 90_000 }] } as never), /Lower salary payment \S+ first/);
+  const offered = salaryPaymentFormData(b, u, { month: DEC })!.form.rows.find((entry) => entry.payslipId === payslipId)!;
+  assert.deepEqual([offered.payableMinor, offered.ticked], [210_000, false], "not ticked by itself");
   const correct = () => savePayslip(b, u, { id: payslipId, employeeId: id, period: DEC, date: "2026-12-31", lines: [{ itemId: BASIC, type: "earnings", description: "Basic Salary (20 of 31 days)", accountId: SALARIES, amountMinor: 200_000 }] } as never);
   correct();
   assert.deepEqual([row(DEC, id)!.note, row(DEC, id)!.toPayMinor, status(id).paidTooMuch, status(id).status], [null, 100_000, null, "settled"]);
@@ -418,7 +422,7 @@ test("the leaving date decides who works here: lists, totals and pickers, while 
   activateEmployees(b, u, [people.soon]);
   assert.equal(getEmployee(b, u, people.soon)!.leavingDate, tomorrow, "a date still to come stays");
   savePayslip(b, u, { employeeId: people.inside, period: "2026-11", date: "2026-11-20", leavingDate: "2026-11-20", autoPost: true, lines: [{ itemId: BASIC, type: "earnings", description: "Basic", accountId: SALARIES, amountMinor: 1_000 }] } as never);
-  assert.match(activateEmployees(b, u, [people.inside]).errors[0].error, /is the final payslip of Inside/);
+  assert.match(activateEmployees(b, u, [people.inside]).errors[0].error, /The final payslip, PS-\d+, is posted/);
   const { userId: viewer } = await createAndAddBusinessUser(b, u, { name: "viewer", email: "viewer@final.test", password: "password123", role: "standard", capabilities: { payroll: ["view", "create"] } } as never);
   assert.throws(() => recordLastWorkingDay(b, viewer, [people.stays], today), /PERMISSION_DENIED/);
   assert.throws(() => activateEmployees(b, viewer, [people.stays]), /PERMISSION_DENIED/);

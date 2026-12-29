@@ -68,7 +68,7 @@ function PayTable({ businessId, currency, settlement, lines, totalMinor, pending
     <table className={cn("data-table mt-4 w-full", pending && "opacity-60")} aria-busy={pending}>
       <tbody>
         {lines.map((line, index) => (
-          <tr key={index}><td>{line.label}{line.detail && <span className="block text-xs text-muted-foreground">{line.detail}</span>}</td><td className="money text-right align-top">{money(line.minor)}</td></tr>
+          <tr key={index}><td>{line.label}{line.detail && <span className="block text-xs text-muted-foreground">{line.detail}</span>}</td><td className="money text-right">{money(line.minor)}</td></tr>
         ))}
       </tbody>
       <tfoot>

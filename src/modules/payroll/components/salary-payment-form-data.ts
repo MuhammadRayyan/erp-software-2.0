@@ -7,6 +7,7 @@ import { approvalLimit } from "@/modules/approvals/approval-policy";
 import { getBaseCurrency } from "@/modules/currency/currency";
 import { listPayrollBankAccounts } from "../services/payroll-accounts";
 import type { PayMethod } from "../payroll-input";
+import { readPaidTooMuch } from "../services/corrections";
 import { getSalaryPayment, lastPaidFrom, listUnpaidPayslips } from "../services/salary-payment-service";
 import type { PayableRow } from "./salary-payment-form";
 
@@ -26,7 +27,9 @@ export function salaryPaymentFormData(businessId: string, userId: string, option
   const asked = new Set(options.payslipIds);
   const unpaid = listUnpaidPayslips(businessId, userId);
   const month = options.month ?? unpaid.find((row) => row.period <= today.slice(0, 7))?.period;
-  const wanted = (row: { id: string; period: string; payMethod: PayMethod }) => (record || options.untouched ? false : asked.size ? asked.has(row.id) : row.period === month && (!options.payMethod || row.payMethod === options.payMethod));
+  // One that pays days after somebody left is put right first; asked for by itself it can still be paid.
+  const tooMuch = new Set([...readPaidTooMuch(sqlite).values()].flat().map((entry) => entry.payslipId));
+  const wanted = (row: { id: string; period: string; payMethod: PayMethod }) => (record || options.untouched ? false : asked.size ? asked.has(row.id) : row.period === month && !tooMuch.has(row.id) && (!options.payMethod || row.payMethod === options.payMethod));
   const rows: PayableRow[] = [
     ...(record?.lines ?? []).map((line) => ({
       payslipId: line.payslipId, payslipNumber: line.payslipNumber, period: line.period, employeeName: line.employeeName, employeeCode: line.employeeCode, department: null, payMethod: line.payMethod,

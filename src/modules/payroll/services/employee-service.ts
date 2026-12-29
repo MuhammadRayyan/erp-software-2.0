@@ -325,7 +325,7 @@ export function activateEmployees(businessId: string, userId: string, ids: reado
     const employee = findPerson(sqlite, id);
     const hasLeft = employeeStatus({ isActive: true, leavingDate: employee.leavingDate }, getBusinessTodayIso()) === "left";
     const final = hasLeft ? sqlite.prepare("SELECT payslip_number FROM payslips WHERE employee_id = ? AND document_status = 'posted' AND last_day >= ? LIMIT 1").pluck().get(id, employee.joiningDate ?? "") as string | undefined : undefined;
-    if (final) throw new Error(`${final} is the final payslip of ${employee.name}. Employed again: edit the employee, take out the leaving date and enter the new joining date.`);
+    if (final) throw new Error(`The final payslip, ${final}, is posted. Employed again: edit the employee, take out the leaving date and enter the new joining date.`);
     sqlite.prepare("UPDATE employees SET is_active = 1, leaving_date = ?, updated_at = ? WHERE id = ?").run(hasLeft ? null : employee.leavingDate, new Date().toISOString(), id);
     logStatus(businessId, userId, sqlite, id, employee, `Activated employee "${employee.name}"${hasLeft ? ` and took out the leaving date, ${formatDate(employee.leavingDate)}` : ""}`);
   }, nameOf(sqlite));

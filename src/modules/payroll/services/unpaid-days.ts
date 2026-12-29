@@ -52,20 +52,21 @@ export function unpaidDaysUntil(sqlite: Database.Database, day: string, { employ
   const params = { until: day.slice(0, 7), ...(employeeId ? { employee: employeeId } : {}) };
   const who = employeeId ? "AND p.employee_id = @employee" : "";
   const recorded = recordedUnpaidLeave(sqlite, { since: "0000-01", until: params.until, employeeId });
-  // Only the months of people with unpaid days on a payslip or recorded: they are few.
+  const recordedMonths = recorded.employeeIds.flatMap((id) => recorded.periodsOf(id).map((period) => [id, period]));
+  // Only the months that have any, on a payslip or recorded: they are few.
   const months = sqlite.prepare(`
-    WITH some AS (
-      SELECT p.employee_id AS id FROM payslips p INNER JOIN payslip_lines l ON l.payslip_id = p.id INNER JOIN payslip_items i ON i.id = l.item_id AND i.kind = 'unpaid_leave' WHERE p.document_status <> 'void' ${who}
-      UNION SELECT value FROM json_each(@recorded)
+    WITH own AS MATERIALIZED (
+      SELECT l.payslip_id AS id, SUM(l.quantity_micros) AS micros FROM payslip_lines l INNER JOIN payslip_items i ON i.id = l.item_id AND i.kind = 'unpaid_leave' WHERE l.quantity_micros > 0 AND l.corrects_period IS NULL GROUP BY l.payslip_id
+    ), some AS MATERIALIZED (
+      SELECT p.employee_id, p.period FROM own INNER JOIN payslips p ON p.id = own.id WHERE p.document_status <> 'void' ${who}
+      UNION SELECT value ->> 0, value ->> 1 FROM json_each(@recorded)
     )
     SELECT p.employee_id AS employeeId, p.period, MAX(p.document_status = 'posted' AND p.salary_minor > 0) AS isPosted, MAX(p.document_status = 'draft' AND p.salary_minor > 0) AS isDrafted,
       MAX(CASE WHEN p.document_status = 'posted' AND p.salary_minor > 0 THEN p.paid_days END) AS paidDays, MAX(CASE WHEN p.document_status = 'posted' AND p.salary_minor > 0 THEN p.leave_micros END) AS leaveMicros,
       COALESCE(SUM(CASE WHEN p.document_status = 'posted' THEN own.micros END), 0) AS postedMicros, COALESCE(SUM(CASE WHEN p.document_status = 'draft' THEN own.micros END), 0) AS draftMicros
-    FROM payslips p LEFT JOIN (
-      SELECT l.payslip_id AS id, SUM(l.quantity_micros) AS micros FROM payslip_lines l INNER JOIN payslip_items i ON i.id = l.item_id AND i.kind = 'unpaid_leave' WHERE l.corrects_period IS NULL GROUP BY l.payslip_id
-    ) own ON own.id = p.id
-    WHERE p.document_status <> 'void' AND p.period <= @until AND p.employee_id IN (SELECT id FROM some) GROUP BY p.employee_id, p.period
-  `).all({ ...params, recorded: JSON.stringify(recorded.employeeIds) }) as MonthRow[];
+    FROM some INNER JOIN payslips p ON p.employee_id = some.employee_id AND p.period = some.period AND p.document_status <> 'void' LEFT JOIN own ON own.id = p.id
+    WHERE p.period <= @until GROUP BY p.employee_id, p.period
+  `).all({ ...params, recorded: JSON.stringify(recordedMonths) }) as MonthRow[];
   const typed = sqlite.prepare(`
     SELECT x.employee_id AS employeeId, x.period, x.quantity_micros AS micros FROM payroll_entries x INNER JOIN payslip_items i ON i.id = x.item_id AND i.kind = 'unpaid_leave'
     WHERE x.period <= @until ${employeeId ? "AND x.employee_id = @employee" : ""}
@@ -76,7 +77,7 @@ export function unpaidDaysUntil(sqlite: Database.Database, day: string, { employ
   const periodsOf = new Map<string, Set<string>>();
   const note = (id: string, period: string) => (periodsOf.get(id) ?? periodsOf.set(id, new Set()).get(id)!).add(period);
   for (const month of [...months, ...typed]) note(month.employeeId, month.period);
-  for (const id of recorded.employeeIds) for (const period of recorded.periodsOf(id)) note(id, period);
+  for (const [id, period] of recordedMonths) note(id, period);
   const people = sqlite.prepare("SELECT id, joining_date AS joiningDate, leaving_date AS leavingDate FROM employees WHERE id IN (SELECT value FROM json_each(?))").all(JSON.stringify([...periodsOf.keys()])) as { id: string; joiningDate: string | null; leavingDate: string | null }[];
 
   return new Map(people.flatMap(({ id, joiningDate, leavingDate }): [string, number][] => {

@@ -117,7 +117,7 @@ export function PaySalariesDialog({ businessId, period, rows, currency, minorUni
           </div>
           {lacking.length > 0 && (
             <Callout tone="warning">
-              The WPS file can&apos;t be made until the bank details of {lacking.slice(0, 4).map((row, index) => <Fragment key={row.employeeId}>{index > 0 && ", "}<DetourLink back="resume" href={`/b/${businessId}/payroll/employees/${row.employeeId}/edit`} className="font-medium underline">{row.name}</DetourLink></Fragment>)}{lacking.length > 4 && ` and ${lacking.length - 4} more`} are complete.
+              The WPS file can&apos;t be made until the bank details of {lacking.slice(0, 4).map((row, index) => <Fragment key={row.employeeId}>{index > 0 && (index === lacking.length - 1 ? " and " : ", ")}<DetourLink back="resume" href={`/b/${businessId}/payroll/employees/${row.employeeId}/edit`} className="font-medium underline">{row.name}</DetourLink></Fragment>)}{lacking.length > 4 && ` and ${lacking.length - 4} more`} are complete.
             </Callout>
           )}
           {leftOut.length > 0 && <Callout tone="warning"><ul className="space-y-1">{leftOut.slice(0, 5).map((row) => <li key={row.id}><span className="font-medium">{row.name}, left out:</span> {row.note}</li>)}</ul>{leftOut.length > 5 && <p className="mt-1">And {leftOut.length - 5} more.</p>}</Callout>}

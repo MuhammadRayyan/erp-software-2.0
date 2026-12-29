@@ -380,7 +380,10 @@ export function savePayslip(businessId: string, userId: string, input: PayslipIn
     if (posted) {
       assertMutationPermission(businessId, userId, "payroll", "post");
       if (data.employeeId !== current.employeeId) throw new Error("A posted payslip stays with its employee. Void it and make a new one.");
-      if (netMinor < current.paidMinor) throw new Error("More than this net pay was already paid. Take the rest off next month as another deduction, or change the salary payment first.");
+      if (netMinor < current.paidMinor) {
+        const payments = paymentsOf(sqlite, id);
+        throw new Error(`More than this net pay was already paid. ${payments.length ? `Lower salary payment ${payments.join(", ")} first, or take` : "Take"} the rest off the next payslip as another deduction.`);
+      }
     }
     const person = sqlite.prepare("SELECT joining_date AS joiningDate FROM employees WHERE id = ?").get(data.employeeId) as { joiningDate: string | null } | undefined;
     if (!person) throw new Error("Employee not found.");

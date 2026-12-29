@@ -44,7 +44,7 @@ export function LastWorkingDayDialog({ businessId, employees, today, onClose, on
 
   return (
     <DialogRoot open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent aria-describedby={undefined}>
+      <DialogContent aria-describedby={undefined} onOpenAutoFocus={(event) => { event.preventDefault(); document.getElementById("last-working-day")?.focus(); }}>
         <DialogTitle>Deactivate {one ? one.name : countLabel(employees.length, "employee")}</DialogTitle>
         <form onSubmit={(event) => { event.preventDefault(); void save(); }} noValidate>
           <div className="mt-5 space-y-4">

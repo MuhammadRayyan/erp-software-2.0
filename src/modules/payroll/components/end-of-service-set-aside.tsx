@@ -141,7 +141,7 @@ export function EndOfServiceSetAside({ businessId, currency, preview, months, le
             itemLabel="employees"
             metrics={[
               { label: "Owed at month end", value: money(preview.closingProvisionMinor) },
-              { label: "Set aside before", value: money(addMinor(rows.map((row) => row.openingProvisionMinor))) },
+              { label: "Set aside before", value: money(addMinor([...rows.map((row) => row.openingProvisionMinor), heldBefore?.amountMinor ?? 0])) },
               { label: "This month", value: money(totalAmountMinor) },
             ]}
           />
