@@ -7,7 +7,7 @@ import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { validIsoDate } from "@/core/dates";
 import { requireModule } from "@/core/permissions/require-module";
-import { formatDate, formatMoney } from "@/core/format";
+import { formatAmount, formatDate, formatMoney } from "@/core/format";
 import { listAccounts } from "@/modules/accounting/services/account-service";
 import { journalSourceLabel } from "@/modules/accounting/journal-source";
 import { openableLinks } from "@/modules/accounting/services/source-links";
@@ -118,7 +118,7 @@ export default async function GeneralLedgerPage({
         {groups.length ? (
           <div className="data-panel">
             <div className="overflow-x-auto">
-              <table className="data-table min-w-table-md">
+              <table className="data-table sm:min-w-table-2xl">
                 <thead>
                   <tr>
                     <th>Date</th>
@@ -163,13 +163,13 @@ export default async function GeneralLedgerPage({
                                 {href ? <Link href={href} className="font-medium text-primary hover:underline">{document}</Link> : document}
                                 <span className="block text-muted-foreground sm:hidden">{name ?? words}</span>
                               </td>
-                              <td className="max-w-72 max-sm:hidden">
+                              <td className="w-full max-w-0 max-sm:hidden">
                                 <div className="truncate" title={name ?? words ?? undefined}>{name ?? words}</div>
                                 {name && words && <div className="truncate text-xs text-muted-foreground" title={words}>{words}</div>}
                               </td>
                               <td className="money text-right max-sm:hidden">{amount(row.debit_minor)}</td>
                               <td className="money text-right max-sm:hidden">{amount(row.credit_minor)}</td>
-                              <td className="money text-right sm:hidden">{money(moved)}</td>
+                              <td className="money text-right sm:hidden">{formatAmount(moved, access.business.currency)}</td>
                               <td className="money text-right font-medium">{money(row.balanceMinor)}</td>
                               <td className="tabular whitespace-nowrap max-sm:hidden">
                                 {entryHref ? <Link href={entryHref} className="text-muted-foreground hover:text-foreground hover:underline">{row.entry_number}</Link> : <span className="text-muted-foreground">{row.entry_number}</span>}
@@ -183,7 +183,7 @@ export default async function GeneralLedgerPage({
                             <td className="max-sm:hidden" colSpan={3}>Total</td>
                             <td className="money text-right max-sm:hidden">{money(account.debitMinor)}</td>
                             <td className="money text-right max-sm:hidden">{money(account.creditMinor)}</td>
-                            <td className="money text-right sm:hidden">{money(account.closingMinor - account.openingMinor)}</td>
+                            <td className="money text-right sm:hidden">{formatAmount(account.closingMinor - account.openingMinor, access.business.currency)}</td>
                             <td className="money text-right">{money(account.closingMinor)}</td>
                             <td className="max-sm:hidden" />
                           </tr>

@@ -45,12 +45,13 @@ export function ledgerFilters(query: LedgerFilters & { party?: string }): Ledger
 
 /**
  * Who an entry is with. Often only its receivable or payable line says so, and
- * its other lines are about the same customer or supplier; an entry with
- * several (a revaluation) says it line by line.
+ * its other lines are about the same customer or supplier. An entry with
+ * several, and a revaluation, say it line by line.
  */
 const ENTRY_PARTIES_CTE = `entry_parties AS MATERIALIZED (
   SELECT journal_entry_id, MIN(customer_id) AS customer_id, MIN(supplier_id) AS supplier_id FROM journal_lines
-  WHERE customer_id IS NOT NULL OR supplier_id IS NOT NULL
+  WHERE (customer_id IS NOT NULL OR supplier_id IS NOT NULL)
+    AND journal_entry_id NOT IN (SELECT id FROM journal_entries WHERE source_type GLOB 'fx_revaluation*')
   GROUP BY journal_entry_id HAVING COUNT(DISTINCT COALESCE(customer_id, supplier_id)) = 1
 )`;
 const LINE_CUSTOMER_SQL = "CASE WHEN jl.customer_id IS NULL AND jl.supplier_id IS NULL THEN ep.customer_id ELSE jl.customer_id END";

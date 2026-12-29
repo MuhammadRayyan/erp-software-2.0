@@ -269,6 +269,10 @@ test("a revaluation is a line of the ageing's check; it says when its day has ch
   books.invoice(customer, "50", ago(35), ...foreign);
   assert.deepEqual(fx.getFxRevaluationChange(b, user, run.id), { netAdjustmentMinor: 15_000, missingRates: [] });
 
+  // Berlin's part names Berlin; the bank's part is about nobody.
+  const named = reports.getGeneralLedger(b, user, { dateTo: day }).filter((row) => row.source_type === "fx_revaluation").map((row) => [row.account_id, row.party_name]);
+  assert.deepEqual(named.filter(([account]) => account === euro.ledger || account === books.ar), [[books.ar, "Berlin"], [euro.ledger, null]]);
+
   // In a closed period nothing is taken back, and nothing half done stays.
   setFinancialLockDate(b, user, day);
   assert.throws(() => fx.redoFxRevaluation(b, user, run.id), /closed/);
