@@ -33,7 +33,7 @@ export interface ActionDefinition {
 /** Module-specific actions outside the standard set. */
 const EXTRA_ACTION_DEFINITIONS: Record<string, { label: string; description: string }> = {
   submit: { label: "Submit", description: "Send e-invoices to the service provider and retry failed ones" },
-  backup: { label: "Back up and restore", description: "Make restore points, download backups and restore this business to an earlier one" },
+  backup: { label: "Back up and restore", description: "Make and download backups, and restore this business to an earlier one" },
   configure: { label: "Configure", description: "Change e-invoicing settings and provider credentials" },
 };
 

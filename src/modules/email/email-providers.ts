@@ -21,6 +21,8 @@ export interface EmailProvider {
   passwordLabel: string;
   /** Short provider-specific guidance shown on the account step. */
   guidance?: string;
+  /** The provider's own page for the next step. */
+  guidanceLink?: { href: string; label: string };
   /** Host names that identify this provider when reading saved settings. */
   hostPattern?: RegExp;
   /** The provider's published limit for attachments in one email (bytes), when lower than what its server announces. */
@@ -38,7 +40,8 @@ export const EMAIL_PROVIDERS: EmailProvider[] = [
     usernameIsEmail: true,
     passwordLabel: "App password",
     guidance:
-      "Google needs an app password, not your normal password. Turn on 2-Step Verification for the account, then create an app password in your Google Account under Security → App passwords.",
+      "Google needs an app password, not your normal password. Turn on 2-Step Verification for the account, then make one.",
+    guidanceLink: { href: "https://myaccount.google.com/apppasswords", label: "Open Google's app passwords" },
     hostPattern: /(^|\.)gmail\.com$|(^|\.)googlemail\.com$/i,
     maxAttachmentBytes: 25 * 1024 * 1024,
   },

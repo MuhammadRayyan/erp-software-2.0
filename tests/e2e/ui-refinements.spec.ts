@@ -74,10 +74,12 @@ test("appearance: a choice applies at once and belongs to the login, not to the 
   await page.getByRole("radio", { name: "Paper" }).click();
   await page.getByRole("radiogroup", { name: "Sidebar" }).getByRole("radio", { name: "Coloured" }).click();
   await expect(html).toHaveAttribute("data-accent", "paper");
-  // The sample follows the typeface before anything is saved.
+  // The typeface and the text size too, without a Save.
   await page.getByRole("radio", { name: "Lato" }).click();
-  await expect(page.getByRole("group", { name: "Sample" })).toHaveCSS("font-family", /Lato/);
-  await page.getByRole("button", { name: "Discard" }).click();
+  await expect(page.locator("body")).toHaveCSS("font-family", /Lato/);
+  await expect(page.getByRole("button", { name: "Save changes" })).toHaveCount(0);
+  await page.getByRole("radio", { name: "Inter" }).click();
+  await expect(page.locator("body")).toHaveCSS("font-family", /Inter/i);
   // How the sidebar was left is remembered too.
   const saved = page.waitForResponse((response) => response.request().method() === "POST" && response.ok());
   await page.getByRole("button", { name: "Collapse sidebar" }).click();

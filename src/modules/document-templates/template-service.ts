@@ -206,9 +206,9 @@ function canChange(businessId: string, userId: string, template: Pick<TemplateRo
 
 function requireEditable(sqlite: Database.Database, templateId: string, businessId: string, userId: string) {
   const found = requireRow(sqlite, templateId);
-  if (found.is_builtin) throw new Error("The built-in template cannot be changed. Clone it to make your own.");
+  if (found.is_builtin) throw new Error("The built-in template cannot be changed. Duplicate it to make your own.");
   if (!canChange(businessId, userId, found)) {
-    throw new Error(`PERMISSION_DENIED: Only the person who created ${found.name}, or an administrator, can change it. Clone it to make your own.`);
+    throw new Error(`PERMISSION_DENIED: Only the person who created ${found.name}, or an administrator, can change it. Duplicate it to make your own.`);
   }
   return found;
 }

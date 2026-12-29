@@ -62,9 +62,9 @@ test.describe("Settings row actions", () => {
     await expect(standard.getByRole("link", { name: "Edit Standard", exact: true })).toHaveCount(0);
     await expect(standard.getByRole("button", { name: "Delete Standard", exact: true })).toHaveCount(0);
     await standard.getByRole("button", { name: "Actions for Standard", exact: true }).click();
-    await expect(page.getByRole("menuitem", { name: "Clone", exact: true })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Duplicate", exact: true })).toBeVisible();
     await expect(page.getByRole("menuitem", { name: "Rename", exact: true })).toHaveCount(0);
-    await page.getByRole("menuitem", { name: "Clone", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Duplicate", exact: true }).click();
     await page.locator("#template-name").fill(name);
     await page.getByRole("button", { name: "Create and edit" }).click();
 

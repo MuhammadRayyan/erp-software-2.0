@@ -107,7 +107,7 @@ test("a read-only account can look and download, but not restore", async () => {
   try {
     assert.equal(listRestorePoints(id, ownerId).length, 1);
     const { stream, filename } = await downloadRestorePoint(id, ownerId, point);
-    assert.match(filename, /\.erpbackup$/);
+    assert.match(filename, /-\d{4}-\d{2}-\d{2}\.erpbackup$/);
     const reader = stream.getReader();
     let bytes = 0;
     for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) bytes += chunk.value.byteLength;
@@ -151,7 +151,7 @@ test("a restore is refused once an e-invoice went to a real provider, and change
   sqlite.pragma("ignore_check_constraints = OFF");
   await assert.rejects(restoreBusinessToPoint(id, ownerId, point), /1 e-invoice was sent/);
   sqlite.prepare("UPDATE einvoice_documents SET status = 'Submitted'").run();
-  await assert.rejects(restoreBusinessToPoint(id, ownerId, point), /1 e-invoice was sent after this restore point/);
+  await assert.rejects(restoreBusinessToPoint(id, ownerId, point), /1 e-invoice was sent after this backup/);
   assert.deepEqual(customers(id), ["Later"]);
   assert.equal(rowOf(id).maintenanceReason, null);
   sqlite.prepare("UPDATE einvoice_documents SET environment = 'mock'").run();

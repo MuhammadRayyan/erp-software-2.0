@@ -333,12 +333,11 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     // 5. Read-only settings:view user can save personal Appearance Settings without permission="save" lock or Zod JIT errors
     await login(page, "settingsviewer");
     await page.goto(`/b/${f.businessId}/settings/appearance`);
+    const appearanceSaved = page.waitForResponse((response) => response.request().method() === "POST" && response.ok());
     await page.getByRole("radio", { name: /^Roboto/ }).click();
-    const saveAppearanceBtn = page.getByRole("button", { name: "Save changes", exact: true });
-    await expect(saveAppearanceBtn).toBeVisible();
-    await expect(saveAppearanceBtn).toBeEnabled();
-    await saveAppearanceBtn.click();
-    await expect(page.getByText("Appearance saved")).toBeVisible();
+    await appearanceSaved;
+    await page.reload();
+    await expect(page.getByRole("radio", { name: /^Roboto/ })).toBeChecked();
 
     // 6. Template Studio blob: PDF <object> preview loads under production CSP (object-src 'self' blob:)
     await login(page, "admin");

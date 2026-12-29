@@ -59,6 +59,7 @@ export default async function EmailSettingsPage({ params }: { params: Promise<{ 
         <EmailSettingsClient
           businessId={businessId}
           businessName={access.business.name}
+          businessEmail={getBusinessProfile(businessId, user.id).email ?? ""}
           userEmail={user.email}
           initialSettings={settings}
           fallback={fallback}

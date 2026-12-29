@@ -57,9 +57,9 @@ function isConfigured(settings: BusinessEmailSettings) {
   return Boolean(settings.smtpHost && settings.smtpPort && (settings.senderEmail || settings.smtpUser));
 }
 
-function draftFromSettings(settings: BusinessEmailSettings, businessName: string): Draft {
+function draftFromSettings(settings: BusinessEmailSettings, businessName: string, businessEmail: string): Draft {
   const provider = settings.smtpHost ? detectEmailProvider(settings.smtpHost) : getEmailProvider("google");
-  const email = settings.senderEmail || settings.smtpUser || "";
+  const email = settings.senderEmail || settings.smtpUser || businessEmail;
   const username = settings.smtpUser || "";
   return {
     providerId: provider.id,
@@ -87,12 +87,15 @@ const SMTP_SECURITY_OPTIONS = [
 export function EmailSettingsClient({
   businessId,
   businessName,
+  businessEmail,
   userEmail,
   initialSettings,
   fallback,
 }: {
   businessId: string;
   businessName: string;
+  /** The address of the business profile: what the first setup starts with. */
+  businessEmail: string;
   userEmail: string;
   initialSettings: BusinessEmailSettings;
   fallback: EmailFallback;
@@ -100,7 +103,7 @@ export function EmailSettingsClient({
   const [settings, setSettings] = useState(initialSettings);
   const [mode, setMode] = useState<"overview" | "wizard">("overview");
   const [step, setStep] = useState(0);
-  const [draft, setDraft] = useState<Draft>(() => draftFromSettings(initialSettings, businessName));
+  const [draft, setDraft] = useState<Draft>(() => draftFromSettings(initialSettings, businessName, businessEmail));
   const [showPassword, setShowPassword] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [replyToTicked, setReplyToTicked] = useState(false);
@@ -148,7 +151,7 @@ export function EmailSettingsClient({
   }
 
   function startWizard() {
-    setDraft(draftFromSettings(settings, businessName));
+    setDraft(draftFromSettings(settings, businessName, businessEmail));
     setStep(0);
     setErrors({});
     setWizardTest({ status: "idle" });
@@ -286,7 +289,7 @@ export function EmailSettingsClient({
         title: `Sign in to ${provider.id === "other" ? "your mail server" : provider.name}`,
         body: (
           <div className="max-w-xl space-y-4">
-            {provider.guidance ? <Callout tone="info">{provider.guidance}</Callout> : null}
+            {provider.guidance ? <Callout tone="info">{provider.guidance}{provider.guidanceLink ? <> <a href={provider.guidanceLink.href} target="_blank" rel="noopener noreferrer" className="font-medium text-primary underline underline-offset-2">{provider.guidanceLink.label}</a></> : null}</Callout> : null}
             <FormField label="Email address" htmlFor="email-address" required error={errors.email}>
               <Input
                 id="email-address"

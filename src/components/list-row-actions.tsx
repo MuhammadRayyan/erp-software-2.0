@@ -24,7 +24,7 @@ function IconTip({ label, children }: { label: string; children: ReactNode }) {
 /**
  * The actions at the end of a list row: a visible Edit (pencil) and Delete
  * (red bin) and a "⋯" menu for everything else (Make default, Move, Activate /
- * Deactivate, Clone…). Settings lists use it through `SettingsListManager`;
+ * Deactivate, Duplicate…). Settings lists use it through `SettingsListManager`;
  * tables and hand-built lists put it in their last cell.
  *
  * Each button shows only when its handler is given, the user has the

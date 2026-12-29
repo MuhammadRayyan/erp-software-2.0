@@ -156,7 +156,7 @@ export function PlatformEmailForm({
           </FormField>
         </div>
 
-        {provider.guidance && <p className="text-xs leading-5 text-muted-foreground">{provider.guidance}</p>}
+        {provider.guidance && <p className="text-xs leading-5 text-muted-foreground">{provider.guidance}{provider.guidanceLink && <> <a href={provider.guidanceLink.href} target="_blank" rel="noopener noreferrer" className="font-medium text-primary underline underline-offset-2">{provider.guidanceLink.label}</a></>}</p>}
 
         <div className="rounded-[8px] border border-border">
           <button

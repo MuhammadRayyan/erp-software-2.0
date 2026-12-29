@@ -181,7 +181,7 @@ export function listRestorePoints(businessId: string, userId: string): RestorePo
 function requirePoint(business: { id: string; directoryKey: string }, pointId: string) {
   const row = getSystemDb().select().from(businessRestorePoints).where(and(eq(businessRestorePoints.id, pointId), eq(businessRestorePoints.businessId, business.id))).get();
   const files = row ? pointPaths(business.directoryKey, row.id) : null;
-  if (!row || !files || !existsSync(files.database)) throw new Error("This restore point no longer exists.");
+  if (!row || !files || !existsSync(files.database)) throw new Error("This backup no longer exists.");
   return { row, files };
 }
 
@@ -205,7 +205,7 @@ export async function downloadRestorePoint(businessId: string, userId: string, p
   const business = authorizedBusiness(businessId, userId, "read");
   const { row, files } = requirePoint(business, pointId);
   recordAuditEvent({ action: "business.backup_downloaded", actorUserId: userId, businessId, targetType: "business", targetId: businessId, metadata: { businessName: business.name, restorePointId: row.id } });
-  return streamBusinessCopy(business, files, signal);
+  return streamBusinessCopy(business, files, signal, row.createdAt);
 }
 
 /**
@@ -222,7 +222,7 @@ function assertNoEInvoiceSentSince(live: Database.Database, restored: Database.D
   `).all() as { id: string; status: string }[];
   const known = restored.prepare("SELECT 1 FROM einvoice_documents WHERE id = ? AND (status IN ('Submitted', 'Accepted') OR (status = ? AND attempt_count > 0))");
   const count = sent.filter((row) => !known.get(row.id, row.status)).length;
-  if (count) throw new Error(`${count} e-invoice${count === 1 ? " was" : "s were"} sent after this restore point. Restoring would use ${count === 1 ? "its number" : "their numbers"} again. Download the restore point and import it as a copy instead.`);
+  if (count) throw new Error(`${count} e-invoice${count === 1 ? " was" : "s were"} sent after this backup. Restoring would use ${count === 1 ? "its number" : "their numbers"} again. Download the backup and import it as a copy instead.`);
 }
 
 /**
@@ -265,7 +265,7 @@ export async function restoreBusinessToPoint(businessId: string, userId: string,
     copyFileSync(files.database, prepared);
     restored = new Database(prepared);
     migrateBusinessDatabase(restored, `restore point ${row.id}`);
-    if (restored.pragma("integrity_check", { simple: true }) !== "ok") throw new Error("This restore point is damaged and can't be used.");
+    if (restored.pragma("integrity_check", { simple: true }) !== "ok") throw new Error("This backup is damaged and can't be used.");
     returnWaitingDocumentsToDraft(restored);
     const eInvoicesHeld = holdWaitingEInvoices(restored, { reason: "Business restored: not sent. Review before sending.", jobReason: "Cancelled: business restored to an earlier point", jobs: "sending" }).heldDocuments;
     const currency = (restored.prepare("SELECT base_currency_code AS code FROM business_currency_settings WHERE id = 'default'").get() as { code: string } | undefined)?.code ?? business.currency;
@@ -301,7 +301,7 @@ export async function restoreBusinessToPoint(businessId: string, userId: string,
       action: "restored",
       entityType: "business",
       entityId: businessId,
-      summary: `Restored to the restore point of ${formatDateTime(row.createdAt)}`,
+      summary: `Restored the backup of ${formatDateTime(row.createdAt)}`,
       details: { restorePointId, undoPointId, eInvoicesHeld },
       sqlite: openBusinessDatabase(business.directoryKey).sqlite,
     });

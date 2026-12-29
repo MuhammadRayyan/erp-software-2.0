@@ -1,15 +1,11 @@
 "use client";
 
-import { useState, useSyncExternalStore, useTransition } from "react";
-import { FormError } from "@/components/form-error";
-import { StatusBadge } from "@/components/status-badge";
-import { SaveBar } from "@/components/ui/save-bar";
+import { useState, useSyncExternalStore } from "react";
 import { Section, SectionStack } from "@/components/ui/section";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useTableDensity } from "@/components/use-table-density";
 import { applyColours } from "@/core/theme/colours";
 import { useAccountTheme } from "@/core/theme/use-account-theme";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { cn } from "@/lib/cn";
 import { toast } from "@/lib/toast";
 import { saveAppearanceSettings, type AppearancePatch } from "./actions";
@@ -44,12 +40,11 @@ const FONTS: { value: ThemeFont; label: string; family: string }[] = [
   { value: "lato", label: "Lato", family: "Lato, sans-serif" },
 ];
 
-const SIZES: { value: ThemeSize; label: string; scale: number }[] = [
-  { value: "small", label: "Small", scale: 0.92 },
-  { value: "normal", label: "Normal", scale: 1 },
-  { value: "large", label: "Large", scale: 1.1 },
+const SIZES: { value: ThemeSize; label: string }[] = [
+  { value: "small", label: "Small" },
+  { value: "normal", label: "Normal" },
+  { value: "large", label: "Large" },
 ];
-const scaleOf = (size: ThemeSize) => SIZES.find((option) => option.value === size)?.scale ?? 1;
 
 type ColourChoice = Pick<AppearancePatch, "themeAccent" | "navStyle">;
 let latestColours: ColourChoice = {};
@@ -99,13 +94,8 @@ function StylePicture({ colours, navStyle }: { colours: (typeof COLOUR_STYLES)[n
   );
 }
 
-/**
- * How the app looks for this person. Colours, sidebar, light or dark and row
- * height apply on the click; typeface and text size show in the sample line
- * first and apply with Save, because they move everything on the page.
- */
+/** How the app looks for this person: each choice shows and is saved on the click. */
 export function AppearanceForm({ initial }: { initial: AppearanceSettings }) {
-  const [isPending, startTransition] = useTransition();
   const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
   const { theme, setTheme } = useAccountTheme();
   const { density, setDensity } = useTableDensity();
@@ -117,23 +107,17 @@ export function AppearanceForm({ initial }: { initial: AppearanceSettings }) {
 
   const [font, setFont] = useState<ThemeFont>(initial.themeFont);
   const [size, setSize] = useState<ThemeSize>(initial.themeSize);
-  const [saved, setSaved] = useState({ font, size });
-  const [serverError, setServerError] = useState("");
-  const dirty = font !== saved.font || size !== saved.size;
-  useUnsavedChanges(dirty);
 
-  const handleSave = () => {
-    setServerError("");
-    startTransition(async () => {
-      const result = await saveAppearanceSettings({ themeFont: font, themeSize: size });
-      if (result?.error) {
-        setServerError(result.error);
-        toast.error(result.error);
-      } else {
-        setSaved({ font, size });
-        toast.success("Appearance saved");
-      }
-    });
+  /** Shows a typeface or text size on the whole page and saves it to the login; a refused one goes back. */
+  const chooseText = async (choice: Pick<AppearancePatch, "themeFont" | "themeSize">) => {
+    const before = { font, size };
+    if (choice.themeFont) setFont(choice.themeFont);
+    if (choice.themeSize) setSize(choice.themeSize);
+    const result = await saveAppearanceSettings(choice).catch(() => ({ error: "Could not save this choice. Check your connection and try again." }));
+    if (!result.error) return;
+    if (choice.themeFont) setFont(before.font);
+    if (choice.themeSize) setSize(before.size);
+    toast.error(result.error);
   };
 
   const chooseAccent = (next: ThemeAccent) => {
@@ -209,32 +193,10 @@ export function AppearanceForm({ initial }: { initial: AppearanceSettings }) {
       </Section>
       <Section title="Text">
         <div className="flex flex-wrap gap-x-4 gap-y-3">
-          <SegmentedControl ariaLabel="Font family" size="md" value={font} onValueChange={setFont} options={FONTS.map(({ value, label, family }) => ({ value, label: <span style={{ fontFamily: family }}>{label}</span> }))} />
-          <SegmentedControl ariaLabel="Text size" size="md" value={size} onValueChange={setSize} options={SIZES} />
-        </div>
-        <div
-          aria-label="Sample"
-          role="group"
-          className="mt-4 flex max-w-lg items-center justify-between gap-4 rounded-[8px] border border-border bg-surface-raised px-4 py-3"
-          style={{ fontFamily: FONTS.find((option) => option.value === font)?.family, fontSize: `calc(0.875rem * ${scaleOf(size)} / ${scaleOf(saved.size)})` }}
-        >
-          <span className="font-medium text-primary">INV-0042</span>
-          <span className="min-w-0 flex-1 truncate">Acme Industrial Equipment LLC</span>
-          <span className="font-semibold">AED 12,450.00</span>
-          <StatusBadge status="paid" />
+          <SegmentedControl ariaLabel="Font family" size="md" value={font} onValueChange={(value) => void chooseText({ themeFont: value })} options={FONTS.map(({ value, label, family }) => ({ value, label: <span style={{ fontFamily: family }}>{label}</span> }))} />
+          <SegmentedControl ariaLabel="Text size" size="md" value={size} onValueChange={(value) => void chooseText({ themeSize: value })} options={SIZES} />
         </div>
       </Section>
-      {serverError && <FormError message={serverError} />}
-      <SaveBar
-        className="mx-0 mt-0 px-0"
-        dirty={dirty}
-        saving={isPending}
-        onSave={handleSave}
-        onDiscard={() => {
-          setFont(saved.font);
-          setSize(saved.size);
-        }}
-      />
     </SectionStack>
   );
 }

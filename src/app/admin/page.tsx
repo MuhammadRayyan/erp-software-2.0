@@ -20,7 +20,7 @@ export default async function AdminAccountsPage({
 
   const stats = getAdminOverviewStats();
   const rows = listTenantsWithStats();
-  // Platform admins' own accounts are listed first but are not client accounts.
+  // Platform admins' own accounts are listed first and counted; only the others can be invited.
   const clients = rows.filter((r) => !r.isSuperAdmin);
   const invited = clients.filter((r) => r.invited && r.status !== "suspended").length;
 
@@ -31,7 +31,7 @@ export default async function AdminAccountsPage({
         meta={<div className="mt-2">
           <SummaryStrip
             items={[
-              { label: clients.length === 1 ? "account" : "accounts", value: clients.length },
+              { label: rows.length === 1 ? "account" : "accounts", value: rows.length },
               ...(invited ? [{ label: "invited", value: invited }] : []),
               ...(stats.suspendedTenantsCount ? [{ label: "suspended", value: stats.suspendedTenantsCount }] : []),
               { label: stats.totalBusinessesCount === 1 ? "business" : "businesses", value: stats.totalBusinessesCount },

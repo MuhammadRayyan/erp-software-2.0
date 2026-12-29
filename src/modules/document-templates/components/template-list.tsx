@@ -2,17 +2,15 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Code2, Copy, Lock, Plus, Type } from "lucide-react";
+import { Code2, Copy, Lock, MoreHorizontal, Plus, Type } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { ChoiceCard, ChoiceCardGroup } from "@/components/ui/choice-card";
 import { Button } from "@/components/ui/button";
 import { FormError } from "@/components/form-error";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DialogContent, DialogRoot, DialogTitle } from "@/components/ui/dialog";
-import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { isRowOpenClick } from "@/components/ui/data-table";
 import { ListRowActions } from "@/components/list-row-actions";
 import { cn } from "@/lib/cn";
@@ -20,7 +18,7 @@ import { useAccountFeature, useActionPermission } from "@/components/permissions
 import { toast } from "@/lib/toast";
 import { createDocumentTemplateAction, deleteDocumentTemplateAction, renameDocumentTemplateAction } from "../actions";
 import { TYPE_LABELS } from "../template-labels";
-import { DEFAULT_PRESET_KEY, PAGE_PRESETS } from "../layout/parts";
+import { DEFAULT_PRESET_KEY } from "../layout/parts";
 import type { TemplateListEntry } from "../template-service";
 import { saveAnswer } from "@/lib/action-result";
 
@@ -34,14 +32,11 @@ function defaultLabel(defaultFor: string[]) {
   return defaultFor.includes("*") ? "Default" : `Default for ${defaultFor.map((type) => (TYPE_LABELS[type] ?? type).toLowerCase()).join(", ")}`;
 }
 
-type DialogState = { kind: "new" } | { kind: "clone"; fromId: string } | { kind: "rename"; template: TemplateListEntry } | null;
-
-/** Starting designs of a new template: the page presets, or custom HTML. */
-const STARTS = [...PAGE_PRESETS.map((preset) => ({ key: preset.key, label: preset.label })), { key: "custom-html", label: "Custom HTML" }];
+type DialogState = { kind: "new"; preset: string } | { kind: "duplicate"; fromId: string } | { kind: "rename"; template: TemplateListEntry } | null;
 
 /**
  * Settings → PDF templates: the business's templates. The built-in Standard
- * template is locked; others are clones the business edits on their own page.
+ * template is locked; others are copies the business edits on their own page.
  */
 export function TemplateList({ businessId, templates }: { businessId: string; templates: TemplateListEntry[] }) {
   const router = useRouter();
@@ -50,29 +45,24 @@ export function TemplateList({ businessId, templates }: { businessId: string; te
   // copied or edited (they still print, and can be renamed, deleted and set as defaults).
   const htmlOn = useAccountFeature("pdf.advanced_editor");
   const isLockedHtml = (template: TemplateListEntry) => !htmlOn && template.layout === "custom-html";
-  const starts = htmlOn ? STARTS : STARTS.filter((start) => start.key !== "custom-html");
   const { ask, dialog: confirmDialog } = useConfirmDialog();
   const [dialog, setDialog] = useState<DialogState>(null);
   const [name, setName] = useState("");
-  const [fromId, setFromId] = useState("");
-  const [preset, setPreset] = useState(DEFAULT_PRESET_KEY);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   const editHref = (id: string) => `/b/${businessId}/settings/document-templates/${id}`;
 
-  function startNew() {
+  function startNew(preset: string = DEFAULT_PRESET_KEY) {
     setName("");
-    setPreset(DEFAULT_PRESET_KEY);
     setError("");
-    setDialog({ kind: "new" });
+    setDialog({ kind: "new", preset });
   }
 
-  function startClone(source: TemplateListEntry) {
-    setFromId(source.id);
+  function startDuplicate(source: TemplateListEntry) {
     setName(`${source.name} copy`);
     setError("");
-    setDialog({ kind: "clone", fromId: source.id });
+    setDialog({ kind: "duplicate", fromId: source.id });
   }
 
   function startRename(template: TemplateListEntry) {
@@ -87,7 +77,7 @@ export function TemplateList({ businessId, templates }: { businessId: string; te
     setBusy(true);
     setError("");
     if (dialog.kind !== "rename") {
-      const result = await saveAnswer(createDocumentTemplateAction(businessId, dialog.kind === "new" ? { name, preset } : { name, copyFromId: fromId || null }));
+      const result = await saveAnswer(createDocumentTemplateAction(businessId, dialog.kind === "new" ? { name, preset: dialog.preset } : { name, copyFromId: dialog.fromId }));
       setBusy(false);
       if (result.error || !result.id) return setError(result.error ?? "Could not create the template.");
       setDialog(null);
@@ -121,10 +111,24 @@ export function TemplateList({ businessId, templates }: { businessId: string; te
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-end">
-        <Button onClick={startNew}>
+      <div className="flex justify-end gap-2">
+        <Button onClick={() => startNew()}>
           <Plus className="size-4" /> New template
         </Button>
+        {htmlOn ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="secondary" size="icon" aria-label="More">
+                <MoreHorizontal className="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => startNew("custom-html")}>
+                <Code2 className="size-4 text-muted-foreground" /> New HTML template
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
       </div>
 
       <div className="overflow-hidden rounded-lg border border-border bg-surface-raised shadow-sm">
@@ -144,7 +148,7 @@ export function TemplateList({ businessId, templates }: { businessId: string; te
                     <span className="flex items-center gap-1.5 text-sm font-medium text-foreground">
                       {template.name}
                       {!template.canChange ? (
-                        <Lock className="size-3.5 text-muted-foreground" aria-label={template.isBuiltin ? "Built-in, cannot be edited" : "Created by someone else; clone it to change it"} />
+                        <Lock className="size-3.5 text-muted-foreground" aria-label={template.isBuiltin ? "Built-in, cannot be edited" : "Created by someone else; duplicate it to change it"} />
                       ) : null}
                     </span>
                     {isDefault ? <Badge tone="info" className="text-xs">{isDefault}</Badge> : null}
@@ -168,8 +172,8 @@ export function TemplateList({ businessId, templates }: { businessId: string; te
                     canEdit ? (
                       <>
                         {!isLockedHtml(template) ? (
-                          <DropdownMenuItem onSelect={() => startClone(template)}>
-                            <Copy className="size-4 text-muted-foreground" /> Clone
+                          <DropdownMenuItem onSelect={() => startDuplicate(template)}>
+                            <Copy className="size-4 text-muted-foreground" /> Duplicate
                           </DropdownMenuItem>
                         ) : null}
                         {template.canChange ? (
@@ -190,40 +194,11 @@ export function TemplateList({ businessId, templates }: { businessId: string; te
       <DialogRoot open={dialog !== null} onOpenChange={(open) => (!open && !busy ? setDialog(null) : undefined)}>
         <DialogContent className="max-w-lg">
           <form onSubmit={submit}>
-            <DialogTitle>{dialog?.kind === "rename" ? "Rename template" : "New template"}</DialogTitle>
+            <DialogTitle>{dialog?.kind === "rename" ? "Rename template" : dialog?.kind === "duplicate" ? "Duplicate template" : "New template"}</DialogTitle>
             <div className="mt-5 space-y-4">
               <FormField label="Name" htmlFor="template-name" required>
                 <Input id="template-name" value={name} maxLength={60} autoFocus onChange={(event) => setName(event.target.value)} />
               </FormField>
-              {dialog?.kind === "new" ? (
-                <div className="space-y-1.5">
-                  <span className="block text-sm font-medium text-foreground">Starting design</span>
-                  <ChoiceCardGroup ariaLabel="Starting design" className="grid-cols-2 gap-2">
-                    {starts.map((start) => (
-                      <ChoiceCard
-                        key={start.key}
-                        size="compact"
-                        className="px-3 py-2"
-                        selected={preset === start.key}
-                        onSelect={() => setPreset(start.key)}
-                        icon={start.key === "custom-html" ? <Code2 /> : undefined}
-                        title={start.label}
-                      />
-                    ))}
-                  </ChoiceCardGroup>
-                </div>
-              ) : null}
-              {dialog?.kind === "clone" ? (
-                <FormField label="Copy of" htmlFor="template-from">
-                  <Select
-                    id="template-from"
-                    options={templates.filter((t) => !isLockedHtml(t)).map((t) => ({ value: t.id, label: t.name }))}
-                    value={fromId}
-                    onValueChange={(next) => next && setFromId(next)}
-                    allowClear={false}
-                  />
-                </FormField>
-              ) : null}
             </div>
             {error ? <FormError message={error} /> : null}
             <div className="mt-5 flex justify-end gap-2">
