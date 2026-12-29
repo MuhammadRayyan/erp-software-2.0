@@ -1,5 +1,6 @@
 "use client";
 
+import { hasRate } from "@/modules/currency/rates";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "@/components/ui/link";
 import { useRouter } from "next/navigation";
@@ -136,8 +137,8 @@ export function RecordPaymentSheet({
     } catch {
       next.amount = "Enter a valid amount.";
     }
-    if (loaded.currencyCode !== loaded.baseCurrencyCode && !current.exchangeRateToBase) {
-      next.exchangeRateToBase = "Add an exchange rate for this date in Settings → Currencies.";
+    if (loaded.currencyCode !== loaded.baseCurrencyCode && !hasRate(current.exchangeRateToBase)) {
+      next.exchangeRateToBase = "Enter the exchange rate.";
     }
     return next;
   }
@@ -149,7 +150,7 @@ export function RecordPaymentSheet({
     setErrors(validation);
     const firstInvalid = (Object.keys(validation) as (keyof Values)[]).find((key) => validation[key]);
     if (firstInvalid) {
-      document.getElementById(`record-payment-${firstInvalid}`)?.focus();
+      document.getElementById(firstInvalid === "exchangeRateToBase" ? firstInvalid : `record-payment-${firstInvalid}`)?.focus();
       return;
     }
     setSubmitting(true);
@@ -262,6 +263,7 @@ export function RecordPaymentSheet({
                       exchangeRateSource={values.exchangeRateSource}
                       relevantDate={values.date}
                       lockCurrency
+                      bankRate
                       onChange={(field, value) => {
                         if (field !== "currencyCode") update(field, value);
                       }}

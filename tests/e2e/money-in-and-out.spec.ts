@@ -143,7 +143,6 @@ test.describe("Money in and out", () => {
     await page.getByLabel("Name", { exact: true }).fill(who);
     await page.getByLabel("Description", { exact: false }).first().fill("Deposit for the site office");
     await selectComboboxOption(page, page.getByRole("combobox", { name: "Line 1 account" }), "Other Current Assets");
-    await page.locator('[name="lines.0.description"]').fill("Deposit");
     await page.locator('[name="lines.0.amount"]').fill("150");
     await shot(page, "other-payment-form");
     await page.getByRole("button", { name: "Post payment" }).click();

@@ -437,11 +437,11 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
     assert.equal(defaults.defaultTaxCodeId, vatCode);
   });
 
-  await suite.test("10. 0-Day Payment Terms: Due date equals document date (immediate / COD)", () => {
+  await suite.test("10. Due on Receipt: due date equals document date (COD)", () => {
     const codCustomer = createCustomer(businessId, adminId, {
       name: "Cash On Delivery LLC",
       email: "cod@client.ae",
-      paymentTermsDays: 0,
+      paymentTermsId: "pt_due_on_receipt",
       isActive: true,
     });
 
@@ -460,12 +460,12 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
     const copyInvoice = getInvoice(businessId, adminId, copyInvoiceId);
     assert.ok(copyInvoice);
     assert.equal(copyInvoice.invoice.invoiceDate, today);
-    assert.equal(copyInvoice.invoice.dueDate, today, "0-day customer payment terms must calculate due date as document date (not 30 days default)");
+    assert.equal(copyInvoice.invoice.dueDate, today, "the term Due on Receipt must calculate due date as document date (not 30 days default)");
 
     const codSupplier = createSupplier(businessId, adminId, {
       name: "COD Supplier LLC",
       email: "cod@supplier.ae",
-      paymentTermsDays: 0,
+      paymentTermsId: "pt_due_on_receipt",
     });
 
     const billId = savePurchaseInvoice(businessId, adminId, {

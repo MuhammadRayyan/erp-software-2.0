@@ -1,4 +1,5 @@
 import { assertMutationPermission, assertPostDraftPermission } from "@/core/permissions/mutation-permissions";
+import { rememberTypedRate, storedRateSnapshot } from "@/modules/currency/validation";
 import { applySettlementCredit, type SettlementConfig } from "./settlement-service";
 import { logReappliedCredit } from "./note-credit";
 import type { SettledLine, SettlementEngine, SettlementResult } from "./settlement-engine";
@@ -113,6 +114,14 @@ function recordPendingApproval(
   });
 }
 
+/** A rate typed on the receipt, payment or refund is the rate of its day for the next one too. */
+function keepTypedRate(businessId: string, userId: string, sqlite: Sqlite, table: string, id: string, data: unknown) {
+  const { exchangeRateSource } = data as { exchangeRateSource?: string };
+  if (exchangeRateSource !== "Typed") return;
+  const row = sqlite.prepare(`SELECT currency_code AS currencyCode, exchange_rate_to_base AS exchangeRateToBase, exchange_rate_date AS exchangeRateDate, exchange_rate_source AS exchangeRateSource FROM ${table} WHERE id = ?`).get(id);
+  rememberTypedRate(sqlite, businessId, userId, exchangeRateSource, storedRateSnapshot(sqlite, row as never));
+}
+
 export function createSettlementDocument<Input, Line extends SettledLine>(
   businessId: string,
   userId: string,
@@ -135,6 +144,7 @@ export function createSettlementDocument<Input, Line extends SettledLine>(
       capBusinessId: businessId,
     });
 
+    keepTypedRate(businessId, userId, context.sqlite, definition.engine.table, result.id, data);
     saveCustomFields(context.sqlite, definition, result.id, data);
     if (result.documentStatus === "pending_approval") {
       recordPendingApproval(businessId, userId, definition, context.sqlite, result);
@@ -181,6 +191,7 @@ export function updateSettlementDocument<Input, Line extends SettledLine>(
       assertMayChangePosted: (baseAmountMinor) => assertMayPostAlone(businessId, userId, definition.entityType, baseAmountMinor, sqlite, definition.draftNoun),
     });
     logReappliedCredit(businessId, userId, sqlite, engine.side, result.reapplied);
+    keepTypedRate(businessId, userId, sqlite, engine.table, paymentId, data);
     return result.updated;
   });
 

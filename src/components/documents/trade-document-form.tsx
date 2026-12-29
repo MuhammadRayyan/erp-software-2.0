@@ -32,6 +32,7 @@ import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
 import { applyServerFieldErrors, fieldErrorId, fieldErrorProps, focusFirstInvalidField, refuseSave } from "@/lib/form-errors";
 import { documentDiscountError, newLineTaxCodeId } from "@/components/documents/document-calculations";
 import type { ActionResult } from "@/lib/action-result";
+import { useItemPricesInCurrency } from "@/modules/currency/use-item-prices-in-currency";
 import { itemPriceInput } from "@/modules/currency/conversion";
 import { DocumentCurrencyFields, type DocumentCurrencyOption, type DocumentRateOption } from "@/modules/currency/document-currency-fields";
 import { useDefaultTaxCode } from "@/modules/tax/use-default-tax-code";
@@ -251,13 +252,21 @@ export function TradeDocumentForm({
     lineCodes: () => (getValues("lines") ?? []).map((line: { taxCodeId?: string }) => line.taxCodeId ?? ""),
     apply: updateGlobalTax,
   });
+  const itemPriceOf = (item: TradeDocumentItem | undefined) => (isSales ? item?.salesPriceMinor : item?.purchasePriceMinor);
+  const itemRate = currencyCode === currency ? "1" : exchangeRateToBase;
+  useItemPricesInCurrency({
+    minorUnit,
+    rateToBase: itemRate,
+    lines: () => (getValues("lines") ?? []).map((line: { itemId?: string; unitPrice: string }) => ({ itemPriceMinor: itemPriceOf(itemList.find((item) => item.id === line.itemId)), unitPrice: line.unitPrice })),
+    setPrice: (index, unitPrice) => setValue(`lines.${index}.unitPrice`, unitPrice, { shouldDirty: true }),
+  });
   function selectItem(index: number, itemId: string, sourceItems = itemList) {
     const item = sourceItems.find((entry) => entry.id === itemId);
     if (!item) return;
     setValue(`lines.${index}.description`, item.name, { shouldDirty: true, shouldTouch: true });
-    const priceMinor = isSales ? item.salesPriceMinor : item.purchasePriceMinor;
+    const priceMinor = itemPriceOf(item);
     if (priceMinor != null) {
-      setValue(`lines.${index}.unitPrice`, itemPriceInput(priceMinor, minorUnit), { shouldDirty: true, shouldTouch: true });
+      setValue(`lines.${index}.unitPrice`, itemPriceInput(priceMinor, minorUnit, itemRate), { shouldDirty: true, shouldTouch: true });
     }
   }
 
@@ -474,6 +483,7 @@ export function TradeDocumentForm({
           lineCustomFields={lineCustomFields}
           currencyCode={currencyCode}
           minorUnit={minorUnit}
+          itemRate={itemRate}
           {...colVis.tableProps}
         />
       }

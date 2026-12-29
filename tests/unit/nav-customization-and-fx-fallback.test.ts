@@ -128,7 +128,7 @@ test("pickAutoExchangeRate selects exact/latest rate on or before relevantDate a
   assert.equal(pickAutoExchangeRate(rates, "EUR", "2026-08-27"), undefined);
 });
 
-test("resolveRateSnapshot auto-resolves backend rates when rate inputs are omitted while enforcing VAT CBUAE rules", () => {
+test("resolveRateSnapshot auto-resolves backend rates when rate inputs are omitted the Central Bank first with VAT", () => {
   const sqlite = new Database(":memory:");
   migrateBusinessDatabase(sqlite, "fx-auto-test");
   const now = new Date().toISOString();
@@ -162,17 +162,11 @@ test("resolveRateSnapshot auto-resolves backend rates when rate inputs are omitt
   assert.equal(vatAuto.exchangeRateSource, "CBUAE");
   assert.equal(vatAuto.exchangeRateDate, "2026-08-27");
 
-  // 2. VAT-relevant foreign invoice on date without CBUAE rate still rejects with CBUAE rule
-  assert.throws(
-    () =>
-      resolveRateSnapshot(sqlite, {
-        currencyCode: "USD",
-        relevantDate: "2026-08-26",
-        taxCodeIds: [stdTax.id],
-        enforceVatPolicy: true,
-      }),
-    /CBUAE rate for its tax date/i,
-  );
+  // 2. With VAT and no rate of the Central Bank up to that date, the newest other one counts
+  const vat = { currencyCode: "USD", taxCodeIds: [stdTax.id], enforceVatPolicy: true };
+  assert.equal(resolveRateSnapshot(sqlite, { ...vat, relevantDate: "2026-08-26" }).exchangeRateToBase, "3.671000");
+  // Later the last published one, with its own date
+  assert.deepEqual([resolveRateSnapshot(sqlite, { ...vat, relevantDate: "2026-08-30" })].map((rate) => [rate.exchangeRateToBase, rate.exchangeRateDate]), [["3.672500", "2026-08-27"]]);
 
   // 3. Non-VAT document on 2026-08-26 auto-resolves Manual rate on <= relevantDate
   const nonVatAuto = resolveRateSnapshot(sqlite, {
@@ -185,20 +179,10 @@ test("resolveRateSnapshot auto-resolves backend rates when rate inputs are omitt
   assert.equal(nonVatAuto.exchangeRateSource, "Manual");
   assert.equal(nonVatAuto.exchangeRateDate, "2026-08-26");
 
-  // 4. Explicit conflicting rate rejected cleanly when VAT-relevant uses Manual
-  assert.throws(
-    () =>
-      resolveRateSnapshot(sqlite, {
-        currencyCode: "USD",
-        exchangeRateToBase: "3.671000",
-        exchangeRateDate: "2026-08-26",
-        exchangeRateSource: "Manual",
-        relevantDate: "2026-08-26",
-        taxCodeIds: [stdTax.id],
-        enforceVatPolicy: true,
-      }),
-    /CBUAE rate for its tax date/i,
-  );
+  // 4. The rate a document has stays; a newer one of the Central Bank replaces it
+  const own = { ...vat, exchangeRateToBase: "3.671000", exchangeRateDate: "2026-08-26", exchangeRateSource: "Manual" };
+  assert.equal(resolveRateSnapshot(sqlite, { ...own, relevantDate: "2026-08-26" }).exchangeRateToBase, "3.671000");
+  assert.equal(resolveRateSnapshot(sqlite, { ...own, relevantDate: "2026-08-28" }).exchangeRateToBase, "3.672500");
 
   sqlite.close();
 });

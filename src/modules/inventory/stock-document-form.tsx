@@ -167,7 +167,7 @@ export function StockDocumentForm({
     if (!item) return;
     setValue(`lines.${index}.description`, item.name, { shouldDirty: true, shouldTouch: true });
     const minor = item[price.itemPrice];
-    if (minor != null && (pricesShown || !price.optional)) setValue(`lines.${index}.${price.field}`, itemPriceInput(minor, minorUnit), { shouldDirty: true, shouldTouch: true });
+    if (minor != null && (pricesShown || !price.optional)) setValue(`lines.${index}.${price.field}`, itemPriceInput(minor, minorUnit, currencyCode === baseCurrency ? "1" : ""), { shouldDirty: true, shouldTouch: true });
   }
 
   async function save(values: any, intent: "draft" | "post") {

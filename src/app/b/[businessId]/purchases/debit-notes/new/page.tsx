@@ -149,7 +149,7 @@ export default async function NewDebitNotePage({
             amountsIncludeTax: sourceInvoice ? Boolean(sourceInvoice.invoice.amountsIncludeTax) : Boolean(formDefaults.amountsIncludeTax),
             ...documentDiscountInputOf(sourceInvoice?.invoice),
             date: today,
-            taxDate: today,
+            taxDate: "",
             reference:
               sourceInvoice?.invoice.supplierInvoiceNumber ||
               sourceInvoice?.invoice.internalNumber ||

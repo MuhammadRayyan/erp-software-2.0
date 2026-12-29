@@ -22,6 +22,7 @@ import {
   saveRealizedFxAccountsAction,
 } from "./actions";
 import { getBusinessTodayIso } from "@/core/format";
+import { fixedRateOf } from "./rates";
 import { Callout } from "@/components/ui/callout";
 import { SettingsTabs } from "@/components/settings-tabs";
 
@@ -29,11 +30,6 @@ import { SettingsTabs } from "@/components/settings-tabs";
 type Currency = { code: string; name: string; symbol: string | null; minor_unit: number; is_base: number; is_active: number };
 type Rate = { id: string; currency_code: string; rate_date: string; rate_to_base: string; source: "Manual" | "CBUAE"; source_reference: string | null };
 type Account = { id: string; name: string };
-
-const RATE_SOURCE_OPTIONS = [
-  { value: "Manual", label: "Manual" },
-  { value: "CBUAE", label: "CBUAE" },
-];
 
 export function CurrencySettingsForm({
   businessId, baseCode, baseLocked, isAdmin, currencies, rates, gainAccounts, lossAccounts, gainAccountId, lossAccountId,
@@ -44,7 +40,7 @@ export function CurrencySettingsForm({
   const router = useRouter();
   const today = getBusinessTodayIso();
   const foreign = currencies.filter((currency) => !currency.is_base && currency.is_active);
-  const [rate, setRate] = useState({ currencyCode: foreign[0]?.code ?? "USD", rateDate: today, rateToBase: "", source: "Manual" as "Manual" | "CBUAE", sourceReference: "" });
+  const [rate, setRate] = useState({ currencyCode: foreign[0]?.code ?? "USD", rateDate: today, rateToBase: fixedRateOf(foreign[0]?.code ?? "USD", baseCode) ?? "", source: "CBUAE" as const, sourceReference: "" });
   const [newCurrency, setNewCurrency] = useState({ code: "", name: "", symbol: "", minorUnit: 2, isActive: true });
   const [fxAccounts, setFxAccounts] = useState({ gainAccountId, lossAccountId });
   const [pending, setPending] = useState("");
@@ -83,16 +79,15 @@ export function CurrencySettingsForm({
       </div> },
       { value: "rates", label: "Exchange rates", content: <div className="space-y-4">
 
-      {isAdmin && <div className="grid gap-3 rounded-lg border border-border bg-surface-raised p-4 sm:grid-cols-2 lg:grid-cols-[100px_140px_1fr_120px_1fr_auto]">
-        <div><Label htmlFor="rate-currency" required>Currency</Label><Select searchable id="rate-currency" ariaLabel="Currency" value={rate.currencyCode} onValueChange={(value) => setRate((current) => ({ ...current, currencyCode: value }))} options={foreign.map((currency) => ({ value: currency.code, label: currency.code }))} /></div>
+      {isAdmin && <div className="grid gap-3 rounded-lg border border-border bg-surface-raised p-4 sm:grid-cols-2 lg:grid-cols-[100px_140px_1fr_1fr_auto]">
+        <div><Label htmlFor="rate-currency" required>Currency</Label><Select searchable id="rate-currency" ariaLabel="Currency" value={rate.currencyCode} onValueChange={(value) => setRate((current) => ({ ...current, currencyCode: value, rateToBase: fixedRateOf(value, baseCode) ?? "" }))} options={foreign.map((currency) => ({ value: currency.code, label: currency.code }))} /></div>
         <div><Label htmlFor="rate-date" required>Date</Label><Input id="rate-date" type="date" value={rate.rateDate} onChange={(event) => setRate((current) => ({ ...current, rateDate: event.target.value }))} /></div>
-        <div><div className="flex items-center gap-1.5"><Label htmlFor="rate-value" required>Rate to {baseCode}</Label><InfoTip label="About rate">How many {baseCode} one unit of the currency is worth, e.g. 3.6725 {baseCode} for 1 USD. Rates are entered by hand.</InfoTip></div><Input id="rate-value" inputMode="decimal" value={rate.rateToBase} onChange={(event) => setRate((current) => ({ ...current, rateToBase: event.target.value }))} /></div>
-        <div><Label htmlFor="rate-source" required>Source</Label><Select id="rate-source" ariaLabel="Source" value={rate.source} onValueChange={(value) => setRate((current) => ({ ...current, source: value as "Manual" | "CBUAE" }))} options={RATE_SOURCE_OPTIONS} /></div>
+        <div><div className="flex items-center gap-1.5"><Label htmlFor="rate-value" required>Rate to {baseCode}</Label><InfoTip label="About rate">How many {baseCode} one unit of the currency is worth, e.g. 3.6725 {baseCode} for 1 USD. Use the Central Bank rate of that day; a document takes the newest one up to its own date.</InfoTip></div><Input id="rate-value" inputMode="decimal" value={rate.rateToBase} onChange={(event) => setRate((current) => ({ ...current, rateToBase: event.target.value }))} /></div>
         <div><Label htmlFor="rate-reference">Reference</Label><Input id="rate-reference" value={rate.sourceReference} onChange={(event) => setRate((current) => ({ ...current, sourceReference: event.target.value }))} /></div>
         <Button permission={"save"} className="self-end" loading={pending === "rate"} disabled={(Boolean(pending) && pending !== "rate") || foreign.length === 0} onClick={() => run("rate", () => saveExchangeRateAction(businessId, rate), "Exchange rate saved")}>Save rate</Button>
       </div>}
       <div className="overflow-x-auto rounded-lg border border-border bg-surface-raised [contain:layout_paint]"><table className="data-table min-w-table-lg"><thead><tr><th>Date</th><th>Currency</th><th>Rate</th><th>Source</th><th>Reference</th><th><span className="sr-only">Actions</span></th></tr></thead><tbody>
-        {rates.length === 0 ? <tr><td colSpan={6} className="text-center text-muted-foreground">No foreign-currency rates yet.</td></tr> : rates.map((entry) => <tr key={entry.id}><td>{entry.rate_date}</td><td>{entry.currency_code}</td><td className="money">1 {entry.currency_code} = {entry.rate_to_base} {baseCode}</td><td>{entry.source}</td><td>{entry.source_reference ?? "—"}</td><td><ListRowActions name={`${entry.currency_code} rate for ${entry.rate_date}`} canDelete={isAdmin} disabled={Boolean(pending)} onDelete={() => run(`delete-${entry.id}`, () => deleteExchangeRateAction(businessId, entry.id), "Exchange rate deleted")} /></td></tr>)}
+        {rates.length === 0 ? <tr><td colSpan={6} className="text-center text-muted-foreground">No foreign-currency rates yet.</td></tr> : rates.map((entry) => <tr key={entry.id}><td>{entry.rate_date}</td><td>{entry.currency_code}</td><td className="money">1 {entry.currency_code} = {entry.rate_to_base} {baseCode}</td><td>{entry.source === "CBUAE" ? "Central Bank" : "Other"}</td><td>{entry.source_reference ?? "—"}</td><td><ListRowActions name={`${entry.currency_code} rate for ${entry.rate_date}`} canDelete={isAdmin} disabled={Boolean(pending)} onDelete={() => run(`delete-${entry.id}`, () => deleteExchangeRateAction(businessId, entry.id), "Exchange rate deleted")} /></td></tr>)}
       </tbody></table></div>
       </div> },
       { value: "fx-accounts", label: "Exchange gain & loss", content: <div className="space-y-4">

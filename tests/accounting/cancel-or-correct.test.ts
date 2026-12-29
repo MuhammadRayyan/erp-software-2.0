@@ -303,15 +303,16 @@ test("a paid bill in US dollars: the exchange difference goes with the payment, 
   bills.postPurchaseInvoiceDoc(b, u, copyId!);
   assert.equal(statusOf(copyId!), "posted");
 
-  // A sales copy is dated today: it takes today's rate, and says so when there is none.
+  // A sales copy is dated today: it takes the rate that counts today, the last one published when there is none for today.
   const old = invoice([work], { currencyCode: "USD", invoiceDate: yesterday, dueDate: today, exchangeRateToBase: "3.700000", exchangeRateDate: yesterday, exchangeRateSource: "CBUAE" });
   const { copyId: salesCopy } = run("sales", old, "copy", "void", "Wrong rate");
   assert.equal(pluck("SELECT exchange_rate_to_base FROM sales_invoices WHERE id = ?", salesCopy), "3.672500");
   sqlite.prepare("UPDATE exchange_rates SET rate_date = '2020-01-01' WHERE currency_code = 'USD' AND rate_date = ?").run(today);
   const dateless = invoice([work], { currencyCode: "USD", invoiceDate: yesterday, dueDate: today, exchangeRateToBase: "3.700000", exchangeRateDate: yesterday, exchangeRateSource: "CBUAE" });
-  const vatRegistered = Boolean(pluck("SELECT vat_registered FROM business_tax_settings WHERE id = 'default'"));
-  assert.equal(outcome("sales", dateless, "copy", "void")!.blocked, vatRegistered ? "The copy is dated today, and USD has no exchange rate for today. Add it in Settings → Currencies first." : null);
+  assert.equal(outcome("sales", dateless, "copy", "void")!.blocked, null);
   assert.equal(outcome("sales", dateless, "cancel", "void")!.blocked, null);
+  const { copyId: later } = run("sales", dateless, "copy", "void", "Wrong price");
+  assert.deepEqual(sqlite.prepare("SELECT invoice_date, exchange_rate_to_base AS rate, exchange_rate_date AS day FROM sales_invoices WHERE id = ?").get(later), { invoice_date: today, rate: "3.700000", day: yesterday });
 });
 
 test("a corrected bill: same supplier number, order, receipts, fields and files; its stock follows the copy's cost", async () => {

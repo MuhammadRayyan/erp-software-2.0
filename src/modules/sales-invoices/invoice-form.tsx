@@ -18,6 +18,7 @@ import { Label } from "@/components/ui/label";
 import { FIELD_WIDTH } from "@/components/ui/form-field";
 import { FormRevealField } from "@/components/ui/reveal-field";
 import { formatDate, getBusinessTodayIso } from "@/core/format";
+import { useItemPricesInCurrency } from "@/modules/currency/use-item-prices-in-currency";
 import { itemPriceInput } from "@/modules/currency/conversion";
 import { DocumentCurrencyFields, type DocumentCurrencyOption, type DocumentRateOption } from "@/modules/currency/document-currency-fields";
 import { useDefaultTaxCode } from "@/modules/tax/use-default-tax-code";
@@ -243,6 +244,14 @@ export function InvoiceForm({
     apply: updateGlobalTax,
   });
 
+  const itemRate = currencyCode === currency ? "1" : exchangeRateToBase;
+  useItemPricesInCurrency({
+    minorUnit,
+    rateToBase: itemRate,
+    lines: () => (getValues("lines") ?? []).map((line) => ({ itemPriceMinor: itemList.find((item) => item.id === line.itemId)?.salesPriceMinor, unitPrice: line.unitPrice })),
+    setPrice: (index, unitPrice) => setValue(`lines.${index}.unitPrice`, unitPrice, { shouldDirty: true }),
+  });
+
   function selectItem(index: number, itemId: string, sourceItems = itemList) {
     const item = sourceItems.find((entry) => entry.id === itemId);
     if (!item) {
@@ -250,7 +259,7 @@ export function InvoiceForm({
       return;
     }
     setValue(`lines.${index}.description`, item.name, { shouldDirty: true, shouldTouch: true });
-    setValue(`lines.${index}.unitPrice`, itemPriceInput(item.salesPriceMinor ?? 0, minorUnit), { shouldDirty: true, shouldTouch: true });
+    setValue(`lines.${index}.unitPrice`, itemPriceInput(item.salesPriceMinor ?? 0, minorUnit, itemRate), { shouldDirty: true, shouldTouch: true });
     setValue(`lines.${index}.salesAccountId`, item.salesAccountId, { shouldDirty: true });
   }
 
@@ -511,6 +520,7 @@ export function InvoiceForm({
           projects={availableProjects}
           currencyCode={currencyCode}
           minorUnit={minorUnit}
+          itemRate={itemRate}
           lineCustomFields={lineCustomFields}
           {...colVis.tableProps}
         />

@@ -1,6 +1,7 @@
 import Decimal from "decimal.js";
 import { minorToDecimalString } from "@/core/format";
 import type { RateSnapshot } from "./validation";
+import { hasRate, NO_RATE } from "./rates";
 import { addMinor } from "@/modules/accounting/calculations/money";
 
 Decimal.set({ precision: 40, rounding: Decimal.ROUND_HALF_UP });
@@ -66,12 +67,14 @@ const ITEM_PRICE_MINOR_UNIT = 2;
 
 /**
  * An item's price as a line's unit price in a document with `minorUnit`
- * decimals: the same number, rescaled (AED 10.00 fills BHD 10.000, not 1.000;
- * JPY rounds to a whole number).
+ * decimals. Item prices are in the base currency, so a document in another
+ * one converts them at its rate (`rateToBase`; "1" in the base currency): AED
+ * 2,750 is USD 748.81 at 3.6725. Without a rate the price is left empty.
  */
-export function itemPriceInput(priceMinor: number, minorUnit: number) {
+export function itemPriceInput(priceMinor: number, minorUnit: number, rateToBase: string) {
   validateMinorUnit(minorUnit);
-  const rescaled = safeMinor(new Decimal(priceMinor).mul(powerOfTen(minorUnit - ITEM_PRICE_MINOR_UNIT)), "Item price");
+  if (!hasRate(rateToBase) || !/^\d{1,12}(?:\.\d{1,12})?$/.test(rateToBase.trim())) return "";
+  const rescaled = safeMinor(new Decimal(priceMinor).div(new Decimal(rateToBase)).mul(powerOfTen(minorUnit - ITEM_PRICE_MINOR_UNIT)), "Item price");
   return minorToCurrencyInput(rescaled, minorUnit);
 }
 
@@ -104,6 +107,8 @@ export function convertToBase(
   validateMinorUnit(baseMinorUnit);
   // Most documents are in the base currency: the amount is already the answer.
   if (rateToBase === "1" && foreignMinorUnit === baseMinorUnit) return foreignAmountMinor;
+  // A draft nobody gave a rate for yet.
+  if (rateToBase === NO_RATE) return 0;
   const rate = new Decimal(validateExchangeRate(rateToBase));
   return safeMinor(
     new Decimal(foreignAmountMinor)

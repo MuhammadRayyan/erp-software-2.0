@@ -61,6 +61,7 @@ export function resolvePastedTSVRow({
   startColId,
   items,
   minorUnit,
+  itemRate = "1",
   accountFieldName,
   isPurchase,
 }: {
@@ -68,6 +69,8 @@ export function resolvePastedTSVRow({
   startColId: string;
   items?: DocumentLineItemOption[];
   minorUnit: number;
+  /** Base currency for one unit of the document's: item prices are converted with it. */
+  itemRate?: string;
   accountFieldName?: "salesAccountId" | "expenseAccountId";
   isPurchase: boolean;
 }) {
@@ -172,7 +175,7 @@ export function resolvePastedTSVRow({
     priceVal !== "0.00" && priceVal !== ""
       ? priceVal
       : itemPriceMinor != null
-      ? itemPriceInput(itemPriceMinor, minorUnit)
+      ? itemPriceInput(itemPriceMinor, minorUnit, itemRate)
       : minorToCurrencyInput(0, minorUnit);
 
   const resolvedItemAccountId = isPurchaseAccount
@@ -338,6 +341,8 @@ export interface DocumentLineTableProps {
   // Currency & Previews
   currencyCode: string;
   minorUnit: number;
+  /** Base currency for one unit of the document's ("1" in the base currency): pasted lines take their item's price with it. */
+  itemRate?: string;
   previews?: DocumentLinePreview[];
   amountsIncludeTax?: boolean;
   lineCustomFields?: CustomFieldInputDefinition[];
@@ -398,6 +403,7 @@ export function DocumentLineTable({
   projects,
   currencyCode,
   minorUnit,
+  itemRate,
   previews = [],
   amountsIncludeTax = false,
   lineCustomFields = [],
@@ -485,6 +491,7 @@ export function DocumentLineTable({
           startColId,
           items,
           minorUnit,
+          itemRate,
           accountFieldName,
           isPurchase: (direction ?? (accountFieldName === "expenseAccountId" ? "purchases" : "sales")) === "purchases",
         });
@@ -521,7 +528,7 @@ export function DocumentLineTable({
         }
       });
     },
-    [items, fields.length, onAppend, setValue, minorUnit, accountFieldName, direction]
+    [items, fields.length, onAppend, setValue, minorUnit, itemRate, accountFieldName, direction]
   );
 
   // Column widths are minimums: nothing is ever clipped. Description (or Item when

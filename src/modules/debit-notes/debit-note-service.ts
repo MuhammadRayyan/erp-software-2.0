@@ -15,7 +15,7 @@ import { DebitNoteInput } from "./debit-note-input";
 import { allocateDocumentNumber, assignFiscalNumberAtPosting } from "@/modules/accounting/services/numbering-service";
 import { postingFingerprint, supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { calculateLines, postedLinesOf, calculationVersionForNote, totalsForLines, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections, type StoredLine } from "@/modules/accounting/services/document-line-calculator";
-import { resolveRateSnapshot, storedRateSnapshot } from "@/modules/currency/validation";
+import { rememberTypedRate, resolveRateSnapshot, storedRateSnapshot } from "@/modules/currency/validation";
 import { convertDocumentLinesToBase, convertToBase, proportionalCarryingRelease } from "@/modules/currency/conversion";
 import { assertMayPostAlone } from "@/modules/approvals/approval-policy";
 import { assertNoteNotNeeded, debitNoteStockBlock, noteBaseTotal, PURCHASE_NOTES } from "@/modules/documents/engine/invoice-notes";
@@ -227,7 +227,10 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
         exchangeRateDate: data.exchangeRateDate,
         exchangeRateSource: data.exchangeRateSource,
         relevantDate: taxDate,
-        taxCodeIds: data.lines.map((l) => l.taxCodeId)
+        taxCodeIds: data.lines.map((l) => l.taxCodeId),
+        // A posted note keeps its rate.
+        enforceVatPolicy: existingNote?.documentStatus !== "posted",
+        draft: existingNote?.documentStatus !== "posted" && intent === "draft",
       });
   const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, {
     accountTypeFilter: "expense",
@@ -319,6 +322,7 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
   const baseReleasedMinor = appliedBaseMinor + excessBaseMinor;
 
   context.sqlite.transaction(() => {
+    if (!linkedBill) rememberTypedRate(context.sqlite, businessId, userId, data.exchangeRateSource, rate);
     if (intent === "post" && existingNote?.documentStatus !== "posted") assertMayPostAlone(businessId, userId, PURCHASE_NOTES.approval, base.baseTotalMinor, context.sqlite);
     let oldLineIds: string[] = [];
     let number: string;

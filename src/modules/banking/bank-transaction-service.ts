@@ -168,12 +168,13 @@ export function saveBankTransaction(
     const lines = prepareLines(context.sqlite, data, bank.ledger_account_id, bankCurrency.minorUnit);
     const totalMinor = addMinor(lines.map((line) => line.grossAmountMinor));
     // Amounts are in the bank account's currency; a foreign account also keeps
-    // the rate (the CBUAE rate for the tax date when VAT applies) and base total.
+    // the rate (the Central Bank's newest up to the tax date when VAT applies) and base total.
     const rate = resolveRateSnapshot(context.sqlite, {
       currencyCode: bankCurrency.code,
       relevantDate: taxDate,
       taxCodeIds: lines.map((line) => line.taxCodeId),
       enforceVatPolicy: true,
+      draft: intent === "draft",
     });
     const baseTotalMinor = convertDocumentLinesToBase(lines, rate).baseTotalMinor;
     if (intent === "post") assertVatDateUnlocked(context.sqlite, taxDate, lines.map((line) => line.taxCodeId));
@@ -279,7 +280,7 @@ export function bankTransactionToInput(record: NonNullable<ReturnType<typeof get
   return {
     bankAccountId: String(transaction.bank_account_id),
     date: String(transaction.date),
-    taxDate: String(transaction.tax_date),
+    taxDate: transaction.tax_date === transaction.date ? "" : String(transaction.tax_date),
     supplyEmirate: String(transaction.supply_emirate ?? "") as BankTransactionInput["supplyEmirate"],
     type: transaction.type as "money_in" | "money_out",
     contactName: String(transaction.contact_name ?? ""),
@@ -288,7 +289,7 @@ export function bankTransactionToInput(record: NonNullable<ReturnType<typeof get
     statementLineId: String(transaction.statement_line_id ?? ""),
     lines: record.lines.map((line) => ({
       accountId: String(line.account_id), taxCodeId: String(line.tax_code_id ?? ""),
-      projectId: String(line.project_id ?? ""), description: String(line.description),
+      projectId: String(line.project_id ?? ""), description: line.description === transaction.description ? "" : String(line.description),
       amount: minorToDecimalString(Number(line.gross_amount_minor), String(transaction.currency_code ?? "AED")),
     })),
   };

@@ -19,6 +19,7 @@ import { Label } from "@/components/ui/label";
 import { FIELD_WIDTH } from "@/components/ui/form-field";
 import { FormRevealField } from "@/components/ui/reveal-field";
 import { getBusinessTodayIso } from "@/core/format";
+import { useItemPricesInCurrency } from "@/modules/currency/use-item-prices-in-currency";
 import { itemPriceInput } from "@/modules/currency/conversion";
 import { savePurchaseInvoiceAction } from "./actions";
 import {
@@ -226,6 +227,14 @@ export function PurchaseInvoiceForm({
     apply: updateGlobalTax,
   });
 
+  const itemRate = currencyCode === currency ? "1" : exchangeRateToBase;
+  useItemPricesInCurrency({
+    minorUnit,
+    rateToBase: itemRate,
+    lines: () => (getValues("lines") ?? []).map((line) => ({ itemPriceMinor: itemList.find((item) => item.id === line.itemId)?.purchasePriceMinor, unitPrice: line.unitPrice })),
+    setPrice: (index, unitPrice) => setValue(`lines.${index}.unitPrice`, unitPrice, { shouldDirty: true }),
+  });
+
   const defaultExpense = expenseAccounts[0]?.id ?? "";
   function selectItem(index: number, itemId: string, sourceItems = itemList) {
     const item = sourceItems.find((entry) => entry.id === itemId);
@@ -236,7 +245,7 @@ export function PurchaseInvoiceForm({
     setValue(`lines.${index}.description`, item.name, { shouldDirty: true, shouldTouch: true });
     setValue(
       `lines.${index}.unitPrice`,
-      itemPriceInput(item.purchasePriceMinor ?? 0, minorUnit),
+      itemPriceInput(item.purchasePriceMinor ?? 0, minorUnit, itemRate),
       { shouldDirty: true, shouldTouch: true },
     );
     setValue(
@@ -485,6 +494,7 @@ export function PurchaseInvoiceForm({
           projects={projectList}
           currencyCode={currencyCode}
           minorUnit={minorUnit}
+          itemRate={itemRate}
           lineCustomFields={lineCustomFields}
           {...colVis.tableProps}
         />

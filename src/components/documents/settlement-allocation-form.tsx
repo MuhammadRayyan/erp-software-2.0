@@ -643,6 +643,7 @@ export function SettlementAllocationForm({
             exchangeRateSource={exchangeRateSource}
             relevantDate={settlementDate}
             disabled={editing?.posted}
+            bankRate
             onChange={(field, val) => {
               if (field === "currencyCode" && val !== currencyCode) {
                 setValue("allocations", {}, { shouldDirty: true });

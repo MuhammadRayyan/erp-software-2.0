@@ -46,6 +46,7 @@ const { saveBankAccount } = await import("../../src/modules/banking/bank-account
 const { importBankStatement } = await import("../../src/modules/banking/statement-service");
 const { bankTransactionToInput, getBankTransaction, saveBankTransaction } = await import("../../src/modules/banking/bank-transaction-service");
 const { bankTransactionInputSchema } = await import("../../src/modules/banking/bank-transaction-input");
+const { getBankTransactionFormData, newBankTransactionInput } = await import("../../src/modules/banking/bank-transaction-form-data");
 const { listCashMovements } = await import("../../src/modules/banking/cash-movement-service");
 const { getDocumentViewData } = await import("../../src/modules/document-templates/document-data-extractor");
 const { saveExchangeRate } = await import("../../src/modules/currency/exchange-rate");
@@ -252,6 +253,29 @@ test("the name on other money is kept, edited, listed, printed and optional", ()
   assert.match(JSON.stringify(getDocumentViewData(b, u, "Demo", "AED", "money-in", scrap).data), /Walk-in Ltd/);
 });
 
+test("the tax date follows the date until another one is given, and the description is typed once", () => {
+  const taxDates = (id: string) => sqlite.prepare("SELECT date, tax_date, (SELECT MAX(tax_date) FROM tax_entries WHERE source_type = 'bank_transaction' AND source_id = bt.id) AS vat FROM bank_transactions bt WHERE id = ?").get(id);
+  const VAT = "tax-uae-vat-5";
+  const line = (extra: object = {}) => ({ accountId: expense, taxCodeId: VAT, projectId: "", amount: "105.00", ...extra });
+  const save = (extra: object, intent: "draft" | "post" = "post", id?: string) => saveBankTransaction(b, u, { bankAccountId: bank.id, date: "2026-08-14", type: "money_out", description: "Fuel", lines: [line()], ...extra } as never, intent, id);
+  const start = newBankTransactionInput(b, u, getBankTransactionFormData(b, u), { type: "money_out", description: "Fuel" });
+  assert.deepEqual([start.taxDate, start.lines[0].description], ["", ""], "a new one has neither of its own");
+  assert.deepEqual(taxDates(save({})), { date: "2026-08-14", tax_date: "2026-08-14", vat: "2026-08-14" });
+  assert.deepEqual(taxDates(save({ taxDate: "2026-07-31" })), { date: "2026-08-14", tax_date: "2026-07-31", vat: "2026-07-31" });
+  // A draft opened again: its own tax date stays, one that was the date's goes on following it.
+  const draft = save({}, "draft");
+  const input = () => bankTransactionToInput(getBankTransaction(b, u, draft)!);
+  save({ ...input(), date: "2026-08-20" }, "draft", draft);
+  assert.deepEqual(taxDates(draft), { date: "2026-08-20", tax_date: "2026-08-20", vat: null });
+  save({ ...input(), taxDate: "2026-08-01" }, "draft", draft);
+  assert.equal(input().taxDate, "2026-08-01");
+
+  const words = (id: string) => [pluck("SELECT description FROM bank_transactions WHERE id = ?", id), ...sqlite.prepare("SELECT description FROM bank_transaction_lines WHERE bank_transaction_id = ? ORDER BY position").pluck().all(id)];
+  assert.deepEqual(words(save({ description: "", lines: [line(), line({ description: "Diesel" })] })), ["Diesel", "Diesel", "Diesel"], "typed on a line only");
+  assert.deepEqual(words(save({ lines: [line(), line({ description: "Car wash" })] })), ["Fuel", "Fuel", "Car wash"]);
+  assert.throws(() => save({ description: " " }), /Enter a description/);
+});
+
 test("a new receipt or payment starts with whose money it is, and shows the form of that kind", async () => {
   const receipt = await form("receipts");
   assert.deepEqual(kindsOf(receipt), ["Customer*", "Supplier", "Employee", "Other"]);
@@ -279,7 +303,7 @@ test("what was typed goes along to the other kind, the bank account by either of
       assert.deepEqual(Object.fromEntries(Object.keys(typed).map((key) => [key, initial[key]])), { ...typed, bankAccountId: bank.ledger });
     }
     const cash = initialOf(await newPage("receipts", { ...query, from: "other" }))! as { lines: { amount: string }[] } & Record<string, unknown>;
-    assert.deepEqual([cash.type, cash.bankAccountId, cash.date, cash.taxDate, cash.reference, cash.description, cash.lines[0]!.amount], ["money_in", bank.id, LATER, LATER, "TT-7", "Deposit back", "42.50"]);
+    assert.deepEqual([cash.type, cash.bankAccountId, cash.date, cash.taxDate, cash.reference, cash.description, cash.lines[0]!.amount], ["money_in", bank.id, LATER, "", "TT-7", "Deposit back", "42.50"]);
   }
   // An amount typed in dollars never turns into dirhams.
   for (const [list, kind, expected] of [["receipts", { from: "supplier" }, "42.50"], ["receipts", { from: "other" }, ""], ["receipts", { from: "employee" }, ""]] as const) {

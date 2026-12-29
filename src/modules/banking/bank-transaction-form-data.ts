@@ -25,7 +25,7 @@ export function newBankTransactionInput(
   businessId: string,
   userId: string,
   { bankAccounts, counterAccounts, taxCodes }: ReturnType<typeof getBankTransactionFormData>,
-  start: { type: "money_in" | "money_out"; bankAccountId?: string; statementLineId?: string; date?: string; amount?: string; reference?: string; description?: string; /** What the line is for is left to say: its account is chosen, its description is the one above. */ blankLine?: boolean },
+  start: { type: "money_in" | "money_out"; bankAccountId?: string; statementLineId?: string; date?: string; amount?: string; reference?: string; description?: string; /** What the line is for is left to say: its account is chosen. */ blankLine?: boolean },
 ): BankTransactionInput {
   const line = start.statementLineId ? getStatementLine(businessId, userId, start.statementLineId) : undefined;
   const type = line ? (line.amount_minor > 0 ? "money_in" : "money_out") : start.type;
@@ -38,7 +38,7 @@ export function newBankTransactionInput(
   return {
     bankAccountId: line?.bank_account_id ?? bank?.id ?? "",
     date,
-    taxDate: date,
+    taxDate: "",
     supplyEmirate: "",
     type,
     contactName: "",
@@ -49,7 +49,7 @@ export function newBankTransactionInput(
       accountId,
       taxCodeId: taxCodes.find((tax) => tax.vatCategory === "out_of_scope")?.id ?? taxCodes[0]?.id ?? "",
       projectId: "",
-      description: start.blankLine ? "" : description,
+      description: "",
       amount: line ? minorToDecimalString(Math.abs(line.amount_minor), bank?.currency_code) : start.amount || "0.00",
     }],
   };

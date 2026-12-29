@@ -175,7 +175,7 @@ test("a posted invoice stays in its emirate after the business moves; a new one 
   const { copyId } = cancelOrCorrectInvoice(b, u, "sales", corrected, { choice: "copy", way: "void", reason: "x" } as never);
   assert.equal(pluck("SELECT supply_emirate FROM sales_invoices WHERE id = ?", copyId), "dubai", "the corrected copy is the same supply");
   const duplicate = invoices.duplicateInvoice(b, u, kept);
-  invoices.postInvoice?.(b, u, duplicate);
+  invoices.postInvoice(b, u, duplicate);
   assert.deepEqual([pluck("SELECT supply_emirate FROM sales_invoices WHERE id = ?", duplicate) ?? "sharjah", vatRows(invoiceOf(customerId))], ["sharjah", ["sharjah"]]);
   move(settings.defaultSupplyEmirate ?? "dubai");
 });

@@ -1,5 +1,6 @@
 "use client";
 
+import { OtherTaxDate } from "@/components/documents/other-tax-date";
 import { partyOptions } from "@/components/documents/party-options";
 import { saveAnswer } from "@/lib/action-result";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -431,21 +432,7 @@ export function NoteDocumentForm({
             <FieldError name="date" message={errors.date?.message as string | undefined} />
           </div>
 
-          {config.showTaxDate && (
-            <div className="space-y-1.5">
-              <div className="flex items-center gap-1.5">
-                <Label htmlFor="taxDate">Tax date</Label>
-                <InfoTip label="About tax date">The date the VAT is reported. Leave empty to use the document date.</InfoTip>
-              </div>
-              <Input
-                id="taxDate"
-                type="date"
-                {...register("taxDate")}
-                {...fieldErrorProps("taxDate", errors.taxDate)}
-              />
-              <FieldError name="taxDate" message={errors.taxDate?.message as string | undefined} />
-            </div>
-          )}
+          {config.showTaxDate && <OtherTaxDate control={control} register={register} setValue={setValue} taxCodes={taxCodes} error={errors.taxDate as { message?: string } | undefined} />}
 
           <FormRevealField className="col-span-full" control={control} setValue={setValue} names={["projectId"]} label="Project" contentClassName={FIELD_WIDTH.md}>
             <Controller

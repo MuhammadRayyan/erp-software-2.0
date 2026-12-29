@@ -10,7 +10,7 @@ import { supersedePosting, type AmendableSourceType } from "@/modules/accounting
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
 import { parseCurrencyAmountToMinor, convertToBase, proportionalCarryingRelease } from "@/modules/currency/conversion";
 import { calculateSettlementAllocation } from "@/modules/currency/settlement";
-import { resolveRateSnapshot, type RateSnapshot } from "@/modules/currency/validation";
+import { resolveRateSnapshot, storedRateSnapshot, type RateSnapshot } from "@/modules/currency/validation";
 import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
 import { assertSourceNotReconciled, releaseStatementMatchesForSource } from "@/modules/banking/matching-service";
 import { assertBankAcceptsCurrency, ledgerBankCurrency } from "@/modules/banking/bank-currency";
@@ -125,7 +125,7 @@ function readSettlementTerms(sqlite: any, config: SettlementConfig, data: any, f
     exchangeRateDate: data.exchangeRateDate,
     exchangeRateSource: data.exchangeRateSource,
     relevantDate: data.date,
-    enforceVatPolicy: false,
+    bankRate: true,
   });
 
   const totalAmountMinor = parseCurrencyAmountToMinor(data.amount, rate.currencyMinorUnit);
@@ -421,13 +421,11 @@ export function postPendingSettlement(
     // this one was created, which changes each document's carrying amount.
     const plannedAllocations = checkPlannedAllocations(sqlite, config, payment);
 
-    const rate = resolveRateSnapshot(sqlite, {
+    const rate = storedRateSnapshot(sqlite, {
       currencyCode: payment.currency_code,
       exchangeRateToBase: payment.exchange_rate_to_base,
       exchangeRateDate: payment.exchange_rate_date,
       exchangeRateSource: payment.exchange_rate_source,
-      relevantDate: payment.date,
-      enforceVatPolicy: false,
     });
     const updateAllocation = sqlite.prepare(`
       UPDATE ${config.allocationTable}
@@ -905,13 +903,11 @@ export function applySettlementCredit(
     const availableCredit = payment.amount_minor - currentAllocated.total_allocated - currentAllocated.total_refunded;
     if (availableCredit <= 0) throw new Error("No unallocated credit available on this payment.");
 
-    const rate = resolveRateSnapshot(sqlite, {
+    const rate = storedRateSnapshot(sqlite, {
       currencyCode: payment.currency_code,
       exchangeRateToBase: payment.exchange_rate_to_base,
       exchangeRateDate: payment.exchange_rate_date,
       exchangeRateSource: payment.exchange_rate_source,
-      relevantDate: payment.date,
-      enforceVatPolicy: false,
     });
 
     const allocAmountMinor =

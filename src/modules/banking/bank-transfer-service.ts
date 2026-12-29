@@ -21,7 +21,7 @@ type TransferSide = { currency: BankCurrency; amountMinor: number };
 function spotRate(sqlite: Sqlite, currency: BankCurrency, date: string) {
   if (currency.isBase) return "1";
   try {
-    return resolveRateSnapshot(sqlite, { currencyCode: currency.code, relevantDate: date, enforceVatPolicy: false }).exchangeRateToBase;
+    return resolveRateSnapshot(sqlite, { currencyCode: currency.code, relevantDate: date }).exchangeRateToBase;
   } catch {
     return null;
   }

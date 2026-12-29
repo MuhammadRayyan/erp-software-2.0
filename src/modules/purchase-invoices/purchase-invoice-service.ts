@@ -52,7 +52,7 @@ import {
 } from "@/modules/shared/list-query-helpers";
 import { convertDocumentLinesToBase, minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
-import { correctedCopyRate, rateOfPostedEdit, resolveRateSnapshot } from "@/modules/currency/validation";
+import { correctedCopyRate, moveToRate, rateOfPostedEdit, rememberTypedRate, resolveRateSnapshot } from "@/modules/currency/validation";
 import { calculateLines, calculationVersionFor, postedLinesOf, totalsForLines, type StoredLine, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections } from "@/modules/accounting/services/document-line-calculator";
 import { getSupplierUnallocatedCredit, supplierPaymentConfig, type SupplierUnallocatedPrepayment } from "@/modules/supplier-payments/supplier-payment-service";
 import { coverWithSourceNotes } from "@/modules/settlement/note-credit";
@@ -588,9 +588,10 @@ export function savePurchaseInvoice(
     relevantDate: taxDate,
     taxCodeIds: data.lines.map((line) => line.taxCodeId),
     enforceVatPolicy: true,
+    draft: currentHeader?.documentStatus !== "posted" && intent === "draft",
   };
   const resolvedRate = currentHeader?.documentStatus === "posted"
-    ? rateOfPostedEdit(context.sqlite, { ...currentHeader, taxCodeIds: posted.lines.map((line) => line.taxCodeId) }, rateInput)
+    ? rateOfPostedEdit(context.sqlite, currentHeader, rateInput, paidForPurchaseInvoice(context.sqlite, currentHeader.id) > 0)
     : resolveRateSnapshot(context.sqlite, rateInput);
   // Base-currency documents carry their tax date as the (meaningless) rate
   // date. Keep the posted snapshot so a posted document's date can be amended.
@@ -598,12 +599,13 @@ export function savePurchaseInvoice(
     && currentHeader.currencyCode === resolvedRate.currencyCode && currentHeader.exchangeRateSource === "Base"
     ? { ...resolvedRate, exchangeRateDate: currentHeader.exchangeRateDate }
     : resolvedRate;
-  if (currentHeader?.documentStatus === "posted" && (
+  const rateMoves = currentHeader?.documentStatus === "posted" && taxDate !== currentHeader.taxDate && currentHeader.currencyCode === rate.currencyCode && currentHeader.exchangeRateSource !== "Base";
+  if (currentHeader?.documentStatus === "posted" && !rateMoves && (
     currentHeader.currencyCode !== rate.currencyCode
     || currentHeader.exchangeRateToBase !== rate.exchangeRateToBase
     || currentHeader.exchangeRateDate !== rate.exchangeRateDate
     || currentHeader.exchangeRateSource !== rate.exchangeRateSource
-  )) throw new Error("Posted document currency and exchange rate are immutable.");
+  )) throw new Error("The currency and exchange rate of a posted purchase invoice stay. Use Cancel or correct for another one.");
   validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), keptProjectIds: [...posted.projectIds, ...kept.projectIds] });
   if (data.purchaseOrderId) assertPurchaseOrderBillable(context.sqlite, data.purchaseOrderId, { supplierId: data.supplierId, currencyCode: rate.currencyCode, keptLinkOf: currentHeader?.purchaseOrderId === data.purchaseOrderId });
   const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "expense", taxDirection: "purchases", supportItems: true, accountFieldOnLine: "expenseAccountId", amountsIncludeTax: data.amountsIncludeTax, documentDiscount: documentDiscountOf(data), calculationVersion, postedLines: posted.lines });
@@ -698,6 +700,7 @@ export function savePurchaseInvoice(
   let returnedReceipts: Delivery[] = [];
   let revaluations: ReceiptRevaluation[] = [];
   runImmediateTransaction(context.sqlite, () => {
+    rememberTypedRate(context.sqlite, businessId, userId, data.exchangeRateSource, rate);
     let internalNumber: string;
     let shouldPost = intent === "post" && !approvalEval.requiresApproval;
     let shouldSubmitApproval = !shouldPost && (intent === "submit_approval" || (intent === "post" && approvalEval.requiresApproval));
@@ -740,6 +743,7 @@ export function savePurchaseInvoice(
       assertSupplierInvoiceNumberAvailable(context.sqlite, data.supplierId, data.supplierInvoiceNumber, invoiceId);
       previousOrderId = current.purchaseOrderId ?? null;
       effectiveOrderId = effectivePurchaseOrderId;
+      if (rateMoves) moveToRate(context.sqlite, "purchase_invoices", invoiceId, rate);
       context.sqlite.prepare(`
         UPDATE purchase_invoices SET supplier_id = ?, project_id = ?, supplier_invoice_number = ?,
           invoice_date = ?, tax_date = ?, due_date = ?, reference = ?, purchase_order_id = ?, subtotal_minor = ?,

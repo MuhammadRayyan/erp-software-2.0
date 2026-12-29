@@ -94,13 +94,18 @@ test("Phase 9 foreign Sales posting, VAT snapshot, settlement, and immutability"
 });
 
 test("Phase 9 VAT policy and exact partial carrying residual", async (suite) => {
-  await suite.test("a VAT-relevant foreign document requires an exact-date CBUAE-labelled rate", () => {
-    saveExchangeRate(businessId, adminId, { currencyCode: "USD", rateDate: "2031-01-10", rateToBase: "3.700000", source: "Manual", sourceReference: "Manual-only VAT rejection fixture" });
-    assert.throws(() => createInvoice(businessId, adminId, {
-      currencyCode: "USD", exchangeRateToBase: "3.700000", exchangeRateDate: "2031-01-10", exchangeRateSource: "Manual",
-      customerId: foreignCustomer.id, invoiceDate: "2031-01-10", taxDate: "2031-01-10", dueDate: "2031-02-10", reference: "PHASE9-VAT-RATE-FAIL",
-      lines: [{ description: "VAT rate rejection", quantity: "1", unitPrice: "100.00", salesAccountId: accounting.default_sales_account_id, taxCodeId: taxCodes.salesVat }],
-    }, "post"), /CBUAE.*rate.*tax date/i);
+  await suite.test("a foreign document with VAT keeps its rate, unless the Central Bank has a newer one up to its date", () => {
+    const invoiceAt = (day: string, exchangeRateToBase: string, exchangeRateDate: string) => {
+      const id = createInvoice(businessId, adminId, {
+        currencyCode: "USD", exchangeRateToBase, exchangeRateDate, exchangeRateSource: "Manual",
+        customerId: foreignCustomer.id, invoiceDate: day, taxDate: day, dueDate: "2031-02-10",
+        lines: [{ description: "VAT rate", quantity: "1", unitPrice: "100.00", salesAccountId: accounting.default_sales_account_id, taxCodeId: taxCodes.salesVat }],
+      }, "post");
+      return sqlite.prepare("SELECT exchange_rate_to_base AS rate, exchange_rate_date AS day, exchange_rate_source AS source, base_tax_minor AS vat FROM sales_invoices WHERE id = ?").get(id);
+    };
+    assert.deepEqual(invoiceAt("2031-01-10", "3.700000", "2031-01-10"), { rate: "3.700000", day: "2031-01-10", source: "Manual", vat: 1_850 });
+    saveExchangeRate(businessId, adminId, { currencyCode: "USD", rateDate: "2031-01-12", rateToBase: "3.680000", source: "CBUAE" });
+    assert.deepEqual(invoiceAt("2031-01-14", "3.700000", "2031-01-10"), { rate: "3.680000", day: "2031-01-12", source: "CBUAE", vat: 1_840 }, "the last published rate, with its own date");
   });
 
   await suite.test("partial allocations are proportional and the final allocation clears the exact carrying residual", () => {
@@ -205,7 +210,7 @@ test("Phase 9 settlement loss, gain, reversal, and currency guardrails", async (
       currencyCode: "EUR", exchangeRateToBase: "4.000000", exchangeRateDate: "2033-01-03", exchangeRateSource: "Manual",
       customerId: foreignCustomer.id, invoiceId: openInvoice.id, date: "2033-01-03", bankAccountId: accounting.default_bank_account_id,
       amount: "1.00", reference: "PHASE9-CROSS-CURRENCY", description: "Must fail",
-    }), /EUR Receipt can only allocate EUR invoices|An exchange rate is required for EUR/);
+    }), /EUR Receipt can only allocate EUR invoices/);
   });
 });
 

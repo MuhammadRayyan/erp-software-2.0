@@ -235,7 +235,7 @@ test("appearance form buttons avoid permission lock", () => {
   assert.doesNotMatch(appearanceSrc, /<Button[^>]*permission=/);
 });
 
-test("Phase 3 UX declutter: admin-only settings, personal appearance route exemption, and bidirectional TRN/Emirate sync", () => {
+test("Phase 3 UX declutter: admin-only settings, personal appearance route exemption, and one owner per tax fact", () => {
   const allEntries = SETTINGS_GROUPS.flatMap((group) => group.items.flatMap((page) => [page, ...(page.tabs ?? [])]));
   // PDF templates are open to everyone who can open Settings (each person changes their own templates).
   for (const adminSettingId of ["lock-date", "email-connection"]) {
@@ -269,7 +269,8 @@ test("Phase 3 UX declutter: admin-only settings, personal appearance route exemp
     path.join(process.cwd(), "src/modules/tax/tax-settings-service.ts"),
     "utf8",
   );
-  assert.match(taxServiceSrc, /UPDATE business_profile/);
+  // The VAT emirate and the address each have their own field: the Tax page leaves the address alone.
+  assert.doesNotMatch(taxServiceSrc, /business_profile/);
 });
 
 test("currency minor units support 0-decimal (KRW) and 3-decimal (JOD/IQD/LYD/TND) formatting and parsing", () => {

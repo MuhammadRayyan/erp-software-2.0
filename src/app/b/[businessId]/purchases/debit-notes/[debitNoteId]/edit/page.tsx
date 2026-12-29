@@ -109,7 +109,7 @@ export default async function EditDebitNotePage({
           ...documentDiscountInputOf(record.note),
           ...documentSectionsInputOf(record.note),
           date: record.note.debitNoteDate,
-          taxDate: record.note.taxDate,
+          taxDate: record.note.taxDate === record.note.debitNoteDate ? "" : record.note.taxDate,
           reference: record.note.reference ?? "",
           lines: record.lines.map((line) => ({
             description: line.description,

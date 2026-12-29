@@ -56,7 +56,7 @@ import {
 } from "@/modules/shared/list-query-helpers";
 import { convertDocumentLinesToBase, minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
-import { correctedCopyRate, rateOfPostedEdit, resolveRateSnapshot } from "@/modules/currency/validation";
+import { correctedCopyRate, moveToRate, rateOfPostedEdit, rememberTypedRate, resolveRateSnapshot } from "@/modules/currency/validation";
 import { calculateLines, calculationVersionFor, postedLinesOf, totalsForLines, type StoredLine, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections } from "@/modules/accounting/services/document-line-calculator";
 import { getCustomerUnallocatedCredit, receiptConfig } from "@/modules/receipts/receipt-service";
 import { coverWithSourceNotes } from "@/modules/settlement/note-credit";
@@ -819,6 +819,7 @@ export function createInvoice(
     relevantDate: taxDate,
     taxCodeIds: data.lines.map((line) => line.taxCodeId),
     enforceVatPolicy: true,
+    draft: intent === "draft",
   });
   const { postedLines, keptProjectIds } = postedVersionOf(context.sqlite, options.replacesInvoiceId);
   validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), customerId: data.customerId, customerFacing: true, keptProjectIds: [...keptProjectIds, ...keptOf(context.sqlite, data).projectIds, ...keptRecords(context.sqlite, options.copiedFrom ? [options.copiedFrom] : []).projectIds] });
@@ -855,6 +856,7 @@ export function createInvoice(
   const { legalName: customerLegalName, trn: customerTrn, address: customerAddress } = buyer;
 
   context.sqlite.transaction(() => {
+    rememberTypedRate(context.sqlite, businessId, userId, data.exchangeRateSource, rate);
     if (effectiveIntent === "post") assertVatDateUnlocked(context.sqlite, taxDate, lines.map((line) => line.taxCodeId));
     // D1: only a posted invoice takes a fiscal number; drafts and invoices awaiting
     // approval carry a draft reference until they are posted.
@@ -1080,9 +1082,11 @@ export function updateInvoice(
     relevantDate: taxDate,
     taxCodeIds: data.lines.map((line) => line.taxCodeId),
     enforceVatPolicy: true,
+    draft: current.documentStatus !== "posted" && intent === "draft",
   };
+  const allocatedMinor = allocatedForInvoice(context.sqlite, invoiceId);
   const resolvedRate = current.documentStatus === "posted"
-    ? rateOfPostedEdit(context.sqlite, { ...current, taxCodeIds: postedLines.map((line) => line.taxCodeId) }, rateInput)
+    ? rateOfPostedEdit(context.sqlite, current, rateInput, allocatedMinor > 0)
     : resolveRateSnapshot(context.sqlite, rateInput);
   // Base-currency documents carry their tax date as the (meaningless) rate
   // date. Keep the posted snapshot so a posted document's date can be amended.
@@ -1090,14 +1094,14 @@ export function updateInvoice(
     && current.currencyCode === resolvedRate.currencyCode && current.exchangeRateSource === "Base"
     ? { ...resolvedRate, exchangeRateDate: current.exchangeRateDate }
     : resolvedRate;
-  if (current.documentStatus === "posted" && (
+  const rateMoves = current.documentStatus === "posted" && taxDate !== current.taxDate && current.currencyCode === rate.currencyCode && current.exchangeRateSource !== "Base";
+  if (current.documentStatus === "posted" && !rateMoves && (
     current.currencyCode !== rate.currencyCode
     || current.exchangeRateToBase !== rate.exchangeRateToBase
     || current.exchangeRateDate !== rate.exchangeRateDate
     || current.exchangeRateSource !== rate.exchangeRateSource
-  )) throw new Error("Posted document currency and exchange rate are immutable.");
+  )) throw new Error("The currency and exchange rate of a posted invoice stay. Use Cancel or correct for another one.");
   validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), customerId: data.customerId, customerFacing: true, keptProjectIds: [...keptProjectIds, ...keptOf(context.sqlite, data, invoiceId).projectIds] });
-  const allocatedMinor = allocatedForInvoice(context.sqlite, invoiceId);
   // Issued invoices keep the VAT rounding they were calculated with (D3); drafts move to the current method.
   const calculationVersion = calculationVersionFor(current);
   const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "income", taxDirection: "sales", supportItems: true, accountFieldOnLine: "salesAccountId", amountsIncludeTax: data.amountsIncludeTax, documentDiscount: documentDiscountOf(data), calculationVersion, postedLines });
@@ -1209,6 +1213,7 @@ export function updateInvoice(
   let returnedDeliveries: Delivery[] = [];
   runImmediateTransaction(context.sqlite, () => {
     assertSourceMutable(context.sqlite, "sales_invoice", invoiceId, "fiscal", { businessId, userId });
+    rememberTypedRate(context.sqlite, businessId, userId, data.exchangeRateSource, rate);
     if (postingChanged) {
       assertDateNotLocked(context.sqlite, current.invoiceDate, "Sales invoice");
       assertVatSourceUnlocked(context.sqlite, "sales_invoice", invoiceId, current.taxDate);
@@ -1234,6 +1239,7 @@ export function updateInvoice(
     const { legalName: sellerLegalName, trn: sellerTrn, address: sellerAddress } = seller;
     const { legalName: customerLegalName, trn: customerTrn, address: customerAddress } = buyer;
 
+    if (rateMoves) moveToRate(context.sqlite, "sales_invoices", invoiceId, rate);
     context.sqlite
       .prepare(`
         UPDATE sales_invoices

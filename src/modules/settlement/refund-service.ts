@@ -109,7 +109,7 @@ function readTerms(sqlite: Database.Database, side: PartySide, data: RefundData,
     exchangeRateDate: data.exchangeRateDate,
     exchangeRateSource: data.exchangeRateSource,
     relevantDate: data.date,
-    enforceVatPolicy: false,
+    bankRate: true,
   });
   const shares = data.lines.map((line) => ({ kind: line.sourceKind, sourceId: line.sourceId, amountMinor: parseCurrencyAmountToMinor(line.amount, rate.currencyMinorUnit) }));
   const total = shares.reduce((sum, share) => sum + share.amountMinor, 0);

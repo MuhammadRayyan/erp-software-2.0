@@ -181,7 +181,6 @@ const OTHERS: Form[] = [
       await page.locator("#description").fill(mark);
       await selectComboboxByIndex(page, page.locator("#bankAccountId"), 1);
       await selectComboboxOption(page, page.getByLabel("Line 1 account", { exact: true }), OPERATING_EXPENSES);
-      await page.locator('[name="lines.0.description"]').fill(mark);
       await page.locator('[name="lines.0.amount"]').fill("10");
     },
     button: "Post payment",

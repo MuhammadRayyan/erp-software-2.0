@@ -87,8 +87,11 @@ test("the shared money schema takes up to 4 decimals; the currency decides the r
   assert.equal(currencyDecimalsError("10.5", 0, "JPY"), "JPY amounts have no decimals");
   assert.equal(currencyDecimalsError("", 2, "AED"), null);
   assert.deepEqual([0, 2, 3].map(currencyInputStep), ["1", "0.01", "0.001"]);
-  // Item prices are stored with 2 decimals: the same number fills any currency.
-  assert.deepEqual([itemPriceInput(1000, 3), itemPriceInput(1050, 0), itemPriceInput(1049, 0), itemPriceInput(1234, 2)], ["10.000", "11", "10", "12.34"]);
+  // Item prices are stored in the base currency with 2 decimals.
+  assert.deepEqual([itemPriceInput(1000, 3, "1"), itemPriceInput(1050, 0, "1"), itemPriceInput(1049, 0, "1"), itemPriceInput(1234, 2, "1")], ["10.000", "11", "10", "12.34"]);
+  // Another currency: converted at the document's rate, rounded half up; empty without one or while it is typed.
+  assert.deepEqual([itemPriceInput(275000, 2, "3.6725"), itemPriceInput(275000, 0, "0.0243"), itemPriceInput(275000, 3, "9.74"), itemPriceInput(0, 2, "3.6725")], ["748.81", "113169", "282.341", "0.00"]);
+  assert.deepEqual(["", "0", "0.00", "3.", "abc", "-1"].map((rate) => itemPriceInput(275000, 2, rate)), ["", "", "", "", "", ""]);
 });
 
 test("BHD: 3 decimals through quote → order → invoice → receipt → credit note, and more are refused", () => {

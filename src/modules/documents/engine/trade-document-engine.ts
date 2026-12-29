@@ -17,7 +17,7 @@ import { allocateDocumentNumber, assignFiscalNumberAtPosting } from "@/modules/a
 import { calculateLines, documentDiscountHeaderValues, documentDiscountLineColumns, documentDiscountOf, totalsForLines, type StoredLine } from "@/modules/accounting/services/document-line-calculator";
 import { evaluateApprovalRequirement, recordPendingApprovalInTransaction } from "@/modules/approvals/approval-policy";
 import { convertDocumentLinesToBase } from "@/modules/currency/conversion";
-import { resolveRateSnapshot } from "@/modules/currency/validation";
+import { rememberTypedRate, resolveRateSnapshot } from "@/modules/currency/validation";
 import { saveLineCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
 import { saveDocumentExtrasInTransaction } from "@/modules/documents/document-extras";
 import { recordDocumentTemplateInTransaction } from "@/modules/document-templates/template-service";
@@ -385,7 +385,8 @@ export function saveTradeDocument(
     exchangeRateDate: data.exchangeRateDate,
     exchangeRateSource: data.exchangeRateSource,
     relevantDate: data.date,
-    enforceVatPolicy: false,
+    // Nothing is posted, so it can wait for its rate (not while an amount decides who has to approve it).
+    draft: !config.approval || intent === "draft",
   });
   validateProjectReferences(sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), keptProjectIds: kept.projectIds });
   // Quotes and orders never post: their lines carry no ledger account.
@@ -440,6 +441,7 @@ export function saveTradeDocument(
 
   let releaseAfterUpdate: string | null = null;
   runImmediateTransaction(sqlite, () => {
+    rememberTypedRate(sqlite, businessId, userId, data.exchangeRateSource, rate);
     let oldLineIds: string[] = [];
     let detachedLinks: unknown;
     if (documentId) {

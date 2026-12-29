@@ -1,5 +1,6 @@
 "use client";
 
+import { hasRate } from "@/modules/currency/rates";
 import type { Control, FieldValues } from "react-hook-form";
 import { cn } from "@/lib/cn";
 import { formatMoney } from "@/core/format";
@@ -161,7 +162,7 @@ export function IsolatedDocumentTotals<
   if (
     baseCurrencyCode &&
     baseCurrencyCode !== currencyCode &&
-    exchangeRateToBase
+    hasRate(exchangeRateToBase)
   ) {
     try {
       baseEquivalentMinor = convertToBase(

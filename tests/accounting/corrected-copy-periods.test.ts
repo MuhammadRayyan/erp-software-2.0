@@ -180,14 +180,12 @@ test("a copy that can't keep the dates: the void or debit note and the copy are 
   cleanUp(copy, other, third);
 });
 
-test("a copy dated today in US dollars needs today's rate, and says so before anything is done", () => {
+test("a copy dated today in US dollars takes the newest rate up to today", () => {
   sqlite.prepare("UPDATE business_tax_settings SET vat_registered = 1 WHERE id = 'default'").run();
   sqlite.prepare("DELETE FROM exchange_rates WHERE currency_code = 'USD' AND rate_date = ? AND source = 'CBUAE'").run(today);
   const id = bill({ currencyCode: "USD", exchangeRateToBase: "3.700000", exchangeRateDate: old, exchangeRateSource: "CBUAE" });
   assert.deepEqual(blocked("purchases", id), [null, null], "a copy that keeps the date keeps its rate");
   const noteId = debit(id, "1000", { currencyCode: "USD" });
-  assert.deepEqual(blocked("purchases", id), ["The copy is dated today, and USD has no exchange rate for today. Add it in Settings → Currencies first."]);
-  rate(today, "3.672500");
   assert.deepEqual(blocked("purchases", id), [null]);
   debitNotes.voidDebitNote(b, u, noteId);
   cleanUp(id);

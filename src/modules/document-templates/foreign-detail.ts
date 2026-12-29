@@ -1,4 +1,5 @@
 import { formatMoney } from "@/core/format";
+import { hasRate } from "@/modules/currency/rates";
 
 /**
  * The exchange-rate line a foreign-currency document prints under its totals
@@ -26,7 +27,7 @@ export function foreignCurrencyDetail(input: {
   totalLabel?: string;
 }): string | undefined {
   const { currency, baseCurrency } = input;
-  if (currency === baseCurrency) return undefined;
+  if (currency === baseCurrency || !hasRate(String(input.rate))) return undefined;
   const source = input.rateSource ? ` (${input.rateSource.source}, ${input.rateSource.date})` : "";
   const parts = [
     `${input.rateLabel ?? "Rate"}: 1 ${currency} = ${input.rate} ${baseCurrency}${source}`,

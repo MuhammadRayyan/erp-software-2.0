@@ -11,7 +11,6 @@ import { evaluateApprovalRequirement } from "@/modules/approvals/approval-policy
 import { copyDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { handChequesToCopy, openChequesOf } from "@/modules/banking/invoice-cheques";
 import { getCurrency } from "@/modules/currency/currency";
-import { correctedCopyRate, resolveRateSnapshot } from "@/modules/currency/validation";
 import { copyCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
 import { cancelPurchaseInvoiceWithDebitNote } from "@/modules/debit-notes/debit-note-service";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
@@ -191,19 +190,13 @@ const keepsDates = (sqlite: Sqlite, side: InvoiceSide, way: CancelWay, invoice: 
   && !sqlite.prepare(`SELECT 1 FROM supplier_payment_allocations a INNER JOIN supplier_payments p ON p.id = a.payment_id WHERE a.purchase_invoice_id = @bill AND p.document_status = 'void' AND a.realized_fx_amount <> 0
     UNION ALL SELECT 1 FROM debit_note_allocations a INNER JOIN debit_notes n ON n.id = a.debit_note_id WHERE a.purchase_invoice_id = @bill AND n.document_status = 'void' AND a.realized_fx_amount <> 0 LIMIT 1`).get({ bill: invoice.id });
 
-/** Why no corrected copy can be made this way, or null. */
-function copyObstacle(businessId: string, userId: string, sqlite: Sqlite, side: InvoiceSide, way: CancelWay, invoice: InvoiceRow): string | null {
+/** Why no corrected copy can be made, or null. */
+function copyObstacle(businessId: string, userId: string, sqlite: Sqlite, side: InvoiceSide, invoice: InvoiceRow): string | null {
   const { module, fulfilment, invoice: label } = SIDES[side];
   const copy = liveCopyOf(sqlite, fulfilment.order, invoice.id);
   if (copy) return `${invoice.number} already has a corrected copy, ${copy.number}.`;
   if (!hasActionPermission(businessId, userId, module, "create")) return noRight(`create ${label}s`);
-  const today = getBusinessTodayIso();
-  if (keepsDates(sqlite, side, way, invoice) || Object.keys(correctedCopyRate(invoice, today)).length === 0) return null;
-  const o = fulfilment.order;
-  const taxCodeIds = sqlite.prepare(`SELECT DISTINCT tax_code_id FROM ${o.invoiceLines} WHERE ${o.invoiceLineInvoice} = ?`).pluck().all(invoice.id) as string[];
-  return fails(() => resolveRateSnapshot(sqlite, { currencyCode: invoice.currencyCode, relevantDate: today, taxCodeIds, enforceVatPolicy: true }))
-    ? `The copy is dated today, and ${invoice.currencyCode} has no exchange rate for today. Add it in Settings → Currencies first.`
-    : null;
+  return null;
 }
 
 const deliverySentence = (side: InvoiceSide, numbers: readonly string[], one: string, many: string) => namedSentence(deliveryWords(SIDES[side].fulfilment).title, numbers, one, many);
@@ -246,7 +239,7 @@ function planFor(businessId: string, userId: string, sqlite: Sqlite, side: Invoi
     const inStock = side === "purchases" && debitNoteStockBlock(sqlite, invoice.id)
       ? `The cost of the inventory items on ${number} is still on the inventory account, so a copy would count it twice. Void debit note${cancelledBy.length > 1 ? "s" : ""} ${names} first, then use Cancel or correct on ${number}.`
       : null;
-    const blocked = copyObstacle(businessId, userId, sqlite, side, "none", invoice) ?? inStock;
+    const blocked = copyObstacle(businessId, userId, sqlite, side, invoice) ?? inStock;
     return { question: null, outcomes: [{ choice: "copy", way: "none", lines: blocked ? [] : [`${number} stays cancelled with ${s.note}${cancelledBy.length > 1 ? "s" : ""} ${names}. ${opens}`, ...toCopy], blocked, reasonRequired: true }] };
   }
   const noteBlock = noteVoidBlock(sqlite, s.notes, invoice);
@@ -271,7 +264,7 @@ function planFor(businessId: string, userId: string, sqlite: Sqlite, side: Invoi
   const waiting = waitingFor(sqlite, side, invoice);
   const cantVoid = noVoid ? `${number} can't be voided, because ${noVoid.because}.` : "";
   const outcome = (choice: CancelChoice, way: CancelWay): CancelOutcome => {
-    const blocked = (way === "note" ? noNote?.message : null) ?? (choice === "copy" ? copyObstacle(businessId, userId, sqlite, side, way, invoice) : null) ?? null;
+    const blocked = (way === "note" ? noNote?.message : null) ?? (choice === "copy" ? copyObstacle(businessId, userId, sqlite, side, invoice) : null) ?? null;
     if (blocked) return { choice, way, lines: cantVoid ? [cantVoid] : [], blocked, reasonRequired: false };
     const first = way === "void"
       ? `${number} is voided: it stays in the list, and its amounts are reversed.`

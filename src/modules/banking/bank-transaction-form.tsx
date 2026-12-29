@@ -29,6 +29,8 @@ import { DraftRecoveryBanner } from "@/components/documents/draft-recovery-banne
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
 import { Callout } from "@/components/ui/callout";
+import { cn } from "@/lib/cn";
+import { hasTaxedLine, OtherTaxDate } from "@/components/documents/other-tax-date";
 
 const DIRECTION_OPTIONS = [
   { value: "money_out", label: "Money out" },
@@ -84,7 +86,12 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
   const limit = initial.statementLineId ? null : approvalLimits[type];
   // The base value of a foreign amount is worked out by the server, which then refuses to post it.
   const needsApproval = reachesApprovalLimit(limit, currency === baseCurrency ? totalMinor : null);
-  async function save(values: BankTransactionInput) {
+  // The date the VAT is reported on and the emirate only matter with a tax on a line.
+  const taxed = hasTaxedLine(watchedLines, taxCodes);
+  // One line says what the text above says; more of them can each say their own.
+  const describeLines = watchedLines.length > 1 || watchedLines.some((line) => line?.description);
+  async function save(entered: BankTransactionInput) {
+    const values = taxed ? entered : { ...entered, taxDate: "" };
     setServerError("");
     draftRecovery.clearDraft();
     const result = await saveBankTransactionAction(businessId, transactionId ?? null, intent, values);
@@ -136,15 +143,15 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
       </div>
       {!other && <div className="space-y-1.5"><Label htmlFor="type" required>Type</Label><FormSelect control={control} name="type" id="type" ariaLabel="Type" options={DIRECTION_OPTIONS} /></div>}
       <div className="space-y-1.5"><Label htmlFor="date" required>Date</Label><Input id="date" type="date" {...register("date")} {...fieldErrorProps("date", errors.date)} /><FieldError name="date" message={errors.date?.message} /></div>
-      <div className="space-y-1.5"><Label htmlFor="taxDate">Tax date</Label><Input id="taxDate" type="date" {...register("taxDate")} {...fieldErrorProps("taxDate", errors.taxDate)} /><FieldError name="taxDate" message={errors.taxDate?.message} /></div>
-      {type === "money_in" && <div className="space-y-1.5"><Label htmlFor="supplyEmirate">Emirate</Label><FormSelect control={control} name="supplyEmirate" id="supplyEmirate" ariaLabel="Emirate" options={SUPPLY_EMIRATE_OPTIONS} /></div>}
+      {type === "money_in" && taxed && <div className="space-y-1.5"><Label htmlFor="supplyEmirate">Emirate</Label><FormSelect control={control} name="supplyEmirate" id="supplyEmirate" ariaLabel="Emirate" options={SUPPLY_EMIRATE_OPTIONS} /></div>}
       {!other && <FormRevealField className="col-span-full" control={control} setValue={setValue} names={["contactName"]} label="Name" contentClassName={FIELD_WIDTH.md}>{nameInput}</FormRevealField>}
       <FormRevealField className="col-span-full" control={control} setValue={setValue} names={["reference"]} label="Reference" contentClassName={FIELD_WIDTH.md}><Input id="reference" aria-label="Reference" {...register("reference")} {...fieldErrorProps("reference", errors.reference)} /><FieldError name="reference" message={errors.reference?.message} /></FormRevealField>
+      <OtherTaxDate control={control as never} register={register as never} setValue={setValue as never} taxCodes={taxCodes} error={errors.taxDate} />
       <div className="space-y-1.5 md:col-span-2"><Label htmlFor="description" required>Description</Label><Input id="description" {...register("description")} {...fieldErrorProps("description", errors.description)} /><FieldError name="description" message={errors.description?.message} /></div>
     </div></section>
     <section><div className="flex items-start justify-between gap-4"><h2 className="text-base font-semibold">{type === "money_in" ? "Income lines" : "Expense lines"}</h2><Button press type="button" variant="secondary" size="sm" onClick={() => append({ accountId: "", taxCodeId: defaultTax, projectId: "", description: "", amount: minorToDecimalString(0, currency) })}><Plus className="size-4" /> Add line</Button></div>
-      <div className="mt-4 space-y-3">{fields.map((field, index) => <div key={field.id} className="grid gap-3 rounded-md border border-border bg-surface px-3 py-3 md:grid-cols-[1.3fr_1.3fr_0.9fr_0.9fr_auto]">
-        <div className="space-y-1"><Label className="text-xs">Description</Label><Input aria-label={`Line ${index + 1} description`} {...register(`lines.${index}.description`)} aria-invalid={!!errors.lines?.[index]?.description} />{errors.lines?.[index]?.description && <p className="field-error">{errors.lines[index].description?.message}</p>}</div>
+      <div className="mt-4 space-y-3">{fields.map((field, index) => <div key={field.id} className={cn("grid gap-3 rounded-md border border-border bg-surface px-3 py-3", describeLines ? "md:grid-cols-[1.3fr_1.3fr_0.9fr_0.9fr_auto]" : "md:grid-cols-[1.3fr_0.9fr_0.9fr_auto]")}>
+        {describeLines && <div className="space-y-1"><Label className="text-xs">Description</Label><Input aria-label={`Line ${index + 1} description`} {...register(`lines.${index}.description`)} aria-invalid={!!errors.lines?.[index]?.description} />{errors.lines?.[index]?.description && <p className="field-error">{errors.lines[index].description?.message}</p>}</div>}
         <div className="space-y-1">
           <Label className="text-xs" required>Account</Label>
           <Controller
