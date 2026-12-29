@@ -1,5 +1,6 @@
 "use client";
 
+import { DetourLink } from "@/components/detour-link";
 import { Fragment, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AskApprover } from "@/components/documents/ask-approver";
@@ -10,7 +11,6 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { DialogContent, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
-import Link from "@/components/ui/link";
 import { Select } from "@/components/ui/select";
 import { countLabel, formatMoney } from "@/core/format";
 import { toast } from "@/lib/toast";
@@ -102,7 +102,7 @@ export function PaySalariesDialog({ businessId, period, rows, currency, minorUni
                     <td>
                       {PAY_METHOD_LABELS[group.method]}
                       <span className="block text-xs text-muted-foreground">
-                        {countLabel(group.rows.length, "payslip")}{formHref(group) && <> · <Link href={formHref(group)!} className="text-primary hover:underline">Change amounts</Link></>}
+                        {countLabel(group.rows.length, "payslip")}{formHref(group) && <> · <DetourLink back="cancel" href={formHref(group)!} className="text-primary hover:underline">Change amounts</DetourLink></>}
                       </span>
                     </td>
                     <td className="money text-right font-medium">{formatMoney(totalOf(group.rows), currency, minorUnit)}</td>
@@ -114,7 +114,7 @@ export function PaySalariesDialog({ businessId, period, rows, currency, minorUni
           </div>
           {lacking.length > 0 && (
             <Callout tone="warning">
-              The WPS file can&apos;t be made until the bank details of {lacking.slice(0, 4).map((row, index) => <Fragment key={row.id}>{index > 0 && ", "}<Link href={`/b/${businessId}/payroll/employees/${row.employeeId}/edit`} className="font-medium underline">{row.name}</Link></Fragment>)}{lacking.length > 4 && ` and ${lacking.length - 4} more`} are complete.
+              The WPS file can&apos;t be made until the bank details of {lacking.slice(0, 4).map((row, index) => <Fragment key={row.id}>{index > 0 && ", "}<DetourLink href={`/b/${businessId}/payroll/employees/${row.employeeId}/edit`} className="font-medium underline">{row.name}</DetourLink></Fragment>)}{lacking.length > 4 && ` and ${lacking.length - 4} more`} are complete.
             </Callout>
           )}
           <FormError message={error} />

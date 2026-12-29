@@ -22,7 +22,9 @@ import { Select } from "@/components/ui/select";
 import type { BankRule, BankRuleDirection, BankRuleMatchField, BankRuleMatchType } from "@/modules/banking/bank-rule-service";
 import { deleteBankRuleAction, saveBankRuleAction, toggleBankRuleActiveAction } from "@/modules/banking/actions";
 import { Callout } from "@/components/ui/callout";
+import { useSavedHere, useWayBack } from "@/hooks/use-way-back";
 import { saveAnswer } from "@/lib/action-result";
+import { recordNotice } from "@/lib/saved-notice";
 
 type AccountOption = { id: string; name: string; type: string };
 type TaxCodeOption = { id: string; name: string; rateBasisPoints: number };
@@ -78,6 +80,8 @@ export function BankRulesManager({
   const router = useRouter();
   const searchParams = useSearchParams();
   const canEdit = useActionPermission("edit");
+  const back = useWayBack();
+  const savedHere = useSavedHere();
 
   const [modalOpen, setModalOpen] = useState(canEdit && searchParams.get("create") === "1");
   const [editingRule, setEditingRule] = useState<BankRule | null>(null);
@@ -170,9 +174,15 @@ export function BankRulesManager({
         setError(res.error);
       } else {
         setModalOpen(false);
-        router.refresh();
+        savedHere(recordNotice("Bank rule", !editingRule));
       }
     });
+  }
+
+  /** Cancel of a rule made from a statement line goes back to the statement, like Save. */
+  function closeModal() {
+    if (back && !editingRule) router.replace(back.href);
+    else setModalOpen(false);
   }
 
   function handleDelete(ruleId: string) {
@@ -291,7 +301,7 @@ export function BankRulesManager({
       )}
 
       {/* Create / Edit Rule Modal */}
-      <DialogRoot open={modalOpen} onOpenChange={setModalOpen}>
+      <DialogRoot open={modalOpen} onOpenChange={(open) => (open ? setModalOpen(true) : closeModal())}>
         <DialogContent className="max-w-xl" aria-describedby={undefined}>
           <form onSubmit={handleSave}>
             <div>
@@ -464,7 +474,7 @@ export function BankRulesManager({
                 type="button"
                 variant="secondary"
                 size="sm"
-                onClick={() => setModalOpen(false)}
+                onClick={closeModal}
                 disabled={pending}
               >
                 Cancel

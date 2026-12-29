@@ -1,8 +1,9 @@
 
 
+import { madeOf } from "@/lib/way-back";
+import { DetourLink } from "@/components/detour-link";
 import { PageHeader } from "@/components/page-header";
 import { defaultPaymentTermDays } from "@/modules/payment-terms/payment-terms-service";
-import Link from "@/components/ui/link";
 import { ContactRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { requireModule } from "@/core/permissions/require-module";
@@ -41,10 +42,11 @@ export default async function NewInvoicePage({
   searchParams,
 }: {
   params: Promise<{ businessId: string }>;
-  searchParams: Promise<{ customerId?: string; projectId?: string; quoteId?: string; orderId?: string; deliveryId?: string; fresh?: string }>;
+  searchParams: Promise<{ customerId?: string; made?: string; projectId?: string; quoteId?: string; orderId?: string; deliveryId?: string; fresh?: string }>;
 }) {
   const { businessId } = await params;
-  const query = await searchParams;
+  const asked = await searchParams;
+  const query = { ...asked, customerId: asked.customerId ?? madeOf(asked.made, "customer") };
   const { user, access } = await requireModule(businessId, "sales");
   const termsOptions = getTermsSectionOptions(businessId, user.id);
 
@@ -255,7 +257,7 @@ export default async function NewInvoicePage({
             Add a customer and ensure at least one active sales account and tax code exist.
           </p>
           <Button permission="create" asChild className="mt-5">
-            <Link href={`/b/${businessId}/customers/new`}>New customer</Link>
+            <DetourLink back="resume" href={`/b/${businessId}/customers/new`}>New customer</DetourLink>
           </Button>
         </div>
       )}

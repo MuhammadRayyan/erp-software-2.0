@@ -1,9 +1,9 @@
 "use client";
 
+import { DetourLink } from "@/components/detour-link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Ban, CheckCircle2, Copy, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
-import Link from "@/components/ui/link";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -59,7 +59,7 @@ export function ManualJournalActions({ businessId, journalId, number, status, va
         <DropdownMenuItem permission="post" onSelect={() => void post()}><CheckCircle2 className="size-4" /> Post</DropdownMenuItem>
       )}
       <DropdownMenuItem permission="create" asChild>
-        <Link href={`${listHref}/new?from=${journalId}`}><Copy className="size-4" /> Duplicate</Link>
+        <DetourLink back="cancel" href={`${listHref}/new?from=${journalId}`}><Copy className="size-4" /> Duplicate</DetourLink>
       </DropdownMenuItem>
       {status === "posted" && (
         <DropdownMenuItem permission="delete" className="text-danger focus:text-danger" onSelect={() => setConfirm("void")}><Ban className="size-4" /> Void</DropdownMenuItem>
@@ -86,7 +86,7 @@ export function ManualJournalActions({ businessId, journalId, number, status, va
         <div className="flex flex-wrap gap-2">
           {canEdit && (
             <Button permission="edit" variant={status === "draft" ? "secondary" : "primary"} asChild>
-              <Link href={`${listHref}/${journalId}/edit`}><Pencil className="size-4" /> Edit</Link>
+              <DetourLink href={`${listHref}/${journalId}/edit`}><Pencil className="size-4" /> Edit</DetourLink>
             </Button>
           )}
           {status === "draft" && <PostDocumentButton label="Post" success="Journal entry posted" action={() => postManualJournalAction(businessId, journalId)} />}

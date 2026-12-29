@@ -1,5 +1,6 @@
 "use client";
 
+import { DetourLink } from "@/components/detour-link";
 import { useRouter } from "next/navigation";
 import { Banknote } from "lucide-react";
 import { AskApprover } from "@/components/documents/ask-approver";
@@ -7,7 +8,6 @@ import { DocumentViewActions } from "@/components/document-view-actions";
 import { PostDocumentButton } from "@/components/documents/post-document-button";
 import { useMayEditDocument } from "@/components/permissions-provider";
 import { Button } from "@/components/ui/button";
-import Link from "@/components/ui/link";
 import { toast } from "@/lib/toast";
 import {
   deleteDraftAdvanceAction, deleteDraftPayslipAction, deleteDraftSalaryPaymentAction, postAdvanceAction, postPayslipAction, postSalaryPaymentAction, voidAdvanceAction, voidPayslipAction, voidSalaryPaymentAction,
@@ -58,7 +58,7 @@ export function PayrollViewActions({ businessId, kind, id, number, status, pdfHr
       extraPrimaryActions={
         <>
           {children}
-          {payHref && <Button permission="create" asChild><Link href={payHref}><Banknote className="size-4" /> Pay</Link></Button>}
+          {payHref && <Button permission="create" asChild><DetourLink back="cancel" href={payHref}><Banknote className="size-4" /> Pay</DetourLink></Button>}
           {status === "draft" && needsApproval && <AskApprover />}
           {status === "draft" && !needsApproval && <PostDocumentButton label={`Post ${config.noun}`} success={`${config.type} posted`} action={() => config.post(businessId, id)} />}
         </>

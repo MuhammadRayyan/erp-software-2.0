@@ -498,7 +498,7 @@ export function InvoiceForm({
               exchangeRateSource={exchangeRateSource}
               relevantDate={invoiceDate}
               disabled={documentStatus === "posted"}
-              onChange={(field, value) => setValue(field, value)}
+              onChange={(field, value) => setValue(field, value, { shouldDirty: field === "currencyCode" })}
             />
             }
           />

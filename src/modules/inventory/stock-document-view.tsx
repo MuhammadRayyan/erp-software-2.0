@@ -1,3 +1,4 @@
+import { DetourLink } from "@/components/detour-link";
 import type { ReactNode } from "react";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { DocumentDetails } from "@/components/documents/document-details";
@@ -50,7 +51,7 @@ export function StockDocumentView({ businessId, list, label, number, status, dat
         badges={<StatusBadge status={status} />}
         meta={<>
           <p className="mt-2 font-medium">
-            <Link href={party.href} className="hover:text-primary hover:underline transition-colors">{party.name}</Link>
+            <DetourLink href={party.href} className="hover:text-primary hover:underline transition-colors">{party.name}</DetourLink>
           </p>
           <p className="mt-1 text-sm text-muted-foreground">{[formatDate(date), location].filter(Boolean).join(" · ")}</p>
         </>}

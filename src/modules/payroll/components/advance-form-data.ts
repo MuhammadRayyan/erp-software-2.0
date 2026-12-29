@@ -13,7 +13,7 @@ import type { AdvanceFormValues } from "./advance-form";
 import { amountText } from "./money-text";
 
 /** What the new and edit pages of an advance give the form. */
-export function advanceFormData(businessId: string, userId: string, options: { advanceId?: string; employeeId?: string }) {
+export function advanceFormData(businessId: string, userId: string, options: { advanceId?: string; employeeId?: string; /** Of a new one: what is known already, from a bank statement line. */ date?: string; amount?: string; bankAccountId?: string; reference?: string }) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const currency = getBaseCurrency(sqlite);
   const advance = options.advanceId ? getAdvance(businessId, userId, options.advanceId)?.advance ?? null : null;
@@ -30,8 +30,8 @@ export function advanceFormData(businessId: string, userId: string, options: { a
       monthly: amountText(advance.monthlyDeductionMinor, currency.minor_unit), deductFrom: "", reference: advance.reference ?? "", notes: advance.notes ?? "",
     }
     : {
-      employeeId: options.employeeId ?? "", date: today, amount: "", bankAccountId: accounts.find((account) => account.id === usual)?.id ?? "",
-      monthly: "", deductFrom: "", reference: "", notes: "",
+      employeeId: options.employeeId ?? "", date: options.date ?? today, amount: options.amount ?? "", bankAccountId: accounts.find((account) => account.id === (options.bankAccountId ?? usual))?.id ?? "",
+      monthly: "", deductFrom: "", reference: options.reference ?? "", notes: "",
     };
   // A posted payslip takes nothing more, so the next deduction waits for the month after it.
   const paid = sqlite.prepare("SELECT employee_id AS id, MAX(period) AS period FROM payslips WHERE period >= ? AND document_status = 'posted' GROUP BY employee_id").all(deductFrom) as { id: string; period: string }[];

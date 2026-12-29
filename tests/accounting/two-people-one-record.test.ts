@@ -9,7 +9,6 @@ const customers = await import("../../src/modules/customers/customer-service");
 const suppliers = await import("../../src/modules/suppliers/supplier-service");
 const items = await import("../../src/modules/inventory/inventory-item-service");
 const locations = await import("../../src/modules/inventory/inventory-location-service");
-const adjustments = await import("../../src/modules/inventory/stock-adjustment-service");
 const projects = await import("../../src/modules/projects/project-service");
 const invoices = await import("../../src/modules/sales-invoices/invoice-service");
 const bills = await import("../../src/modules/purchase-invoices/purchase-invoice-service");

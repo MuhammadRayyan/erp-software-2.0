@@ -1,6 +1,7 @@
+import { madeOf } from "@/lib/way-back";
+import { DetourLink } from "@/components/detour-link";
 import { PageHeader } from "@/components/page-header";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
-import Link from "@/components/ui/link";
 import { Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { requireModule } from "@/core/permissions/require-module";
@@ -27,10 +28,11 @@ export default async function NewDebitNotePage({
   searchParams,
 }: {
   params: Promise<{ businessId: string }>;
-  searchParams: Promise<{ supplierId?: string; invoiceId?: string; projectId?: string }>;
+  searchParams: Promise<{ supplierId?: string; made?: string; invoiceId?: string; projectId?: string }>;
 }) {
   const { businessId } = await params;
-  const query = await searchParams;
+  const asked = await searchParams;
+  const query = { ...asked, supplierId: asked.supplierId ?? madeOf(asked.made, "supplier") };
   const { user, access } = await requireModule(businessId, "purchases");
   const termsOptions = getTermsSectionOptions(businessId, user.id);
   const formDefaults = getFormDefaults(businessId, user.id, "debit-note");
@@ -165,7 +167,7 @@ export default async function NewDebitNotePage({
             Add a supplier and ensure at least one active expense account and tax code exist.
           </p>
           <Button permission="create" asChild className="mt-5">
-            <Link href={`/b/${businessId}/suppliers/new`}>New supplier</Link>
+            <DetourLink back="resume" href={`/b/${businessId}/suppliers/new`}>New supplier</DetourLink>
           </Button>
         </div>
       )}

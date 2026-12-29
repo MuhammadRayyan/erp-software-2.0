@@ -1,6 +1,6 @@
+import { DetourLink } from "@/components/detour-link";
 import { PageHeader } from "@/components/page-header";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
-import Link from "@/components/ui/link";
 import { findChequeForSettlement } from "@/modules/banking/pdc-service";
 import { notFound } from "next/navigation";
 import { StatusBadge } from "@/components/status-badge";
@@ -108,9 +108,9 @@ export default async function SupplierPaymentViewPage({ params }: {
         </>}
         meta={<>
           <p className="mt-2 font-medium">
-            <Link href={`/b/${businessId}/suppliers/${String(payment.supplier_id)}`} className="hover:text-primary hover:underline transition-colors">
+            <DetourLink href={`/b/${businessId}/suppliers/${String(payment.supplier_id)}`} className="hover:text-primary hover:underline transition-colors">
               {String(payment.supplier_name)}
-            </Link>
+            </DetourLink>
           </p>
           <p className="mt-1 text-sm text-muted-foreground">{formatDate(String(payment.date))}</p>
           <p className="money mt-3 text-xl font-semibold">

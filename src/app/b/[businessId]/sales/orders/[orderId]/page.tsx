@@ -1,6 +1,6 @@
+import { DetourLink } from "@/components/detour-link";
 import { PageHeader } from "@/components/page-header";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
-import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { requireModule } from "@/core/permissions/require-module";
 import { formatDate, formatMoney } from "@/core/format";
@@ -117,7 +117,7 @@ export default async function OrderViewPage({ params }: { params: Promise<{ busi
         title={order.orderNumber}
         titleClassName="tabular"
         badges={<><DocumentRevisionSwitcher currentId={order.id} baseHref={`/b/${businessId}/sales/orders`} revisions={toRevisionItems(revisions)} /><StatusBadge status={order.documentStatus} />{invoicing.status === "partly_invoiced" && (order.documentStatus === "active" || order.documentStatus === "completed") && <StatusBadge status="partly_invoiced" />}</>}
-        meta={<><p className="mt-2 text-base font-medium"><Link href={`/b/${businessId}/customers/${customer.id}`} className="hover:text-primary hover:underline transition-colors">{customer.name}</Link></p><p className="mt-1 text-sm text-muted-foreground">Order date: {formatDate(order.orderDate)}{order.deliveryDate ? ` — Delivery: ${formatDate(order.deliveryDate)}` : ""}</p><div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1"><span className="money text-xl font-semibold">{formatMoney(order.totalMinor, currency)}</span></div></>}
+        meta={<><p className="mt-2 text-base font-medium"><DetourLink href={`/b/${businessId}/customers/${customer.id}`} className="hover:text-primary hover:underline transition-colors">{customer.name}</DetourLink></p><p className="mt-1 text-sm text-muted-foreground">Order date: {formatDate(order.orderDate)}{order.deliveryDate ? ` — Delivery: ${formatDate(order.deliveryDate)}` : ""}</p><div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1"><span className="money text-xl font-semibold">{formatMoney(order.totalMinor, currency)}</span></div></>}
       >
         <SalesOrderViewActions
           businessId={businessId}

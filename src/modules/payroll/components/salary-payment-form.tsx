@@ -12,14 +12,16 @@ import { CheckboxField } from "@/components/ui/checkbox-field";
 import { FIELD_WIDTH, FormField } from "@/components/ui/form-field";
 import { InfoTip } from "@/components/ui/info-tip";
 import { Input } from "@/components/ui/input";
-import Link from "@/components/ui/link";
 import { RevealField } from "@/components/ui/reveal-field";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { countLabel, formatMoney } from "@/core/format";
+import { useSearchParams } from "next/navigation";
+import { DetourLink } from "@/components/detour-link";
+import { withParams } from "@/lib/way-back";
 import { UnfinishedBanner } from "@/components/unfinished-banner";
 import { useUnfinished } from "@/hooks/use-unfinished";
-import { useOpenSaved } from "@/hooks/use-way-back";
+import { useOpenSaved, useWayBack } from "@/hooks/use-way-back";
 import { documentNotice } from "@/lib/saved-notice";
 import { actionErrorMessage, saveAnswer } from "@/lib/action-result";
 import { reachesApprovalLimit } from "@/modules/approvals/approval-constants";
@@ -53,6 +55,8 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
   other?: { choice?: MoneyKindChoice; cancelHref: string; /** The bank statement line it is recorded from. */ statementLineId?: string };
 }) {
   const openSaved = useOpenSaved();
+  const back = useWayBack();
+  const search = useSearchParams();
   const [values, setValues] = useState(initial);
   const [ticked, setTicked] = useState(() => new Set(rows.filter((row) => row.ticked).map((row) => row.payslipId)));
   const [amounts, setAmounts] = useState<Record<string, string>>(() => Object.fromEntries(rows.map((row) => [row.payslipId, amountText(row.amountMinor, minorUnit)])));
@@ -156,7 +160,7 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
           <SearchInput value={query} onChange={setQuery} placeholder="Search employees…" ariaLabel="Search employees" />
           {periods.length > 1 && <ToolbarSelect value={period} onChange={setPeriod} ariaLabel="Filter by month" options={[{ value: "", label: "All months" }, ...periods.map((value) => ({ value, label: periodLabel(value) }))]} />}
           {methods.length > 1 && <ToolbarSelect value={method} onChange={setMethod} ariaLabel="Filter by how they are paid" options={[{ value: "", label: "WPS, bank and cash" }, ...methods.map((value) => ({ value, label: PAY_METHOD_LABELS[value] }))]} />}
-          {other && <Button press permission="create" permissionModule="payroll" asChild variant="ghost" size="sm" className="ml-auto"><Link href={`/b/${businessId}/payroll/advances/new`}>Give advance</Link></Button>}
+          {other && <Button press permission="create" permissionModule="payroll" asChild variant="ghost" size="sm" className="ml-auto"><DetourLink back={back ? "pass" : "cancel"} href={withParams(`/b/${businessId}/payroll/advances/new`, { date: values.date, bankAccountId: values.bankAccountId || undefined, reference: values.reference || undefined, amount: search.get("amount") ?? undefined, statementLineId: other.statementLineId })}>Give advance</DetourLink></Button>}
         </div>
         <div className="data-panel">
           <div className="overflow-x-auto">

@@ -465,7 +465,7 @@ test("more than the credit there is, or none at all, is refused with what to do 
   const stranger = idOf(createSupplier(b, u, { name: "New Supplier" } as never));
   const none = await page("supplier", stranger, "");
   assert.match(text(none), /New Supplier owes you nothing in AED\. Make a debit note first\./);
-  assert.ok(none.includes(`href="/b/${b}/purchases/debit-notes/new?supplierId=${stranger}"`));
+  assert.ok(none.includes(`href="/b/${b}/purchases/debit-notes/new?supplierId=${stranger}&amp;cancelTo=%2Fsales%2Freceipts%2Fnew"`));
 
   const left = createSupplierPayment(b, u, { ...base, supplierId: stranger, amount: "50.00" } as never);
   const line = (amount: string) => [{ sourceKind: "payment" as const, sourceId: left.id, amount }];
@@ -477,7 +477,7 @@ test("more than the credit there is, or none at all, is refused with what to do 
 
   const newcomer = idOf(createCustomer(b, u, { name: "New Customer" } as never));
   assert.match(text(await page("customer", newcomer, "")), /You owe New Customer nothing in AED\. Make a credit note first\./);
-  assert.ok((await page("customer", newcomer, "")).includes(`href="/b/${b}/sales/credit-notes/new?customerId=${newcomer}"`));
+  assert.ok((await page("customer", newcomer, "")).includes(`href="/b/${b}/sales/credit-notes/new?customerId=${newcomer}&amp;cancelTo=%2Fsales%2Freceipts%2Fnew"`));
 });
 
 const plain = (markup: string) => markup.replaceAll("<!-- -->", "").replace(/<[^>]+>/g, " ").replace(/[\s\u00a0]+/g, " ");

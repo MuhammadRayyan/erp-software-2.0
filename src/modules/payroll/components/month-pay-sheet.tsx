@@ -14,7 +14,6 @@ import { Select } from "@/components/ui/select";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetRoot, SheetTitle } from "@/components/ui/sheet";
 import { formatDate, formatMoney } from "@/core/format";
-import { useGuardedClose } from "@/hooks/use-guarded-close";
 import { actionErrorMessage, saveAnswer } from "@/lib/action-result";
 import { toast } from "@/lib/toast";
 import { deleteDraftPayslipAction, getMonthPayAction, saveEntriesAction } from "../actions/payroll-actions";
@@ -81,7 +80,6 @@ export function MonthPaySheet({ businessId, employeeId, period, currency, minorU
     + boxes.reduce((sum, box) => (box.unit === "days" ? sum - unpaidMinor : sum + (box.type === "earnings" ? 1 : -1) * amountOf(valueOf(box).amount, minorUnit)), 0)
     - pay.advances.reduce((sum, advance) => sum + amountOf(advanceValue(advance.id, advance.deductionMinor), minorUnit), 0) : pay.row.netMinor;
 
-  const { close, dialog: discardDialog } = useGuardedClose(dirty && !saving, onClose);
   const place = order.indexOf(employeeId);
   const [before, after] = [order[place - 1], place >= 0 ? order[place + 1] : undefined];
 
@@ -181,7 +179,7 @@ export function MonthPaySheet({ businessId, employeeId, period, currency, minorU
 
   return (
     <>
-    <SheetRoot open onOpenChange={(open) => !open && close()}>
+    <SheetRoot unsaved={dirty && !saving} open onOpenChange={(open) => !open && onClose()}>
       <SheetContent aria-describedby={undefined} onOpenAutoFocus={(event) => event.preventDefault()} onCloseAutoFocus={(event) => event.preventDefault()}>
         <form ref={body} className="flex min-h-0 flex-1 flex-col" noValidate onSubmit={async (event) => { event.preventDefault(); if (editable && dirty && await save()) onClose(); }}>
         <SheetHeader>
@@ -222,7 +220,7 @@ export function MonthPaySheet({ businessId, employeeId, period, currency, minorU
         </form>
       </SheetContent>
     </SheetRoot>
-    {discardDialog}
+    
     {confirmDialog}
     </>
   );

@@ -1,3 +1,4 @@
+import { DetourLink } from "@/components/detour-link";
 import "server-only";
 
 import { Fragment } from "react";
@@ -102,7 +103,7 @@ export function RefundView({ businessId, userId, access, side, refundId }: {
         </>}
         meta={<>
           <p className="mt-2 font-medium">
-            <Link href={partyHref} className="hover:text-primary hover:underline transition-colors">{refund.party_name}</Link>
+            <DetourLink href={partyHref} className="hover:text-primary hover:underline transition-colors">{refund.party_name}</DetourLink>
           </p>
           <p className="mt-1 text-sm text-muted-foreground">{formatDate(refund.date)}</p>
           <p className="mt-1 text-sm text-muted-foreground">

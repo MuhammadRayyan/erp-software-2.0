@@ -1,5 +1,6 @@
 "use client";
 
+import { DetourLink } from "@/components/detour-link";
 import { AddDeliveriesDialog } from "@/modules/inventory/delivery-links-ui";
 import { AddDeliveriesMenuItem, StockDocumentMenuItem } from "@/modules/inventory/stock-document-menu-item";
 import { useState } from "react";
@@ -143,9 +144,9 @@ export function InvoiceViewActions({
               {canAddDeliveries && <AddDeliveriesMenuItem kind="delivery-note" onSelect={() => setAddDeliveriesOpen(true)} />}
               {showCreditNote && (
                 <DropdownMenuItem permission="create" asChild>
-                  <Link href={`/b/${businessId}/sales/credit-notes/new?invoiceId=${invoiceId}`}>
+                  <DetourLink back="cancel" href={`/b/${businessId}/sales/credit-notes/new?invoiceId=${invoiceId}`}>
                     <FileMinus2 className="size-4" /> New credit note
-                  </Link>
+                  </DetourLink>
                 </DropdownMenuItem>
               )}
               {canViewAccounting && journalEntryId && (

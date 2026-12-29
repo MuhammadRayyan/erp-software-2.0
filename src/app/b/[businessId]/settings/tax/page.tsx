@@ -1,6 +1,7 @@
 import { Badge } from "@/components/ui/badge";
 import { Callout } from "@/components/ui/callout";
 import { SettingsShell } from "@/components/settings-shell";
+import { settingsWayBack } from "@/modules/shared/way-back-label";
 import { SettingsTabs, type SettingsTab } from "@/components/settings-tabs";
 import { requireModule } from "@/core/permissions/require-module";
 import { hasActionPermission } from "@/core/permissions/permissions";
@@ -83,6 +84,7 @@ export default async function TaxSettingsPage({ params }: { params: Promise<{ bu
   return (
     <SettingsShell
       businessId={businessId}
+      {...await settingsWayBack(businessId)}
       title={
         <div className="flex items-center gap-3">
           <span>Tax</span>

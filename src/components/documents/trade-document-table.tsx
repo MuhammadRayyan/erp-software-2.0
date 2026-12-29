@@ -1,5 +1,6 @@
 "use client";
 
+import { DetourLink } from "@/components/detour-link";
 import { useMemo, useState, type ComponentType, type ReactNode } from "react";
 import Link from "@/components/ui/link";
 import { Download, FileEdit, MoreHorizontal } from "lucide-react";
@@ -266,9 +267,9 @@ export function TradeDocumentTable({ businessId, list, config, serverSnapshot }:
                 <DropdownMenuContent align="end" className="w-52">
                   {canEdit && (
                     <DropdownMenuItem permission="edit" asChild>
-                      <Link href={`${listHref}/${doc.id}/edit`}>
+                      <DetourLink href={`${listHref}/${doc.id}/edit`}>
                         <FileEdit className="size-4 text-muted-foreground" /> Edit {config.noun}
-                      </Link>
+                      </DetourLink>
                     </DropdownMenuItem>
                   )}
                   <DropdownMenuItem permission="export" asChild>
@@ -279,9 +280,9 @@ export function TradeDocumentTable({ businessId, list, config, serverSnapshot }:
                   {links.length > 0 && hasUpper && <DropdownMenuSeparator />}
                   {links.map((link) => (
                     <DropdownMenuItem key={link.label} permission="create" permissionModule={link.permissionModule} asChild>
-                      <Link href={`/b/${businessId}${link.href(doc)}`}>
+                      <DetourLink back="cancel" href={`/b/${businessId}${link.href(doc)}`}>
                         <link.icon className="size-4 text-muted-foreground" /> {link.label}
-                      </Link>
+                      </DetourLink>
                     </DropdownMenuItem>
                   ))}
                 </DropdownMenuContent>

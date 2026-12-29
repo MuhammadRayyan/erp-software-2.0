@@ -1,3 +1,4 @@
+import { DetourLink } from "@/components/detour-link";
 import Link from "@/components/ui/link";
 import { AlertTriangle, ChevronRight, Download, FileCode2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -265,7 +266,7 @@ function EInvoiceTabContent({ businessId, panel, sourceType, sourceId, editHref 
                   </div>
                   {/* The document itself is posted by now, so changing it takes the right to post too. */}
                   <Button asChild size="sm" variant="secondary" permission={group.fix.target === "document" ? ["edit", "post"] : undefined}>
-                    <Link href={fixHref(businessId, group.fix, editHref)}>{meta.action}</Link>
+                    <DetourLink href={fixHref(businessId, group.fix, editHref)}>{meta.action}</DetourLink>
                   </Button>
                 </div>
               );
@@ -280,7 +281,7 @@ function EInvoiceTabContent({ businessId, panel, sourceType, sourceId, editHref 
             {problem && <p>{problem.text}</p>}
             {doc.status === "Rejected" && !doc.rebuildable && sourceType === "sales_invoice" && (
               <Button press asChild size="sm" variant="secondary" permission="create" permissionModule="sales">
-                <Link href={`/b/${businessId}/sales/credit-notes/new?invoiceId=${sourceId}`}>Create credit note</Link>
+                <DetourLink back="cancel" href={`/b/${businessId}/sales/credit-notes/new?invoiceId=${sourceId}`}>Create credit note</DetourLink>
               </Button>
             )}
             {doc.lastError && <p className="text-muted-foreground">Message: {doc.lastError}</p>}

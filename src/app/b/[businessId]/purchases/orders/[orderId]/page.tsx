@@ -1,6 +1,6 @@
+import { DetourLink } from "@/components/detour-link";
 import { PageHeader } from "@/components/page-header";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
-import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { StatusBadge } from "@/components/status-badge";
 import { requireModule } from "@/core/permissions/require-module";
@@ -127,9 +127,9 @@ export default async function PurchaseOrderViewPage({ params }: {
         </>}
         meta={<>
           <p className="mt-2 text-base font-medium">
-            <Link href={`/b/${businessId}/suppliers/${supplier.id}`} className="hover:text-primary hover:underline transition-colors">
+            <DetourLink href={`/b/${businessId}/suppliers/${supplier.id}`} className="hover:text-primary hover:underline transition-colors">
               {supplier.name}
-            </Link>
+            </DetourLink>
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
             Order date: {formatDate(order.date)}{order.expectedDate ? ` · Expected: ${formatDate(order.expectedDate)}` : ""}

@@ -1,5 +1,6 @@
 import { requireModule } from "@/core/permissions/require-module";
 import { SettingsShell } from "@/components/settings-shell";
+import { settingsWayBack } from "@/modules/shared/way-back-label";
 import { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
 import { BusinessProfileTabs } from "@/modules/business-profile/business-profile-form";
 import { LocalizationForm } from "@/modules/business-profile/localization-form";
@@ -28,6 +29,7 @@ export default async function BusinessProfileSettingsPage({
   return (
     <SettingsShell
       businessId={businessId}
+      {...await settingsWayBack(businessId)}
       title="Business profile"
     >
       <BusinessProfileTabs

@@ -1,5 +1,6 @@
 import { requireModule } from "@/core/permissions/require-module";
 import { SettingsShell } from "@/components/settings-shell";
+import { settingsWayBack } from "@/modules/shared/way-back-label";
 import { SettingsTabs } from "@/components/settings-tabs";
 import { listPaymentTerms } from "@/modules/payment-terms/payment-terms-service";
 import { PaymentTermsManager } from "@/modules/payment-terms/components/payment-terms-manager";
@@ -23,6 +24,7 @@ export default async function DocumentDefaultsPage({ params }: { params: Promise
   return (
     <SettingsShell
       businessId={businessId}
+      {...await settingsWayBack(businessId)}
       title="Document defaults"
     >
       <SettingsTabs

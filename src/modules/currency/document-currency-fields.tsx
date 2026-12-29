@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef } from "react";
+import { usePathname } from "next/navigation";
+import { DetourLink } from "@/components/detour-link";
+import { businessOfPath } from "@/lib/way-back";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { Label } from "@/components/ui/label";
 
@@ -68,6 +71,7 @@ export function DocumentCurrencyFields({
   compact?: boolean;
   onChange: (field: "currencyCode" | "exchangeRateToBase" | "exchangeRateDate" | "exchangeRateSource", value: string) => void;
 }) {
+  const businessId = businessOfPath(usePathname());
   const foreign = currencyCode !== baseCurrencyCode;
   const prevRelevantDateRef = useRef(relevantDate);
 
@@ -167,7 +171,8 @@ export function DocumentCurrencyFields({
       )}
       {foreign && !matchedRate && !disabled && (
         <p className="text-xs text-danger">
-          No stored FX rate for {currencyCode}. Configure in Settings → Currencies.
+          No exchange rate for {currencyCode} yet.{" "}
+          <DetourLink back="resume" href={`/b/${businessId}/settings/currencies?tab=rates`} className="font-medium underline underline-offset-2">Add one</DetourLink>
         </p>
       )}
       <input type="hidden" name="exchangeRateToBase" value={exchangeRateToBase} readOnly />

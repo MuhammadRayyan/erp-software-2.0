@@ -88,9 +88,9 @@ export function withParams(href: string, params: Record<string, string | number 
 export const businessOfPath = (pathname: string | null) => /^\/b\/([^/]+)/.exec(pathname ?? "")?.[1] ?? "";
 
 /** The page someone stands on, as a way back: without its business and without what only belongs to this visit. */
-export function herePath(pathname: string, search: string | URLSearchParams): string {
-  const path = pathname.replace(/^\/b\/[^/]+/, "");
-  return withParams(`${path}?${search}`, Object.fromEntries(PASSING.map((key) => [key, null])));
+export function herePath(pathname: string | null, search: string | URLSearchParams | null): string {
+  const path = (pathname ?? "").replace(/^\/b\/[^/]+/, "");
+  return withParams(`${path}?${search ?? ""}`, Object.fromEntries(PASSING.map((key) => [key, null])));
 }
 
 /**
@@ -102,14 +102,18 @@ export function herePath(pathname: string, search: string | URLSearchParams): st
  */
 export type Detour = "save" | "cancel" | "resume" | "pass";
 
-export function detourHref(href: string, detour: Detour, pathname: string, search: string | URLSearchParams): string {
+export function detourHref(href: string, detour: Detour, pathname: string | null, search: string | URLSearchParams | null): string {
   if (detour === "pass") {
-    const params = typeof search === "string" ? new URLSearchParams(search) : search;
+    const params = new URLSearchParams(search ?? "");
     return withParams(href, { [RETURN_TO]: insidePath(params.get(RETURN_TO)) ?? undefined, [CANCEL_TO]: insidePath(params.get(CANCEL_TO)) ?? undefined });
   }
-  const here = herePath(pathname, search);
+  const here = insidePath(herePath(pathname, search));
+  if (!here) return href;
   return withParams(href, detour === "cancel" ? { [CANCEL_TO]: here } : { [RETURN_TO]: detour === "resume" ? withParams(here, { [RESUME]: 1 }) : here });
 }
+
+/** The id of the record just made for a form, if it is of this kind. */
+export const madeOf = (made: string | undefined, kind: string) => (made?.startsWith(`${kind}:`) ? made.slice(kind.length + 1) : undefined);
 
 export type Saved = {
   /** The saved record's page. */

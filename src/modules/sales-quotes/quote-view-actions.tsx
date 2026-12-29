@@ -1,8 +1,8 @@
 "use client";
 
+import { DetourLink } from "@/components/detour-link";
 import { StockDocumentMenuItem } from "@/modules/inventory/stock-document-menu-item";
 import { FileClock, ReceiptText, Send, ShoppingCart } from "lucide-react";
-import Link from "@/components/ui/link";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useActionPermission } from "@/components/permissions-provider";
 import { deleteAction, TradeDocumentViewActions } from "@/components/documents/trade-document-view-actions";
@@ -55,23 +55,23 @@ export function SalesQuoteViewActions({
         {["draft", "sent", "accepted"].includes(status) && <StockDocumentMenuItem kind="delivery-note" businessId={businessId} source={{ quoteId }} />}
         {(status === "sent" || status === "accepted") && canCreate && (
           <DropdownMenuItem permission="create" asChild>
-            <Link href={`${b}/sales/proformas/new?quoteId=${quoteId}`}>
+            <DetourLink back="cancel" href={`${b}/sales/proformas/new?quoteId=${quoteId}`}>
               <FileClock className="size-4" /> New pro forma invoice
-            </Link>
+            </DetourLink>
           </DropdownMenuItem>
         )}
         {(status === "sent" || status === "accepted") && !madeInto && canCreate ? (
           <DropdownMenuItem permission="create" asChild>
-            <Link href={`${b}/sales/invoices/new?quoteId=${quoteId}`}>
+            <DetourLink back="cancel" href={`${b}/sales/invoices/new?quoteId=${quoteId}`}>
               <ReceiptText className="size-4" /> Convert to invoice
-            </Link>
+            </DetourLink>
           </DropdownMenuItem>
         ) : status === "accepted" && hasOrders && canCreate ? (
           // A further order for the quote (another phase or LPO): starts as a new order filled from it.
           <DropdownMenuItem permission="create" asChild>
-            <Link href={`${b}/sales/orders/new?quoteId=${quoteId}`}>
+            <DetourLink back="cancel" href={`${b}/sales/orders/new?quoteId=${quoteId}`}>
               <ShoppingCart className="size-4" /> New order from quote
-            </Link>
+            </DetourLink>
           </DropdownMenuItem>
         ) : null}
       </>}

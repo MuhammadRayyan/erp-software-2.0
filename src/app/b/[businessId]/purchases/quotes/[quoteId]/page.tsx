@@ -1,6 +1,6 @@
+import { DetourLink } from "@/components/detour-link";
 import { PageHeader } from "@/components/page-header";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
-import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { requireModule } from "@/core/permissions/require-module";
 import { formatDate, formatMoney } from "@/core/format";
@@ -111,9 +111,9 @@ export default async function PurchaseQuoteViewPage({ params }: {
         </>}
         meta={<>
           <p className="mt-2 text-base font-medium">
-            <Link href={`/b/${businessId}/suppliers/${supplier.id}`} className="hover:text-primary hover:underline transition-colors">
+            <DetourLink href={`/b/${businessId}/suppliers/${supplier.id}`} className="hover:text-primary hover:underline transition-colors">
               {supplier.name}
-            </Link>
+            </DetourLink>
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
             Quote date: {formatDate(quote.quoteDate)}

@@ -1,9 +1,9 @@
 "use client";
 
+import { DetourLink } from "@/components/detour-link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRightLeft, SlidersHorizontal } from "lucide-react";
-import Link from "@/components/ui/link";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -144,9 +144,9 @@ export function StockAtLocationActions({ businessId, item, locations, locationId
           <>
             {mayAdjust ? (
               <DropdownMenuItem asChild>
-                <Link href={`/b/${businessId}/inventory/adjustments/new?itemId=${item.id}&locationId=${locationId}`}>
+                <DetourLink back="cancel" href={`/b/${businessId}/inventory/adjustments/new?itemId=${item.id}&locationId=${locationId}`}>
                   <SlidersHorizontal className="size-4 text-muted-foreground" /> Adjust stock
-                </Link>
+                </DetourLink>
               </DropdownMenuItem>
             ) : null}
             {mayTransfer ? (

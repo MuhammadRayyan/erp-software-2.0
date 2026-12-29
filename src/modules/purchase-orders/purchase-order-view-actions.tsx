@@ -1,9 +1,9 @@
 "use client";
 
+import { DetourLink } from "@/components/detour-link";
 import { StockDocumentMenuItem } from "@/modules/inventory/stock-document-menu-item";
 import { useCallback } from "react";
 import { FileClock, Send } from "lucide-react";
-import Link from "@/components/ui/link";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useActionPermission, useSubmitsForApproval } from "@/components/permissions-provider";
 import { deleteAction, TradeDocumentViewActions } from "@/components/documents/trade-document-view-actions";
@@ -76,9 +76,9 @@ export function PurchaseOrderViewActions({
         {(status === "issued" || status === "closed") && <StockDocumentMenuItem kind="goods-receipt" businessId={businessId} source={{ orderId }} />}
         {/* A supplier's pro forma asking for an advance on this order. */}
         {["draft", "pending_approval", "issued", "closed"].includes(status) && canCreate && <DropdownMenuItem permission="create" asChild>
-          <Link href={`/b/${businessId}/purchases/proformas/new?orderId=${orderId}`}>
+          <DetourLink back="cancel" href={`/b/${businessId}/purchases/proformas/new?orderId=${orderId}`}>
             <FileClock className="size-4" /> New supplier pro forma
-          </Link>
+          </DetourLink>
         </DropdownMenuItem>}
       </>}
       close={status === "issued" ? {

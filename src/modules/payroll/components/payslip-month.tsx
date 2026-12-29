@@ -1,5 +1,6 @@
 "use client";
 
+import { DetourLink } from "@/components/detour-link";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useTable, type RowSelectionState } from "@tanstack/react-table";
@@ -116,7 +117,7 @@ export function PayslipMonth({ businessId, month, currency, minorUnit, today, ba
       {
         ...money("salary", "Salary", (row) => row.salaryMinor),
         cell: ({ row }: any) => (row.original.hasNoSalary && !row.original.payslip
-          ? canEdit ? <Link href={`${base}/employees/${row.original.employeeId}?tab=salary`} className="text-primary hover:underline">Set salary</Link> : <span className="text-muted-foreground">—</span>
+          ? canEdit ? <DetourLink href={`${base}/employees/${row.original.employeeId}?tab=salary`} className="text-primary hover:underline">Set salary</DetourLink> : <span className="text-muted-foreground">—</span>
           : row.original.isExtra && !row.original.salaryMinor ? <span className="text-muted-foreground">—</span>
           : <span className="money">{formatMoney(row.original.salaryMinor, currency, minorUnit)}{row.original.days && <span className="block text-xs text-muted-foreground">{row.original.days}</span>}</span>),
       },
@@ -222,7 +223,7 @@ export function PayslipMonth({ businessId, month, currency, minorUnit, today, ba
           )}
           <ClientListPagination info={paginationInfo} onPageChange={setPage} onPageSizeChange={setPageSize} />
         </ListTableCard>
-      ) : <EmptyState title={`No employees in ${periodLabel(month.period)}`} action={<Button permission="create" asChild><Link href={`${base}/employees/new`}><Plus className="size-4" /> New employee</Link></Button>} />}
+      ) : <EmptyState title={`No employees in ${periodLabel(month.period)}`} action={<Button permission="create" asChild><DetourLink href={`${base}/employees/new`}><Plus className="size-4" /> New employee</DetourLink></Button>} />}
 
       <BatchActionBar selectedCount={selected.length} totalCount={rows.length} onClearSelection={() => setRowSelection({})} onSelectAll={() => setRowSelection(Object.fromEntries(rows.map((row) => [row.id, true])))}>
         {canType(selected).length > 0 && <Button permission="create" variant="secondary" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => setDialog({ kind: "enter", rows: canType(selected) })}><PencilLine className="size-3.5" /> Enter amounts</Button>}

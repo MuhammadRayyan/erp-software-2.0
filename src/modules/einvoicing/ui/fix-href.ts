@@ -21,7 +21,7 @@ export function fixHref(businessId: string, fix: ReadinessIssue["fix"], editHref
     case "item": return fix.id ? `${base}/inventory/items/${fix.id}/edit` : `${base}/inventory/items`;
     case "tax-code": return `${base}/settings/tax?tab=codes`;
     case "unit": return `${base}/settings/form-defaults?tab=units`;
-    case "business-profile": return `${base}/settings/business-profile`;
+    case "business-profile": return `${base}/settings/business-profile${fix.tab ? `?tab=${fix.tab}` : ""}`;
     case "tax-settings": return `${base}/settings/tax`;
     case "einvoice-settings": return `${base}/settings/einvoicing`;
     case "bank-account": return `${base}/banking/accounts`;

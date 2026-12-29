@@ -1,8 +1,8 @@
 "use client";
 
+import { DetourLink } from "@/components/detour-link";
 import type { ReactNode } from "react";
 import { MoreHorizontal, Pencil, Trash2 } from "lucide-react";
-import Link from "@/components/ui/link";
 import { useActionPermission } from "@/components/permissions-provider";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -74,9 +74,9 @@ export function ListRowActions({
         <IconTip label="Edit">
           {editHref ? (
             <Button asChild variant="ghost" size="icon" disabled={disabled} className={ICON_BUTTON}>
-              <Link href={editHref} aria-label={`Edit ${name}`}>
+              <DetourLink href={editHref} aria-label={`Edit ${name}`}>
                 <Pencil className="size-4" />
-              </Link>
+              </DetourLink>
             </Button>
           ) : (
             <Button type="button" variant="ghost" size="icon" disabled={disabled} className={ICON_BUTTON} aria-label={`Edit ${name}`} onClick={onEdit}>

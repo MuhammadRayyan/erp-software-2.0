@@ -1,3 +1,4 @@
+import { DetourLink } from "@/components/detour-link";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { StatusBadge } from "@/components/status-badge";
@@ -137,9 +138,9 @@ export default async function ProjectViewPage({ params, searchParams }: { params
         meta={
           project.customerId ? (
             <p className="mt-2 text-sm text-muted-foreground">
-              <Link href={`/b/${businessId}/customers/${project.customerId}`} className="font-medium text-foreground hover:text-primary hover:underline">
+              <DetourLink href={`/b/${businessId}/customers/${project.customerId}`} className="font-medium text-foreground hover:text-primary hover:underline">
                 {project.customerName}
-              </Link>
+              </DetourLink>
             </p>
           ) : undefined
         }

@@ -37,7 +37,7 @@ export function CommandDialog({
   children: React.ReactNode;
 }) {
   return (
-    <DialogRoot open={open} onOpenChange={onOpenChange}>
+    <DialogRoot unsaved={false} open={open} onOpenChange={onOpenChange}>
       <DialogContent className="top-[18%] max-w-xl translate-y-0 overflow-hidden p-0">
         <DialogTitle className="sr-only">{title}</DialogTitle>
         <Command

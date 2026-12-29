@@ -1,3 +1,4 @@
+import { DetourLink } from "@/components/detour-link";
 import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { Pencil } from "lucide-react";
@@ -64,7 +65,7 @@ export default async function CustomerPage({ params, searchParams }: {
       badges={!customer.isActive && <Badge tone="neutral">Inactive</Badge>}
       description={`Added ${formatDate(getBusinessDateIso(customer.createdAt))}`}
     >
-      <Button press permission="edit" asChild variant="secondary"><Link href={`${pageHref}/edit`}><Pencil className="size-4" /> Edit</Link></Button>
+      <Button press permission="edit" asChild variant="secondary"><DetourLink back="pass" href={`${pageHref}/edit`}><Pencil className="size-4" /> Edit</DetourLink></Button>
     </PageHeader>
     <PartyFigures
       label="Customer accounting summary"

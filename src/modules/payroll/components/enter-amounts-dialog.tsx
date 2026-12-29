@@ -8,7 +8,6 @@ import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { countLabel, formatMoney } from "@/core/format";
-import { useGuardedClose } from "@/hooks/use-guarded-close";
 import { actionErrorMessage, saveAnswer } from "@/lib/action-result";
 import { toast } from "@/lib/toast";
 import { saveEntriesAction } from "../actions/payroll-actions";
@@ -48,7 +47,6 @@ export function EnterAmountsDialog({ businessId, period, items, rows, currency, 
     return text !== undefined && text.trim() !== savedText(row, of) ? [{ row, item: of, text }] : [];
   }));
   const total = rows.reduce((sum, row) => sum + (isDays ? daysOf(valueOf(row)) / 1_000_000 : amountOf(valueOf(row), minorUnit)), 0);
-  const { close, dialog } = useGuardedClose(changed.length > 0 && !saving, onClose);
   const fill = () => { if (everyone.trim()) setTyped(() => Object.fromEntries(rows.map((row) => [row.employeeId, everyone.trim()]))); };
 
   const focus = (from: HTMLElement, step: number) => {
@@ -98,7 +96,7 @@ export function EnterAmountsDialog({ businessId, period, items, rows, currency, 
 
   return (
     <>
-    <DialogRoot open onOpenChange={(open) => !open && close()}>
+    <DialogRoot unsaved={changed.length > 0 && !saving} open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="flex max-h-[90vh] max-w-lg flex-col" aria-describedby={undefined}>
         <DialogTitle>Enter amounts for {periodLabel(period)}</DialogTitle>
         <div className="mt-5 grid gap-4 sm:grid-cols-[1fr_auto]">
@@ -130,13 +128,12 @@ export function EnterAmountsDialog({ businessId, period, items, rows, currency, 
         <div className="mt-5 flex items-center justify-between gap-3">
           <p className="text-sm text-muted-foreground">Total <span className="money font-semibold text-foreground">{isDays ? `${total} days` : formatMoney(total, currency, minorUnit)}</span></p>
           <div className="flex gap-2">
-            <Button press variant="ghost" onClick={close}>Cancel</Button>
+            <Button press variant="ghost" onClick={onClose}>Cancel</Button>
             <Button press loading={saving} disabled={!changed.length} onClick={() => void save()}>Save</Button>
           </div>
         </div>
       </DialogContent>
     </DialogRoot>
-    {dialog}
     </>
   );
 }

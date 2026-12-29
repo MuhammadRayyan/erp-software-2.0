@@ -2,8 +2,6 @@
 
 import { useMemo, useState } from "react";
 import { Plus } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { toast } from "@/lib/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { RowActiveMenuItem } from "@/components/batch/row-active-menu-item";
@@ -25,6 +23,8 @@ import { FormError } from "@/components/form-error";
 import { Select } from "@/components/ui/select";
 import { fieldErrorProps } from "@/lib/form-errors";
 import { saveAnswer } from "@/lib/action-result";
+import { recordNotice } from "@/lib/saved-notice";
+import { useSavedHere } from "@/hooks/use-way-back";
 
 type TaxCodeRow = {
   id: string;
@@ -84,7 +84,7 @@ export function TaxCodeManager({
   liabilityAccounts: { id: string; name: string }[];
   assetAccounts: { id: string; name: string }[];
 }) {
-  const router = useRouter();
+  const savedHere = useSavedHere();
   const [editing, setEditing] = useState<TaxCodeRow | null | undefined>(undefined);
   const [values, setValues] = useState<TaxCodeInput>({ name: "", rate: "0", direction: "both", vatCategory: "out_of_scope", salesTaxAccountId: "", purchaseTaxAccountId: "", isRecoverable: false, isActive: true, exemptionReasonCode: "", isExport: false });
   const [errors, setErrors] = useState<Record<string, string[]>>({});
@@ -115,8 +115,7 @@ export function TaxCodeManager({
     setErrors(result.fieldErrors ?? {});
     if (result.error) return setServerError(result.error);
     setEditing(undefined);
-    toast.success(editing ? "Tax code updated" : "Tax code created");
-    router.refresh();
+    savedHere(recordNotice("Tax code", !editing));
   }
 
   const columns = useMemo<PlainColumn<TaxCodeRow>[]>(() => [

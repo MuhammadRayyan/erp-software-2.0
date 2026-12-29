@@ -100,7 +100,7 @@ export function EInvoiceRegisterTable({
 
   const columns: any[] = useMemo(() => {
     type Cell = { row: { original: RegisterRow } };
-    const href = (row: RegisterRow) => `/b/${businessId}/sales/${row.sourceType === "sales_invoice" ? "invoices" : "credit-notes"}/${row.sourceId}`;
+    const href = (row: RegisterRow) => `/b/${businessId}/sales/${row.sourceType === "sales_invoice" ? "invoices" : "credit-notes"}/${row.sourceId}?tab=einvoice`;
     return [
       ...(canSubmit ? [{
         id: "select",

@@ -1,9 +1,9 @@
 "use client";
 
+import { DetourLink } from "@/components/detour-link";
 import { StockDocumentMenuItem } from "@/modules/inventory/stock-document-menu-item";
 import { useCallback } from "react";
 import { CheckCircle2, FileClock } from "lucide-react";
-import Link from "@/components/ui/link";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useActionPermission } from "@/components/permissions-provider";
 import { deleteAction, TradeDocumentViewActions } from "@/components/documents/trade-document-view-actions";
@@ -71,9 +71,9 @@ export function SalesOrderViewActions({
           {/* A pro forma asks for an advance on the order before the tax invoice. */}
           {(status === "draft" || status === "active" || status === "completed") && canCreate && (
             <DropdownMenuItem permission="create" asChild>
-              <Link href={`${b}/sales/proformas/new?orderId=${orderId}`}>
+              <DetourLink back="cancel" href={`${b}/sales/proformas/new?orderId=${orderId}`}>
                 <FileClock className="size-4" /> New pro forma invoice
-              </Link>
+              </DetourLink>
             </DropdownMenuItem>
           )}
         </>

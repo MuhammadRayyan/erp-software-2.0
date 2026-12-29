@@ -1,5 +1,6 @@
 "use client";
 
+import { DetourLink } from "@/components/detour-link";
 import { useMemo, useState, useTransition, type ReactNode } from "react";
 import { useTable, type RowSelectionState } from "@tanstack/react-table";
 import { serverListTableFeatures } from "@/components/ui/table-features";
@@ -213,9 +214,9 @@ export function PartyTable<T extends PartyTableRow>({
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-48">
                   <DropdownMenuItem permission="edit" asChild>
-                    <Link href={`${basePath}/${party.id}/edit`}>
+                    <DetourLink href={`${basePath}/${party.id}/edit`}>
                       <FileEdit className="size-4 text-muted-foreground" /> Edit {noun}
-                    </Link>
+                    </DetourLink>
                   </DropdownMenuItem>
                   {!internal && (
                     <DropdownMenuItem asChild>

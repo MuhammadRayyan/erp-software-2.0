@@ -14,7 +14,6 @@ import { Input } from "@/components/ui/input";
 import { MonthInput } from "@/components/ui/month-input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { countLabel, formatMoney } from "@/core/format";
-import { useGuardedClose } from "@/hooks/use-guarded-close";
 import { actionErrorMessage, saveAnswer } from "@/lib/action-result";
 import { toast } from "@/lib/toast";
 import { getRaiseBasisAction, raiseSalariesAction } from "../actions/payroll-actions";
@@ -72,7 +71,6 @@ export function RaiseSalariesDialog({ businessId, employeeIds, currency, minorUn
   const textOf = (person: RaiseBasis) => typed[person.employeeId] ?? amountText(raised(person), minorUnit);
   const changed = paid.filter((person) => isTicked(person) && amountOf(textOf(person), minorUnit) !== person.basicMinor);
   const more = changed.reduce((sum, person) => sum + amountOf(textOf(person), minorUnit) - person.basicMinor, 0);
-  const { close, dialog } = useGuardedClose((value.trim() !== "" || Object.keys(typed).length > 0) && !saving, onClose);
 
   async function save() {
     setError("");
@@ -93,7 +91,7 @@ export function RaiseSalariesDialog({ businessId, employeeIds, currency, minorUn
 
   return (
     <>
-    <DialogRoot open onOpenChange={(open) => !open && close()}>
+    <DialogRoot unsaved={(value.trim() !== "" || Object.keys(typed).length > 0) && !saving} open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="flex max-h-[90vh] max-w-2xl flex-col" aria-describedby={undefined} onOpenAutoFocus={(event) => { event.preventDefault(); document.getElementById("raise-value")?.focus(); }}>
         <DialogTitle>Raise salaries</DialogTitle>
         <div className="mt-5 flex flex-wrap items-end gap-4">
@@ -134,13 +132,12 @@ export function RaiseSalariesDialog({ businessId, employeeIds, currency, minorUn
         <div className="mt-5 flex items-center justify-between gap-3">
           <p className="text-sm text-muted-foreground">Each month <span className="money font-semibold text-foreground">{more >= 0 ? "+" : ""}{money(more)}</span></p>
           <div className="flex gap-2">
-            <Button press variant="ghost" onClick={close}>Cancel</Button>
+            <Button press variant="ghost" onClick={onClose}>Cancel</Button>
             <Button press loading={saving} disabled={!changed.length} onClick={() => void save()}>Save ({changed.length})</Button>
           </div>
         </div>
       </DialogContent>
     </DialogRoot>
-    {dialog}
     </>
   );
 }

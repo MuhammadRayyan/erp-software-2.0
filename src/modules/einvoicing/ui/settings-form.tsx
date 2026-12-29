@@ -1,10 +1,9 @@
 "use client";
 
+import { DetourLink } from "@/components/detour-link";
 import Link from "@/components/ui/link";
 import { useEffect, useState, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
 import { Check } from "lucide-react";
-import { toast } from "@/lib/toast";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -17,7 +16,10 @@ import { FormError } from "@/components/form-error";
 import type { EInvoiceDisplayStatus } from "@/modules/einvoicing/domain/status";
 import { EINVOICE_STATUS_LABEL } from "@/modules/einvoicing/ui/status";
 import { SaveBar } from "@/components/ui/save-bar";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
+import { UnfinishedBanner } from "@/components/unfinished-banner";
+import { useUnfinished } from "@/hooks/use-unfinished";
+import { useSavedHere } from "@/hooks/use-way-back";
+import { CHANGES_SAVED } from "@/lib/saved-notice";
 import { PAYMENT_MEANS_CODES } from "@/modules/einvoicing/domain/codelists";
 import { LEGAL_REGISTRATION_TYPES } from "@/modules/einvoicing/domain/codelists/registration-types";
 import { CURRENT_PINT_AE_VERSION } from "@/modules/einvoicing/pint-ae/versions";
@@ -51,12 +53,12 @@ const SENDING_OPTIONS = [
 const REGISTRATION_TYPE_OPTIONS = [{ value: "", label: "Choose…" }, ...SELLER_TYPES.map((type) => ({ value: type.code, label: type.name }))];
 const PAYMENT_MEANS_OPTIONS = [{ value: "", label: "None" }, ...PAYMENT_MEANS_CODES.map((means) => ({ value: means.code, label: means.name }))];
 
-/** Something missing, with the page that fixes it. */
-function Missing({ message, href }: { message: string; href?: string }) {
+/** What is missing and fixed in one place, with the way there. */
+function Missing({ messages, href }: { messages: string[]; href?: string }) {
   return (
     <li className="flex items-center justify-between gap-3 px-3 py-2">
-      <span className="text-warning">{message}</span>
-      {href && <Button asChild size="sm" variant="secondary"><Link href={href}>Fix</Link></Button>}
+      <span className="text-warning">{messages.map((message) => <span key={message} className="block">{message}</span>)}</span>
+      {href && <Button asChild size="sm" variant="secondary">{href.startsWith("#") ? <a href={href}>Fix</a> : <DetourLink back="resume" href={href}>Fix</DetourLink>}</Button>}
     </li>
   );
 }
@@ -90,14 +92,14 @@ export function EInvoiceSettingsForm({
   bankAccounts: { id: string; name: string; iban: string | null }[];
   mockScenarios: { value: string; label: string; description: string }[];
 }) {
-  const router = useRouter();
+  const savedHere = useSavedHere();
   const [values, setValues] = useState(initial);
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
   const [pending, setPending] = useState(false);
   useEffect(() => setValues(initial), [initial]);
   const isDirty = JSON.stringify(values) !== JSON.stringify(initial);
-  useUnsavedChanges(isDirty && canConfigure);
+  const unfinished = useUnfinished({ dirty: isDirty && canConfigure, values, restore: setValues });
   const set = <K extends keyof Values>(key: K, value: Values[K]) => setValues((current) => ({ ...current, [key]: value }));
   const scenario = mockScenarios.find((entry) => entry.value === values.mockScenario);
   const leavingTest = initial.aspEnvironment === "mock" && (values.aspEnvironment !== "mock" || !values.enabled);
@@ -107,8 +109,7 @@ export function EInvoiceSettingsForm({
     const result = await saveAnswer(saveEInvoiceSettingsAction(businessId, { ...values, aspEnvironment: values.enabled ? values.aspEnvironment : "disabled" }));
     setPending(false);
     if (result.error) { setError(result.error); setFieldErrors(result.fieldErrors ?? {}); return; }
-    toast.success(result.message ?? "E-invoicing settings saved");
-    router.refresh();
+    savedHere(result.message ?? CHANGES_SAVED);
   }
 
   const fieldError = (key: keyof Values) => fieldErrors[key]?.[0] ? <p className="text-xs text-danger">{fieldErrors[key][0]}</p> : null;
@@ -116,9 +117,16 @@ export function EInvoiceSettingsForm({
   const detailsReady = sellerIssues.length === 0 && paymentReady;
   // Issues fixed on this page point at their own field; the others link to the page that owns the fact.
   const ownField: Partial<Record<string, string>> = { SELLER_TIN: "einv-tin", SELLER_REGISTRATION_TYPE: "einv-reg-type", SELLER_REGISTRATION_AUTHORITY: "einv-reg-authority", SELLER_PASSPORT_COUNTRY: "einv-reg-authority" };
+  // One line per page to open, however many details it lacks.
+  const missing = new Map<string, string[]>();
+  for (const { ruleId, message, fix } of sellerIssues) {
+    const href = fix.target !== "einvoice-settings" ? fixHref(businessId, fix, "") : ownField[ruleId] ? `#${ownField[ruleId]}` : "";
+    missing.set(href, [...(missing.get(href) ?? []), message]);
+  }
 
   return (
     <div className="max-w-4xl space-y-6">
+      <UnfinishedBanner unfinished={unfinished} />
       {!canConfigure && <Callout tone="info">You can view these settings. Changing them needs the e-invoicing “Configure” permission.</Callout>}
 
       <Step number={1} title="Your details" done={detailsReady}>
@@ -132,7 +140,7 @@ export function EInvoiceSettingsForm({
         </dl>
         {sellerIssues.length > 0 && (
           <ul className="divide-y divide-border rounded-md border border-border text-sm">
-            {sellerIssues.map((issue) => <Missing key={issue.ruleId} message={issue.message} href={issue.fix.target === "einvoice-settings" ? (ownField[issue.ruleId] ? `#${ownField[issue.ruleId]}` : undefined) : fixHref(businessId, issue.fix, "")} />)}
+            {[...missing].map(([href, messages]) => <Missing key={href} messages={messages} href={href || undefined} />)}
           </ul>
         )}
         <div className="grid gap-4 md:grid-cols-2">

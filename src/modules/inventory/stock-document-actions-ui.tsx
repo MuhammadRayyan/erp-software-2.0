@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "@/components/ui/link";
+import { DetourLink } from "@/components/detour-link";
 import { useState } from "react";
 import { Download, FileEdit, FileInput, MoreHorizontal } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -59,16 +59,16 @@ export function StockDocumentRowActions({
         <DropdownMenuContent align="end" className="w-48">
           {canEdit && (
             <DropdownMenuItem permission="edit" asChild>
-              <Link href={editHref}>
+              <DetourLink href={editHref}>
                 <FileEdit className="size-4 text-muted-foreground" /> {editLabel}
-              </Link>
+              </DetourLink>
             </DropdownMenuItem>
           )}
           {invoiceAction && (
             <DropdownMenuItem permission="create" permissionModule={invoiceAction.module} asChild>
-              <Link href={invoiceAction.href}>
+              <DetourLink back="cancel" href={invoiceAction.href}>
                 <FileInput className="size-4 text-muted-foreground" /> {invoiceAction.label}
-              </Link>
+              </DetourLink>
             </DropdownMenuItem>
           )}
           <DropdownMenuItem permission="export" asChild>
@@ -124,7 +124,7 @@ export function StockDocumentViewActions({
         pdfHref={pdfHref}
         extraPrimaryActions={invoiceAction && canInvoice ? (
           <Button permission="create" permissionModule={invoiceAction.module} asChild>
-            <Link href={invoiceAction.href}><FileInput className="size-4" /> {invoiceAction.label}</Link>
+            <DetourLink back="cancel" href={invoiceAction.href}><FileInput className="size-4" /> {invoiceAction.label}</DetourLink>
           </Button>
         ) : undefined}
         onEmail={email ? () => { setEmailOpen(true); } : undefined}

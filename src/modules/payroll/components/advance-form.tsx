@@ -35,7 +35,7 @@ export type AdvanceFormValues = {
 /** The "account" of an advance given before the books started here. */
 const OPENING = "opening";
 
-export function AdvanceForm({ businessId, advanceId, status = "draft", initial, deductFrom, recoveredMinor, nextSalary, employees, bankAccounts, currency, minorUnit, approvalLimit }: {
+export function AdvanceForm({ businessId, advanceId, status = "draft", initial, deductFrom, recoveredMinor, nextSalary, employees, bankAccounts, currency, minorUnit, approvalLimit, statementLineId }: {
   businessId: string;
   advanceId?: string;
   status?: "draft" | "posted";
@@ -52,6 +52,8 @@ export function AdvanceForm({ businessId, advanceId, status = "draft", initial, 
   minorUnit: number;
   /** From this amount on the person can only save a draft; null: never. */
   approvalLimit: number | null;
+  /** The bank statement line it is recorded from. */
+  statementLineId?: string;
 }) {
   const openSaved = useOpenSaved();
   const [serverError, setServerError] = useState("");
@@ -84,7 +86,7 @@ export function AdvanceForm({ businessId, advanceId, status = "draft", initial, 
         id: advanceId, version: values.version, employeeId: values.employeeId, date: values.date, amountMinor,
         // One deduction as large as the advance is all of it.
         monthlyDeductionMinor: monthlyMinor && amountMinor && monthlyMinor >= amountMinor ? null : monthlyMinor,
-        deductFrom: values.deductFrom || usualMonth, bankAccountId: values.bankAccountId === OPENING ? "" : values.bankAccountId, reference: values.reference, notes: values.notes,
+        deductFrom: values.deductFrom || usualMonth, bankAccountId: values.bankAccountId === OPENING ? "" : values.bankAccountId, reference: values.reference, notes: values.notes, statementLineId,
       };
     } catch (error) {
       return setServerError(actionErrorMessage(error, "Check the amounts."));

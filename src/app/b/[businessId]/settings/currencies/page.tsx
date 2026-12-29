@@ -1,4 +1,5 @@
 import { SettingsShell } from "@/components/settings-shell";
+import { settingsWayBack } from "@/modules/shared/way-back-label";
 import { requireModule } from "@/core/permissions/require-module";
 import { CurrencySettingsForm } from "@/modules/currency/currency-settings-form";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
@@ -17,6 +18,7 @@ export default async function CurrencySettingsPage({
   return (
     <SettingsShell
       businessId={businessId}
+      {...await settingsWayBack(businessId)}
       title="Currencies"
     >
       <CurrencySettingsForm

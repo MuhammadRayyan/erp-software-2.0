@@ -1,6 +1,7 @@
 import { requireModule } from "@/core/permissions/require-module";
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { SettingsShell } from "@/components/settings-shell";
+import { settingsWayBack } from "@/modules/shared/way-back-label";
 import { Badge } from "@/components/ui/badge";
 import { EInvoicingSettingsSection, eInvoicingActive } from "../_sections/einvoicing-settings";
 import { redirectToSettingsTab } from "../_lib/redirect-to-tab";
@@ -21,6 +22,7 @@ export default async function EInvoicingSettingsPage({ params }: { params: Promi
   return (
     <SettingsShell
       businessId={businessId}
+      {...await settingsWayBack(businessId)}
       title={
         <div className="flex items-center gap-3">
           <span>E-invoicing</span>

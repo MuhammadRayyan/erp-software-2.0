@@ -1,5 +1,6 @@
 "use client";
 
+import { DetourLink } from "@/components/detour-link";
 import { useMemo, useState, type ReactNode } from "react";
 import { HandCoins, TrendingUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -108,7 +109,7 @@ export function EmployeeTable({ businessId, currency, minorUnit, today, nextPeri
     return (
       <>
         <DropdownMenuItem permission="edit" asChild><Link href={`${base}/employees/${row.id}?tab=salary`}><TrendingUp className="size-4 text-muted-foreground" /> Change salary</Link></DropdownMenuItem>
-        <DropdownMenuItem permission="create" asChild><Link href={`${base}/advances/new?employeeId=${row.id}`}><HandCoins className="size-4 text-muted-foreground" /> Give advance</Link></DropdownMenuItem>
+        <DropdownMenuItem permission="create" asChild><DetourLink back="cancel" href={`${base}/advances/new?employeeId=${row.id}`}><HandCoins className="size-4 text-muted-foreground" /> Give advance</DetourLink></DropdownMenuItem>
       </>
     );
   }, [businessId]);

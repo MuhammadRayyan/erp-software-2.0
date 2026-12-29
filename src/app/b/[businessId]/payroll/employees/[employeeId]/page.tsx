@@ -1,3 +1,4 @@
+import { DetourLink } from "@/components/detour-link";
 import { notFound } from "next/navigation";
 import { DoorOpen, HandCoins, MoreHorizontal, Pencil, ReceiptText } from "lucide-react";
 import { Breadcrumbs } from "@/components/breadcrumbs";
@@ -65,12 +66,12 @@ export default async function EmployeePage({ params, searchParams }: {
         title={employee.name}
         badges={!employee.isActive && <Badge tone="neutral">Inactive</Badge>}
       >
-        <Button press permission="create" asChild variant="secondary"><Link href={`${base}/advances/new?employeeId=${employeeId}`}><HandCoins className="size-4" /> Give advance</Link></Button>
-        <Button press permission="edit" asChild variant="secondary"><Link href={`${pageHref}/edit`}><Pencil className="size-4" /> Edit</Link></Button>
+        <Button press permission="create" asChild variant="secondary"><DetourLink back="cancel" href={`${base}/advances/new?employeeId=${employeeId}`}><HandCoins className="size-4" /> Give advance</DetourLink></Button>
+        <Button press permission="edit" asChild variant="secondary"><DetourLink back="pass" href={`${pageHref}/edit`}><Pencil className="size-4" /> Edit</DetourLink></Button>
         <DropdownMenu>
           <DropdownMenuTrigger asChild><Button variant="secondary" size="icon" aria-label="More"><MoreHorizontal className="size-4" /></Button></DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-48">
-            <DropdownMenuItem permission="create" asChild><Link href={`${base}/payslips/new?employeeId=${employeeId}`}><ReceiptText className="size-4 text-muted-foreground" /> New payslip</Link></DropdownMenuItem>
+            <DropdownMenuItem permission="create" asChild><DetourLink back="cancel" href={`${base}/payslips/new?employeeId=${employeeId}`}><ReceiptText className="size-4 text-muted-foreground" /> New payslip</DetourLink></DropdownMenuItem>
             <DropdownMenuItem asChild><Link href={`${base}/end-of-service/${employeeId}`}><DoorOpen className="size-4 text-muted-foreground" /> End of service</Link></DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

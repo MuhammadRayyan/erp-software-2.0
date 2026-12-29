@@ -1,5 +1,6 @@
 "use client";
 
+import { DetourLink } from "@/components/detour-link";
 import Link from "@/components/ui/link";
 import {
   MoreHorizontal,
@@ -49,15 +50,15 @@ export function InventoryItemRowActions({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-52">
           <DropdownMenuItem permission="edit" asChild>
-            <Link href={`/b/${businessId}/inventory/items/${itemId}/edit`}>
+            <DetourLink href={`/b/${businessId}/inventory/items/${itemId}/edit`}>
               <FileEdit className="size-4 text-muted-foreground" /> Edit item
-            </Link>
+            </DetourLink>
           </DropdownMenuItem>
           {canEdit && hasLower && <DropdownMenuSeparator />}
           <DropdownMenuItem permission="create" asChild>
-            <Link href={`/b/${businessId}/inventory/adjustments/new?itemId=${itemId}`}>
+            <DetourLink back="cancel" href={`/b/${businessId}/inventory/adjustments/new?itemId=${itemId}`}>
               <ClipboardPlus className="size-4 text-muted-foreground" /> Adjust stock
-            </Link>
+            </DetourLink>
           </DropdownMenuItem>
           <DropdownMenuItem permission="view" permissionModule="reports" asChild>
             <Link href={`/b/${businessId}/reports/inventory-movement?itemId=${itemId}`}>

@@ -15,7 +15,6 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { formatDate } from "@/core/format";
-import { useGuardedClose } from "@/hooks/use-guarded-close";
 import { toast } from "@/lib/toast";
 import { deleteLeaveAction, saveLeaveAction } from "../actions/payroll-actions";
 import { LEAVE_TYPE_LABELS, LEAVE_TYPES } from "../payroll-input";
@@ -54,7 +53,6 @@ export function EmployeeLeave({ businessId, employeeId, rows, balance, today, se
   });
   const [opened, setOpened] = useState<Draft | null>(null);
   const open = (next: Draft) => { setError(""); setOpened(next); setDraft(next); };
-  const { close, dialog: discardDialog } = useGuardedClose(draft !== null && !saving && JSON.stringify(draft) !== JSON.stringify(opened), () => setDraft(null));
 
   async function save() {
     if (!draft) return;
@@ -116,7 +114,7 @@ export function EmployeeLeave({ businessId, employeeId, rows, balance, today, se
       </div>
       {rows.length > 0 && <SimpleList storageKey="employee-leave" businessId={businessId} serverSnapshot={serverSnapshot} rows={rows} columns={columns} noun="leave" searchText={searchText} filters={TYPE_FILTER} dateOf={dateOf} minWidth="min-w-table-md"
         csv={[{ header: "Leave", accessorFn: (row) => LEAVE_TYPE_LABELS[row.type] }, { header: "From", accessorKey: "fromDate" }, { header: "To", accessorKey: "toDate" }, { header: "Days", accessorFn: (row) => String(row.daysMicros / 1_000_000) }, { header: "Notes", accessorFn: (row) => row.notes ?? "" }]} />}
-      <DialogRoot open={draft !== null} onOpenChange={(value) => !value && close()}>
+      <DialogRoot unsaved={draft !== null && !saving && JSON.stringify(draft) !== JSON.stringify(opened)} open={draft !== null} onOpenChange={(value) => !value && setDraft(null)}>
         <DialogContent aria-describedby={undefined} onOpenAutoFocus={(event) => { event.preventDefault(); document.getElementById(isBalance ? "leave-days" : "leave-type")?.focus(); }}>
           <DialogTitle>{isBalance ? "Annual leave left" : draft?.id ? "Edit leave" : "Add leave"}</DialogTitle>
           <form onSubmit={(event) => { event.preventDefault(); void save(); }} noValidate>
@@ -137,14 +135,13 @@ export function EmployeeLeave({ businessId, employeeId, rows, balance, today, se
             </div>
           )}
           <div className="mt-5 flex justify-end gap-2">
-            <Button press type="button" variant="ghost" onClick={close}>Cancel</Button>
+            <Button press type="button" variant="ghost" onClick={() => setDraft(null)}>Cancel</Button>
             <Button press type="submit" permission="save" loading={saving}>Save</Button>
           </div>
           </form>
         </DialogContent>
       </DialogRoot>
       {dialog}
-      {discardDialog}
     </div>
   );
 }

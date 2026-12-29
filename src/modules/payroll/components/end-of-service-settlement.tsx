@@ -1,5 +1,6 @@
 "use client";
 
+import { DetourLink } from "@/components/detour-link";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight } from "lucide-react";
@@ -7,7 +8,6 @@ import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
 import { InfoTip } from "@/components/ui/info-tip";
 import { Input } from "@/components/ui/input";
-import Link from "@/components/ui/link";
 import { isDateOnly } from "@/core/dates";
 import { countLabel, formatDate, formatMoney } from "@/core/format";
 import type { Settlement } from "../services/end-of-service-service";
@@ -63,8 +63,8 @@ export function EndOfServiceSettlement({ businessId, currency, settlement }: { b
           <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
             <p>{!joiningDate && !basicSalaryMinor ? "The joining date and the salary are missing." : !joiningDate ? "The joining date is missing." : "No basic salary is set."}</p>
             <div className="flex gap-2">
-              {!joiningDate && <Button permission="edit" asChild><Link href={`/b/${businessId}/payroll/employees/${id}/edit`}>Edit employee</Link></Button>}
-              {!basicSalaryMinor && <Button permission="edit" variant={joiningDate ? "primary" : "secondary"} asChild><Link href={`/b/${businessId}/payroll/employees/${id}?tab=salary`}>Set salary</Link></Button>}
+              {!joiningDate && <Button permission="edit" asChild><DetourLink href={`/b/${businessId}/payroll/employees/${id}/edit`}>Edit employee</DetourLink></Button>}
+              {!basicSalaryMinor && <Button permission="edit" variant={joiningDate ? "primary" : "secondary"} asChild><DetourLink href={`/b/${businessId}/payroll/employees/${id}?tab=salary`}>Set salary</DetourLink></Button>}
             </div>
           </div>
         ) : problem ? <p className="text-sm text-muted-foreground">{problem}</p> : (
@@ -124,11 +124,11 @@ function Calculation({ businessId, currency, settlement, joiningDate, lastDay, u
           </tr>
         </tfoot>
       </table>
-      {leaveUnknown && <p className="mt-3 text-sm text-muted-foreground">Annual leave left is not known. Enter the unused days, or <Link href={`/b/${businessId}/payroll/employees/${id}?tab=leave`} className="text-primary hover:underline">set the balance</Link>.</p>}
+      {leaveUnknown && <p className="mt-3 text-sm text-muted-foreground">Annual leave left is not known. Enter the unused days, or <DetourLink href={`/b/${businessId}/payroll/employees/${id}?tab=leave`} className="text-primary hover:underline">set the balance</DetourLink>.</p>}
       <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">Set aside already <span className="money ml-1 text-foreground">{money(setAsideMinor)}</span></p>
         <Button permission="create" variant={status === "settled" ? "secondary" : "primary"} asChild>
-          <Link href={`/b/${businessId}/payroll/payslips/new?${payslip}`}>Make final payslip <ArrowRight className="size-4" /></Link>
+          <DetourLink back="cancel" href={`/b/${businessId}/payroll/payslips/new?${payslip}`}>Make final payslip <ArrowRight className="size-4" /></DetourLink>
         </Button>
       </div>
     </>

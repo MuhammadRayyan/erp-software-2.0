@@ -39,7 +39,6 @@ const RECORDS: Record<string, [table: string, column: string]> = {
   projects: ["projects", "name"],
   "accounting/journal": ["manual_journals", "journal_number"],
   "payroll/employees": ["employees", "name"],
-  "payroll/end-of-service": ["employees", "name"],
   "payroll/payslips": ["payslips", "payslip_number"],
   "payroll/payments": ["salary_payments", "payment_number"],
   "payroll/advances": ["employee_advances", "advance_number"],

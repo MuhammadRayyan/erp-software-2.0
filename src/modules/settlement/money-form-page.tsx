@@ -61,7 +61,8 @@ function startingValues({ baseCurrency, query, bank }: Context, options: FormOpt
   return {
     date,
     bankAccountId: account?.id ?? options.bankAccounts[0]?.id ?? "",
-    amount: invoice ? minorToCurrencyInput(invoice.balanceMinor, options.minorUnitOf(currencyCode)) : amountIn(currencyCode, query),
+    // What was typed beside the invoice comes along; else all that is open on it.
+    amount: (invoice && !(query.amount && query.currency === currencyCode) ? minorToCurrencyInput(invoice.balanceMinor, options.minorUnitOf(currencyCode)) : amountIn(currencyCode, query)),
     currencyCode,
     exchangeRateToBase: foreign ? "" : "1",
     exchangeRateDate: foreign ? "" : date,

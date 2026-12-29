@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import Link from "@/components/ui/link";
+import { DetourLink } from "@/components/detour-link";
+import { withParams } from "@/lib/way-back";
 import { useRouter } from "next/navigation";
 import { CircleDollarSign, LoaderCircle } from "lucide-react";
 import { toast } from "@/lib/toast";
@@ -279,9 +280,12 @@ export function RecordPaymentSheet({
             )}
           </SheetBody>
           <SheetFooter className="justify-between">
-            <Link href={copy.fullForm(businessId, documentId)} className="text-[13px] font-medium text-primary hover:underline">
+            <DetourLink
+              href={withParams(copy.fullForm(businessId, documentId), values ? { amount: values.amount, currency: context?.currencyCode, date: values.date, bankAccountId: values.bankAccountId || null, reference: values.reference || null } : {})}
+              className="text-[13px] font-medium text-primary hover:underline"
+            >
               Open full form
-            </Link>
+            </DetourLink>
             <div className="flex gap-2">
               <Button press type="button" variant="secondary" onClick={() => onOpenChange(false)} disabled={submitting}>Cancel</Button>
               <Button type="submit" disabled={!context} loading={submitting} className="gap-1.5">

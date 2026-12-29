@@ -1,8 +1,8 @@
 "use client";
 
+import { DetourLink } from "@/components/detour-link";
 import { StockDocumentMenuItem } from "@/modules/inventory/stock-document-menu-item";
 import { FileClock, Send, ShoppingCart } from "lucide-react";
-import Link from "@/components/ui/link";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useActionPermission } from "@/components/permissions-provider";
 import { deleteAction, TradeDocumentViewActions } from "@/components/documents/trade-document-view-actions";
@@ -50,17 +50,17 @@ export function PurchaseQuoteViewActions({
         {["draft", "sent", "accepted"].includes(status) && <StockDocumentMenuItem kind="goods-receipt" businessId={businessId} source={{ quoteId }} />}
         {(status === "sent" || status === "accepted") && canCreate && (
           <DropdownMenuItem permission="create" asChild>
-            <Link href={`${b}/purchases/proformas/new?quoteId=${quoteId}`}>
+            <DetourLink back="cancel" href={`${b}/purchases/proformas/new?quoteId=${quoteId}`}>
               <FileClock className="size-4" /> New supplier pro forma
-            </Link>
+            </DetourLink>
           </DropdownMenuItem>
         )}
         {status === "accepted" && hasOrders && canCreate ? (
           // A further order for the quote (another delivery or batch): starts as a new order filled from it.
           <DropdownMenuItem permission="create" asChild>
-            <Link href={`${b}/purchases/orders/new?quoteId=${quoteId}`}>
+            <DetourLink back="cancel" href={`${b}/purchases/orders/new?quoteId=${quoteId}`}>
               <ShoppingCart className="size-4" /> New order from quote
-            </Link>
+            </DetourLink>
           </DropdownMenuItem>
         ) : null}
       </>}

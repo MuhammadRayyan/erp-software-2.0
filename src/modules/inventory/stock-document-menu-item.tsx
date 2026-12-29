@@ -1,8 +1,8 @@
 "use client";
 
+import { DetourLink } from "@/components/detour-link";
 import { ListPlus, PackageCheck, Truck } from "lucide-react";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
-import Link from "@/components/ui/link";
 
 /** "Add delivery notes" / "Add goods receipts" in the More menu of an invoice; the page shows AddDeliveriesDialog. */
 export function AddDeliveriesMenuItem({ kind, onSelect }: { kind: "delivery-note" | "goods-receipt"; onSelect: () => void }) {
@@ -23,9 +23,9 @@ export function StockDocumentMenuItem({ kind, businessId, source }: {
   const Icon = delivery ? Truck : PackageCheck;
   return (
     <DropdownMenuItem permission="create" permissionModule={delivery ? "delivery-notes" : "goods-receipts"} asChild>
-      <Link href={`/b/${businessId}/${delivery ? "sales/delivery-notes" : "purchases/goods-receipts"}/new?${new URLSearchParams(source)}`}>
+      <DetourLink back="cancel" href={`/b/${businessId}/${delivery ? "sales/delivery-notes" : "purchases/goods-receipts"}/new?${new URLSearchParams(source)}`}>
         <Icon className="size-4" /> {delivery ? "New delivery note" : "New goods receipt"}
-      </Link>
+      </DetourLink>
     </DropdownMenuItem>
   );
 }

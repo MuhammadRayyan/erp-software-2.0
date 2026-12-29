@@ -6,7 +6,7 @@ import { useSaveForm } from "@/hooks/use-save-form";
 import { saveAnswer } from "@/lib/action-result";
 import { UnfinishedBanner } from "@/components/unfinished-banner";
 import { AlertTriangle, CheckCheck, Coins, FileText, RotateCcw, Sparkles } from "lucide-react";
-import Link from "@/components/ui/link";
+import { DetourLink } from "@/components/detour-link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
@@ -387,7 +387,7 @@ export function SettlementAllocationForm({
   const selectedBankAccountId = useWatch({ control, name: "bankAccountId" });
   useEffect(() => {
     if (selectedBankAccountId && !bankOptions.some((option) => option.value === selectedBankAccountId)) {
-      setValue("bankAccountId", bankOptions[0]?.value ?? "", { shouldDirty: true });
+      setValue("bankAccountId", bankOptions[0]?.value ?? "");
     }
   }, [bankOptions, selectedBankAccountId, setValue]);
 
@@ -622,7 +622,8 @@ export function SettlementAllocationForm({
                 setValue("allocations", {}, { shouldDirty: true });
                 if (refund) spreadRefund(watchedAmount, documentsOf(documents, counterpartyId, val));
               }
-              setValue(field, val, { shouldDirty: true });
+              // The rate is filled in by the app: only another currency is a change.
+              setValue(field, val, { shouldDirty: field === "currencyCode" });
             }}
           />}
 
@@ -712,7 +713,7 @@ export function SettlementAllocationForm({
         ) : refund && filteredDocuments.length === 0 ? (
           <Callout tone="warning" icon={Coins} className="mt-4">
             {refund.noCredit(counterpartyName, currencyCode)}
-            {refund.remedy && <>{" "}<Link href={`/b/${businessId}${refund.remedy.href(counterpartyId)}`} className="font-medium text-primary hover:underline">Make a {refund.remedy.note}</Link> first.</>}
+            {refund.remedy && <>{" "}<DetourLink back="cancel" href={`/b/${businessId}${refund.remedy.href(counterpartyId)}`} className="font-medium text-primary hover:underline">Make a {refund.remedy.note}</DetourLink> first.</>}
           </Callout>
         ) : !refund && filteredDocuments.length === 0 ? (
           <Callout tone="warning" icon={Coins} className="mt-4">
@@ -892,7 +893,7 @@ export function SettlementAllocationForm({
         {refund && counterpartyId && filteredDocuments.length > 0 && totalAmountMinor > totalCreditMinor && (
           <Callout tone="danger" icon={AlertTriangle} role="alert" className="mt-3">
             {refund.tooMuch(formatMoney(totalAmountMinor, currencyCode, minorUnit), counterpartyName)}
-            {refund.remedy && <>{" "}<Link href={`/b/${businessId}${refund.remedy.href(counterpartyId)}`} className="font-medium text-primary hover:underline">Make a {refund.remedy.note}</Link> for the rest first.</>}
+            {refund.remedy && <>{" "}<DetourLink back="cancel" href={`/b/${businessId}${refund.remedy.href(counterpartyId)}`} className="font-medium text-primary hover:underline">Make a {refund.remedy.note}</DetourLink> for the rest first.</>}
           </Callout>
         )}
         {!refund && isOverAllocated && (

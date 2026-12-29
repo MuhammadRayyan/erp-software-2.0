@@ -35,6 +35,11 @@ export function markBypassBeforeUnload() {
   }, 500);
 }
 
+/** Asks the same question before a window with typed text closes (`useWindowGuard`). */
+export function requestWindowClose(close: () => void) {
+  window.dispatchEvent(new CustomEvent<ConfirmLeaveDetail>(CONFIRM_LEAVE_EVENT, { detail: { href: "#window", isSameOrigin: true, onConfirm: close } }));
+}
+
 export function requestGuardedNavigation(href: string, navigate: () => void) {
   if (typeof window === "undefined" || activeDirtyForms <= 0) {
     navigate();
