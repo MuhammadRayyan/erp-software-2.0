@@ -20,7 +20,9 @@ import { confirmStatementMatch, confirmStatementMatches, ignoreStatementLine, re
 import { MATCH_SOURCE_TYPES, type MatchSourceRef, type MatchSourceType } from "./matching-types";
 import { completeReconciliation, startReconciliation } from "./reconciliation-service";
 import { reconciliationInputSchema } from "./reconciliation-input";
-import { importBankStatement } from "./statement-service";
+import { deleteStatementImport, importBankStatement, listStatementLines, previewBankStatement, type StatementLineRow } from "./statement-service";
+import type { StatementPreview } from "./statement-file";
+import { documentListParsers, type DocumentListQuery } from "@/lib/list-query-params";
 import {
   bankRuleInputSchema,
   createBankRule,
@@ -29,6 +31,7 @@ import {
   toggleBankRuleActive,
   applyBankRule,
   batchApplyBankRules,
+  type BankRuleRun,
 } from "./bank-rule-service";
 import { checkEInvoicesAgain } from "@/modules/einvoicing/outbox/refresh";
 
@@ -127,17 +130,47 @@ export async function voidBankTransferAction(businessId: string, transferId: str
   catch (error) { return { error: actionErrorMessage(error, "The transfer could not be voided.") }; }
 }
 
+/** Reads a statement file without keeping anything of it. Without `mapping` the app chooses the columns. */
+export async function previewStatementAction(
+  businessId: string, bankAccountId: string, fileName: string, csvText: string, mapping?: unknown,
+): Promise<{ error?: string; preview?: StatementPreview }> {
+  try {
+    const { user } = await requirePermission(businessId, "banking", "create");
+    const parsed = mapping === undefined ? undefined : csvMappingSchema.safeParse(mapping);
+    if (parsed && !parsed.success) return { error: "Choose the date, the description and the amount, or both money in and money out." };
+    return { preview: previewBankStatement(businessId, user.id, bankAccountId, fileName, csvText, parsed?.data) };
+  } catch (error) { return { error: actionErrorMessage(error, "The file could not be read.") }; }
+}
+
 export async function importStatementAction(
   businessId: string, bankAccountId: string, fileName: string, csvText: string, mapping: unknown,
 ): Promise<BankingActionResult & { importedCount?: number; duplicateCount?: number }> {
   try {
     const { user } = await requirePermission(businessId, "banking", "create");
     const parsedMapping = csvMappingSchema.safeParse(mapping);
-    if (!parsedMapping.success) return { error: "Choose the date, description and amount columns, or both money in and money out." };
+    if (!parsedMapping.success) return { error: "Choose the date, the description and the amount, or both money in and money out." };
     const result = importBankStatement(businessId, user.id, bankAccountId, fileName, csvText, parsedMapping.data);
     revalidatePath(`/b/${businessId}/banking/accounts/${bankAccountId}`);
     return { importedCount: result.importedCount, duplicateCount: result.duplicateCount };
   } catch (error) { return { error: actionErrorMessage(error, "The statement could not be imported.") }; }
+}
+
+export async function deleteStatementImportAction(businessId: string, bankAccountId: string, importId: string): Promise<{ error?: string; deletedCount?: number; keptCount?: number }> {
+  try {
+    const { user } = await requirePermission(businessId, "banking", "delete");
+    const result = deleteStatementImport(businessId, user.id, bankAccountId, importId);
+    revalidatePath(`/b/${businessId}/banking/accounts/${bankAccountId}`);
+    return result;
+  } catch (error) { return { error: actionErrorMessage(error, "The import could not be deleted.") }; }
+}
+
+/** Every imported line the filters match, for the CSV (the page holds one page). */
+export async function exportStatementLinesAction(businessId: string, bankAccountId: string, state: unknown): Promise<{ rows?: StatementLineRow[]; error?: string }> {
+  try {
+    const { user } = await requirePermission(businessId, "banking", "export");
+    const query = Object.fromEntries(Object.entries((state ?? {}) as object).filter(([key, value]) => Object.hasOwn(documentListParsers, key) && typeof value === "string"));
+    return { rows: listStatementLines(businessId, user.id, bankAccountId, query as DocumentListQuery) };
+  } catch (error) { return { error: actionErrorMessage(error, "The list couldn't be exported. Try again.") }; }
 }
 
 export async function matchStatementLineAction(
@@ -292,12 +325,12 @@ export async function applyBankRuleAction(
 export async function batchApplyBankRulesAction(
   businessId: string,
   accountId: string,
-): Promise<BankingActionResult & { appliedCount?: number }> {
+): Promise<{ error?: string; run?: Omit<BankRuleRun, "matchedLines"> }> {
   try {
     const { user } = await requirePermission(businessId, "banking", "edit");
-    const result = batchApplyBankRules(businessId, user.id, accountId);
+    const { appliedCount, leftAlone, refused } = batchApplyBankRules(businessId, user.id, accountId);
     revalidatePath(`/b/${businessId}/banking/accounts/${accountId}`);
-    return { appliedCount: result.appliedCount };
+    return { run: { appliedCount, leftAlone, refused } };
   } catch (error) {
     return { error: actionErrorMessage(error, "The bank rules could not be applied.") };
   }

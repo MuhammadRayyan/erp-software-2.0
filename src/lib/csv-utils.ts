@@ -56,10 +56,14 @@ export type CsvRecord = {
   cells: string[];
 };
 
-/** The non-empty records of a CSV file, trimmed. Throws when a quoted value never ends. */
-export function parseCsvRecords(input: string): CsvRecord[] {
+/**
+ * The non-empty records of a CSV file, trimmed. Throws when a quoted value never
+ * ends. `separator`: for a file whose first line isn't its heading, which is
+ * otherwise what the separator is told from.
+ */
+export function parseCsvRecords(input: string, separator?: string): CsvRecord[] {
   const text = input.replace(/^\uFEFF/, "");
-  const delimiter = csvDelimiter(text);
+  const delimiter = separator ?? csvDelimiter(text);
   const records: CsvRecord[] = [];
   let cells: string[] = [];
   let field = "";
@@ -95,12 +99,30 @@ export function parseCsvRecords(input: string): CsvRecord[] {
   return records;
 }
 
-/** DD/MM/YYYY (also with dots or dashes) or YYYY-MM-DD as YYYY-MM-DD; null when it is no such date. */
-export function parseCsvDate(value: string): string | null {
+const MONTH_NAMES = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+
+/**
+ * DD/MM/YYYY (also with dots or dashes), YYYY-MM-DD or a month by name
+ * ("03-Dec-2026", "Dec 3, 2026") as YYYY-MM-DD; null when it is no such date.
+ * `shortYear`: "26" is 2026; only where no date can be of the last century (a
+ * date of birth can). `monthFirst`: American, 12/31/2026.
+ */
+export function parseCsvDate(value: string, options: { shortYear?: boolean; monthFirst?: boolean } = {}): string | null {
   const text = value.trim();
-  const match = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(text);
-  const iso = match ? `${match[3]}-${match[2].padStart(2, "0")}-${match[1].padStart(2, "0")}` : text;
-  return isDateOnly(iso) ? iso : null;
+  const iso = (year: string, month: string | number, day: string) => {
+    if (year.length === 2 && !options.shortYear) return null;
+    const date = `${year.length === 2 ? "20" : ""}${year}-${String(month).padStart(2, "0")}-${day.padStart(2, "0")}`;
+    return isDateOnly(date) ? date : null;
+  };
+  const named = (year: string, name: string, day: string) => iso(year, MONTH_NAMES.findIndex((month) => month.startsWith(name.toLowerCase())) + 1, day);
+  let match = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})$/.exec(text);
+  if (match) return options.monthFirst ? iso(match[3], match[1], match[2]) : iso(match[3], match[2], match[1]);
+  match = /^(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})$/.exec(text);
+  if (match) return iso(match[1], match[2], match[3]);
+  match = /^(\d{1,2})[\s/.-]*([a-z]{3,9})[\s/.,-]*(\d{4}|\d{2})$/i.exec(text);
+  if (match) return named(match[3], match[2], match[1]);
+  match = /^([a-z]{3,9})\.?\s*(\d{1,2}),?\s+(\d{4})$/i.exec(text);
+  return match ? named(match[3], match[1], match[2]) : null;
 }
 
 /**

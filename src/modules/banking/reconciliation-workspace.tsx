@@ -56,6 +56,7 @@ export function ReconciliationWorkspace({
   statementLines,
   movements,
   cleared,
+  ignored,
 }: {
   businessId: string;
   accountId: string;
@@ -65,6 +66,8 @@ export function ReconciliationWorkspace({
   statementLines: WorkspaceStatementLine[];
   movements: MatchCandidate[];
   cleared: WorkspaceClearedLine[];
+  /** Lines of the period set aside: the bank counts them, the books don't. */
+  ignored: WorkspaceStatementLine[];
 }) {
   const router = useRouter();
   const canEdit = useActionPermission("edit");
@@ -130,14 +133,14 @@ export function ReconciliationWorkspace({
     }
   }
 
-  function run(action: () => Promise<{ error?: string }>, success: string, advance = false) {
+  function run(action: () => Promise<{ error?: string }>, success: string, advance = false, undo?: { lineId: string; done: string }) {
     startTransition(async () => {
       const result = await saveAnswer(action());
       if (result.error) {
         toast.error(result.error);
         return;
       }
-      toast.success(success);
+      toast.success(success, undo && { action: { label: "Undo", onClick: () => run(() => resetStatementLineAction(businessId, accountId, undo.lineId), undo.done) } });
       if (advance && selectedLine) {
         const index = statementLines.findIndex((line) => line.id === selectedLine.id);
         const next = statementLines[index + 1] ?? statementLines[index - 1];
@@ -152,7 +155,7 @@ export function ReconciliationWorkspace({
     if (!selectedLine || !canMatch) return;
     const sources = pickedMovements.map(({ sourceType, sourceId }) => ({ sourceType, sourceId }));
     run(() => matchStatementLineToManyAction(businessId, accountId, selectedLine.id, sources),
-      sources.length === 1 ? "Statement line matched" : `Statement line matched to ${sources.length} entries`, true);
+      sources.length === 1 ? `Matched with ${pickedMovements[0].sourceNumber}` : `Matched with ${sources.length} entries`, true, { lineId: selectedLine.id, done: "Match undone" });
   };
 
   const money = (minor: number) => formatMoney(minor, currency);
@@ -178,7 +181,7 @@ export function ReconciliationWorkspace({
           </header>
           {visibleLines.length === 0 ? (
             <div className="flex flex-1 items-center justify-center p-6">
-              <EmptyState icon={<Check className="size-5" />} title={statementLines.length ? "No lines match your search" : "Every statement line is matched"} description={statementLines.length ? "Clear the search to see all lines." : "Import a newer statement or complete the reconciliation."} />
+              <NoLines searched={statementLines.length > 0} matched={cleared.length} ignored={ignored.length} />
             </div>
           ) : (
             <div role="listbox" aria-label="Unmatched statement lines" className="max-h-[60vh] flex-1 overflow-y-auto" onKeyDown={moveSelection}>
@@ -301,7 +304,7 @@ export function ReconciliationWorkspace({
                       <DetourLink href={`/b/${businessId}/banking/transactions/new?accountId=${accountId}&statementLineId=${selectedLine.id}`}><Plus className="size-3.5" /> Bank transaction</DetourLink>
                     </Button>
                     <Button press permission="edit" size="sm" variant="ghost" disabled={pending}
-                      onClick={() => run(() => ignoreStatementLineAction(businessId, accountId, selectedLine.id), "Statement line ignored", true)}>
+                      onClick={() => run(() => ignoreStatementLineAction(businessId, accountId, selectedLine.id), "Line ignored", true, { lineId: selectedLine.id, done: "Line taken back" })}>
                       <X className="size-3.5" /> Ignore
                     </Button>
                   </div>
@@ -315,6 +318,35 @@ export function ReconciliationWorkspace({
           )}
         </section>
       </div>
+
+      {ignored.length > 0 && (
+        <section id="ignored-lines">
+          <div className="mb-2 flex items-center justify-between gap-3">
+            <h2 className="text-sm font-semibold">Ignored lines</h2>
+            <span className="money text-xs text-muted-foreground">{money(ignored.reduce((sum, line) => sum + line.amountMinor, 0))}</span>
+          </div>
+          <div className="data-panel">
+            <table className="data-table phone-rows min-w-table-md">
+              <thead><tr><th>Date</th><th>Statement line</th><th className="text-right!">Amount</th><th><span className="sr-only">Actions</span></th></tr></thead>
+              <tbody>
+                {ignored.map((line) => (
+                  <tr key={line.id}>
+                    <td data-place="detail" className="whitespace-nowrap">{formatDate(line.transactionDate)}</td>
+                    <td data-place="name" className="col-name"><div className="line-clamp-2">{line.description}</div></td>
+                    <td data-place="amount" className="money text-right">{money(line.amountMinor)}</td>
+                    <td data-place="actions" className="col-actions text-right">
+                      <Button press permission="edit" size="sm" variant="ghost" disabled={pending}
+                        onClick={() => run(() => resetStatementLineAction(businessId, accountId, line.id), "Line taken back")}>
+                        <RotateCcw className="size-3.5" /> Take back
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       <section>
         <div className="mb-2 flex items-center justify-between gap-3">
@@ -360,3 +392,10 @@ export function ReconciliationWorkspace({
   );
 }
 
+/** Says that every line is matched only when it is so. */
+function NoLines({ searched, matched, ignored }: { searched: boolean; matched: number; ignored: number }) {
+  if (searched) return <EmptyState title="No lines match your search" />;
+  if (!matched && !ignored) return <EmptyState title="No statement lines up to this date" />;
+  if (ignored) return <EmptyState icon={<Check className="size-5" />} title={`No lines left to match, ${ignored} ignored`} />;
+  return <EmptyState icon={<Check className="size-5" />} title="Every statement line is matched" />;
+}

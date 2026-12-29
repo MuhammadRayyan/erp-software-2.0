@@ -10,18 +10,16 @@ import { formatDate, formatMoney } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
 import { journalSourceHref, journalSourceLabel } from "@/modules/accounting/journal-source";
 import { getBankAccount } from "@/modules/banking/bank-account-service";
-import {
-  BankAccountImportedTable,
-  BankAccountTransactionsTable,
-  type SerializedBankHistoryRow,
-  type SerializedStatementLine,
-} from "@/modules/banking/bank-account-section-tables";
+import { BankAccountTransactionsTable, type SerializedBankHistoryRow } from "@/modules/banking/bank-account-section-tables";
+import { ImportedLinesTable, type ImportedLinesPage } from "@/modules/banking/imported-lines-table";
 import { getBankTransactionHistory } from "@/modules/banking/banking-report-service";
-import { suggestMatches } from "@/modules/banking/matching-service";
+import { suggestMatchesForLines } from "@/modules/banking/matching-service";
 import { getSourceHref } from "@/modules/banking/matching-types";
 import { listReconciliations } from "@/modules/banking/reconciliation-service";
-import { listStatementImports, listStatementLines } from "@/modules/banking/statement-service";
-import { listBankRules, findMatchingBankRule } from "@/modules/banking/bank-rule-service";
+import { listStatementImports, listStatementLinesPaginated } from "@/modules/banking/statement-service";
+import { findMatchingBankRule, getRuleMatchesCount, listBankRules } from "@/modules/banking/bank-rule-service";
+import { StatementImportHistory } from "@/modules/banking/statement-import-history";
+import { loadDocumentListParams } from "@/lib/list-query-params";
 import { BatchAutoCategorizeButton } from "@/modules/banking/batch-auto-categorize-button";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { TabNav } from "@/components/ui/tab-indicator";
@@ -32,7 +30,7 @@ type Section = (typeof sections)[number];
 
 export default async function BankAccountViewPage({ params, searchParams }: {
   params: Promise<{ businessId: string; accountId: string }>;
-  searchParams: Promise<{ section?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { businessId, accountId } = await params; const query = await searchParams;
   const { user, access } = await requireModule(businessId, "banking");
@@ -49,44 +47,7 @@ export default async function BankAccountViewPage({ params, searchParams }: {
     sourceLabel: journalSourceLabel(row.source_type),
     sourceHref: journalSourceHref(businessId, row.source_type, row.source_id),
   }));
-  const statementLines = section === "imported" ? listStatementLines(businessId, user.id, accountId) : [];
-  const imports = section === "imported" ? listStatementImports(businessId, user.id, accountId) : [];
-  const serializedLines: SerializedStatementLine[] = statementLines.map((line) => {
-    const matchedRule: { id: string; name: string } | null = null;
-    let candidates: SerializedStatementLine["candidates"] = [];
-    if (line.match_status === "unmatched") {
-      candidates = suggestMatches(businessId, user.id, line.id);
-    }
-    return {
-      id: line.id,
-      transaction_date: line.transaction_date,
-      description: line.description,
-      reference: line.reference,
-      amount_minor: line.amount_minor,
-      match_status: line.match_status,
-      reconciled: line.reconciled,
-      sourceHref:
-        line.matched_source_type && line.matched_source_id
-          ? getSourceHref(businessId, line.matched_source_type, line.matched_source_id)
-          : null,
-      candidates,
-      matchedRule,
-    };
-  });
-  const bankRules = section === "imported" ? listBankRules(businessId, user.id, accountId).filter((r) => r.is_active) : [];
-  let matchedRuleCount = 0;
-  if (section === "imported") {
-    for (let i = 0; i < statementLines.length; i += 1) {
-      const line = statementLines[i];
-      if (line.match_status === "unmatched") {
-        const matched = findMatchingBankRule(bankRules, line);
-        if (matched) {
-          serializedLines[i].matchedRule = { id: matched.id, name: matched.name };
-          matchedRuleCount += 1;
-        }
-      }
-    }
-  }
+  const imported = section === "imported" ? importedLines(businessId, user.id, accountId, loadDocumentListParams(query)) : null;
   const reconciliations = section === "reconciliation" ? listReconciliations(businessId, user.id, accountId) : [];
   return <div className="page-container">    <Breadcrumbs
       businessId={businessId}
@@ -106,18 +67,11 @@ export default async function BankAccountViewPage({ params, searchParams }: {
     {section === "transactions" && (
       <BankAccountTransactionsTable businessId={businessId} currency={currency} baseCurrency={baseCurrency} rows={serializedHistory} />
     )}
-    {section === "imported" && (
+    {imported && (
       <div className="space-y-6">
-        <BatchAutoCategorizeButton businessId={businessId} accountId={accountId} matchesCount={matchedRuleCount} />
-        <BankAccountImportedTable
-          businessId={businessId}
-          accountId={accountId}
-          ledgerAccountId={account.ledger_account_id}
-          currency={currency}
-          isCashAccount={Boolean(account.is_cash_account)}
-          lines={serializedLines}
-        />
-        {imports.length > 0 && <section><h2 className="mb-2 text-sm font-semibold">Import history</h2><div className="data-panel"><table className="data-table min-w-table-lg"><thead><tr><th>Imported</th><th>File</th><th className="text-right!">Rows</th><th className="text-right!">New</th><th className="text-right!">Duplicates</th></tr></thead><tbody>{imports.map((item) => <tr key={item.id}><td>{formatDate(item.created_at)}</td><td>{item.file_name}</td><td className="tabular text-right">{item.row_count}</td><td className="tabular text-right">{item.imported_count}</td><td className="tabular text-right">{item.duplicate_count}</td></tr>)}</tbody></table></div></section>}
+        <BatchAutoCategorizeButton businessId={businessId} accountId={accountId} matchesCount={getRuleMatchesCount(businessId, user.id, accountId).ruleMatchesCount} />
+        <ImportedLinesTable businessId={businessId} accountId={accountId} ledgerAccountId={account.ledger_account_id} currency={currency} page={imported} />
+        <StatementImportHistory businessId={businessId} accountId={accountId} imports={listStatementImports(businessId, user.id, accountId)} />
       </div>
     )}
     {section === "reconciliation" && (reconciliations.length ? <div className="data-panel"><table className="data-table min-w-table-lg"><thead><tr><th>Statement date</th><th className="text-right!">Ending balance</th><th>Status</th><th className="text-right!">Cleared items</th><th>Completed</th></tr></thead><tbody>{reconciliations.map((item) => <tr key={item.id}><td><Link href={`/b/${businessId}/banking/accounts/${accountId}/reconcile?reconciliationId=${item.id}`} className="font-medium text-primary hover:underline">{formatDate(item.statement_date)}</Link></td><td className="money text-right">{formatMoney(item.statement_ending_balance_minor, currency)}</td><td><Badge tone={item.status === "completed" ? "success" : "warning"}>{item.status === "completed" ? "Completed" : "Draft"}</Badge></td><td className="tabular text-right">{item.item_count}</td><td>{item.completed_at ? formatDate(item.completed_at) : "—"}</td></tr>)}</tbody></table></div> : <EmptyState title="No reconciliations yet" action={!account.is_cash_account ? <Button permission="create" asChild><Link href={`/b/${businessId}/banking/accounts/${accountId}/reconcile`}>Start reconciliation</Link></Button> : undefined} />)}
@@ -125,4 +79,23 @@ export default async function BankAccountViewPage({ params, searchParams }: {
   </div>;
 }
 
-
+/** One page of the imported lines, with what the books have for them: one query for all, not one for each. */
+function importedLines(businessId: string, userId: string, accountId: string, query: Awaited<ReturnType<typeof loadDocumentListParams>>): ImportedLinesPage {
+  const page = listStatementLinesPaginated(businessId, userId, accountId, query);
+  const open = page.rows.filter((line) => line.match_status === "unmatched");
+  const candidates = suggestMatchesForLines(businessId, userId, accountId, open);
+  const rules = listBankRules(businessId, userId, accountId).filter((rule) => rule.is_active);
+  return {
+    ...page,
+    rows: page.rows.map((line) => {
+      const rule = line.match_status === "unmatched" ? findMatchingBankRule(rules, line) : null;
+      return {
+        id: line.id, transaction_date: line.transaction_date, description: line.description, reference: line.reference,
+        amount_minor: line.amount_minor, match_status: line.match_status, reconciled: line.reconciled,
+        sourceHref: line.matched_source_type && line.matched_source_id ? getSourceHref(businessId, line.matched_source_type, line.matched_source_id) : null,
+        candidates: candidates.get(line.id) ?? [],
+        matchedRule: rule ? { id: rule.id, name: rule.name } : null,
+      };
+    }),
+  };
+}

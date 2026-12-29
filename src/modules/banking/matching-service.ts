@@ -67,7 +67,7 @@ function movementSql() {
     UNION ALL
     SELECT 'bank_transaction', bt.id, bt.transaction_number, bt.date,
       CASE bt.type WHEN 'money_in' THEN bt.total_minor ELSE -bt.total_minor END,
-      NULL, bt.description, bt.reference, je.id, bt.bank_account_id
+      bt.contact_name, bt.description, bt.reference, je.id, bt.bank_account_id
     FROM bank_transactions bt
     INNER JOIN journal_entries je ON je.source_type = 'bank_transaction' AND je.source_id = bt.id
     WHERE bt.document_status = 'posted'
@@ -121,37 +121,98 @@ function getMovement(
   } | undefined;
 }
 
-export function suggestMatches(businessId: string, userId: string, statementLineId: string) {
-  const { sqlite } = getBusinessDb(businessId, userId);
-  const line = sqlite.prepare(`
-    SELECT id, bank_account_id, transaction_date, amount_minor, reference, description, match_status
-    FROM bank_statement_lines WHERE id = ?
-  `).get(statementLineId) as {
-    id: string; bank_account_id: string; transaction_date: string; amount_minor: number;
-    reference: string | null; description: string; match_status: string;
-  } | undefined;
-  if (!line || line.match_status !== "unmatched") return [];
+type MatchLine = { id: string; transaction_date: string; amount_minor: number; reference: string | null };
+
+/**
+ * The bank shows a payment some days after it was entered, now and then a
+ * little before: only entries from 10 days before the line to 5 days after are
+ * proposed. Anything else of the same amount (last month's rent, a cheque
+ * cashed late) is for the person to find, with its date.
+ */
+const DAYS_BEFORE = 10;
+const DAYS_AFTER = 5;
+const OTHERS_SHOWN = 12;
+
+const dayOf = (date: string) => Date.parse(date) / 86_400_000;
+const isNear = (days: number) => days >= -DAYS_BEFORE && days <= DAYS_AFTER;
+
+/** The open entries of an account with one of these amounts, by amount: one query however many lines there are. */
+function openEntriesByAmount(sqlite: Sqlite, bankAccountId: string, amounts: Iterable<number>) {
   const rows = sqlite.prepare(`
-    SELECT movements.*,
-      ABS(julianday(movements.date) - julianday(?)) AS date_distance,
-      CASE WHEN ? <> '' AND lower(COALESCE(movements.reference, '')) = lower(?) THEN 1 ELSE 0 END AS reference_match
-    FROM (${movementSql()}) movements
-    WHERE movements.bank_account_id = ? AND movements.amount_minor = ?
+    SELECT movements.* FROM (${movementSql()}) movements
+    WHERE movements.bank_account_id = ? AND movements.amount_minor IN (SELECT value FROM json_each(?))
       AND ${MOVEMENT_UNMATCHED}
-    ORDER BY reference_match DESC, date_distance ASC, movements.date DESC
-    LIMIT 12
-  `).all(line.transaction_date, line.reference ?? "", line.reference ?? "", line.bank_account_id,
-    line.amount_minor) as {
+    ORDER BY movements.date DESC, movements.source_number DESC
+  `).all(bankAccountId, JSON.stringify([...new Set(amounts)])) as {
     source_type: MatchSourceType; source_id: string; source_number: string; date: string;
     amount_minor: number; party: string | null; description: string | null;
-    reference: string | null; journal_entry_id: string; date_distance: number; reference_match: number;
+    reference: string | null; journal_entry_id: string;
   }[];
-  return rows.map((row): MatchCandidate => ({
-    sourceType: row.source_type, sourceId: row.source_id, sourceNumber: row.source_number,
-    date: row.date, amountMinor: row.amount_minor, party: row.party,
-    description: row.description, reference: row.reference, journalEntryId: row.journal_entry_id,
-    dateDistance: row.date_distance, referenceMatch: Boolean(row.reference_match),
-  }));
+  return Map.groupBy(rows, (row) => row.amount_minor);
+}
+
+/** For each line that is probably in the books already, the number of the nearest entry. */
+export function findProbableEntries(sqlite: Sqlite, bankAccountId: string, lines: readonly MatchLine[]) {
+  const numbers = new Map<string, string>();
+  if (!lines.length) return numbers;
+  const entries = openEntriesByAmount(sqlite, bankAccountId, lines.map((line) => line.amount_minor));
+  for (const line of lines) {
+    let nearest = Infinity;
+    for (const entry of entries.get(line.amount_minor) ?? []) {
+      const days = dayOf(entry.date) - dayOf(line.transaction_date);
+      if (!isNear(days) || Math.abs(days) >= nearest) continue;
+      nearest = Math.abs(days);
+      numbers.set(line.id, entry.source_number);
+    }
+  }
+  return numbers;
+}
+
+/**
+ * The open book entries with exactly the amount of each line, best first. What
+ * is `near` in date comes first and may be proposed; lines of equal amounts get
+ * different proposals where there are enough entries.
+ */
+export function suggestMatchesForLines(businessId: string, userId: string, bankAccountId: string, lines: readonly MatchLine[]) {
+  const found = new Map<string, MatchCandidate[]>();
+  if (!lines.length) return found;
+  const byAmount = openEntriesByAmount(getBusinessDb(businessId, userId).sqlite, bankAccountId, lines.map((line) => line.amount_minor));
+
+  for (const line of lines) {
+    const reference = line.reference?.trim().toLowerCase();
+    const candidates = (byAmount.get(line.amount_minor) ?? []).map((row): MatchCandidate => {
+      const days = dayOf(row.date) - dayOf(line.transaction_date);
+      return {
+        sourceType: row.source_type, sourceId: row.source_id, sourceNumber: row.source_number,
+        date: row.date, amountMinor: row.amount_minor, party: row.party,
+        description: row.description, reference: row.reference, journalEntryId: row.journal_entry_id,
+        dateDistance: Math.abs(days), near: isNear(days),
+        referenceMatch: Boolean(reference) && row.reference?.trim().toLowerCase() === reference,
+      };
+    });
+    found.set(line.id, candidates.sort(better).slice(0, OTHERS_SHOWN));
+  }
+
+  const key = (candidate: MatchCandidate) => `${candidate.sourceType}:${candidate.sourceId}`;
+  const pairs = [...found].flatMap(([lineId, candidates]) => candidates.filter((candidate) => candidate.near).map((candidate) => ({ lineId, candidate })));
+  const settled = new Set<string>();
+  for (const { lineId, candidate } of pairs.sort((a, b) => better(a.candidate, b.candidate))) {
+    if (settled.has(lineId) || settled.has(key(candidate))) continue;
+    settled.add(lineId).add(key(candidate));
+    found.set(lineId, [candidate, ...found.get(lineId)!.filter((other) => other !== candidate)]);
+  }
+  return found;
+}
+
+const better = (a: MatchCandidate, b: MatchCandidate) =>
+  Number(b.near) - Number(a.near) || Number(b.referenceMatch) - Number(a.referenceMatch) || a.dateDistance - b.dateDistance;
+
+/** The same for one line; none once it is settled. */
+export function suggestMatches(businessId: string, userId: string, statementLineId: string) {
+  const line = getBusinessDb(businessId, userId).sqlite.prepare(`
+    SELECT id, bank_account_id, transaction_date, amount_minor, reference FROM bank_statement_lines WHERE id = ? AND match_status = 'unmatched'
+  `).get(statementLineId) as (MatchLine & { bank_account_id: string }) | undefined;
+  return line ? suggestMatchesForLines(businessId, userId, line.bank_account_id, [line]).get(line.id)! : [];
 }
 
 /**
@@ -175,7 +236,7 @@ export function listUnmatchedMovements(businessId: string, userId: string, bankA
     sourceType: row.source_type, sourceId: row.source_id, sourceNumber: row.source_number,
     date: row.date, amountMinor: row.amount_minor, party: row.party,
     description: row.description, reference: row.reference, journalEntryId: row.journal_entry_id,
-    dateDistance: 0, referenceMatch: false,
+    dateDistance: 0, near: false, referenceMatch: false,
   }));
 }
 

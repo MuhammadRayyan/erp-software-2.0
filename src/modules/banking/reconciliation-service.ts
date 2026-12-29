@@ -66,6 +66,9 @@ export type ReconciliationSnapshot = {
     id: string; transaction_date: string; description: string; reference: string | null;
     amount_minor: number; match_status: string;
   }[];
+  /** Lines of the period somebody set aside: the statement's balance counts them, the books don't. */
+  ignored: { id: string; transaction_date: string; description: string; reference: string | null; amount_minor: number }[];
+  ignoredNetMinor: number;
 };
 
 function reconciliationRow(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], reconciliationId: string, bankAccountId?: string) {
@@ -125,6 +128,18 @@ export function getReconciliationSnapshot(
       AND match_status = 'unmatched'
     ORDER BY transaction_date, created_at
   `).all(reconciliation.bank_account_id, reconciliation.statement_date) as ReconciliationSnapshot["unmatched"];
+  // An ignored line from before the last completed reconciliation made no difference there, unless it came later.
+  const before = sqlite.prepare(`
+    SELECT statement_date, completed_at FROM bank_reconciliations
+    WHERE bank_account_id = ? AND status = 'completed' AND id <> ? AND statement_date <= ?
+    ORDER BY statement_date DESC, completed_at DESC LIMIT 1
+  `).get(reconciliation.bank_account_id, reconciliation.id, reconciliation.statement_date) as { statement_date: string; completed_at: string } | undefined;
+  const ignored = sqlite.prepare(`
+    SELECT id, transaction_date, description, reference, amount_minor
+    FROM bank_statement_lines WHERE bank_account_id = ? AND transaction_date <= ? AND match_status = 'ignored'
+      AND (transaction_date > ? OR created_at > ?)
+    ORDER BY transaction_date, created_at
+  `).all(reconciliation.bank_account_id, reconciliation.statement_date, before?.statement_date ?? "", before?.completed_at ?? "") as ReconciliationSnapshot["ignored"];
   const outstandingNetMinor = outstanding.reduce((sum, row) => sum + row.amount_minor, 0);
   const clearedBookBalanceMinor = book.balance_minor - outstandingNetMinor;
   return {
@@ -134,6 +149,7 @@ export function getReconciliationSnapshot(
     clearedBookBalanceMinor,
     differenceMinor: reconciliation.statement_ending_balance_minor - clearedBookBalanceMinor,
     cleared, outstanding, unmatched,
+    ignored, ignoredNetMinor: ignored.reduce((sum, row) => sum + row.amount_minor, 0),
   };
 }
 

@@ -82,10 +82,10 @@ for (const size of ["small", "large"]) {
   const home = `/b/${meta[size]}`;
   const seen = new Set();
   // Every link leads on; these are not linked from the pages themselves. "?full": the quote with everything a document can hold.
-  const queue = [`${home}/overview`, `${home}/overview?view=charts`, ...(size === "small" ? ["", "/edit"].map((page) => `${home}/sales/quotes/${meta.full}${page}?full`) : [])];
+  const queue = [`${home}/overview`, `${home}/overview?view=charts`, `${home}/banking/accounts/${meta.statements[size]}?section=imported`, ...(size === "small" ? ["", "/edit"].map((page) => `${home}/sales/quotes/${meta.full}${page}?full`) : [])];
   while (queue.length) {
     const address = queue.shift();
-    const pattern = `/${patternOf(address)}${address.match(/\?(view=charts|full)/)?.[0] ?? ""}`;
+    const pattern = `/${patternOf(address)}${address.match(/\?(view=charts|full|section=imported)/)?.[0] ?? ""}`;
     if (seen.has(pattern)) continue;
     seen.add(pattern);
     const page = { ms: Infinity, kb: 0, status: 0 };

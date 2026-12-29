@@ -54,8 +54,8 @@ type ColumnMeta = {
    * figures out. A list with a name column shows each row as two lines on a phone.
    */
   name?: boolean;
-  /** Its place in the two lines of a phone, when it is not the one `phonePlaces` picks; `false`: not there. */
-  phone?: "amount" | "status" | "detail" | "detail2" | false;
+  /** Its place in the two lines of a phone, when it is not the one `phonePlaces` picks; "wide": a line of its own under them; `false`: not there. */
+  phone?: "amount" | "status" | "detail" | "detail2" | "wide" | false;
 };
 
 const metaOf = (column: any) => (column.columnDef.meta ?? {}) as ColumnMeta;
@@ -77,7 +77,7 @@ function phonePlaces(columns: any[]): Record<string, string> | null {
   const header = (column: any) => (typeof column.columnDef.header === "string" ? column.columnDef.header : "");
   for (const column of columns) {
     const { phone, name } = metaOf(column);
-    if (column.id === "select" || column.id === "actions") give(column.id, column);
+    if (column.id === "select" || (column.id === "actions" && !phone)) give(column.id, column);
     else if (name) give("name", column);
     else if (phone) give(phone, column);
   }
