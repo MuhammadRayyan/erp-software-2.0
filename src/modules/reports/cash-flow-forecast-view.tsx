@@ -338,7 +338,7 @@ export function CashFlowForecastView({ businessId, data, currency, open }: Props
                       </OpenableLink>
                     </td>
                     <td>
-                      <OpenableLink href={open.sales ? `/b/${businessId}/sales/invoices/${item.documentId}` : null} className="tabular font-medium">
+                      <OpenableLink href={open.sales && item.documentNumber ? `/b/${businessId}/sales/invoices/${item.documentId}` : null} className="tabular font-medium">
                         {item.documentNumber}
                       </OpenableLink>
                     </td>
@@ -390,7 +390,7 @@ export function CashFlowForecastView({ businessId, data, currency, open }: Props
                       </OpenableLink>
                     </td>
                     <td>
-                      <OpenableLink href={open.purchases ? `/b/${businessId}/purchases/invoices/${item.documentId}` : null} className="tabular font-medium">
+                      <OpenableLink href={open.purchases && item.documentNumber ? `/b/${businessId}/purchases/invoices/${item.documentId}` : null} className="tabular font-medium">
                         {item.supplierInvoiceNumber || item.documentNumber}
                       </OpenableLink>
                       {item.supplierInvoiceNumber && <span className="ml-2 text-xs text-muted-foreground">{item.documentNumber}</span>}
