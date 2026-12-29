@@ -85,7 +85,7 @@ export function useFilesToAttach({ businessId, documentType, accept, busy, putBa
   }
 
   const field = mayAttach && (
-    <div className="space-y-2">
+    <div className="mt-4 space-y-2">
       <input
         ref={inputRef}
         type="file"

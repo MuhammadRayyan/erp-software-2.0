@@ -231,10 +231,10 @@ export function RecordPaymentSheet({
                 </div>
                 {context.cheques.length > 0 && (
                   <Callout tone="warning">
-                    <HeldCheques cheques={context.cheques} direction={kind === "receipt" ? "receivable" : "payable"} className="money" />
+                    <HeldCheques cheques={context.cheques.length > 1 ? context.cheques : context.cheques.map((cheque) => ({ ...cheque, href: null }))} direction={kind === "receipt" ? "receivable" : "payable"} className="money" />
                     <p className="mt-1.5">{copy.cheque}</p>
-                    {context.cheques[0].href && (
-                      <Button asChild size="sm" className="mt-2.5"><DetourLink href={context.cheques[0].href} autoFocus>Open the cheque</DetourLink></Button>
+                    {context.cheques.length === 1 && context.cheques[0].href && (
+                      <Button asChild size="sm" className="mt-2.5"><DetourLink href={context.cheques[0].href}>Open the cheque</DetourLink></Button>
                     )}
                   </Callout>
                 )}

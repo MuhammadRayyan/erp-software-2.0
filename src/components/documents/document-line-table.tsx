@@ -756,7 +756,8 @@ export function DocumentLineTable({
         const lineError = (rowErrors?.lines as any)?.[index];
         return (
           <div className="min-w-0">
-            {line?.itemId ? (
+            {line?.itemId && (items || accountField === "salesAccountId") ? (
+              // An item posts to its own account; only on a debit note, which moves no stock, its line has one to choose.
               <div className="h-8 flex items-center px-2 rounded-[6px] bg-surface-muted/40 border border-transparent">
                 <input type="hidden" {...register(`lines.${index}.${accountField}`)} />
                 <span className="text-xs text-muted-foreground italic truncate">Auto (item)</span>
