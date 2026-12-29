@@ -14,7 +14,7 @@ import { listPurchaseOrders } from "@/modules/purchase-orders/purchase-order-ser
 import { listPurchaseQuotes } from "@/modules/purchase-quotes/purchase-quote-service";
 
 /** Choices the pro forma form offers (customers, orders, quotes, taxes…), shared by its new and edit pages. */
-export function purchaseProformaFormOptions(businessId: string, userId: string, keep: { orderId?: string | null; quoteId?: string | null; /** Shown by name, also when made inactive since. */ partyId?: string; projectIds?: (string | null)[] } = {}) {
+export function purchaseProformaFormOptions(businessId: string, userId: string, keep: { orderId?: string | null; quoteId?: string | null; projectIds?: (string | null)[] } = {}) {
   const formDefaults = getFormDefaults(businessId, userId, "purchase-invoice");
   const taxes = getActiveTaxCodes(businessId, userId).filter((tax) => taxCodeUsableFor(tax, "purchases") && tax.vatCategory);
   const currencySettings = getCurrencySettings(businessId, userId);

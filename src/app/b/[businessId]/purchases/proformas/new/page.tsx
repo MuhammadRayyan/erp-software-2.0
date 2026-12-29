@@ -31,10 +31,10 @@ export default async function NewPurchaseProformaPage({
   const quote = !order && query.quoteId ? getPurchaseQuote(businessId, user.id, query.quoteId) : null;
   const source = order ? order.order : quote ? quote.quote : null;
   const sourceLines = order?.lines ?? quote?.lines ?? [];
-  const options = purchaseProformaFormOptions(businessId, user.id, { orderId: order?.order.id, quoteId: quote?.quote.id ?? order?.order.purchaseQuoteId, partyId: source?.supplierId, projectIds: [source?.projectId ?? null, ...sourceLines.map((line) => line.projectId ?? null)] });
+  const options = purchaseProformaFormOptions(businessId, user.id, { orderId: order?.order.id, quoteId: quote?.quote.id ?? order?.order.purchaseQuoteId, projectIds: [source?.projectId ?? null, ...sourceLines.map((line) => line.projectId ?? null)] });
   const { form, taxDefaults, formDefaults, currencySettings } = options;
   const today = getBusinessTodayIso();
-  const supplierId = source?.supplierId ?? (form.suppliers.some((supplier) => supplier.id === query.supplierId) ? query.supplierId! : "");
+  const supplierId = source?.supplierId ?? (form.suppliers.some((supplier) => supplier.isActive && supplier.id === query.supplierId) ? query.supplierId! : "");
   const defaultTax = defaultTaxCodeId(taxDefaults, today, form.suppliers.find((supplier) => supplier.id === supplierId));
   const projectId = source?.projectId ?? (form.projects.some((project) => project.id === query.projectId) ? query.projectId! : "");
   const currencyCode = source?.currencyCode ?? form.suppliers.find((supplier) => supplier.id === supplierId)?.defaultCurrencyCode ?? access.business.currency;

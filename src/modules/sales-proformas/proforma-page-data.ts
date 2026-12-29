@@ -14,7 +14,7 @@ import { listSalesOrders } from "@/modules/sales-orders/sales-order-service";
 import { listSalesQuotes } from "@/modules/sales-quotes/quote-service";
 
 /** Choices the pro forma form offers (customers, orders, quotes, taxes…), shared by its new and edit pages. */
-export function salesProformaFormOptions(businessId: string, userId: string, keep: { orderId?: string | null; quoteId?: string | null; /** Shown by name, also when made inactive since. */ partyId?: string; projectIds?: (string | null)[] } = {}) {
+export function salesProformaFormOptions(businessId: string, userId: string, keep: { orderId?: string | null; quoteId?: string | null; projectIds?: (string | null)[] } = {}) {
   const formDefaults = getFormDefaults(businessId, userId, "sales-invoice");
   const taxes = getActiveTaxCodes(businessId, userId).filter((tax) => taxCodeUsableFor(tax, "sales") && tax.vatCategory);
   const currencySettings = getCurrencySettings(businessId, userId);
