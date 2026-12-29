@@ -28,6 +28,7 @@ import { notFullyCredited, PURCHASE_ORDER_SIDE, SALES_ORDER_SIDE, type OrderSide
  * plus posted invoices (bills) without an order less their own deliveries
  * (receipts), each document taken at zero at least. A service never waits:
  * on a delivery note it counts like typed text, and it is in no "to deliver".
+ * Nor does what a bill booked as a cost (`billed-goods`).
  */
 
 type Sqlite = Database.Database;
@@ -76,7 +77,7 @@ export const PURCHASE_FULFILMENT: FulfilmentSide = {
 };
 
 /** `key`: what its goods are pooled by, the item or the typed text (`goodsKey`). */
-export type FulfilmentLine = { id: string; key: string; quantityMicros: number };
+export type FulfilmentLine = { id: string; key: string; quantityMicros: number; /** On a bill, booked as a cost: it is in no stock, so nothing is still to receive. */ asCost?: boolean };
 
 const goodsKey = (itemId: string | null, description: string | null | undefined) => itemId ?? lineMatchKey(null, description);
 
@@ -258,11 +259,12 @@ export function itemOrderLinesFulfilment(sqlite: Sqlite, side: FulfilmentSide, i
 function supplyInvoices(sqlite: Sqlite, side: FulfilmentSide, invoiceWhere: string, itemId?: string) {
   const o = side.order;
   const itemParams = itemId ? [itemId] : [];
-  const lines = (sqlite.prepare(`SELECT il.id, il.${o.invoiceLineInvoice} AS parent_id, il.item_id, il.quantity_micros
+  const lines = (sqlite.prepare(`SELECT il.id, il.${o.invoiceLineInvoice} AS parent_id, il.item_id, il.quantity_micros,
+        ${side.documents === "goods_receipts" ? "(SELECT a.type = 'expense' FROM accounts a WHERE a.id = il.expense_account_id)" : "0"} AS as_cost
       FROM ${o.invoiceLines} il INNER JOIN ${o.invoices} si ON si.id = il.${o.invoiceLineInvoice}
       WHERE ${invoiceWhere} AND il.item_id IS NOT NULL ${itemId ? "AND il.item_id = ?" : ""}
-      ORDER BY il.${o.invoiceLineInvoice}, il.position`).all(...itemParams) as { id: string; parent_id: string; item_id: string; quantity_micros: number }[])
-    .map((row) => ({ id: row.id, parentId: row.parent_id, itemId: row.item_id, key: row.item_id, quantityMicros: row.quantity_micros }));
+      ORDER BY il.${o.invoiceLineInvoice}, il.position`).all(...itemParams) as { id: string; parent_id: string; item_id: string; quantity_micros: number; as_cost: number }[])
+    .map((row) => ({ id: row.id, parentId: row.parent_id, itemId: row.item_id, key: row.item_id, quantityMicros: row.quantity_micros, asCost: Boolean(row.as_cost) }));
   const pools = sqlite.prepare(`SELECT x.invoice_id AS parent_id, dl.item_id, SUM(dl.quantity_micros) AS micros
       FROM (${postedDocumentsOf(side)}) x
       INNER JOIN ${side.documentLines} dl ON dl.${side.documentLineParent} = x.id AND dl.item_id IS NOT NULL
@@ -322,7 +324,7 @@ export function outstandingLines(sqlite: Sqlite, side: FulfilmentSide, itemId?: 
   const services = new Set(sqlite.prepare("SELECT id FROM inventory_items WHERE item_type = 'S'").pluck().all() as string[]);
   const add = (source: OutstandingLine["source"], lines: readonly GroupedLine[], doneByLine: ReadonlyMap<string, number>) => {
     for (const line of lines) {
-      if (!line.itemId || services.has(line.itemId)) continue;
+      if (!line.itemId || line.asCost || services.has(line.itemId)) continue;
       const doneMicros = doneByLine.get(line.id) ?? 0;
       const leftMicros = Math.max(0, line.quantityMicros - doneMicros);
       if (leftMicros > 0) result.push({ lineId: line.id, documentId: line.parentId, source, itemId: line.itemId, quantityMicros: line.quantityMicros, doneMicros, leftMicros });

@@ -96,6 +96,8 @@ export type StockDocumentConfig<Data extends StockInput, Line extends StockLineB
   validateSources: (sqlite: Sqlite, data: Data, lines: Line[], documentId?: string) => void;
   /** Re-values lines before posting (goods receipts costed from a purchase invoice). */
   valueLines?: (sqlite: Sqlite, lines: Line[], data: Data, documentId?: string) => Line[];
+  /** The lines with goods that move no stock all the same (their ids). */
+  staysOut?: (sqlite: Sqlite, lines: readonly StockLine<Line>[], data: Data, documentId?: string) => ReadonlySet<string>;
   /** Reads what a re-post needs to know about the posted version. */
   loadPostedState?: (sqlite: Sqlite, documentId: string) => State;
   /** Runs after a posted document's movements are removed, before it is re-posted. */
@@ -218,7 +220,9 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
     config.validateSources(sqlite, data, enteredLines, documentId);
     const lines = config.valueLines ? config.valueLines(sqlite, enteredLines, data, documentId) : enteredLines;
     const moving = data.updatesStock ? itemsThatMove(sqlite, lines.map((line) => line.itemId), { type: config.sourceType, id }) : null;
-    const stockLines = lines.filter((line): line is StockLine<Line> => Boolean(line.itemId && moving?.has(line.itemId)));
+    const goodsLines = lines.filter((line): line is StockLine<Line> => Boolean(line.itemId && moving?.has(line.itemId)));
+    const out = goodsLines.length ? config.staysOut?.(sqlite, goodsLines, data, documentId) : undefined;
+    const stockLines = out?.size ? goodsLines.filter((line) => !out.has(line.id)) : goodsLines;
     if (stockLines.length && !data.locationId) (data as StockInput).locationId = blankLocationId(sqlite, documentId ? { table: config.table, id: documentId } : undefined);
     if (stockLines.length || data.locationId) assertUsableLocation(sqlite, data.locationId, documentId ? { table: config.table, id: documentId } : undefined);
 

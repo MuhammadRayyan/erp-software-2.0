@@ -9,6 +9,7 @@ import { returnChequesOfCopy } from "@/modules/banking/invoice-cheques";
 import { linkBillScanInTransaction } from "@/modules/bill-scans/bill-scan-links";
 import { syncPurchaseOrderBilling } from "@/modules/purchase-orders/order-billing";
 import { assertDeliveriesKeepParty, assertDeliveriesOfOrder, deliveryVoidBlock, holdDeliveryLines, listInvoiceDeliveries, logDeliveries, moveDeliveriesToOrder, putOnInvoice, releaseDeliveries, returnDeliveries, type Delivery } from "@/modules/documents/engine/invoice-deliveries";
+import { billItemAccounts, onDueSide } from "@/modules/inventory/billed-goods";
 import { revalueReceiptsFromBill, type ReceiptRevaluation } from "@/modules/inventory/goods-receipt-service";
 import { keptRecords } from "@/modules/documents/engine/kept-records";
 import { assertInvoiceEditable, invoiceEditLock } from "@/modules/documents/engine/invoice-edit-lock";
@@ -451,7 +452,7 @@ export function getPurchaseInvoice(businessId: string, userId: string, invoiceId
   const projectIds = [...new Set([header.invoice.projectId, ...lines.map(l => l.projectId)].filter(Boolean))] as string[];
 
   const accounts = lineAccountIds.length > 0
-    ? context.sqlite.prepare(`SELECT id, name FROM accounts WHERE id IN (${lineAccountIds.map(() => '?').join(',')})`).all(...lineAccountIds) as { id: string; name: string }[]
+    ? context.sqlite.prepare(`SELECT id, name, type FROM accounts WHERE id IN (${lineAccountIds.map(() => '?').join(',')})`).all(...lineAccountIds) as { id: string; name: string; type: string }[]
     : [];
   const taxes = lineTaxCodeIds.length > 0
     ? context.sqlite.prepare(`SELECT id, name, rate_basis_points FROM tax_codes WHERE id IN (${lineTaxCodeIds.map(() => '?').join(',')})`).all(...lineTaxCodeIds) as { id: string; name: string; rate_basis_points: number }[]
@@ -475,9 +476,9 @@ export function getPurchaseInvoice(businessId: string, userId: string, invoiceId
   const journal = context.sqlite.prepare("SELECT id, entry_number FROM journal_entries WHERE source_type = 'purchase_invoice' AND source_id = ?").get(invoiceId) as { id: string; entry_number: string } | undefined;
   const reversalJournal = context.sqlite.prepare("SELECT id, entry_number FROM journal_entries WHERE source_type = 'purchase_invoice_void' AND source_id = ?").get(invoiceId) as { id: string; entry_number: string } | undefined;
   const order = header.invoice.purchaseOrderId ? context.sqlite.prepare("SELECT id, order_number, status FROM purchase_orders WHERE id = ?").get(header.invoice.purchaseOrderId) as { id: string; order_number: string; status: string } | undefined : undefined;
-  // Stock on the bill is received once posted goods receipts (against the bill or its order) cover every item.
+  // Stock on the bill is received once posted goods receipts (against the bill or its order) cover every item. What it booked as a cost is in no stock.
   const billedByItem = new Map<string, number>();
-  for (const line of lines) if (line.itemId && itemById.get(line.itemId)?.itemType !== "S") billedByItem.set(line.itemId, (billedByItem.get(line.itemId) ?? 0) + line.quantityMicros);
+  for (const line of lines) if (line.itemId && itemById.get(line.itemId)?.itemType !== "S" && accountById.get(line.expenseAccountId)?.type !== "expense") billedByItem.set(line.itemId, (billedByItem.get(line.itemId) ?? 0) + line.quantityMicros);
   const receivedByItem = new Map(
     (context.sqlite.prepare(
       `SELECT grl.item_id, SUM(grl.quantity_micros) AS received_micros FROM goods_receipt_lines grl
@@ -608,7 +609,15 @@ export function savePurchaseInvoice(
   )) throw new Error(`The currency and exchange rate of a posted purchase invoice stay. Use ${CANCEL_OR_CORRECT} for another one.`);
   validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), keptProjectIds: [...posted.projectIds, ...kept.projectIds] });
   if (data.purchaseOrderId) assertPurchaseOrderBillable(context.sqlite, data.purchaseOrderId, { supplierId: data.supplierId, currencyCode: rate.currencyCode, keptLinkOf: currentHeader?.purchaseOrderId === data.purchaseOrderId });
-  const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "expense", taxDirection: "purchases", supportItems: true, accountFieldOnLine: "expenseAccountId", amountsIncludeTax: data.amountsIncludeTax, documentDiscount: documentDiscountOf(data), calculationVersion, postedLines: posted.lines });
+  // The order is linked by its field only; a number typed in the reference never links.
+  const effectivePurchaseOrderId = data.purchaseOrderId || ("purchaseOrderId" in input ? null : currentHeader?.purchaseOrderId) || null;
+  const replacedId = currentHeader ? currentHeader.replacesInvoiceId : options?.replacesInvoiceId;
+  // What is received already decides where an item goes, whatever its type is by now.
+  const itemAccounts = billItemAccounts(context.sqlite, data.lines.map((line) => line.itemId), {
+    billIds: [invoiceId, replacedId].filter((id) => id != null), receiptId: data.goodsReceiptId, orderId: effectivePurchaseOrderId, postedLines: posted.lines,
+  });
+  const postedLines = currentHeader?.documentStatus === "posted" ? posted.lines : onDueSide(context.sqlite, posted.lines, itemAccounts);
+  const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "expense", taxDirection: "purchases", supportItems: true, accountFieldOnLine: "expenseAccountId", amountsIncludeTax: data.amountsIncludeTax, documentDiscount: documentDiscountOf(data), calculationVersion, postedLines, itemAccounts });
   const amounts = totalsForLines(lines);
   const base = convertDocumentLinesToBase(lines, rate);
   const now = new Date().toISOString();
@@ -668,8 +677,6 @@ export function savePurchaseInvoice(
   const postingChanged = postingChange !== "none";
   /** It is posted for the first time, or its figures change: then VAT and settlement follow. */
   const figuresPosted = !isPostedAmendment || postingChange === "figures";
-  // The order is linked by its field only; a number typed in the reference never links.
-  const effectivePurchaseOrderId = data.purchaseOrderId || ("purchaseOrderId" in input ? null : currentHeader?.purchaseOrderId) || null;
   const periodHolds = isPostedAmendment && assertInvoiceEditable(context.sqlite, PURCHASE_FULFILMENT, currentHeader!, {
     posting: postingChange, before: previousLines, after: lines, orderChanged: (currentHeader!.purchaseOrderId ?? null) !== effectivePurchaseOrderId,
   });

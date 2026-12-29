@@ -26,6 +26,7 @@ import { billMadeFromReceipt, canBeInvoiced, itemsBilledAhead, linkDeliveryLines
 import { isDateLocked } from "@/modules/accounting/services/financial-lock-service";
 import type { InventoryDocumentIntent } from "./inventory-document";
 import { keptRecords } from "@/modules/documents/engine/kept-records";
+import { linesBilledAsCost, onInventorySql } from "./billed-goods";
 import { itemsUsedSinceReceipt } from "./inventory-chronology";
 import { USES_LOCATIONS_SQL } from "./inventory-location-service";
 import { goodsReceiptInputSchema, type GoodsReceiptInput } from "./goods-receipt-input";
@@ -60,7 +61,7 @@ type GoodsReceiptData = ReturnType<typeof goodsReceiptInputSchema.parse>;
 
 type CostedLine = Pick<StoredLine, "itemId" | "purchaseInvoiceLineId" | "quantityMicros" | "unitCostMinor" | "valueMinor">;
 
-/** A posted bill's line and what it put on its account, in the base currency. */
+/** A posted bill's line and what it put on the inventory account, in the base currency. */
 type BillLine = { id: string; itemId: string | null; quantityMicros: number; valueMinor: number };
 
 /**
@@ -68,7 +69,8 @@ type BillLine = { id: string; itemId: string | null; quantityMicros: number; val
  * net amount plus any non-recoverable VAT. Stock received against that line
  * must carry the same value, or Cost of Sales and the GL Inventory balance
  * drift from the stock subledger (foreign currency, discounts, rounding).
- * A bill that is still a draft has posted nothing, so it gives no cost yet.
+ * A bill that is still a draft has posted nothing, so it gives no cost yet;
+ * nor does a line that was booked as a cost (`billed-goods`).
  */
 function postedBillLines(sqlite: Sqlite, billId: string): BillLine[] {
   const baseMinorUnit = getBaseCurrency(sqlite).minor_unit;
@@ -80,7 +82,7 @@ function postedBillLines(sqlite: Sqlite, billId: string): BillLine[] {
     INNER JOIN purchase_invoices pi ON pi.id = pil.purchase_invoice_id
     LEFT JOIN currencies c ON c.code = pi.currency_code
     LEFT JOIN tax_codes tc ON tc.id = pil.tax_code_id
-    WHERE pi.id = ? AND pi.document_status = 'posted' AND pil.quantity_micros > 0
+    WHERE pi.id = ? AND pi.document_status = 'posted' AND pil.quantity_micros > 0 AND ${onInventorySql("pil")}
     ORDER BY pil.position
   `).all(billId) as {
     id: string;
@@ -286,6 +288,7 @@ const goodsReceiptDocument: StockDocumentConfig<GoodsReceiptData, StoredLine, { 
     const costed = bill.length ? costReceivedGoods(sqlite, [receiptId], lines, { id: madeFrom.id, lines: bill }) : lines;
     return keepStoredValues(sqlite, lines, costed.map((line, index) => (line.itemId && ahead.has(line.itemId) ? lines[index] : line)), receiptId, madeFrom.id);
   },
+  staysOut: (sqlite, lines, data, receiptId) => linesBilledAsCost(sqlite, lines, { id: receiptId, billId: data.purchaseInvoiceId, orderId: data.purchaseOrderId }),
   loadPostedState(sqlite, receiptId) {
     const oldMovements = sqlite.prepare(`
       SELECT item_id, location_id
@@ -383,8 +386,8 @@ export type ReceiptRevaluation = { receiptId: string; number: string; changedMin
  * account: quantity, date and order of the movements stay. An item keeps its
  * value when it was used since (cost of sales was worked out from it), when
  * the receipt is in a closed period, and when the bill's price is not the
- * price of the goods: it has fewer of them than were received, or an advance
- * was billed on the order. `keptMinor` is what the bill put on the inventory
+ * price of the goods: it has fewer of them than were received or has them as
+ * a cost, or an advance was billed on the order. `keptMinor` is what the bill put on the inventory
  * account for such items, less their value in stock. Call inside the
  * transaction, after the bill is posted; `added`: only these receipts, just
  * put on a bill that was posted before.
@@ -396,6 +399,7 @@ export function revalueReceiptsFromBill(sqlite: Sqlite, invoiceId: string, added
     ORDER BY gr.date, gr.created_at, gr.rowid`).all(invoiceId, ...(added ? [JSON.stringify(added)] : [])) as { id: string; number: string; date: string; orderId: string | null }[];
   if (!receipts.length) return [];
   if (!added) for (const receipt of receipts) linkDeliveryLines(sqlite, PURCHASE_FULFILMENT, receipt.id, invoiceId);
+  const billed = new Set(sqlite.prepare("SELECT item_id FROM purchase_invoice_lines WHERE purchase_invoice_id = ?").pluck().all(invoiceId) as (string | null)[]);
   const bill = postedBillLines(sqlite, invoiceId);
   const updateLine = sqlite.prepare("UPDATE goods_receipt_lines SET unit_cost_minor = ? WHERE id = ?");
   const updateMovement = sqlite.prepare("UPDATE inventory_movements SET unit_cost_micros = ?, value_delta_minor = ? WHERE id = ?");
@@ -418,6 +422,7 @@ export function revalueReceiptsFromBill(sqlite: Sqlite, invoiceId: string, added
         : goods.reduce((sum, line) => sum + line.valueMinor!, 0);
       const difference = billedMinor - goods.reduce((sum, line) => sum + line.stockValueMinor, 0);
       const reason = ahead.has(itemId) ? "part of its order was billed in advance"
+        : billed.has(itemId) && !bill.some((line) => line.itemId === itemId) ? "the purchase invoice has the goods as a cost"
         : fewer ? "the purchase invoice has fewer goods than were received"
         : closed ? "its date is in a closed period"
         : used.has(itemId) ? "its goods were used before the purchase invoice" : null;

@@ -14,7 +14,7 @@ import { DocumentViewLayout, type DocumentViewTab } from "@/modules/document-tem
 type LinkedDocument = { key: string; label: string; id: unknown; number: unknown; path: string };
 
 /** The page of a delivery note or goods receipt: the paper, and in Details where it sits in its flow, and its journal. */
-export function StockDocumentView({ businessId, list, label, number, status, date, location, party, linked, cancelledInvoice, actions, view, attachments, journal }: {
+export function StockDocumentView({ businessId, list, label, number, status, date, location, party, linked, cancelledInvoice, notice, actions, view, attachments, journal }: {
   businessId: string;
   list: { label: string; path: string };
   label: string;
@@ -28,6 +28,8 @@ export function StockDocumentView({ businessId, list, label, number, status, dat
   linked: LinkedDocument[];
   /** The invoice in `linked` is cancelled and still holds this document: what to do about it (`cancelledInvoiceOf`). */
   cancelledInvoice?: { advice: string } | null;
+  /** Something about its stock worth saying. */
+  notice?: string | null;
   actions: ReactNode;
   view: DocumentViewBundle;
   attachments: DocumentViewTab[];
@@ -63,6 +65,7 @@ export function StockDocumentView({ businessId, list, label, number, status, dat
           <p>{invoice.label === "Sales invoice" ? "Invoice" : invoice.label} <Link href={invoice.href} className="font-medium text-primary hover:underline">{invoice.number}</Link> is cancelled. {cancelledInvoice.advice}</p>
         </Callout>
       )}
+      {notice && <Callout className="mb-5"><p>{notice}</p></Callout>}
       <DocumentViewLayout data={view.data} settings={view.settings} variant={view.variant} pdfUrl={view.pdfUrl} templatePicker={view.templatePicker} documentNumber={number} extraTabs={attachments}>
         <DocumentDetails flow={flow}>
           {journal}

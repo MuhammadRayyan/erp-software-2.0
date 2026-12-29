@@ -11,6 +11,8 @@ import { runBatch } from "@/modules/shared/batch";
 import { FieldInputError } from "@/lib/action-result";
 import { formatQuantityMicros } from "./inventory-format";
 import { averageUnitCostMicros } from "./inventory-valuation";
+import { CANCEL_OR_CORRECT } from "@/lib/undo-words";
+import { billedNotReceived } from "./billed-goods";
 import { keepsStock, stockItemSql } from "./stock-use";
 import { hasSeveralLocations } from "./inventory-location-service";
 import { saveStockAdjustment } from "./stock-adjustment-service";
@@ -207,6 +209,11 @@ export function saveInventoryItem(businessId: string, userId: string, input: Inv
       assertUnchanged(sqlite, "inventory_items", itemId, data.version, "item");
       if (data.itemType === "S" && current.item_type !== "S" && current.quantity_micros !== 0) {
         throw new FieldInputError("itemType", `A service has no stock, but there are ${formatQuantityMicros(current.quantity_micros)} ${current.unit} of ${current.name}. Adjust the stock to 0 first.`);
+      }
+      // Its cost waits on the inventory account; without stock it stays there anyway.
+      const billed = data.itemType === "S" && current.item_type !== "S" && keepsStock(businessId, userId) ? billedNotReceived(sqlite, itemId) : null;
+      if (billed) {
+        throw new FieldInputError("itemType", `${formatQuantityMicros(billed.leftMicros)} ${current.unit} of ${current.name} on purchase invoice ${billed.number} are still to receive. Receive them first. If they were never goods, use ${CANCEL_OR_CORRECT} on that invoice, change the item, then post the copy.`);
       }
       sqlite.prepare(`UPDATE inventory_items SET sku = ?, name = ?, description = ?, unit_id = ?, item_type = ?, hs_code = ?,
         service_accounting_code = ?, sales_price_minor = ?, purchase_price_minor = ?, sales_account_id = ?, inventory_asset_account_id = ?,

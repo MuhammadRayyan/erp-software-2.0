@@ -23,6 +23,9 @@ const orders = await import("../../src/modules/sales-orders/sales-order-service"
 const purchaseOrders = await import("../../src/modules/purchase-orders/purchase-order-service");
 const bills = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
 const { saveDebitNote } = await import("../../src/modules/debit-notes/debit-note-service");
+const { notStockedNotice } = await import("../../src/modules/inventory/billed-goods");
+const { addDeliveriesToInvoice } = await import("../../src/modules/documents/engine/delivery-links");
+const { cancelOrCorrectInvoice } = await import("../../src/modules/documents/engine/cancel-or-correct");
 const { deliveredLines, fulfillmentFlowStep } = await import("../../src/components/documents/flow-steps");
 const { saveNavCustomization } = await import("../../src/modules/preferences/nav-customization-service");
 const { importCsv, inspectImportFile } = await import("../../src/modules/csv-import/csv-import-service");
@@ -43,6 +46,21 @@ const order = (lines: object[]) => idOf(orders.saveSalesOrder(b, u, { customerId
 const movementsOf = (type: string, id: string) => sqlite.prepare("SELECT item_id, quantity_delta_micros FROM inventory_movements WHERE source_type = ? AND source_id = ?").raw().all(type, id);
 const journalsOf = (id: string) => count("SELECT COUNT(*) FROM journal_entries WHERE source_id = ?", id);
 test.afterEach(() => reconcileBusinessDatabase(sqlite));
+const inventoryAccount = () => count("SELECT inventory_asset_account_id FROM inventory_items LIMIT 1") as unknown as string;
+/** Inventory Asset in the ledger less the value of the stock: moves only by what is billed and not received yet. */
+const gap = () => count("SELECT COALESCE(SUM(debit_minor - credit_minor), 0) FROM journal_lines l INNER JOIN journal_entries e ON e.id = l.journal_entry_id AND e.status = 'posted' WHERE l.account_id = ?", inventoryAccount())
+  - count("SELECT COALESCE(SUM(value_delta_minor), 0) FROM inventory_movements");
+const setType = (id: string, itemType: string) => items.saveInventoryItem(b, u, { ...itemInput(id), itemType } as never, id);
+let billNumber = 0;
+const billInput = (lines: object[], extra: object = {}) => ({ supplierId, supplierInvoiceNumber: `BG-${++billNumber}`, invoiceDate: DAY, dueDate: DAY, lines, ...extra }) as never;
+const bill = (lines: object[], extra: object = {}) => idOf(bills.savePurchaseInvoice(b, u, billInput(lines, extra), "post"));
+const buy = (itemId: string, quantity: string, extra: object = {}) => line(itemId, quantity, { expenseAccountId: "x", ...extra });
+const receive = (source: object, change: (input: ReturnType<typeof formData.newGoodsReceiptInput>) => object = () => ({})) => {
+  const input = { ...formData.newGoodsReceiptInput(b, u, source), date: DAY };
+  return receipts.saveGoodsReceipt(b, u, { ...input, ...change(input) } as never, "post");
+};
+const correct = (id: string) => cancelOrCorrectInvoice(b, u, "purchases", id, { choice: "copy", way: "void", reason: "Wrong item type" }).copyId!;
+const inStock = (id: string) => items.getInventoryItem(b, u, id)!.quantityMicros / 10_000;
 
 test("no item ever moved: notes are proof only, whatever the item", () => {
   const goods = newItem("Not kept");
@@ -153,6 +171,98 @@ test("a service that moved before services were told apart keeps its movements",
   assert.throws(() => adjust(visit), /AC maintenance visit is a service, so it has no stock/);
   assert.deepEqual(items.listStockItemOptions(b, u).map((item) => item.name).sort(), ["Calibration kit", "Compressor 2 HP", "Not kept"]);
   assert.throws(() => newItem("Training", { itemType: "S", openingQuantity: "2", openingUnitCost: "5" }), /A service has no stock/);
+});
+
+test("billed as a service and goods by the time it comes: a cost already, so it goes into no stock", () => {
+  const before = gap();
+  const item = newItem("Site visit", { itemType: "S" });
+  const invoice = bill([buy(item, "10", { unitPrice: "100.00", taxCodeId: "tax-uae-vat-5-purchases" })], { amountsIncludeTax: true });
+  setType(item, "G");
+  assert.equal(items.getInventoryItem(b, u, item)!.toReceiveMicros, 0);
+  assert.equal(getItemsToReceiveReport(b, u).some((row) => row.document_id === invoice), false);
+  assert.equal(bills.getPurchaseInvoice(b, u, invoice)!.goodsReceived, null);
+  const receipt = receive({ invoiceId: invoice });
+  assert.deepEqual([movementsOf("goods_receipt", receipt), inStock(item), gap()], [[], 0, before]);
+  assert.match(notStockedNotice(sqlite, receipt)!, /^Site visit didn't go into stock, because purchase invoice \S+ has it as a cost\. To stock it, void this goods receipt, use Cancel or correct/);
+  // Saved again, or with another price on the bill, it stays that way.
+  receipts.saveGoodsReceipt(b, u, { ...receipts.goodsReceiptToInput(receipts.getGoodsReceipt(b, u, receipt)!), reference: "GRN" }, "post", receipt);
+  bills.savePurchaseInvoice(b, u, billInput([buy(item, "10", { unitPrice: "90.00" })]), "post", invoice);
+  assert.deepEqual([inStock(item), gap()], [0, before]);
+
+  // What the notice says to do: the copy is goods, and brings them in.
+  receipts.voidGoodsReceipt(b, u, receipt);
+  assert.equal(notStockedNotice(sqlite, receipt), null);
+  const copyId = correct(invoice);
+  bills.postPurchaseInvoiceDoc(b, u, copyId);
+  assert.equal(gap(), before + 90_000);
+  receive({ invoiceId: copyId });
+  assert.deepEqual([inStock(item), gap()], [10, before]);
+});
+
+test("the same on an order: what its bills have as a cost stays out, the rest comes in", () => {
+  const before = gap();
+  const item = newItem("Cable tray", { itemType: "S" });
+  const orderId = idOf(purchaseOrders.savePurchaseOrder(b, u, { supplierId, date: DAY, lines: [line(item, "10")] } as never, "issue"));
+  const invoice = bill([buy(item, "4")], { purchaseOrderId: orderId });
+  setType(item, "G");
+  assert.throws(() => receive({ orderId }), /Line 1: 4 pcs of Cable tray are a cost on purchase invoice \S+, so they don't go into stock\. Put them on a line of their own\./);
+  const split = receive({ orderId }, (input) => ({ lines: [{ ...input.lines[0], quantity: "4" }, { ...input.lines[0], quantity: "6" }] }));
+  assert.deepEqual(movementsOf("goods_receipt", split), [[item, 60_000]]);
+  bill([buy(item, "6")], { purchaseOrderId: orderId });
+  assert.deepEqual([inStock(item), gap()], [6, before]);
+  assert.ok(invoice);
+});
+
+test("received as goods, a service by the time the bill comes: the bill goes on the inventory account", () => {
+  const before = gap();
+  for (const source of ["receipt", "order"] as const) {
+    const item = newItem(`Calibration ${source}`);
+    const orderId = source === "order" ? idOf(purchaseOrders.savePurchaseOrder(b, u, { supplierId, date: DAY, lines: [line(item, "2")] } as never, "issue")) : "";
+    const receipt = source === "order" ? receive({ orderId }) : receive({ itemId: item }, (input) => ({ supplierId, lines: [{ ...input.lines[0], quantity: "2", unitCost: "100.00" }] }));
+    assert.equal(gap(), before - 20_000, "in stock, not billed yet");
+    // Used up, so its type can change.
+    deliveries.saveDeliveryNote(b, u, { customerId, date: DAY, lines: [{ itemId: item, description: "", quantity: "2" }] }, "post");
+    setType(item, "S");
+    bill([buy(item, "2")], source === "order" ? { purchaseOrderId: orderId } : { goodsReceiptId: receipt });
+    assert.equal(gap(), before);
+    // Everything received is billed: the next one is a service like any other.
+    bill([buy(item, "1")], source === "order" ? { purchaseOrderId: orderId } : {});
+    assert.equal(gap(), before);
+  }
+  // Old stock of a service, put on a bill that has it as a cost.
+  const old = newItem("Old service");
+  const receipt = receive({ itemId: old }, (input) => ({ supplierId, lines: [{ ...input.lines[0], quantity: "2", unitCost: "100.00" }] }));
+  sqlite.prepare("UPDATE inventory_items SET item_type = 'S' WHERE id = ?").run(old);
+  const invoice = bill([buy(old, "2")]);
+  assert.throws(() => addDeliveriesToInvoice(b, u, "goods-receipt", invoice, [receipt]), /because the purchase invoice has the goods as a cost/);
+  receipts.voidGoodsReceipt(b, u, receipt);
+  assert.equal(gap(), before);
+});
+
+test("goods billed and not received stay goods until they are, or the bill is corrected", () => {
+  const before = gap();
+  const item = newItem("Pump");
+  const invoice = bill([buy(item, "10")]);
+  assert.throws(() => setType(item, "S"), /10 pcs of Pump on purchase invoice \S+ are still to receive\. Receive them first\. If they were never goods, use Cancel or correct on that invoice, change the item, then post the copy\./);
+  receive({ invoiceId: invoice }, (input) => ({ lines: [{ ...input.lines[0], quantity: "3" }] }));
+  assert.throws(() => setType(item, "S"), /there are 3 pcs of Pump/);
+  const wrong = newItem("Pump repair");
+  const wrongBill = bill([buy(wrong, "1")]);
+  const copyId = correct(wrongBill);
+  setType(wrong, "S");
+  bills.postPurchaseInvoiceDoc(b, u, copyId);
+  assert.equal(gap(), before + 70_000, "the copy is a cost; 7 pumps are still to come");
+  receive({ invoiceId: invoice });
+  assert.equal(gap(), before);
+});
+
+test("a posted delivery note of a service takes no stock when it is saved again after the item became goods", () => {
+  const item = newItem("Filter set", { itemType: "S" });
+  const note = deliveries.saveDeliveryNote(b, u, { customerId, date: DAY, lines: [{ itemId: item, description: "", quantity: "1" }] }, "post");
+  setType(item, "G");
+  saveStockAdjustment(b, u, { date: DAY, itemId: item, quantityChange: "5", unitCost: "10", reason: "Opening Balance" }, "post");
+  deliveries.saveDeliveryNote(b, u, { ...deliveries.deliveryNoteToInput(deliveries.getDeliveryNote(b, u, note)!), reference: "Later" }, "post", note);
+  assert.deepEqual([movementsOf("delivery_note", note), inStock(item)], [[], 5]);
 });
 
 test("items and locations are switched off in the row menu, and logged", () => {
