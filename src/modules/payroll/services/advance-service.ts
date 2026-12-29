@@ -21,7 +21,7 @@ import { employeeStatus } from "../employee-status";
 import { periodEnd } from "../payroll-periods";
 import { ledgerText } from "../payroll-text";
 import { employeeAdvancesAccountId, payrollBankLedger } from "./payroll-accounts";
-import { assertNotHeld, closedHold, type VoidHold } from "./payroll-lock";
+import { assertNotHeld, closedHold, putAside, type VoidHold } from "./payroll-lock";
 import { advanceDeductedSql, advanceRecoveredSql, advanceRepaidSql } from "./payroll-sql";
 
 /**
@@ -299,14 +299,14 @@ export function postDraftAdvance(businessId: string, userId: string, id: string)
 
 /** Numbers of the payslips, drafts included, that take this advance back. */
 const onPayslips = (sqlite: Sqlite, id: string) => sqlite.prepare(`
-  SELECT DISTINCT p.payslip_number AS number, p.id FROM payslip_lines l INNER JOIN payslips p ON p.id = l.payslip_id AND p.document_status <> 'void' WHERE l.advance_id = ? ORDER BY 1
-`).all(id) as { id: string; number: string }[];
+  SELECT DISTINCT p.payslip_number AS number, p.id, p.document_status = 'draft' AS isDraft FROM payslip_lines l INNER JOIN payslips p ON p.id = l.payslip_id AND p.document_status <> 'void' WHERE l.advance_id = ? ORDER BY 1
+`).all(id) as { id: string; number: string; isDraft: number }[];
 
 /** Why a posted advance can't be voided, or null. */
 function voidHoldOf(businessId: string, sqlite: Sqlite, advance: AdvanceRecord): VoidHold | null {
   const payslips = onPayslips(sqlite, advance.id);
   if (payslips.length) return {
-    reason: `${advance.advanceNumber} is deducted on ${payslips.map((row) => row.number).join(", ")}. Void or change ${payslips.length === 1 ? "that payslip" : "those payslips"} first.`,
+    reason: `${advance.advanceNumber} is deducted on ${payslips.map((row) => row.number).join(", ")}. ${putAside(payslips)} or change ${payslips.length === 1 ? "that payslip" : "those payslips"} first.`,
     links: payslips.map(({ id, number }) => ({ text: number, href: `/b/${businessId}/payroll/payslips/${id}` })),
   };
   if (advance.repaidMinor) return { reason: `${advance.advanceNumber} has a repayment. Void the repayment first.`, links: [] };

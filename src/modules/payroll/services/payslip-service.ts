@@ -23,7 +23,7 @@ import { leaveBalances, recordedUnpaidLeave } from "./leave-service";
 import { advanceLines, basicAccountOf, correctionLines, differenceLine, holdsSalary, itemOfKind, leavePayOf, netOf, paidApartBy, payLines, salaryLines, type PayslipDraftLine } from "./pay-lines";
 import { assertPayslipAccounts, payrollPayableAccountId } from "./payroll-accounts";
 import { readEntries } from "./payroll-entries";
-import { assertNotHeld, closedHold, type VoidHold } from "./payroll-lock";
+import { assertNotHeld, closedHold, putAside, type VoidHold } from "./payroll-lock";
 import { payslipPaidSql } from "./payroll-sql";
 import { readPayslipItems } from "./payslip-item-service";
 import { earned } from "./salary-records";
@@ -519,15 +519,15 @@ export function postPayslipToLedger(businessId: string, userId: string, payslipI
 
 /** The salary payments, drafts included, that name this payslip. */
 const readPayments = (sqlite: Sqlite, payslipId: string) => sqlite.prepare(`
-  SELECT sp.id, sp.payment_number AS number FROM salary_payment_lines l INNER JOIN salary_payments sp ON sp.id = l.payment_id AND sp.document_status <> 'void' WHERE l.payslip_id = ? ORDER BY sp.date, sp.rowid
-`).all(payslipId) as { id: string; number: string }[];
+  SELECT sp.id, sp.payment_number AS number, sp.document_status = 'draft' AS isDraft FROM salary_payment_lines l INNER JOIN salary_payments sp ON sp.id = l.payment_id AND sp.document_status <> 'void' WHERE l.payslip_id = ? ORDER BY sp.date, sp.rowid
+`).all(payslipId) as { id: string; number: string; isDraft: number }[];
 const paymentsOf = (sqlite: Sqlite, payslipId: string) => readPayments(sqlite, payslipId).map((row) => row.number);
 
 /** Why a posted payslip can't be voided, or null. */
 function voidHoldOf(businessId: string, sqlite: Sqlite, payslip: PayslipRecord): VoidHold | null {
   const payments = readPayments(sqlite, payslip.id);
   if (payments.length) return {
-    reason: `${payslip.payslipNumber} is on salary payment ${inWords(payments.map((row) => row.number))}. Void or change ${payments.length === 1 ? "that payment" : "those payments"} first.`,
+    reason: `${payslip.payslipNumber} is on salary payment ${inWords(payments.map((row) => row.number))}. ${putAside(payments)} or change ${payments.length === 1 ? "that payment" : "those payments"} first.`,
     links: payments.map(({ id, number }) => ({ text: number, href: `/b/${businessId}/payroll/payments/${id}` })),
   };
   if (payslip.settledMinor) return { reason: `${payslip.payslipNumber} was paid before salary payments were kept here, so it can't be voided. Correct its amounts instead.`, links: [] };

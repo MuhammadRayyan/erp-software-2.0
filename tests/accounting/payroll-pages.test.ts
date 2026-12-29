@@ -56,7 +56,7 @@ test("a payslip on a salary payment, posted or draft, says so before it is voide
   const draft = pay(id, bank, "draft");
   assert.deepEqual(payslip(id).payments.map((payment) => [payment.id, payment.isDraft]), [[draft, true]], "a draft payment is on the page");
   assert.deepEqual(payslip(id).voidHold!.links, [{ text: "SAL-0001", href: `/b/${b}/payroll/payments/${draft}` }]);
-  assert.equal(payslip(id).voidHold!.reason, `${payslip(id).payslip.payslipNumber} is on salary payment SAL-0001. Void or change that payment first.`);
+  assert.equal(payslip(id).voidHold!.reason, `${payslip(id).payslip.payslipNumber} is on salary payment SAL-0001. Delete or change that payment first.`);
   assert.throws(() => voidPayslip(b, u, id), /is on salary payment SAL-0001/, "the refusal is the same");
   // On paper only what was paid.
   assert.deepEqual(getDocumentViewData(b, u, "Held LLC", "AED", "payslip", id).data.payslip!.payments, []);

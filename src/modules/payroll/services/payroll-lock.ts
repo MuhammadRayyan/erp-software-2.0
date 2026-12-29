@@ -5,6 +5,9 @@ import { closedPeriodText } from "@/modules/accounting/services/financial-lock-s
 /** Why a document of payroll can't be voided, for the window that asks and for the refusal; `links`: numbers in the text that open. */
 export type VoidHold = { reason: string; links: { text: string; href: string }[] };
 
+/** What makes room for the void: a draft is deleted, a posted document voided. */
+export const putAside = (documents: readonly { isDraft: number }[]) => (documents.every((document) => document.isDraft) ? "Delete" : "Void");
+
 /** The closed period a document is in, or today is: a void is dated today. `wayOut`: what to do instead. */
 export function closedHold(sqlite: Database.Database, date: string, wayOut = ""): VoidHold | null {
   const closed = closedPeriodText(sqlite, date);
