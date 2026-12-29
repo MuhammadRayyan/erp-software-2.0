@@ -32,7 +32,7 @@ export function setFinancialLockDate(businessId: string, userId: string, lockDat
     action: "settings_changed",
     entityType: "financial_lock",
     entityId: "default",
-    entityNumber: normalized ?? "Unlocked",
+    entityNumber: normalized ? formatDate(normalized) : null,
     summary: normalized ? `Closed the books up to ${formatDate(normalized)}` : "Opened the books: no lock date",
     details: { financialLockDate: normalized },
   });
