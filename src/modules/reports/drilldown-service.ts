@@ -37,6 +37,10 @@ export type DrilldownResult = {
   totalNetMinor: number;
   /** Titles of the three amount columns, where they are not a debit, a credit and their net; each is then totalled. */
   amountColumns?: [string, string, string];
+  /** One "Amount" (below zero for what took off), without a debit and a credit beside it. */
+  oneAmount?: boolean;
+  /** Title of the column before the description, where it is not the contact or reference. */
+  partyColumn?: string;
   rows: DrilldownRow[];
 };
 
@@ -403,6 +407,8 @@ export function getReportDrilldown(
       fullReportHref: "",
       fullReportLabel: "",
       totalNetMinor: addMinor(lines.map((line) => line.amountMinor)),
+      oneAmount: true,
+      partyColumn: "Account",
       rows: lines.map((line) => ({
         id: `${line.entryId}-${line.position}`,
         date: line.date,

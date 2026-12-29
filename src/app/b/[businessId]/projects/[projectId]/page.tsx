@@ -168,7 +168,16 @@ export default async function ProjectViewPage({ params, searchParams }: { params
     { incomeMinor: project.revenueMinor, expensesMinor: project.costMinor, marginPercent: project.marginPercent, ...operational.metrics },
     { canViewSales, canViewPurchases },
   );
-  const visibleActivity = operational.activity.filter((event) => (!event.href?.startsWith("/sales/") || canViewSales) && (!event.href?.startsWith("/purchases/") || canViewPurchases));
+  const links = openableLinks(businessId, user.id);
+  const otherResults = (side: "income" | "expense") => listProjectOtherResults(businessId, user.id, projectId, side);
+  // What the tabs list, newest first; other income and costs go with the tab they are on.
+  const visibleActivity = tab !== "activity" ? [] : [
+    ...operational.activity
+      .filter((event) => (!event.href?.startsWith("/sales/") || canViewSales) && (!event.href?.startsWith("/purchases/") || canViewPurchases))
+      .map((event) => ({ ...event, href: event.href && `/b/${businessId}${event.href}` })),
+    ...[...(canViewSales ? otherResults("income") : []), ...(canViewPurchases ? otherResults("expense") : [])]
+      .map((row) => ({ id: `${row.sourceType}-${row.sourceId}-${row.accountNames}`, at: row.date, label: `${journalSourceLabel(row.sourceType)} ${row.number}`, amountMinor: row.amountMinor, href: links.source(row.sourceType, row.sourceId) })),
+  ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 30);
 
   return (
     <div className="page-container">
@@ -277,7 +286,7 @@ export default async function ProjectViewPage({ params, searchParams }: { params
           {operational.receipts.length > 0 && (
             <Panel title={settlementTitle("Receipts", operational.receipts)}><SettlementTable businessId={businessId} rows={operational.receipts} side="sales" currency={currency} /></Panel>
           )}
-          <OtherResults title="Other income" rows={listProjectOtherResults(businessId, user.id, projectId, "income")} links={openableLinks(businessId, user.id)} currency={currency} />
+          <OtherResults title="Other income" rows={otherResults("income")} links={links} currency={currency} />
         </section>
       )}
 
@@ -290,7 +299,7 @@ export default async function ProjectViewPage({ params, searchParams }: { params
           {operational.payments.length > 0 && (
             <Panel title={settlementTitle("Payments", operational.payments)}><SettlementTable businessId={businessId} rows={operational.payments} side="purchases" currency={currency} /></Panel>
           )}
-          <OtherResults title="Other costs" rows={listProjectOtherResults(businessId, user.id, projectId, "expense")} links={openableLinks(businessId, user.id)} currency={currency} />
+          <OtherResults title="Other costs" rows={otherResults("expense")} links={links} currency={currency} />
         </section>
       )}
 
@@ -302,7 +311,7 @@ export default async function ProjectViewPage({ params, searchParams }: { params
                 <div key={event.id} className="flex items-start justify-between gap-4 px-4 py-3">
                   <div>
                     <p className="text-sm font-medium">
-                      {event.href ? <Link href={`/b/${businessId}${event.href}`} className="hover:text-primary hover:underline">{event.label}</Link> : event.label}
+                      {event.href ? <Link href={event.href} className="hover:text-primary hover:underline">{event.label}</Link> : event.label}
                     </p>
                     <p className="mt-0.5 text-xs text-muted-foreground">{formatDate(event.at)}</p>
                   </div>

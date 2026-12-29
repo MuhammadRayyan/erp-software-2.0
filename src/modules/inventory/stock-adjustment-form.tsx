@@ -172,7 +172,7 @@ export function StockAdjustmentForm({
                   <Label htmlFor="quantityChange" required>Quantity</Label>
                   <div className="flex gap-2">
                     {reason !== "Opening Balance" && (
-                      <SegmentedControl ariaLabel="Direction" size="md" className="shrink-0" value={direction} onValueChange={(next) => set(next === "out", quantity)} options={DIRECTIONS} />
+                      <SegmentedControl ariaLabel="Direction" size="md" className="h-9 shrink-0" value={direction} onValueChange={(next) => set(next === "out", quantity)} options={DIRECTIONS} />
                     )}
                     <Input ref={field.ref} id="quantityChange" inputMode="decimal" value={quantity} onBlur={field.onBlur} onChange={(event) => set(reason !== "Opening Balance" && (direction === "out" || event.target.value.startsWith("-")), event.target.value.replace(/^[+-]+/, ""))} {...fieldErrorProps("quantityChange", errors.quantityChange)} />
                   </div>

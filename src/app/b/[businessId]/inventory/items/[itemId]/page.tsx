@@ -98,7 +98,7 @@ export default async function InventoryItemViewPage({ params }: { params: Promis
       </PageHeader>
       <div className="mb-6 flex flex-wrap gap-px overflow-hidden rounded-lg border border-border bg-border">
         {cards.map((card) => (
-          <div key={card.label} className="min-w-40 flex-1 bg-surface-raised p-4">
+          <div key={card.label} className="min-w-32 flex-1 bg-surface-raised p-4">
             <p className="text-xs text-muted-foreground">{card.label}</p>
             <p className="money mt-1 text-lg font-semibold">{card.value}</p>
           </div>

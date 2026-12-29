@@ -176,7 +176,7 @@ function ImportSteps({ businessId, type, onClose }: { businessId: string; type: 
         </div>
       )}
       {step === 2 && preview?.units && (
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mb-4 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {preview.units.words.map((word, index) => (
             <FormField key={word} label={`Unit “${word}” is`} htmlFor={`import-unit-${index}`} required>
               <Select

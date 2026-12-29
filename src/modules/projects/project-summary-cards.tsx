@@ -20,7 +20,7 @@ export function ProjectSummaryCards({ cards, currency, opens }: { cards: Project
         <div key={card.id} className="min-w-40 flex-1 bg-surface-raised px-4 py-3">
           <dt className="text-xs text-muted-foreground">{card.label}</dt>
           <dd className="money mt-1 text-base font-semibold">
-            {opens && card.lines
+            {opens && card.lines && card.valueMinor !== 0
               ? <ReportDrilldownButton businessId={opens.businessId} currency={currency} label={formatMoney(card.valueMinor, currency)} title="Show entries" className="cursor-pointer text-primary hover:underline" query={{ kind: "project", projectId: opens.projectId, lineKey: card.lines }} />
               : formatMoney(card.valueMinor, currency)}
           </dd>
