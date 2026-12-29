@@ -213,7 +213,7 @@ test("status words, source labels, counts and unit costs read as plain sentence-
 
 // ---------------------------------------------------------------- debit note from a stock bill
 
-test("a debit note from a bill with a stock line: the stock line asks for an expense account; saved on one, it posts", () => {
+test("a debit note from a bill with a stock line: the stock line starts on stock adjustments, never on the inventory account; saved on an expense account, it posts", () => {
   const supplierId = createSupplier(businessId, userId, { name: "Stock Bill Supplier LLC" } as never) as unknown as string;
   const unitId = sqlite.prepare("SELECT id FROM units_of_measure LIMIT 1").pluck().get() as string;
   const itemId = saveInventoryItem(businessId, userId, { sku: "DN-STOCK", name: "Debit stock", unitId, salesPrice: "20.00", purchasePrice: "10.00", salesAccountId: SALES, inventoryAssetAccountId: INVENTORY, costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never) as unknown as string;
@@ -227,7 +227,7 @@ test("a debit note from a bill with a stock line: the stock line asks for an exp
   const source = debitNotes.debitableSourceBill(businessId, userId, billId)!;
   assert.equal(source.lines[0].expenseAccountId, INVENTORY, "the bill's stock line is on the inventory account");
   const lines = noteFormStart(businessId, userId, "purchases", billId)!.lines as any[];
-  assert.deepEqual(lines.map((line) => line.expenseAccountId), ["", EXPENSE], "stock line: no account until one is chosen");
+  assert.deepEqual(lines.map((line) => line.expenseAccountId), ["acct-inventory-adjustment-5010", EXPENSE], "stock line: where the adjustment that takes the goods out meets it");
 
   // Saved on the inventory account (e.g. an old prefill): a field error on that line, not a crash.
   const onInventory = { supplierId, purchaseInvoiceId: billId, date: today, currencyCode: "AED", lines: [{ ...lines[0], expenseAccountId: INVENTORY }, lines[1]] };

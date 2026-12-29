@@ -33,6 +33,8 @@ type Amounts = { quantityMicros: number; netMinor: number; discountType: string 
 type NoteLine = Amounts & { billId: string; noteId: string; postedAt: string | null; lineId: string; itemId: string; inventoryAccountId: string; costAccountId: string };
 type Received = { itemId: string; kind: "bill" | "order" | "loose"; quantityMicros: number; valueMinor: number; createdAt: string };
 
+/** One piece, as the note's form starts with when only an amount is left of a line. */
+const ONE = 10_000;
 const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
 
 /**
@@ -51,6 +53,7 @@ export function debitedGoodsOfBill(sqlite: Database.Database, billId: string): D
   const bills = new Map([...new Set(lines.map((line) => line.billId))].map((id) => [id, billGoods(sqlite, id)]));
   const ofOrder = goodsOfOrder(sqlite, billId);
   const never = new Map<string, number>();
+  const debited = new Map<string, number>();
   const neverOf = (bill: string, itemId: string) => never.get(`${bill} ${itemId}`) ?? 0;
   const goods = lines.flatMap((line): (DebitedGoods & { billId: string })[] => {
     const { itemId } = line;
@@ -59,7 +62,8 @@ export function debitedGoodsOfBill(sqlite: Database.Database, billId: string): D
     if (!cost.length) return [];
     const billMicros = sum(cost.map((row) => row.quantityMicros));
     const billMinor = sum(cost.map((row) => row.valueMinor));
-    const cheapest = bill.lines.filter((row) => row.itemId === itemId).reduce((lowest, row) => (bill.isBelow(row, lowest, 100n) ? row : lowest));
+    const sources = bill.lines.filter((row) => row.itemId === itemId);
+    const cheapest = sources.reduce((lowest, row) => (bill.isBelow(row, lowest, 100n) ? row : lowest));
     const received = bill.receipts.filter((row) => row.itemId === itemId);
     const own = received.filter((row) => row.kind === "bill");
     const ownMicros = sum(own.map((row) => row.quantityMicros));
@@ -77,14 +81,19 @@ export function debitedGoodsOfBill(sqlite: Database.Database, billId: string): D
     const ownMinor = sum(own.map((row) => row.valueMinor)) + sum(bill.booked.filter((entry) => entry.itemId === itemId).map((entry) => entry.amountMinor));
     const missingMinor = Math.max(0, billMinor - ownMinor - proportionalValueMinor(billMinor, otherMicros, billMicros));
 
+    // One piece at far more than the bill's price is the amount an earlier note left of the line (`asAmount` in note-rest.ts): it is for all goods that are left.
+    const key = `${line.billId} ${itemId}`;
+    const isAmount = line.quantityMicros === ONE && sources.every((row) => bill.isBelow(row, line, 67n));
+    const quantityMicros = isAmount ? Math.max(ONE, billMicros - (debited.get(key) ?? 0)) : line.quantityMicros;
     const takenMicros = neverOf(line.billId, itemId);
     const openMicros = Math.max(0, missingMicros - takenMicros);
     const below = bill.isBelow(line, cheapest, 99n);
-    const neverMicros = !below ? Math.min(line.quantityMicros, openMicros) : line.quantityMicros <= openMicros && !bill.isBelow(line, cheapest, 50n) ? line.quantityMicros : 0;
+    const neverMicros = !below ? Math.min(quantityMicros, openMicros) : quantityMicros <= openMicros && !bill.isBelow(line, cheapest, 50n) ? quantityMicros : 0;
     const upTo = (micros: number) => (micros ? proportionalValueMinor(missingMinor, micros, missingMicros) : 0);
     const neverMinor = neverMicros ? upTo(takenMicros + neverMicros) - upTo(takenMicros) : 0;
-    never.set(`${line.billId} ${itemId}`, takenMicros + neverMicros);
-    return [{ billId: line.billId, noteId: line.noteId, lineId: line.lineId, itemId, quantityMicros: line.quantityMicros, neverMicros, neverMinor, lowered: below && !neverMicros, receivedMicros: ownMicros + otherMicros, inventoryAccountId: line.inventoryAccountId, costAccountId: line.costAccountId }];
+    never.set(key, takenMicros + neverMicros);
+    if (!below || neverMicros) debited.set(key, (debited.get(key) ?? 0) + quantityMicros);
+    return [{ billId: line.billId, noteId: line.noteId, lineId: line.lineId, itemId, quantityMicros, neverMicros, neverMinor, lowered: below && !neverMicros, receivedMicros: ownMicros + otherMicros, inventoryAccountId: line.inventoryAccountId, costAccountId: line.costAccountId }];
   });
   return goods.filter((line) => line.billId === billId);
 }

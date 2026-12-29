@@ -250,6 +250,11 @@ test("a price reduction comes off the cost of sales and only asks; goods can be 
   assert.deepEqual(since(), [0, 0, -6_000]);
   notes.keepDebitedGoods(b, u, cheaper, item);
   assert.deepEqual([inStock(cheaper), since()], [[], [0, 0, -6_000]]);
+  // What is left is an amount, one line of 480.00: it is for all six.
+  const rest = debit(billId, []);
+  assert.equal(notes.getDebitNote(b, u, rest)!.lines[0].quantityMicros, 10_000);
+  assert.deepEqual([inStock(rest), since()], [[["Cheaper fan", "6"]], [0, -48_000, -6_000]]);
+  notes.voidDebitNote(b, u, rest);
   notes.voidDebitNote(b, u, cheaper);
 
   // The price put right afterwards: the goods go back after all.
@@ -279,7 +284,7 @@ test("to the fils: discounts, VAT that can't be claimed, dollars and parts that 
   // Three for 100.00, one came; the other two on two notes.
   const billId = buy([line(item, "3", "100", { discountType: "fixed", discountValue: "200" })], false);
   receive({ invoiceId: billId }, "1");
-  for (const _ of [1, 2]) debit(billId, [], { lines: [{ ...noteFormStart(b, u, "purchases", billId)!.lines[0], quantity: "1", unitPrice: "33.33", discountType: "none", discountValue: "0" }] });
+  for (let part = 0; part < 2; part += 1) debit(billId, [], { lines: [{ ...noteFormStart(b, u, "purchases", billId)!.lines[0], quantity: "1", unitPrice: "33.33", discountType: "none", discountValue: "0" }] });
   const [gap, adjustments, costs] = since();
   assert.deepEqual([gap, adjustments, Math.abs(costs) <= 1], [0, 0, true]);
 
