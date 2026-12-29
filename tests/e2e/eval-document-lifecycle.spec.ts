@@ -62,6 +62,6 @@ test.describe('Evaluation Suite D: Document Lifecycle Transitions', () => {
     // Once a delivery note moved stock, the form opens and says that only the due date, reference and wording can change
     await page.getByRole('link', { name: 'Edit', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Edit sales invoice' })).toBeVisible({ timeout: 15000 });
-    await expect(page.getByText(/Delivery note .* moved stock for this sales invoice\. Only the due date, reference and wording can be changed\./)).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(/Delivery note .* moved stock for this sales invoice, so its items, their quantities and the sales order stay\./)).toBeVisible({ timeout: 15000 });
   });
 });

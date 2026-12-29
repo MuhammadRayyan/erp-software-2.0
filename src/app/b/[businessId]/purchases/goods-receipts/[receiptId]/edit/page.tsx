@@ -1,8 +1,7 @@
 import { notFound } from "next/navigation";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { PageHeader } from "@/components/page-header";
-import { Button } from "@/components/ui/button";
-import Link from "@/components/ui/link";
+import { Callout } from "@/components/ui/callout";
 import { requireModule } from "@/core/permissions/require-module";
 import { getGoodsReceipt, goodsReceiptToInput } from "@/modules/inventory/goods-receipt-service";
 import { StockDocumentForm } from "@/modules/inventory/stock-document-form";
@@ -13,9 +12,6 @@ export default async function EditGoodsReceiptPage({ params }: { params: Promise
   const { user } = await requireModule(businessId, "goods-receipts");
   const record = getGoodsReceipt(businessId, user.id, receiptId);
   if (!record || record.receipt.document_status === "void") notFound();
-  if (record.editLock) {
-    return <div className="page-container"><PageHeader title="Locked goods receipt" description={record.editLock} /><Button asChild><Link href={`/b/${businessId}/purchases/goods-receipts/${receiptId}`}>Return to goods receipt</Link></Button></div>;
-  }
   const initial = goodsReceiptToInput(record);
   const number = String(record.receipt.receipt_number);
   return (
@@ -29,6 +25,7 @@ export default async function EditGoodsReceiptPage({ params }: { params: Promise
         ]}
       />
       <PageHeader title="Edit goods receipt" />
+      {record.editLock && <Callout className="mb-5">{record.editLock}</Callout>}
       <StockDocumentForm
         kind="goods-receipt"
         businessId={businessId}

@@ -488,6 +488,7 @@ test("System Flow Hardening, Validation, Linkage & Money Flow Verification", asy
             currencyCode: "AED",
             lines: [
               {
+                itemId: (sqlite.prepare("SELECT id FROM inventory_items LIMIT 1").get() as { id: string }).id,
                 description: "Altered Widget",
                 quantity: "15",
                 unitPrice: "200",
@@ -500,7 +501,7 @@ test("System Flow Hardening, Validation, Linkage & Money Flow Verification", asy
         );
       },
       /Delivery note DN-9999 moved stock for this sales invoice/,
-      "Must forbid editing invoice after a delivery note moved its stock",
+      "Must forbid other goods on the invoice after a delivery note moved its stock",
     );
   });
 

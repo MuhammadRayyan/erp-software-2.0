@@ -5,7 +5,7 @@ import { getBusinessDb } from "@/core/db/business";
 import { addMinor } from "@/modules/accounting/calculations/money";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { postedDeliveries, shareSourceLines } from "@/modules/documents/engine/delivery-shares";
-import { PURCHASE_FULFILMENT, type FulfilmentSide } from "@/modules/documents/engine/order-fulfilment";
+import { PURCHASE_FULFILMENT, SALES_FULFILMENT, type FulfilmentSide } from "@/modules/documents/engine/order-fulfilment";
 import { debitNoteStockBlock, liveCopyOf } from "@/modules/documents/engine/invoice-notes";
 import { countedInvoiceWhere, notFullyCredited } from "@/modules/documents/engine/order-invoicing";
 import { goodsInvoiced, lineMatchKey, shareMinor, type EarlierGoods } from "@/modules/documents/engine/order-invoicing-math";
@@ -21,8 +21,8 @@ import { goodsInvoiced, lineMatchKey, shareMinor, type EarlierGoods } from "@/mo
  * draft, keeps its own order, and stays delivered when the invoice is deleted
  * or voided.
  *
- * A delivery that moved stock and was made from the invoice locks its amounts
- * and goods until it is void. The others (drafts, void ones, free text only, or without "Update
+ * A delivery that moved stock and was made from the invoice locks its goods
+ * (a bill's amounts too) until it is void. The others (drafts, void ones, free text only, or without "Update
  * stock") don't, so their links follow the edit: the invoice's lines get new
  * ids when it is saved. An older delivery locks a bill too, because posting the
  * bill gave its stock the cost. A sales invoice puts nothing in stock, so an
@@ -61,6 +61,7 @@ export function deliveryEditLock(sqlite: Sqlite, side: FulfilmentSide, invoiceId
       WHERE si.id = ? AND ${holdsInvoice(side)}
       ORDER BY made_first, d.date, d.created_at, d.rowid LIMIT 1`).get(invoiceId) as { number: string; made_first: number } | undefined;
   if (!row) return null;
+  if (side === SALES_FULFILMENT) return `${words.title} ${row.number} moved stock for this ${words.invoice}, so its items, their quantities and the sales order stay. To change those, void the ${words.label} first.`;
   return `${words.title} ${row.number} moved stock for this ${words.invoice}. Only the due date, reference and wording can be changed. For the rest, ${row.made_first ? "make a corrected copy with Cancel or correct" : `void the ${words.label} first`}.`;
 }
 

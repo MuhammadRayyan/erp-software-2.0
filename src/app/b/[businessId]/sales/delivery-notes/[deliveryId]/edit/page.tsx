@@ -1,8 +1,7 @@
 import { notFound } from "next/navigation";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { PageHeader } from "@/components/page-header";
-import { Button } from "@/components/ui/button";
-import Link from "@/components/ui/link";
+import { Callout } from "@/components/ui/callout";
 import { requireModule } from "@/core/permissions/require-module";
 import { getDeliveryNote, deliveryNoteToInput } from "@/modules/inventory/delivery-note-service";
 import { StockDocumentForm } from "@/modules/inventory/stock-document-form";
@@ -13,9 +12,6 @@ export default async function EditDeliveryNotePage({ params }: { params: Promise
   const { user } = await requireModule(businessId, "delivery-notes");
   const record = getDeliveryNote(businessId, user.id, deliveryId);
   if (!record || record.delivery.document_status === "void") notFound();
-  if (record.editLock) {
-    return <div className="page-container"><PageHeader title="Locked delivery note" description={record.editLock} /><Button asChild><Link href={`/b/${businessId}/sales/delivery-notes/${deliveryId}`}>Return to delivery note</Link></Button></div>;
-  }
   const initial = deliveryNoteToInput(record);
   const number = String(record.delivery.delivery_number);
   return (
@@ -29,6 +25,7 @@ export default async function EditDeliveryNotePage({ params }: { params: Promise
         ]}
       />
       <PageHeader title="Edit delivery note" />
+      {record.editLock && <Callout className="mb-5">{record.editLock}</Callout>}
       <StockDocumentForm
         kind="delivery-note"
         businessId={businessId}

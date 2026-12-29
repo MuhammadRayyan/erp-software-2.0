@@ -75,22 +75,8 @@ function postDelivery(
   const location = sqlite
     .prepare(`SELECT name FROM inventory_locations WHERE id = ? AND ${USES_LOCATIONS_SQL}`)
     .get(delivery.locationId) as { name: string } | undefined;
-  const cogs = new Map<string, { accountId: string; projectId: string | null; amount: number }>();
-  const assets = new Map<string, number>();
-
   for (const line of lines) {
-    const item = sqlite.prepare(`
-      SELECT name, (SELECT u.code FROM units_of_measure u WHERE u.id = inventory_items.unit_id) AS unit_name, inventory_asset_account_id, cost_of_sales_account_id
-      FROM inventory_items
-      WHERE id = ?
-    `).get(line.itemId) as ItemAccounts | undefined;
-    if (!item?.inventory_asset_account_id) {
-      throw new Error("Inventory asset account is not configured.");
-    }
-    if (!item.cost_of_sales_account_id) {
-      throw new Error(`Cost of Sales account is not configured for ${item.name}.`);
-    }
-
+    const item = itemAccounts(sqlite, line.itemId);
     const balance = getStockBalance(sqlite, line.itemId, delivery.locationId);
     if (line.quantityMicros > balance.quantityMicros) {
       throw new Error(
@@ -116,7 +102,30 @@ function postDelivery(
       description: delivery.number,
       createdAt: delivery.createdAt,
     });
+  }
+  postCostOfSales(sqlite, delivery, replace);
+}
 
+/** An item's accounts, or why it can't be delivered. */
+function itemAccounts(sqlite: Sqlite, itemId: string): ItemAccounts {
+  const item = sqlite.prepare(`
+    SELECT name, (SELECT u.code FROM units_of_measure u WHERE u.id = inventory_items.unit_id) AS unit_name, inventory_asset_account_id, cost_of_sales_account_id
+    FROM inventory_items
+    WHERE id = ?
+  `).get(itemId) as ItemAccounts | undefined;
+  if (!item?.inventory_asset_account_id) throw new Error("Inventory asset account is not configured.");
+  if (!item.cost_of_sales_account_id) throw new Error(`Cost of Sales account is not configured for ${item.name}.`);
+  return item;
+}
+
+/** The journal of what the delivery's movements took out of stock. */
+function postCostOfSales(sqlite: Sqlite, delivery: StockDocumentHeader, replace: boolean) {
+  const cogs = new Map<string, { accountId: string; projectId: string | null; amount: number }>();
+  const assets = new Map<string, number>();
+  const movements = sqlite.prepare("SELECT item_id AS itemId, -value_delta_minor AS value, project_id AS projectId FROM inventory_movements WHERE source_type = 'delivery_note' AND source_id = ? ORDER BY rowid")
+    .all(delivery.id) as { itemId: string; value: number; projectId: string | null }[];
+  for (const { itemId, value, projectId } of movements) {
+    const item = itemAccounts(sqlite, itemId);
     const cogsKey = `${item.cost_of_sales_account_id}\u0000${projectId ?? ""}`;
     const currentCogs = cogs.get(cogsKey);
     cogs.set(cogsKey, {
@@ -249,6 +258,7 @@ const deliveryNoteDocument: StockDocumentConfig<DeliveryNoteData, StoredLine> = 
     matchSourceLines(sqlite, { table: "sales_invoice_lines", parent: "invoice_id", id: data.salesInvoiceId }, lines, "salesInvoiceLineId");
   },
   post: (sqlite, header, lines, replace) => postDelivery(sqlite, header, lines, replace),
+  projectsChanged: (sqlite, header) => postCostOfSales(sqlite, header, true),
   afterVoidMovements(sqlite, delivery) {
     if (!sqlite.prepare("SELECT 1 FROM journal_entries WHERE source_type = 'delivery_note' AND source_id = ?").get(delivery.id)) return;
     reverseTransaction(sqlite, {

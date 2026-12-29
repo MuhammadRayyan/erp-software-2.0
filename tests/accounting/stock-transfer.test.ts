@@ -77,7 +77,7 @@ test("transfers are refused when they cannot be right", () => {
   assert.throws(() => transfer(item, b, a, "1"), /Only 0 .* are available at TRB/);
   assert.throws(() => transfer(item, a, "missing", "1"), /active inventory location/);
   assert.throws(() => transfer("missing", a, b, "1"), /item not found/);
-  assert.throws(() => transfer(item, a, b, "1", addDaysIso(today, -5)), /cannot be backdated/);
+  assert.throws(() => transfer(item, a, b, "1", addDaysIso(today, -5)), /already moved on SA-.+ or a later date/);
   assert.throws(() => createStockTransfer(businessId, "someone-else", { date: today, itemId: item, fromLocationId: a, toLocationId: b, quantity: "1" }));
   assert.deepEqual(stock(item).at(a), [20_000, 2000]);
 
@@ -111,7 +111,7 @@ test("a transfer can be deleted until stock moves again at either location", () 
 
   const second = transfer(item, a, b, "2");
   adjust(item, b, "-1", "", today);
-  assert.throws(() => deleteStockTransfer(businessId, adminId, second), /stock has moved since/);
+  assert.throws(() => deleteStockTransfer(businessId, adminId, second), /moved again on .+ Transfer the stock back instead/);
   assert.deepEqual(stock(item).total, [40_000, 800]);
 });
 
@@ -124,7 +124,7 @@ test("movements saved in the same millisecond keep the order they were written i
 
   const running = getInventoryMovementReport(businessId, adminId, { itemId: item, locationId: a }).map((row) => row.running_quantity_micros);
   assert.deepEqual(running, [12, 13, 14, 15, 16, 17, 18, 19, 20].map((quantity) => quantity * 10_000), "newest first, each after the one before");
-  for (const earlier of transfers.slice(0, -1)) assert.throws(() => deleteStockTransfer(businessId, adminId, earlier), /stock has moved since/);
+  for (const earlier of transfers.slice(0, -1)) assert.throws(() => deleteStockTransfer(businessId, adminId, earlier), /moved again on .+ Transfer the stock back instead/);
   for (const latest of [...transfers].reverse()) deleteStockTransfer(businessId, adminId, latest);
   assert.deepEqual(stock(item).at(a), [200_000, 4000]);
 });

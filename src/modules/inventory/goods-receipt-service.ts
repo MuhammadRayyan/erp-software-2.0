@@ -314,6 +314,7 @@ const goodsReceiptDocument: StockDocumentConfig<GoodsReceiptData, StoredLine, { 
       }
     }
   },
+  stockValue: (line) => line.valueMinor ?? receivedValueMinor(line.quantityMicros, line.unitCostMinor),
   post: (sqlite, header, lines) => postMovements(sqlite, header, lines),
   beforeVoidLine(sqlite, line, locationId) {
     const balance = getStockBalance(sqlite, line.item_id, locationId);

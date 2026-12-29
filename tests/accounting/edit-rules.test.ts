@@ -124,8 +124,11 @@ test("one that moved stock in the closed month stays as it is, and its form says
   const input = () => goods.goodsReceiptToInput(goods.getGoodsReceipt(b, u, receipt)!);
   assert.equal(goods.getGoodsReceipt(b, u, receipt)!.editLock, null);
   setFinancialLockDate(b, u, lockedTo);
-  assert.equal(goods.getGoodsReceipt(b, u, receipt)!.editLock, `${closedText} This goods receipt moved stock in it. An administrator can reopen the period in Settings.`);
-  assert.throws(() => goods.saveGoodsReceipt(b, u, { ...input(), reference: "x" }, "post", receipt), /is closed/);
+  assert.equal(goods.getGoodsReceipt(b, u, receipt)!.editLock, `${closedText} This goods receipt moved stock in it: date, items, quantities, location and project stay.`);
+  const before = ledger();
+  goods.saveGoodsReceipt(b, u, { ...input(), reference: "R-7" }, "post", receipt);
+  assert.deepEqual([pluck("SELECT reference FROM goods_receipts WHERE id = ?", receipt), ledger()], ["R-7", before], "its wording is in no ledger");
+  assert.throws(() => goods.saveGoodsReceipt(b, u, { ...input(), date: today }, "post", receipt), /is closed/);
   assert.throws(() => goods.saveGoodsReceipt(b, u, { ...input(), updatesStock: false }, "post", receipt), /is closed/, "nor is its stock taken back");
   assert.throws(() => goods.voidGoodsReceipt(b, u, receipt), /is closed/);
   assert.throws(() => deliveries.saveDeliveryNote(b, u, { customerId, date: old, locationId: location, updatesStock: true, lines: [{ itemId: item, description: "Valve", quantity: "1" }] } as never, "post"), /is closed/);

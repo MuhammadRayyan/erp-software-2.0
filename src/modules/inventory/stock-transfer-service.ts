@@ -35,7 +35,7 @@ export function createStockTransfer(businessId: string, userId: string, input: S
     assertInventoryPostingOrder(sqlite, data.date, [
       { itemId: data.itemId, locationId: data.fromLocationId },
       { itemId: data.itemId, locationId: data.toLocationId },
-    ]);
+    ], { sourceType: STOCK_TRANSFER_SOURCE });
     const balance = getStockBalance(sqlite, data.itemId, data.fromLocationId);
     if (quantity > balance.quantityMicros) {
       throw new Error(`Only ${quantityMicrosToInput(Math.max(0, balance.quantityMicros))} ${item.unit} are available at ${from.code}.`);
@@ -81,7 +81,7 @@ export function deleteStockTransfer(businessId: string, userId: string, transfer
     `).get(STOCK_TRANSFER_SOURCE, transferId) as { date: string; item_id: string; quantity: number; description: string; item_name: string } | undefined;
     if (!transfer) throw new Error("Stock transfer not found.");
     assertDateNotLocked(sqlite, transfer.date, "Stock transfer");
-    assertInventorySourceIsLatest(sqlite, STOCK_TRANSFER_SOURCE, transferId, "This transfer cannot be deleted because stock has moved since. Transfer the stock back instead.");
+    assertInventorySourceIsLatest(sqlite, STOCK_TRANSFER_SOURCE, transferId, "void");
     deleteSourceMovements(sqlite, STOCK_TRANSFER_SOURCE, transferId);
     recordActivity(businessId, {
       userId,

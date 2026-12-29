@@ -65,7 +65,7 @@ test("a note that moved stock locks the invoice until it is void; then the edit 
   const invoiceId = invoice([{ itemId: valve, description: "Valve", quantity: "5" }]);
   const deliveryId = deliver(invoiceId, "2", { stock: true });
   const number = pluck<string>("SELECT delivery_number FROM delivery_notes WHERE id = ?", deliveryId);
-  const expected = `Delivery note ${number} moved stock for this sales invoice. Only the due date, reference and wording can be changed. For the rest, void the delivery note first.`;
+  const expected = `Delivery note ${number} moved stock for this sales invoice, so its items, their quantities and the sales order stay. To change those, void the delivery note first.`;
   assert.equal(lockOf(invoiceId), expected);
   assert.throws(() => edit(invoiceId, [{ itemId: valve, description: "Valve", quantity: "6" }]), { message: expected });
 

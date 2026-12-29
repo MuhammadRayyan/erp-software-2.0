@@ -314,12 +314,12 @@ test("pre-Phase-5 service invariants", async (suite) => {
     assert.ok(oldRecord);
     const oldInput = goodsReceiptToInput(oldRecord);
     assert.throws(
-      () => saveGoodsReceipt(businessId, adminId, oldInput, "post", oldReceipt.id),
-      /cannot be edited because later stock movements/i,
+      () => saveGoodsReceipt(businessId, adminId, { ...oldInput, lines: oldInput.lines.map((line) => ({ ...line, quantity: "1" })) }, "post", oldReceipt.id),
+      /moved again on .+ Date, items, quantities and location stay/i,
     );
     assert.throws(
       () => voidGoodsReceipt(businessId, adminId, oldReceipt.id),
-      /cannot be voided because later stock movements/i,
+      /moved again on .+ Void .+ first/i,
     );
     assert.throws(
       () => saveGoodsReceipt(businessId, adminId, {
@@ -341,7 +341,7 @@ test("pre-Phase-5 service invariants", async (suite) => {
           purchaseInvoiceLineId: "",
         }],
       }, "post"),
-      /cannot be backdated because later stock movements/i,
+      /already moved on .+ or a later date/i,
     );
   });
 

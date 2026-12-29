@@ -12,9 +12,7 @@ import { assertDateNotLocked, closedPeriodText } from "@/modules/accounting/serv
 import {
   assertInventoryPostingOrder,
   assertInventorySourceIsLatest,
-  EDIT_INVENTORY_CHRONOLOGY_ERROR,
-  hasLaterMovements,
-  VOID_INVENTORY_CHRONOLOGY_ERROR,
+  stockHeldText,
 } from "@/modules/inventory/inventory-chronology";
 import type { InventoryDocumentIntent, InventoryDocumentStatus } from "@/modules/inventory/inventory-document";
 import { blankLocationId } from "@/modules/inventory/inventory-location-service";
@@ -26,6 +24,7 @@ import { saveDocumentExtrasInTransaction } from "@/modules/documents/document-ex
 import type { DocumentExtras } from "@/modules/documents/document-extras-input";
 import { saveLineCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { effectiveProjectId } from "@/modules/projects/project-validation";
 import { logOnInvoice } from "./invoice-deliveries";
 import { PURCHASE_FULFILMENT, SALES_FULFILMENT } from "./order-fulfilment";
 
@@ -43,7 +42,9 @@ import { PURCHASE_FULFILMENT, SALES_FULFILMENT } from "./order-fulfilment";
  * and only while the document updates stock; then a blank location means the
  * default one (forms show none while the business has a single location).
  * A document that moves none is a proof of delivery: it is in no ledger, so a
- * closed period doesn't hold it.
+ * closed period doesn't hold it. While the stock of a posted document stays as
+ * it is (`postedStockOf`), its links, reference and wording can always be
+ * saved, also in a closed period or when the item moved again since.
  *
  * Every exported command asserts its own permission on the document's scope
  * (module-access.ts): create/edit (plus post) on save, delete to void or
@@ -95,6 +96,10 @@ export type StockDocumentConfig<Data extends StockInput, Line extends StockLineB
   loadPostedState?: (sqlite: Sqlite, documentId: string) => State;
   /** Runs after a posted document's movements are removed, before it is re-posted. */
   afterMovementsRemoved?: (sqlite: Sqlite, state: State, lines: StockLine<Line>[], data: Data) => void;
+  /** The value a line would put in stock, when that comes from the line itself (a receipt); a delivery takes the average cost. */
+  stockValue?: (line: Line) => number;
+  /** Posts the journal again from the movements, which stayed: only a project changed. */
+  projectsChanged?: (sqlite: Sqlite, header: StockDocumentHeader) => void;
   /** Writes stock movements (and any journal) for a posting; `lines` are those that move stock (none: undo what a re-post had). */
   post: (sqlite: Sqlite, header: StockDocumentHeader, lines: readonly StockLine<Line>[], replace: boolean) => void;
   /** Extra check per line before its reversing movement is written. */
@@ -122,6 +127,36 @@ type VoidHeader = {
   project_id: string | null;
   document_status: InventoryDocumentStatus;
 };
+
+type PostedStockLine = { movementId: string; lineId: string; itemId: string; quantityMicros: number; valueMinor: number; projectId: string | null };
+
+/**
+ * What a posted document moved, when `lines` move the same (date, location,
+ * items, quantities, cost): each line then takes the id of the posted one, so
+ * its movement stays. Null when the stock has to be posted again.
+ */
+function postedStockOf<Data extends StockInput, Line extends StockLineBase, State>(
+  config: StockDocumentConfig<Data, Line, State>,
+  sqlite: Sqlite,
+  documentId: string,
+  data: Data,
+  lines: readonly StockLine<Line>[],
+): { line: StockLine<Line>; posted: PostedStockLine }[] | null {
+  const movements = sqlite.prepare(`SELECT id AS movementId, source_line_id AS lineId, item_id AS itemId, ABS(quantity_delta_micros) AS quantityMicros,
+      ABS(value_delta_minor) AS valueMinor, project_id AS projectId, date, location_id AS locationId
+    FROM inventory_movements WHERE source_type = ? AND source_id = ? ORDER BY rowid`).all(config.sourceType, documentId) as (PostedStockLine & { date: string; locationId: string })[];
+  if (!movements.length || movements.length !== lines.length) return null;
+  if (movements.some((movement) => movement.date !== data.date || movement.locationId !== data.locationId || !movement.lineId)) return null;
+  const left = [...movements];
+  const pairs: { line: StockLine<Line>; posted: PostedStockLine }[] = [];
+  for (const line of lines) {
+    const at = left.findIndex((movement) => movement.itemId === line.itemId && movement.quantityMicros === line.quantityMicros && (!config.stockValue || config.stockValue(line) === movement.valueMinor));
+    if (at < 0) return null;
+    pairs.push({ line, posted: left.splice(at, 1)[0] });
+  }
+  for (const { line, posted } of pairs) line.id = posted.lineId;
+  return pairs;
+}
 
 function prepareStockLines<Data extends StockInput, Line extends StockLineBase, State>(
   config: StockDocumentConfig<Data, Line, State>,
@@ -187,6 +222,7 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
     let shouldPost = intent === "post";
     let postedState: State | undefined;
     let movedStock = false;
+    let kept: ReturnType<typeof postedStockOf<Data, Line, State>> = null;
     if (documentId) {
       const current = sqlite.prepare(`SELECT ${config.numberColumn} AS number, document_status, date FROM ${config.table} WHERE id = ?`).get(documentId) as
         | { number: string; document_status: InventoryDocumentStatus; date: string }
@@ -198,9 +234,12 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
       shouldPost = wasPosted || intent === "post";
       if (wasPosted) {
         movedStock = hasMovedStock(sqlite, config.sourceType, documentId);
-        if (movedStock) assertDateNotLocked(sqlite, current.date, config.lockLabel);
-        assertInventorySourceIsLatest(sqlite, config.sourceType, documentId, EDIT_INVENTORY_CHRONOLOGY_ERROR);
-        postedState = config.loadPostedState?.(sqlite, documentId);
+        kept = movedStock ? postedStockOf(config, sqlite, documentId, data, stockLines) : null;
+        if (!kept) {
+          if (movedStock) assertDateNotLocked(sqlite, current.date, config.lockLabel);
+          assertInventorySourceIsLatest(sqlite, config.sourceType, documentId, "edit");
+          postedState = config.loadPostedState?.(sqlite, documentId);
+        }
       }
     } else {
       number = allocateNumber(sqlite, config.numbering);
@@ -208,6 +247,8 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
 
     if (shouldPost) {
       assertMutationPermission(businessId, userId, config.scope, "post");
+    }
+    if (shouldPost && !kept) {
       // Taking back what it moved needs the inventory right as much as moving it.
       if (stockLines.length || movedStock) assertMutationPermission(businessId, userId, "inventory", "post");
       if (stockLines.length) assertDateNotLocked(sqlite, data.date, config.lockLabel);
@@ -215,10 +256,10 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
         sqlite,
         data.date,
         stockLines.map((line) => ({ itemId: line.itemId, locationId: data.locationId })),
-        wasPosted ? { sourceType: config.sourceType, sourceId: id } : undefined,
+        { sourceType: config.sourceType, sourceId: id },
       );
     }
-    if (wasPosted) {
+    if (wasPosted && !kept) {
       deleteSourceMovements(sqlite, config.sourceType, id);
       config.afterMovementsRemoved?.(sqlite, postedState as State, stockLines, data);
     }
@@ -256,7 +297,9 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
     saveLineCustomFieldValuesInTransaction(sqlite, `${config.sourceType}_line`, lines.map((line, index) => ({ lineId: line.id, customFields: data.lines[index].customFields })), oldLineIds);
     saveDocumentExtrasInTransaction(sqlite, { documentType: config.sourceType.replace(/_/g, "-"), documentId: id, customFieldEntity: config.sourceType }, data);
     if (shouldPost) {
-      config.post(sqlite, { id, number, date: data.date, locationId: data.locationId, projectId: data.projectId || null, createdAt: now }, stockLines, wasPosted);
+      const posting = { id, number, date: data.date, locationId: data.locationId, projectId: data.projectId || null, createdAt: now };
+      if (!kept) config.post(sqlite, posting, stockLines, wasPosted);
+      else moveToProjects(config, sqlite, posting, kept);
       sqlite.prepare(`UPDATE ${config.table} SET document_status = 'posted', posted_at = COALESCE(posted_at, ?) WHERE id = ?`).run(now, id);
     }
     const action = shouldPost && !wasPosted ? "posted" : documentId ? "updated" : "created";
@@ -268,6 +311,21 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
   }).immediate();
 
   return id;
+}
+
+/** The stock stays, but its movements (and the cost of sales) go to other projects. */
+function moveToProjects<Data extends StockInput, Line extends StockLineBase, State>(
+  config: StockDocumentConfig<Data, Line, State>, sqlite: Sqlite, header: StockDocumentHeader, kept: { line: StockLine<Line>; posted: PostedStockLine }[],
+) {
+  const moved = kept.flatMap(({ line, posted }) => {
+    const projectId = effectiveProjectId((line as { projectId?: string | null }).projectId, header.projectId);
+    return projectId === posted.projectId ? [] : [{ projectId, movementId: posted.movementId }];
+  });
+  if (!moved.length) return;
+  assertDateNotLocked(sqlite, header.date, config.lockLabel);
+  const update = sqlite.prepare("UPDATE inventory_movements SET project_id = ? WHERE id = ?");
+  for (const { projectId, movementId } of moved) update.run(projectId, movementId);
+  config.projectsChanged?.(sqlite, header);
 }
 
 function logStockDocument(
@@ -284,12 +342,12 @@ function logStockDocument(
 const hasMovedStock = (sqlite: Sqlite, sourceType: string, documentId: string) =>
   Boolean(sqlite.prepare("SELECT 1 FROM inventory_movements WHERE source_type = ? AND source_id = ? LIMIT 1").get(sourceType, documentId));
 
-/** Why a posted document can't be edited at all (saving posts its stock again), or null. */
+/** What a posted document can't change any more because of its stock, and what to do instead, or null. For the form. */
 export function stockDocumentEditLock(sqlite: Sqlite, sourceType: "delivery_note" | "goods_receipt", document: { id: string; date: string; status: string }): string | null {
   if (document.status !== "posted" || !hasMovedStock(sqlite, sourceType, document.id)) return null;
   const closed = closedPeriodText(sqlite, document.date);
-  if (closed) return `${closed} This ${sourceType.replace("_", " ")} moved stock in it. An administrator can reopen the period in Settings.`;
-  return hasLaterMovements(sqlite, sourceType, document.id) ? EDIT_INVENTORY_CHRONOLOGY_ERROR : null;
+  if (closed) return `${closed} This ${sourceType.replace("_", " ")} moved stock in it: date, items, quantities, location and project stay.`;
+  return stockHeldText(sqlite, sourceType, document.id);
 }
 
 /** Active, or the one the posted document `current` has already. */
@@ -320,7 +378,7 @@ export function voidStockDocument<Data extends StockInput, Line extends StockLin
       assertDateNotLocked(sqlite, header.date, `${config.lockLabel} void`);
       assertDateNotLocked(sqlite, getBusinessTodayIso(), `${config.lockLabel} void`);
     }
-    assertInventorySourceIsLatest(sqlite, config.sourceType, documentId, VOID_INVENTORY_CHRONOLOGY_ERROR);
+    assertInventorySourceIsLatest(sqlite, config.sourceType, documentId, "void");
 
     const lines = sqlite.prepare(`
       SELECT l.id, l.item_id, l.quantity_micros, l.project_id,
