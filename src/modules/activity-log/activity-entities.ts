@@ -48,7 +48,7 @@ const ACTIVITY_ENTITIES: Record<string, ActivityEntity> = {
   bank_account: { label: "Bank or cash account", filter: "Bank and cash accounts", group: OPERATIONS, path: (id) => `banking/accounts/${id}` },
   // Both are kept under the bank account they belong to.
   bank_statement: { label: "Bank statement", filter: "Bank statements", group: OPERATIONS, path: (id) => `banking/accounts/${id}` },
-  bank_reconciliation: { label: "Bank reconciliation", filter: "Bank reconciliations", group: OPERATIONS, path: (id) => `banking/accounts/${id}/reconcile` },
+  bank_reconciliation: { label: "Bank reconciliation", filter: "Bank reconciliations", group: OPERATIONS, path: (id) => `banking/accounts/${id}?section=reconciliation` },
   bank_rule: { label: "Bank rule", filter: "Bank rules", group: OPERATIONS, path: () => "settings/bank-rules" },
   post_dated_cheque: { label: "Post-dated cheque", filter: "Post-dated cheques", group: OPERATIONS, path: () => "banking/pdcs" },
   payslip: { label: "Payslip", filter: "Payslips", group: OPERATIONS, path: (id) => `payroll/payslips/${id}` },

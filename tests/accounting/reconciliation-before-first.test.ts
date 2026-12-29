@@ -54,7 +54,11 @@ function book(bank: Bank, date: string, amount: number, description: string, lin
 const receive = (bank: Bank, date: string, amount: string, more: object = {}) => receipts.createReceipt(b, u, { customerId: palm.id, date, bankAccountId: bank.ledger, amount, reference: "", description: "", allocations: [], ...more } as never);
 const start = (bank: Bank, statementDate: string, statementEndingBalance: string) => reconciliations.startReconciliation(b, u, bank.id, { statementDate, statementEndingBalance });
 const look = (id: string, notYet?: string[]) => reconciliations.getReconciliationSnapshot(b, u, id, undefined, notYet)!;
-const complete = (bank: Bank, id: string, notYet?: string[]) => reconciliations.completeReconciliation(b, u, bank.id, id, notYet);
+/** What comes after it carries a later time: a test is faster than a millisecond, a person isn't. */
+function complete(bank: Bank, id: string, notYet?: string[]) {
+  reconciliations.completeReconciliation(b, u, bank.id, id, notYet);
+  for (const done = Date.now(); Date.now() <= done;);
+}
 /** Bank, books, not on the statement, difference: what the page shows on top. */
 const figures = (id: string, notYet?: string[]) => { const s = look(id, notYet); return [s.reconciliation.statement_ending_balance_minor, s.bookBalanceMinor, s.outstandingNetMinor, s.differenceMinor]; };
 const waiting = (id: string) => look(id).outstanding.map((row) => [row.description, row.amount_minor]);
