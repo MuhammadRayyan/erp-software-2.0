@@ -28,7 +28,7 @@ function useUndoReconciliation(businessId: string, accountId: string, openDate?:
       const answer = await saveAnswer(undoReconciliationAction(businessId, accountId, id));
       if (answer.error) throw new Error(answer.error);
       toast.success("Reconciliation is open again");
-      router.push(`/b/${businessId}/banking/accounts/${accountId}/reconcile?reconciliationId=${id}`);
+      router.push(`/b/${businessId}/banking/accounts/${accountId}/reconcile?reconciliationId=${id}${answer.notYet?.length ? `&notYet=${answer.notYet.join(",")}` : ""}`);
       router.refresh();
     },
   });

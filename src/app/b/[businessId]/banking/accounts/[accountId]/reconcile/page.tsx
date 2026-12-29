@@ -10,7 +10,7 @@ import { countLabel, formatDate, formatMoney, getBusinessTodayIso } from "@/core
 import { requireModule } from "@/core/permissions/require-module";
 import { cn } from "@/lib/cn";
 import { getBankAccount } from "@/modules/banking/bank-account-service";
-import { EntryType } from "@/modules/banking/entry-cells";
+import { EntryName, EntryType } from "@/modules/banking/entry-cells";
 import { CompleteReconciliationButton, ReconciliationStartForm, StartAgainButton } from "@/modules/banking/reconciliation-controls";
 import { UndoReconciliationButton } from "@/modules/banking/reconciliation-list";
 import { getOpenReconciliationId, getReconciliationSnapshot, listReconciliations, type ReconciliationSnapshot } from "@/modules/banking/reconciliation-service";
@@ -140,12 +140,10 @@ function EntryTable({ businessId, rows, money, action, last }: { businessId: str
         <tbody>
           {rows.map((row) => (
             <tr key={row.journal_entry_id}>
-              <td data-place="detail2" className="whitespace-nowrap">{formatDate(row.date)}</td>
-              <td data-place="detail"><EntryType businessId={businessId} sourceType={row.source_type} sourceId={row.source_id} number={row.number} /></td>
+              <td data-place="detail" className="whitespace-nowrap">{formatDate(row.date)}</td>
+              <td><EntryType businessId={businessId} sourceType={row.source_type} sourceId={row.source_id} number={row.number} /></td>
               <td data-place="name" className="col-name">
-                <div className="line-clamp-2">{row.name ?? row.description}</div>
-                {row.name && row.description && <span className="block truncate text-xs text-muted-foreground">{row.description}</span>}
-                {row.booked_later === 1 && <span className="block text-xs text-muted-foreground">On the statement, in your books later</span>}
+                <EntryName sourceType={row.source_type} name={row.name} description={row.description} note={row.booked_later ? "On the statement, in your books later" : undefined} />
               </td>
               <td className="max-w-40 truncate text-muted-foreground" title={row.reference ?? undefined}>{row.reference}</td>
               <td data-place="amount" className="money text-right">{money(row.amount_minor)}</td>

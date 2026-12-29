@@ -100,6 +100,8 @@ test("a cheque from before the first statement, cashed after it, is not on it; t
   assert.deepEqual(figures(id, [cheque]), [105_000, 97_300, -7_700, 0]);
   complete(bank, id, [cheque]);
   assert.deepEqual([figures(id), waiting(id)], [[105_000, 97_300, -7_700, 0], [["Cheque 12", -7_700]]], "it is remembered by its amount");
+  assert.deepEqual(reconciliations.undoReconciliation(b, u, bank.id, id), [cheque], "undone, it need not be named again");
+  complete(bank, id, [cheque]);
 
   importRows(bank, "2026-02-03,CHQ 12,-77.00", "2026-02-10,SALE 2,20.00");
   matching.confirmStatementMatch(b, u, lineOf(bank, "CHQ 12"), "bank_transaction", pluck("SELECT source_id FROM journal_entries WHERE id = ?", cheque));

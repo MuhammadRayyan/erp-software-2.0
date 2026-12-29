@@ -168,7 +168,7 @@ export function ReconciliationWorkspace({
     <div className="space-y-6">
       <div className="grid gap-4 lg:grid-cols-2">
         {/* Statement pane */}
-        <section aria-labelledby="statement-pane-title" className="flex min-h-[420px] flex-col overflow-hidden rounded-lg border border-border bg-surface-raised">
+        <section aria-labelledby="statement-pane-title" className="flex lg:min-h-[420px] flex-col overflow-hidden rounded-lg border border-border bg-surface-raised">
           <header className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
             <div>
               <h2 id="statement-pane-title" className="text-sm font-semibold">Bank statement</h2>
@@ -220,7 +220,7 @@ export function ReconciliationWorkspace({
         </section>
 
         {/* Book pane */}
-        <section aria-labelledby="book-pane-title" className="flex min-h-[420px] flex-col overflow-hidden rounded-lg border border-border bg-surface-raised">
+        <section aria-labelledby="book-pane-title" className="flex lg:min-h-[420px] flex-col overflow-hidden rounded-lg border border-border bg-surface-raised">
           <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
             <div>
               <h2 id="book-pane-title" className="text-sm font-semibold">Your books</h2>

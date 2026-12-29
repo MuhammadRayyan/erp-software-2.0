@@ -107,7 +107,7 @@ export function BankAccountTable({
         cell: ({ row }: { row: { original: BankAccountRow } }) => (
           <>
             <span className="money font-medium">{formatMoney(row.original.book_balance_minor, row.original.currency_code || baseCurrency)}</span>
-            <LaterBalance balanceMinor={row.original.book_balance_minor} laterMinor={row.original.later_balance_minor} currency={row.original.currency_code || baseCurrency} />
+            <LaterBalance className="ml-auto w-28 whitespace-normal" balanceMinor={row.original.book_balance_minor} laterMinor={row.original.later_balance_minor} currency={row.original.currency_code || baseCurrency} />
           </>
         ),
       },

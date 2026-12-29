@@ -15,10 +15,26 @@ export function EntryType({ businessId, sourceType, sourceId, number }: { busine
   );
 }
 
+/** Who it was with, or what for when nobody is named. A phone shows no type, so there an entry with neither says its type. */
+export function EntryTitle({ sourceType, name, description }: { sourceType: string; name: string | null; description: string | null }) {
+  return name ?? description ?? <span className="sm:hidden">{journalSourceLabel(sourceType)}</span>;
+}
+
+/** The cell with both, for a table made by hand. */
+export function EntryName({ sourceType, name, description, note }: { sourceType: string; name: string | null; description: string | null; note?: string }) {
+  return (
+    <>
+      <div className="line-clamp-2"><EntryTitle sourceType={sourceType} name={name} description={description} /></div>
+      {name && description && <span className="block truncate text-xs text-muted-foreground">{description}</span>}
+      {note && <span className="block text-xs text-muted-foreground">{note}</span>}
+    </>
+  );
+}
+
 export function EntryStateBadge({ state }: { state: EntryState }) {
   if (!state) return null;
   // Usually the longest list and the longest words: quiet, on two lines.
-  if (state === "open") return <span className="block w-20 whitespace-normal text-xs leading-tight text-muted-foreground max-sm:w-auto">{ENTRY_STATE.open}</span>;
+  if (state === "open") return <span className="block w-24 whitespace-normal text-xs leading-tight text-muted-foreground max-sm:w-auto">{ENTRY_STATE.open}</span>;
   return <Badge tone={state === "reconciled" ? "success" : "info"}>{ENTRY_STATE[state]}</Badge>;
 }
 

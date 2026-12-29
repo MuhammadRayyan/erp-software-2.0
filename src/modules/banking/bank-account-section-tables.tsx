@@ -23,7 +23,7 @@ import { useUrlListState } from "@/hooks/use-url-list-state";
 import { journalSourceHref } from "@/modules/accounting/journal-source";
 import { exportBankEntriesAction } from "./actions";
 import type { BankEntriesPage, BankEntry } from "./bank-entries";
-import { entryCsvColumns, EntryStateBadge, EntryType } from "./entry-cells";
+import { entryCsvColumns, EntryStateBadge, EntryTitle, EntryType } from "./entry-cells";
 import { ENTRY_STATE, type EntryState } from "./words";
 
 type Cell = { row: { original: BankEntry } };
@@ -55,12 +55,12 @@ export function BankAccountTransactionsTable({
   const columns: any[] = useMemo(() => {
     const amount = (minor: number) => (minor ? formatMoney(minor, currency) : "—");
     return [
-      { accessorKey: "date", header: "Date", enableHiding: false, meta: { phone: "detail2" }, cell: ({ row: { original: entry } }: Cell) => formatDate(entry.date) },
+      { accessorKey: "date", header: "Date", enableHiding: false, meta: { phone: "detail" }, cell: ({ row: { original: entry } }: Cell) => formatDate(entry.date) },
       {
         accessorKey: "source_type",
         header: "Type",
         enableSorting: false,
-        meta: { phone: "detail" },
+        meta: { phone: false },
         cell: ({ row: { original: entry } }: Cell) => <EntryType businessId={businessId} sourceType={entry.source_type} sourceId={entry.source_id} number={entry.number} />,
       },
       {
@@ -69,7 +69,7 @@ export function BankAccountTransactionsTable({
         enableSorting: false,
         // Who it was with, and what for under it; what for alone when nobody is named.
         meta: { name: true, under: (entry: BankEntry) => (entry.name ? entry.description : null) },
-        cell: ({ row: { original: entry } }: Cell) => entry.name ?? entry.description ?? "",
+        cell: ({ row: { original: entry } }: Cell) => <EntryTitle sourceType={entry.source_type} name={entry.name} description={entry.description} />,
       },
       { accessorKey: "reference", header: "Reference", enableSorting: false, meta: { className: "max-w-32 text-muted-foreground", phone: false }, cell: ({ row: { original: entry } }: Cell) => <span title={entry.reference ?? undefined}>{entry.reference}</span> },
       {

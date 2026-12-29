@@ -275,13 +275,13 @@ export async function deleteOpenReconciliationAction(businessId: string, account
   } catch (error) { return { error: actionErrorMessage(error, "The reconciliation could not be deleted.") }; }
 }
 
-export async function undoReconciliationAction(businessId: string, accountId: string, reconciliationId: string) {
+export async function undoReconciliationAction(businessId: string, accountId: string, reconciliationId: string): Promise<{ error?: string; notYet?: string[] }> {
   try {
     const { user } = await requirePermission(businessId, "banking", "post");
-    undoReconciliation(businessId, user.id, accountId, reconciliationId);
+    const notYet = undoReconciliation(businessId, user.id, accountId, reconciliationId);
     // Receipts, payments and refunds in it can change again.
     revalidatePath(`/b/${businessId}`, "layout");
-    return {};
+    return { notYet };
   } catch (error) { return { error: actionErrorMessage(error, "The reconciliation could not be undone.") }; }
 }
 

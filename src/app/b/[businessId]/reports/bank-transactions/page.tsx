@@ -7,7 +7,7 @@ import { formatDate, formatMoney } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
 import { listBankAccounts } from "@/modules/banking/bank-account-service";
 import { bankReportFilters, pageBankEntries } from "@/modules/banking/bank-entries";
-import { EntryStateBadge, EntryType } from "@/modules/banking/entry-cells";
+import { EntryName, EntryStateBadge, EntryType } from "@/modules/banking/entry-cells";
 import { BankReportCsvButton } from "@/modules/reports/bank-report-csv-button";
 import { Select } from "@/components/ui/select";
 
@@ -131,8 +131,7 @@ export default async function BankTransactionsReportPage({
                     <td className="whitespace-nowrap">{formatDate(row.date)}</td>
                     <td><EntryType businessId={businessId} sourceType={row.source_type} sourceId={row.source_id} number={row.number} /></td>
                     <td className="col-name">
-                      <div className="line-clamp-2">{row.name ?? row.description}</div>
-                      {row.name && row.description && <span className="block truncate text-xs text-muted-foreground">{row.description}</span>}
+                      <EntryName sourceType={row.source_type} name={row.name} description={row.description} />
                     </td>
                     <td className="max-w-32 truncate text-muted-foreground" title={row.reference ?? undefined}>{row.reference}</td>
                     <td className="money text-right">{row.money_in_minor ? formatMoney(row.money_in_minor, row.currency_code) : "—"}</td>

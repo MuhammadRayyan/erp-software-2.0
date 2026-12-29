@@ -94,23 +94,26 @@ export function deleteOpenReconciliations(businessId: string, userId: string, ba
 /**
  * Undoes the newest completed reconciliation of an account: it is open again
  * and its lines stay matched. One that is open already gives way (it holds
- * only a date and a balance).
+ * only a date and a balance). Returns the entries from before the first
+ * statement that were not on it (`notYet`), so they need not be named again.
  */
-export function undoReconciliation(businessId: string, userId: string, bankAccountId: string, reconciliationId: string) {
+export function undoReconciliation(businessId: string, userId: string, bankAccountId: string, reconciliationId: string): string[] {
   assertMutationPermission(businessId, userId, "banking", "post");
   const { sqlite } = getBusinessDb(businessId, userId);
-  sqlite.transaction(() => {
+  return sqlite.transaction(() => {
     const reconciliation = reconciliationRow(sqlite, reconciliationId, bankAccountId);
     if (!reconciliation) throw new Error("Reconciliation not found.");
     if (reconciliation.status !== "completed") throw new Error("This reconciliation is open already.");
     const newest = sqlite.prepare(`SELECT id, statement_date FROM bank_reconciliations WHERE bank_account_id = ? AND status = 'completed' ${NEWEST}`)
       .get(bankAccountId) as { id: string; statement_date: string };
     if (newest.id !== reconciliationId) throw new Error(`Undo the reconciliation of ${formatDate(newest.statement_date)} first.`);
+    const snapshot = getReconciliationSnapshot(businessId, userId, reconciliationId)!;
     sqlite.prepare("DELETE FROM bank_reconciliations WHERE bank_account_id = ? AND status = 'draft'").run(bankAccountId);
     sqlite.prepare("DELETE FROM bank_reconciliation_items WHERE reconciliation_id = ?").run(reconciliationId);
     sqlite.prepare("UPDATE bank_reconciliations SET status = 'draft', completed_at = NULL, updated_at = ? WHERE id = ?").run(new Date().toISOString(), reconciliationId);
     log(businessId, userId, sqlite, "updated", { id: bankAccountId, name: reconciliation.bank_account_name },
       `Undid the reconciliation of ${reconciliation.bank_account_name} to ${reconciliation.statement_date}`, { reconciliationId });
+    return snapshot.previous ? [] : snapshot.outstanding.filter((entry) => entry.is_before).map((entry) => entry.journal_entry_id);
   }).immediate();
 }
 
@@ -118,6 +121,8 @@ type SnapshotEntry = EntryTexts & {
   journal_entry_id: string; entry_number: string; date: string; source_type: string; source_id: string; amount_minor: number;
   /** The bank had it already; the books have it on this later day. */
   booked_later: number;
+  /** From before the first statement. */
+  is_before: number;
 };
 
 export type ReconciliationSnapshot = {
@@ -272,14 +277,14 @@ export function getReconciliationSnapshot(
   }
   const counted = before.filter((entry) => !open.includes(entry));
 
-  const entriesOf = (rows: readonly { journal_entry_id: string; amount_minor: number }[]) => {
+  const entriesOf = (rows: readonly { journal_entry_id: string; amount_minor: number; is_before?: number }[]) => {
     const found = new Map((sqlite.prepare(`
       SELECT e.journal_entry_id, e.entry_number, e.date, e.source_type, e.source_id, ${ENTRY_TEXTS}
       FROM (${bankEntriesSql("ba.id = @account AND je.id IN (SELECT value FROM json_each(@ids))")}) e ${ENTRY_JOINS}
-    `).all({ account: at.account, ids: JSON.stringify(rows.map((row) => row.journal_entry_id)) }) as Omit<SnapshotEntry, "amount_minor" | "booked_later">[]).map((row) => [row.journal_entry_id, row]));
+    `).all({ account: at.account, ids: JSON.stringify(rows.map((row) => row.journal_entry_id)) }) as Omit<SnapshotEntry, "amount_minor" | "booked_later" | "is_before">[]).map((row) => [row.journal_entry_id, row]));
     return rows.map((row): SnapshotEntry => {
       const entry = found.get(row.journal_entry_id)!;
-      return { ...entry, amount_minor: row.amount_minor, booked_later: entry.date > at.date ? 1 : 0 };
+      return { ...entry, amount_minor: row.amount_minor, booked_later: entry.date > at.date ? 1 : 0, is_before: row.is_before ? 1 : 0 };
     });
   };
 
