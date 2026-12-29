@@ -1,5 +1,6 @@
 "use client";
 
+import { saveAnswer } from "@/lib/action-result";
 import { recordNotice } from "@/lib/saved-notice";
 import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
@@ -86,7 +87,7 @@ export function SettingsListManager<T, D>({
 
   async function run(action: () => Promise<Result>, success?: string) {
     setPending(true);
-    const result = await action();
+    const result = await saveAnswer(action());
     setPending(false);
     if (result.error) {
       toast.error(result.error);
@@ -144,7 +145,7 @@ export function SettingsListManager<T, D>({
                 canEdit && (canMakeDefault || move || setActive) ? (
                   <>
                     {makeDefault && canMakeDefault ? (
-                      <DropdownMenuItem onSelect={() => void run(() => makeDefault(item), "Default changed.")}>
+                      <DropdownMenuItem onSelect={() => void run(() => makeDefault(item), "Default changed")}>
                         <Star className="size-4 text-muted-foreground" /> Make default
                       </DropdownMenuItem>
                     ) : null}
@@ -190,7 +191,7 @@ export function SettingsListManager<T, D>({
                               confirmLabel: `Delete ${noun.one}`,
                               tone: "danger",
                               onConfirm: async () => {
-                                await run(() => remove.run(item), `${capitalized} deleted.`);
+                                await run(() => remove.run(item), `${capitalized} deleted`);
                               },
                             })
                         : undefined

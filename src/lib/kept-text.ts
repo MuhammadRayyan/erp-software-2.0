@@ -12,12 +12,15 @@ const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 /** Parameters that don't make it another form: how it was reached, and values it starts with. */
 const SAME_FORM = [RETURN_TO, CANCEL_TO, RESUME, MADE, "notice", SEE, "fresh", "tab", "section", "date", "bankAccountId", "amount", "currency", "reference", "description"];
 
-/** One form, one address: a new invoice, a new invoice from order X and the edit form of invoice Y each keep their own. */
-export function keptTextKey(pathname: string, search: string | URLSearchParams): string {
+/**
+ * One form, one address: a new invoice, a new invoice from order X and the edit
+ * form of invoice Y each keep their own. `name` tells the forms of one page apart.
+ */
+export function keptTextKey(pathname: string, search: string | URLSearchParams, name = ""): string {
   const params = new URLSearchParams(search);
   for (const key of SAME_FORM) params.delete(key);
   params.sort();
-  return `${PREFIX}${pathname}${params.size ? `?${params}` : ""}`;
+  return `${PREFIX}${pathname}${params.size ? `?${params}` : ""}${name && `#${name}`}`;
 }
 
 const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);

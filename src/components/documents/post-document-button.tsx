@@ -1,5 +1,6 @@
 "use client";
 
+import { saveAnswer } from "@/lib/action-result";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2 } from "lucide-react";
@@ -17,7 +18,7 @@ export function PostDocumentButton({ label, success, action }: { label: string; 
       className="gap-1.5"
       onClick={async () => {
         setPosting(true);
-        const result = await action();
+        const result = await saveAnswer(action());
         setPosting(false);
         if (result.error) {
           toast.error(result.error);

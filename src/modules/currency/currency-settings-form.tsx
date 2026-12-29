@@ -3,9 +3,9 @@ import { Select } from "@/components/ui/select";
 import { FormError } from "@/components/form-error";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { CircleCheck, CircleSlash, Plus } from "lucide-react";
-import { toast } from "@/lib/toast";
+import { useSavedHere } from "@/hooks/use-way-back";
+import { saveAnswer } from "@/lib/action-result";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { ListRowActions } from "@/components/list-row-actions";
@@ -41,7 +41,7 @@ export function CurrencySettingsForm({
   businessId: string; baseCode: string; baseLocked: boolean; isAdmin: boolean; currencies: Currency[]; rates: Rate[];
   gainAccounts: Account[]; lossAccounts: Account[]; gainAccountId: string; lossAccountId: string;
 }) {
-  const router = useRouter();
+  const savedHere = useSavedHere();
   const today = getBusinessTodayIso();
   const foreign = currencies.filter((currency) => !currency.is_base && currency.is_active);
   const [rate, setRate] = useState({ currencyCode: foreign[0]?.code ?? "USD", rateDate: today, rateToBase: "", source: "Manual" as "Manual" | "CBUAE", sourceReference: "" });
@@ -54,10 +54,10 @@ export function CurrencySettingsForm({
 
   async function run(key: string, action: () => Promise<{ error?: string }>, success: string) {
     setPending(key); setError("");
-    const result = await action();
+    const result = await saveAnswer(action());
     setPending("");
     if (result.error) return setError(result.error);
-    toast.success(success); router.refresh();
+    savedHere(success);
   }
 
   return <div className="space-y-5 max-w-4xl">

@@ -56,6 +56,7 @@ test("each form keeps its own text, however it was reached", () => {
   assert.equal(keptTextKey(form, ""), keptTextKey(form, query({ returnTo: "/customers", resume: "1", made: "customer:1", notice: "x", fresh: "1" })));
   assert.notEqual(keptTextKey(form, ""), keptTextKey(form, "orderId=o1"));
   assert.notEqual(keptTextKey(form, "orderId=o1"), keptTextKey(form, "orderId=o2"));
+  assert.notEqual(keptTextKey(form, "", "vat"), keptTextKey(form, "", "einvoicing"));
   assert.equal(keptTextKey(form, "orderId=o1&part=all"), keptTextKey(form, "part=all&orderId=o1"));
 });
 

@@ -99,7 +99,7 @@ export function EInvoiceSettingsForm({
   const [pending, setPending] = useState(false);
   useEffect(() => setValues(initial), [initial]);
   const isDirty = JSON.stringify(values) !== JSON.stringify(initial);
-  const unfinished = useUnfinished({ dirty: isDirty && canConfigure, values, restore: setValues });
+  const unfinished = useUnfinished({ name: "einvoicing", dirty: isDirty && canConfigure, values, restore: setValues });
   const set = <K extends keyof Values>(key: K, value: Values[K]) => setValues((current) => ({ ...current, [key]: value }));
   const scenario = mockScenarios.find((entry) => entry.value === values.mockScenario);
   const leavingTest = initial.aspEnvironment === "mock" && (values.aspEnvironment !== "mock" || !values.enabled);

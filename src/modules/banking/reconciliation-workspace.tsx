@@ -1,5 +1,6 @@
 "use client";
 
+import { saveAnswer } from "@/lib/action-result";
 import { DetourLink } from "@/components/detour-link";
 import { Badge } from "@/components/ui/badge";
 import Link from "@/components/ui/link";
@@ -131,7 +132,7 @@ export function ReconciliationWorkspace({
 
   function run(action: () => Promise<{ error?: string }>, success: string, advance = false) {
     startTransition(async () => {
-      const result = await action();
+      const result = await saveAnswer(action());
       if (result.error) {
         toast.error(result.error);
         return;

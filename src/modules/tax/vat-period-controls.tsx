@@ -64,7 +64,7 @@ export function VatWorkflowControls({ businessId, periodId, status, isAdmin }: {
   async function run(action: () => Promise<{ error?: string }>, success: string) {
     setPending(true);
     setError("");
-    const result = await action();
+    const result = await saveAnswer(action());
     setPending(false);
     if (result.error) return setError(result.error);
     toast.success(success);

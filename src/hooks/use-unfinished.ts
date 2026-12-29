@@ -27,15 +27,17 @@ export type Unfinished = {
  * object, `values`, and `restore` to put one back. `keep: false` only asks
  * (a window, or text that must not be stored).
  */
-export function useUnfinished<T extends Record<string, unknown>>({ dirty, values, restore, keep = true }: {
+export function useUnfinished<T extends Record<string, unknown>>({ dirty, values, restore, keep = true, name }: {
   dirty: boolean;
   values: T | (() => T);
   restore: (values: T) => void;
   keep?: boolean;
+  /** On a page with several forms (settings tabs). */
+  name?: string;
 }): Unfinished {
   const pathname = usePathname();
   const search = useSearchParams();
-  const key = keptTextKey(pathname, search);
+  const key = keptTextKey(pathname, search, name);
   const resuming = search.has(RESUME);
   const [offer, setOffer] = useState<KeptText | null>(null);
   const base = useRef<T | null>(null);

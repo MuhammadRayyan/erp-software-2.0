@@ -208,7 +208,7 @@ export function FindAndRecodeView({
       if (res.error) {
         setModalError(res.error);
       } else {
-        setActionSuccess(res.message ?? "Lines updated.");
+        setActionSuccess(res.message ?? "Lines updated");
         setSelectedKeys(new Set());
         setModalType(null);
         router.refresh();

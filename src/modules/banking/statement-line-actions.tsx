@@ -1,5 +1,6 @@
 "use client";
 
+import { saveAnswer } from "@/lib/action-result";
 import { DetourLink } from "@/components/detour-link";
 import Link from "@/components/ui/link";
 import { useState, useTransition } from "react";
@@ -64,7 +65,7 @@ export function StatementLineActions({
   function run(action: () => Promise<{ error?: string }>) {
     setError("");
     startTransition(async () => {
-      const result = await action();
+      const result = await saveAnswer(action());
       if (result.error) setError(result.error);
       else router.refresh();
     });

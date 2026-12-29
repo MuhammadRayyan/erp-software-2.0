@@ -43,7 +43,7 @@ export function TaxSettingsForm({ businessId, initial, isAdmin }: { businessId: 
     (values.defaultSupplyEmirate ?? "") !== (initial.defaultSupplyEmirate ?? "") ||
     (values.vatRegistrationEffectiveDate ?? "") !== (initial.vatRegistrationEffectiveDate ?? "") ||
     (values.vatDeregistrationDate ?? "") !== (initial.vatDeregistrationDate ?? "");
-  const unfinished = useUnfinished({ dirty: isDirty && isAdmin, values, restore: setValues });
+  const unfinished = useUnfinished({ name: "vat", dirty: isDirty && isAdmin, values, restore: setValues });
 
   const trnCheck = validateUaeTrn(values.trn);
   async function save() {

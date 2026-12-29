@@ -1,5 +1,6 @@
 "use client";
 
+import { saveAnswer } from "@/lib/action-result";
 import { recordNotice } from "@/lib/saved-notice";
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
@@ -84,7 +85,7 @@ export function PayrollSetupTable<T extends SetupRow, D>({ businessId, title, st
     confirmLabel: `Delete ${noun.one}`,
     tone: "danger",
     onConfirm: async () => {
-      const result = await remove(row);
+      const result = await saveAnswer(remove(row));
       if (result.error) throw new Error(result.error);
       toast.success(`${row.name} deleted`);
       router.refresh();
