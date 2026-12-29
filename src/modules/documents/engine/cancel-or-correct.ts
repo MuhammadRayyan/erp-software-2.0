@@ -52,7 +52,7 @@ import { assertVatDateUnlocked, assertVatSourceUnlocked, assertVoidInSameVatPeri
  *    bill is reversed on them, as an edit would do. Any other copy is dated
  *    today, like the void or the note that cancels its original.
  *  - A corrected copy is a draft with a new number that points at the invoice
- *    it replaces and takes over its order, deliveries, cheques not cleared yet,
+ *    it replaces and takes over its order, deliveries, cheques not paid yet,
  *    custom fields and template, and a bill's own number and files too. An invoice that notes
  *    cancelled already can still get one.
  *

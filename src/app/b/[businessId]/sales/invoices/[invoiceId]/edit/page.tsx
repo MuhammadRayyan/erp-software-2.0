@@ -105,11 +105,12 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ bu
         currencyCode: record.invoice.currencyCode,
         exchangeRateToBase: record.invoice.exchangeRateToBase,
         exchangeRateDate: record.invoice.exchangeRateDate,
-        exchangeRateSource: record.invoice.exchangeRateSource as "Base" | "Manual" | "CBUAE",
+        exchangeRateSource: record.invoice.exchangeRateSource as "Base" | "Manual" | "CBUAE" | "Typed",
         customerId: record.invoice.customerId,
         projectId: record.invoice.projectId ?? "",
         invoiceDate: record.invoice.invoiceDate,
-        // The VAT date follows the invoice date.
+        // The VAT date follows the invoice date, unless the invoice was saved with its own.
+        taxDate: record.invoice.taxDate && record.invoice.taxDate !== record.invoice.invoiceDate ? record.invoice.taxDate : "",
         supplyEmirate: otherEmirate ?? (record.invoice.supplyEmirate as typeof otherEmirate) ?? "",
         dueDate: record.invoice.dueDate,
         reference: record.invoice.reference ?? "",

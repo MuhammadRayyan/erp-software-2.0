@@ -38,6 +38,8 @@ export type PartyCreditPanelProps = {
   today: string;
   openDocuments: OpenCreditDocument[];
   bankAccounts: Array<{ id: string; name: string }>;
+  /** Where a refund starts: the account the money came into. */
+  startAccountId: string;
   applications: Array<{ allocationId: string; documentId: string; documentNumber: string; date: string; amountMinor: number; isSource: boolean }>;
   refunds: Array<{ id: string; refundNumber: string; date: string; amountMinor: number; documentStatus: string; reference: string | null; bankAccountName: string }>;
   removals: Array<{ id: string; documentId: string; documentNumber: string; amountMinor: number; removedAt: string }>;
@@ -163,6 +165,7 @@ export function PartyCreditPanel(props: PartyCreditPanelProps) {
         description="The amount goes back to the unused credit."
         confirmLabel="Void refund"
         tone="danger"
+        record={voidTarget?.id}
         pending={pending}
         error={confirmError}
         onConfirm={() => {
@@ -284,7 +287,7 @@ export function useCanRefund(module: "sales" | "purchases") {
   return useActionPermission("create", module) && (canPost || requiresApproval);
 }
 
-export function RefundDialog({ businessId, side, kind, sourceId, sourceNumber, sourceDate, currencyCode, minorUnit, unallocatedMinor, bankAccounts, today }: Pick<PartyCreditPanelProps, "businessId" | "side" | "kind" | "sourceId" | "sourceNumber" | "sourceDate" | "currencyCode" | "minorUnit" | "unallocatedMinor" | "bankAccounts" | "today">) {
+export function RefundDialog({ businessId, side, kind, sourceId, sourceNumber, sourceDate, currencyCode, minorUnit, unallocatedMinor, bankAccounts, startAccountId, today }: Pick<PartyCreditPanelProps, "businessId" | "side" | "kind" | "sourceId" | "sourceNumber" | "sourceDate" | "currencyCode" | "minorUnit" | "unallocatedMinor" | "bankAccounts" | "startAccountId" | "today">) {
   const text = copy[side];
   const router = useRouter();
   const { requiresApproval } = useApprovalPolicy();
@@ -293,7 +296,7 @@ export function RefundDialog({ businessId, side, kind, sourceId, sourceNumber, s
   const [pending, startTransition] = useTransition();
   const [form, setForm] = useState({
     date: today < sourceDate ? sourceDate : today,
-    bankAccountId: bankAccounts[0]?.id ?? "",
+    bankAccountId: startAccountId,
     amount: minorToCurrencyInput(unallocatedMinor, minorUnit),
     reference: "",
   });

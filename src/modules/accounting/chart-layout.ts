@@ -1,6 +1,7 @@
 // Chart of accounts layout (v82): sections, groups and the order accounts are
 // listed in. Pure functions, shared by the chart page, forms and reports, so
 // this file is client-safe (no database access).
+import { formatMoney } from "@/core/format";
 import { compareNames } from "@/lib/compare-text";
 import {
   accountSections,
@@ -31,6 +32,17 @@ export type ChartGroup = { id: string; name: string; section: AccountSection; so
 
 /** Where an account sits: its group (null: none) and its position in it. */
 export type ChartMembership = { groupId: string | null; sortOrder: number };
+
+/**
+ * Why an account can't be made inactive: an asset, a debt or the owner's money
+ * doesn't go away because its account is switched off. Null when nothing is on
+ * it, and for income and costs: those are what happened in a year, not
+ * something still there. `balanceMinor` as the chart shows it, assets by debit.
+ */
+export function stillOnAccount(account: { name: string; type: string }, balanceMinor: number, currency: string) {
+  if (account.type === "income" || account.type === "expense" || balanceMinor === 0) return null;
+  return `${account.name} still has ${formatMoney(balanceMinor, currency)}. Move that to another account first.`;
+}
 
 /** The section an account is listed in: its type, except cost-of-sales expenses. */
 export function sectionOfAccount(account: { type: string; subtype: string }): AccountSection {

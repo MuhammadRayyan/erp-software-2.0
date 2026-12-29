@@ -10,7 +10,7 @@ import { getPaymentTermRules } from "@/modules/payment-terms/payment-terms-servi
 import { dueDateFor } from "@/modules/payment-terms/terms";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { requireModule } from "@/core/permissions/require-module";
-import { getExpenseAccountOptions } from "@/modules/accounting/services/account-service";
+import { getPurchaseAccountOptions } from "@/modules/accounting/services/account-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
 import { goodsReceiptBillInput } from "@/modules/purchase-invoices/bill-from-receipt";
@@ -19,7 +19,7 @@ import { getPurchaseOrder, listPurchaseOrders, purchaseOrderBillInput } from "@/
 import { purchaseProformaBillInput } from "@/modules/purchase-proformas/proforma-service";
 import { OrderInvoicingError } from "@/modules/documents/engine/order-invoicing-math";
 import type { OrderInvoiceChoice } from "@/modules/documents/engine/order-invoicing";
-import { newRateInput, withLineAccount } from "@/modules/documents/engine/document-input-helpers";
+import { rateInputFrom, withLineAccount } from "@/modules/documents/engine/document-input-helpers";
 import { listAllSuppliers } from "@/modules/suppliers/supplier-service";
 import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-service";
 import { invoiceLinesFromOrder } from "@/modules/documents/engine/document-prefill";
@@ -51,7 +51,7 @@ export default async function NewPurchaseInvoicePage({
   const termsOptions = getTermsSectionOptions(businessId, user.id);
   const formDefaults = getFormDefaults(businessId, user.id, "purchase-invoice");
 
-  const accounts = getExpenseAccountOptions(businessId, user.id);
+  const accounts = getPurchaseAccountOptions(businessId, user.id);
   const taxes = getActiveTaxCodes(businessId, user.id).filter(
     (code) => code.vatCategory && ["purchases", "both"].includes(code.direction),
   );
@@ -216,7 +216,7 @@ export default async function NewPurchaseInvoicePage({
         suppliers={suppliers.map(({ id, name, isActive, defaultCurrencyCode, paymentTermsDays, paymentTermsId, countryCode, trn }) => ({ id, name, isActive, defaultCurrencyCode, paymentTermsDays, paymentTermsId, countryCode, trn }))}
         taxDefaults={taxDefaults}
         paymentTerms={paymentTerms}
-        expenseAccounts={accounts.map(({ id, name }) => ({ id, name }))}
+        expenseAccounts={accounts}
         taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({
           id,
           name,
@@ -246,8 +246,7 @@ export default async function NewPurchaseInvoicePage({
           sourceReference: rate.source_reference,
         }))}
         initial={{
-          // Never the order's rate: a VAT invoice needs the rate of its own date.
-          ...newRateInput(documentCurrency, access.business.currency),
+          ...rateInputFrom(getBusinessDb(businessId, user.id).sqlite, sourceOrder?.order, documentCurrency, access.business.currency),
           supplierId,
           projectId,
           supplierInvoiceNumber: "",
@@ -267,7 +266,7 @@ export default async function NewPurchaseInvoicePage({
             ? {
                 supplierId: fromProforma.record.proforma.supplierId,
                 projectId: fromProforma.record.proforma.projectId ?? "",
-                ...newRateInput(fromProforma.record.proforma.currencyCode, access.business.currency),
+                ...rateInputFrom(getBusinessDb(businessId, user.id).sqlite, fromProforma.record.proforma, fromProforma.record.proforma.currencyCode, access.business.currency),
                 reference: "",
                 purchaseOrderId: fromProforma.orderId ?? "",
                 amountsIncludeTax: fromProforma.amountsIncludeTax,

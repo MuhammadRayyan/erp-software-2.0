@@ -4,6 +4,7 @@ import type { NoteDocumentRow } from "@/components/documents/note-document-table
 import type { TradeDocumentRow } from "@/components/documents/trade-document-table";
 import { sanitizePageSize, type DocumentListQuery } from "@/lib/list-query-params";
 import { journalSourceLabel } from "@/modules/accounting/journal-source";
+import { manualJournalWordsSql } from "@/modules/accounting/services/journal-words-sql";
 import type { JournalEntryRow } from "@/modules/accounting/components/journal-table";
 import type { PermissionScope } from "@/core/permissions/module-access";
 import type { CustomFieldEntityType } from "@/modules/custom-fields/custom-field-input";
@@ -252,7 +253,7 @@ function stockList({ scope, table, numberColumn, party, side, invoiceNumber, ent
 
 /** Every posted entry, and the drafts of entries made by hand. */
 const JOURNAL_ENTRIES = `(
-  SELECT je.id, je.entry_number, je.date, je.source_type, je.description, COALESCE(mj.document_status, 'posted') AS status, mj.id AS manual_journal_id
+  SELECT je.id, je.entry_number, je.date, je.source_type, CASE WHEN mj.id IS NULL THEN je.description ELSE ${manualJournalWordsSql("mj")} END AS description, COALESCE(mj.document_status, 'posted') AS status, mj.id AS manual_journal_id
   FROM journal_entries je LEFT JOIN manual_journals mj ON je.source_type = 'manual_journal' AND mj.id = je.source_id
   WHERE je.status = 'posted'
   UNION ALL

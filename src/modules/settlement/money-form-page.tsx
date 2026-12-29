@@ -12,7 +12,8 @@ import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
 import { BankTransactionForm } from "@/modules/banking/bank-transaction-form";
-import { getBankTransactionFormData, newBankTransactionInput } from "@/modules/banking/bank-transaction-form-data";
+import { copiedBankTransactionInput, getBankTransactionFormData, newBankTransactionInput } from "@/modules/banking/bank-transaction-form-data";
+import { startingAccount, type MoneyKind } from "@/modules/banking/money-accounts";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { hasRate } from "@/modules/currency/rates";
 import { AdvanceRepaymentForm } from "@/modules/payroll/components/advance-repayment-form";
@@ -29,7 +30,9 @@ import { RefundForm } from "./refund-form";
 import { getRefundFormData } from "./refund-form-data";
 
 export type MoneyFormQuery = Partial<Record<
-  "made" | "from" | "to" | "invoiceId" | "customerId" | "supplierId" | "statementLineId" | "bankAccountId" | "amount" | "currency" | "rate" | "date" | "reference" | "description",
+  "made" | "from" | "to" | "invoiceId" | "customerId" | "supplierId" | "statementLineId" | "bankAccountId" | "amount" | "currency" | "rate" | "date" | "reference" | "description"
+  /** Other money to make a copy of. */
+  | "copyOf",
   string
 >>;
 type Context = {
@@ -46,7 +49,7 @@ type Context = {
 /** A form, and the invoice it was opened from. */
 type Loaded = { form: ReactNode; invoice?: { number: string; href: string } };
 
-type FormOptions = { bankAccounts: { id: string; currencyCode?: string | null }[]; currencies: { code: string }[]; minorUnitOf: (code: string) => number };
+type FormOptions = { currencies: { code: string }[]; minorUnitOf: (code: string) => number };
 type OpenInvoice = { currencyCode: string; balanceMinor: number };
 
 /** The amount typed so far, unless it was in another currency. */
@@ -58,17 +61,17 @@ const typedRate = (currencyCode: string, date: string, { baseCurrency, query }: 
     ? { exchangeRateToBase: query.rate, exchangeRateDate: date, exchangeRateSource: "Typed" as const } : undefined);
 
 /** The fields every receipt, payment and refund starts with. */
-function startingValues(context: Context, options: FormOptions, invoice?: OpenInvoice) {
-  const { baseCurrency, query, bank } = context;
-  const account = options.bankAccounts.find((entry) => entry.id === bank?.ledger_account_id);
+function startingValues(context: Context, kind: MoneyKind, options: FormOptions, invoice?: OpenInvoice) {
+  const { businessId, userId, baseCurrency, query } = context;
   // A foreign-currency account only settles its own currency, so the form starts in it; else in the one typed so far.
   const typed = options.currencies.find((entry) => entry.code === query.currency)?.code;
+  const account = startingAccount(getBusinessDb(businessId, userId).sqlite, kind, { from: query.bankAccountId, currencyCode: invoice?.currencyCode ?? (query.bankAccountId ? undefined : typed) });
   const currencyCode = invoice?.currencyCode ?? account?.currencyCode ?? typed ?? baseCurrency;
   const foreign = currencyCode !== baseCurrency;
   const date = query.date || getBusinessTodayIso();
   return {
     date,
-    bankAccountId: account?.id ?? options.bankAccounts[0]?.id ?? "",
+    bankAccountId: account?.ledgerId ?? "",
     // What was typed beside the invoice comes along; else all that is open on it.
     amount: (invoice && !(query.amount && query.currency === currencyCode) ? minorToCurrencyInput(invoice.balanceMinor, options.minorUnitOf(currencyCode)) : amountIn(currencyCode, query)),
     currencyCode,
@@ -85,7 +88,7 @@ function receipt(context: Context): Loaded {
   const { businessId, userId, baseCurrency, query, choice } = context;
   const { minorUnitOf, ...form } = getReceiptFormData(businessId, userId, baseCurrency);
   const invoice = form.invoices.find((entry) => entry.id === query.invoiceId);
-  const initial = { ...startingValues(context, { ...form, minorUnitOf }, invoice), customerId: invoice?.customerId ?? query.customerId ?? "", invoiceId: invoice?.id ?? "" };
+  const initial = { ...startingValues(context, "receipt", { ...form, minorUnitOf }, invoice), customerId: invoice?.customerId ?? query.customerId ?? "", invoiceId: invoice?.id ?? "" };
   return {
     form: <ReceiptForm businessId={businessId} {...form} choice={choice} initial={initial} statementLineId={query.statementLineId} />,
     invoice: invoice && { number: invoice.invoiceNumber, href: `/b/${businessId}/sales/invoices/${invoice.id}` },
@@ -96,7 +99,7 @@ function payment(context: Context): Loaded {
   const { businessId, userId, baseCurrency, query, choice } = context;
   const { minorUnitOf, ...form } = getSupplierPaymentFormData(businessId, userId, baseCurrency);
   const invoice = form.invoices.find((entry) => entry.id === query.invoiceId);
-  const initial = { ...startingValues(context, { ...form, minorUnitOf }, invoice), supplierId: invoice?.supplierId ?? query.supplierId ?? "", purchaseInvoiceId: invoice?.id ?? "" };
+  const initial = { ...startingValues(context, "supplier_payment", { ...form, minorUnitOf }, invoice), supplierId: invoice?.supplierId ?? query.supplierId ?? "", purchaseInvoiceId: invoice?.id ?? "" };
   return {
     form: <SupplierPaymentForm businessId={businessId} {...form} choice={choice} initial={initial} statementLineId={query.statementLineId} />,
     invoice: invoice && { number: invoice.internalNumber, href: `/b/${businessId}/purchases/invoices/${invoice.id}` },
@@ -106,14 +109,16 @@ function payment(context: Context): Loaded {
 const refund = (side: "customer" | "supplier") => (context: Context): Loaded => {
   const { businessId, userId, baseCurrency, query, choice } = context;
   const { minorUnitOf, ...form } = getRefundFormData(businessId, userId, side, baseCurrency);
-  return { form: <RefundForm businessId={businessId} side={side} {...form} choice={choice} initial={{ ...startingValues(context, { ...form, minorUnitOf }), partyId: "", lines: [] }} statementLineId={query.statementLineId} /> };
+  return { form: <RefundForm businessId={businessId} side={side} {...form} choice={choice} initial={{ ...startingValues(context, `${side}_refund`, { ...form, minorUnitOf }), partyId: "", lines: [] }} statementLineId={query.statementLineId} /> };
 };
 
 const other = (type: "money_in" | "money_out") => (context: Context): Loaded => {
   const { businessId, userId, baseCurrency, query, bank, choice, listHref } = context;
   const form = getBankTransactionFormData(businessId, userId);
-  const currency = form.bankAccounts.find((account) => account.id === bank?.id)?.currency_code ?? baseCurrency;
-  const initial = newBankTransactionInput(businessId, userId, form, { ...query, amount: amountIn(currency, query), type, bankAccountId: bank?.id, blankLine: true });
+  const copy = query.copyOf ? copiedBankTransactionInput(businessId, userId, form, query.copyOf, type) : null;
+  if (copy) return { form: <BankTransactionForm businessId={businessId} currency={baseCurrency} {...form} initial={copy} other={{ cancelHref: listHref }} /> };
+  const currency = form.bankAccounts.find((account) => account.id === bank?.id)?.currencyCode ?? baseCurrency;
+  const initial = newBankTransactionInput(businessId, userId, form, { ...query, amount: amountIn(currency, query), type, bankAccountId: bank?.id });
   Object.assign(initial, typedRate(currency, initial.date, context));
   return { form: <BankTransactionForm businessId={businessId} currency={baseCurrency} {...form} initial={initial} other={{ choice, cancelHref: listHref }} /> };
 };
@@ -129,7 +134,7 @@ function advances({ businessId, userId, query, bank, choice, listHref }: Context
   const form = advanceRepaymentFormData(businessId, userId);
   const initial = {
     date: validIsoDate(query.date) ?? getBusinessTodayIso(),
-    bankAccountId: (form.bankAccounts.find((account) => account.id === bank?.id) ?? form.bankAccounts[0])?.id ?? "",
+    bankAccountId: startingAccount(getBusinessDb(businessId, userId).sqlite, "advance_repayment", { from: bank?.id, currencyCode: form.currency })?.id ?? "",
     amount: amountIn(form.currency, query),
     reference: query.reference ?? "",
   };

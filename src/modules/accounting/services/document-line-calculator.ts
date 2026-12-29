@@ -8,6 +8,7 @@ import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { isSelfAssessedVatCategory, selfAssessedOnSalesLineError } from "@/modules/tax/uae-vat-config";
 import { FieldInputError } from "@/lib/action-result";
 import { randomUUID } from "node:crypto";
+import { purchaseLineAccounts } from "@/modules/accounting/services/account-use-service";
 import { allocateCategoryVat, type VatGroupInfo } from "@/modules/accounting/calculations/category-vat";
 
 export type StoredLine = BaseStoredLine & {
@@ -146,10 +147,10 @@ export function calculateLines(
   minorUnit: number,
   config: Config
 ): StoredLine[] {
-  const accounts = sqlite
-    .prepare(`SELECT id, name, is_active FROM accounts WHERE type = ?`)
-    .all(config.accountTypeFilter) as { id: string; name: string; is_active: number }[];
-  const accountById = new Map(accounts.map((account) => [account.id, account]));
+  // On the purchase side also assets: a van or a laptop is bought to keep (account-use-service.ts).
+  const accountById: ReadonlyMap<string, { name: string; isActive: boolean | number }> = config.requireAccount !== false && config.accountTypeFilter === "expense"
+    ? purchaseLineAccounts(sqlite)
+    : new Map((sqlite.prepare("SELECT id, name, is_active AS isActive FROM accounts WHERE type = ?").all(config.accountTypeFilter) as { id: string; name: string; isActive: number }[]).map((account) => [account.id, account]));
 
   const taxCodeRows = sqlite
     .prepare("SELECT id, name, rate_basis_points, direction, vat_category, is_active FROM tax_codes")
@@ -186,13 +187,13 @@ export function calculateLines(
     const account = accountById.get(accountId);
     if (config.requireAccount !== false && !account && !(config.supportItems && item)) {
       // A debit note's stock line arrives on the bill's inventory account: debit notes
-      // don't return stock, so that line needs an expense account.
+      // don't return stock, so that line needs another account.
       throw new FieldInputError(
         `lines.${position}.${config.accountFieldOnLine}`,
-        `Line ${position + 1}: choose an ${config.accountTypeFilter === "income" ? "income" : "expense"} account.`,
+        `Line ${position + 1}: choose an ${config.accountTypeFilter === "income" ? "income " : ""}account.`,
       );
     }
-    if (config.requireAccount !== false && !item && account && !account.is_active && !kept.accounts.has(accountId)) throw inactive(position, config.accountFieldOnLine, `account ${account.name}`);
+    if (config.requireAccount !== false && !item && account && !account.isActive && !kept.accounts.has(accountId)) throw inactive(position, config.accountFieldOnLine, `account ${account.name}`);
     const taxCode = taxCodeById.get(line.taxCodeId);
     if (!taxCode) throw new Error("Cannot save document because a line has no tax code.");
     if (!taxCode.is_active && !kept.taxCodes.has(taxCode.id)) throw inactive(position, "taxCodeId", `tax code ${taxCode.name}`);

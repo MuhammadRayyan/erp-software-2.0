@@ -14,6 +14,7 @@ export function RefundViewActions({
   journalEntryId,
   listHref,
   paysBack,
+  voidNote,
   emailDefaults,
 }: {
   businessId: string;
@@ -25,6 +26,7 @@ export function RefundViewActions({
   listHref: string;
   /** Numbers of the receipts, payments and notes it pays back; voiding it gives their credit back. */
   paysBack: string[];
+  voidNote?: string;
   emailDefaults?: DocumentEmailDefaults;
 }) {
   return (
@@ -37,6 +39,7 @@ export function RefundViewActions({
       journalEntryId={journalEntryId}
       listHref={listHref}
       reopensDocuments={paysBack}
+      voidNote={voidNote}
       emailDefaults={emailDefaults}
       submitOrPost={(intent) => submitOrPostDraftRefundAction(businessId, side, refundId, intent)}
       deleteDraft={() => deleteDraftRefundAction(businessId, side, refundId)}

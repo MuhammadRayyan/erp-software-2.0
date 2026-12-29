@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { PageHeader } from "@/components/page-header";
 import { requirePermission } from "@/core/permissions/require-module";
+import { BankMatchNote } from "@/modules/banking/bank-match-note";
 import { ReceiptForm } from "@/modules/receipts/receipt-form";
 import { getReceiptFormData, receiptToInput } from "@/modules/receipts/receipt-form-data";
 import { getReceipt } from "@/modules/receipts/receipt-service";
@@ -26,6 +27,7 @@ export default async function EditReceiptPage({ params }: { params: Promise<{ bu
         ]}
       />
       <PageHeader title={`Edit receipt ${number}`} />
+      <BankMatchNote businessId={businessId} userId={user.id} type="receipt" id={receiptId} />
       <ReceiptForm
         businessId={businessId}
         {...form}

@@ -55,8 +55,10 @@ type ColumnMeta = {
    * figures out. A list with a name column shows each row as two lines on a phone.
    */
   name?: boolean;
-  /** Its place in the two lines of a phone, when it is not the one `phonePlaces` picks; `false`: not there. */
-  phone?: "amount" | "status" | "detail" | "detail2" | false;
+  /** A small line under the name that must not be cut away with a long one, such as the bank's reference; nothing when empty. */
+  under?: (original: any) => string | null | undefined;
+  /** Its place in the two lines of a phone, when it is not the one `phonePlaces` picks; "wide": a line of its own under them; `false`: not there. */
+  phone?: "amount" | "status" | "detail" | "detail2" | "wide" | false;
 };
 
 const metaOf = (column: any) => (column.columnDef.meta ?? {}) as ColumnMeta;
@@ -78,7 +80,7 @@ function phonePlaces(columns: any[]): Record<string, string> | null {
   const header = (column: any) => (typeof column.columnDef.header === "string" ? column.columnDef.header : "");
   for (const column of columns) {
     const { phone, name } = metaOf(column);
-    if (column.id === "select" || column.id === "actions") give(column.id, column);
+    if (column.id === "select" || (column.id === "actions" && !phone)) give(column.id, column);
     else if (name) give("name", column);
     else if (phone) give(phone, column);
   }
@@ -276,10 +278,13 @@ export function DataTable({
               >
                 {row.getVisibleCells().map((cell: any, index: number) => {
                   const content = flexRender(cell.column.columnDef.cell, cell.getContext());
-                  const value = metaOf(cell.column).name ? cell.getValue() : undefined;
+                  const { name, under } = metaOf(cell.column);
+                  const value = name ? cell.getValue() : undefined;
+                  const underneath = under?.(row.original);
                   return (
                     <td key={cell.id} className={cellClasses(cell.column, pinFirstColumn && index === 0)} data-place={places?.[cell.column.id]} title={typeof value === "string" ? value : undefined}>
-                      {metaOf(cell.column).name ? <div className="line-clamp-2">{content}</div> : content}
+                      {name ? <div className="line-clamp-2">{content}</div> : content}
+                      {underneath && <div className="truncate text-xs font-normal text-muted-foreground" title={underneath}>{underneath}</div>}
                     </td>
                   );
                 })}

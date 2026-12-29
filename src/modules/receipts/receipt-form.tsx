@@ -49,7 +49,7 @@ export function ReceiptForm({
   currencies: DocumentCurrencyOption[];
   rates: DocumentRateOption[];
   initial: ReceiptInput;
-  editing?: { id: string; posted: boolean; version: string; refundedMinor: number };
+  editing?: { id: string; posted: boolean; version: string; refundedMinor: number; heldByBank: boolean };
   formExtras?: DocumentFormExtras;
   choice?: MoneyKindChoice;
   /** The bank statement line it is recorded from. */

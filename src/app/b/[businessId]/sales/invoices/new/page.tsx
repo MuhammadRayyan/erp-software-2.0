@@ -16,7 +16,7 @@ import { taxCodeUsableFor } from "@/modules/tax/uae-vat-config";
 import { listCustomers } from "@/modules/customers/customer-service";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
-import { newRateInput } from "@/modules/documents/engine/document-input-helpers";
+import { rateInputFrom } from "@/modules/documents/engine/document-input-helpers";
 import { invoiceLinesFromOrder, type PricedLineInput } from "@/modules/documents/engine/document-prefill";
 import { liveOrderOfQuote, SALES_ORDER_SIDE } from "@/modules/documents/engine/order-invoicing";
 import { getSalesQuote, listSalesQuotes } from "@/modules/sales-quotes/quote-service";
@@ -237,8 +237,7 @@ export default async function NewInvoicePage({
             sourceReference: entry.source_reference,
           }))}
           initial={{
-            // Never the order's or quote's rate: a VAT invoice needs the rate of its own date.
-            ...newRateInput(documentCurrency, access.business.currency),
+            ...rateInputFrom(getBusinessDb(businessId, user.id).sqlite, sourceOrder?.order ?? sourceQuote?.quote, documentCurrency, access.business.currency),
             salesOrderId: sourceOrder?.order.id ?? "",
             quoteId: sourceOrder?.order.salesQuoteId ?? sourceQuote?.quote.id ?? "",
             customerId: selectedCustomerId,

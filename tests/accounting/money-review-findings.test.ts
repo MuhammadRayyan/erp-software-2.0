@@ -602,7 +602,7 @@ test("the list behind a cash-basis figure adds up to it, refunds included", () =
     refund(side, [["note", note, "9.99"]]);
     agrees();
     const { rows } = getReportDrilldown(b, u, { kind: "cash_pnl", accountId: side === "customer" ? income : expense });
-    const row = rows.find((entry) => entry.sourceHref === `/b/${b}/${side === "customer" ? "sales" : "purchases"}/refunds/${id}`)!;
+    const row = rows.find((entry) => entry.href === `/b/${b}/${side === "customer" ? "sales" : "purchases"}/refunds/${id}`)!;
     assert.ok(Math.abs(row.netMinor + 1_692) <= 1, `17.77 less its VAT, taken off: ${row.netMinor}`);
     assert.match(row.description, /^[CD]N-\d+: Work$/);
   }

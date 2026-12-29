@@ -16,6 +16,7 @@ export type AmendableSourceType =
   | "sales_invoice" | "purchase_invoice" | "sales_credit_note" | "debit_note"
   | "receipt" | "supplier_payment" | "customer_refund" | "supplier_refund"
   | "payslip" | "employee_advance" | "salary_payment"
+  | "bank_transaction" | "bank_transfer"
   /** Exchange differences a receipt or payment booked beside its own entry; the id is the allocation's (or its removal's). */
   | "receipt_credit_allocation" | "supplier_payment_credit_allocation"
   | "receipt_allocation_removal" | "supplier_payment_allocation_removal"
@@ -128,7 +129,7 @@ export function supersedePosting(
     taxDate: string;
     /** Where the reversal goes when it can't be on the original's own date, which is in a closed period. */
     reversalDate?: string;
-    /** Only an account or project changes: the VAT rows are in the return as they are and stay. */
+    /** The VAT rows stay as they are: only an account or project changes, or a finalized return was made from them and the change doesn't touch the VAT. */
     keepTaxEntries?: boolean;
   },
 ) {
@@ -168,6 +169,9 @@ export function supersedePosting(
 
   return {
     revision,
+    /** Source id of the superseded entry and of its reversal. */
+    revisionId,
+    supersededEntryId: original.id,
     supersededEntryNumber: original.entry_number,
     reversalEntryNumber: reversal.entryNumber,
   };

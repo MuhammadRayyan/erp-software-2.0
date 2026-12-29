@@ -33,7 +33,7 @@ export function RefundForm({ businessId, side, currency, parties, credits, bankA
   currencies: DocumentCurrencyOption[];
   rates: DocumentRateOption[];
   initial: RefundInput;
-  editing?: { id: string; posted: boolean; version: string };
+  editing?: { id: string; posted: boolean; version: string; heldByBank: boolean };
   choice?: MoneyKindChoice;
   /** The bank statement line it is recorded from. */
   statementLineId?: string;

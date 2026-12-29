@@ -539,7 +539,7 @@ test("UAE HR & Payroll Module Test Suite (Manager.io-Inspired)", async (t) => {
     // Attempting to delete this account must be blocked
     assert.throws(
       () => deleteAccount(testBusinessId, testUserId, accts.id),
-      /Cannot delete this account because payslip items use it/
+      /can't be deleted: payslip items use it/
     );
   });
 

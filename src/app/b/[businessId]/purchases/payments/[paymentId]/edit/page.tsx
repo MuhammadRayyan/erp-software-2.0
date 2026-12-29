@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { PageHeader } from "@/components/page-header";
 import { requirePermission } from "@/core/permissions/require-module";
+import { BankMatchNote } from "@/modules/banking/bank-match-note";
 import { SupplierPaymentForm } from "@/modules/supplier-payments/supplier-payment-form";
 import { getSupplierPaymentFormData, supplierPaymentToInput } from "@/modules/supplier-payments/supplier-payment-form-data";
 import { getSupplierPayment } from "@/modules/supplier-payments/supplier-payment-service";
@@ -26,6 +27,7 @@ export default async function EditPaymentPage({ params }: { params: Promise<{ bu
         ]}
       />
       <PageHeader title={`Edit payment ${number}`} />
+      <BankMatchNote businessId={businessId} userId={user.id} type="supplier_payment" id={paymentId} />
       <SupplierPaymentForm
         businessId={businessId}
         {...form}

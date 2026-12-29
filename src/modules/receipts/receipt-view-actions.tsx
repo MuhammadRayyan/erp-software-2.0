@@ -12,6 +12,7 @@ export function ReceiptViewActions({
   status,
   journalEntryId,
   reopensInvoices = [],
+  voidNote,
   emailDefaults,
 }: {
   businessId: string;
@@ -21,6 +22,7 @@ export function ReceiptViewActions({
   journalEntryId?: string | null;
   /** Invoices this payment settles; voiding it opens them again. */
   reopensInvoices?: string[];
+  voidNote?: string;
   emailDefaults?: DocumentEmailDefaults;
 }) {
   return (
@@ -32,6 +34,7 @@ export function ReceiptViewActions({
       status={status}
       journalEntryId={journalEntryId}
       reopensDocuments={reopensInvoices}
+      voidNote={voidNote}
       emailDefaults={emailDefaults}
       submitOrPost={(intent) => submitOrPostDraftReceiptAction(businessId, receiptId, intent)}
       deleteDraft={() => deleteDraftReceiptAction(businessId, receiptId)}

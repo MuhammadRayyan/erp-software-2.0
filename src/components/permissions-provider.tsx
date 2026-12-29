@@ -164,6 +164,15 @@ export function useActionPermission(action?: ActionKey | ActionKey[], moduleOver
   return check(action, moduleOverride);
 }
 
+/** Links in lists of entries: null where this person may not open the page (`openableLinks` is the same on the server). */
+export function useOpenable() {
+  const capabilities = useContext(PermissionsContext)?.capabilities;
+  return useCallback((href: string | null) => {
+    const scope = href && moduleForBusinessPath(href.split("?")[0])?.module;
+    return !scope || !capabilities || hasPermission(capabilities, scope, "view") ? href : null;
+  }, [capabilities]);
+}
+
 /** Saving a posted document posts it again, and an issued one is issued again: that takes the right to do so, besides `edit`. */
 const rightToSaveIn = (status?: string) => {
   const normalized = status?.toLowerCase();

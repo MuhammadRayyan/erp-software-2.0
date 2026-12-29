@@ -24,6 +24,7 @@ const { getBankTransactionHistory } = await import("../../src/modules/banking/ba
 const { journalSourceHref, journalSourceLabel } = await import("../../src/modules/accounting/journal-source");
 const { createCustomFieldDefinition } = await import("../../src/modules/custom-fields/custom-field-service");
 const { getDocumentViewData } = await import("../../src/modules/document-templates/document-data-extractor");
+const { importBankStatement } = await import("../../src/modules/banking/statement-service");
 const { getReconciliationSnapshot, startReconciliation } = await import("../../src/modules/banking/reconciliation-service");
 const { saveBankAccount } = await import("../../src/modules/banking/bank-account-service");
 const { saveApprovalRules } = await import("../../src/modules/approvals/approval-policy");
@@ -184,7 +185,7 @@ test("payments mirror receipts", () => {
   assert.deepEqual(entries(id).map((row) => row.source_type), ["supplier_payment_superseded", "supplier_payment_amendment", "supplier_payment"]);
   assert.equal(journalSourceHref(b, "supplier_payment_superseded", `${id}:1`), `/b/${b}/purchases/payments/${id}`);
   assert.equal(journalSourceLabel("supplier_payment_amendment"), "Payment amendment reversal");
-  assert.equal(journalSourceLabel("sales_invoice_superseded"), "Sales invoice (superseded version)");
+  assert.equal(journalSourceLabel("sales_invoice_superseded"), "Sales invoice (earlier version)");
   assert.equal(journalSourceHref(b, "receipt_credit_allocation_amendment", "x:1"), null);
   sound();
 });
@@ -195,7 +196,7 @@ test("the bank register lists what stands now, with the right balance", () => {
   const { id, paymentNumber } = receipts.createReceipt(b, u, terms(who, { amount: "75.00" }));
   receipts.updateReceipt(b, u, id, terms(who, { amount: "80.00", date: "2026-11-15" }));
   const rows = getBankTransactionHistory(b, u, bankAccountId);
-  assert.deepEqual(rows.filter((row) => row.reference === paymentNumber).map((row) => [row.date, row.money_in_minor]), [["2026-11-15", 8_000]]);
+  assert.deepEqual(rows.filter((row) => row.number === paymentNumber).map((row) => [row.date, row.money_in_minor]), [["2026-11-15", 8_000]]);
   assert.equal(rows.at(-1)!.balance_minor, balance(bank));
   assert.equal(getBankTransactionHistory(b, u, bankAccountId, { dateFrom: "2026-11-11" }).at(-1)!.balance_minor, balance(bank), "the opening balance too");
 });
@@ -230,6 +231,8 @@ test("a form opened before something else changed the receipt is refused, and wh
 test("a reconciliation lists an edited receipt once, as it stands", () => {
   const account = sqlite.prepare("SELECT id, ledger_account_id AS ledger FROM bank_accounts WHERE is_cash_account = 0 AND is_active = 1 AND currency_code = 'AED'").get() as { id: string; ledger: string };
   const { id } = receipts.createReceipt(b, u, terms(customer("Statement"), { amount: "75.00", bankAccountId: account.ledger }));
+  // The bank's statement begins before it.
+  importBankStatement(b, u, account.id, "statement.csv", "Date,Description,Amount\n2026-01-01,FIRST,1.00", { date: "Date", description: "Description", amount: "Amount" });
   const reconciliation = startReconciliation(b, u, account.id, { statementDate: "2026-12-31", statementEndingBalance: "0" } as never);
   const waiting = () => getReconciliationSnapshot(b, u, reconciliation)!;
   const difference = waiting().differenceMinor;
@@ -353,7 +356,10 @@ test("refunds, cheques, reconciliations and lock dates", () => {
 
   const cheque = receipts.createReceipt(b, u, terms(who, { amount: "60.00" }));
   insertRow("post_dated_cheques", { pdc_number: "PDC-77", status: "cleared", receipt_id: cheque.id, direction: "receivable" });
-  assert.throws(() => receipts.updateReceipt(b, u, cheque.id, terms(who, { amount: "61.00" })), /when cheque PDC-77 cleared/);
+  assert.throws(() => receipts.updateReceipt(b, u, cheque.id, terms(who, { amount: "61.00" })), /^Error: This receipt was made when the money of cheque PDC-77 arrived, which fixes its customer, date, account and amount\. Void it, then record the cheque again\.$/);
+  const byCheque = payments.createSupplierPayment(b, u, payTerms(vendor, { amount: "20.00" }));
+  insertRow("post_dated_cheques", { pdc_number: "PDC-78", status: "cleared", supplier_payment_id: byCheque.id, direction: "payable" });
+  assert.throws(() => payments.updateSupplierPayment(b, u, byCheque.id, payTerms(vendor, { amount: "21.00" })), /made when the bank paid cheque PDC-78, .*Void it, then record the cheque again/);
   receipts.updateReceipt(b, u, cheque.id, terms(who, { amount: "60.00", allocations: [{ invoiceId: target, amount: "60.00" }] }));
   assert.equal(open(target), 4_000, "what it settles can still change");
 
@@ -378,15 +384,15 @@ test("refunds, cheques, reconciliations and lock dates", () => {
   const reconciliation = insertRow("bank_reconciliations", { status: "completed" });
   insertRow("bank_reconciliation_items", { reconciliation_id: reconciliation, statement_line_id: match() });
   for (const change of [{ amount: "35.00" }, { amount: "34.00", date: DAY }, { amount: "34.00", bankAccountId: otherBank }]) {
-    assert.throws(() => receipts.updateReceipt(b, u, banked.id, terms(who, { date: "2026-11-11", ...change })), /completed bank reconciliation/);
+    assert.throws(() => receipts.updateReceipt(b, u, banked.id, terms(who, { date: "2026-11-11", ...change })), /can't be changed\. It is in the reconciliation of .* Undo that first/);
   }
   receipts.updateReceipt(b, u, banked.id, terms(who, { amount: "34.00", date: "2026-11-11", allocations: [{ invoiceId: target, amount: "34.00" }] }));
   assert.equal(open(target), 600);
 
   const old = receipts.createReceipt(b, u, terms(who, { amount: "10.00", date: "2026-01-05" }));
   setFinancialLockDate(b, u, "2026-01-31");
-  assert.throws(() => receipts.updateReceipt(b, u, old.id, terms(who, { amount: "11.00" })), /is closed/);
-  assert.throws(() => receipts.updateReceipt(b, u, cheque.id, terms(who, { amount: "60.00", date: "2026-01-10" })), /is closed/);
+  assert.throws(() => receipts.updateReceipt(b, u, old.id, terms(who, { amount: "11.00" })), /Books are closed/);
+  assert.throws(() => receipts.updateReceipt(b, u, cheque.id, terms(who, { amount: "60.00", date: "2026-01-10" })), /Books are closed/);
   assert.equal(pluck("SELECT amount_minor FROM receipts WHERE id = ?", old.id), 1_000);
   toDraft(old.id);
   receipts.updateReceipt(b, u, old.id, terms(who, { amount: "10.00" }));

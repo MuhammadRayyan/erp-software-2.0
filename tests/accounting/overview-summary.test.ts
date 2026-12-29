@@ -13,6 +13,7 @@ Object.assign(process.env, {
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { createBusiness } = await import("../../src/core/businesses/business-service");
 const { getBusinessDb } = await import("../../src/core/db/business");
+const { getBusinessTodayIso } = await import("../../src/core/format");
 const { getOverviewSummary, getComparativeBalanceSheet, getProfitAndLoss } = await import("../../src/modules/reports/report-service");
 const { createAccount, updateAccount } = await import("../../src/modules/accounting/services/account-service");
 const { createCustomer } = await import("../../src/modules/customers/customer-service");
@@ -64,9 +65,9 @@ test("a fresh business shows its whole chart at zero, feature accounts hidden, a
   assert.deepEqual(names(summary.assets), ["Bank", "Cash", "Accounts Receivable", "Other Current Assets", "VAT Recoverable / Input VAT", "Fixed Assets"]);
   assert.deepEqual(summary.assets.groups.map((group) => group.label), ["Bank & cash", "Accounts receivable", "Current assets", "Fixed assets"]);
   assert.deepEqual(names(summary.liabilities), ["Accounts Payable", "VAT Payable"]);
-  assert.deepEqual(names(summary.equity), ["Owner's Equity / Retained Earnings", "Retained earnings"], "Retained earnings always shows, last");
-  assert.deepEqual(summary.equity.groups.map((group) => [group.label, Boolean(group.standalone)]), [["Equity", false], ["Retained earnings", true]],
-    "Retained earnings is a line of its own after the equity groups");
+  assert.deepEqual(names(summary.equity), ["Owner's Equity / Retained Earnings", "Profit this year"], "the profit always shows, last");
+  assert.deepEqual(summary.equity.groups.map((group) => [group.label, Boolean(group.standalone)]), [["Equity", false], ["Profit this year", true]],
+    "the profit is a line of its own after the equity groups; earlier years only when there is any");
   assert.deepEqual(names(summary.income), ["Sales", "Other Income"]);
   assert.deepEqual(names(summary.costOfSales), ["Cost of Sales"]);
   assert.deepEqual(names(summary.expenses), ["General Purchases / Expenses", "Operating Expenses"]);
@@ -91,7 +92,8 @@ test("a fresh business shows its whole chart at zero, feature accounts hidden, a
   assert.deepEqual(link(settings.vat), { kind: "vat" });
   assert.deepEqual(link(settings.input_vat), { kind: "account", accountId: settings.input_vat, scope: "balance" });
   assert.deepEqual(link(settings.sales), { kind: "account", accountId: settings.sales, scope: "period" });
-  assert.deepEqual(link("retained-earnings"), { kind: "retained_earnings" });
+  const today = getBusinessTodayIso();
+  assert.deepEqual(link("profit-this-year"), { kind: "profit", dateFrom: `${today.slice(0, 4)}-01-01`, dateTo: today });
 });
 
 test("inactive accounts at zero drop out; new active accounts show at zero", () => {
@@ -142,12 +144,12 @@ test("after an invoice, receipt, bill and expense the summary matches the ledger
   assert.equal(amountOf(all.liabilities, settings.ap), 315_00);
   assert.equal(amountOf(all.liabilities, settings.vat), 50_00);
   assert.equal(all.liabilities.totalMinor, 365_00);
-  assert.equal(amountOf(all.equity, "retained-earnings"), 650_00);
+  assert.equal(amountOf(all.equity, "profit-this-year"), 650_00);
   assert.equal(all.income.totalMinor, 1000_00);
   assert.equal(all.grossProfitMinor, 1000_00);
   assert.equal(amountOf(all.expenses, settings.purchases), 300_00);
   assert.equal(amountOf(all.expenses, operatingExpenses), 50_00);
-  assert.equal(all.netProfitMinor, 650_00, "all time: net profit equals retained earnings");
+  assert.equal(all.netProfitMinor, 650_00, "all time: net profit equals the profit to date");
   assertBalances(all);
   assertSectionTotals(all);
 
@@ -156,7 +158,7 @@ test("after an invoice, receipt, bill and expense the summary matches the ledger
   assert.equal(february.income.totalMinor, 0);
   assert.equal(february.expenses.totalMinor, 350_00);
   assert.equal(february.netProfitMinor, -350_00);
-  assert.equal(amountOf(february.equity, "retained-earnings"), 650_00, "retained earnings is profit to date, not the period's");
+  assert.equal(amountOf(february.equity, "profit-this-year"), 650_00, "the profit to date, not the period's");
   assert.equal(february.assets.totalMinor, 1015_00);
   assertBalances(february);
   const pnl = getProfitAndLoss(businessId, userId, "2026-02-01", "2026-02-28", "accrual");
@@ -166,7 +168,7 @@ test("after an invoice, receipt, bill and expense the summary matches the ledger
   const january = getOverviewSummary(businessId, userId, { to: "2026-01-31" });
   assert.equal(amountOf(january.assets, bankLedger), 600_00);
   assert.equal(amountOf(january.liabilities, settings.ap), 0);
-  assert.equal(amountOf(january.equity, "retained-earnings"), 1000_00);
+  assert.equal(amountOf(january.equity, "profit-this-year"), 1000_00);
   assert.equal(january.netProfitMinor, 1000_00);
   assertBalances(january);
 
@@ -197,7 +199,7 @@ test("a customer's unapplied payment shows as Customer credits, as on the Balanc
   assert.equal(amountOf(summary.assets, settings.ar), 450_00);
   assert.equal(amountOf(summary.assets, settings.ar), reportAmount(settings.ar));
   assert.equal(amountOf(summary.assets, bankLedger), reportAmount(bankLedger));
-  assert.equal(amountOf(summary.equity, "retained-earnings"), report.retainedEarningsMinor[0]);
+  assert.equal(amountOf(summary.equity, "profit-this-year"), report.retainedEarningsMinor[0]);
   assertBalances(summary);
   assertSectionTotals(summary);
 });

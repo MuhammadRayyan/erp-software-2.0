@@ -3,7 +3,7 @@ const AMENDMENT_SUFFIX = /_(superseded|amendment)$/;
 
 export function journalSourceLabel(sourceType: string): string {
   const amended = AMENDMENT_SUFFIX.exec(sourceType);
-  if (amended) return `${journalSourceLabel(sourceType.slice(0, amended.index))}${amended[1] === "superseded" ? " (superseded version)" : " amendment reversal"}`;
+  if (amended) return `${journalSourceLabel(sourceType.slice(0, amended.index))}${amended[1] === "superseded" ? " (earlier version)" : " amendment reversal"}`;
   const labels: Record<string, string> = {
     manual_journal: "Journal entry",
     manual_journal_void: "Journal entry void",
@@ -60,7 +60,7 @@ export function journalSourceLabel(sourceType: string): string {
     pdc_clear: "PDC cleared",
     pdc_bounce: "PDC bounced",
     pdc_cancel: "PDC cancelled",
-    opening_balance: "Opening balance",
+    opening_balance: "Opening balances",
     fx_revaluation: "FX revaluation",
     fx_revaluation_reversal: "FX revaluation reversal",
     fx_revaluation_void: "FX revaluation void",
@@ -138,6 +138,7 @@ export function journalSourceHref(businessId: string, sourceType: string, source
   if (/^(employee_advance_repayment|receipt_credit_allocation|supplier_payment_credit_allocation|sales_credit_note_allocation|debit_note_allocation|receipt_allocation_removal|supplier_payment_allocation_removal)(_void)?$/.test(sourceType)) {
     return `/b/${businessId}/sources/${sourceType}/${encodeURIComponent(sourceId)}`;
   }
+  if (sourceType === "opening_balance") return `/b/${businessId}/settings/opening-balances`;
   if (sourceType.startsWith("pdc_")) {
     return `/b/${businessId}/banking/pdcs/${encodeURIComponent(sourceId)}`;
   }

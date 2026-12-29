@@ -25,9 +25,10 @@ import { Callout } from "@/components/ui/callout";
 import { useSavedHere, useWayBack } from "@/hooks/use-way-back";
 import { saveAnswer } from "@/lib/action-result";
 import { recordNotice } from "@/lib/saved-notice";
+import { isSelfAssessedVatCategory, taxCodeUsableFor } from "@/modules/tax/uae-vat-config";
 
 type AccountOption = { id: string; name: string; type: string };
-type TaxCodeOption = { id: string; name: string; rateBasisPoints: number };
+type TaxCodeOption = { id: string; name: string; rateBasisPoints: number; direction: string; vatCategory: string | null };
 type BankAccountOption = { id: string; name: string; currency_code: string };
 
 const DIRECTION_OPTIONS = [
@@ -64,6 +65,15 @@ const RULE_CSV = [
   { header: "Status", accessorFn: (rule: BankRule) => (rule.is_active ? "Active" : "Inactive") },
 ];
 
+const accountOption = (account: AccountOption) => ({ value: account.id, label: `${account.name} (${account.type})` });
+
+/** A rule records money in or out of the bank: self-assessed VAT belongs on a purchase invoice. */
+function usableByRule(code: TaxCodeOption, direction: BankRuleDirection) {
+  // "No VAT (0%)" at the top of the list is this code already.
+  if (code.id === "tax-no-vat" || !code.vatCategory || isSelfAssessedVatCategory(code.vatCategory)) return false;
+  return (direction === "money_out" || taxCodeUsableFor(code, "sales")) && (direction === "money_in" || taxCodeUsableFor(code, "purchases"));
+}
+
 export function BankRulesManager({
   businessId,
   rules,
@@ -99,7 +109,7 @@ export function BankRulesManager({
   const [bankAccountId, setBankAccountId] = useState(
     searchParams.get("bankAccountId") || "all",
   );
-  const [targetAccountId, setTargetAccountId] = useState(accounts[0]?.id || "");
+  const [targetAccountId, setTargetAccountId] = useState("");
   const [targetTaxCodeId, setTargetTaxCodeId] = useState("none");
   const [autoDescription, setAutoDescription] = useState("");
   const [isActive, setIsActive] = useState(true);
@@ -107,6 +117,12 @@ export function BankRulesManager({
   const [error, setError] = useState("");
   const [pending, startTransition] = useTransition();
   const { ask, dialog: confirmDialog } = useConfirmDialog();
+
+  // What an old rule has stays in its lists, to be seen and changed, even where it is no longer offered.
+  const accountOptions = editingRule && !accounts.some((account) => account.id === editingRule.target_account_id)
+    ? [{ value: editingRule.target_account_id, label: editingRule.target_account_name ?? "" }, ...accounts.map(accountOption)]
+    : accounts.map(accountOption);
+  const taxOptions = taxCodes.filter((code) => code.id === targetTaxCodeId || usableByRule(code, direction));
 
   function openCreateModal() {
     setEditingRule(null);
@@ -116,7 +132,7 @@ export function BankRulesManager({
     setMatchType("contains");
     setMatchText("");
     setBankAccountId("all");
-    setTargetAccountId(accounts[0]?.id || "");
+    setTargetAccountId("");
     setTargetTaxCodeId("none");
     setAutoDescription("");
     setIsActive(true);
@@ -243,7 +259,12 @@ export function BankRulesManager({
         </>
       ),
     },
-    { id: "account", accessorFn: (rule: BankRule) => rule.target_account_name || "—", header: "Account" },
+    {
+      id: "account",
+      accessorFn: (rule: BankRule) => rule.target_account_name || "—",
+      header: "Account",
+      cell: ({ row: { original: rule } }: Cell) => <>{rule.target_account_name}{rule.account_refusal && <span className="block text-xs text-warning" title={rule.account_refusal}>Choose another account</span>}</>,
+    },
     { id: "taxCode", accessorFn: (rule: BankRule) => rule.target_tax_code_name || "No VAT (0%)", header: "Tax code" },
     { id: "bankAccount", accessorFn: (rule: BankRule) => rule.bank_account_name || "All accounts", header: "Bank account" },
     { id: "status", accessorFn: (rule: BankRule) => (rule.is_active ? "Active" : "Inactive"), header: "Status", cell: ({ row: { original: rule } }: Cell) => <StatusBadge status={rule.is_active ? "active" : "inactive"} /> },
@@ -424,7 +445,8 @@ export function BankRulesManager({
                     size="sm"
                     value={targetAccountId}
                     onValueChange={setTargetAccountId}
-                    options={accounts.map((acct) => ({ value: acct.id, label: `${acct.name} (${acct.type})` }))}
+                    placeholder="Select account…"
+                    options={accountOptions}
                   />
                 </div>
 
@@ -438,7 +460,7 @@ export function BankRulesManager({
                     size="sm"
                     value={targetTaxCodeId}
                     onValueChange={setTargetTaxCodeId}
-                    options={[{ value: "none", label: "No VAT (0%)" }, ...taxCodes.map((tc) => ({ value: tc.id, label: `${tc.name} (${tc.rateBasisPoints / 100}%)` }))]}
+                    options={[{ value: "none", label: "No VAT (0%)" }, ...taxOptions.map((tc) => ({ value: tc.id, label: `${tc.name} (${tc.rateBasisPoints / 100}%)` }))]}
                   />
                 </div>
               </div>

@@ -121,13 +121,13 @@ test("cash basis: a salary counts on the day it is paid, in parts too, and not a
   assert.deepEqual(cashBasis(books), { [WAGES]: 333_333 });
   const list = getReportDrilldown(books.b, user, { kind: "cash_pnl", accountId: WAGES });
   assert.deepEqual(list.rows.map((row) => [row.date, row.sourceLabel, row.debitMinor, row.creditMinor]), [[ago(50), "Salary payment", 333_333, 0]]);
-  assert.match(list.rows[0].sourceHref!, /\/payroll\/payments\//);
+  assert.match(list.rows[0].href!, /\/payroll\/payments\//);
 
   // One payment for several people is one row, without what each of them got.
   const pay = (name: string) => payslips.savePayslip(books.b, user, { employeeId: books.employee(name, 70_000), period: month(1), date: ago(12), autoPost: true, lines: [{ type: "earnings", description: "Basic salary", accountId: WAGES, amountMinor: 70_000 }] });
   books.pay(ago(10), [pay("Omar"), pay("Lina")].map((id) => ({ payslipId: id, amountMinor: 70_000 })));
   assert.deepEqual(cashBasis(books, ago(11), today), { [WAGES]: 140_000 });
-  assert.deepEqual(getReportDrilldown(books.b, user, { kind: "cash_pnl", accountId: WAGES, dateFrom: ago(11) }).rows.map((row) => [row.description, row.partyOrAccount, row.netMinor]), [["2 payslips: Basic salary", "", 140_000]]);
+  assert.deepEqual(getReportDrilldown(books.b, user, { kind: "cash_pnl", accountId: WAGES, dateFrom: ago(11) }).rows.map((row) => [row.description, row.name, row.netMinor]), [["2 payslips: Basic salary", "", 140_000]]);
 });
 
 test("cash basis: deductions and an advance taken back, to the last fil however it is paid", () => {
@@ -331,8 +331,8 @@ test("the name on other money, and the supplier's TRN on a debit note, reach the
     const rows = generateFtaAuditFile(books.b, user, { dateFrom: ago(30), dateTo: today }).csvContent.split("\r\n").map((row) => row.split(",").map((cell) => cell.replaceAll('"', "")));
     return rows.slice(rows.findIndex(([first]) => first === `${name}Start`) + 2, rows.findIndex(([first]) => first === `${name}End`));
   };
-  assert.deepEqual(section("PurData").map(([name, trn]) => [name, trn]), [["Supplier", "100000000000003"], ["Supplier", "100000000000003"], ["Petrol station", ""]]);
-  assert.deepEqual(section("SupData").map((row) => [row[0], row[9]]), [["Abroad", "SA"], ["Abroad", "SA"]]);
+  assert.deepEqual(section("PurData").map(([name, , trn]) => [name, trn]), [["Supplier", "100000000000003"], ["Supplier", "100000000000003"], ["Petrol station", ""]]);
+  assert.deepEqual(section("SupData").map((row) => [row[0], row[11]]), [["Abroad", "SA"], ["Abroad", "SA"]]);
 });
 
 for (const [label, paidOn, applied] of [["an advance used on it", 85, true], ["a payment made for it", 5, false]] as const) {

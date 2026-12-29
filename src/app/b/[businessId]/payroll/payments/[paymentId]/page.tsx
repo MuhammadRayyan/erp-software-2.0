@@ -11,6 +11,8 @@ import { requireModule } from "@/core/permissions/require-module";
 import { DocumentJournalEntries } from "@/modules/accounting/components/document-journal-entries";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import { getSourceBankingStatus } from "@/modules/banking/banking-report-service";
+import { getBankMatch } from "@/modules/banking/matching-service";
+import { voidMatchText } from "@/modules/banking/words";
 import { reachesApprovalLimit } from "@/modules/approvals/approval-constants";
 import { approvalLimit } from "@/modules/approvals/approval-policy";
 import { paidFromDetails } from "@/modules/payroll/components/paid-from-details";
@@ -47,7 +49,7 @@ export default async function SalaryPaymentPage({ params }: { params: Promise<{ 
           </>
         }
       >
-        <PayrollViewActions businessId={businessId} kind="payment" id={paymentId} number={payment.paymentNumber} status={payment.status} voidHold={voidHold} needsApproval={reachesApprovalLimit(approvalLimit(businessId, user.id, "supplier_payment"), payment.totalMinor)}>
+        <PayrollViewActions voidNote={voidMatchText(getBankMatch(businessId, user.id, "salary_payment", paymentId))} businessId={businessId} kind="payment" id={paymentId} number={payment.paymentNumber} status={payment.status} voidHold={voidHold} needsApproval={reachesApprovalLimit(approvalLimit(businessId, user.id, "supplier_payment"), payment.totalMinor)}>
           {payment.status !== "void" && lines.some((line) => line.payMethod === "wps") && <WpsFileButton businessId={businessId} paymentId={paymentId} />}
         </PayrollViewActions>
       </PageHeader>

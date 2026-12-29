@@ -24,6 +24,7 @@ import { andList } from "@/lib/and-list";
 import { parseQuantityToMicros } from "@/modules/accounting/calculations/money";
 import { convertDocumentLinesToBase, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { documentCurrencyMinorUnit } from "@/modules/documents/engine/document-input-helpers";
+import { typedRateNote } from "@/modules/currency/rates";
 import { resolveRateSnapshot } from "@/modules/currency/validation";
 import { saveLineCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
 import { saveDocumentExtrasInTransaction } from "@/modules/documents/document-extras";
@@ -739,7 +740,7 @@ export function saveTradeDocument(
     entityType: config.entityType,
     entityId: id,
     entityNumber: number,
-    summary: `${verb} ${config.label} ${number}${totals}`,
+    summary: `${verb} ${config.label} ${number}${totals}${typedRateNote(rate)}`,
     details,
     sqlite,
   });

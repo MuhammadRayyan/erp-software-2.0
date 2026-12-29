@@ -18,6 +18,8 @@ const { createDepartment } = await import("../../src/modules/payroll/services/de
 const { saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
 const { getPayrollMonth, savePayrollMonth } = await import("../../src/modules/payroll/services/payroll-month-service");
 const { listUnpaidPayslips, saveSalaryPayment } = await import("../../src/modules/payroll/services/salary-payment-service");
+const { importBankStatement } = await import("../../src/modules/banking/statement-service");
+const { createBankRule } = await import("../../src/modules/banking/bank-rule-service");
 
 const { business, admin } = await seedDemoData();
 const { fullQuote } = await import("../../tests/support/full-quote");
@@ -29,8 +31,9 @@ const large = await importManagerBackupToNewBusiness(
   { documentStatus: "posted" },
 );
 payStaff(large.businessId, admin.id);
+const statements = { small: bankStatement(business.id, admin.id, 20), large: bankStatement(large.businessId, admin.id, 1_500) };
 closeAllBusinessConnections();
-writeFileSync(process.env.SPEED_META, JSON.stringify({ small: business.id, full, large: large.businessId, email: "admin@demo.local", password: "demo12345" }));
+writeFileSync(process.env.SPEED_META, JSON.stringify({ small: business.id, full, large: large.businessId, statements, email: "admin@demo.local", password: "demo12345" }));
 
 /** 150 employees with 24 monthly payslips each, all but the last month paid, and an advance for every third. */
 function payStaff(businessId: string, userId: string) {
@@ -50,4 +53,21 @@ function payStaff(businessId: string, userId: string) {
       saveSalaryPayment(businessId, userId, { date: `${period}-28`, bankAccountId, lines: listUnpaidPayslips(businessId, userId).map((payslip) => ({ payslipId: payslip.id, amountMinor: payslip.balanceMinor })) } as never, "post");
     }
   }).immediate();
+}
+
+/** A year of a bank's statement, a third of its lines with an entry in the books of the same amount. Returns the account. */
+function bankStatement(businessId: string, userId: string, lines: number) {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const account = sqlite.prepare(`
+    SELECT ba.id, (SELECT COUNT(*) FROM receipts r WHERE r.bank_account_id = ba.ledger_account_id AND r.document_status = 'posted') AS receipts, ba.ledger_account_id AS ledger
+    FROM bank_accounts ba WHERE ba.is_active = 1 AND ba.is_cash_account = 0 AND ba.currency_code = (SELECT code FROM currencies WHERE is_base = 1) ORDER BY receipts DESC LIMIT 1
+  `).get() as { id: string; ledger: string };
+  const amounts = sqlite.prepare("SELECT base_amount_minor FROM receipts WHERE bank_account_id = ? AND document_status = 'posted' ORDER BY date LIMIT ?").pluck().all(account.ledger, lines) as number[];
+  const rows = Array.from({ length: lines }, (_, index) => {
+    const amount = index % 3 === 0 && amounts[index] ? (amounts[index] / 100).toFixed(2) : `-${(100 + index / 100).toFixed(2)}`;
+    return `2026-${String(index % 12 + 1).padStart(2, "0")}-${String(index % 28 + 1).padStart(2, "0")},Statement line ${index + 1},${amount}`;
+  });
+  importBankStatement(businessId, userId, account.id, "speed.csv", ["Date,Description,Amount", ...rows].join("\n"), { date: "Date", description: "Description", amount: "Amount" });
+  createBankRule(businessId, userId, { name: "Speed", direction: "money_out", matchField: "description", matchType: "contains", matchText: "line 1", targetAccountId: sqlite.prepare("SELECT id FROM accounts WHERE type = 'expense' AND is_active = 1 LIMIT 1").pluck().get() as string } as never);
+  return account.id;
 }

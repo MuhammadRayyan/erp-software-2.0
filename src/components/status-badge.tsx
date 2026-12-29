@@ -13,6 +13,7 @@ const STATUS_TONES: Record<string, StatusTone> = {
   deposited: "info",
   cleared: "success",
   bounced: "danger",
+  returned: "danger",
   posted: "info",
   sent: "info",
   open: "info",

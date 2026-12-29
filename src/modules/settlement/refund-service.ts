@@ -13,7 +13,8 @@ import { postTransaction, reverseTransaction, type JournalLineInput } from "@/mo
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { recordDocumentTemplateInTransaction } from "@/modules/document-templates/template-service";
 import { assertBankAcceptsCurrency } from "@/modules/banking/bank-currency";
-import { assertSourceNotReconciled, releaseStatementMatchesForSource } from "@/modules/banking/matching-service";
+import { assertTakesMoney } from "@/modules/banking/money-accounts";
+import { releaseStatementMatchesForChange, releaseStatementMatchesForSource } from "@/modules/banking/matching-service";
 import { convertToBase, parseCurrencyAmountToMinor, proportionalCarryingRelease } from "@/modules/currency/conversion";
 import { resolveRateSnapshot, storedRateSnapshot, type RateSnapshot } from "@/modules/currency/validation";
 import { receiptConfig } from "@/modules/receipts/receipt-service";
@@ -120,8 +121,8 @@ function readTerms(sqlite: Database.Database, side: PartySide, data: RefundData,
   return { partyId: data.partyId || credit.partyId, date: data.date, bankAccountId: data.bankAccountId, rate, shares };
 }
 
-/** Checks the refund against the credits as they are now, and works out its amounts in the base currency. */
-function planRefund(sqlite: Database.Database, side: PartySide, { partyId, date, bankAccountId, rate, shares }: RefundTerms) {
+/** Checks the refund against the credits as they are now, and works out its amounts in the base currency. `keptAccount`: the account a posted one has. */
+function planRefund(sqlite: Database.Database, side: PartySide, { partyId, date, bankAccountId, rate, shares }: RefundTerms, keptAccount?: string) {
   const seen = new Set<string>();
   const toBase = (minor: number) => convertToBase(minor, rate.currencyMinorUnit, rate.baseMinorUnit, rate.exchangeRateToBase);
   const amountMinor = addMinor(shares.map((share) => share.amountMinor));
@@ -145,9 +146,7 @@ function planRefund(sqlite: Database.Database, side: PartySide, { partyId, date,
     // Money out for less than the credit was worth is a gain; money in for less is a loss.
     return { ...share, number: state.number, baseMinor, carryingMinor, fxMinor: side === "customer" ? carryingMinor - baseMinor : baseMinor - carryingMinor };
   });
-  if (!sqlite.prepare("SELECT 1 FROM accounts WHERE id = ? AND is_active = 1 AND subtype IN ('bank', 'cash')").get(bankAccountId)) {
-    throw new Error("Choose an active Bank or Cash account.");
-  }
+  assertTakesMoney(sqlite, bankAccountId, keptAccount);
   // A foreign-currency bank account only moves its own currency; its line then carries the amount in it too.
   const bank = assertBankAcceptsCurrency(sqlite, bankAccountId, rate.currencyCode, "refund");
   const sum = (key: "carryingMinor" | "fxMinor") => addMinor(lines.map((line) => line[key]));
@@ -252,7 +251,6 @@ function refundEngine(side: PartySide): SettlementEngine<RefundLine> {
     sqlite, side === "customer" ? receiptConfig : supplierPaymentConfig,
     sourceDocumentsOf(sqlite, side, lines.filter((line) => line.kind === "note").map((line) => line.sourceId)),
   );
-  const reconciled = `This refund is in a completed bank reconciliation, so its ${side}, date, account and amounts can't be changed.`;
   return {
     side,
     table: t.refundTable,
@@ -318,14 +316,11 @@ function refundEngine(side: PartySide): SettlementEngine<RefundLine> {
       };
       if (!moneyChanged && !linesChanged) return { updated: { ...result, changed: false, amendment: null, settled: null }, reapplied: [] };
 
-      if (posted && bankChanged) releaseStatementMatchesForSource(sqlite, type, id, reconciled);
-      // Moved past the statement line it is matched to, it would keep that statement from ever agreeing with the books.
-      else if (posted && data.date > current.date) releaseStatementMatchesForSource(sqlite, type, id, reconciled, { datedBefore: data.date });
-      else if (posted) assertSourceNotReconciled(sqlite, type, id, reconciled);
+      if (posted) releaseStatementMatchesForChange(sqlite, type, id, { accountOrAmount: bankChanged, from: current.date, to: terms.date });
 
       // Its own lines no longer count against the credits when the new ones are checked.
       sqlite.prepare(`DELETE FROM ${t.refundLineTable} WHERE refund_id = ?`).run(id);
-      const plan = planRefund(sqlite, side, terms);
+      const plan = planRefund(sqlite, side, terms, posted ? current.bank_account_id : undefined);
       if (posted && moneyChanged) assertMayChangePosted(Math.max(plan.baseMinor, current.base_amount_minor));
       const amendment = posted
         ? supersedePosting(sqlite, { sourceType: type, documentId: id, documentLabel: label.toLowerCase(), documentNumber: current.number, taxDate: current.date })
@@ -377,7 +372,7 @@ function refundEngine(side: PartySide): SettlementEngine<RefundLine> {
       const today = getBusinessTodayIso();
       assertDateNotLocked(sqlite, row.date, "Refund void");
       assertDateNotLocked(sqlite, today, "Refund void");
-      releaseStatementMatchesForSource(sqlite, type, id, "Cannot void a refund included in a completed bank reconciliation.");
+      releaseStatementMatchesForSource(sqlite, type, id);
       reverseTransaction(sqlite, {
         originalSourceType: type, originalSourceId: id, reversalSourceType: `${type}_void`, reversalSourceId: id,
         date: today, description: `Void refund ${row.number}`,

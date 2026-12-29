@@ -11,7 +11,7 @@ import { SUPPLIER_NOTE_NUMBER, debitNoteInputSchema, type DebitNoteInput } from 
 import type { DebitNoteStatus } from "./debit-note-service";
 
 type Option = { id: string; name: string; isActive?: boolean; countryCode?: string | null; trn?: string | null };
-type AccountOption = { id: string; name: string };
+type AccountOption = { id: string; name: string; group?: string };
 type TaxOption = { id: string; name: string; rateBasisPoints: number; vatCategory?: string | null };
 type InvoiceOption = {
   id: string;
@@ -58,7 +58,7 @@ const CONFIG: NoteDocumentFormConfig = {
   showTaxDate: true,
   reference: { placement: "header", label: SUPPLIER_NOTE_NUMBER },
   linesTitle: "Debited items",
-  account: { field: "expenseAccountId", columnLabel: "Expense account", ariaLabel: "expense account" },
+  account: { field: "expenseAccountId", columnLabel: "Account", ariaLabel: "expense account" },
 };
 
 export function DebitNoteForm({

@@ -163,7 +163,7 @@ test("what a refund refuses, and nothing is left behind", () => {
     [[mine], { amount: "49.99" }, /must be the AED 50\.00 taken from the credits/],
     [[mine], { date: "2026-03-09" }, /cannot be dated before REC-/],
     [[mine], { bankAccountId: dollars.ledger }, /USD bank account can only refund in USD/],
-    [[mine], { bankAccountId: income }, /active Bank or Cash account/],
+    [[mine], { bankAccountId: income }, /Choose a bank or cash account from Accounts/],
     [[mine], { partyId: other }, /belongs to another customer/],
     [[from("payment", receipt.id, "0.00")], {}, /greater than zero|Enter/],
     [[from("payment", receipt.id, "-5.00")], {}, /./],
@@ -290,8 +290,8 @@ test("both refunds match the bank statement and a reconciliation with them close
   assert.deepEqual([snapshot.differenceMinor, snapshot.outstanding.length, snapshot.cleared.length], [0, 0, 4]);
   completeReconciliation(b, u, bank.id, reconciliation);
   assert.equal(getSourceBankingStatus(b, u, "customer_refund", out.id)?.reconciled, 1);
-  assert.throws(() => refunds.voidRefund(b, u, "customer", out.id), /completed bank reconciliation/);
-  assert.throws(() => refunds.updateRefund(b, u, "supplier", back.id, { date: LATER, bankAccountId: bank.ledger, lines: [from("payment", payment.id, "70.00")] }), /completed bank reconciliation/);
+  assert.throws(() => refunds.voidRefund(b, u, "customer", out.id), /in the reconciliation of .* Undo that first/);
+  assert.throws(() => refunds.updateRefund(b, u, "supplier", back.id, { date: LATER, bankAccountId: bank.ledger, lines: [from("payment", payment.id, "70.00")] }), /in the reconciliation of .* Undo that first/);
   refunds.updateRefund(b, u, "supplier", back.id, { date: LATER, bankAccountId: bank.ledger, lines: [from("payment", payment.id, "75.00")], reference: "Wording is free" });
 
   const report = getAllBankTransactionsReport(b, u, { bankAccountId: bank.id, sourceType: "customer_refund" });
@@ -383,7 +383,7 @@ test("closed periods: neither posting, editing nor voiding a refund reaches into
   const { id } = refund("customer", [from("payment", receipt.id, "10.00")], { date: "2026-01-06" });
   setFinancialLockDate(b, u, "2026-01-31");
   const edit = (date: string) => () => refunds.updateRefund(b, u, "customer", id, { date, bankAccountId: main.ledger, lines: [from("payment", receipt.id, "11.00")] });
-  for (const attempt of [() => refund("customer", [from("payment", receipt.id, "1.00")], { date: "2026-01-07" }), edit(LATER), () => refunds.voidRefund(b, u, "customer", id)]) assert.throws(attempt, /is closed/);
+  for (const attempt of [() => refund("customer", [from("payment", receipt.id, "1.00")], { date: "2026-01-07" }), edit(LATER), () => refunds.voidRefund(b, u, "customer", id)]) assert.throws(attempt, /Books are closed/);
   setFinancialLockDate(b, u, null);
 });
 
@@ -517,8 +517,10 @@ test("a refund's page links its party, what it pays back, the bank account, its 
   assert.match(html, new RegExp(`${made.refundNumber}[\\s\\S]*AED.150\\.00[\\s\\S]*PAID TO`));
   assert.match(html, />\s*Email</);
 
+  assert.ok(!(await page("customer", made.id, u, "tab=operations")).includes("Bank statement"), "without a statement nothing is said about one");
+  importBankStatement(b, u, main.id, "main.csv", "Date,Description,Amount\n2020-01-01,FIRST,1.00", { date: "Date", description: "Description", amount: "Amount" });
   const details = await page("customer", made.id, u, "tab=operations");
-  for (const expected of ["Pays back", "2 credits", "Credit note ", "Refunds main", "Not matched", "Journal entry"]) assert.ok(details.includes(expected), expected);
+  for (const expected of ["Pays back", "2 credits", "Credit note ", "Refunds main", "Not on the statement yet", "Journal entry"]) assert.ok(details.includes(expected), expected);
   assert.ok([...hrefs(details)].some((href) => href.startsWith("accounting/journal/")));
 
   // Someone with sales only: back to Payments, which lists their refunds, no journal and no link to the bank account.

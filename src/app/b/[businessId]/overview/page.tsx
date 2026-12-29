@@ -6,6 +6,7 @@ import { notFound, redirect } from "next/navigation";
 import { ArrowRight, Landmark, Mail, ShieldCheck } from "lucide-react";
 import { StatusBadge } from "@/components/status-badge";
 import { getPdcMaturitySummary } from "@/modules/banking/pdc-service";
+import { chequeStatus } from "@/modules/banking/pdc-input";
 import { listApprovalRequests } from "@/modules/approvals/approval-service";
 import { approvalsEnabled } from "@/modules/approvals/approvals-switch";
 import { requireUser } from "@/core/auth/session";
@@ -26,6 +27,7 @@ import { parseMailboxes } from "@/modules/email/email-driver";
 import { KpiCards, type KpiCardData } from "./kpi-cards";
 import { CardCustomization, CardCustomizeMenu, CardGate, CustomizableSection } from "@/components/card-customization";
 import { getPayablesDueSummary } from "@/modules/purchase-invoices/purchase-invoice-service";
+import { BANK_LINES_TO_CHECK } from "@/modules/banking/words";
 import { getNextVatReturn, getUnreconciledStatementSummary } from "@/modules/reports/overview-metrics-service";
 import { OverviewControls, type ServerDateRange } from "./overview-controls";
 import { getCashFlowForecastOverview } from "@/modules/reports/cash-flow-forecast-service";
@@ -193,12 +195,12 @@ export default async function OverviewPage({
     ...(unreconciled ? [{
       id: "unreconciled",
       icon: "reconcile" as const,
-      label: "Unreconciled bank lines",
+      label: BANK_LINES_TO_CHECK,
       value: String(unreconciled.count),
-      note: unreconciled.count === 1 ? "statement line to match" : "statement lines to match",
-      tooltip: "Imported bank statement lines not yet matched.",
+      note: "from imported statements",
+      tooltip: "Lines of your bank statement that nothing in your books is matched with yet.",
       href: unreconciled.busiestAccountId
-        ? `/b/${businessId}/banking/accounts/${unreconciled.busiestAccountId}?section=reconciliation`
+        ? `/b/${businessId}/banking/accounts/${unreconciled.busiestAccountId}?section=imported&status=unmatched`
         : `/b/${businessId}/banking/accounts`,
       attention: unreconciled.count > 0,
     }] : []),
@@ -428,7 +430,7 @@ export default async function OverviewPage({
                               <td className="col-name" data-place="name"><div className="line-clamp-2">{pdc.customerName || pdc.supplierName || "—"}</div></td>
                               <td data-place="detail2" className={pdc.maturityDate < pdcSummary.today ? "text-danger font-medium" : ""}>{formatDate(pdc.maturityDate)}</td>
                               <td className="money text-right" data-place="amount">{formatMoney(pdc.amountMinor, pdc.currencyCode)}</td>
-                              <td data-place="status"><StatusBadge status={pdc.status} /></td>
+                              <td data-place="status"><StatusBadge status={chequeStatus(pdc)} /></td>
                             </tr>
                           ))}
                         </tbody>

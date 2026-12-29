@@ -5,6 +5,7 @@ import { formatDate, getBusinessTodayIso } from "@/core/format";
 import { actionErrorMessage } from "@/lib/action-result";
 import { formatCsv } from "@/lib/csv-utils";
 import { documentDates } from "@/modules/business-profile/document-dates";
+import { datesReversed, FROM_AFTER_TO } from "./report-periods";
 import { isReportPrint, REPORT_PRINTS, type ReportPrint } from "./report-prints";
 
 type RouteParams = { params: Promise<{ businessId: string; report: string }> };
@@ -23,11 +24,12 @@ export async function reportFile(request: Request, { params }: RouteParams, file
   const entry = REPORT_PRINTS[key];
   if ("module" in entry && !access.modules.includes(entry.module)) return reportRefusal("You can't open this report.", 403);
   try {
-    const query = Object.fromEntries(new URL(request.url).searchParams);
+    const query: Record<string, string> = Object.fromEntries(new URL(request.url).searchParams);
+    if (datesReversed(query)) return reportRefusal(`${FROM_AFTER_TO}.`, 422);
     // A spreadsheet could read 05/01/2026 as May, so only the PDF follows the business's date format.
     const written = file.extension === "pdf" ? documentDates(getBusinessDb(businessId, session.user.id).sqlite) : formatDate;
     const day = (iso: string) => written(iso).replaceAll(" ", "\u00a0");
-    const report = entry.build({ businessId, userId: session.user.id, currency: access.business.currency, query, day });
+    const report = entry.build({ businessId, userId: session.user.id, currency: access.business.currency, query, day, startMonth: access.business.financialYearStartMonth });
     const body = await file.make({ businessId, userId: session.user.id, businessName: access.business.name, report });
     if (body instanceof NextResponse) return body;
     return new NextResponse(body, {

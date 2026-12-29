@@ -10,6 +10,8 @@ import { requireModule } from "@/core/permissions/require-module";
 import { getReceipt } from "@/modules/receipts/receipt-service";
 import { ReceiptViewActions } from "@/modules/receipts/receipt-view-actions";
 import { getSourceBankingStatus } from "@/modules/banking/banking-report-service";
+import { getBankMatch } from "@/modules/banking/matching-service";
+import { voidMatchText } from "@/modules/banking/words";
 import { DocumentJournalEntries } from "@/modules/accounting/components/document-journal-entries";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import type { FlowStep } from "@/components/documents/document-flow-stepper";
@@ -125,7 +127,7 @@ export default async function ReceiptViewPage({ params }: {
           )}
         </>}
       >
-        <ReceiptViewActions businessId={businessId} receiptId={receiptId} receiptNumber={number} status={status} journalEntryId={primaryJournal?.id ?? null} reopensInvoices={record.allocations.map((allocation) => allocation.invoice_number)} emailDefaults={emailDefaults} />
+        <ReceiptViewActions voidNote={voidMatchText(getBankMatch(businessId, user.id, "receipt", receiptId))} businessId={businessId} receiptId={receiptId} receiptNumber={number} status={status} journalEntryId={primaryJournal?.id ?? null} reopensInvoices={record.allocations.map((allocation) => allocation.invoice_number)} emailDefaults={emailDefaults} />
       </PageHeader>
       <div className="mb-5">
         <DocumentApprovalBanner

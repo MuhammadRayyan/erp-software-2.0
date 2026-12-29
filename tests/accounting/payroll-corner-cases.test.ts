@@ -16,7 +16,8 @@ const { getBusinessDb } = await import("../../src/core/db/business");
 const { reconcileBusinessDatabase } = await import("../../src/core/db/reconciliation");
 const M = await import("../../src/core/permissions/membership-service");
 const { saveBankAccount } = await import("../../src/modules/banking/bank-account-service");
-const { saveBankTransaction, voidBankTransaction } = await import("../../src/modules/banking/bank-transaction-service");
+const { bankTransactionToInput, getBankTransaction, saveBankTransaction, voidBankTransaction } = await import("../../src/modules/banking/bank-transaction-service");
+const { recodeSelectedLines } = await import("../../src/modules/accounting/services/find-and-recode-service");
 const { setFinancialLockDate } = await import("../../src/modules/accounting/services/financial-lock-service");
 const { getEmployee, saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
 const { getPayslipWithLines, deleteDraftPayslip, savePayslip } = await import("../../src/modules/payroll/services/payslip-service");
@@ -424,6 +425,26 @@ test("voiding an old bank entry: salaries it had paid are owed again, a loan now
   voidAdvance(b, u, advance);
   voidBankTransaction(b, u, loan);
   assert.equal(account(ADVANCES), 0);
+  clean();
+});
+
+test("an old bank entry that had paid salaries: its words change, its amount doesn't, and moved to a cost the salaries are owed again", () => {
+  const { b, sqlite, bankAccountId, employee, post, account, clean } = books("Old entries corrected LLC");
+  const line = (accountId: string, amount: string) => ({ accountId, taxCodeId: "tax-out-of-scope", projectId: "", description: "Old", amount });
+  const id = saveBankTransaction(b, u, { bankAccountId, date: "2026-01-05", type: "money_out", description: "Old", lines: [line("acct-payroll-payable-2200", "600"), line("acct-operating-expenses-6000", "50")] } as never, "post") as unknown as string;
+  const ali = employee("Ali", 60_000);
+  post("2026-01", ali); post("2026-02", ali);
+  settlePayslipsFromLedger(sqlite);
+  const owed = () => listUnpaidPayslips(b, u).map((payslip) => [payslip.period, payslip.balanceMinor]);
+  assert.deepEqual(owed(), [["2026-02", 60_000]]);
+  const edit = (change: object) => saveBankTransaction(b, u, { ...bankTransactionToInput(getBankTransaction(b, u, id)!), ...change } as never, "post", id);
+  edit({ description: "Salaries January" });
+  assert.throws(() => edit({ lines: [line("acct-payroll-payable-2200", "500"), line("acct-operating-expenses-6000", "50")] }), /Payroll Payable is kept by payroll/);
+  const lines = getBankTransaction(b, u, id)!.lines;
+  recodeSelectedLines(b, u, { action: { type: "account", targetAccountId: "acct-purchases-6100" }, lines: [{ lineId: String(lines[1]!.id), sourceType: "bank_transaction", sourceId: id }] });
+  assert.deepEqual([owed(), account("acct-payroll-payable-2200")], [[["2026-02", 60_000]], -60_000], "the other line of it moves alone");
+  edit({ lines: [line("acct-purchases-6100", "600"), line("acct-purchases-6100", "50")] });
+  assert.deepEqual([owed(), account("acct-payroll-payable-2200")], [[["2026-02", 60_000], ["2026-01", 60_000]], -120_000]);
   clean();
 });
 

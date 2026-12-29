@@ -483,7 +483,7 @@ export function NoteDocumentForm({
                       setValue("exchangeRateDate", invoice.exchangeRateDate);
                       setValue(
                         "exchangeRateSource",
-                        invoice.exchangeRateSource as "Base" | "Manual" | "CBUAE",
+                        invoice.exchangeRateSource as "Base" | "Manual" | "CBUAE" | "Typed",
                       );
                       if (next !== chosen.current) void takeInvoice(next, invoice.invoiceNumber);
                     }}
@@ -551,7 +551,7 @@ export function NoteDocumentForm({
           {currencyCode !== currency && (
             <div className="md:col-span-3">
               <span className="inline-flex items-center rounded-md border border-border bg-surface-muted/50 px-2.5 py-1 text-xs font-medium text-muted-foreground">
-                Foreign currency: {currencyCode} (1 {currencyCode} = {exchangeRateToBase} {currency} · {exchangeRateSource})
+                Foreign currency: {currencyCode} (1 {currencyCode} = {exchangeRateToBase} {currency}{exchangeRateSource === "CBUAE" ? " · Central Bank" : exchangeRateSource === "Typed" ? " · typed" : ""})
               </span>
             </div>
           )}

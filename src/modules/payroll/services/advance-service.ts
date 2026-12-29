@@ -13,7 +13,7 @@ import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { addMinor } from "@/modules/accounting/calculations/money";
 import { assertMayPostAlone } from "@/modules/approvals/approval-policy";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
-import { releaseStatementMatchesForSource } from "@/modules/banking/matching-service";
+import { releaseStatementMatchesForChange, releaseStatementMatchesForSource } from "@/modules/banking/matching-service";
 import { getBaseCurrency } from "@/modules/currency/currency";
 import { recordDocumentTemplateInTransaction } from "@/modules/document-templates/template-service";
 import { advanceInputSchema, advanceRepaymentInputSchema, advanceRepaymentsInputSchema, type AdvanceInput, type AdvanceRepaymentInput, type AdvanceRepaymentsInput } from "../payroll-input";
@@ -33,7 +33,6 @@ import { advanceDeductedSql, advanceRecoveredSql, advanceRepaidSql } from "./pay
  */
 
 type Sqlite = ReturnType<typeof getBusinessDb>["sqlite"];
-const RECONCILED = "This advance is in a completed bank reconciliation, so its date, amount and account can't be changed.";
 
 type AdvanceStatus = "draft" | "posted" | "void";
 export type AdvanceRecord = {
@@ -257,7 +256,7 @@ export function saveAdvance(businessId: string, userId: string, input: AdvanceIn
         SELECT p.date FROM payslip_lines l INNER JOIN payslips p ON p.id = l.payslip_id AND p.document_status <> 'void' WHERE l.advance_id = @id
         UNION ALL SELECT date FROM employee_advance_repayments WHERE advance_id = @id AND document_status = 'posted')`).get({ id }) as { date: string | null };
       if (first.date && data.date > first.date) throw new Error(`Part of this advance was repaid on ${formatDate(first.date)}, so it can't be dated later.`);
-      if (current.date !== data.date || current.amountMinor !== data.amountMinor || current.bankAccountId !== data.bankAccountId) releaseStatementMatchesForSource(sqlite, "employee_advance", id, RECONCILED);
+      releaseStatementMatchesForChange(sqlite, "employee_advance", id, { accountOrAmount: current.amountMinor !== data.amountMinor || current.bankAccountId !== data.bankAccountId, from: current.date, to: data.date });
       supersedePosting(sqlite, { sourceType: "employee_advance", documentId: id, documentLabel: "advance", documentNumber: current.advanceNumber, taxDate: current.date });
     }
     // One given before the books started moves no money now.
@@ -326,7 +325,7 @@ export function voidAdvance(businessId: string, userId: string, id: string) {
     if (!advance) throw new Error("Advance not found.");
     if (advance.status !== "posted") throw new Error("Only a posted advance can be voided.");
     assertNotHeld(voidHoldOf(businessId, sqlite, advance));
-    releaseStatementMatchesForSource(sqlite, "employee_advance", id, "This advance is in a completed bank reconciliation and can't be voided.");
+    releaseStatementMatchesForSource(sqlite, "employee_advance", id);
     reverseTransaction(sqlite, {
       originalSourceType: "employee_advance", originalSourceId: id, reversalSourceType: "employee_advance_void", reversalSourceId: id,
       date: getBusinessTodayIso(), description: ledgerText.voided(ledgerText.advance(advance.advanceNumber)),
@@ -421,7 +420,7 @@ export function voidAdvanceRepayment(businessId: string, userId: string, repayme
     if (repayment.status !== "posted") throw new Error("This repayment is already void.");
     advanceId = repayment.advanceId;
     assertNotHeld(closedHold(sqlite, repayment.date));
-    releaseStatementMatchesForSource(sqlite, "employee_advance_repayment", repaymentId, "This repayment is in a completed bank reconciliation and can't be voided.");
+    releaseStatementMatchesForSource(sqlite, "employee_advance_repayment", repaymentId);
     reverseTransaction(sqlite, {
       originalSourceType: "employee_advance_repayment", originalSourceId: repaymentId, reversalSourceType: "employee_advance_repayment_void", reversalSourceId: repaymentId,
       date: getBusinessTodayIso(), description: ledgerText.voided(ledgerText.repayment(repayment.number)),

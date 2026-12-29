@@ -28,8 +28,8 @@ const { createCustomer } = await import("../../src/modules/customers/customer-se
 const { createSupplier } = await import("../../src/modules/suppliers/supplier-service");
 const { createInvoice, deleteInvoice, postInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
 const { deletePurchaseInvoice, postPurchaseInvoiceDoc, savePurchaseInvoice } = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
-const { createReceipt, receiptConfig } = await import("../../src/modules/receipts/receipt-service");
-const { supplierPaymentConfig, createSupplierPayment } = await import("../../src/modules/supplier-payments/supplier-payment-service");
+const { createReceipt, receiptConfig, voidReceipt } = await import("../../src/modules/receipts/receipt-service");
+const { supplierPaymentConfig, createSupplierPayment, voidSupplierPayment } = await import("../../src/modules/supplier-payments/supplier-payment-service");
 const { getOpenState } = await import("../../src/modules/settlement/settlement-service");
 const { getCreditState } = await import("../../src/modules/settlement/party-credit-service");
 const { cancelOrCorrectInvoice, getCancelPlan } = await import("../../src/modules/documents/engine/cancel-or-correct");
@@ -37,9 +37,12 @@ const { saveBankAccount } = await import("../../src/modules/banking/bank-account
 const cheques = await import("../../src/modules/banking/pdc-service");
 const { listHeldCheques } = await import("../../src/modules/banking/invoice-cheques");
 const { importBankStatement } = await import("../../src/modules/banking/statement-service");
+const { confirmStatementMatch, findReconciliationOfRecord } = await import("../../src/modules/banking/matching-service");
+const { completeReconciliation, startReconciliation } = await import("../../src/modules/banking/reconciliation-service");
 const { saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
 const { savePayslip } = await import("../../src/modules/payroll/services/payslip-service");
-const { saveAdvance } = await import("../../src/modules/payroll/services/advance-service");
+const { recordAdvanceRepayment, saveAdvance, voidAdvanceRepayment } = await import("../../src/modules/payroll/services/advance-service");
+const { saveSalaryPayment } = await import("../../src/modules/payroll/services/salary-payment-service");
 const { createReceiptAction } = await import("../../src/modules/receipts/actions");
 const { createSupplierPaymentAction } = await import("../../src/modules/supplier-payments/actions");
 const { createRefundAction } = await import("../../src/modules/settlement/refund-actions");
@@ -76,31 +79,33 @@ const chequeInput = (side: Side, invoiceId: string, amount: string) => ({
   ...(side === "sales" ? { customerId: customer, salesInvoiceId: invoiceId } : { supplierId: supplier, purchaseInvoiceId: invoiceId }),
 });
 const cheque = (side: Side, invoiceId: string, amount: string) => cheques.createPdc(b, user, chequeInput(side, invoiceId, amount) as never);
+/** A received cheque goes to the bank; one of ours just waits until it is paid. */
+const deposit = (side: Side, id: string) => { if (side === "sales") cheques.depositPdc(b, user, id, ago(10)); };
 const chequeNow = (id: string) => cheques.getPdc(b, user, id)!;
 const correct = (side: Side, id: string) => cancelOrCorrectInvoice(b, user, side, id, { choice: "copy", way: "void", reason: "Wrong text" }).copyId!;
 
 for (const side of ["sales", "purchases"] as const) {
   const { make, post, remove, number, config, party } = sides[side];
 
-  test(`${side}: cheques held or deposited go to the corrected copy and settle it when they clear`, () => {
+  test(`${side}: every cheque not paid yet goes to the corrected copy and settles it when its money moves`, () => {
     const id = make("300");
     const held = cheque(side, id, "100"), deposited = cheque(side, id, "115"), cancelled = cheque(side, id, "50");
-    cheques.depositPdc(b, user, deposited, ago(10));
+    deposit(side, deposited);
     cheques.cancelPdc(b, user, cancelled);
     const plan = getCancelPlan(b, user, side, id);
     const lines = plan.outcomes.find((entry) => entry.choice === "copy" && entry.way === "void")!.lines;
-    assert.ok(lines.includes(`Cheques ${chequeNow(held).pdcNumber} and ${chequeNow(deposited).pdcNumber} go to the copy.`), lines.join(" "));
+    assert.ok(lines.includes(`Cheques ${chequeNow(held).pdcNumber}, ${chequeNow(deposited).pdcNumber} and ${chequeNow(cancelled).pdcNumber} go to the copy.`), lines.join(" "));
     assert.ok(!plan.outcomes.filter((entry) => entry.choice === "cancel").some((entry) => entry.lines.join(" ").includes("Cheque")));
 
     const copy = correct(side, id);
-    assert.deepEqual([held, deposited, cancelled].map((entry) => chequeNow(entry).invoiceNumber), [number(copy), number(copy), number(id)]);
+    assert.deepEqual([held, deposited, cancelled].map((entry) => chequeNow(entry).invoiceNumber), [number(copy), number(copy), number(copy)]);
     assert.match(sqlite.prepare("SELECT summary FROM activity_logs WHERE entity_id = ? ORDER BY rowid DESC LIMIT 1").pluck().get(held) as string, new RegExp(`from ${number(id)} to its corrected copy ${number(copy)}`));
     // The held one can still be corrected while the copy is a draft.
     cheques.updatePdc(b, user, held, { ...chequeInput(side, copy, "110") } as never);
     assert.equal(chequeNow(held).amountMinor, 11_000);
 
     post(copy);
-    cheques.depositPdc(b, user, held, ago(10));
+    deposit(side, held);
     cheques.clearPdc(b, user, held, ago(5));
     cheques.clearPdc(b, user, deposited, ago(5));
     assert.equal(getOpenState(sqlite, config, copy)!.foreign_open_minor, 31_500 - 11_000 - 11_500);
@@ -129,13 +134,63 @@ for (const side of ["sales", "purchases"] as const) {
   test(`${side}: a cheque clears while the copy is a draft, and a deleted copy gives its cheques back`, () => {
     const id = make("300");
     const clears = cheque(side, id, "315"), waits = cheque(side, id, "20");
-    cheques.depositPdc(b, user, clears, ago(10));
+    deposit(side, clears);
     const copy = correct(side, id);
     cheques.clearPdc(b, user, clears, ago(5));
     assert.equal(chequeNow(clears).status, "cleared");
     assert.equal(getCreditState(sqlite, party, "payment", chequeNow(clears).settlementId!)!.unallocatedMinor, 31_500, "the money waits as credit");
     remove(copy);
     assert.deepEqual([clears, waits].map((entry) => chequeNow(entry).invoiceNumber), [number(id), number(id)]);
+  });
+}
+
+for (const side of ["sales", "purchases"] as const) {
+  const { make, post, remove, number, config } = sides[side];
+  const again = (id: string) => { if (side === "sales") cheques.depositPdc(b, user, id, ago(4)); else cheques.reopenPdc(b, user, id); };
+  const open = (id: string) => getOpenState(sqlite, config, id)!.foreign_open_minor;
+
+  test(`${side}: a cheque that bounced or came back goes to the copy, is taken up again and pays it`, () => {
+    const id = make("300");
+    const failed = cheque(side, id, "315");
+    deposit(side, failed);
+    cheques.bouncePdc(b, user, failed, "No funds", ago(9));
+    const lines = getCancelPlan(b, user, side, id).outcomes.find((entry) => entry.choice === "copy" && entry.way === "void")!.lines;
+    assert.ok(lines.includes(`Cheque ${chequeNow(failed).pdcNumber} goes to the copy.`), lines.join(" "));
+    const copy = correct(side, id);
+    assert.deepEqual([chequeNow(failed).invoiceNumber, chequeNow(failed).status], [number(copy), "bounced"]);
+    post(copy);
+    again(failed);
+    cheques.clearPdc(b, user, failed, ago(3));
+    assert.equal(open(copy), 0);
+    assert.ok(Object.values(reconcileBusinessDatabase(sqlite)).every((count) => count === 0));
+
+    const second = make("20"), back = cheque(side, second, "21");
+    deposit(side, back);
+    cheques.bouncePdc(b, user, back, "No funds", ago(9));
+    remove(correct(side, second));
+    assert.equal(chequeNow(back).invoiceNumber, number(second), "a deleted copy gives it back");
+  });
+
+  test(`${side}: a cheque paid before the invoice was corrected follows once its money is taken back`, () => {
+    const id = make("300");
+    const paid = cheque(side, id, "315"), other = cheque(side, make("10"), "10.50");
+    deposit(side, paid);
+    deposit(side, other);
+    for (const entry of [paid, other]) cheques.clearPdc(b, user, entry, ago(8));
+    // Something is received on it, so a credit note cancels the sales invoice.
+    const first = cancelOrCorrectInvoice(b, user, side, id, { choice: "copy", way: side === "sales" ? "note" : "void", reason: "Wrong text" }).copyId!;
+    assert.equal(chequeNow(paid).invoiceNumber, number(id), "paid, it stays with what it paid");
+    post(first);
+    const copy = correct(side, first);
+    const voidPaid = (entry: string) => (side === "sales" ? voidReceipt : voidSupplierPayment)(b, user, chequeNow(entry).settlementId!);
+    voidPaid(paid);
+    assert.equal(chequeNow(paid).invoiceNumber, number(copy), "the copy of the copy");
+    const otherInvoice = chequeNow(other).invoiceNumber;
+    voidPaid(other);
+    assert.equal(chequeNow(other).invoiceNumber, otherInvoice, "nothing to follow");
+    post(copy);
+    cheques.clearPdc(b, user, paid, ago(3));
+    assert.equal(open(copy), 0);
   });
 }
 
@@ -234,4 +289,48 @@ test("salaries and an advance paid back are matched too; a draft salary payment 
   const both = statementLine("120.00");
   await run(() => recordAdvanceRepaymentsAction(b, { date: ago(3), bankAccountId: bankId, reference: "", lines: [{ advanceId, amountMinor: 5_000 }, { advanceId: second, amountMinor: 7_000 }], statementLineId: both }));
   isNow(both, "multiple");
+});
+
+test("an advance and a salary payment keep their bank line on any date up to its own, as receipts do; another amount or a later date opens it", () => {
+  const employeeId = saveEmployee(b, user, { name: "Omar", joiningDate: "2020-01-01", payItems: [{ itemId: "item-basic-salary", amountMinor: 100_000 }] } as never);
+  const bank = saveBankAccount(b, user, { name: "Dates", currencyCode: "AED" } as never) as string;
+  const lineAt = (amount: string) => {
+    const text = `Dates ${++statements}`;
+    importBankStatement(b, user, bank, `d${statements}.csv`, `Date,Description,Amount\n${ago(3)},${text},${amount}`, { date: "Date", description: "Description", amount: "Amount" } as never);
+    return sqlite.prepare("SELECT id FROM bank_statement_lines WHERE description = ?").pluck().get(text) as string;
+  };
+  const terms = { employeeId, date: ago(5), amountMinor: 30_000, monthlyDeductionMinor: null, deductFrom: today.slice(0, 7), bankAccountId: bank };
+  const advanceId = saveAdvance(b, user, terms, "post");
+  const payslipId = savePayslip(b, user, { employeeId, period: lastMonth, date: ago(6), autoPost: true, lines: [{ type: "earnings", description: "Basic salary", accountId: "acct-salaries-expense-6100", amountMinor: 100_000 }] });
+  const salary = { date: ago(5), bankAccountId: bank, reference: null, notes: null };
+  const [salaryId] = [saveSalaryPayment(b, user, { ...salary, lines: [{ payslipId, amountMinor: 50_000 }] } as never, "post")].flat() as string[];
+  const change = {
+    employee_advance: (date: string, more = 0) => saveAdvance(b, user, { ...terms, id: advanceId, date, amountMinor: 30_000 + more }, "post"),
+    salary_payment: (date: string, more = 0) => saveSalaryPayment(b, user, { ...salary, id: salaryId, date, lines: [{ payslipId, amountMinor: 50_000 + more }] } as never, "post"),
+  };
+  for (const [type, id, amount] of [["employee_advance", advanceId, "-300.00"], ["salary_payment", salaryId, "-500.00"]] as const) {
+    const lineId = lineAt(amount);
+    const match = () => { confirmStatementMatch(b, user, lineId, type, id); isNow(lineId, type); };
+    match();
+    change[type](ago(4)); isNow(lineId, type);
+    change[type](ago(5)); isNow(lineId, type);
+    change[type](ago(3)); isNow(lineId, type);
+    change[type](ago(2)); isNow(lineId, null);
+    match();
+    change[type](ago(4)); isNow(lineId, type);
+    change[type](ago(4), 1_000); isNow(lineId, null);
+    change[type](ago(4)); match();
+  }
+
+  // Reconciled, the day is held in both directions. A repayment is found by its own id: its page is the advance's.
+  recordAdvanceRepayment(b, user, advanceId, { date: ago(3), amountMinor: 10_000, bankAccountId: bank, reference: "" });
+  const repaymentId = sqlite.prepare("SELECT id FROM employee_advance_repayments WHERE advance_id = ?").pluck().get(advanceId) as string;
+  const back = lineAt("100.00");
+  assert.equal(findReconciliationOfRecord(b, user, repaymentId), null);
+  confirmStatementMatch(b, user, back, "employee_advance_repayment", repaymentId);
+  const id = startReconciliation(b, user, bank, { statementDate: ago(3), statementEndingBalance: "-700.00" });
+  completeReconciliation(b, user, bank, id);
+  for (const date of [ago(5), ago(3)]) for (const type of ["employee_advance", "salary_payment"] as const) assert.throws(() => change[type](date), /^Error: Date, account and amount can't be changed\. It is in the reconciliation of/);
+  assert.throws(() => voidAdvanceRepayment(b, user, repaymentId), /It is in the reconciliation of .* Undo that first/);
+  assert.equal(findReconciliationOfRecord(b, user, repaymentId)?.id, id);
 });

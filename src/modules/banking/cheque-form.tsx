@@ -3,6 +3,7 @@
 import { NoneYet } from "@/components/none-yet";
 import { useMemo, useState } from "react";
 import { UnfinishedBanner } from "@/components/unfinished-banner";
+import { useQuestion } from "@/hooks/use-question";
 import { useUnfinished } from "@/hooks/use-unfinished";
 import { useOpenSaved } from "@/hooks/use-way-back";
 import { saveAnswer } from "@/lib/action-result";
@@ -19,7 +20,7 @@ import { fieldErrorId, fieldErrorProps, focusFirstInvalidField } from "@/lib/for
 import { DocumentFormFooter } from "@/components/document-form-footer";
 import { formatMoney, getBusinessTodayIso } from "@/core/format";
 import { createPdcAction, updatePdcAction } from "./pdc-actions";
-import { CHEQUE_TYPE_LABELS, type ChequeType, type PdcDirection } from "./pdc-input";
+import type { PdcDirection } from "./pdc-input";
 
 export interface ChequeFormInvoice {
   id: string;
@@ -33,7 +34,6 @@ export interface ChequeFormInvoice {
 export interface ChequeFormValues {
   /** Of an edited cheque (`recordVersion`). */
   version?: string;
-  chequeType: ChequeType;
   /** Chosen on the "Register cheque" button; a cheque keeps it. */
   direction: PdcDirection;
   partyId: string;
@@ -41,7 +41,6 @@ export interface ChequeFormValues {
   invoiceId?: string;
   amount?: string;
   chequeNumber?: string;
-  chequeBankName?: string;
   issueDate?: string;
   maturityDate?: string;
   notes?: string;
@@ -49,6 +48,7 @@ export interface ChequeFormValues {
 
 export function ChequeForm({
   businessId,
+  currency,
   bankAccounts,
   customers,
   suppliers,
@@ -57,7 +57,9 @@ export function ChequeForm({
   pdcId,
 }: {
   businessId: string;
-  bankAccounts: { id: string; name: string; currencyCode: string }[];
+  /** The business's own. */
+  currency: string;
+  bankAccounts: { id: string; name: string; /** Null in the business's own currency. */ currencyCode: string | null }[];
   customers: { id: string; name: string }[];
   suppliers: { id: string; name: string }[];
   invoices: ChequeFormInvoice[];
@@ -66,50 +68,45 @@ export function ChequeForm({
   pdcId?: string;
 }) {
   const openSaved = useOpenSaved();
+  const { confirmed, question } = useQuestion();
   const today = getBusinessTodayIso();
-  const [chequeType, setChequeType] = useState<ChequeType>(initial.chequeType);
   const [partyId, setPartyId] = useState(initial.partyId);
-  const [bankAccountId, setBankAccountId] = useState(initial.bankAccountId ?? bankAccounts[0]?.id ?? "");
+  const [bankAccountId, setBankAccountId] = useState(initial.bankAccountId ?? "");
   const [invoiceId, setInvoiceId] = useState(initial.invoiceId ?? "");
   const [amount, setAmount] = useState(initial.amount ?? "");
   const [chequeNumber, setChequeNumber] = useState(initial.chequeNumber ?? "");
-  const [chequeBankName, setChequeBankName] = useState(initial.chequeBankName ?? "");
   const [issueDate, setIssueDate] = useState(initial.issueDate ?? today);
   const [maturityDate, setMaturityDate] = useState(initial.maturityDate ?? today);
   const [notes, setNotes] = useState(initial.notes ?? "");
   const [showInvoice, setShowInvoice] = useState(Boolean(initial.invoiceId));
-  const [showChequeBank, setShowChequeBank] = useState(Boolean(initial.chequeBankName));
   const [showNotes, setShowNotes] = useState(Boolean(initial.notes));
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[] | undefined>>({});
   const fieldError = (name: string) => <FieldError name={name} message={fieldErrors[name]?.[0]} />;
 
-  const typed = { chequeType, partyId, bankAccountId, invoiceId, amount, chequeNumber, chequeBankName, issueDate, maturityDate, notes };
+  const typed = { partyId, bankAccountId, invoiceId, amount, chequeNumber, issueDate, maturityDate, notes };
   const [opened] = useState(typed);
   const [saved, setSaved] = useState(false);
   const unfinished = useUnfinished({
     dirty: !saved && JSON.stringify(typed) !== JSON.stringify(opened),
     values: typed,
     restore: (values) => {
-      setChequeType(values.chequeType);
       setPartyId(values.partyId);
       setBankAccountId(values.bankAccountId);
       setInvoiceId(values.invoiceId);
       setAmount(values.amount);
       setChequeNumber(values.chequeNumber);
-      setChequeBankName(values.chequeBankName);
       setIssueDate(values.issueDate);
       setMaturityDate(values.maturityDate);
       setNotes(values.notes);
       setShowInvoice(Boolean(values.invoiceId));
-      setShowChequeBank(Boolean(values.chequeBankName));
       setShowNotes(Boolean(values.notes));
     },
   });
 
   const { direction } = initial;
-  const bankCurrency = bankAccounts.find((a) => a.id === bankAccountId)?.currencyCode ?? "";
+  const bankCurrency = bankAccounts.find((a) => a.id === bankAccountId)?.currencyCode ?? currency;
   const isReceivable = direction === "receivable";
   const partyField = isReceivable ? "customerId" : "supplierId";
   const parties = isReceivable ? customers : suppliers;
@@ -126,12 +123,10 @@ export function ChequeForm({
     setFieldErrors({});
     const values = {
       version: initial.version,
-      chequeType,
       direction,
       chequeNumber,
-      chequeBankName: isReceivable ? chequeBankName : "",
       issueDate,
-      maturityDate: chequeType === "current" ? issueDate : maturityDate,
+      maturityDate,
       customerId: isReceivable ? partyId : "",
       supplierId: isReceivable ? "" : partyId,
       salesInvoiceId: isReceivable ? invoiceId : "",
@@ -140,7 +135,12 @@ export function ChequeForm({
       amount,
       notes,
     };
-    const result = await saveAnswer(pdcId ? updatePdcAction(businessId, pdcId, values) : createPdcAction(businessId, values));
+    const send = (sure: boolean) => saveAnswer(pdcId ? updatePdcAction(businessId, pdcId, values, sure) : createPdcAction(businessId, values, sure));
+    let result = await send(false);
+    if (result.sameNumber) {
+      if (!await confirmed({ title: result.sameNumber, confirmLabel: pdcId ? "Save anyway" : "Register anyway", tone: "warning" })) return setSubmitting(false);
+      result = await send(true);
+    }
     if (result.fieldErrors || result.error || !result.id) {
       setSubmitting(false);
       setFieldErrors(result.fieldErrors ?? {});
@@ -157,20 +157,9 @@ export function ChequeForm({
   return (
     <form onSubmit={submit} className="space-y-7" noValidate>
       <UnfinishedBanner unfinished={unfinished} />
+      {question}
       {error && <FormError message={error} />}
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <div className="space-y-1.5">
-          <Label htmlFor="cheque-type" required>Cheque type</Label>
-          <Select
-            id="cheque-type"
-            ariaLabel="Cheque type"
-            value={chequeType}
-            onValueChange={(v) => {
-              setChequeType(v as ChequeType);
-            }}
-            options={(Object.keys(CHEQUE_TYPE_LABELS) as ChequeType[]).map((value) => ({ value, label: CHEQUE_TYPE_LABELS[value] }))}
-          />
-        </div>
         <div className="space-y-1.5">
           <Label htmlFor="pdc-party" required>{isReceivable ? "Customer" : "Supplier"}</Label>
           <Select
@@ -201,7 +190,7 @@ export function ChequeForm({
               setBankAccountId(v);
               setInvoiceId("");
             }}
-            options={bankAccounts.map((a) => ({ value: a.id, label: `${a.name} (${a.currencyCode})` }))}
+            options={bankAccounts.map((a) => ({ value: a.id, label: a.currencyCode ? `${a.name} · ${a.currencyCode}` : a.name }))}
           />
           {fieldError("bankAccountId")}
         </div>
@@ -220,13 +209,11 @@ export function ChequeForm({
           <Input id="pdc-issue-date" type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} required />
           {fieldError("issueDate")}
         </div>
-        {chequeType !== "current" && (
-          <div className="space-y-1.5">
-            <Label htmlFor="pdc-maturity-date" required>Cheque date</Label>
-            <Input id="pdc-maturity-date" type="date" value={maturityDate} onChange={(e) => setMaturityDate(e.target.value)} {...fieldErrorProps("maturityDate", fieldErrors.maturityDate)} required />
-            {fieldError("maturityDate")}
-          </div>
-        )}
+        <div className="space-y-1.5">
+          <Label htmlFor="pdc-maturity-date" required>Cheque date</Label>
+          <Input id="pdc-maturity-date" type="date" value={maturityDate} onChange={(e) => setMaturityDate(e.target.value)} {...fieldErrorProps("maturityDate", fieldErrors.maturityDate)} required />
+          {fieldError("maturityDate")}
+        </div>
         <RevealField
           label="Invoice"
           checked={showInvoice}
@@ -249,21 +236,6 @@ export function ChequeForm({
             ]}
           />
         </RevealField>
-        {isReceivable && (
-          <RevealField
-            label="Drawn on bank"
-            checked={showChequeBank}
-            onCheckedChange={(checked) => {
-              setShowChequeBank(checked);
-              if (!checked) setChequeBankName("");
-            }}
-            className="sm:col-span-2 lg:col-span-3"
-            contentClassName={FIELD_WIDTH.md}
-          >
-            <Input id="pdc-issuing-bank" aria-label="Drawn on bank" value={chequeBankName} onChange={(e) => setChequeBankName(e.target.value)} {...fieldErrorProps("chequeBankName", fieldErrors.chequeBankName)} />
-            {fieldError("chequeBankName")}
-          </RevealField>
-        )}
         <RevealField
           label="Notes"
           checked={showNotes}

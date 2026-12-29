@@ -1,3 +1,4 @@
+import { versionInput } from "@/modules/shared/record-version-input";
 import { z } from "zod";
 
 const positiveAmount = z.string().trim()
@@ -5,6 +6,7 @@ const positiveAmount = z.string().trim()
   .refine((value) => Number(value) > 0, "Amount must be greater than zero");
 
 export const bankTransferInputSchema = z.object({
+  version: versionInput,
   fromBankAccountId: z.string().uuid("Choose the source Bank Account"),
   toBankAccountId: z.string().uuid("Choose the destination Bank Account"),
   date: z.iso.date("Enter a valid transfer date"),

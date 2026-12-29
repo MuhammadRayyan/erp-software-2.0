@@ -15,12 +15,23 @@ export const hasRate = (rate: string | null | undefined): rate is string => Bool
 /** The rate a currency has without anybody typing one, or null. */
 export const fixedRateOf = (currencyCode: string, baseCurrencyCode: string) => (currencyCode === "USD" && baseCurrencyCode === "AED" ? USD_RATE_TO_AED : null);
 
-/** Marks a stored rate typed on a receipt, payment or refund: the bank's, which other documents never take. */
+/** Marks a stored rate that came from a receipt, payment or refund: the bank's, which other documents never take. */
 export const BANK_RATE_REFERENCE = "Receipt or payment";
 
-/** More than a fifth away from the last known rate: more likely a slip (42.0 for 4.20) than a real change. */
+/**
+ * Where the rate of a document comes from: the Central Bank's (CBUAE), another
+ * one of the rates list (Manual), or typed on the document itself (Typed). Only
+ * the first is ever named as the Central Bank's.
+ */
+export type RateSource = "Base" | "Manual" | "CBUAE" | "Typed";
+
+/** More than 2% away from the last known rate: the form asks once whether it is meant (43.0 for 4.30). */
 export function farFromLastRate(rate: string, last: string) {
   if (!hasRate(rate) || !hasRate(last) || !/^\d+(\.\d+)?$/.test(rate.trim())) return false;
-  const ratio = new Decimal(rate).div(last);
-  return ratio.gt("1.25") || ratio.lt("0.8");
+  return new Decimal(rate).minus(last).abs().gt(new Decimal(last).times("0.02"));
+}
+
+/** What the log adds about a rate typed on a document; nothing for any other. */
+export function typedRateNote(rate: { currencyCode: string; exchangeRateToBase: string; exchangeRateSource: RateSource; baseCurrencyCode: string }) {
+  return rate.exchangeRateSource === "Typed" ? ` (rate typed: 1 ${rate.currencyCode} = ${rate.exchangeRateToBase} ${rate.baseCurrencyCode})` : "";
 }

@@ -52,6 +52,9 @@ function taxSettings(sqlite: Database.Database) {
   `).get() as { vat_registered: number; default_supply_emirate: Emirate | null } | undefined;
 }
 
+/** The emirate a new sale is reported in when none is chosen. */
+export const defaultSupplyEmirate = (sqlite: Database.Database) => taxSettings(sqlite)?.default_supply_emirate ?? null;
+
 function insertReview(
   sqlite: Database.Database,
   input: { sourceType: string; sourceId: string; sourceLineId: string; taxDate: string; issueType: string; details: string },
@@ -88,10 +91,12 @@ export function differingSupplyEmirate(
   return emirate && emirate !== taxSettings(sqlite)?.default_supply_emirate ? emirate : null;
 }
 
+const EMIRATE_TABLES = { sales_invoice: "sales_invoices", sales_credit_note: "sales_credit_notes", bank_transaction: "bank_transactions" } as const;
+
 /** Writes that emirate on the document once it is posted, so it no longer depends on today's setting. */
-export function keepSupplyEmirate(sqlite: Database.Database, sourceType: "sales_invoice" | "sales_credit_note", sourceId: string) {
+export function keepSupplyEmirate(sqlite: Database.Database, sourceType: keyof typeof EMIRATE_TABLES, sourceId: string) {
   const emirate = postedSupplyEmirate(sqlite, sourceType, sourceId);
-  if (emirate) sqlite.prepare(`UPDATE ${sourceType === "sales_invoice" ? "sales_invoices" : "sales_credit_notes"} SET supply_emirate = ? WHERE id = ? AND supply_emirate IS NULL`).run(emirate, sourceId);
+  if (emirate) sqlite.prepare(`UPDATE ${EMIRATE_TABLES[sourceType]} SET supply_emirate = ? WHERE id = ? AND supply_emirate IS NULL`).run(emirate, sourceId);
 }
 
 export function replaceTaxEntries(
@@ -112,7 +117,9 @@ export function replaceTaxEntries(
   const explicitEmirate = document.supplyEmirate && emirates.includes(document.supplyEmirate as Emirate)
     ? document.supplyEmirate as Emirate
     : null;
-  const supplyEmirate = explicitEmirate ?? postedSupplyEmirate(sqlite, document.sourceType, document.sourceId) ?? settings?.default_supply_emirate ?? null;
+  // Other money says its own (`repostBankTransaction`): emptied on its form, the business's counts, not the one it had.
+  const postedEmirate = document.sourceType === "bank_transaction" ? null : postedSupplyEmirate(sqlite, document.sourceType, document.sourceId);
+  const supplyEmirate = explicitEmirate ?? postedEmirate ?? settings?.default_supply_emirate ?? null;
   const sign = document.sign ?? 1;
   const now = new Date().toISOString();
   const baseCurrency = getBaseCurrency(sqlite);

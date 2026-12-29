@@ -1,9 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { FileText, Mail } from "lucide-react";
 import { DateRangeFilter } from "@/components/list-toolbar";
+import { ReportFilter } from "@/components/reports/report-filter-bar";
 import { Button } from "@/components/ui/button";
+import { Select, type SelectOption } from "@/components/ui/select";
 import { validIsoDate } from "@/core/dates";
 import { useAccountFeature } from "@/components/permissions-provider";
 import { useUrlListState } from "@/hooks/use-url-list-state";
@@ -23,6 +26,30 @@ export function StatementPeriodFilter() {
       toAriaLabel="Period to"
       presets="until today"
     />
+  );
+}
+
+/** Whose statement, and in which currency: shown as soon as it is chosen. */
+export function StatementChoice({ side, partyId, currency, parties, currencies }: { side: "customer" | "supplier"; partyId: string; currency: string; parties: SelectOption[]; currencies: SelectOption[] }) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const query = useSearchParams();
+  const label = side === "customer" ? "Customer" : "Supplier";
+  const show = (name: string, value: string) => {
+    const next = new URLSearchParams(query);
+    if (value) next.set(name, value);
+    else next.delete(name);
+    router.push(`${pathname}?${next}`, { scroll: false });
+  };
+  return (
+    <div className="report-filters mb-3 flex flex-wrap items-end gap-3">
+      <ReportFilter label={label}>
+        <Select searchable ariaLabel={label} value={partyId} onValueChange={(value) => show(`${side}Id`, value)} className="mt-1 min-w-52 text-foreground" options={[{ value: "", label: `Choose a ${side}` }, ...parties]} />
+      </ReportFilter>
+      <ReportFilter label="Currency">
+        <Select searchable ariaLabel="Currency" value={currency} onValueChange={(value) => show("currency", value)} className="mt-1 text-foreground" options={[{ value: "", label: "All currencies" }, ...currencies]} />
+      </ReportFilter>
+    </div>
   );
 }
 

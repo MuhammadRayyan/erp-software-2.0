@@ -13,8 +13,9 @@ import { parseCurrencyAmountToMinor, convertToBase, proportionalCarryingRelease 
 import { calculateSettlementAllocation } from "@/modules/currency/settlement";
 import { resolveRateSnapshot, storedRateSnapshot, type RateSnapshot } from "@/modules/currency/validation";
 import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
-import { assertSourceNotReconciled, releaseStatementMatchesForSource } from "@/modules/banking/matching-service";
+import { releaseStatementMatchesForChange, releaseStatementMatchesForSource } from "@/modules/banking/matching-service";
 import { assertBankAcceptsCurrency, ledgerBankCurrency } from "@/modules/banking/bank-currency";
+import { assertTakesMoney } from "@/modules/banking/money-accounts";
 import { getBusinessTodayIso } from "@/core/format";
 
 export type SettlementConfig = {
@@ -87,8 +88,9 @@ type PlannedAllocation = {
 const nounOf = (config: Pick<SettlementConfig, "partyType">) => (config.partyType === "customer" ? "receipt" : "payment");
 const ledgerTypeOf = (config: Pick<SettlementConfig, "partyType">) => (config.partyType === "customer" ? "receipt" as const : "supplier_payment" as const);
 
-/** Who, in which currency, how much and for which documents, as entered. `fixedRate`: the rate a posted one keeps. */
-function readSettlementTerms(sqlite: any, config: SettlementConfig, data: any, fixedRate?: RateSnapshot) {
+/** Who, in which currency, how much and for which documents, as entered. `fixedRate`, `keptAccount`: the rate and the account a posted one keeps. */
+function readSettlementTerms(sqlite: any, config: SettlementConfig, data: any, fixedRate?: RateSnapshot, keptAccount?: string) {
+  assertTakesMoney(sqlite, data.bankAccountId, keptAccount);
   const partyId = data.customerId || data.supplierId;
 
   const party = sqlite.prepare(`SELECT * FROM ${config.partyTable} WHERE id = ?`).get(partyId) as any;
@@ -416,6 +418,7 @@ export function postPendingSettlement(
     }
 
     assertDateNotLocked(sqlite, payment.date, config.partyType === "customer" ? "Receipt" : "Payment");
+    assertTakesMoney(sqlite, payment.bank_account_id);
 
     // Re-verify planned allocations against current open balances and
     // recompute the carrying release: other settlements may have posted since
@@ -597,7 +600,7 @@ export function settlementVersion(sqlite: any, config: SettlementConfig, payment
  * as when only the wording, or in one currency what it settles, changes.
  *
  * Refused while part of it is refunded, for what a cleared cheque fixes, and
- * for what a completed bank reconciliation counted.
+ * for the day, account and amount a completed bank reconciliation counted.
  */
 export function updateSettlement(
   sqlite: any,
@@ -645,7 +648,7 @@ export function updateSettlement(
     currencyMinorUnit: getCurrency(sqlite, current.currency_code).minor_unit,
     baseCurrencyCode: base.code,
     baseMinorUnit: base.minor_unit,
-  } : undefined);
+  } : undefined, posted ? current.bank_account_id : undefined);
   const { partyId, rate, totalAmountMinor } = terms;
   const before = sqlite.prepare(`
     SELECT id, ${config.documentIdColumn} AS document_id, foreign_amount_allocated AS amount
@@ -671,14 +674,11 @@ export function updateSettlement(
   if (moneyChanged) {
     const chequeColumn = config.partyType === "customer" ? "receipt_id" : "supplier_payment_id";
     const cheque = sqlite.prepare(`SELECT pdc_number AS number FROM post_dated_cheques WHERE ${chequeColumn} = ? AND status = 'cleared'`).get(paymentId) as { number: string } | undefined;
-    if (cheque) throw new Error(`This ${noun} was made when cheque ${cheque.number} cleared, which fixes its ${config.partyType}, date, account and amount. Void it to clear the cheque again.`);
+    if (cheque) throw new Error(`This ${noun} was made when ${config.partyType === "customer" ? `the money of cheque ${cheque.number} arrived` : `the bank paid cheque ${cheque.number}`}, which fixes its ${config.partyType}, date, account and amount. Void it, then record the cheque again.`);
   }
 
-  const reconciled = `This ${noun} is in a completed bank reconciliation, so its ${config.partyType}, date, account and amount can't be changed.`;
-  if (posted && bankChanged) releaseStatementMatchesForSource(sqlite, sourceType, paymentId, reconciled);
-  // Moved past the statement line it is matched to, it would keep that statement from ever agreeing with the books.
-  else if (posted && data.date > current.date) releaseStatementMatchesForSource(sqlite, sourceType, paymentId, reconciled, { datedBefore: data.date });
-  else if (posted && moneyChanged) assertSourceNotReconciled(sqlite, sourceType, paymentId, reconciled);
+  // The bank knows the day, the account and the amount; who it is from or for, and what it settles, stay free.
+  if (posted) releaseStatementMatchesForChange(sqlite, sourceType, paymentId, { accountOrAmount: bankChanged, from: current.date, to: data.date });
 
   sqlite.prepare(`DELETE FROM ${config.allocationTable} WHERE ${config.allocationPaymentIdColumn} = ?`).run(paymentId);
   const plan = planSettlement(sqlite, config, data, terms);
@@ -690,7 +690,6 @@ export function updateSettlement(
     && plan.realizedFxMinor === current.realized_fx_amount_minor && plan.allocations.every((row) => !row.deferredTo || row.realizedFxAmount === 0);
   let amendment: ReturnType<typeof supersedePosting> | null = null;
   if (posted && !sameLedger) {
-    if (!moneyChanged) assertSourceNotReconciled(sqlite, sourceType, paymentId, `This ${noun} is in a completed bank reconciliation, so what it settles can't be changed here.`);
     const documentLabel = label.toLowerCase();
     amendment = supersedePosting(sqlite, { sourceType, documentId: paymentId, documentLabel, documentNumber: current.number, taxDate: current.date });
     for (const entry of sideEntries) supersedePosting(sqlite, { ...entry, documentLabel: `${documentLabel} exchange difference`, documentNumber: current.number, taxDate: current.date });
@@ -1021,8 +1020,7 @@ export function voidSettlement(
       throw new Error(`Part of this ${config.partyType === "customer" ? "receipt" : "payment"} was refunded. Void the refund first.`);
     }
 
-    releaseStatementMatchesForSource(sqlite, config.partyType === "customer" ? "receipt" : "supplier_payment", paymentId,
-      "Cannot reverse a payment included in a completed bank reconciliation.");
+    releaseStatementMatchesForSource(sqlite, config.partyType === "customer" ? "receipt" : "supplier_payment", paymentId);
 
     reverseTransaction(sqlite, {
       originalSourceType: config.partyType === "customer" ? "receipt" : "supplier_payment",
@@ -1078,7 +1076,7 @@ export function voidSettlement(
     const chequeColumn = config.partyType === "customer" ? "receipt_id" : "supplier_payment_id";
     sqlite.prepare(`
       UPDATE post_dated_cheques
-      SET status = 'deposited', cleared_at = NULL, ${chequeColumn} = NULL, updated_at = ?
+      SET status = CASE direction WHEN 'payable' THEN 'held' ELSE 'deposited' END, cleared_at = NULL, ${chequeColumn} = NULL, updated_at = ?
       WHERE ${chequeColumn} = ? AND status = 'cleared'
     `).run(now, paymentId);
   };

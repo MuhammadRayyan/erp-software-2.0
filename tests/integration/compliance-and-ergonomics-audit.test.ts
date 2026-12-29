@@ -829,7 +829,7 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
       () => {
         deleteAccount(businessId, adminId, dnExpAccId);
       },
-      /Cannot delete this account because it has transactions/
+      /can't be deleted: it has transactions/
     );
 
     // 3. Supplier paymentTermsDays populated on listSuppliers

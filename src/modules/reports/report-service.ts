@@ -1,12 +1,17 @@
+import { DOCUMENT_NUMBER_SQL } from "@/modules/accounting/services/document-number-sql";
+import { LINE_WORDS_SQL } from "@/modules/accounting/services/journal-words-sql";
 import { addMinor, sumMinorRatios } from "@/modules/accounting/calculations/money";
-import { getPayablesAging, getReceivablesAging } from "./aging-service";
+import { getPayablesAging, getReceivablesAging, openInvoicesToday } from "./aging-service";
 import { listCashAllocations, type CashAllocationRow } from "./cash-basis";
 import { getBusinessDb } from "@/core/db/business";
-import { SALES_ALLOCATED_BASE_EXPR, SALES_ALLOCATED_CTE } from "@/modules/shared/list-query-helpers";
 import { formatDate, getBusinessTodayIso } from "@/core/format";
-import { validIsoDate } from "@/core/dates";
 import { sectionOfAccount } from "@/modules/accounting/chart-layout";
 import { getChartLayout } from "@/modules/accounting/services/account-group-service";
+import { listAccounts } from "@/modules/accounting/services/account-service";
+import { financialYearOf } from "@/core/financial-year";
+import { addDaysIso, addMonthsIso, validIsoDate } from "@/core/dates";
+import { endsToday, STANDING_ENTRIES_SQL } from "./later-entries";
+import { reportEnd, type ComparativePeriodSpec } from "./report-periods";
 import {
   appendSummaryLine,
   buildSummarySection,
@@ -22,79 +27,108 @@ export type LedgerFilters = {
   dateTo?: string;
   accountId?: string;
   customerId?: string;
+  supplierId?: string;
+  projectId?: string;
 };
+
+/** The filters in the ledger's address: one field for customers and suppliers (`party=customer:<id>`); older links and saved views have `customerId`. */
+export function ledgerFilters(query: LedgerFilters & { party?: string }): LedgerFilters & { party: string } {
+  const [kind, id] = (query.party ?? "").split(/:(.*)/s);
+  const customerId = kind === "customer" ? id : query.party ? undefined : query.customerId;
+  const supplierId = kind === "supplier" ? id : query.party ? undefined : query.supplierId;
+  return {
+    dateFrom: query.dateFrom, dateTo: query.dateTo, accountId: query.accountId, projectId: query.projectId, customerId, supplierId,
+    party: customerId ? `customer:${customerId}` : supplierId ? `supplier:${supplierId}` : "",
+  };
+}
+
+/**
+ * Who an entry is with. Often only its receivable or payable line says so, and
+ * its other lines are about the same customer or supplier. An entry with
+ * several, and a revaluation, say it line by line.
+ */
+const ENTRY_PARTIES_CTE = `entry_parties AS MATERIALIZED (
+  SELECT journal_entry_id, MIN(customer_id) AS customer_id, MIN(supplier_id) AS supplier_id FROM journal_lines
+  WHERE (customer_id IS NOT NULL OR supplier_id IS NOT NULL)
+    AND journal_entry_id NOT IN (SELECT id FROM journal_entries WHERE source_type GLOB 'fx_revaluation*')
+  GROUP BY journal_entry_id HAVING COUNT(DISTINCT COALESCE(customer_id, supplier_id)) = 1
+)`;
+const LINE_CUSTOMER_SQL = "CASE WHEN jl.customer_id IS NULL AND jl.supplier_id IS NULL THEN ep.customer_id ELSE jl.customer_id END";
+const LINE_SUPPLIER_SQL = "CASE WHEN jl.customer_id IS NULL AND jl.supplier_id IS NULL THEN ep.supplier_id ELSE jl.supplier_id END";
+
+/** The lines `jl` of entries `je` on accounts `a` that the filters leave; their dates apart. */
+function ledgerScope(filters: LedgerFilters) {
+  const conditions = ["je.status = 'posted'"];
+  const params: Record<string, string> = {};
+  const only = (sql: string, name: string, value?: string) => { if (value) { conditions.push(`${sql} = @${name}`); params[name] = value; } };
+  only("a.id", "accountId", filters.accountId);
+  only(LINE_CUSTOMER_SQL, "customerId", filters.customerId);
+  only(LINE_SUPPLIER_SQL, "supplierId", filters.supplierId);
+  only("jl.project_id", "projectId", filters.projectId);
+  return {
+    params,
+    where: conditions.join(" AND "),
+    from: `FROM journal_lines jl
+      INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
+      INNER JOIN accounts a ON a.id = jl.account_id
+      LEFT JOIN entry_parties ep ON ep.journal_entry_id = je.id`,
+  };
+}
 
 /** Each account's balance before `dateFrom`, positive on the account's own side. Empty without a start date. */
 export function getLedgerOpenings(businessId: string, userId: string, filters: LedgerFilters): Map<string, number> {
   const dateFrom = validIsoDate(filters.dateFrom);
   if (!dateFrom) return new Map();
+  const { from, where, params } = ledgerScope(filters);
   const rows = getBusinessDb(businessId, userId).sqlite.prepare(`
+    WITH ${ENTRY_PARTIES_CTE}
     SELECT a.id, CASE WHEN a.type IN ('asset', 'expense')
       THEN SUM(jl.debit_minor - jl.credit_minor) ELSE SUM(jl.credit_minor - jl.debit_minor) END AS balance
-    FROM journal_lines jl
-    INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
-    INNER JOIN accounts a ON a.id = jl.account_id
-    WHERE je.status = 'posted' AND je.date < @dateFrom
-      AND (@accountId = '' OR a.id = @accountId) AND (@customerId = '' OR jl.customer_id = @customerId)
+    ${from} WHERE ${where} AND je.date < @dateFrom
     GROUP BY a.id
-  `).all({ dateFrom, accountId: filters.accountId ?? "", customerId: filters.customerId ?? "" }) as { id: string; balance: number }[];
+  `).all({ ...params, dateFrom }) as { id: string; balance: number }[];
   return new Map(rows.map((row) => [row.id, row.balance]));
 }
 
-export function getGeneralLedger(
-  businessId: string,
-  userId: string,
-  filters: LedgerFilters,
-) {
+export type LedgerRow = {
+  journal_entry_id: string;
+  entry_number: string;
+  date: string;
+  source_type: string;
+  source_id: string;
+  position: number;
+  description: string;
+  debit_minor: number;
+  credit_minor: number;
+  /** The number of the document that was posted. */
+  reference: string | null;
+  account_id: string;
+  account_name: string;
+  account_type: "asset" | "liability" | "equity" | "income" | "expense";
+  /** The customer or supplier, or the name typed on other money. */
+  party_name: string | null;
+};
+
+/** The lines of the ledger by date, up to today without an end date. */
+export function getGeneralLedger(businessId: string, userId: string, filters: LedgerFilters) {
   const { sqlite } = getBusinessDb(businessId, userId);
-  const conditions = ["je.status = 'posted'"];
-  const values: string[] = [];
-  const dateFrom = validIsoDate(filters.dateFrom);
-  const dateTo = validIsoDate(filters.dateTo);
-  if (dateFrom) {
-    conditions.push("je.date >= ?");
-    values.push(dateFrom);
-  }
-  if (dateTo) {
-    conditions.push("je.date <= ?");
-    values.push(dateTo);
-  }
-  if (filters.accountId) {
-    conditions.push("a.id = ?");
-    values.push(filters.accountId);
-  }
-  if (filters.customerId) {
-    conditions.push("jl.customer_id = ?");
-    values.push(filters.customerId);
-  }
+  const { from, where, params } = ledgerScope(filters);
   const opening = getLedgerOpenings(businessId, userId, filters);
   const rows = sqlite
     .prepare(`
+      WITH ${ENTRY_PARTIES_CTE}
       SELECT je.id AS journal_entry_id, je.entry_number, je.date, je.source_type,
-             je.source_id, jl.position, jl.description, jl.debit_minor,
-             jl.credit_minor, jl.reference, a.id AS account_id, a.name AS account_name, a.type AS account_type
-      FROM journal_lines jl
-      INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
-      INNER JOIN accounts a ON a.id = jl.account_id
-      WHERE ${conditions.join(" AND ")}
+             je.source_id, jl.position, ${LINE_WORDS_SQL} AS description, jl.debit_minor,
+             jl.credit_minor, ${DOCUMENT_NUMBER_SQL} AS reference, a.id AS account_id, a.name AS account_name, a.type AS account_type,
+             COALESCE(c.name, s.name, NULLIF(TRIM(bt.contact_name), '')) AS party_name
+      ${from}
+      LEFT JOIN customers c ON c.id = ${LINE_CUSTOMER_SQL}
+      LEFT JOIN suppliers s ON s.id = ${LINE_SUPPLIER_SQL}
+      LEFT JOIN bank_transactions bt ON je.source_type IN ('bank_transaction', 'bank_transaction_void') AND bt.id = je.source_id
+      WHERE ${where} AND je.date >= @dateFrom AND je.date <= @dateTo
       ORDER BY je.date, je.entry_number, jl.position
     `)
-    .all(...values) as {
-      journal_entry_id: string;
-      entry_number: string;
-      date: string;
-      source_type: string;
-      source_id: string;
-      position: number;
-      description: string;
-      debit_minor: number;
-      credit_minor: number;
-      reference: string | null;
-      account_id: string;
-
-      account_name: string;
-      account_type: "asset" | "liability" | "equity" | "income" | "expense";
-    }[];
+    .all({ ...params, dateFrom: validIsoDate(filters.dateFrom) ?? "0000-01-01", dateTo: reportEnd(filters.dateTo, filters.dateFrom) }) as LedgerRow[];
   const running = new Map(opening);
   return rows.map((row) => {
     const naturalDebit = row.account_type === "asset" || row.account_type === "expense";
@@ -111,9 +145,62 @@ export function getGeneralLedger(
   });
 }
 
+/**
+ * The ledger account by account, in the chart's order: what was brought
+ * forward, the entries, and the balance they leave; also accounts that only
+ * carry a balance, and the one that was asked for.
+ */
+export function getLedgerByAccount(businessId: string, userId: string, filters: LedgerFilters) {
+  const byAccount = Map.groupBy(getGeneralLedger(businessId, userId, filters), (row) => row.account_id);
+  const openings = getLedgerOpenings(businessId, userId, filters);
+  const asked = validIsoDate(filters.dateFrom) ? filters.accountId : undefined;
+  return listAccounts(businessId, userId)
+    .filter((account) => byAccount.has(account.id) || openings.get(account.id) || account.id === asked)
+    .map((account) => {
+      const entries = byAccount.get(account.id) ?? [];
+      const openingMinor = openings.get(account.id) ?? 0;
+      return {
+        id: account.id, name: account.name, openingMinor, entries,
+        debitMinor: addMinor(entries.map((entry) => entry.debit_minor)), creditMinor: addMinor(entries.map((entry) => entry.credit_minor)),
+        closingMinor: entries.at(-1)?.balanceMinor ?? openingMinor,
+      };
+    });
+}
+
+/** The entries the ledger leaves out because they are dated after today; 0 when another end was chosen. */
+export function countLaterLedgerEntries(businessId: string, userId: string, filters: LedgerFilters): number {
+  if (!endsToday(filters)) return 0;
+  const { from, where, params } = ledgerScope(filters);
+  return getBusinessDb(businessId, userId).sqlite.prepare(`
+    WITH ${ENTRY_PARTIES_CTE} SELECT COUNT(DISTINCT je.id) ${from} WHERE ${where} AND je.date > @today AND ${STANDING_ENTRIES_SQL}
+  `).pluck().get({ ...params, today: getBusinessTodayIso() }) as number;
+}
+
+/** The document's number and the customer or supplier of some entries. */
+export function describeEntries(businessId: string, userId: string, entryIds: readonly string[]) {
+  const rows = getBusinessDb(businessId, userId).sqlite.prepare(`
+    WITH ${ENTRY_PARTIES_CTE}
+    SELECT je.id, MAX(${DOCUMENT_NUMBER_SQL}) AS number, MAX(COALESCE(c.name, s.name, NULLIF(TRIM(bt.contact_name), ''))) AS name
+    FROM journal_entries je
+    INNER JOIN journal_lines jl ON jl.journal_entry_id = je.id
+    LEFT JOIN entry_parties ep ON ep.journal_entry_id = je.id
+    LEFT JOIN customers c ON c.id = ep.customer_id
+    LEFT JOIN suppliers s ON s.id = ep.supplier_id
+    LEFT JOIN bank_transactions bt ON je.source_type IN ('bank_transaction', 'bank_transaction_void') AND bt.id = je.source_id
+    WHERE je.id IN (SELECT value FROM json_each(?)) GROUP BY je.id
+  `).all(JSON.stringify(entryIds)) as { id: string; number: string | null; name: string | null }[];
+  return new Map(rows.map((row) => [row.id, row]));
+}
+
+/** What a ledger line says beside the document's number: who, and what was typed. Words that only repeat the number are left out. */
+export function ledgerWords(row: Pick<LedgerRow, "party_name" | "description" | "reference">) {
+  const repeats = Boolean(row.reference && row.description.trim().toLowerCase().endsWith(row.reference.toLowerCase()));
+  return { name: row.party_name, words: repeats ? null : row.description || null };
+}
+
 export function getTrialBalance(businessId: string, userId: string, throughDate?: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
-  const date = validIsoDate(throughDate) ?? "9999-12-31";
+  const date = reportEnd(throughDate);
   const rows = sqlite
     .prepare(`
       SELECT a.id, a.name, a.type, a.subtype,
@@ -215,17 +302,12 @@ export function getMonthlyFinancialTrend(
 ): MonthlyFinancialTrend[] {
   const { sqlite } = getBusinessDb(businessId, userId);
 
-  const now = new Date();
-  const months: { key: string; label: string }[] = [];
-  for (let i = monthsCount - 1; i >= 0; i--) {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-    const label = d.toLocaleDateString("en-US", { month: "short", year: "numeric" });
-    months.push({ key, label });
-  }
-
-  const startKey = months[0].key;
-  const endKey = months[months.length - 1].key;
+  // Up to today: what is dated ahead in this month waits, as in the profit and loss.
+  const today = getBusinessTodayIso();
+  const months = Array.from({ length: monthsCount }, (_, index) => {
+    const first = addMonthsIso(`${today.slice(0, 7)}-01`, index + 1 - monthsCount);
+    return { key: first.slice(0, 7), label: formatDate(first, { month: "short", year: "numeric" }) };
+  });
 
   const rows = sqlite
     .prepare(`
@@ -236,10 +318,10 @@ export function getMonthlyFinancialTrend(
       FROM accounts a
       INNER JOIN journal_lines jl ON a.id = jl.account_id
       INNER JOIN journal_entries je ON jl.journal_entry_id = je.id AND je.status = 'posted'
-      WHERE a.type IN ('income', 'expense') AND substr(je.date, 1, 7) >= ? AND substr(je.date, 1, 7) <= ?
+      WHERE a.type IN ('income', 'expense') AND je.date >= ? AND je.date <= ?
       GROUP BY a.type, substr(je.date, 1, 7)
     `)
-    .all(startKey, endKey) as { type: string; month: string; net_minor: number }[];
+    .all(`${months[0].key}-01`, today) as { type: string; month: string; net_minor: number }[];
 
   const incomeMap = new Map<string, number>();
   const expenseMap = new Map<string, number>();
@@ -264,61 +346,20 @@ export function getMonthlyFinancialTrend(
   });
 }
 
+/** The open invoices of the receivables ageing today, by how long they are overdue. */
 export function getReceivablesAgingSummary(businessId: string, userId: string): ReceivablesAgingSummary {
-  const { sqlite } = getBusinessDb(businessId, userId);
-  const today = getBusinessTodayIso();
-
-  const row = sqlite
-    .prepare(`
-      WITH ${SALES_ALLOCATED_CTE},
-      open_receivables AS (
-        SELECT
-          (i.base_total_minor - (${SALES_ALLOCATED_BASE_EXPR})) AS base_balance_minor,
-          COALESCE(NULLIF(i.due_date, ''), @today) AS effective_due_date,
-          CAST(ROUND(julianday(@today) - julianday(COALESCE(NULLIF(i.due_date, ''), @today))) AS INTEGER) AS age_days
-        FROM sales_invoices i
-        LEFT JOIN receipt_alloc ra ON ra.invoice_id = i.id
-        LEFT JOIN credit_alloc ca ON ca.invoice_id = i.id
-        WHERE i.document_status = 'posted'
-          AND (i.base_total_minor - (${SALES_ALLOCATED_BASE_EXPR})) > 0
-      )
-      SELECT
-        COALESCE(SUM(CASE WHEN effective_due_date >= @today THEN base_balance_minor ELSE 0 END), 0) AS currentMinor,
-        COALESCE(SUM(CASE WHEN effective_due_date >= @today THEN 1 ELSE 0 END), 0) AS currentCount,
-        COALESCE(SUM(CASE WHEN effective_due_date < @today AND age_days <= 30 THEN base_balance_minor ELSE 0 END), 0) AS days30Minor,
-        COALESCE(SUM(CASE WHEN effective_due_date < @today AND age_days <= 30 THEN 1 ELSE 0 END), 0) AS days30Count,
-        COALESCE(SUM(CASE WHEN effective_due_date < @today AND age_days > 30 AND age_days <= 60 THEN base_balance_minor ELSE 0 END), 0) AS days60Minor,
-        COALESCE(SUM(CASE WHEN effective_due_date < @today AND age_days > 30 AND age_days <= 60 THEN 1 ELSE 0 END), 0) AS days60Count,
-        COALESCE(SUM(CASE WHEN effective_due_date < @today AND age_days > 60 THEN base_balance_minor ELSE 0 END), 0) AS days60PlusMinor,
-        COALESCE(SUM(CASE WHEN effective_due_date < @today AND age_days > 60 THEN 1 ELSE 0 END), 0) AS days60PlusCount,
-        COALESCE(SUM(base_balance_minor), 0) AS totalMinor,
-        COUNT(*) AS totalCount
-      FROM open_receivables
-    `)
-    .get({ today }) as {
-    currentMinor: number;
-    currentCount: number;
-    days30Minor: number;
-    days30Count: number;
-    days60Minor: number;
-    days60Count: number;
-    days60PlusMinor: number;
-    days60PlusCount: number;
-    totalMinor: number;
-    totalCount: number;
+  const open = openInvoicesToday(businessId, userId);
+  const bucket = (from: number, to: number) => {
+    const rows = open.filter((row) => row.age_days >= from && row.age_days <= to);
+    return [addMinor(rows.map((row) => row.base_carrying_minor)), rows.length] as const;
   };
-
+  const [currentMinor, currentCount] = bucket(0, 0);
+  const [days30Minor, days30Count] = bucket(1, 30);
+  const [days60Minor, days60Count] = bucket(31, 60);
+  const [days60PlusMinor, days60PlusCount] = bucket(61, Infinity);
   return {
-    currentMinor: Number(row.currentMinor || 0),
-    currentCount: Number(row.currentCount || 0),
-    days30Minor: Number(row.days30Minor || 0),
-    days30Count: Number(row.days30Count || 0),
-    days60Minor: Number(row.days60Minor || 0),
-    days60Count: Number(row.days60Count || 0),
-    days60PlusMinor: Number(row.days60PlusMinor || 0),
-    days60PlusCount: Number(row.days60PlusCount || 0),
-    totalMinor: Number(row.totalMinor || 0),
-    totalCount: Number(row.totalCount || 0),
+    currentMinor, currentCount, days30Minor, days30Count, days60Minor, days60Count, days60PlusMinor, days60PlusCount,
+    totalMinor: addMinor(open.map((row) => row.base_carrying_minor)), totalCount: open.length,
   };
 }
 
@@ -343,7 +384,7 @@ export function getProfitAndLoss(
 ) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const from = validIsoDate(fromDate) ?? "0000-01-01";
-  const to = validIsoDate(toDate) ?? "9999-12-31";
+  const to = reportEnd(toDate, fromDate);
 
   if (basis === "cash") {
     // 1. Direct cash receipts/payments & manual entries touching bank/cash
@@ -430,12 +471,6 @@ export function getProfitAndLoss(
   }).filter(r => r.net_minor !== 0);
 }
 
-export type ComparativePeriodSpec = {
-  label: string;
-  dateFrom?: string;
-  dateTo?: string;
-};
-
 export type ComparativePnlRow = {
   id: string;
   name: string;
@@ -460,103 +495,9 @@ export type ComparativeBalanceSheetRow = {
    * balances of suppliers moved out of Accounts Payable ("supplier").
    */
   reclassifiedFrom?: "customer" | "supplier";
+  /** The report that lists what the line is made of, with the same total: receivables, payables, and the two lines above. */
+  ageing?: "accounts-receivable" | "accounts-payable";
 };
-
-function shiftIsoDate(dateStr: string, deltaDays: number, deltaYears = 0, deltaMonths = 0): string {
-  const [y, m, d] = dateStr.split("-").map(Number);
-  const dt = new Date(Date.UTC(y + deltaYears, (m - 1) + deltaMonths, d + deltaDays));
-  return dt.toISOString().slice(0, 10);
-}
-
-/** The heading of a period's column. */
-const span = (from?: string, to?: string) => `${from ? formatDate(from) : "Start"} – ${to ? formatDate(to) : "Today"}`;
-const month = (date: Date, year = true) => date.toLocaleDateString("en-US", { month: "short", ...(year ? { year: "numeric" } : {}), timeZone: "UTC" });
-
-export function resolveComparativePnlPeriods(params: {
-  dateFrom?: string;
-  dateTo?: string;
-  compareMode?: string;
-  compareDateFrom?: string;
-  compareDateTo?: string;
-}): ComparativePeriodSpec[] {
-  const today = getBusinessTodayIso();
-  const currentFrom = validIsoDate(params.dateFrom);
-  const currentTo = validIsoDate(params.dateTo);
-  const currentLabel =
-    currentFrom || currentTo ? span(currentFrom, currentTo) : "Current period";
-  const periods: ComparativePeriodSpec[] = [
-    { label: currentLabel, dateFrom: currentFrom, dateTo: currentTo },
-  ];
-
-  const mode = params.compareMode;
-  if (!mode || mode === "none") return periods;
-
-  if (mode === "custom") {
-    const cmpFrom = validIsoDate(params.compareDateFrom);
-    const cmpTo = validIsoDate(params.compareDateTo);
-    if (cmpFrom || cmpTo) {
-      periods.push({
-        label: span(cmpFrom, cmpTo),
-        dateFrom: cmpFrom,
-        dateTo: cmpTo,
-      });
-    }
-    return periods;
-  }
-
-  if (mode === "prior_year") {
-    const end = currentTo ?? today;
-    const start = currentFrom ?? `${end.slice(0, 4)}-01-01`;
-    const cmpFrom = shiftIsoDate(start, 0, -1, 0);
-    const cmpTo = shiftIsoDate(end, 0, -1, 0);
-    periods[0] = { label: span(start, end), dateFrom: start, dateTo: end };
-    periods.push({ label: span(cmpFrom, cmpTo), dateFrom: cmpFrom, dateTo: cmpTo });
-    return periods;
-  }
-
-  if (mode === "prior_period") {
-    const end = currentTo ?? today;
-    const start = currentFrom ?? `${end.slice(0, 7)}-01`;
-    const spanDays = Math.max(
-      1,
-      Math.round((Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86_400_000) + 1,
-    );
-    const cmpTo = shiftIsoDate(start, -1);
-    const cmpFrom = shiftIsoDate(cmpTo, -(spanDays - 1));
-    periods[0] = { label: span(start, end), dateFrom: start, dateTo: end };
-    periods.push({ label: span(cmpFrom, cmpTo), dateFrom: cmpFrom, dateTo: cmpTo });
-    return periods;
-  }
-
-  if (mode === "last_3_months" || mode === "last_4_quarters") {
-    const anchor = currentTo ?? today;
-    const [ay, am] = anchor.split("-").map(Number);
-    const count = mode === "last_4_quarters" ? 4 : 3;
-    const multi: ComparativePeriodSpec[] = [];
-    for (let i = count - 1; i >= 0; i--) {
-      if (mode === "last_3_months") {
-        const startDt = new Date(Date.UTC(ay, am - 1 - i, 1));
-        const endDt = new Date(Date.UTC(ay, am - i, 0));
-        multi.push({
-          label: month(startDt),
-          dateFrom: startDt.toISOString().slice(0, 10),
-          dateTo: endDt.toISOString().slice(0, 10),
-        });
-      } else {
-        const qEnd = new Date(Date.UTC(ay, am - i * 3, 0));
-        const qStart = new Date(Date.UTC(qEnd.getUTCFullYear(), qEnd.getUTCMonth() - 2, 1));
-        multi.push({
-          label: `${month(qStart, false)} – ${month(qEnd)}`,
-          dateFrom: qStart.toISOString().slice(0, 10),
-          dateTo: qEnd.toISOString().slice(0, 10),
-        });
-      }
-    }
-    return multi;
-  }
-
-  return periods;
-}
 
 export function computeVariance(currentMinor: number, priorMinor: number | undefined): {
   varianceMinor: number | null;
@@ -610,42 +551,6 @@ export function getComparativeProfitAndLoss(
     });
 }
 
-export function resolveComparativeBalanceDates(params: {
-  throughDate?: string;
-  compareMode?: string;
-  compareThroughDate?: string;
-}): Array<{ label: string; throughDate?: string }> {
-  const today = getBusinessTodayIso();
-  const baseDate = validIsoDate(params.throughDate) ?? today;
-  const dates: Array<{ label: string; throughDate?: string }> = [
-    { label: `As of ${formatDate(baseDate)}`, throughDate: baseDate },
-  ];
-  const mode = params.compareMode;
-  if (!mode || mode === "none") return dates;
-
-  if (mode === "custom") {
-    const cmp = validIsoDate(params.compareThroughDate);
-    if (cmp) dates.push({ label: `As of ${formatDate(cmp)}`, throughDate: cmp });
-    return dates;
-  }
-  if (mode === "prior_month") {
-    const cmp = shiftIsoDate(baseDate, 0, 0, -1);
-    dates.push({ label: `As of ${formatDate(cmp)}`, throughDate: cmp });
-    return dates;
-  }
-  if (mode === "prior_quarter") {
-    const cmp = shiftIsoDate(baseDate, 0, 0, -3);
-    dates.push({ label: `As of ${formatDate(cmp)}`, throughDate: cmp });
-    return dates;
-  }
-  if (mode === "prior_year") {
-    const cmp = shiftIsoDate(baseDate, 0, -1, 0);
-    dates.push({ label: `As of ${formatDate(cmp)}`, throughDate: cmp });
-    return dates;
-  }
-  return dates;
-}
-
 /**
  * Sum of the balances that sit on the wrong side of a control account for
  * their party, as a positive amount: customers with a net credit in Accounts
@@ -667,8 +572,30 @@ function partyBalancesAgainstControl(
       WHERE jl.account_id = ? AND jl.${column} IS NOT NULL
       GROUP BY jl.${column}
     ) WHERE balance > 0
-  `).get(validIsoDate(throughDate) ?? "9999-12-31", controlAccountId) as { total: number };
+  `).get(reportEnd(throughDate), controlAccountId) as { total: number };
   return row.total;
+}
+
+/** One line of profit on the balance sheet: its amounts, and the days each column adds up (none before the first entry). */
+export type ProfitLine = { key: "profit-earlier-years" | "profit-this-year"; name: string; amountsMinor: number[]; periods: { dateFrom?: string; dateTo: string }[] };
+
+/**
+ * All profit to date on two lines, split where the financial year of each
+ * column's day begins. Together they are what the ledger's income and costs
+ * come to, so the balance sheet's total does not depend on the split.
+ */
+function profitLines(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], startMonth: number, days: readonly string[], profitMinor: readonly number[]): ProfitLine[] {
+  const before = sqlite.prepare(`
+    SELECT COALESCE(SUM(jl.credit_minor - jl.debit_minor), 0) FROM journal_lines jl
+    INNER JOIN journal_entries je ON je.id = jl.journal_entry_id AND je.status = 'posted' AND je.date < ?
+    INNER JOIN accounts a ON a.id = jl.account_id AND a.type IN ('income', 'expense')
+  `).pluck();
+  const starts = days.map((day) => financialYearOf(day, startMonth).from);
+  const earlier = starts.map((start) => before.get(start) as number);
+  return [
+    { key: "profit-earlier-years", name: "Profit of earlier years", amountsMinor: earlier, periods: starts.map((start) => ({ dateTo: addDaysIso(start, -1) })) },
+    { key: "profit-this-year", name: "Profit this year", amountsMinor: profitMinor.map((minor, idx) => addMinor([minor, -earlier[idx]])), periods: days.map((day, idx) => ({ dateFrom: starts[idx], dateTo: day })) },
+  ];
 }
 
 export function getComparativeBalanceSheet(
@@ -677,7 +604,9 @@ export function getComparativeBalanceSheet(
   dates: Array<{ label: string; throughDate?: string }>,
 ): {
   accounts: ComparativeBalanceSheetRow[];
+  /** All profit to date: the sum of `profit`. */
   retainedEarningsMinor: number[];
+  profit: ProfitLine[];
 } {
   const snapshots = dates.map((d) => getTrialBalance(businessId, userId, d.throughDate));
   const accountMap = new Map<string, { id: string; name: string; type: string; subtype: string; amountsMinor: number[] }>();
@@ -717,7 +646,7 @@ export function getComparativeBalanceSheet(
   // Customers who paid more than they owe are owed money (a liability), and
   // suppliers paid in advance owe us (an asset): show them gross instead of
   // netting them inside Accounts Receivable / Payable (IAS 1.32).
-  const { sqlite } = getBusinessDb(businessId, userId);
+  const { sqlite, business } = getBusinessDb(businessId, userId);
   const control = sqlite.prepare(`
     SELECT accounts_receivable_account_id AS ar, accounts_payable_account_id AS ap
     FROM business_accounting_settings WHERE id = 'default'
@@ -751,10 +680,12 @@ export function getComparativeBalanceSheet(
       const { varianceMinor, variancePercent } = hasComparison
         ? computeVariance(entry.amountsMinor[0], entry.amountsMinor[1])
         : { varianceMinor: null, variancePercent: null };
-      return { ...entry, varianceMinor, variancePercent };
+      const ageing = entry.id === control?.ar || entry.id === "reclass:customer-credits" ? "accounts-receivable" as const
+        : entry.id === control?.ap || entry.id === "reclass:supplier-advances" ? "accounts-payable" as const : undefined;
+      return { ...entry, varianceMinor, variancePercent, ...(ageing ? { ageing } : {}) };
     });
 
-  return { accounts, retainedEarningsMinor };
+  return { accounts, retainedEarningsMinor, profit: profitLines(sqlite, business.financialYearStartMonth, dates.map((d) => reportEnd(d.throughDate)), retainedEarningsMinor) };
 }
 
 /**
@@ -850,11 +781,13 @@ export function getOverviewSummary(
   }
 
   const layout = getChartLayout(businessId, userId);
-  // Retained earnings (all profit to date, this period's included) closes the
-  // balance sheet on its own line after the equity groups: Assets = Liabilities + Equity.
-  const equity = appendSummaryLine(buildSummarySection("equity", "Equity", "equity", rows, layout), {
-    key: "retained-earnings", name: "Retained earnings", amountMinor: balanceSheet.retainedEarningsMinor[0], link: { kind: "retained_earnings" },
-  });
+  // All profit to date closes the balance sheet on lines of its own after the
+  // equity groups, as on the report: Assets = Liabilities + Equity.
+  const equity = balanceSheet.profit
+    .filter((line) => line.key === "profit-this-year" || line.amountsMinor[0] !== 0)
+    .reduce((section, line) => appendSummaryLine(section, {
+      key: line.key, name: line.name, amountMinor: line.amountsMinor[0], link: { kind: "profit", ...line.periods[0] },
+    }), buildSummarySection("equity", "Equity", "equity", rows, layout));
 
   const income = buildSummarySection("income", "Income", "income", rows, layout);
   const costOfSales = rows.some((row) => sectionOfAccount(row) === "cost_of_sales")

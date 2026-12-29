@@ -59,6 +59,7 @@ import {
 } from "@/modules/shared/list-query-helpers";
 import { convertDocumentLinesToBase, minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
+import { typedRateNote } from "@/modules/currency/rates";
 import { correctedCopyRate, moveToRate, rateOfPostedEdit, rememberTypedRate, resolveRateSnapshot } from "@/modules/currency/validation";
 import { calculateLines, calculationVersionFor, postedLinesOf, totalsForLines, type StoredLine, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections } from "@/modules/accounting/services/document-line-calculator";
 import { getSupplierUnallocatedCredit, supplierPaymentConfig, type SupplierUnallocatedPrepayment } from "@/modules/supplier-payments/supplier-payment-service";
@@ -816,7 +817,7 @@ export function savePurchaseInvoice(
       finalStatus = "pending_approval";
     }
     if (shouldPost) assertMutationPermission(businessId, userId, "purchases", "post");
-    if (shouldPost) rememberTypedRate(context.sqlite, businessId, userId, rate, { typed: data.exchangeRateSource === "Typed", wasDraft: Boolean(invoiceId) && !replace, relevantDate: taxDate });
+    if (shouldPost && !isPostedAmendment) rememberTypedRate(context.sqlite, businessId, userId, rate, rateInput);
     if (shouldPost && !replace) {
       internalNumber = assignFiscalNumberAtPosting(context.sqlite, "purchaseInvoice", id);
       recordedNumber = internalNumber;
@@ -985,7 +986,7 @@ export function savePurchaseInvoice(
     entityType: "purchase_invoice",
     entityId: id,
     entityNumber: recordedNumber || data.supplierInvoiceNumber,
-    summary: `${action === "posted" ? "Posted" : finalStatus === "pending_approval" ? "Submitted for approval" : action === "created" ? "Created draft" : "Updated"} purchase invoice ${recordedNumber || data.supplierInvoiceNumber} for ${rate.currencyCode} ${formattedTotal}${keptStockValueNote(revaluations, rate)}`,
+    summary: `${action === "posted" ? "Posted" : finalStatus === "pending_approval" ? "Submitted for approval" : action === "created" ? "Created draft" : "Updated"} purchase invoice ${recordedNumber || data.supplierInvoiceNumber} for ${rate.currencyCode} ${formattedTotal}${typedRateNote(rate)}${keptStockValueNote(revaluations, rate)}`,
     details: { supplierId: data.supplierId, totalMinor: amounts.totalMinor, currency: rate.currencyCode, supplierInvoiceNumber: data.supplierInvoiceNumber, status: finalStatus, ...(revaluations.length ? { stockValue: revaluations } : {}) },
   });
 
@@ -1031,9 +1032,9 @@ export function duplicatePurchaseInvoice(
     currencyCode: record.invoice.currencyCode,
     exchangeRateToBase: record.invoice.exchangeRateToBase,
     exchangeRateDate: record.invoice.currencyCode === baseCurrency.code ? today : record.invoice.exchangeRateDate,
-    exchangeRateSource: record.invoice.exchangeRateSource as "Base" | "Manual" | "CBUAE",
+    exchangeRateSource: record.invoice.exchangeRateSource as "Base" | "Manual" | "CBUAE" | "Typed",
     // With its dates it keeps its rate: the bill was posted with it on that day.
-    ...(keepDates ? {} : correctedCopyRate(record.invoice, taxDate)),
+    ...(keepDates ? {} : correctedCopyRate(context.sqlite, record.invoice, taxDate, { replaces: corrects })),
     // Every other bill has a number of its own: typed before the copy can be posted.
     supplierInvoiceNumber: corrects ? record.invoice.supplierInvoiceNumber : "",
     invoiceDate: keepDates ? record.invoice.invoiceDate : today,

@@ -151,6 +151,14 @@ test("statement with AED and BHD balances: one total and one aging per currency,
   assert.match(customerPdf.headers.get("content-disposition")!, /Statement-Two-Currency-Customer-LLC-\d{4}-\d\d-\d\d\.pdf/);
   assert.equal(Buffer.from(await customerPdf.arrayBuffer()).subarray(0, 4).toString(), "%PDF");
   assert.equal((await route("customer-statement", "missing"))!.status, 404);
+  // From a later day to an earlier one there is no statement: not as a PDF, and not in an email either.
+  const reversed = (await route("customer-statement", customerId, "?from=2026-12-31&to=2026-12-01"))!;
+  assert.deepEqual([reversed.status, await reversed.json()], [422, { error: "From must be before To." }]);
+  assert.equal((await route("customer-statement", customerId, "?from=2026-12-01&to=2026-12-01"))!.status, 200, "one day");
+  const { sendDocumentEmail } = await import("../../src/modules/email/document-email-send");
+  const sent = await sendDocumentEmail({ userId, userEmail: null, businessName: "Business", businessCurrency: "AED" }, businessId, "customer-statement", customerId, "Statement",
+    { to: "someone@example.test", subject: "Statement", messageHtml: "<p>Hello</p>", statement: { from: "2026-12-31", to: "2026-12-01" } });
+  assert.match(sent.error ?? "", /From must be before To/);
 
   const supplierId = createSupplier(businessId, userId, { name: "Two Currency Supplier LLC" } as never) as unknown as string;
   for (const [currencyCode, price, rate] of [["AED", "200.00", "1"], ["BHD", "20.000", "9.741000"]] as const) {
@@ -232,8 +240,8 @@ test("a debit note from a bill with a stock line: the stock line starts on stock
   // Saved on the inventory account (e.g. an old prefill): a field error on that line, not a crash.
   const onInventory = { supplierId, purchaseInvoiceId: billId, date: today, currencyCode: "AED", lines: [{ ...lines[0], expenseAccountId: INVENTORY }, lines[1]] };
   let refusal: unknown;
-  assert.throws(() => { try { debitNotes.saveDebitNote(businessId, userId, onInventory as never, "post"); } catch (error) { refusal = error; throw error; } }, /Line 1: choose an expense account\./);
-  assert.deepEqual(actionFieldErrors(refusal), { "lines.0.expenseAccountId": ["Line 1: choose an expense account."] });
+  assert.throws(() => { try { debitNotes.saveDebitNote(businessId, userId, onInventory as never, "post"); } catch (error) { refusal = error; throw error; } }, /Line 1: choose an account\./);
+  assert.deepEqual(actionFieldErrors(refusal), { "lines.0.expenseAccountId": ["Line 1: choose an account."] });
 
   const noteId = debitNotes.saveDebitNote(businessId, userId, { ...onInventory, lines: [{ ...lines[0], expenseAccountId: EXPENSE }, lines[1]] } as never, "post");
   const note = sqlite.prepare("SELECT total_minor, document_status FROM debit_notes WHERE id = ?").get(noteId) as { total_minor: number; document_status: string };

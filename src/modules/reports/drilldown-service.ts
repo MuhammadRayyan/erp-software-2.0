@@ -1,8 +1,8 @@
 import { getBusinessDb } from "@/core/db/business";
-import { journalSourceHref, journalSourceLabel } from "@/modules/accounting/journal-source";
-import { getGeneralLedger } from "./report-service";
-import { hasActionPermission } from "@/core/permissions/permissions";
+import { journalSourceLabel } from "@/modules/accounting/journal-source";
 import { openableLinks } from "@/modules/accounting/services/source-links";
+import { describeEntries, getGeneralLedger, ledgerWords } from "./report-service";
+import { hasActionPermission } from "@/core/permissions/permissions";
 import { getProjectLedgerLines } from "@/modules/projects/project-view-service";
 import { getVatTransactionDetail } from "@/modules/tax/vat-report-service";
 import { emirateLabels, vatReportBuckets, type Emirate } from "@/modules/tax/uae-vat-config";
@@ -10,41 +10,45 @@ import { validIsoDate } from "@/core/dates";
 import { addMinor, splitMinorRatios } from "@/modules/accounting/calculations/money";
 import { listCashAllocationsOf } from "./cash-basis";
 import { listCashFlowEntries } from "./cash-flow-statement-service";
+import { periodText, reportEnd } from "./report-periods";
 import { listTradeLines } from "./trade-report-service";
 
 type DrilldownRow = {
   id: string;
   date: string;
+  /** The document's own number; the entry's where nothing else was posted. */
   documentNumber: string;
   sourceType: string;
   sourceLabel: string;
-  sourceHref: string | null;
-  journalHref: string | null;
-  partyOrAccount: string;
+  /** Null where there is no page, or none this person may open. */
+  href: string | null;
+  /** The customer or supplier. */
+  name: string;
   description: string;
   debitMinor: number;
   creditMinor: number;
   netMinor: number;
-  runningBalanceMinor?: number;
+  balanceMinor?: number;
 };
+
+type AmountColumn = { title: string; key: "debitMinor" | "creditMinor" | "netMinor" | "balanceMinor" };
 
 export type DrilldownResult = {
   title: string;
   subtitle: string;
   fullReportHref: string;
   fullReportLabel: string;
-  openingBalanceMinor?: number;
   totalNetMinor: number;
-  /** Titles of the three amount columns, where they are not a debit, a credit and their net; each is then totalled. */
-  amountColumns?: [string, string, string];
-  /** One "Amount" (below zero for what took off), without a debit and a credit beside it. */
-  oneAmount?: boolean;
-  /** Title of the column before the description, where it is not the contact or reference. */
-  partyColumn?: string;
+  /** Each is totalled; one of them is the amount that was clicked. */
+  columns: AmountColumn[];
+  /** Title of the column before the description, where it is not the customer or supplier. */
+  nameTitle?: string;
   rows: DrilldownRow[];
 };
 
-export const DRILLDOWN_KINDS = ["account", "cash_pnl", "retained_earnings", "vat_bucket", "sales", "purchases", "cash_flow", "project"] as const;
+const AMOUNT: AmountColumn[] = [{ title: "Amount", key: "netMinor" }];
+
+export const DRILLDOWN_KINDS = ["account", "cash_pnl", "profit", "vat_bucket", "sales", "purchases", "cash_flow", "project"] as const;
 
 export type DrilldownParams = {
   kind: (typeof DRILLDOWN_KINDS)[number];
@@ -69,122 +73,67 @@ export function getReportDrilldown(
   params: DrilldownParams,
 ): DrilldownResult {
   const { sqlite } = getBusinessDb(businessId, userId);
+  const links = openableLinks(businessId, userId);
   const dateFrom = validIsoDate(params.dateFrom);
   const dateTo = validIsoDate(params.dateTo);
+  const period = periodText(dateFrom, reportEnd(dateTo, dateFrom));
+  const dates = new URLSearchParams({ ...(dateFrom ? { dateFrom } : {}), ...(dateTo ? { dateTo } : {}) });
+  const open = (sourceType: string, sourceId: string, entryId?: string) => links.source(sourceType, sourceId) ?? (entryId ? links.entry(entryId) : null);
+
+  /** Lines of the ledger, each with its document, who it was with and what it says. */
+  const ledgerRows = (rows: ReturnType<typeof getGeneralLedger>, describe = (row: (typeof rows)[number]) => ledgerWords(row).words) => rows.map((row): DrilldownRow => {
+    const naturalDebit = row.account_type === "asset" || row.account_type === "expense";
+    return {
+      id: `${row.journal_entry_id}-${row.position}`,
+      date: row.date,
+      documentNumber: row.reference || row.entry_number,
+      sourceType: row.source_type,
+      sourceLabel: journalSourceLabel(row.source_type),
+      href: open(row.source_type, row.source_id, row.journal_entry_id),
+      name: row.party_name ?? "",
+      description: describe(row) ?? "",
+      debitMinor: row.debit_minor,
+      creditMinor: row.credit_minor,
+      netMinor: naturalDebit ? row.debit_minor - row.credit_minor : row.credit_minor - row.debit_minor,
+      balanceMinor: row.balanceMinor,
+    };
+  });
+  const askedAccount = () => {
+    const account = sqlite.prepare("SELECT id, name, type FROM accounts WHERE id = ?").get(params.accountId) as { id: string; name: string; type: string } | undefined;
+    if (!account) throw new Error("Account not found.");
+    return account;
+  };
 
   if (params.kind === "account" && params.accountId) {
-    const account = sqlite
-      .prepare("SELECT id, name, type, subtype FROM accounts WHERE id = ?")
-      .get(params.accountId) as { id: string; name: string; type: string; subtype: string } | undefined;
-    if (!account) throw new Error("Account not found.");
-
-    const glRows = getGeneralLedger(businessId, userId, {
-      accountId: params.accountId,
-      dateFrom,
-      dateTo,
-    });
-
-    const naturalDebit = account.type === "asset" || account.type === "expense";
-    const openingBalanceMinor = glRows[0]?.openingBalanceMinor ?? 0;
-
-    const rows: DrilldownRow[] = glRows.map((row) => {
-      const netMinor = naturalDebit
-        ? row.debit_minor - row.credit_minor
-        : row.credit_minor - row.debit_minor;
-      return {
-        id: `${row.journal_entry_id}-${row.position}`,
-        date: row.date,
-        documentNumber: row.entry_number,
-        sourceType: row.source_type,
-        sourceLabel: journalSourceLabel(row.source_type),
-        sourceHref: journalSourceHref(businessId, row.source_type, row.source_id),
-        journalHref: `/b/${businessId}/accounting/journal/${row.journal_entry_id}`,
-        partyOrAccount: row.reference || account.name,
-        description: row.description,
-        debitMinor: row.debit_minor,
-        creditMinor: row.credit_minor,
-        netMinor,
-        runningBalanceMinor: row.balanceMinor,
-      };
-    });
-
-    const qs = new URLSearchParams();
-    qs.set("accountId", params.accountId);
-    if (dateFrom) qs.set("dateFrom", dateFrom);
-    if (dateTo) qs.set("dateTo", dateTo);
-
+    const account = askedAccount();
+    const rows = ledgerRows(getGeneralLedger(businessId, userId, { accountId: account.id, dateFrom, dateTo }));
     return {
       title: account.name,
-      subtitle: `${dateFrom || "Start"} to ${dateTo || "today"}`,
-      fullReportHref: `/b/${businessId}/reports/general-ledger?${qs.toString()}`,
+      subtitle: period,
+      fullReportHref: `/b/${businessId}/reports/general-ledger?accountId=${encodeURIComponent(account.id)}&${dates}`,
       fullReportLabel: "Open in general ledger",
-      openingBalanceMinor,
-      totalNetMinor: rows.reduce((sum, r) => sum + r.netMinor, 0),
+      totalNetMinor: addMinor(rows.map((row) => row.netMinor)),
+      columns: account.type === "income" || account.type === "expense" ? AMOUNT
+        : [{ title: "Debit", key: "debitMinor" }, { title: "Credit", key: "creditMinor" }, { title: "Balance", key: "balanceMinor" }],
       rows,
     };
   }
 
   if (params.kind === "cash_pnl" && params.accountId) {
-    const account = sqlite
-      .prepare("SELECT id, name, type, subtype FROM accounts WHERE id = ?")
-      .get(params.accountId) as { id: string; name: string; type: string; subtype: string } | undefined;
-    if (!account) throw new Error("Account not found.");
-
+    const account = askedAccount();
     const from = dateFrom ?? "0000-01-01";
-    const to = dateTo ?? "9999-12-31";
-    const rows: DrilldownRow[] = [];
+    const to = reportEnd(dateTo, dateFrom);
 
-    // 1. Direct cash/bank entries touching this P&L account
-    const directRows = sqlite
-      .prepare(`
-        SELECT je.id AS journal_entry_id, je.entry_number, je.date, je.source_type, je.source_id,
-               jl.position, jl.description, jl.debit_minor, jl.credit_minor, jl.reference
-        FROM journal_lines jl
-        INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
-          AND je.status = 'posted'
-          AND je.date >= ? AND je.date <= ?
-          AND je.source_type NOT IN ('sales_invoice', 'purchase_invoice')
-          AND EXISTS (
-            SELECT 1 FROM journal_lines jl_cash
-            INNER JOIN accounts a_cash ON a_cash.id = jl_cash.account_id
-            WHERE jl_cash.journal_entry_id = je.id AND a_cash.subtype IN ('bank', 'cash')
-          )
-        WHERE jl.account_id = ?
-        ORDER BY je.date, je.entry_number, jl.position
-      `)
-      .all(from, to, params.accountId) as Array<{
-        journal_entry_id: string;
-        entry_number: string;
-        date: string;
-        source_type: string;
-        source_id: string;
-        position: number;
-        description: string;
-        debit_minor: number;
-        credit_minor: number;
-        reference: string | null;
-      }>;
-
-    for (const r of directRows) {
-      const netMinor = account.type === "income" ? r.credit_minor - r.debit_minor : r.debit_minor - r.credit_minor;
-      rows.push({
-        id: `direct-${r.journal_entry_id}-${r.position}`,
-        date: r.date,
-        documentNumber: r.entry_number,
-        sourceType: r.source_type,
-        sourceLabel: journalSourceLabel(r.source_type),
-        sourceHref: journalSourceHref(businessId, r.source_type, r.source_id),
-        journalHref: `/b/${businessId}/accounting/journal/${r.journal_entry_id}`,
-        partyOrAccount: r.reference || "Cash entry",
-        description: r.description,
-        debitMinor: r.debit_minor,
-        creditMinor: r.credit_minor,
-        netMinor,
-      });
-    }
+    // 1. Entries on this account that moved money themselves
+    const moved = new Set(sqlite.prepare(`
+      SELECT DISTINCT je.id FROM journal_entries je
+      INNER JOIN journal_lines jl ON jl.journal_entry_id = je.id INNER JOIN accounts a ON a.id = jl.account_id
+      WHERE je.date >= ? AND je.date <= ? AND je.source_type NOT IN ('sales_invoice', 'purchase_invoice') AND a.subtype IN ('bank', 'cash')
+    `).pluck().all(from, to) as string[]);
+    const rows = ledgerRows(getGeneralLedger(businessId, userId, { accountId: account.id, dateFrom, dateTo }).filter((row) => moved.has(row.journal_entry_id)));
 
     // 2. Receipts, payments and refunds, each for the part of its invoice or note on this account
-    for (const { sourceType, side, rows: lines } of listCashAllocationsOf(sqlite, params.accountId, from, to)) {
+    for (const { sourceType, side, rows: lines } of listCashAllocationsOf(sqlite, account.id, from, to)) {
       const groups = [...Map.groupBy(lines, (line) => `${line.documentId}:${line.settledId}`)];
       const amounts = splitMinorRatios(groups.map(([, group]) => group));
       groups.forEach(([key, group], index) => {
@@ -199,9 +148,8 @@ export function getReportDrilldown(
           documentNumber: first.documentNumber,
           sourceType,
           sourceLabel: journalSourceLabel(sourceType),
-          sourceHref: journalSourceHref(businessId, sourceType, first.documentId),
-          journalHref: null,
-          partyOrAccount: first.partyName,
+          href: open(sourceType, first.documentId),
+          name: first.partyName,
           description: `${first.settledNumber}: ${[...new Set(group.map((line) => line.lineDescription))].join(", ")}`,
           debitMinor,
           creditMinor,
@@ -211,70 +159,30 @@ export function getReportDrilldown(
     }
 
     rows.sort((a, b) => a.date.localeCompare(b.date) || a.documentNumber.localeCompare(b.documentNumber));
-
-    const qs = new URLSearchParams();
-    qs.set("accountId", params.accountId);
-    if (dateFrom) qs.set("dateFrom", dateFrom);
-    if (dateTo) qs.set("dateTo", dateTo);
-
     return {
       title: `${account.name} (cash basis)`,
-      subtitle: `${dateFrom || "Start"} to ${dateTo || "today"} · counted when paid`,
-      fullReportHref: `/b/${businessId}/reports/general-ledger?${qs.toString()}`,
+      subtitle: `${period} · counted when paid`,
+      fullReportHref: `/b/${businessId}/reports/general-ledger?accountId=${encodeURIComponent(account.id)}&${dates}`,
       fullReportLabel: "Open in general ledger",
-      totalNetMinor: rows.reduce((sum, r) => sum + r.netMinor, 0),
+      totalNetMinor: addMinor(rows.map((row) => row.netMinor)),
+      columns: AMOUNT,
       rows,
     };
   }
 
-  if (params.kind === "retained_earnings") {
-    const to = dateTo ?? "9999-12-31";
-    const glRows = sqlite
-      .prepare(`
-        SELECT je.id AS journal_entry_id, je.entry_number, je.date, je.source_type,
-               je.source_id, jl.position, jl.description, jl.debit_minor,
-               jl.credit_minor, a.name AS account_name, a.type AS account_type
-        FROM journal_lines jl
-        INNER JOIN journal_entries je ON je.id = jl.journal_entry_id AND je.status = 'posted' AND je.date <= ?
-        INNER JOIN accounts a ON a.id = jl.account_id
-        WHERE a.type IN ('income', 'expense')
-        ORDER BY je.date, je.entry_number, jl.position
-      `)
-      .all(to) as Array<{
-        journal_entry_id: string;
-        entry_number: string;
-        date: string;
-        source_type: string;
-        source_id: string;
-        position: number;
-        description: string;
-        debit_minor: number;
-        credit_minor: number;
-        account_name: string;
-        account_type: string;
-      }>;
-
-    const rows: DrilldownRow[] = glRows.map((row) => ({
-      id: `${row.journal_entry_id}-${row.position}`,
-      date: row.date,
-      documentNumber: row.entry_number,
-      sourceType: row.source_type,
-      sourceLabel: journalSourceLabel(row.source_type),
-      sourceHref: journalSourceHref(businessId, row.source_type, row.source_id),
-      journalHref: `/b/${businessId}/accounting/journal/${row.journal_entry_id}`,
-      partyOrAccount: row.account_name,
-      description: row.description,
-      debitMinor: row.debit_minor,
-      creditMinor: row.credit_minor,
-      netMinor: row.credit_minor - row.debit_minor,
-    }));
-
+  // The profit of the days given: one of the two lines at the end of the balance sheet.
+  if (params.kind === "profit") {
+    const rows = ledgerRows(
+      getGeneralLedger(businessId, userId, { dateFrom, dateTo }).filter((row) => row.account_type === "income" || row.account_type === "expense"),
+      (row) => row.account_name,
+    ).map((row) => ({ ...row, netMinor: row.creditMinor - row.debitMinor }));
     return {
-      title: "Retained earnings (profit for the period)",
-      subtitle: `Income and expenses up to ${to === "9999-12-31" ? "today" : to}`,
-      fullReportHref: `/b/${businessId}/reports/profit-loss${dateTo ? `?dateTo=${dateTo}` : ""}`,
+      title: "Net profit / (loss)",
+      subtitle: period,
+      fullReportHref: `/b/${businessId}/reports/profit-loss?${dates}`,
       fullReportLabel: "Open profit & loss",
-      totalNetMinor: rows.reduce((sum, r) => sum + r.netMinor, 0),
+      totalNetMinor: addMinor(rows.map((row) => row.netMinor)),
+      columns: AMOUNT,
       rows,
     };
   }
@@ -296,9 +204,8 @@ export function getReportDrilldown(
         documentNumber: row.source_number,
         sourceType: row.source_type,
         sourceLabel: journalSourceLabel(row.source_type),
-        sourceHref: journalSourceHref(businessId, row.source_type, row.source_id),
-        journalHref: null,
-        partyOrAccount: row.party_name ?? "—",
+        href: open(row.source_type, row.source_id),
+        name: row.party_name ?? "",
         description: `${row.tax_code_name}${row.supply_emirate ? ` · ${emirateLabels[row.supply_emirate as Emirate] ?? row.supply_emirate}` : ""}`,
         debitMinor: row.net_amount_minor,
         creditMinor: vatMinor,
@@ -323,10 +230,11 @@ export function getReportDrilldown(
 
     return {
       title: label,
-      subtitle: `${rows.length} VAT line(s)`,
+      subtitle: "",
       fullReportHref: `/b/${businessId}/reports/vat-transactions?${qs.toString()}`,
       fullReportLabel: "Open VAT transaction detail",
-      totalNetMinor: rows.reduce((sum, r) => sum + r.netMinor, 0),
+      totalNetMinor: addMinor(rows.map((row) => row.netMinor)),
+      columns: [{ title: "Net", key: "debitMinor" }, { title: "VAT", key: "creditMinor" }],
       rows,
     };
   }
@@ -344,9 +252,8 @@ export function getReportDrilldown(
         documentNumber: first.number,
         sourceType: first.sourceType,
         sourceLabel: journalSourceLabel(first.sourceType),
-        sourceHref: journalSourceHref(businessId, first.sourceType, first.documentId),
-        journalHref: `/b/${businessId}/accounting/journal/${first.entryId}`,
-        partyOrAccount: first.partyName,
+        href: open(first.sourceType, first.documentId, first.entryId),
+        name: first.partyName,
         description: own.map((line) => line.title).join(", "),
         debitMinor: netMinor,
         creditMinor: vatMinor,
@@ -360,38 +267,38 @@ export function getReportDrilldown(
     const [first] = lines;
     return {
       title: (itemId ? first?.itemName : text ? first?.title : first?.partyName) ?? "Documents",
-      subtitle: `${dateFrom || "Start"} to ${dateTo || "today"}`,
+      subtitle: period,
       fullReportHref: partyId && !itemId && !text ? `/b/${businessId}/${kind}/invoices?${qs.toString()}` : "",
       fullReportLabel: "Open invoices",
       totalNetMinor: addMinor(rows.map((row) => row.netMinor)),
-      amountColumns: ["Net", "VAT", "Total"],
+      columns: [{ title: "Net", key: "debitMinor" }, { title: "VAT", key: "creditMinor" }, { title: "Total", key: "netMinor" }],
       rows,
     };
   }
 
   if (params.kind === "cash_flow" && params.lineKey) {
     const { name, entries } = listCashFlowEntries(businessId, userId, params.lineKey, { dateFrom, dateTo });
+    const documents = describeEntries(businessId, userId, entries.map((entry) => entry.entryId));
     return {
       title: name,
-      subtitle: `${dateFrom || "Start"} to ${dateTo || "today"}`,
+      subtitle: period,
       fullReportHref: "",
       fullReportLabel: "",
       totalNetMinor: addMinor(entries.map((entry) => entry.amountMinor)),
-      amountColumns: ["Money in", "Money out", "Net"],
-      rows: entries.map((entry) => ({
+      columns: [{ title: "Money in", key: "debitMinor" }, { title: "Money out", key: "creditMinor" }, { title: "Net", key: "netMinor" }],
+      rows: entries.map((entry) => { const { number, name: party } = documents.get(entry.entryId) ?? { number: null, name: null }; return {
         id: `${entry.entryId}-${entry.lineKey}`,
         date: entry.date,
-        documentNumber: entry.entryNumber,
+        documentNumber: number || entry.entryNumber,
         sourceType: entry.sourceType,
         sourceLabel: journalSourceLabel(entry.sourceType),
-        sourceHref: journalSourceHref(businessId, entry.sourceType, entry.sourceId),
-        journalHref: `/b/${businessId}/accounting/journal/${entry.entryId}`,
-        partyOrAccount: "",
-        description: entry.description,
+        href: open(entry.sourceType, entry.sourceId, entry.entryId),
+        name: party ?? "",
+        description: ledgerWords({ party_name: party, reference: number, description: entry.description }).words ?? "",
         debitMinor: Math.max(entry.amountMinor, 0),
         creditMinor: Math.max(-entry.amountMinor, 0),
         netMinor: entry.amountMinor,
-      })),
+      }; }),
     };
   }
 
@@ -400,24 +307,22 @@ export function getReportDrilldown(
     const project = sqlite.prepare("SELECT code, name FROM projects WHERE id = ?").get(params.projectId) as { code: string; name: string } | undefined;
     if (!project) throw new Error("Project not found.");
     const lines = getProjectLedgerLines(businessId, userId, params.projectId, params.lineKey);
-    const links = openableLinks(businessId, userId);
     return {
       title: params.lineKey === "income" ? "Income" : "Expenses",
       subtitle: `${project.code} · ${project.name}`,
       fullReportHref: "",
       fullReportLabel: "",
       totalNetMinor: addMinor(lines.map((line) => line.amountMinor)),
-      oneAmount: true,
-      partyColumn: "Account",
+      columns: AMOUNT,
+      nameTitle: "Account",
       rows: lines.map((line) => ({
         id: `${line.entryId}-${line.position}`,
         date: line.date,
         documentNumber: line.number,
         sourceType: line.sourceType,
         sourceLabel: journalSourceLabel(line.sourceType),
-        sourceHref: links.source(line.sourceType, line.sourceId),
-        journalHref: links.entry(line.entryId),
-        partyOrAccount: line.accountName,
+        href: open(line.sourceType, line.sourceId, line.entryId),
+        name: line.accountName,
         description: line.description,
         debitMinor: line.debitMinor,
         creditMinor: line.creditMinor,

@@ -1,10 +1,12 @@
 import { getBusinessDb } from "@/core/db/business";
+import { reportEnd } from "@/modules/reports/report-periods";
 import { validIsoDate } from "@/core/dates";
 import type { ProjectStatus } from "./project-input";
 import { convertToBase } from "@/modules/currency/conversion";
 import { moduleForBusinessPath } from "@/core/permissions/module-access";
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { journalSourceHref } from "@/modules/accounting/journal-source";
+import { hasRate } from "@/modules/currency/rates";
 import { listProjectCustomers } from "./project-service";
 import { projectInvoiceFigures, projectOrderBacklogMinor, projectInvoiceTotals } from "./project-figures";
 
@@ -14,8 +16,10 @@ export type ProjectDocumentRow = {
   date: string;
   party: string;
   status: string;
+  /** In the base currency; 0 while its currency has no rate (`hasRate`). */
   netMinor: number;
   totalMinor: number;
+  hasRate: boolean;
   foreignNetMinor: number;
   foreignTotalMinor: number;
   currencyCode: string;
@@ -132,6 +136,7 @@ function normalizeDocuments(rows: Record<string, string | number>[], baseMinorUn
     status: String(row.status),
     netMinor: convertToBase(Number(row.net_minor), Number(row.minor_unit), baseMinorUnit, String(row.exchange_rate_to_base)),
     totalMinor: Number(row.base_total_minor),
+    hasRate: hasRate(String(row.exchange_rate_to_base)),
     foreignNetMinor: Number(row.net_minor), foreignTotalMinor: Number(row.total_minor),
     currencyCode: String(row.currency_code),
   }));
@@ -164,18 +169,28 @@ export function getProjectOperationalView(businessId: string, userId: string, pr
   }[];
 
   const activity = [
-    ...salesQuotes.map((row) => ({ id: `squote-${row.id}`, at: row.date, label: `Sales Quote ${row.number} ${row.status}`, amountMinor: row.totalMinor, href: `/sales/quotes/${row.id}` })),
-    ...salesOrders.map((row) => ({ id: `sorder-${row.id}`, at: row.date, label: `Sales Order ${row.number} ${row.status}`, amountMinor: row.totalMinor, href: `/sales/orders/${row.id}` })),
-    ...purchaseQuotes.map((row) => ({ id: `pquote-${row.id}`, at: row.date, label: `Purchase Quote ${row.number} ${row.status}`, amountMinor: row.totalMinor, href: `/purchases/quotes/${row.id}` })),
-    ...invoices.map((row) => ({ id: `invoice-${row.id}`, at: row.date, label: `Sales Invoice ${row.number} ${row.status}`, amountMinor: row.totalMinor, href: `/sales/invoices/${row.id}` })),
+    ...salesQuotes.map((row) => ({ id: `squote-${row.id}`, at: row.date, label: `Sales Quote ${row.number} ${row.status}`, amountMinor: row.hasRate ? row.totalMinor : null, href: `/sales/quotes/${row.id}` })),
+    ...salesOrders.map((row) => ({ id: `sorder-${row.id}`, at: row.date, label: `Sales Order ${row.number} ${row.status}`, amountMinor: row.hasRate ? row.totalMinor : null, href: `/sales/orders/${row.id}` })),
+    ...purchaseQuotes.map((row) => ({ id: `pquote-${row.id}`, at: row.date, label: `Purchase Quote ${row.number} ${row.status}`, amountMinor: row.hasRate ? row.totalMinor : null, href: `/purchases/quotes/${row.id}` })),
+    ...invoices.map((row) => ({ id: `invoice-${row.id}`, at: row.date, label: `Sales Invoice ${row.number} ${row.status}`, amountMinor: row.hasRate ? row.totalMinor : null, href: `/sales/invoices/${row.id}` })),
     ...notes.map((row) => ({ id: `credit-${row.id}`, at: row.date, label: `Sales Credit Note ${row.number} ${row.status}`, amountMinor: -row.totalMinor, href: `/sales/credit-notes/${row.id}` })),
-    ...orders.map((row) => ({ id: `order-${row.id}`, at: row.date, label: `Purchase Order ${row.number} ${row.status}`, amountMinor: row.totalMinor, href: `/purchases/orders/${row.id}` })),
-    ...bills.map((row) => ({ id: `bill-${row.id}`, at: row.date, label: `Purchase Invoice ${row.number} ${row.status}`, amountMinor: row.totalMinor, href: `/purchases/invoices/${row.id}` })),
+    ...orders.map((row) => ({ id: `order-${row.id}`, at: row.date, label: `Purchase Order ${row.number} ${row.status}`, amountMinor: row.hasRate ? row.totalMinor : null, href: `/purchases/orders/${row.id}` })),
+    ...bills.map((row) => ({ id: `bill-${row.id}`, at: row.date, label: `Purchase Invoice ${row.number} ${row.status}`, amountMinor: row.hasRate ? row.totalMinor : null, href: `/purchases/invoices/${row.id}` })),
     ...supplierNotes.map((row) => ({ id: `debit-${row.id}`, at: row.date, label: `Debit Note ${row.number} ${row.status}`, amountMinor: -row.totalMinor, href: `/purchases/debit-notes/${row.id}` })),
     ...projectNotes.map((row) => ({ id: `note-${row.id}`, at: row.created_at, label: "Project note added", amountMinor: null, href: null })),
   ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 30);
 
   const projectCustomers = listProjectCustomers(businessId, userId, projectId, salesFigures);
+
+  // Quotes sent or accepted (drafts, declined and cancelled ones are not an offer).
+  // A quote being revised counts again once its new revision is sent.
+  const quoted = salesQuotes.filter((row) => row.status === "sent" || row.status === "accepted");
+  const ordered = salesOrders.filter((row) => row.status === "active" || row.status === "completed");
+  // Left to invoice on the sales orders, net (draft invoices held back).
+  const toInvoice = projectOrderBacklogMinor(sqlite, projectId, "sales", baseMinorUnit);
+  // Committed = what is not billed yet on issued purchase orders, net.
+  const committed = projectOrderBacklogMinor(sqlite, projectId, "purchases", baseMinorUnit);
+  const withoutRate = (rows: readonly ProjectDocumentRow[]) => rows.filter((row) => !row.hasRate).length;
 
   return {
     projectCustomers,
@@ -193,18 +208,15 @@ export function getProjectOperationalView(businessId: string, userId: string, pr
     attachments,
     activity,
     metrics: {
-      // Quotes sent or accepted (drafts, declined and cancelled ones are not an offer).
-      // A quote being revised counts again once its new revision is sent.
-      quotedMinor: salesQuotes.filter((row) => row.status === "sent" || row.status === "accepted").reduce((sum, row) => sum + row.netMinor, 0),
-      orderedMinor: salesOrders.filter((row) => row.status === "active" || row.status === "completed").reduce((sum, row) => sum + row.netMinor, 0),
-      // Left to invoice on the sales orders, net (draft invoices held back).
-      toInvoiceMinor: projectOrderBacklogMinor(sqlite, projectId, "sales", baseMinorUnit),
+      quotedMinor: quoted.reduce((sum, row) => sum + row.netMinor, 0),
+      orderedMinor: ordered.reduce((sum, row) => sum + row.netMinor, 0),
+      toInvoiceMinor: toInvoice.minor,
       collectedMinor: salesTotals.settledMinor,
       outstandingMinor: salesTotals.openMinor,
-      // Committed = what is not billed yet on issued purchase orders, net.
-      committedMinor: projectOrderBacklogMinor(sqlite, projectId, "purchases", baseMinorUnit),
+      committedMinor: committed.minor,
       toPayMinor: purchaseTotals.openMinor,
       paidMinor: purchaseTotals.settledMinor,
+      withoutRate: { quoted: withoutRate(quoted), ordered: withoutRate(ordered), toInvoice: toInvoice.withoutRate, committed: committed.withoutRate },
     },
   };
 }
@@ -286,9 +298,10 @@ export function getProjectProfitability(
   const conditions = ["je.status = 'posted'", "a.type IN ('income', 'expense')"];
   const values: string[] = [];
   const dateFrom = validIsoDate(filters.dateFrom);
-  const dateTo = validIsoDate(filters.dateTo);
+  const dateTo = reportEnd(filters.dateTo, filters.dateFrom);
   if (dateFrom) { conditions.push("je.date >= ?"); values.push(dateFrom); }
-  if (dateTo) { conditions.push("je.date <= ?"); values.push(dateTo); }
+  conditions.push("je.date <= ?");
+  values.push(dateTo);
   const outerConditions: string[] = [];
   if (filters.status && ["draft", "active", "on_hold", "completed", "cancelled"].includes(filters.status)) { outerConditions.push("p.status = ?"); values.push(filters.status); }
   if (filters.projectId) { outerConditions.push("p.id = ?"); values.push(filters.projectId); }

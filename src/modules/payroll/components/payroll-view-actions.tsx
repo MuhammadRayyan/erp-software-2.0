@@ -35,7 +35,7 @@ function HoldText({ reason, links }: VoidHold) {
 }
 
 /** The buttons of a payslip, an advance or a salary payment: edit, post, PDF, void, delete, and what each adds. */
-export function PayrollViewActions({ businessId, kind, id, number, status, pdfHref, payHref, isFinal, voidHold, needsApproval, children }: {
+export function PayrollViewActions({ businessId, kind, id, number, status, pdfHref, payHref, isFinal, voidHold, needsApproval, voidNote, children }: {
   businessId: string;
   kind: keyof typeof KINDS;
   id: string;
@@ -48,6 +48,8 @@ export function PayrollViewActions({ businessId, kind, id, number, status, pdfHr
   voidHold?: VoidHold | null;
   /** A draft this person may not post alone. */
   needsApproval?: boolean;
+  /** What voiding it does to the bank line it is matched with (`voidMatchText`). */
+  voidNote?: string;
   /** An unpaid payslip: where it is paid. */
   payHref?: string;
   /** More buttons, before the others. */
@@ -77,7 +79,7 @@ export function PayrollViewActions({ businessId, kind, id, number, status, pdfHr
           {status === "draft" && !needsApproval && <PostDocumentButton label={config.postLabel ?? `Post ${config.noun}`} success={config.postedText ?? `${config.type} posted`} action={() => config.post(businessId, id)} />}
         </>
       }
-      onVoid={status === "posted" ? { label: "Void", description: `${config.voidText}${isFinal ? " The leaving date stays on the employee." : ""}`, action: () => run(config.void, `${config.type} voided`), held: voidHold && <HoldText {...voidHold} /> } : undefined}
+      onVoid={status === "posted" ? { label: "Void", description: `${config.voidText}${isFinal ? " The leaving date stays on the employee." : ""}${voidNote ? ` ${voidNote}` : ""}`, action: () => run(config.void, `${config.type} voided`), held: voidHold && <HoldText {...voidHold} /> } : undefined}
       onDelete={status === "draft" ? { label: "Delete draft", description: "This permanently removes the draft.", action: () => run(config.remove, "Draft deleted", () => router.push(listHref)) } : undefined}
     />
   );

@@ -205,7 +205,7 @@ test("opening balances: the page's rules are listed by row", () => {
   assert.equal(db.prepare("SELECT COUNT(*) FROM journal_entries WHERE source_type = 'opening_balance'").pluck().get(), 0);
   assert.throws(() => run("opening_balances", `Account,Debit\n${cash},5`, { business: other, date: "31/12/2025" }), /Choose the opening balances date/);
   setFinancialLockDate(other, owner, "2026-01-31");
-  assert.throws(() => run("opening_balances", `Account,Debit\n${cash},5`, { business: other }), /financial period on or before 31 Jan 2026 is closed/);
+  assert.throws(() => run("opening_balances", `Account,Debit\n${cash},5`, { business: other }), /Books are closed up to 31 Jan 2026/);
   // And the other way round: opening stock on an account the balances page has.
   const third = newBusiness("Balances First LLC");
   assert.equal(run("opening_balances", `Account,Debit\n${inventory},5`, { business: third }).imported, true);

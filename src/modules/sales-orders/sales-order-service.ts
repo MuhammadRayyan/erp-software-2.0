@@ -15,7 +15,8 @@ import { NOT_INVOICED, getOrderInvoicing, listSalesOrderInvoicing, orderInvoiceL
 import { firstLiveInvoice, SALES_ORDER_SIDE } from "@/modules/documents/engine/order-invoicing";
 import { madeWithoutOrder } from "@/modules/documents/engine/made-from-quote";
 import { getOrderFulfilment, lineFulfilment, SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
-import { defaultInvoiceLineAccountId, documentCurrencyMinorUnit, withLineAccount } from "@/modules/documents/engine/document-input-helpers";
+import { getBaseCurrency } from "@/modules/currency/currency";
+import { defaultInvoiceLineAccountId, documentCurrencyMinorUnit, rateInputFrom, withLineAccount } from "@/modules/documents/engine/document-input-helpers";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 import { getBusinessTodayIso } from "@/core/format";
@@ -237,7 +238,7 @@ export function createDraftInvoiceFromPart(
   userId: string,
   source: {
     customerId: string; projectId: string | null; amountsIncludeTax: boolean; reference: string | null; notes: string | null; terms: string | null;
-    currencyCode: string; subject?: string | null; contentSections?: unknown; termsSections?: unknown;
+    currencyCode: string; exchangeRateToBase: string; exchangeRateDate: string; exchangeRateSource: string; subject?: string | null; contentSections?: unknown; termsSections?: unknown;
   },
   part: Pick<ReturnType<typeof orderInvoiceLinesInput>, "lines" | "documentDiscountType" | "documentDiscountValue">,
   links: { salesOrderId: string; quoteId: string },
@@ -264,8 +265,7 @@ export function createDraftInvoiceFromPart(
     ...links,
     notes: source.notes || "",
     terms: source.terms || "",
-    // The tax invoice takes the rate for its own date (CBUAE when VAT applies), not the source's.
-    currencyCode: source.currencyCode,
+    ...rateInputFrom(sqlite, source, source.currencyCode, getBaseCurrency(sqlite).code),
     lines: carryLineFields(businessId, userId, "sales_invoice_line", withLineAccount(part.lines, "salesAccountId", accountId)),
   }, "draft", undefined, { copiedFrom });
   carryHeaderFields(businessId, userId, { documentType: "sales-invoice", documentId: invoiceId }, [

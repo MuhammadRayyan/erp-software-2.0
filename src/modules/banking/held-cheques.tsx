@@ -3,7 +3,7 @@ import { formatDate, formatMoney } from "@/core/format";
 import type { Detour } from "@/lib/way-back";
 import type { HeldCheque } from "./invoice-cheques";
 
-const WORDS = { receivable: { held: "held", deposited: "deposited" }, payable: { held: "given", deposited: "given" } };
+const WORDS = { receivable: { held: "held", deposited: "deposited" }, payable: { held: "issued", deposited: "issued" } };
 
 /** The cheques that will settle an invoice when they clear, one line each: "Cheque 778120 held · 20 Jan 2027 · AED 2,415.00". */
 export function HeldCheques({ cheques, direction, back, className }: { cheques: readonly HeldCheque[] | undefined; direction: "receivable" | "payable"; back?: Detour; className?: string }) {

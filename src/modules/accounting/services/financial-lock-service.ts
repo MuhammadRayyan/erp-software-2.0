@@ -18,7 +18,7 @@ export function setFinancialLockDate(businessId: string, userId: string, lockDat
   const normalized = lockDate?.trim() || null;
   if (normalized) {
     if (!isDateOnly(normalized)) {
-      throw new Error("Financial lock date must be a valid calendar date in YYYY-MM-DD format.");
+      throw new Error("Enter a valid lock date.");
     }
   }
   const { sqlite } = getBusinessDb(businessId, userId);
@@ -32,8 +32,8 @@ export function setFinancialLockDate(businessId: string, userId: string, lockDat
     action: "settings_changed",
     entityType: "financial_lock",
     entityId: "default",
-    entityNumber: normalized ?? "Unlocked",
-    summary: normalized ? `Updated financial lock date to ${normalized}` : "Removed financial lock date",
+    entityNumber: normalized ? formatDate(normalized) : null,
+    summary: normalized ? `Closed the books up to ${formatDate(normalized)}` : "Opened the books: no lock date",
     details: { financialLockDate: normalized },
   });
 }
@@ -48,10 +48,12 @@ export function isDateLocked(sqlite: Database.Database, date: string): boolean {
   return Boolean(lockDate && date <= lockDate);
 }
 
-/** "The financial period on or before … is closed.", or null while the date is open. */
+const closedText = (lockDate: string) => `Books are closed up to ${formatDate(lockDate)}.`;
+
+/** "Books are closed up to 30 Nov 2026.", or null while the date is open. Whoever asks adds what still can be done. */
 export function closedPeriodText(sqlite: Database.Database, date: string): string | null {
   const lockDate = lockDateOf(sqlite);
-  return lockDate && date <= lockDate ? `The financial period on or before ${formatDate(lockDate)} is closed.` : null;
+  return lockDate && date <= lockDate ? closedText(lockDate) : null;
 }
 
 /**
@@ -65,15 +67,15 @@ export function openDateFor(sqlite: Database.Database, date: string): string {
   return today > lockDate ? today : addDaysIso(lockDate, 1);
 }
 
-export function assertDateNotLocked(sqlite: Database.Database, date: string, actionDesc = "Transactions"): void {
+/** The same words for every record: the person sees what they were doing. `_what` says it for whoever reads the caller. */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+export function assertDateNotLocked(sqlite: Database.Database, date: string, _what?: string): void {
   try {
     const row = sqlite
       .prepare("SELECT financial_lock_date FROM business_accounting_settings WHERE id = 'default'")
       .get() as { financial_lock_date?: string | null } | undefined;
     if (row?.financial_lock_date && date <= row.financial_lock_date) {
-      throw new Error(
-        `The financial period on or before ${formatDate(row.financial_lock_date)} is closed. ${actionDesc} cannot be created, posted, or modified.`,
-      );
+      throw new Error(`${closedText(row.financial_lock_date)} Choose a later date, or open the period in Settings.`);
     }
   } catch (err: unknown) {
     if (err instanceof Error && err.message.includes("closed")) {

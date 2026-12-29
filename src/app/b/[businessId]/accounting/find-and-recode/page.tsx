@@ -4,6 +4,7 @@ import { getBusinessDb } from "@/core/db/business";
 import { BackLink } from "@/components/back-link";
 import {
   findRecodableLines,
+  listRecodeAccounts,
   type FindLinesFilters,
   type RecodableSourceType,
 } from "@/modules/accounting/services/find-and-recode-service";
@@ -45,9 +46,7 @@ export default async function FindAndRecodePage({
 
   const lines = findRecodableLines(businessId, user.id, filters);
 
-  const accounts = sqlite
-    .prepare("SELECT id, name, type, subtype FROM accounts WHERE is_active = 1 ORDER BY type, name")
-    .all() as Array<{ id: string; name: string; type: string; subtype: string }>;
+  const accounts = listRecodeAccounts(businessId, user.id);
 
   const taxCodes = sqlite
     .prepare("SELECT id, name, rate_basis_points FROM tax_codes WHERE is_active = 1 ORDER BY name")

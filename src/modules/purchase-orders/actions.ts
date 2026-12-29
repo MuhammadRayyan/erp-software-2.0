@@ -130,7 +130,7 @@ export async function duplicatePurchaseOrderAction(businessId: string, orderId: 
       purchaseQuoteId: "",
       notes: order.notes || "",
       terms: order.terms || "",
-      ...exchangeRateToInput(order, "Base"),
+      ...exchangeRateToInput(getBusinessDb(businessId, user.id).sqlite, order, "Base"),
       lines: pricedLinesToInput(orderData.lines, order.currencyCode, { minorUnit, customFields: true }),
     }, "draft");
   } catch (error) {

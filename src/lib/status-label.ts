@@ -5,6 +5,7 @@ const LABELS: Record<string, string> = {
   deposited: "Deposited",
   cleared: "Cleared",
   bounced: "Bounced",
+  returned: "Returned",
   posted: "Posted",
   sent: "Sent",
   open: "Open",

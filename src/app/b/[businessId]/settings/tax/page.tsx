@@ -4,6 +4,7 @@ import { Callout } from "@/components/ui/callout";
 import { SettingsShell } from "@/components/settings-shell";
 import { settingsWayBack } from "@/modules/shared/page-title";
 import { SettingsTabs, type SettingsTab } from "@/components/settings-tabs";
+import { formatDate } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { TaxCodeManager } from "@/modules/accounting/components/tax-code-manager";
@@ -29,7 +30,7 @@ export default async function TaxSettingsPage({ params }: { params: Promise<{ bu
         <div className="space-y-5">
           {settings.taxLockDate && (
             <Callout tone="warning">
-              VAT transactions are locked up to <strong>{settings.taxLockDate}</strong>.
+              VAT transactions are locked up to <strong>{formatDate(settings.taxLockDate)}</strong>.
             </Callout>
           )}
           <VatQuestion businessId={businessId} userId={user.id} onTaxPage />

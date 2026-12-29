@@ -8,7 +8,7 @@ import { partyOptions } from "@/components/documents/party-options";
 import { saveAnswer } from "@/lib/action-result";
 import { sectionFormError, sectionServerError, useDocumentSectionSlots } from "@/modules/document-sections/components/document-section-slots";
 import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 
 import { Controller, useFieldArray, useWatch } from "react-hook-form";
@@ -26,7 +26,7 @@ import { useItemPricesInCurrency } from "@/modules/currency/use-item-prices-in-c
 import { projectOptions, projectsForCustomer } from "@/modules/projects/project-options";
 import { itemLineText } from "@/modules/inventory/item-line-text";
 import { itemPriceInput } from "@/modules/currency/conversion";
-import { DocumentCurrencyFields, type DocumentCurrencyOption, type DocumentRateOption } from "@/modules/currency/document-currency-fields";
+import { DocumentCurrencyFields, type DocumentCurrencyFieldsHandle, type DocumentCurrencyOption, type DocumentRateOption } from "@/modules/currency/document-currency-fields";
 import { useDefaultTaxCode } from "@/modules/tax/use-default-tax-code";
 import type { TaxDefaults } from "@/modules/tax/default-tax-code";
 import { CustomFieldInputs, type CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
@@ -169,6 +169,9 @@ export function InvoiceForm({
   const exchangeRateDate = useWatch({ control, name: "exchangeRateDate" }) || "";
   const exchangeRateSource = useWatch({ control, name: "exchangeRateSource" }) || "";
   const invoiceDate = useWatch({ control, name: "invoiceDate" }) || "";
+  // The VAT date is the invoice date, unless the invoice was saved with its own.
+  const rateDate = initial.taxDate || invoiceDate;
+  const currencyFields = useRef<DocumentCurrencyFieldsHandle>(null);
   const minorUnit = currencies.find((entry) => entry.code === currencyCode)?.minorUnit ?? 2;
   const baseMinorUnit = currencies.find((entry) => entry.code === currency)?.minorUnit ?? 2;
 
@@ -263,7 +266,7 @@ export function InvoiceForm({
       setError("documentDiscountValue", { message: discountError }, { shouldFocus: true });
       return;
     }
-
+    if (await currencyFields.current?.confirmRate() === false) return;
 
     if (onDefaultSave) {
       const result = await saveAnswer(Promise.resolve(onDefaultSave(values, customValues)));
@@ -524,6 +527,8 @@ export function InvoiceForm({
             showDocumentDiscount
             currency={
               <DocumentCurrencyFields
+              ref={currencyFields}
+              saved={Boolean(invoiceId)}
               compact
               baseCurrencyCode={currency}
               currencies={currencies}
@@ -532,9 +537,10 @@ export function InvoiceForm({
               exchangeRateToBase={exchangeRateToBase}
               exchangeRateDate={exchangeRateDate}
               exchangeRateSource={exchangeRateSource}
-              relevantDate={invoiceDate}
+              relevantDate={rateDate}
               disabled={documentStatus === "posted"}
-              onChange={(field, value) => setValue(field, value, { shouldDirty: field === "currencyCode" })}
+              followsDate
+              onChange={(field, value, byHand) => setValue(field, value, { shouldDirty: byHand })}
             />
             }
           /></Held>

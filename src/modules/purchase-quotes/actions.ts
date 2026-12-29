@@ -144,7 +144,7 @@ export async function convertPurchaseQuoteToOrderAction(businessId: string, quot
       purchaseQuoteId: quoteId,
       notes: quote.notes || "",
       terms: quote.terms || "",
-      ...exchangeRateToInput(quote, "Manual"),
+      ...exchangeRateToInput(getBusinessDb(businessId, user.id).sqlite, quote, "Manual"),
       lines: carryLineFields(businessId, user.id, "purchase_order_line", pricedLinesToInput(quoteData.lines, quote.currencyCode)),
     }, "draft", undefined, { ordersKnown: [] });
     carryHeaderFields(businessId, user.id, { documentType: "purchase-order", documentId: orderId }, [{ documentType: "purchase-quote", documentId: quoteId }]);
@@ -190,7 +190,7 @@ export async function duplicatePurchaseQuoteAction(businessId: string, quoteId: 
       reference: "",
       notes: quote.notes || "",
       terms: quote.terms || "",
-      ...exchangeRateToInput(quote, "Base"),
+      ...exchangeRateToInput(getBusinessDb(businessId, user.id).sqlite, quote, "Base"),
       lines: pricedLinesToInput(quoteData.lines, quote.currencyCode, { minorUnit, customFields: true }),
     }, "draft");
   } catch (error) {

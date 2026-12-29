@@ -48,7 +48,12 @@ test("dates are day first or ISO", () => {
   assert.equal(parseCsvDate("31/12/2026"), "2026-12-31");
   assert.equal(parseCsvDate("1.2.2026"), "2026-02-01");
   assert.equal(parseCsvDate("2026-02-28"), "2026-02-28");
-  for (const wrong of ["12/31/2026", "30/02/2026", "2026-02-30", "31/12/26", "46000", ""]) assert.equal(parseCsvDate(wrong), null, wrong);
+  assert.equal(parseCsvDate("2026/2/8"), "2026-02-08");
+  for (const month of ["03-Dec-2026", "3 Dec 2026", "03 December 2026", "Dec 3, 2026", "03DEC2026", "3-dec-2026"]) assert.equal(parseCsvDate(month), "2026-12-03", month);
+  // "26" may be a year of birth: only who knows that it can't be reads it.
+  for (const wrong of ["12/31/2026", "30/02/2026", "2026-02-30", "31/12/26", "03-Dec-26", "30-Feb-2026", "3 Foo 2026", "46000", "", "Total"]) assert.equal(parseCsvDate(wrong), null, wrong);
+  for (const [text, date] of [["31/12/26", "2026-12-31"], ["03-Dec-26", "2026-12-03"], ["03DEC26", "2026-12-03"]]) assert.equal(parseCsvDate(text, { shortYear: true }), date, text);
+  assert.equal(parseCsvDate("12/31/2026", { monthFirst: true }), "2026-12-31");
 });
 
 test("headings match whatever their case and punctuation, each column once", () => {
@@ -65,11 +70,10 @@ test("headings match whatever their case and punctuation, each column once", () 
 });
 
 test("bank statements read through the same parser", () => {
-  const table = parseCsv('\uFEFFDate;Details;Amount\n01/12/2026;"Rent; December";(1,500.00)\n\n2026-12-02;Sale;20\n');
-  const { rows } = mapCsvRows(table, { date: "Date", description: "Details", amount: "Amount" });
-  assert.deepEqual(rows.map((row) => [row.transactionDate, row.description, row.amountMinor]), [["2026-12-01", "Rent; December", -150000], ["2026-12-02", "Sale", 2000]]);
-  assert.throws(() => parseCsv("Date,Date\n1,2"), /unique/);
-  assert.throws(() => mapCsvRows(parseCsv("Date,Details,Amount\n30/02/2026,x,1"), { date: "Date", description: "Details", amount: "Amount" }), /Invalid statement date: 30\/02\/2026/);
+  const table = parseCsv('\uFEFFDate;Details;Amount\n01/12/2026;"Rent; December";(1,500.00)\n\n2026-12-02;Sale;20\n30/02/2026;x;1\n');
+  const { rows, leftOut } = mapCsvRows(table, { date: "Date", description: "Details", amount: "Amount" });
+  assert.deepEqual(rows.map((row) => [row.row, row.transactionDate, row.description, row.amountMinor]), [[2, "2026-12-01", "Rent; December", -150000], [4, "2026-12-02", "Sale", 2000]]);
+  assert.deepEqual(leftOut, [{ row: 5, text: "30/02/2026 · x · 1", reason: "Date not understood: 30/02/2026", wrong: true }]);
 });
 
 test("lookups are remembered only inside withLookupMemo, and never a refusal", () => {

@@ -19,6 +19,8 @@ import { DocumentJournalEntries } from "@/modules/accounting/components/document
 import { getLatestApprovalForEntity } from "@/modules/approvals/approval-service";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import { getSourceBankingStatus } from "@/modules/banking/banking-report-service";
+import { getBankMatch } from "@/modules/banking/matching-service";
+import { voidMatchText } from "@/modules/banking/words";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import type { PartySide } from "./credit-sources";
@@ -134,6 +136,7 @@ export function RefundView({ businessId, userId, access, side, refundId }: {
           journalEntryId={journal?.id}
           listHref={listHref}
           paysBack={credits.map((credit) => credit.number)}
+          voidNote={voidMatchText(getBankMatch(businessId, userId, text.entity, refundId))}
           emailDefaults={emailDefaults}
         />
       </PageHeader>

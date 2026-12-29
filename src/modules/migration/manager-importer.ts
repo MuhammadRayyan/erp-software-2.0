@@ -7,6 +7,7 @@ import Database from "better-sqlite3";
 import { randomUUID } from "node:crypto";
 import { createBusiness } from "@/core/businesses/business-service";
 import { openBusinessDatabase, closeBusinessConnection } from "@/core/db/business";
+import { addMissingMoneyAccounts } from "@/core/db/business-migrations";
 import { applyStandardSqlitePragmas } from "@/core/db/pragmas";
 import { makeScratchDirectory } from "@/core/db/paths";
 import {
@@ -571,6 +572,9 @@ export function importManagerBackupToNewBusiness(
           ON CONFLICT(id) DO UPDATE SET trn = excluded.trn, updated_at = excluded.updated_at
         `).run(extracted.business.trn, now, now);
       }
+
+      // Its own bank and cash accounts come in place of the two a new business starts with.
+      if (extracted.bankAccounts.length) context.sqlite.exec("DELETE FROM bank_accounts; DELETE FROM accounts WHERE id = 'acct-cash-1000'");
 
       // 4.2 Insert Chart of Accounts
       const insertAccount = (id: string, name: string, type: string, subtype: string) =>
@@ -1519,6 +1523,9 @@ export function importManagerBackupToNewBusiness(
           ) WHERE unit_id IS NULL;
         `);
       }
+
+      // Documents whose account isn't in the file were put on the chart's own bank account.
+      addMissingMoneyAccounts(sqlite);
     })();
 
     // 5. Restore SQLite pragmas to runtime defaults

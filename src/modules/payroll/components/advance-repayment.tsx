@@ -99,6 +99,7 @@ export function VoidRepaymentButton({ businessId, repaymentId, held }: {
         description: "The amount is owed again.",
         confirmLabel: "Void repayment",
         tone: "danger",
+        record: repaymentId,
         onConfirm: async () => {
           const result = await saveAnswer(voidAdvanceRepaymentAction(businessId, repaymentId));
           if (result.error) throw new Error(result.error);

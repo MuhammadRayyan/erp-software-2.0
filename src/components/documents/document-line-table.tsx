@@ -52,6 +52,8 @@ export interface DocumentLineItemOption {
 interface DocumentLineAccountOption {
   id: string;
   name: string;
+  /** Listed under this heading. */
+  group?: string;
 }
 
 interface DocumentLineProjectOption {
@@ -462,7 +464,7 @@ export function DocumentLineTable({
     accountAriaLabel ?? (accountFieldName === "salesAccountId" ? "sales account" : "expense account");
 
   const accountComboboxOptions = useMemo<ComboboxOption[]>(
-    () => accounts.map((account) => ({ value: account.id, label: account.name })),
+    () => accounts.map((account) => ({ value: account.id, label: account.name, group: account.group })),
     [accounts],
   );
 

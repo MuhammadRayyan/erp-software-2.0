@@ -4,7 +4,6 @@ import { PageHeader } from "@/components/page-header";
 import { requireModule } from "@/core/permissions/require-module";
 import { ChequeForm } from "@/modules/banking/cheque-form";
 import { loadChequeFormOptions } from "@/modules/banking/cheque-form-options";
-import { chequeTypes, type ChequeType } from "@/modules/banking/pdc-input";
 
 export const metadata = { title: "Register cheque" };
 
@@ -13,16 +12,15 @@ export default async function NewChequePage({
   searchParams,
 }: {
   params: Promise<{ businessId: string }>;
-  searchParams: Promise<{ made?: string; type?: string; direction?: string; customerId?: string; supplierId?: string }>;
+  searchParams: Promise<{ made?: string; direction?: string; customerId?: string; supplierId?: string }>;
 }) {
   const { businessId } = await params;
   const query = withMade(await searchParams);
-  const { user } = await requireModule(businessId, "banking");
+  const { user, access } = await requireModule(businessId, "banking");
 
-  const options = loadChequeFormOptions(businessId, user.id);
+  const { startAccountIds, ...options } = loadChequeFormOptions(businessId, user.id);
 
   const direction = query.direction === "payable" || (query.supplierId && !query.customerId) ? "payable" : "receivable";
-  const chequeType = (chequeTypes as readonly string[]).includes(query.type ?? "") ? (query.type as ChequeType) : "post_dated";
 
   return (
     <div className="page-container">
@@ -30,10 +28,11 @@ export default async function NewChequePage({
       <PageHeader title={direction === "payable" ? "Issue cheque" : "Receive cheque"} />
       <ChequeForm
         businessId={businessId}
+        currency={access.business.currency}
         {...options}
         initial={{
-          chequeType,
           direction,
+          bankAccountId: startAccountIds[direction],
           partyId: (direction === "receivable" ? query.customerId : query.supplierId) ?? "",
         }}
       />

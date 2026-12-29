@@ -106,5 +106,5 @@ test("a completed reconciliation clears every entry of a split line and locks it
   completeReconciliation(businessId, adminId, bank.id, draft);
   const items = sqlite.prepare("SELECT COUNT(*) AS count FROM bank_reconciliation_items WHERE statement_line_id = ?").get(lineId) as { count: number };
   assert.equal(items.count, 2);
-  assert.throws(() => voidReceipt(businessId, adminId, a.id), /completed bank reconciliation/);
+  assert.throws(() => voidReceipt(businessId, adminId, a.id), /It is in the reconciliation of 28 Feb 2035\. Undo that first/);
 });

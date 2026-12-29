@@ -172,7 +172,7 @@ test("a locked period refuses opening stock dated in it, not the item on its own
   setFinancialLockDate(businessId, userId, addDaysIso(today, -1));
   try {
     const before = [count("inventory_items"), count("stock_adjustments")];
-    assert.throws(() => newItem({ openingQuantity: "1", openingUnitCost: "1", openingDate: addDaysIso(today, -1) }), /is closed/);
+    assert.throws(() => newItem({ openingQuantity: "1", openingUnitCost: "1", openingDate: addDaysIso(today, -1) }), /Books are closed/);
     assert.deepEqual([count("inventory_items"), count("stock_adjustments")], before);
     assert.ok(newItem({ openingQuantity: "1", openingUnitCost: "1", openingDate: today }));
     assert.ok(newItem());

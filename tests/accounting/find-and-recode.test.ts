@@ -248,7 +248,7 @@ test("Find & Recode / Bulk Transaction Editor Engine", async (t) => {
           ],
           action: {
             type: "account",
-            targetAccountId: salesAcctA.id,
+            targetAccountId: expenseAcctA.id,
           },
         });
       },
@@ -281,7 +281,7 @@ test("Find & Recode / Bulk Transaction Editor Engine", async (t) => {
           },
         });
       },
-      /control account/i,
+      /Accounts Receivable can't be used on a sales invoice\. Choose an income account\./,
       "Should reject recoding directly into control accounts",
     );
   });

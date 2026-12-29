@@ -26,6 +26,7 @@ const { saveBankTransaction } = await import("../../src/modules/banking/bank-tra
 const { saveManualJournal } = await import("../../src/modules/accounting/services/manual-journal-service");
 const { getOpeningBalances, saveOpeningBalances } = await import("../../src/modules/accounting/services/opening-balances-service");
 const { setFinancialLockDate } = await import("../../src/modules/accounting/services/financial-lock-service");
+const { listBankEntries } = await import("../../src/modules/banking/bank-entries");
 const { listUnmatchedMovements } = await import("../../src/modules/banking/matching-service");
 const { deductionNote, wageOf } = await import("../../src/modules/payroll/payroll-rules");
 const { deleteUnusedRecords } = await import("../../src/modules/shared/delete-unused-service");
@@ -168,6 +169,9 @@ test("one payment pays several employees, in full or in part, as one line on the
 test("the bank can match a salary payment and an advance to its statement", () => {
   const movements = listUnmatchedMovements(businessId, userId, bank.id, "2031-12-31").filter((row) => ["salary_payment", "employee_advance"].includes(row.sourceType));
   assert.deepEqual(movements.map((row) => [row.sourceType, row.amountMinor, row.party]).sort(), [["employee_advance", -50_000, null], ["salary_payment", -297_000, null]]);
+  // The account's list and the bank report: the number, no names or words.
+  const listed = listBankEntries(businessId, userId, { bankAccountId: bank.id }).filter((row) => ["salary_payment", "employee_advance"].includes(row.source_type));
+  assert.deepEqual(listed.map((row) => [row.name, row.description, /^(SAL|ADV)-/.test(row.number ?? "")]), [[null, null, true], [null, null, true]]);
 });
 
 test("a posted payment can be corrected: one employee out, the amount and the ledger follow", () => {
@@ -362,10 +366,10 @@ test("an advance from before the books started touches no bank account", () => {
 test("a locked period refuses payslips, advances and payments, and changing old ones", () => {
   setFinancialLockDate(businessId, userId, "2031-02-28");
   try {
-    assert.throws(() => advances.saveAdvance(businessId, userId, { employeeId: ali, date: "2031-02-10", amountMinor: 100, deductFrom: "2031-03", bankAccountId: bank.id }, "post"), /is closed/);
-    assert.throws(() => payments.saveSalaryPayment(businessId, userId, { id: paymentId, date: "2031-03-01", bankAccountId: bank.id, lines: [{ payslipId: january[0], amountMinor: 197_000 }] }, "post"), /is closed/);
-    assert.throws(() => payments.voidSalaryPayment(businessId, userId, paymentId), /is closed/);
-    assert.throws(() => payslips.savePayslip(businessId, userId, { id: january[1], employeeId: sara, period: "2031-01", date: "2031-03-31", lines: [{ itemId: BASIC, type: "earnings", description: "Basic", accountId: "acct-salaries-expense-6100", amountMinor: 1 }] }), /is closed/);
+    assert.throws(() => advances.saveAdvance(businessId, userId, { employeeId: ali, date: "2031-02-10", amountMinor: 100, deductFrom: "2031-03", bankAccountId: bank.id }, "post"), /Books are closed/);
+    assert.throws(() => payments.saveSalaryPayment(businessId, userId, { id: paymentId, date: "2031-03-01", bankAccountId: bank.id, lines: [{ payslipId: january[0], amountMinor: 197_000 }] }, "post"), /Books are closed/);
+    assert.throws(() => payments.voidSalaryPayment(businessId, userId, paymentId), /Books are closed/);
+    assert.throws(() => payslips.savePayslip(businessId, userId, { id: january[1], employeeId: sara, period: "2031-01", date: "2031-03-31", lines: [{ itemId: BASIC, type: "earnings", description: "Basic", accountId: "acct-salaries-expense-6100", amountMinor: 1 }] }), /Books are closed/);
   } finally {
     setFinancialLockDate(businessId, userId, null as never);
   }

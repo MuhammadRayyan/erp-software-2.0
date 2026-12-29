@@ -14,7 +14,7 @@ async function rowAmount(card: Locator, label: string) {
 }
 
 test.describe("Overview financial summary", () => {
-  test("balance sheet balances with retained earnings, P&L ends in net profit, amounts drill down", async ({ page }) => {
+  test("balance sheet balances with the profit to date, P&L ends in net profit, amounts drill down", async ({ page }) => {
     await openDemoBusiness(page);
     const businessId = demoBusinessId();
     const balanceSheet = page.locator("section", { has: page.getByRole("heading", { name: "Balance sheet", exact: true }) });
@@ -25,7 +25,7 @@ test.describe("Overview financial summary", () => {
     for (const heading of ["Assets", "Liabilities", "Equity"]) {
       await expect(balanceSheet.getByRole("heading", { name: heading, exact: true })).toBeVisible();
     }
-    await expect(balanceSheet.getByRole("link", { name: /^Retained earnings/ })).toBeVisible();
+    await expect(balanceSheet.getByRole("link", { name: /^Profit this year/ })).toBeVisible();
     // Zero-balance accounts are listed too (the demo never uses Fixed Assets).
     await expect(balanceSheet.getByRole("link", { name: /^Fixed Assets/ })).toContainText("—");
     const assets = await rowAmount(balanceSheet, "Total assets");
@@ -43,8 +43,9 @@ test.describe("Overview financial summary", () => {
       ? await rowAmount(profitLoss, "Total cost of sales")
       : 0;
     expect(netProfit).toBe(income - costOfSales - expenses);
-    // All time: retained earnings is the same profit.
-    expect(await rowAmount(balanceSheet, "Retained earnings")).toBe(netProfit);
+    // All time: this year's profit and that of earlier years, when there is any.
+    const earlier = await balanceSheet.getByRole("link", { name: /^Profit of earlier years/ }).count() ? await rowAmount(balanceSheet, "Profit of earlier years") : 0;
+    expect(await rowAmount(balanceSheet, "Profit this year") + earlier).toBe(netProfit);
 
     // With no end date the figures run to today, and so does every report they open.
     await expect(balanceSheet.getByRole("link", { name: /^Accounts Receivable/ }))

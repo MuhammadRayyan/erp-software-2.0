@@ -12,7 +12,7 @@ import { noteEditLock } from "@/modules/documents/engine/note-edit-lock";
 import { knownNoteAmounts } from "@/modules/documents/engine/note-rest";
 import { requireModule } from "@/core/permissions/require-module";
 import { approvalLimit } from "@/modules/approvals/approval-policy";
-import { getExpenseAccountOptions } from "@/modules/accounting/services/account-service";
+import { getPurchaseAccountOptions } from "@/modules/accounting/services/account-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { listAllSuppliers } from "@/modules/suppliers/supplier-service";
 import { listPurchaseInvoices } from "@/modules/purchase-invoices/purchase-invoice-service";
@@ -55,7 +55,7 @@ export default async function EditDebitNotePage({
 
   // What it uses is shown by name, also when it was made inactive since.
   const suppliers = listAllSuppliers(businessId, user.id);
-  const expenseAccounts = getExpenseAccountOptions(businessId, user.id, record.lines.map((line) => line.expenseAccountId));
+  const expenseAccounts = getPurchaseAccountOptions(businessId, user.id, record.lines.map((line) => line.expenseAccountId));
   const taxCodes = getActiveTaxCodes(businessId, user.id, record.lines.map((line) => line.taxCodeId)).filter(
     (code) => code.vatCategory && ["purchases", "both"].includes(code.direction),
   );
@@ -98,7 +98,7 @@ export default async function EditDebitNotePage({
           exchangeRateDate: inv.exchange_rate_date ?? "",
           exchangeRateSource: inv.exchange_rate_source ?? "Base",
         }))}
-        expenseAccounts={expenseAccounts.map(({ id, name }) => ({ id, name }))}
+        expenseAccounts={expenseAccounts}
         taxCodes={taxCodes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
         projects={projects}
         currency={access.business.currency} approvalLimit={approvalLimit(businessId, user.id, "purchase_invoice")}
@@ -109,7 +109,7 @@ export default async function EditDebitNotePage({
           currencyCode: record.note.currencyCode,
           exchangeRateToBase: record.note.exchangeRateToBase,
           exchangeRateDate: record.note.exchangeRateDate,
-          exchangeRateSource: record.note.exchangeRateSource as "Base" | "Manual" | "CBUAE",
+          exchangeRateSource: record.note.exchangeRateSource as "Base" | "Manual" | "CBUAE" | "Typed",
           supplierId: record.note.supplierId,
           projectId: record.note.projectId ?? "",
           purchaseInvoiceId: record.note.purchaseInvoiceId ?? "",

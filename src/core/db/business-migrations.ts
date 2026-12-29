@@ -543,6 +543,12 @@ export const businessMigrations = [
     name: "refund_documents_and_bill_reissue",
     up: migrateRefundDocuments,
   },
+  {
+    // The repairs of the full walk-through: one version for all of them.
+    version: 96,
+    name: "full_walkthrough_repairs",
+    up: migrateWalkthroughRepairs,
+  },
   // New migrations go here.
 ] satisfies readonly SqliteMigration[];
 
@@ -557,6 +563,73 @@ function periodOfDescription(description: string | null) {
   for (const [, year, month] of value.matchAll(/(?<!\d)(20\d{2})[-/.](\d{1,2})(?!\d)/g)) add(year, Number(month));
   for (const [, month, year] of value.matchAll(/(?<!\d)(\d{1,2})[-/.](20\d{2})(?!\d)/g)) add(year, Number(month));
   return found.size === 1 ? [...found][0] : null;
+}
+
+/**
+ * v96: the repairs of the full walk-through (December 2026).
+ *  - Other money on an asset, debt or equity account without VAT (the owner's
+ *    money, a loan, paying the VAT) is no sale or purchase, so its rows leave
+ *    the VAT records: they stood in the FTA audit file and made the return
+ *    differ from the books. They hold no VAT, so no return changes; the
+ *    snapshots of finalized returns stay as they are.
+ *  - One list of accounts to pay from and into (addMissingMoneyAccounts), and
+ *    one name for an account and its ledger account where that was still
+ *    called "Bank" or "Cash". No amount changes.
+ */
+export function migrateWalkthroughRepairs(sqlite: Database.Database) {
+  sqlite.exec(`
+    DELETE FROM tax_entries
+    WHERE source_type IN ('bank_transaction', 'bank_transaction_void') AND vat_category = 'out_of_scope'
+      AND vat_amount_minor = 0 AND output_vat_minor = 0 AND recoverable_vat_minor = 0
+      AND source_line_id IN (
+        SELECT l.id FROM bank_transaction_lines l INNER JOIN accounts a ON a.id = l.account_id WHERE a.type IN ('asset', 'liability', 'equity')
+      )
+  `);
+  addMissingMoneyAccounts(sqlite);
+}
+
+/** The accounts every business starts with: the bank and the cash box of the chart. A bank rule asks for a UUID. */
+export const READY_MADE_BANK_ID = "b0000000-0000-4000-8000-000000001010";
+const READY_MADE = { "acct-bank-1010": READY_MADE_BANK_ID, "acct-cash-1000": "b0000000-0000-4000-8000-000000001000" };
+
+/**
+ * Money goes only to the accounts people see under Accounts, so every bank or
+ * cash ledger account that was used without one gets one; the two of the chart
+ * also where the business has no account of that kind. Then ledger accounts
+ * still called "Bank" or "Cash" take the name of their account (one typed by
+ * hand stays), and one switched off in the chart is on again: the switch is
+ * under Accounts now.
+ */
+export function addMissingMoneyAccounts(sqlite: Database.Database) {
+  const now = new Date().toISOString();
+  const missing = sqlite.prepare(`
+    SELECT a.id, a.name, a.subtype, a.is_active AS isActive FROM accounts a
+    WHERE a.type = 'asset' AND a.subtype IN ('bank', 'cash') AND a.id NOT IN (SELECT ledger_account_id FROM bank_accounts) AND (
+      a.id IN (
+        SELECT account_id FROM journal_lines UNION SELECT bank_account_id FROM receipts UNION SELECT bank_account_id FROM supplier_payments
+        UNION SELECT bank_account_id FROM customer_refunds UNION SELECT bank_account_id FROM supplier_refunds
+      )
+      OR (a.is_active = 1 AND a.id IN ('acct-bank-1010', 'acct-cash-1000') AND NOT EXISTS (SELECT 1 FROM bank_accounts ba WHERE ba.is_cash_account = (a.subtype = 'cash')))
+    )
+  `).all() as { id: string; name: string; subtype: string; isActive: number }[];
+  const add = sqlite.prepare(`
+    INSERT INTO bank_accounts (id, name, currency_code, ledger_account_id, is_cash_account, is_active, created_at, updated_at)
+    VALUES (?, ?, (SELECT base_currency_code FROM business_currency_settings WHERE id = 'default'), ?, ?, ?, ?, ?)
+  `);
+  for (const ledger of missing) add.run(READY_MADE[ledger.id as keyof typeof READY_MADE] ?? randomUUID(), ledger.name, ledger.id, ledger.subtype === "cash" ? 1 : 0, ledger.isActive, now, now);
+
+  const named = sqlite.prepare(`
+    SELECT a.id, MIN(ba.name) AS name FROM accounts a INNER JOIN bank_accounts ba ON ba.ledger_account_id = a.id
+    WHERE a.name IN ('Bank', 'Cash') GROUP BY a.id HAVING COUNT(*) = 1 AND MIN(ba.name) <> a.name
+  `).all() as { id: string; name: string }[];
+  const taken = sqlite.prepare("SELECT 1 FROM accounts WHERE id <> ? AND LOWER(TRIM(name)) = LOWER(TRIM(?))");
+  const rename = sqlite.prepare("UPDATE accounts SET name = ?, updated_at = ? WHERE id = ?");
+  for (const { id, name } of named) {
+    let free = name;
+    for (let number = 2; taken.get(id, free); number += 1) free = `${name} (${number})`;
+    rename.run(free, now, id);
+  }
+  sqlite.prepare("UPDATE accounts SET is_active = 1, updated_at = ? WHERE is_active = 0 AND id IN (SELECT ledger_account_id FROM bank_accounts)").run(now);
 }
 
 /** Gives a new number series its columns, with the first of `prefixes` no other series uses. */

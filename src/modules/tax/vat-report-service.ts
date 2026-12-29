@@ -9,6 +9,8 @@ export type VatDetailRow = {
   source_type: string;
   source_id: string;
   source_number: string;
+  /** On a purchase: the number the supplier gave the invoice or credit note, where it was typed. */
+  supplier_number: string | null;
   party_name: string | null;
   tax_code_name: string;
   vat_category: string;
@@ -94,10 +96,36 @@ function buildVat201Boxes(
   };
 }
 
+/**
+ * The purchase invoice or debit note a VAT row (`te`) is of, as `pi` and `dn`:
+ * also for a void and for the versions an edit left behind, whose source id
+ * ends in ":<revision>".
+ */
+const SUPPLIER_DOCUMENT_JOINS = `
+    LEFT JOIN purchase_invoices pi ON te.source_type IN ('purchase_invoice', 'purchase_invoice_void', 'purchase_invoice_superseded', 'purchase_invoice_amendment')
+      AND pi.id = CASE WHEN instr(te.source_id, ':') > 0 THEN substr(te.source_id, 1, instr(te.source_id, ':') - 1) ELSE te.source_id END
+    LEFT JOIN debit_notes dn ON te.source_type IN ('debit_note', 'debit_note_void', 'debit_note_superseded', 'debit_note_amendment')
+      AND dn.id = CASE WHEN instr(te.source_id, ':') > 0 THEN substr(te.source_id, 1, instr(te.source_id, ':') - 1) ELSE te.source_id END`;
+
+/** The sums under a list of VAT rows, over all of it. What was sold and what was bought never go into one sum: the boxes of the return don't either. */
+export function vatDetailTotals(rows: readonly Pick<VatDetailRow, "direction" | "net_amount_minor" | "vat_amount_minor" | "output_vat_minor" | "recoverable_vat_minor">[]) {
+  const sides = (["sales", "purchases"] as const).filter((side) => rows.some((row) => row.direction === side));
+  return sides.map((side) => {
+    const own = rows.filter((row) => row.direction === side);
+    return {
+      label: sides.length === 1 ? "Total" : `Total ${side}`,
+      netMinor: addMinor(own.map((row) => row.net_amount_minor)),
+      vatMinor: addMinor(own.map((row) => row.vat_amount_minor)),
+      outputMinor: addMinor(own.map((row) => row.output_vat_minor)),
+      recoverableMinor: addMinor(own.map((row) => row.recoverable_vat_minor)),
+    };
+  });
+}
+
 function periodRow(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], periodId: string) {
   return sqlite.prepare("SELECT * FROM vat_periods WHERE id = ?").get(periodId) as {
     id: string; period_reference: string; start_date: string; end_date: string;
-    filing_due_date: string; status: string; notes: string | null;
+    filing_due_date: string; status: string; filed_at: string | null; notes: string | null;
   } | undefined;
 }
 
@@ -127,7 +155,9 @@ export function getVatTransactionDetail(
     dateTo = period.end_date;
   }
   const rows = sqlite.prepare(`
-    SELECT te.* FROM tax_entries te
+    SELECT te.*, NULLIF(TRIM(COALESCE(pi.supplier_invoice_number, dn.reference, '')), '') AS supplier_number
+    FROM tax_entries te
+    ${SUPPLIER_DOCUMENT_JOINS}
     WHERE te.tax_date BETWEEN ? AND ?
       AND (? = '' OR te.vat_category = ?)
       AND (? = '' OR te.direction = ?)
@@ -194,11 +224,15 @@ export function getVatWorkingPaper(businessId: string, userId: string, periodId:
   const settings = sqlite.prepare(`
     SELECT vat_output_account_id, input_vat_account_id FROM business_accounting_settings WHERE id = 'default'
   `).get() as { vat_output_account_id: string; input_vat_account_id: string };
+  // A line of other money put straight on the VAT account pays the VAT or takes it back: it is not the VAT of the
+  // fee beside it. What a line's tax code books says so in its words (bank-transaction-posting.ts).
   const movement = (accountId: string, normal: "credit" | "debit") => {
     const row = sqlite.prepare(`
       SELECT COALESCE(SUM(CASE WHEN ? = 'credit' THEN jl.credit_minor - jl.debit_minor ELSE jl.debit_minor - jl.credit_minor END), 0) AS amount
       FROM journal_lines jl INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
-      WHERE jl.account_id = ? AND EXISTS (
+      WHERE jl.account_id = ?
+        AND (je.source_type NOT GLOB 'bank_transaction*' OR jl.description GLOB '* · Output VAT' OR jl.description GLOB '* · Input VAT')
+        AND EXISTS (
         SELECT 1 FROM tax_entries te
         WHERE te.source_type = je.source_type AND te.source_id = je.source_id
           AND te.tax_date BETWEEN ? AND ?

@@ -10,6 +10,7 @@ import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { StatusBadge } from "@/components/status-badge";
 import { FormError } from "@/components/form-error";
 import { formatMoney, getBusinessTodayIso, getCurrencyMinorUnit, minorToDecimalString } from "@/core/format";
 import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
@@ -234,11 +235,10 @@ export function OpeningBalancesForm({
                           <td className="font-medium">
                             <span className="inline-flex items-center gap-1.5">
                               {acct.name}
+                              {!acct.isActive && <StatusBadge status="inactive" />}
                               {control && (
                                 <InfoTip label={`About ${acct.name}`}>
-                                  {acct.subtype === "accounts_receivable"
-                                    ? "Enter what each customer owed as a sales invoice dated on or before the opening date."
-                                    : "Enter what you owed each supplier as a purchase invoice dated on or before the opening date."}
+                                  Enter each unpaid invoice with tax Out of scope and the full amount; its VAT is already in the balances above.
                                 </InfoTip>
                               )}
                               {acct.accountId === "acct-payroll-payable-2200" && (

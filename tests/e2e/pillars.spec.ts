@@ -47,8 +47,10 @@ test("Pillar 1: comparative P&L drill-down modal, saved custom report view, and 
   await selectComboboxOption(page, page.getByRole("combobox", { name: "Compare" }), "prior_period");
   await page.getByRole("button", { name: "Apply", exact: true }).click();
   await expect(page).toHaveURL(/compareMode=prior_period/);
-  await expect(page.getByRole("columnheader", { name: "Variance" })).toBeVisible();
-  await expect(page.getByRole("columnheader", { name: "Var %" })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Change", exact: true })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Change %" })).toBeVisible();
+  // The dates it compares stand in the fields.
+  await expect(page.locator('input[name="dateFrom"]')).toHaveValue(/^\d{4}-\d\d-01$/);
 
   // Custom date inputs toggle immediately client-side before submitting & submit cleanly
   await selectComboboxOption(page, page.getByRole("combobox", { name: "Compare" }), "custom");
@@ -59,8 +61,8 @@ test("Pillar 1: comparative P&L drill-down modal, saved custom report view, and 
   await page.getByRole("button", { name: "Apply", exact: true }).click();
   await expect(page).toHaveURL(/compareMode=custom/);
   await expect(page).toHaveURL(/compareDateFrom=2025-01-01/);
-  await expect(page.getByRole("columnheader", { name: "01 Jan 2025 – 31 Dec 2025" })).toBeVisible();
-  await expect(page.getByRole("columnheader", { name: "Variance" })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "1 Jan to 31 Dec 2025" })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Change", exact: true })).toBeVisible();
   await selectComboboxOption(page, page.getByRole("combobox", { name: "Compare" }), "prior_period");
   await expect(page.locator('input[name="compareDateFrom"]')).toHaveCount(0);
 
@@ -74,16 +76,16 @@ test("Pillar 1: comparative P&L drill-down modal, saved custom report view, and 
   await expect(page).toHaveURL(/compareMode=custom/);
   await expect(page).toHaveURL(/compareThroughDate=2025-12-31/);
   await expect(page.getByRole("columnheader", { name: "As of 31 Dec 2025" })).toBeVisible();
-  await expect(page.getByRole("columnheader", { name: "Change" })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Change", exact: true })).toBeVisible();
   await page.goto(`/b/${f.businessId}/reports/profit-loss?compareMode=prior_period`);
 
   // Click first non-zero balance to open drill-down modal
-  const drillBtn = page.locator('button[title^="Drill down into"]').first();
+  const drillBtn = page.locator("table td.money button").first();
   await expect(drillBtn).toBeVisible();
   await drillBtn.click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await expect(page.getByRole("columnheader", { name: "Document", exact: true })).toBeVisible();
-  await expect(page.getByRole("columnheader", { name: "Net", exact: true })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Amount", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Close", exact: true }).first().click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
@@ -99,7 +101,7 @@ test("Pillar 1: comparative P&L drill-down modal, saved custom report view, and 
   await expect(savedSelect).toBeVisible();
   await selectComboboxOption(page, savedSelect, "E2E Comparative View");
   await expect(page).toHaveURL(/compareMode=prior_period/);
-  await expect(page.getByRole("columnheader", { name: "Variance" })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Change", exact: true })).toBeVisible();
 
   // 3. Create an unpaid Purchase Invoice so both AR & AP reports have live rows, then verify drill-down links
   await page.goto(`/b/${f.businessId}/purchases/invoices/new`);
@@ -192,7 +194,7 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export",
   const f = fixture();
   await login(page, "admin");
 
-  // 1. Cheque register page -> overview tracker -> deposit -> clear (with date prompt)
+  // 1. Cheque register page -> overview tracker -> deposit -> money arrived
   async function registerCheque(chequeNumber: string, amount: string) {
     await page.goto(`/b/${f.businessId}/banking/pdcs`);
     await expect(page.getByRole("heading", { name: "Cheques", exact: true })).toBeVisible();
@@ -203,8 +205,6 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export",
     await selectComboboxOption(page, page.getByRole("combobox", { name: "Customer", exact: true }), f.customerId);
     await page.getByLabel(/^Amount/).fill(amount);
     await page.getByLabel(/^Cheque number/).fill(chequeNumber);
-    await page.getByRole("checkbox", { name: "Drawn on bank" }).click();
-    await page.getByRole("textbox", { name: "Drawn on bank" }).fill("Emirates NBD");
     await page.getByRole("button", { name: "Register cheque", exact: true }).click();
     await expect(page).toHaveURL(/\/banking\/pdcs\/[0-9a-f-]{36}$/);
     await expect(page.getByText(chequeNumber, { exact: true })).toBeVisible();
@@ -212,9 +212,9 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export",
 
   await registerCheque("CHQ-E2E-101", "1500.00");
   await expect(page.getByText("Held", { exact: true }).first()).toBeVisible();
-  // Clear and Bounce only appear once the cheque is deposited.
-  await expect(page.getByRole("button", { name: "Clear", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Bounce", exact: true })).toHaveCount(0);
+  // Money arrived and Bounced only appear once the cheque is deposited.
+  await expect(page.getByRole("button", { name: "Money arrived", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Bounced", exact: true })).toHaveCount(0);
   // A held cheque can be edited.
   await page.getByRole("button", { name: "Edit", exact: true }).click();
   await expect(page).toHaveURL(/\/edit$/);
@@ -228,17 +228,17 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export",
   await expect(page.getByRole("heading", { name: "Post-dated cheques", exact: true })).toBeVisible();
   await expect(page.getByText(/1,500\.00/).first()).toBeVisible();
 
-  // Deposit -> Clear from the list's row menu
+  // Deposit -> Money arrived from the list's row menu
   await page.goto(`/b/${f.businessId}/banking/pdcs`);
   const pdcRow = page.locator("table.data-table tbody tr", { hasText: "CHQ-E2E-101" });
   await pdcRow.getByRole("button", { name: /Actions for/i }).click();
-  await expect(page.getByRole("menuitem", { name: "Clear", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "Money arrived", exact: true })).toHaveCount(0);
   await page.getByRole("menuitem", { name: "Deposit", exact: true }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Deposit", exact: true }).click();
   await expect(pdcRow).toContainText("Deposited");
   await pdcRow.getByRole("button", { name: /Actions for/i }).click();
-  await page.getByRole("menuitem", { name: "Clear", exact: true }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Confirm clearing", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Money arrived", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Money arrived", exact: true }).click();
   await expect(pdcRow).toContainText("Cleared");
 
   // A held cheque is off-ledger; clearing it records a real customer receipt, linked from the cheque.
@@ -253,12 +253,15 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export",
   await registerCheque("CHQ-BOUNCE-202", "500.00");
   await page.getByRole("button", { name: "Deposit", exact: true }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Deposit", exact: true }).click();
-  await page.getByRole("button", { name: "Bounce", exact: true }).click();
+  await page.getByRole("button", { name: "Bounced", exact: true }).click();
   const bounceModal = page.getByRole("dialog");
   await bounceModal.getByLabel(/^Reason\*?$/).fill("Insufficient funds E2E");
-  await bounceModal.getByRole("button", { name: "Confirm bounce", exact: true }).click();
+  await bounceModal.getByRole("button", { name: "Bounced", exact: true }).click();
   await expect(page.getByText("Insufficient funds E2E")).toBeVisible();
   await expect(page.getByText("Bounced", { exact: true }).first()).toBeVisible();
+  await page.getByRole("button", { name: "Deposit again", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Deposit again", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Money arrived", exact: true })).toBeVisible();
 
   // 2. Tax TRN checksum verification badge & FAF export endpoint
   const verifiedTrn = generateUaeTrnWithChecksum("10023456789012");

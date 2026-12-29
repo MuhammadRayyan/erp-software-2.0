@@ -87,27 +87,32 @@ test("Customize menu: own group, move between groups, keyboard order, Reset; sid
   expect(errors).toEqual([]);
 });
 
-test("Register cheque: Issue has no drawn-on bank, Receive does", async ({ page }) => {
+test("An issued cheque: one step to paid, the rest under More, and back from cancelled", async ({ page }) => {
   const businessId = demoBusinessId();
   await page.goto(`/b/${businessId}/banking/pdcs`);
   await page.getByRole("button", { name: "Register cheque", exact: true }).first().click();
   await shot(page, "cheque-menu");
   await page.getByRole("menuitem", { name: "Issue", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Issue cheque", exact: true })).toBeVisible();
-  await expect(page.getByText("Drawn on bank")).toHaveCount(0);
+  await expect(page.getByText(/Drawn on bank|Cheque type/)).toHaveCount(0);
   await selectComboboxByIndex(page, page.getByRole("combobox", { name: "Supplier", exact: true }), 1);
   await page.getByLabel(/^Amount/).fill("125.00");
   await page.getByLabel(/^Cheque number/).fill("000123");
   await shot(page, "cheque-issue");
   await page.getByRole("button", { name: "Register cheque", exact: true }).click();
   await expect(page).toHaveURL(/\/banking\/pdcs\/[0-9a-f-]{36}$/);
-  await expect(page.getByText("Drawn on bank")).toHaveCount(0);
+  await expect(page.getByText("Issued", { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Paid by the bank", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^(Deposit|Cancel cheque|Delete)$/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "More actions", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Cancel cheque", exact: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Cancel cheque", exact: true }).click();
+  await page.getByRole("button", { name: "Back to issued", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Paid by the bank", exact: true })).toBeVisible();
   await page.goto(`/b/${businessId}/banking/pdcs`);
   const arrow = page.locator("table.data-table tbody tr", { hasText: "000123" }).locator("svg.text-warning");
   await expect(arrow).toBeVisible();
   await shot(page, "cheque-list");
-  await page.goto(`/b/${businessId}/banking/pdcs/new?direction=receivable`);
-  await expect(page.getByRole("checkbox", { name: "Drawn on bank" })).toBeVisible();
 });
 
 test("Without a second location no stock screen names one; a new item takes opening stock", async ({ page }) => {

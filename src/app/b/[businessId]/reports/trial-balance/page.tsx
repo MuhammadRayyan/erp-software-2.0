@@ -11,6 +11,8 @@ import { listSavedReports } from "@/modules/reports/saved-report-service";
 import { sortByChart } from "@/modules/accounting/chart-layout";
 import { getChartLayout } from "@/modules/accounting/services/account-group-service";
 import { BackLink } from "@/components/back-link";
+import { countLaterEntries } from "@/modules/reports/later-entries";
+import { LaterEntries } from "@/components/reports/report-notes";
 import { ReportDrilldownButton } from "@/components/reports/report-drilldown-button";
 import { SavedReportToolbar } from "@/components/reports/saved-report-toolbar";
 
@@ -115,6 +117,7 @@ export default async function TrialBalancePage({
           </tfoot>
         </table>
       </div>
+      <LaterEntries count={countLaterEntries(businessId, user.id, "all", { dateTo: throughDate })} />
     </div>
   );
 }

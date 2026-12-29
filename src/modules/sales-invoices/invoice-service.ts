@@ -1,4 +1,6 @@
 import { CANCEL_OR_CORRECT } from "@/lib/undo-words";
+import { openInvoicesToday } from "@/modules/reports/aging-service";
+import { reportEnd } from "@/modules/reports/report-periods";
 import { getPaymentTermRules } from "@/modules/payment-terms/payment-terms-service";
 import { dueDateFor } from "@/modules/payment-terms/terms";
 import { assertUnchanged } from "@/modules/shared/record-version";
@@ -27,7 +29,7 @@ import {
   salesInvoiceLines,
   salesInvoices,
 } from "@/core/db/business-schema";
-import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
+import { addMinor, quantityMicrosToInput } from "@/modules/accounting/calculations/money";
 import { postSalesInvoice } from "@/modules/accounting/services/invoice-posting-service";
 import {
   describeAmendment,
@@ -62,6 +64,7 @@ import {
 } from "@/modules/shared/list-query-helpers";
 import { convertDocumentLinesToBase, minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
+import { typedRateNote } from "@/modules/currency/rates";
 import { correctedCopyRate, moveToRate, rateOfPostedEdit, rememberTypedRate, resolveRateSnapshot } from "@/modules/currency/validation";
 import { calculateLines, calculationVersionFor, postedLinesOf, totalsForLines, type StoredLine, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections } from "@/modules/accounting/services/document-line-calculator";
 import { getCustomerUnallocatedCredit, receiptConfig } from "@/modules/receipts/receipt-service";
@@ -509,49 +512,24 @@ export function getOverviewInvoiceMetrics(
   filters?: { from?: string; to?: string },
 ): OverviewInvoiceMetrics {
   const { sqlite } = getBusinessDb(businessId, userId);
-  const businessToday = getBusinessTodayIso();
   const dateFrom = validIsoDate(filters?.from) ?? null;
-  const dateTo = validIsoDate(filters?.to) ?? null;
+  const dateTo = reportEnd(filters?.to, filters?.from);
 
-  const aggRow = sqlite
+  const sales = sqlite
     .prepare(`
-      WITH ${SALES_ALLOCATED_CTE},
-      posted_balances AS (
-        SELECT
-          i.invoice_date,
-          i.due_date,
-          i.base_total_minor,
-          (i.total_minor - (${SALES_ALLOCATED_FOREIGN_EXPR})) AS foreign_balance_minor,
-          (i.base_total_minor - (${SALES_ALLOCATED_BASE_EXPR})) AS base_balance_minor
-        FROM sales_invoices i
-        LEFT JOIN receipt_alloc ra ON ra.invoice_id = i.id
-        LEFT JOIN credit_alloc ca ON ca.invoice_id = i.id
-        WHERE i.document_status = 'posted'
-      )
       SELECT
-        COALESCE(SUM(CASE
-          WHEN (@from IS NULL OR invoice_date >= @from)
-           AND (@to IS NULL OR invoice_date <= @to)
-          THEN base_total_minor ELSE 0 END), 0)
+        COALESCE((SELECT SUM(i.base_total_minor) FROM sales_invoices i
+            WHERE i.document_status = 'posted' AND (@from IS NULL OR i.invoice_date >= @from) AND i.invoice_date <= @to), 0)
           - COALESCE((SELECT SUM(cn.base_total_minor) FROM sales_credit_notes cn
-              WHERE cn.document_status = 'posted' AND (@from IS NULL OR cn.date >= @from) AND (@to IS NULL OR cn.date <= @to)), 0) AS postedSalesBaseMinor,
+              WHERE cn.document_status = 'posted' AND (@from IS NULL OR cn.date >= @from) AND cn.date <= @to), 0) AS postedSalesBaseMinor,
         (SELECT COUNT(*) FROM sales_invoices si
-          WHERE si.document_status = 'posted' AND (@from IS NULL OR si.invoice_date >= @from) AND (@to IS NULL OR si.invoice_date <= @to)
-            AND ${notFullyCredited(SALES_ORDER_SIDE)}) AS postedSalesCount,
-        COALESCE(SUM(base_balance_minor), 0) AS outstandingBaseMinor,
-        COALESCE(SUM(CASE WHEN foreign_balance_minor > 0 THEN 1 ELSE 0 END), 0) AS openCount,
-        COALESCE(SUM(CASE WHEN foreign_balance_minor > 0 AND due_date < @today THEN base_balance_minor ELSE 0 END), 0) AS overdueBaseMinor,
-        COALESCE(SUM(CASE WHEN foreign_balance_minor > 0 AND due_date < @today THEN 1 ELSE 0 END), 0) AS overdueCount
-      FROM posted_balances
+          WHERE si.document_status = 'posted' AND (@from IS NULL OR si.invoice_date >= @from) AND si.invoice_date <= @to
+            AND ${notFullyCredited(SALES_ORDER_SIDE)}) AS postedSalesCount
     `)
-    .get({ today: businessToday, from: dateFrom, to: dateTo }) as {
-    postedSalesBaseMinor: number;
-    postedSalesCount: number;
-    outstandingBaseMinor: number;
-    openCount: number;
-    overdueBaseMinor: number;
-    overdueCount: number;
-  };
+    .get({ from: dateFrom, to: dateTo }) as { postedSalesBaseMinor: number; postedSalesCount: number };
+  // The open invoices of the receivables ageing, so the cards and the reports say the same today.
+  const open = openInvoicesToday(businessId, userId);
+  const overdue = open.filter((row) => row.overdue_minor > 0);
 
   const recentRows = sqlite
     .prepare(`
@@ -591,12 +569,11 @@ export function getOverviewInvoiceMetrics(
   }>;
 
   return {
-    postedSalesBaseMinor: Number(aggRow.postedSalesBaseMinor || 0),
-    postedSalesCount: Number(aggRow.postedSalesCount || 0),
-    outstandingBaseMinor: Number(aggRow.outstandingBaseMinor || 0),
-    openCount: Number(aggRow.openCount || 0),
-    overdueBaseMinor: Number(aggRow.overdueBaseMinor || 0),
-    overdueCount: Number(aggRow.overdueCount || 0),
+    ...sales,
+    outstandingBaseMinor: addMinor(open.map((row) => row.base_carrying_minor)),
+    openCount: open.length,
+    overdueBaseMinor: addMinor(overdue.map((row) => row.base_carrying_minor)),
+    overdueCount: overdue.length,
     recentInvoices: recentRows.map((row) => ({
       id: row.id,
       invoiceNumber: row.invoice_number,
@@ -796,7 +773,7 @@ export function createInvoice(
   const customer = context.db.select().from(customers).where(eq(customers.id, data.customerId)).get();
   if (!customer) throw new Error("Customer not found.");
   const taxDate = data.taxDate || data.invoiceDate;
-  const rate = resolveRateSnapshot(context.sqlite, {
+  const rateInput = {
     currencyCode: input.currencyCode ?? customer.defaultCurrencyCode ?? data.currencyCode,
     exchangeRateToBase: data.exchangeRateToBase,
     exchangeRateDate: data.exchangeRateDate,
@@ -805,7 +782,8 @@ export function createInvoice(
     taxCodeIds: data.lines.map((line) => line.taxCodeId),
     enforceVatPolicy: true,
     draft: intent === "draft",
-  });
+  };
+  const rate = resolveRateSnapshot(context.sqlite, rateInput);
   const { postedLines, keptProjectIds } = postedVersionOf(context.sqlite, options.replacesInvoiceId);
   validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), keptProjectIds: [...keptProjectIds, ...keptOf(context.sqlite, data).projectIds, ...keptRecords(context.sqlite, options.copiedFrom ? [options.copiedFrom] : []).projectIds] });
   const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "income", taxDirection: "sales", supportItems: true, accountFieldOnLine: "salesAccountId", amountsIncludeTax: data.amountsIncludeTax, documentDiscount: documentDiscountOf(data), postedLines });
@@ -842,7 +820,7 @@ export function createInvoice(
 
   context.sqlite.transaction(() => {
     if (effectiveIntent === "post") {
-      rememberTypedRate(context.sqlite, businessId, userId, rate, { typed: data.exchangeRateSource === "Typed", relevantDate: taxDate });
+      rememberTypedRate(context.sqlite, businessId, userId, rate, rateInput);
       assertVatDateUnlocked(context.sqlite, taxDate, lines.map((line) => line.taxCodeId));
     }
     // D1: only a posted invoice takes a fiscal number; drafts and invoices awaiting
@@ -1025,7 +1003,7 @@ export function createInvoice(
     entityType: "sales_invoice",
     entityId: id,
     entityNumber: recordedInvoiceNumber,
-    summary: `${effectiveIntent === "post" ? "Posted" : effectiveIntent === "submit_approval" ? "Submitted for approval" : "Created draft"} sales invoice ${recordedInvoiceNumber} for ${rate.currencyCode} ${formattedTotal}`,
+    summary: `${effectiveIntent === "post" ? "Posted" : effectiveIntent === "submit_approval" ? "Submitted for approval" : "Created draft"} sales invoice ${recordedInvoiceNumber} for ${rate.currencyCode} ${formattedTotal}${typedRateNote(rate)}`,
     details: { customerId: data.customerId, totalMinor: totals.totalMinor, currency: rate.currencyCode, status: effectiveIntent === "post" ? "posted" : effectiveIntent === "submit_approval" ? "pending_approval" : "draft" },
   });
   logDeliveries(businessId, userId, SALES_FULFILMENT, invoicedDeliveries, (note) => `Added ${note} to sales invoice ${recordedInvoiceNumber}`, { salesInvoiceId: id });
@@ -1190,7 +1168,7 @@ export function updateInvoice(
     assertUnchanged(context.sqlite, "sales_invoices", invoiceId, data.version, "invoice");
     assertSourceMutable(context.sqlite, "sales_invoice", invoiceId, "fiscal", { businessId, userId });
     addCustomerToProjects(context.sqlite, businessId, userId, data.customerId, [data.projectId, ...data.lines.map((line) => line.projectId)], { module: "sales", id: invoiceId });
-    if (shouldPost) rememberTypedRate(context.sqlite, businessId, userId, rate, { typed: data.exchangeRateSource === "Typed", wasDraft: !isPostedAmendment, relevantDate: taxDate });
+    if (shouldPost && !isPostedAmendment) rememberTypedRate(context.sqlite, businessId, userId, rate, rateInput);
     if (postingChanged) {
       assertDateNotLocked(context.sqlite, current.invoiceDate, "Sales invoice");
       if (figuresPosted) assertVatSourceUnlocked(context.sqlite, "sales_invoice", invoiceId, current.taxDate);
@@ -1435,7 +1413,7 @@ export function updateInvoice(
     entityType: "sales_invoice",
     entityId: invoiceId,
     entityNumber: documentNumber,
-    summary: `${action === "posted" ? "Posted" : shouldSubmitApproval ? "Submitted for approval" : "Updated"} sales invoice ${documentNumber}${documentNumber !== current.invoiceNumber ? ` (draft ${current.invoiceNumber})` : ""} for ${rate.currencyCode} ${formattedTotal}`,
+    summary: `${action === "posted" ? "Posted" : shouldSubmitApproval ? "Submitted for approval" : "Updated"} sales invoice ${documentNumber}${documentNumber !== current.invoiceNumber ? ` (draft ${current.invoiceNumber})` : ""} for ${rate.currencyCode} ${formattedTotal}${typedRateNote(rate)}`,
     details: { customerId: data.customerId, totalMinor: totals.totalMinor, currency: rate.currencyCode, status: finalStatus },
   });
   logDeliveries(businessId, userId, SALES_FULFILMENT, returnedDeliveries, (note, returnedTo) => `Moved ${note} back to sales invoice ${returnedTo}: its corrected copy ${documentNumber} is for another customer or order`);
@@ -1507,8 +1485,8 @@ export function duplicateInvoice(
       currencyCode: record.invoice.currencyCode,
       exchangeRateToBase: record.invoice.exchangeRateToBase,
       exchangeRateDate: record.invoice.currencyCode === baseCurrency.code ? today : record.invoice.exchangeRateDate,
-      exchangeRateSource: record.invoice.exchangeRateSource as "Base" | "Manual" | "CBUAE",
-      ...correctedCopyRate(record.invoice, today),
+      exchangeRateSource: record.invoice.exchangeRateSource as "Base" | "Manual" | "CBUAE" | "Typed",
+      ...correctedCopyRate(context.sqlite, record.invoice, today, { replaces: Boolean(options.replacesInvoiceId) }),
       projectId: record.invoice.projectId ?? "",
       invoiceDate: today,
       taxDate: today,
@@ -1616,7 +1594,7 @@ function buildInvoiceInputFromRecord(
     currencyCode: record.invoice.currencyCode,
     exchangeRateToBase: record.invoice.exchangeRateToBase,
     exchangeRateDate: record.invoice.exchangeRateDate,
-    exchangeRateSource: record.invoice.exchangeRateSource as "Base" | "Manual" | "CBUAE",
+    exchangeRateSource: record.invoice.exchangeRateSource as "Base" | "Manual" | "CBUAE" | "Typed",
     projectId: record.invoice.projectId ?? "",
     invoiceDate: record.invoice.invoiceDate,
     taxDate: record.invoice.taxDate,

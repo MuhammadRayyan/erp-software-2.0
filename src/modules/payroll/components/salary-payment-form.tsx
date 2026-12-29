@@ -142,7 +142,7 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
     const several = result.ids.length > 1;
     openSaved({
       path: several ? base : `${base}/${result.ids[0]}`,
-      notice: several && intent === "post" ? `${result.ids.length} salary payments posted` : documentNotice("Salary payment", paymentId && status, intent === "post" ? "posted" : "draft"),
+      notice: several && intent === "post" ? `${result.ids.length} salary payments posted` : [documentNotice("Salary payment", paymentId && status, intent === "post" ? "posted" : "draft"), result.openedLines].filter(Boolean).join(". "),
       created: !paymentId,
     });
   }

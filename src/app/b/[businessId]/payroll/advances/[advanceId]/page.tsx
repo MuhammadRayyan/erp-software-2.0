@@ -14,6 +14,8 @@ import { DocumentJournalEntries } from "@/modules/accounting/components/document
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import { getFinancialLockDate } from "@/modules/accounting/services/financial-lock-service";
 import { getSourceBankingStatus } from "@/modules/banking/banking-report-service";
+import { getBankMatch } from "@/modules/banking/matching-service";
+import { voidMatchText } from "@/modules/banking/words";
 import { getBaseCurrency } from "@/modules/currency/currency";
 import { RecordRepaymentButton, VoidRepaymentButton } from "@/modules/payroll/components/advance-repayment";
 import { reachesApprovalLimit } from "@/modules/approvals/approval-constants";
@@ -59,7 +61,7 @@ export default async function AdvancePage({ params }: { params: Promise<{ busine
           </>
         }
       >
-        <PayrollViewActions businessId={businessId} kind="advance" id={advanceId} number={advance.advanceNumber} status={advance.status} voidHold={voidHold} needsApproval={advance.bankAccountId !== null && reachesApprovalLimit(approvalLimit(businessId, user.id, "supplier_payment"), advance.amountMinor)} pdfHref={`/api/businesses/${businessId}/documents/employee-advance/${advanceId}/pdf`}>
+        <PayrollViewActions voidNote={voidMatchText(getBankMatch(businessId, user.id, "employee_advance", advanceId))} businessId={businessId} kind="advance" id={advanceId} number={advance.advanceNumber} status={advance.status} voidHold={voidHold} needsApproval={advance.bankAccountId !== null && reachesApprovalLimit(approvalLimit(businessId, user.id, "supplier_payment"), advance.amountMinor)} pdfHref={`/api/businesses/${businessId}/documents/employee-advance/${advanceId}/pdf`}>
           {advance.balanceMinor > 0 && (
             <RecordRepaymentButton approvalLimit={approvalLimit(businessId, user.id, "receipt")} businessId={businessId} advanceId={advanceId} balanceMinor={advance.balanceMinor} currency={currency.code} minorUnit={currency.minor_unit} today={getBusinessTodayIso()}
               bankAccounts={accounts.map((account) => ({ value: account.id, label: account.name }))} startAccount={startAccount(accounts, "cash", advance.bankAccountId) || startAccount(accounts, "bank")} lockDate={getFinancialLockDate(businessId, user.id)} />

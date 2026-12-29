@@ -22,6 +22,7 @@ import { isRowOpenClick } from "@/components/ui/data-table";
 import { Label } from "@/components/ui/label";
 import { moveBesideShown } from "@/components/reorder-list-model";
 import { SmoothRows } from "@/components/smooth-order";
+import { LaterBalance } from "@/components/later-balance";
 import { formatMoney } from "@/core/format";
 import type { BatchActionResult } from "@/modules/shared/batch";
 import { addMinor } from "../calculations/money";
@@ -32,6 +33,7 @@ import {
   arrangeByGroups,
   BANK_CASH_GROUP_ID,
   sectionOfAccount,
+  stillOnAccount,
   type AccountSection,
   type AccountSubtype,
   type AccountType,
@@ -55,7 +57,14 @@ type AccountRow = {
   sortOrder: number;
   isSystem: boolean;
   isActive: boolean;
+  /** It belongs to an account under Accounts, where it is switched on and off and deleted. */
+  moneyAccount?: boolean;
+  /** Why it can't be deleted ("it has transactions"), or null. */
+  inUse?: string | null;
+  /** Up to today. */
   balanceMinor?: number;
+  /** What the entries dated ahead add to it. */
+  laterMinor?: number;
 };
 
 type GroupDraft = { id: string | null; name: string; section: AccountSection };
@@ -123,7 +132,7 @@ export function AccountManager({
   }, [arranged, accounts]);
 
   const shownAccounts = useMemo(
-    () => new Set(accounts.filter((account) => !hideZero || balanceOf(account) !== 0).map((account) => account.id)),
+    () => new Set(accounts.filter((account) => !hideZero || balanceOf(account) !== 0 || account.laterMinor).map((account) => account.id)),
     [accounts, hideZero],
   );
   const isGroupShown = (group: ArrangedGroup<AccountRow>) => !hideZero || group.rows.some((row) => shownAccounts.has(row.id));
@@ -161,9 +170,26 @@ export function AccountManager({
   }
 
   function confirmDeleteAccount(account: AccountRow) {
+    if (account.inUse) {
+      const left = stillOnAccount(account, balanceOf(account), currency);
+      // Neither deleting nor switching off is possible yet: only say what to do.
+      if (left) return ask({ title: `${account.name} can’t be deleted`, description: left, tone: "warning" });
+      ask({
+        title: `${account.name} can’t be deleted`,
+        description: `${account.inUse.charAt(0).toUpperCase()}${account.inUse.slice(1)}. Make it inactive instead.`,
+        confirmLabel: "Make inactive",
+        tone: "warning",
+        onConfirm: async () => {
+          const result = await saveAnswer(saveAccountAction(businessId, account.id, { name: account.name, groupId: account.groupId ?? "", isActive: false }));
+          if (result.error) throw new Error(result.error);
+          toast.success("Account deactivated");
+          router.refresh();
+        },
+      });
+      return;
+    }
     ask({
       title: `Delete ${account.name}?`,
-      description: "An account can only be deleted if no transaction or setting uses it.",
       confirmLabel: "Delete account",
       tone: "danger",
       onConfirm: async () => {
@@ -274,6 +300,7 @@ export function AccountManager({
     const realGroups = sectionGroups.filter((entry) => entry.id);
     const position = realGroups.indexOf(group);
     const groupId = group.id;
+    const ledgerHref = (account: AccountRow) => `/b/${businessId}/reports/general-ledger?accountId=${account.id}`;
     return (
       <Fragment key={groupId ?? `other-${group.section}`}>
         <tr data-group-row={group.name}>
@@ -308,41 +335,44 @@ export function AccountManager({
           <tr
             key={account.id}
             data-account-row={account.name}
-            className={canEdit ? "cursor-pointer" : undefined}
-            onClick={canEdit ? (event) => { if (isRowOpenClick(event)) openEditor(account); } : undefined}
+            className={canViewReports ? "cursor-pointer" : undefined}
+            onClick={canViewReports ? (event) => { if (isRowOpenClick(event)) router.push(ledgerHref(account)); } : undefined}
           >
             <td>
               <span className="flex items-center gap-2 pl-5">
-                <span className={canEdit ? "font-medium text-primary hover:underline" : "font-medium"}>{account.name}</span>
+                {canViewReports
+                  ? <Link href={ledgerHref(account)} className="font-medium text-primary hover:underline">{account.name}</Link>
+                  : <span className="font-medium">{account.name}</span>}
                 {!account.isActive && <StatusBadge status="inactive" />}
               </span>
             </td>
             <td className="money text-right">
               <Link
-                href={`/b/${businessId}/reports/general-ledger?accountId=${account.id}`}
+                href={ledgerHref(account)}
                 className="tabular font-medium text-primary hover:underline"
                 title={`Open the ledger for ${account.name}`}
               >
                 {formatMoney(balanceOf(account), currency)}
               </Link>
+              <LaterBalance balanceMinor={balanceOf(account)} laterMinor={account.laterMinor ?? 0} currency={currency} />
             </td>
             <td className="text-right">
               <ListRowActions
                 className="row-actions"
                 name={account.name}
                 onEdit={() => openEditor(account)}
-                onDelete={account.isSystem ? undefined : () => confirmDeleteAccount(account)}
+                onDelete={account.isSystem || account.moneyAccount || (account.inUse && (!account.isActive || !canEdit || !groupId)) ? undefined : () => confirmDeleteAccount(account)}
                 deletePermission="delete"
                 reserveMenuSpace={hasAccountMenu}
                 menu={hasAccountMenu ? (
                   <>
                     <DropdownMenuItem permission="view" permissionModule="reports" asChild>
-                      <Link href={`/b/${businessId}/reports/general-ledger?accountId=${account.id}`}>
+                      <Link href={ledgerHref(account)}>
                         <BookOpenText className="size-4 text-muted-foreground" /> General ledger
                       </Link>
                     </DropdownMenuItem>
                     {groupId && moveItems(index > 0, index < rows.length - 1, (direction) => moveAccount(account, direction))}
-                    {!account.isSystem && groupId ? (
+                    {!account.isSystem && !account.moneyAccount && groupId ? (
                       <RowActiveMenuItem id={account.id} active={account.isActive} noun={ACCOUNT_NOUN} setActive={(_ids, active) => setActive(account, active)} />
                     ) : null}
                   </>
@@ -411,7 +441,7 @@ export function AccountManager({
             <CheckboxField
               className="min-h-9 items-center sm:col-span-2"
               checked={values.isActive}
-              disabled={!!editing?.isSystem}
+              disabled={Boolean(editing?.isSystem || editing?.moneyAccount)}
               onCheckedChange={(checked) =>
                 setValues((current) => ({ ...current, isActive: Boolean(checked) }))
               }

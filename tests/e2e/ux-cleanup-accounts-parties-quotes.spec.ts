@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { selectComboboxOption } from "./helpers/combobox";
+import { freshIban } from "./helpers/iban";
 import type { Page } from "@playwright/test";
 import { demoBusinessId, openDemoBusiness } from "./helpers/session";
 
@@ -173,7 +174,7 @@ test.describe("UX clean-up: overview, parties, quotes, accounts", () => {
     await page.getByLabel("Account name").fill(bankName);
     await page.getByRole("button", { name: "Create bank account" }).click();
     await expect(page.getByText("Enter the IBAN")).toBeVisible();
-    await page.getByLabel("IBAN").fill("AE070331234567890123456");
+    await page.getByLabel("IBAN").fill(freshIban());
     await page.getByRole("button", { name: "Create bank account" }).click();
     await expect(page.getByRole("heading", { name: bankName })).toBeVisible();
     await expect(page.getByRole("link", { name: "Transfer", exact: true })).toBeVisible();

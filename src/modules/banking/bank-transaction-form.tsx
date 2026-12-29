@@ -3,7 +3,7 @@
 import { DocumentFormFooter } from "@/components/document-form-footer";
 import { FormError } from "@/components/form-error";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Plus, Trash2 } from "lucide-react";
 import { Controller, useFieldArray, useWatch } from "react-hook-form";
@@ -16,7 +16,7 @@ import { FIELD_WIDTH } from "@/components/ui/form-field";
 import { FormRevealField } from "@/components/ui/reveal-field";
 import { formatMoney, getCurrencyMinorUnit, minorToDecimalString } from "@/core/format";
 import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
-import { DocumentCurrencyFields, type DocumentRateOption } from "@/modules/currency/document-currency-fields";
+import { DocumentCurrencyFields, type DocumentCurrencyFieldsHandle, type DocumentRateOption } from "@/modules/currency/document-currency-fields";
 import { saveAnswer } from "@/lib/action-result";
 import { saveBankTransactionAction } from "./actions";
 import { bankTransactionInputSchema, type BankTransactionInput } from "./bank-transaction-input";
@@ -41,13 +41,17 @@ const SUPPLY_EMIRATE_OPTIONS = [
   ...emirates.map((emirate) => ({ value: emirate, label: emirateLabels[emirate] })),
 ];
 
-export function BankTransactionForm({ businessId, transactionId, bankAccounts, rates, counterAccounts, taxCodes, projects, approvalLimits, initial, currency: baseCurrency, other }: {
+export function BankTransactionForm({ businessId, transactionId, bankAccounts, rates, counterAccounts, taxCodes, projects, approvalLimits, initial, currency: baseCurrency, other, posted = false, editLock }: {
   businessId: string; transactionId?: string;
+  /** `transactionId` is posted: saving posts it again under its number. */
+  posted?: boolean;
+  /** What of it can't be changed any more (`bankTransactionEditLock`); a refusal says it itself. */
+  editLock?: string | null;
   /** Base currency; amounts are entered in the selected bank account's currency. */
   currency: string;
-  bankAccounts: { id: string; name: string; is_cash_account: number; currency_code?: string }[];
+  bankAccounts: { id: string; name: string; /** Null in the business's own currency. */ currencyCode: string | null }[];
   rates: DocumentRateOption[];
-  counterAccounts: { id: string; name: string; type: string; subtype: string }[];
+  counterAccounts: { id: string; name: string; type: string }[];
   taxCodes: { id: string; name: string; rateBasisPoints: number; direction: string; vatCategory: string | null }[];
   projects: { id: string; name: string }[];
   /** From which amount in the base currency the person needs someone else to post it (0: always; null: never). */
@@ -64,7 +68,7 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, r
   const type = useWatch({ control, name: "type" });
   const watchedLines = useWatch({ control, name: "lines" });
   const selectedBankAccountId = useWatch({ control, name: "bankAccountId" });
-  const currency = bankAccounts.find((account) => account.id === selectedBankAccountId)?.currency_code ?? baseCurrency;
+  const currency = bankAccounts.find((account) => account.id === selectedBankAccountId)?.currencyCode ?? baseCurrency;
   const [date, taxDate, exchangeRateToBase, exchangeRateDate, exchangeRateSource] = useWatch({ control, name: ["date", "taxDate", "exchangeRateToBase", "exchangeRateDate", "exchangeRateSource"] });
   const minorUnit = getCurrencyMinorUnit(currency);
   const totalMinor = watchedLines.reduce((sum, line) => {
@@ -74,16 +78,24 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, r
       return sum;
     }
   }, 0);
-  const limit = initial.statementLineId ? null : approvalLimits[type];
+  // Made from a bank line, it has to be what the line is; once posted, a change frees the line.
+  const fromLine = Boolean(initial.statementLineId) && !posted;
+  const limit = fromLine ? null : approvalLimits[type];
   // The base value of a foreign amount is worked out by the server, which then refuses to post it.
   const needsApproval = reachesApprovalLimit(limit, currency === baseCurrency ? totalMinor : null);
-  // The date the VAT is reported on and the emirate only matter with a tax on a line.
+  // The date the VAT is reported on only matters with a tax on a line, the emirate only with the standard rate.
   const taxed = hasTaxedLine(watchedLines, taxCodes);
+  const asksEmirate = type === "money_in" && watchedLines.some((line) => taxCodes.find((tax) => tax.id === line?.taxCodeId)?.vatCategory === "standard");
+  // A posted one keeps its rate; another account's currency, or VAT put on it, brings its own (`saveBankTransaction`).
+  const openedCurrency = bankAccounts.find((account) => account.id === initial.bankAccountId)?.currencyCode ?? baseCurrency;
+  const keepsRate = posted && currency === openedCurrency && taxed === hasTaxedLine(initial.lines, taxCodes);
   // One line says what the text above says; more of them can each say their own.
   const describeLines = watchedLines.length > 1 || watchedLines.some((line) => line?.description);
+  const currencyFields = useRef<DocumentCurrencyFieldsHandle>(null);
   async function save(entered: BankTransactionInput) {
     const values = taxed ? entered : { ...entered, taxDate: "" };
     setServerError("");
+    if (await currencyFields.current?.confirmRate() === false) return;
     const result = await saveAnswer(saveBankTransactionAction(businessId, transactionId ?? null, intent, values));
     if (result.fieldErrors) {
       const { lines: _lines, ...headerErrors } = result.fieldErrors;
@@ -95,15 +107,14 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, r
   // What the money was most likely for comes first: costs for money out, income for money in.
   const likely = type === "money_in" ? "income" : "expense";
   const accountOptions = counterAccounts
-    .filter((account) => !["bank", "cash", "accounts_receivable", "accounts_payable"].includes(account.subtype))
-    .sort((a, b) => Number(b.type === likely) - Number(a.type === likely));
+    .toSorted((a, b) => Number(b.type === likely) - Number(a.type === likely));
   const defaultTax = taxCodes.find((tax) => tax.vatCategory === "out_of_scope")?.id ?? taxCodes[0]?.id ?? "";
   const availableTaxCodes = taxCodes.filter((tax) => [type === "money_in" ? "sales" : "purchases", "both"].includes(tax.direction) && !isSelfAssessedVatCategory(tax.vatCategory));
   const nameInput = <><Input id="contactName" aria-label="Name" {...register("contactName")} {...fieldErrorProps("contactName", errors.contactName)} /><FieldError name="contactName" message={errors.contactName?.message} /></>;
   return <form onSubmit={handleSubmit(save, focusFirstInvalidField)} className="space-y-7" noValidate>
-    {initial.statementLineId && <Callout tone="info">This transaction matches a bank statement line, so its {other ? "" : "type and "}total can’t change.</Callout>}
+    {fromLine && <Callout tone="info">This transaction matches a bank statement line, so its {other ? "" : "type and "}total can’t change.</Callout>}
     <UnfinishedBanner unfinished={form.unfinished} />
-    {serverError && <FormError message={serverError} />}
+    {serverError ? <FormError message={serverError} /> : editLock && <Callout>{editLock}</Callout>}
     {other?.choice && (
       <MoneyKindSwitch
         choice={other.choice}
@@ -122,12 +133,14 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, r
           render={({ field }) => (
             <Combobox ref={field.ref}
               id="bankAccountId"
-              options={bankAccounts.map((account) => ({ value: account.id, label: account.currency_code && account.currency_code !== baseCurrency ? `${account.name} · ${account.currency_code}` : account.name }))}
+              options={bankAccounts.map((account) => ({ value: account.id, label: account.currencyCode ? `${account.name} · ${account.currencyCode}` : account.name }))}
               value={field.value ?? ""}
               onValueChange={(next) => {
                 field.onChange(next);
-                if ((bankAccounts.find((account) => account.id === next)?.currency_code ?? baseCurrency) === currency) return;
-                for (const name of ["exchangeRateToBase", "exchangeRateDate", "exchangeRateSource"] as const) setValue(name, "", { shouldDirty: true });
+                const nextCurrency = bankAccounts.find((account) => account.id === next)?.currencyCode ?? baseCurrency;
+                if (nextCurrency === currency) return;
+                const own = posted && nextCurrency === openedCurrency;
+                for (const name of ["exchangeRateToBase", "exchangeRateDate", "exchangeRateSource"] as const) setValue(name, own ? initial[name] ?? "" : "", { shouldDirty: true });
               }}
               placeholder="Choose account…"
               searchPlaceholder="Search accounts…"
@@ -142,6 +155,10 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, r
       <div className="space-y-1.5"><Label htmlFor="date" required>Date</Label><Input id="date" type="date" {...register("date")} {...fieldErrorProps("date", errors.date)} /><FieldError name="date" message={errors.date?.message} /></div>
       {currency !== baseCurrency && (
         <DocumentCurrencyFields
+          ref={currencyFields}
+          saved={Boolean(transactionId)}
+          disabled={keepsRate}
+          followsDate={posted}
           rateOnly
           baseCurrencyCode={baseCurrency}
           currencies={[]}
@@ -152,10 +169,10 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, r
           exchangeRateSource={exchangeRateSource ?? ""}
           relevantDate={(taxed && taxDate) || date}
           bankRate={!taxed}
-          onChange={(field, value) => { if (field !== "currencyCode") setValue(field, value as never, { shouldDirty: value === "Typed" }); }}
+          onChange={(field, value, byHand) => { if (field !== "currencyCode") setValue(field, value as never, { shouldDirty: byHand }); }}
         />
       )}
-      {type === "money_in" && taxed && <div className="space-y-1.5"><Label htmlFor="supplyEmirate">Emirate</Label><FormSelect control={control} name="supplyEmirate" id="supplyEmirate" ariaLabel="Emirate" options={SUPPLY_EMIRATE_OPTIONS} /></div>}
+      {asksEmirate && <div className="space-y-1.5"><Label htmlFor="supplyEmirate">Emirate</Label><FormSelect control={control} name="supplyEmirate" id="supplyEmirate" ariaLabel="Emirate" options={SUPPLY_EMIRATE_OPTIONS} /></div>}
       {!other && <FormRevealField className="col-span-full" control={control} setValue={setValue} names={["contactName"]} label="Name" contentClassName={FIELD_WIDTH.md}>{nameInput}</FormRevealField>}
       <FormRevealField className="col-span-full" control={control} setValue={setValue} names={["reference"]} label="Reference" contentClassName={FIELD_WIDTH.md}><Input id="reference" aria-label="Reference" {...register("reference")} {...fieldErrorProps("reference", errors.reference)} /><FieldError name="reference" message={errors.reference?.message} /></FormRevealField>
       <OtherTaxDate control={control as never} register={register as never} setValue={setValue as never} taxCodes={taxCodes} error={errors.taxDate} />
@@ -232,8 +249,12 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, r
     </section>
     <DocumentFormFooter cancelHref={other ? other.cancelHref : transactionId ? `/b/${businessId}/banking/transactions/${transactionId}` : `/b/${businessId}/banking/accounts/${initial.bankAccountId}`}><div className="flex flex-wrap items-center justify-end gap-2">
       {needsApproval && <AskApprover />}
-      <Button press permission={"save"} permissionModule="banking" type="submit" variant={needsApproval ? "primary" : "secondary"} disabled={isSubmitting || !!initial.statementLineId} onClick={() => setIntent("draft")}>Save draft</Button>
-      {!needsApproval && <Button permission={["save", "post"]} permissionModule="banking" type="submit" loading={isSubmitting} onClick={() => setIntent("post")}>{type === "money_in" ? "Post receipt" : "Post payment"}</Button>}
+      {posted ? (
+        <Button permission={["edit", "post"]} permissionModule="banking" type="submit" loading={isSubmitting} onClick={() => setIntent("post")}>Save changes</Button>
+      ) : <>
+        <Button press permission={"save"} permissionModule="banking" type="submit" variant={needsApproval ? "primary" : "secondary"} disabled={isSubmitting || fromLine} onClick={() => setIntent("draft")}>Save draft</Button>
+        {!needsApproval && <Button permission={["save", "post"]} permissionModule="banking" type="submit" loading={isSubmitting} onClick={() => setIntent("post")}>{type === "money_in" ? "Post receipt" : "Post payment"}</Button>}
+      </>}
     </div></DocumentFormFooter>
   </form>;
 }

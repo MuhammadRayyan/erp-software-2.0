@@ -1,6 +1,7 @@
 import { getBusinessDb } from "@/core/db/business";
 import { resolveBaseCurrencyCode } from "./currency-fallback";
 import { getBusinessTodayIso } from "@/core/format";
+import { BROUGHT_FORWARD } from "./report-periods";
 
 /**
  * Statement, aging and totals of one customer or supplier, shared by
@@ -89,7 +90,7 @@ function openingRow(date: string, currencyCode: string, balanceMinor: number): P
     entry_number: "OPENING",
     source_type: "opening_balance",
     source_id: "opening",
-    description: "Balance brought forward",
+    description: BROUGHT_FORWARD,
     reference: null,
     currency_code: currencyCode,
     debit_minor: 0,

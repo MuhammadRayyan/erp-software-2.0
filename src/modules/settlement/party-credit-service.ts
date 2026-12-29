@@ -17,6 +17,7 @@ import {
   type ApplyNoteCreditInput,
   type ApplyPartyCreditInput,
 } from "./party-credit-input";
+import { moneyAccounts, startingAccount, takesCurrency } from "@/modules/banking/money-accounts";
 import { REFUND_LINES } from "./refund-sql";
 import { applySettlementCredit, creditAllocationFxLines, getOpenState } from "./settlement-service";
 
@@ -327,7 +328,7 @@ export function getCreditPanelData(businessId: string, userId: string, side: Par
       ? listOpenDocumentsForCredit(businessId, userId, side, state.partyId, state.currencyCode)
         .filter((document) => !closed.has(document.id))
       : [],
-    bankAccounts: refundBankAccounts(sqlite, state.currencyCode),
+    ...refundAccounts(sqlite, side, kind, sourceId, state.currencyCode),
     ...getCreditActivity(businessId, userId, side, kind, sourceId),
   };
 }
@@ -366,7 +367,7 @@ function listOpenDocumentsForCredit(businessId: string, userId: string, side: Pa
 type OpenDocument = { id: string; number: string; date: string; openMinor: number };
 
 export type PartyCreditOverview = {
-  sources: Array<CreditState & { minorUnit: number; refunds: Array<{ id: string; refundNumber: string }>; openDocuments: OpenDocument[]; bankAccounts: Array<{ id: string; name: string }> }>;
+  sources: Array<CreditState & { minorUnit: number; refunds: Array<{ id: string; refundNumber: string }>; openDocuments: OpenDocument[] } & ReturnType<typeof refundAccounts>>;
   /** Available credit in base currency (carrying value). */
   totalBaseMinor: number;
 };
@@ -381,10 +382,9 @@ export function getPartyCreditOverview(businessId: string, userId: string, side:
     FROM ${REFUND_LINES[side]} WHERE ${t.partyColumn} = ? AND document_status = 'posted' ORDER BY date, refund_number
   `).all(partyId) as { id: string; refundNumber: string; sourceId: string }[];
   const openByCurrency = new Map<string, OpenDocument[]>();
-  const banksByCurrency = new Map<string, Array<{ id: string; name: string }>>();
+  const accounts = moneyAccounts(sqlite);
   for (const code of new Set(credits.map((credit) => credit.currencyCode))) {
     openByCurrency.set(code, listOpenDocumentsForCredit(businessId, userId, side, partyId, code));
-    banksByCurrency.set(code, refundBankAccounts(sqlite, code));
   }
   const sources = credits.map((state) => {
     const openDocuments = openByCurrency.get(state.currencyCode) ?? [];
@@ -394,7 +394,7 @@ export function getPartyCreditOverview(businessId: string, userId: string, side:
       minorUnit: getCurrency(sqlite, state.currencyCode).minor_unit,
       refunds: refunds.filter((refund) => refund.sourceId === state.sourceId).map(({ id, refundNumber }) => ({ id, refundNumber })),
       openDocuments: openDocuments.filter((document) => !closed.has(document.id)),
-      bankAccounts: banksByCurrency.get(state.currencyCode) ?? [],
+      ...refundAccounts(sqlite, side, state.kind, state.sourceId, state.currencyCode, accounts),
     };
   });
   return {
@@ -404,20 +404,21 @@ export function getPartyCreditOverview(businessId: string, userId: string, side:
 }
 
 /**
- * Bank and cash accounts a refund in this currency can go through: base
- * currency accounts and foreign accounts held in the same currency. Named as
- * on the Banking screens (the bank account's name, else the ledger account's).
+ * The accounts a refund in this currency can go through, and the one it starts
+ * with: where the money came in (of a note, the last receipt on its invoice).
  */
-function refundBankAccounts(sqlite: Database.Database, currencyCode: string) {
-  return sqlite.prepare(`
-    SELECT DISTINCT a.id,
-      COALESCE((SELECT named.name FROM bank_accounts named WHERE named.ledger_account_id = a.id AND named.is_active = 1 ORDER BY named.name LIMIT 1), a.name) AS name
-    FROM accounts a
-    LEFT JOIN bank_accounts ba ON ba.ledger_account_id = a.id
-    WHERE a.is_active = 1 AND a.subtype IN ('bank', 'cash')
-      AND (ba.currency_code IS NULL OR ba.currency_code = ? OR ba.currency_code = (SELECT base_currency_code FROM business_currency_settings WHERE id = 'default'))
-    ORDER BY 2
-  `).all(currencyCode) as { id: string; name: string }[];
+function refundAccounts(sqlite: Database.Database, side: PartySide, kind: CreditSourceKind, sourceId: string, currencyCode: string, accounts = moneyAccounts(sqlite)) {
+  const t = sideSql[side];
+  const s = sourceSql(side, "payment");
+  const from = sqlite.prepare(kind === "payment" ? `SELECT bank_account_id FROM ${s.table} WHERE id = ?` : `
+    SELECT p.bank_account_id FROM ${sourceSql(side, "note").table} n INNER JOIN ${s.allocationTable} a ON a.${t.allocationDocumentColumn} = n.${t.noteSourceColumn}
+    INNER JOIN ${s.table} p ON p.id = a.${s.allocationColumn} AND p.document_status = 'posted' WHERE n.id = ? ORDER BY p.date DESC, p.rowid DESC LIMIT 1
+  `).pluck().get(sourceId) as string | undefined;
+  const fitting = accounts.filter((account) => takesCurrency(account, currencyCode));
+  return {
+    bankAccounts: fitting.map((account) => ({ id: account.ledgerId, name: account.currencyCode ? `${account.name} · ${account.currencyCode}` : account.name })),
+    startAccountId: startingAccount(sqlite, side === "customer" ? "customer_refund" : "supplier_refund", { from, currencyCode, accounts: fitting })?.ledgerId ?? "",
+  };
 }
 
 /** Journal source types written when credit is applied or taken off again; a refund's own journals open its page. */

@@ -18,7 +18,7 @@ const purchaseInvoiceLineSchema = z.object({
   discountType: discountTypeSchema,
   discountValue: discountValueSchema,
   unitPrice: moneySchema,
-  expenseAccountId: z.string().min(1, "Choose an expense account"),
+  expenseAccountId: z.string().min(1, "Choose an account"),
   taxCodeId: z.string().min(1, "Choose a tax code"),
   projectId: projectIdField,
   customFields: lineCustomFieldsSchema,

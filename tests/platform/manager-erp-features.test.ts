@@ -74,11 +74,11 @@ test("Manager.io & Modern ERP Feature Suite", async (suite) => {
     // Posting on or before lock date must throw
     assert.throws(
       () => assertDateNotLocked(sqlite, "2026-06-30", "Test transaction"),
-      /The financial period on or before 30 Jun 2026 is closed/
+      /Books are closed up to 30 Jun 2026\. Choose a later date, or open the period in Settings\./
     );
     assert.throws(
       () => assertDateNotLocked(sqlite, "2026-01-15", "Back-dated bill"),
-      /The financial period on or before 30 Jun 2026 is closed/
+      /Books are closed up to 30 Jun 2026\. Choose a later date, or open the period in Settings\./
     );
 
     // Posting after lock date must succeed without throwing

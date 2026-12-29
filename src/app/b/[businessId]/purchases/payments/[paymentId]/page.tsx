@@ -10,6 +10,8 @@ import { requireModule } from "@/core/permissions/require-module";
 import { getSupplierPayment } from "@/modules/supplier-payments/supplier-payment-service";
 import { SupplierPaymentViewActions } from "@/modules/supplier-payments/supplier-payment-view-actions";
 import { getSourceBankingStatus } from "@/modules/banking/banking-report-service";
+import { getBankMatch } from "@/modules/banking/matching-service";
+import { voidMatchText } from "@/modules/banking/words";
 import { DocumentJournalEntries } from "@/modules/accounting/components/document-journal-entries";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import type { FlowStep } from "@/components/documents/document-flow-stepper";
@@ -125,7 +127,7 @@ export default async function SupplierPaymentViewPage({ params }: {
           )}
         </>}
       >
-        <SupplierPaymentViewActions businessId={businessId} paymentId={paymentId} paymentNumber={number} status={status} journalEntryId={primaryJournal?.id ?? null} reopensInvoices={record.allocations.map((allocation) => allocation.internal_number)} emailDefaults={emailDefaults} />
+        <SupplierPaymentViewActions voidNote={voidMatchText(getBankMatch(businessId, user.id, "supplier_payment", paymentId))} businessId={businessId} paymentId={paymentId} paymentNumber={number} status={status} journalEntryId={primaryJournal?.id ?? null} reopensInvoices={record.allocations.map((allocation) => allocation.internal_number)} emailDefaults={emailDefaults} />
       </PageHeader>
       <div className="mb-5">
         <DocumentApprovalBanner

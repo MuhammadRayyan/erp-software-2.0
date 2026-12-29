@@ -26,11 +26,13 @@ export interface ConfirmDialogProps {
   tone?: ConfirmDialogTone;
   pending?: boolean;
   error?: string;
+  /** For the way out beside the error (`FormError`). */
+  record?: string;
   contentClassName?: string;
   overlayClassName?: string;
   /** Fields the confirmation needs (e.g. a reason), shown under the description. */
   children?: React.ReactNode;
-  /** Left out when there is nothing to confirm: the window only says why not. */
+  /** Left out when there is nothing to confirm: the window only says why, and closes. */
   onConfirm?: () => void | Promise<void>;
 }
 
@@ -50,6 +52,7 @@ export function ConfirmDialog({
   tone = "danger",
   pending = false,
   error,
+  record,
   contentClassName,
   overlayClassName,
   children,
@@ -101,7 +104,7 @@ export function ConfirmDialog({
 
         {error ? (
           <div className="mt-4">
-            <FormError message={error} />
+            <FormError message={error} record={record} />
           </div>
         ) : null}
 
@@ -136,7 +139,9 @@ export type ConfirmDialogRequest = {
   confirmLabel?: string;
   cancelLabel?: string;
   tone?: ConfirmDialogTone;
-  /** Left out when there is nothing to confirm: the window only says why not. */
+  /** The id of what it is about, where that isn't the record of the page. */
+  record?: string;
+  /** Left out when there is nothing to confirm: the window only says why, and closes. */
   onConfirm?: () => void | Promise<void>;
 };
 
@@ -190,6 +195,7 @@ export function useConfirmDialog() {
       tone={request.tone}
       pending={pending}
       error={error}
+      record={request.record}
       onConfirm={request.onConfirm && handleConfirm}
     />
   ) : null;

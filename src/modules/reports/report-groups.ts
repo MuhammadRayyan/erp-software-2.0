@@ -71,11 +71,6 @@ export function sumGroups(groups: readonly ReportGroup<unknown>[], columns: numb
   return sumColumns(groups.map((group) => group.totalsMinor), columns);
 }
 
-/** Row id → the name of the group it is listed under (for exports). */
-export function groupNameByRow(groups: readonly ReportGroup<{ id: string }>[]): Map<string, string> {
-  return new Map(groups.flatMap((group) => group.rows.map((row) => [row.id, group.name] as const)));
-}
-
 /**
  * The profit and loss under the chart's groups: income, cost of sales and
  * expenses, with total income, gross profit and net profit per column.
@@ -93,8 +88,8 @@ export function arrangeProfitAndLoss<R extends ReportRow>(rows: readonly R[], la
 }
 
 /**
- * The balance sheet under the chart's groups. Retained earnings is not an
- * account: it closes Equity on its own line, after the groups.
+ * The balance sheet under the chart's groups. The profit to date is not an
+ * account: it closes Equity on lines of its own, after the groups.
  */
 export function arrangeBalanceSheet<R extends ReportRow>(
   rows: readonly R[],

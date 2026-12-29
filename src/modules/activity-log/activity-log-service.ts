@@ -461,7 +461,7 @@ export function runActivityLogCleanup(
     const deleteResult = sqlite
       .prepare(`
         DELETE FROM activity_logs
-        WHERE business_id = ? AND created_at < ? AND entity_type <> 'business_profile'
+        WHERE business_id = ? AND created_at < ? AND entity_type NOT IN ('business_profile', 'vat_period')
       `)
       .run(businessId, cutoffDate);
     const removed = deleteResult.changes;

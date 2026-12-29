@@ -3,7 +3,7 @@
 import { NoneYet } from "@/components/none-yet";
 import { partyOptions } from "@/components/documents/party-options";
 import { saveAnswer } from "@/lib/action-result";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useFieldArray, useWatch, type Control, type FieldErrors, type UseFormGetValues, type UseFormRegister, type UseFormSetValue } from "react-hook-form";
 import { useSaveForm } from "@/hooks/use-save-form";
@@ -35,7 +35,7 @@ import { useItemPricesInCurrency } from "@/modules/currency/use-item-prices-in-c
 import { projectOptions, projectsForCustomer } from "@/modules/projects/project-options";
 import { itemLineText } from "@/modules/inventory/item-line-text";
 import { itemPriceInput } from "@/modules/currency/conversion";
-import { DocumentCurrencyFields, type DocumentCurrencyOption, type DocumentRateOption } from "@/modules/currency/document-currency-fields";
+import { DocumentCurrencyFields, type DocumentCurrencyFieldsHandle, type DocumentCurrencyOption, type DocumentRateOption } from "@/modules/currency/document-currency-fields";
 import { useDefaultTaxCode } from "@/modules/tax/use-default-tax-code";
 import type { TaxDefaults } from "@/modules/tax/default-tax-code";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
@@ -199,6 +199,7 @@ export function TradeDocumentForm({
   const exchangeRateToBase = useWatch({ control, name: "exchangeRateToBase" }) || "";
   const exchangeRateDate = useWatch({ control, name: "exchangeRateDate" }) || "";
   const exchangeRateSource = useWatch({ control, name: "exchangeRateSource" }) || "";
+  const currencyFields = useRef<DocumentCurrencyFieldsHandle>(null);
   const documentDate = useWatch({ control, name: "date" }) || "";
   const partyId: string | undefined = useWatch({ control, name: partyField });
   const minorUnit = currencies.find((entry) => entry.code === currencyCode)?.minorUnit ?? 2;
@@ -269,6 +270,7 @@ export function TradeDocumentForm({
       setError("documentDiscountValue", { message: discountError }, { shouldFocus: true });
       return;
     }
+    if (await currencyFields.current?.confirmRate() === false) return;
     const result = await saveAnswer(onSave({ ...values, ...extras.payload() }, intent, documentId || !linkedQuote ? undefined : quoteOrders.map((order) => order.id)));
     if ("orders" in result && result.orders) {
       setOrdersSince({ quoteId, orders: result.orders });
@@ -490,6 +492,8 @@ export function TradeDocumentForm({
           extra={slots?.pricing?.(slot)}
           currency={
             <DocumentCurrencyFields
+              ref={currencyFields}
+              saved={Boolean(documentId)}
               compact
               baseCurrencyCode={currency}
               currencies={currencies}
@@ -500,7 +504,7 @@ export function TradeDocumentForm({
               exchangeRateSource={exchangeRateSource}
               relevantDate={documentDate}
               disabled={issued}
-              onChange={(field, value) => setValue(field, value, { shouldDirty: field === "currencyCode" })}
+              onChange={(field, value, byHand) => setValue(field, value, { shouldDirty: byHand })}
             />
           }
         />

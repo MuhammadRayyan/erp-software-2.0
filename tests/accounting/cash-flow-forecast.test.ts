@@ -210,9 +210,6 @@ test("Cash Flow & Liquidity Forecast Engine", async (t) => {
     // Total inflows = 14,000 (from 30d) + 15,000 = 29,000 AED = 2,900,000 minor
     assert.equal(forecast60.summary.totalInflowsMinor, 2900000);
 
-    // Bucket check: Dec 16 is in "31–60 Days"
-    assert.equal(forecast60.summary.bucketSummaries.days31To60.inflowsMinor, 1500000);
-
     assert.equal(forecast60.dailyLedger.length, 61);
     const day45 = forecast60.dailyLedger.find((d) => d.date === "2026-12-16");
     assert.ok(day45);

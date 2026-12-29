@@ -184,16 +184,18 @@ test("receipts and payments: the email goes to the other party, with today's bal
 
 test("money and stock: each change is logged once, with what it was", () => {
   let id = "";
+  let draft = "";
   const entries = logged(() => {
     id = banking.saveBankTransaction(businessId, userId, spend(), "draft");
+    draft = number(id);
     banking.saveBankTransaction(businessId, userId, spend("90.00"), "draft", id);
     banking.saveBankTransaction(businessId, userId, spend("90.00"), "post", id);
     banking.voidBankTransaction(businessId, userId, id);
   });
   const name = number(id);
   assert.deepEqual(words(entries), [
-    ["created", "bank_transaction", `Created draft bank transaction ${name}: money out AED 105.00`],
-    ["updated", "bank_transaction", `Updated draft bank transaction ${name}: money out AED 90.00`],
+    ["created", "bank_transaction", `Created draft bank transaction ${draft}: money out AED 105.00`],
+    ["updated", "bank_transaction", `Updated draft bank transaction ${draft}: money out AED 90.00`],
     ["posted", "bank_transaction", `Posted bank transaction ${name}: money out AED 90.00`],
     ["voided", "bank_transaction", `Voided bank transaction ${name}`],
   ]);
@@ -229,7 +231,7 @@ test("books and settings: each change is logged once; secrets are not", () => {
   const one = (run: () => unknown) => { const entries = logged(run); assert.equal(entries.length, 1, JSON.stringify(entries)); return entries[0]; };
   const equity = pluck<string>("SELECT id FROM accounts WHERE type = 'equity' LIMIT 1");
   assert.equal(one(() => saveOpeningBalances(businessId, userId, "2020-01-01", [{ accountId: expense, debitMinor: 100, creditMinor: 0 }, { accountId: equity, debitMinor: 0, creditMinor: 100 }])).summary, "Saved opening balances as of 2020-01-01");
-  assert.equal(one(() => saveOpeningBalances(businessId, userId, "2020-01-01", [])).summary, "Cleared opening balances as of 2020-01-01");
+  assert.equal(one(() => saveOpeningBalances(businessId, userId, "2020-01-01", [expense, equity].map((accountId) => ({ accountId, debitMinor: 0, creditMinor: 0 })))).summary, "Cleared opening balances as of 2020-01-01");
   fails(() => saveOpeningBalances(businessId, userId, "2020-01-01", [{ accountId: expense, debitMinor: -1, creditMinor: 0 }]), /non-negative/);
 
   const settings = getAccountingSettings(businessId, userId);
@@ -295,7 +297,7 @@ test("a failed log entry never stops the change, and reaches the error log once"
 test("the log's entries open their record, unless it was deleted", () => {
   const href = (entityType: string, action = "updated", entityId: string | null = "ID") => activityEntityHref("B", { entityType, entityId, action });
   assert.equal(href("bank_transaction"), "/b/B/banking/transactions/ID");
-  assert.equal(href("bank_reconciliation"), "/b/B/banking/accounts/ID/reconcile");
+  assert.equal(href("bank_reconciliation"), "/b/B/banking/accounts/ID?section=reconciliation");
   assert.equal(href("delivery_note"), "/b/B/sales/delivery-notes/ID");
   assert.equal(href("vat_period"), "/b/B/tax/vat/periods/ID");
   assert.equal(href("payslip", "deleted"), null);

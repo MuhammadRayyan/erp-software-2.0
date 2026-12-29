@@ -103,7 +103,7 @@ const VALUE_FIELDS: [keyof Data, string, (values: Data) => string][] = [
   ["customerTrn", "party.trn", (values) => values.customerTrn!],
 ];
 
-test("the exchange-rate line reads the same for every document type as before it was shared", () => {
+test("the exchange-rate line reads the same for every document type and names only the Central Bank as its source", () => {
   // Money prints with a no-break space after the currency code.
   const foreignCurrencyDetail = (input: Parameters<typeof shared>[0]) => shared(input)?.replace(/\u00a0/g, " ");
   const base = { currency: "USD", baseCurrency: "AED", rate: "3.6725", baseTotalMinor: 385613 };
@@ -121,8 +121,8 @@ test("the exchange-rate line reads the same for every document type as before it
   assert.equal(foreignCurrencyDetail({ ...base, rateSource: source }), "Rate: 1 USD = 3.6725 AED (CBUAE, 2026-08-24) • Base Total: AED 3,856.13");
   // Receipts and payments: the realised difference only when there is one (negative too).
   const receipt = { currency: "USD", baseCurrency: "AED", rate: "3.67", rateSource: { source: "Manual", date: "2026-09-01" }, baseTotalMinor: 367000 };
-  assert.equal(foreignCurrencyDetail({ ...receipt, realizedFxMinor: -125 }), "Rate: 1 USD = 3.67 AED (Manual, 2026-09-01) • Base Total: AED 3,670.00 • Realized FX: -AED 1.25");
-  assert.equal(foreignCurrencyDetail({ ...receipt, realizedFxMinor: 0 }), "Rate: 1 USD = 3.67 AED (Manual, 2026-09-01) • Base Total: AED 3,670.00");
+  assert.equal(foreignCurrencyDetail({ ...receipt, realizedFxMinor: -125 }), "Rate: 1 USD = 3.67 AED • Base Total: AED 3,670.00 • Realized FX: -AED 1.25");
+  assert.equal(foreignCurrencyDetail({ ...receipt, realizedFxMinor: 0 }), "Rate: 1 USD = 3.67 AED • Base Total: AED 3,670.00");
   // A base-currency document has none; a zero base total still prints.
   assert.equal(foreignCurrencyDetail({ ...base, currency: "AED" }), undefined);
   assert.equal(foreignCurrencyDetail({ ...base, baseTotalMinor: 0 }), "Rate: 1 USD = 3.6725 AED • Base Total: AED 0.00");

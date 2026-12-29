@@ -1,6 +1,8 @@
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessDb } from "@/core/db/business";
+import { formatDate } from "@/core/format";
 import { randomUUID } from "node:crypto";
+import { moneyAccounts } from "@/modules/banking/money-accounts";
 import { payrollAccountHint } from "@/modules/payroll/services/payroll-control-accounts";
 import { listAccounts } from "./account-service";
 import { insertAccountRow, readAccountGroups } from "./account-group-service";
@@ -15,6 +17,7 @@ type OpeningBalanceLine = {
   subtype: string;
   /** The chart group it is listed under ("Other" when none). */
   groupName: string;
+  isActive: boolean;
   debitMinor: number;
   creditMinor: number;
 };
@@ -54,7 +57,9 @@ export function getOpeningBalances(businessId: string, userId: string): OpeningB
 
   const { entryDate, balances: existingLines } = readOpeningBalances(sqlite);
 
-  const allAccounts = listAccounts(businessId, userId).filter((a) => a.isActive);
+  // An inactive account with an amount is still in the books, so it is listed too.
+  const underAccounts = new Set(moneyAccounts(sqlite).map((account) => account.ledgerId));
+  const allAccounts = listAccounts(businessId, userId).filter((a) => existingLines.has(a.id) || (a.subtype === "bank" || a.subtype === "cash" ? underAccounts.has(a.id) : a.isActive));
   const groupNames = new Map(readAccountGroups(sqlite).map((group) => [group.id, group.name]));
   let totalDebits = 0;
   let totalCredits = 0;
@@ -69,6 +74,7 @@ export function getOpeningBalances(businessId: string, userId: string): OpeningB
       type: a.type,
       subtype: a.subtype,
       groupName: (a.groupId && groupNames.get(a.groupId)) || "Other",
+      isActive: a.isActive,
       debitMinor: existing.debitMinor,
       creditMinor: existing.creditMinor,
     };
@@ -83,6 +89,7 @@ export function getOpeningBalances(businessId: string, userId: string): OpeningB
   };
 }
 
+/** Saves the amounts given. An account that isn't among them keeps what it has; zero clears it. */
 export function saveOpeningBalances(
   businessId: string,
   userId: string,
@@ -134,6 +141,9 @@ export function saveOpeningBalances(
     assertNoItemOpeningStock(sqlite, activeLines.map((line) => line.accountId));
     assertNoPayrollBalances(sqlite, activeLines);
 
+    const given = new Set(balances.map((line) => line.accountId));
+    for (const [accountId, kept] of readOpeningBalances(sqlite).balances) if (!given.has(accountId)) activeLines.push({ accountId, ...kept });
+
     // Calculate totals
     const totalDebit = activeLines.reduce((sum, l) => sum + (l.debitMinor || 0), 0);
     const totalCredit = activeLines.reduce((sum, l) => sum + (l.creditMinor || 0), 0);
@@ -167,19 +177,20 @@ export function saveOpeningBalances(
       return;
     }
 
+    const description = `Opening balances, ${formatDate(date)}`;
     const journalId = existing?.id ?? randomUUID();
     if (existing) {
       sqlite.prepare("DELETE FROM journal_lines WHERE journal_entry_id = ?").run(journalId);
       sqlite
         .prepare("UPDATE journal_entries SET date = ?, description = ?, posted_at = ? WHERE id = ?")
-        .run(date, `Opening Balances as of ${date}`, now, journalId);
+        .run(date, description, now, journalId);
     } else {
       sqlite
         .prepare(`
           INSERT INTO journal_entries (id, entry_number, date, source_type, source_id, description, status, created_at, posted_at)
           VALUES (?, 'OPENING-BALANCES', ?, 'opening_balance', 'default', ?, 'posted', ?, ?)
         `)
-        .run(journalId, date, `Opening Balances as of ${date}`, now, now);
+        .run(journalId, date, description, now, now);
     }
 
     const insertLine = sqlite.prepare(`
@@ -192,7 +203,7 @@ export function saveOpeningBalances(
         randomUUID(),
         journalId,
         line.accountId,
-        `Opening balance as of ${date}`,
+        description,
         line.debitMinor ?? 0,
         line.creditMinor ?? 0,
         index,
@@ -224,10 +235,10 @@ function assertNoControlAccountBalances(sqlite: ReturnType<typeof getBusinessDb>
   for (const accountId of accountIds) {
     const kind = controlAccountKind(sqlite, accountId);
     if (kind === "receivable") {
-      throw new Error("Accounts receivable cannot take an opening balance. Enter what each customer owed as a sales invoice dated on or before the opening date.");
+      throw new Error("Accounts receivable cannot take an opening balance. Enter each unpaid sales invoice instead, with tax Out of scope and the full amount.");
     }
     if (kind === "payable") {
-      throw new Error("Accounts payable cannot take an opening balance. Enter what you owed each supplier as a purchase invoice dated on or before the opening date.");
+      throw new Error("Accounts payable cannot take an opening balance. Enter each unpaid purchase invoice instead, with tax Out of scope and the full amount.");
     }
   }
 }

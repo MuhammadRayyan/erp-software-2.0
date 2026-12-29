@@ -25,10 +25,11 @@ import { applyServerFieldErrors, fieldErrorProps, focusFirstInvalidField } from 
 import { currencyDecimalsError, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { addMinor } from "../calculations/money";
 import { saveManualJournalAction } from "../manual-journal-actions";
+import type { JournalAccountOption } from "../services/manual-journal-service";
 import { emptyJournalLine, manualJournalInputSchema, type ManualJournalInput, type ManualJournalIntent } from "../manual-journal-input";
 
 type Line = ManualJournalInput["lines"][number];
-type Option = { value: string; label: string };
+type Option = { value: string; label: string; description?: string; disabled?: boolean; keywords?: string[] };
 
 function lineColumns(accountOptions: Option[], projectOptions: Option[]): DocumentGridColumnDef<Line>[] {
   const error = (context: DocumentGridCellContext<Line>, field: keyof Line) =>
@@ -166,7 +167,7 @@ export function ManualJournalForm({ businessId, journalId, status = "draft", cur
   journalId?: string;
   status?: "draft" | "posted";
   currency: string;
-  accounts: { id: string; name: string }[];
+  accounts: JournalAccountOption[];
   projects: { id: string; code: string; name: string }[];
   initial: ManualJournalInput;
 }) {
@@ -177,7 +178,7 @@ export function ManualJournalForm({ businessId, journalId, status = "draft", cur
   const lines = useWatch({ control, name: "lines" });
   const columns = useMemo(
     () => lineColumns(
-      accounts.map((account) => ({ value: account.id, label: account.name })),
+      accounts.map(({ id, name, hint, keywords }) => ({ value: id, label: name, description: hint, disabled: Boolean(hint), keywords })),
       projects.map((project) => ({ value: project.id, label: `${project.code} — ${project.name}` })),
     ),
     [accounts, projects],
@@ -202,7 +203,7 @@ export function ManualJournalForm({ businessId, journalId, status = "draft", cur
           <FieldError name="date" message={errors.date?.message} />
         </div>
         <div className="space-y-1.5 md:col-span-2">
-          <Label htmlFor="narration">Narration</Label>
+          <Label htmlFor="narration">Description</Label>
           <Input id="narration" {...register("narration")} {...fieldErrorProps("narration", errors.narration)} />
           <FieldError name="narration" message={errors.narration?.message} />
         </div>

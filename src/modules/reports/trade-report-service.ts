@@ -1,11 +1,17 @@
 import { getBusinessDb } from "@/core/db/business";
-import { validIsoDate } from "@/core/dates";
+import { addDaysIso, validIsoDate } from "@/core/dates";
+import { getBusinessTodayIso } from "@/core/format";
 import { compareNamesNumeric } from "@/lib/compare-text";
 import { addMinor, roundMinorRatio } from "@/modules/accounting/calculations/money";
 import { convertDocumentLinesToBase } from "@/modules/currency/conversion";
 import type { RateSnapshot } from "@/modules/currency/validation";
+import { lineMatchKey } from "@/modules/documents/engine/order-invoicing-math";
+import { countedInvoiceWhere, SALES_ORDER_SIDE } from "@/modules/documents/engine/order-invoicing";
 import { lineTitle } from "@/modules/documents/line-description";
+import { endsToday } from "./later-entries";
+import { reportEnd } from "./report-periods";
 import { getProfitAndLoss } from "./report-service";
+import { soldQuantities, type InvoicedGoods, type OrderedGoods } from "./sold-quantity";
 
 /*
  * Sales by customer, sales by item, purchases by supplier: the lines of posted
@@ -41,7 +47,9 @@ const SIDES = {
 } as const;
 
 type StoredLine = RateSnapshot & {
-  entryId: string; entryNumber: string; date: string; sourceType: string; documentId: string; number: string;
+  entryId: string; entryNumber: string; date: string; sourceType: string; documentId: string; number: string; lineId: string;
+  /** The sales order it invoices. */
+  orderId: string | null;
   partyId: string; partyName: string; itemId: string | null; itemName: string | null; sku: string | null; unitName: string | null;
   description: string; quantityMicros: number; netAmountMinor: number; taxAmountMinor: number; grossAmountMinor: number;
   accountType: string; claimable: number;
@@ -66,13 +74,14 @@ export function listTradeLines(businessId: string, userId: string, side: TradeSi
   const { sqlite } = getBusinessDb(businessId, userId);
   const config = SIDES[side];
   const params = {
-    from: validIsoDate(filters.dateFrom) ?? "0000-01-01", to: validIsoDate(filters.dateTo) ?? "9999-12-31",
+    from: validIsoDate(filters.dateFrom) ?? "0000-01-01", to: reportEnd(filters.dateTo, filters.dateFrom),
     projectId: filters.projectId ?? "", partyId: filters.partyId ?? "", itemId: filters.itemId ?? "",
   };
   const lines = (["invoice", "note"] as const).flatMap((kind) => {
     const doc = config[kind];
     const rows = sqlite.prepare(`
-      SELECT je.id AS entryId, je.entry_number AS entryNumber, je.date, je.source_type AS sourceType, d.id AS documentId, d.${doc.number} AS number,
+      SELECT je.id AS entryId, je.entry_number AS entryNumber, je.date, je.source_type AS sourceType, d.id AS documentId, d.${doc.number} AS number, l.id AS lineId,
+        ${doc.source === "sales_invoice" ? "d.sales_order_id" : "NULL"} AS orderId,
         p.id AS partyId, p.name AS partyName, i.id AS itemId, i.name AS itemName, i.sku,
         (SELECT u.code FROM units_of_measure u WHERE u.id = i.unit_id) AS unitName,
         l.description, l.quantity_micros AS quantityMicros, l.net_amount_minor AS netAmountMinor,
@@ -109,6 +118,10 @@ export function listTradeLines(businessId: string, userId: string, side: TradeSi
   });
   return filters.text ? lines.filter((line) => !line.itemId && sameTitle(line.title) === sameTitle(filters.text!)) : lines;
 }
+
+/** The documents a report leaves out because they are dated after today; 0 when another end was chosen. */
+export const countLaterDocuments = (businessId: string, userId: string, side: TradeSide, filters: TradeFilters) =>
+  (endsToday(filters) ? new Set(listTradeLines(businessId, userId, side, { ...filters, dateFrom: addDaysIso(getBusinessTodayIso(), 1), dateTo: "9999-12-31" }).map((line) => line.entryId)).size : 0);
 
 const total = <T>(rows: readonly T[], amount: (row: T) => number) => addMinor(rows.map(amount));
 const amountsOf = (lines: readonly TradeLine[]) => {
@@ -175,9 +188,29 @@ export function getTradeByParty(businessId: string, userId: string, side: TradeS
   };
 }
 
+const goodsKey = (row: { orderId: string; itemId: string | null; description: string }) => `${row.orderId}|${lineMatchKey(row.itemId, row.description)}`;
+
+/** The quantity each invoice line of these orders sold, from all invoices of the order (`soldQuantities`): a filter or period changes nothing about it. */
+function soldOnOrders(businessId: string, userId: string, lines: readonly TradeLine[]): ReadonlyMap<string, number> {
+  const orderIds = JSON.stringify([...new Set(lines.flatMap((line) => (line.kind === "invoice" && line.orderId) || []))]);
+  if (orderIds === "[]") return new Map();
+  type Goods = OrderedGoods & { orderId: string; itemId: string | null; description: string };
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const columns = "l.item_id AS itemId, l.description, l.quantity_micros AS quantityMicros, l.unit_price_minor AS unitPriceMinor, l.net_amount_minor AS netMinor";
+  const ordered = sqlite.prepare(`SELECT l.order_id AS orderId, ${columns} FROM sales_order_lines l
+    WHERE l.order_id IN (SELECT value FROM json_each(?)) ORDER BY l.order_id, l.position`).all(orderIds) as Goods[];
+  // Another currency than the order's can't be compared with it, so those lines count as they stand.
+  const invoiced = sqlite.prepare(`SELECT l.id, si.id AS invoiceId, si.sales_order_id AS orderId, ${countedInvoiceWhere(SALES_ORDER_SIDE, "IS NOT NULL")} AS counts, ${columns}
+    FROM sales_invoices si INNER JOIN sales_orders o ON o.id = si.sales_order_id INNER JOIN sales_invoice_lines l ON l.invoice_id = si.id
+    WHERE si.sales_order_id IN (SELECT value FROM json_each(?)) AND si.document_status IN ('posted', 'void') AND si.currency_code = o.currency_code
+    ORDER BY si.created_at, si.rowid, l.position`).all(orderIds) as (Goods & InvoicedGoods)[];
+  const orderedByKey = Map.groupBy(ordered, goodsKey);
+  return new Map([...Map.groupBy(invoiced, goodsKey)].flatMap(([key, own]) => [...soldQuantities(orderedByKey.get(key) ?? [], own)]));
+}
+
 export type ItemTradeRow = {
   id: string; name: string; sku: string | null; unitName: string | null;
-  /** Invoiced; credit notes don't lower it, since many only change a price. */
+  /** Invoiced (`soldQuantities`); credit notes don't lower it, since many only change a price. */
   quantityMicros: number;
   netMinor: number; creditMinor: number; afterMinor: number;
   /** Net sales per unit, before credit notes. Null without a quantity. */
@@ -187,9 +220,10 @@ export type ItemTradeRow = {
 /** Sales by item, with the lines that have no item by their description. */
 export function getSalesByItem(businessId: string, userId: string, filters: TradeFilters & SortQuery) {
   const lines = listTradeLines(businessId, userId, "sales", filters);
+  const sold = soldOnOrders(businessId, userId, lines);
   const row = (id: string, own: readonly TradeLine[]): ItemTradeRow => {
     const amounts = amountsOf(own);
-    const quantityMicros = total(own.filter((line) => line.kind === "invoice"), (line) => line.sign * line.quantityMicros);
+    const quantityMicros = addMinor(own.map((line) => (line.kind === "invoice" ? line.sign * (sold.get(line.lineId) ?? line.quantityMicros) : 0)));
     const sign = quantityMicros < 0 ? -1 : 1;
     const [first] = own;
     return {

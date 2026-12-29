@@ -14,7 +14,7 @@ export function foreignCurrencyDetail(input: {
   baseCurrency: string;
   /** Base currency per unit of the document currency, as stored. */
   rate: unknown;
-  /** Where the rate came from and its date, printed in brackets (documents that store them). */
+  /** Where the rate came from and its date: the Central Bank's says so in brackets, no other one does. */
   rateSource?: { source: unknown; date: unknown };
   baseTotalMinor: number;
   /** The VAT in the base currency (tax invoices and credit notes). */
@@ -28,7 +28,7 @@ export function foreignCurrencyDetail(input: {
 }): string | undefined {
   const { currency, baseCurrency } = input;
   if (currency === baseCurrency || !hasRate(String(input.rate))) return undefined;
-  const source = input.rateSource ? ` (${input.rateSource.source}, ${input.rateSource.date})` : "";
+  const source = input.rateSource?.source === "CBUAE" ? ` (CBUAE, ${input.rateSource.date})` : "";
   const parts = [
     `${input.rateLabel ?? "Rate"}: 1 ${currency} = ${input.rate} ${baseCurrency}${source}`,
     `${input.totalLabel ?? "Base Total"}: ${formatMoney(input.baseTotalMinor, baseCurrency)}`,

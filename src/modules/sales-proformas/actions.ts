@@ -146,7 +146,7 @@ export async function duplicateSalesProformaAction(businessId: string, proformaI
 
       notes: proforma.notes || "",
       terms: proforma.terms || "",
-      ...exchangeRateToInput(proforma, "Base"),
+      ...exchangeRateToInput(getBusinessDb(businessId, user.id).sqlite, proforma, "Base"),
       lines: pricedLinesToInput(record.lines, proforma.currencyCode, { minorUnit, customFields: true }),
     }, "draft");
   } catch (error) {
