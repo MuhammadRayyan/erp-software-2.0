@@ -6,12 +6,16 @@ export const vatDueDate = (endDate: string) => (isDateOnly(endDate) ? addDaysIso
 
 const monthOf = (iso: string, withYear = true) => formatDate(iso, withYear ? { month: "short", year: "numeric" } : { month: "short" });
 
+const datesOf = (startDate: string, endDate: string) => `${formatDate(startDate)} – ${formatDate(endDate)}`;
+/** Its name is nothing but its dates, so they needn't be said beside it. */
+export const namedByDates = (period: { period_reference: string; start_date: string; end_date: string }) => period.period_reference === datesOf(period.start_date, period.end_date);
+
 /** What a VAT period is called when nobody gives it a name: "Q4 2026", "Dec 2026", "Feb – Apr 2026" (the FTA's quarters needn't start in January). */
 export function vatPeriodName(startDate: string, endDate: string): string {
   if (!isDateOnly(startDate) || !isDateOnly(endDate) || endDate < startDate) return "";
   const [fromYear, fromMonth, fromDay] = startDate.split("-").map(Number);
   const [toYear, toMonth] = endDate.split("-").map(Number);
-  if (fromDay !== 1 || !addDaysIso(endDate, 1).endsWith("-01")) return `${formatDate(startDate)} – ${formatDate(endDate)}`;
+  if (fromDay !== 1 || !addDaysIso(endDate, 1).endsWith("-01")) return datesOf(startDate, endDate);
   const months = (toYear - fromYear) * 12 + toMonth - fromMonth + 1;
   if (months === 1) return monthOf(startDate);
   if (months === 3 && fromMonth % 3 === 1) return `Q${(fromMonth + 2) / 3} ${fromYear}`;

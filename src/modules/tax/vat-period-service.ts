@@ -8,6 +8,7 @@ import { parseSignedMoneyToMinor } from "@/modules/accounting/calculations/money
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { getBaseCurrency } from "@/modules/currency/currency";
 import { userNames } from "@/modules/shared/user-names";
+import { namedByDates } from "./vat-period-words";
 import { buildVatSnapshot, getVatWorkingPaper } from "./vat-report-service";
 import {
   filedExternallyInputSchema,
@@ -178,7 +179,8 @@ function assertPeriodFits(sqlite: Sqlite, data: { periodReference: string; start
   const overlap = sqlite.prepare("SELECT * FROM vat_periods WHERE start_date <= ? AND end_date >= ? AND id <> ? ORDER BY start_date LIMIT 1")
     .get(data.endDate, data.startDate, ownId) as VatPeriodRow | undefined;
   if (overlap) {
-    const other = `${overlap.period_reference} (${formatDate(overlap.start_date)} to ${formatDate(overlap.end_date)})`;
+    const dates = `${formatDate(overlap.start_date)} to ${formatDate(overlap.end_date)}`;
+    const other = namedByDates(overlap) ? `another period, ${dates}` : `${overlap.period_reference} (${dates})`;
     // The date that is inside the other period is the one to look at.
     const field = data.startDate >= overlap.start_date ? "startDate" : "endDate";
     throw new FieldInputError(field, `These dates overlap with ${other}. ${wasFinalized(sqlite, overlap) ? "Choose other dates." : "Change that period or choose other dates."}`);

@@ -99,7 +99,25 @@ test("a period nobody finalized is changed and deleted; the right one then fits"
   assert.equal(pluck("SELECT document_status FROM sales_invoices WHERE id = ?", invoice), "posted");
   const entry = JSON.parse(pluck("SELECT details_json FROM activity_logs WHERE entity_id = ? AND action = 'deleted'", wrong));
   assert.deepEqual(entry.adjustments, ["typed wrong: output VAT AED 50.00"]);
-  period("Q4 2026", "2026-10-01", "2026-12-31");
+  period("01 Oct 2026 – 04 Oct 2026", "2026-10-01", "2026-10-04");
+  assert.throws(() => period("Q4 2026", "2026-10-01", "2026-12-31"), /overlap with another period, 01 Oct 2026 to 04 Oct 2026\. Change/);
+  period("Rest", "2026-10-05", "2026-12-31");
+});
+
+test("a reopened return can be put right although a later one is finalized; the finalized ones stay as they are", () => {
+  const { b, pluck, period, sell } = books();
+  const [q1, q2, q3] = [period("Q1 2026", "2026-01-01", "2026-03-31"), period("Q2 2026", "2026-04-01", "2026-06-30"), period("Q3 2026", "2026-07-01", "2026-09-30")];
+  const old = sell("2026-02-03", ["100.00"]);
+  for (const id of [q1, q2, q3]) V.finalizeVatPeriod(b, u, id);
+  assert.throws(() => sell("2026-02-04", ["1.00"]), /VAT period is finalized, up to 30 Sep 2026\. Choose a later date, or reopen the period in UAE VAT return\./);
+  V.reopenVatPeriod(b, u, q1, { reason: "Sale forgotten" });
+  assert.equal(pluck("SELECT tax_lock_date FROM business_tax_settings"), "2026-09-30");
+  sell("2026-02-04", ["50.00"]);
+  sell("2026-02-03", ["110.00"], old);
+  assert.equal(getVatWorkingPaper(b, u, q1).netVatMinor, 800);
+  for (const date of ["2025-12-31", "2026-04-01", "2026-09-30"]) assert.throws(() => sell(date, ["1.00"]), /VAT period is finalized/, date);
+  V.finalizeVatPeriod(b, u, q1);
+  assert.throws(() => sell("2026-02-05", ["1.00"]), /VAT period is finalized/);
 });
 
 test("a period finalized once is never changed or deleted, and its history keeps everything", () => {

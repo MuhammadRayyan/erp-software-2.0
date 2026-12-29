@@ -2,10 +2,19 @@ import type Database from "better-sqlite3";
 import { formatDate } from "@/core/format";
 import { categoryIsVatAffecting, type VatCategory } from "./uae-vat-config";
 
-function lockDate(sqlite: Database.Database) {
-  return (sqlite.prepare(
+/**
+ * The day up to which VAT is locked, when that holds `date`; else null. The end
+ * of the last finalized period locks everything before it, but not an earlier
+ * period that is not finalized itself: a return that was reopened can be put
+ * right although later ones are finalized.
+ */
+function lockHolding(sqlite: Database.Database, date: string): string | null {
+  const lockedThrough = (sqlite.prepare(
     "SELECT tax_lock_date FROM business_tax_settings WHERE id = 'default'",
-  ).get() as { tax_lock_date: string | null } | undefined)?.tax_lock_date ?? null;
+  ).get() as { tax_lock_date: string | null } | undefined)?.tax_lock_date;
+  if (!lockedThrough || date > lockedThrough) return null;
+  const period = vatPeriodForDate(sqlite, date);
+  return period && !["finalized", "filed_externally"].includes(period.status) ? null : lockedThrough;
 }
 
 function lockedError(date: string) {
@@ -19,8 +28,8 @@ export function assertVatDateUnlocked(
   taxDate: string,
   taxCodeIds: string[],
 ) {
-  const lockedThrough = lockDate(sqlite);
-  if (!lockedThrough || taxDate > lockedThrough || taxCodeIds.length === 0) return;
+  const lockedThrough = taxCodeIds.length ? lockHolding(sqlite, taxDate) : null;
+  if (!lockedThrough) return;
   const ids = [...new Set(taxCodeIds)];
   const rows = sqlite.prepare(`
     SELECT vat_category FROM tax_codes WHERE id IN (${ids.map(() => "?").join(", ")})
@@ -30,8 +39,7 @@ export function assertVatDateUnlocked(
 
 /** Whether a date is in a VAT period that is finalized. */
 export function isVatDateLocked(sqlite: Database.Database, date: string): boolean {
-  const lockedThrough = lockDate(sqlite);
-  return Boolean(lockedThrough && date <= lockedThrough);
+  return lockHolding(sqlite, date) !== null;
 }
 
 /** A source's VAT date and whether it reaches the VAT return: its earliest tax entry that does, else an open VAT review row, else the fallback. */
@@ -51,13 +59,15 @@ function vatSourceDate(sqlite: Database.Database, sourceType: string, sourceId: 
   };
 }
 
-/** Whether a posted source is in a finalized VAT return. */
-export function isVatSourceLocked(sqlite: Database.Database, sourceType: string, sourceId: string, fallbackTaxDate: string): boolean {
-  const lockedThrough = lockDate(sqlite);
-  if (!lockedThrough) return false;
+/** The lock that holds a posted source because it is in a finalized VAT return, or null. */
+function lockOfSource(sqlite: Database.Database, sourceType: string, sourceId: string, fallbackTaxDate: string): string | null {
   const { taxDate, affectsVat } = vatSourceDate(sqlite, sourceType, sourceId, fallbackTaxDate);
-  return affectsVat && taxDate <= lockedThrough;
+  return affectsVat ? lockHolding(sqlite, taxDate) : null;
 }
+
+/** Whether a posted source is in a finalized VAT return. */
+export const isVatSourceLocked = (sqlite: Database.Database, sourceType: string, sourceId: string, fallbackTaxDate: string): boolean =>
+  lockOfSource(sqlite, sourceType, sourceId, fallbackTaxDate) !== null;
 
 export function assertVatSourceUnlocked(
   sqlite: Database.Database,
@@ -65,7 +75,8 @@ export function assertVatSourceUnlocked(
   sourceId: string,
   fallbackTaxDate: string,
 ) {
-  if (isVatSourceLocked(sqlite, sourceType, sourceId, fallbackTaxDate)) throw lockedError(lockDate(sqlite)!);
+  const lockedThrough = lockOfSource(sqlite, sourceType, sourceId, fallbackTaxDate);
+  if (lockedThrough) throw lockedError(lockedThrough);
 }
 
 /** The VAT period row covering a date, if one was set up. */
