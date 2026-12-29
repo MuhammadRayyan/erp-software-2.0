@@ -40,14 +40,14 @@ test.describe('Settings Module', () => {
     await page.locator('#tradingName').fill(testTradingName);
     await page.locator('#legalName').fill(`${testTradingName} FZ-LLC`);
     await page.getByRole('button', { name: 'Save changes' }).click();
-    await expect(page.getByText(/Business profile updated/i)).toBeVisible();
+    await expect(page.getByText("Changes saved")).toBeVisible();
 
     // Contact & address saves on its own and keeps the details saved above
     await page.getByRole('tab', { name: 'Contact & address' }).click();
     await page.locator('#city').fill('Dubai');
     await page.locator('#addressLine1').fill('Office 802, Business Bay Tower');
     await page.getByRole('button', { name: 'Save changes' }).click();
-    await expect(page.getByText(/Business profile updated/i).first()).toBeVisible();
+    await expect(page.getByText("Changes saved").first()).toBeVisible();
 
     // Refresh and verify persistence
     await page.reload();
@@ -71,7 +71,7 @@ test.describe('Settings Module', () => {
 
     // Save
     await page.getByRole('button', { name: 'Save changes' }).click();
-    await expect(page.getByText(/Regional and localization settings updated/i)).toBeVisible();
+    await expect(page.getByText("Changes saved")).toBeVisible();
 
     // Refresh and check persisted values
     await page.reload();
