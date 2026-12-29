@@ -145,6 +145,8 @@ test.describe("Partial invoicing of a sales order", () => {
     dialog = await convert(page, "Amount", "3000", "3,000.00");
     await expect(dialog.getByText("The order is fully invoiced: this invoice is above the order.")).toBeVisible();
     await dialog.getByRole("button", { name: "Cancel" }).click();
+    // Something was typed in it.
+    await page.getByRole("button", { name: "Leave", exact: true }).click();
 
     // A completed order can still be edited: a variation reopens it, and the rest is the variation's own line.
     await page.getByRole("link", { name: "Edit", exact: true }).click();
@@ -197,6 +199,8 @@ test.describe("Partial invoicing of a sales order", () => {
     await dialog.getByLabel("Percentage of the order").fill("abc");
     await expect(overviewRow(page.getByRole("dialog"), "This invoice")).toContainText("—");
     await dialog.getByRole("button", { name: "Cancel" }).click();
+    // Something was typed in it.
+    await page.getByRole("button", { name: "Leave", exact: true }).click();
     await openDetails(page);
     await expect(page.getByRole("region", { name: "Related invoices", exact: true })).toHaveCount(0);
   });
